@@ -277,7 +277,7 @@ func can_step(cell: Vector2i, heading: int) -> bool:
 ## Only the immutable 523 terrain query opts in. Keep one verdict per visited
 ## cell for this A* call, not a reusable path or a cross-frame collision cache.
 ## Manual DDA, live collisions, endpoint checks and non-523 fields are unchanged.
-func _new_path_navigator() -> TwilightL1JSourceNavigation:
+func _new_path_navigator() -> OriginalSourceNavigation:
 	var navigator := Source523Search.new()
 	navigator.source = self
 	navigator.diagonal_any = policy.get("attribute_rule") == CLIENT_RULE
@@ -311,7 +311,7 @@ class RouteVerdictChunk extends RefCounted:
 		decoded += 1
 		return open
 
-class Source523Search extends TwilightL1JSourceNavigation:
+class Source523Search extends OriginalSourceNavigation:
 	const MAX_VERDICTS: int = 32768
 	var source: RefCounted
 	var diagonal_any: bool = false
@@ -337,7 +337,7 @@ class Source523Search extends TwilightL1JSourceNavigation:
 
 # Used only by the verified generic field with the native attribute rule.
 # Keep A* heap/ties, endpoints and the same at-least-one diagonal side.
-class Verified523Search extends TwilightL1JSourceNavigation:
+class Verified523Search extends OriginalSourceNavigation:
 	var source: RefCounted
 	var grid_size := Vector2i.ZERO
 	var origin_offset := Vector2i.ZERO
@@ -411,8 +411,8 @@ func hunt_path_step(from: Vector2,to: Vector2,work: Dictionary = {}) -> Dictiona
 		return {"pending":false,"path":PackedVector2Array(),"known_disconnected":true}
 	if not _cell_allowed(start) or (goal != start and not _cell_allowed(goal)): return {"pending":false,"path":PackedVector2Array()}
 	var limit: int = _path_node_limit()
-	var nav: TwilightL1JSourceNavigation
-	var search: TwilightL1JSourceNavigation.PathSearch
+	var nav: OriginalSourceNavigation
+	var search: OriginalSourceNavigation.PathSearch
 	if not work.is_empty() and work.field_id == get_instance_id() and work.epoch == _hunt_field_epoch and work.limit == limit and work.search.start == start and work.search.goal == goal:
 		nav = work.nav
 		search = work.search

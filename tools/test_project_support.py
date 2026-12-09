@@ -106,24 +106,10 @@ SCALAR_RESULT_CONTRACTS = {
     'reviewed_existing_monster_visuals_test': (
         'EXISTING_MONSTER_SOURCE_RESULT ',
         re.compile(r'^EXISTING_MONSTER_SOURCE_RESULT checks=(?P<checks>[1-9][0-9]*) errors=(?P<bad>[0-9]+) replaced=2$')),
-    'source3_drop_extensions_main_test': (
-        'SOURCE3_DROP_EXTENSIONS_MAIN_RESULT ',
-        re.compile(r'^SOURCE3_DROP_EXTENSIONS_MAIN_RESULT checks=(?P<checks>[1-9][0-9]*) errors=(?P<bad>[0-9]+)$')),
-    'source3_drop_extensions_test': (
-        'SOURCE3_DROP_EXTENSIONS_RESULT ',
-        re.compile(r'^SOURCE3_DROP_EXTENSIONS_RESULT identities=24 rows=41 checks=(?P<checks>[1-9][0-9]*) errors=(?P<bad>[0-9]+)$')),
-    'source3_item_links_test': (
-        'SOURCE3_ITEM_LINK_RESULT ',
-        re.compile(r'^SOURCE3_ITEM_LINK_RESULT checks=(?P<checks>[1-9][0-9]*) errors=(?P<bad>[0-9]+) links=252 stats_imported=0$')),
-    'source3_reviewed_drop_main_test': (
-        'SOURCE3_DROP_MAIN_RESULT ',
-        re.compile(r'^SOURCE3_DROP_MAIN_RESULT phase=(?:write|read|empty) checks=(?P<checks>[1-9][0-9]*) failures=(?P<bad>[0-9]+)$')),
 }
 SCALAR_ONLY_CONTRACTS = {
     'reviewed_source_monsters_test': ('REVIEWED_SOURCE_MONSTERS ',
         re.compile(r'^REVIEWED_SOURCE_MONSTERS checks=[1-9][0-9]* failures=(?P<bad>[0-9]+)$')),
-    'source3_reviewed_drop_test': ('SOURCE3_DROP_TEST ',
-        re.compile(r'^SOURCE3_DROP_TEST phase=(?:write|read|empty|drift) failures=(?P<bad>[0-9]+)$')),
 }
 
 

@@ -13,8 +13,8 @@ extends SceneTree
 ## 4. monster drops (loot_drop.roll_detailed): the pre-November tables and the
 ##    base508 membership roll grant nothing, even when forced on;
 ## 5. local TWILIGHT crafting (local_crafting) refuses every recipe;
-## 6. the retired L1J vendor signal (World._buy_reviewed_shop_item) grants
-##    nothing. (Skill books/reagents: the original-only session's own PR.)
+## 6. the retired L1J vendor path (World._buy_reviewed_shop_item, its HUD
+##    signal and the addon) is gone, so nothing can grant through it. (Skill books/reagents: the original-only session's own PR.)
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA=preload("res://tests/qa_class_selection.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -166,8 +166,8 @@ func _run() -> void:
 	ck(crafted.is_empty() and not forged.get("ok",false) and inv=={"HP 물약":10,"강력 HP 물약":3},"local crafting grants nothing: %s %s" % [str(crafted),str(inv)])
 	# 6. Retired L1J vendor.
 	var bag: Dictionary=w.inventory.duplicate(true); var gold: int=w.gold
-	w._buy_reviewed_shop_item("ext:a3:npc:70039","은장검",1)
-	ck(w.inventory==bag and w.gold==gold,"the retired L1J vendor signal grants nothing")
+	ck(not w.has_method("_buy_reviewed_shop_item") and not w.hud.has_signal("reviewed_shop_buy_requested") and not FileAccess.file_exists("res://addons/twilight_l1j/twilight_reviewed_shops.gd"),"the retired L1J vendor path is removed (nothing can grant through it)")
+	ck(w.inventory==bag and w.gold==gold,"the bag and adena are untouched")
 	# The whole bag after every exercised path.
 	var final_bad: Array=[]
 	for key: String in w.inventory:

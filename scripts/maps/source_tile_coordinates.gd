@@ -1,6 +1,7 @@
 extends RefCounted
-class_name TwilightL1JTileCoordinates
-## External L1J tile -> TWILIGHT pixel projection. Never writes live collision or movement.
+class_name OriginalSourceTileCoordinates
+## Source tile grid bounds and tile <-> pixel projection for the route search.
+## Never writes live collision or movement. (Moved from addons/twilight_l1j 2026-12-09.)
 ## Requires an explicitly calibrated source origin and invertible transform.
 var _ready: bool = false
 var _grid_size: Vector2i = Vector2i.ZERO
