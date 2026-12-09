@@ -1,6 +1,7 @@
 extends "res://tests/patch523_enhancement_main_test.gd"
 const ROSTER=preload("res://scripts/monsters/base508_source_roster.gd")
 const COMBAT=preload("res://scripts/crafting/patch523_equipment_combat.gd")
+const EQUIP_LIMIT=preload("res://scripts/loot/current523_equip_group_limit.gd")
 const SOURCE523=preload("res://scripts/resources/current523_definition_rows.gd")
 var ui_only: bool=false
 
@@ -25,6 +26,16 @@ func equip_source(world: TwilightWorld,id: String,rank: int,bless: int) -> Dicti
 	world._equip_reference_in_slot(str(record.name)+"@@@90001",slot)
 	check(world.equipped_items.get(slot,{}).get("instance_id")=="90001","actual source physical item equips "+id)
 	return record
+
+var _wearable: Dictionary={}
+func wearable(world: TwilightWorld,id: String) -> bool:
+	if _wearable.has(id):return _wearable[id]
+	var source: Dictionary=world.patch523_equipment.record(id)
+	var ok: bool=false
+	for job: String in world.JOB_ALLOWED_WEAPONS:
+		if world.PATCH523_ITEM_USE.reason(source,100,world.BASE508.source_class_id(job)).is_empty() and (source.get("slot")!="weapon" or world._weapon_allowed_for_job(source,job)):ok=true;break
+	_wearable[id]=ok
+	return ok
 
 func seed_integer(world: TwilightWorld,weight: int,success: bool) -> void:
 	var probe:=RandomNumberGenerator.new()
@@ -79,7 +90,10 @@ func run() -> void:
 		for bless: String in runtime.invokes:
 			for rank: String in runtime.invokes[bless]:
 				for row: Dictionary in runtime.invokes[bless][rank]:
-					if not cases.has(int(row.row_id)):cases[int(row.row_id)]={"id":id,"bless":int(bless),"rank":int(rank),"row":row}
+					# A row can be carried by several items; drive it through one a
+					# playable class can wear (e.g. 247388 is 나이트템플러-only).
+					if not cases.has(int(row.row_id)) or (not cases[int(row.row_id)].wearable and wearable(world,id)):
+						cases[int(row.row_id)]={"id":id,"bless":int(bless),"rank":int(rank),"row":row,"wearable":wearable(world,id)}
 	# Measured 2026-12-09 on main after #1473 (live InvokeOptions projected
 	# from float definition rows), identical with and without the original
 	# 523 pack: 1733 distinct InvokeOption rows are connected to native
@@ -95,6 +109,10 @@ func run() -> void:
 	for row_id: int in cases.keys():
 		if not cases[row_id].row.kind in ["attack_fixed_damage","defence_flat_reduction"]:cases.erase(row_id)
 	check(cases.size()==131,"all131 connected numeric hit/defence invoke rows, not a few samples ("+str(cases.size())+")")
+	var unwearable: Array=[]
+	for row_id: int in cases:
+		if not cases[row_id].wearable:unwearable.append(row_id)
+	check(unwearable.is_empty(),"every numeric invoke row has a carrier a playable class can wear "+str(unwearable))
 	var seen: int=0
 	for case: Dictionary in ([] if ui_only else cases.values()):
 		var record: Dictionary=equip_source(world,case.id,case.rank,case.bless)
@@ -135,26 +153,62 @@ func run() -> void:
 	var snapshot: int=world.rng.state;target.hp=target.max_hp
 	COMBAT.on_hit(world,target,"magic",true,true)
 	check(COMBAT.fired.is_empty() and target.hp==target.max_hp and world.rng.state==snapshot,"normal-hit source invoke never leaks to spells")
-	# Two real copies equip through the existing UI/API. Same option rolls once
-	# at its strongest probability under the explicitly named game setting.
+	# 632 is an Ear item of EquipGroup 78. The original EquipSlotConfig allows
+	# one Ear item per group (current523_equip_group_limit.gd, user decision
+	# 2026-11-13), so its second copy is refused in the real second slot.
 	world.inventory[str(record.name)]=2;world._sync_item_instances()
-	var second: String=""
+	var second_ear: String=""
 	for id: String in world.item_instances:
-		if id!="90001" and world.item_instances[id].name==record.name:second=id;break
-	check(not second.is_empty(),"second physical source earring exists")
+		if id!="90001" and world.item_instances[id].name==record.name:second_ear=id;break
+	check(not second_ear.is_empty(),"second physical source earring exists")
+	if not second_ear.is_empty():
+		world._equip_reference_in_slot(str(record.name)+"@@@"+second_ear,"earring2")
+		var ear_limit: String=EQUIP_LIMIT.reason(world.item_instances[second_ear].record,"earring2",{"earring1":world.item_instances["90001"].record})
+		check(world.equipped_items.get("earring2",{}).get("instance_id")!=second_ear and not ear_limit.is_empty(),"original Ear group limit refuses a second copy of the same group "+ear_limit)
+	# Two real copies of a Finger item (MaxDuplicationPerItemClassID 2: ring
+	# 2401, defence_flat_reduction) equip through the existing UI/API. Each
+	# worn copy rolls its own InvokeOption (duplicate_invoke_policy
+	# independent_physical_items: no original rule, user decision 2026-12-09).
+	var ring_ranks: Array=[]
+	var ring_bless: int=1
+	for case: Dictionary in cases.values():
+		if case.id=="2401":ring_ranks.append(int(case.rank));ring_bless=int(case.bless)
+	ring_ranks.sort()
+	check(ring_ranks.size()>=2,"ring 2401 carries flat reduction rows at several levels "+str(ring_ranks))
+	var second: String=""
+	var high: int=int(ring_ranks.back()) if not ring_ranks.is_empty() else 8
+	if ring_ranks.size()>=2:
+		var ring: Dictionary=equip_source(world,"2401",int(ring_ranks.front()),ring_bless)
+		world.inventory[str(ring.name)]=2;world._sync_item_instances()
+		for id: String in world.item_instances:
+			if id!="90001" and world.item_instances[id].name==ring.name:second=id;break
+	check(not second.is_empty(),"second physical source ring exists")
 	if not second.is_empty():
-		world.item_instances[second].level=8
-		world._equip_reference_in_slot(str(record.name)+"@@@"+second,"earring2")
-		check(world.equipped_items.get("earring2",{}).get("instance_id")==second,"second source copy equips in real second slot")
-		var active: Array=COMBAT.active(world,"attack_fixed_damage")
-		check(active.size()==1 and str(active[0].instance_id)==second,"configured duplicate policy selects strongest physical source hook once")
+		world.item_instances[second].level=high
+		var ring_slot: String="ring2" if world.equipped_items.get("ring1",{}).get("instance_id")=="90001" else "ring1"
+		world._equip_reference_in_slot(str(world.item_instances[second].name)+"@@@"+second,ring_slot)
+		check(world.equipped_items.get(ring_slot,{}).get("instance_id")==second,"second source copy equips in real second slot")
+		check(COMBAT.ENHANCE.policy().get("duplicate_invoke_policy")=="independent_physical_items","user decision 2026-12-09: worn copies invoke independently")
+		var active: Array=COMBAT.active(world,"defence_flat_reduction")
+		var copies: Array=[]
+		for effect: Dictionary in active:copies.append(str(effect.instance_id))
+		copies.sort()
+		var expected_copies: Array=["90001",second]
+		expected_copies.sort()
+		check(active.size()==2 and copies==expected_copies,"each worn copy of the same ring invokes on its own "+str(copies))
+		var by_copy: Dictionary={}
+		for effect: Dictionary in active:by_copy[str(effect.instance_id)]=int(effect.probability)
+		check(by_copy.size()==2 and by_copy.get(second,0)>=by_copy.get("90001",0),"each copy keeps its own level's source chance "+JSON.stringify(by_copy))
 		check(world._save_game(true)==OK,"source invoke physical records save durably")
 		world._load_game(true)
-		check(COMBAT.active(world,"attack_fixed_damage").size()==1,"source invoke/duplicate policy survives actual reload")
+		check(COMBAT.active(world,"defence_flat_reduction").size()==2,"independent copies survive actual reload")
 		var candidates: Array=world._enhancement_candidates("accessory","normal","장신구 마법 주문서 (각인)")
 		# Roomtis uses its own original scroll group, so its existing numeric
 		# effect information is also available in the original equipment view.
-		check(COMBAT.summary(world.item_instances[second].record,8).contains("발동"),"source invoke UI description is connected to actual saved record")
+		check(COMBAT.summary(world.item_instances[second].record,high).contains("발동"),"source invoke UI description is connected to actual saved record")
+		# The information checks below are about earring 632 (+5, its fixed
+		# hit-damage row): wear it again as the inspected physical item.
+		equip_source(world,"632",5,1)
 		world.hud.open_patch523_equipment_info();await process_frame
 		var information: Control=world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
 		check(information!=null,"actual source equipment information UI opens")
