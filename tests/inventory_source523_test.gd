@@ -20,7 +20,7 @@ func run() -> void:
 		quit(1)
 		return
 	check(rules.document.counts.storage_rows == 84 and rules.document.counts.sell_rows == 25 and rules.document.items.size() == 80,"all source rows and classes retained")
-	check(rules.document.counts.inven_storage_rows == 43 and rules.document.counts.inven_sell_rows == 9,"exact ID URL descriptor joins")
+	check(not rules.document.counts.has("inven_storage_rows") and not rules.document.items.values().any(func(row: Dictionary) -> bool: return row.has("binding")),"items are identified by original ItemClass ID only (no Inven catalog binding)")
 	check(rules.document.counts.confirmed_prices == 11 and rules.document.counts.virtual_selectors == 4,"prices separate from virtual selectors")
 	for id: String in rules.document.items:
 		var row: Dictionary = rules.definition(id)
@@ -33,11 +33,9 @@ func run() -> void:
 				if int(original_row.ItemClassID) == int(id) and int(original_row.ItemBlessCodeID) == bless: source_member = true
 			var expected: bool = source_member and row.is_storable and not row.virtual and not row.test_item and not row.currency and not row.equipment and row.stackable
 			check(rules.eligible(resolved,"deposit") == expected,"source storage membership "+id+":"+str(bless))
-		if not row.binding.is_empty():
-			var binding: Dictionary = row.binding.duplicate(true)
-			check(not rules.resolve(binding).is_empty(),"verified current catalog binding "+id)
-			binding.sourceId = "wrong-id"
-			check(rules.resolve(binding).is_empty(),"same label with wrong source ID rejected "+id)
+		# An Inven catalog record (the retired catalog_v19 identity) never
+		# resolves to a source rule, even with this item's ID and label.
+		check(rules.resolve({"source":"inven","sourceId":id,"name":str(row.label)}).is_empty(),"an Inven catalog record does not resolve "+id)
 		if row.merchant_auto and not row.virtual and not row.test_item:
 			var record: Dictionary = native(row)
 			var inventory: Dictionary = {record.name:10}
