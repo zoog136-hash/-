@@ -46,6 +46,16 @@ def failures(folder: Path) -> set:
     return names
 
 
+def tables_lines(folder: Path) -> list:
+    """The `USAGE_SCENARIO tables` results of every scenario log in a folder."""
+    rows = []
+    for log in sorted(folder.rglob('*.log')):
+        for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
+            if line.startswith('USAGE_SCENARIO tables '):
+                rows.append(json.loads(line.split(' ', 2)[2]))
+    return rows
+
+
 def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_listing: Path | None,
          roots: tuple = ('pack',)):
     problems = []
@@ -71,6 +81,18 @@ def gate(baseline: Path, candidate: Path, static_list: Path | None, candidate_li
         lost = wanted - present
         if lost:
             problems.append(f'(b) {len(lost)} statically used members are not in the candidate pack')
+    # Tables loaded from the pack: the same definitions and catalog as the
+    # full pack on the same game commit, every fixed-path copy the same bytes.
+    base_tables, cand_tables = tables_lines(baseline), tables_lines(candidate)
+    if base_tables and not cand_tables:
+        problems.append('(a) tables check missing in the candidate run')
+    for row in cand_tables:
+        if not all(row.get('table_copies_same_bytes', {}).values()) or not row.get('table_copies_same_bytes'):
+            problems.append(f"(a) tables copies differ: {row.get('table_copies_same_bytes')}")
+        if base_tables:
+            for field in ('native_item_definitions', 'catalog_items', 'full_item_catalog', 'tables_sha256'):
+                if row.get(field) != base_tables[0].get(field):
+                    problems.append(f"(a) tables {field}: {base_tables[0].get(field)} -> {row.get(field)}")
     new_failures = failures(candidate) - failures(baseline)
     for kind, name in sorted(new_failures):
         problems.append(f'(c) {kind}: {name}')

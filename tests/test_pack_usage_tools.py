@@ -96,6 +96,19 @@ class GateTest(unittest.TestCase):
             self.assertIn('(c) fail: b', text)
             self.assertIn('(c) incomplete', text)
 
+    def test_tables_compared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            row = {'native_item_definitions': 18638, 'catalog_items': 21828, 'full_item_catalog': False,
+                   'tables_sha256': 'd5', 'table_copies_same_bytes': {'a': True}}
+            for name, value in (('base', row), ('good', row), ('bad', {**row, 'catalog_items': 1, 'table_copies_same_bytes': {'a': False}})):
+                self.write(tmp / name, [], {}, [])
+                (tmp / name / 'scenario.log').write_text('USAGE_SCENARIO tables ' + json.dumps(value) + '\n')
+            self.assertEqual(missing_gate.gate(tmp / 'base', tmp / 'good', None, None), [])
+            text = '\n'.join(missing_gate.gate(tmp / 'base', tmp / 'bad', None, None))
+            self.assertIn('tables copies differ', text)
+            self.assertIn('tables catalog_items: 21828 -> 1', text)
+
 
 class LogSignalsTest(unittest.TestCase):
     def test_normalised_and_telemetry_skipped(self):
