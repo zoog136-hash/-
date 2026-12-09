@@ -14,7 +14,7 @@
 
 | 스킬 | spell_id | 원본 | 처리 |
 |---|---|---|---|
-| 하울 | 48551 | 48551 #메인 → 114842 #SpellCastAll → 114342 #대미지: SpellDamageBase L0 85 (spell_bonus 705062 / bonus 2091602; L1~L4 90/95/100/105), SpellAttackType 1, 주사위 없음 | `player_skills523.original_damage_values`가 SpellClassID 자식을 따라가 Base 85로 연결합니다(피해 행이 있는 자식이 정확히 하나일 때만). |
+| 하울 | 48551 | 48551 #메인 →(NextSpellClassID, 적용 1/1; 708742 / 2105192) 114842 #SpellCastAll →(SpellClassID 0/0; 708682 / 2105132) 114342 #대미지: SpellDamageBase L0 85 (spell_bonus 705062 / bonus 2091602; L1~L4 90/95/100/105), SpellAttackType 1, 주사위 없음 | `player_skills523.original_damage_values`가 시작 스펠의 NextSpellClassID와 SpellClassID 자식을 따라가 Base 85로 연결합니다. 피해 행이 있는 자식이 정확히 하나일 때만 연결하며, 114842의 형제 114352 #연출에는 피해가 없습니다. 자신에게 피해 행이 있는 스펠(예: 룬 스턴)은 링크를 따라가지 않습니다. |
 | 클리어 | 54703 | 66692 HPRestorationPercent 350000 (441692 / 1198712, L0) | 이미 `recovery_rules523`로 연결되어 있으며 값이 같습니다. 변경 없음. |
 | 드래곤 포스 | 35443 | 69163 HPRestorationPercent L0 500000 / L1 700000 / L2 850000 / L3 950000 | 이미 `recovery_rules523`로 연결되어 있으며 값이 같습니다. 변경 없음. |
 

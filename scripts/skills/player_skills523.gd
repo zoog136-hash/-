@@ -1291,27 +1291,34 @@ func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int
 ## application 0/0), whatever else the spell carries: 룬 스턴 95102 also names a
 ## NextSpellClassID follow-up, which approx_child_spell treats as blocking, so
 ## its 94 + 3d10 was never read. Empty when the spell declares no damage.
-func original_damage_values(spell_id: int, depth: int = 2) -> Dictionary:
+func original_damage_values(spell_id: int, depth: int = 2, top: bool = true) -> Dictionary:
 	var values: Dictionary = {}
 	var children: Array[int] = []
 	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
-		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
 		var name: String = str(entry.type.get("Name", ""))
 		if not _source_integer(entry.bonus.get("Value")): continue
+		# The starting spell's own follow-up link (NextSpellClassID) is a child
+		# candidate whatever its application (하울 48551 → 114842 is 1/1).
+		if top and name == "NextSpellClassID" and int(entry.bonus.Value) > 0 and int(entry.bonus.Value) != spell_id:
+			children.append(int(entry.bonus.Value))
+			continue
+		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
 		if name in ["SpellDamageBase", "SpellDamageDiceNumber", "SpellDamageDiceSpotCount"]:
 			values[name] = int(entry.bonus.Value)
 		elif name == "SpellClassID" and int(entry.bonus.Value) > 0 and int(entry.bonus.Value) != spell_id:
 			children.append(int(entry.bonus.Value))
 	if not values.has("SpellDamageBase") and not values.has("SpellDamageDiceNumber"):
-		# No damage row of its own: the damage may sit in a child spell the
-		# spell invokes (하울 48551 → 114842 #SpellCastAll → 114342 #대미지,
-		# Base 85). Exactly one damaging child is followed; several are
-		# ambiguous and leave the record unchanged.
+		# No damage row of its own: the damage may sit in a spell it invokes
+		# (하울 48551 →NextSpellClassID→ 114842 #SpellCastAll →SpellClassID→
+		# 114342 #대미지, Base 85; the sibling 114352 #연출 has none). Exactly
+		# one damaging child is taken; several are ambiguous and leave the
+		# record unchanged. A spell with damage of its own (룬 스턴) never
+		# follows its links.
 		if depth <= 0: return {}
 		var found: Array[Dictionary] = []
 		for child: int in children:
-			var sub: Dictionary = original_damage_values(child, depth - 1)
+			var sub: Dictionary = original_damage_values(child, depth - 1, false)
 			if not sub.is_empty(): found.append(sub)
 		if found.size() != 1: return {}
 		var via: Dictionary = found[0].duplicate()
