@@ -11,7 +11,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$PACK_TRACE_DIR"
 id="$(date +%s%N)-$$"
 trace="$PACK_TRACE_DIR/$id.strace"
-strace -f -qq --seccomp-bpf -e trace=openat,open,stat,newfstatat,statx,access,readlink -e signal=none \
+strace -f -qq --seccomp-bpf -e trace=openat,open,stat,newfstatat,statx,access,faccessat,faccessat2,readlink -e signal=none \
   -o "$trace" "$PACK_TRACE_GODOT" "$@"
 status=$?
 roots=()

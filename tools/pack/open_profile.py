@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from trace_members import QUOTED, unescape  # noqa: E402
 
-LINE = re.compile(r'^(?P<pid>\d+)\s+(?P<time>\d\d:\d\d:\d\d\.\d+)\s+(?P<call>openat|open|stat|newfstatat|statx|access)\((?P<args>.*)\)\s+=\s+(?P<ret>-?\d+)')
+LINE = re.compile(r'^(?P<pid>\d+)\s+(?P<time>\d\d:\d\d:\d\d\.\d+)\s+(?P<call>openat|open|stat|newfstatat|statx|access|faccessat2?)\((?P<args>.*)\)\s+=\s+(?P<ret>-?\d+)')
 MARKER = '/__pack_usage_marker__/'
 
 

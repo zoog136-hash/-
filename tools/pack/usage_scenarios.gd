@@ -280,10 +280,14 @@ func phase_lands() -> void:
 	var level_before: int = int(world.level)
 	var entered: int = 0
 	var failed: Dictionary = {}
+	var detail: Dictionary = {}
 	for land: int in ids:
 		marker("land_begin_%d" % land)
 		var result: Dictionary = enter_land(land, waive)
 		marker("land_entered_%d" % land)
+		if arg("land-detail", "0") == "1":
+			var at: Vector2 = world.player.global_position if world.get("player") != null else Vector2.ZERO
+			detail[str(land)] = [bool(result.get("ok", false)), str(result.get("reason", "")).left(60), roundi(at.x), roundi(at.y)]
 		if result.get("ok", false): entered += 1
 		else: failed[str(land)] = str(result.get("reason", "")).left(160)
 		if (entered + failed.size()) % 50 == 0: say("lands_progress", {"done": entered + failed.size(), "of": ids.size(), "entered": entered})
@@ -298,6 +302,7 @@ func phase_lands() -> void:
 		var key: String = value.left(60)
 		reasons[key] = int(reasons.get(key, 0)) + 1
 	say("lands", {"ok": true, "lands": ids.size(), "entered": entered, "failed_count": failed.size(), "failed_reasons": reasons, "failed": failed})
+	if not detail.is_empty(): print("USAGE_SCENARIO_LAND_DETAIL ", JSON.stringify(detail))
 
 func phase_worldmap() -> void:
 	var opened: bool = false
