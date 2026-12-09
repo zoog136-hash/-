@@ -8,6 +8,7 @@ const STYLE := preload("res://scripts/boot/boot_style.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const CONSUMABLE_QUERIES := preload("res://scripts/resources/current523_consumable_queries.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
+const BOOT_GUARD := preload("res://scripts/boot/boot_guard.gd")
 const PREBAKE := preload("res://scripts/boot/source523_prebake.gd")
 const HANDOFF := preload("res://scripts/boot/source523_prebake_handoff.gd")
 const JOB := preload("res://scripts/boot/source523_prebake_job.gd")
@@ -136,6 +137,7 @@ func _ready() -> void:
 	# Phone 523.1447 (2026-12-09): no window was ever shown. Flushed marks for
 	# the first processed and drawn frames (each mark is one flushed line).
 	_mark_first_frames()
+	if not BOOT_GUARD.started.is_empty(): BOOT_LOG.mark("boot_guard", BOOT_GUARD.started)
 	FRAME_HITCH.start()
 	preload("res://scripts/boot/performance_report_session.gd").ensure(get_tree())
 	var hitch_line: String = FRAME_HITCH.previous_line()
@@ -426,6 +428,7 @@ func _boot() -> void:
 	_outgoing_loading_fx = null
 	_render("준비 완료")
 	BOOT_LOG.mark("loading_ready", {"scene": destination, "completed": snapshot().completed, "total": snapshot().total})
+	BOOT_GUARD.on_finished()
 	FRAME_HITCH.arm_trail()
 	_running = false
 	finished.emit(true)
