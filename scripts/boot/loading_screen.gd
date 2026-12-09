@@ -267,11 +267,20 @@ func _boot() -> void:
 		await get_tree().process_frame
 	HANDOFF.clear()
 	_attach_original_loading_fx()
-	var steps: Array[Dictionary] = plan_steps(PREBAKE.pending(), destination)
+	# Phone 523.1447 (2026-12-09) died after original_fx_loading with no
+	# later line: the checks up to loading_plan run in that frame. Each is a
+	# stage, so the next start names the unfinished one (previous_unfinished)
+	# and its memory fields bound the window.
+	var pending_started: int = BOOT_LOG.begin("loading_pending")
+	var pending: Array[Dictionary] = PREBAKE.pending()
+	BOOT_LOG.end("loading_pending", pending_started, {"steps": pending.size()})
+	var steps: Array[Dictionary] = plan_steps(pending, destination)
 	var counted: Array[Dictionary] = steps.duplicate()
 	# Original tables used on earlier runs whose stored form an update made
 	# outdated are converted here, not one by one during play.
+	var tables_started: int = BOOT_LOG.begin("loading_tables_check")
 	var tables: PackedStringArray = DEFINITIONS.tables_to_prepare()
+	BOOT_LOG.end("loading_tables_check", tables_started, {"tables": tables.size()})
 	if not tables.is_empty(): counted.append({"id": "definitions", "label": "원본 표"})
 	if _prepares_main(): counted.append({"id": "main_prepare", "label": "게임 장면"})
 	_progress.configure(counted)
