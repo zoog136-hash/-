@@ -73,8 +73,8 @@ func _view(craft: int) -> Dictionary:
 ## slot 1 accepts the primary +8 blessed row 10 or the alternative +7 normal row 20.
 func _synthetic() -> void:
 	var rules = RULES.new()
-	var old: Dictionary = {"name":"fixture_old","source":"inven","sourceId":"101","slot":"earring","weight":3}
-	var fresh: Dictionary = {"name":"fixture_new","source":"inven","sourceId":"102","slot":"earring","weight":3}
+	var old: Dictionary = {"name":"fixture_old", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:101", "source_item_class_id":101, "source_display_name":"fixture_old", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}
+	var fresh: Dictionary = {"name":"fixture_new", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:102", "source_item_class_id":102, "source_display_name":"fixture_new", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}
 	var primary: Dictionary = {"item":"fixture_old","quantity":1,"source_id":"101","level":8,"bless_code":2,"physical":true,"row_id":10,"slot_index":1}
 	var alternative: Dictionary = {"item":"fixture_old","quantity":1,"source_id":"101","level":7,"bless_code":1,"physical":true,"row_id":20,"slot_index":1}
 	rules.data = {"items":{"26":{"item_class":_class(26)},"101":{"catalog_record":old,"item_class":_class(101)},"102":{"catalog_record":fresh,"item_class":_class(102)}},
@@ -86,8 +86,8 @@ func _synthetic() -> void:
 		"patch523:18":{"id":"patch523:18","source_craft_id":18,"adena":5,"popup_text_id":0,"materials":[],"requires_material_selection":true,
 			"material_slots":[{"slot_index":1,"candidates":[primary,alternative]}],
 			"result":{"item":"fixture_new","quantity":1,"source_id":"102","level":7,"bless_code":1,"physical":true}}}
-	var held_alternative: Dictionary = {"7":{"name":"fixture_old","record":old,"sourceId":"101","level":7,"bless_state":"normal","element":"","element_level":0}}
-	var held_primary: Dictionary = {"8":{"name":"fixture_old","record":old,"sourceId":"101","level":8,"bless_state":"blessed","element":"","element_level":0}}
+	var held_alternative: Dictionary = {"7":{"name":"fixture_old","record":old,"sourceId":"m523:item:101","level":7,"bless_state":"normal","element":"","element_level":0}}
+	var held_primary: Dictionary = {"8":{"name":"fixture_old","record":old,"sourceId":"m523:item:101","level":8,"bless_state":"blessed","element":"","element_level":0}}
 	var inventory: Dictionary = {"fixture_old":1}
 	var items: Dictionary = {"fixture_old":old,"fixture_new":fresh}
 	var auto: Dictionary = {"auto_materials":true}

@@ -1132,7 +1132,6 @@ func catalog_identity_matches(item: Dictionary, source_id: String, stack_bless: 
 	if canonical.is_empty() or item.get("name")!=canonical.get("name") or item.get("source")!=canonical.get("source") or item.get("sourceId")!=canonical.get("sourceId"): return false
 	if owner=="supply": return load("res://scripts/cards/native_awakening_supply.gd").call("exact",item,int(source_id))
 	if owner=="owner": return int(item.get("source_item_class_id",0))==PERIOD.canonical(int(source_id)) and item.get("source_m_native_item",false)!=true
-	if canonical.get("source")=="inven": return str(item.sourceId)==source_id
 	if canonical.get("source")!="lineagem_patch523" or not canonical.get("source_m_native_item",false): return false
 	for key: String in ["source_snapshot","source_item_class_id","source_display_name","source_is_stackable","source_test_item","source_level_limit_min","source_level_limit_max","slot"]:
 		if NATIVE_FIELDS.field_view(item,key)!=NATIVE_FIELDS.field_view(canonical,key): return false
@@ -1412,7 +1411,7 @@ func ownership_key(material: Dictionary) -> String:
 
 func _stack_identity_matches(item: Dictionary, material: Dictionary) -> bool:
 	if str(data.get("items",{}).get(str(material.source_id),{}).get("twilight_owner_binding",""))=="wallet": return int(material.bless_code)==1 and int(material.level)==0 and ownership_key(material)==str(record(str(material.source_id)).get("wallet_inventory_key","-"))
-	if item.get("source","") in ["inven","lineagem_patch523"]: return catalog_identity_matches(item,str(material.source_id),1 if material.physical else int(material.bless_code))
+	if item.get("source","") == "lineagem_patch523": return catalog_identity_matches(item,str(material.source_id),1 if material.physical else int(material.bless_code))
 	if str(item.get("sourceId",""))!=str(material.source_id): return false
 	var canonical: Dictionary=record(str(material.source_id))
 	return item.get("source","")=="twilight_host_binding" and canonical.get("source","")=="twilight_host_binding" and item.get("name")==canonical.get("name") and item.get("host_kind")==canonical.get("host_kind") and item.get("host_amount")==canonical.get("host_amount")

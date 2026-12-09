@@ -114,7 +114,6 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
-const INVEN_OPTIONS = preload("res://scripts/inven_option_adapter.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
 const TRANSFORM_SKILL = preload("res://scripts/transform_skill_options.gd")
@@ -471,7 +470,6 @@ var auto_quickslot_order_cache: Array[int] = []
 var self_mode_enabled: bool = false
 var auto_buff_check_timer: float = 0.0
 var catalog_db: Dictionary = {}
-var inven_record_index: Dictionary = {}
 var catalog_item_by_source_id: Dictionary = {} # stable Inven ID -> full record
 var catalog_item_variant_count: Dictionary = {} # name -> count; never dedupe rows
 const CARD_CATEGORIES: Array[String] = ["변신", "마법인형", "성물"]
@@ -830,7 +828,6 @@ func _ready() -> void:
 	source_shop.configure(self)
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
-	_apply_pvp_only_catalog()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -1273,10 +1270,8 @@ func _load_data() -> void:
 	preload("res://scripts/cards/native_awakening_supply.gd").install_current_definitions(catalog_db)
 	mark = FRAME_HITCH.detail_next("boot.data_register_native", mark)
 	_index_catalog_item_sources()
-	_stash_inven_raw_options()
 	_normalize_option_policies()
 	mark = FRAME_HITCH.detail_next("boot.data_catalog_options", mark)
-	_enrich_inven_catalog()
 	_index_item_weights()
 	mark = FRAME_HITCH.detail_next("boot.data_inven_weights", mark)
 	catalog_db = BASE508.apply_catalog(catalog_db)
@@ -1337,54 +1332,6 @@ func _refresh_patch523_drop_catalog() -> void:
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	_refresh_inventory_hud()
 
-func _stash_inven_raw_options() -> void:
-	# Preserve authoritative raw source clauses for audit while displaying
-	# a local single-player normalized subset in the encyclopedia.
-	for category: String in ["아이템"]:
-		var entries: Variant = catalog_db.get(category, [])
-		if not (entries is Array):
-			continue
-		for value: Variant in entries as Array:
-			if not (value is Dictionary):
-				continue
-			var record: Dictionary = value as Dictionary
-			if str(record.get("source", "")) != "inven":
-				continue
-			if not record.has("originalSourceOptions"):
-				record["originalSourceOptions"] = (record.get("sourceOptions", []) as Array).duplicate(true)
-
-func _enrich_inven_catalog() -> void:
-	# Keep the entire Inven source catalog, including every original option;
-	# attach typed passives only to exact source rows.
-	inven_record_index.clear()
-	var parsed_options: Dictionary = {}
-	for category: String in ["아이템"]:
-		var category_index: Dictionary = {}
-		var value: Variant = catalog_db.get(category, [])
-		if value is Array:
-			var entries: Array = value as Array
-			for index: int in range(entries.size()):
-				if not (entries[index] is Dictionary):
-					continue
-				var raw: Dictionary = entries[index] as Dictionary
-				if str(raw.get("source", "")) != "inven":
-					continue
-				var annotated: Dictionary = INVEN_OPTIONS.annotate(raw, parsed_options)
-				entries[index] = annotated
-				if category == "아이템" and is_same(value, catalog_db.get(category)) and _pvp_only_catalog_index.has(index):
-					var change: Dictionary = _pvp_only_catalog_log[int(_pvp_only_catalog_index[index])]
-					if is_same(change.ref, raw):
-						change.ref = annotated
-						change.projected = annotated.duplicate(true)
-						change.pvp_only = INVEN_OPTIONS.annotate(change.pvp_only, parsed_options)
-				var original_name: String = str(annotated.get("name", ""))
-				var original_id: String = str(annotated.get("sourceId", ""))
-				if not category_index.has(original_name):
-					category_index[original_name] = annotated
-				if not original_id.is_empty():
-					category_index["id:" + original_id] = annotated
-		inven_record_index[category] = category_index
-
 func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 	# Old physical receipts must not fall back to a same-name active variant.
 	if category=="아이템" and RETIRED_ITEMS.record(saved):return saved
@@ -1408,25 +1355,9 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 			return _source_native_accessory_extra_record(updated, saved)
 	if str(saved.get("name", "")).is_empty():
 		return saved
-	# Exact source IDs are authoritative. Preserve explicitly typed, locally
-	# equipped records without sourceId; never replace a test/save item's
-	# attack/hit fields merely because an Inven entry has the same name.
-	if category == "아이템" and str(saved.get("sourceId", "")).is_empty() and (saved.has("atk") or saved.has("hit")):
-		return saved
-	var catalog_index: Dictionary = inven_record_index.get(category, {}) as Dictionary
-	var candidate: Variant = {}
-	var item_id: String = str(saved.get("sourceId", ""))
-	if not item_id.is_empty():
-		candidate = catalog_index.get("id:" + item_id, {})
-	if not (candidate is Dictionary) or (candidate as Dictionary).is_empty():
-		candidate = catalog_index.get(str(saved.get("name", "")), {})
-	if not (candidate is Dictionary) or (candidate as Dictionary).is_empty():
-		return _source_enhancement_extra_record(saved,saved) if category=="아이템" else saved
-	var original: Dictionary = (candidate as Dictionary).duplicate(true)
-	for state_key: String in ["instance_id", "enhance_level", "is_engraved", "bless_state"]:
-		if saved.has(state_key):
-			original[state_key] = saved[state_key]
-	return _source_enhancement_extra_record(original,saved) if category=="아이템" else original
+	# Only original 523 records (above) resolve to a catalog record; the Inven
+	# name/ID index is gone with catalog_v19 (original 523 only, 2026-12-09).
+	return _source_enhancement_extra_record(saved,saved) if category=="아이템" else saved
 
 # The native catalog replacement above is only the original +0 record.
 # Reattach the existing exact-rank extras for the owned accessory read.
@@ -1575,66 +1506,21 @@ const RETIRED_OPTION_FIELD := {
 	"indestructible": true, "weapon_damage_prevention": true,
 }
 
-## catalog_db["아이템"] entries whose single-player PvP -> PvE projection is
-## undone after the equipment rules are bound (see _apply_pvp_only_catalog).
-var _pvp_only_catalog_log: Array = []
-var _pvp_only_catalog_index: Dictionary = {}
-
 func _normalize_option_policies() -> void:
 	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
 	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
 	# Deprecated durability and curse labels must never reach UI/character data.
-	# catalog_db["아이템"] is the registered input the equipment rules bind and
-	# identify (patch523_rules.load_original_bound). Its startup model is pinned
-	# to the published archive, which was compiled with the earlier PvP -> PvE
-	# projection, so those entries keep that projection until the rules are
-	# bound; _apply_pvp_only_catalog() then restores the PvP-only values in place.
-	_pvp_only_catalog_log = []
-	_pvp_only_catalog_index = {}
 	for source: Dictionary in [game_db, catalog_db]:
-		for category: String in ["아이템"]:
-			var raw_entries: Variant = source.get(category, [])
-			if not (raw_entries is Array):
-				continue
-			var bound_input: bool = is_same(source, catalog_db) and category == "아이템"
-			var entries: Array = raw_entries as Array
-			for index: int in entries.size():
-				if not (entries[index] is Dictionary):
-					continue
-				var entry: Dictionary = entries[index] as Dictionary
-				if bound_input and _has_pvp_option(entry):
-					var pvp_only: Dictionary = entry.duplicate(true)
-					_normalize_option_entry(pvp_only, false)
-					_normalize_option_entry(entry, true)
-					_pvp_only_catalog_index[index] = _pvp_only_catalog_log.size()
-					_pvp_only_catalog_log.append({"ref":entry, "projected":entry.duplicate(true), "pvp_only":pvp_only})
-				else:
-					_normalize_option_entry(entry, false)
+		var raw_entries: Variant = source.get("아이템", [])
+		if not (raw_entries is Array):
+			continue
+		for entry: Variant in raw_entries as Array:
+			if entry is Dictionary:
+				_normalize_option_entry(entry as Dictionary)
 
-static func _has_pvp_option(entry: Dictionary) -> bool:
+func _normalize_option_entry(entry: Dictionary) -> void:
 	for key: Variant in entry.keys():
-		if str(key).begins_with("pvp_"):
-			return true
-	var description: String = str(entry.get("desc", ""))
-	if description.contains("PVP") or description.contains("PvP"):
-		return true
-	var options_value: Variant = entry.get("sourceOptions", null)
-	if options_value is Array:
-		for raw_option: Variant in options_value as Array:
-			if str(raw_option).contains("PVP") or str(raw_option).contains("PvP"):
-				return true
-	return false
-
-## `project_pvp`: the earlier single-player projection (pvp_* -> pve_*, PVP
-## text -> PVE), kept only for the bound equipment input until it is bound.
-func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
-	for key: Variant in entry.keys():
-		var label: String = str(key)
-		if project_pvp and label.begins_with("pvp_"):
-			var dest: String = "pve_" + label.substr(4)
-			entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
-			entry.erase(key)
-		elif RETIRED_OPTION_FIELD.has(label):
+		if RETIRED_OPTION_FIELD.has(str(key)):
 			entry.erase(key)
 	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
 		entry.erase("bless_state")
@@ -1644,10 +1530,8 @@ func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
 		var part: String = fragment.strip_edges()
 		if part.contains("손상") or part.contains("저주"):
 			continue
-		kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else part)
+		kept.append(part)
 	entry["desc"] = " · ".join(kept)
-	# Keep the encyclopedia detail lines aligned with the single-player
-	# policies, not just the summary description.
 	var options_value: Variant = entry.get("sourceOptions", null)
 	if options_value is Array:
 		var normalized_options: Array = []
@@ -1655,31 +1539,8 @@ func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
 			var option_text: String = str(raw_option).strip_edges()
 			if option_text.contains("손상") or option_text.contains("저주"):
 				continue
-			normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else option_text)
+			normalized_options.append(option_text)
 		entry["sourceOptions"] = normalized_options
-
-## After the equipment rules are bound: every logged catalog entry gets its
-## PvP-only values back, in place (indexes and holders keep the same record).
-## A field changed since normalization by another owner is left as it is.
-func _apply_pvp_only_catalog() -> void:
-	if _pvp_only_catalog_log.is_empty():
-		return
-	for change: Dictionary in _pvp_only_catalog_log:
-		var entry: Dictionary = change.ref
-		var projected: Dictionary = change.projected
-		var pvp_only: Dictionary = change.pvp_only
-		for key: Variant in projected:
-			if not pvp_only.has(key) and entry.has(key) and entry[key] == projected[key]:
-				entry.erase(key)
-		for key: Variant in pvp_only:
-			if not projected.has(key):
-				if not entry.has(key):
-					entry[key] = pvp_only[key]
-			elif entry.get(key) == projected[key] and pvp_only[key] != projected[key]:
-				entry[key] = pvp_only[key]
-	_pvp_only_catalog_log = []
-	_pvp_only_catalog_index = {}
-	_invalidate_equipment_static()
 
 ## Stat reads resolve the same worn 변신/인형/성물 record several times per
 ## publish (catalog damage, accuracy, critical and the record list). Within one

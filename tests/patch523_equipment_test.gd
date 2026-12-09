@@ -27,8 +27,8 @@ func fixture_view(craft: int) -> Dictionary:
 func _initialize() -> void:
 	var rules = RULES.new()
 	# Explicit synthetic transaction fixture, not a source-game rule or price.
-	var old: Dictionary = {"name":"fixture_old", "source":"inven", "sourceId":"101", "slot":"earring", "weight":3}
-	var fresh: Dictionary = {"name":"fixture_new", "source":"inven", "sourceId":"102", "slot":"earring", "weight":3}
+	var old: Dictionary = {"name":"fixture_old", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:101", "source_item_class_id":101, "source_display_name":"fixture_old", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}
+	var fresh: Dictionary = {"name":"fixture_new", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:102", "source_item_class_id":102, "source_display_name":"fixture_new", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}
 	var material: Dictionary = {"item":"fixture_old", "quantity":1, "source_id":"101", "level":8, "bless_code":2, "physical":true, "row_id":10, "slot_index":1}
 	# Synthetic cached source join rows (ItemCraftInput/OutputView/View/
 	# Restriction) so the recipe contract is exercised without the private pack.
@@ -37,7 +37,7 @@ func _initialize() -> void:
 			"outputs":{"17":[fixture_output(17)],"18":[fixture_output(18)]},"views":{"17":[fixture_view(17)],"18":[fixture_view(18)]},"restrictions":{"17":[],"18":[]}}}
 	rules.recipes = {"patch523:17":{"id":"patch523:17", "source_craft_id":17, "adena":5, "popup_text_id":0, "materials":[material],
 		"result":{"item":"fixture_new", "quantity":1, "source_id":"102", "level":7, "bless_code":1, "physical":true}}}
-	var physical: Dictionary = {"7":{"name":"fixture_old", "record":old, "sourceId":"101", "level":8, "bless_state":"blessed", "element":"", "element_level":0}}
+	var physical: Dictionary = {"7":{"name":"fixture_old", "record":old, "sourceId":"m523:item:101", "level":8, "bless_state":"blessed", "element":"", "element_level":0}}
 	var inventory: Dictionary = {"fixture_old":1}
 	var items: Dictionary = {"fixture_old":old, "fixture_new":fresh}
 	var before: String = JSON.stringify([inventory, physical])

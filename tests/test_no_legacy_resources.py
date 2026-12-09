@@ -139,6 +139,23 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if v.get("schema")=="twilight-quest-equipment-view-v1": pass\n')), 1)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the --quest-equipment-view route was retired\n"), [])
 
+    def test_runtime_never_reads_the_test_item_fixture(self):
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const F = preload("res://tests/support/original_item_fixture.gd")\n')), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if record.get("source_test_fixture", false): pass\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# tests/support/ holds test-only records\n"), [])
+
+    def test_removed_inven_runtime_fails(self):
+        for code in ("_enrich_inven_catalog()\n", "var inven_record_index: Dictionary = {}\n",
+                     "_apply_pvp_only_catalog()\n", "return accessory_fallback(record, rank)\n"):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# _enrich_inven_catalog was removed\n"), [])
+
+    def test_inven_source_reads_are_frozen(self):
+        line = 'if record.get("source") == "inven": pass\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
+        self.assertEqual(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line), [])
+        self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line * 2)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

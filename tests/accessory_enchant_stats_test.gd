@@ -25,13 +25,15 @@ func check(ok: bool, message: String) -> bool:
 func _run() -> void:
 	# Pure table checks (no world).
 	check(ENCHANT.stats("accessory", 5, {"name":"검증용 목걸이", "slot":"necklace"}).is_empty(), "non-catalog record still gets no fabricated bonus")
-	var snapper: Dictionary = ENCHANT.stats("accessory", 8, {"name":"스냅퍼의 지혜 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
-	check(snapper.get("mp_recovery") == 6 and snapper.get("sp") == 4 and snapper.get("stun_resistance") == 9 and snapper.get("defense") == 5, "Snapper wisdom +8 matches original ItemEnchantBonus increments: " + str(snapper))
-	var hero: Dictionary = ENCHANT.stats("accessory", 1, {"name":"스냅퍼의 용사 반지", "slot":"ring", "source":"inven", "sourceId":"1"})
-	check(hero == {"defense":1, "hp":5}, "Snapper hero +1 increments over +0: " + str(hero))
-	var ring5: Dictionary = ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"})
-	check(ring5 == {"hp":25, "melee_damage":1, "ranged_damage":1, "sp":1}, "generic ring +5: " + str(ring5))
+	# The Inven catalog accessory approximation (accessory_fallback: Snapper
+	# tables, generic ring/necklace/earring/belt rows) was removed with
+	# catalog_v19 (original 523 only, 2026-12-09): an Inven-shaped record gets
+	# no fabricated bonus at any rank.
+	check(ENCHANT.stats("accessory", 8, {"name":"스냅퍼의 지혜 반지", "slot":"ring", "source":"inven", "sourceId":"1"}).is_empty(), "no Inven Snapper approximation")
+	check(ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"}).is_empty(), "no generic Inven ring approximation")
 	check(ENCHANT.stats("accessory", 0, {"name":"x", "slot":"belt", "source":"inven", "sourceId":"1"}).is_empty(), "+0 adds nothing")
+	check(ENCHANT.stats("armor", 5, {"name":"마법 망토", "slot":"cloak"}) == {"defense":5}, "no armor name-label MR approximation")
+	check(ENCHANT.stats("accessory", 3, {"name":"룸티스의 붉은빛 귀걸이", "slot":"earring"}) == {"hp":40, "reduction":1}, "published Roomtis table stays")
 	var native: Dictionary = {"name":"x", "slot":"ring", "source":"lineagem_patch523", "source_m_native_item":true}
 	check(not ENCHANT.stats("accessory", 5, native).has("sp"), "source-native records never get the catalog fallback")
 

@@ -92,6 +92,34 @@ RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipmen
 # without the original pack. The runtime never reads them or their mark: a
 # missing original item stays missing, never a fixture fallback.
 TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
+# The Inven catalog (catalog_v19) and its runtime were removed 2026-12-09:
+# its enrichment, name/ID index, PvP -> PvE projection and the TWILIGHT
+# accessory/armor enchant approximations never come back in scripts/.
+RETIRED_INVEN_CODE = re.compile(
+    r"\b(?:_enrich_inven_catalog|_stash_inven_raw_options|inven_record_index|"
+    r"_pvp_only_catalog\w*|_apply_pvp_only_catalog|_has_pvp_option|"
+    r"accessory_fallback|NAMED_ACCESSORY_TABLES|ACCESSORY_TYPE_FAMILIES)\b")
+# Lines still reading a `source == "inven"` record (old saves, shop and craft
+# identities), per file, frozen 2026-12-09: a file may lose them, never gain
+# one, and no other runtime file may start reading Inven records.
+INVEN_SOURCE_LINES = {
+    "scripts/crafting/patch523_enhance_source_book.gd": 1,
+    "scripts/crafting/patch523_enhancement.gd": 1,
+    "scripts/crafting/patch523_item_use.gd": 1,
+    "scripts/crafting/patch523_rules.gd": 3,
+    "scripts/crafting/patch523_rules_projection.gd": 2,
+    "scripts/expedition/reward_bridge.gd": 1,
+    "scripts/inven_option_adapter.gd": 1,
+    "scripts/loot/current523_catalog_stack.gd": 2,
+    "scripts/loot/legacy_item_migration523.gd": 3,
+    "scripts/loot/patch523_monster_drops.gd": 2,
+    "scripts/mastery/mastery_runtime.gd": 1,
+    "scripts/protection/protection523_runtime.gd": 1,
+    "scripts/shop/source523_cash_packages.gd": 4,
+    "scripts/shop/source523_shop_runtime.gd": 3,
+    "scripts/ui/quickslot_item_search.gd": 1,
+    "scripts/world.gd": 6,
+}
 OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
                      "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
 OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
@@ -140,10 +168,16 @@ def code_violations(name, text):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
             bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_INVEN_CODE.search(line):
+            bad.append("%s:%d removed Inven catalog runtime %s" % (name, number, RETIRED_INVEN_CODE.search(line).group(0)))
         if not line.strip().startswith(("#", "##")) and TEST_FIXTURE_CODE.search(line):
             bad.append("%s:%d runtime reads the test-only item fixture (%s)" % (name, number, TEST_FIXTURE_CODE.search(line).group(0)))
         if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):
             bad.append("%s:%d retired private quest equipment view %s (use the compiled rules model)" % (name, number, RETIRED_QUEST_VIEW.search(line).group(0)))
+    if name.startswith("scripts/"):
+        inven_lines = sum(1 for line in text.splitlines() if '"inven"' in line)
+        if inven_lines > INVEN_SOURCE_LINES.get(name, 0):
+            bad.append("%s reads Inven (source \"inven\") records on %d lines, frozen at %d (catalog_v19 is deleted)" % (name, inven_lines, INVEN_SOURCE_LINES.get(name, 0)))
     return bad + old_catalog_violations(name, text) + bypass_violations(name, text)
 
 

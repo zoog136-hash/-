@@ -44,7 +44,7 @@ func main_world() -> void:
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "actual Main class confirmation")
 	world.player.set_physics_process(false)
-	check((world.get("_pvp_only_catalog_log") as Array).is_empty(), "the bound-input PvP projection is undone after boot")
+	check(world.get("_pvp_only_catalog_log") == null and not world.has_method("_apply_pvp_only_catalog"), "the Inven PvP -> PvE projection is removed")
 	# The Inven catalog (catalog_v19) whose PVP option text this test read is
 	# deleted (original 523 only, 2026-12-09): no Inven record is registered.
 	for entry: Variant in world.catalog_db.get("아이템", []):

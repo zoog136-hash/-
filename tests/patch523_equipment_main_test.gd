@@ -3,6 +3,9 @@ const QA = preload("res://tests/qa_class_selection.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var capture_dir: String = ""
+## The original seal, ItemClass 30671 (ItemCraftID 77552 outputs it at +3,
+## BlessCode 2): its registered 523 record name ("수호의 인장 · 원본#30671").
+var seal_name: String = ""
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -41,12 +44,13 @@ func run() -> void:
 	world.field_population.set_process(false)
 	var recipe_id: String = "patch523:77552"
 	var actual_source: bool = not OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty()
-	# The synthetic seal transaction below was bound to the Inven catalog seal
-	# (catalog_v19 #30671 수호의 인장): the craft rules accept a result only
-	# through an Inven record whose sourceId is the ItemClass ID or an original
-	# 523 record (patch523_rules.catalog_identity_matches). The Inven catalog is
-	# deleted (original 523 only, 2026-12-09), so the Main transaction runs
-	# only with the installed private equipment rules and their original seal.
+	# The synthetic seal transaction that ran here was bound to the Inven
+	# catalog seal (catalog_v19 sourceId "30671"); the craft rules accept a
+	# result only through an original 523 record now
+	# (patch523_rules.catalog_identity_matches). The Inven catalog is deleted
+	# (original 523 only, 2026-12-09), so the Main transaction runs only with
+	# the installed private equipment rules and the original seal
+	# m523:item:30671.
 	if not actual_source:
 		print("VALIDATION_SCOPE no installed private equipment rules (TWILIGHT_PATCH523_EQUIPMENT_RULES): the Main seal craft/enhance transaction needs the original seal record")
 		var skipped: Dictionary = {"checks":checks,"failures":failures,"actual_source":actual_source,"captures":capture_dir,"skipped":true,
@@ -56,17 +60,18 @@ func run() -> void:
 		await process_frame
 		quit(0 if failures.is_empty() else 1)
 		return
-	var record: Dictionary = world._catalog_item_from_source_id("30671").duplicate(true)
-	check(not record.is_empty(), "exact seal catalog ID exists")
+	var record: Dictionary = world._catalog_item_from_source_id("m523:item:30671").duplicate(true)
+	check(not record.is_empty() and int(record.get("source_item_class_id", 0)) == 30671, "exact original seal catalog ID exists")
+	seal_name = str(record.get("name", ""))
 	check(world.patch523_equipment.recipes.size()==347, "private current523 rules installed during Main startup")
-	world.inventory["수호의 인장"] = 3
+	world.inventory[seal_name] = 3
 	world.gold = 7654321
 	for id: Variant in world.item_instances.keys():
-		if world.item_instances[id].get("name", "") == "수호의 인장":
+		if world.item_instances[id].get("name", "") == seal_name:
 			world.item_instances.erase(id)
 	for id: String in ["7001", "7002", "7003"]:
-		world.item_instances[id] = {"name":"수호의 인장","level":7 if id=="7003" else 3,"element":"","element_level":0,
-			"record":record.duplicate(true),"sourceId":"30671","bless_state":"normal"}
+		world.item_instances[id] = {"name":seal_name,"level":7 if id=="7003" else 3,"element":"","element_level":0,
+			"record":record.duplicate(true),"sourceId":str(record.get("sourceId","")),"bless_state":"normal"}
 	world.next_item_instance_id = 7004
 	world._update_hud()
 	check(bool(world._craft_quote(recipe_id,1).get("ok",false)), "actual Main source quote accepts exact two materials")
@@ -115,14 +120,14 @@ func run() -> void:
 			if confirm!=null:
 				confirm.pressed.emit()
 				await process_frame
-	check(int(world.inventory.get("수호의 인장",0))==2,"UI transaction consumes two and creates one seal")
+	check(int(world.inventory.get(seal_name,0))==2,"UI transaction consumes two and creates one seal")
 	check(world.item_instances.has("7003") and not world.item_instances.has("7001") and not world.item_instances.has("7002"),"source transaction preserves unrelated +7 instance")
 	check(world.item_instances.has("7004") and int(world.item_instances["7004"].level)==3 and world.item_instances["7004"].bless_state=="blessed","UI result receives declared level, blessing and distinct ID")
 	check(world.gold==7654321 and world.next_item_instance_id==7005,"original no-Adena conversion preserves wallet")
 	world._load_game(true)
 	check(world.item_instances.has("7004") and world.item_instances["7004"].bless_state=="blessed","saved source result reloads through Main")
 	if actual_source and world.item_instances.has("7004"):
-		world._equip_reference_in_slot("수호의 인장@@@7004", "seal1")
+		world._equip_reference_in_slot(seal_name + "@@@7004", "seal1")
 		check(world.equipped_items.get("seal1", {}).get("instance_id", "")=="7004", "source result equips through actual physical-ID path")
 		check(world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==4 and world._enhancement_stat_for_slots(["seal1"], "melee_damage")==1, "crafted Blessed +3 seal affects actual Main stat consumers")
 		check(world._save_game(true)==OK, "source enhancement increments persist after equip")
@@ -193,11 +198,11 @@ func continuation(world: TwilightWorld) -> void:
 	check(world._save_game(true)==OK,"source equipment pre-enhancement save")
 	var save_sha: String = FileAccess.get_sha256(world.save_path())
 	world.source_save_blocked = true
-	world.hud.enhancement_requested.emit(scroll,"수호의 인장@@@7004")
+	world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
 	check(JSON.stringify([world.inventory,world.item_instances,world.equipped_items])==before and world.rng.state==rng_state,"failed enhancement save restores scroll, physical state, equipment and RNG")
 	check(FileAccess.get_sha256(world.save_path())==save_sha,"failed enhancement save preserves durable bytes")
 	world.source_save_blocked = false
-	world.hud.enhancement_requested.emit(scroll,"수호의 인장@@@7004")
+	world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
 	check(int(world.item_instances["7004"].level)==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
 	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==5,"enhancing crafted seal selects exact next supported source row")
 	check(world._experience_multiplier()>=1.06 and world._blessing_consumption_reduction_percent()>=3.0,"source XP and Einasad saving reach existing host consumers")
@@ -284,7 +289,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 	world.inventory["수호의 인장 상자"] = 2
 	world.next_item_instance_id=9001
 	var initial_scrolls: int = int(world.inventory.get("빛나는 장비 강화 주문서",0))
-	var initial_seals: int = int(world.inventory.get("수호의 인장",0))
+	var initial_seals: int = int(world.inventory.get(seal_name,0))
 	world.source_save_blocked=true
 	world._patch523_open_box("30701")
 	check(int(world.inventory["수호의 인장 상자"])==2 and not world.item_instances.has("9001"),"failed source box save consumes nothing and grants nothing")
@@ -295,7 +300,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 	check(confirm!=null,"inventory source box has actual confirmation UI")
 	if confirm!=null: confirm.pressed.emit()
 	await process_frame
-	check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get("수호의 인장",0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
+	check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
 	check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
 	var quote: Dictionary = world.patch523_seal_quote("9001","320802")
 	check(bool(quote.get("ok",false)) and quote.success==62 and int(quote.count)==1 and int(quote.cost)==1000 and quote.economy_label.contains("자체 설정"),"ordinary source quote uses official rate and labels unresolved economic fallback")
