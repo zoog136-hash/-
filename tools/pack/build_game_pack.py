@@ -179,6 +179,8 @@ class Member:
 # Startup seeds are uncompressed var_to_bytes records; deflate keeps the
 # published 523.1187 shards at 104 MB instead of 963 MB stored.
 DEFLATED_GROUPS = {"startup"}
+# Groups whose identical files are sent once and copied at install.
+DEDUPED_GROUPS = {"original", "addon"}
 
 
 def deflated(member: "Member") -> bool:
@@ -549,7 +551,23 @@ def build(args) -> dict:
             game["feedback"] = {"folder": pins["feedback_dir"] + "/" + pins["feedback_archive_sha256"]}
         if startup_indexes:
             game["startup"] = [row["index_sha256"] for row in startup_indexes]
-        parts = plan_parts(members, args.part_bytes, args.part_entries)
+        # Identical bytes travel once: a later original/add-on member with the
+        # same SHA-256 and size as an earlier one is not stored again; the part
+        # that carries the first one lists it as a copy and the installer
+        # writes a real file there (read speed before storage). Cooked,
+        # feedback and startup members keep their own entries (digest pins).
+        first, copies = {}, {}
+        for m in members:
+            if m.group not in DEDUPED_GROUPS:
+                continue
+            key = (m.sha256, m.size)
+            if key in first:
+                copies.setdefault(first[key].name, []).append(m.name)
+            else:
+                first[key] = m
+        copied = {name for names in copies.values() for name in names}
+        stored = [m for m in members if m.name not in copied]
+        parts = plan_parts(stored, args.part_bytes, args.part_entries)
         descriptor = {k: v for k, v in descriptor.items() if k not in ("pack_id", "members", "bytes", "parts", "member_listing_sha256")}
         descriptor["game_pack"] = game
         descriptor["members"] = len(members)
@@ -565,6 +583,9 @@ def build(args) -> dict:
             name = FILE_NAME.format(id8=descriptor["pack_id"][:8], part=number, parts=len(parts))
             index = {"schema": PART_SCHEMA, "pack_id": descriptor["pack_id"], "part": number, "parts": len(parts),
                      "game": True, "members": [[m.name, m.size, m.sha256] for m in chunk]}
+            part_copies = [[target, m.name] for m in chunk for target in copies.get(m.name, [])]
+            if part_copies:
+                index["copies"] = part_copies
             write_part(out / name, index, chunk, opened, descriptor_bytes if number == 1 else None)
             size = (out / name).stat().st_size
             require(size < 2**31, f"{name} reached 2 GiB")
@@ -573,6 +594,7 @@ def build(args) -> dict:
         for archive in opened.values():
             archive.close()
     report = {"pack_id": descriptor["pack_id"], "members": descriptor["members"], "bytes": descriptor["bytes"],
+              "copies": {"files": len(copied), "bytes": sum(m.size for m in members if m.name in copied)},
               "parts": written, "groups": groups, "startup_indexes": startup_indexes, "used_set": used,
               "sections": {k: v.get("manifest_sha256") for k, v in descriptor.items() if isinstance(v, dict) and k in SECTIONS},
               "pins": {"cooked_members_digest": groups.get("cooked", {}).get("digest", ""),

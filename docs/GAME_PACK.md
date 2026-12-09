@@ -36,6 +36,12 @@ seeds are deflated, the rest stored. The same inputs give byte-identical parts.
 
 Group digest: SHA-256 over the group's sorted rows `path\0bytes\0sha256\n`.
 
+Identical files travel once: an original or add-on member with the same
+SHA-256 and size as an earlier one is not stored again. The part carrying the
+first one lists `copies: [[target, source], ...]` and the installer writes a
+real file at each target (no links: read speed comes first). Real 63fb1355
+inputs: 17,049 copies, 1.16 GB, 8 parts -> 7 parts (12.92 GB in total).
+
 ## Install (`scripts/boot/source523_pack.gd`)
 
 1. Each picked part is copied, mounted and extracted into `user://source523`;

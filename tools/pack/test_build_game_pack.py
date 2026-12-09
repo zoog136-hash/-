@@ -44,6 +44,7 @@ class Fixture:
             "bank/unused.sp2": b"U" * 700,
             "images/manifest.json": b'{"images":1}',
             "images/x.png": b"P" * 200,
+            "images/same_as_x.png": b"P" * 200,
             "maps/source523.json": b'{"kind":"current523_s32_source_pack","cumulative_version":523}',
             "maps/m.s32": b"M" * 400,
             "tiles/tilepack523.json": b"{}",
@@ -137,7 +138,7 @@ class Fixture:
 
 def extract(out: Path) -> dict:
     """Mirror of the installer: every part's members under source523/."""
-    files = {}
+    files, copies = {}, []
     for part in sorted(out.glob("twilight523-game-*.zip")):
         with zipfile.ZipFile(part) as archive:
             index = json.loads(archive.read("source523/source523_part.json"))
@@ -145,6 +146,9 @@ def extract(out: Path) -> dict:
                 data = archive.read("source523/" + name)
                 assert len(data) == size and sha(data) == digest, name
                 files[name] = data
+            copies.extend(index.get("copies", []))
+    for target, source in copies:
+        files[target] = files[source]
     return files
 
 
@@ -184,6 +188,16 @@ class BuildGamePackTest(PackCase):
         self.assertEqual(descriptor["game_pack"]["startup"], [self.fx.startup_index_sha])
         self.assertEqual(set(descriptor["game_pack"]["groups"]), {"original", "addon", "startup", "feedback", "cooked"})
 
+    def test_identical_files_travel_once(self):
+        report = self.build()
+        names = []
+        for part in sorted((self.tmp / "out").glob("twilight523-game-*.zip")):
+            with zipfile.ZipFile(part) as archive:
+                names += archive.namelist()
+        self.assertEqual(sum(n.endswith("/x.png") or n.endswith("/same_as_x.png") for n in names), 1)
+        self.assertEqual(report["copies"], {"files": 1, "bytes": 200})
+        self.assertEqual(extract(self.tmp / "out")["images/same_as_x.png"], b"P" * 200)
+
     def test_deterministic(self):
         first = self.build("a")
         second = self.build("b")
@@ -218,7 +232,7 @@ class BuildGamePackTest(PackCase):
 
     def test_used_set_drops_only_unused_originals(self):
         used = self.tmp / "used.json"
-        used.write_text(json.dumps({"members": ["bank/a.sp2", "images/x.png", "maps/m.s32", "tiles/t.bin"]}))
+        used.write_text(json.dumps({"members": ["bank/a.sp2", "images/x.png", "images/same_as_x.png", "maps/m.s32", "tiles/t.bin"]}))
         report = self.build(used_set=used)
         files = extract(self.tmp / "out")
         self.assertNotIn("bank/unused.sp2", files)
@@ -229,7 +243,7 @@ class BuildGamePackTest(PackCase):
     def test_used_set_rows_from_the_missing_gate(self):
         used = self.tmp / "used.json"
         rows = [{"member_path": n, "size": len(self.fx.files[n]), "sha256": sha(self.fx.files[n]), "sections": [], "reasons": []}
-                for n in ("bank/a.sp2", "images/x.png", "maps/m.s32", "tiles/t.bin")]
+                for n in ("bank/a.sp2", "images/x.png", "images/same_as_x.png", "maps/m.s32", "tiles/t.bin")]
         used.write_text(json.dumps({"schema": "test", "members": rows}))
         report = self.build(used_set=used)
         self.assertEqual(report["used_set"]["omitted"], 1)
@@ -253,7 +267,7 @@ class BuildGamePackTest(PackCase):
 class MakeAddonPackTest(PackCase):
     def base(self):
         used = self.tmp / "used.json"
-        used.write_text(json.dumps({"members": ["bank/a.sp2", "images/x.png", "maps/m.s32", "tiles/t.bin"]}))
+        used.write_text(json.dumps({"members": ["bank/a.sp2", "images/x.png", "images/same_as_x.png", "maps/m.s32", "tiles/t.bin"]}))
         report = self.build("base", used_set=used)
         return report, sorted((self.tmp / "base").glob("twilight523-game-*.zip"))
 

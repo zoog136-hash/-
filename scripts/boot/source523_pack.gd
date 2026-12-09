@@ -828,6 +828,11 @@ func _process(_delta: float) -> void:
 		_cursor += 1
 	_status.text = "%d / %d 조각 설치 중: %d / %d 파일" % [int(_index.part), int(_index.parts), _cursor, members.size()]
 	if _cursor < members.size(): return
+	if _index.get("game") == true and _index.get("copies") != null:
+		var copy_problem: String = write_copies(root, _index.get("copies"))
+		if not copy_problem.is_empty():
+			_fail_part("조각의 사본 파일을 만들지 못했습니다: " + copy_problem)
+			return
 	if _cooked:
 		_finish_cooked()
 		return
@@ -1130,3 +1135,19 @@ static func _remove_rows(base: String) -> void:
 	var folder: String = base.path_join(INSTALL_ROWS)
 	for name: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(name))
 	DirAccess.remove_absolute(folder)
+
+## Identical files travel once in a game pack: each [target, source] row of a
+## part names a file of this part (already written and SHA-256 checked) that
+## is copied to another path. A real copy, not a link (read speed first).
+## "" when every copy is in place, else the failing target.
+static func write_copies(base: String, rows: Variant) -> String:
+	if not rows is Array: return "copies"
+	for row: Variant in rows:
+		if not row is Array or row.size() != 2 or not _safe_relative(row[0]) or not _safe_relative(row[1]): return "copies"
+		var source: String = base.path_join(row[1])
+		var target: String = base.path_join(row[0])
+		var length: int = FileAccess.get_size(source) if FileAccess.file_exists(source) else -1
+		if length < 0: return str(row[0])
+		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
+		if DirAccess.copy_absolute(source, target) != OK or FileAccess.get_size(target) != length: return str(row[0])
+	return ""

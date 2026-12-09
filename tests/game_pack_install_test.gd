@@ -37,13 +37,15 @@ func write_file(path: String, bytes: PackedByteArray) -> void:
 	file.close()
 
 ## files: name -> bytes, in builder order (group, then path).
-func write_part(path: String, pack_id: String, part: int, parts: int, files: Dictionary, descriptor: PackedByteArray = PackedByteArray(), tamper: String = "") -> void:
+func write_part(path: String, pack_id: String, part: int, parts: int, files: Dictionary, descriptor: PackedByteArray = PackedByteArray(), tamper: String = "", copies: Array = []) -> void:
 	var rows: Array = []
 	for name: String in files: rows.append([name, files[name].size(), sha(files[name])])
 	var packer := ZIPPacker.new()
 	packer.open(path)
 	packer.start_file("source523/source523_part.json")
-	packer.write_file(JSON.stringify({"schema":PACK.PART_SCHEMA,"pack_id":pack_id,"part":part,"parts":parts,"game":true,"members":rows}).to_utf8_buffer())
+	var index: Dictionary = {"schema":PACK.PART_SCHEMA,"pack_id":pack_id,"part":part,"parts":parts,"game":true,"members":rows}
+	if not copies.is_empty(): index["copies"] = copies
+	packer.write_file(JSON.stringify(index).to_utf8_buffer())
 	packer.close_file()
 	if not descriptor.is_empty():
 		packer.start_file("source523/source523_pack.json")
@@ -119,7 +121,8 @@ func run() -> void:
 	var part1: Dictionary = originals.duplicate()
 	part1.merge(cooked_b)
 	var descriptor_bytes: PackedByteArray = JSON.stringify(descriptor).to_utf8_buffer()
-	write_part(BASE.path_join("in/g1.zip"), pack_id, 1, 2, part1, descriptor_bytes)
+	# Identical bytes travel once; the installer writes the listed copy.
+	write_part(BASE.path_join("in/g1.zip"), pack_id, 1, 2, part1, descriptor_bytes, "", [["maps/copy_of_manifest.json", "maps/source523.json"]])
 	write_part(BASE.path_join("in/g2.zip"), pack_id, 2, 2, cooked_a)
 	write_part(BASE.path_join("in/g2bad.zip"), pack_id, 2, 2, cooked_a, PackedByteArray(), "cooked/v2/actors/a.twca")
 
@@ -135,6 +138,8 @@ func run() -> void:
 	check(state.get("complete") == true and state.get("cooked_id") == PINS.cooked_id and state.get("format") == FORMAT.FORMAT and Array(state.get("done", [])).map(func(v: Variant) -> int: return int(v)) == [1, 2], "the cooked pack is recorded as installed without its separate ZIPs")
 	check(not DirAccess.dir_exists_absolute(target.path_join(PACK.INSTALL_ROWS)), "install rows are removed after the check")
 	check(FileAccess.get_file_as_bytes(target.path_join("cooked/v2/actors/b.twca")) == PackedByteArray([4,5,6,7]), "cooked members are extracted unchanged")
+	check(FileAccess.get_file_as_bytes(target.path_join("maps/copy_of_manifest.json")) == originals["maps/source523.json"], "a listed copy is written as a real file")
+	check(PACK.write_copies(target, [["../escape", "maps/source523.json"]]) == "copies", "a copy path outside the pack is refused")
 	var leftovers: Array = Array(DirAccess.get_files_at(target)).filter(func(n: String) -> bool: return n.begins_with("incoming-") or n.ends_with(".pending.json"))
 	check(leftovers.is_empty(), "no copied ZIP or pending descriptor remains")
 	node.queue_free()
