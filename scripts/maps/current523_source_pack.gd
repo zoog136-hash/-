@@ -5,6 +5,7 @@ extends RefCounted
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
 const S32_FORMAT = preload("res://scripts/maps/current523_aden_pack.gd")
 const VERIFIED = preload("res://scripts/io/verified_source_bytes.gd")
+const STAMP = preload("res://scripts/io/file_stamp.gd")
 const LAND_SHA256 = "8778d18d8c23a0ccb0a555f495e056987796232c616dec805dfb4c4d633b0ef9"
 const MANIFEST_NAME = "source523.json"
 const MAX_METADATA_BYTES = 24 * 1024 * 1024
@@ -16,6 +17,8 @@ var problem: String = ""
 var source_asset: String = ""
 var _root: String = ""
 var _manifest_sha256: String = ""
+## Stamp of the manifest when its SHA-256 last matched (scripts/io/file_stamp.gd).
+var _manifest_stamp: Array = []
 var _members: Dictionary = {}
 var _supported: Dictionary = {}
 var _asset: Dictionary = {}
@@ -99,6 +102,7 @@ func _clear() -> void:
 	source_asset = ""
 	_root = ""
 	_manifest_sha256 = ""
+	_manifest_stamp = []
 	_members.clear()
 	_supported.clear()
 	_asset.clear()
@@ -113,6 +117,8 @@ func load_catalog(directory: String, expected_manifest_sha256: String) -> bool:
 	if not S32_FORMAT._sha(expected_manifest_sha256): return _fail("Explicit manifest SHA256 is required")
 	var manifest_path: String = directory.path_join(MANIFEST_NAME)
 	if not _no_links(manifest_path): return _fail("Symlink in generic source pack")
+	# Taken before the read: a change during it leaves a different stamp.
+	var verified_stamp: Array = STAMP.of(manifest_path)
 	var file := FileAccess.open(manifest_path,FileAccess.READ)
 	if file == null or file.get_length() <= 0 or file.get_length() > MAX_METADATA_BYTES: return _fail("Missing or oversized generic source manifest")
 	var bytes: PackedByteArray = file.get_buffer(file.get_length())
@@ -128,6 +134,7 @@ func load_catalog(directory: String, expected_manifest_sha256: String) -> bool:
 			_records = baked
 			_root = directory
 			_manifest_sha256 = expected_manifest_sha256
+			_manifest_stamp = verified_stamp
 			catalog_loaded = true
 			return true
 	var value: Variant = JSON.parse_string(bytes.get_string_from_utf8())
@@ -222,6 +229,7 @@ func load_catalog(directory: String, expected_manifest_sha256: String) -> bool:
 	_catalog_members = members
 	_root = directory
 	_manifest_sha256 = expected_manifest_sha256
+	_manifest_stamp = verified_stamp
 	catalog_loaded = true
 	if not bake_key.is_empty():
 		var writer: RefCounted = BAKE.record_writer(bake_name, bake_key)
@@ -345,7 +353,7 @@ func fork_catalog() -> RefCounted:
 	# Share only immutable validated row values. Independent top-level registries
 	# ensure selecting/resetting one field never clears another field's catalog.
 	var result: RefCounted=get_script().new()
-	result._root=_root; result._manifest_sha256=_manifest_sha256
+	result._root=_root; result._manifest_sha256=_manifest_sha256; result._manifest_stamp=_manifest_stamp.duplicate()
 	result._catalog_members=_catalog_members.duplicate()
 	result._records=_records
 	result._assets=_assets.duplicate(); result._lands=_lands.duplicate()
@@ -359,12 +367,18 @@ func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	if not catalog_loaded or directory!=_root or expected_sha256!=_manifest_sha256: return false
 	var path: String=directory.path_join(MANIFEST_NAME)
 	if not _no_links(path): return false
+	# Every Land entry asks this: an unchanged manifest (same size and time as
+	# when its bytes last matched) is not read and hashed again (13.6 MB).
+	var stamp: Array = STAMP.of(path)
+	if not _manifest_stamp.is_empty() and stamp == _manifest_stamp: return true
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file == null: return false
 	var length: int = file.get_length()
 	if length < 1 or length > MAX_METADATA_BYTES: return false
 	# Recheck bytes without reparsing the immutable catalog for every new field.
-	return VERIFIED.matches_sha256(file, length, expected_sha256)
+	if not VERIFIED.matches_sha256(file, length, expected_sha256): return false
+	_manifest_stamp = stamp
+	return true
 
 func format_root() -> String:
 	return str(_asset.get("source_root","")) if loaded else ""

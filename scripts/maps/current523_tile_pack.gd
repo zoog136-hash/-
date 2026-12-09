@@ -2,6 +2,7 @@ extends RefCounted
 ## Generic caller-pinned current M523 TI2 subset, independent of Land/AssetPath.
 ## This is stored-pixel coverage only; native M alpha/compositing remain UNKNOWN.
 const MANIFEST_NAME = "tilepack523.json"
+const STAMP = preload("res://scripts/io/file_stamp.gd")
 const MAX_CACHED_ATLASES = 32
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024
 const MAX_PNG_BYTES = 2 * 1024 * 1024
@@ -36,6 +37,8 @@ var loaded: bool = false
 var atlas_loads: int = 0
 var _root: String = ""
 var _manifest_sha256: String = ""
+## Stamp of the manifest when its SHA-256 last matched (scripts/io/file_stamp.gd).
+var _manifest_stamp: Array = []
 var _atlas_storage: String = "png"
 var _tiles: Dictionary = {}
 ## After the first verified load the tile rows live in a device-local record
@@ -101,6 +104,7 @@ func load_pack(directory: String, expected_manifest_sha256: String) -> bool:
 	loaded = false
 	_root = ""
 	_manifest_sha256 = ""
+	_manifest_stamp = []
 	_atlas_storage = "png"
 	_tiles.clear()
 	_blocks.clear()
@@ -118,6 +122,8 @@ func load_pack(directory: String, expected_manifest_sha256: String) -> bool:
 	problem = ""
 	atlas_loads = 0
 	if not _sha(expected_manifest_sha256): return _fail("A caller-pinned generic TI2 manifest SHA256 is required")
+	# Taken before the read: a change during it leaves a different stamp.
+	var verified_stamp: Array = STAMP.of(directory.path_join(MANIFEST_NAME))
 	var file := FileAccess.open(directory.path_join(MANIFEST_NAME), FileAccess.READ)
 	if file == null or file.get_length() < 2 or file.get_length() > MAX_METADATA_BYTES:
 		return _fail("Missing or oversized generic TI2 manifest")
@@ -137,6 +143,7 @@ func load_pack(directory: String, expected_manifest_sha256: String) -> bool:
 			_source_digests = meta.source_digests
 			_records = baked
 			_manifest_sha256 = expected_manifest_sha256
+			_manifest_stamp = verified_stamp
 			loaded = true
 			return true
 	var parsed: Variant = JSON.parse_string(encoded.get_string_from_utf8())
@@ -190,6 +197,7 @@ func load_pack(directory: String, expected_manifest_sha256: String) -> bool:
 		_source_sizes.append(int(row.source_bytes))
 		_source_digests.append_array(str(row.source_sha256).hex_decode())
 	_manifest_sha256 = expected_manifest_sha256
+	_manifest_stamp = verified_stamp
 	loaded = true
 	if not bake_key.is_empty():
 		var writer: RefCounted = BAKE.record_writer(bake_name, bake_key)
@@ -236,11 +244,17 @@ func verified_identity() -> Dictionary:
 
 func matches_manifest(directory: String, expected_sha256: String) -> bool:
 	if not loaded or directory!=_root or expected_sha256!=_manifest_sha256: return false
+	# Every Land entry asks this: an unchanged manifest (same size and time as
+	# when its bytes last matched) is not read and hashed again (18.9 MB).
+	var stamp: Array = STAMP.of(directory.path_join(MANIFEST_NAME))
+	if not _manifest_stamp.is_empty() and stamp == _manifest_stamp: return true
 	var file:=FileAccess.open(directory.path_join(MANIFEST_NAME),FileAccess.READ)
 	if file == null: return false
 	var length: int = file.get_length()
 	if length < 2 or length > MAX_METADATA_BYTES: return false
-	return VERIFIED.matches_sha256(file, length, expected_sha256)
+	if not VERIFIED.matches_sha256(file, length, expected_sha256): return false
+	_manifest_stamp = stamp
+	return true
 
 func has_tile(tile_id: int) -> bool:
 	return loaded and _blocks.has(tile_id)

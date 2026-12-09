@@ -5,6 +5,11 @@ const BASE = preload("res://scripts/lineagem_base508.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const TABLES_SHA = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const SETTINGS = "user://current523_source_bank.json"
+const STAMP = preload("res://scripts/io/file_stamp.gd")
+## The saved selection, parsed once while the file is unchanged: options() runs
+## for every card, class and Land lookup (about 80 times per Land entry).
+static var _settings_stamp: Array = []
+static var _settings_value: Variant = null
 const TABLES = ["BuffCard", "BuffCardDeck", "BuffClass", "BuffBonus", "Bonus", "BonusType", "Unit", "PolymorphSet", "PolymorphEntityForSet", "PolymorphEntity", "BuffCardSpriteCustomizingOption", "ListSprAction", "NpcClass", "BonusApplicationType", "SpriteRun", "SpriteSeparatedWalk", "SpellClass", "ConstantData", "BuffCardAwakenEffect", "StatusEffectAttr"]
 const OPTIONAL_TABLES = ["ItemClass", "ItemBonus", "ItemCategory", "InvokeOption", "Class", "Gender", "WeaponType", "SkipDamageMotionSprite", "SpecialSprite"]
 # Exact current BuffCardDeck rows. Relics use native deck98 (HolyStuffCardDeck).
@@ -53,7 +58,7 @@ static func options(context: Dictionary = {}) -> Dictionary:
 				value = JSON.parse_string(FileAccess.get_file_as_string(path))
 				break
 	if not explicit and FileAccess.file_exists(SETTINGS):
-		value = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
+		value = _saved_settings()
 	if not value is Dictionary: return fail("current523_bank_config_invalid")
 	if value.is_empty() or value.get("enabled",false) == false: return fail("current523_bank_disabled",false)
 	if value.get("enabled") != true or value.get("schema") != 1 or value.get("source_snapshot") != "patch523": return fail("current523_bank_config_snapshot_invalid")
@@ -61,6 +66,13 @@ static func options(context: Dictionary = {}) -> Dictionary:
 		if not value.get(field) is String or str(value[field]).is_empty(): return fail("current523_bank_path_missing")
 	if not BANK.valid_sha(value.get("manifest_sha256")): return fail("current523_bank_manifest_pin_required")
 	return {"ok":true,"enabled":true,"options":value.duplicate(true)}
+
+static func _saved_settings() -> Variant:
+	var stamp: Array = STAMP.of(SETTINGS)
+	if stamp.is_empty() or stamp != _settings_stamp:
+		_settings_value = JSON.parse_string(FileAccess.get_file_as_string(SETTINGS))
+		_settings_stamp = stamp
+	return _settings_value.duplicate(true) if _settings_value is Dictionary else _settings_value
 
 static func _load_tables(path: String, additional_tables: Array[String] = []) -> Dictionary:
 	var required: Array = TABLES.duplicate()
