@@ -152,7 +152,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 			if _zone_active(region):
 				# Boss state is restored immediately. Normal PNG populations fill in
 				# bounded batches while retaining their authored slot and RNG order.
-				if region.has("local_habitat") or ((field is NativePngField or region.has("source_game_id")) and str(region.get("mode","normal"))!="boss"):
+				if region.has("local_habitat") or (region.has("source_game_id") and str(region.get("mode","normal"))!="boss"):
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true
 				else:
@@ -718,13 +718,6 @@ func _zone_active(region: Dictionary) -> bool:
 	if region.has("source_game_id") or region.has("local_habitat"):
 		var r:Array=region.rect
 		return Rect2(r[0],r[1],r[2],r[3]).grow(1600.0).has_point(world.player.global_position)
-	# One Escaros PNG includes five former fields (165 slots). Creating every
-	# distant normal monster on entry freezes the map; activate nearby habitats
-	# while keeping every slot, boss identity and respawn timer intact.
-	if field is NativePngField and str(field.data.map_id)=="escaros_world" and str(region.get("mode","normal"))!="boss":
-		var extents: Array=region.rect
-		var area:=Rect2(float(extents[0]),float(extents[1]),float(extents[2]),float(extents[3]))
-		return area.grow(1650.0).has_point(world.player.global_position)
 	if str(region.get("mode","normal")) != "dense": return true
 	var a: Array = region.rect
 	var center := Vector2(float(a[0])+float(a[2])*.5,float(a[1])+float(a[3])*.5)
@@ -919,7 +912,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		monster.loot_source_identity = PATCH523_DROPS.substitute_identity(monster.loot_source_identity, int(region.boss_drop_npc_id))
 	# setup/_setup_animation writes collision_radius and collision_offset.
 	# Apply the source foot LAST so monsters and the player really use 4px.
-	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField or field is NativePngField)
+	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField)
 	monster.attack_cooldown = world.rng.randf_range(0.,monster.attack_interval*.7)
 	if not monster.died.is_connected(world._on_monster_died): monster.died.connect(world._on_monster_died)
 	if not monster.player_hit.is_connected(world._on_player_hit): monster.player_hit.connect(world._on_player_hit)
@@ -966,9 +959,6 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		restore_boss_hp(monster,state)
 		boss_director.capture(str(field.data.map_id),region,monster)
 	_update_activity(monster)
-	# Spread the first AI decision across the existing 30 Hz cadence.
-	if field is NativePngField and str(field.data.map_id)=="escaros_world":
-		monster.decision_elapsed=float(int(slot.slot_id)%2)*.016
 
 func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
 	var map_id: String = str(field.data.map_id)
@@ -1192,11 +1182,6 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 	var trim_started: int = Time.get_ticks_usec()
 	_trim_pool(IDLE_POOL_TARGET,false)
 	FRAME_HITCH.detail("population.wake_trim", trim_started)
-	# Camera geometry is constant during this synchronous wake sweep. Build it
-	# lazily so empty populations and non-Escaros fields do no extra work.
-	var activity_view := Rect2()
-	var activity_radius: float = -1.0
-	var escaros_refresh: bool = refresh and field is NativePngField and str(field.data.map_id)=="escaros_world"
 	var search_spent: int = 0
 	var activity_spent: int = 0
 	var woken: Array[TwilightMonster] = []
@@ -1239,13 +1224,8 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 				elif is_instance_valid(slot.monster):slot.spawn_failures = 0
 				slot.search_failed = false
 		elif refresh:
-			if escaros_refresh and activity_radius < 0.0:
-				var camera: Camera2D = world.player.camera
-				var extent: Vector2 = get_viewport().get_visible_rect().size/camera.zoom
-				activity_view = Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(240.0)
-				activity_radius = extent.length()*.5+320.0
 			var activity_started: int = Time.get_ticks_usec()
-			_update_activity(monster, activity_view, activity_radius)
+			_update_activity(monster)
 			activity_spent += Time.get_ticks_usec()-activity_started
 			if refresh and monster.is_physics_processing(): woken.append(monster)
 	_park(to_park)
@@ -1314,22 +1294,9 @@ func _drain_initial_spawns() -> void:
 			else:pending.spawn_failures=0
 		initial_count+=1
 
-func _update_activity(monster: TwilightMonster, view: Rect2 = Rect2(), view_radius: float = -1.0) -> void:
+func _update_activity(monster: TwilightMonster) -> void:
 	var distance: float=monster.global_position.distance_to(world.player.global_position)
 	var awake: bool=distance<float(field.data.streaming.monster_sleep_distance)
-	if field is NativePngField and str(field.data.map_id)=="escaros_world":
-		# Standalone spawn updates still take a fresh camera snapshot. Never
-		# retain this context across frames, camera changes or map transitions.
-		if view_radius < 0.0:
-			var camera: Camera2D = world.player.camera
-			var extent: Vector2 = get_viewport().get_visible_rect().size/camera.zoom
-			view = Rect2(camera.get_screen_center_position()-extent*.5,extent).grow(240.0)
-			view_radius = extent.length()*.5+320.0
-		# Preserve combat, death/recycling and status clocks outside the view.
-		var busy: bool=monster.dead or monster.motion.active or monster.aggro_remaining>0 or monster.returning_home or monster.poison_remaining>0 or monster.bleed_remaining>0 or monster.slow_remaining>0 or monster.is_stunned() or monster.is_held() or monster.is_feared() or monster.is_silenced()
-		var radius: float=maxf(view_radius,float(monster.ai.get("aggro_radius",420.0))*1.7+320.0)
-		awake=busy or distance<radius
-		monster.visible=view.has_point(monster.global_position) or (monster.is_boss and monster.motion.active)
 	if awake:monster.restore_visual()
 	else:monster.note_asleep()
 	monster.set_physics_process(awake)

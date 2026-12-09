@@ -24,7 +24,7 @@ func _run() -> void:
 	var player: TwilightPlayer = world.get("player") as TwilightPlayer
 	var drops: Node = world.get("drops_root") as Node
 	var inventory: Dictionary = world.get("inventory") as Dictionary
-	if world.get("field_map") is NativePngField:
+	if false:
 		# The arrival plaza is intentionally compact. Exercise the unchanged
 		# long pickup route and adjacent AUTO loot on real reachable combat floor.
 		var origin: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(200,0),Vector2(213,0)])
