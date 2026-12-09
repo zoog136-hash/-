@@ -35,6 +35,11 @@ func run() -> void:
 	var loading: String = FileAccess.get_file_as_string("res://scripts/boot/loading_screen.gd")
 	var guard: int = loading.find("SOURCE_LOADING_SCOPE.usable(sha, root)")
 	check(guard > 0 and guard < loading.find("UI_SELECTION.selected_pack(true"), "loading screen checks the scope before any original UI open")
+	# 523.1447: the loading screen opens no original UI data at all for now.
+	var LOADER: Script = load("res://scripts/boot/loading_screen.gd")
+	check(LOADER.get_script_constant_map().get("ORIGINAL_LOADING_FX", true) == false, "original loading indicator is off on the loading screen")
+	var off: int = loading.find("if not ORIGINAL_LOADING_FX:")
+	check(off > 0 and off < loading.find("UI_PACK.baked(sha)") and off < guard, "the switch returns before any original UI pack access")
 	var main_checked: bool = await _main_rebuild()
 	print("SOURCE_LOADING_SCOPE_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, main_checked, "loading scope rebuild on actual Main with the original UI pack")))
 	quit(0 if failures.is_empty() else 1)

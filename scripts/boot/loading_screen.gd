@@ -17,6 +17,9 @@ const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
+## The original Fx_Loading indicator on this loading screen (see
+## _attach_original_loading_fx). Off until the 523.1447 crash is explained.
+const ORIGINAL_LOADING_FX: bool = false
 const SOURCE_ART := preload("res://scripts/boot/source_loading_art.gd")
 const PACK_VERSION := preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ICON_STATUS := preload("res://scripts/ui/item_icon_resource_status.gd")
@@ -467,6 +470,17 @@ func _input(event: InputEvent) -> void:
 ## Without the pack nothing is drawn: no substitute spinner.
 func _attach_original_loading_fx() -> void:
 	if is_instance_valid(_fx_loading): return
+	# Off (2026-12-09): 523.1433/1447 phones closed natively right after
+	# original_fx_loading ok=true scoped=true, around the first frame that
+	# draws the scoped original Fx_Loading. The loading screen (boot and world
+	# entry) opens no original UI data at all and shows its plain screen; the
+	# HUD still writes the scope in the world (SOURCE_LOADING_SCOPE) so the
+	# indicator can return once the cause is known.
+	if not ORIGINAL_LOADING_FX:
+		_incoming_loading_fx = null
+		fx_loading_status = {"ok": false, "reason": "original_loading_fx_disabled"}
+		BOOT_LOG.mark("original_fx_loading", fx_loading_status)
+		return
 	var root: String = OS.get_environment("TWILIGHT_SOURCE_UI")
 	var sha: String = OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")
 	if root.is_empty() or sha.length() != 64:
