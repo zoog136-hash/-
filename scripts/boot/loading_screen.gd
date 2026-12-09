@@ -271,11 +271,18 @@ func _boot() -> void:
 		await get_tree().process_frame
 	HANDOFF.clear()
 	_attach_original_loading_fx()
-	var steps: Array[Dictionary] = plan_steps(PREBAKE.pending(), destination)
+	# Phone 523.1447 (2026-12-09) died after original_fx_loading with no
+	# later line: the checks up to loading_plan run in that frame. Each is a
+	# stage, so the next start names the unfinished one (previous_unfinished)
+	# and its memory fields bound the window.
+	var pending_started: int = BOOT_LOG.begin("loading_pending")
+	var pending: Array[Dictionary] = PREBAKE.pending(BOOT_LOG)
+	BOOT_LOG.end("loading_pending", pending_started, {"steps": pending.size()})
+	var steps: Array[Dictionary] = plan_steps(pending, destination)
 	var counted: Array[Dictionary] = steps.duplicate()
 	# Original tables used on earlier runs whose stored form an update made
 	# outdated are converted here, not one by one during play.
-	var tables: PackedStringArray = DEFINITIONS.tables_to_prepare()
+	var tables: PackedStringArray = _tables_to_prepare()
 	if not tables.is_empty(): counted.append({"id": "definitions", "label": "원본 표"})
 	if _prepares_main(): counted.append({"id": "main_prepare", "label": "게임 장면"})
 	_progress.configure(counted)
@@ -512,6 +519,30 @@ func _attach_original_loading_fx() -> void:
 	fx_loading_status["scoped"] = scoped
 	fx_loading_status["reused_loading_scope"] = scoped and selected.get("reused_loading_scope", false)
 	BOOT_LOG.mark("original_fx_loading", fx_loading_status)
+
+## DEFINITIONS.tables_to_prepare(), one flushed line per call: that file is a
+## sealed startup-model input, so the steps are repeated here unchanged. A
+## start after one that died inside this check skips it (the tables are then
+## converted when first read in play, as before this step existed), so a
+## device that crashes here still reaches the game.
+func _tables_to_prepare() -> PackedStringArray:
+	var missing := PackedStringArray()
+	if _previous == "loading_tables_check":
+		BOOT_LOG.mark("loading_tables_check_skipped", {"reason": "previous_run_died_here"})
+		return missing
+	var started: int = BOOT_LOG.begin("loading_tables_check")
+	BOOT_LOG.mark("loading_tables_open", {})
+	if DEFINITIONS._not_installed or not DEFINITIONS._open():
+		BOOT_LOG.end("loading_tables_check", started, {"tables": 0, "open": false})
+		return missing
+	var used: PackedStringArray = DEFINITIONS.used_tables()
+	BOOT_LOG.mark("loading_tables_used", {"used": used.size()})
+	for table: String in used:
+		if DEFINITIONS.PREPARE_ON_DEMAND_ONLY.has(table): continue
+		BOOT_LOG.mark("loading_table_check", {"table": table})
+		if not DEFINITIONS.stored_current(table): missing.append(table)
+	BOOT_LOG.end("loading_tables_check", started, {"tables": missing.size(), "open": true})
+	return missing
 
 func _mount_original_loading_fx(selected: Dictionary) -> bool:
 	if not selected.get("ok", false) or not selected.get("selected", false):
