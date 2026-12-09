@@ -32,6 +32,9 @@ func _ready() -> void:
 	choose.name = "InstallPatch523DropPack"
 	choose.text = "523 원본 아이템·드랍 ZIP 설치"
 	choose.pressed.connect(func() -> void: picker.popup_centered_ratio(0.8))
+	# The game builds item and drop data from the installed original 523 tables;
+	# this separate pack is a legacy, optional input: developer builds only.
+	choose.visible = preload("res://scripts/boot/build_flags.gd").developer_ui()
 	add_child(choose)
 	picker = FileDialog.new()
 	picker.title = "523 원본 아이템·드랍 자료 선택"

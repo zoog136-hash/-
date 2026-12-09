@@ -120,7 +120,7 @@ func _catalog(catalog: Array, binding: Dictionary) -> Array:
 	if binding.is_empty(): return catalog.duplicate()
 	var supplement: Array = binding.get("아이템",[])
 	var contract: Dictionary = binding.get("patch523_crafting_catalog_contract",{})
-	_full_native = contract.get("mode") == "full_native_supplement" and contract.get("source_bin_sha256") == "38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27" and contract.get("normal_ids") == 30398
+	_full_native = contract.get("mode") == "full_native_supplement" and contract.get("source_bin_sha256") == "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299" and contract.get("normal_ids") == 30398
 	var live: Dictionary = {}
 	for record: Dictionary in supplement: live[_identity(record)] = true
 	var result: Array = []

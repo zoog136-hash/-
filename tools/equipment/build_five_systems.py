@@ -102,7 +102,7 @@ def read_tables(content, names):
     return tables
 
 
-def compile_pack(content, catalog, source_sha=SOURCE_SHA):
+def compile_pack(content, source_sha=SOURCE_SHA):
     modules = [importlib.import_module(name) for name in MODULES]
     names = set(BASE_TABLES)
     for module in modules:
@@ -161,15 +161,15 @@ def compile_pack(content, catalog, source_sha=SOURCE_SHA):
         items[str(raw['ID'])] = {'raw':{k:raw[k] for k in item_fields if k in raw},
                                  'name':next((n for n in names_for_item if n), raw['Name']),
                                  'names':[n for n in names_for_item if n]}
+    # Each item is bound through its own native identity (the m523:item:<id>
+    # sourceId the game's native records carry) and original display name.
+    # Since 2026-12-09 no other catalog is joined: data/catalog_v19.json is an
+    # Inven scrape, not an original.
     bindings = {}
-    for row in catalog.get('아이템', []):
-        identity = str(row.get('sourceId', ''))
-        integer = identity.removeprefix('m523:item:')
-        if not integer.isdecimal() or integer not in items:
-            continue
-        item = items[integer]
-        if row.get('name') in item['names'] and not item['raw'].get('TestItem', False):
-            bindings[identity] = {'source_id':int(integer), 'name':row['name']}
+    for key in sorted(items, key=int):
+        item = items[key]
+        if item['names'] and not item['raw'].get('TestItem', False):
+            bindings['m523:item:' + key] = {'source_id':int(key), 'name':item['names'][0]}
     excluded = {'DescData_Korean', 'UIStaticTextData_Korean', 'ItemClass', 'Bonus', 'BonusType'}
     exported = {name:rows for name, rows in tables.items() if name not in excluded}
     exported['ItemBonus'] = [r for r in tables['ItemBonus'] if r['ItemClassID'] in item_ids and r['BonusID'] in retained]
@@ -190,7 +190,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--content', type=Path, help='Optional existing extraction; every used byte is checked against the ZIP')
     parser.add_argument('--source-zip', type=Path, required=True)
-    parser.add_argument('--catalog', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
@@ -218,7 +217,7 @@ def main():
                         raise ValueError('extracted table differs from validated ZIP: ' + name)
                 else:
                     (content / (name+'.json')).write_bytes(original_bytes)
-            pack = compile_pack(content, json.loads(args.catalog.read_text()))
+            pack = compile_pack(content)
     data = (json.dumps(pack, ensure_ascii=False, separators=(',',':'))+'\n').encode()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.output.with_suffix('.tmp')
