@@ -477,7 +477,10 @@ func run() -> void:
 	check(world.expedition_local.withdraw("365592:1:0").ok,"new doll receipt preserves source item")
 	world._on_inventory_item_activated(world.expedition_local.state.issued["365592:1:0"])
 	check(world.card_draw_fusion.total_count("마법인형",new_doll)==0 and int(world.inventory.get(world.expedition_local.state.issued["365592:1:0"],0))==1 and world.card_draw_fusion.known_ids["마법인형"][new_doll]=="고급","source TestItem365592 preserves item and does not grant or upgrade registered high-grade25172")
-	check(world.card_draw_fusion.source_card_receipts.any(func(r:Dictionary)->bool:return r.identity==new_identity and r.cannot_swap and r.cannot_merge),"native no-swap/no-merge provenance saved")
+	# The original no-swap flag acts at grant time: the card never enters the
+	# reroll confirmation queue. No receipt row is kept for it (user decision
+	# 2026-12-08); no-merge is read from the card's own original row.
+	check(world.card_draw_fusion.owned["변신"].get(new_identity,false)==true and not world.card_draw_fusion.pending_acquisition_confirmation.get("변신",{}).has(new_identity),"native no-swap card stays out of the reroll queue")
 	check(world.expedition_owned_cards().any(func(c:Dictionary)->bool:return c.identity==new_identity and c.skill_awaken_level==0),"new owned transform appears with locked unawakened eligibility")
 	var new_req:Dictionary=world.skill_awakening.core.book_requirement(new_identity)
 	check(not new_req.is_empty() and int(new_req.fee)==100000,"new rare card reuses source grade book and user fee unchanged")

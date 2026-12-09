@@ -9670,6 +9670,7 @@ func _backup_before_history_compaction(value: Dictionary) -> bool:
 		if play is Dictionary and preload("res://scripts/dungeons/dungeon_play_service.gd").compact_history(play.duplicate(true)) > 0: needed = true
 		var death: Variant = holder.get("death_recovery523")
 		if death is Dictionary and preload("res://scripts/death/runtime.gd").compact_history(death.duplicate(true), maxi(now_time, int(death.get("last_time",0)) if (death.get("last_time") is int or death.get("last_time") is float) else now_time)) > 0: needed = true
+		if preload("res://scripts/card_draw_fusion.gd").dropped_receipts(holder.get("card_draw_fusion")) > 0: needed = true
 	if not needed: return true
 	var target: String = save_path()
 	if not FileAccess.file_exists(target): return true
