@@ -34,7 +34,7 @@ permissions:
   actions: read
 concurrency:
   group: pack-usage-trace-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   PACK_REPO: zoog136-hash/twm
