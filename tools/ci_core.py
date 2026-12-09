@@ -458,7 +458,7 @@ CHECKS = [
     ('mastery523_main_test', []),
     ('patch523_world_links_test', ['--patch523-game-field']),
     ('runtime_single_read_integrity_test', []),
-    ('source523_verified_source_bytes_test', ['--source523-npc-pack=user://single_read_npc_missing.json', '--quest-equipment-view=user://single_read_equipment_missing.json']),
+    ('source523_verified_source_bytes_test', ['--source523-npc-pack=user://single_read_npc_missing.json']),
     ('patch523_spawn_policy_test', []),
     ('dragon_valley_spawn_budget_test', []),
     ('auto_selection_order_test', []),

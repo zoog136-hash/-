@@ -1,5 +1,4 @@
 extends RefCounted
-const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Selected quest ownership -> staged physical gear/equip -> one durable save.
 ## Exact base AC/HP/MP/MR/STR and compiled rank0 XP; other positive effects stay held.
@@ -7,14 +6,19 @@ const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
 const GRANTS=preload("res://scripts/loot/patch523_item_inventory.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
+const RULES_PROJECTION=preload("res://scripts/crafting/patch523_rules_projection.gd")
 const SOURCE="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const PIN="9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
-const RULE_SHA="5e6ffac68fab01ba6de84226c1407f3076320aa8681fb83573116a2f822cb8d6"
-const VIEW_SHA="7b023b445056cfdd79861f4327bbe6ef1a61884956682c46cefe93ac662aba30"
+## PIN stays the item pack stamp of saved quest gear receipts and logs.
+## The live definitions come from the original projection of the 523 tables
+## (patch523_monster_drops.pack_identity(), sha256 = SOURCE); the older
+## PIN-only check never matched it, so these stats were never applied.
+static func input_ready()->bool:
+ var identity: Dictionary=D.pack_identity()
+ return identity.get("kind")=="current523_original_definition_projection" and identity.get("sha256")==SOURCE
 const IDS=[240,248,249,305,349,383,427,587,691,829,917,926,929,1129,1197,2772,2802,2832,2862,2872,3042,4851,4871,4921,4951,4971,5021,9091,30213,85643]
 const REGEN_GEAR=[4851,4871,4921,4951,85643]
 const EFFECTS={"ArmorClass":"def","HPPlus":"hpFlat","MagicResist":"mr","MPPlus":"mpFlat","Strength":"strFlat","WeaponSmallDamage":"small_damage","WeaponLargeDamage":"large_damage","WeaponHitBonus":"hit"}
-static var cached: Dictionary={}
 var data: Dictionary={}
 var quotes: Dictionary={}
 var saving_payload: Dictionary={}
@@ -26,23 +30,25 @@ class SupplyView extends Node:
  var gold: int
  var host: Node
  func _catalog_item_from_source_id(id: String)->Dictionary:return host._catalog_item_from_source_id(id)
+## The quest gear definitions come from the original-bound equipment rules
+## model the world compiled (world.patch523_equipment, the 523 tables): no
+## private view file, pin or command-line input (2026-12-09).
 func configure(world: Node)->void:
- var path: String="";var sha: String=""
- for arg: String in OS.get_cmdline_user_args():
-  if arg.begins_with("--quest-equipment-view="):path=arg.trim_prefix("--quest-equipment-view=")
-  if arg.begins_with("--quest-equipment-view-sha256="):sha=arg.trim_prefix("--quest-equipment-view-sha256=")
- if path.is_empty() and sha.is_empty():return
- if sha!=VIEW_SHA or not FileAccess.file_exists(path):problem="정확한 장비 규칙 SHA 필요";return
- var bytes := VerifiedBytes.read(FileAccess.open(path,FileAccess.READ),36196)
- if VerifiedBytes.sha256(bytes)!=sha:problem="정확한 장비 규칙 SHA 필요";return
- if cached.is_empty():
-  if bytes.size()!=36196:problem="장비 규칙 크기 불일치";return
-  var parsed: Variant=JSON.parse_string(bytes.get_string_from_utf8())
-  if not parsed is Dictionary or parsed.get("schema")!="twilight-quest-equipment-view-v1" or parsed.get("source_rules_sha256")!=RULE_SHA or parsed.get("snapshot")!="patch523" or parsed.get("catalog_sha256")!=FileAccess.get_sha256("res://data/catalog_v19.json") or parsed.get("source_files",{}).size()!=38:problem="장비 규칙 원본·카탈로그 불일치";return
-  cached=parsed
- data=cached;problem=""
+ data={};problem="원본 장비 규칙 미설치"
+ if world==null:return
+ var rules: Variant=world.get("patch523_equipment")
+ if rules==null or not rules.get("data") is Dictionary or rules.data.is_empty():return
+ var items: Dictionary={};var runtime: Dictionary={}
+ for id: int in IDS+[226318]:
+  var key: String=str(id)
+  if not rules.has_equipment_runtime(key):continue
+  var fields: Dictionary=RULES_PROJECTION.source_fields(key)
+  if fields.is_empty():continue
+  items[key]={"item_class":fields.item_class,"enchant_effects":fields.enchant_effects}
+  runtime[key]=rules.equipment_runtime_of(key)
+ data={"items":items,"equipment_runtime":runtime,"rules_digest":str(rules.digest)};problem=""
  # Definitions only; no grant, ownership conversion or monster-pool expansion.
- if D.pack_identity().get("sha256")!=PIN:return
+ if not input_ready():return
  for id: int in IDS+[226318]:
   var record: Dictionary=profile(id,1)
   if record.is_empty():continue
@@ -50,7 +56,7 @@ func configure(world: Node)->void:
   if previous.is_empty():world.catalog_db["아이템"].append(effect_record(record))
  world._index_catalog_item_sources();world._index_item_weights()
 func profile(id: int,bless: int)->Dictionary:
- if data.is_empty() or D.pack_identity().get("sha256")!=PIN or id not in IDS+[226318] or bless!=1:return {}
+ if data.is_empty() or not input_ready() or id not in IDS+[226318] or bless!=1:return {}
  var definition: Dictionary=D.definition_id(str(id));var bound: Dictionary=data.get("items",{}).get(str(id),{})
  if definition.is_empty() or definition.get("original_item")!=bound.get("item_class") or definition.original_item.get("TestItem",true) or not str(definition.original_item.get("ServiceRegionCode","")).is_empty() or not D.equipment(definition.get("native_record",{})) or not data.get("equipment_runtime",{}).has(str(id)):return {}
  var record: Dictionary=D.variant_item(definition.native_record,bless);var sums: Dictionary={}
@@ -93,7 +99,7 @@ func effect_record(record: Dictionary)->Dictionary:
  if int(record.source_item_class_id)==30213:result["quest_source_magic_reduction"]={"raw":30000,"scale":1000000,"source_percent":3,"host_stage":"after_critical_before_element_and_other_existing_defenses","host_rounding":"existing_round_nearest_min1","native_order_and_rounding_verified":false}
  var recovery: Dictionary=source_regeneration(record)
  if not recovery.is_empty():result["quest_source_regeneration"]={"amounts":recovery,"cadence":"TWILIGHT_existing_gear_recovery30s","source_interval_verified":false}
- result["quest_equipment_effect_basis"]={"rules_sha256":RULE_SHA,"item_pack_sha256":PIN,"level":0,"scope":"source_unconditional_AC_HP_MP_MR_STR_weapon_bounds_hit_and_rank0_XP_only"}
+ result["quest_equipment_effect_basis"]={"rules_digest":str(data.get("rules_digest","")),"item_pack_sha256":PIN,"level":0,"scope":"source_unconditional_AC_HP_MP_MR_STR_weapon_bounds_hit_and_rank0_XP_only"}
  return result
 static func fail(reason: String)->Dictionary:return {"ok":false,"saved":false,"consumed":0,"reason":reason}
 static func recognizes(world: Node,id: String)->bool:
@@ -183,7 +189,7 @@ func _state_matches(world: Node,id: String)->Dictionary:
  return {"ok":true,"record":canonical,"physical":p.duplicate(true)}
 func quote(world: Node,id: String,target: String="",remove: bool=false)->Dictionary:
  if world.hp<=0:return fail("생존 상태에서 장비를 조작할 수 있습니다")
- if data.is_empty() or D.pack_identity().get("sha256")!=PIN:return fail(problem if not problem.is_empty() else "검증된 원본 아이템 입력 필요")
+ if data.is_empty() or not input_ready():return fail(problem if not problem.is_empty() else "검증된 원본 아이템 입력 필요")
  if world.quest_service.save_blocked or not world._patch523_item_allowed() or world._option_awakening_busy():return fail("현재 저장·행동 보호")
  var p: Dictionary=world.item_instances.get(id,{})
  if p.is_empty():return fail("선택 개체 없음")
@@ -271,7 +277,7 @@ func quote(world: Node,id: String,target: String="",remove: bool=false)->Diction
  payload["mp"]=mini(world.mp,next_max_mp)
  var state: Dictionary=world.consumable_service.export_state();var log: Variant=state.get("source_quest_equipment_receipts",[])
  if not log is Array or log.size()>=10000:return fail("장비 거래 영수증 형식·보관 한도 확인 필요")
- log=log.duplicate(true);log.append({"schema":1,"action":"unequip" if remove else "equip","source_sha256":SOURCE,"item_pack_sha256":PIN,"rules_sha256":RULE_SHA,"selected_input_id":id,"physical_id":output_id,"item_class_id":int(record.source_item_class_id),"slot":slot,"consumed":consumed,"input":owned.duplicate(true)})
+ log=log.duplicate(true);log.append({"schema":1,"action":"unequip" if remove else "equip","source_sha256":SOURCE,"item_pack_sha256":PIN,"rules_digest":str(data.get("rules_digest","")),"selected_input_id":id,"physical_id":output_id,"item_class_id":int(record.source_item_class_id),"slot":slot,"consumed":consumed,"input":owned.duplicate(true)})
  state["source_quest_equipment_receipts"]=log;payload["consumable_state"]=state
  var candidate: Dictionary={"ok":true,"kind":"quest_equipment_candidate.v1","base_stamp":stamp(world),"payload":payload,"input_id":id,"output_id":output_id,"target_slot":slot,"remove":remove,"consumed":consumed,"record":record}
  var token: String=Crypto.new().generate_random_bytes(16).hex_encode();candidate["token"]=token
@@ -356,7 +362,7 @@ func reduce_hit(world: Node,damage: int,kind: String)->int:
  last_magic_hit={}
  # Exact source30213 normal+0 only. Source percentage is not configurable;
  # ordering and integer rounding reuse the existing host damage pipeline.
- if kind!="magic" or not world.ui_preferences.get("quest523_source_magic_reduction_enabled",true) or data.is_empty() or D.pack_identity().get("sha256")!=PIN:return damage
+ if kind!="magic" or not world.ui_preferences.get("quest523_source_magic_reduction_enabled",true) or data.is_empty() or not input_ready():return damage
  var worn: Dictionary=world.equipped_items.get("gaiters",{})
  if int(worn.get("source_item_class_id",0))!=30213:return damage
  var id: String=str(worn.get("instance_id",""))
