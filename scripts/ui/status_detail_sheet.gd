@@ -15,7 +15,8 @@ const OTHER_ORDER=[
 	"attack_speed_bonus","move_speed_bonus","dg","damage_reduction",
 	"critical_resistance","skill_cooldown_reduction","attack_interval",
 	"weapon_small_damage","weapon_large_damage","stun_resistance",
-	"silence_resistance","hold_resistance","fear_resistance","poison_resistance","bleed_resistance"
+	"silence_resistance","hold_resistance","fear_resistance","poison_resistance","bleed_resistance",
+	"ice_resistance","stone_resistance","sleep_resistance","dark_resistance"
 ]
 
 static func build(view: ScrollContainer,state: Dictionary) -> HBoxContainer:

@@ -232,6 +232,31 @@ func stun_guard(world: Node) -> void:
 	check(world._stun_resistance_stat()==stun_before and world._damage_reduction_stat()==reduction_before, "#%d unequipped: back to %d / %d" % [STUN_GUARD,stun_before,reduction_before])
 	evidence["stun_guard"] = {"stun":[stun_before,stun_after],"reduction":[reduction_before,reduction_after],"hit":[hit_before,hit_after]}
 
+## User decision (2026-12-10): Ice/Lapidification/Sleep/Dark resistance is
+## recorded and shown now; the statuses come after the game pack ships.
+## [item, stat key, status]: 44812 마요 얼음 부츠 (Ice), 515 메두사 방패
+## (Lapidification, read from its row only: not every class wears a shield),
+## 658 심연의 반지 (Sleep), 215472 나그바스의 투구 (Dark).
+const SPECIAL_ITEMS := [[44812,"ice_resistance",true],[515,"stone_resistance",false],[658,"sleep_resistance",true],[215472,"dark_resistance",true]]
+func special_resistances(world: Node) -> void:
+	for spec: Array in SPECIAL_ITEMS:
+		var id: int = int(spec[0]); var key: String = str(spec[1])
+		var record: Dictionary = native(world,id)
+		if not check(not record.is_empty(), "#%d is a registered native item" % id): continue
+		var amount: float = float(DEF.values_of(record).get(key,0.0))
+		evidence["special_%d" % id] = {"key":key,"value":amount,"values":DEF.values_of(record)}
+		check(amount>0.0 and amount==floorf(amount), "#%d original SpecialResistance row reads %s %.1f (%s)" % [id,key,amount,JSON.stringify(DEF.values_of(record))])
+		if not bool(spec[2]): continue
+		var physical: String = fresh_grant(world,id)
+		if physical.is_empty(): continue
+		check(int(world._character_stats_snapshot().get(key,-1))==0, "#%d before equipping: %s 0" % [id,key])
+		if not equip(world,id,physical): continue
+		check(int(world._character_stats_snapshot().get(key,-1))==int(amount), "#%d equipped: the character sheet shows %s %d" % [id,key,int(amount)])
+		await save_reload(world,physical)
+		check(world._is_instance_equipped(physical) and int(world._character_stats_snapshot().get(key,-1))==int(amount), "#%d keeps %s %d after reload" % [id,key,int(amount)])
+		world.equipped_items.clear(); world._invalidate_equipment_static()
+		check(int(world._character_stats_snapshot().get(key,-1))==0, "#%d unequipped: %s back to 0" % [id,key])
+
 func runtime() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
@@ -244,6 +269,7 @@ func runtime() -> void:
 	await pvp_guard(world)
 	await earth_gloves(world)
 	await stun_guard(world)
+	await special_resistances(world)
 	world.queue_free()
 	await process_frame
 

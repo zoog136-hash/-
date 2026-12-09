@@ -14731,6 +14731,12 @@ func _character_stats_snapshot() -> Dictionary:
 		"critical_resistance": _critical_resistance_stat(),
 		"stun_accuracy": _stun_accuracy_stat(),
 		"stun_resistance": _stun_resistance_stat(),
+		# Recorded and shown only: no roll uses these yet (user decision
+		# 2026-12-10, statuses after the game pack ships).
+		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
+		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
+		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
+		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),
