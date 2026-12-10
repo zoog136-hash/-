@@ -5,11 +5,11 @@ extends "res://tests/clan_merchant_purchase_main_test.gd"
 ## spell-pack binding; 셋팅 업 (세팅 업) takes its original passive rows
 ## (레벨별 Max HP, 무게 보너스) through player_skills523.NAMED_SOURCE_PASSIVES,
 ## while TWILIGHT has the skill under the same name and stage (TWILIGHT 근사,
-## patch523_skill_book.named_local). With the real pack, on the actual Main
-## without a clan: each book is bought with the Store_All row tap -> keypad 1 -> 확 인,
-## read with two touches on its bag slot, shows in the skill window, and the
-## passive raises the character's stats. Without the pack (CI) the mapping
-## rule is checked.
+## patch523_skill_book.named_local). Original 523 only (user rule 2026-12-08):
+## a skill with no original spell binding is runtime-blocked, so with the real
+## pack, on the actual Main without a clan, each original row is listed by the
+## 혈맹 상인 but refused with "원본 523 스킬이 없는 자체 스킬" and nothing enters
+## the bag. Without the pack (CI) the mapping rule is checked.
 const NAMED_BOOK := preload("res://scripts/loot/patch523_skill_book.gd")
 ## MerchantGoods ID -> local skill learned.
 const AURA_ROWS: Array = [["군주",3651,"lm_67a562a21c491bd8"],["군주",3661,"lmref_27fce1a2027a5545"],["군주",15291,"lmref_56e95f66864baebd"],["총사",13214,"lm_bb72bb1d8a2a8d4d"]]
@@ -69,36 +69,17 @@ func _aura_route() -> void:
 		for at: int in goods.size():
 			if int(goods[at].id) == row_id: index = at
 		if not check(index >= 0,"row %d is listed" % row_id): window.close(); continue
+		# Original 523 only (user rule 2026-12-08, skill_catalog.original_spell_bound):
+		# these books' spells (SpellClass 377, 378, 30941, 17694) have no original
+		# spell binding, so the local skill they would teach is runtime-blocked and
+		# the original MerchantGoods row stays listed but is refused, not sold.
 		_fund(runtime,row_id)
+		var held_before: Dictionary = world.inventory.duplicate(true)
 		var quote: Dictionary = runtime.quote_merchant(row_id,1)
-		if not check(quote.get("ok",false),"row %d is on sale to a 군주: %s" % [row_id,str(quote.get("reason",""))]): window.close(); continue
-		var name: String = str(quote.name)
-		var bought: Dictionary = await _buy_row(window,index)
-		check(bought.get("ok",false) and int(world.inventory.get(name,0)) >= 1,"row %d %s: bought into the bag (%s)" % [row_id,name,str(bought.get("reason",""))])
+		evidence[str(row_id)] = str(quote.get("reason",""))
+		check(not quote.get("ok",false) and str(quote.get("reason","")).contains("원본 523 스킬이 없는 자체 스킬"),"row %d is refused to a %s: no original 523 skill behind it (%s)" % [row_id,str(pair[0]),str(quote.get("reason",""))])
+		var record: Dictionary = catalog.record_for(skill_id)
+		check(bool(record.get("runtime_blocked",false)) and int(catalog.learned.get(skill_id,0)) == 0,"%s stays blocked and unlearned" % skill_id)
+		check(world.inventory == held_before,"row %d: nothing enters the bag" % row_id)
 		if window.is_open(): window.close()
 		await frames(2)
-		var before: Dictionary = _stats()
-		var learned: bool = await _read_book(name)
-		var record: Dictionary = catalog.record_for(skill_id)
-		check(learned and int(catalog.learned.get(skill_id,0)) > 0,"%s: two bag touches learn %s (%s)" % [name,str(record.get("name",skill_id)),str(world.hud.message_label.text)])
-		check(int(world.inventory.get(name,0)) == 0,"%s: the book is used up" % name)
-		var after: Dictionary = _stats()
-		var raised: Array = []
-		for key: String in after:
-			if after[key] > before[key]: raised.append("%s %+d" % [key,int(after[key]-before[key])])
-		evidence[skill_id] = {"name":str(record.get("name","")),"raised":raised}
-		check(not raised.is_empty(),"%s raises the character's stats: %s" % [str(record.get("name",skill_id)),str(raised)])
-		if skill_id == "lm_bb72bb1d8a2a8d4d":
-			# Original BuffClass 52054 at level 80: HPPlus 700, CarryPlus 30000 (Weight /100).
-			check(int(after.hp - before.hp) == 700 and int(after.weight - before.weight) == 300 and int(after.carrying - before.carrying) == 300,"세팅 업 at level 80: Max HP +700, 무게 +300 (원본 행): %s" % str(raised))
-		# The skill window shows the learned skill.
-		world.hud.open_skills_workspace(skill_id)
-		await frames(3)
-		var view: Variant = world.hud.get("skills_view")
-		check(is_instance_valid(view) and str(view.selected.get("id","")) == skill_id,"the skill window shows %s" % str(record.get("name",skill_id)))
-		if world.hud.workspace.visible: world.hud._close_workspace()
-		await frames(2)
-	# Re-buying a learned book's row is refused (original LimitRepeatedBuyCardID).
-	_fund(runtime,3651)
-	var again: Dictionary = runtime.quote_merchant(3651,1)
-	evidence["rebuy"] = str(again.get("reason",""))
