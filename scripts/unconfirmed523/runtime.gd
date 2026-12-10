@@ -46,9 +46,12 @@ func configure(host: Node) -> void:
 	source.load_zip()
 	_source_configured = source.ready()
 	for key: String in DOMAIN_PATHS:
-		var path: String = "res://scripts/unconfirmed523/%s.gd" % DOMAIN_PATHS[key]
-		if not FileAccess.file_exists(path): continue
-		domains[key] = load(path).new()
+		# load(), not FileAccess.file_exists(): an exported game ships the
+		# script as compiled tokens (.gdc behind a remap), so the .gd file
+		# itself is never present and every domain was skipped on Android.
+		var script: Variant = load("res://scripts/unconfirmed523/%s.gd" % DOMAIN_PATHS[key])
+		if not script is Script: continue
+		domains[key] = script.new()
 		# Challenge is closed to new runs. Its original tables are only needed
 		# to validate and settle the character's saved progress.
 		if source.ready() and key != "challenge": domains[key].setup(source)
