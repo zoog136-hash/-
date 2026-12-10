@@ -1,0 +1,7 @@
+{
+  "provenance": "TWILIGHT_CUSTOM_POLICY (user decision 2026-12-10): the original 523 tables have no adena amount. Only NPCs whose NpcItemDropView lists ItemClass 26 (adena) give adena on kill; the amount is one deterministic rule over the original NpcClass.Level. Blessing, equipment and growth-potion adena multipliers apply on top.",
+  "adena_item_class_id": 26,
+  "per_level": 3,
+  "minimum": 1,
+  "boss_multiplier": 10
+}
