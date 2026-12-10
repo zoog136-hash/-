@@ -72,6 +72,35 @@ def directory_members(root: Path, prefix: str):
     return found
 
 
+def section_from_zip(spec: str):
+    """SECTION=ROOT=ZIP: one section of a published add-on ZIP, moved under ROOT.
+
+    The section's files keep their bytes; only the folder they extract to
+    changes (a pack can then keep its own copy of the section in its own
+    folder). The section entry keeps its other fields (for example
+    settings_frames_sha256); its manifest is checked again after measuring.
+    """
+    section, root, path = (spec.split("=", 2) + ["", ""])[:3]
+    path = Path(path)
+    game.require(section in game.SECTIONS and game.safe_relative(root) and "/" not in root and path.is_file(),
+                 f"--section-from-zip {spec!r}: SECTION=ROOT=ZIP")
+    with zipfile.ZipFile(path) as archive:
+        descriptor = json.loads(archive.read(game.PREFIX + game.ADDON_DESCRIPTOR))
+        entry = (descriptor.get("sections") or {}).get(section)
+        game.require(isinstance(entry, dict) and game.safe_relative(entry.get("root")), f"{path.name}: no section {section}")
+        prefix = game.PREFIX + entry["root"] + "/"
+        members = []
+        for info in archive.infolist():
+            if info.is_dir() or not info.filename.startswith(prefix):
+                continue
+            relative = info.filename[len(prefix):]
+            game.require(game.safe_relative(relative), f"{path.name}: unsafe {info.filename!r}")
+            members.append(game.Member(f"{root}/{relative}", "addon", info.file_size, ("zip", path, info.filename)))
+    game.require(members, f"{path.name}: section {section} has no files")
+    moved = dict(entry, root=root, manifest=f"{root}/{game.SECTIONS[section]}")
+    return section, moved, members
+
+
 def build(args) -> dict:
     requires = args.requires
     base = {}
@@ -114,6 +143,11 @@ def build(args) -> dict:
             game.require(section in game.SECTIONS and isinstance(entry, dict) and game.safe_relative(entry.get("root"))
                          and game.is_sha(entry.get("manifest_sha256"))
                          and entry.get("manifest") == f"{entry['root']}/{game.SECTIONS[section]}", f"section {section}")
+    for spec in args.section_from_zip:
+        section, entry, moved = section_from_zip(spec)
+        game.require(section not in sections, f"section {section} given twice")
+        sections[section] = entry
+        members += moved
     game.require(members, "an add-on needs at least one member")
     names = [m.name for m in members]
     game.require(len(names) == len(set(names)), "duplicate member names")
@@ -181,6 +215,8 @@ def main(argv=None):
     parser.add_argument("--startup-zip", type=Path, action="append", default=[],
                         help="regenerated startup shard ZIP (startup_bakes.json + data/<name>/<n>)")
     parser.add_argument("--sections", type=Path, help="descriptor sections JSON the add-on supplies")
+    parser.add_argument("--section-from-zip", action="append", default=[],
+                        help="SECTION=ROOT=ZIP: carry a published add-on's section under its own folder ROOT")
     parser.add_argument("--part-bytes", type=int, default=game.MAX_PART_BYTES)
     parser.add_argument("--part-entries", type=int, default=game.MAX_PART_ENTRIES)
     parser.add_argument("--output", type=Path, required=True)

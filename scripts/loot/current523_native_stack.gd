@@ -1580,6 +1580,11 @@ static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
 	var erase_level: int=int(spec.get("erase_at_level",0))
 	if erase_level>0 and int(world.level)>=erase_level:return "원본 조건: 버프 효과는 Lv.%d까지만 적용됩니다 · 아이템 보존" % (erase_level-1)
 	var own: int=int(spec.get("buff_class_id",0))
+	# LandAttribute NoBuffGroup (202, Value = BuffGroupID; 1,611 rows of the
+	# party/Orim/challenge Lands): such a buff cannot be used in that Land.
+	if world.has_method("current523_land_rule"):
+		var banned: Array=world.current523_land_rule("NoBuffGroup")
+		if not banned.is_empty() and int(spec.get("source_buff_class",{}).get("BuffGroupID",-1)) in banned:return "이 지역에서는 사용할 수 없는 효과입니다 · 아이템 보존"
 	var groups: Array=spec.get("cannot_use_buff_groups",[])
 	for value: Variant in world.active_item_buffs.values():
 		if not value is Dictionary or not value.get("source_buff_class") is Dictionary:continue

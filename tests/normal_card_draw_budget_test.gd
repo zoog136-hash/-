@@ -222,7 +222,15 @@ func run() -> void:
 		hud.track = false
 		var stage: Control = hud.card_reveal_stage
 		if is_instance_valid(stage) and stage.has_signal("finished"): stage.finished.emit()
+		elif is_instance_valid(stage) and stage.has_meta("original_gacha_reveal"):
+			# With the original UI pack the reveal is the original card_gacha_result
+			# window (renewal_hud._present_original_gacha, 64c4cc00f); its guard
+			# has no "finished" signal and is released when that window closes.
+			var gacha: Variant = hud.original_main_ui_controller.feature_window("card_gacha_result")
+			check(gacha != null and gacha.is_open(),"the original card draw result window is open during the reveal")
+			if gacha != null: gacha.close()
 		await process_frame
+		check(not hud.is_card_reveal_busy(),"closing the reveal releases the draw")
 	check(int(reveals[0]) == 3,"two single tickets plus one 11-card pack reveal exactly three times")
 	world.queue_free()
 	await process_frame
