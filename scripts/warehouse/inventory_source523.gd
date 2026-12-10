@@ -246,10 +246,24 @@ static func _canonical_identity(record: Dictionary) -> Array:
 func registered_status(records: Array) -> Dictionary:
 	registered_records = records
 	var matched: Dictionary = {}
+	var bases: Dictionary = {}
 	for record: Dictionary in records:
 		var resolved: Dictionary = resolve(record)
 		if resolved.is_empty(): continue
 		matched[str(int(resolved.item.id))+":"+str(int(resolved.bless))] = resolved
+		if int(resolved.bless) == 1: bases[str(int(resolved.item.id))] = record
+	# Blessed/cursed stacks are not catalog rows: an original row's blessing
+	# state is the variant of its registered base record (the same identity
+	# the bag, warehouse and supplier use), never a separately installed record.
+	for mode_rows: String in ["storage_rows","sell_rows"]:
+		for row: Dictionary in document.get(mode_rows,[]):
+			var bless_state: int = int(row.get("ItemBlessCodeID",1))
+			var base_id: String = str(int(row.ItemClassID))
+			var variant_key: String = base_id+":"+str(bless_state)
+			if bless_state not in [2,3] or matched.has(variant_key) or not bases.has(base_id): continue
+			var variant: Dictionary = FULL_ITEMS.variant_item(bases[base_id],bless_state)
+			var resolved_variant: Dictionary = resolve(variant)
+			if not resolved_variant.is_empty() and int(resolved_variant.bless) == bless_state: matched[variant_key] = resolved_variant
 	var result: Dictionary = {"deposit":0,"sell":0,"deposit_allowed":0,"sell_allowed":0,"missing":[],"registered_keys":matched.size()}
 	for mode: String in ["deposit","sell"]:
 		for row: Dictionary in document.get("storage_rows" if mode == "deposit" else "sell_rows",[]):

@@ -58,8 +58,13 @@ func run() -> void:
 	var blessed: String = normal+" · 축복"
 	var cursed: String = normal+" · 저주"
 	var sale_name: String = "다크엘프 병사의 배지 · 원본#118692"
-	for name_: String in [normal,blessed,cursed,sale_name]: check(not world._find_catalog_item_record(name_).is_empty(),"actual registered key "+name_)
-	check(world._catalog_item_from_source_id("m523:item:137:bless:2").name == blessed,"existing source-ID index receives exact native blessing key")
+	# Blessed/cursed stacks are not catalog rows (patch523_monster_drops
+	# bless_stack_record): their record is the original variant of the
+	# registered base row. The retired drop-ZIP store that used to add them as
+	# rows was removed 2026-12-10 (#1531).
+	for name_: String in [normal,sale_name]: check(not world._find_catalog_item_record(name_).is_empty(),"actual registered key "+name_)
+	for name_: String in [blessed,cursed]: check(world._find_catalog_item_record(name_).is_empty() and auto.item_record(name_).get("name","") == name_,"blessing stack resolves as the base row's original variant "+name_)
+	check(world._catalog_item_from_source_id("m523:item:137:bless:2").is_empty() and str(auto.item_record(blessed).get("sourceId","")) == "m523:item:137:bless:2" and int(auto.item_record(blessed).get("source_bless_raw",0)) == 2,"blessing variant keeps the exact native blessing identity without a catalog row")
 	# Explicit isolated ownership fixtures only; production registration grants nothing.
 	world.inventory[normal] = 3;world.inventory[blessed] = 5;world.inventory[cursed] = 7;world.inventory[sale_name] = 4
 	world._update_hud()

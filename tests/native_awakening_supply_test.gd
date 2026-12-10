@@ -24,28 +24,36 @@ func run() -> void:
 	var host=Host.new();root.add_child(host)
 	check(not S.record(3252).is_empty(),"full exact source item definition installed")
 	check(S.available(host,3252)==0 and not S.prepare_debit(host,3252,1).ok,"legacy name-only coin balance cannot be promoted")
-	var grant: Dictionary=GRANTS.stage(host,[{"item_class_id":3252,"amount":3000000,"bless_raw":1,"enchant":0}],{"kind":"source_grant_test","source_id":123})
+	# 3252 is an original coin wallet: per the 2026-11-13 decision its original
+	# grants add to the wallet (patch523_item_inventory.COIN_WALLETS) and never
+	# create a physical provenance stack. Provenance is checked on 75184 below.
+	var coin_grant: Dictionary=GRANTS.stage(host,[{"item_class_id":3252,"amount":3000000,"bless_raw":1,"enchant":0}],{"kind":"source_grant_test","source_id":123})
+	check(coin_grant.ok and host.inventory["마법인형 제작 코인"]==77 and coin_grant.overrides.inventory["마법인형 제작 코인"]==3000077 and coin_grant.overrides.item_instances.is_empty(),"original coin grant credits only the wallet")
+	var supply: int=75184
+	var supply_key: String=str(S.record(supply).get("name",""))
+	var grant: Dictionary=GRANTS.stage(host,[{"item_class_id":supply,"amount":3000000,"bless_raw":1,"enchant":0}],{"kind":"source_grant_test","source_id":123})
 	if not grant.ok:print("SOURCE_STAGE_DENIED ",JSON.stringify(grant));host.queue_free();quit(1);return
-	check(grant.ok and host.inventory["마법인형 제작 코인"]==77 and host.item_instances.is_empty(),"source supplier stages without publishing")
+	check(grant.ok and not host.inventory.has(supply_key) and host.item_instances.is_empty(),"source supplier stages without publishing")
 	host.inventory=grant.overrides.inventory;host.item_instances=grant.overrides.item_instances
-	check(host.inventory["마법인형 제작 코인"]==3000077 and host.item_instances.size()==1 and S.available(host,3252)==3000000,"exact3252 shares wallet while retaining distinct provenance quantity")
-	var uid: String=host.item_instances.keys()[0]
+	check(int(host.inventory.get(supply_key,0))==3000000 and host.item_instances.size()==1 and S.available(host,supply)==3000000,"exact supply stack keeps its provenance quantity")
+	var uid: String=host.item_instances.keys()[0] if not host.item_instances.is_empty() else ""
+	if uid.is_empty():print("NATIVE_AWAKENING_SUPPLY ",JSON.stringify({"checks":checks,"errors":errors}));host.queue_free();quit(1);return
 	host.locks[uid]=true
-	check(S.available(host,3252)==0 and not S.prepare_debit(host,3252,1,uid).ok,"selected source stack lock blocks debit")
+	check(S.available(host,supply)==0 and not S.prepare_debit(host,supply,1,uid).ok,"selected source stack lock blocks debit")
 	host.locks.clear()
 	var before: int=hash([host.inventory,host.item_instances])
-	var paid: Dictionary=S.prepare_debit(host,3252,3000000)
-	check(paid.ok and paid.overrides.inventory["마법인형 제작 코인"]==77 and paid.overrides.item_instances.is_empty(),"exact source debit preserves all preexisting generic coins")
+	var paid: Dictionary=S.prepare_debit(host,supply,3000000)
+	check(paid.ok and int(paid.overrides.inventory.get(supply_key,0))==0 and paid.overrides.item_instances.is_empty() and paid.overrides.inventory["마법인형 제작 코인"]==77,"exact source debit leaves the other wallet untouched")
 	check(hash([host.inventory,host.item_instances])==before and paid.consumed.size()==1 and paid.consumed[0].quantity==3000000,"debit is pure and reports exact physical consumption")
-	var remaining: Dictionary=S.prepare_debit(host,3252,3)
-	check(remaining.ok and remaining.overrides.item_instances[uid].source_awakening_quantity==2999997 and remaining.overrides.inventory["마법인형 제작 코인"]==3000074,"partial debit keeps original physicalID and source metadata")
+	var remaining: Dictionary=S.prepare_debit(host,supply,3)
+	check(remaining.ok and remaining.overrides.item_instances[uid].source_awakening_quantity==2999997 and int(remaining.overrides.inventory.get(supply_key,0))==2999997,"partial debit keeps original physicalID and source metadata")
 	var saved: Dictionary=host.item_instances[uid].duplicate(true)
 	host.item_instances[uid].record.source_snapshot="base508"
-	check(S.available(host,3252)==0 and not S.prepare_debit(host,3252,1).ok,"wrong snapshot cannot authorize a source debit")
-	host.item_instances[uid]=saved.duplicate(true);host.item_instances[uid].source_awakening_supply.pack_sha256="wrong"
-	check(S.available(host,3252)==0,"wrong provider pack cannot authorize a source debit")
+	check(S.available(host,supply)==0 and not S.prepare_debit(host,supply,1).ok,"wrong snapshot cannot authorize a source debit")
+	host.item_instances[uid]=saved.duplicate(true);host.item_instances[uid].source_awakening_supply.source_definition_archive={"wrong":true}
+	check(S.available(host,supply)==0,"wrong original definition archive cannot authorize a source debit")
 	host.item_instances[uid]=saved
-	for id: int in [75184,75194,95624,118992,243043,346921,365748,365758,370562]:
+	for id: int in [75194,95624,118992,243043,346921,365748,365758,370562]:
 		var staged: Dictionary=GRANTS.stage(host,[{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"source_supplier_test","item":id})
 		check(staged.ok,"source supplier supports exact awakening identity "+str(id))
 		host.inventory=staged.overrides.inventory;host.item_instances=staged.overrides.item_instances
