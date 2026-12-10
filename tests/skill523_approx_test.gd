@@ -334,6 +334,35 @@ func run() -> void:
 				if bool(flags.get(key, false)): flag_counts[key] += 1
 		real["source_spell_ignores"] = flag_counts
 		print("SKILL523_SPELL_IGNORE_FLAGS ", JSON.stringify(flag_counts))
+		# Diagnostics: raw flags of every original profile's own SpellClass, and
+		# where profiles with raw flags stand once resolved under each class.
+		var raw_counts: Dictionary = {"profiles":0,"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		var resolved_counts: Dictionary = {"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		var raw_ids: Array[String] = []
+		for id: String in catalog.source523.profiles:
+			raw_counts.profiles += 1
+			var spell_id: int = int(catalog.source523.profiles[id].get("row", {}).get("ID", 0))
+			var raw: Dictionary = catalog.source523.original_ignore_flags(spell_id) if spell_id > 0 else {}
+			if raw.is_empty(): continue
+			raw_ids.append(id)
+			for key: String in raw: raw_counts[key] = int(raw_counts.get(key, 0)) + 1
+		var saved_job: String = world.job_class
+		var stand: Dictionary = {}
+		for id: String in raw_ids:
+			var base: Dictionary = catalog.record_for(id)
+			if base.is_empty(): stand["no_catalog_record"] = int(stand.get("no_catalog_record", 0)) + 1; continue
+			var job: String = str(base.get("class", saved_job))
+			if not job.is_empty() and job != "공용": world.job_class = job
+			var resolved_row: Dictionary = catalog._resolve_uncached(base)
+			var flags_row: Variant = resolved_row.get("source_spell_ignores")
+			var bucket: String = "flags" if flags_row is Dictionary else "mode:%s|activation:%s|blocked:%s" % [str(resolved_row.get("mode","")), str(resolved_row.get("activation","")), str(resolved_row.get("source523_block_reason", resolved_row.get("runtime_blocked", "")))]
+			stand[bucket] = int(stand.get(bucket, 0)) + 1
+			if flags_row is Dictionary:
+				for key: String in resolved_counts:
+					if bool(flags_row.get(key, false)): resolved_counts[key] += 1
+		world.job_class = saved_job
+		catalog.resolved_cache.clear()
+		print("SKILL523_SPELL_IGNORE_FLAGS_DIAG ", JSON.stringify({"raw_profile_flags":raw_counts,"resolved_by_own_class":resolved_counts,"resolve_outcomes":stand,"sample_ids":raw_ids.slice(0, 8)}))
 		# 룬 블로우 (InvokeOption 17002, Attack_DamageScaleAfterReduction): x3 after reduction.
 		var rune_id: String = "lm_3728e0e8b8a822aa"
 		var rune: Dictionary = catalog.record_for(rune_id)
