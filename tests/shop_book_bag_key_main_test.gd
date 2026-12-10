@@ -13,11 +13,10 @@ extends SceneTree
 ##    bag and no bare key; the shop shows the 523 name;
 ## 2. using the bought book from the bag learns the merchant contract's skill;
 ##    a learned book is refused again (repeat-buy rule) and nothing is charged;
-## 3. the same rule on the other grant paths: the shop's stand-in binding
-##    (드래곤의 다이아몬드 #549) and a catalog twin sold by a shop, a cash box
-##    (상자) content that is the bridge book or a twin, and the playtest 도감
-##    grant of a bare twin / bridge book (#1335/#1343 route) all grant the
-##    523 key.
+## 3. the same rule on the other grant paths: the shop's #549 grant, a cash
+##    box (상자) content that is the bridge book, and the playtest 도감 grant
+##    of the bridge book all grant the 523 key; no legacy catalog twin remains
+##    (the Inven twin rows were deleted in #1513).
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -154,31 +153,12 @@ func _other_paths(w: Node, runtime) -> void:
 	var light_name: String = "%s · 원본#%d" % [str(BOOKS.contract(LIGHT_BOOK).get("name", "")), LIGHT_BOOK]
 	var boxed: Dictionary = CASH.resolve(w, LIGHT_BOOK)
 	ck(str(boxed.get("name", "")) == light_name and boxed.get("kind") in ["exact_native", "native"], "a box content #%d opens as the 523 book: %s %s" % [LIGHT_BOOK, str(boxed.get("kind", "")), str(boxed.get("name", ""))])
-	# A catalog twin (legacy name -> 523 ItemClass; the rows themselves are
-	# dropped from the catalog, #1335): shop and box grants are the 523 item.
-	var twin_name: String = ""
-	var twin_id: int = 0
+	# Catalog twins (legacy Inven name -> 523 ItemClass) came only from the
+	# Inven catalog_v19 rows that #1513 deleted (original-only), so the twin map
+	# is empty: no legacy name can stand in for a 523 material any more.
 	var twins: Variant = w.get("legacy_twin_ids")
-	if twins is Dictionary:
-		for name_value: Variant in twins:
-			var id: int = int(twins[name_value])
-			var native: Dictionary = w._catalog_item_from_source_id("m523:item:%d" % id)
-			if not CASH.is_package(id) and native.get("slot") == "material" and not STACK.supply_profile(native).is_empty():
-				twin_name = str(name_value); twin_id = id; break
-	evidence["twin"] = [twin_name, twin_id]
-	if ck(twin_id > 0, "a catalog twin of a 523 material exists"):
-		var native_name: String = str(w._catalog_item_from_source_id("m523:item:%d" % twin_id).get("name", ""))
-		var target: Dictionary = CASH.resolve(w, twin_id)
-		ck(str(target.get("name", "")) == native_name and target.get("kind") in ["exact_native", "native"], "a box content that is the twin opens as the 523 item: %s %s" % [str(target.get("kind", "")), str(target.get("name", ""))])
-		var shop: Dictionary = runtime._resolve(runtime._token(4, twin_id, 1), true, w.inventory, int(w.gold))
-		ck(shop.get("ok", false) and str(shop.binding.get("name", "")) == native_name, "a shop grant of the twin is the 523 item: " + str(shop.get("binding", {}).get("name", shop.get("reason", ""))))
-		# The playtest 도감 grant of the bare twin name.
-		clear_item(w, twin_name)
-		w._grant_playtest_catalog_item(twin_name, 3)
-		var held: Dictionary = keys_of(w, twin_name)
-		evidence["playtest_twin"] = held
-		ck(held == {native_name: 3}, "the 도감 test grant of a bare twin gives the 523 key: " + JSON.stringify(held))
-		clear_item(w, twin_name)
+	evidence["twin_count"] = (twins as Dictionary).size() if twins is Dictionary else -1
+	ck(twins is Dictionary and (twins as Dictionary).is_empty(), "no legacy catalog twin of a 523 material remains (original-only, #1513): " + str(evidence["twin_count"]))
 	# The playtest 도감 grant of the shop's bridge book name.
 	var bare_book: String = str(BOOKS.contract(LIGHT_BOOK).get("name", ""))
 	clear_item(w, bare_book)
