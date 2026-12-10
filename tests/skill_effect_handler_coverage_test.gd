@@ -219,6 +219,14 @@ func learn_one(record: Dictionary) -> bool:
 	world.inventory[book] = int(world.inventory.get(book,0)) + 1
 	return c.learn(str(record.id), book)
 
+## Each skill starts bare-handed, as before #1513 left item_db without
+## weapons: a weapon equipped for one weapon-bound skill must not stay on for
+## the next skill (its original weapon range and detection would change).
+func unequip_weapon() -> void:
+	if world.equipped_items.has("weapon"):
+		world.equipped_items.erase("weapon")
+		world._invalidate_equipment_static()
+
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
 	if weapon_by_type.is_empty():
@@ -380,6 +388,7 @@ func live_admitted() -> void:
 			check(gained, "passive applies " + name + " " + str(res.get("stats",{})))
 			results[name] = "passive"
 			continue
+		unequip_weapon()
 		if not c.enabled(r): equip_for(r)
 		var outcome: Dictionary = {}
 		for attempt: int in 12:
@@ -434,6 +443,7 @@ func live_all() -> void:
 			if mode == "teleport": continue # opens the map loader this stopped-world test never finishes
 			counts.active += 1
 			if str(r.get("class","")) == "요정" and str(r.get("school","")) in ["water","earth","wind","fire"]: c.schools["요정"] = str(r.school)
+			unequip_weapon()
 			if not c.enabled(r): equip_for(r)
 			var outcome: Dictionary = {}
 			for attempt: int in 30:
