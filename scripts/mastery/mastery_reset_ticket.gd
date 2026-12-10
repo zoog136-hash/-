@@ -1,5 +1,8 @@
 extends RefCounted
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const NATIVE_PAYMENT = preload("res://scripts/mastery/mastery_native_payment.gd")
 ## Ticket-specific adapter, not a second general item catalog or ownership source.
 var definition: Dictionary = {}
 var fingerprint: String = ""
@@ -50,9 +53,23 @@ func exact(value: Dictionary) -> bool:
 	value = NATIVE_FIELDS.full(value)
 	var target: Dictionary = record()
 	if target.is_empty(): return false
+	if native_exact(value): return true
 	for key: String in ["name","source","source_snapshot","sourceId","source_item_class_id","source_category_id","source_category_name","source_bless_raw","source_definition_sha256","source_original_item"]:
 		if value.get(key) != target[key]: return false
 	return true
+
+## The original pack's own catalog record of ItemClass 184652 (the typed 523
+## projection of the same verified definitions archive this ticket's
+## definition was compiled from) is the ticket itself: same name, source,
+## snapshot, ItemClass and normal bless, not a test item.
+func native_exact(value: Dictionary) -> bool:
+	var target: Dictionary = record()
+	if target.is_empty() or not value.get("source_definition_archive") is Dictionary: return false
+	var archive: Dictionary = SOURCE.identity()
+	if archive.is_empty() or value.source_definition_archive.get("source_sha256") != archive.get("source_sha256"): return false
+	for key: String in ["name","source","source_snapshot","sourceId","source_bless_raw"]:
+		if value.get(key) != target[key]: return false
+	return int(value.get("source_item_class_id",0)) == 184652 and value.get("source_m_native_item") == true and value.get("source_test_item",false) == false
 
 func install(world) -> Dictionary:
 	var target: Dictionary = record()
@@ -74,12 +91,18 @@ func owned_ids(world) -> Dictionary:
 	if target.is_empty(): return {"ok":false,"reason":"ticket_source_missing"}
 	if not exact(world._find_catalog_item_record(str(target.name),str(target.sourceId))): return {"ok":false,"reason":"ticket_catalog_conflict"}
 	var count: Variant = world.inventory.get(target.name,0)
-	if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floorf(float(count)) or count < 0 or count > int(definition.item.MaxStackAmount): return {"ok":false,"reason":"invalid_ticket_count"}
+	if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floorf(float(count)) or count < 0: return {"ok":false,"reason":"invalid_ticket_count"}
+	# Receipted native stacks (the original pack) are counted and spent by
+	# their own owner (current523_native_stack); the rest of the bag count is
+	# this legacy one-record-per-ticket form.
+	count = int(count) - NATIVE_PAYMENT.owned_class_quantity(world,184652)
+	if count < 0 or count > int(definition.item.MaxStackAmount): return {"ok":false,"reason":"invalid_ticket_count"}
 	var ids: Array[String] = []
 	var physical_count: int = 0
 	for id: String in world.item_instances:
 		var physical: Variant = world.item_instances[id]
 		if not physical is Dictionary or physical.get("name") != target.name: continue
+		if physical.has(NATIVE_STACK.RECEIPT) or physical.has("quest_reward_receipt"): continue
 		physical_count += 1
 		# Name-only, forged definitions and blessed/cursed instances never qualify.
 		if not physical.get("record") is Dictionary or not exact(physical.record): continue
@@ -101,6 +124,8 @@ func prepare(world, cost: int) -> Dictionary:
 	var bag: Dictionary = world.inventory.duplicate(true)
 	var physicals: Dictionary = world.item_instances.duplicate(true)
 	for index: int in cost: physicals.erase(selected[index])
-	if int(owned.count) == cost: bag.erase(item_name)
-	else: bag[item_name] = int(owned.count)-cost
+	# Subtract only what is spent: native stacks share this bag key.
+	var left: int = int(bag.get(item_name,0)) - cost
+	if left == 0: bag.erase(item_name)
+	else: bag[item_name] = left
 	return {"ok":true,"inventory":bag,"item_instances":physicals,"gold":int(world.gold),"consumed_ids":selected.slice(0,cost)}

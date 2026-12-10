@@ -144,16 +144,13 @@ func pvp_reduction() -> int:
 func pvp_pierce() -> int:
 	return int(bonus("PiercePVPDamageReduction"))
 
-func incoming(damage: int, kind: String, draw: float) -> int:
-	if not policy.get("weapon_block_enabled",false) or kind not in ["melee","ranged"] or draw>=clampf(bonus("WeaponBlock")/100.0,0.0,1.0): return damage
-	# Source specifies chance. Full-hit scope and scale are explicit host policy,
-	# since native weapon-component damage is not available in this engine.
-	return maxi(1,int(round(damage*clampf(float(policy.get("weapon_block_remaining_damage_scale",0.5)),0.0,1.0))))
+## Title shares of the one original weapon-block / final-blow model
+## (scripts/combat/original_block_final_blow.gd); the roll happens there.
+func weapon_block_chance() -> float:
+	return bonus("WeaponBlock")
 
-func outgoing(damage: int, draw: float) -> int:
-	if not policy.get("final_blow_enabled",false) or draw>=clampf(bonus("FinalBlowProbability")/100.0,0.0,1.0): return damage
-	var scale:=clampf(float(policy.get("final_blow_base_multiplier",2.0)),1.0,10.0)+bonus("FinalBlowAdditionalScale")/100.0
-	return maxi(1,int(round(damage*scale)))
+func final_blow_terms() -> Dictionary:
+	return {"chance":bonus("FinalBlowProbability"),"flat":int(bonus("FinalBlowAdditionalDmg")),"amplification":bonus("FinalBlowAdditionalScale"),"resistance":bonus("FinalBlowResistance")}
 
 func gate(expected_revision: int) -> String:
 	if busy or blocked: return "작위 저장 보호 중"

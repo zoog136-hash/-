@@ -27,8 +27,6 @@ static func _quote_at_price(item_name: String, unit_price: int, quantity: int, w
 		return {"ok":false, "reason":"구매 수량이 유효하지 않습니다"}
 	if wallet < 0 or carried_weight < 0 or capacity < 0 or unit_weight < 0:
 		return {"ok":false, "reason":"거래 상태가 유효하지 않습니다"}
-	if item_name == "드래곤의 용옥" and quantity != 1:
-		return {"ok":false, "reason":"드래곤의 용옥은 한 번에 1개만 구매할 수 있습니다"}
 	var total: int = unit_price * quantity
 	if wallet < total:
 		return {"ok":false, "reason":"아데나가 부족합니다"}

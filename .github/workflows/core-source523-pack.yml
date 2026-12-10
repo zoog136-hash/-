@@ -11,8 +11,12 @@ name: Core with original 523 pack (optional)
       release:
         description: Twm release tag of the original 523 pack
         default: pack-63fb1355
+  # GitHub's scheduler is best effort: on 2026-12-08 the 17:37 run started
+  # 9 h late and on 2026-12-09 it never started. Two slots 12 h apart; the
+  # gate job below lets only the first one per day run the pack.
   schedule:
     - cron: '37 17 * * *'
+    - cron: '41 5 * * *'
   pull_request:
     branches: [main]
     paths:
@@ -25,9 +29,13 @@ name: Core with original 523 pack (optional)
 
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: core-source523-pack-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only a newer PR push replaces a running PR run. A second scheduled slot
+  # waits for a running pack run instead of cancelling it, then the gate
+  # skips it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PACK_REPO: zoog136-hash/twm
@@ -36,8 +44,33 @@ env:
   CORE_SHARD_LANES: '2'
 
 jobs:
+  gate:
+    # Scheduled runs only: skip when a pack run on main (any event) already
+    # started in the last 20 hours and was not cancelled. Manual and pull
+    # request runs always proceed.
+    name: Pack run gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" != schedule ]; then echo run=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          since=$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/core-source523-pack.yml/runs?branch=main&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID and .created_at > \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\")] | length")
+          echo "pack runs on main since $since: $recent"
+          if [ "$recent" -gt 0 ]; then echo run=false >> "$GITHUB_OUTPUT"; else echo run=true >> "$GITHUB_OUTPUT"; fi
+
   plan:
     name: Pack run plan
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -161,8 +194,8 @@ jobs:
 
   result:
     name: Core with original 523 pack
-    needs: [plan, shard]
-    if: always()
+    needs: [gate, plan, shard]
+    if: always() && needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -24,6 +24,16 @@ static func combat(world: Node, offsets: Array = [Vector2(30,0)], motion_distanc
 				if _fits(f,p,offsets): return p
 		return Vector2.INF
 	var player: Node2D = world.get("player") as Node2D
-	for p: Vector2 in [player.global_position if player!=null else Vector2.INF,Vector2(3550,4300)]:
+	var here: Vector2 = player.global_position if player!=null else Vector2.INF
+	for p: Vector2 in [here,Vector2(3550,4300)]:
 		if _fits(f,p,offsets): return p
+	# A new character stands in an original village, a safe zone since
+	# 6fd700e2 (2026-12-10): take clear ground on the same field outside it,
+	# from the field's own landing search (seeded, so every run is the same).
+	if here.is_finite() and f.has_method("random_landing"):
+		var random := RandomNumberGenerator.new()
+		random.seed = 523
+		for attempt: int in 64:
+			var p: Vector2 = f.random_landing(random, here, 480.0, 4800.0)
+			if _fits(f,p,offsets): return p
 	return Vector2.INF

@@ -176,6 +176,22 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
         self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
 
+    def test_removed_blessing_tables_fail(self):
+        for code in ('const WEAPON_BONUSES: Dictionary = {"영웅": {"damage":1}}\n',
+                     "return (ARMOR_BONUSES.get(grade, {}) as Dictionary).duplicate()\n",
+                     "const SUCCESS_CHANCES: Dictionary = {}\n",
+                     'settings.get("blessing_success_pct", {})\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# WEAPON_BONUSES was removed\n"), [])
+        self.assertEqual(CHECK.code_violations("tests/x.gd", "WEAPON_BONUSES\n"), [])
+
+    def test_local_block_final_blow_numbers_fail(self):
+        for code in ('var m = float(policy_values.final_blow_multiplier)\n',
+                     'policy.get("weapon_block_remaining_damage_scale",0.5)\n',
+                     'const DEFAULTS = {"weapon_block_reduction":100.0}\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# final_blow_multiplier was removed\n"), [])
+
     def test_inven_source_reads_are_frozen(self):
         line = 'if record.get("source") == "inven": pass\n'
         self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
