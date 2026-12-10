@@ -385,11 +385,13 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 	var native_group: Dictionary = native_group_for_item(world, document, native_id)
 	check(not native_group.is_empty(), "previously unmapped legendary source weapon resolves from its real NPC row")
 	if native_group.is_empty(): return
-	# The group comes from whichever original NPC row resolves first, so the
-	# seed is searched with the unchanged production roll (as the kill roll).
+	# The seed is searched with the unchanged production roll (as the kill
+	# roll). Field legendary gear is 0.02% (loot_drop NORMAL_EQUIPMENT_RATES,
+	# user 2026-12-07 "희귀~전설까지 1/10으로"), so the former fixed seed 501
+	# no longer rolls it; about one seed in 5000 does.
 	var rng := RandomNumberGenerator.new()
 	var results: Array[Dictionary] = []
-	for seed_value: int in range(2000):
+	for seed_value: int in range(100000):
 		rng.seed = seed_value
 		results = LOOT.roll_patch523(native_group, false, rng)
 		if not results.is_empty(): break
