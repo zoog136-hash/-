@@ -425,9 +425,6 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	skill["cast_time"] = float(skill.get("cast_time", .42))
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill)
-	if mode=="teleport" and world.get("consumable_service")!=null and not world.consumable_service.random_teleport_gate().ok:
-		world.hud.show_message(str(world.consumable_service.random_teleport_gate().reason))
-		return false
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"original","id":str(record.id)})
 		return false # Selection has not cast or spent anything yet.
