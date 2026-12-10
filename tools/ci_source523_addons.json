@@ -1,0 +1,8 @@
+{
+	"reason": "The release holds two editions of the UI add-on (twilight523-addon-ui.zip = ui49, kept for history, and twilight523-addon-ui50.zip). Both cover the same UI section, so installing every add-on overlaps by design. CI installs exactly the add-ons the game pack build installs (Twm build-game-pack.yml defaults). Change both together.",
+	"addons": [
+		"twilight523-addon-ui50.zip",
+		"twilight523-addon-world-links.zip",
+		"twilight523-addon-equipment-smelt.zip"
+	]
+}

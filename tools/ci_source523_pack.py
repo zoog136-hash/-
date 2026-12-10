@@ -13,7 +13,10 @@ Fail-closed checks before anything is used:
 * each member listed by a part index is extracted with the listed size, and
   the listing of all parts reproduces the descriptor's member count, byte
   total and member_listing_sha256 (no missing, extra or truncated member);
-* add-ons are checked the same way against their own descriptor.
+* add-ons are checked the same way against their own descriptor;
+* only the add-ons named in tools/ci_source523_addons.json are installed (the
+  same list the game pack build uses), each must be present, and no add-on
+  may overlap a file the pack or an earlier add-on installed.
 The game's readers then verify their own SHA-256 pins (tables, manifests).
 
 Only counts, sizes, pack/add-on IDs and manifest pins are printed. Pack bytes
@@ -39,6 +42,7 @@ PART_SCHEMA = 'twilight-client523-resource-pack-part-v1'
 ADDON_SCHEMA = 'twilight-client523-resource-addon-v1'
 PART_NAME = re.compile(r'^twilight523-resources-(\d+)of(\d+)\.zip$')
 ADDON_NAME = re.compile(r'^twilight523-addon-[a-z0-9-]+\.zip$')
+ADDON_LIST = Path(__file__).with_name('ci_source523_addons.json')
 
 
 class PackError(ValueError):
@@ -97,7 +101,14 @@ def open_checked(path: Path) -> zipfile.ZipFile:
     return archive
 
 
-def prepare(zips: Path, output: Path) -> dict:
+def load_addon_list(path: Path = ADDON_LIST) -> list:
+    names = json.loads(path.read_text()).get('addons')
+    require(isinstance(names, list) and names and len(set(names)) == len(names)
+            and all(isinstance(n, str) and ADDON_NAME.match(n) for n in names), f'{path.name}: bad add-on list')
+    return names
+
+
+def prepare(zips: Path, output: Path, allowed_addons: list | None = None) -> dict:
     require(not output.exists() or not any(output.iterdir()), 'output must be new or empty')
     output.mkdir(parents=True, exist_ok=True)
     parts = {}
@@ -107,10 +118,17 @@ def prepare(zips: Path, output: Path) -> dict:
         if match:
             parts[int(match.group(1))] = (int(match.group(2)), path)
         elif ADDON_NAME.match(path.name):
+            require(allowed_addons is None or path.name in allowed_addons,
+                    f'{path.name}: add-on not in {ADDON_LIST.name}')
             addons.append(path)
         else:
             raise PackError(f'unexpected release file {path.name}')
     require(parts, 'no resource parts')
+    if allowed_addons is not None:
+        missing = sorted(set(allowed_addons) - {p.name for p in addons})
+        require(not missing, f'listed add-ons missing from the release: {", ".join(missing)}')
+        addons.sort(key=lambda p: allowed_addons.index(p.name))
+    owner = {}  # member -> the ZIP that installed it, to name overlaps
     counts = {total for total, _ in parts.values()}
     require(len(counts) == 1 and sorted(parts) == list(range(1, counts.pop() + 1)), 'resource parts incomplete')
     pack_id = None
@@ -134,6 +152,7 @@ def prepare(zips: Path, output: Path) -> dict:
                 skip.append(DESCRIPTOR)
             written += extract(archive, output, members, skip)
             listed += members
+            owner.update((name, 'the resource pack') for name, _ in members)
         path.unlink()  # free runner disk as soon as a part is extracted
     require(descriptor is not None, 'part 1 carries no descriptor')
     require(descriptor.get('schema') == PACK_SCHEMA and descriptor.get('cumulative_version') == 523, 'descriptor schema')
@@ -158,7 +177,12 @@ def prepare(zips: Path, output: Path) -> dict:
             basis = {k: v for k, v in addon.items() if k != 'addon_id'}
             require(hashlib.sha256(json.dumps(basis, sort_keys=True, separators=(',', ':')).encode()).hexdigest() == addon['addon_id'],
                     f'{path.name}: add-on ID')
-            require(not any((output / name).exists() for name, _ in members), f'{path.name}: overlaps installed files')
+            # Member names stay out of the log; count and source are enough
+            # to tell which two ZIPs collide.
+            clash = [name for name, _ in members if (output / name).exists()]
+            require(not clash, f'{path.name}: {len(clash)} of {len(members)} files overlap files installed by '
+                    + ', '.join(sorted({owner.get(n, 'an unknown source') for n in clash})))
+            owner.update((name, path.name) for name, _ in members)
             written += extract(archive, output, members, [PART_INDEX, ADDON_DESCRIPTOR])
             merged.update(addon['sections'])
             addon_ids.append(addon['addon_id'])
@@ -175,8 +199,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--zips', type=Path, required=True, help='folder holding only the release ZIPs')
     parser.add_argument('--output', type=Path, required=True, help='new folder for the extracted pack')
+    parser.add_argument('--addon-list', type=Path, default=ADDON_LIST, help='JSON naming the add-ons to install')
     args = parser.parse_args()
-    report = prepare(args.zips.resolve(), args.output.resolve())
+    report = prepare(args.zips.resolve(), args.output.resolve(), load_addon_list(args.addon_list))
     print('SOURCE523_PACK_READY', json.dumps(report, sort_keys=True), flush=True)
 
 

@@ -640,6 +640,20 @@ func _run() -> void:
 	_packed_records()
 	_stream_and_runtime_units()
 	# 1. Peak memory on the same input, new first (the peak counter only grows).
+	# A small compile first: with --source523-pack the autoload points the
+	# shared readers at the installed pack, and their one-time first use
+	# (pack run 48456399211: new 175 MB vs 21 MB without the pack, old 172 MB
+	# in both) must not be charged to whichever compile is measured first.
+	# The warm-up rise is printed; a per-compile cost still fails below.
+	var warm_base: int = OS.get_static_memory_usage()
+	var warm_sampler := Sampler.new()
+	warm_sampler.start()
+	var warm_rules: Variant = compile_new(fixture(40), "rules-cold-warm")
+	var warm_peak: int = warm_sampler.stop()
+	clear_bakes()
+	check(warm_rules is Object, "warm-up: a small bounded compile succeeds ("+str(warm_rules if not warm_rules is Object else "")+")")
+	warm_rules = null
+	print("PATCH523_RULES_COLD_BAKE_WARMUP peak_rise=", warm_peak - warm_base, " retained=", OS.get_static_memory_usage() - warm_base)
 	var big: Dictionary = fixture(1500)
 	var base: int = OS.get_static_memory_usage()
 	var sampler := Sampler.new()
@@ -700,7 +714,7 @@ func _run() -> void:
 		BAKE.fault = ""
 		warm._release_cold()
 		same("big: warm accessors", accessors(warm), accessors(new_big))
-	warm = null
+	warm_rules = null
 	new_big = null
 	old_big = null
 	big = {}
