@@ -844,6 +844,8 @@ CHECKS = [
     ('reference_sp2_native_build_test', []),
     ('inventory_maintenance_no_route_test', []),
     ('schedule_return_test', []),
+    ('schedule_option_tab_test', []),
+    ('schedule_option_tab_main_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -2576,7 +2578,9 @@ def main():
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT',
                       'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
-                      'schedule_return_test':'SCHEDULE_RETURN_RESULT'}[name]
+                      'schedule_return_test':'SCHEDULE_RETURN_RESULT',
+                      'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
+                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
