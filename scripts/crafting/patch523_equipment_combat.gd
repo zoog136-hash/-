@@ -216,9 +216,17 @@ static func status_caster_level(world: Node,base_level: int,target: Node=null) -
 	# Only the existing legacy status-chance input, never player.level or XP.
 	return base_level+source_integer(world,"source_pvp_status_success_level")
 
-static func fear_flat_ignore(world: Node,target: Node,by_spell: bool) -> int:
+## The fear-conditional Pierce*DamageReduction (Fear8): a flat reduction
+## ignore against the feared subject, applied at the reduction step
+## (skill_service.target_damage extra_flat_ignore), never damage (decision a-2,
+## 2026-12-10). The policy file keeps its published consumer value
+## "existing_flat_damage_projection" (equipment_rules startup model, which an
+## OTA must not change); that value now only means the row is enabled.
+const FEAR_IGNORE_ENABLED_VALUES := ["existing_flat_damage_projection","reduction_step"]
+
+static func fear_reduction_ignore(world: Node,target: Node,by_spell: bool) -> int:
 	var settings: Dictionary=ENHANCE.policy()
-	if settings.get("source_fear_flat_ignore_consumer")!="existing_flat_damage_projection":return 0
+	if not str(settings.get("source_fear_flat_ignore_consumer","disabled")) in FEAR_IGNORE_ENABLED_VALUES:return 0
 	var scope: String=str(settings.get("source_fear_flat_ignore_scope","disabled"))
 	if scope!="all_successful_hits" and not (scope=="normal_only" and not by_spell) and not (scope=="spell_hits_only" and by_spell):return 0
 	var subject: Node

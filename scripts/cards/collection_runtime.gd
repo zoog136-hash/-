@@ -406,9 +406,6 @@ func damage_amplification(_kind: String, vs_player: bool=false) -> float:
 func reduction_ignore_percent(kind: String) -> float:
 	return bonus("damage_reduction_ignore:percent")+bonus(kind+"_reduction_ignore:percent")
 
-func avoidance_after_pierce(avoidance: int,kind: String) -> int:
-	return maxi(0,avoidance-int(bonus(kind+"_evasion_ignore:flat")))
-
 func critical_resistance(kind: String,elemental: bool=false) -> float:
 	return bonus(kind+"_critical_resistance:percent")+(bonus("elemental_critical_resistance:percent") if elemental else 0.0)
 

@@ -195,6 +195,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(rule("data/monsterbook523_balance.json", '  "ignore_percent_policy": "existing_single_player_amplification",\n')), 1)
         self.assertEqual(len(rule("scripts/world.gd", 'x += monsterbook523_runtime.outgoing_percent(kind)\n')), 1)
 
+    def test_ignore_as_gain(self):
+        rule = CHECK.ignore_as_gain_violations
+        self.assertEqual(len(rule("scripts/world.gd", "\tnormal_damage+=PATCH523_EQUIPMENT_COMBAT.fear_flat_ignore(self,target,by_spell)\n")), 1)
+        self.assertEqual(len(rule("scripts/skills/skill_service.gd", '\tif world.job_class in ["x"]: amount += int(stat("referenceReductionIgnore"))\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceRangeEvasion": {"stat": "rangedHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("scripts/cards/collection_runtime.gd", "\treturn world.card_collections.avoidance_after_pierce(a,k)\n")), 1)
+        self.assertEqual(len(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + int(_equipped_numeric_sum("melee_evasion_ignore")) + 10\n')), 1)
+        self.assertEqual(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeEvasionIgnore", "unit": "Value"},\n'), [])
+        self.assertEqual(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + 10\n'), [])
+        self.assertEqual(rule("scripts/skills/skill_service.gd", '\tignore += maxi(0, int(stat("referenceReductionIgnore")))\n'), [])
+        self.assertEqual(rule("scripts/world.gd", "\t## old: fear_flat_ignore(world) was damage\n"), [])
+
     def test_ignore_percent_amp_mapping(self):
         rule = CHECK.ignore_percent_amp_violations
         self.assertEqual(len(rule("scripts/cards/active_card_options523.gd", '\t"IgnoreDamageReductionPercent":"damage_amp_pct",\n')), 1)

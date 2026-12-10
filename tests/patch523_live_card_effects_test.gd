@@ -43,9 +43,13 @@ func run() -> void:
 	check(world.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":"KR","WorldNo":1}),"explicit test server tuple supplied without map/language inference")
 	for entry: Array in [[23132,"_melee_accuracy_stat",2],[23122,"_ranged_accuracy_stat",2],[24418,"_magic_accuracy_stat",2],[21858,"_melee_accuracy_stat",1],[21868,"_ranged_accuracy_stat",1]]:
 		check(world.option_awakening.select_relic_subslot("").ok,"release previous test relic")
-		var baseline: int=int(world.call(entry[1]))
+		# Evasion-ignore secondaries lower the target DG/ER at the avoidance step
+		# (world._evasion_ignore), never accuracy (decision a-2, 2026-12-10).
+		var kind: String="ranged" if str(entry[1])=="_ranged_accuracy_stat" else "melee"
+		var baseline: int=int(world.call(entry[1]))+(world._evasion_ignore(kind) if str(entry[1])!="_magic_accuracy_stat" else 0)
 		check(select_relic(int(entry[0])),"select exact secondary "+str(entry[0]))
-		check(int(world.call(entry[1]))-baseline==int(entry[2]),"actual secondary accuracy/evasion-ignore consumer "+str(entry[0]))
+		var now: int=int(world.call(entry[1]))+(world._evasion_ignore(kind) if str(entry[1])!="_magic_accuracy_stat" else 0)
+		check(now-baseline==int(entry[2]),"actual secondary accuracy/evasion-ignore consumer "+str(entry[0]))
 	for entry: Array in [[22082,"melee"],[22102,"ranged"],[22092,"magic"]]:
 		world.option_awakening.select_relic_subslot("");var baseline: int=world._catalog_damage_bonus(str(entry[1]))
 		check(select_relic(int(entry[0])) and world._catalog_damage_bonus(str(entry[1]))-baseline==1,"actual secondary style reduction-ignore "+str(entry[0]))
