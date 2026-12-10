@@ -7180,10 +7180,10 @@ var enhancement_series_last: Dictionary={}
 ## is not counted (the rule of the removed failure log, enhancement_fail_log523
 ## RESULTS, kept when the TJ coupon system was removed on 2026-12-08).
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
-## A failed roll is saved at once (a series saves once at its end).
+## Every roll requests the general save at once, a success included (a series
+## saves once at its end); only a failure adds to the failure count.
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
-	if result not in ENHANCEMENT_FAILURE_RESULTS:return
-	enhancement_failures += 1
+	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
 ## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
