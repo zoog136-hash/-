@@ -52,7 +52,7 @@ const NESTED_CONTENT := 361032
 const OTHER_CONTENT := 366154
 const BOX_ROW_REMOVED := 374678
 var checks: int = 0
-var failures: int = 0
+var failures: Array[String] = []
 
 ## Collects the engine SCRIPT ERRORs of this run (Logger callbacks may come
 ## from any thread).
@@ -195,7 +195,7 @@ func _init() -> void: call_deferred("_run")
 func check(value: bool, message: String) -> void:
 	checks += 1
 	if not value:
-		failures += 1
+		failures.append(message)
 		push_error(message)
 		print("FAIL ", message)
 
@@ -439,4 +439,4 @@ func _run() -> void:
 	check(script_errors.count() == 0, "no SCRIPT ERROR in the whole run (%d): %s" % [script_errors.count(), script_errors.first(5)])
 	OS.remove_logger(script_errors)
 	print("MARKET_DATED_REMOVAL523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "script_errors":script_errors.count()}))
-	quit(1 if failures > 0 else 0)
+	quit(1 if not failures.is_empty() else 0)
