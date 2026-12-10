@@ -100,7 +100,8 @@ static func item_options(item_class_id: int, level: int, bless: int) -> Array:
 			var effect: Dictionary = spell(int(option.get("Param1", 0)))
 			if effect.is_empty(): continue
 			seen[int(option.ID)] = true
-			out.append({"option": option, "spell": effect})
+			# probability/row_id: the original Bonus value and ItemEnchantBonus row (read by tests).
+			out.append({"option": option, "spell": effect, "probability": clampi(int(bonus.get("Value", 0)) if _whole(bonus.get("Value")) else 0, 0, 1000000), "row_id": int(row.get("ID", 0)) if _whole(row.get("ID")) else 0})
 	if _rows.size() >= 512: _rows.clear()
 	_rows[key] = out
 	return out

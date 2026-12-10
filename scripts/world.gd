@@ -544,6 +544,7 @@ const ORIGINAL_DEFENSE523 = preload("res://scripts/loot/equipment_original_defen
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
+const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
@@ -1686,7 +1687,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var kind: String = attack_kind
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_amp:int=oracle.oracle_damage_percent(active_item_buffs,bool(target.get_meta("is_player_combatant",false))) if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+weapon_mastery.damage_amplification(kind,_mastery_actual_weapon_type())+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -2179,6 +2180,20 @@ func _damage_reduction_ignore(kind: String) -> int:
 	for record: Dictionary in _equipment523_bonus_records():
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	return maxi(0, total)
+
+## Percent damage-reduction ignore of an attack kind (original
+## Ignore*DamageReductionPercent): percentage points taken off the hit
+## target's percent damage reduction at the reduction step
+## (skill_service.target_damage), never below 0 and never damage (user
+## decision 2026-12-10). Sources: weapon mastery Ignore{Melee,Range,Magic}
+## DamageReductionPercent and the symbol's IgnoreDamageReductionPercent
+## (symbol_source523 -> local_ignore / local_<kind>_ignore).
+func _damage_reduction_ignore_percent(kind: String) -> float:
+	if kind not in ["melee", "ranged", "magic"]: return 0.0
+	var total: float = 0.0
+	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
+	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
+	return maxf(0.0, total)
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
@@ -5208,9 +5223,12 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 			level
 		)
 		if rng.randf() < stun_chance:
-			player.apply_stun(attacker.stun_duration)
+			# Original enchant InvokeOption type 26: only a spell hit (an NPC
+			# spell row's SpellClassID) can match; melee stuns carry none.
+			var stun_seconds: float = DEBUFF_TIME_DECREASE523.reduce(self, int(attacker.get_meta("source_stun_spell_id", 0)), float(attacker.stun_duration))
+			if stun_seconds > 0.0: player.apply_stun(stun_seconds)
 			hud.append_log("%s 스턴 적중 · %.1f초 · 내 스턴 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.stun_duration, _stun_resistance_stat(), stun_chance * 100.0
+				attacker.monster_name, stun_seconds, _stun_resistance_stat(), stun_chance * 100.0
 			])
 		else:
 			player.show_status_text("STUN RESIST")
