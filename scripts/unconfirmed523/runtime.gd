@@ -10,7 +10,10 @@ const QuestOwnership = preload("res://scripts/quests/quest_reward_ownership.gd")
 const QuestConsumption = preload("res://scripts/quests/quest_reward_consumption.gd")
 const SourceUICaller = preload("res://scripts/unconfirmed523/source_ui_service.gd")
 const SAVE_KEY = "unconfirmed523"
-const DOMAIN_PATHS = {"events":"events_domain", "jade_grail":"jade_grail_domain", "challenge":"challenge_domain"}
+const DOMAIN_PATHS = {"events":"events_domain", "jade_grail":"jade_grail_domain", "challenge":"challenge_domain", "mailbox":"mailbox_domain"}
+## Domains added after saves already existed: a save without one loads with
+## its initial state (restore fills it); every other domain stays required.
+const OPTIONAL_DOMAINS: Array[String] = ["mailbox"]
 var source = Source.new()
 var domains: Dictionary = {}
 var world
@@ -64,10 +67,11 @@ func validate(value: Variant) -> String:
 	if not value.get("domains") is Dictionary or not value.get("event_counters") is Dictionary or not value.get("bonus_rewards",[]) is Array or not value.get("event_receipts",{}) is Dictionary: return "추가 콘텐츠 저장 구조 오류"
 	# A save written before any content domain was stored (e.g. 12-08 saves:
 	# counters but "domains": {}) has no domain state to protect: every domain
-	# starts fresh in restore(). A partly missing set is still refused.
+	# starts fresh in restore(). A partly missing set is still refused, except
+	# the optional domains added later (OPTIONAL_DOMAINS).
 	if not (value.domains as Dictionary).is_empty():
 		for key: String in domains:
-			if not value.domains.has(key): return "추가 콘텐츠 저장 영역 누락: " + key
+			if not value.domains.has(key) and key not in OPTIONAL_DOMAINS: return "추가 콘텐츠 저장 영역 누락: " + key
 	for key: Variant in value.domains:
 		if not key is String or not DOMAIN_PATHS.has(key) or not value.domains[key] is Dictionary: return "추가 콘텐츠 저장 영역 오류"
 		if source.ready() and domains.has(key):
@@ -306,6 +310,12 @@ func attendance_rows() -> Dictionary:
 	if not listed.get("ok",false): return _fail(str(listed.get("error","출석 정보 확인 필요")))
 	listed["revision"] = int(state.revision)
 	return listed
+
+## The original 우편 window's read: stored mails, newest first.
+func mailbox_rows() -> Dictionary:
+	if not domains.has("mailbox"): return _fail("우편함 연결 확인 필요")
+	if not problem.is_empty(): return _fail(problem)
+	return {"ok":true,"mails":domains.mailbox.mails(state.domains.get("mailbox",domains.mailbox.initial_state())),"revision":int(state.revision)}
 
 func fingerprint() -> String:
 	var service: Variant = world.get("quest_service")
