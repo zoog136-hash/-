@@ -1655,7 +1655,11 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var deal_stage: int = FRAME_HITCH.now()
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context)
+	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
+	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, skill_attack)
+	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
+	# damage left after the target's reduction (below).
+	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
 	# 대장간 연마 수식어(태고의 PierceDamageReductionPercent 5%): the original
 	# BonusType 4073 DescData_Korean is "대미지 증가" (docs/PATCH523_CRAFTING_EQUIPMENT.md v10),
 	# so it stays a damage increase, like PVEPierceDamageReductionPercent ("PVE 대미지 증가").
@@ -1722,7 +1726,8 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 			var minimum: int=clampi(int(settings.get("source_undead_damage_min",1)),0,maximum)
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
-	if original_skills != null: adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell))
+	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell),bool(context.get("ignore_reduction_percent", false)))
+	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
 	if attack_kind == "magic" and target.has_meta("magic_shield_reduction_percent"):
