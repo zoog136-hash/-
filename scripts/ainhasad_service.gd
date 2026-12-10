@@ -109,9 +109,27 @@ func adena_rate() -> float:
 	return [1.0, 1.5, 2.0][clampi(level, 0, 2)]
 
 ## EinasadBenefit GetItem: stage 0 "거래 불가 장비 획득 가능", stage 1/2 "모든
-## 장비 및 아이템 획득 가능" (world._roll_drop keeps only 각인 equipment at 0).
+## 장비 및 아이템 획득 가능" (world._roll_drop keeps only untradable equipment
+## at 0, untradable_equipment_id below).
 func protected_drops() -> bool:
 	return stage() > 0
+
+## Original stage-0 GetItem rule (EinasadBenefit ID 22: Level 0, type 22
+## GetItem, Value = DescID 155361 "거래 불가 장비 획득 가능"): with an empty
+## blessing gauge only equipment that cannot be traded still drops. Trading
+## is the original ItemClass row's own IsTradable / IsPersonalTradable; an item
+## either column allows to be traded is tradable. Before 2026-12-10 the drop
+## kept equipment whose NAME contained "각인" instead (every 각인 drop item is
+## untradable, but 898 other drop items are untradable without that word).
+## False when the original row is not installed or lacks the columns (the
+## equipment is then treated as tradable, as before for unnamed items).
+static func untradable_equipment_id(item_class_id: int) -> bool:
+	if item_class_id <= 0: return false
+	var source: Script = preload("res://scripts/resources/current523_definition_rows.gd")
+	if source.not_installed(): return false
+	var row: Dictionary = source.row("ItemClass", item_class_id)
+	if int(row.get("ID", -1)) != item_class_id or not row.get("IsTradable") is bool or not row.get("IsPersonalTradable") is bool: return false
+	return not bool(row.IsTradable) and not bool(row.IsPersonalTradable)
 
 static func daily_extra_points(player_level: int) -> int:
 	if not APPROX_DAILY_EXTRA:
