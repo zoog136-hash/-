@@ -1427,6 +1427,7 @@ const FEATURE_WINDOW_PATHS={
 	"currency_info":"res://scripts/ui/original_ui/source_main_currency_window.gd",
 	"skill_cards":"res://scripts/ui/original_ui/source_main_skill_card_window.gd",
 	"memory_places":"res://scripts/ui/original_ui/source_main_memory_window.gd",
+	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"card_change":"res://scripts/ui/original_ui/source_main_card_change_window.gd",
 	"fusion_result":"res://scripts/ui/original_ui/source_main_fusion_result_window.gd",
 	"forge":"res://scripts/ui/original_ui/source_main_forge_window.gd",

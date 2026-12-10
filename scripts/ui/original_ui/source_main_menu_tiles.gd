@@ -31,6 +31,7 @@ const MEMBERS: Dictionary={
 	"crafting":"UI/CsbFile/MainMenu/MainMenu_Production.csb",
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",
 	"memory_places":"UI/CsbFile/MainMenu/MainMenu_Memory.csb",
+	"post":"UI/CsbFile/MainMenu/MainMenu_Post.csb",
 	"settings":"UI/CsbFile/MainMenu/MainMenu_Option.csb",
 }
 const HIDDEN: Array[String]=["Panel/Sp_New","Panel/Sp_Event","Panel/Sp_Buff","Panel/Img_Disabled"]

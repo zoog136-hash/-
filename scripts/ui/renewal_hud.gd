@@ -1460,6 +1460,7 @@ func _navigate(section: String) -> void:
 		"npc_shop": open_npc_shop()
 		"teleport": open_npc_teleport()
 		"memory_places": get_parent().growth.travel.open()
+		"post": open_post()
 		"source_dungeons": open_source_dungeons()
 		"map": toggle_map()
 		"menu": toggle_menu()
@@ -2192,7 +2193,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","","","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
-	"","refine523","","guardians","emblems",
+	"","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
@@ -2338,7 +2339,7 @@ func _build_menu_page() -> void:
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
 		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
-		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
+		["clan523","혈맹"],["memory_places","기억 장소"],["post","우편"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
 		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
@@ -4671,6 +4672,16 @@ func open_skill_cards() -> void:
 
 ## 기억 장소 (growth.travel.open): the original 523 Memory_All window
 ## (source_main_memory_window); false keeps the TWILIGHT page.
+## The original 523 우편 window (source_main_post_window, 사용자 결정 2026-12-10).
+func open_post() -> void:
+	_open_window("post","우편","")
+	if _open_original_feature("post"):return
+	var notice:=Label.new()
+	notice.name="PostUnavailable"
+	notice.text="우편함은 원본 UI 팩(ui51 이상)의 Post_All 화면이 설치되면 이용할 수 있습니다."
+	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(notice)
+
 func open_memory_places(source: Dictionary = {}) -> bool:
 	_open_window("teleport","기억 장소","")
 	return _open_original_feature("memory_places",[source])
