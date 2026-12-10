@@ -223,6 +223,29 @@ func _land_time_conditions(definition: RefCounted, land_id: int, actor_state: Di
 		result.holds.append({"reason":"native_land_time_pool_owner_required","row":row.duplicate(true),"group":group.duplicate(true)})
 	return result
 
+## Every LandAttribute declaration in force at a source cell of a Land, as
+## played inside it (not only as an entry gate): [{"name","type","row"}] in
+## source order, territory-scoped rows only inside their territory. A Value 0
+## row of a known TrueFalse restriction is inactive and left out.
+func declarations_at(land_id: int, exact_asset: String, source_cell: Vector2i) -> Array:
+	var definition: RefCounted=_definition(land_id,exact_asset)
+	if definition==null:return []
+	var types: Dictionary={}
+	for row: Dictionary in definition.context_rows("LandAttributeType"): types[int(row.ID)]=row
+	var out: Array=[]
+	var rows: Array = definition.land_attribute_rows(land_id) if definition.has_method("land_attribute_rows") else definition.context_rows("LandAttribute")
+	for row: Dictionary in rows:
+		if int(row.get("LandID",-1))!=land_id: continue
+		var territory_id: int=int(row.get("TerritoryID",0))
+		if territory_id!=0:
+			var territory: Dictionary=definition.territories.get(territory_id,{})
+			if territory.is_empty() or source_cell.x<int(territory.StartX) or source_cell.x>int(territory.EndX) or source_cell.y<int(territory.StartY) or source_cell.y>int(territory.EndY): continue
+		var type: Dictionary=types.get(int(row.get("LandAttributeTypeID",-1)),{})
+		if type.is_empty() or _declared_inactive_restriction(type,row): continue
+		if int(type.get("UnitID",-1))==20 and int(row.get("Value",0))==0: continue
+		out.append({"name":str(type.get("Name","")),"type":type.duplicate(true),"row":row.duplicate(true)})
+	return out
+
 func land_entry_context_for_actor_state(land_id: int, exact_asset: String, actor_state: Dictionary, source_cell: Vector2i) -> Dictionary:
 	# The ordinary selector/reopen path consumes the same M conditions as manual
 	# portal travel. A source cursor is not an admission, calendar or time credit.

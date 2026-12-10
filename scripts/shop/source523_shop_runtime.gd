@@ -172,7 +172,9 @@ func configure(host: Node) -> void:
 	# This currency uses the real inventory/save path, never a parallel wallet.
 	for name: String in INTANGIBLE_BINDINGS.values():
 		if not world._find_catalog_item_record(name).is_empty(): continue
-		var record: Dictionary = {"name":name,"grade":"일반","slot":"currency","type":"화폐","weight":0,"droppable":false,"sellable":false,"stackable":true,"desc":"보유 재화"}
+		# The shared wallet shape carries the original intangible identity.
+		var record: Dictionary = preload("res://scripts/loot/currency_drops.gd").wallet_record(name, "보유 재화")
+		if record.is_empty(): continue
 		world.item_db.append(record.duplicate(true))
 		world.catalog_db["아이템"].append(record)
 	world._index_item_weights()
@@ -1094,11 +1096,39 @@ static func class_limit_problem(limit_ids: Variant, class_id: int) -> String:
 ## their spell's learn classes, other items by their ItemClassLimit rows.
 ## A book at a 잡화상인 whose spell card cannot be resolved keeps only its
 ## ItemClassLimit reading (it is not hidden for the missing link alone).
+## The skill the book `item_id` teaches, when that skill exists but is
+## runtime-blocked as an own skill with no original 523 spell binding
+## (skill_catalog.original_spell_bound): its blocked reason, else "".
+## Contract books name their skill; native books resolve their original
+## SpellClass through patch523_skill_book.
+func book_own_skill_problem(item_id: int) -> String:
+	var skills: Variant = world.get("original_skills")
+	if skills == null or skills.get("catalog") == null: return ""
+	var catalog: Object = skills.catalog
+	var skill_id: String = str(SkillBooks.contract(item_id).get("skill_id", ""))
+	if skill_id.is_empty():
+		var native: Dictionary = _native_supply_binding(item_id, 1)
+		if native.is_empty(): return ""
+		var profile: Dictionary = preload("res://scripts/loot/current523_native_stack.gd").profile(native.get("record", {}))
+		if profile.get("kind") != "skill_book": return ""
+		var BOOK: Script = preload("res://scripts/loot/patch523_skill_book.gd")
+		skill_id = str(BOOK.resolve(BOOK._adapter(catalog), profile.get("spec", {})).get("local_skill_id", ""))
+	if skill_id.is_empty(): return ""
+	var skill: Dictionary = catalog.record_for(skill_id)
+	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
+	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
+
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
 	var item_id: int = int(sale.get("ItemClassID", 0))
 	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID
+	# Original 523 only (user rule 2026-12-08; decision 2026-12-10): a book
+	# whose skill has no original spell binding is not offered at all (not
+	# listed-and-refused). The shelf and quote_merchant share this rule.
+	if book:
+		var own: String = book_own_skill_problem(item_id)
+		if not own.is_empty(): return own
 	var book_merchant: bool = book and (merchant_id == SkillBooks.SKILL_MERCHANT_ID or clan_conditions_waived(str(npc_definitions.rule_for(merchant_id).get("label", ""))))
 	var general: bool = general_store_merchant(merchant_id)
 	if not general and not book_merchant: return ""
@@ -1194,7 +1224,12 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not old_restoration_name.is_empty() and (row.get("ItemBlessCodeID") != 1 or row.get("Enchant") != 0):
 		return fail("NPC 회복제의 축복·강화 상태 확인 필요")
 	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold))
-	if not target.ok or (int(row.ItemClassID) == 117544 and target.binding.get("native_supply",false)) or target.binding.get("exact_native",false):
+	# A goods row with no bound name record resolves to the shared 523 supplier
+	# (_resolve -> _native_supply_binding, native_supply): it is issued by that
+	# supplier with the row's own ItemBlessCodeID and a receipt, never as a
+	# bare name balance (#1513 deleted the Inven name rows that used to bind
+	# these goods, e.g. 장검 (각인) #929).
+	if not target.ok or target.binding.get("native_supply",false) or target.binding.get("exact_native",false):
 		# An original 523 item the game owns as a physical stack (e.g. the
 		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
 		# is issued by the shared 523 supplier at claim time, with its receipt.
@@ -1470,7 +1505,9 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			and not CashPackages.shared_inventory_package(world,received_id).is_empty()
 		# An older order (no native_supply mark) whose bound item now resolves
 		# to that 523 item is issued the same way, never as a bare name balance.
-		var exact_order: bool = binding.get("exact_native",false) and int(token.unit_id) == 4 and received_id == int(token.class_id)
+		# The same holds for an order whose goods resolve to the shared 523
+		# supplier itself (native_supply) without the quote's mark.
+		var exact_order: bool = (binding.get("exact_native",false) or binding.get("native_supply",false)) and int(token.unit_id) == 4 and received_id == int(token.class_id)
 		if token.get("native_supply",false) or old_material_order or period_order or shared_box or exact_order:
 			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
 			if legacy_restoration_keys.has(item_id):

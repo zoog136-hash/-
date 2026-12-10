@@ -210,6 +210,35 @@ static func elemental_fields(row: Dictionary) -> Dictionary:
 
 ## Equipment CarryPlus in host weight points: Value / UIUnit Denominator of
 ## its unit (Weight = 100); 0 when the row is not a whole, positive, direct one.
+## Original ItemAdditionalWeaponTypeBonus (ID, ItemClassID, WeaponTypeID,
+## BonusID): an item's extra bonuses that apply only while the worn weapon is
+## of that WeaponTypeID. Read at runtime (not baked) into the same record
+## fields and scale as the item's own ItemBonus rows: status rows, TYPED,
+## then FLAT Value rows. {} without the original or without a matching row.
+static func weapon_type_bonus_fields(item_class_id: int, weapon_type_id: int) -> Dictionary:
+	var out: Dictionary={}
+	if item_class_id<=0 or weapon_type_id<=0 or SOURCE.not_installed():return out
+	for link: Dictionary in SOURCE.related("ItemAdditionalWeaponTypeBonus","ItemClassID",item_class_id):
+		if not integer(link.get("WeaponTypeID")) or int(link.WeaponTypeID)!=weapon_type_id or not integer(link.get("BonusID")):continue
+		if not SOURCE.declared_exclusion("ItemAdditionalWeaponTypeBonus",link).is_empty():continue
+		var bonus: Dictionary=SOURCE.row("Bonus",int(link.BonusID))
+		if bonus.is_empty() or not SOURCE.declared_exclusion("Bonus",bonus).is_empty() or not integer(bonus.get("BonusTypeID")):continue
+		var kind: Dictionary=SOURCE.row("BonusType",int(bonus.BonusTypeID))
+		if not integer(kind.get("UnitID")):continue
+		var row: Dictionary={"IsPossession":false,"bonus":bonus,"bonus_type":kind,"unit":SOURCE.row("Unit",int(kind.UnitID))}
+		var name_value: String=str(kind.get("Name",""));var unit: String=str(row.unit.get("Name",""))
+		if STATUS_BONUS.has(name_value) and unit=="Percentage":
+			var status: Dictionary=status_field(row)
+			if not status.is_empty():out[status.field]=int(out.get(status.field,0))+int(status.value)
+			continue
+		if not direct(row) or not integer(bonus.get("Value")):continue
+		if TYPED.has(name_value) and not FLAT.has(name_value):
+			var typed: Variant=typed_value(row)
+			if typed!=null:out[TYPED[name_value][0]]=out.get(TYPED[name_value][0],0)+typed
+		elif unit=="Value" and FLAT.has(name_value):
+			out[FLAT[name_value]]=int(out.get(FLAT[name_value],0))+int(bonus.Value)
+	return out
+
 static func carry_bonus(row: Dictionary) -> int:
 	var bonus: Dictionary=row.get("bonus",{})
 	if not direct(row) or not integer(bonus.get("Value")) or int(bonus.Value)<=0:return 0

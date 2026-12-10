@@ -13,11 +13,14 @@ const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const ITEM: int=117544
 const KEY: String="상급 축복의 가루 · 원본#117544"
 const OTHER: String="상급 축복의 가루"
-## User decision 2026-12-08 (5d42002fb, legacy_item_migration523.gd twins
-## pass on every load): a bare TWILIGHT stand-in key sharing a 523 item's
-## exact name moves to that 523 key, amount kept. The 5 bare OTHER units join
-## the #117544 stack on the first load instead of staying a separate name.
-const JOINED: int=5
+## Original 523 only (#1513, 2026-12-09): the bare OTHER key was the old
+## Inven shop's aggregate (source_shop.legacy_powder_key binds only to the
+## Inven row "inven 117544", source523_shop_runtime._bind_advanced_powder),
+## which no longer exists, and a fresh install has no older save that holds
+## it (user decision: new pack and seed, no old-save migration). So no bare
+## units are seeded or joined any more; every check below still asserts that
+## the bare OTHER key never appears.
+const JOINED: int=0
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -65,7 +68,7 @@ func actual(archive: String) -> void:
 		{"kind":"source523_advanced_dissolution","table":"AdvancedBlessPowderAmount","fixture":true})
 	if not ck(grant.get("ok",false),"the production supplier makes a real native 2201-unit receipt"):w.queue_free();return
 	w.inventory=grant.overrides.inventory;w.item_instances=grant.overrides.item_instances
-	w.inventory[KEY]+=2;w.inventory[OTHER]=5
+	w.inventory[KEY]+=2
 	var original: Dictionary=REFINE.powder_owned(w)
 	if not ck(original.total==2201 and original.stacks.size()==1 and t.powder_count()==2203,"reproduced legacy and native source quantities living in different owner views"):w.queue_free();return
 	var original_id: String=original.stacks[0].uid
@@ -92,7 +95,7 @@ func actual(archive: String) -> void:
 			" title=",t._powder_stock()," source_save=",w.source_save_blocked," source_item=",w.source_item_save_blocked,
 			" owner=",w.patch523_owner_state_problem," notice=",w.hud.message_label.text,
 			" source_proven=",t.source.powder_record.get("source_item_row")==SRC.row("ItemClass",ITEM))
-	if not ck(after.total==2203+JOINED and after.stacks.size()==1 and t.powder_count()==2203+JOINED and w.inventory[KEY]==2203+JOINED and int(w.inventory.get(OTHER,0))==0,"load produces one real 2208 stack (2203 plus the joined bare same-name 5), both consumers agree"):w.queue_free();return
+	if not ck(after.total==2203+JOINED and after.stacks.size()==1 and t.powder_count()==2203+JOINED and w.inventory[KEY]==2203+JOINED and int(w.inventory.get(OTHER,0))==0,"load produces one real %d stack, both consumers agree, no bare same-name key" % (2203+JOINED)):w.queue_free();return
 	var unique: Dictionary=after.stacks[0]
 	var journal: Dictionary=w.consumable_service.export_state().get(STACK.MERGES,{})
 	# a9dfd3b71 (2026-12-05, user decision): loading flattens every receipted
@@ -113,7 +116,7 @@ func actual(archive: String) -> void:
 			var slot: Dictionary=view._hits.get(reference,{})
 			ck(h.original_inventory_is_open() and not slot.is_empty(),"one physical powder row is drawn in the original bag")
 			if await tap(slot.get("control")):
-				ck(h.lineage_inventory_ui.selected_item==reference and h.lineage_inventory_ui._bag_display_amount(reference)==2203+JOINED,"actual selection keeps exact ID and visible 2208")
+				ck(h.lineage_inventory_ui.selected_item==reference and h.lineage_inventory_ui._bag_display_amount(reference)==2203+JOINED,"actual selection keeps exact ID and visible %d" % (2203+JOINED))
 			h.toggle_inventory();await frames()
 	else:ck(false,"actual original UI fixture is required for the real bag test")
 	if not ck(w._save_game(true)==OK,"normal save writes the combined receipt and contents"):w.queue_free();return
@@ -129,7 +132,7 @@ func actual(archive: String) -> void:
 	if ck(t.attempt("donation",int(t.state.revision)).ok,"the original title donation debits the actual physical stock"):
 		ck(w.inventory[KEY]==203+JOINED and int(w.inventory.get(OTHER,0))==0 and REFINE.powder_owned(w).total==203+JOINED,"only the 2000 paid units disappear")
 		w._load_game(true);await frames()
-		ck(t.powder_count()==203+JOINED and REFINE.powder_owned(w).total==203+JOINED and int(w.inventory.get(OTHER,0))==0,"reload preserves the remaining 208 and journal; the joined name does not come back")
+		ck(t.powder_count()==203+JOINED and REFINE.powder_owned(w).total==203+JOINED and int(w.inventory.get(OTHER,0))==0,"reload preserves the remaining %d and journal; no bare name appears" % (203+JOINED))
 		var npc_id: int=int(t.source.powder_npcs.keys()[0])
 		var authored_drop: Dictionary=t.powder_drop(npc_id,t.source.powder_npcs[npc_id],0.0)
 		if ck(authored_drop.get("item_name")==KEY and authored_drop.get("quantity")==1,"authored title supplier produces the exact item"):

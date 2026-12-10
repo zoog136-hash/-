@@ -62,6 +62,7 @@ CHECKS = [
     ('current523_compact_records_test', []),
     ('item_icon_bless_variant_test', []),
     ('bag_wallet_icon_test', []),
+    ('catalog_original_identity_test', []),
     ('optional_role_probe_memo_test', []),
     ('source_body_view_recovery_test', []),
     ('cook_npc_hit_absent_filter_test', []),
@@ -115,6 +116,7 @@ CHECKS = [
     ('map_entry_work_test', []),
     ('map_transition_entry_budget_test', []),
     ('field_population_scope_pin_test', []),
+    ('map_spawn_original_rules_test', []),
     ('boss_body_prewarm_test', []),
     ('boss_body_visual_test', []),
     ('stationary_boss_combat_test', []),
@@ -316,6 +318,7 @@ CHECKS = [
     ('craft_index_warm_test', []),
     ('original_ui_world_map_entry_test', []),
     ('craft_tabs523_test', []),
+    ('craft_original_categories523_main_test', []),
     ('card_collection_incremental_test', []),
     ('original_ui_option_window_test', []),
     ('original_ui_option_rows_test', []),
@@ -460,6 +463,7 @@ CHECKS = [
     ('symbol_travel_test', []),
     ('symbol_offline_combat_test', []),
     ('percent_reduction_ignore_sources_test', []),
+    ('original_class_crit_cap523_test', []),
     ('symbol_history_test', []),
     ('halphas_star_enchant_test', []),
     ('halphas_star_enchant_transaction_test', []),
@@ -495,6 +499,7 @@ CHECKS = [
     ('test_item_allowlist523_test', []),
     ('quest_payload523_pin_test', []),
     ('quest_repeat_reset523_test', []),
+    ('quest_window_chapters523_main_test', []),
     ('cards_static_records_test', []),
     ('current523_bake_producer_key_test', []),
     ('native_item_templates_narrow_key_test', []),
@@ -529,6 +534,7 @@ CHECKS = [
     ('enchant_attack_spell523_test', []),
     ('enchant_aura523_test', []),
     ('debuff_time_decrease523_test', []),
+    ('original_combat_misc523_test', []),
     ('items523_equipment_enchant_spell_test', []),
     ('items523_grade_presentation_test', []),
     ('ground523_original_sprites_test', []),
@@ -668,6 +674,7 @@ CHECKS = [
     ('source_inventory_selection_ack_test', []),
     ('source_inventory_tap_action_test', []),
     ('source_inventory_controls_main_test', []),
+    ('tower_clear_recovery_main_test', []),
     ('source_bag_detail_entry_main_test', []),
     ('source_item_action_routes_main_test', []),
     ('source_inventory_header_refresh_test', []),
@@ -1157,6 +1164,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Writes and reloads a save with wallet balances.
+    'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
     'original_ui_option_rows_test',
     'original_commerce_subui_main_test',
@@ -1268,6 +1277,7 @@ ISOLATED_CHECKS = frozenset({
     'stat_detail_bookmark_test',
     'source_full_menu_shell_main_test',
     'source_inventory_controls_main_test',
+    'tower_clear_recovery_main_test',
     'bag_detail_buttons_phone_test',
     'quickslot_item_auto523_main_test',
     'quickslot_unowned_search_main_test',
@@ -1316,6 +1326,11 @@ def unexpected_skips(skipped, allowed: dict) -> list:
     """Skipped checks that the original-pack run does not accept."""
     return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
 
+
+def check_log_name(name, user_args):
+    # Word characters only, so failure reports still parse the log name.
+    suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
+    return name + '__' + suffix if suffix else name
 
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
@@ -1699,6 +1714,9 @@ def main():
         skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
+            # A check listed twice with different arguments needs its own log:
+            # sharded lanes can run both variants at once in one directory.
+            log_name = check_log_name(name, user_args)
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
@@ -1737,6 +1755,7 @@ def main():
                       'current523_compact_records_test':'CURRENT523_COMPACT_RECORDS_RESULT',
                       'item_icon_bless_variant_test':'ITEM_ICON_BLESS_VARIANT_RESULT',
                       'bag_wallet_icon_test':'BAG_WALLET_ICON_RESULT',
+                      'catalog_original_identity_test':'CATALOG_ORIGINAL_IDENTITY_RESULT',
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
                       'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',
@@ -1769,6 +1788,7 @@ def main():
                       'map_entry_work_test':'MAP_ENTRY_WORK_RESULT',
                       'map_transition_entry_budget_test':'MAP_TRANSITION_ENTRY_BUDGET_RESULT',
                       'field_population_scope_pin_test':'FIELD_POPULATION_SCOPE_PIN_RESULT',
+                      'map_spawn_original_rules_test':'MAP_SPAWN_ORIGINAL_RULES_RESULT',
                       'boss_body_prewarm_test':'BOSS_BODY_PREWARM_RESULT',
                       'boss_body_visual_test':'BOSS_BODY_VISUAL_RESULT',
                       'stationary_boss_combat_test':'STATIONARY_BOSS_RESULT',
@@ -1999,6 +2019,7 @@ def main():
                       'original_ui_world_map_entry_test':'WORLD_MAP_ENTRY_RESULT',
                       'card_collection_incremental_test':'CARD_COLLECTION_INCREMENTAL_RESULT',
                       'craft_tabs523_test':'CRAFT_TABS523_RESULT',
+                      'craft_original_categories523_main_test':'CRAFT_ORIGINAL_CATEGORIES523_RESULT',
                       'original_ui_option_window_test':'ORIGINAL_UI_OPTION_WINDOW_RESULT',
                       'original_ui_option_rows_test':'ORIGINAL_UI_OPTION_ROWS_RESULT',
                       'original_ui_death_alarm_test':'ORIGINAL_UI_DEATH_ALARM_RESULT',
@@ -2142,6 +2163,7 @@ def main():
                       'symbol_travel_test':'SYMBOL_TRAVEL_RESULT',
                       'symbol_offline_combat_test':'SYMBOL_OFFLINE_RESULT',
                       'percent_reduction_ignore_sources_test':'PERCENT_IGNORE_SOURCES_RESULT',
+                      'original_class_crit_cap523_test':'ORIGINAL_CLASS_CRIT_CAP_RESULT',
                       'symbol_history_test':'SYMBOL_HISTORY_RESULT',
                       'halphas_star_enchant_test':'HALPHAS_STAR_ENCHANT_RESULT',
                       'halphas_star_enchant_transaction_test':'HALPHAS_STAR_TRANSACTION_RESULT',
@@ -2176,6 +2198,7 @@ def main():
                       'test_item_allowlist523_test':'TEST_ITEM_ALLOWLIST523_RESULT',
                       'quest_payload523_pin_test':'QUEST_PAYLOAD523_PIN_RESULT',
                       'quest_repeat_reset523_test':'QUEST_REPEAT_RESET523_RESULT',
+                      'quest_window_chapters523_main_test':'QUEST_WINDOW_CHAPTERS523_RESULT',
                       'cards_static_records_test':'CARDS_STATIC_RECORDS_RESULT',
                       'current523_bake_producer_key_test':'CURRENT523_BAKE_PRODUCER_KEY_RESULT',
                       'native_item_templates_narrow_key_test':'NATIVE_TEMPLATES_NARROW_KEY_RESULT',
@@ -2209,6 +2232,7 @@ def main():
                       'enchant_attack_spell523_test':'ENCHANT_ATTACK_SPELL523_RESULT',
                       'enchant_aura523_test':'ENCHANT_AURA523_RESULT',
                       'debuff_time_decrease523_test':'DEBUFF_TIME_DECREASE523_RESULT',
+                      'original_combat_misc523_test':'ORIGINAL_COMBAT_MISC523_RESULT',
                       'defence_spell523_test':'DEFENCE_SPELL523_RESULT',
                       'items523_equipment_enchant_spell_test':'ITEMS523_EQUIP_ENCHANT_SPELL_RESULT',
                       'items523_grade_presentation_test':'ITEMS523_GRADE_PRESENTATION_RESULT',
@@ -2347,6 +2371,7 @@ def main():
                       'source_inventory_selection_ack_test':'SOURCE_INVENTORY_SELECTION_ACK_RESULT',
                       'source_inventory_tap_action_test':'INVENTORY_TAP_ACTION_RESULT',
                       'source_inventory_controls_main_test':'SOURCE_INVENTORY_CONTROLS_RESULT',
+                      'tower_clear_recovery_main_test':'TOWER_CLEAR_MAIN_RESULT',
                       'source_bag_detail_entry_main_test':'SOURCE_BAG_DETAIL_ENTRY_RESULT',
                       'source_item_action_routes_main_test':'SOURCE_ITEM_ACTION_ROUTES_RESULT',
                       'source_inventory_header_refresh_test':'SOURCE_INVENTORY_HEADER_REFRESH_RESULT',
@@ -2463,7 +2488,7 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:

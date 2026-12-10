@@ -5,7 +5,11 @@ const UNLOCK = preload("res://scripts/cards/native_doll_unlock_item.gd")
 const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
 const TRAVEL = preload("res://scripts/loot/source523_item_effects.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
-const IDS := [754, 98094, 122804, 137734, 138263, 142922, 145734, 155213, 155812, 160443, 207454, 225028, 241892]
+## The eight original craft book callers (craft523_gacha_test pins the same).
+## 137734 / 155213 / 207454 / 225028 / 241892 of the older thirteen are removed
+## by the 523 item removal (사용자 결정 2026-12-08, docs/ITEMS523_REMOVAL.md).
+const IDS := [754, 98094, 122804, 138263, 142922, 145734, 155812, 160443]
+const REMOVED_IDS := [137734, 155213, 207454, 225028, 241892]
 const BUFFS := {
 	196194: {"buff": 237, "duration": 600, "values": {"move_speed": 10, "attack_speed": 10, "cast_speed": 10}, "stage": 3},
 	295534: {"buff": 237, "duration": 600, "values": {"move_speed": 10, "attack_speed": 10, "cast_speed": 10}, "stage": 3},
@@ -74,7 +78,13 @@ func _animated_icon(slot_scene: Node, offset: int, id: int) -> bool:
 
 
 func _inspect_books() -> void:
-	check(GACHA.callers() == IDS, "thirteen exact original craft book callers")
+	check(GACHA.callers() == IDS and REMOVED_IDS.all(func(id: int) -> bool: return GACHA.spec(id).is_empty()), "the eight exact original craft book callers; the removed five stay out")
+	# #1525: using a book from the bag opens the original 비법서 제작 window
+	# (UI/ComposeScene.csb) on that stack when the UI pack carries it; a UI
+	# pack without its members refuses the use and keeps everything.
+	var ctl: Variant = hud.get("original_main_ui_controller")
+	var window_ready: bool = hud.requires_original_inventory_ui() and is_instance_valid(ctl) and ctl.feature_window_available("gacha_craft")
+	outcomes["gacha_window"] = "original" if window_ready else "members_missing"
 	var stock: Array = []
 	for id: int in IDS:
 		stock.append({"item_class_id": id, "amount": 1, "bless_raw": 1, "enchant": 0})
@@ -92,9 +102,16 @@ func _inspect_books() -> void:
 		var rule: Dictionary = GACHA.spec(id)
 		outcomes[id] = {"message": message, "source_view": status.get("code", ""), "owned": quantity(reference),
 			"gacha": rule.get("gacha_id"), "material": rule.get("material_id"), "cost": rule.get("cost")}
-		check(status.get("code") == "source_gacha_craft_window_unavailable" and message.contains("비법서"), "selected original pack refuses the unavailable craft view #%d" % id)
+		if window_ready:
+			var window: RefCounted = ctl.feature_window("gacha_craft")
+			check(window != null and window.is_open() and int(window.book_id) == id and str(window.book_uid) == reference.get_slice("@@@", 1),
+				"the bag use opens the original craft view on this exact book #%d" % id)
+			if window != null: window.close()
+		else:
+			# The HUD names the missing pack member since #1525.
+			check(status.get("code") in ["source_window_member_missing", "source_gacha_craft_window_unavailable"] and message.contains("비법서"), "selected original pack refuses the unavailable craft view #%d" % id)
 		check(quantity(reference) == 1 and world.gold == prior_gold and world.rng.state == prior_rng \
-			and FileAccess.get_sha256(world.save_path()) == prior_hash, "unavailable view preserves book, gold, RNG and durable state #%d" % id)
+			and FileAccess.get_sha256(world.save_path()) == prior_hash, "opening or refusing the view preserves book, gold, RNG and durable state #%d" % id)
 
 
 func _inspect_unlock() -> void:
@@ -145,7 +162,18 @@ func _inspect_unlock() -> void:
 	check(world.option_awakening.subslot_view(false).unlocked and quantity(reference) == 0 and quantity(other) == 1, "subslot permission and remaining stock survive Main reconnect")
 	before = FileAccess.get_sha256(world.save_path())
 	await _touch_book(other, id)
-	check(hud.message_label.text.contains("이미") and quantity(other) == 1 and FileAccess.get_sha256(world.save_path()) == before, "repeated unlock preserves the second receipt")
+	# Phone report 2026-11-30 (use_refusal_text.gd): the player reads the
+	# original client sentence for the owner's "already unlocked" reason.
+	var already: Array[String] = [REFUSAL.item("이미 에바의 부름을 습득했습니다 · 아이템 보존"), REFUSAL.item("이미 추가 인형 해금됨 · 아이템 보존")]
+	check(hud.message_label.text in already and world.option_awakening.subslot_view(false).unlocked and quantity(other) == 1 and FileAccess.get_sha256(world.save_path()) == before, "repeated unlock preserves the second receipt: " + hud.message_label.text)
+
+
+## Decision A: flush the coalesced play save window (as
+## native_growth_adena_potions_main_test does) before a reload.
+func flush_play_save() -> void:
+	world._tick_automatic_save(world.DEFERRED_SAVE_SECONDS + 1.0)
+	if world.general_save_pending: world._commit_general_save()
+	world._finish_background_save(true)
 
 
 func _reload() -> void:
@@ -205,17 +233,23 @@ func _exercise_reusable_buff(id: int) -> void:
 	staged_write.clear()
 	world.equipment_collections.test_save_writer = reject_write
 	await _touch_book(reference, id)
+	# Decision A (2026-11-21, timed buff items since 6bf9a32b8 2026-11-30): the
+	# use is committed in memory and the play save window writes it; that
+	# write is the one the failing writer refuses.
+	flush_play_save()
 	world.equipment_collections.test_save_writer = Callable()
-	check(not staged_write.get("active_item_buffs", {}).is_empty() and world.active_item_buffs.is_empty() \
+	check(not staged_write.get("active_item_buffs", {}).is_empty() \
 		and STACK.proof(world, uid) == owned and world.rng.state == rng and FileAccess.get_sha256(world.save_path()) == prior,
 		"write failure leaves no buff, no receipt change and no RNG change #%d" % id)
 	await _reload()
+	check(_active_buff(id).is_empty() and STACK.proof(world, uid) == owned, "reload after the refused write keeps the receipt and no buff #%d" % id)
 	await _touch_book(reference, id)
 	var applied: Dictionary = _active_buff(id)
 	var message: String = hud.message_label.text
 	check(_buff_applied(id, choice) and is_equal_approx(float(applied.get("remaining",0)),float(choice.duration)), "actual bag use applies exact effect and duration #%d %s %s" % [id, message, str(applied.keys())])
 	check(quantity(reference) == 1 and world.consumable_service.export_state().get(STACK.USES, {}) == ledger \
 		and world.rng.state == rng, "reusable buff consumes neither receipt, ledger quantity nor RNG #%d" % id)
+	flush_play_save()
 	await _reload()
 	check(_buff_applied(id, choice) and quantity(reference) == 1, "timed buff and same inventory survive reconnect #%d" % id)
 	var slot: int = hud.quickslot_index(5)

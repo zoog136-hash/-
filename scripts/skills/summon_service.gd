@@ -37,6 +37,11 @@ func active(id: String = "") -> bool:
 
 func spawn(record: Dictionary, prepared_landing: Vector2 = Vector2.INF) -> bool:
 	if active() or world.hp <= 0: return false
+	# LandAttribute NoCreateMonster (1; active on one 말하는 섬 dungeon Land):
+	# no summoned creature in that Land.
+	if world.has_method("current523_land_rule") and not world.current523_land_rule("NoCreateMonster").is_empty():
+		world.hud.show_message("이 지역에서는 소환할 수 없습니다")
+		return false
 	skill = record.duplicate(true)
 	remaining = float(skill.duration)
 	generation = world.combat_generation

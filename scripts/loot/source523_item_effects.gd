@@ -503,6 +503,8 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		var contract: Dictionary = teleport(record)
 		if contract.is_empty(): return {"ok":false,"reason":"원본 순간이동 정의 확인 실패 · 주문서 보존"}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
+		var gate: Dictionary = world.consumable_service.random_teleport_gate()
+		if not gate.ok: return {"ok":false,"reason":"%s · 주문서 보존" % str(gate.reason)}
 		var candidate_rng: RandomNumberGenerator
 		var original_state: int = world.rng.state
 		if contract.get("reusable",false):

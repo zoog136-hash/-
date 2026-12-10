@@ -147,6 +147,7 @@ func detach_source_body() -> void:
 		place_overhead(-visual_height)
 
 func _on_screen() -> bool:
+	if not is_inside_tree(): return false
 	var rect: Rect2 = get_viewport_rect().grow(160.0)
 	return rect.has_point(get_global_transform_with_canvas().origin)
 

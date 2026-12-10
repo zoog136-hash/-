@@ -29,7 +29,11 @@ static func press_original(world: Node, target: String) -> String:
 	var window: RefCounted = shown.window
 	var quest: Dictionary = world.quest_service.index.get(target, {})
 	var listed: bool = false
-	for row: Dictionary in original_rows(window, str(quest.get("category", "main"))):
+	original_rows(window, str(quest.get("category", "main")))
+	# A player opens the quest's QuestLevel chapter with its chapter button.
+	var chapter: int = window._quest_chapter(int(quest.get("source_id", 0)))
+	if chapter > 0: window._select_chapter(chapter)
+	for row: Dictionary in window._rows():
 		if str(row.get("id", "")) == target and bool(row.get("available", false)): listed = true
 	if not listed: return "%s is not an acceptable row of its tab" % target
 	window._select_quest(target)

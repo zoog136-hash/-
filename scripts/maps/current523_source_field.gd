@@ -144,7 +144,8 @@ func adopt_fallback_overview(snapshot: Dictionary) -> bool:
 
 func region_at(point: Vector2) -> Dictionary:
 	# Original UIMapArea zone name (e.g. 기란 마을) when the player stands in
-	# one; the type stays neutral (no safety/PvP rule is derived from it).
+	# one. The type is "safe" inside an original village (is_safe:
+	# TerritoriesVillage, the rule player damage and PvP already use).
 	var id: String = "m523_land_"+str(native_land.get("ID",-1))
 	var name: String = str(data.get("map_name","원문 필드"))
 	if loaded and coordinates.valid and point.is_finite():
@@ -154,7 +155,8 @@ func region_at(point: Vector2) -> Dictionary:
 			if not zone.is_empty():
 				name = str(zone.name)
 				id += ":area:"+str(zone.area_id)
-	return {"id":id,"name":name,"type":"neutral","color":"738e81","native_m_rules_verified":false}
+	var safe: bool = point.is_finite() and is_safe(point)
+	return {"id":id,"name":name,"type":"safe" if safe else "neutral","color":"738e81","native_m_rules_verified":safe}
 
 # Worker publications never modify the active navigation LRU. A small mailbox
 # only holds floor/attribute sections until a real collision lookup needs one.

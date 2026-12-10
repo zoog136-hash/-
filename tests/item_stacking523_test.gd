@@ -2,7 +2,8 @@ extends SceneTree
 ## Bag stacking (scripts/loot/native_stack_merge.gd, user request 2026-11-17).
 ## Synthetic receipt-shape rules always run. With the original definition ZIP,
 ## actual Main: separate receipted stacks from an old save fold into one slot
-## on load (counts, weight, receipts, use ledger kept); repeated floor pickups
+## on load (counts and weight kept; since a9dfd3b71 each survivor holds a flat
+## receipt of its count and no merge journal or use-ledger row stays); repeated floor pickups
 ## of one original material end in one slot; potions/scrolls stack; equipment
 ## stays per instance; the original MaxStackAmount caps a stack; the same item
 ## picked up from different monsters and granted by the shop/quest path still
@@ -11,6 +12,7 @@ extends SceneTree
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const MERGE = preload("res://scripts/loot/native_stack_merge.gd")
+const COMPACT = preload("res://scripts/loot/native_stack_compact.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -455,17 +457,21 @@ func collect_id(world: Node, id: String) -> bool:
 
 func shared_shop_materials(world: Node) -> void:
 	var ids: Array[int] = [6241,129274,216053]
-	var quoted: Dictionary = {}
+	# The old name-keyed shop amount (an Inven catalog record bound as
+	# source_shop.legacy_material_keys) can no longer exist: 3f83d4ac4
+	# (original 523 only, 2026-12-09) deleted catalog_v19, so no "inven"
+	# shop record is registered and legacy_material_keys stays empty. The
+	# earlier 2 units now come from a first receipted grant (the cash/shop
+	# owner below), the 3 from a second; both still end in one slot.
 	for id: int in ids:
 		var native: Dictionary = record(id)
-		var legacy_name: String = str(world.source_shop.legacy_material_keys.get(id, ""))
-		if not check(not legacy_name.is_empty() and CASH.resolve(world,id).get("name") == native.name,
+		if not check(not str(native.get("name","")).is_empty() and CASH.resolve(world,id).get("name") == native.name,
 			"cash and registered shop use the exact source material #" + str(id)): return
-		world.inventory[legacy_name] = 2
+		check(not world.source_shop.legacy_material_keys.has(id), "no Inven shop key is bound for #%d after the catalog deletion" % id)
 		var bound: Dictionary = world.source_shop._resolve({"unit_id":4,"class_id":id,"amount":1},true,world.inventory,world.gold)
 		check(bound.get("ok",false) and bound.binding.get("native_supply",false), "direct shop quote uses the receipted owner #" + str(id))
+		if not grant(world,id,2): return
 		if not grant(world,id,3): return
-		quoted[id] = legacy_name
 	var quest_row: Dictionary = SOURCE.row("Reward",81803).duplicate()
 	quest_row["source_item"] = SOURCE.row("ItemClass",6241)
 	var links: Array[Dictionary] = SOURCE.related("QuestReward","QuestID",75513)
@@ -479,13 +485,13 @@ func shared_shop_materials(world: Node) -> void:
 	check(not world.source_shop.reconcile_material_stacks() and world.inventory == inventory_before and world.item_instances == owned_before,
 		"a blocked save cannot move or duplicate any legacy amount")
 	world.source_item_save_blocked = prev_protection
-	check(world._save_game(true) == OK, "older name-keyed shop contents can exist beside the original stacks on disk")
+	check(world._save_game(true) == OK, "both receipted grants are saved beside each other on disk")
 	reload(world)
 	var restored: Dictionary = {}
 	for id: int in ids:
 		var count: Array = slots(world,id)
-		restored[id] = {"old":world.inventory.get(quoted[id]),"slots":count,"total":world.inventory.get(record(id).name)}
-		check(not world.inventory.has(quoted[id]) and count == [5], "old shop quantity and current grant share one slot on load #%d: %s" % [id,str(restored[id])])
+		restored[id] = {"slots":count,"total":world.inventory.get(record(id).name)}
+		check(count == [5] and int(world.inventory.get(record(id).name,0)) == 5, "the earlier and the current grant share one slot on load #%d: %s" % [id,str(restored[id])])
 	evidence["materials_after_load"] = restored
 	var chosen: Dictionary = {}
 	var box_id: int = 151853
@@ -538,14 +544,19 @@ func old_arc_quest_reward(world: Node) -> void:
 	var merged_count: Array = slots(world,6241)
 	check(not world.inventory.has(pending.name) and not world.item_instances.has(uid) and merged_count == [5 + quantity],
 		"load folds the old quest item into the existing exact Arc stack: " + str(merged_count))
-	var ledger: Dictionary = world.consumable_service.export_state().get(MERGE.MERGES, {})
-	var retained: bool = false
-	for event: Dictionary in ledger.values():
-		for component: Dictionary in event.components:
-			# The quest ledger owns the acquisition identity. Stack receipts
-			# retain the exact item and quantity with generic provenance.
-			if component.receipt.get("item_class_id")==receipt.item_class_id and component.receipt.get("granted_quantity")==quantity:
-				retained = true
+	# 영수증 단순화 (a9dfd3b71, user 2026-12-05): loading keeps no merge
+	# journal. The quest ledger owns the acquisition identity; the surviving
+	# stack's flat receipt holds the exact item and the merged count.
+	var journal: Dictionary = world.consumable_service.export_state().get(MERGE.MERGES, {})
+	var retained: bool = journal.is_empty()
+	var arc_stacks: int = 0
+	for held_id: String in world.item_instances:
+		var held: Dictionary = world.item_instances[held_id]
+		if held.get("name") != record(6241).name: continue
+		arc_stacks += 1
+		retained = retained and COMPACT.is_flat(held_id,held) and int(held[STACK.RECEIPT].item_class_id) == receipt.item_class_id \
+			and int(held[STACK.RECEIPT].granted_quantity) == 5 + quantity
+	retained = retained and arc_stacks == 1
 	var claims: Array = world.quest_service.item_grants.get(quest_id, [])
 	check(retained and claims.size() == 1 and claims[0].reward_id == receipt.reward_id and claims[0].item_class_id == receipt.item_class_id
 		and claims[0].quantity == receipt.quantity and claims[0].bless_raw == receipt.bless_code_id and world.quest_service.claimed[quest_id],
@@ -631,20 +642,33 @@ func runtime() -> void:
 	check(diff(counts_before, counts(world)).is_empty(), "bag counts unchanged by the merge")
 	check(world._inventory_total_weight() == weight_before, "carried weight unchanged (%d)" % weight_before)
 	check(world.patch523_owner_state_problem.is_empty(), "no owner problem after merge: " + world.patch523_owner_state_problem)
+	# 영수증 단순화 (a9dfd3b71 "Receipts hold only item ID, bless and count;
+	# drop ledger, merge and partition history", user 2026-12-05,
+	# scripts/loot/native_stack_compact.gd): loading flattens every receipted
+	# stack to a first-grant receipt of its remaining count and keeps no merge
+	# journal and no use-ledger row of a flattened stack. The absorbed stacks'
+	# receipts and the used stack's history are no longer kept; what is kept
+	# is each survivor's item, bless and exact remaining count.
 	var journal: Dictionary = world.consumable_service.export_state().get(MERGE.MERGES,{})
-	var kept: Dictionary = {}
-	for event: Dictionary in journal.values():
-		for component: Dictionary in event.components: kept[component.physical_id] = component
-	var all_kept: bool = true
+	check(journal.is_empty(), "no merge journal is kept after the load (%d events)" % journal.size())
+	var all_flat: bool = true
+	var receipt_units: Dictionary = {}
+	var before_units: Dictionary = {}
+	for uid: String in world.item_instances:
+		var held: Dictionary = world.item_instances[uid]
+		if not held.has(STACK.RECEIPT): continue
+		if not COMPACT.is_flat(uid,held): all_flat = false
+		var key: String = "%d:%d" % [int(held[STACK.RECEIPT].item_class_id), int(held[STACK.RECEIPT].bless_raw)]
+		receipt_units[key] = int(receipt_units.get(key,0)) + int(held[STACK.QUANTITY])
 	for uid: String in receipts_before:
-		if world.item_instances.has(uid) and world.item_instances[uid][STACK.RECEIPT] == receipts_before[uid]: continue
-		if not kept.has(uid) or kept[uid].receipt != receipts_before[uid]: all_kept = false
-	check(all_kept, "every absorbed stack's original receipt is kept in the merge journal")
-	check(kept.has(used_id) and int(kept[used_id].used_quantity) == 1 and int(kept[used_id].remaining_quantity) == 1, "the used stack's history (used 1, remaining 1) is in the journal")
-	var used_rows: int = 0
-	for uid: String in ledger_before:
-		if kept.has(uid) and int(kept[uid].used_quantity) == int(ledger_before[uid].used_quantity): used_rows += 1
-	check(used_rows == ledger_before.size(), "every prior use-ledger row moved into the journal with its used quantity (%d/%d)" % [used_rows, ledger_before.size()])
+		var key: String = "%d:%d" % [int(receipts_before[uid].item_class_id), int(receipts_before[uid].bless_raw)]
+		before_units[key] = true
+	check(all_flat, "every surviving stack holds a flat receipt of its remaining count")
+	check(receipt_units.get("%d:1" % LEATHER) == 5 and receipt_units.get("%d:1" % POTION) == 5 and before_units.keys().all(func(key: String) -> bool: return receipt_units.has(key)),
+		"each absorbed stack's item and bless survive in the merged receipts, used units not restored: " + str(receipt_units))
+	var ledger_after: Dictionary = world.consumable_service.export_state().get(STACK.USES,{})
+	check(not ledger_after.has(used_id) and ledger_after.keys().all(func(uid: Variant) -> bool: return not world.item_instances.has(str(uid))),
+		"no use-ledger row is kept for a flattened stack (%d before, %d after)" % [ledger_before.size(), ledger_after.size()])
 	var scroll_locks: Array[bool] = []
 	for uid: String in world.item_instances:
 		if world.item_instances[uid].get("name") == record(SCROLL).name: scroll_locks.append(world._item_locked(str(record(SCROLL).name), uid))

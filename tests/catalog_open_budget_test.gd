@@ -20,8 +20,16 @@ func run() -> void:
 	check(QA.enter_game(world),"actual Main joins as knight")
 	var hud: Node=world.hud
 	var rows: Array=[]
+	# A row marked source_m_native_item carries its ItemClass ID, as every
+	# registered original record does (current523_native_item_projection.gd
+	# native record: "source_item_class_id":item_id beside
+	# "source_m_native_item":true). Without it the developer detail's drop
+	# source lookup (patch523_monster_drops.gd source_rows, read only with
+	# the 523 drop data installed) hit a SCRIPT ERROR on every open (CI run
+	# 48417219584). The IDs are past the original ItemClass range, so no
+	# original row or drop source matches them.
 	for index: int in range(33258):
-		rows.append({"name":"Budget Fixture %d"%index,"sourceId":str(900000+index),"grade":"희귀" if index%3==0 else "일반","type":"Fixture","desc":"original search field fixture","source_m_native_item":true})
+		rows.append({"name":"Budget Fixture %d"%index,"sourceId":str(900000+index),"grade":"희귀" if index%3==0 else "일반","type":"Fixture","desc":"original search field fixture","source_m_native_item":true,"source_item_class_id":900000+index})
 	hud.set_catalog_data({"아이템":rows},{})
 	var fresh: Array=[]
 	var restored: Array=[]

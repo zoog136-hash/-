@@ -4,6 +4,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const DIRECTOR = preload("res://scripts/monsters/boss_director.gd")
+const SOURCE_SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
 const BOSS_HUD = preload("res://scripts/monsters/boss_hud.gd")
 const MAX_POOL: int = 64
 const IDLE_POOL_TARGET: int = 16
@@ -795,6 +796,14 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	var occupant: Variant = slot.get("monster")
 	if is_instance_valid(occupant) and not occupant.dead: return
 	var region: Dictionary = slot.region
+	# A scheduled original pack spawns only inside its weekly open window
+	# (current523_source_spawns.weekly_schedule); check again when it opens
+	# (at most a minute later, so a changed clock is followed).
+	if region.has("source_open_windows"):
+		var wait: int = SOURCE_SPAWNS.seconds_until_open(region.source_open_windows, int(Time.get_unix_time_from_system()))
+		if wait != 0:
+			slot.remaining = 60.0 if wait < 0 else clampf(float(wait), 1.0, 60.0)
+			return
 	var boss: bool = str(region.get("mode","normal")) == "boss"
 	if boss:
 		var early_hold: String = _patch523_boss_hold(region)
@@ -1234,6 +1243,15 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 					slot.remaining = _spawn_retry_delay(slot)
 				elif is_instance_valid(slot.monster):slot.spawn_failures = 0
 				slot.search_failed = false
+		elif refresh and bool((slot.get("region",{}) as Dictionary).get("source_naturally_disappear",false)) and not monster.dead and SOURCE_SPAWNS.seconds_until_open(slot.region.source_open_windows, int(Time.get_unix_time_from_system())) != 0:
+			# NaturallyDisappear: the pack's actors leave when its window closes
+			# (no death: no reward, no boss timer); the slot waits for the next.
+			slot.monster = null
+			slot.remaining = 1.0
+			_clear_summons(monster.get_instance_id())
+			monster.set_physics_process(false)
+			monster.hide()
+			monster.queue_free()
 		elif refresh:
 			var activity_started: int = Time.get_ticks_usec()
 			_update_activity(monster)

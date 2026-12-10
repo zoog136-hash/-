@@ -68,12 +68,27 @@ func remember(label: String, revision: int) -> Dictionary:
 	if not allowed() or not world._is_walkable_world(world.player.global_position): return runtime.fail("현재 위치를 기억할 수 없습니다")
 	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)):
 		return runtime.fail("현재 위치를 기억할 수 없습니다")
+	# A 523 Land with LandAttribute NoBookmark (2; 1,023 rows) cannot be
+	# remembered (the 523 field's uses_original_gameplay_rules is false).
+	var controller: Variant = world.consumable_service._area_controller()
+	if controller != null and "NoBookmark" in controller.area_declarations(world.player.global_position):
+		return runtime.fail("이 지역은 기억할 수 없습니다")
 	var values: Array=marks()
 	if values.size()>=int(POLICY.bookmark_limit): return runtime.fail("기억 장소가 가득 찼습니다")
 	label=label.strip_edges().left(int(POLICY.name_limit))
 	if label.is_empty(): label="기억 장소 "+str(values.size()+1)
 	values.append({"name":label,"map_id":world.active_map_id,"layout_key":layout_key(),"position":[world.player.global_position.x,world.player.global_position.y]})
 	return _commit_marks(values,revision,"현재 위치를 기억했습니다")
+
+## 이름 변경 (the original 나의 기억장소 rename button): the same name rule
+## as remember(), the same validated save as every mark change.
+func rename(index: int, label: String, revision: int) -> Dictionary:
+	var values: Array=marks()
+	if index<0 or index>=values.size(): return runtime.fail("기억 장소를 다시 선택하세요")
+	label=label.strip_edges().left(int(POLICY.name_limit))
+	if label.is_empty(): return runtime.fail("기억 장소 이름을 입력하세요")
+	values[index].name=label
+	return _commit_marks(values,revision,"기억 장소 이름을 바꿨습니다")
 
 func forget(index: int, revision: int) -> Dictionary:
 	var values: Array=marks()
