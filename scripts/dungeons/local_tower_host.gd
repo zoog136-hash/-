@@ -2,10 +2,28 @@ extends RefCounted
 ## Explicit TWILIGHT adaptation. No M523 map, server or season is impersonated.
 const CLOCK := "twilight-local-kst05-v1"
 const DAILY = preload("res://scripts/quests/quest_service.gd")
+## The tagged objective drop is the original ItemCollect goal item: GoalClassID
+## 135434 "[시련 탑] 시련의 훈장" (Goal DescID 692164 "시련의 훈장 획득"). The
+## native record is keyed "시련의 훈장 · 원본#135434", so this plain name is a
+## separate local stack and never merges with the native item.
+const NAME := "시련의 훈장"
+## Name used before 2026-12-10 (developer wording shown to the player).
+const LEGACY_NAME := "TWILIGHT 도전 목표물"
 
 static func install_definition(world: Node) -> void:
-	if not world._find_catalog_item_record("TWILIGHT 도전 목표물").is_empty(): return
-	world.item_db.append({"name":"TWILIGHT 도전 목표물","type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon"})
+	if not world._find_catalog_item_record(NAME).is_empty(): return
+	world.item_db.append({"name":NAME,"type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon"})
+
+## An old save's objective stack keeps its count under the current name.
+static func migrate_legacy(inventory: Dictionary, instances: Dictionary) -> void:
+	if inventory.has(LEGACY_NAME):
+		inventory[NAME] = int(inventory.get(NAME, 0)) + int(inventory[LEGACY_NAME])
+		inventory.erase(LEGACY_NAME)
+	for id: Variant in instances:
+		var entry: Variant = instances[id]
+		if not entry is Dictionary or entry.get("name") != LEGACY_NAME: continue
+		entry["name"] = NAME
+		if entry.get("record") is Dictionary and entry.record.get("name") == LEGACY_NAME: entry.record["name"] = NAME
 
 static func settings(state: Dictionary) -> Dictionary:
 	return state.get("local_settings",{"enabled":true,"time_scale":1})
@@ -33,7 +51,7 @@ static func kill(world: Node, monster: Node, run: Dictionary) -> void:
 		if goal.type == "ItemCollect":
 			# Own adaptation: one tagged objective drop per ordinary monster life.
 			# It must pass the actual floor pickup path and is never Item327824.
-			var record := {"name":"TWILIGHT 도전 목표물","type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon","dungeon_run_id":str(run.id),"declared_goal_id":int(goal.row.GoalClassID)}
+			var record := {"name":NAME,"type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon","dungeon_run_id":str(run.id),"declared_goal_id":int(goal.row.GoalClassID)}
 			world.ground_loot.spawn(record.name,monster.global_position,1,"",{"item_record":record})
 			return
 	world._queue_dungeon_event("kill",world.local_dungeon_session_id+":"+str(monster.get_instance_id())+":"+str(monster.life_id),0)
