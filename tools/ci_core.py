@@ -1317,6 +1317,11 @@ def unexpected_skips(skipped, allowed: dict) -> list:
     return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
 
 
+def check_log_name(name, user_args):
+    # Word characters only, so failure reports still parse the log name.
+    suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
+    return name + '__' + suffix if suffix else name
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1699,6 +1704,9 @@ def main():
         skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
+            # A check listed twice with different arguments needs its own log:
+            # sharded lanes can run both variants at once in one directory.
+            log_name = check_log_name(name, user_args)
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
@@ -2463,7 +2471,7 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:
