@@ -5824,7 +5824,11 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		if native_stack.get("silent",false):return # The owner shows its own chooser or message.
 		# 선택 상자: the original selection window (patch523_reward_choice).
 		if native_stack.get("requires_original_selection",false) and consumable_service.open_owned_original_selection(item_name,native_stack):return
-		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
+		var native_text: String = str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요")))
+		# A refusal while a card result is open ("카드 결과 연출 중 · 아이템
+		# 보존") is shown over it, not held like a grant line.
+		if not native_stack.get("ok",false) and hud.has_method("is_card_reveal_busy") and hud.is_card_reveal_busy(): hud.show_reveal_refusal(native_text)
+		else: hud.show_message(native_text)
 		if native_stack.get("ok",false):
 			if native_stack.get("effect_kind")=="buff":
 				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
