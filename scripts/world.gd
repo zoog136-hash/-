@@ -5755,6 +5755,17 @@ func _unlinked_bless_stack(item_name: String, uid: String = "") -> bool:
 	if not uid.is_empty() or not _find_catalog_item_record(item_name).is_empty(): return false
 	return not LOOT_DROP.PATCH523_DROPS.bless_stack_record(item_name, Callable(self, "_find_catalog_item_record")).is_empty()
 
+## The enchant scroll lists (the original EnchantScene scroll tab and the
+## TWILIGHT forge, via renewal_forge.activate_listed_scroll) select a listed
+## scroll with `observed` {"enchant_scroll_list": true}. A blessed/cursed
+## scroll balance those lists show (renewal_forge.owned_scrolls: an enchant
+## scroll kind or 축복 부여) opens its targets there; the guard above still
+## refuses the same stack from a bag tap or a quick slot.
+const ENCHANT_SCROLL_LIST_SELECTION: String = "enchant_scroll_list"
+func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
+	if not observed is Dictionary or (observed as Dictionary).get(ENCHANT_SCROLL_LIST_SELECTION) != true: return false
+	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
+
 func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
@@ -5781,7 +5792,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		return
 	var selected: Dictionary = _parse_enhancement_target(item_name)
 	item_name = str(selected.get("name", item_name))
-	if _unlinked_bless_stack(item_name, str(selected.get("id",""))):
+	if _unlinked_bless_stack(item_name, str(selected.get("id",""))) and not _enchant_list_scroll(item_name, observed):
 		hud.show_message(UNLINKED_BLESS_STACK_REASON)
 		return
 	var selected_source: Dictionary=item_instances.get(str(selected.get("id","")),{}).get("record",source_reward)
