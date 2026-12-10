@@ -122,7 +122,9 @@ func _land_region(boss: Array) -> Dictionary:
 func _open_spot() -> bool:
 	var field: Object = world.field_map
 	var origin: Vector2i = field.world_to_cell(world.player.global_position)
-	for r: int in range(4, 80, 2):
+	# The start point is in the original Giran village (a safe zone, about
+	# 216 x 270 cells): search far enough to leave it.
+	for r: int in range(4, 320, 2):
 		for dx: int in range(-r, r + 1, 2):
 			for c: Vector2i in [origin + Vector2i(dx, -r), origin + Vector2i(dx, r), origin + Vector2i(-r, dx), origin + Vector2i(r, dx)]:
 				var p: Vector2 = field.cell_to_world(c)

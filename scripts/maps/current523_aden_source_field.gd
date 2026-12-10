@@ -439,7 +439,41 @@ func navigation_search_limit() -> int: return int(policy.get("path_search_limit"
 func region_at(_point: Vector2) -> Dictionary:
 	return {"id":"current523_own_neutral", "name":"아덴 523 · 지역 의미 미확정", "type":"neutral", "color":"738e81", "native_m_rules_verified":false}
 
-func is_safe(_point: Vector2) -> bool: return false
+## Original villages are safe zones: a point is safe when its absolute source
+## cell lies inside an original `TerritoriesVillage` rectangle of this field's
+## own Land (definition.source_land_id: 4 for Aden, the Land of every other
+## current523_source_field) with IsVillage (inclusive StartX..EndX,
+## StartY..EndY, the same convention as current523_start_village.in_village).
+## Land 4 has 18 such rows (e.g. 1367 기란 마을). Without the original
+## definitions, or on a Land without village rows, nothing is safe, as before. Consumers: no player damage there (world._resolve_player_hit),
+## no AI-user PvP (ai_user_service.pvp_allowed), monster aggro/spawn and the
+## death-penalty exemption.
+const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+var _village_rects: Array[Rect2i] = []
+var _village_key: String = "-"
+
+func _villages() -> Array[Rect2i]:
+	var land: int = int(definition.get("source_land_id", -1))
+	var verified: String = SOURCE_ROWS.verified_key()
+	var key: String = verified + "|" + str(land)
+	if key == _village_key: return _village_rects
+	_village_key = key
+	_village_rects = []
+	if verified.is_empty() or land < 0: return _village_rects
+	for row: Dictionary in SOURCE_ROWS.related("TerritoriesVillage", "LandID", land):
+		if row.get("IsVillage") != true or int(row.get("LandID", -1)) != land: continue
+		var start := Vector2i(int(row.StartX), int(row.StartY))
+		var end := Vector2i(int(row.EndX), int(row.EndY))
+		if end.x < start.x or end.y < start.y: continue
+		_village_rects.append(Rect2i(start, end - start + Vector2i.ONE))
+	return _village_rects
+
+func is_safe(point: Vector2) -> bool:
+	if not loaded or not point.is_finite(): return false
+	var source: Vector2i = coordinates.origin + world_to_cell(point)
+	for rect: Rect2i in _villages():
+		if rect.has_point(source): return true
+	return false
 
 func build_physics(parent: Node2D) -> StaticBody2D:
 	var body := StaticBody2D.new()
