@@ -392,6 +392,39 @@ func view(context: Dictionary, state: Dictionary) -> Dictionary:
 			result.rows.append({"id": "%s:%d" % [table, int(row.ID)], "label": "룰렛 연출 · %s" % ("추첨" if table == "RouletteDisplayOfGachaProbability" else "합성"), "detail": "Step %d · Grade %d · Route %d · Type %d · 원문 확률 %d" % [int(row.RouletteDisplayStepID), int(row.GradeID), int(row.RouletteDisplayRouteID), int(row.RouletteDisplayTypeID), int(row.Probability)], "actions": []})
 	return result
 
+## Read-only attendance projection for the original Attendance_All window:
+## the same versions, server rows, requests and refusal reasons as view(),
+## without the pass, container and roulette rows (no reward is resolved,
+## rolled or granted here). One entry per AttendanceReward row of this
+## region/server, in table order: {version_id, type_id, version, key, index,
+## goal, reward_id, reward_type, item_class_id, amount, summary, claimed,
+## reason, request}. `count` per version key is the daily attendance count.
+func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
+	var error := validate_state(state)
+	if not error.is_empty():
+		return {"ok": false, "error": error}
+	var rows: Array = []
+	var counts: Dictionary = {}
+	for version in _rows("AttendanceVersion"):
+		if int(version.get("AttendanceTypeID", 0)) not in [1, 2] or str(version.get("ServiceRegionCode", "")) != str(context.get("region", "KR")):
+			continue
+		var key := _attendance_key(version)
+		var progress := _attendance_progress(state, key)
+		counts[key] = int(progress.get("count", 0))
+		for reward in _attendance.get(str(int(version.ID)), []):
+			if not _server_ok(int(reward.get("ServerLimitSetID", 0)), context):
+				continue
+			var index := int(reward.get("RewardIndex", 0))
+			var source_reward := _row("Reward", int(reward.RewardID))
+			var reward_type := int(source_reward.get("RewardTypeID", 0))
+			rows.append({"version_id": int(version.ID), "type_id": int(version.AttendanceTypeID), "version": int(version.get("Version", 0)), "key": key,
+				"index": index, "goal": int(reward.get("Goal", 0)), "reward_id": int(reward.RewardID), "reward_type": reward_type,
+				"item_class_id": int(source_reward.get("RewardClassID", 0)) if reward_type == 2 else 0, "amount": int(source_reward.get("Amount", 0)),
+				"summary": _reward_summary(int(reward.RewardID), context), "claimed": progress.claims.has(str(index)),
+				"reason": _attendance_reason(version, reward, context, state),
+				"request": {"action": "attendance_claim", "version_id": int(version.ID), "index": index}})
+	return {"ok": true, "rows": rows, "counts": counts}
+
 func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dictionary:
 	var error := validate_state(state)
 	if not error.is_empty():

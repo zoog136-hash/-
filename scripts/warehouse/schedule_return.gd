@@ -75,6 +75,8 @@ const BUY_LIST_BOUND: int = 256
 ## returned: in town after the return (restore/deposit/sale next). stocked:
 ## deposit/sale committed (auto-buy and re-entry next).
 const PHASES: Array[String] = ["idle","dead","returned","stocked"]
+## Travel locks the schedule return waits out instead of cancelling.
+const RETRY_BLOCKS: Array[String] = ["portal_cooldown","movement_locked"]
 
 ## The host (inventory_maintenance) owns this machine, so the back
 ## reference is weak: a strong one is a RefCounted cycle that leaks both
@@ -270,12 +272,17 @@ func _return(schedule: Dictionary, definitions: Dictionary, report: String, lack
 	if int(host.schedule_level()) < int(definitions.limit_level): _pause(unavailable_text(int(definitions.limit_level))); return false
 	var key: String = str(host.schedule_scroll_key(int(definitions.scroll_id)))
 	if key.is_empty(): return _cancel(schedule,definitions,lack_report)
-	# A transient movement state of the scroll's own owner (e.g. the travel
-	# cooldown right after arriving at the hunting ground) refuses the return
-	# for now: the run waits and retries on a later hunting frame, nothing is
-	# saved or used. Area refusals (no-return Lands) are not movement states
-	# and still cancel below with their own reason.
-	if _wait_for(str(host.schedule_return_block())): return false
+	# Only a travel lock (the 2 s portal cooldown set on every map arrival, or
+	# the movement lock while a map loads) is waited out: the run retries on a
+	# later hunting frame, nothing is saved or used. Every other refusal
+	# (stun, fear, hold, a charging skill, death, no-return Lands) is not
+	# retried: the scroll owner refuses it below and the run cancels with
+	# that reason.
+	var block: String = str(host.schedule_return_block())
+	if block in RETRY_BLOCKS:
+		_wait_for(block)
+		return false
+	waiting_block = ""
 	var record: Dictionary = host.schedule_record_position()
 	if not valid_record(record,true): return _cancel(schedule,definitions,"","사냥 위치를 기록할 수 없어 스케줄을 중단했습니다")
 	var next: Dictionary = schedule.duplicate(true)
@@ -287,7 +294,8 @@ func _return(schedule: Dictionary, definitions: Dictionary, report: String, lack
 		var reason: String = str(used.get("reason",used.get("message","")))
 		# The owner reported a transient movement state: restore the pre-run
 		# record and retry later instead of cancelling.
-		if _wait_for(str(used.get("movement_block","")),reason):
+		var refused_block: String = str(used.get("movement_block",""))
+		if refused_block in RETRY_BLOCKS and _wait_for(refused_block,reason):
 			if not host.schedule_save(schedule): _pause("스케줄 저장 실패 · 이전 상태 보존")
 			return false
 		var stop: String = lack_report if used.get("lack_cost",false) or report == RETURN_SAVE_LIFE else ""
