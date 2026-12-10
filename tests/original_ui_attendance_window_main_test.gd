@@ -146,6 +146,7 @@ func _run() -> void:
 			check(after.claimed==before.claimed+(1 if offered else 0),"opening receives today's daily reward once (%d -> %d)" % [before.claimed,after.claimed])
 			check(int(filled.get("count",-1))==int(after.listed.counts.get("8:39:KR",-2)),"Text_StackDay is the feature's daily count")
 			window.close()
+			check(bool(window.last_release.get("released",false)),"closing returns the window's page leases and cache growth: "+str(window.last_release))
 			hud.open_attendance()
 			for i: int in range(2):await process_frame
 			check(_attendance(runtime).claimed==after.claimed and window.received.is_empty(),"a second open the same day receives nothing")

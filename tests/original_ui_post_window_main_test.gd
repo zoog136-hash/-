@@ -108,6 +108,7 @@ func _run() -> void:
 				var rest: Dictionary=window._claim_all()
 				check(rest.get("ok",false) and _stock(world)==before+5 and int(world.ain_service.export_state().get("blessing",0))>blessing and runtime.mailbox_rows().mails.is_empty(),"모두 받기 receives the rest")
 				window.close()
+				check(bool(window.last_release.get("released",false)),"closing returns the window's cache growth: "+str(window.last_release))
 			hud.call("_close_workspace")
 		world.queue_free()
 		await process_frame
