@@ -3,14 +3,6 @@
  "note": "Catalog records without an original identity (no source_item_class_id, no m523: sourceId, no wallet identity), measured 2026-12-10 on a no-pack boot of main cdf4aea5. Each must be bound to its original row or removed in its own PR. This list may only shrink (pinned in tools/check_no_legacy_resources.py); tests/catalog_original_identity_test.gd fails on any identity-less record not listed here.",
  "entries": [
   {
-   "name": "화살",
-   "origin": "ammo: world._ensure_ammo_items / scripts/shop/source523_ammo.gd"
-  },
-  {
-   "name": "총알",
-   "origin": "ammo: world._ensure_ammo_items / scripts/shop/source523_ammo.gd"
-  },
-  {
    "name": "귀환 주문서 (각인)",
    "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
   },
@@ -101,30 +93,6 @@
   {
    "name": "하프 엘릭서 (마법)",
    "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "최상급 변신 뽑기권",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
-  },
-  {
-   "name": "최상급 변신 뽑기권 11회 팩",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
-  },
-  {
-   "name": "최상급 마법인형 뽑기권",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
-  },
-  {
-   "name": "최상급 마법인형 뽑기권 11회 팩",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
-  },
-  {
-   "name": "최상급 성물 뽑기권",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
-  },
-  {
-   "name": "최상급 성물 뽑기권 11회 팩",
-   "origin": "draw tickets: scripts/card_pack_items.gd"
   }
  ]
 }
