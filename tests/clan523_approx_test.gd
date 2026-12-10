@@ -46,12 +46,14 @@ func runtime() -> void:
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main map entry")
 	world.clan523.import_state({})
-	var er0: int = world._effective_er(); var melee0: int = world._melee_accuracy_stat(); var ranged0: int = world._ranged_accuracy_stat()
+	var er0: int = world._effective_er(); var melee0: int = world._melee_accuracy_stat(); var ranged0: int = world._ranged_accuracy_stat(); var pierce0: Array = [world._evasion_ignore("melee"), world._evasion_ignore("ranged")]
 	world.clan523.import_state(clan_state(int(data.levels[19].cumulative)))
-	var er1: int = world._effective_er(); var melee1: int = world._melee_accuracy_stat(); var ranged1: int = world._ranged_accuracy_stat()
+	var er1: int = world._effective_er(); var melee1: int = world._melee_accuracy_stat(); var ranged1: int = world._ranged_accuracy_stat(); var pierce1: Array = [world._evasion_ignore("melee"), world._evasion_ignore("ranged")]
 	var hit_m: int = world.clan523.buff_value("melee_accuracy"); var hit_r: int = world.clan523.buff_value("ranged_accuracy")
-	evidence["stats"] = {"level":world.clan523.level(),"er":[er0,er1],"melee_hit":[melee0,melee1],"ranged_hit":[ranged0,ranged1],"clan_hit":[hit_m,hit_r]}
-	check(world.clan523.level() == 20 and er1 == er0+5 and melee1 == melee0+hit_m+2 and ranged1 == ranged0+hit_r+2, "clan level 20: ER +5, melee/ranged accuracy +2 over the clan MeleeHit/RangeHit rows "+str(evidence.stats))
+	evidence["stats"] = {"level":world.clan523.level(),"er":[er0,er1],"melee_hit":[melee0,melee1],"ranged_hit":[ranged0,ranged1],"clan_hit":[hit_m,hit_r],"evasion_ignore":[pierce0,pierce1]}
+	# Pierce{Melee,Range}Evasion 2 lowers the target DG/ER at the avoidance step,
+	# never accuracy (decision a-2, 2026-12-10).
+	check(world.clan523.level() == 20 and er1 == er0+5 and melee1 == melee0+hit_m and ranged1 == ranged0+hit_r and int(pierce1[0]) == int(pierce0[0])+2 and int(pierce1[1]) == int(pierce0[1])+2, "clan level 20: ER +5, accuracy only from the clan MeleeHit/RangeHit rows, evasion ignore +2 at the avoidance step "+str(evidence.stats))
 	# Einasad donation (고급 = donate 12, 100 다이아 → Einasad 2,500).
 	world.clan523.import_state(clan_state(0))
 	world.inventory["다이아"] = 1000

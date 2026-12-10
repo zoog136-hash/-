@@ -164,7 +164,7 @@ func configure(world: Node) -> void:
 ## Source proof, code, host action policy, existing suppliers and earlier
 ## reviewed item admissions all participate. Nothing here uses player state.
 func _startup_reward_key(world: Node, source: RefCounted) -> String:
-	if world.scene_file_path != "res://Main.tscn" or world.get_script().resource_path != "res://scripts/potion_feedback_world.gd": return ""
+	if world.scene_file_path != "res://Main.tscn" or world.get_script().resource_path != "res://scripts/world.gd": return ""
 	if not NATIVE_FIELDS._weight_store_exact or source.document.get("source_sha256") != ORIGINAL.SOURCE_SHA: return ""
 	var template := D.CURRENT_DTO.template_content_key()
 	if not template.begins_with("content:"): return ""

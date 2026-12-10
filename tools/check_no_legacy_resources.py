@@ -352,6 +352,36 @@ def ignore_percent_amp_violations(name, text):
     return bad
 
 
+# Reduction and evasion ignores are never damage or accuracy (decision a-2,
+# 2026-12-10): a reduction ignore lowers the target's reduction at the
+# reduction step and an evasion ignore lowers its DG/ER at the avoidance step,
+# both floored at 0. These retired consumers must not come back.
+IGNORE_AS_GAIN_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
+IGNORE_AS_GAIN_LINES = (
+    (re.compile(r"fear_flat_ignore\("), "fear-conditional reduction ignore added as damage (use fear_reduction_ignore at the reduction step)"),
+    (re.compile(r"(?:amount|damage)\s*\+=.*referenceReductionIgnore"), "skill reduction ignore added to damage"),
+    (re.compile(r"""['"]Pierce(?:Melee|Range)Evasion['"]\s*:\s*\{\s*['"]stat['"]\s*:\s*['"](?:melee|ranged|range)Hit['"]"""), "evasion ignore received as accuracy"),
+    (re.compile(r"avoidance_after_pierce\("), "second evasion-ignore helper (use world._avoidance_after_evasion_ignore)"),
+)
+ACCURACY_WITH_EVASION_IGNORE = re.compile(r"func _(?:melee|ranged)_accuracy_stat\(\)[^\n]*\n[^\n]*evasion_ignore")
+
+
+def ignore_as_gain_violations(name, text):
+    """Reduction/evasion ignores never become damage or accuracy."""
+    if name in IGNORE_AS_GAIN_SELF or not name.startswith(("scripts/", "tools/", "data/")) or not name.endswith((".gd", ".py", ".json")):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith(("#", "##")):
+            continue
+        for pattern, label in IGNORE_AS_GAIN_LINES:
+            if pattern.search(line):
+                bad.append("%s:%d %s (decision a-2, 2026-12-10)" % (name, number, label))
+    if ACCURACY_WITH_EVASION_IGNORE.search(text):
+        bad.append("%s evasion ignore summed into accuracy (lower the target DG/ER instead, decision a-2, 2026-12-10)" % name)
+    return bad
+
+
 OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
                      "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
 OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
@@ -513,6 +543,9 @@ def main():
                 bad.extend(pvp_to_pve_violations(path, text))
                 bad.extend(ignore_percent_amp_violations(path, text))
     for path in paths:
+        if path.startswith(("scripts/", "tools/", "data/skills/")) and path.endswith((".gd", ".py", ".json")):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(ignore_as_gain_violations(path, handle.read()))
         if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(percent_ignore_switch_violations(path, handle.read()))

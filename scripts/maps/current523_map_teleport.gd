@@ -13,8 +13,8 @@ extends RefCounted
 ## A Gem row is paid with the game's own 다이아 (no real payment).
 ## Rows without a tariff (LandTeleportID 0) are not listed. Prerequisites:
 ## MinLevel (type 1) and MaxLevel (type 2; 8 rows, e.g. Value 59/69/84/100)
-## are judged on the character level; a row with any other prerequisite type
-## is listed but locked ("원본 전제조건 미지원"), never waived.
+## use the character level. Map travel waives the ItemInDefaultBag pass
+## (type 74). Other unknown prerequisites keep their destination locked.
 ## world.current523_map_teleport runs Land entry checks, prepares terrain and
 ## saves the currency debit with the successful arrival.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -30,6 +30,7 @@ const CURRENCY_NAMES: Dictionary = {ADENA: "아데나", GEM: DIAMOND}
 const GEM_ORDER_OFFSET: int = 10
 const MIN_LEVEL_TYPE: int = 1
 const MAX_LEVEL_TYPE: int = 2
+const ITEM_IN_DEFAULT_BAG_TYPE: int = 74
 ## UIMapAreaType: 3 Village, 4 Dungeon, 5 Field (8: 장소, no type row).
 const TYPE_ORDER: Dictionary = {3: 0, 5: 1, 8: 2, 4: 3}
 const TEST_TAGS: Array[String] = ["[테스트]", "테스트]", "[미사용]"]
@@ -84,8 +85,10 @@ static func _destination(area: Dictionary) -> Dictionary:
 	for link: Dictionary in DEF.related("LandTeleportPrerequisite", "LandTeleportID", teleport_id):
 		var prerequisite: Dictionary = DEF.row("Prerequisite", int(link.get("PrerequisiteID", 0)))
 		if prerequisite.is_empty(): unsupported.append(int(link.get("PrerequisiteID", 0))); continue
-		if int(prerequisite.get("PrerequisiteTypeID", 0)) == MIN_LEVEL_TYPE: min_level = maxi(min_level, int(prerequisite.get("Value", 1)))
-		elif int(prerequisite.get("PrerequisiteTypeID", 0)) == MAX_LEVEL_TYPE and int(prerequisite.get("Value", 0)) >= 1:
+		var kind: int = int(prerequisite.get("PrerequisiteTypeID", 0))
+		if kind == ITEM_IN_DEFAULT_BAG_TYPE: continue
+		if kind == MIN_LEVEL_TYPE: min_level = maxi(min_level, int(prerequisite.get("Value", 1)))
+		elif kind == MAX_LEVEL_TYPE and int(prerequisite.get("Value", 0)) >= 1:
 			max_level = int(prerequisite.Value) if max_level <= 0 else mini(max_level, int(prerequisite.Value))
 		else: unsupported.append(int(prerequisite.ID))
 	var name: String = ""

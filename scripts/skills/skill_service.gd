@@ -425,9 +425,6 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	skill["cast_time"] = float(skill.get("cast_time", .42))
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill)
-	if mode=="teleport" and world.get("consumable_service")!=null and not world.consumable_service.random_teleport_gate().ok:
-		world.hud.show_message(str(world.consumable_service.random_teleport_gate().reason))
-		return false
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"original","id":str(record.id)})
 		return false # Selection has not cast or spent anything yet.
@@ -1072,7 +1069,10 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
 	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.growth.guardian_combat.value("PVPPierceRangeEvasion" if attack_kind=="ranged" else "PVPPierceMeleeEvasion")
-	return world._physical_hit_chance(accuracy, target.hit_armor_class() + int(status.modifier(target, "ac")), world.card_collections.avoidance_after_pierce(int(avoidance),attack_kind))*world.halphas_star.combat.hit_factor(world.player)
+	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
+	# avoidance step, never below 0, and is never accuracy (decision a-2,
+	# 2026-12-10): a target with no evasion is hit exactly as before.
+	return world._physical_hit_chance(accuracy, target.hit_armor_class() + int(status.modifier(target, "ac")), world._avoidance_after_evasion_ignore(int(avoidance),attack_kind))*world.halphas_star.combat.hit_factor(world.player)
 
 func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 = Vector2.INF, area_cast: bool = false) -> void:
 	if target.dead: return
@@ -1396,15 +1396,19 @@ func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster
 			distance = d
 	return result
 
-func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0) -> int:
+func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0, extra_flat_ignore: int=0) -> int:
 	# One common successful-hit boundary covers normal attacks, skills and
 	# equipment procs. Instant death intentionally bypasses that boundary.
 	var pierce: float = world.totem_reduction_pierce() if world.has_method("totem_reduction_pierce") else 0.0
-	if world.job_class in ["광전사","뇌신","마검사"]: amount += int(stat("referenceReductionIgnore"))
 	# Original Pierce*DamageReduction of this attack kind lowers each flat
 	# reduction of the target in order, never below 0; what is left reaches
 	# the target's own reduction (NPC DamageReduction / AI user reduction).
+	# A learned skill's reduction ignore (배쉬, 발키리, 에테르 웨폰, 룬 마스터리:
+	# referenceReductionIgnore) and the hit's conditional flat ignore (fear,
+	# extra_flat_ignore) join it here: an ignore is never damage (decision a-2,
+	# 2026-12-10), so a target with no reduction takes nothing extra.
 	var ignore: int = world._damage_reduction_ignore(kind) if world.has_method("_damage_reduction_ignore") else 0
+	ignore += maxi(0, int(stat("referenceReductionIgnore"))) + maxi(0, extra_flat_ignore)
 	var status_reduction: float = status.effective_reduction(target,maxf(pierce, local_pierce))
 	var result: int=status.damage_after_reduction(amount,target,maxf(pierce, local_pierce),ignore)
 	ignore = maxi(0, ignore - int(ceil(maxf(0.0, status_reduction))))

@@ -3,9 +3,51 @@ extends RefCounted
 const CLOCK := "twilight-local-kst05-v1"
 const DAILY = preload("res://scripts/quests/quest_service.gd")
 
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+## Source tag of the local objective drop. world._source_dungeon_pickup counts
+## it by this tag and the run id, never by its name.
+const SOURCE_TAG := "twilight_local_dungeon"
+## Tests only: {GoalClassID: name} in place of the original lookup (core
+## fixtures have no original definitions). Null in the game.
+static var test_names: Variant = null
+
+## The player-visible name of an ItemCollect goal's objective drop: the goal
+## item's (TrialTowerGoal -> Goal.GoalClassID, ItemClass 135434) original
+## Korean name, read from the original tables by the same rule the native
+## record of that ItemClass uses (DescData_Korean of IdentifiedDescID, else
+## DescID; source523_item_identity.original_name). Empty when the original row
+## is not installed or is a TestItem: no TWILIGHT wording or invented name
+## stands in for it.
+static func goal_item_name(goal_id: int) -> String:
+	if test_names is Dictionary: return str((test_names as Dictionary).get(goal_id, ""))
+	return IDENTITY.original_name(goal_id)
+
+## The local stack's definition. It has no ItemClass identity of its own: the
+## native record of the same item is keyed "<name> · 원본#<ID>", so this plain
+## name is a separate local stack that never merges with the native item.
+static func objective_definition(name: String) -> Dictionary:
+	return {"name":name,"type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":SOURCE_TAG}
+
+## One floor drop of `goal_id` for `run_id`; declared_goal_id is the pickup
+## event's item id.
+static func objective_record(name: String, run_id: String, goal_id: int) -> Dictionary:
+	var record: Dictionary = objective_definition(name)
+	record["dungeon_run_id"] = run_id
+	record["declared_goal_id"] = goal_id
+	return record
+
+## One definition per distinct original ItemCollect goal item of the Tower.
 static func install_definition(world: Node) -> void:
-	if not world._find_catalog_item_record("TWILIGHT 도전 목표물").is_empty(): return
-	world.item_db.append({"name":"TWILIGHT 도전 목표물","type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon"})
+	var seen: Dictionary = {}
+	for stage: Dictionary in world.source_dungeons.data.get("tower", []):
+		for goal: Dictionary in stage.get("goals", []):
+			if goal.get("type") != "ItemCollect": continue
+			var goal_id: int = int(goal.row.GoalClassID)
+			if seen.has(goal_id): continue
+			seen[goal_id] = true
+			var name: String = goal_item_name(goal_id)
+			if name.is_empty() or not world._find_catalog_item_record(name).is_empty(): continue
+			world.item_db.append(objective_definition(name))
 
 static func settings(state: Dictionary) -> Dictionary:
 	return state.get("local_settings",{"enabled":true,"time_scale":1})
@@ -33,7 +75,9 @@ static func kill(world: Node, monster: Node, run: Dictionary) -> void:
 		if goal.type == "ItemCollect":
 			# Own adaptation: one tagged objective drop per ordinary monster life.
 			# It must pass the actual floor pickup path and is never Item327824.
-			var record := {"name":"TWILIGHT 도전 목표물","type":"재료","slot":"material","grade":"일반","weight":0,"stackable":true,"droppable":false,"sellable":false,"source":"twilight_local_dungeon","dungeon_run_id":str(run.id),"declared_goal_id":int(goal.row.GoalClassID)}
+			var name: String = goal_item_name(int(goal.row.GoalClassID))
+			if name.is_empty(): return
+			var record: Dictionary = objective_record(name,str(run.id),int(goal.row.GoalClassID))
 			world.ground_loot.spawn(record.name,monster.global_position,1,"",{"item_record":record})
 			return
 	world._queue_dungeon_event("kill",world.local_dungeon_session_id+":"+str(monster.get_instance_id())+":"+str(monster.life_id),0)
