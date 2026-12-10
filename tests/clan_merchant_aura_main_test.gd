@@ -6,10 +6,12 @@ extends "res://tests/clan_merchant_purchase_main_test.gd"
 ## (레벨별 Max HP, 무게 보너스) through player_skills523.NAMED_SOURCE_PASSIVES,
 ## while TWILIGHT has the skill under the same name and stage (TWILIGHT 근사,
 ## patch523_skill_book.named_local). Original 523 only (user rule 2026-12-08):
-## a skill with no original spell binding is runtime-blocked, so with the real
-## pack, on the actual Main without a clan, each original row is listed by the
-## 혈맹 상인 but refused with "원본 523 스킬이 없는 자체 스킬" and nothing enters
-## the bag. Without the pack (CI) the mapping rule is checked.
+## a skill with no original spell binding is runtime-blocked, and (decision
+## 2026-12-10, non-original exposure) its book is not offered at all: with the
+## real pack, on the actual Main without a clan, the 혈맹 상인 does not list
+## these rows, a direct quote is refused with "원본 523 스킬이 없는 자체 스킬",
+## and nothing enters the bag. Without the pack (CI) the mapping rule and the
+## shared shelf rule are checked.
 const NAMED_BOOK := preload("res://scripts/loot/patch523_skill_book.gd")
 ## MerchantGoods ID -> local skill learned.
 const AURA_ROWS: Array = [["군주",3651,"lm_67a562a21c491bd8"],["군주",3661,"lmref_27fce1a2027a5545"],["군주",15291,"lmref_56e95f66864baebd"],["총사",13214,"lm_bb72bb1d8a2a8d4d"]]
@@ -40,6 +42,8 @@ func _aura_rules() -> void:
 	check(NAMED_BOOK.NAMED_LOCAL.size() == 4 and NAMED_BOOK.NAMED_LOCAL.get(377) == "lm_67a562a21c491bd8" and NAMED_BOOK.NAMED_LOCAL.get(17694) == "lm_bb72bb1d8a2a8d4d","글로잉 오라 1·2·3단계 and 셋팅 업 name the existing skills")
 	check(preload("res://scripts/skills/player_skills523.gd").NAMED_SOURCE_PASSIVES.get("lm_bb72bb1d8a2a8d4d") == 17694,"세팅 업 reads the original 셋팅 업 passive rows")
 	check(NAMED_BOOK.named_local({}).is_empty() and NAMED_BOOK.named_local({"spell_class_id":35112}).is_empty(),"no other spell is mapped (콜 클랜 stays unmapped)")
+	var runtime_source: String = FileAccess.get_file_as_string("res://scripts/shop/source523_shop_runtime.gd")
+	check(runtime_source.contains("var own: String = book_own_skill_problem(item_id)") and runtime_source.contains("catalog.original_spell_bound(skill)"),"the shared shelf/quote rule hides a book whose skill has no original spell binding")
 
 func _stats() -> Dictionary:
 	var out: Dictionary = {}
@@ -66,13 +70,17 @@ func _aura_route() -> void:
 		if not check(window != null,"a touch on the 혈맹 상인 opens the original store"): return
 		var index: int = -1
 		var goods: Array = window.goods()
+		var unbound: Array = []
 		for at: int in goods.size():
 			if int(goods[at].id) == row_id: index = at
-		if not check(index >= 0,"row %d is listed" % row_id): window.close(); continue
-		# Original 523 only (user rule 2026-12-08, skill_catalog.original_spell_bound):
-		# these books' spells (SpellClass 377, 378, 30941, 17694) have no original
-		# spell binding, so the local skill they would teach is runtime-blocked and
-		# the original MerchantGoods row stays listed but is refused, not sold.
+			var listed_problem: String = runtime.book_own_skill_problem(int(goods[at].get("class_id",0)))
+			if not listed_problem.is_empty(): unbound.append(int(goods[at].id))
+		evidence["listed_unbound_%s" % str(pair[0])] = unbound
+		# Original 523 only (user rule 2026-12-08, skill_catalog.original_spell_bound;
+		# decision 2026-12-10): these books' spells (SpellClass 377, 378, 30941,
+		# 17694) have no original spell binding, so the row is not offered at all.
+		check(index < 0,"row %d is not listed (no original 523 skill behind it)" % row_id)
+		check(unbound.is_empty(),"no listed skill book lacks an original spell binding %s" % str(unbound))
 		_fund(runtime,row_id)
 		var held_before: Dictionary = world.inventory.duplicate(true)
 		var quote: Dictionary = runtime.quote_merchant(row_id,1)
