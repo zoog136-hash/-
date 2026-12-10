@@ -218,7 +218,16 @@ func _original_window_rows(world: Node, service: RefCounted) -> void:
 	var reads: int=source.reads
 	var plans: int=source.plans
 	var rows: Array[Dictionary]=window._rows()
-	check(rows.size()==60 and source.reads==reads and source.plans==plans,"the original window lists 60 text rows without decoding records or planning rewards: "+str([rows.size(),source.reads-reads,source.plans-plans]))
+	# The whole selected QuestLevel chapter (audit 2026-12-10 A3: no 60-row
+	# cut), from text_page alone. The synthetic IDs are original QuestView IDs,
+	# so their chapters and listing flags are the original ones.
+	var chapter: int=window._chapter
+	var expected: int=0
+	var pages: int=int(service.text_page(int(world.level),"main",0,60).pages)
+	for page: int in pages:
+		for row: Dictionary in service.text_page(int(world.level),"main",page,60).rows:
+			if window._listed(world,int(row.source_id),bool(row.completed)) and (chapter==0 or window._quest_chapter(int(row.source_id))==chapter):expected+=1
+	check(rows.size()==expected and expected>0 and source.reads==reads and source.plans==plans,"the original window lists its whole chapter (%d) without decoding records or planning rewards: %s" % [expected,str([rows.size(),source.reads-reads,source.plans-plans])])
 	check(rows[0].text_row and not rows[0].completed and rows.filter(func(row: Dictionary) -> bool: return row.completed).size()<=60,"uncompleted quests come first")
 	var ready: Array=rows.filter(func(row: Dictionary) -> bool: return window._receivable(row))
 	check(not ready.is_empty() and str(ready[0].status_reason)=="수락 가능","an acceptable quest shows the receive button with text_page's status")

@@ -127,15 +127,22 @@ func runtime() -> void:
 			for row: Dictionary in service.text_page(int(world.level),category,index,60,"","all",-1,class_id).rows:
 				if bool(row.can_accept): acceptable += 1; paged_ids.append(str(row.id)); paged_rows.append(row)
 		counts[category] = {"listed":page.matches,"acceptable":acceptable}
-		# The original quest window's one-pass list of acceptable rows is
-		# exactly text_page's can_accept rows over every page, in order (up to
-		# its MAX_ROWS).
+		# The original quest window lists its selected QuestLevel chapter
+		# (audit 2026-12-10 A3): its leading rows are exactly text_page's
+		# can_accept rows of that chapter over every page, in order, with the
+		# same status, and the window decides nothing text_page does not.
 		var window_model = QUEST_WINDOW_SCRIPT.new()
 		window_model._category = category
-		var one_pass: Array = []
-		for row: Dictionary in window_model._acceptable_rows(service,int(world.level),class_id): one_pass.append(row)
-		check(one_pass == paged_rows.slice(0, QUEST_WINDOW_SCRIPT.MAX_ROWS), "%s window acceptable rows (id/title/status) equal text_page can_accept over all pages (%d)" % [category, paged_ids.size()])
-		if window_model is Node: window_model.free()
+		window_model._world = weakref(world)
+		var listed: Array[Dictionary] = window_model._rows()
+		var chapter: int = window_model._chapter
+		var ready_ids: Array = []
+		for row: Dictionary in paged_rows:
+			if window_model._listed(world,int(row.source_id),false) and (chapter == 0 or window_model._quest_chapter(int(row.source_id)) == chapter):
+				ready_ids.append([str(row.id),str(row.status)])
+		var shown_ready: Array = []
+		for row: Dictionary in listed.slice(0, ready_ids.size()): shown_ready.append([str(row.id),str(row.status_reason)])
+		check(shown_ready == ready_ids, "%s window lists chapter %d's acceptable rows (id/status) as text_page can_accept over all pages (%d of %d)" % [category, chapter, ready_ids.size(), paged_ids.size()])
 	evidence["new_character"] = counts
 	check(int(counts.main.listed) > 900 and int(counts.main.acceptable) >= 1, "main quests listed and acceptable: "+str(counts.main))
 	check(int(counts.common.listed) > 500, "common quests listed: "+str(counts.common))
@@ -145,13 +152,13 @@ func runtime() -> void:
 	var window_shown: Dictionary = QUEST_WINDOW.opened(world)
 	var shown: int = 0; var shown_open: int = 0
 	if window_shown.get("kind", "") == "original":
-		# The original Quest_All window lists its tab's first MAX_ROWS rows,
+		# The original Quest_All window lists its tab's selected chapter,
 		# acceptable ones first, each with its receive button.
 		for row: Dictionary in QUEST_WINDOW.original_rows(window_shown.window, "main"):
 			shown += 1
 			if bool(row.get("available", false)): shown_open += 1
 		evidence["window_first_page"] = {"kind":"original","rows":shown,"acceptable":shown_open}
-		check(shown == mini(int(counts.main.listed), window_shown.window.MAX_ROWS) and shown_open >= 1, "original quest window first page lists quests with [수락]: "+str(evidence.window_first_page))
+		check(shown == window_shown.window._quest_rows.size() and shown > 0 and shown_open >= 1, "original quest window first page lists quests with [수락]: "+str(evidence.window_first_page))
 	else:
 		for row: Node in world.hud.quest_view.listing.get_children():
 			shown += 1
