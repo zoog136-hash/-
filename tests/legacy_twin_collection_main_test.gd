@@ -14,7 +14,8 @@ extends SceneTree
 ## 2. the card quotes and registers 5000 from it (the reported refusal);
 ## 3. the 도감 test grant now gives the 523 item itself;
 ## 4. a save without the bare key is untouched by the twin pass;
-## 5. (user "쌍둥이 552종은 삭제해") the catalog keeps no legacy twin row.
+## 5. (user "쌍둥이 552종은 삭제해"; #1513 deleted catalog_v19) no legacy twin row
+##    or twin map entry is left.
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA=preload("res://tests/qa_class_selection.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -70,14 +71,17 @@ func _run() -> void:
 	var native: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % SHARD)
 	var native_name: String=str(native.get("name",""))
 	ck(native_name=="이계의 파편 · 원본#%d" % SHARD,"the 523 item: "+native_name)
-	ck(MIG.native_twin_id(w,"이계의 파편")==SHARD,"the legacy row 이계의 파편 is exactly 523 #%d" % SHARD)
+	# Original 523 only (#1513, 2026-12-09): the twin rows were Inven
+	# catalog_v19 rows (source "inven"); with catalog_v19 deleted there is no
+	# legacy row, so the bare name is no twin and no catalog record at all.
+	ck(MIG.native_twin_id(w,"이계의 파편")==0 and w._find_catalog_item_record("이계의 파편").is_empty(),"no legacy row 이계의 파편 is left (523 #%d is the only item)" % SHARD)
 	ck(MIG.native_twin_id(w,native_name)==0 and MIG.native_twin_id(w,"아데나")==0,"523 keys and wallets are no twins")
 	# User 2026-12-08 "쌍둥이 552종은 삭제해": the catalog holds no twin row,
 	# the bare name finds nothing, the 523 item stays.
-	# The rows stay in the catalog the startup models are baked from (sealed
-	# startup); the player never meets them: the name finds nothing.
+	# Since #1513 the rows are gone from the catalog the startup models are
+	# baked from too, so the map and the rows agree at zero.
 	ck(MIG.twin_rows(w.catalog_db["아이템"]).size()==w.legacy_twin_ids.size(),"the catalog keeps the twin rows for the baked startup models")
-	ck(w.legacy_twin_ids.size()>=500,"the twin map names every twin row: %d" % w.legacy_twin_ids.size())
+	ck(w.legacy_twin_ids.is_empty(),"no Inven twin row is left to map: %d" % w.legacy_twin_ids.size())
 	# The quickslot item search offers the 523 item, never the twin row.
 	ck(not w._catalog_item_from_source_id("m523:item:%d" % SHARD).is_empty(),"the 523 item stays")
 	evidence["twin_rows_removed"]=w.legacy_twin_ids.size()
@@ -130,8 +134,9 @@ func _run() -> void:
 	ck(done.get("ok",false),"registering succeeds: "+str(done.get("message","")))
 	ck(w.item_book523.card_registered(COLLECTION,CARD),"the card is registered")
 	ck(int(w.inventory.get(native_name,0))==75 and stacks(w,native_name)==[75],"75 stay in one stack: "+str(held(w,"이계의 파편"))+" "+str(stacks(w,native_name)))
-	# 3. The 도감 test grant gives the 523 item now.
-	w._grant_playtest_catalog_item("이계의 파편",1000)
+	# 3. The 도감 test grant gives the 523 item (the 도감 lists only original
+	# records since #1513, so it grants by the 523 key).
+	w._grant_playtest_catalog_item(native_name,1000)
 	ck(not w.inventory.has("이계의 파편") and int(w.inventory.get(native_name,0))==1075,"the 도감 grant adds to the 523 item: "+str(held(w,"이계의 파편")))
 	# 4. A save without a bare twin key is left alone.
 	var marker: Dictionary=w.legacy_item_marker.duplicate(true)
