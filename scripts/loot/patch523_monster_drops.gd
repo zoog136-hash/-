@@ -841,11 +841,17 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 			if not _source_integer(clock) or clock < -720 or clock > 840:document.unresolved_item_ids[id]="current_source_drop_clock_context_required";continue
 			_note_deadline_boundary(current,int(clock))
 			if not deadline_problem(current,int(clock)).is_empty():document.unresolved_item_ids[id]="current_source_item_outside_existing_time_policy";continue
-		# Existing physical equipment, exact typed supplies and the actual Adena
-		# wallet have owners. Other new stacks require their quantity/use owner.
+		# Existing physical equipment, exact typed supplies, the actual Adena
+		# wallet and the coin wallets have owners. A floor pickup of an original
+		# coin row (변신/마법인형/성물 제작 코인, 명예 코인) joins its wallet
+		# (source523_ground_acquisition + legacy_item_migration523.coin_drop_wallet,
+		# user 2026-12-08); before, only 3252 bound (as a typed supply) and the
+		# other coins' original drop rows never dropped. Other new stacks
+		# require their quantity/use owner.
 		var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
 		var stack_supported: bool=_stack_supported(stock,item,id)
-		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported:
+		var wallet_coin: bool=not currency_identity_name(item).is_empty() and not load("res://scripts/loot/patch523_item_inventory.gd").coin_wallet(int(id)).is_empty()
+		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported and not wallet_coin:
 			document.unresolved_item_ids[id]="current_native_stack_consumer_pending";continue
 		if retired_label:
 			retired_slots[id] = {"kind":item_kind(item),"grade":item.get("grade","일반")}

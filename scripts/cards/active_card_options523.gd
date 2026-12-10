@@ -33,8 +33,13 @@ const PERCENT := {
 	"EinasadSavingPercent":"blessing_consumption_reduction_pct",
 	"DamageReductionPercent":"pve_damage_reduction_pct", "PVEDamageReductionPercent":"pve_damage_reduction_pct",
 	"PVPDamageReductionPercent":"pvp_damage_reduction_pct", "HPPotionIncreasePercent":"potionHealPct",
-	"IgnoreDamageReductionPercent":"damage_amp_pct", "IgnorePVPDamageReductionPercent":"pvp_reduction_ignore_pct",
-	"PVEPierceDamageReductionPercent":"damage_amp_pct",
+	# Ignore*DamageReductionPercent lowers the target's percent reduction only
+	# (world._damage_reduction_ignore_percent), never damage. PVEPierceDamage-
+	# ReductionPercent is DescData "PVE 대미지 증가": damage vs monsters only.
+	"IgnoreDamageReductionPercent":"reduction_ignore_pct", "IgnorePVPDamageReductionPercent":"pvp_reduction_ignore_pct",
+	"IgnoreMeleeDamageReductionPercent":"melee_reduction_ignore_pct", "IgnoreRangeDamageReductionPercent":"ranged_reduction_ignore_pct",
+	"IgnoreMagicDamageReductionPercent":"magic_reduction_ignore_pct",
+	"PVEPierceDamageReductionPercent":"pve_damage_amp_pct",
 	"ElementalCriticalProbability":"equipment523_element_crit_pct",
 	"FinalBlowProbability":"source_card_final_blow_pct", "FinalBlowAdditionalScale":"source_card_final_blow_scale",
 }

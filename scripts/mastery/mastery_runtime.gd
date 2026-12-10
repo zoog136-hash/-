@@ -22,7 +22,15 @@ func _init() -> void:
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string("res://data/config/mastery523_balance.json")) != OK or not parser.data is Dictionary:
 		balance_error = "숙련 자체 설정을 읽을 수 없습니다"; return
-	balance_config = parser.data
+	configure_balance(parser.data)
+
+## Validates one balance config. Original-only (user decision 2026-12-10): a
+## stale "typed_percent_ignore" entry (the removed amplifier/display switch)
+## is dropped and ignored, never an error.
+func configure_balance(config: Dictionary) -> void:
+	balance_error = ""
+	balance_config = config
+	balance_config.erase("typed_percent_ignore")
 	if balance_config.get("schema") != "twilight.mastery523.balance.v1": balance_error = "숙련 자체 설정 버전 오류"; return
 	if not balance_config.has("partial_repair_cost"): balance_config.partial_repair_cost = 0
 	for field: String in ["normal_hit_points","purchase_day_utc_offset_hours","purchase_day_reset_hour","acquire_currency_id","acquire_cost","partial_repair_cost"]:
@@ -33,8 +41,6 @@ func _init() -> void:
 	if balance_config.get("color_draw_mode") not in ["independent_fields","shared_level"]: balance_error = "숙련 색상 자체 설정 오류"
 	if not balance_config.has("point_only_target_options"): balance_config.point_only_target_options = "preserve_existing"
 	if balance_config.point_only_target_options not in ["preserve_existing","clear_existing","block_unverified"]: balance_error = "숙련 점수 전용 교체 자체 설정 오류"
-	if not balance_config.has("typed_percent_ignore"): balance_config.typed_percent_ignore = "style_amplifier"
-	if balance_config.typed_percent_ignore not in ["style_amplifier","display_only"]: balance_error = "숙련 퍼센트 무시 자체 설정 오류"
 	if not balance_config.has("partial_repair"): balance_config.partial_repair = "fixed_missing_values_only"
 	if balance_config.partial_repair not in ["fixed_missing_values_only","preview_only"] or int(balance_config.partial_repair_cost) < 0: balance_error = "숙련 부분 복구 자체 설정 오류"
 	if not balance_config.has("partial_reroll"): balance_config.partial_reroll = "complete_levels_only"
@@ -326,8 +332,13 @@ func catalog_bonus(key: String, actual_weapon: int) -> int:
 		total += int(value)
 	return total
 
-func damage_amplification(kind: String, actual_weapon: int) -> float:
-	if not enabled or balance_config.get("typed_percent_ignore") != "style_amplifier": return 0.0
+## Original Ignore{Melee,Range,Magic}DamageReductionPercent of the worn
+## weapon's mastery: percentage points taken off the hit target's percent
+## damage reduction at the reduction step (skill_service.target_damage),
+## never below 0 and never damage (user decision 2026-12-10, original
+## meaning only: no amplifier mode and no switch).
+func reduction_ignore_percent(kind: String, actual_weapon: int) -> float:
+	if not enabled: return 0.0
 	var base: int = core.normalize_weapon(actual_weapon)
 	if base == 0: return 0.0
 	var names: Dictionary = {"melee":"IgnoreMeleeDamageReductionPercent","ranged":"IgnoreRangeDamageReductionPercent","magic":"IgnoreMagicDamageReductionPercent"}
@@ -343,13 +354,13 @@ func damage_amplification(kind: String, actual_weapon: int) -> float:
 	return total
 
 func effect_supported(type_name: String) -> bool:
-	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return balance_config.get("typed_percent_ignore") == "style_amplifier"
+	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return true
 	return type_name in ["MeleeHit","RangeHit","MeleeDamage","RangeDamage","MagicDamage","HPPlus","MPPlus","MagicResist","AttackSpeedBonus","MeleeCritical","RangeCritical","MagicCritical","PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PierceDamageReduction","PiercePVPDamageReduction"]
 
 func application_note(type_name: String) -> String:
 	if type_name in ["PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PiercePVPDamageReduction"]: return " · PvP 전용 (AI 유저 대상)"
 	if type_name == "PierceDamageReduction": return " · 대미지 감소 무시"
-	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return " · 자체 적용: 같은 공격 종류의 피해 증폭" if effect_supported(type_name) else " · 자체 설정: 표시만"
+	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return " · 자체 적용: 같은 공격 종류의 대상 대미지 감소율에서 차감(0 미만 없음)"
 	return ""
 
 func set_color_lock(weapon: int, level: int, slot: int, locked: bool) -> Dictionary:

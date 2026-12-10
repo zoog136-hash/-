@@ -4,8 +4,8 @@ extends SceneTree
 ## - clan buff RangeEvasion raises the existing ER, PierceMelee/RangeEvasion raise the
 ##   melee/ranged accuracy (clan level 20: ER +5, accuracy +2);
 ## - the 고급 donation's Einasad 2,500 is charged as blessing points and saved;
-## - 성장의 뿔피리 gives the user 경험치 +20 % for 1,800 s, 전투의 뿔피리 a 3 % damage
-##   reduction against monsters for 600 s (PvP numbers count against monsters);
+## - 성장의 뿔피리 gives the user 경험치 +20 % for 1,800 s, 전투의 뿔피리 a 3 % PvP damage
+##   reduction for 600 s (PvP only: against AI users, not monsters);
 ## - 아인하사드: LevelEinasadBlessRecharge once per game day, Experience.EinasadReduction
 ##   as a consumption reduction.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -65,16 +65,20 @@ func runtime() -> void:
 	world.inventory = {}; world.item_instances = {}; world.active_item_buffs = {}
 	var growth: String = grant(world, 350562, 1)
 	var battle: String = grant(world, 350572, 1)
-	var xp0: int = world._active_item_buff_total("xp"); var red0: int = world._active_item_buff_total("pve_damage_reduction_pct")
+	var xp0: int = world._active_item_buff_total("xp"); var red0: int = world._active_item_buff_total("pve_damage_reduction_pct"); var pvp0: int = world._active_item_buff_total("pvp_damage_reduction_pct")
 	world.item_use_cooldowns.clear()
 	var used1: Dictionary = STACK.try_use(world, growth)
 	world.item_use_cooldowns.clear()
 	var used2: Dictionary = STACK.try_use(world, battle)
 	var horn: Dictionary = world.active_item_buffs.get(growth,{})
 	var horn2: Dictionary = world.active_item_buffs.get(battle,{})
-	evidence["horns"] = {"growth":{"ok":used1.get("ok"),"reason":used1.get("reason",""),"left":int(world.inventory.get(growth,0)),"buff":{"xp":horn.get("xp"),"duration":horn.get("duration")}},"battle":{"ok":used2.get("ok"),"reason":used2.get("reason",""),"buff":{"red":horn2.get("pve_damage_reduction_pct"),"duration":horn2.get("duration")}}}
+	evidence["horns"] = {"growth":{"ok":used1.get("ok"),"reason":used1.get("reason",""),"left":int(world.inventory.get(growth,0)),"buff":{"xp":horn.get("xp"),"duration":horn.get("duration")}},"battle":{"ok":used2.get("ok"),"reason":used2.get("reason",""),"buff":{"pvp_red":horn2.get("pvp_damage_reduction_pct"),"pve_red":horn2.get("pve_damage_reduction_pct"),"duration":horn2.get("duration")}}}
 	check(used1.get("ok",false) and int(world.inventory.get(growth,0)) == 0 and world._active_item_buff_total("xp") == xp0+20 and is_equal_approx(float(horn.get("duration",0)),1800.0), "성장의 뿔피리: 경험치 +20 %, 1,800초 "+str(evidence.horns.growth))
-	check(used2.get("ok",false) and world._active_item_buff_total("pve_damage_reduction_pct") == red0+3 and is_equal_approx(float(horn2.get("duration",0)),600.0), "전투의 뿔피리: 몬스터 대상 대미지 감소 3 %, 600초 "+str(evidence.horns.battle))
+	# The original buff effect is PVPDamageReductionPercent 30000 (3 %): a PvP-only
+	# reduction (user decision 2026-12-07, reverting the 2026-11-16 PvE reading;
+	# current523_native_item_projection.runtime_typed_effects), read against AI
+	# users by world._pvp_stat. Monster damage is not reduced.
+	check(used2.get("ok",false) and world._active_item_buff_total("pvp_damage_reduction_pct") == pvp0+3 and world._active_item_buff_total("pve_damage_reduction_pct") == red0 and is_equal_approx(float(horn2.get("duration",0)),600.0), "전투의 뿔피리: PvP 대미지 감소 3 %, 600초 (몬스터 대상 감소 없음) "+str(evidence.horns.battle))
 	# 아인하사드 (docs/einasad523_missing_rules.md 3·6, TWILIGHT 근사(근거 약함)).
 	var ain = world.ain_service
 	ain.blessing = 1000; ain.last_extra_day = 0
@@ -91,7 +95,7 @@ func runtime() -> void:
 	var saving59: float = world._blessing_consumption_reduction_percent()
 	world.level = 60
 	var saving60: float = world._blessing_consumption_reduction_percent()
-	check(is_equal_approx(saving60-saving59, 20.0), "level 60 adds 20 % to the existing consumption reduction (%.1f → %.1f)" % [saving59,saving60])
+	check(is_equal_approx(saving60-saving59, 20.0), "level 60 adds 20 %% to the existing consumption reduction (%.1f → %.1f)" % [saving59,saving60])
 	world.clan523.import_state({})
 	world.queue_free()
 	for frame: int in 5: await process_frame

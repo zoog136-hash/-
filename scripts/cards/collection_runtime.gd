@@ -395,8 +395,16 @@ func incoming_damage(amount: int, kind: String, critical: bool=false,context: Di
 func status_active(kind: String) -> bool:
 	return world!=null and is_instance_valid(world.player) and ((kind=="stun" and world.player.is_stunned()) or (kind=="fear" and world.player.is_feared()))
 
-func damage_amplification(kind: String) -> float:
-	return bonus("damage_reduction_ignore:percent")+bonus(kind+"_reduction_ignore:percent")+bonus("pve_damage_amplification:percent")
+## Original PVEPierceDamageReductionPercent (DescData "PVE 대미지 증가"):
+## damage increase against monsters only, never against AI users.
+func damage_amplification(_kind: String, vs_player: bool=false) -> float:
+	return 0.0 if vs_player else bonus("pve_damage_amplification:percent")
+
+## Original Ignore*DamageReductionPercent: percentage points taken off the
+## target's percent reduction at the reduction step (world._damage_reduction_
+## ignore_percent), never damage (user decision 2026-12-10).
+func reduction_ignore_percent(kind: String) -> float:
+	return bonus("damage_reduction_ignore:percent")+bonus(kind+"_reduction_ignore:percent")
 
 func avoidance_after_pierce(avoidance: int,kind: String) -> int:
 	return maxi(0,avoidance-int(bonus(kind+"_evasion_ignore:flat")))

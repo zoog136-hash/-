@@ -81,7 +81,7 @@ func _fallback() -> void:
 
 func _source() -> void:
 	if not check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA,"verified source at startup"): return
-	if not check(is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller._pack.manifest_sha256 == "d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e","exact installed UI49"): return
+	if not check(is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller._pack.manifest_sha256 == "19b95140a09833db1018b7d2a7ba1904ef931219ffd5ab68731265d9d1ddbbb6","exact installed UI50"): return
 	evidence["capture_finished_refresh"] = hud.pointer_transfer.has_signal("capture_finished")
 	world.level = 80
 	world.self_mode_enabled = false

@@ -68,12 +68,13 @@ func run() -> void:
 			elif name == "IgnoreRangeDamageReductionPercent": amps.ranged += float(bonus.Value)/10000.0
 			elif name == "IgnoreMagicDamageReductionPercent": amps.magic += float(bonus.Value)/10000.0
 		for key: String in expected: check(runtime.catalog_bonus(key,weapon) == expected[key],"source native/PvP/flat-ignore consumer counted once: "+str(weapon)+"/"+key)
-		for kind: String in amps: check(runtime.damage_amplification(kind,weapon) == amps[kind],"percent source units and attack-kind isolation: "+str(weapon)+"/"+kind)
-		runtime.balance_config.typed_percent_ignore = "display_only"
-		check(runtime.damage_amplification("melee",weapon)+runtime.damage_amplification("ranged",weapon)+runtime.damage_amplification("magic",weapon) == 0.0 and runtime.catalog_bonus("damage_reduction_ignore",weapon) == expected.damage_reduction_ignore,"display-only affects only inferred percentages")
-		runtime.balance_config.typed_percent_ignore = "style_amplifier"
+		for kind: String in amps: check(runtime.reduction_ignore_percent(kind,weapon) == amps[kind],"percent ignore reaches the reduction step only (never amplification): "+str(weapon)+"/"+kind)
+		var stale: Dictionary = runtime.balance_config.duplicate(true)
+		stale["typed_percent_ignore"] = "display_only"
+		runtime.configure_balance(stale)
+		check(runtime.balance_error == "" and runtime.reduction_ignore_percent("melee",weapon) == amps.melee and runtime.catalog_bonus("damage_reduction_ignore",weapon) == expected.damage_reduction_ignore,"a stale display-only setting is ignored (original meaning only)")
 		runtime.state.weapons[str(weapon)].points = "0"
-		check(runtime.catalog_bonus("damage_reduction_ignore",weapon) == 0 and runtime.damage_amplification("melee",weapon)+runtime.damage_amplification("ranged",weapon)+runtime.damage_amplification("magic",weapon) == 0.0,"above-level ownership grants no combat effects")
+		check(runtime.catalog_bonus("damage_reduction_ignore",weapon) == 0 and runtime.reduction_ignore_percent("melee",weapon)+runtime.reduction_ignore_percent("ranged",weapon)+runtime.reduction_ignore_percent("magic",weapon) == 0.0,"above-level ownership grants no combat effects")
 	var state: Dictionary = Core.fresh()
 	var grade: int = int(core.tables.MasteryGradeView[0].GradeID)
 	var first: int = group_for(core,1,1,1)

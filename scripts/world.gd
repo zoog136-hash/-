@@ -544,6 +544,7 @@ const ORIGINAL_DEFENSE523 = preload("res://scripts/loot/equipment_original_defen
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
+const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 # General autosave interval. A save costs ~25 ms since the source-map
 # verification cache; pause/quit and transactions still save immediately.
 const AUTOSAVE_SECONDS: float = 60.0
@@ -1592,7 +1593,7 @@ func _refresh_equipment_effects() -> void:
 	equipment_effects_dirty=false
 	equipment_effect_rebuilds+=1
 	var quest_recovery_hp: int=0;var quest_recovery_mp: int=0
-	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0}
+	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0,"pve_damage_amp_pct":0.0,"reduction_ignore_pct":0.0,"melee_reduction_ignore_pct":0.0,"ranged_reduction_ignore_pct":0.0,"magic_reduction_ignore_pct":0.0}
 	var native_passives: Dictionary = {}
 	var source_mp_regeneration: int=0
 	for record: Dictionary in _all_equipped_records():
@@ -1611,6 +1612,8 @@ func _refresh_equipment_effects() -> void:
 		if not record.has("source_card_attack_drain_hp") and (bool(record.get("hpAbsorption",record.get("hp_absorption",false))) or str(record.get("desc","")).contains("HP 흡수")):
 			flags.hp_absorption=true
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
+		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
+			flags[key]=float(flags[key])+float(record.get(key,0.0))
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -1686,7 +1689,10 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var kind: String = attack_kind
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_amp:int=oracle.oracle_damage_percent(active_item_buffs,bool(target.get_meta("is_player_combatant",false))) if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+weapon_mastery.damage_amplification(kind,_mastery_actual_weapon_type())+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
+	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
+	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
+	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp, 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -2180,6 +2186,26 @@ func _damage_reduction_ignore(kind: String) -> int:
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	return maxi(0, total)
 
+## Percent damage-reduction ignore of an attack kind (original
+## Ignore*DamageReductionPercent): percentage points taken off the hit
+## target's percent damage reduction at the reduction step
+## (skill_service.target_damage), never below 0 and never damage (user
+## decision 2026-12-10). Sources: weapon mastery Ignore{Melee,Range,Magic}
+## DamageReductionPercent, the symbol's IgnoreDamageReductionPercent
+## (symbol_source523 -> local_ignore / local_<kind>_ignore), equipment and
+## equipped-card rows (지배의 룬 -> reduction_ignore_pct / <kind>_reduction_
+## ignore_pct), card collections and the monster book.
+func _damage_reduction_ignore_percent(kind: String) -> float:
+	if kind not in ["melee", "ranged", "magic"]: return 0.0
+	var total: float = 0.0
+	_refresh_equipment_effects()
+	total += float(equipment_effects.get("reduction_ignore_pct", 0.0)) + float(equipment_effects.get(kind + "_reduction_ignore_pct", 0.0))
+	if card_collections != null: total += float(card_collections.reduction_ignore_percent(kind))
+	if monsterbook523_runtime != null: total += float(monsterbook523_runtime.reduction_ignore_percent(kind))
+	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
+	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
+	return maxf(0.0, total)
+
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
 	if target == null:
@@ -2418,6 +2444,7 @@ func _connect_signals() -> void:
 		if not source_directory.is_empty():
 			if source_directory.get_extension().to_lower()=="zip": source_optimization.load_zip(source_directory)
 			else: source_optimization.load_directory(source_directory)
+		else: _load_installed_source_optimization()
 		var effect_directory: String = str(saved_presentation.get_value("presentation_effect","path",""))
 		if not effect_directory.is_empty(): presentation_effect_pack.load_directory(effect_directory)
 		var effect_enabled: Variant = saved_presentation.get_value("presentation_effect","enabled",false)
@@ -5207,9 +5234,12 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 			level
 		)
 		if rng.randf() < stun_chance:
-			player.apply_stun(attacker.stun_duration)
+			# Original enchant InvokeOption type 26: only a spell hit (an NPC
+			# spell row's SpellClassID) can match; melee stuns carry none.
+			var stun_seconds: float = DEBUFF_TIME_DECREASE523.reduce(self, int(attacker.get_meta("source_stun_spell_id", 0)), float(attacker.stun_duration))
+			if stun_seconds > 0.0: player.apply_stun(stun_seconds)
 			hud.append_log("%s 스턴 적중 · %.1f초 · 내 스턴 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.stun_duration, _stun_resistance_stat(), stun_chance * 100.0
+				attacker.monster_name, stun_seconds, _stun_resistance_stat(), stun_chance * 100.0
 			])
 		else:
 			player.show_status_text("STUN RESIST")
@@ -7180,10 +7210,10 @@ var enhancement_series_last: Dictionary={}
 ## is not counted (the rule of the removed failure log, enhancement_fail_log523
 ## RESULTS, kept when the TJ coupon system was removed on 2026-12-08).
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
-## A failed roll is saved at once (a series saves once at its end).
+## Every roll requests the general save at once, a success included (a series
+## saves once at its end); only a failure adds to the failure count.
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
-	if result not in ENHANCEMENT_FAILURE_RESULTS:return
-	enhancement_failures += 1
+	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
 ## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
@@ -15356,6 +15386,15 @@ func set_region_presentation_settings(map_id: String, settings: Dictionary, enab
 	else: presentation_region_settings.erase(map_id)
 	_refresh_presentation_settings()
 
+## The game pack installs the original 523 tables ZIP, which is the only file
+## this setting accepts: use it when the player never picked one, so the
+## setting needs no separate selection. The path is not saved (archive_path()
+## contract); an explicit choice still wins.
+func _load_installed_source_optimization() -> void:
+	var installed: String = CURRENT523_DEFINITION_ROWS.archive_path()
+	if installed.is_empty(): return
+	source_optimization.load_zip(installed)
+
 func load_source_optimization(path: String, before_install: Callable = Callable()) -> Dictionary:
 	var candidate = SOURCE_OPTIMIZATION.new()
 	var result: Dictionary = candidate.load_zip(path) if path.get_extension().to_lower()=="zip" else candidate.load_directory(path)
@@ -16348,7 +16387,7 @@ func _aden_play_controller() -> RefCounted:
 		_current523_aden_play_controller.call("configure", self)
 	return _current523_aden_play_controller
 
-func open_current523_aden_play(raw_root: String, tile_root: String, options: Dictionary) -> bool:
+func open_current523_aden_play(raw_root: String, tile_root: String, options: Dictionary, report_failure: bool = true) -> bool:
 	var requested: Dictionary = options.duplicate(true)
 	requested.enabled = true
 	requested.raw_root = raw_root
@@ -16360,7 +16399,7 @@ func open_current523_aden_play(raw_root: String, tile_root: String, options: Dic
 	var opened: bool = bool(controller.call("open", requested))
 	current523_aden_play_active = bool(controller.get("active"))
 	current523_aden_play_problem = str(controller.get("problem"))
-	if not opened: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
+	if not opened and report_failure: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
 	var description: String = "S32 원문 지형·속성의 자체 해석으로 이동합니다. M 원작 판정은 미확정입니다." if options.get("navigation_profile") in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC] else "기존 TWILIGHT 통행을 사용하는 아덴 실험 플레이입니다."
 	if opened and not current523_aden_play_problem.is_empty(): description += " · 포탈 보류: "+current523_aden_play_problem
 	current523_aden_play_changed.emit(current523_aden_play_active, description if opened else current523_aden_play_problem)
@@ -16541,16 +16580,20 @@ func _restore_current523_aden_play() -> void:
 	var controller: RefCounted = _aden_play_controller()
 	var saved_spot: bool = options.get("source_position",[]) is Array and not (options.get("source_position",[]) as Array).is_empty()
 	controller.call("resume_saved_spot", int(options.get("native_land_id",-1)) if saved_spot else -1)
-	var opened: bool = open_current523_aden_play(options.raw_root, options.tile_root, options)
+	# A held saved spot reopens at the start village below; its first refusal
+	# is reported only when no open follows (CURRENT523_SESSION_OPEN_FAILED).
+	var opened: bool = open_current523_aden_play(options.raw_root, options.tile_root, options, false)
 	controller.call("resume_saved_spot", -1)
 	if not opened and host and saved_spot and str(controller.get("problem")).contains("조건 보류"):
 		# The saved spot cannot reopen under its Land's rules: rather than a
 		# world with no 523 play mode (and no monsters), start at the start
 		# village (Giran town, 사용자 결정 2026-11-17).
 		var held: String = str(controller.get("problem"))
+		print("CURRENT523_SAVED_SPOT_HELD ", JSON.stringify({"reason":held,"native_land_id":options.get("native_land_id",-1)}))
 		options.merge({"native_land_id":4,"source_position":CURRENT523_ADEN_PLAY.village_source_position()},true)
-		opened = open_current523_aden_play(options.raw_root, options.tile_root, options)
+		opened = open_current523_aden_play(options.raw_root, options.tile_root, options, false)
 		if opened: hud.append_log("저장 위치를 다시 열 수 없어 기란 마을에서 시작합니다 (" + held + ")")
+	if not opened: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
 	if not opened and field_population.get("field")==null and not host:
 		field_population.configure(self,field_map)
 

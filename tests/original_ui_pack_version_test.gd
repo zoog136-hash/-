@@ -19,8 +19,12 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	var current: Dictionary=VERSION.describe(VERSION.EXPECTED_SHA256)
-	check(current.installed and current.name=="ui49" and current.sha8=="d8a5d843" and not current.outdated,"ui49 is current: "+str(current))
-	check(VERSION.label(current)=="UI 팩 ui49 (d8a5d843)","the readable label")
+	check(current.installed and current.name=="ui50" and current.sha8=="19b95140" and not current.outdated,"ui50 is current: "+str(current))
+	check(VERSION.label(current)=="UI 팩 ui50 (19b95140)","the readable label")
+	# 2026-12-10: ui50 adds the original 비법서 제작 window (UI/ComposeScene, #1525)
+	# and keeps every ui49 member (#1526). Published as twilight523-addon-ui50.zip.
+	var ui49: Dictionary=VERSION.describe("d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e")
+	check(ui49.name=="ui49" and ui49.outdated and VERSION.label(ui49)=="UI 팩 ui49 (d8a5d843) · 오래됨","ui49 is a known old build: "+str(ui49))
 	# 2026-12-01: ui49 adds the original skill card fusion result set
 	# (UI/SkillCard/SkillCard_Fusion_CardSet) for 스킬 카드 합성 결과.
 	var ui48: Dictionary=VERSION.describe("cb46f61b691234edc27727e3234b27c2b750cabfa818c2f850e321c1b98e30fc")
@@ -46,7 +50,7 @@ func _initialize() -> void:
 	# on every loading screen. ui43 lacks the 마법인형 탐험 scenes (#811).
 	var ui43: Dictionary=VERSION.describe("7a2b59859b8c8abdead63e19fa4cd1c602c0324b7e0ca81d3e36e37186122371")
 	check(ui43.name=="ui43" and ui43.outdated and VERSION.label(ui43)=="UI 팩 ui43 (7a2b5985) · 오래됨","ui43 is a known old build: "+str(ui43))
-	check(VERSION.EXPECTED_SCENES==["UI/SkillCard/SkillCard_Fusion_CardSet.csb"],"the scene ui49 added")
+	check(VERSION.EXPECTED_SCENES==["UI/ComposeScene.csb"],"the scene ui50 added")
 	check(VERSION.describe("335af82d2794bafa4a9273cb309cde3a59f06a764467e66b58e29321c98eebaa").outdated,"ui42 is old now")
 	var old: Dictionary=VERSION.describe("1137CCBCA08C61FB64607C01BB4CCD1B19D06DD58B34B95320B0AB74656B87EF")
 	check(old.name=="ui41" and old.outdated and VERSION.label(old)=="UI 팩 ui41 (1137ccbc) · 오래됨","ui41 is old (any case): "+str(old))
@@ -55,13 +59,13 @@ func _initialize() -> void:
 	for member: String in VERSION.EXPECTED_SCENES:scenes[member]={}
 	var newer: Dictionary=VERSION.describe("ab".repeat(32),scenes)
 	check(newer.name=="확인되지 않은 팩" and not newer.outdated,"an unknown pack with every expected scene is current")
-	scenes.erase("UI/SkillCard/SkillCard_Fusion_CardSet.csb")
+	scenes.erase("UI/ComposeScene.csb")
 	var lacking: Dictionary=VERSION.describe("ab".repeat(32),scenes)
-	check(lacking.outdated and lacking.missing_scenes==["UI/SkillCard/SkillCard_Fusion_CardSet.csb"],"an unknown pack without an expected scene is old")
+	check(lacking.outdated and lacking.missing_scenes==["UI/ComposeScene.csb"],"an unknown pack without an expected scene is old")
 	check(VERSION.describe("ab".repeat(32)).outdated,"an unknown pack whose scenes are unknown is old")
 	var none: Dictionary=VERSION.describe("")
 	check(not none.installed and not none.outdated and VERSION.label(none)=="UI 팩 설치 안 됨","no pack: nothing to warn")
-	check(VERSION.KNOWN.get(VERSION.EXPECTED_SHA256)==VERSION.EXPECTED_NAME and VERSION.KNOWN.size()==19,"the expected build is in the table")
+	check(VERSION.KNOWN.get(VERSION.EXPECTED_SHA256)==VERSION.EXPECTED_NAME and VERSION.KNOWN.size()==20,"the expected build is in the table")
 	var hud:=FakeHud.new()
 	check(not VERSION.warn_once(hud,current) and hud.messages.is_empty(),"a current pack says nothing")
 	check(VERSION.warn_once(hud,old) and hud.messages==[VERSION.WARNING],"an old pack asks for a reinstall")

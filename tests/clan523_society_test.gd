@@ -224,6 +224,11 @@ func main_world() -> void:
 	world.set_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "actual Main class confirmation")
+	# With the original pack Main opens the 523 field deferred after entry;
+	# a fixture field swapped in first made that open fail (pack run
+	# 48417219584: "복귀할 지도와 캐릭터를 확인하지 못했습니다") and its population
+	# read the fixture. Let it finish before replacing the field.
+	await QA.wait_for_aden_source(self, world)
 	var save_file: String = world.save_path()
 	var save_existed: bool = FileAccess.file_exists(save_file)
 	var save_bytes: PackedByteArray = FileAccess.get_file_as_bytes(save_file) if save_existed else PackedByteArray()

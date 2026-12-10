@@ -163,7 +163,14 @@ func run() -> void:
 	var melee_hit_base: int = actual_damage(world,mob,"melee",false)
 	var melee_hit: int = actual_damage(world,mob,"melee",true)
 	check(melee_hit_base == expected_base,"actual hit preserves existing equipment amplification lifesteal and target modifier order")
-	check(runtime.damage_amplification("melee",1) == 1 and melee_hit == expected_with,"actual damage event adds raw10000 as one percentage point with existing cap and rounding")
+	# Percent ignore is taken off the target's percent reduction at the
+	# reduction step, never added as damage (user decision 2026-12-10).
+	check(runtime.reduction_ignore_percent("melee",1) == 1 and not runtime.has_method("damage_amplification") and melee_hit == expected_base and expected_with >= expected_base,"raw10000 is one percentage point of reduction ignore; a target without percent reduction takes no extra damage")
+	world.original_skills.status.debuffs[mob.get_instance_id()] = {"life_id":int(mob.get("life_id")), "remaining":60.0, "values":{"source_melee_reduction_pct":30.0}}
+	var reduced_base: int = actual_damage(world,mob,"melee",false)
+	var reduced_with: int = actual_damage(world,mob,"melee",true)
+	world.original_skills.status.debuffs.erase(mob.get_instance_id())
+	check(reduced_with > reduced_base,"on a 30%% percent-reduction target the melee ignore 1 lowers that reduction (%d > %d)" % [reduced_with, reduced_base])
 	var ranged_hit_base: int = actual_damage(world,mob,"ranged",false)
 	check(actual_damage(world,mob,"ranged",true) == ranged_hit_base,"melee percent ignore never amplifies ranged damage event")
 	var magic_hit_base: int = actual_damage(world,mob,"magic",false)
@@ -181,9 +188,12 @@ func run() -> void:
 	before_spell = mob.hp
 	world.original_skills.deal_damage(magic_skill,mob)
 	check(before_spell-mob.hp == base_spell,"actual skill-service API forwards magic kind even when ambient feedback is melee")
-	runtime.balance_config.typed_percent_ignore = "display_only"
-	check(actual_damage(world,mob,"melee",true) == melee_hit_base and runtime.catalog_bonus("damage_reduction_ignore",1) == expected_flat,"display-only setting disables only inferred percentage damage")
-	runtime.balance_config.typed_percent_ignore = "style_amplifier"
+	# Original meaning only (2026-12-10): a stale amplifier/display setting is
+	# dropped on load and changes nothing.
+	var stale: Dictionary = runtime.balance_config.duplicate(true)
+	stale["typed_percent_ignore"] = "style_amplifier"
+	runtime.configure_balance(stale)
+	check(runtime.balance_error == "" and not runtime.balance_config.has("typed_percent_ignore") and actual_damage(world,mob,"melee",true) == melee_hit and runtime.reduction_ignore_percent("melee",1) == 1,"a stale typed_percent_ignore setting loads safely and is ignored")
 	runtime.view.refresh()
 	var notes: Dictionary = {"pvp":false,"flat":false,"percent":false}
 	for label: Node in runtime.view.body.get_children():
@@ -195,7 +205,7 @@ func run() -> void:
 	await capture(world,"combat-effects")
 	var saved: Dictionary = runtime.state.duplicate(true)
 	world._load_game(true)
-	check(normalized(runtime.state) == normalized(saved) and runtime.damage_amplification("melee",1) == 1,"reload restores owned source effects without duplicate bonuses or source edits")
+	check(normalized(runtime.state) == normalized(saved) and runtime.reduction_ignore_percent("melee",1) == 1,"reload restores owned source effects without duplicate bonuses or source edits")
 	print("MASTERY_EFFECT_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"source":"actual523"}))
 	world.queue_free()
 	await process_frame

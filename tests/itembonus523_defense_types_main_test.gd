@@ -77,9 +77,14 @@ func find_combat_point(world: Node) -> void:
 	combat_point = safe
 	if world.field_map == null: return
 	var seeded := RandomNumberGenerator.new(); seeded.seed = 802891
-	for attempt: int in range(128):
-		var candidate: Vector2 = world.field_map.random_landing(seeded,safe,600,1800)
-		if world.field_map.point_clear(candidate,4) and not world.field_map.is_safe(candidate+Vector2(24,0)): combat_point = candidate; break
+	# The start point is in the original Giran village, a safe zone
+	# (TerritoriesVillage 1367, about 5 km across): widen the ring until the
+	# fixture stands outside it.
+	for reach: float in [1800.0, 4000.0, 8000.0]:
+		for attempt: int in range(128):
+			var candidate: Vector2 = world.field_map.random_landing(seeded,safe,600,reach)
+			if world.field_map.point_clear(candidate,4) and not world.field_map.is_safe(candidate) and not world.field_map.is_safe(candidate+Vector2(24,0)): combat_point = candidate; break
+		if combat_point != safe: break
 	check(combat_point!=safe, "incoming fixture is outside the safe zone")
 
 ## HP lost from one landed monster hit (no critical, sure hit) of `kind`.
