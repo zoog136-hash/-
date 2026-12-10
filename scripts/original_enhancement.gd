@@ -10,13 +10,10 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 # catalog_v19) are gone; an accessory with no original row has no enchant
 # bonus.
 #
-# GENERIC_WEAPON_ARMOR_PENDING: the weapon damage/accuracy and armour defense
-# rank formula below is NOT from the original client. It applies only to an
-# original weapon/armour piece that has no ItemEnchantBonus row at all, and to
-# non-original test records. Whether to keep it awaits the user's decision
-# (original 523 only, 2026-12-10); tests/enchant_basis_audit_test.gd counts
-# the affected items with the original pack.
-const GENERIC_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"
+# Weapons and armour too: the plaync rank formula (damage = rank, doubled past
+# +9; accuracy = rank; AC = rank) had no original basis and was removed (user
+# decision 2026-12-10). An item without any original ItemEnchantBonus row gets
+# no stat increase from enchanting.
 
 static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictionary:
 	var rank: int = maxi(0, level)
@@ -38,22 +35,10 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 					if table.has(key) or extras.has(key + "Flat"): continue
 					table[key] = native[key]
 			return table
+	# Original items: their own ItemEnchantBonus rows only (none -> nothing).
+	# Anything else (non-original records) gets no enchant bonus.
 	if record.get("source_m_native_item",false):
-		var drops: Script = preload("res://scripts/loot/patch523_monster_drops.gd")
-		# Original rows only: nothing the rows leave unset is filled in.
-		if drops.native_has_enchant_rows(record) or kind not in ["weapon","armor"]:
-			return drops.native_enchant_stats(record,rank)
-		return generic_weapon_armor(kind,rank)
-	if kind in ["weapon","armor"]: return generic_weapon_armor(kind,rank)
-	return {}
-
-## The non-original rank formula (GENERIC_WEAPON_ARMOR_PENDING above).
-static func generic_weapon_armor(kind: String, rank: int) -> Dictionary:
-	match kind:
-		"weapon":
-			return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}
-		"armor":
-			return {"defense":rank}
+		return preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
 	return {}
 
 ## Stat values at `level` with the item's per-level extra options (the

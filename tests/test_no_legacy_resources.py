@@ -156,6 +156,10 @@ class NoLegacyResources(unittest.TestCase):
                      'const DOPPEL_SOURCE: String = "https://lineagem.inven.co.kr/db/item/665"\n',
                      'const S = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_roomtis.html"\n'):
             self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        for code in ('return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}\n',
+                     "return generic_weapon_armor(kind, rank)\n",
+                     'const GENERIC_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"\n'):
+            self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
         self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
 

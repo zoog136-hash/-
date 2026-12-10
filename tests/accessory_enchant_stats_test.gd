@@ -41,10 +41,9 @@ func check(ok: bool, message: String) -> bool:
 		printerr("ACCESSORY_ENCHANT_STATS_FAIL ", message)
 	return ok
 
-## Weapons/armour: original ItemEnchantBonus rows are the only source when an
-## item has any; the generic rank formula (GENERIC_WEAPON_ARMOR_PENDING, no
-## original basis) applies only to an original piece without any row. Prints
-## the counts for the user's decision (2026-12-10).
+## Weapons/armour: original ItemEnchantBonus rows are the only source. The
+## plaync rank formula was removed (user decision 2026-12-10): a piece without
+## any row gets nothing from every rank.
 func weapon_armor_enchant_basis() -> void:
 	var drops: Script = preload("res://scripts/loot/patch523_monster_drops.gd")
 	var counts: Dictionary = {"weapon":[0,0], "armor":[0,0]}
@@ -67,10 +66,13 @@ func weapon_armor_enchant_basis() -> void:
 		if rows:
 			check(at5 == drops.native_enchant_stats(record, 5), "%s with original enchant rows takes only those rows at +5" % str(record.get("name", "")))
 		else:
-			check(at5 == ENCHANT.generic_weapon_armor(kind, 5), "%s without original enchant rows uses the pending generic formula" % str(record.get("name", "")))
+			var gained: bool = false
+			for rank: int in range(1, 22):
+				if not ENCHANT.stat_values(kind, rank, record).is_empty(): gained = true; break
+			check(not gained, "%s without original enchant rows gets nothing from any rank" % str(record.get("name", "")))
 			if samples[kind].size() < 10: samples[kind].append(str(record.get("name", "")))
 	print("ENCHANT_BASIS weapon with_rows=%d without_rows=%d · armor with_rows=%d without_rows=%d" % [counts.weapon[0], counts.weapon[1], counts.armor[0], counts.armor[1]])
-	print("VALIDATION_SCOPE generic weapon/armour enchant formula has no original basis; it applies to %d weapons and %d armour pieces without any ItemEnchantBonus row (user decision pending). Samples: %s" % [counts.weapon[1], counts.armor[1], JSON.stringify(samples)])
+	print("ENCHANT_BASIS_NO_ROWS ", JSON.stringify(samples))
 
 func _run() -> void:
 	# Pure table checks (no world).
@@ -82,7 +84,8 @@ func _run() -> void:
 	check(ENCHANT.stats("accessory", 8, {"name":"스냅퍼의 지혜 반지", "slot":"ring", "source":"inven", "sourceId":"1"}).is_empty(), "no Inven Snapper approximation")
 	check(ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"}).is_empty(), "no generic Inven ring approximation")
 	check(ENCHANT.stats("accessory", 0, {"name":"x", "slot":"belt", "source":"inven", "sourceId":"1"}).is_empty(), "+0 adds nothing")
-	check(ENCHANT.stats("armor", 5, {"name":"마법 망토", "slot":"cloak"}) == {"defense":5}, "no armor name-label MR approximation")
+	check(ENCHANT.stats("armor", 5, {"name":"마법 망토", "slot":"cloak"}).is_empty(), "no armor name-label or rank-formula bonus")
+	check(ENCHANT.stats("weapon", 9, {"name":"장검", "slot":"weapon"}).is_empty() and ENCHANT.stats("weapon", 12).is_empty(), "no plaync weapon rank formula")
 	# The plaync 룸티스 guidebook table and the Inven 도펠겡어 table were removed
 	# (original 523 only, 2026-12-10): a record by those names gets nothing
 	# unless its original ItemEnchantBonus rows say so (pack part below).

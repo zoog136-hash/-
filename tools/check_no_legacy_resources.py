@@ -104,8 +104,10 @@ RETIRED_INVEN_CODE = re.compile(
 # plaync 룸티스 guidebook table and the Inven 도펠겡어 ring table. Original
 # items take enchant values only from their own ItemEnchantBonus rows.
 RETIRED_ENCHANT_TABLE_CODE = re.compile(
-    r"\b(?:_roomtis|ROOMTIS_SOURCE|DOPPEL_SOURCE)\b|game_item_roomtis|"
-    r"lineagem\.inven\.co\.kr/db/item/665")
+    r"\b(?:_roomtis|ROOMTIS_SOURCE|DOPPEL_SOURCE|ARMOR_SOURCE|GENERIC_SOURCE|"
+    r"generic_weapon_armor|GENERIC_WEAPON_ARMOR_PENDING)\b|game_item_roomtis|"
+    r"game_item_enchant\.html|lineagem\.inven\.co\.kr/db/item/665|"
+    r"\(\s*(?:rank|level|lv)\s*-\s*9\s*\)\s*\*\s*2")
 # Lines still reading a `source == "inven"` record (old saves, shop and craft
 # identities), per file, frozen 2026-12-09: a file may lose them, never gain
 # one, and no other runtime file may start reading Inven records.

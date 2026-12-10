@@ -40,7 +40,12 @@ func check_equipment_scopes(w: TwilightWorld) -> void:
 	var same_name := "same-name physical weapon"
 	w.item_instances["scope-first"] = {"name":same_name,"level":3}
 	w.item_instances["scope-second"] = {"name":same_name,"level":8}
-	var worn: Dictionary = {"name":same_name,"type":"한손검","atk":20,"instance_id":"scope-first","scope_value":9}
+	# Enchant values come only from a record's own table (original rows; the
+	# plaync rank formula was removed 2026-12-10): a test table whose value
+	# equals the rank makes the read rank observable.
+	var rank_table: Dictionary = {}
+	for rank: int in 22: rank_table[str(rank)] = {"damage":rank,"accuracy":rank}
+	var worn: Dictionary = {"name":same_name,"type":"한손검","atk":20,"instance_id":"scope-first","scope_value":9,"enhancement_options":rank_table}
 	w.equipped_items["weapon"] = worn
 	w._invalidate_equipment_static()
 	w._stat_memo_begin()

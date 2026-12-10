@@ -1596,13 +1596,8 @@ static func item_details(item: Dictionary) -> String:
 		var description: String = str(full_definition.get("source_descriptions",{}).get(field,{}).get("text","")).strip_edges()
 		if not description.is_empty(): lines.append("원본 설명 · "+description)
 	# What actually applies (original_enhancement.stats): the item's own
-	# original ItemEnchantBonus rows only; a weapon/armour piece without any
-	# row uses the generic rank formula, which has no original basis
-	# (GENERIC_WEAPON_ARMOR_PENDING); anything else gets no enchant bonus.
-	if item.has("source_enchant_group_ids") or equipment(item):
-		if CURRENT_DTO.has_enchant_rows(item): lines.append("강화 단계 옵션 · 원본 강화 표 기준")
-		elif str(item.get("slot","")) == "weapon" or str(item.get("slot","")) in ["offhand","helmet","tshirt","body","pants","cloak","shoulder","gaiters","boots","gloves"]: lines.append("원본 강화 표 없음 · 강화 수치는 기본 공식(원본 근거 없음, 결정 대기)")
-		else: lines.append("원본 강화 표 없음 · 강화 옵션 없음")
+	# original ItemEnchantBonus rows only; without any row, no enchant line.
+	if (item.has("source_enchant_group_ids") or equipment(item)) and CURRENT_DTO.has_enchant_rows(item): lines.append("강화 단계 옵션 · 원본 강화 표 기준")
 	if equipment(item):
 		for row: Dictionary in full_definition.get("item_bonus",[]):
 			if row.get("IsPossession") != false or int(row.bonus.BonusApplicationTypeID) != 0 or int(row.bonus.BonusApplicationTargetID) != 0: continue

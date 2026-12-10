@@ -12,7 +12,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	check(int(ENCHANT.stats("weapon", 9).get("damage", 0)) == 9, "weapon +9 damage")
+	check(ENCHANT.stats("weapon", 9).is_empty(), "no plaync weapon rank formula (removed 2026-12-10)")
 	check(int(ENCHANT.stats("weapon", 10).get("damage", 0)) == 11, "weapon +10 damage")
 	check(int(ENCHANT.stats("weapon", 14).get("damage", 0)) == 19, "weapon +14 damage")
 	check(int(ENCHANT.stats("weapon", 10).get("accuracy", 0)) == 10, "weapon +10 hit")
