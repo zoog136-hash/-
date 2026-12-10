@@ -72,6 +72,8 @@ class Host extends Node:
 	var catalog_db: Dictionary = {"아이템":[]}
 	var item_weight_index: Dictionary = {}
 	var catalog_item_by_source_id: Dictionary = {}
+	var catalog_item_variant_count: Dictionary = {} # world.gd: name -> count
+	var item_life523 = preload("res://scripts/loot/item_life523.gd").new()
 	var _source_index_size: int = -1
 	## Every sourceId the runtime asked for -> whether a record answered.
 	var source_lookups: Dictionary = {}
@@ -91,10 +93,13 @@ class Host extends Node:
 		var rows: Array = catalog_db["아이템"]
 		if rows.size() == _source_index_size: return
 		catalog_item_by_source_id.clear()
+		catalog_item_variant_count.clear()
 		for row: Variant in rows:
 			if not row is Dictionary: continue
 			var source_id: String = str(row.get("sourceId", ""))
 			if source_id != "" and not catalog_item_by_source_id.has(source_id): catalog_item_by_source_id[source_id] = row
+			var item_name: String = str(row.get("name", ""))
+			if item_name != "": catalog_item_variant_count[item_name] = int(catalog_item_variant_count.get(item_name, 0)) + 1
 		_source_index_size = rows.size()
 	func _catalog_item_from_source_id(source_id: String) -> Dictionary:
 		_index_source_ids()
