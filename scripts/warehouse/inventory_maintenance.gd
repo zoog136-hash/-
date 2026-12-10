@@ -1,7 +1,17 @@
 extends RefCounted
-## One-shot host maintenance at an existing, verified local portal.
-## Native M schedule/arrival conditions are not inferred by this adapter.
+## Automatic inventory maintenance.
+## - Original 523 스케줄(AutoSchedule) return route (schedule_return.gd, phase
+##   (a)-1): ReturnByFullInventory → return scroll → 자동 보관 → 자동 판매 →
+##   re-entry. This object is its host: every world effect is below.
+## - Fallback, only while that route's original tables are unavailable: the
+##   former one-shot maintenance at an existing, verified local portal (#1627
+##   no-route block included).
 const DAY = preload("res://scripts/quests/quest_service.gd")
+const SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
+const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
+## Bag names the existing inventory readout never shows as a slot
+## (lineage_inventory_ui.WALLET_ONLY) plus the 아데나 wallet.
+const WALLET_ONLY: Array[String] = ["아데나","다이아","마일리지","수호석"]
 ## Shown when the current map has no portal that passes _portal_contract with a
 ## safe walk path from the player (the original 523 maps have no local portal:
 ## aden_world portal_count 0). Automatic maintenance is then refused, never armed.
@@ -19,10 +29,17 @@ var status: String = ""
 var deadline_ms: int = 0
 var walking_target: Vector2 = Vector2.INF
 var test_unix_time: Callable
+var schedule_machine = SCHEDULE.new()
+## Tests may inject the original-table projection; the game reads the tables.
+var schedule_definitions_override: Variant = null
+var schedule_step_listener: Callable
+var next_schedule_step_ms: int = 0
+var _schedule_definitions: Dictionary = {}
 
 func configure(service) -> void:
 	owner_reference = weakref(service)
 	world = service.world
+	schedule_machine.configure(self)
 
 static func valid(raw: Variant) -> bool:
 	if not raw is Dictionary: return false
@@ -35,6 +52,8 @@ static func valid(raw: Variant) -> bool:
 		var value: Variant = raw.get(key)
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or value < 0 or value > 9007199254740991.0: return false
 	if not valid_automatic(raw.get("automatic",{})): return false
+	# Added 2026-12-10; saves without it load as a disabled schedule.
+	if not SCHEDULE.valid(raw.get("schedule",{})): return false
 	if raw.run_id < raw.completed_run_id or raw.timeout_seconds < 1 or raw.timeout_seconds > 600: return false
 	if raw.armed and (raw.run_id <= raw.completed_run_id or raw.map_id.is_empty() or raw.portal_id.is_empty() or not (raw.deposit or raw.sell)): return false
 	return true
@@ -55,6 +74,10 @@ func _scope(state: Dictionary) -> String:
 func mode_changed(enabled: bool) -> void:
 	if internal_mode_change: return
 	next_automatic_check_ms = 0
+	if not enabled: schedule_machine.user_stopped(schedule_settings())
+	else:
+		schedule_machine.paused = false
+		schedule_machine.status = ""
 	if settings().armed:
 		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
 	elif enabled:
@@ -70,6 +93,15 @@ func automatic_enabled() -> bool:
 	return bool(settings().get("automatic",{}).get("enabled",false))
 
 func try_automatic() -> bool:
+	var schedule: Dictionary = schedule_settings()
+	if schedule.enabled:
+		# The original schedule route replaces the portal policy while enabled.
+		if schedule.phase != "idle": return not schedule_machine.paused
+		if schedule_machine.paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
+		if Time.get_ticks_msec() < next_automatic_check_ms: return false
+		next_automatic_check_ms = Time.get_ticks_msec()+500
+		if world.player.has_manual_movement() or world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return false
+		return schedule_machine.try_return(schedule)
 	var local: Dictionary = settings()
 	if local.armed: return not paused
 	var automatic: Dictionary = local.get("automatic",{})
@@ -113,7 +145,10 @@ func _now() -> int:
 
 func on_restore() -> void:
 	reset_session()
-	reconnect_wait = automatic_enabled()
+	reconnect_wait = automatic_enabled() or schedule_enabled()
+	if schedule_enabled() and schedule_settings().phase != "idle":
+		schedule_machine.paused = true
+		schedule_machine.status = "저장된 스케줄 귀환은 AUTO를 다시 켜면 이어집니다"
 	if settings().armed:
 		paused = true
 		status = "저장된 정비는 재시작 후 다시 확인해야 합니다"
@@ -124,6 +159,9 @@ func reset_session() -> void:
 	paused = false
 	status = ""
 	next_automatic_check_ms = 0
+	next_schedule_step_ms = 0
+	schedule_machine.paused = false
+	schedule_machine.status = ""
 
 func _stop_walk() -> void:
 	# Only stop a route that this controller actually started and still owns.
@@ -142,6 +180,7 @@ func _pause(message: String) -> void:
 	if world.get("hud") != null: world.hud.show_message(message)
 
 func tick() -> void:
+	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})
 	if not local.get("armed",false) or paused: return
 	if deadline_ms > 0 and Time.get_ticks_msec() > deadline_ms: _pause("자체 대기 시간이 지나 정비를 중지했습니다")
@@ -335,3 +374,153 @@ func after_portal(result: Dictionary) -> void:
 
 static func _fail(reason: String) -> Dictionary:
 	return {"ok":false,"reason":reason}
+
+# --- Original 523 schedule return route (host of schedule_return.gd) -------
+
+func schedule_settings() -> Dictionary:
+	var result: Dictionary = SCHEDULE.fresh()
+	result.merge(settings().get("schedule",{}),true)
+	return result
+
+func schedule_enabled() -> bool:
+	return bool(schedule_settings().enabled)
+
+## Whether the schedule route can be enabled now (original tables + level).
+func schedule_availability() -> Dictionary:
+	return schedule_machine.availability()
+
+func enable_schedule(do_store: bool, do_sell: bool) -> Dictionary:
+	if not do_store and not do_sell: return _fail("보관 또는 판매를 선택해 주세요")
+	var available: Dictionary = schedule_availability()
+	if not available.get("ok",false): return _fail(str(available.get("reason","스케줄 자동 귀환을 사용할 수 없습니다")))
+	var next: Dictionary = owner.state.duplicate(true)
+	var local: Dictionary = settings()
+	var schedule: Dictionary = schedule_settings()
+	schedule.merge({"enabled":true,"deposit":do_store,"sell":do_sell,"phase":"idle","record":{},"report":""},true)
+	local["schedule"] = schedule
+	# One automatic owner at a time: the portal policy stops.
+	local["armed"] = false
+	if local.has("automatic"): local.automatic["enabled"] = false
+	next["maintenance"] = local
+	var saved: Dictionary = owner.save_settings(next,true)
+	if saved.get("ok",false):
+		reset_session()
+		status = "스케줄 자동 귀환 켜짐 · 인벤토리가 가득 차면 귀환 주문서로 귀환"
+	return saved
+
+func disable_schedule() -> Dictionary:
+	var next: Dictionary = owner.state.duplicate(true)
+	var local: Dictionary = settings()
+	var schedule: Dictionary = schedule_settings()
+	schedule.merge({"enabled":false,"phase":"idle","record":{}},true)
+	local["schedule"] = schedule
+	next["maintenance"] = local
+	var saved: Dictionary = owner.save_settings(next,true)
+	if saved.get("ok",false): reset_session()
+	return saved
+
+func _schedule_tick() -> void:
+	var schedule: Dictionary = schedule_settings()
+	if not schedule.enabled or schedule.phase == "idle" or schedule_machine.paused or owner.busy: return
+	if Time.get_ticks_msec() < next_schedule_step_ms: return
+	if world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return
+	next_schedule_step_ms = Time.get_ticks_msec()+300
+	schedule_machine.advance(schedule)
+
+func schedule_definitions() -> Dictionary:
+	if schedule_definitions_override is Dictionary: return schedule_definitions_override
+	if _schedule_definitions.is_empty():
+		var read: Dictionary = SCHEDULE.read_definitions()
+		if not read.get("ok",false): return read
+		_schedule_definitions = read
+	return _schedule_definitions
+
+func schedule_level() -> int:
+	return int(world.level)
+
+## TWILIGHT approximation of the original over-weight stop: the carried weight
+## reaches the carrying capacity (where the existing encumbrance starts). The
+## original threshold is not in the tables read here.
+func schedule_overweight() -> bool:
+	var capacity: int = int(world._carrying_capacity())
+	return capacity > 0 and int(world._inventory_total_weight()) >= capacity
+
+## Occupied bag slots as the existing inventory readout counts them: one per
+## stack name, one per physical item of a name with physical items. TWILIGHT
+## approximation: reward rows the readout groups are counted one per item.
+func schedule_occupied_slots() -> int:
+	var physical: Dictionary = {}
+	for id: Variant in world.item_instances:
+		var entry: Variant = world.item_instances[id]
+		if entry is Dictionary: physical[str(entry.get("name",""))] = int(physical.get(str(entry.get("name","")),0))+1
+	var used: int = 0
+	for name: Variant in world.inventory:
+		if int(world.inventory[name]) <= 0 or str(name) in WALLET_ONLY: continue
+		used += maxi(1,int(physical.get(str(name),0)))
+	return used
+
+## The exact original Normal stack of the return scroll `id`, or "".
+func schedule_scroll_key(id: int) -> String:
+	if not REGIONAL_RETURN.DATA.data.get("items",{}).has(str(id)): return ""
+	var key: String = REGIONAL_RETURN.native_key(id)
+	if int(world.inventory.get(key,0)) < 1 or world._item_locked(key,""): return ""
+	var identity: Dictionary = REGIONAL_RETURN.stack_identity(key,world._find_catalog_item_record(key))
+	return key if int(identity.get("item_class_id",0)) == id else ""
+
+func schedule_record_position() -> Dictionary:
+	return world.auto_schedule_position() if world.has_method("auto_schedule_position") else {}
+
+## The existing return-scroll owner (consumable_service, original 239 rule,
+## current523_return_destination): debit, move and save in one transaction.
+func schedule_use_return_scroll(key: String) -> Dictionary:
+	internal_mode_change = true
+	var result: Dictionary = world.consumable_service.use_owned_native_return(key)
+	internal_mode_change = false
+	if result.get("ok",false) and world.get("hud") != null: world.hud.append_log(str(result.get("message","")))
+	return result
+
+## The existing registered-target transaction (preview + commit_plan, the
+## same code the portal route ran on arrival). It needs no NPC position.
+func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) -> Dictionary:
+	var local: Dictionary = settings()
+	local["schedule"] = next_schedule
+	var plan: Dictionary = preview(do_store,do_sell) if do_store or do_sell else {"ok":true,"cart":[]}
+	if not plan.get("ok",false): return plan
+	if plan.cart.is_empty():
+		var next: Dictionary = owner.state.duplicate(true)
+		next["maintenance"] = local
+		var saved: Dictionary = owner.save_settings(next,true)
+		return {"ok":saved.get("ok",false),"reason":str(saved.get("reason","")),"deposit":[],"sell":[],"payment":0}
+	plan.override[owner.KEY]["maintenance"] = local
+	var result: Dictionary = owner.commit_plan(plan)
+	if not result.get("ok",false): return result
+	var deposited: Array = []
+	var sold: Array = []
+	for entry: Dictionary in plan.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
+	return {"ok":true,"deposit":deposited,"sell":sold,"payment":int(plan.payment)}
+
+func schedule_reenter(record: Dictionary) -> Dictionary:
+	internal_mode_change = true
+	var result: Dictionary = world.auto_schedule_reenter(record) if world.has_method("auto_schedule_reenter") else _fail("재입장 이동을 사용할 수 없습니다")
+	internal_mode_change = false
+	return result
+
+func schedule_save(next: Dictionary) -> bool:
+	var state: Dictionary = owner.state.duplicate(true)
+	var local: Dictionary = settings()
+	local["schedule"] = next
+	state["maintenance"] = local
+	return owner.save_settings(state,true).get("ok",false)
+
+func schedule_set_auto(enabled: bool) -> void:
+	if enabled and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
+	if world.player.auto_enabled != enabled: _set_auto(enabled)
+
+func schedule_message(text: String) -> void:
+	if text.is_empty(): return
+	if world.get("hud") != null:
+		world.hud.show_message(text)
+		world.hud.append_log("스케줄 · "+text)
+
+func schedule_step(name: String, detail: Dictionary) -> void:
+	if schedule_step_listener.is_valid(): schedule_step_listener.call(name,detail)

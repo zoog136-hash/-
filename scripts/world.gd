@@ -16284,6 +16284,50 @@ func _item523_teleport_land_impl(land_id: int, bounds: Array, save_changes: Dict
 	if not moved and reason.contains("native_definition_conditions_require_policy"): reason = "원본 지역 입장 조건(레벨 등)에 맞지 않습니다"
 	return {"ok": moved, "reason": reason, "saved": bool(transition.get("saved",false)), "uncertain": bool(transition.get("uncertain",false)), "auto_turned_off": auto_off}
 
+## Hunting spot the original 523 스케줄 return route comes back to
+## (inventory_maintenance schedule host): the original Land and absolute source
+## cell on a 523 source map, otherwise the map id and world position.
+func auto_schedule_position() -> Dictionary:
+	if current523_aden_source_active():
+		var spot: Dictionary = _aden_play_controller().call("current_source_land")
+		if spot.is_empty() or int(spot.get("land_id",-1)) < 0: return {}
+		return {"kind":"source","land_id":int(spot.land_id),"cell":spot.cell}
+	if field_map == null or player == null: return {}
+	return {"kind":"map","map_id":str(active_map_id),"position":[player.global_position.x,player.global_position.y]}
+
+## Re-entry of the schedule return route. TWILIGHT approximation: the original
+## re-enters through its schedule's hunting-ground teleport; TWILIGHT moves
+## back to the recorded spot with the existing world teleport — on a 523
+## source map the controller's enter_source_land (the teleport-item arrival
+## rules ITEM523_SCROLL_ARRIVAL_WAIVE, the nearest clear cell within 3 cells
+## of the recorded one, arrival checkpoint saved), elsewhere a same-map move
+## to a clear recorded point that is saved. Not moved = nothing changed.
+const AUTO_SCHEDULE_REENTRY_RADIUS: int = 3
+func auto_schedule_reenter(record: Dictionary) -> Dictionary:
+	if death_recovery.blocked() or int(hp) <= 0 or player.is_stunned() or player.is_feared() or player.is_held() or patch523_npc_spells.blocks("CannotTeleport"):
+		return {"ok":false,"reason":"이동 불가 상태에서는 사냥터로 돌아갈 수 없습니다"}
+	if record.get("kind") == "source":
+		if not current523_aden_source_active(): return {"ok":false,"reason":"원본 523 지도에서만 사냥터로 돌아갈 수 있습니다"}
+		var cell: Array = record.get("cell",[])
+		var r: int = AUTO_SCHEDULE_REENTRY_RADIUS
+		var bounds: Array = [maxi(0,int(cell[0])-r),maxi(0,int(cell[1])-r),mini(65535,int(cell[0])+r),mini(65535,int(cell[1])+r)]
+		var controller: RefCounted = _aden_play_controller()
+		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),{})
+		current523_aden_play_active = bool(controller.get("active"))
+		if not moved: return {"ok":false,"reason":"사냥터 재입장 보류 · "+str(controller.get("problem"))}
+		return {"ok":true,"saved":bool(controller.call("last_source_transition").get("saved",false))}
+	if record.get("kind") == "map":
+		if str(active_map_id) != str(record.get("map_id","")) or field_map == null: return {"ok":false,"reason":"기록한 사냥터 지도가 현재 지도와 다릅니다"}
+		var point := Vector2(float(record.position[0]),float(record.position[1]))
+		if not point.is_finite() or not field_map.walkable(point) or not field_map.point_clear(point): return {"ok":false,"reason":"기록한 사냥 위치가 막혀 있습니다"}
+		var old_position: Vector2 = player.global_position
+		consumable_service.call("_teleport_player",point)
+		if _save_game(true) != OK:
+			consumable_service.call("_teleport_player",old_position)
+			return {"ok":false,"reason":"재입장 저장 실패 · 위치 유지"}
+		return {"ok":true,"saved":true}
+	return {"ok":false,"reason":"기록한 사냥 위치가 없습니다"}
+
 ## Original 523 map teleport (텔레포터 NPC / 지역 이동 창): UIMapArea row `id`
 ## (current523_map_teleport.gd). Entry rules are judged at the tariff's own
 ## landing box. Payment is saved with arrival and auto hunting turns off.

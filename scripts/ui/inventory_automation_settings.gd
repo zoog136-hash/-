@@ -26,6 +26,8 @@ var automatic_status: Label
 var automatic_start: Button
 var resume_auto: CheckBox
 var maintenance_status: Label
+var schedule_status: Label
+var schedule_start: Button
 var file_dialog: FileDialog
 var source_rows: Array = []
 var local_portals: Array = []
@@ -152,6 +154,16 @@ func configure(controller: Node, operation: String) -> void:
 	add_child(automatic_stop)
 	automatic_status = _label("")
 	automatic_status.name = "MaintenanceAutomaticInfo"
+	_label("원본 스케줄 자동 귀환 (523 AutoSchedule)")
+	_label("AUTO 사냥 중 인벤토리가 가득 차면 귀환 주문서를 사용해 마을로 귀환 → 자동 보관 → 자동 판매 → 기록한 사냥 위치로 재입장 후 AUTO 재개. 자동 복구·자동 구매는 다음 단계입니다.")
+	schedule_start = _button("스케줄 자동 귀환 켜기",func() -> void: _report(service.maintenance.enable_schedule(store.button_pressed,sell.button_pressed)); _refresh_maintenance())
+	schedule_start.name = "ScheduleReturnEnable"
+	add_child(schedule_start)
+	var schedule_stop: Button = _button("스케줄 자동 귀환 끄기",func() -> void: _report(service.maintenance.disable_schedule()); _refresh_maintenance())
+	schedule_stop.name = "ScheduleReturnDisable"
+	add_child(schedule_stop)
+	schedule_status = _label("")
+	schedule_status.name = "ScheduleReturnInfo"
 	add_child(_button("정비 예약 취소",func() -> void: _report(service.maintenance.cancel()); _refresh_maintenance()))
 	maintenance_status = _label("")
 	add_child(_button("현재 보관/판매 대상 설정 비우기",func() -> void: _report(service.clear(mode)); _refresh()))
@@ -332,6 +344,13 @@ func _refresh_maintenance() -> void:
 	automatic_start.disabled = not route
 	automatic_start.tooltip_text = "" if route else MAINTENANCE.NO_ROUTE_MESSAGE
 	if not route: automatic_status.text += "\n자동 정비 사용 불가 · "+MAINTENANCE.NO_ROUTE_MESSAGE
+	var schedule: Dictionary = service.maintenance.schedule_settings()
+	var available: Dictionary = service.maintenance.schedule_availability()
+	schedule_start.disabled = not available.get("ok",false)
+	schedule_start.tooltip_text = "" if available.get("ok",false) else str(available.get("reason",""))
+	schedule_status.text = "스케줄 자동 귀환 %s%s" % ["켜짐" if schedule.enabled else "꺼짐"," · 진행 "+str(schedule.phase) if schedule.phase != "idle" else ""]
+	if not available.get("ok",false): schedule_status.text += "\n사용 불가 · "+str(available.get("reason",""))
+	if service.maintenance.schedule_machine.status != "": schedule_status.text += "\n"+service.maintenance.schedule_machine.status
 
 func _enable_automatic() -> void:
 	if not service.maintenance.route_available(): hud.show_message(MAINTENANCE.NO_ROUTE_MESSAGE); _refresh_maintenance(); return
