@@ -85,9 +85,17 @@ func run() -> void:
 	check(not runtime.set_color_lock(weapon,1,0,false).ok,"save failure rejects UI state transition")
 	check(runtime.state == before and FileAccess.get_sha256(world.save_path()) == disk_sha,"failed write rolls mastery and bytes back")
 	world.equipment_collections.test_save_writer = Callable()
-	var stale: Dictionary = runtime.core.plan_points(before,weapon,"1","stale-test")
-	check(runtime.credit_confirmed_points(weapon,"1","accepted-test").ok,"confirmed point award commits through actual Main")
+	# Receipts persist in the real save, so each run needs its own IDs; a fixed ID would be
+	# refused as already settled when the same profile is reused.
+	var run_tag: String = "%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()]
+	var stale: Dictionary = runtime.core.plan_points(before,weapon,"1","stale-test-" + run_tag)
+	var accepted_receipt: String = "accepted-test-" + run_tag
+	check(runtime.credit_confirmed_points(weapon,"1",accepted_receipt).ok,"confirmed point award commits through actual Main")
 	check(not runtime.commit_plan(stale).ok,"old point plan rejected after another commit")
+	var settled: Dictionary = runtime.state.duplicate(true)
+	var settled_sha: String = FileAccess.get_sha256(world.save_path())
+	check(not runtime.credit_confirmed_points(weapon,"1",accepted_receipt).ok,"same receipt is never credited twice")
+	check(runtime.state == settled and FileAccess.get_sha256(world.save_path()) == settled_sha,"refused duplicate receipt leaves points and save bytes unchanged")
 	var server: Dictionary = runtime.core.plan_server_import(runtime.state,runtime.state,{str(weapon):0},"server-test")
 	check(server.ok and not runtime.commit_plan(server).ok,"local Main refuses a two-server settlement")
 	var active: Dictionary = runtime.state.duplicate(true)
