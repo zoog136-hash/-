@@ -46,12 +46,7 @@ static func commit(world: Node, uid: String, record: Dictionary, quoted: Diction
 		"expected_remaining": int(proof.remaining) - 1, "source_native_stack_receipt": proof.receipt}])
 	if not paid.get("ok", false): return _fail(str(paid.get("reason", "주문서의 소지 수량을 확인하세요")))
 	var payload: Dictionary = paid.overrides
-	var changed: Dictionary = payload.item_instances[target_uid]
-	if changed.get("equipment523", {}).has("elemental_smith"):
-		changed["equipment523_retired_elemental_smith"] = changed.equipment523.elemental_smith
-		changed.equipment523.erase("elemental_smith")
-	changed["element"] = choice if convert else ""
-	if not convert: changed["element_level"] = 0
+	payload.item_instances[target_uid] = element_loss(payload.item_instances[target_uid], convert, choice)
 	payload["gold"] = int(world.gold) - int(scroll.cost)
 	if STACK.sealed_save(world, payload) != OK: return _fail("속성 변경 저장 실패 · 무기와 주문서를 보존했습니다")
 	world.inventory = payload.inventory
@@ -60,6 +55,19 @@ static func commit(world: Node, uid: String, record: Dictionary, quoted: Diction
 	world.gold = payload.gold
 	STACK.clear_proof_cache()
 	return {"ok": true, "message": "속성 변환 완료" if convert else "속성 제거 완료"}
+
+## The weapon after an original conversion (convert) or removal: an active
+## elemental smith is retired permanently (kept as evidence outside the
+## active namespace), unrelated equipment523 options stay. Pure: the input
+## is not modified.
+static func element_loss(target: Dictionary, convert: bool, choice: String) -> Dictionary:
+	var changed: Dictionary = target.duplicate(true)
+	if changed.get("equipment523", {}) is Dictionary and changed.get("equipment523", {}).has("elemental_smith"):
+		changed["equipment523_retired_elemental_smith"] = changed.equipment523.elemental_smith
+		changed.equipment523.erase("elemental_smith")
+	changed["element"] = choice if convert else ""
+	if not convert: changed["element_level"] = 0
+	return changed
 
 static func _scroll(world: Node, uid: String, record: Dictionary) -> Dictionary:
 	var action: String = kind(record)
