@@ -10416,6 +10416,11 @@ func _load_game(quiet: bool) -> void:
 	if inventory_value is Dictionary:
 		hud.reset_inventory_notice()
 		inventory = inventory_value as Dictionary
+		# JSON restores every count as a float; a stack no later step rewrites
+		# (e.g. a retired item kept in an old save) stayed 3.0 instead of 3.
+		for item_name: Variant in inventory:
+			var count: Variant = inventory[item_name]
+			if typeof(count) == TYPE_FLOAT and is_finite(count) and float(count) == floorf(count): inventory[item_name] = int(count)
 	_ensure_inventory_ammo_defaults()
 	consumable_service.call("prune_removed")
 	character_source_cursor = data.get("character_source_cursor",{}).duplicate(true) if data.get("character_source_cursor",{}) is Dictionary else {}
