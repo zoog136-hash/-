@@ -245,5 +245,20 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(bad("scripts/world.gd", "# reverting the old PvP -> PvE projection"), [])
         self.assertEqual(bad("tests/some_test.gd", '"PVPDamageReduction":["pve_damage_reduction",1]'), [])
 
+    def test_fishing_is_removed(self):
+        # 낚시 is not in TWILIGHT (user decision 2026-12-10).
+        bad = CHECK.fishing_violations
+        for path in ["docs/FISHING523.md", "scripts/fishing/fishing523_runtime.gd", "tools/import_fishing523.py", "tests/fishing523_source_test.gd"]:
+            self.assertEqual(len(bad(path)), 1, path)
+            self.assertEqual(CHECK.violations([path]), bad(path))
+        self.assertEqual(len(bad("scripts/ui/renewal_hud.gd", '\t"fishing": open_fishing()')), 1)
+        self.assertEqual(len(bad("tools/x.py", 'PACK = os.environ["TWILIGHT_FISHING523_PACK"]')), 1)
+        self.assertEqual(len(bad("docs/MENU.md", "user://private_content/fishing523.json 설치")), 1)
+        # Original data that names fishing is not the feature; tests may assert its removal.
+        self.assertEqual(bad("scripts/world.gd", '"fishing_rod":"낚싯대"'), [])
+        self.assertEqual(bad("scripts/unconfirmed523/events_domain.gd", 'return kind == "fishing_success"'), [])
+        self.assertEqual(bad("tests/unconfirmed523_host_test.gd", 'runtime.observe_staged_owner({"fishing523":{}})'), [])
+        self.assertEqual(bad("data/cards/patch523_collections.json"), [])
+
 if __name__ == "__main__":
     unittest.main()
