@@ -105,6 +105,10 @@ static func describe_skill(record: Dictionary, role: String = "IconID") -> Dicti
 	if binding.is_empty() and int(record.get("equipment_spell523",0)) > 0:
 		var spell: Dictionary = ELVEN_GRAVITY.SOURCE.row("SpellClass", int(record.equipment_spell523))
 		if not spell.is_empty(): return describe_spell_class_row(spell, role)
+	# A map skill (mapspell523_<SpellClass ID>, GivenSpellClassID) the same way.
+	if binding.is_empty() and int(record.get("map_spell523",0)) > 0:
+		var map_spell: Dictionary = ELVEN_GRAVITY.SOURCE.row("SpellClass", int(record.map_spell523))
+		if not map_spell.is_empty(): return describe_spell_class_row(map_spell, role)
 	if binding.is_empty(): return _missing(info,"host_skill_binding_missing")
 	var reader: RefCounted=IMAGES.active()
 	if reader!=null:

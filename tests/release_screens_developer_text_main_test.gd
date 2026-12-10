@@ -191,12 +191,19 @@ func bag() -> void:
 		if int(kinds.get(kind, 0)) >= 1 or names.size() >= 40: continue
 		kinds[kind] = 1
 		names.append(str(rec.name))
+	# Test setup, not a screen under test: the grant is a developer tool since
+	# the user's 2026-12-10 "검수 도구 다 빼", so it runs with the release
+	# preview off and the bag is then read with it on again.
+	var preview: bool = FLAGS.release_screens_preview
+	FLAGS.release_screens_preview = false
 	for name: String in names:
 		var record: Dictionary = world._find_catalog_item_record(name)
 		if record.is_empty(): continue
-		hud.catalog_category = "아이템"; hud.selected_catalog_record = record
-		var button: Variant = hud.get("playtest_grant_button")
-		if is_instance_valid(button): (button as Button).pressed.emit()
+		world._grant_playtest_catalog_item(name, 1)
+	FLAGS.release_screens_preview = preview
+	# The developer grant's own log lines ("테스트 도감 지급 …") are setup output.
+	hud.log_label.clear()
+	if "log_history" in hud: hud.log_history.clear()
 	await frames(2)
 	if not await open_bag(): return
 	hud.refresh_inventory(world.inventory); await frames(2)
@@ -219,6 +226,7 @@ func bag() -> void:
 		# The detail popup closes on the next touch elsewhere.
 		await tap(point + Vector2(0, -2000))
 	screens["bag_items_touched"] = touched
+	check(touched >= 10, "the bag details of a spread of items were read (%d)" % touched)
 
 func _find_script(node: Node, file: String) -> Node:
 	var script: Variant = node.get_script()
