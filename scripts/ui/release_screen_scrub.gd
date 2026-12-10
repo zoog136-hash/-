@@ -8,9 +8,10 @@ extends RefCounted
 ##   titles (a developer-only tab is hidden), Window titles and LineEdit placeholders,
 ## - file paths, file names and hashes ("res://", ".csb", "sha256 …"), which
 ##   line() did not know,
-## - text a panel sets after it opened: watch() re-reads the panel twice a
-##   second while it is shown, and only nodes whose text changed are filtered
-##   again.
+## - text a panel sets after it opened: watch() filters again when nodes are
+##   added under the panel or it is shown again (one pass per frame, no
+##   polling); refresh() queues a pass after an in-place update. Nodes whose
+##   text did not change are skipped.
 ## Debug and twilight_dev_ui builds are untouched. release_text.gd itself is
 ## not changed: it is an input of the startup bake producers.
 const RELEASE = preload("res://scripts/ui/release_text.gd")
@@ -19,7 +20,6 @@ const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const PATH_WORDS: Array[String] = ["res://", "user://", ".csb", ".json", ".zip", ".sp2", ".spr", "sha256", "SHA256", "sha8", "ZIP 설치", "팩 설치", "디버그", "개발 검증", "개발용"]
 const SHOWN_META := &"_release_shown"
 const WATCH_NAME := "ReleaseScreenScrubWatch"
-const WATCH_SECONDS := 0.5
 
 ## One line as a release screen shows it, or "" when it is developer text.
 static func line(text: String) -> String:
@@ -47,20 +47,44 @@ static func scrub(root: Node, developer: bool = FLAGS.developer_ui()) -> int:
 		for child: Node in node.get_children(): pending.append(child)
 	return changed
 
-## Re-filters `root` while it is shown (release builds only). Idempotent.
-static func watch(root: Node, developer: bool = FLAGS.developer_ui()) -> Timer:
+## Re-filters `root` when its content changes (release builds only):
+## a node added anywhere under it (a panel rebuilding its rows) or the panel
+## being shown again queues one pass on the next frame; several changes in a
+## frame share that pass. No polling (지연 최소화, 2026-12-10 review).
+## A panel that only rewrites the text of existing nodes calls refresh(root)
+## after its update. Idempotent: returns the watcher node.
+static func watch(root: Node, developer: bool = FLAGS.developer_ui()) -> Node:
 	if developer or root == null or not is_instance_valid(root): return null
 	var existing: Node = root.get_node_or_null(WATCH_NAME)
-	if existing is Timer: return existing as Timer
-	var timer := Timer.new()
-	timer.name = WATCH_NAME
-	timer.wait_time = WATCH_SECONDS
-	timer.process_mode = Node.PROCESS_MODE_ALWAYS
-	timer.timeout.connect(func() -> void:
-		if not (root is CanvasItem) or (root as CanvasItem).is_visible_in_tree(): scrub(root, false))
-	root.add_child(timer, false, Node.INTERNAL_MODE_BACK)
-	timer.start()
-	return timer
+	if existing != null: return existing
+	var watcher := Node.new()
+	watcher.name = WATCH_NAME
+	watcher.set_meta(&"pending", false)
+	root.add_child(watcher, false, Node.INTERNAL_MODE_BACK)
+	var queue := func() -> void: refresh(root, false)
+	var tree: SceneTree = root.get_tree()
+	var added := func(node: Node) -> void:
+		if is_instance_valid(root) and node != watcher and root.is_ancestor_of(node): queue.call()
+	tree.node_added.connect(added)
+	# The tree-wide signal is let go with the panel.
+	watcher.tree_exiting.connect(func() -> void:
+		if tree.node_added.is_connected(added): tree.node_added.disconnect(added))
+	if root is CanvasItem:
+		(root as CanvasItem).visibility_changed.connect(func() -> void:
+			if (root as CanvasItem).is_visible_in_tree(): queue.call())
+	return watcher
+
+## Queues one filter pass over `root` on the next frame (release builds only).
+static func refresh(root: Node, developer: bool = FLAGS.developer_ui()) -> void:
+	if developer or root == null or not is_instance_valid(root): return
+	var watcher: Node = root.get_node_or_null(WATCH_NAME)
+	if watcher != null:
+		if bool(watcher.get_meta(&"pending", false)): return
+		watcher.set_meta(&"pending", true)
+	(func() -> void:
+		if not is_instance_valid(root): return
+		if watcher != null and is_instance_valid(watcher): watcher.set_meta(&"pending", false)
+		scrub(root, false)).call_deferred()
 
 static func _scrub_node(node: Node) -> int:
 	var changed: int = 0

@@ -61,17 +61,29 @@ func run() -> void:
 	check(menu.get_popup().is_item_disabled(0) and menu.get_popup().get_item_text(1) == "저장", "developer menu items cannot be picked")
 	check(tip.tooltip_text == "확인", "tooltips are filtered: " + tip.tooltip_text)
 	check(SCRUB.scrub(box, false) == 0, "a second pass over unchanged text changes nothing")
-	# Text set after the panel opened: the watch filters it again.
-	var timer: Timer = SCRUB.watch(box, false)
-	check(timer != null and SCRUB.watch(box, false) == timer, "one watch per panel")
+	# Text set after the panel opened: the watch filters it again when the
+	# panel adds nodes or is shown again (no polling), refresh() after an
+	# in-place update.
+	var watcher: Node = SCRUB.watch(box, false)
+	check(watcher != null and SCRUB.watch(box, false) == watcher, "one watch per panel")
 	check(SCRUB.watch(box, true) == null, "debug builds start no watch")
+	check(not watcher is Timer and watcher.get_children().is_empty(), "the watch does not poll")
+	var added := Label.new(); added.text = "새 줄\nres://debug.json"
+	box.add_child(added)
+	await process_frame; await process_frame
+	check(added.text == "새 줄", "a row added later is filtered: " + added.text)
 	label.text = "방어구\n원본 팩 sha8 12345678"
 	installer.visible = true
 	list.set_item_text(1, "TWILIGHT 근사 · 방패")
-	await create_timer(1.2).timeout
-	check(label.text == "방어구", "a refreshed label is filtered again: " + label.text)
+	box.visible = false; box.visible = true
+	await process_frame; await process_frame
+	check(label.text == "방어구", "a refreshed label is filtered when shown again: " + label.text)
 	check(not installer.visible, "a developer button shown again is hidden again")
 	check(not list.get_item_text(1).contains("TWILIGHT"), "a refreshed list is filtered again: " + list.get_item_text(1))
+	label.text = "투구\nsha256 abc"
+	SCRUB.refresh(box, false); SCRUB.refresh(box, false)
+	await process_frame; await process_frame
+	check(label.text == "투구", "refresh() filters an in-place update: " + label.text)
 	var window := Window.new(); window.title = "TWILIGHT 진단"; box.add_child(window)
 	SCRUB.scrub(box, false)
 	check(not window.title.contains("TWILIGHT"), "window titles are filtered: " + window.title)
