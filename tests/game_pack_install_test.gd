@@ -245,6 +245,34 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(crafted)
 	check(PACK.record_addon_sections(crafted, {"ui":ui_section}) and not PACK.read_addons(crafted).get("ui", {}).has("pack_id"), "a declared pack_id is never recorded without the installer binding it")
 
+	# GC: the pack's own ui/ goes only once a bound add-on replaced it.
+	var gc_root: String = BASE.path_join("gc_replaced")
+	var gc_pack: String = "9a".repeat(32)
+	var gc_descriptor: Dictionary = {"pack_id":gc_pack,"game_pack":{},"ui":{"root":"ui","manifest":"ui/original_ui.json","manifest_sha256":"19".repeat(32)},
+		"ui_icons":{"root":"ui_icons","manifest":"ui_icons/icon-selection.json","manifest_sha256":"1c".repeat(32)},"tables":{"path":"tables/source.zip"}}
+	var bound_ui: Dictionary = {"root":"ui51","manifest":"ui51/original_ui.json","manifest_sha256":sha(ui_bytes),"pack_id":gc_pack}
+	var gc_case := func(addons: Dictionary, with_manifest: bool, done: bool, extra: Dictionary = {}) -> bool:
+		remove_tree(gc_root)
+		var gc_written: Dictionary = gc_descriptor.duplicate(true)
+		gc_written.merge(extra, true)
+		write_file(gc_root.path_join("source523_pack.json"), JSON.stringify(gc_written).to_utf8_buffer())
+		write_file(gc_root.path_join("installed_parts.json"), JSON.stringify({"pack_id":gc_pack,"parts":1,"done":[1] if done else []}).to_utf8_buffer())
+		write_file(gc_root.path_join(PACK.ADDONS), JSON.stringify(addons).to_utf8_buffer())
+		write_file(gc_root.path_join("ui/original_ui.json"), PackedByteArray([5]))
+		write_file(gc_root.path_join("ui/originals/a.csb"), PackedByteArray([6]))
+		write_file(gc_root.path_join("ui_icons/icon-selection.json"), PackedByteArray([7]))
+		if with_manifest: write_file(gc_root.path_join("ui51/original_ui.json"), ui_bytes)
+		GC.run(gc_root, "boot", PackedStringArray(), BASE.path_join("gc_bake"))
+		return not DirAccess.dir_exists_absolute(gc_root.path_join("ui"))
+	check(gc_case.call({"ui":bound_ui}, true, true) and DirAccess.dir_exists_absolute(gc_root.path_join("ui51")) and FileAccess.file_exists(gc_root.path_join("ui_icons/icon-selection.json")), "GC removes the pack's ui/ a bound add-on replaced, nothing else")
+	var unbound_ui: Dictionary = bound_ui.duplicate()
+	unbound_ui.erase("pack_id")
+	check(not gc_case.call({"ui":unbound_ui}, true, true), "an unbound add-on entry never frees the pack's folder")
+	check(not gc_case.call({"ui":bound_ui}, false, true), "the pack's folder stays while the add-on's manifest is missing")
+	check(not gc_case.call({"ui":bound_ui}, true, false), "the pack's folder stays during an unfinished install")
+	check(not gc_case.call({"ui":bound_ui}, true, true, {"lobby":{"root":"ui/lobby","manifest":"ui/lobby/original_ui.json","manifest_sha256":"1d".repeat(32)}}), "a folder another selection reads stays")
+	remove_tree(gc_root)
+
 	# User data GC: only derived leftovers go.
 	write_file(target.path_join("incoming-7.zip"), PackedByteArray([1]))
 	write_file(target.path_join("startup-recovery-download.zip.part"), PackedByteArray([1]))
