@@ -65,6 +65,7 @@ const BAKE_NAME := "equipment_rules"
 const BAKE_CODE: Array[String] = ["res://scripts/crafting/patch523_rules.gd","res://scripts/crafting/patch523_rules_projection.gd",
 	"res://scripts/loot/item_period_aliases523.gd",
 	"res://scripts/loot/retired_enhancement_items523.gd","res://scripts/loot/item_label_exclusions523.gd","res://scripts/quests/retired_quest_items523.gd",
+	"res://scripts/shop/market_removal_policy523.gd",
 	"res://scripts/crafting/patch523_enchantment_projection.gd","res://scripts/crafting/current523_equipment_spell_profiles.gd","res://scripts/crafting/patch523_packed_records.gd",
 	"res://scripts/crafting/patch523_equipment_spells.gd",
 	"res://scripts/crafting/patch523_craft_approx.gd","res://scripts/resources/current523_bake_cache.gd","res://data/crafting/patch523_crafting_policy.json",

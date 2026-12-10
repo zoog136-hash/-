@@ -156,6 +156,9 @@ func _build_entries(show_list: bool = true) -> void:
 		if mode.selected == 0:
 			if listed_only and not displayed.has(id): continue
 			if catalog.market_offer_retired(id):continue
+			# Listed offers follow the runtime's listing rule (sale window;
+			# Package tab: all rows, user decision 2026-12-10).
+			if listed_only and runtime != null and runtime.has_method("served_here") and not runtime.served_here(id): continue
 			# One row per converted cash offer; other store copies and diamond top-ups stay hidden.
 			if listed_only and CashMarket.hidden(id, catalog.record("MarketPayment_Korean", int(row.get("MarketPaymentID", 0)))): continue
 			title = catalog.label(int(row.get("DescID", 0)))
