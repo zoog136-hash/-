@@ -134,76 +134,21 @@ func run() -> void:
 		var path: PackedVector2Array = world.find_world_path(world.player.global_position,position)
 		var distance: float = world.player.global_position.distance_to(position)
 		if distance > float(portal.radius) and not path.is_empty() and m.safe_walk(path,str(portal.id)) and distance < closest: closest = distance;chosen = portal
-	if chosen.is_empty():
-		# Pack-only evidence: inventory_maintenance and the map are untouched
-		# by #1531; record which gate rejected every portal of the current map.
-		var field = world.get("field_map")
-		var raw_portals: Array = field.data.get("portal",[]) if field != null else []
-		var rejected: Array = []
-		for portal: Dictionary in raw_portals:
-			var contract: Dictionary = m._portal_contract(portal)
-			var entry: Dictionary = {"id":str(portal.get("id","")),"target_map":str(portal.get("target_map","")),"has_target_source":portal.has("target_source"),"contract_ok":contract.get("ok",false),"reason":str(contract.get("reason",contract.get("error","")))}
-			if contract.get("ok",false):
-				var at := Vector2(portal.position[0],portal.position[1])
-				var walk: PackedVector2Array = world.find_world_path(world.player.global_position,at)
-				entry.merge({"distance":world.player.global_position.distance_to(at),"radius":float(portal.radius),"path_points":walk.size(),"safe_walk":m.safe_walk(walk,str(portal.id)) if not walk.is_empty() else false})
-			rejected.append(entry)
-		print("REGISTRY_AUTO_UI_PORTALS ",JSON.stringify({"active_map_id":str(world.active_map_id),"source_map84":bool(field.get_meta("source_map84",false)) if field != null else false,"layout_revision":int(field.data.get("layout_revision",0)) if field != null else -1,"player":[world.player.global_position.x,world.player.global_position.y],"level":world.level,"portal_count":raw_portals.size(),"portals":rejected}))
-	# Coordinator option (b), interim pending original auto-return evidence: the
-	# original 523 maps have no local portal (aden_world portal_count 0), so the
-	# automatic route is refused there. Branch on the maintenance's own check.
-	var usable: bool = m.route_available()
-	evidence["branch"] = "usable_portal" if usable else "no_usable_portal"
+	# Pack-only evidence of the current map's portals (the manual one-shot
+	# portal maintenance still uses the existing contract).
+	var field = world.get("field_map")
+	var raw_portals: Array = field.data.get("portal",[]) if field != null else []
+	var rejected: Array = []
+	for portal: Dictionary in raw_portals:
+		var contract: Dictionary = m._portal_contract(portal)
+		rejected.append({"id":str(portal.get("id","")),"target_map":str(portal.get("target_map","")),"contract_ok":contract.get("ok",false),"reason":str(contract.get("reason",""))})
+	print("REGISTRY_AUTO_UI_PORTALS ",JSON.stringify({"active_map_id":str(world.active_map_id),"source_map84":bool(field.get_meta("source_map84",false)) if field != null else false,"player":[world.player.global_position.x,world.player.global_position.y],"level":world.level,"portal_count":raw_portals.size(),"portals":rejected}))
+	# Phase (a)-2 (coordinator-approved 2026-12-10): the TWILIGHT automatic
+	# portal policy and its #1627 no-route fallback are removed; the original
+	# 스케줄 return route is the only automatic maintenance on every map.
+	evidence["branch"] = "schedule_only"
 	print("REGISTRY_AUTO_UI_BRANCH ",JSON.stringify({"branch":evidence.branch,"active_map_id":str(world.active_map_id),"contract_portals":m.portals().size(),"walking_candidate":not chosen.is_empty()}))
-	if not usable:
-		await no_route_branch(screen,normal,blessed,cursed,sale_name)
-		print("REGISTRY_AUTOMATIC_UI: %d checks, %d failures" % [checks,failures.size()])
-		world.queue_free();await frames();finish(0 if failures.is_empty() else 1);return
-	check(not chosen.is_empty(),"verified existing local portal and safe current walk path")
-	if chosen.is_empty(): world.queue_free();await frames();finish(1);return
-	check(not screen.find_child("MaintenanceAutomaticEnable",true,false).disabled,"usable local route keeps automatic enable available")
-	for index: int in range(screen.local_portals.size()):
-		if screen.local_portals[index].id == chosen.id: screen.portal_choice.select(index)
-	await click(screen.resume_auto)
-	var before: String = JSON.stringify([world.inventory,world.gold,auto.state])
-	await click(screen.find_child("MaintenanceAutomaticEnable",true,false))
-	check(dialog() != null,"actual automatic policy opens target/cost/mode confirmation")
-	await capture("automatic-target-cost-1280x720")
-	await click(dialog().cancel_button)
-	check(JSON.stringify([world.inventory,world.gold,auto.state]) == before and not m.automatic_enabled(),"cancel automatic activation leaves all state unchanged")
-	await click(screen.find_child("MaintenanceAutomaticEnable",true,false));await click(dialog().confirm_button)
-	check(m.automatic_enabled() and not m.settings().armed and not world.player.auto_enabled,"automatic policy stores without immediate execution")
-	world._load_game(true);freeze()
-	check(m.reconnect_wait and m.automatic_enabled() and not m.settings().armed,"actual reconnect keeps policy and requires explicit AUTO mode")
-	hud.open_macro_info();await frames()
-	check(hud.workspace.find_child("AutoMaintenanceSettings",true,false) != null,"existing AUTO settings links the execution consumer")
-	await click(hud.workspace.find_child("AutoSettingToggle",true,false),false)
-	hud._close_workspace();await frames()
-	check(world.player.auto_enabled and not m.reconnect_wait,"actual existing AUTO toggle authorizes saved policy after reconnect")
-	world._run_auto_hunt()
-	check(m.settings().armed and not world.player.auto_enabled and not world.player.click_path.is_empty(),"actual hunting consumer starts existing walk path from saved automatic policy")
-	var day: int = int(m.settings().automatic.last_started_day)
-	var run_id: int = int(m.settings().run_id)
-	var gold_before: int = world.gold
-	world.portal_cooldown = 0;world.player.set_physics_process(true)
-	for _i: int in range(2400):
-		await physics_frame;m.tick();world._update_field_triggers()
-		if not m.settings().armed: break
-	world.player.set_physics_process(false);await frames()
-	check(not m.settings().armed and world.inventory[blessed] == 2 and world.warehouse.stacks[blessed] == 3 and world.inventory[normal] == 3 and world.inventory[cursed] == 7,"automatic arrival stores exact blessed key and preserves other blessing stacks")
-	check(world.inventory[sale_name] == 1 and world.gold == gold_before+3000,"automatic arrival sells exact approved NPC target with zero extra travel deduction")
-	check(world.player.auto_enabled and int(m.settings().automatic.last_completed_day) == day and int(m.settings().completed_run_id) == run_id,"atomic saved day/run token and selected resume mode complete")
-	m.next_automatic_check_ms = 0;world._run_auto_hunt()
-	check(not m.settings().armed and int(m.settings().run_id) == run_id and world.gold == gold_before+3000,"same game-date repeated hunting frames cannot duplicate transaction")
-	world._load_game(true);freeze()
-	check(not m.settings().armed and world.gold == gold_before+3000 and int(m.settings().automatic.last_started_day) == day,"actual completed token/rewards survive reload")
-	hud.open_inventory_automation_settings("sell");await frames();screen = hud.transaction_view
-	root.size = Vector2i(854,480);DisplayServer.window_set_size(root.size);hud._fit_hud()
-	await click(screen.find_child("MaintenanceAutomaticDisable",true,false))
-	check(not m.automatic_enabled() and not m.settings().armed,"small-screen touch disables automatic execution durably")
-	await capture("automatic-disabled-854x480")
-	world._load_game(true);freeze()
-	check(not m.automatic_enabled() and world.inventory[normal] == 3 and world.inventory[cursed] == 7 and world.warehouse.stacks[blessed] == 3,"disable and distinct identity quantities survive another reconnect")
+	await no_route_branch(screen,normal,blessed,cursed,sale_name)
 	print("REGISTRY_AUTOMATIC_UI: %d checks, %d failures" % [checks,failures.size()])
 	world.queue_free();await frames();finish(0 if failures.is_empty() else 1)
 func message_text() -> String:
@@ -213,41 +158,33 @@ func state_key() -> String:
 func no_route_branch(screen: Control, normal: String, blessed: String, cursed: String, sale_name: String) -> void:
 	var auto = world.inventory_automation
 	var m = auto.maintenance
-	var NO_ROUTE: String = preload("res://scripts/warehouse/inventory_maintenance.gd").NO_ROUTE_MESSAGE
-	check(NO_ROUTE == "이동 경로 없음" and not m.route_available(),"no portal passes the maintenance contract and safe walk path on this map")
+	check(not (load("res://scripts/warehouse/inventory_maintenance.gd") as Script).get_script_constant_map().has("NO_ROUTE_MESSAGE") and not m.has_method("route_available") and not m.has_method("disable_automatic"),"the automatic portal route and its no-route fallback no longer exist")
 	screen._refresh_maintenance();await frames()
-	var enable: Button = screen.find_child("MaintenanceAutomaticEnable",true,false)
-	check(enable != null and enable.disabled and enable.tooltip_text == NO_ROUTE and NO_ROUTE in screen.automatic_status.text,"settings screen shows automatic route unavailable and disables enabling")
+	check(screen.find_child("MaintenanceAutomaticEnable",true,false) == null and screen.find_child("MaintenanceAutomaticDisable",true,false) == null and screen.find_child("MaintenanceResumeAuto",true,false) == null,"settings screen has no automatic portal controls")
+	check(screen.find_child("ScheduleReturnEnable",true,false) != null and screen.find_child("MaintenanceStart",true,false) != null,"settings screen keeps the schedule route and the manual portal run")
 	var before: String = state_key()
-	await click(enable)
-	check(dialog() == null and state_key() == before and not m.automatic_enabled(),"touching the disabled automatic enable opens nothing and changes nothing")
-	screen._enable_automatic();await frames()
-	check(dialog() == null and NO_ROUTE in message_text() and state_key() == before and not m.automatic_enabled(),"automatic enable request is refused with the no-route message")
-	var refused: Dictionary = m.arm("no_portal",true,true,120,false,{"setup":true,"resume_auto":true})
-	check(not refused.get("ok",true) and str(refused.get("reason","")) == NO_ROUTE and state_key() == before and not m.settings().armed,"automatic setup cannot arm without a usable route")
-	# A policy saved earlier on a map that had a portal must load, be kept, and
-	# never run here.
+	# A policy saved by the removed code (on a map that had a portal) loads
+	# without crash; its automatic field is dropped and it never runs.
 	var today: int = preload("res://scripts/quests/quest_service.gd").korean_daily_key(m._now())
 	var next: Dictionary = auto.state.duplicate(true)
 	var policy: Dictionary = m.fresh()
 	policy.merge({"map_id":"saved_portal_map","portal_id":"saved_portal","revision":1,"rules_sha":auto.source_rules.fingerprint(),"automatic":{"mode":"twilight_existing_auto_day_once_v1","enabled":true,"resume_auto":true,"scope":m._scope(auto.state),"configured_day":today,"last_started_day":-1,"last_completed_day":-1,"run_day":-1}},true)
 	next["maintenance"] = policy
-	check(auto.save_settings(next,true).get("ok",false) and m.automatic_enabled(),"saved automatic policy fixture stored through the existing save path")
+	check(auto.valid(next) and world._save_game(true,{auto.KEY:next}) == OK,"saved automatic policy fixture written through the existing save")
 	world._load_game(true);freeze()
-	check(m.automatic_enabled() and m.reconnect_wait and not m.settings().armed and str(m.settings().portal_id) == "saved_portal","saved automatic policy loads without crash and is kept")
+	check(not auto.state.maintenance.has("automatic") and not m.automatic_enabled() and not m.reconnect_wait and not m.settings().armed and str(m.settings().portal_id) == "saved_portal","saved automatic policy loads without crash; its automatic field is dropped")
 	before = state_key()
 	hud.open_macro_info();await frames()
+	check(hud.workspace.find_child("AutoMaintenanceSettings",true,false) != null,"existing AUTO settings links the maintenance settings")
 	await click(hud.workspace.find_child("AutoSettingToggle",true,false),false)
 	hud._close_workspace();await frames()
-	check(world.player.auto_enabled and not m.reconnect_wait,"existing AUTO hunting toggle still works")
+	check(world.player.auto_enabled,"existing AUTO hunting toggle still works")
 	m.next_automatic_check_ms = 0
 	world._run_auto_hunt()
-	var shown: String = message_text()
-	check(not m.settings().armed and m.automatic_enabled() and m.paused and m.status == NO_ROUTE and world.player.auto_enabled and int(m.settings().automatic.last_started_day) == -1,"hunting consumer refuses the saved policy without arming, reserving the day or stopping AUTO")
-	check(state_key() == before,"refused hunting consumer leaves inventory, gold, warehouse and settings unchanged")
-	check(NO_ROUTE in shown,"player is told the no-route message")
+	check(not m.settings().armed and not m.automatic_enabled() and not m.paused and world.player.auto_enabled,"hunting consumer starts no portal maintenance and keeps AUTO")
+	check(state_key() == before,"hunting frames leave inventory, gold, warehouse and settings unchanged")
 	m.next_automatic_check_ms = 0;world._run_auto_hunt()
-	check(not m.settings().armed and state_key() == before,"repeated hunting frames stay refused")
+	check(not m.settings().armed and state_key() == before,"repeated hunting frames stay idle")
 	world.player.set_auto_enabled(false)
 	# Manual transactions and registration remain available.
 	var gold_before: int = world.gold
@@ -383,5 +320,102 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"done","position":back,"recorded":recorded,"auto":world.player.auto_enabled,"run":schedule.run_id}))
 	world.player.set_auto_enabled(false)
 	for filler: String in fillers: world.inventory.erase(filler);world.item_weight_index.erase(filler)
+	await phase2_loops(definitions,scroll_key)
 	check(m.disable_schedule().get("ok",false) and not m.schedule_enabled(),"schedule disabled after the loop")
 	world.level = level_before
+
+## Waits (world clock running, AUTO off) until the existing return owner's
+## transient arrival state clears, then switches AUTO back on.
+func settle_arrival(label: String) -> void:
+	var block: String = world.auto_schedule_return_block()
+	if block.is_empty(): return
+	world.player.set_auto_enabled(false)
+	world.set_process(true)
+	var waited_ms: int = Time.get_ticks_msec()
+	while not world.auto_schedule_return_block().is_empty() and Time.get_ticks_msec()-waited_ms < 15000: await process_frame
+	freeze()
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":label+"_arrival_settled","block":block,"after":world.auto_schedule_return_block(),"waited_ms":Time.get_ticks_msec()-waited_ms}))
+	check(world.auto_schedule_return_block().is_empty(),label+": arrival movement state clears")
+
+## Phase (a)-2 on the original map: the report rows and option labels the
+## pack holds (evidence), then one ReturnBySaveLife loop and one auto-buy
+## (ReturnByLackItems → BuyMerchant) loop. The HP value, the HP percent, the
+## adena and the bought item's starting count are test fixtures; every rule
+## value and text is read from the pack.
+func phase2_loops(definitions: Dictionary, scroll_key: String) -> void:
+	var auto = world.inventory_automation
+	var m = auto.maintenance
+	var SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
+	var SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+	for name: String in SCHEDULE.PHASE2_REPORTS:
+		var report: Dictionary = definitions.reports.get(name,{})
+		print("SCHEDULE_LOOP_REPORT ",JSON.stringify({"name":name,"id":report.get("id",-1),"text":report.get("text",""),"source":report.get("source","")}))
+	for feature: String in SCHEDULE.FEATURES: print("SCHEDULE_LOOP_FEATURE ",JSON.stringify({"feature":feature,"available":SCHEDULE.feature(definitions,feature)}))
+	print("SCHEDULE_LOOP_CONSTANTS ",JSON.stringify({"auto_buy_max":definitions.get("auto_buy_max",0),"auto_return_item":definitions.get("auto_return_item",{}),"return_item_cost_limit":definitions.get("return_item_cost_limit",{}),"free_restore_remaining":m.schedule_free_restore_remaining()}))
+	# Evidence for pinning the original option labels (미해석 keys).
+	var labels: Array = []
+	for row: Dictionary in SOURCE.rows("UIStaticTextData_Korean"):
+		if str(row.get("TextDesc","")).to_upper().begins_with("SCHEDULE_TAP_OPTION"): labels.append(row)
+	print("SCHEDULE_OPTION_UI_TEXT ",JSON.stringify({"rows":labels.size(),"sample":labels.slice(0,60)}))
+	check(SCHEDULE.feature(definitions,"save_life") and SCHEDULE.feature(definitions,"buy"),"ReturnBySaveLife / CancelBySaveLife and BuyMerchant / ReturnByLackItems rows and AutoBuyMaxCount read from the pack")
+	# --- ReturnBySaveLife -------------------------------------------------------
+	check(m.schedule_set_options({"save_life_percent":50}).get("ok",false),"자동 귀환 HP percent saved")
+	var recorded: Dictionary = world.auto_schedule_position()
+	world.player.set_auto_enabled(true);await frames()
+	await settle_arrival("save_life")
+	world.player.set_auto_enabled(true);await frames()
+	var scrolls: int = int(world.inventory.get(scroll_key,0))
+	var maximum: int = int(world._effective_max_hp())
+	world.hp = maxi(1,int(maximum*0.4))
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"save_life_hp","hp":world.hp,"max_hp":maximum,"percent":50,"scroll":scrolls}))
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt();await frames()
+	var schedule: Dictionary = m.schedule_settings()
+	check(schedule.phase == "returned" and schedule.report == SCHEDULE.RETURN_SAVE_LIFE,"ReturnBySaveLife started the schedule return")
+	check(int(world.inventory.get(scroll_key,0)) == scrolls-1 and world.auto_schedule_position() != recorded,"low HP: return scroll -1 and town arrival")
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	check(m.schedule_settings().phase == "stocked" and m.schedule_machine.last_step == "heal_wait","re-entry waits while HP stays at or below the percent")
+	world.hp = maximum
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	freeze()
+	schedule = m.schedule_settings()
+	check(schedule.phase == "idle" and world.player.auto_enabled and int(world.auto_schedule_position().get("land_id",-1)) == int(recorded.get("land_id",-2)),"healed: re-entry to the recorded Land and AUTO")
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"save_life_done","position":world.auto_schedule_position(),"recorded":recorded,"run":schedule.run_id}))
+	world.player.set_auto_enabled(false)
+	check(m.schedule_set_options({"save_life_percent":0}).get("ok",false),"자동 귀환 off again")
+	# --- 자동 구매 - 잡화상 ------------------------------------------------------
+	var candidates: Array = m.schedule_buy_candidates()
+	print("SCHEDULE_LOOP_BUY_CANDIDATES ",JSON.stringify({"count":candidates.size(),"sample":candidates.slice(0,20)}))
+	check(not candidates.is_empty(),"general-store goods the existing quote accepts are listed")
+	var chosen: Dictionary = {}
+	for entry: Dictionary in candidates:
+		if int(entry.item_class_id) != int(definitions.scroll_id): chosen = entry;break
+	if chosen.is_empty(): return
+	var registered: Dictionary = m.schedule_register_buy(int(chosen.item_class_id),2)
+	check(registered.get("ok",false),"auto-buy registration of "+str(chosen.key))
+	check(m.schedule_set_options({"buy":true}).get("ok",false),"자동 구매 on")
+	var held: int = int(world.inventory.get(str(chosen.key),0))
+	world.inventory.erase(str(chosen.key))
+	world.gold += 1000000
+	var gold_before: int = world.gold
+	scrolls = int(world.inventory.get(scroll_key,0))
+	world.player.set_auto_enabled(true);await frames()
+	await settle_arrival("buy")
+	world.player.set_auto_enabled(true);await frames()
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt();await frames()
+	schedule = m.schedule_settings()
+	check(schedule.phase == "returned" and schedule.report == SCHEDULE.RETURN_LACK_ITEMS and int(world.inventory.get(scroll_key,0)) == scrolls-1,"ReturnByLackItems: registered item at 0 returns with the scroll")
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	freeze()
+	schedule = m.schedule_settings()
+	var owned: int = int(world.inventory.get(str(chosen.key),0))
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"buy_done","item":chosen,"owned":owned,"gold_spent":gold_before-world.gold,"phase":schedule.phase,"report":schedule.report,"status":m.schedule_machine.status}))
+	check(owned == 2 and world.gold < gold_before,"BuyMerchant: the registered count bought through the existing merchant purchase")
+	check(schedule.phase == "idle" and world.player.auto_enabled,"buy then re-entry and AUTO")
+	world.player.set_auto_enabled(false)
+	check(m.schedule_set_options({"buy":false}).get("ok",false) and m.schedule_unregister_buy(int(chosen.item_class_id)).get("ok",false),"auto-buy off and unregistered")
+	world.inventory[str(chosen.key)] = held
+	if held == 0: world.inventory.erase(str(chosen.key))

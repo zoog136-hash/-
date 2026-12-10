@@ -1,22 +1,25 @@
 extends RefCounted
 ## Automatic inventory maintenance.
-## - Original 523 스케줄(AutoSchedule) return route (schedule_return.gd, phase
-##   (a)-1): ReturnByFullInventory → return scroll → 자동 보관 → 자동 판매 →
-##   re-entry. This object is its host: every world effect is below.
-## - Fallback, only while that route's original tables are unavailable: the
-##   former one-shot maintenance at an existing, verified local portal (#1627
-##   no-route block included).
-const DAY = preload("res://scripts/quests/quest_service.gd")
+## - Original 523 스케줄(AutoSchedule) return route (schedule_return.gd): the
+##   only automatic route. This object is its host: every world effect is below.
+## - Manual: the player's explicit one-shot maintenance at an existing, verified
+##   local portal (arm → walk → before_portal) and the registered deposit/sale.
+## - Removed 2026-12-10 (coordinator-approved, phase (a)-2): the TWILIGHT
+##   automatic portal policy ("AUTO 중 게임 날짜당 1회 정비",
+##   `twilight_existing_auto_day_once_v1`) and its no-route fallback block.
+##   Saves that still carry its `automatic` field load; the field is ignored
+##   and dropped (LEGACY_AUTOMATIC_FIELD).
 const SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
+const SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
 ## Bag names the existing inventory readout never shows as a slot
 ## (lineage_inventory_ui.WALLET_ONLY) plus the 아데나 wallet.
 const WALLET_ONLY: Array[String] = ["아데나","다이아","마일리지","수호석"]
-## Shown when the current map has no portal that passes _portal_contract with a
-## safe walk path from the player (the original 523 maps have no local portal:
-## aden_world portal_count 0). Automatic maintenance is then refused, never armed.
-## Interim block (coordinator option b) pending original auto-return evidence.
-const NO_ROUTE_MESSAGE: String = "이동 경로 없음"
+## The removed automatic portal policy's save field (see the header).
+const LEGACY_AUTOMATIC_FIELD: String = "automatic"
+## The existing merchant quote's own "not enough currency" refusal
+## (source523_shop_runtime.quote_merchant): CancelByLackCost.
+const SHOP_LACK_COST: String = "NPC 구매 재화 부족"
 var internal_mode_change: bool = false
 var reconnect_wait: bool = false
 var next_automatic_check_ms: int = 0
@@ -51,22 +54,19 @@ static func valid(raw: Variant) -> bool:
 	for key: String in ["revision","run_id","completed_run_id","armed_unix","completed_unix","timeout_seconds"]:
 		var value: Variant = raw.get(key)
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or value < 0 or value > 9007199254740991.0: return false
-	if not valid_automatic(raw.get("automatic",{})): return false
+	# The removed automatic portal policy's field (any shape) no longer decides
+	# whether a save loads; it is dropped on restore (strip_legacy).
 	# Added 2026-12-10; saves without it load as a disabled schedule.
 	if not SCHEDULE.valid(raw.get("schedule",{})): return false
 	if raw.run_id < raw.completed_run_id or raw.timeout_seconds < 1 or raw.timeout_seconds > 600: return false
 	if raw.armed and (raw.run_id <= raw.completed_run_id or raw.map_id.is_empty() or raw.portal_id.is_empty() or not (raw.deposit or raw.sell)): return false
 	return true
 
-static func valid_automatic(raw: Variant) -> bool:
-	if not raw is Dictionary: return false
-	if raw.is_empty(): return true
-	if raw.get("mode") != "twilight_existing_auto_day_once_v1": return false
-	if not raw.get("enabled") is bool or not raw.get("resume_auto") is bool or not raw.get("scope") is String or raw.scope.length() != 64 or not raw.scope.is_valid_hex_number(): return false
-	for key: String in ["configured_day","last_started_day","last_completed_day","run_day"]:
-		var value: Variant = raw.get(key)
-		if not (value is int or value is float) or not is_finite(float(value)) or value != floorf(float(value)) or value < (-1 if key != "configured_day" else 0) or value > 9007199254740991.0: return false
-	return raw.last_completed_day <= raw.last_started_day
+## Drops the removed automatic portal policy's field from a maintenance save.
+static func strip_legacy(maintenance: Variant) -> bool:
+	if not maintenance is Dictionary or not maintenance.has(LEGACY_AUTOMATIC_FIELD): return false
+	maintenance.erase(LEGACY_AUTOMATIC_FIELD)
+	return true
 
 func _scope(state: Dictionary) -> String:
 	return JSON.stringify(owner._canonical([state.get("deposit",[]),state.get("sell",[]),state.get("source_only",false),state.get("native_prices",{}),owner.source_rules.fingerprint()])).sha256_text()
@@ -74,10 +74,15 @@ func _scope(state: Dictionary) -> String:
 func mode_changed(enabled: bool) -> void:
 	if internal_mode_change: return
 	next_automatic_check_ms = 0
-	if not enabled: schedule_machine.user_stopped(schedule_settings())
+	# A death turns AUTO off too; that is the schedule's ReturnByDead /
+	# CancelByDead (schedule_after_death), not the player's CancelByUserInput.
+	if not enabled:
+		if int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
+		# 스케줄 시작 전 부족한 소모품 구매 먼저 시작 (schedule start = AUTO on).
+		if schedule_enabled() and not reconnect_wait: schedule_machine.start_buy(schedule_settings())
 	if settings().armed:
 		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
 	elif enabled:
@@ -89,50 +94,21 @@ func _set_auto(enabled: bool) -> void:
 	world.player.set_auto_enabled(enabled)
 	internal_mode_change = false
 
+## The removed automatic portal policy never runs: always false (kept so
+## callers and saved-policy checks read "off").
 func automatic_enabled() -> bool:
-	return bool(settings().get("automatic",{}).get("enabled",false))
+	return false
 
+## Hunting-frame consumer: only the original schedule route is automatic.
 func try_automatic() -> bool:
 	var schedule: Dictionary = schedule_settings()
-	if schedule.enabled:
-		# The original schedule route replaces the portal policy while enabled.
-		if schedule.phase != "idle": return not schedule_machine.paused
-		if schedule_machine.paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
-		if Time.get_ticks_msec() < next_automatic_check_ms: return false
-		next_automatic_check_ms = Time.get_ticks_msec()+500
-		if world.player.has_manual_movement() or world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return false
-		return schedule_machine.try_return(schedule)
-	var local: Dictionary = settings()
-	if local.armed: return not paused
-	var automatic: Dictionary = local.get("automatic",{})
-	if not automatic.get("enabled",false) or paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
+	if not schedule.enabled: return false
+	if schedule.phase != "idle": return not schedule_machine.paused
+	if schedule_machine.paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
 	if Time.get_ticks_msec() < next_automatic_check_ms: return false
 	next_automatic_check_ms = Time.get_ticks_msec()+500
-	var now: int = _now()
-	var today: int = DAY.korean_daily_key(now)
-	if today <= int(automatic.last_started_day): return false
-	if now < int(local.completed_unix) or now < int(local.armed_unix) or today < int(automatic.configured_day): _pause("시계 역행으로 자동 정비를 중지했습니다"); return false
-	# No usable local route: refuse before any save/arm/walk; the saved policy is kept.
-	if not route_available(): _pause(NO_ROUTE_MESSAGE); return false
-	if str(world.active_map_id) != str(local.map_id) or automatic.scope != _scope(owner.state) or local.rules_sha != owner.source_rules.fingerprint(): _pause("자동 정비의 맵·대상·규칙이 변경됐습니다. 다시 확인해주세요"); return false
-	var contract: Dictionary = _portal_contract(_find_portal(str(local.portal_id)))
-	if not contract.get("ok",false) or int(contract.get("revision",-1)) != int(local.revision): _pause("자동 정비 이동진·지도 계약이 변경됐습니다. 다시 확인해주세요"); return false
 	if world.player.has_manual_movement() or world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return false
-	if world.get("hud") != null and world.hud.has_method("blocks_keyboard_input") and world.hud.blocks_keyboard_input(): return false
-	var plan: Dictionary = preview(bool(local.deposit),bool(local.sell))
-	if not plan.get("ok",false): _pause(str(plan.get("reason","자동 정비 확인 필요"))); return false
-	if plan.cart.is_empty(): return false
-	var result: Dictionary = arm(str(local.portal_id),bool(local.deposit),bool(local.sell),int(local.timeout_seconds),true,{"run":true})
-	if not result.get("ok",false): _pause(str(result.get("reason","자동 정비 시작 실패"))); return false
-	return true
-
-func disable_automatic() -> Dictionary:
-	var next: Dictionary = owner.state.duplicate(true)
-	var local: Dictionary = settings()
-	if local.has("automatic"): local.automatic["enabled"] = false
-	local["armed"] = false
-	next["maintenance"] = local
-	return owner.save_settings(next)
+	return schedule_machine.try_return(schedule)
 
 func fresh() -> Dictionary:
 	return {"armed":false,"deposit":true,"sell":true,"map_id":"","portal_id":"","revision":0,"rules_sha":"","run_id":0,"completed_run_id":0,"armed_unix":0,"completed_unix":0,"timeout_seconds":120}
@@ -145,7 +121,8 @@ func _now() -> int:
 
 func on_restore() -> void:
 	reset_session()
-	reconnect_wait = automatic_enabled() or schedule_enabled()
+	if owner.state.has("maintenance") and strip_legacy(owner.state.maintenance): print("MAINTENANCE_LEGACY_AUTOMATIC_DROPPED")
+	reconnect_wait = schedule_enabled()
 	if schedule_enabled() and schedule_settings().phase != "idle":
 		schedule_machine.paused = true
 		schedule_machine.status = "저장된 스케줄 귀환은 AUTO를 다시 켜면 이어집니다"
@@ -263,18 +240,8 @@ func _walk_problem(portal_id: String, contract: Dictionary) -> String:
 		if not safe_walk(path,portal_id): return "다른 이동진을 지나는 경로입니다. 먼저 가까운 안전 지점으로 이동해주세요"
 	return ""
 
-## True when at least one portal of the current map passes the existing portal
-## contract and walk checks. Read only; no new routing is invented.
-func route_available() -> bool:
-	if world == null or world.get("field_map") == null or world.get("player") == null: return false
-	for portal: Dictionary in portals():
-		var contract: Dictionary = _portal_contract(portal)
-		if contract.get("ok",false) and _walk_problem(str(portal.get("id","")),contract) == "": return true
-	return false
-
-func arm(portal_id: String, do_store: bool, do_sell: bool, timeout_seconds: int, walk: bool = true, automatic_options: Dictionary = {}) -> Dictionary:
-	# Automatic setup/run needs a usable local route; refuse before any state change.
-	if (automatic_options.get("setup",false) or automatic_options.get("run",false)) and not route_available(): return _fail(NO_ROUTE_MESSAGE)
+## The player's explicit one-shot portal maintenance (manual; never automatic).
+func arm(portal_id: String, do_store: bool, do_sell: bool, timeout_seconds: int, walk: bool = true) -> Dictionary:
 	if owner.busy or timeout_seconds < 1 or timeout_seconds > 600: return _fail("정비 설정이 유효하지 않습니다")
 	var old: Dictionary = settings()
 	var now: int = _now()
@@ -292,31 +259,13 @@ func arm(portal_id: String, do_store: bool, do_sell: bool, timeout_seconds: int,
 	var order: Dictionary = old.duplicate(true)
 	order.merge({"armed":true,"deposit":do_store,"sell":do_sell,"map_id":str(world.active_map_id),"portal_id":portal_id,"revision":int(contract.revision),"rules_sha":owner.source_rules.fingerprint(),"run_id":int(old.run_id)+1,"completed_run_id":int(old.completed_run_id),"armed_unix":now,"completed_unix":int(old.completed_unix),"timeout_seconds":timeout_seconds},true)
 	next["maintenance"] = order
-	var previous: Dictionary = old.get("automatic",{})
-	var today: int = DAY.korean_daily_key(now)
-	var automatic: Dictionary = previous.duplicate(true)
-	automatic.merge({"mode":"twilight_existing_auto_day_once_v1","enabled":false,"resume_auto":false,"scope":_scope(owner.state),"configured_day":today,"last_started_day":int(previous.get("last_started_day",-1)),"last_completed_day":int(previous.get("last_completed_day",-1)),"run_day":-1},true)
-	var setup: bool = automatic_options.get("setup",false)
-	if setup:
-		automatic["enabled"] = true
-		automatic["resume_auto"] = bool(automatic_options.get("resume_auto",false))
-		next.maintenance["armed"] = false
-	elif automatic_options.get("run",false):
-		if not previous.get("enabled",false) or today <= int(previous.last_started_day) or previous.scope != _scope(owner.state): return _fail("오늘 실행했거나 자동 정비 조건이 변경됐습니다")
-		automatic = previous.duplicate(true)
-		automatic["last_started_day"] = today
-		automatic["run_day"] = today
-	next.maintenance["automatic"] = automatic
+	strip_legacy(next.maintenance)
 	var saved: Dictionary = owner.save_settings(next,true)
 	if not saved.get("ok",false): return saved
 	reset_session()
 	reconnect_wait = false
-	if setup:
-		status = "AUTO 중 게임 날짜당 1회 자동 정비 대기 · 이동 비용0"
-		return {"ok":true}
 	deadline_ms = Time.get_ticks_msec()+timeout_seconds*1000
 	status = "이동진 진입 전 한 번 정비 대기"
-	if automatic_options.get("run",false): _set_auto(false)
 	if walk and world.player.global_position.distance_to(position) >= float(contract.radius):
 		walking_target = position
 		_set_auto(false)
@@ -354,13 +303,7 @@ func before_portal(portal_id: String) -> Dictionary:
 	local["armed"] = false
 	local["completed_run_id"] = int(local.run_id)
 	local["completed_unix"] = _now()
-	var automatic: Dictionary = local.get("automatic",{})
-	var resume: bool = automatic.get("enabled",false) and int(automatic.get("run_day",-1)) >= 0 and automatic.get("resume_auto",false)
-	if not automatic.is_empty() and int(automatic.run_day) >= 0:
-		automatic["last_completed_day"] = int(automatic.run_day)
-		automatic["scope"] = _scope(plan.override[owner.KEY])
-		automatic["run_day"] = -1
-		local["automatic"] = automatic
+	strip_legacy(local)
 	plan.override[owner.KEY]["maintenance"] = local
 	var result: Dictionary = owner.commit_plan(plan)
 	if not result.get("ok",false):
@@ -368,10 +311,12 @@ func before_portal(portal_id: String) -> Dictionary:
 		return result
 	reset_session()
 	status = "정비 완료 · 이동진 이용"
-	return {"ok":true,"performed":true,"resume_auto":resume}
+	return {"ok":true,"performed":true,"resume_auto":false}
 
-func after_portal(result: Dictionary) -> void:
-	if result.get("performed",false) and result.get("resume_auto",false) and world.hp > 0 and not world.player.is_stunned() and not world.player.is_feared() and not world.player.is_held(): _set_auto(true)
+## The manual run never resumes AUTO by itself (the automatic policy that did
+## is removed).
+func after_portal(_result: Dictionary) -> void:
+	pass
 
 static func _fail(reason: String) -> Dictionary:
 	return {"ok":false,"reason":reason}
@@ -399,9 +344,9 @@ func enable_schedule(do_store: bool, do_sell: bool) -> Dictionary:
 	var schedule: Dictionary = schedule_settings()
 	schedule.merge({"enabled":true,"deposit":do_store,"sell":do_sell,"phase":"idle","record":{},"report":""},true)
 	local["schedule"] = schedule
-	# One automatic owner at a time: the portal policy stops.
+	# One maintenance owner at a time: a pending manual portal run stops.
 	local["armed"] = false
-	if local.has("automatic"): local.automatic["enabled"] = false
+	strip_legacy(local)
 	next["maintenance"] = local
 	var saved: Dictionary = owner.save_settings(next,true)
 	if saved.get("ok",false):
@@ -424,7 +369,8 @@ func _schedule_tick() -> void:
 	var schedule: Dictionary = schedule_settings()
 	if not schedule.enabled or schedule.phase == "idle" or schedule_machine.paused or owner.busy: return
 	if Time.get_ticks_msec() < next_schedule_step_ms: return
-	if world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return
+	# The "dead" phase is the resurrection itself (ReturnByDead).
+	if schedule.phase != "dead" and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
 	next_schedule_step_ms = Time.get_ticks_msec()+300
 	schedule_machine.advance(schedule)
 
@@ -530,3 +476,146 @@ func schedule_message(text: String) -> void:
 
 func schedule_step(name: String, detail: Dictionary) -> void:
 	if schedule_step_listener.is_valid(): schedule_step_listener.call(name,detail)
+
+# --- Phase (a)-2 options and hosts --------------------------------------------
+
+## Saves the phase (a)-2 options (keys of SCHEDULE.OPTION_DEFAULTS except the
+## buy list, which has its own registration below). Refused while a run is
+## in progress so a saved run never changes under it.
+func schedule_set_options(options: Dictionary) -> Dictionary:
+	var schedule: Dictionary = schedule_settings()
+	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 옵션을 바꿀 수 없습니다")
+	for key: String in options:
+		if key == "buy_list" or not SCHEDULE.OPTION_DEFAULTS.has(key): return _fail("알 수 없는 스케줄 옵션")
+		schedule[key] = options[key]
+	if not SCHEDULE.valid(schedule): return _fail("스케줄 옵션 값이 유효하지 않습니다")
+	return {"ok":schedule_save(schedule),"reason":"설정 저장 실패 · 이전 설정 보존"}
+
+## The general-store goods (자동 구매 - 잡화상) an item can be bought from:
+## the existing NPC merchant offers (MerchantGoods, sale action) of a merchant
+## the shop runtime classifies as a 잡화상인, lowest offer ID that the existing
+## quote accepts now. TWILIGHT 근사: no NPC walk (the town steps already run
+## without NPC positions), and the first quoting offer is used.
+func schedule_buy_offer(item_class_id: int) -> Dictionary:
+	var shop = world.get("source_shop")
+	if shop == null or shop.get("catalog") == null or not shop.catalog.available(): return _fail("원본 상점 자료 없음")
+	var ids: Array = []
+	for row: Dictionary in shop.catalog.rows("MerchantGoods"):
+		if int(row.get("ItemClassID",0)) != item_class_id or int(row.get("DialogActionTypeID",0)) != 1: continue
+		if not shop.general_store_merchant(int(row.get("MerchantsID",0))): continue
+		ids.append(int(row.ID))
+	ids.sort()
+	var last: String = "잡화상인이 파는 원본 상품이 아닙니다"
+	for id: int in ids:
+		var quoted: Dictionary = shop.quote_merchant(id,1)
+		if quoted.get("ok",false): return {"ok":true,"offer_id":id,"key":str(quoted.name)}
+		last = str(quoted.get("reason",last))
+	return _fail(last)
+
+## Every item a 잡화상인 sells that the existing quote accepts now:
+## [{item_class_id, offer_id, key}] (for the registration list).
+func schedule_buy_candidates() -> Array:
+	var shop = world.get("source_shop")
+	var result: Array = []
+	if shop == null or shop.get("catalog") == null or not shop.catalog.available(): return result
+	var seen: Dictionary = {}
+	for row: Dictionary in shop.catalog.rows("MerchantGoods"):
+		var item: int = int(row.get("ItemClassID",0))
+		if seen.has(item) or int(row.get("DialogActionTypeID",0)) != 1 or not shop.general_store_merchant(int(row.get("MerchantsID",0))): continue
+		seen[item] = true
+		var offer: Dictionary = schedule_buy_offer(item)
+		if offer.ok: result.append({"item_class_id":item,"offer_id":int(offer.offer_id),"key":str(offer.key)})
+	return result
+
+## Registers (or updates) the auto-buy count of an item; at most the original
+## AutoBuyMaxCount registrations.
+func schedule_register_buy(item_class_id: int, count: int) -> Dictionary:
+	var definitions: Dictionary = schedule_definitions()
+	if not SCHEDULE.feature(definitions,"buy"): return _fail("원본 자동 구매 자료 없음")
+	var schedule: Dictionary = schedule_settings()
+	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 등록을 바꿀 수 없습니다")
+	if count < 1: return _fail("구매 개수는 1 이상이어야 합니다")
+	var offer: Dictionary = schedule_buy_offer(item_class_id)
+	if not offer.ok: return offer
+	var list: Array = schedule.buy_list.duplicate(true)
+	var entry: Dictionary = {"item_class_id":item_class_id,"offer_id":int(offer.offer_id),"key":str(offer.key),"count":count}
+	var replaced: bool = false
+	for index: int in range(list.size()):
+		if int(list[index].item_class_id) == item_class_id: list[index] = entry; replaced = true
+	if not replaced:
+		if list.size() >= int(definitions.auto_buy_max): return _fail("자동 구매 등록은 %d개까지입니다" % int(definitions.auto_buy_max))
+		list.append(entry)
+	schedule["buy_list"] = list
+	if not SCHEDULE.valid(schedule): return _fail("자동 구매 등록 값이 유효하지 않습니다")
+	return {"ok":schedule_save(schedule),"reason":"설정 저장 실패 · 이전 설정 보존","entry":entry}
+
+func schedule_unregister_buy(item_class_id: int) -> Dictionary:
+	var schedule: Dictionary = schedule_settings()
+	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 등록을 바꿀 수 없습니다")
+	schedule["buy_list"] = schedule.buy_list.filter(func(entry: Dictionary) -> bool: return int(entry.item_class_id) != item_class_id)
+	return {"ok":schedule_save(schedule),"reason":"설정 저장 실패 · 이전 설정 보존"}
+
+func schedule_owned(key: String) -> int:
+	return int(world.inventory.get(key,0))
+
+## The existing NPC merchant purchase (bag delivery, one save) of `quantity`
+## of a registered entry. The offer must still sell the registered stack.
+func schedule_buy(entry: Dictionary, quantity: int) -> Dictionary:
+	var shop = world.get("source_shop")
+	if shop == null: return _fail("원본 상점 자료 없음")
+	var offer: Dictionary = schedule_buy_offer(int(entry.item_class_id))
+	if not offer.ok: return {"ok":false,"reason":str(offer.reason),"lack_cost":str(offer.reason) == SHOP_LACK_COST}
+	if str(offer.key) != str(entry.key): return _fail("등록한 상품이 바뀌었습니다. 다시 등록해 주세요")
+	var amount: int = mini(quantity,1000)
+	var quoted: Dictionary = shop.quote_merchant(int(offer.offer_id),amount)
+	if not quoted.get("ok",false):
+		var reason: String = str(quoted.get("reason",""))
+		return {"ok":false,"reason":reason,"lack_cost":reason == SHOP_LACK_COST}
+	internal_mode_change = true
+	var bought: Dictionary = shop.buy_merchant(int(offer.offer_id),amount,SHOP.Delivery.BAG)
+	internal_mode_change = false
+	if not bought.get("ok",false): return {"ok":false,"reason":str(bought.get("reason","구매 실패"))}
+	if world.get("hud") != null: world.hud.append_log(str(bought.get("reason","")))
+	return {"ok":true,"quantity":amount}
+
+func schedule_hp_at_or_below(percent: int) -> bool:
+	var maximum: int = int(world._effective_max_hp())
+	return maximum > 0 and int(world.hp) > 0 and int(world.hp)*100 <= maximum*percent
+
+func schedule_free_restore_remaining() -> int:
+	return int(world.death_recovery.free_remaining())
+
+func schedule_death_saved() -> bool:
+	return world.death_recovery.pending.is_empty() and not str(world.death_recovery.state.dead_id).is_empty()
+
+## The existing death recovery's resurrection (restart village on a 523 field).
+func schedule_resurrect() -> Dictionary:
+	# Already revived through the death screen (e.g. after a reload): go on.
+	if str(world.death_recovery.state.dead_id).is_empty() and world.death_recovery.pending.is_empty() and int(world.hp) > 0: return {"ok":true,"already":true}
+	internal_mode_change = true
+	var result: Dictionary = world.death_recovery.resurrect()
+	internal_mode_change = false
+	return result
+
+## Town step 1 자동 복구 through the existing death recovery: EXP with the free
+## restore count (AutoRestoreExp), items with adena ("아이템 복구에는 아데나를
+## 사용", AutoRestoreItem). 미해석: a paid EXP restore after the free count and
+## AutoEquipItem (TWILIGHT death losses never take a worn item).
+func schedule_restore() -> Dictionary:
+	var death = world.death_recovery
+	var result: Dictionary = {"exp":[],"item":[],"exp_skipped":[],"item_skipped":[]}
+	for kind: String in ["exp","item"]:
+		for id: String in death.active_losses(kind):
+			var mode: String = "free" if kind == "exp" else "adena"
+			var quoted: Dictionary = death.quote(id,kind,mode)
+			if not quoted.get("ok",false):
+				result[kind+"_skipped"].append({"id":id,"reason":str(quoted.get("message",""))})
+				continue
+			var done: Dictionary = death.recover({"id":id,"kind":kind,"mode":mode,"revision":quoted.revision,"cost":quoted.cost,"certificate":quoted.certificate})
+			if done.get("ok",false): result[kind].append({"id":id,"mode":mode,"cost":int(quoted.cost)})
+			else: result[kind+"_skipped"].append({"id":id,"reason":str(done.get("message",""))})
+	return result
+
+## Called by the world right after the existing death runtime handled a death.
+func schedule_after_death(was_auto: bool, record: Dictionary) -> void:
+	schedule_machine.on_death(schedule_settings(),was_auto,record)
