@@ -132,14 +132,18 @@ func configure(owner: Node) -> void:
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
 	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}
 	var prepared: Dictionary = {}
+	var taken: Dictionary = {}
 	source_direct_from = "off" if direct_key.is_empty() else ("baked" if not baked.is_empty() else "built")
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
 		var record_id: String = str(record.get("id", ""))
 		if not baked.is_empty() and baked.has(record_id):
-			# The same Dictionary stays registered in by_id/by_name.
+			# The same Dictionary stays registered in by_id/by_name. `baked` is
+			# this call's own bake decode, read nowhere else: its values are
+			# taken without another deep copy.
 			record.clear()
-			record.merge((baked[record_id] as Dictionary).duplicate(true))
+			record.merge(baked[record_id] as Dictionary if not taken.has(record_id) else (baked[record_id] as Dictionary).duplicate(true))
+			taken[record_id] = true # a repeated id gets its own copy
 		else:
 			source523.prepare_source_direct(record)
 			if baked.is_empty(): prepared[record_id] = record.duplicate(true)

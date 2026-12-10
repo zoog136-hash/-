@@ -12,7 +12,7 @@ func settle() -> void:
 	for frame: int in range(8):await process_frame
 func capture(name_value: String) -> void:
 	await settle();await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+name_value+".png")==OK,"capture "+name_value)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+name_value+".png")==OK,"capture "+name_value)
 func touch(point: Vector2,index: int,pressed: bool) -> void:
 	var event:=InputEventScreenTouch.new();event.index=index;event.position=point;event.pressed=pressed;root.push_input(event,true)
 func run() -> void:

@@ -1167,6 +1167,16 @@ const PRODUCERS := {
 			"res://scripts/ui/original_ui/source_loading_scope_producer.gd",
 		],
 	},
+	"original_ui_lobby_scope": {
+		# Account lobby scope records (source_lobby_scope.gd: the original 523
+		# character select/create screens). Its source key is the full
+		# original UI bake key; source_pack.gd itself is not an input.
+		"roots": ["res://scripts/ui/original_ui/source_lobby_scope_producer.gd"],
+		"ignore": [],
+		"files": [
+			"res://scripts/ui/original_ui/source_lobby_scope_producer.gd",
+		],
+	},
 	"skill_source_direct523": {
 		# Skill catalog records after player_skills523.prepare_source_direct()
 		# (skill_catalog.gd SOURCE_DIRECT_BAKE).

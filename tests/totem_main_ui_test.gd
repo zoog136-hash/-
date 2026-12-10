@@ -137,7 +137,7 @@ func run() -> void:
 			await process_frame
 			await RenderingServer.frame_post_draw
 			var output := "user://totem-%dx%d.png" % [size.x,size.y]
-			check(root.get_texture().get_image().save_png(output) == OK,"actual OpenGL capture")
+			check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, output) == OK,"actual OpenGL capture")
 			print("TOTEM_CAPTURE ",ProjectSettings.globalize_path(output))
 	world.queue_free()
 	await process_frame

@@ -106,7 +106,7 @@ func _snapshot(state: String) -> Dictionary:
 	var captured: Dictionary = _sample_clock()
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
-		"clock_sync":{"start":_start_clock,"capture":captured},
+		"pid":OS.get_process_id(), "clock_sync":{"start":_start_clock,"capture":captured},
 		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
 		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true)}
 
@@ -152,7 +152,10 @@ static func _checkpoint_job(directory: String, snapshot: Dictionary, recover: bo
 	write_private(directory, clean_snapshot(snapshot))
 	if recover:
 		# Recovery never publishes this run's live checkpoint.
-		recover_reports(directory, str(snapshot.session), _publish_checkpoint)
+		var history: Dictionary = snapshot.previous_exit.duplicate()
+		history["observer_session"] = snapshot.session
+		history["observed_unix_utc"] = snapshot.started_unix_utc
+		recover_reports(directory, str(snapshot.session), _publish_checkpoint, history)
 
 static func valid_session(value: String) -> bool:
 	if value.length() != 43: return false
@@ -180,7 +183,8 @@ static func write_private(directory: String, report: Dictionary) -> bool:
 	file.close()
 	return ok and DirAccess.rename_absolute(path + ".part", path) == OK
 
-static func recover_reports(directory: String, active: String, publisher: Callable) -> void:
+static func recover_reports(directory: String, active: String, publisher: Callable, history: Dictionary = {}) -> void:
+	var observed := _recovery_history(history) if str(history.get("observer_session", "")) == active else {}
 	var names: PackedStringArray = DirAccess.get_files_at(directory)
 	names.sort()
 	names.reverse()
@@ -205,10 +209,15 @@ static func recover_reports(directory: String, active: String, publisher: Callab
 			DirAccess.remove_absolute(path)
 			continue
 		var report: Dictionary = clean_snapshot(saved)
-		if report.capture == "checkpoint": report.capture = "recovered_checkpoint"
 		if retained >= MAX_PRIVATE_REPORTS - 1:
 			DirAccess.remove_absolute(path)
-		elif not bool(publisher.call(directory, report)):
+			continue
+		if report.capture == "checkpoint": report.capture = "recovered_checkpoint"
+		if report.capture == "recovered_checkpoint" and not observed.is_empty() and not report.has("recovery_exit_history"):
+			report["recovery_exit_history"] = observed
+			# Keep the first observer's bounded history across a failed public export.
+			write_private(directory, report)
+		if not bool(publisher.call(directory, report)):
 			retained += 1
 
 static func _publish_checkpoint(directory: String, report: Dictionary) -> bool:
@@ -228,6 +237,10 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 		"captured_unix_utc":_number(snapshot.get("captured_unix_utc")),
 		"capture":capture if capture in ["regular_exit", "recovered_checkpoint"] else "checkpoint",
 		"hitch_log":{}, "last_sample":{}}
+	if _number(snapshot.get("pid")) > 0: result["pid"] = int(snapshot.pid)
+	if result.capture == "recovered_checkpoint":
+		var history := _recovery_history(snapshot.get("recovery_exit_history"))
+		if not history.is_empty(): result["recovery_exit_history"] = history
 	var clock: Variant = snapshot.get("clock_sync")
 	if clock is Dictionary:
 		var first: Dictionary = _clean_clock(clock.get("start"))
@@ -393,6 +406,13 @@ static func _build(value: Variant) -> Dictionary:
 	if not value is Dictionary: return {}
 	return {"version_name":_label(value.get("version_name")), "commit":_label(value.get("commit"))}
 
+## Live samples use booleans. A saved report contains 0 or 1, which the JSON
+## reader returns as floats when a later launch recovers the report.
+static func _critical_flag(value: Variant) -> int:
+	if value is bool: return int(value)
+	if value is int or value is float: return int(value == 1)
+	return 0
+
 ## Critical-effect counters and the screen samples (critical_screen_probe):
 ## verdict, changed/area pixels and each sprite's draw path, numbers and
 ## ASCII labels only.
@@ -407,14 +427,14 @@ static func _critical(value: Variant) -> Dictionary:
 			var clean: Dictionary = _numbers(row, ["sprite", "changed", "control_changed", "area", "first_drawn_frame"])
 			for key: String in ["verdict", "consumer", "renderer"]: clean[key] = _label(row.get(key))
 			clean["adapter"] = PREVIOUS_EXIT.ascii(row.get("adapter"), 80)
-			for key: String in ["cooked", "render_scale"]: clean[key] = 1 if row.get(key) == true else 0
+			for key: String in ["cooked", "render_scale"]: clean[key] = _critical_flag(row.get(key))
 			var sprites: Array = []
 			if row.get("sprites") is Array:
 				for sprite: Variant in (row.sprites as Array).slice(0, CRITICAL_SPRITES):
 					if not sprite is Dictionary: continue
 					var one: Dictionary = _numbers(sprite, ["z", "layer", "vis", "light_mask", "clip"])
 					for key: String in ["material", "texture"]: one[key] = _label(sprite.get(key))
-					for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]: one[key] = 1 if sprite.get(key) == true else 0
+					for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]: one[key] = _critical_flag(sprite.get(key))
 					one["a"] = _number(sprite.get("a"))
 					sprites.append(one)
 			clean["sprites"] = sprites
@@ -422,21 +442,41 @@ static func _critical(value: Variant) -> Dictionary:
 	if not rows.is_empty(): out["rows"] = rows
 	return out
 
-## The previous run's end (previous_exit.gd): Android exit reasons and the
-## tail of its own boot/heartbeat record, numbers and ASCII only.
-static func _previous(value: Variant) -> Dictionary:
-	if not value is Dictionary: return {}
+## Project OS rows identically for observations made at startup and at recovery.
+static func _android_history(value: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	var exits: Array = []
 	if value.get("android_exits") is Array:
 		for row: Variant in (value.android_exits as Array).slice(0, PREVIOUS_EXIT.MAX_REASONS):
 			if not row is Dictionary: continue
-			var clean: Dictionary = _numbers(row, ["reason", "timestamp_ms", "pss_kb", "rss_kb", "importance", "status"])
+			var clean: Dictionary = _numbers(row, ["reason", "timestamp_ms", "pss_kb", "rss_kb", "importance", "status", "pid"])
 			for key: String in ["reason_name", "importance_name"]: clean[key] = _label(row.get(key))
+			var process: Variant = row.get("process_name")
+			if process is String and not _label(process.replace(":", ".")).is_empty():
+				clean["process_name"] = process
 			clean["description"] = PREVIOUS_EXIT.ascii(row.get("description"), 160)
 			exits.append(clean)
 	out["android_exits"] = exits
 	out["android_exits_status"] = _label(value.get("android_exits_status"))
+	if value.get("android_exits_counts") is Dictionary:
+		var counts := _numbers(value.android_exits_counts, ["returned", "array_size", "converted"])
+		counts["reported"] = exits.size()
+		out["android_exits_counts"] = counts
+	return out
+
+## Rows queried by a later process can describe several different sessions.
+static func _recovery_history(value: Variant) -> Dictionary:
+	if not value is Dictionary or not value.get("android_exits_counts") is Dictionary: return {}
+	if not valid_session(str(value.get("observer_session", ""))) or _number(value.get("observed_unix_utc")) <= 0: return {}
+	var out := _android_history(value)
+	out["observer_session"] = value.observer_session
+	out["observed_unix_utc"] = _number(value.observed_unix_utc)
+	out["attribution"] = "unverified"
+	return out
+
+static func _previous(value: Variant) -> Dictionary:
+	if not value is Dictionary: return {}
+	var out := _android_history(value)
 	var tail: Array = []
 	if value.get("previous_log_tail") is Array:
 		for line: Variant in (value.previous_log_tail as Array).slice(-PREVIOUS_EXIT.TAIL_LINES):

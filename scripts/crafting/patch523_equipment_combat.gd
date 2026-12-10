@@ -225,17 +225,22 @@ static func status_caster_level(world: Node,base_level: int,target: Node=null) -
 const FEAR_IGNORE_ENABLED_VALUES := ["existing_flat_damage_projection","reduction_step"]
 
 static func fear_reduction_ignore(world: Node,target: Node,by_spell: bool) -> int:
+	if not fear_condition_met(world,target,by_spell):return 0
+	return source_integer(world,"source_fear_flat_reduction_ignore")
+
+## The policy's Fear8 condition for this hit (consumer enabled, hit in scope,
+## condition subject feared); the source amount is read separately.
+static func fear_condition_met(world: Node,target: Node,by_spell: bool) -> bool:
 	var settings: Dictionary=ENHANCE.policy()
-	if not str(settings.get("source_fear_flat_ignore_consumer","disabled")) in FEAR_IGNORE_ENABLED_VALUES:return 0
+	if not str(settings.get("source_fear_flat_ignore_consumer","disabled")) in FEAR_IGNORE_ENABLED_VALUES:return false
 	var scope: String=str(settings.get("source_fear_flat_ignore_scope","disabled"))
-	if scope!="all_successful_hits" and not (scope=="normal_only" and not by_spell) and not (scope=="spell_hits_only" and by_spell):return 0
+	if scope!="all_successful_hits" and not (scope=="normal_only" and not by_spell) and not (scope=="spell_hits_only" and by_spell):return false
 	var subject: Node
 	match settings.get("source_fear_condition_subject","disabled"):
 		"target_status":subject=target
 		"self_status":subject=world.player
-		_:return 0
-	if not is_instance_valid(subject) or not subject.has_method("is_feared") or not subject.call("is_feared"):return 0
-	return source_integer(world,"source_fear_flat_reduction_ignore")
+		_:return false
+	return is_instance_valid(subject) and subject.has_method("is_feared") and bool(subject.call("is_feared"))
 
 static func weapon_scale(world: Node,amount: int,attack_kind: String,target: Node) -> int:
 	weapon_fired.clear()
@@ -301,7 +306,7 @@ static func summary(record: Dictionary,level: int) -> String:
 		if extras.has(key):result.append("%s 대미지 감소 무시 %d · 대상의 대미지 감소에서 차감(0 미만 없음)" % [{"source_melee_flat_reduction_ignore":"근거리","source_ranged_flat_reduction_ignore":"원거리","source_magic_flat_reduction_ignore":"마법"}[key],int(extras[key])])
 	if extras.has("source_pvp_flat_reduction_ignore"):result.append("PVP 리덕션 무시: PvP 전용(AI 유저 대상) · %s" % pvp_consumer_label("source_pvp_flat_ignore_consumer"))
 	if extras.has("source_pvp_status_success_level"):result.append("PVP 스킬 성공 가상 레벨: PvP 전용(AI 유저 대상) · 실제 레벨/XP 불변 · %s" % pvp_consumer_label("source_pvp_status_level_consumer"))
-	if extras.has("source_fear_flat_reduction_ignore"):result.append("공포8 조건 리덕션 무시: %s · 주체 %s · 범위 %s/TWILIGHT 설정" % [str(settings.get("source_fear_flat_ignore_consumer","disabled")),str(settings.get("source_fear_condition_subject","disabled")),str(settings.get("source_fear_flat_ignore_scope","disabled"))])
+	if extras.has("source_fear_flat_reduction_ignore"):result.append("공포8 조건 대미지 감소 무시 %d · 대상의 대미지 감소에서 차감(0 미만 없음) · 처리 %s · 주체 %s · 범위 %s/TWILIGHT 설정" % [int(extras.source_fear_flat_reduction_ignore),str(settings.get("source_fear_flat_ignore_consumer","disabled")),str(settings.get("source_fear_condition_subject","disabled")),str(settings.get("source_fear_flat_ignore_scope","disabled"))])
 	for effect: Dictionary in level_effects(record,level):
 		if not valid(effect):continue
 		var scope: String=str({0:"",1:"근거리 ",2:"원거리 ",3:"마법 "}.get(int(effect.option.AttackTypeID),""))
