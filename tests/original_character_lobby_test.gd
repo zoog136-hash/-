@@ -122,12 +122,15 @@ func original(pack: RefCounted) -> void:
 	var field: Variant = lobby.name_input
 	check(field is LineEdit and field.get_script() == FIELD and field.get_parent() == skin._overlay and field.is_visible_in_tree(), "the name is typed in the lobby's NativeTouchLineEdit on the original screen (phone keyboard path)")
 	check(not skin._create.ready_to_create, "확 인 waits for a class, a gender and a name")
+	var presentation: Variant = lobby.source_presentation
+	check(presentation is Control and presentation.get_parent() != null and presentation.get_parent().name == "Nd_Char_Appear", "the class presentation sits in the original Nd_Char_Appear slot (under the original texts and buttons)")
 	skin._create._class_requested(true, 4)
 	await process_frame
 	check(lobby.selected_class == 4 and skin._create.selected_class == 4, "a class box chooses the class (다크엘프)")
 	skin._create._gender_requested(true, 2)
 	await process_frame
 	check(lobby.selected_gender == 2 and skin._create.selected_gender == 2, "a gender box chooses the gender")
+	check(is_instance_valid(presentation) and presentation.get_parent().name == "Nd_Char_Appear" and str(presentation.presentation_status().get("status")) != "cleared", "the presentation keeps its selection across the rebuilt original screen (not cleared): " + str(presentation.presentation_status().get("status")))
 	field.text = "어둠요정"
 	field.text_changed.emit(field.text)
 	await process_frame
@@ -144,6 +147,7 @@ func original(pack: RefCounted) -> void:
 	skin._create._back_requested()
 	await process_frame
 	check(skin.mode == "roster" and not is_instance_valid(lobby.name_input), "이전 returns to the original roster")
+	check(skin.find_children("SourceLobbyPresentation", "", true, false).is_empty(), "no lent presentation is left on the original screen")
 	check(lobby.content.find_children("*", "LineEdit", true, false).is_empty(), "the lent name field does not come back into the lobby's own panel")
 	lobby.queue_free()
 	await process_frame
