@@ -323,6 +323,13 @@ func rules() -> void:
 	check(R.line("스킬북 3000 아데나", false) == "스킬북 3000 아데나" and R.line("TWILIGHT 추가 비용 500 아데나", false) == "추가 비용 500 아데나", "plain costs stay")
 	check(R.line("TWILIGHT 추정 · 마법사", true) == "TWILIGHT 추정 · 마법사", "debug builds keep the verification text")
 	check(not R.needs_filter("0.9.1\nUI 팩 ui46") and not R.needs_filter("TWILIGHT\nUI 팩 ui46") and R.needs_filter("TWILIGHT 매물 3건") and R.needs_filter("동일 등급 추정가"), "original text nodes filter only provenance text (the version lines stay)")
+	# 설정 → 버전 정보 (2026-12-10): no bare game name, SHA or OK status line in release.
+	var OPTION := preload("res://scripts/ui/original_ui/source_main_option_window.gd")
+	var info: Dictionary = {"installed":true,"name":"ui51","sha8":"9056ebe9","outdated":false}
+	var shown: String = OPTION.version_text("", info, {"ok":true}, false)
+	check(shown == "UI 팩 ui51", "release 버전 정보 shows the pack name only: " + shown)
+	check(OPTION.version_text("1.2.3", info, {"ok":false}, false) == "버전 1.2.3\nUI 팩 ui51\n아이템 아이콘 리소스 없음(팩 재설치 필요)", "release 버전 정보 keeps the version and a missing-icons notice")
+	check(OPTION.version_text("", info, {"ok":true}, true).begins_with("TWILIGHT\nUI 팩 ui51 (9056ebe9)"), "developer 버전 정보 keeps the full lines")
 	FLAGS.release_screens_preview = true
 	check(T.shown_text("TWILIGHT 매물 3건 · 동일 등급 추정가") == "매물 3건" and T.shown_text("기란 마을") == "기란 마을", "an original text node draws the player's part only")
 	FLAGS.release_screens_preview = false
