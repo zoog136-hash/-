@@ -80,6 +80,16 @@ func remember(label: String, revision: int) -> Dictionary:
 	values.append({"name":label,"map_id":world.active_map_id,"layout_key":layout_key(),"position":[world.player.global_position.x,world.player.global_position.y]})
 	return _commit_marks(values,revision,"현재 위치를 기억했습니다")
 
+## 이름 변경 (the original 나의 기억장소 rename button): the same name rule
+## as remember(), the same validated save as every mark change.
+func rename(index: int, label: String, revision: int) -> Dictionary:
+	var values: Array=marks()
+	if index<0 or index>=values.size(): return runtime.fail("기억 장소를 다시 선택하세요")
+	label=label.strip_edges().left(int(POLICY.name_limit))
+	if label.is_empty(): return runtime.fail("기억 장소 이름을 입력하세요")
+	values[index].name=label
+	return _commit_marks(values,revision,"기억 장소 이름을 바꿨습니다")
+
 func forget(index: int, revision: int) -> Dictionary:
 	var values: Array=marks()
 	if index<0 or index>=values.size(): return runtime.fail("기억 장소를 다시 선택하세요")

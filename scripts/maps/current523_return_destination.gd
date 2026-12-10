@@ -4,6 +4,11 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const START = preload("res://scripts/maps/current523_start_village.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
 
+## TWILIGHT 근사: 원본에 지역→마을 매핑 없음. The return scrolls' ItemBonus
+## rows give only TeleportTypeID 2 ("마을 귀환"); the destinations below are
+## original Locations "[리스타트 좌표]" rows checked against original
+## TerritoriesVillage rectangles, but which region returns to which village is
+## this local policy (audit (b), user rule: keep the current regional return).
 const FORGOTTEN_SCROLL := 126424
 const NEARBY_POLICY := "OWN_523_NEAREST_RESTART_CELL_V1"
 const REGIONAL_POLICY := "OWN_523_NAMED_RESTART_LOCATION_V1"

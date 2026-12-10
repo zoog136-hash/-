@@ -124,8 +124,16 @@ func setup(catalog) -> Dictionary:
 	# Explicit fixture native identities; the production runtime never installs these.
 	for id: int in [549,8941,65291,3581,777]:
 		var key: String = "4:%d" % id
-		if not runtime._bindings.has(key): continue
-		var record: Dictionary = runtime._bindings[key].record.duplicate(true)
+		var record: Dictionary = {}
+		if runtime._bindings.has(key) and runtime._bindings[key].has("record"):
+			record = runtime._bindings[key].record.duplicate(true)
+		else:
+			# Name-only shop bindings (549, 65291, 3581) were removed with their
+			# non-original records (#1559); build the synthetic fixture identity
+			# straight from the fixture's own ItemClass/DescData rows instead.
+			var original: Dictionary = catalog.record("ItemClass",id)
+			if original.is_empty(): continue
+			record = {"name":catalog.label(int(original.DescID)),"slot":"consumable","weight":3}
 		var display: String = str(record.name)
 		record.merge({"name":display + " · 원본#" + str(id),"source":"lineagem_patch523","source_snapshot":"patch523","sourceId":"m523:item:" + str(id),"source_m_native_item":true,"source_item_class_id":id,"source_display_name":display},true)
 		runtime._bindings[key] = {"name":record.name,"record":record}

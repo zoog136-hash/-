@@ -9,11 +9,14 @@ extends SceneTree
 ## selection sheet), the bag item details (one touch on each slot), and the
 ## other player windows (상점, 퀘스트, 각성, 합성, 제작, 컬렉션, 설정 정보 …).
 ## Debug builds (CI, editor, twilight_dev_ui) keep the full verification text.
+## 2026-12-10 ("개발화면 다 정리해", PR5): also banned are TWILIGHT's own-rule
+## notes (자체), data-version tags (원본523), paths, files, hashes and
+## verification words (검수, 디버그, 진단, 개발 검증, ZIP).
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLAGS := preload("res://scripts/boot/build_flags.gd")
-const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@"]
+const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@", "자체", "원본523", "원본 523", "523 원본", "res://", "user://", ".csb", "sha256", "SHA", "검수", "디버그", "진단", "개발 검증", "개발용", "개발 전용", "ZIP"]
 var checks: int = 0
 var failures: Array[String] = []
 var leaks: Dictionary = {}

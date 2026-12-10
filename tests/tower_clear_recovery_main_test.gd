@@ -4,12 +4,19 @@ extends "res://tests/source_inventory_controls_main_test.gd"
 ## local Tower runs on this field. The final kill uses a controlled actor.
 const CHALLENGE := "Nd_TowerInfo_All/Nd_Challenge/Btn_Challenge"
 const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 
 func result_marker() -> String:
 	return "TOWER_CLEAR_MAIN_RESULT"
 
+## The local Tower clear needs the original definitions, UI pack and current
+## field: without them (the core gate) nothing pack-only runs and the marker
+## says so (tests/pack_presence.gd), never a pass.
 func fallback() -> void:
-	ck(false,"the original definitions, UI pack and current field are required")
+	pass
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "local Trial Tower challenge, clear and recovery on actual Main"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
 
 func exact(archive: String) -> void:
 	await QA.wait_for_aden_source(self,w)
@@ -21,6 +28,7 @@ func exact(archive: String) -> void:
 	var stage: Dictionary=w.source_dungeons.stage("tower",4)
 	if not ck(stage.get("goals",[]).size()==1 and int(stage.goals[0].row.Amount)==42,"original normal floor 1 requires 42 kills"): return
 	if not ck(w.source_dungeons.tower_entry_cost(false).get("BaseTryCurrencyCost")==10,"original challenge fee is 10"): return
+	_objective_item_names()
 	w.level=70
 	w.ain_service.blessing=50
 	var hp_cap: int=w._effective_max_hp()
@@ -39,7 +47,9 @@ func exact(archive: String) -> void:
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open() and window.trial_list and h.original_main_ui_status["dungeon_window"].get("handled",false),"authored Trial selection opened"): return
 	var list: Node=window._list_content(window._scene,window.node_keys(),"Mission_Dungeon_Trial/ListView_Daily")
-	if not ck(is_instance_valid(list) and list.get_child_count()==2,"authored Trial Tower and Trial Dungeon rows"): return
+	# Only the 시련의 탑 row: no Trial Dungeon (시련 던전) host exists here
+	# (acquisition treats its place as closed; the window builds one row).
+	if not ck(is_instance_valid(list) and list.get_child_count()==1,"authored Trial Tower row"): return
 	var tower_row: Node=list.get_child(0)
 	var hit: Control
 	for node: Node in tower_row.source_nodes.values():
@@ -111,6 +121,24 @@ func exact(archive: String) -> void:
 	await frames()
 	ck(not w.source_save_blocked and w.source_dungeon_runs.state.active.is_empty(),"normal load accepts the settled save")
 	ck(not w.source_dungeon_action("claim").ok and w.gold==gold+70000 and w.hp==injured_hp and w.mp==injured_mp and hash_file()==settled,"claim and replay cannot recover again or pay twice")
+
+## The local ItemCollect objective drop is named by its goal item's original
+## table (TrialTowerGoal -> Goal.GoalClassID), exactly as that item's native
+## record names it. release_screens_developer_text_main showed the former
+## "TWILIGHT 도전 목표물" 16 times in the bag.
+func _objective_item_names() -> void:
+	var goal_items: Dictionary={}
+	for row: Dictionary in w.source_dungeons.data.get("tower",[]):
+		for entry: Dictionary in row.goals:
+			if entry.type=="ItemCollect": goal_items[int(entry.row.GoalClassID)]=true
+	ck(not goal_items.is_empty(),"the original Tower declares ItemCollect goals")
+	for id: int in goal_items:
+		var name: String=w.LOCAL_TOWER.goal_item_name(id)
+		var record: Dictionary=w._find_catalog_item_record(name) if not name.is_empty() else {}
+		print("TOWER_GOAL_ITEM ",JSON.stringify({"item_class_id":id,"name":name}))
+		ck(not name.is_empty() and name==IDENTITY.original_name(id) and not name.contains("TWILIGHT"),"goal item %d is named by its original table: %s" % [id,name])
+		ck(record.get("source")=="twilight_local_dungeon" and not record.has("source_item_class_id") and not name.contains(" · 원본#"),"the local objective definition of %d is a separate stack under that name: %s" % [id,str(record)])
+	ck(w._find_catalog_item_record("TWILIGHT 도전 목표물").is_empty(),"the developer-worded objective item is not registered")
 
 func button(window: RefCounted,suffix: String) -> Control:
 	var located: Dictionary=TREE.locate(window._scene,window.node_keys(),suffix)

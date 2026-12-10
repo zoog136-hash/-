@@ -356,7 +356,7 @@ func _refresh() -> void:
  var rows:PackedStringArray=[]
  for key:String in Cards.ORIGINAL_POINT_GRADES:
   var original:Dictionary=source_point_progress.call(category,key) if source_point_progress.is_valid() else {}
-  if key in Cards.PITY_GRADES or active.get(key,false)==true or original.get("known",false):
+  if key in Cards.ORIGINAL_POINT_GRADES or active.get(key,false)==true or original.get("known",false):
    rows.append("%s %d/%d"%[key,int(pity.get(key,0)),Cards.PITY_LIMIT])
  _pity.text="합성 시도 보상   "+"   ".join(rows)
  _fit()

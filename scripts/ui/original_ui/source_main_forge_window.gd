@@ -11,8 +11,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 연마 재료 (Forge_Inventory): the weapons the service lists (+7 이상 신화
 ##   무기), four per Inventory_Slot_Set line (A안), +N on each; a tap chooses.
 ## - Btn_Help opens the original HelpBox_Forge.
-## Left empty (no TWILIGHT feature): the 제작 tab (Forge_Panel_Item_Craft,
-## Btn_Craft) and 상세 (Btn_Detail), 연출 스킵, 창고 수수료 and the result
+## - 제작 tab (Btn_Craft): the original 대장간 제작 recipes (ItemCraftView
+##   MainCategoryID 68, 33 crafts) in the original 제작 window (audit
+##   2026-12-10 A2; TWILIGHT 근사: Forge_Panel_Item_Craft is not in the 523
+##   pack, so the window it opens is the 제작 window's list of those recipes).
+## Left empty: 상세 (Btn_Detail), 연출 스킵, 창고 수수료 and the result
 ## animation (Forge_Result; the HUD message and log carry the result).
 ## The 전체 / 장비 / 소모 / 기타 bag tabs filter the 연마 재료 list: every
 ## candidate is a weapon, so 장비 lists them and 소모 / 기타 are empty.
@@ -277,8 +280,17 @@ func _probability() -> Dictionary:
 	return {"ok":true}
 
 func _craft_missing() -> Dictionary:
-	_message("대장간 제작은 TWILIGHT에 기능이 없어 연마만 할 수 있습니다")
-	return {"ok":true}
+	var host: Object=hud()
+	var controller: Variant=host.get("original_main_ui_controller") if host!=null else null
+	if host==null or not host.has_method("open_crafting"):
+		_message("제작 창을 열 수 없습니다")
+		return {"ok":false}
+	close()
+	host.call("open_crafting")
+	var production: Variant=controller.production_window() if controller!=null and controller.has_method("production_window") else null
+	if production==null or not production.is_open():return {"ok":false,"forge":false}
+	var shown: Dictionary=production.show_forge()
+	return {"ok":bool(shown.get("ok",false)),"forge":true,"recipes":int(shown.get("recipes",0))}
 
 func _help() -> Dictionary:
 	return _open_help(HELP)

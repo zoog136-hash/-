@@ -78,13 +78,16 @@ func run() -> void:
 	check(hud.menu_category_index == 0 and hud.menu_tiles.all(func(tile: Control) -> bool: return tile.visible), "reopen starts on 전체")
 	if not native:
 		await touch(hud.menu_category_buttons[1]); await touch(hud.menu_category_buttons[0])
-	var tile: Button = hud.workspace.find_child("MenuTile_character", true, false) as Button
-	check(tile != null and tile.is_visible_in_tree(), "character tile shown on 전체")
+	# The original HUD opens 캐릭터 itself (portrait), so its tile left the
+	# original menu (user decision 2026-12-10); AI 유저 is TWILIGHT-only.
+	var probe: String = "ai_users" if native else "character"
+	var tile: Button = hud.workspace.find_child("MenuTile_" + probe, true, false) as Button
+	check(tile != null and tile.is_visible_in_tree(), "%s tile shown on 전체" % probe)
 	if tile != null:
-		# The original menu order (2026-11-21) puts 캐릭터 after the original tiles.
+		# The original menu order (2026-11-21) puts TWILIGHT tiles after the original ones.
 		hud.menu_scroll_view.ensure_control_visible(tile); await frames(3)
 		await touch(tile)
-		check(str(hud.active_section) == "character", "a tile tap opens its window")
+		check(str(hud.active_section) == probe, "a tile tap opens its window (%s)" % str(hud.active_section))
 	if str(hud.active_section) != "": hud.call("_close_workspace")
 	await frames(3)
 	await original_order_and_save(hud)
@@ -149,7 +152,11 @@ func original_order_and_save(hud: Node) -> void:
 		if ids.has(id): positions.append(ids.find(id))
 	var sorted_positions: Array[int] = positions.duplicate(); sorted_positions.sort()
 	check(positions == sorted_positions and positions.size() >= 18, "every original-tile section keeps the client's order")
-	check(not ids.has("monsterbook523") and not positions.is_empty() and ids.find("character") > positions[-1], "paused monster book stays hidden and TWILIGHT-only tiles still come after the original ones")
+	var later: String = "character" if ids.has("character") else "ai_users"
+	check(not ids.has("monsterbook523") and not positions.is_empty() and ids.find(later) > positions[-1], "paused monster book stays hidden and TWILIGHT-only tiles still come after the original ones")
+	if bool(hud.menu_original_shell.get("ok", false)):
+		var duplicates: Array = hud.HUD_DUPLICATE_TILES.filter(func(id: String) -> bool: return ids.has(id))
+		check(duplicates.is_empty() and ids.has("ai_users") and ids.has("class_select") and ids.has("save_export"), "the original menu drops tiles the HUD already opens and keeps TWILIGHT-only ones: " + str(duplicates))
 	# The real save handler is held off (CI shares user://); only the signal is counted.
 	var held: Array = hud.save_pressed.get_connections()
 	for connection: Dictionary in held: hud.save_pressed.disconnect(connection.callable)

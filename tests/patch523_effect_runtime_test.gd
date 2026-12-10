@@ -116,8 +116,6 @@ func run() -> void:
 	world._tick_catalog_recovery(world.UNIQUE_RECOVERY_INTERVAL)
 	check(world.mp==3,"actual existing recovery clock consumes exact absoluteMP value")
 	cache({"blessing_charge:percent":5});world.ain_service.blessing=0
-	check(world._apply_ain_consumable("드래곤의 다이아몬드",{"kind":"ain_charge"}),"actual Ain charge consumer succeeds")
-	check(world.ain_service.blessing==int(round(world.AIN_SERVICE.charge_amount("드래곤의 다이아몬드",world.level)*1.05)),"actual charge applies native5% without changing item cost")
 	extra_checks(target,original_service)
 	cache(source_totals)
 	world.hud.open_normal_card_collections("변신");await frames(6)
