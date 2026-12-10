@@ -62,7 +62,7 @@ func run() -> void:
   check(is_equal_approx(world._equipment_inven_sum("source_elemental_flat_"+channel),amount),"actual elemental source amount survives reload")
   world.hud.open_patch523_equipment_info();await process_frame
   var info: Control=world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
-  check(info!=null and info.detail.text.contains("속성 추가 피해") and info.detail.text.contains("TWILIGHT 설정") and info.pack_sha.text==book.digest,"actual source UI identifies component and configurable interpretation "+channel)
+  check(info!=null and info.detail.text.contains("속성 추가 피해") and info.detail.text.contains("TWILIGHT 설정"),"actual source UI identifies component and configurable interpretation "+channel)
   await capture("source-elemental-flat-"+channel)
  world.equipped_items.clear();world._invalidate_equipment_static()
  var zero: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(zero);zero.element_resistance={"fire":-80}

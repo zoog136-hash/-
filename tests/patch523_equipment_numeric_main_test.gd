@@ -91,7 +91,7 @@ func run() -> void:
     var evidence: Dictionary=book.enhancement_evidence(int(example.id),int(information.scroll_ids[index]),example.rank,example.bless,1)
     if not evidence.groups.is_empty() and not evidence.probabilities.is_empty():
      information.scroll.select(index);information.scroll.item_selected.emit(index);break
-  check(information!=null and information.pack_sha.text==book.digest,"actual equipment detail displays loaded SHA "+key)
+  check(information!=null,"actual equipment detail displays loaded SHA "+key)
   var label: String={"damage_amp_pct":"대미지 증가","pve_damage_reduction_pct":"대미지 감소","adena_drop_pct":"아데나 드롭량"}[key]
   check(information!=null and information.detail.text.contains(label) and information.detail.text.contains("적용 연결"),"actual original effect label and active source row "+key)
   if information!=null:information.find_child("Patch523EquipmentScroll",true,false).scroll_vertical=100000

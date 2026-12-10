@@ -304,7 +304,6 @@ var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
-const PATCH523_STORE = preload("res://scripts/crafting/patch523_pack_store.gd")
 var patch523_material_choices: Dictionary = {}
 const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_inputs.gd")
 # Session-only physical selections. SlotIndex -> source row choices above
@@ -6741,9 +6740,6 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 func _enhancement_level_allowed(kind: String, mode: String, current_level: int, record: Dictionary = {}) -> bool:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return float(source_rule.get("success",0))>0
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty(): return current_level in original.levels
 	if mode == "craftsman":
 		if kind == "weapon":
 			return current_level == 9
@@ -6815,10 +6811,6 @@ func _safe_enhancement_level(kind: String, record: Dictionary = {}) -> int:
 func _enhancement_chance(kind: String, current_level: int, mode: String = "normal", record: Dictionary = {}) -> Dictionary:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return source_rule
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty():
-			return original if current_level in original.levels else {"success":0.0,"no_change":0.0,"destroy":0.0,"decrease":0.0}
 	if mode == "craftsman":
 		if kind == "weapon" and current_level == 9:
 			return {"success": 0.6, "no_change": 99.4, "destroy": 0.0, "decrease": 0.0}
@@ -7711,19 +7703,10 @@ func _patch523_craft_index_item(result: Dictionary, source_id: String) -> void:
 	result[item_name] = bound
 
 func _load_patch523_equipment() -> void:
-	var path: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")
-	var expected: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-	# UNVERIFIED: even a SHA-only or explicitly empty environment selection is
-	# authoritative. Neither it nor a damaged install pointer is bypassed.
-	var explicit: bool = OS.has_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES") or OS.has_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-	var installed: bool = FileAccess.file_exists(PATCH523_STORE.INDEX)
-	if not explicit and installed:
-		var saved: Dictionary = PATCH523_STORE.active()
-		path = str(saved.get("path", ""))
-		expected = str(saved.get("sha256", ""))
-	if explicit or installed:
-		if not _install_patch523_equipment(path, expected): push_warning(patch523_equipment.problem)
-		return
+	# The rules are compiled from the installed original 523 definitions only
+	# (2026-12-10). The private rules-file install (environment path, info
+	# screen file picker, user:// active pointer) is retired: a leftover
+	# pointer or installed rules folder is neither read nor deleted.
 	# The default compiler requires the owned definition ZIP. A genuine
 	# missing install can report that before hashing or projecting the catalog.
 	if patch523_equipment.data.is_empty() and CURRENT523_DEFINITION_ROWS.not_installed():
@@ -7756,19 +7739,6 @@ func install_patch523_craft_catalog_zip(path: String) -> bool:
 	if is_instance_valid(hud):
 		hud.set_catalog_data(catalog_db,catalog_image_index)
 		hud.refresh_inventory(inventory)
-	return true
-
-func install_patch523_equipment_file(path: String, expected: String) -> bool:
-	var installed: Dictionary = PATCH523_STORE.install(path, expected)
-	if installed.is_empty():
-		patch523_equipment.problem = PATCH523_STORE.problem
-		return false
-	return _install_patch523_equipment(str(installed.path), str(installed.sha256))
-
-func _install_patch523_equipment(path: String, expected: String) -> bool:
-	if not patch523_equipment.load_file(path, expected):
-		return false
-	_apply_loaded_patch523_equipment()
 	return true
 
 func _apply_loaded_patch523_equipment() -> void:

@@ -38,30 +38,22 @@ static func valid_outcome(value: Variant) -> bool:
 	if not value.get("empty_result",false): return valid_material(value)
 	return value.get("empty_result")==true and value.get("source_id")=="0" and value.get("item")=="지급 없음" and value.get("label")=="실패" and value.get("quantity")==0 and value.get("level")==0 and value.get("bless_code")==1 and value.get("physical")==false and not value.has("inventory_key")
 
-func load_file(path: String, expected_sha256: String) -> bool:
-	problem = ""
-	if expected_sha256.length() != 64 or not FileAccess.file_exists(path):
-		problem = "원본523 제작 규칙 파일·해시가 필요합니다"
-		return false
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	var size: int = file.get_length() if file != null else -1
-	if size < 0 or size > MAX_BYTES:
-		problem = "원본523 제작 규칙 파일 크기를 확인하세요"
-		return false
-	var bytes: PackedByteArray = file.get_buffer(size)
-	file.close()
-	# Verify raw bytes before decoding, from the same read used for the model.
-	if bytes.size() != size or preload("res://scripts/lineagem_pack_install.gd").sha(bytes) != expected_sha256:
-		problem = "원본523 제작 규칙 SHA 불일치"
-		return false
-	var text: String = bytes.get_string_from_utf8()
-	bytes = PackedByteArray()
-	return _load_payload(text,expected_sha256)
-
 func load_original(binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> bool:
 	if not data.is_empty(): return true # Preserve an already accepted live model.
+	# Recipes and seal rows bind to the registered catalog records: a compile
+	# with no registered catalog yields an almost empty model, which is
+	# refused rather than reported as a success (Main uses load_original_bound).
+	if binding_catalog_bytes.is_empty():
+		problem = "실제 등록된 제작 카탈로그 정체가 필요합니다"
+		return false
 	var projection = _new_projection()
-	return _load_candidate(projection,projection.build(binding_catalog_bytes),"") == COMPILED
+	if _load_candidate(projection,projection.build(binding_catalog_bytes),"") != COMPILED: return false
+	if recipes.is_empty():
+		problem = "원본523 제작 규칙이 비어 있습니다"
+		data = {}
+		recipes = {}
+		return false
+	return true
 
 ## load_original() with the registered catalog given as items + contract; the
 ## same bytes are identified without building the whole binding text.
@@ -418,16 +410,6 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 	_release_cold()
 	BOOT_LOG.end("rules_cold_release",started)
 	return COMPILED
-
-func _load_payload(text: String, expected_sha256: String) -> bool:
-	if text.to_utf8_buffer().size() > MAX_BYTES:
-		problem = "원본523 제작 규칙 파일 크기를 확인하세요"
-		return false
-	var parser := JSON.new()
-	if parser.parse(text) != OK:
-		problem = "원본523 규칙 JSON 형식 오류"
-		return false
-	return _accept(parser.data,expected_sha256)
 
 func _accept(parsed: Variant, expected_sha256: String, catalog_records: BAKE.RecordFile = null,
 		runtime_records: BAKE.RecordFile = null) -> bool:
@@ -1037,20 +1019,6 @@ func record(source_id: String, stack_bless: int=1) -> Dictionary:
 	var use: Dictionary = item.get("use_conditions",{})
 	if not use.is_empty(): result["patch523_item_use"]=use.duplicate(true)
 	return result
-
-func craftsman_weapon_rule(pinned: Dictionary) -> Dictionary:
-	# Public table is grade scoped. Only exact current523/catalog identities
-	# enter this override; local and unidentified host items keep their rules.
-	if pinned.get("source","")!="inven" or pinned.get("slot","")!="weapon": return {}
-	var id: String = str(pinned.get("sourceId",""))
-	var entry: Dictionary = item_entry(id)
-	var canonical: Dictionary = catalog_record_of(id)
-	if canonical.get("source","")!="inven" or canonical.get("name")!=pinned.get("name") or canonical.get("grade")!=pinned.get("grade"): return {}
-	var grade: int = int(entry.get("item_class",{}).get("GradeID",-1))
-	var names: Dictionary = {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}
-	if not names.has(grade) or canonical.get("grade")!=names[grade]: return {}
-	return {"levels":[] if grade==52 else ([9,10,11] if grade==32 else ([9,10] if grade==5 else [9])),
-		"success":5.0,"no_change":95.0,"destroy":0.0,"decrease":0.0}
 
 static func identity(physical: Dictionary) -> String:
 	var pinned: Variant = physical.get("record", {})

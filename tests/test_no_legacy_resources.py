@@ -139,6 +139,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if v.get("schema")=="twilight-quest-equipment-view-v1": pass\n')), 1)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the --quest-equipment-view route was retired\n"), [])
 
+    def test_retired_private_rules_file_fails(self):
+        for name, line in [("scripts/world.gd", 'var p: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")\n'),
+                           ("scripts/world.gd", 'const S = preload("res://scripts/crafting/patch523_pack_store.gd")\n'),
+                           ("scripts/ui/x.gd", 'var b := UI.button("규칙 팩 설치·교체", f)\n'),
+                           ("tests/x_test.gd", 'OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")\n'),
+                           ("tools/x.py", "from build_patch523_rules import read_source\n"),
+                           ("scripts/x.gd", 'if FileAccess.file_exists("user://patch523-equipment-active.json"): pass\n'),
+                           ("scripts/world.gd", 'var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)\n')]:
+            self.assertEqual(len(CHECK.retired_rules_file_violations(name, line)), 1, line)
+        self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'world.install_patch523_equipment_file(p, s)\n')), 1)
+        self.assertEqual(CHECK.retired_rules_file_violations("scripts/x.gd", "# the private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES) was retired\n"), [])
+        self.assertEqual(CHECK.retired_rules_file_violations("tools/check_no_legacy_resources.py", "TWILIGHT_PATCH523_EQUIPMENT_RULES\n"), [])
+
     def test_runtime_never_reads_the_test_item_fixture(self):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const F = preload("res://tests/support/original_item_fixture.gd")\n')), 1)
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if record.get("source_test_fixture", false): pass\n')), 1)

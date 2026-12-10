@@ -79,13 +79,11 @@ func run() -> void:
 	# Pending population must not consume test RNG while awaiting UI frames.
 	world.field_population.set_process(false)
 	var recipe_id: String = "patch523:77552"
-	# Rules source: an explicit private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES,
-	# kept until its retirement is decided) or, with the original 523
-	# definitions installed, the rules Main compiles itself from the original
-	# pack at startup (world._load_patch523_equipment -> load_original_bound).
-	var private_rules: bool = not OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty()
-	var compiled_rules: bool = not private_rules and PRESENCE.definitions()
-	var actual_source: bool = private_rules or compiled_rules
+	# Rules source: with the original 523 definitions installed, the rules Main
+	# compiles itself from the original pack at startup
+	# (world._load_patch523_equipment -> load_original_bound). The private
+	# rules-file install is retired (2026-12-10).
+	var actual_source: bool = PRESENCE.definitions()
 	# The synthetic seal transaction that ran here was bound to the Inven
 	# catalog seal (catalog_v19 sourceId "30671"); the craft rules accept a
 	# result only through an original 523 record now
@@ -93,7 +91,7 @@ func run() -> void:
 	# (original 523 only, 2026-12-09), so the Main transaction runs on the
 	# original seal m523:item:30671 and the original ItemCraftID 77552.
 	if not actual_source:
-		print("VALIDATION_SCOPE no original 523 definitions and no private equipment rules: the Main seal craft/enhance transaction needs the original seal and craft 77552")
+		print("VALIDATION_SCOPE no original 523 definitions: the Main seal craft/enhance transaction needs the original seal and craft 77552")
 		var skipped: Dictionary = {"checks":checks,"failures":failures,"actual_source":actual_source,"captures":capture_dir,"skipped":true,
 			"skip_reason":"partial: pack-only part not run (Main seal craft, box and enhancement transactions on the original seal and craft 77552)"}
 		print("PATCH523_MAIN_RESULT ",JSON.stringify(skipped))
@@ -104,10 +102,7 @@ func run() -> void:
 	var record: Dictionary = world._catalog_item_from_source_id("m523:item:30671").duplicate(true)
 	check(not record.is_empty() and int(record.get("source_item_class_id", 0)) == 30671, "exact original seal catalog ID exists")
 	seal_name = str(record.get("name", ""))
-	if private_rules:
-		check(world.patch523_equipment.recipes.size()==347, "private current523 rules installed during Main startup")
-	else:
-		check(world.patch523_equipment.problem.is_empty() and not world.patch523_equipment.recipes.is_empty(), "Main compiled the equipment rules from the original 523 pack at startup: " + str(world.patch523_equipment.problem))
+	check(world.patch523_equipment.problem.is_empty() and not world.patch523_equipment.recipes.is_empty(), "Main compiled the equipment rules from the original 523 pack at startup: " + str(world.patch523_equipment.problem))
 	check(world.patch523_equipment.recipes.has(recipe_id) and int(world.patch523_equipment.recipes.get(recipe_id, {}).get("source_craft_id", 0)) == 77552, "the original craft 77552 is a compiled recipe")
 	world.inventory[seal_name] = 3
 	world.gold = 7654321
@@ -174,8 +169,7 @@ func run() -> void:
 		seal_rows = world.PATCH523_ENHANCE.prepare(world.patch523_equipment, original_seal, 2).get("enhancement_options", {})
 		var row3: Dictionary = seal_rows.get("3", {})
 		evidence["seal_rows"] = {"3":row3, "4":seal_rows.get("4", {})}
-		# Expected: the compiled original Blessed +3 row of #30671 (it replaces
-		# the private rules file's 4/1).
+		# Expected: the compiled original Blessed +3 row of #30671.
 		check(not row3.is_empty() and int(row3.get("melee_accuracy", 0)) > 0 and world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==int(row3.get("melee_accuracy", 0)) and world._enhancement_stat_for_slots(["seal1"], "melee_damage")==int(row3.get("melee_damage", 0)), "crafted Blessed +3 seal affects actual Main stat consumers")
 		check(world._save_game(true)==OK, "source enhancement increments persist after equip")
 		world._load_game(true)
@@ -209,70 +203,42 @@ func run() -> void:
 	if actual_source: await continuation(world)
 	world.queue_free()
 	await process_frame
-	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"rules":"private" if private_rules else "original_compiled","evidence":evidence,"captures":capture_dir}))
+	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"rules":"original_compiled","evidence":evidence,"captures":capture_dir}))
 	quit(0 if failures.is_empty() else 1)
 
 func continuation(world: TwilightWorld) -> void:
-	var source_path: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")
-	var expected: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
 	world.hud.open_patch523_equipment_info()
 	await process_frame
 	var info: Node = world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
-	check(info!=null and info.find_child("Patch523InstallPack",true,false)!=null,"pack installer is reachable from ordinary game UI")
-	# The private rules file install (GUI install, restore without the
-	# environment path) exists only with that file; with the rules Main
-	# compiles from the original pack there is no file to install.
-	if source_path.is_empty():
-		print("VALIDATION_SCOPE no private equipment rules file: GUI pack installation checks belong to the private-file path")
-	elif info!=null:
-		info.pack_sha.text = expected
-		info.find_child("Patch523InstallPack",true,false).pressed.emit()
-		check(info.pack_dialog.visible,"native rules file chooser opens")
-		info.pack_dialog.file_selected.emit(source_path)
-		await process_frame
-		check(world.patch523_equipment.recipes.size()==347,"GUI pack installation activates all admitted recipes")
-		var saved: Dictionary = world.PATCH523_STORE.active()
-		check(saved.get("sha256","")==expected and FileAccess.get_sha256(str(saved.get("path","")))==expected,"GUI installation persists verified private bytes")
-		OS.set_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES","")
-		world.patch523_equipment = world.PATCH523_EQUIPMENT.new()
-		world.crafting.load_recipes()
-		world._load_patch523_equipment()
-		check(world.patch523_equipment.recipes.size()==347,"normal startup restores installed pack without environment path")
-		OS.set_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES",source_path)
+	# The retired private rules-file installer is gone from the screen.
+	check(info!=null and info.find_child("Patch523InstallPack",true,false)==null and info.find_child("Patch523PackFileDialog",true,false)==null,"the information screen opens without the retired rules-pack installer")
 	# Current host probability is unchanged; only exact physical record lookup
 	# and durable commit semantics are extended to source-crafted equipment.
-	# With the rules Main compiled from the original pack the seal is raised by
-	# its original seal enhancement (shining scroll #320802,
-	# world.patch523_seal_quote / _patch523_attempt_seal); the private rules
-	# file used the accessory scroll path.
-	var compiled: bool = source_path.is_empty()
+	# The seal is raised by its original seal enhancement (shining scroll
+	# #320802, world.patch523_seal_quote / _patch523_attempt_seal).
 	# The quote reads the shining scroll stack under the rules book's record name.
-	var scroll: String = str(world.patch523_equipment.record("320802").get("name","빛나는 장비 강화 주문서")) if compiled else "장신구 마법 주문서 (각인)"
+	var scroll: String = str(world.patch523_equipment.record("320802").get("name","빛나는 장비 강화 주문서"))
 	var quote: Dictionary = {}
-	# The enhanced seal: the crafted 7004 with the private rules file; with the
-	# compiled original rules a Normal +0 seal (7005), because the original
+	# The enhanced seal is a Normal +0 seal (7005), because the original
 	# ordinary shining-scroll rows (enhancement group 81, TargetItemBlessCode 0)
 	# are confirmed for Normal seals only (patch523_seal_actions.quote) and the
 	# protected scroll (group 781) starts at +4: no confirmed original path
 	# raises the crafted Blessed +3 seal.
-	var target: String = "7005" if compiled else "7004"
-	if compiled:
-		var blessed_quote: Dictionary = world.patch523_seal_quote("7004", "320802")
-		evidence["seal_plus4_quote"] = blessed_quote.duplicate(true)
-		check(not bool(blessed_quote.get("ok", false)) and str(blessed_quote.get("reason", "")).contains("공식 표"), "the ordinary shining scroll refuses the crafted Blessed +3 seal (original rows: Normal seals only)")
-		var original_seal: Dictionary = world._catalog_item_from_source_id("m523:item:30671")
-		world.inventory[seal_name] = int(world.inventory.get(seal_name, 0)) + 1
-		world.item_instances[target] = {"name":seal_name,"level":0,"element":"","element_level":0,"record":original_seal.duplicate(true),"sourceId":str(original_seal.get("sourceId","")),"bless_state":"normal"}
-		world.next_item_instance_id = maxi(int(world.next_item_instance_id), 7006)
-		world.inventory[scroll] = int(world.inventory.get(scroll, 0)) + 2
-		quote = world.patch523_seal_quote(target, "320802")
-		evidence["seal_normal_quote"] = quote.duplicate(true)
-		check(bool(quote.get("ok", false)), "original seal enhancement quote for a Normal +0 seal: " + str(quote.get("reason", "")))
-	else:
-		world.inventory[scroll] = 2
+	var target: String = "7005"
+	var blessed_quote: Dictionary = world.patch523_seal_quote("7004", "320802")
+	evidence["seal_plus4_quote"] = blessed_quote.duplicate(true)
+	check(not bool(blessed_quote.get("ok", false)) and str(blessed_quote.get("reason", "")).contains("공식 표"), "the ordinary shining scroll refuses the crafted Blessed +3 seal (original rows: Normal seals only)")
+	var original_seal: Dictionary = world._catalog_item_from_source_id("m523:item:30671")
+	world.inventory[seal_name] = int(world.inventory.get(seal_name, 0)) + 1
+	world.item_instances[target] = {"name":seal_name,"level":0,"element":"","element_level":0,"record":original_seal.duplicate(true),"sourceId":str(original_seal.get("sourceId","")),"bless_state":"normal"}
+	world.next_item_instance_id = maxi(int(world.next_item_instance_id), 7006)
+	world.inventory[scroll] = int(world.inventory.get(scroll, 0)) + 2
+	quote = world.patch523_seal_quote(target, "320802")
+	evidence["seal_normal_quote"] = quote.duplicate(true)
+	check(bool(quote.get("ok", false)), "original seal enhancement quote for a Normal +0 seal: " + str(quote.get("reason", "")))
 	var scroll_before: int = int(world.inventory.get(scroll, 0))
 	var gold_before: int = world.gold
-	var chance: float = float(quote.get("success", 0.0)) if compiled else float(world._enhancement_chance("accessory",3,"normal").success)
+	var chance: float = float(quote.get("success", 0.0))
 	var probe := RandomNumberGenerator.new()
 	var seed_value: int = 1
 	while chance > 0.0:
@@ -288,30 +254,23 @@ func continuation(world: TwilightWorld) -> void:
 	var before_parts: Array = [JSON.stringify(world.inventory), JSON.stringify(world.item_instances), JSON.stringify(world.equipped_items)]
 	var before: String = JSON.stringify([world.inventory,world.item_instances,world.equipped_items])
 	world.source_save_blocked = true
-	if compiled: world._patch523_attempt_seal(target, "320802")
-	else: world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
+	world._patch523_attempt_seal(target, "320802")
 	var after_parts: Array = [JSON.stringify(world.inventory), JSON.stringify(world.item_instances), JSON.stringify(world.equipped_items)]
 	evidence["blocked_save_changed"] = {"inventory":before_parts[0] != after_parts[0], "item_instances":before_parts[1] != after_parts[1], "equipped_items":before_parts[2] != after_parts[2], "rng":world.rng.state != rng_state}
 	check(JSON.stringify([world.inventory,world.item_instances,world.equipped_items])==before and world.rng.state==rng_state,"failed enhancement save restores scroll, physical state, equipment and RNG")
 	check(FileAccess.get_sha256(world.save_path())==save_sha,"failed enhancement save preserves durable bytes")
 	world.source_save_blocked = false
-	if compiled:
-		world._patch523_attempt_seal(target, "320802")
-		check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
-	else:
-		world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
-		check(int(world.item_instances.get("7004",{}).get("level",-1))==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
-	if compiled:
-		# The protected branch's original target range is Blessed +4..+7
-		# (enhancement group 781): the crafted seal stands at Blessed +4 as
-		# fixture state, the way this test creates its +3/+7 seals.
-		var crafted: Dictionary = world.item_instances.get("7004", {})
-		if not crafted.is_empty(): crafted["level"] = 4
-		world._invalidate_equipment_static()
-	var row4: Dictionary = seal_rows.get("4", {}) if compiled else {"melee_accuracy":5, "xp_pct":6.0, "ain_saving_pct":3.0}
+	world._patch523_attempt_seal(target, "320802")
+	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	# The protected branch's original target range is Blessed +4..+7
+	# (enhancement group 781): the crafted seal stands at Blessed +4 as
+	# fixture state, the way this test creates its +3/+7 seals.
+	var crafted: Dictionary = world.item_instances.get("7004", {})
+	if not crafted.is_empty(): crafted["level"] = 4
+	world._invalidate_equipment_static()
+	var row4: Dictionary = seal_rows.get("4", {})
 	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==int(row4.get("melee_accuracy", -1)),"enhancing crafted seal selects exact next supported source row")
-	# XP / Einasad saving of the +4 row (private file: 6% / 3%; compiled: the
-	# original Blessed +4 row of #30671).
+	# XP / Einasad saving of the original Blessed +4 row of #30671.
 	if float(row4.get("xp_pct", 0)) > 0.0 or float(row4.get("ain_saving_pct", 0)) > 0.0:
 		check(world._experience_multiplier()>=1.0+float(row4.get("xp_pct", 0))/100.0-0.0001 and world._blessing_consumption_reduction_percent()>=float(row4.get("ain_saving_pct", 0))-0.0001,"source XP and Einasad saving reach existing host consumers")
 	else:
@@ -321,7 +280,7 @@ func continuation(world: TwilightWorld) -> void:
 		world.hud.enhancement_reveal.close_reveal()
 	await process_frame
 	world._load_game(true)
-	check(int(world.item_instances.get(target,{}).get("level",-1))==(1 if compiled else 4) and int(world.item_instances.get("7004",{}).get("level",-1))==4,"enhanced source level survives actual save/load")
+	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.item_instances.get("7004",{}).get("level",-1))==4,"enhanced source level survives actual save/load")
 	# Real rune conversion has two alternative original SlotIndex1 rows.
 	for pair: Array in [["884","8001"],["886","8002"]]:
 		var rec: Dictionary = world.patch523_equipment.record(pair[0])
@@ -331,7 +290,7 @@ func continuation(world: TwilightWorld) -> void:
 	var output_key: String = "룬 변환석"
 	var output_before: int = 0
 	var controller: Variant = world.hud.get("original_main_ui_controller")
-	if compiled and is_instance_valid(controller) and controller.has_method("production_window"):
+	if is_instance_valid(controller) and controller.has_method("production_window"):
 		var output: Dictionary = world.crafting.recipes.get("patch523:54083", {}).get("result", {})
 		output_key = str(output.get("item", output_key))
 		output_before = int(world.inventory.get(output_key, 0))
@@ -414,14 +373,14 @@ func continuation(world: TwilightWorld) -> void:
 	check(world._enhancement_level_allowed("weapon","craftsman",10,world.patch523_equipment.record("176582")) and not world._enhancement_level_allowed("weapon","craftsman",10,world.patch523_equipment.record("322")),"actual Main enforces official craftsman grade/level qualification")
 	check(world._enhancement_chance("weapon",9,"craftsman").success==0.6,"unidentified host probability remains unchanged")
 	var wallet_before: int=world.gold
-	if compiled and not world.crafting.recipes.has("patch523:1572"):
-		print("VALIDATION_SCOPE the rules compiled from the original pack have no totem currency recipe 1572 (totems removed): the 100 totems -> 20000 Adena checks belong to the private rules file")
+	if not world.crafting.recipes.has("patch523:1572"):
+		print("VALIDATION_SCOPE the rules compiled from the original pack have no totem currency recipe 1572 (totems removed): no 100 totems -> 20000 Adena craft to check")
 		await native_seal_actions(world)
 		return
 	var totem_recipe: Dictionary = world.crafting.recipes.get("patch523:1572", {})
-	var totem_key: String = str(totem_recipe.get("materials", [{}])[0].get("item", "오크족 토템 (각인)")) if compiled else "오크족 토템 (각인)"
-	var totem_amount: int = int(totem_recipe.get("materials", [{}])[0].get("quantity", 100)) if compiled else 100
-	var adena_amount: int = int(totem_recipe.get("result", {}).get("quantity", 20000)) if compiled else 20000
+	var totem_key: String = str(totem_recipe.get("materials", [{}])[0].get("item", "오크족 토템 (각인)"))
+	var totem_amount: int = int(totem_recipe.get("materials", [{}])[0].get("quantity", 100))
+	var adena_amount: int = int(totem_recipe.get("result", {}).get("quantity", 20000))
 	world.inventory[totem_key]=totem_amount
 	world.source_save_blocked=true
 	world._craft_requested("patch523:1572",1)
@@ -544,27 +503,11 @@ func finish_reveal(world: TwilightWorld) -> void:
 
 func native_seal_actions(world: TwilightWorld) -> void:
 	# Scroll stacks under the rules book's record names (the keys the quote
-	# checks): original-named with the compiled rules.
+	# checks).
 	var shine_key: String = str(world.patch523_equipment.record("320802").get("name", "빛나는 장비 강화 주문서"))
 	var protect_key: String = str(world.patch523_equipment.record("166044").get("name", "빛나는 장비 보호 주문서"))
 	var box_uid: String = "9001"
-	if OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty():
-		box_uid = await original_seal_box(world)
-	else:
-		# Actual inventory activation opens the permanent, guaranteed source box.
-		world.inventory["수호의 인장 상자"] = 2
-		world.next_item_instance_id=9001
-		var initial_scrolls: int = int(world.inventory.get(shine_key,0))
-		var initial_seals: int = int(world.inventory.get(seal_name,0))
-		world.source_save_blocked=true
-		world._patch523_open_box("30701")
-		check(int(world.inventory["수호의 인장 상자"])==2 and not world.item_instances.has("9001"),"failed source box save consumes nothing and grants nothing")
-		world.source_save_blocked=false
-		world.hud.inventory_item_activated.emit("수호의 인장 상자")
-		await process_frame
-		check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
-		check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get(shine_key,0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
-		check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
+	box_uid = await original_seal_box(world)
 	# The original selection requirement: with several scroll stacks in the
 	# bag the action needs the chosen stack (the real UI passes its uid).
 	var shine_uid: String = scroll_stack(world, 320802)
