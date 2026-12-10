@@ -5,10 +5,8 @@ const KEY: String = "inventory_automation"
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const STORAGE = preload("res://scripts/warehouse/local_warehouse.gd")
 const SOURCE_RULES = preload("res://scripts/warehouse/inventory_source523.gd")
-const REGISTERED = preload("res://scripts/warehouse/inventory_registered523.gd")
 const EQUIPMENT_CATEGORIES = preload("res://scripts/warehouse/equipment_category_selection.gd")
 const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
-var registered = REGISTERED.new()
 var equipment_categories = EQUIPMENT_CATEGORIES.new()
 var source_rules = SOURCE_RULES.new()
 var maintenance = MAINTENANCE.new()
@@ -27,8 +25,8 @@ func configure(host: Node) -> void:
 
 func refresh_catalog() -> Dictionary:
 	if world == null or not world.get("catalog_db") is Dictionary: return {}
-	var registration: Dictionary = registered.attach(world.catalog_db,source_rules)
-	if int(registration.get("added",0)) > 0 and world.has_method("_index_catalog_item_sources"): world._index_catalog_item_sources()
+	# Items are registered from the original 523 definition tables at boot;
+	# the former drop-ZIP payload reader was retired 2026-12-10.
 	return source_rules.registered_status(world.catalog_db.get("아이템",[]))
 
 static func valid(raw: Variant) -> bool:

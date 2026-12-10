@@ -7728,18 +7728,6 @@ func _load_patch523_equipment() -> void:
 		return
 	_apply_loaded_patch523_equipment()
 
-func install_patch523_craft_catalog_zip(path: String) -> bool:
-	var installed: Dictionary=PATCH523_CRAFT_CATALOG.install_zip(path)
-	if installed.is_empty(): return false
-	var result: Dictionary=PATCH523_CRAFT_CATALOG.register(catalog_db,installed.document)
-	if not result.get("ok",false):
-		PATCH523_CRAFT_CATALOG.problem=str(result.get("reason","공통 아이템 등록 실패")); return false
-	patch523_craft_catalog_status=result
-	_index_catalog_item_sources(); _index_item_weights()
-	if is_instance_valid(hud):
-		hud.set_catalog_data(catalog_db,catalog_image_index)
-		hud.refresh_inventory(inventory)
-	return true
 
 func _apply_loaded_patch523_equipment() -> void:
 	patch523_material_choices.clear()

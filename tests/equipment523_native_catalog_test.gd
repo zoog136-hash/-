@@ -171,11 +171,10 @@ func _test_unavailable_owner() -> void:
 	original_cache_negative_checked = true
 
 func _test_original_owner_api() -> void:
-	var requested: bool = false
-	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--patch523-drop-root="): requested = true
-	if not requested: return
+	# Optional positive run: the item definitions come from the original 523
+	# tables (owner.data()); the retired drop-ZIP root argument no longer gates it.
 	var path: String = OS.get_environment("EQUIPMENT523_RULES_FILE")
+	if path.is_empty(): return
 	_check(not path.is_empty() and FileAccess.file_exists(path),"original native API test requires the existing verified processing cache")
 	if path.is_empty() or not FileAccess.file_exists(path): return
 	_check(FileAccess.get_sha256(path) == "a843415feec2d6280e51ddbe862a6e814b6465c9150c317aeb5d88356bd8ce1a","original native API joins the exact immutable processing rules bytes")
