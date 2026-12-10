@@ -63,6 +63,9 @@ func listed(job: String) -> Array[Dictionary]:
 		var allowed: Array = r.get("classes",[r.get("class","공용")])
 		if not (allowed.has(job) or str(r.get("class","")) == "공용"): continue
 		if r.has("equipment_spell523"): continue
+		# A map skill (GivenSpellClassID) is owned through its Land, never
+		# learned, like an equipment spell through its item.
+		if r.has("map_spell523"): continue
 		# User rule 2026-12-08: a row with no original 523 spell (or one that
 		# needs such a row first) is blocked, never listed as playable.
 		if not original_chain(r):
