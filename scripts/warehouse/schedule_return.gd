@@ -76,7 +76,13 @@ const BUY_LIST_BOUND: int = 256
 ## deposit/sale committed (auto-buy and re-entry next).
 const PHASES: Array[String] = ["idle","dead","returned","stocked"]
 
-var host: Object
+## The host (inventory_maintenance) owns this machine, so the back
+## reference is weak: a strong one is a RefCounted cycle that leaks both
+## scripts at exit ("2 resources still in use").
+var _host_ref: WeakRef = null
+var host: Object:
+	get: return _host_ref.get_ref() if _host_ref != null else null
+	set(value): _host_ref = weakref(value) if value != null else null
 var paused: bool = false
 var status: String = ""
 var last_step: String = ""
