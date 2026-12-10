@@ -215,7 +215,7 @@ func _ready() -> void:
 	_refresh_ui_pack()
 	_start.call_deferred()
 
-## UI 팩 ui49 (d8a5d843); an old pack adds the reinstall notice. The game
+## UI 팩 ui50 (19b95140); an old pack adds the reinstall notice. The game
 ## is never held for it.
 func _refresh_ui_pack() -> void:
 	if not is_instance_valid(_ui_pack): return
