@@ -156,6 +156,7 @@ func refresh() -> void:
 	if not runtime.balance_error.is_empty():
 		line(runtime.balance_error)
 		return
+	if not str(runtime.get("ticket_problem")).is_empty(): line(str(runtime.ticket_problem))
 	var selector := OptionButton.new()
 	selector.name = "MasteryWeaponSelect"
 	var selected_index: int = 0
