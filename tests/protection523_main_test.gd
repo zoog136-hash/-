@@ -178,10 +178,10 @@ func run() -> void:
 		check(int(service.state.active.until)-service.now() <= int(d.duration) and int(service.state.active.until)-service.now() > int(d.duration)-3,"source duration %d" % item_id)
 		check(int(service.state.cooldowns[str(item_id)])-service.now() <= 3600,"source cooldown %d" % item_id)
 		check(not service.use(key).ok,"double use denied %d" % item_id)
-		var source_only_damage: int = world._pve_damage_after_item_buffs(1000)
-		check(service.set_policy(false,"keep_stronger").ok,"explicit source-only PvP projection setting %d" % item_id)
-		check(world._pve_damage_after_item_buffs(1000) > source_only_damage,"actual solo combat consumes configured source stats %d" % item_id)
-		check(service.set_policy(true,"keep_stronger").ok,"restore existing host projection %d" % item_id)
+		# 가호 PvP numbers are PvP-only (2026-12-10): monster damage is unchanged,
+		# an AI-user hit is reduced.
+		check(world._pve_damage_after_item_buffs(1000) > world._pve_damage_after_item_buffs(1000, 0.0, "", true),"가호 PvP reduction reduces AI-user damage, not monster damage %d" % item_id)
+		check(service.set_policy("keep_stronger").ok,"group policy saves %d" % item_id)
 		var item_before: Variant = norm(world.inventory)
 		world._warehouse_transfer(key,1,"deposit","")
 		world._sell_shop_item(key,1,"")
@@ -247,17 +247,17 @@ func run() -> void:
 		attacker.stun_duration = 0.0
 		for seed_value: int in range(10):
 			world.hp = 100000
-			service.state.policy.project_pvp_to_pve = false
 			world.rng.seed = seed_value
 			world._on_player_hit(attacker,1000,"magic")
 			source_only_loss = 100000-world.hp
 			world.hp = 100000
-			service.state.policy.project_pvp_to_pve = true
 			world.rng.seed = seed_value
 			world._on_player_hit(attacker,1000,"magic")
 			projected_loss = 100000-world.hp
 			if source_only_loss > 0: break
-		check(source_only_loss > projected_loss and projected_loss > 0,"actual monster hit event consumes independent possession and activated defense")
+		# 가호 PvP numbers are PvP-only (2026-12-10): the same monster hit loses
+		# the same HP with the same RNG.
+		check(source_only_loss == projected_loss and projected_loss > 0,"monster hit event is not reduced by 가호 PvP numbers")
 		attacker.stun_duration = old_stun
 		attacker.hp = old_attacker_hp
 		world.field_map = original_field

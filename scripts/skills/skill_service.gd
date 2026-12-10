@@ -1651,11 +1651,9 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	# This entry point receives TwilightMonster attacks, so keep native PvE
 	# reduction separate from general/PvP stats.
 	reduction += stat("pveDamageReduction")
-	# 2026-12-06 "스킬은 100%구현해" + user decision 2026-11-16 (PvP effects
-	# apply to monsters, as equipment_buff523 PVPDamageReduction does): the
-	# relic / skill card PvP damage reduction increment (브레이브 아머,
-	# 썬더 프로텍션) also reduces monster damage.
-	reduction += stat("pvpDamageReduction")
+	# The relic / skill card PvP damage reduction increment (브레이브 아머,
+	# 썬더 프로텍션) is PvP-only (original meaning, 2026-12-10): world._pvp_stat
+	# reads it against AI users, never against monsters.
 	if kind != "magic": reduction += stat("physicalReduction")
 	if kind == "ranged": reduction += stat("rangedReduction")
 	var result := maxi(0, int(amount * multiplier) - int(reduction))

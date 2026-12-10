@@ -15,7 +15,7 @@ func configure(value) -> void:
 	var margins:=MarginContainer.new();panel.add_child(margins)
 	for edge: String in ["left","top","right","bottom"]:margins.add_theme_constant_override("margin_"+edge,12)
 	var box:=VBoxContainer.new();margins.add_child(box)
-	var note:=UI.label("원본 수치·단위와 기존 PvP→PvE 규칙을 우선합니다. 아래는 확인되지 않은 실행 방식의 로컬 설정입니다. 원본 카드·비용·확률·소유 기록은 변경하지 않습니다.",13,UI.GOLD)
+	var note:=UI.label("원본 수치·단위를 우선하며 PvP 수치는 AI 유저 상대에만 적용합니다. 아래는 확인되지 않은 실행 방식의 로컬 설정입니다. 원본 카드·비용·확률·소유 기록은 변경하지 않습니다.",13,UI.GOLD)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;note.custom_minimum_size.x=440;box.add_child(note)
 	var scroll:=ScrollContainer.new();scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(scroll)
 	var grid:=GridContainer.new();grid.columns=2;grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.add_child(grid)

@@ -6,14 +6,15 @@ extends RefCounted
 ## active: the held one with the highest Appellation.Priority (then the highest ID).
 ## Its BuffBonus rows that have an existing receiver go through
 ## world._active_item_buff_total; the rest are listed in `unmapped`.
-## PvP rows follow the user decision 2026-11-16 13:46 (PvP numbers as vs-monster numbers).
+## PvP rows stay PvP-only (user decision 2026-12-07/2026-12-10): world._pvp_stat
+## reads pvp_damage_reduction against AI users only, never against monsters.
 ## docs/items523_remaining_missing_rules.md 18.2.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ENABLED := true
 ## BonusType -> [buff key, divisor] (Percentage is 1/10000 of a percent).
 const RECEIVERS := {
-	"ExperienceAdditionPercent":["xp",10000], "PVEDamageReduction":["pve_damage_reduction",1], "PVPDamageReduction":["pve_damage_reduction",1],
+	"ExperienceAdditionPercent":["xp",10000], "PVEDamageReduction":["pve_damage_reduction",1], "PVPDamageReduction":["pvp_damage_reduction",1],
 	"PVEDamageReductionPercent":["pve_damage_reduction_pct",10000], "DamageReductionPercent":["pve_damage_reduction_pct",10000],
 	"DamageReduction":["damage_reduction",1], "MeleeHit":["melee_accuracy",1], "RangeHit":["ranged_accuracy",1], "MagicHit":["magic_accuracy",1],
 	"ArmorClass":["def",1], "MagicResist":["mr",1], "AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000]}

@@ -30,7 +30,7 @@ def compile_profile(profile):
 
 BUFF_FIELDS={
  'ArmorClassBonus':('ac',1,-1),'MagicResist':('mr',1,1),'DamageReduction':('reduction',1,1),
- 'PVPDamageReduction':('reduction',1,1),'RangeDamageReduction':('source_ranged_reduction',1,1),
+ 'PVPDamageReduction':('pvp_damage_reduction',1,1),'RangeDamageReduction':('source_ranged_reduction',1,1),
  'MeleeHit':('source_melee_hit',1,1),'RangeHit':('source_ranged_hit',1,1),
  'MeleeDamage':('source_melee_damage',1,1),'RangeDamage':('source_ranged_damage',1,1),
  'MeleeEvasion':('source_melee_evasion',1,1),'RangeEvasion':('source_ranged_evasion',1,1),

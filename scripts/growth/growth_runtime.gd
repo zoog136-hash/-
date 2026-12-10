@@ -300,7 +300,11 @@ func _add_effect(key: String, value: Variant) -> void:
 		return
 	if key in Stats.SUPPORTED or key in ["potion_flat:flat","potion_percent:percent","potion_cooldown:percent","blessing_consumption:percent","incoming_reduction:percent","mp_regeneration:flat","blessing_charge:percent","magic_heal:percent","hp_drain:flat","life:flat","critical_reduction:flat","stunned_reduction:flat","low_hp_reduction:percent","fear_resistance:percent","teleport_control:flag","pve_damage_reduction:percent"]:
 		totals[key] = float(totals.get(key,0))+float(value)
-	elif key in ["veil_proc:percent","melee_reduction_ignore:flat","ranged_reduction_ignore:flat","magic_reduction_ignore:flat","pve_reduction_ignore:flat","melee_evasion_ignore:flat","ranged_evasion_ignore:flat"]:
+	elif key in ["veil_proc:percent","melee_reduction_ignore:flat","ranged_reduction_ignore:flat","magic_reduction_ignore:flat","melee_evasion_ignore:flat","ranged_evasion_ignore:flat"]:
+		totals[key] = float(totals.get(key,0))+float(value)
+	# Original PvP rows (PvP-only, 2026-12-10): read by world._pvp_stat against
+	# AI users only (PVP_STAT_CODES), never by monster combat.
+	elif key in ["pvp_damage_reduction:percent","pvp_reduction_ignore:flat","pvp_reduction_ignore:percent","pvp_melee_evasion_ignore:flat","pvp_ranged_evasion_ignore:flat"]:
 		totals[key] = float(totals.get(key,0))+float(value)
 
 func guardian_group(id: String) -> Dictionary:
@@ -350,7 +354,6 @@ func catalog_bonus(key: String) -> int:
 	if key == "potionHealFlat": return int(bonus("potion_flat:flat"))
 	if key == "potionHealPct": return int(bonus("potion_percent:percent"))
 	if key == "pve_damage_reduction_pct": return int(bonus("pve_damage_reduction:percent"))
-	if key == "damage_reduction_ignore": return int(bonus("pve_reduction_ignore:flat"))
 	return Stats.catalog_bonus(totals,key)
 
 func stat_record() -> Dictionary:

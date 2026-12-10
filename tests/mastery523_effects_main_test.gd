@@ -125,14 +125,17 @@ func run() -> void:
 	var expected_flat: int = 0
 	var expected_pvp: int = 0
 	for bonus: Dictionary in runtime.core.active_options(runtime.state,1):
-		if bonus.type_name in ["MeleeDamage","PVPMeleeAdditionDamage"]: expected_melee += int(bonus.Value)
+		# PvP rows are PvP-only (2026-12-10): never part of monster damage.
+		if bonus.type_name == "MeleeDamage": expected_melee += int(bonus.Value)
 		if bonus.type_name == "PVPMeleeAdditionDamage": expected_pvp += int(bonus.Value)
-		if bonus.type_name in ["PierceDamageReduction","PiercePVPDamageReduction"]: expected_flat += int(bonus.Value)
+		if bonus.type_name == "PierceDamageReduction": expected_flat += int(bonus.Value)
 	runtime.enabled = false
 	var melee_base: int = world._catalog_damage_bonus("melee")
 	var ranged_base: int = world._catalog_damage_bonus("ranged")
+	var pvp_base: int = world._pvp_outgoing_bonus("melee")
 	runtime.enabled = true
-	check(expected_pvp > 0 and world._catalog_damage_bonus("melee")-melee_base == expected_melee+expected_flat,"actual style damage API includes PvP->PvE and native flat damage once")
+	check(expected_pvp > 0 and world._catalog_damage_bonus("melee")-melee_base == expected_melee+expected_flat,"actual style damage API includes native melee and flat damage once, never PvP rows")
+	check(world._pvp_outgoing_bonus("melee")-pvp_base == expected_pvp,"original PvP melee rows apply only against AI users")
 	check(world._catalog_damage_bonus("ranged")-ranged_base == expected_flat and runtime.catalog_bonus("damage_reduction_ignore",1) == expected_flat,"actual generic reduction-ignore consumer includes both original flat types once without style leakage")
 	var mob = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(mob)
@@ -175,10 +178,10 @@ func run() -> void:
 	var notes: Dictionary = {"pvp":false,"flat":false,"percent":false}
 	for label: Node in runtime.view.body.get_children():
 		if not label is Label: continue
-		if label.text.contains("PvP→PvE"): notes.pvp = true
-		if label.text.contains("추가 피해 적용"): notes.flat = true
+		if label.text.contains("PvP 전용"): notes.pvp = true
+		if label.text.contains("대미지 감소 무시"): notes.flat = true
 		if label.text.contains("자체 적용"): notes.percent = true
-	check(notes.pvp and notes.flat and notes.percent,"actual UI distinguishes established PvE/flat adapters from custom percentage behavior")
+	check(notes.pvp and notes.flat and notes.percent,"actual UI marks PvP-only rows and reduction ignore apart from custom percentage behavior")
 	await capture(world,"combat-effects")
 	var saved: Dictionary = runtime.state.duplicate(true)
 	world._load_game(true)

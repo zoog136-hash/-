@@ -142,11 +142,8 @@ func run() -> void:
 	check(t.incoming(100,"magic",0.0)==100 and t.incoming(100,"melee",0.99)==100,"weapon block excludes magic and failed draw")
 	check(t.outgoing(100,0.0)==205 and t.outgoing(100,0.99)==100,"own final blow base plus exact source5percent")
 	# User decision 2026-12-07: title PvP numbers are PvP-only (AI users).
-	check(t.pve_reduction()==0 and t.pve_pierce()==0,"title PvP numbers never reach monster combat")
+	check(not t.has_method("pve_reduction") and not t.has_method("pve_pierce") and not t.policy.has("pvp_bonus_in_pve"),"title PvP numbers have no monster-combat reader or switch")
 	check(t.pvp_reduction()==3 and t.pvp_pierce()==5,"title PvP numbers are read for PvP")
-	t.policy.pvp_bonus_in_pve=false
-	check(t.pve_reduction()==0 and t.pve_pierce()==0,"native-only policy preserves PvP values without NPC effect")
-	t.policy.pvp_bonus_in_pve=true
 	var bad: Dictionary=t.state.duplicate(true); bad.achieved[12]=128
 	check(not t.validate(bad).is_empty(),"fabricated sequence rejected")
 	bad=t.state.duplicate(true); bad.rng="9223372036854775808"

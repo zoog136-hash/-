@@ -6,8 +6,9 @@ FLAT={**FLAT,'MeleeDamageReduction':'melee_damage_reduction','RangeDamageReducti
 PERCENT={**PERCENT,'MeleeDamageReductionPercent':'melee_damage_reduction','RangeDamageReductionPercent':'ranged_damage_reduction','MagicDamageReductionPercent':'magic_damage_reduction','PoisonDamageReductionPercent':'poison_damage_reduction'}
 
 # Current main's explicit single-player PvP-to-PvE rule also covers collections.
-PVP_FLAT={'PVPDamageReduction':'pve_damage_reduction','PVPMeleeAdditionDamage':'pve_melee_damage','PVPRangeAdditionDamage':'pve_ranged_damage','PVPMagicAdditionDamage':'pve_magic_damage','PiercePVPDamageReduction':'damage_reduction_ignore','PVPPierceMeleeEvasion':'melee_evasion_ignore','PVPPierceRangeEvasion':'ranged_evasion_ignore','PVPMeleeEvasion':'melee_evasion','PVPRangeEvasion':'er'}
-PVP_PERCENT={'PVPDamageReductionPercent':'pve_damage_reduction','IgnorePVPDamageReductionPercent':'damage_reduction_ignore','PVPPierceDamageReductionPercent':'pve_damage_amplification'}
+# Original PvP rows keep PvP-only keys (applied against AI users only, user decision 2026-12-10).
+PVP_FLAT={'PVPDamageReduction':'pvp_damage_reduction','PVPMeleeAdditionDamage':'pvp_melee_damage','PVPRangeAdditionDamage':'pvp_ranged_damage','PVPMagicAdditionDamage':'pvp_magic_damage','PiercePVPDamageReduction':'pvp_reduction_ignore','PVPPierceMeleeEvasion':'pvp_melee_evasion_ignore','PVPPierceRangeEvasion':'pvp_ranged_evasion_ignore','PVPMeleeEvasion':'pvp_melee_evasion','PVPRangeEvasion':'pvp_ranged_evasion'}
+PVP_PERCENT={'PVPDamageReductionPercent':'pvp_damage_reduction','IgnorePVPDamageReductionPercent':'pvp_reduction_ignore','PVPPierceDamageReductionPercent':'pvp_reduction_ignore'}
 FLAT={**FLAT,**PVP_FLAT,'PierceDamageReduction':'damage_reduction_ignore','PierceMeleeDamageReduction':'melee_reduction_ignore','PierceRangeDamageReduction':'ranged_reduction_ignore','PierceMagicDamageReduction':'magic_reduction_ignore','PierceMeleeEvasion':'melee_evasion_ignore','PierceRangeEvasion':'ranged_evasion_ignore','AbsoluteRegenMP':'absolute_mp_regeneration','FinalBlowAdditionalDmg':'final_blow_damage'}
 PERCENT={**PERCENT,**PVP_PERCENT,'IgnoreDamageReductionPercent':'damage_reduction_ignore','IgnoreMeleeDamageReductionPercent':'melee_reduction_ignore','IgnoreRangeDamageReductionPercent':'ranged_reduction_ignore','IgnoreMagicDamageReductionPercent':'magic_reduction_ignore','PVEPierceDamageReductionPercent':'pve_damage_amplification','MeleeCriticalResist':'melee_critical_resistance','RangeCriticalResist':'ranged_critical_resistance','MagicCriticalResist':'magic_critical_resistance','ElementalCriticalResistance':'elemental_critical_resistance','HPHealIncreasePercent':'magic_heal','WeaponBlock':'weapon_block','EinasadBlessAbsolutePercent':'blessing_charge','FinalBlowProbability':'final_blow_probability','FinalBlowAdditionalScale':'final_blow_amplification'}
 
@@ -117,7 +118,7 @@ def build_collections(t,idx,catalog,hashes,evidence):
             elif typ_name in PERCENT and unit_name in ['Percentage','ValuePercent'] and denom>0:key,local_unit,amount,supported=PERCENT[typ_name],'percent',amount/denom,True
             elif typ_name=='CarryPlus' and unit_name=='Weight' and denom>0:key,local_unit,amount,supported='weight_bonus','flat',amount/denom,True
         if supported and typ_name in ESTIMATED:policy=ESTIMATED[typ_name]
-        if supported and (typ_name in PVP_FLAT or typ_name in PVP_PERCENT):policy='existing_single_player_pvp_to_pve'
+        if supported and (typ_name in PVP_FLAT or typ_name in PVP_PERCENT):policy='original_pvp_only_ai_users'
         if key=='ac' and local_unit=='flat':amount=-amount
         if (local_unit=='flat' or key=='potion_heal' and local_unit=='percent') and int(amount)!=amount:supported=False
         if isinstance(amount,float) and amount.is_integer():amount=int(amount)
@@ -125,7 +126,6 @@ def build_collections(t,idx,catalog,hashes,evidence):
         if not supported and unit_name in ['Percentage','ValuePercent','Weight'] and denom>0:display_amount=bonus['Value']/denom;display_unit='percent' if unit_name in ['Percentage','ValuePercent'] else 'flat'
         target_label=desc((target_raw or {}).get('DescID'),target_name)
         label=((target_label+' · ') if target_label else '')+f"{desc(typ['DescID'],typ_name)} {display_amount:+g}"+('%' if display_unit=='percent' else '')
-        if policy=='existing_single_player_pvp_to_pve':label=label.replace('PVP','PVE').replace('PvP','PvE')
         nested=[]
         if unit_name=='IntervalBonusCategoryID':
             label=desc(typ['DescID'],typ_name)+' · 원본 구간 조건: '+idx['IntervalBonusCategory'].get(bonus['Value'],{}).get('Name',str(bonus['Value']))

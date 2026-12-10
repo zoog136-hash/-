@@ -136,7 +136,7 @@ func run() -> void:
 	for row: Dictionary in service.snapshot().collections: check(row.complete,"all source collection choices supported")
 	for kind: String in ["melee","ranged","magic"]:
 		check(service.bonus(kind+"_hit:flat") == 5,"actual accuracy effect")
-		check(service.bonus("pve_"+kind+"_damage:flat") == 5,"existing offline PvP-to-PvE flat policy")
+		check(service.bonus("pvp_"+kind+"_damage:flat") == 5 and service.bonus("pve_"+kind+"_damage:flat") == 0,"original PvP flat rows stay PvP-only")
 		check(service.bonus(kind+"_critical_damage:flat") == 7,"actual critical damage effect")
 		check(service.bonus("local_"+kind+"_ignore:percent") == 5,"channel-specific optional percent model")
 	check(service.bonus("local_ignore:percent") == 10 and service.status_accuracy(40) == 42,"both distinct PvP percent effects and opt-in4-status multiplier")
