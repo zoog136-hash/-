@@ -14203,7 +14203,8 @@ func _player_critical_rate(attack_type: String) -> int:
 		base += _record_critical_bonus(record, attack_type)
 	base += _catalog_critical_bonus(attack_type)
 	if original_skills != null: base += int(original_skills.stat("meleeCrit" if attack_type == "melee" else "rangedCrit" if attack_type == "ranged" else "magicCrit"))
-	return clampi(base, 0, 50)
+	var cap: int = _class_bonus_cap("RangeCritical" if attack_type == "ranged" else "MagicCritical" if attack_type == "magic" else "MeleeCritical", CLASS_CAP_GAP_CRITICAL)
+	return maxi(0, base) if cap < 0 else clampi(base, 0, cap)
 
 func _record_stun_accuracy(record: Dictionary) -> int:
 	return maxi(0, int(record.get(
@@ -14513,6 +14514,22 @@ func _original_class_id() -> int:
 ## installed original definitions.
 func _class_level_term(type_name: String) -> int:
 	return CLASS_FORMULA.level_term(_original_class_id(), type_name, level)
+
+## The original classes 뇌신 (111) and 마검사 (142) have no
+## MaxBonusByCharacterClass rows; until the user decides their caps they keep
+## the clamp they had before the original caps were read (exposed gap, not an
+## original value).
+const CLASS_CAP_GAP_CRITICAL: int = 50
+
+## MaxBonusByCharacterClass cap of a BonusType for the current class (Character
+## application). -1 means no cap applies: the original definitions are not
+## installed. A class without any cap row keeps `gap_value`.
+func _class_bonus_cap(bonus_type: String, gap_value: int) -> int:
+	if not CLASS_FORMULA.installed() and not CLASS_FORMULA.has_caps(_original_class_id()): return -1
+	var class_id: int = _original_class_id()
+	if not CLASS_FORMULA.has_caps(class_id): return gap_value
+	var value: float = CLASS_FORMULA.cap(class_id, bonus_type)
+	return -1 if value < 0.0 else int(value)
 
 func _effective_mr() -> int:
 	if _stat_memo_depth == 0: return _effective_mr_uncached()

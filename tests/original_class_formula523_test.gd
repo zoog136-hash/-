@@ -58,6 +58,16 @@ func run() -> void:
 	FORMULA.use_fixture({})
 	var none: Dictionary=at.call(60)
 	check(none.melee_hit==high.melee_hit-20 and none.melee_damage==high.melee_damage-6,"without class rows the level adds nothing to hit or damage")
+	# Caps: MaxBonusByCharacterClass replaces the TWILIGHT critical clamp.
+	FORMULA.use_fixture({class_id:{"MeleeCritical":1.0}},{class_id:{"MeleeCritical|0|0":3.0}})
+	var capped: Dictionary=at.call(60)
+	check(capped.melee_crit==3,"the class MeleeCritical cap limits critical (%s)"%capped.melee_crit)
+	FORMULA.use_fixture({class_id:{"MeleeCritical":1.0}},{class_id:{"MeleeHit|0|0":3.0}})
+	var uncapped: Dictionary=at.call(60)
+	check(uncapped.melee_crit>3,"a class without a MeleeCritical row is not capped by another type")
+	if not installed:
+		FORMULA.use_fixture({class_id:{"MeleeCritical":1.0}},{})
+		check(at.call(60).melee_crit==uncapped.melee_crit,"without the original definitions no stand-in critical cap applies")
 	world.level=level_before
 	FORMULA.reset_cache()
 	world._stat_memo.clear()
