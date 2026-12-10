@@ -125,6 +125,19 @@ func run() -> void:
 			resolved["cooldown"] = 0
 			resolved["runtime_blocked"] = false
 			resolved["hp"] = 0 # reference record has no HP cost value
+			# The original dash cost (its items, e.g. 명예 코인) is granted through the
+			# real receipted inventory path, never waived.
+			var cost_items: Dictionary = resolved.get("items", {})
+			var granted_costs: bool = true
+			for cost_name: String in cost_items:
+				var cost_record: Dictionary = world._find_catalog_item_record(cost_name)
+				var class_id: int = int(cost_record.get("source_item_class_id", 0))
+				var staged: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").stage(world, [{"item_class_id":class_id,"amount":int(cost_items[cost_name]),"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+				if class_id <= 0 or not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK:
+					granted_costs = false; continue
+				world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
+			real["dash_cost_granted"] = granted_costs
+			check(granted_costs and str(skills.material_plan(resolved).get("reason", "")).is_empty(), "the original dash cost is granted through the receipted inventory")
 			var before: Vector2 = world.player.global_position
 			var mp_before: int = int(world.mp)
 			var started: bool = skills._cast_spell_move(resolved)
@@ -133,6 +146,8 @@ func run() -> void:
 				skills.spell_move.tick(1.0 / 60.0); guard += 1
 			var after: Vector2 = world.player.global_position
 			check(started and before.distance_to(after) > 3 * cell - 1 and after.distance_to(target.global_position) <= cell + 1.0, "flash dash moves the player next to the monster")
+			if not cost_items.is_empty():
+				check(not str(skills.material_plan(resolved).get("reason", "")).is_empty(), "the dash spent its original item cost")
 			real["dash_message"] = str(world.hud.message_label.text)
 			real["dash_reasons"] = {"cost":skills.cost_reason(resolved), "material":str(skills.material_plan(resolved).get("reason","")), "items":resolved.get("items",{}), "mp":resolved.get("mp")}
 			real["flash_dash"] = {"before":str(before), "target":str(target.global_position), "after":str(after), "moved_cells":before.distance_to(after) / cell,
