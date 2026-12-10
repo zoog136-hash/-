@@ -2,6 +2,7 @@ extends SceneTree
 const RULES = preload("res://scripts/crafting/patch523_rules.gd")
 var failures: Array[String] = []
 var checks: int = 0
+var evidence: Dictionary = {}
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -137,44 +138,66 @@ func run() -> void:
 		check(not blessed.probabilities.is_empty() and int(blessed.probabilities[0].Success)==75000,"protected seal Blessed branch remains distinct")
 		check(rules.effect_evidence(130551,0,2).is_empty(),"no invented Blessed recovery seal +0 effects")
 		var seal: Dictionary = rules.supported_seal_options("30671",2)
-		check(int(seal.get("8",{}).get("melee_accuracy",-1))==12 and int(seal.get("8",{}).get("melee_damage",-1))==7,"exact Blessed guard +8 uses its own row minus catalog base")
+		# Expected values are the original Blessed +8 rows of 수호의 인장 #30671
+		# and 회복의 인장 #130551 (original definitions d5192c3c, read on the
+		# installed pack): there is no catalog_v19 base to subtract any more.
+		evidence["seal_rows_8"] = {"30671":seal.get("8",{}), "130551":rules.supported_seal_options("130551",2).get("8",{})}
+		check(int(seal.get("8",{}).get("melee_accuracy",-1))==13 and int(seal.get("8",{}).get("melee_damage",-1))==7 and int(seal.get("8",{}).get("ranged_accuracy",-1))==13 and int(seal.get("8",{}).get("ranged_damage",-1))==7,"exact Blessed guard +8 uses its own original row")
 		var recovery: Dictionary = rules.supported_seal_options("130551",2)
-		check(not recovery.has("0") and int(recovery.get("8",{}).get("potion_heal_pct",-1))==18 and int(recovery.get("8",{}).get("potion_heal_flat",-1))==18 and int(recovery.get("8",{}).get("reduction",-1))==7,"exact recovery +8 adapters preserve ratio, flat and reduction")
+		check(not recovery.has("0") and int(recovery.get("8",{}).get("potion_heal_pct",-1))==20 and int(recovery.get("8",{}).get("potion_heal_flat",-1))==20 and int(recovery.get("8",{}).get("reduction",-1))==7,"exact recovery +8 adapters preserve ratio, flat and reduction")
 		check(rules.supported_seal_options("30671",1).is_empty(),"unresolved raw0 matching never changes Normal1 stats")
-		check(int(seal.get("8",{}).get("xp_pct",-1))==12 and int(seal.get("8",{}).get("ain_saving_pct",-1))==11 and int(seal.get("8",{}).get("stun_resistance",-1))==8,"guard source XP/saving/targeted stun values remain distinct")
+		check(int(seal.get("8",{}).get("xp_pct",-1))==13 and int(seal.get("8",{}).get("ain_saving_pct",-1))==11 and int(seal.get("8",{}).get("stun_resistance",-1))==8,"guard source XP/saving/targeted stun values remain distinct")
 		check(int(recovery.get("8",{}).get("potion_cooldown_pct",-1))==6 and int(recovery.get("8",{}).get("stun_resistance",-1))==8,"recovery source cooldown and targeted stun supported")
 		var old_record: Dictionary = rules.record("30671")
 		old_record["bless_state"] = "blessed"
-		old_record["enhancement_options"] = {"8":{"melee_accuracy":12}}
+		old_record["enhancement_options"] = {"8":{"melee_accuracy":int(seal.get("8",{}).get("melee_accuracy",-1))}}
 		old_record["patch523_effect_basis"] = {"selection":"exact_level_only"}
 		var old_physical: Dictionary = {"record":old_record,"bless_state":"blessed","level":8}
-		check(rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("xp_pct",-1))==12,"older matching derived cache safely gains newly connected source effects")
+		check(rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("xp_pct",-1))==int(seal.get("8",{}).get("xp_pct",-2)),"older matching derived cache safely gains newly connected source effects")
 		if old_physical.record.get("enhancement_options",{}).get("8") is Dictionary: old_physical.record.enhancement_options["8"].melee_accuracy = 999
 		check(not rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("melee_accuracy",-1))==999,"custom derived record is never overwritten by source cache refresh")
-		check(rules.craftsman_weapon_rule(rules.record("322")).get("levels",[])==[9],"original Hero craftsman weapon is +9 only")
-		check(rules.craftsman_weapon_rule(rules.record("176582")).get("levels",[])==[9,10],"original Legendary craftsman weapon is +9/+10")
-		check(rules.craftsman_weapon_rule(rules.record("425")).get("levels",[])==[9,10,11],"original Mythic craftsman weapon is +9/+10/+11")
-		check(rules.craftsman_weapon_rule(rules.record("362391")).get("levels",[9]).is_empty(),"Unique weapon does not borrow standard craftsman qualification")
+		# Craftsman qualification of original weapons comes from Main's source
+		# enhancement rule (the old craftsman_weapon_rule read Inven records only).
+		# Expected: the official craftsman table by original GradeID.
+		var craftsman: Dictionary = {}
+		for weapon: Array in [["322",[9]],["176582",[9,10]],["425",[9,10,11]],["362391",[]]]:
+			var allowed: Array = []
+			for level_value: int in range(7,13):
+				if world._enhancement_level_allowed("weapon","craftsman",level_value,rules.record(weapon[0])): allowed.append(level_value)
+			craftsman[weapon[0]] = allowed
+		evidence["craftsman_levels"] = craftsman
+		check(craftsman["322"]==[9],"original Hero craftsman weapon is +9 only: "+str(craftsman["322"]))
+		check(craftsman["176582"]==[9,10],"original Legendary craftsman weapon is +9/+10: "+str(craftsman["176582"]))
+		check(craftsman["425"]==[9,10,11],"original Mythic craftsman weapon is +9/+10/+11: "+str(craftsman["425"]))
+		check(craftsman["362391"].is_empty(),"Unique weapon does not borrow standard craftsman qualification: "+str(craftsman["362391"]))
 		check(rules.craftsman_weapon_rule({"name":"fixture","source":"local","slot":"weapon","grade":"영웅"}).is_empty(),"unidentified/local custom weapon never inherits official source override")
 		var actions = preload("res://scripts/crafting/patch523_seal_actions.gd")
+		var shine_key: String = str(rules.record("320802").get("name",""))
+		var protect_key: String = str(rules.record("166044").get("name",""))
+		var branch_refusals: Dictionary = {}
 		for source_id: String in ["30671","130551"]:
 			for level_value: int in range(8):
-				var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":rules.record(source_id),"level":level_value,"bless_state":"normal"}
-				var quote: Dictionary = actions.quote(rules,target,"320802",{"빛나는 장비 강화 주문서":100},1000000,false)
-				check(bool(quote.get("ok",false)) and int(quote.count)==1,"normal seal exact source/official current-level branch "+source_id+":"+str(level_value))
+				var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":rules.record(source_id),"sourceId":str(rules.record(source_id).get("sourceId","")),"level":level_value,"bless_state":"normal"}
+				var quote: Dictionary = actions.quote(rules,target,"320802",{shine_key:100},1000000,false)
+				if not bool(quote.get("ok",false)): branch_refusals["normal:"+source_id+":"+str(level_value)] = str(quote.get("reason",""))
+				check(bool(quote.get("ok",false)) and int(quote.get("count",0))==1,"normal seal exact source/official current-level branch "+source_id+":"+str(level_value)+" "+str(quote.get("reason","")))
 			for blessing: int in [1,2]:
 				for level_value: int in range(4,8):
-					var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":rules.record(source_id),"level":level_value,"bless_state":"blessed" if blessing==2 else "normal"}
-					var quote: Dictionary = actions.quote(rules,target,"166044",{"빛나는 장비 보호 주문서":100},1000000,false)
-					check(bool(quote.get("ok",false)) and quote.protected and int(quote.count)==[3,10,20,50][level_value-4],"protected seal exact state/consumption "+source_id+":"+str(blessing)+":"+str(level_value))
-		var target: Dictionary = {"name":str(rules.record("30671").get("name","")),"record":rules.record("30671"),"level":4,"bless_state":"normal"}
-		for inventory_case: Dictionary in [{},{"빛나는 장비 보호 주문서":2}]:
+					var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":rules.record(source_id),"sourceId":str(rules.record(source_id).get("sourceId","")),"level":level_value,"bless_state":"blessed" if blessing==2 else "normal"}
+					var quote: Dictionary = actions.quote(rules,target,"166044",{protect_key:100},1000000,false)
+					if not bool(quote.get("ok",false)): branch_refusals["protected:"+source_id+":"+str(blessing)+":"+str(level_value)] = str(quote.get("reason",""))
+					check(bool(quote.get("ok",false)) and quote.get("protected",false) and int(quote.get("count",0))==[3,10,20,50][level_value-4],"protected seal exact state/consumption "+source_id+":"+str(blessing)+":"+str(level_value)+" "+str(quote.get("reason","")))
+		evidence["seal_branch_refusals"] = branch_refusals
+		var target: Dictionary = {"name":str(rules.record("30671").get("name","")),"record":rules.record("30671"),"sourceId":str(rules.record("30671").get("sourceId","")),"level":4,"bless_state":"normal"}
+		for inventory_case: Dictionary in [{},{protect_key:2}]:
 			check(not bool(actions.quote(rules,target,"166044",inventory_case,1000000,false).get("ok",false)),"insufficient protected scrolls rejected")
-		check(not bool(actions.quote(rules,target,"166044",{"빛나는 장비 보호 주문서":100},10999,false).get("ok",false)),"insufficient native fee rejected")
-		check(not bool(actions.quote(rules,target,"166044",{"빛나는 장비 보호 주문서":100},1000000,true).get("ok",false)),"locked native target/scroll rejected")
-		var source_box: Dictionary = actions.open_box(rules,"30701",{"수호의 인장 상자":1},{},1,0,1000,{"수호의 인장 상자":rules.record("30701")},false)
-		check(bool(source_box.get("ok",false)) and int(source_box.get("inventory",{}).get("빛나는 장비 강화 주문서",0))==8 and source_box.get("item_instances",{}).size()==1,"box source rows are both guaranteed, not weighted alternatives")
-		check(not bool(actions.open_box(rules,"30701",{"수호의 인장 상자":1},{},1,1000,1000,{"수호의 인장 상자":rules.record("30701")},false).get("ok",false)),"box weight guard preserves input")
+		check(not bool(actions.quote(rules,target,"166044",{protect_key:100},10999,false).get("ok",false)),"insufficient native fee rejected")
+		check(not bool(actions.quote(rules,target,"166044",{protect_key:100},1000000,true).get("ok",false)),"locked native target/scroll rejected")
+		var box_key: String = str(rules.record("30701").get("name",""))
+		var source_box: Dictionary = actions.open_box(rules,"30701",{box_key:1},{},1,0,1000,{box_key:rules.record("30701")},false)
+		evidence["source_box"] = {"ok":source_box.get("ok",false),"reason":source_box.get("reason",""),"inventory":source_box.get("inventory",{}),"instances":source_box.get("item_instances",{}).size()}
+		check(bool(source_box.get("ok",false)) and int(source_box.get("inventory",{}).get(shine_key,0))==8 and source_box.get("item_instances",{}).size()==1,"box source rows are both guaranteed, not weighted alternatives")
+		check(not bool(actions.open_box(rules,"30701",{box_key:1},{},1,1000,1000,{box_key:rules.record("30701")},false).get("ok",false)),"box weight guard preserves input")
 		var use = preload("res://scripts/crafting/patch523_item_use.gd")
 		var qualified: Dictionary=rules.record("111842")
 		check(use.reason(qualified,35,1).is_empty() and not use.reason(qualified,35,3).is_empty(),"original class qualification tolerates JSON numeric representation")
@@ -183,17 +206,20 @@ func run() -> void:
 		if qualified.get("patch523_item_use") is Dictionary: qualified.patch523_item_use.min_level=-1
 		check(not use.reason(qualified,35,1).is_empty(),"damaged use metadata denies activation")
 		check(rules.valid_material({"item":"아데나","source_id":"26","quantity":500000000,"level":0,"bless_code":1,"physical":false,"wallet":true}),"original 500m wallet alternative is not blocked by the old material cap")
-		var fragments: Dictionary={"지배석 파편 (각인)":10}
 		var fragment_record: Dictionary=rules.record("323853")
+		var fragments: Dictionary={str(fragment_record.get("name","")):10}
+		var engraved_box: String=str(rules.record("323843").get("name",""))
+		var plain_box: String=str(rules.record("327323").get("name",""))
 		var mapped: Dictionary={str(fragment_record.get("name","")):fragment_record}
 		for id: String in ["323843","327323"]: mapped[str(str(rules.record(id).get("name","")))]=rules.record(id)
 		var normal_result: Dictionary=rules.execute("patch523:221973",1,fragments,0,mapped,{}, {},30,1000,1,{}, {},0)
 		var critical_result: Dictionary=rules.execute("patch523:221973",1,fragments,0,mapped,{}, {},30,1000,1,{}, {},900000)
-		check(bool(normal_result.get("ok",false)) and normal_result.get("inventory",{}).get("일반 지배석 상자 (각인)",0)==1,"original normal outcome selects first interval")
-		check(bool(critical_result.get("ok",false)) and critical_result.get("inventory",{}).get("일반 지배석 상자",0)==1 and not critical_result.get("inventory",{}).has("일반 지배석 상자 (각인)"),"original critical boundary grants exactly one distinct unengraved result")
+		evidence["dominance_outcomes"] = {"normal":[normal_result.get("ok",false),normal_result.get("reason",""),normal_result.get("inventory",{})],"critical":[critical_result.get("ok",false),critical_result.get("reason",""),critical_result.get("inventory",{})],"keys":[engraved_box,plain_box]}
+		check(bool(normal_result.get("ok",false)) and not engraved_box.is_empty() and normal_result.get("inventory",{}).get(engraved_box,0)==1,"original normal outcome selects first interval")
+		check(bool(critical_result.get("ok",false)) and not plain_box.is_empty() and critical_result.get("inventory",{}).get(plain_box,0)==1 and not critical_result.get("inventory",{}).has(engraved_box),"original critical boundary grants exactly one distinct unengraved result")
 		check(not bool(rules.execute("patch523:221973",1,fragments,0,mapped,{}, {},30,1000,1).get("ok",false)),"random craft cannot execute without authoritative roll")
 		check(not bool(rules.quote("patch523:221973",2,fragments,0,mapped,{}, {},30,1000).get("ok",false)),"random craft batch bound enforces one attempt")
-	print("PATCH523_EQUIPMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":pack}))
+	print("PATCH523_EQUIPMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":pack,"evidence":evidence}))
 	if world != null:
 		world.queue_free()
 		await process_frame
