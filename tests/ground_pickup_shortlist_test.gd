@@ -45,6 +45,9 @@ func run()->void:
 	# 48417219584: "복귀할 지도와 캐릭터를 확인하지 못했습니다") and its population
 	# read the fixture. Let it finish before replacing the field.
 	await QA.wait_for_aden_source(self, w)
+	# These checks rank and pick up drops on a fixture field: close the 523
+	# session that just opened so the fixture is the only field.
+	if w.current523_aden_play_active: w.close_current523_aden_play(false)
 	w.field_population.set_process(false);w.player.auto_enabled=false;w._clear_monsters();w._clear_drops()
 	w.field_map=null;w.astar=AStarGrid2D.new();w.astar.region=Rect2i(-40,-40,80,80);w.astar.update()
 	w.player.global_position=Vector2.ZERO
