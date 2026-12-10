@@ -6,27 +6,14 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 # Current523 ItemBlessBonus and NC blessing-option disclosure agree. IsTest
 # rows (unique armor/accessory) are excluded from the active source table.
 # Success rates come from the installed original 523 BlessSuccessRate table
-# (Rate per 1,000,000 by target ItemCategoryID and GradeID). SUCCESS_CHANCES are
-# TWILIGHT placeholders used only while no original is installed; never
-# describe them as official probabilities.
+# (Rate per 1,000,000 by target ItemCategoryID and GradeID). Without the
+# original nothing can be blessed: there is no placeholder rate. The blessing
+# bonus is the record's projected original ItemBlessBonus
+# (patch523_blessing_bonus); a record without one gets no bonus.
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const RATE_DENOMINATOR: float = 1000000.0
 const SOURCE_BASIS: String = "원본 523 축복 성공률"
-const PLACEHOLDER_BASIS: String = "TWILIGHT 임시값 · 원본 미설치"
-const SUCCESS_CHANCES: Dictionary = {
-	"일반": 60.0, "고급": 45.0, "희귀": 25.0, "영웅": 12.0,
-	"전설": 6.0, "신화": 2.0, "유일": 1.0
-}
-const WEAPON_BONUSES: Dictionary = {
-	"일반": {"hp":50}, "고급": {"capacity":200}, "희귀": {"accuracy":1},
-	"영웅": {"damage":1}, "전설": {"damage":1}, "신화":{"damage":3}, "유일":{"damage":6}
-}
-const ARMOR_BONUSES: Dictionary = {
-	"일반": {"mr":1}, "고급": {"hp":30}, "희귀": {"capacity":100},
-	"영웅": {"defense":1}, "전설": {"defense":1}, "신화":{"defense":3}
-}
-const ACCESSORY_BONUSES: Dictionary = {"일반":{"hp":5},"고급":{"hp":10},"희귀":{"hp":20},
-	"영웅":{"potion_heal_pct":1},"전설":{"potion_heal_pct":2},"신화":{"potion_heal_pct":3}}
+const NOT_INSTALLED_BASIS: String = "원본 축복 성공률 미설치 · 축복 불가"
 const SOURCE: String="https://probability.plaync.com/lineagem/view?probCategoryId=6656e1b796b3cf5ad823b7bb"
 
 static func _integer(value: Variant) -> bool:
@@ -66,26 +53,20 @@ static func source_rate(grade: String, record: Dictionary = {}) -> Dictionary:
 static func success_chance(grade: String, record: Dictionary = {}, guaranteed: bool = false) -> float:
 	if guaranteed: return 100.0
 	var source: Dictionary = source_rate(grade, record)
-	if not source.is_empty(): return clampf(float(source.get("percent",0.0)),0.0,100.0) if source.ok else 0.0
-	var settings: Variant=JSON.parse_string(FileAccess.get_file_as_string("res://data/crafting/patch523_enhancement_policy.json"))
-	var value: float=float(settings.get("blessing_success_pct",SUCCESS_CHANCES).get(grade,0.0)) if settings is Dictionary else float(SUCCESS_CHANCES.get(grade,0.0))
-	return clampf(value,0.0,100.0)
+	if source.is_empty() or not bool(source.get("ok",false)): return 0.0
+	return clampf(float(source.get("percent",0.0)),0.0,100.0)
 
 ## Where the shown success percent comes from.
 static func success_basis(grade: String, record: Dictionary = {}, guaranteed: bool = false) -> String:
 	if guaranteed: return "원본 축복 확정 주문서"
 	var source: Dictionary = source_rate(grade, record)
-	if source.is_empty(): return PLACEHOLDER_BASIS
+	if source.is_empty(): return NOT_INSTALLED_BASIS
 	return SOURCE_BASIS if source.ok else "원본 축복 성공률 없음"
 
-static func bonus_for(grade: String, kind: String, record: Dictionary = {}) -> Dictionary:
+## The record's original ItemBlessBonus; {} when the original has none.
+static func bonus_for(_grade: String, _kind: String, record: Dictionary = {}) -> Dictionary:
 	if record.get("patch523_blessing_bonus") is Dictionary:
 		return record.patch523_blessing_bonus.duplicate(true)
-	if kind == "weapon":
-		return (WEAPON_BONUSES.get(grade, {}) as Dictionary).duplicate()
-	if kind == "armor":
-		return (ARMOR_BONUSES.get(grade, {}) as Dictionary).duplicate()
-	if kind == "accessory": return (ACCESSORY_BONUSES.get(grade,{}) as Dictionary).duplicate()
 	return {}
 
 static func effect_text(grade: String, kind: String, record: Dictionary = {}) -> String:

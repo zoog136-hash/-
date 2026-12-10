@@ -15,7 +15,7 @@ func _run() -> void:
 	for accuracy: int in [0,5,35,75,150,350]:
 		for ac: int in [-300,-80,-25,-10,0,40,160]:
 			for avoidance: int in [-25,0,12,50,120]:
-				var base_percent: float = 75.0 + float(accuracy - absi(ac)) * 0.7
+				var base_percent: float = 75.0 + float(accuracy + ac) * 0.7
 				var expected: float = clampf((base_percent - float(maxi(0,avoidance))) / 100.0,0.05,0.95)
 				var actual: float = RESOLVE.physical_hit_chance(accuracy,ac,avoidance)
 				_check(is_equal_approx(expected,actual),"physical hit mismatch accuracy/ac/evasion %d/%d/%d" % [accuracy,ac,avoidance])
@@ -31,7 +31,9 @@ func _run() -> void:
 				var expected: int = maxi(1,incoming-reduction-buff)
 				_check(RESOLVE.physical_after_flat_reduction(incoming,reduction,buff) == expected,"flat reduction must be applied exactly once")
 				compared += 1
-	_check(RESOLVE.physical_hit_chance(100,-40,10) == RESOLVE.physical_hit_chance(100,40,10),"AC sign normalization preserved")
+	# Original AC is signed: lower is better armor, and a positive AC (an
+	# original NpcClass.AC above 0) is worse than none, so it is easier to hit.
+	_check(RESOLVE.physical_hit_chance(0,10,0) > RESOLVE.physical_hit_chance(0,0,0) and RESOLVE.physical_hit_chance(0,0,0) > RESOLVE.physical_hit_chance(0,-10,0),"positive AC is worse armor than 0, and negative AC better")
 	var damage: int = RESOLVE.physical_after_flat_reduction(100,8,2)
 	_check(damage == 90,"incoming raw 100 with reduction 8+2 -> 90")
 	_check(RESOLVE.physical_hit_chance(100,-70,10) < RESOLVE.physical_hit_chance(100,-10,10),"AC affects hit chance, not damage")
