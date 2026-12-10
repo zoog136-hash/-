@@ -9,6 +9,7 @@ const MONSTER := preload("res://scenes/Monster.tscn")
 var checks: int = 0
 var failures: Array[String] = []
 var world: Node
+var origin: Vector2 = Vector2.INF
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -34,7 +35,7 @@ func press(record: Dictionary, offset: Vector2) -> Dictionary:
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	for m: Node in world.monsters_root.get_children(): m.free()
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	world.player.global_position = origin
 	world.selected_monster = spawn(offset)
 	world.mp = world._effective_max_mp()
 	for item: String in ["명예 코인", "스킬 재료 · 명예 코인"]: world.inventory[item] = 999
@@ -58,11 +59,19 @@ func run() -> void:
 	world._clear_monsters()
 	world.level = 80
 	world.gold = 100000000
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
+	# With the original 523 pack the field is the source map: its line of
+	# sight and walk cells decide the target and the dash landing, and a
+	# synthetic AStar grid at the map origin (inside a wall there) does not
+	# replace them. Use real clear combat ground with both offsets free, the
+	# same way reference_skills523_main_test does.
+	if world.current523_aden_source_active(): origin = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size*0.3,0), Vector2(world.tile_size*3,0)])
+	if not origin.is_finite():
+		var grid := AStarGrid2D.new()
+		grid.region = Rect2i(-17, -17, 38, 38)
+		grid.cell_size = Vector2.ONE * world.tile_size
+		grid.update()
+		world.astar = grid
+		origin = Vector2.ONE * world.tile_size * 0.5
 	var record: Dictionary = {}
 	for r: Dictionary in c.records:
 		if str(r.get("name","")) == "대시" and r.get("classes",[r.get("class","")]).has("총사") and bool(c.resolve(r).get("reference_dash_only",false)): record = r

@@ -14,6 +14,12 @@ class QuoteProbe extends TwilightOriginalSkillService:
 		if refuse: return {"reason":"fixture missing material"}
 		return super.material_plan(skill)
 
+	# The fixture checks marker, target and payment order, not hit rolls. With
+	# the original 523 pack Meteor Strike reads the original hit chance (0.95)
+	# and the seeded roll misses the second actor, so a hit is fixed here.
+	func hit_chance(_skill: Dictionary, _target: TwilightMonster) -> float:
+		return 1.0
+
 class CombatWorld extends "res://scripts/potion_feedback_world.gd":
 	func _load_data() -> void:
 		original_skills = QuoteProbe.new()
