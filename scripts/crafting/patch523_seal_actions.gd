@@ -64,7 +64,9 @@ static func open_box(book: Object, source_id: String, inventory: Dictionary, phy
 	var definition: Dictionary = book.data.get("guaranteed_boxes",{}).get(source_id,{})
 	var box: Dictionary = book.record(source_id)
 	if definition.is_empty() or box.is_empty() or int(inventory.get(str(box.name),0))<1: return RULES.denied("확정 인장 상자가 없습니다")
-	if items.get(str(box.name),{}).get("sourceId","")!=source_id: return RULES.denied("상자 원본 ID가 일치하지 않습니다")
+	# A native box record carries the namespaced original ID ("m523:item:N").
+	var box_source: String = str(items.get(str(box.name),{}).get("sourceId",""))
+	if box_source!=source_id and box_source!="m523:item:"+source_id: return RULES.denied("상자 원본 ID가 일치하지 않습니다")
 	var staged_inventory: Dictionary = inventory.duplicate(true)
 	var staged_physical: Dictionary = physical.duplicate(true)
 	staged_inventory[str(box.name)] = int(staged_inventory[str(box.name)])-1

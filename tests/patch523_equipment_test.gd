@@ -27,6 +27,20 @@ func fixture_view(craft: int) -> Dictionary:
 
 func _initialize() -> void: run.call_deferred()
 
+## A seal record pinned the way a crafted output is stored
+## (patch523_rules craft execution): bless state and raw bless on the native
+## record, the supported seal rows and their basis, then the enhancement prep.
+func crafted_pinned(rules: Object, source_id: String, bless: int) -> Dictionary:
+	var pinned: Dictionary = rules.record(source_id).duplicate(true)
+	if pinned.is_empty(): return {}
+	pinned["bless_state"] = "blessed" if bless == 2 else "normal"
+	if pinned.get("source_m_native_item", false): pinned["source_bless_raw"] = bless
+	var seal_options: Dictionary = rules.supported_seal_options(source_id, bless)
+	if not seal_options.is_empty():
+		pinned["enhancement_options"] = seal_options
+		pinned["patch523_effect_basis"] = {"sha256":rules.digest, "bless_code":2, "selection":"exact_level_only"}
+	return RULES.ENHANCEMENT.prepare(rules, pinned, bless)
+
 func run() -> void:
 	var rules = RULES.new()
 	# A pinned seal's enhancement tables after a JSON save/load: every number
@@ -148,19 +162,31 @@ func run() -> void:
 		check(rules.supported_seal_options("30671",1).is_empty(),"unresolved raw0 matching never changes Normal1 stats")
 		check(int(seal.get("8",{}).get("xp_pct",-1))==13 and int(seal.get("8",{}).get("ain_saving_pct",-1))==11 and int(seal.get("8",{}).get("stun_resistance",-1))==8,"guard source XP/saving/targeted stun values remain distinct")
 		check(int(recovery.get("8",{}).get("potion_cooldown_pct",-1))==6 and int(recovery.get("8",{}).get("stun_resistance",-1))==8,"recovery source cooldown and targeted stun supported")
-		var old_record: Dictionary = rules.record("30671")
-		old_record["bless_state"] = "blessed"
+		var old_record: Dictionary = crafted_pinned(rules, "30671", 2)
 		old_record["enhancement_options"] = {"8":{"melee_accuracy":int(seal.get("8",{}).get("melee_accuracy",-1))}}
-		old_record["patch523_effect_basis"] = {"selection":"exact_level_only"}
 		var old_physical: Dictionary = {"record":old_record,"bless_state":"blessed","level":8}
-		check(rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("xp_pct",-1))==int(seal.get("8",{}).get("xp_pct",-2)),"older matching derived cache safely gains newly connected source effects")
+		var refreshed: bool = rules.refresh_derived_options(old_physical)
+		evidence["derived_cache"] = {"refreshed":refreshed, "cached_after":old_physical.record.get("enhancement_options",{}).get("8",{}), "fresh":seal.get("8",{}), "bless_code":rules.bless_code(old_physical)}
+		check(refreshed and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("xp_pct",-1))==int(seal.get("8",{}).get("xp_pct",-2)),"older matching derived cache safely gains newly connected source effects")
 		if old_physical.record.get("enhancement_options",{}).get("8") is Dictionary: old_physical.record.enhancement_options["8"].melee_accuracy = 999
 		check(not rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("melee_accuracy",-1))==999,"custom derived record is never overwritten by source cache refresh")
 		# Craftsman qualification of original weapons comes from Main's source
 		# enhancement rule (the old craftsman_weapon_rule read Inven records only).
 		# Expected: the official craftsman table by original GradeID.
+		var grades: Dictionary = {}
+		for id: String in ["322","176582","425","362391"]:
+			grades[id] = int(rules.item_entry(id).get("item_class",{}).get("GradeID",-1))
+		var mythic: String = "425"
+		if int(grades["425"]) != 32:
+			mythic = ""
+			for id: Variant in rules.data.get("items",{}).keys():
+				var item_class: Dictionary = rules.item_entry(str(id)).get("item_class",{})
+				if int(item_class.get("GradeID",-1)) == 32 and not bool(item_class.get("TestItem",true)) and str(rules.record(str(id)).get("slot","")) == "weapon":
+					mythic = str(id)
+					break
+		evidence["craftsman_grades"] = {"grades":grades, "mythic_weapon":mythic}
 		var craftsman: Dictionary = {}
-		for weapon: Array in [["322",[9]],["176582",[9,10]],["425",[9,10,11]],["362391",[]]]:
+		for weapon: Array in [["322",[9]],["176582",[9,10]],[mythic,[9,10,11]],["362391",[]]]:
 			var allowed: Array = []
 			for level_value: int in range(7,13):
 				if world._enhancement_level_allowed("weapon","craftsman",level_value,rules.record(weapon[0])): allowed.append(level_value)
@@ -168,7 +194,7 @@ func run() -> void:
 		evidence["craftsman_levels"] = craftsman
 		check(craftsman["322"]==[9],"original Hero craftsman weapon is +9 only: "+str(craftsman["322"]))
 		check(craftsman["176582"]==[9,10],"original Legendary craftsman weapon is +9/+10: "+str(craftsman["176582"]))
-		check(craftsman["425"]==[9,10,11],"original Mythic craftsman weapon is +9/+10/+11: "+str(craftsman["425"]))
+		check(not mythic.is_empty() and craftsman[mythic]==[9,10,11],"original Mythic (GradeID 32) craftsman weapon #"+mythic+" is +9/+10/+11: "+str(craftsman.get(mythic)))
 		check(craftsman["362391"].is_empty(),"Unique weapon does not borrow standard craftsman qualification: "+str(craftsman["362391"]))
 		check(rules.craftsman_weapon_rule({"name":"fixture","source":"local","slot":"weapon","grade":"영웅"}).is_empty(),"unidentified/local custom weapon never inherits official source override")
 		var actions = preload("res://scripts/crafting/patch523_seal_actions.gd")
@@ -183,7 +209,7 @@ func run() -> void:
 				check(bool(quote.get("ok",false)) and int(quote.get("count",0))==1,"normal seal exact source/official current-level branch "+source_id+":"+str(level_value)+" "+str(quote.get("reason","")))
 			for blessing: int in [1,2]:
 				for level_value: int in range(4,8):
-					var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":rules.record(source_id),"sourceId":str(rules.record(source_id).get("sourceId","")),"level":level_value,"bless_state":"blessed" if blessing==2 else "normal"}
+					var target: Dictionary = {"name":str(rules.record(source_id).get("name","")),"record":crafted_pinned(rules,source_id,blessing),"sourceId":str(rules.record(source_id).get("sourceId","")),"level":level_value,"bless_state":"blessed" if blessing==2 else "normal"}
 					var quote: Dictionary = actions.quote(rules,target,"166044",{protect_key:100},1000000,false)
 					if not bool(quote.get("ok",false)): branch_refusals["protected:"+source_id+":"+str(blessing)+":"+str(level_value)] = str(quote.get("reason",""))
 					check(bool(quote.get("ok",false)) and quote.get("protected",false) and int(quote.get("count",0))==[3,10,20,50][level_value-4],"protected seal exact state/consumption "+source_id+":"+str(blessing)+":"+str(level_value)+" "+str(quote.get("reason","")))
@@ -194,10 +220,14 @@ func run() -> void:
 		check(not bool(actions.quote(rules,target,"166044",{protect_key:100},10999,false).get("ok",false)),"insufficient native fee rejected")
 		check(not bool(actions.quote(rules,target,"166044",{protect_key:100},1000000,true).get("ok",false)),"locked native target/scroll rejected")
 		var box_key: String = str(rules.record("30701").get("name",""))
-		var source_box: Dictionary = actions.open_box(rules,"30701",{box_key:1},{},1,0,1000,{box_key:rules.record("30701")},false)
-		evidence["source_box"] = {"ok":source_box.get("ok",false),"reason":source_box.get("reason",""),"inventory":source_box.get("inventory",{}),"instances":source_box.get("item_instances",{}).size()}
+		var box_ids: Array = ["30701"]
+		for reward: Variant in (rules.data.get("guaranteed_boxes",{}).get("30701",{}) as Dictionary).get("rewards",[]):
+			if reward is Dictionary and reward.has("ItemClassID"): box_ids.append(str(int(reward.ItemClassID)))
+		var box_items: Dictionary = world._patch523_craft_items_for_ids(box_ids)
+		var source_box: Dictionary = actions.open_box(rules,"30701",{box_key:1},{},1,0,1000,box_items,false)
+		evidence["source_box"] = {"ok":source_box.get("ok",false),"reason":source_box.get("reason",""),"inventory":source_box.get("inventory",{}),"instances":source_box.get("item_instances",{}).size(),"box_item":box_items.get(box_key,{}).get("sourceId","")}
 		check(bool(source_box.get("ok",false)) and int(source_box.get("inventory",{}).get(shine_key,0))==8 and source_box.get("item_instances",{}).size()==1,"box source rows are both guaranteed, not weighted alternatives")
-		check(not bool(actions.open_box(rules,"30701",{box_key:1},{},1,1000,1000,{box_key:rules.record("30701")},false).get("ok",false)),"box weight guard preserves input")
+		check(not bool(actions.open_box(rules,"30701",{box_key:1},{},1,1000,1000,box_items,false).get("ok",false)),"box weight guard preserves input")
 		var use = preload("res://scripts/crafting/patch523_item_use.gd")
 		var qualified: Dictionary=rules.record("111842")
 		check(use.reason(qualified,35,1).is_empty() and not use.reason(qualified,35,3).is_empty(),"original class qualification tolerates JSON numeric representation")
