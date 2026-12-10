@@ -128,7 +128,8 @@ func restored_physical_picture(origin: Vector2) -> void:
 			and view.source_ground_view.get_node_or_null("StaticBody") is Sprite2D,
 			"restoring the physical item without a catalog entry uses its exact SP2 body")
 	if is_instance_valid(view.fallback_sprite):
-		check(view.fallback_sprite.texture==SOURCE_IMAGES.describe_item(item.record,item_name).get("texture"),"floor fallback uses exactly the owned item's icon")
+		# The floor draws that icon without its black tile ground (2026-12-10).
+		check(view.fallback_sprite.texture==preload("res://scripts/loot/ground_loot.gd").floor_icon(SOURCE_IMAGES.describe_item(item.record,item_name).get("texture")),"floor fallback uses exactly the owned item's icon")
 	view.pressed.emit()
 	view.visible_since=Time.get_ticks_msec()-1000
 	world.loot_pickup.pickup_button.pressed.emit()
