@@ -28,21 +28,31 @@ func run() -> void:
  check(typed_states==42,"entire21-row typed source family in both blessing states")
  for sample: Array in [["882","melee"],["883","ranged"],["885","magic"]]:
   var record: Dictionary=own(world,sample[0],8,1);record["instance_id"]="90001";world.equipped_items={"rune":record};world._invalidate_equipment_static()
-  var kind: String=sample[1];var amount: int=int(world._equipment_inven_sum("source_"+kind+"_flat_reduction_ignore"))
-  var damage: Array=[];var stats: Array=[];var rng_before: int=world.rng.state
-  for mode: String in ["disabled","existing_typed_flat_damage_projection"]:
-   policy.source_typed_flat_ignore_consumer=mode
-   var base: int=world._melee_damage_stat() if kind=="melee" else world._ranged_normal_damage_stat() if kind=="ranged" else world._magic_damage_stat()
-   stats.append(base);actor.hp=actor.max_hp
-   world._deal_successful_player_hit(actor,base,false,kind,true,kind=="magic")
-   damage.append(actor.max_hp-actor.hp)
-  check(amount>0 and stats[1]-stats[0]==amount,"real production damage stat reads exact source typed increment "+kind)
-  var factor: float=1+clampf(float(world.equipment_effects.damage_amp_pct),0,300)/100
-  check(damage[1]-damage[0]==int(round(stats[1]*factor))-int(round(stats[0]*factor)),"actual target HP receives only typed flat projection, not AC or an extra proc "+kind)
+  var kind: String=sample[1];var amount: int=COMBAT.typed_flat_ignore(world,kind)
+  # User rule 2026-12-10 / policy a-2: the typed ignore is a damage-reduction
+  # ignore (the target's flat reduction is lowered, never below 0), never
+  # damage. With the rune worn, a target with reduction R loses
+  # max(R - amount, 0) less HP than one with reduction 0; the policy value is
+  # display only (damage stat and hit unchanged by it).
+  var rng_before: int=world.rng.state
+  var zero_damage: int=-1
+  for reduction: int in [0,amount+6,maxi(1,amount/2)]:
+   world.original_skills.status.debuffs[actor.get_instance_id()]={"life_id":int(actor.get("life_id")),"remaining":600.0,"values":{"reduction":reduction}}
+   var damage: Array=[];var stats: Array=[]
+   for mode: String in ["disabled","existing_typed_flat_damage_projection"]:
+    policy.source_typed_flat_ignore_consumer=mode
+    stats.append(world._melee_damage_stat() if kind=="melee" else world._ranged_normal_damage_stat() if kind=="ranged" else world._magic_damage_stat())
+    actor.hp=actor.max_hp
+    world._deal_successful_player_hit(actor,stats[0],false,kind,true,kind=="magic")
+    damage.append(actor.max_hp-actor.hp)
+   check(stats[1]==stats[0] and damage[1]==damage[0],"typed policy value is display only: no damage stat or HP change %s R %d" % [kind,reduction])
+   if reduction==0:zero_damage=damage[0]
+   else:check(amount>0 and zero_damage-damage[0]==maxi(reduction-amount,0),"actual target HP: reduction %d lowered by the typed ignore %d, never below 0, never damage %s" % [reduction,amount,kind])
+  world.original_skills.status.debuffs.erase(actor.get_instance_id())
   check(world.rng.state==rng_before,"deterministic typed source amount does not introduce proc RNG "+kind)
   world.hud.open_patch523_equipment_info();await process_frame
   var info: Control=world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
-  check(info!=null and info.detail.text.contains("게임 추가 피해 해석"),"actual UI labels the projection "+kind)
+  check(info!=null and info.detail.text.contains("대상의 대미지 감소에서 차감(0 미만 없음)"),"actual UI labels the reduction ignore "+kind)
  # A stored opaque field with the new spelling must not become extra damage.
  var record: Dictionary=own(world,"882",8,1)
  record["instance_id"]="90001";record["source_melee_flat_reduction_ignore"]=99999

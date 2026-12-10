@@ -108,18 +108,22 @@ func run() -> void:
       policy.source_fear_flat_ignore_scope=scope
       var eligible: bool=feared and (scope=="all_successful_hits" or (scope=="normal_only" and not by_spell) or (scope=="spell_hits_only" and by_spell))
       check(COMBAT.fear_reduction_ignore(world,actor,by_spell)==(4 if eligible else 0),"actual Fear8 subject/scope selection")
-      var hp_damage: Array=[]
-      for enabled: bool in [false,true]:
-       policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection" if enabled else "disabled"
-       seed_integer(world,100000,false) # Isolate the existing independent10% final-blow roll.
-       actor.hp=actor.max_hp;world._deal_successful_player_hit(actor,100,false,"melee",true,by_spell);hp_damage.append(actor.max_hp-actor.hp)
       # Fear8 is a flat reduction ignore at the reduction step (decision a-2,
-      # 2026-12-10): it can only take back up to 4 of the target's own
-      # reduction, never add damage, and nothing when not eligible.
-      var gained: int=hp_damage[1]-hp_damage[0]
-      check(gained>=0 and gained<=(4 if eligible else 0),"actual target HP obeys Fear condition as a reduction ignore, never extra damage")
+      # 2026-12-10): against a target with reduction R it takes back exactly
+      # min(4, R) when eligible (R never below 0), never adds damage, and
+      # nothing when not eligible; a target with reduction 0 takes the same hit.
+      for reduction: int in [10,0]:
+       world.original_skills.status.debuffs[actor.get_instance_id()]={"life_id":int(actor.get("life_id")),"remaining":600.0,"values":{"reduction":reduction}}
+       var hp_damage: Array=[]
+       for enabled: bool in [false,true]:
+        policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection" if enabled else "disabled"
+        seed_integer(world,100000,false) # Isolate the existing independent10% final-blow roll.
+        actor.hp=actor.max_hp;world._deal_successful_player_hit(actor,100,false,"melee",true,by_spell);hp_damage.append(actor.max_hp-actor.hp)
+       var gained: int=hp_damage[1]-hp_damage[0]
+       check(gained==(mini(4,reduction) if eligible else 0),"actual target HP obeys Fear condition as a reduction ignore (R %d gained %d), never extra damage" % [reduction,gained])
       policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection"
  policy.source_fear_flat_ignore_scope="all_successful_hits";policy.source_fear_condition_subject="target_status";actor.fear_remaining=0;world.player.fear_remaining=0
+ world.original_skills.status.debuffs.erase(actor.get_instance_id())
  # Opaque stored data cannot authorize these new fields; source mismatch fails closed.
  wear(world,"183681",8,2)
  world.item_instances["90001"].record["source_pvp_status_success_level"]=99999
