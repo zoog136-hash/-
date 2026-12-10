@@ -12,7 +12,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| `usage_static_actors.gd` | 게임 자신의 선택 코드(`tools/cook/cook_actors.gd` `build_jobs`)로 도달 가능한 액터(스폰 허용 NPC, 마을 NPC, 클래스×무기, 변신, 인형, 성물, 이펙트 호출자 스프라이트)를 ID로만 출력 |
+| `usage_static_actors.gd` | 게임 자신의 선택 코드(`tools/cook/cook_actors.gd` `build_jobs`)로 도달 가능한 액터(스폰 허용 NPC, 마을 NPC, 클래스×무기, 변신, 인형, 성물, 이펙트 호출자 스프라이트)를 ID로만 출력. `--cooked=<쿡 루트>`면 잡마다 쿡 팩에 그 항목(같은 키·같은 inputs, 런타임 조회와 동일)이 있는지 `cooked`를 붙임 — 폰 기준(`usage_static.py --platform phone`)의 필수 입력 |
 | `usage_static.py` | 정적 사용 집합: 섹션별 규칙으로 멤버마다 유지 사유/제외 사유. `--dynamic`으로 동적 집합과 합집합. `--check`는 게이트 (b) |
 | `usage_scenarios.gd` | 실제 Main 대표 시나리오(원본 창·HUD 경로 전체, 월드맵, 클래스 전투, 아이템 도감 지급·가방, 모든 Land) |
 | `strace_godot.sh` | Godot 래퍼: strace(파일 경로 시스템 호출만)로 실행 → 실행마다 팩 멤버 접근으로 축약 후 원시 추적 삭제 |

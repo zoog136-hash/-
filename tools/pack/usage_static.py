@@ -209,6 +209,9 @@ class Usage:
     def keep(self, member: str, reason: str) -> None:
         if (self.pack / member).is_file() and member not in self.reasons:
             self.reasons[member] = reason
+            # A later rule (the dynamic union after the phone basis) can keep
+            # a member an earlier one left out: it is then kept, not both.
+            self.excluded.pop(member, None)
 
     def keep_tree(self, folder: str, reason: str) -> None:
         base = self.pack / folder
@@ -232,10 +235,16 @@ class Usage:
         def note(sprite: int, why: str) -> None:
             tiers.setdefault(sprite, why)
             contexts[sprite].add(why)
+        # (job kind, body sprite) -> every such job's exact entry is in the
+        # cooked pack (usage_static_actors.gd --cooked); empty without it.
+        self.job_cooked = {}
         if actors_file is not None:
             for job in json.loads(actors_file.read_text())['jobs']:
                 for sprite in job['actions']:
                     note(int(sprite), 'A:' + job['kind'])
+                if 'cooked' in job:
+                    key = (job['kind'], int(job['sprite']))
+                    self.job_cooked[key] = self.job_cooked.get(key, True) and bool(job['cooked'])
         # Map objects: every S32 tail sprite record of every (active) Land
         # (current523_bank_objects.gd draws them from the bank).
         for sprite in map_object_sprites(self.pack):
@@ -436,53 +445,62 @@ class Usage:
 
 
 # Cook job kind -> the consumer of its bundle file (cooked_actor_store.gd file_for).
-COOKED_CONSUMER = {'npc': {'npc'}, 'town': {'npc'}, 'class': {'class'}, 'transform': {'transform'},
-                   'doll': {'doll'}, 'relic': {'relic'}, 'effect': {'overlay'}}
+# Tier label -> the cook job kinds (tools/cook/cook_actors.gd build_jobs)
+# whose entries answer that use at runtime. Kinds, not consumers: a town body
+# (idle only) and a field NPC body share the npc consumer and bundle file but
+# not the entry (2026-12-09 phone gate: npc_17821.twca held only the town
+# idle entry while the field body was requested).
+COOKED_KIND = {'npc': {'npc'}, 'town': {'town'}, 'class': {'class'}, 'transform': {'transform'},
+               'doll': {'doll'}, 'relic': {'relic'}, 'effect': {'effect'}}
 CARD = {'transform', 'doll', 'relic'}
-# Reference columns (tier B1/C) -> the consumers that draw them. A column not
+# Reference columns (tier B1/C) -> the job kinds that draw them. A column not
 # listed (ground items, map objects, emblems, ...) has no cooked path.
-COLUMN_CONSUMER = {
-    'PolymorphEntity.SpriteID': {'transform'}, 'EarthObjectClass.SpriteID': {'npc'}, 'NpcClass.Sprite': {'npc'},
+COLUMN_KIND = {
+    'PolymorphEntity.SpriteID': {'transform'}, 'EarthObjectClass.SpriteID': {'town'}, 'NpcClass.Sprite': {'npc'},
     'BuffCard.DisplaySpriteID': CARD, 'BuffCardByClass.DisplaySpriteID': CARD, 'NpcClassBuffCardMapping.DisplaySpriteID': CARD,
-    'SpellClass.EffectSpriteID': {'overlay'}, 'SpellClass.EffectExplosionSpriteID': {'overlay'},
-    'SpellClass.SuccessEffectSpriteID': {'overlay'}, 'SpellClass.CasterEffectSpriteID': {'overlay'},
-    'SpellClass.FailEffectSpriteID': {'overlay'}, 'SpellClass.CriticalEffectSpriteID': {'overlay'},
-    'SpellClass.HostileEffectSpriteID': {'overlay'}, 'SpellClass.OnBuffRemovedEffectSpriteID': {'overlay'},
-    'InvokeOption.TargetEffectSpriteID': {'overlay'}, 'InvokeOption.AttackerEffectSpriteID': {'overlay'},
-    'SpellMoveEffect.EffectSpriteID': {'overlay'}, 'SpriteGroupData.SpriteID': {'overlay'}, 'SpecialSprite.SpriteID': {'overlay'},
-    'WeaponType.CriticalEffectSpriteID': {'overlay'}, 'SkipDamageMotionSprite.DamageEffectSpriteID': {'overlay'},
+    'SpellClass.EffectSpriteID': {'effect'}, 'SpellClass.EffectExplosionSpriteID': {'effect'},
+    'SpellClass.SuccessEffectSpriteID': {'effect'}, 'SpellClass.CasterEffectSpriteID': {'effect'},
+    'SpellClass.FailEffectSpriteID': {'effect'}, 'SpellClass.CriticalEffectSpriteID': {'effect'},
+    'SpellClass.HostileEffectSpriteID': {'effect'}, 'SpellClass.OnBuffRemovedEffectSpriteID': {'effect'},
+    'InvokeOption.TargetEffectSpriteID': {'effect'}, 'InvokeOption.AttackerEffectSpriteID': {'effect'},
+    'SpellMoveEffect.EffectSpriteID': {'effect'}, 'SpriteGroupData.SpriteID': {'effect'}, 'SpecialSprite.SpriteID': {'effect'},
+    'WeaponType.CriticalEffectSpriteID': {'effect'}, 'SkipDamageMotionSprite.DamageEffectSpriteID': {'effect'},
 }
-# Repository data the game loads (tier B2) -> consumers.
-DATA_CONSUMER = {'npc_classes.json': {'npc'}, 'cards.json': CARD, 'cards_patch523.json': CARD}
+# Repository data the game loads (tier B2) -> job kinds.
+DATA_KIND = {'npc_classes.json': {'npc'}, 'cards.json': CARD, 'cards_patch523.json': CARD}
 
 
-def label_consumers(label: str):
-    """Consumers a tier label's use goes through, or None (no cooked path)."""
+def label_kinds(label: str):
+    """Cook job kinds a tier label's use goes through, or None (no cooked path)."""
     tier, _, rest = label.partition(':')
     if tier == 'A':
-        return COOKED_CONSUMER.get(rest)
+        return COOKED_KIND.get(rest)
     if tier in ('B1', 'C'):
-        return COLUMN_CONSUMER.get(rest)
+        return COLUMN_KIND.get(rest)
     if tier == 'B2':
-        return DATA_CONSUMER.get(rest.split(':')[-1])
+        return DATA_KIND.get(rest.split(':')[-1])
     return None
 
 
 def phone_exclusions(usage: 'Usage', cooked_root: Path) -> dict:
     """Phone game pack (2026-12-09 decision): bank members whose every owner
     sprite is cooked-covered. A sprite is covered when every way the game
-    uses it (each tier label) goes through a consumer whose bundle
-    <consumer>_<sprite>.twca the cooked pack holds. A map object, a ground
-    item, a run body or any use without a cooked path keeps its original
-    members. The phone gate (required_miss 0, no new absent request) checks
-    the result on the actual Main."""
-    bundles = {p.name for p in cooked_root.glob('*/actors/*.twca')}
+    uses it (each tier label) goes through a cook job kind whose jobs for that
+    sprite all have their exact entry in the cooked pack (job_cooked, from
+    usage_static_actors.gd --cooked: entry key and inputs, the runtime
+    lookup). A map object, a ground item, a run body, a use without a cooked
+    path or a job the cook skipped keeps its original members. The phone gate
+    (required_miss 0, no new absent request) checks the result on the actual
+    Main."""
+    if not getattr(usage, 'job_cooked', None):
+        raise ValueError('--platform phone needs --actors from usage_static_actors.gd run with --cooked=%s '
+                         '(per-entry cooked flags)' % cooked_root)
     covered = set()
     for sprite, labels in usage.sprite_contexts.items():
         ok = bool(labels)
         for label in labels:
-            consumers = label_consumers(label)
-            if not consumers or not any(f'{c}_{sprite}.twca' in bundles for c in consumers):
+            kinds = label_kinds(label)
+            if not kinds or not any(usage.job_cooked.get((k, sprite)) for k in kinds):
                 ok = False
                 break
         if ok:

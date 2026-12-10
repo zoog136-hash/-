@@ -375,6 +375,7 @@ func phase_cooked_required() -> void:
 	var reasons: Dictionary = {}
 	var fields: Dictionary = {}
 	var examples: Dictionary = {}
+	var requested: Dictionary = {}
 	for key: String in misses:
 		var reason: String = key.split(":")[0]
 		reasons[reason] = int(reasons.get(reason, 0)) + 1
@@ -391,7 +392,9 @@ func phase_cooked_required() -> void:
 		var label: String = str(inputs.get("consumer", "")) + "|" + ",".join(best)
 		fields[label] = int(fields.get(label, 0)) + 1
 		if not examples.has(label): examples[label] = key
-	say("cooked_required", {"ok": true, "distinct": misses.size(), "reasons": reasons, "closest_entry_differs_in": fields, "examples": examples})
+		requested[key] = {"role_actions": inputs.get("role_actions", {}), "loop_policy": inputs.get("loop_policy", {}),
+			"optional_role_actions": inputs.get("optional_role_actions", {}), "role_actor_ids": inputs.get("role_actor_ids", {})}
+	say("cooked_required", {"ok": true, "distinct": misses.size(), "reasons": reasons, "closest_entry_differs_in": fields, "examples": examples, "requested": requested})
 
 ## Game pack table checks: the item definitions and the item catalog come
 ## from the installed original tables alone, and every fixed-path copy of the

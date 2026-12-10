@@ -7,8 +7,13 @@ extends "res://tools/cook/cook_actors.gd"
 ## magic doll / relic bodies and every effect sprite of the effect callers.
 ## Writes JSON: {"jobs":[{"kind","sprite","sprites":[...],"actions":{sprite:[ids]}}], "filters":{...}}
 ## (sprite and action IDs only; no member names, no pack bytes).
+## With --cooked=<cooked root holding FORMAT_TAG/actors> every job also gets
+## "cooked": true only when the cooked pack holds exactly that entry (same
+## entry key and inputs, the lookup the runtime makes), so the phone basis of
+## usage_static.py judges coverage per entry, not per bundle file (2026-12-09:
+## npc_17821.twca held only the town idle entry, the field body was absent).
 ##   godot --headless --path <repo> -s res://tools/pack/usage_static_actors.gd -- \
-##     --pack=<extracted pack dir> --out=<file.json> [--kinds=npc,town,class,transform,doll,relic,effect]
+##     --pack=<extracted pack dir> --out=<file.json> [--kinds=npc,town,class,transform,doll,relic,effect] [--cooked=<dir>]
 
 func run() -> void:
 	var base: String = argument("--pack=", "")
@@ -18,6 +23,11 @@ func run() -> void:
 		quit(2)
 		return
 	STORE.disabled = true
+	# The phone's path, as the cook runs it (cook_actors.gd run): no screen
+	# copy and no GPU layer textures, so the job inputs (and their cooked
+	# entry keys) are the ones the phone looks up.
+	COMPOSITOR.screen_copy_available = false
+	GPU_TEXTURE.enabled = false
 	var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 	if not read.ok:
 		printerr("descriptor: ", read.reason)
@@ -34,6 +44,15 @@ func run() -> void:
 		return
 	var kinds: PackedStringArray = argument("--kinds=", "npc,town,class,transform,doll,relic,effect").split(",")
 	var jobs: Array = build_jobs(kinds, context, bank_options, base)
+	var cooked_dir: String = argument("--cooked=", "")
+	if not cooked_dir.is_empty() and DirAccess.dir_exists_absolute(cooked_dir.path_join(FORMAT.FORMAT_TAG)):
+		cooked_dir = cooked_dir.path_join(FORMAT.FORMAT_TAG)
+	if not cooked_dir.is_empty() and not DirAccess.dir_exists_absolute(cooked_dir.path_join("actors")):
+		printerr("cooked: no actors folder under ", cooked_dir)
+		quit(2)
+		return
+	var bundles: Dictionary = {}
+	var cooked_count: int = 0
 	var rows: Array = []
 	for job: Dictionary in jobs:
 		var actions: Dictionary = {}
@@ -41,14 +60,20 @@ func run() -> void:
 		_collect(job.get("request", {}), int(job.sprite), actions)
 		var sprites: Array = actions.keys()
 		sprites.sort()
-		rows.append({"kind":job.kind,"sprite":int(job.sprite),"label":str(job.label),"sprites":sprites,"actions":actions})
+		var row: Dictionary = {"kind":job.kind,"sprite":int(job.sprite),"label":str(job.label),"sprites":sprites,"actions":actions}
+		if not cooked_dir.is_empty():
+			row["cooked"] = _cooked_entry(cooked_dir, job.inputs, bundles)
+			if row.cooked: cooked_count += 1
+		rows.append(row)
 	var file := FileAccess.open(out_file, FileAccess.WRITE)
 	if file == null:
 		quit(4)
 		return
 	file.store_string(JSON.stringify({"schema":"twilight-pack-usage-actors-v1","jobs":rows,"filters":_filters,"stats":_effect_index_stats,"effect_rejections":_effect_reasons}))
 	file.close()
-	print("USAGE_STATIC_ACTORS ", JSON.stringify({"jobs":rows.size(),"counts":_job_counts(jobs)}))
+	var summary: Dictionary = {"jobs":rows.size(),"counts":_job_counts(jobs)}
+	if not cooked_dir.is_empty(): summary["cooked_entries"] = cooked_count
+	print("USAGE_STATIC_ACTORS ", JSON.stringify(summary))
 	quit(0)
 
 ## Every sprite ID and action ID a selection/request names:
@@ -71,3 +96,18 @@ func _collect(value: Variant, sprite: int, actions: Dictionary) -> void:
 			var other: Variant = others[role]
 			if (other is int or other is float) and int(other) > 0 and not actions.has(str(int(other))):
 				actions[str(int(other))] = []
+
+## Whether the cooked pack holds exactly this job's entry: its bundle file
+## (STORE.file_for) loads and has the entry key with the same inputs.
+## bundles caches file -> entries Dictionary (empty when absent or unreadable).
+func _cooked_entry(cooked_dir: String, inputs: Dictionary, bundles: Dictionary) -> bool:
+	var file: String = STORE.file_for(inputs)
+	if not bundles.has(file):
+		var path: String = cooked_dir.path_join(file)
+		var entries: Dictionary = {}
+		if FileAccess.file_exists(path):
+			var loaded: Dictionary = STORE.load_actor(path)
+			if loaded.get("ok", false): entries = loaded.actor.entries
+		bundles[file] = entries
+	var entry: Variant = (bundles[file] as Dictionary).get(STORE.entry_key(inputs))
+	return entry is Dictionary and entry.get("inputs") == inputs
