@@ -386,7 +386,6 @@ PRIVATE_INPUT_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "inventory_source523_test": ("TWILIGHT_AUTO_INVENTORY523_FILE",),
     "inventory_supplier523_contract_test": ("TWILIGHT_AUTO_INVENTORY523_FILE",),
     "local_presentation_region_test": ("TWILIGHT_PATCH523_CONTENT",),
-    "mastery523_operations_test": ("TWILIGHT_MASTERY523_PACK",),
     "mastery523_ticket_main_test": ("TWILIGHT_MASTERY523_PACK",),
     "monsterbook523_test": ("MONSTERBOOK523_PACK", "MONSTERBOOK523_SHA256"),
     "title523_test": ("TWILIGHT_TITLE523_ZIP",),
