@@ -114,6 +114,7 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
 const BLOCK_FINAL = preload("res://scripts/combat/original_block_final_blow.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
@@ -14234,7 +14235,28 @@ func _player_critical_rate(attack_type: String) -> int:
 		base += _record_critical_bonus(record, attack_type)
 	base += _catalog_critical_bonus(attack_type)
 	if original_skills != null: base += int(original_skills.stat("meleeCrit" if attack_type == "melee" else "rangedCrit" if attack_type == "ranged" else "magicCrit"))
-	return clampi(base, 0, 50)
+	var cap: int = _class_bonus_cap("RangeCritical" if attack_type == "ranged" else "MagicCritical" if attack_type == "magic" else "MeleeCritical", CLASS_CAP_GAP_CRITICAL)
+	return maxi(0, base) if cap < 0 else clampi(base, 0, cap)
+
+## Original ClassID of the current class (0 when it is not an original class).
+func _original_class_id() -> int:
+	return BASE508.source_class_id(job_class)
+
+## The original classes 뇌신 (111) and 마검사 (142) have no
+## MaxBonusByCharacterClass rows; until the user decides their caps they keep
+## the clamp they had before the original caps were read (exposed gap, not an
+## original value).
+const CLASS_CAP_GAP_CRITICAL: int = 50
+
+## MaxBonusByCharacterClass cap of a BonusType for the current class (Character
+## application). -1 means no cap applies: the original definitions are not
+## installed, or the class has rows but none for this type. A class without any
+## cap row keeps `gap_value`.
+func _class_bonus_cap(bonus_type: String, gap_value: int) -> int:
+	var class_id: int = _original_class_id()
+	if not CLASS_CAPS.has_caps(class_id): return gap_value if CLASS_CAPS.installed() else -1
+	var value: float = CLASS_CAPS.cap(class_id, bonus_type)
+	return -1 if value < 0.0 else int(value)
 
 func _record_stun_accuracy(record: Dictionary) -> int:
 	return maxi(0, int(record.get(
