@@ -147,8 +147,8 @@ func configure(controller: Node, operation: String) -> void:
 	start.name = "MaintenanceStart"
 	add_child(start)
 	_label("이동진 한 번 정비는 직접 예약할 때만 실행됩니다. 자동 정비는 아래 원본 스케줄 자동 귀환만 사용합니다.")
-	_label("원본 스케줄 자동 귀환 (523 AutoSchedule)")
-	_label("AUTO 사냥 중 인벤토리가 가득 차면(또는 아래 조건) 귀환 주문서를 사용해 마을로 귀환 → 자동 복구 → 자동 보관 → 자동 판매 → 자동 구매(잡화상) → 기록한 사냥 위치로 재입장 후 AUTO 재개. 자동 구매 - 마법 주문서 상인은 미해석입니다.")
+	_label("스케줄 자동 귀환")
+	_label("AUTO 사냥 중 인벤토리가 가득 차면(또는 아래 조건) 귀환 주문서를 사용해 마을로 귀환 → 자동 복구 → 자동 보관 → 자동 판매 → 자동 구매(잡화상) → 기록한 사냥 위치로 재입장 후 AUTO 재개.")
 	var schedule_options: Dictionary = service.maintenance.schedule_settings()
 	schedule_save_life = SpinBox.new()
 	schedule_save_life.name = "ScheduleSaveLifePercent"
