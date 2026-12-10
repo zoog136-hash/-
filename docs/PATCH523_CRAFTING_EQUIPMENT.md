@@ -724,7 +724,7 @@ Final local validation: error-free actual Main2274 checks, covering all22 source
 - **원본 리소스 부재로 대체**: 오른쪽 재료 칸(Compose_Inventory)의 원본 재료 그리드 장면(`QuickSlotEdit_SlotSet`)이 523 클라이언트에 없다.
   그 칸을 탭하면 가방의 비법서 재료(Bonus 2312 × 2322)를 등록하는 것으로 대신한다. 원본 장면이 확인되면 그것으로 바꾼다.
 - `Fx_Compose_Spine`: 팩 어디에도 스파인 리소스가 없다. 원본에서도 숨겨진 빈 자리 노드라 화면에서 빠지는 것은 없다.
-- 제작 창 `이벤트` 탭: 원본 분류명 "이벤트" 그대로 둔다(이전 TWILIGHT의 "비법서 제작" 이름 변경은 되돌림). 탭을 누르면 같은 비법서 제작으로 간다.
+- 제작 창 `이벤트` 탭: 원본 ItemCraftMainCategory 31 "Event"(ItemCraftView MainCategoryID 31, 523에 139행) 레시피 목록이다. 한정(41)·서버한정(51)과 같은 방식으로 보여 준다. 이전 TWILIGHT의 "비법서 제작" 이름 변경과 비법서 제작 연결은 원본 근거가 없어 되돌렸다. 비법서 제작 진입은 가방 사용 하나다.
 
 ### 원본 표 (523)
 

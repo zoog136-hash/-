@@ -1,16 +1,18 @@
 extends SceneTree
-## The 제작 tab dispatches to the spellbook owner and respects its refusal
-## when the selected original UI has no matching scene.
+## The original 제작 window's 이벤트 tab is the original ItemCraftMainCategory
+## 31 "Event" recipe list (ItemCraftView.MainCategoryID 31, 139 rows in 523),
+## like 한정 (41) and 서버한정 (51). It does not open 비법서 제작: that window
+## (UI/ComposeScene.csb) opens from the bag (ScrollGachaCraft use), and the
+## HUD keeps the book owner's input and refuses a missing original scene.
 const PRODUCTION=preload("res://scripts/ui/original_ui/source_main_production_window.gd")
+const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
-class FakeHud extends Node:
-	var opened: int=0
-	var accepts: bool=false
-	func open_gacha_craft523() -> bool:
-		opened+=1
-		return accepts
+class FakeReader extends RefCounted:
+	func related(table: String, field: String, id: int) -> Array:
+		if table!="ItemCraftView" or field!="ItemCraftID":return []
+		return [{"MainCategoryID":{5:31,6:41,7:51}.get(id,1)}]
 
 func check(ok: bool, label: String) -> void:
 	checks+=1
@@ -20,19 +22,12 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	var hud:=FakeHud.new()
-	root.add_child(hud)
-	var window=PRODUCTION.new()
-	window._hud=weakref(hud)
-	var blocked: Dictionary=window._open_gacha()
-	check(blocked.get("code")=="source_gacha_craft_window_unavailable" and hud.opened==1,"the 이벤트 tab respects a missing original scene")
-	hud.accepts=true
-	var routed: Dictionary=window._open_gacha()
-	check(routed.get("routed","")=="open_gacha_craft523" and hud.opened==2,"the 이벤트 tab reports an opening only if its owner accepts it")
+	check(PRODUCTION.SOURCE_TABS.get("event")=="Btn_Event" and CraftTabs.EVENT==31,"the 이벤트 tab is the original Event main category (31)")
+	var registry: Dictionary={"a":{"source_craft_id":5},"b":{"source_craft_id":6},"c":{"source_craft_id":7},"d":{"source_craft_id":8}}
+	check(CraftTabs.by_main_category(registry,CraftTabs.EVENT,FakeReader.new())==["a"],"the 이벤트 tab lists only MainCategoryID 31 recipes")
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_production_window.gd")
-	check(not source.contains("Nd_TabMenu/Btn_Event_Off/Label") and source.contains("if world.has_method(\"patch523_gacha_craft_owned\"):"),"the 이벤트 tab keeps its original label 이벤트 (no TWILIGHT rename)")
+	check(not source.contains("open_gacha_craft523") and not source.contains("Nd_TabMenu/Btn_Event_Off/Label"),"the 이벤트 tab keeps its original label and does not route to 비법서 제작")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(renewal.contains("source_gacha_craft_window_unavailable") and renewal.contains("screen.show_gacha_books(book_id,book_uid)"),"the HUD preserves the offline book owner's input and refuses a missing selected scene")
-	hud.queue_free()
 	print("ORIGINAL_UI_GACHA_ENTRY_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

@@ -6,12 +6,12 @@ extends RefCounted
 ## Recipes, quotes, owned counts, material choices, the confirmation and the
 ## transaction stay with the existing owners (world.crafting / patch523
 ## rules, renewal_crafting.confirm_target → craft_requested).
-## 메인 / 한정 / 서버한정 list the registry recipes of the original
-## recommendation list and MainCategoryID 41 / 51 (scripts/crafting/
+## 메인 / 이벤트 / 한정 / 서버한정 list the registry recipes of the original
+## recommendation list and MainCategoryID 31 / 41 / 51 (scripts/crafting/
 ## craft_tabs523.gd); their category list is every TWILIGHT category.
 ## The native search/favorites tabs reuse this recipe list and its actions.
-## The 이벤트 tab is 비법서 제작 when the world has it:
-## TWILIGHT 근사, the existing panel), the class filter,
+## (비법서 제작 opens from the bag: ComposeScene, not from this window.)
+## Not connected: the class filter,
 ## 컬렉션 이동, 결과 상세 보기, the progress bar, the limits /
 ## period texts, the 출처 popup, the keypad, every effect layer.
 ## The recipe list shows 제작 가능 우선 from the start (사용자 목록 28): recipes
@@ -52,7 +52,7 @@ const LOOKUP_TABS={"favorites":"Btn_Bookmark","search":"Btn_Search"}
 const FAVORITES_KEY="craft_recipe_favorites"
 const SEARCH_KEYPAD="UI/Production/Production_Popup_Keypad.csb"
 ## Original-table tabs (craft_tabs523): tab -> its Nd_TabMenu button.
-const SOURCE_TABS: Dictionary={"main":"Btn_Main","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
+const SOURCE_TABS: Dictionary={"main":"Btn_Main","event":"Btn_Event","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
@@ -656,13 +656,6 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 		var available: bool=key!="search" or _search_supported
 		spec[tab_name+"_On"]={"visible":true,"exclude":not available or _tab!=key}
 		spec[tab_name+"_Off"]={"visible":true,"exclude":not available or _tab==key,"activate":Callable(self,"_set_tab").bind(key)}
-	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"exclude":true}
-	spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_notice").bind("이 탭은 원본 규칙이 없어 열 수 없습니다")}
-	# 비법서 제작 (TWILIGHT 근사): the original has no GachaCraft entry here, so
-	# the 이벤트 tab opens the 비법서 제작 window. Its label stays the original
-	# category name "이벤트" (총괄 결정 2026-12-10: 원본 분류명대로).
-	if world.has_method("patch523_gacha_craft_owned"):
-		spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_open_gacha")}
 	spec[P_ALL+"Production_Tab_Main"]={"exclude":true}
 	if _tab=="search" and _search_supported:spec.merge(_search_spec())
 	else:spec[P_ALL+"Nd_SearchBar"]={"exclude":true}
@@ -1115,6 +1108,7 @@ func _toggle_favorite(id: String) -> Dictionary:
 static func source_tab_ids(world: Node, tab_name: String, reader: RefCounted=null) -> Array[String]:
 	if world==null or not SOURCE_TABS.has(tab_name):return []
 	var registry: Dictionary=world.crafting.recipes
+	if tab_name=="event":return CraftTabs.by_main_category(registry,CraftTabs.EVENT,reader)
 	if tab_name=="limited":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_ACCOUNT,reader)
 	if tab_name=="server":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_SERVER,reader)
 	return CraftTabs.recommended(registry,CraftTabs.context(world,reader),reader)
@@ -1425,12 +1419,6 @@ static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 	var id: Variant=record.get("source_item_class_id",0) if record is Dictionary else 0
 	return {"name":name.get_slice(" · 원본#",0),"quantity":int(entry.get("quantity",0)),"batch":int(entry.get("batch",1)),"label":label,
 		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
-
-func _open_gacha() -> Dictionary:
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if hud==null or not hud.has_method("open_gacha_craft523"):return _notice("비법서 제작 화면을 열 수 없습니다")
-	if not hud.call("open_gacha_craft523"):return _fail("source_gacha_craft_window_unavailable")
-	return {"ok":true,"handled":true,"routed":"open_gacha_craft523"}
 
 func _close_requested() -> Dictionary:
 	close()
