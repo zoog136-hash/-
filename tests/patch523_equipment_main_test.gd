@@ -377,12 +377,31 @@ func continuation(world: TwilightWorld) -> void:
 	check(world.item_instances.has("8103"),"recovery source recipe produces Blessed +8 physical item")
 	world._equip_reference_in_slot(str(world.item_instances.get("8103",{}).get("name",recovery_key)) + "@@@8103","seal2")
 	check(world._enhancement_stat_for_slots(["seal2"],"potion_cooldown_pct")==6,"recovery cooldown effect reaches shared item consumer")
-	world.inventory["HP 물약"] = 3
-	world.hp = 1
-	world.item_use_cooldowns.clear()
-	world._use_quick_item("HP 물약")
-	check(int(world.inventory.get("HP 물약",0))==2 and world.hp>=87,"source potion flat/rate actually affect inventory/quick item healing")
-	check(float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,100.0)) < world.HP_POTION_COOLDOWN_SECONDS,"source potion cooldown reduces actual shared cooldown")
+	# The HP potion is an original record (체력 회복제 (각인) #233; the old
+	# catalog's bare "HP 물약" no longer exists). The same RNG state is used
+	# with and without the +8 recovery seal, so the difference is exactly the
+	# seal's potion_heal_flat 20 plus its potion_heal_pct share of the roll.
+	var potion: Dictionary = world._catalog_item_from_source_id("m523:item:233")
+	var potion_key: String = str(potion.get("name", ""))
+	evidence["hp_potion"] = potion_key
+	var potion_gain: Callable = func() -> int:
+		world.inventory[potion_key] = 3
+		world.hp = 1
+		world.item_use_cooldowns.clear()
+		world._use_quick_item(potion_key)
+		return world.hp - 1
+	var rng_seed: int = world.rng.state
+	var with_seal: int = potion_gain.call()
+	var used_one: bool = int(world.inventory.get(potion_key,0)) == 2
+	var cooldown_with_seal: float = float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,100.0))
+	world.equipped_items.erase("seal2")
+	world.rng.state = rng_seed
+	var without_seal: int = potion_gain.call()
+	var cooldown_without_seal: float = float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,100.0))
+	world._equip_reference_in_slot(str(world.item_instances.get("8103",{}).get("name",recovery_key)) + "@@@8103","seal2")
+	evidence["hp_potion_gain"] = [with_seal, without_seal, cooldown_with_seal, cooldown_without_seal]
+	check(not potion_key.is_empty() and used_one and without_seal > 0 and with_seal - without_seal >= 20 and (without_seal < 5 or with_seal - without_seal > 20),"source potion flat/rate actually affect inventory/quick item healing")
+	check(cooldown_with_seal < cooldown_without_seal and is_equal_approx(cooldown_without_seal - cooldown_with_seal, world.HP_POTION_COOLDOWN_SECONDS * 0.06),"source potion cooldown reduces actual shared cooldown")
 	check(world._stun_resistance_stat()>=13,"source targeted stun resistance reaches existing combat consumer")
 	check(world._save_game(true)==OK,"continuation state saves normally")
 	check(world._enhancement_chance("weapon",9,"craftsman",world.patch523_equipment.record("322")).success==5.0,"source-identified Hero weapon uses official craftsman 5%, not old host 0.6%")
