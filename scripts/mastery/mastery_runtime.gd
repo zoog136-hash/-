@@ -3,6 +3,8 @@ const Core = preload("res://scripts/mastery/mastery523.gd")
 const View = preload("res://scripts/mastery/mastery_view.gd")
 const ResetTicket = preload("res://scripts/mastery/mastery_reset_ticket.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const NATIVE_PAYMENT = preload("res://scripts/mastery/mastery_native_payment.gd")
 var reset_ticket = ResetTicket.new()
 var core = Core.new()
 var state: Dictionary = Core.fresh()
@@ -10,6 +12,8 @@ var world
 var enabled: bool = false
 var problem: String = "별도 숙련 원본 팩을 설치하면 사용할 수 있습니다"
 var busy: bool = false
+## Boot registration result of the reset ticket ("" = registered).
+var ticket_problem: String = ""
 var view: Control
 var action_sequence: int = 0
 var reset_rng := RandomNumberGenerator.new()
@@ -75,8 +79,12 @@ func configure(host: Node) -> void:
 		elif not core.problem.is_empty(): problem = core.problem
 	if enabled:
 		var started := BOOT_LOG.begin("world_mastery_ticket_register")
-		install_reset_ticket()
+		var installed: Dictionary = install_reset_ticket()
 		BOOT_LOG.end("world_mastery_ticket_register", started)
+		# A failed ticket registration is shown, never ignored (the ticket
+		# payment then refuses with the same reason).
+		ticket_problem = "" if installed.get("ok",false) else "숙련 옵션 변경 티켓 등록 실패: " + str(installed.get("reason","unknown"))
+		if not ticket_problem.is_empty(): push_warning(ticket_problem)
 
 func install_reset_ticket() -> Dictionary:
 	if not reset_ticket.configure(core.operations.get("reset_ticket",{})): return Core.fail("ticket_source_missing")
@@ -141,6 +149,8 @@ func _commit(plan: Dictionary, resources: Dictionary) -> Dictionary:
 	if resources.has("inventory"): world.inventory = resources.inventory.duplicate(true)
 	if resources.has("gold"): world.gold = int(resources.gold)
 	if resources.has("item_instances"): world.item_instances = resources.item_instances.duplicate(true)
+	if resources.has("consumable_state"): world.consumable_service.import_state(resources.consumable_state)
+	if resources.has("quest_state"): world.quest_service.import_state(resources.quest_state)
 	if state.has("rng_state"): reset_rng.state = int(state.rng_state)
 	transaction_blocked = error != OK
 	busy = false
@@ -166,9 +176,13 @@ func _wallet(charge: Dictionary) -> Dictionary:
 	var currency: int = int(charge.get("CurrencyID",0))
 	var cost: int = int(charge.get("Cost",-1))
 	if cost < 0: return Core.fail("unknown_cost")
-	if currency == 1814: return reset_ticket.prepare(world,cost)
-	var bag: Dictionary = world.inventory.duplicate(true)
 	var gold: int = int(world.gold)
+	if currency == 1814:
+		# The original pack holds 184652 as a receipted native stack.
+		var ticket_native: Dictionary = _native_wallet(184652,cost,gold)
+		if ticket_native.get("handled",false): return ticket_native
+		return reset_ticket.prepare(world,cost)
+	var bag: Dictionary = world.inventory.duplicate(true)
 	if currency == 1:
 		if gold < cost: return Core.fail("insufficient_gold")
 		return {"ok":true,"inventory":bag,"gold":gold-cost}
@@ -178,6 +192,10 @@ func _wallet(charge: Dictionary) -> Dictionary:
 	elif currency == 1682:
 		var source: Dictionary = core.operations.get("point_purchase",{}).get("material",{})
 		if source.is_empty(): return Core.fail("material_source_missing")
+		# The original pack holds the material as a receipted native stack of
+		# its ItemClass; the legacy Inven key path stays for older bags.
+		var material_native: Dictionary = _native_wallet(int(source.ID),cost,gold)
+		if material_native.get("handled",false): return material_native
 		name = str(source.Name).trim_prefix("[재료] ")
 		var record: Dictionary = world._find_catalog_item_record(name,str(int(source.ID)))
 		if record.get("source") != "inven" or str(record.get("sourceId")) != str(int(source.ID)) or record.get("name") != name or record.get("type") != "재료": return Core.fail("material_identity_unresolved")
@@ -191,6 +209,27 @@ func _wallet(charge: Dictionary) -> Dictionary:
 	if int(amount) == cost: bag.erase(name)
 	else: bag[name] = int(amount)-cost
 	return {"ok":true,"inventory":bag,"gold":gold}
+
+## A cost in one original ItemClass paid from proven native stacks
+## (current523_native_stack.plan_owned_class -> stage_owned_debits: per
+## receipt, never by bag name). {"handled": false} without such a stack.
+func _native_wallet(item_class_id: int, cost: int, gold: int) -> Dictionary:
+	var plan: Dictionary = NATIVE_PAYMENT.plan_owned_class(world,item_class_id,cost)
+	if not plan.get("handled",false): return {"handled":false}
+	if not plan.get("ok",false):
+		var refused: Dictionary = Core.fail(str(plan.get("reason","insufficient_material")))
+		refused["handled"] = true
+		return refused
+	var paid: Dictionary = NATIVE_STACK.stage_owned_debits(world,plan.requests)
+	if not paid.get("ok",false):
+		var failed: Dictionary = Core.fail("native_material_debit_refused")
+		failed["handled"] = true
+		failed["detail"] = paid
+		return failed
+	var wallet: Dictionary = {"handled":true,"ok":true,"inventory":paid.overrides.inventory,"item_instances":paid.overrides.item_instances,"gold":gold,"consumable_state":paid.overrides.consumable_state,"consumed_ids":[]}
+	if paid.overrides.has("quest_state"): wallet["quest_state"] = paid.overrides.quest_state
+	for request: Dictionary in plan.requests: wallet.consumed_ids.append(str(request.physical_id))
+	return wallet
 
 func _reset_payment(charge: Dictionary, payment: String) -> Dictionary:
 	if payment == "currency": return {"ok":true,"charge":charge.duplicate(true)}
@@ -254,7 +293,8 @@ func execute(action: String, weapon: int, target: int, prefix: int, expected: Di
 		plan.after.receipts[receipt]["charge"] = plan.charge.duplicate(true)
 		if wallet.has("consumed_ids"): plan.after.receipts[receipt]["consumed_ticket_ids"] = wallet.consumed_ids.duplicate()
 	var resources: Dictionary = {"inventory":wallet.inventory,"gold":wallet.gold}
-	if wallet.has("item_instances"): resources["item_instances"] = wallet.item_instances
+	for key: String in ["item_instances","consumable_state","quest_state"]:
+		if wallet.has(key): resources[key] = wallet[key]
 	return _commit(plan,resources)
 
 func _confirmation_matches(expected: Dictionary) -> bool:
@@ -297,13 +337,15 @@ func reason_text(reason: String) -> String:
 	return str({"saved_but_activation_failed":"거래 결과는 저장되었습니다. 저장 데이터를 다시 불러온 뒤 계속하세요","save_protected":"저장 보호 중 · 저장 데이터를 확인하세요","insufficient_gold":"아데나 부족","insufficient_material":"재료 또는 다이아 부족","material_locked":"재료가 잠겨 있습니다","purchase_reset_boundary_unverified":"첫 구매 주기 5회 완료 · 초기화 시각 확인 대기","repeat_service_restriction_unverified":"첫 교체 완료 · 반복 구매 조건 확인 대기","variable_value_mapping_unverified":"변동 옵션은 네 슬롯 값 대응 확인 필요","locked_value_mapping_unverified":"잠금 옵션은 네 슬롯 값 대응 확인 필요","owned_options_required":"보유한 옵션과 색상이 필요합니다","operation_source_missing":"실행 정보가 포함된 새 숙련 팩 필요","color_draw_source_missing":"색상 재결정 정보가 포함된 새 팩 필요","target_option_policy_unconfirmed":"옵션 미선택 교체 시 목표 기존 옵션 처리 확인 필요","invalid_transfer":"서로 다른 숙련도를 선택하세요","option_prefix_not_acquired":"획득한 숙련도 범위를 선택하세요","stale_or_invalid_plan":"상태가 바뀌었습니다. 다시 선택하세요","backup_failed":"이전 저장 백업 실패","pending_card_confirmation":"카드 결과 확인을 먼저 완료하세요"}.get(reason,reason))
 
 func balance(currency: int) -> int:
+	# Native receipted stacks (the original pack) plus the legacy forms.
 	if currency == 1814:
 		var owned: Dictionary = reset_ticket.owned_ids(world)
-		return owned.ids.size() if owned.ok else 0
+		return NATIVE_PAYMENT.owned_class_quantity(world,184652) + (owned.ids.size() if owned.ok else 0)
 	if currency == 1: return int(world.gold)
 	if currency == 4: return int(world.inventory.get(world.CURRENCY_DROP.DIAMOND,0))
 	var material: Dictionary = core.operations.get("point_purchase",{}).get("material",{})
-	return int(world.inventory.get(str(material.get("Name","")).trim_prefix("[재료] "),0)) if currency == 1682 else 0
+	if currency != 1682: return 0
+	return NATIVE_PAYMENT.owned_class_quantity(world,int(material.get("ID",0))) + int(world.inventory.get(str(material.get("Name","")).trim_prefix("[재료] "),0))
 
 func credit_confirmed_points(actual_weapon: int, amount: String, receipt_id: String) -> Dictionary:
 	if not enabled: return Core.fail("pack_unavailable")

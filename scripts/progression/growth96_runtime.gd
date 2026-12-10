@@ -164,15 +164,13 @@ func quote(action: String, id: String) -> Dictionary:
 		for rid: String in source.by_point.get(id,[]):
 			if state.claims.has(rid): received_versions[str(source.rewards[rid].version)] = true
 		if received_versions.size() > 1: return fail("기존 수령 이력에 여러 버전이 있습니다. 기록을 보존하고 이 지점의 추가 수령을 보류합니다.")
-		for rid: String in selected_rewards(id):
+		for rid: String in payable_rewards(id):
 			if not state.claims.has(rid): remaining.append(rid)
 		if remaining.is_empty(): return fail("이미 수령한 성장 보상입니다.")
 		var lines: PackedStringArray = []
 		for rid: String in remaining:
 			var row: Dictionary = source.rewards[rid]
 			var item: Dictionary = source.items[Source.sid(row.RewardClassID)]
-			if item.get("TestItem") is bool and item.TestItem:
-				return fail("원본 시험 선언(TestItem)이 있는 미수령 아이템을 포함하므로 이 지점의 보상 전체를 지급하지 않습니다.")
 			var key := Source.item_key(int(row.RewardClassID))
 			if not integer(world.inventory.get(key,0),0,1000000000-int(row.Amount)): return fail("보상 인벤토리 수량이 유효하지 않습니다.")
 			lines.append("%s ×%d" % [str(item.Name),int(row.Amount)])
@@ -182,7 +180,7 @@ func quote(action: String, id: String) -> Dictionary:
 		if int(world.level) < 96: return fail("증표 등록에는 96레벨이 필요합니다.")
 		if state.registrations.has(id): return fail("이미 등록한 요건입니다.")
 		var token: Dictionary = source.items.get(str(Source.TOKEN),{})
-		if token.get("TestItem") is bool and token.TestItem:
+		if Source.is_test_item(token):
 			return fail("원본 시험 선언(TestItem)이 있는 증표는 새 등록에 사용할 수 없습니다.")
 		if world.has_method("_item_locked") and world._item_locked(Source.item_key(Source.TOKEN)): return fail("잠긴 증표는 등록에 사용할 수 없습니다.")
 		var count: Variant = world.inventory.get(Source.item_key(Source.TOKEN),0)
@@ -243,13 +241,21 @@ func bonus(key: String) -> float:
 func status_accuracy(amount: int) -> int:
 	return clampi(int(round(float(amount) * (1.0 + bonus("local_status_scale:percent") / 100.0))),0,100)
 
+## The selected version's rewards that are paid: an original TestItem reward
+## is left out (2026-12-10 decision: as the catalog excludes TestItem items
+## everywhere), the point's other original rewards are paid. A point is
+## received once every payable reward has its receipt.
+func payable_rewards(point: String) -> Array:
+	return selected_rewards(point).filter(func(id: String) -> bool:
+		return not Source.is_test_item(source.items.get(Source.sid(source.rewards[id].RewardClassID),{})))
+
 func snapshot() -> Dictionary:
 	var out: Dictionary = {"ready":source.ready,"problem":problem if not problem.is_empty() else source.problem,"revision":int(state.revision),"level":int(world.level),"percent":float(world.experience)*100.0/maxi(1,int(world.exp_need)),"policy":state.policy,"effects_policy":state.get("effects_policy","source_only"),"points":[],"collections":[],"token_name":"유일의 증표 I","token_count":int(world.inventory.get(Source.item_key(Source.TOKEN),0))}
 	var all_points: Array = source.points.values()
 	all_points.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.Level)*100+int(a.Percent)<int(b.Level)*100+int(b.Percent))
 	for row: Dictionary in all_points:
 		var id := Source.sid(row.ID); var rewards: Array = []; var claimed := true
-		for rid: String in selected_rewards(id):
+		for rid: String in payable_rewards(id):
 			var raw: Dictionary = source.rewards[rid]
 			rewards.append({"id":rid,"name":str(source.items[Source.sid(raw.RewardClassID)].Name),"amount":int(raw.Amount),"version":int(raw.version)})
 			if not state.claims.has(rid): claimed = false

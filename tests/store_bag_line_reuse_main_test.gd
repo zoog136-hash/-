@@ -24,6 +24,16 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void: call_deferred("run")
 
+## A plain (non-native) original consumable record kept by name, one record per name.
+func _plain_counted_name() -> String:
+	for rec: Variant in world.catalog_db.get("아이템",[]):
+		if not rec is Dictionary or rec.get("source_m_native_item",false):continue
+		var name: String=str(rec.get("name",""))
+		if name.is_empty() or name=="아데나" or str(rec.get("slot",""))!="consumable" or world._enhancement_kind_for_record(rec)!="":continue
+		if int(world.catalog_item_variant_count.get(name,0))>1 or preload("res://scripts/loot/retired_enhancement_items523.gd").record(rec):continue
+		return name
+	return ""
+
 func frames(count: int=3) -> void:
 	for i: int in range(count):await process_frame
 
@@ -113,6 +123,12 @@ func run() -> void:
 	while at<ids.size() and world.inventory.size()+world.item_instances.size()<60:
 		world._grant_playtest_catalog_variant(str(ids[at]),2)
 		at+=11
+	# Original 523 only (#1513, 2026-12-09): every granted original record is
+	# a receipted stack (one slot per receipt). The counted name stack this
+	# case grows is a plain original 523 record kept by name (예: 귀환 주문서
+	# (각인), data/quickslots/regional_return_523.json).
+	var counted: String=_plain_counted_name()
+	if not counted.is_empty():world.inventory[counted]=int(world.inventory.get(counted,0))+2
 	world._update_hud()
 	await frames(30)
 	# Without the private UI pack no town merchant is placed and the
@@ -134,10 +150,13 @@ func run() -> void:
 	check(int(w.line_stats.reused)==first_lines and int(w.line_stats.built)==0,"an unchanged reopen reuses every line (%s)" % str(w.line_stats))
 	compare(grid(),first,"unchanged")
 	await close_store()
-	# 2. More of the first shown stack.
-	var shown_name: String=str(w.bag_rows()[0].get("name",""))
-	var grown: bool=int(world.inventory.get(shown_name,0))>0 and str(w.bag_rows()[0].get("instance_id","")).is_empty()
-	check(grown,"the first shown slot is a counted stack")
+	# 2. More of a shown counted stack.
+	var shown_name: String=""
+	for row: Dictionary in w.bag_rows():
+		if str(row.get("instance_id","")).is_empty() and not row.get("legacy_stack",false) and int(world.inventory.get(str(row.get("name","")),0))>0:
+			shown_name=str(row.name);break
+	var grown: bool=not shown_name.is_empty()
+	check(grown,"a shown slot is a counted name stack ("+counted+")")
 	if grown:world.inventory[shown_name]=int(world.inventory[shown_name])+7
 	world._update_hud()
 	await frames()

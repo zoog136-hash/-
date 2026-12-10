@@ -121,6 +121,11 @@ def runtime_identity(pack):
             data = project_identity(pack.metadata[name], build["version_name"])
         elif name == UID_CACHE:
             data = uid_identity(pack.metadata[name])
+        elif name == ota.ORDER_FREE[0]:
+            # Godot writes the global class list in a different order on every
+            # export (2026-12-10: four exports of one checkout, four orders).
+            # Compare the exact set of class entries.
+            data = ota.CLASS_CACHE_SEPARATOR.join(sorted(ota.class_cache_entries(pack.metadata[name]))).encode()
         elif ota.EXPORTED_SCENE.fullmatch(name):
             data = scene_identity(pack.metadata[name])
         elif name in ASSET_IMPORTS:
