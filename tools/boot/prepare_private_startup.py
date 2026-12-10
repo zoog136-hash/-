@@ -65,20 +65,42 @@ def make_options(source):
     }
 
 
-def preparation_scope(options, ui_sha256=None):
+LOBBY_SCENE = "UI/CharacterSelectScene.csb"
+
+
+def preparation_scope(options, ui_sha256=None, ui_lobby=False):
     # The production readers independently check these hashes. Require that
     # both map domains were actually compiled before delivering a seed.
     # With an original main UI selection, its loading scope (the only original
     # UI data the boot loading screen reads; no full-bake fallback) and the
-    # full UI bake it is produced from are required as well.
+    # full UI bake it is produced from are required as well. The account
+    # lobby's scope is produced only from a UI pack whose manifest carries the
+    # original character screens (ui51+, benchmark_full_startup.gd and the
+    # HUD's rebuild check the same scene), so it is required only then.
     scope = REQUIRED_AT_BOOT | STATIC_INDEX_MODELS | {
         "current523_source_pack_" + options["source_manifest_sha256"][:16],
         "current523_tile_pack_" + options["tile_manifest_sha256"][:16],
     }
     if ui_sha256:
-        scope |= {"original_ui_pack_" + ui_sha256[:16], "original_ui_loading_" + ui_sha256[:16],
-                  "original_ui_lobby_" + ui_sha256[:16]}
+        scope |= {"original_ui_pack_" + ui_sha256[:16], "original_ui_loading_" + ui_sha256[:16]}
+        if ui_lobby:
+            scope.add("original_ui_lobby_" + ui_sha256[:16])
     return scope
+
+
+def ui_has_lobby_scenes(source):
+    """Whether the selected original UI manifest lists the original character screens."""
+    descriptor = json.loads((source / "source523_pack.json").read_bytes())
+    addons_path = source / "source523_addons.json"
+    addons = json.loads(addons_path.read_bytes()) if addons_path.is_file() else {}
+    ui = descriptor.get("ui", addons.get("ui") if isinstance(addons, dict) else None)
+    if not isinstance(ui, dict):
+        return False
+    manifest = source / str(ui.get("manifest", str(ui.get("root", "ui")) + "/original_ui.json"))
+    if not manifest.is_file():
+        return False
+    scenes = json.loads(manifest.read_bytes()).get("scenes", {})
+    return isinstance(scenes, dict) and LOBBY_SCENE in scenes
 
 
 def ui_selection_sha256(source):
@@ -233,7 +255,8 @@ def prepare(godot, source, output, timeout, compact=False):
         if not result.get("ok") or not HEX.fullmatch(source_key) or len(caches) != 1 or unprepared_movement_us <= 0:
             raise ValueError("startup requires a verified source, a unique cache and actual first movement")
         bundle = work / "bundle"
-        required = preparation_scope(options, ui_selection_sha256(source))
+        ui_sha256 = ui_selection_sha256(source)
+        required = preparation_scope(options, ui_sha256, bool(ui_sha256) and ui_has_lobby_scenes(source))
         summary = build_release(caches[0], bundle, source_key, required=required,
                                 compact_godot=godot if compact else None, timeout=timeout)
         shutil.rmtree(profile)
