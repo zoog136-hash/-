@@ -1151,17 +1151,48 @@ const RETURN_DEPARTURE_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome"]
 ## of the open 523 field (territory-scoped rows included, Value 0 rows are
 ## inactive), before any route waive. Empty without an open source field.
 func area_declarations(world_position: Vector2) -> Array:
-	var world: Node=_world()
-	if not active or not source_owned or _source_field==null or not is_instance_valid(world) or _source_portal_provider==null or not _source_portal_provider.has_method("land_entry_context_for_actor_state"):return []
-	var cell: Vector2i=_source_field.world_to_cell(world_position)+_source_field.coordinates.origin
-	var raw: Variant=_source_portal_provider.call("land_entry_context_for_actor_state",int(settings.native_land_id),str(_source_field.get("source_asset")),_actor_state(world),cell)
 	var names: Array=[]
-	if not raw is Dictionary:return names
-	for hold: Variant in raw.get("source_travel_holds",[]):
-		if hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy":
-			var name: String=str(hold.get("type",{}).get("Name",""))
-			if not name.is_empty() and not names.has(name):names.append(name)
+	for declaration: Dictionary in area_declaration_rows(world_position):
+		if not names.has(declaration.name):names.append(declaration.name)
 	return names
+
+var _land_rules_key: String = ""
+var _land_rules: Dictionary = {}
+## Values of a Land-wide LandAttribute rule of the open 523 Land (rows with
+## TerritoryID 0, e.g. NoExperience 1, NoBuffGroup BuffGroupID,
+## RemoveBuffOnLeave BuffClassID, NoInvokeOption InvokeOptionID), read once
+## per Land. Empty without an open source field.
+func land_rule_values(name: String) -> Array:
+	if not active or not source_owned or _source_field==null or _source_portal_provider==null or not _source_portal_provider.has_method("declarations_at"):return []
+	var key: String="%d|%s" % [int(settings.get("native_land_id",-1)),str(_source_field.get("source_asset"))]
+	if key!=_land_rules_key:
+		_land_rules={}
+		# A cell outside every territory: only Land-wide rows apply there.
+		for declaration: Dictionary in _source_portal_provider.call("declarations_at",int(settings.native_land_id),str(_source_field.get("source_asset")),Vector2i(-1073741824,-1073741824)):
+			if not _land_rules.has(declaration.name):_land_rules[declaration.name]=[]
+			_land_rules[declaration.name].append(int(declaration.row.get("Value",0)))
+		_land_rules_key=key
+	return _land_rules.get(name,[])
+
+## RemoveBuffOnLeave (LandAttribute 174, Value = BuffClassID; 79 rows of the
+## party/Orim dungeons): leaving the Land ends those original item buffs.
+static func remove_buffs_on_leave(world: Node, buff_class_ids: Array) -> int:
+	var removed: int=0
+	if buff_class_ids.is_empty():return removed
+	for key: Variant in world.active_item_buffs.keys():
+		var value: Variant=world.active_item_buffs[key]
+		if value is Dictionary and value.get("source_buff_class") is Dictionary and int(value.source_buff_class.get("ID",0)) in buff_class_ids:
+			world.active_item_buffs.erase(key);removed+=1
+	return removed
+
+## The declarations with their rows (Value/Param1..3), e.g. NoBuffGroup's
+## buff group or GivenSpellClassID's spell (current523_source_portal_provider
+## .declarations_at).
+func area_declaration_rows(world_position: Vector2) -> Array:
+	var world: Node=_world()
+	if not active or not source_owned or _source_field==null or not is_instance_valid(world) or _source_portal_provider==null or not _source_portal_provider.has_method("declarations_at") or not world_position.is_finite():return []
+	var cell: Vector2i=_source_field.world_to_cell(world_position)+_source_field.coordinates.origin
+	return _source_portal_provider.call("declarations_at",int(settings.native_land_id),str(_source_field.get("source_asset")),cell)
 ## Source cell of the start village (Giran, the return destination), for
 ## resuming a character whose saved spot cannot reopen.
 static func village_source_position() -> Array:
@@ -1747,6 +1778,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	var previous_display: Dictionary={"visible":previous_renderer.visible,"mode":previous_renderer.process_mode,"layer":previous_physics.collision_layer,"physics_mode":previous_physics.process_mode}
 	previous_renderer.hide(); previous_renderer.process_mode=Node.PROCESS_MODE_DISABLED
 	previous_physics.collision_layer=0; previous_physics.process_mode=Node.PROCESS_MODE_DISABLED
+	var leaving_buffs: Array=land_rule_values("RemoveBuffOnLeave") if int(settings.get("native_land_id",-1))!=target_id else []
 	_source_field=proposed; _renderer=candidate; _source_physics=physics; settings=options
 	world.field_map=proposed; world.field_renderer=candidate; world.field_physics=physics
 	world.world_size=proposed.bounds.size; world.astar=proposed.astar
@@ -1801,6 +1833,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
+	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
 	_last_source_transition["ok"]=true
 	return true
 

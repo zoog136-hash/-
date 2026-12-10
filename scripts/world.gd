@@ -4414,6 +4414,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.exp_reward+int(source_reward.get("experience",0)))
 	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
+	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
+	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
 	# the temporary factor over existing blessing and equipment multipliers.
 	var growth_drop_rate: float = 1.0
@@ -5738,6 +5740,12 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
+
+## Values of a Land-wide rule of the open 523 Land (controller
+## land_rule_values); [] off the 523 fields.
+func current523_land_rule(name: String) -> Array:
+	if not current523_aden_play_active or _current523_aden_play_controller == null: return []
+	return _current523_aden_play_controller.land_rule_values(name)
 
 func source_random_teleport_scroll(record: Dictionary) -> bool:
 	if record.is_empty(): return false

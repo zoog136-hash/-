@@ -60,7 +60,9 @@ static func can_assist(
 static func should_enrage(boss: bool, current_hp: int, maximum_hp: int, settings: Dictionary = {}) -> bool:
 	if not boss or maximum_hp <= 0 or current_hp <= 0:
 		return false
-	if not bool(settings.get("enabled", true)):
+	# No original table declares a boss enrage (boss skills come from NpcSpell
+	# / NpcAttack): it is off unless an AI record asks for it, and none does.
+	if not bool(settings.get("enabled", false)):
 		return false
 	var threshold: float = clampf(float(settings.get("hp_ratio", BOSS_ENRAGE_HP_RATIO)), 0.05, 0.90)
 	return float(current_hp) / float(maximum_hp) <= threshold
