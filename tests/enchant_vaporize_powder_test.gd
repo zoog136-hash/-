@@ -155,6 +155,14 @@ func _vaporize_catalog_weapon(world: Node) -> void:
 		"축복의 가루 +%d (BlessPowderAmount) reaches the bag: %d -> %d" % [expected, baseline, int(world.inventory.get(powder_key, 0))])
 	var rows: Array = []
 	var screen: RefCounted = forge.get("_screen")
+	# Every roll first plays Fx_Enchant_Start (the streak from the scroll to
+	# the target); the 강화 결과 screen opens when that timer ends, so wait
+	# for the screen as the player does instead of reading it at once.
+	var waited_ms: int = 0
+	while screen != null and not screen.is_open() and forge.is_presenting() and waited_ms < 8000:
+		await create_timer(0.1).timeout
+		waited_ms += 100
+	check(screen != null and screen.is_open(), "the 강화 결과 screen opens after the start streak (%d ms)" % waited_ms)
 	if screen != null and screen.get("result") is Dictionary and screen.result.get("rows") is Callable:
 		rows = (screen.result.rows as Callable).call()
 	var shown: bool = false
