@@ -575,6 +575,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 			var shield: int = int(skill.get("reference_shield", 0))
 			if shield > 0: shields[id] = {"amount":shield, "remaining":float(skill.duration)}
 			# TWILIGHT 근사 (4): self heal / cleanse actives.
+			if skill.has("approx_pc_area_after_buff"): approx_pc_area_after_buff(skill)
 			if skill.has("approx_self_child"):
 				var self_child: Dictionary = skill.approx_self_child
 				while not self_child.is_empty():
@@ -990,6 +991,10 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 			var child: Dictionary = skill.approx_child
 			_approx_effects_deferred = true
 			while not child.is_empty() and is_instance_valid(target) and not target.dead:
+				# The root row of an area active is already this cast's own area.
+				if child.has("pc_area") and (child != skill.approx_child or str(skill.get("shape","single")) == "single"):
+					approx_pc_area(str(skill.id), child, target)
+					break
 				approx_cast_child(str(skill.id), child, target)
 				child = child.get("next", {})
 			_flush_approx_target_effects()
@@ -1152,6 +1157,30 @@ func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster)
 	world._deal_successful_player_hit(target, amount, false, "magic", true, true, {"ignore_damage_reduction":true})
 	last_expire_spell = {"target":target.get_instance_id(), "hit":true, "damage":before - (target.hp if is_instance_valid(target) else 0), "amount":amount}
 	event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+
+## 사용자 결정 B 2026-12-10 (2026-11-16 pvp_only_to_npc 방침): an original
+## enemy-PC area row (player_skills523 `pc_area`) runs the rest of the chain on
+## up to `limit` living monsters within `radius` of the struck target, nearest
+## first (the target itself first). One pass each; no per-hit nodes.
+func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster) -> void:
+	var area: Dictionary = child.pc_area
+	var victims: Array[TwilightMonster] = targets({"shape":"target_circle","radius":float(area.radius),"targets":int(area.limit)}, center)
+	for victim: TwilightMonster in victims:
+		var cursor: Dictionary = child
+		while not cursor.is_empty() and is_instance_valid(victim) and not victim.dead:
+			approx_cast_child(owner, cursor, victim)
+			cursor = cursor.get("next", {})
+
+## 우라칸: the bundle's enemy-PC damage/debuff children on monsters around the caster.
+func approx_pc_area_after_buff(skill: Dictionary) -> void:
+	var area: Dictionary = skill.approx_pc_area_after_buff
+	var id: String = str(skill.get("id", ""))
+	_approx_effects_deferred = true
+	for victim: TwilightMonster in targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null):
+		for node: Dictionary in area.nodes:
+			if not is_instance_valid(victim) or victim.dead: break
+			approx_cast_child(id, node, victim)
+	_flush_approx_target_effects()
 
 static func presentation_id(skill: Dictionary) -> String:
 	return str(skill.get("visual_skill_id", skill.get("id", "")))

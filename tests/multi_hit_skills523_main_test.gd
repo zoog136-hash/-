@@ -102,6 +102,10 @@ func audit_child_hits() -> void:
 	var service = world.original_skills
 	var owner: String = "multi_hit_probe"
 	var target: TwilightMonster = spawn(1000000000)
+	# Warm-up: the first hit after entry creates the shared, reused effect
+	# pools once; the per-hit node budget is measured after it.
+	service.approx_cast_child("multi_hit_warmup", {"effect":"damage","base":1,"number":0,"sides":1,"attack_type":"magic"}, target)
+	await process_frame
 	var before_hits: int = target.damage_hit_count
 	var serial: int = world.combat_vfx.emitted
 	var nodes_before: int = nodes()
@@ -457,6 +461,78 @@ func audit_execution() -> void:
 		"처형 fires once when the stun ends: %s, expected %d" % [str(service.last_expire_spell), expected])
 	target.queue_free()
 
+## Original PC-only areas applied to monsters (user decision B, 2026-12-10,
+## the 2026-11-16 pvp_only_to_npc policy): [expected monsters, row evidence].
+const PC_AREA := {"lmref_e4a1c71950a0e431":[2, "99741 TargetLimitCount 2 → 55314 TK 244"],
+	"lmref_8a3b534218ff7cbf":[3, "95742 TargetLimitCount 3, TK 244"],
+	"lmref_7960b239328179c9":[4, "107843 TargetLimitCount 4, TK 352"],
+	"lmref_13a1f761c20f0db1":[3, "99011 TargetLimitCount 3, TK 352"],
+	"lmref_118e8fcbce796ace":[3, "87478 TargetLimitCount 3, TK 352"],
+	"lmref_3165fd34e9bcac3a":[4, "73102 SampleTargetMaxCount 4 (TargetLimitCount 5), TK 352"],
+	"lmref_b864ab63b5fc91ed":[-1, "87228 TK 244 radius 6, no TargetLimitCount/damage row (SpellNode 미해석)"]}
+var pc_area_strict: bool = true
+
+func _affected(target: TwilightMonster, hits_before: int) -> Dictionary:
+	if not is_instance_valid(target): return {"hits":0, "status":false}
+	var status_on: bool = target.is_stunned() or target.fear_remaining > 0.0 or target.hold_remaining > 0.0 \
+		or world.original_skills.status.debuffs.has(target.get_instance_id())
+	return {"hits":target.damage_hit_count - hits_before, "status":status_on}
+
+func _chain_summary(child: Dictionary) -> Array:
+	var out: Array = []
+	var cursor: Dictionary = child
+	while not cursor.is_empty() and out.size() < 16:
+		out.append("%d:%s%s" % [int(cursor.get("spell_id",0)), str(cursor.get("effect","")), "*" if cursor.has("pc_area") else ""])
+		cursor = cursor.get("next", {})
+	return out
+
+## One cast of each skill over 8 monsters around a primary target on actual
+## Main: monsters selected, monsters affected, hits per monster.
+func audit_pc_area() -> void:
+	var service = world.original_skills
+	var table: Dictionary = {}
+	for id: String in PC_AREA:
+		var record: Dictionary = service.catalog.record_for(id)
+		if not check(not record.is_empty(), "bound " + id): continue
+		var resolved: Dictionary = service.catalog.resolve(record).duplicate(true)
+		resolved["accuracy"] = 100000
+		resolved["status_chance"] = 1.0
+		var spawned: Array = []
+		for i: int in 8: spawned.append(spawn(1000000000, Vector2(36 + (i % 4) * 8, -8 + (i / 4) * 12)))
+		var primary: TwilightMonster = spawned[0]
+		var before: Array = spawned.map(func(t: TwilightMonster) -> int: return t.damage_hit_count)
+		var selected: int = service.targets(resolved, primary, world.player.global_position.direction_to(primary.global_position)).size()
+		var nodes_before: int = nodes()
+		var memory_before: int = OS.get_static_memory_usage()
+		world.rng.seed = 5
+		var mode: String = str(resolved.get("mode", ""))
+		if mode in ["attack", "status"]:
+			service.impact(resolved, primary, primary.life_id, world.player.global_position.direction_to(primary.global_position), str(resolved.get("shape","single")) != "single", false, primary)
+		elif resolved.has("approx_pc_area_after_buff"):
+			service.approx_pc_area_after_buff(resolved)
+		await process_frame
+		var affected: int = 0
+		var hits: Array = []
+		for i: int in spawned.size():
+			var a: Dictionary = _affected(spawned[i], before[i])
+			if int(a.hits) > 0 or bool(a.status): affected += 1
+			hits.append(int(a.hits))
+		table[id] = {"name":str(record.get("name","")), "mode":mode, "shape":str(resolved.get("shape","")), "targets":resolved.get("targets"),
+			"route":"source_approx" if resolved.has("source_approx523_active") else ("approx_child" if resolved.has("approx_child") else "reference"),
+			"selected":selected, "affected":affected, "hits_per_monster":hits, "expected":int(PC_AREA[id][0]), "rows":str(PC_AREA[id][1]),
+			"chain":_chain_summary(resolved.get("source_approx523_active",{}).get("child",{})), "area_after_buff":resolved.has("approx_pc_area_after_buff"),
+			"nodes_delta":nodes() - nodes_before, "static_memory_delta_bytes":OS.get_static_memory_usage() - memory_before}
+		if pc_area_strict and int(PC_AREA[id][0]) > 0:
+			check(affected == int(PC_AREA[id][0]), "%s affects %d of 8 monsters, got %d (%s)" % [id, int(PC_AREA[id][0]), affected, str(table[id])])
+			# No SpellAttackMultiple in these rows: one hit per damage row. The
+			# struck target also takes the root row's hit (블레이드 스턴, 룬
+			# 스트라이크, 카이저: root + area = 2), the others one.
+			check(hits.max() <= 2 and hits.slice(1).max() <= 1, "%s: hits per monster %s" % [id, str(hits)])
+		for t: Variant in spawned: if is_instance_valid(t): t.queue_free()
+		service.status.clear()
+		await process_frame
+	metrics["pc_area"] = table
+
 func audit_source_rows() -> void:
 	for spell_id: int in SOURCE_MULTI:
 		check(source_hits(spell_id) == int(SOURCE_MULTI[spell_id]), "SpellClass %d SpellAttackMultiple %d" % [spell_id, int(SOURCE_MULTI[spell_id])])
@@ -503,6 +579,7 @@ func run() -> void:
 		audit_transforms()
 		await audit_repeat()
 		await audit_target_counts()
+		await audit_pc_area()
 		audit_followup_rows()
 		await audit_requiem()
 		await audit_execution()
