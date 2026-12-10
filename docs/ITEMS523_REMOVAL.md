@@ -42,3 +42,18 @@
 world.gd·장비 서비스·제작 가챠·축복 정제·카드 각성 공급·상점 카탈로그 등은 시작 모델(장비 규칙 3종·초기 아이템 무게)을
 만드는 경로에 있어 기존 목록을 그대로 읽는다(새 목록으로 바꾸면 게시본과 모델이 달라져 OTA 봉인이 거부됨을 확인).
 새 판정은 지급·사용·드랍·줍기·상점 구매/목록·보상/상자 창·도감 런타임에만 쓴다.
+
+## 원본 상점 예외 (2026-12-10, `scripts/shop/market_removal_policy523.gd`)
+
+사용자 결정 "패키지는 다 판매해."(`PACKAGE_SELL_ALL_USER_DECISION_20261210`): 원본 Package 탭 106개 행은 모두 목록·구매 가능하고,
+그 상품이 이름으로 지정한 아이템(상품·보너스·추가·결제·화폐 원천)은 2026-12-08 삭제분이 아니다.
+**상자 구성품도 같다**: 원본 팩 실행에서 보인 Package 상품 21개 중 13개 상자가 "사용할 수 없는 물품입니다. · 상자 보존"으로 열리지 않았다
+(상자 행 자체가 날짜 표기 [BM] 아이템, 예: 361032가 상자 6개에 있음). 그래서 Package 상품의 상자가 주는 아이템을
+상자를 여는 것과 같은 원본 정의 행(ItemBonus→Bonus→BonusType `LuckyBagClassID`/`SelectRewardClassID`/`MarketPurchaseID`,
+LuckyBagEntityView, Reward/SelectReward/SelectRewardEntity, MarketPurchaseProduct/MarketProduct)으로 중첩 상자까지(깊이 8) 따라가
+예외에 넣고, 런타임에도 항상 유지한다(`package_item`). 날짜와 무관(베이크 입력, 시계를 읽지 않음).
+- 카드 뽑기 상자(MarketPurchaseID)는 ItemClass가 아니라 BuffCard를 준다. 뽑힌 스킬 카드가 가리키는 마법서는 TWILIGHT 순위 규칙(`skill_book_for`)이라 이 예외에 넣지 않는다.
+- 2026-12-08 상자 행 제거(`cash_box_removed523.gd`, 공급 경로 없는 행과 그 때문에 빈 상자)는 그대로다. 그 행은 구성품 예외에 넣지 않고 따라가지도 않는다.
+  삭제분과 겹치는 둘(374678 할로윈 영웅 카드 선택 상자, 365071 기사단의 증표 행운 상자)은 계속 제거된다.
+- 다른 탭(OnSale)은 상품이 이름으로 지정한 아이템만 예외이고, 그 상자 구성품은 기존 날짜 규칙을 따른다.
+- 열리지 않는 상자는 항상 이유를 보인다: 원본 카드 뽑기 창이 열려 있으면 `show_message`가 줄을 버리므로, 상자 거절은 시스템 메시지(우선순위 2)와 로그로 낸다(`source523_cash_packages.refuse`).

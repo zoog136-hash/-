@@ -9,12 +9,17 @@ extends RefCounted
 ##    pinned original definitions (MarketDisplay, MarketPurchase_Korean,
 ##    MarketPayment_Korean, MarketPurchaseProduct, MarketBonusForPurchase,
 ##    MarketProduct, MarketProductAdditional, CurrencyUnitClass), never on a
-##    clock, so a bake built on any day gives the same bytes.
+##    clock, so a bake built on any day gives the same bytes. Package offers
+##    also cover what their boxes deliver (LuckyBagEntityView, SelectReward,
+##    nested boxes; see PACKAGE_SELL_ALL_USER_DECISION_20261210).
 ## 2. kept_now(id) — RUNTIME ONLY (listing, purchase, use). A removed dated item
 ##    that is exempt by (1) only through a non-Package offer stays usable while
 ##    an offer naming it is inside its original sale window, or while its
 ##    deletion date ("-MM/DD 삭제") has not passed; afterwards it is removed again.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+## 2026-12-08 box-row removal (no supplier route) and the boxes it empties.
+## No preloads of its own (no cycle). Its rows stay out of the boxes.
+const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 
 ## User decision 2026-12-10 (via coordinator): "패키지는 다 판매해."
 ## Every MarketDisplay row of the original Package DisplayCategoryType (106 rows
@@ -23,12 +28,36 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 ## to these offers, at listing or at purchase. Every ItemClass such an offer names
 ## (product, bonus, additional, payment, currency source) is never a 2026-12-08
 ## removal. Other categories keep the original rules.
+## The same holds for what such an offer's box delivers (2026-12-10 pack run:
+## 13 of the 21 shown Package products delivered a box that could not open,
+## "사용할 수 없는 물품입니다. · 상자 보존", because the box rows themselves were
+## dated [BM] items, e.g. 361032 in 6 boxes). The contents are read from the
+## same original definition rows source523_cash_packages opens the box with
+## (ItemBonus -> Bonus -> BonusType LuckyBagClassID / SelectRewardClassID /
+## MarketPurchaseID; LuckyBagEntityView, Reward/SelectReward/SelectRewardEntity,
+## MarketPurchaseProduct/MarketProduct), recursively through nested boxes
+## (MAX_DEPTH as the box walk). Read here directly: preloading
+## source523_cash_packages would close a preload cycle through the retired list.
+## A gotcha box (MarketPurchaseID) draws BuffCards, not ItemClasses; the skill
+## book a drawn Spell card names is a TWILIGHT ranking (skill_book_for), not a
+## definition row, and is not part of this date-independent set. The
+## 2026-12-08 BOX_REMOVED rule (cash_box_removed523: entries with no supplier
+## route, and the boxes that rule empties) is unchanged: such a row is not a
+## box content here (not exempt, not followed), and source523_cash_packages
+## still takes it out of the box. Two of them are also dated removals
+## (374678 할로윈 영웅 카드 선택 상자, 365071 기사단의 증표 행운 상자) and stay
+## removed. Non-Package tabs: offer-named items only, as before.
 const PACKAGE_SELL_ALL_USER_DECISION_20261210 := true
 ## MarketDisplayCategoryType.Name of the Package tab (DescID label "패키지";
 ## tests/acquisition_emblem523_test.gd reads the same row).
 const PACKAGE_CATEGORY_NAME := "Package"
 const ITEM_UNIT := 4
 const CURRENCY_UNIT := 201
+## Box rows, as source523_cash_packages reads them.
+const LUCKY_BAG_ENTITY_TYPES := [0, 1]
+const SELECT_REWARD_TYPE := 111
+const ITEM_REWARD_TYPE := 2
+const MAX_DEPTH := 8
 ## Korea time of the original DateTimes_Korean rows (source523_shop_runtime 540).
 const CALENDAR_OFFSET_MINUTES := 540
 
@@ -42,6 +71,10 @@ static var _package_items: Dictionary = {}
 static var _market_items: Dictionary = {}
 ## Offer -> [EffectiveFrom, EffectiveTo] as naive unix seconds (-1 unknown).
 static var _windows: Dictionary = {}
+## ItemClass -> Dictionary of the ItemClasses its box delivers (every depth).
+static var _contents: Dictionary = {}
+## Package box contents that no offer names itself (diagnostics, tests).
+static var _package_contents: Dictionary = {}
 ## Synthetic tests only: table -> Array of rows read instead of the pinned
 ## definitions (no pack). Empty in the game.
 static var fixture_rows: Dictionary = {}
@@ -55,6 +88,8 @@ static func reset() -> void:
 	_package_items = {}
 	_market_items = {}
 	_windows = {}
+	_contents = {}
+	_package_contents = {}
 
 static func _ensure() -> void:
 	if _built and _generation == (DEF.cache_generation() if fixture_rows.is_empty() else -2): return
@@ -64,6 +99,8 @@ static func _ensure() -> void:
 	_package_items = {}
 	_market_items = {}
 	_windows = {}
+	_contents = {}
+	_package_contents = {}
 	var package_categories: Dictionary = {}
 	for row: Dictionary in _rows("MarketDisplayCategoryType"):
 		if str(row.get("Name", "")) == PACKAGE_CATEGORY_NAME: package_categories[int(row.get("ID", 0))] = true
@@ -83,6 +120,7 @@ static func _ensure() -> void:
 			products[purchase_id].append(int(link.get("MarketProductID", 0)))
 	var ids: Array = displayed.keys()
 	ids.sort()
+	var direct: Dictionary = {}
 	for purchase_id: int in ids:
 		var purchase: Dictionary = _row("MarketPurchase_Korean", purchase_id)
 		if purchase.is_empty(): continue
@@ -95,10 +133,78 @@ static func _ensure() -> void:
 		for product_id: int in products.get(purchase_id, []):
 			_unit_items(_row("MarketProduct", product_id), named)
 			for extra: Dictionary in _related("MarketProductAdditional", "MarketProductID", product_id): _unit_items(extra, named)
+		direct.merge(named)
+		if package:
+			# What the Package offer's boxes deliver counts as the offer's own.
+			var delivered: Dictionary = {}
+			for item_id: int in named: delivered.merge(_box_contents(item_id))
+			for item_id: int in delivered:
+				if not named.has(item_id):
+					named[item_id] = true
+					_package_contents[item_id] = true
 		for item_id: int in named:
 			if not _market_items.has(item_id): _market_items[item_id] = []
 			_market_items[item_id].append(purchase_id)
 			if package: _package_items[item_id] = true
+	for item_id: int in direct: _package_contents.erase(item_id)
+
+## Every ItemClass the box `item_id` delivers, through nested boxes.
+static func _box_contents(item_id: int) -> Dictionary:
+	if _contents.has(item_id): return _contents[item_id]
+	var out: Dictionary = {}
+	_collect(item_id, 0, out)
+	_contents[item_id] = out
+	return out
+
+static func _collect(item_id: int, depth: int, out: Dictionary) -> void:
+	if depth >= MAX_DEPTH: return
+	for content: int in _direct_contents(item_id):
+		if out.has(content) or content == item_id or box_row_removed(content): continue
+		out[content] = true
+		_collect(content, depth + 1, out)
+
+## The ItemClasses one box rule names, with source523_cash_packages'
+## shape rule: exactly one LuckyBagClassID (no selection), exactly one
+## SelectRewardClassID (no bag), or neither and exactly one MarketPurchaseID.
+static func _direct_contents(item_id: int) -> Array[int]:
+	var result: Array[int] = []
+	var values: Dictionary = _bonus_values(item_id)
+	var bags: Array = values.get("LuckyBagClassID", [])
+	var selects: Array = values.get("SelectRewardClassID", [])
+	var purchases: Array = values.get("MarketPurchaseID", [])
+	if bags.size() == 1 and selects.is_empty() and _id(bags[0]) > 0:
+		for row: Dictionary in _related("LuckyBagEntityView", "LuckyBagClassID", _id(bags[0])):
+			if int(row.get("LuckyBagEntityTypeID", -1)) in LUCKY_BAG_ENTITY_TYPES and _id(row.get("ItemClassID")) > 0: result.append(_id(row.ItemClassID))
+	elif selects.size() == 1 and bags.is_empty() and _id(selects[0]) > 0:
+		var root: Dictionary = _row("Reward", _id(selects[0]))
+		if int(root.get("RewardTypeID", -1)) != SELECT_REWARD_TYPE: return result
+		var group: Dictionary = _row("SelectReward", int(root.get("RewardClassID", 0)))
+		if group.is_empty(): return result
+		for link: Dictionary in _related("SelectRewardEntity", "SelectRewardID", int(group.get("ID", 0))):
+			var reward: Dictionary = _row("Reward", int(link.get("RewardID", 0)))
+			if int(reward.get("RewardTypeID", -1)) == ITEM_REWARD_TYPE and _id(reward.get("RewardClassID")) > 0: result.append(_id(reward.RewardClassID))
+	elif bags.is_empty() and selects.is_empty() and purchases.size() == 1 and _id(purchases[0]) > 0:
+		var named: Dictionary = {}
+		for link: Dictionary in _related("MarketPurchaseProduct", "MarketPurchaseID", _id(purchases[0])):
+			_unit_items(_row("MarketProduct", int(link.get("MarketProductID", 0))), named)
+		for content: int in named: result.append(content)
+	return result
+
+## A row the 2026-12-08 box removal takes out (cash_box_removed523).
+static func box_row_removed(item_id: int) -> bool:
+	return BOX_REMOVED.item(item_id) or BOX_REMOVED.EMPTIED_BOXES.has(item_id)
+
+## ItemBonus -> Bonus -> BonusType name -> values (source523_cash_packages.bonus_values).
+static func _bonus_values(item_id: int) -> Dictionary:
+	var out: Dictionary = {}
+	for link: Dictionary in _related("ItemBonus", "ItemClassID", item_id):
+		var bonus: Dictionary = _row("Bonus", int(link.get("BonusID", 0)))
+		if bonus.is_empty(): continue
+		var key: String = str(_row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", ""))
+		if key.is_empty(): continue
+		if not out.has(key): out[key] = []
+		out[key].append(bonus.get("Value"))
+	return out
 
 static func _unit_items(row: Dictionary, out: Dictionary) -> void:
 	match int(row.get("UnitID", 0)):
@@ -131,7 +237,8 @@ static func _id(value: Variant) -> int:
 	return 0
 
 ## Date-independent: an original displayed offer (Package: any; other tabs:
-## OnSale) names this ItemClass. Bakes and catalog registration read this.
+## OnSale) names this ItemClass, or a Package offer's box delivers it (at any
+## nesting depth). Bakes and catalog registration read this.
 static func exempt(value: Variant) -> bool:
 	var id: int = _id(value)
 	if id <= 0: return false
@@ -143,6 +250,15 @@ static func package_item(value: Variant) -> bool:
 	if id <= 0: return false
 	_ensure()
 	return _package_items.has(id)
+
+## ItemClasses kept only because a Package offer's box delivers them (no
+## offer names them itself), sorted. Diagnostics and tests.
+static func package_box_contents() -> Array[int]:
+	_ensure()
+	var result: Array[int] = []
+	for id: Variant in _package_contents.keys(): result.append(int(id))
+	result.sort()
+	return result
 
 ## A displayed row of the original Package tab (user decision 2026-12-10).
 static func package_offer(purchase_id: int) -> bool:

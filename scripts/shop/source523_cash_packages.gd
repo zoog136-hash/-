@@ -904,16 +904,16 @@ static func try_use(world, item_name: String) -> bool:
 	if spec.is_empty():
 		# A box the removal emptied gives nothing: the original "can't use"
 		# sentence; the box stays (and can be deleted from the bag).
-		world.hud.show_message(RETIRED_ITEMS.REASON if _emptied.has(item_id) else "원본523 상자 정의를 확인할 수 없습니다 · 아이템 보존")
+		refuse(world, RETIRED_ITEMS.REASON if _emptied.has(item_id) else "원본523 상자 정의를 확인할 수 없습니다 · 아이템 보존")
 		return true
 	if int(world.inventory.get(item_name, 0)) < 1:
-		world.hud.show_message("상자가 없습니다")
+		refuse(world, "상자가 없습니다")
 		return true
 	var class_id: int = current_class(world)
 	if spec.kind == "select":
 		var choices: Array = options(spec, class_id)
 		if choices.is_empty():
-			world.hud.show_message("현재 직업이 고를 수 있는 원본 구성품이 없습니다 · 아이템 보존")
+			refuse(world, "현재 직업이 고를 수 있는 원본 구성품이 없습니다 · 아이템 보존")
 			return true
 		_choose(world, item_name, choices)
 		return true
@@ -923,16 +923,16 @@ static func try_use(world, item_name: String) -> bool:
 			var spell_card: int = int(entry.get("spell_card_id",0))
 			skill_draw = skill_draw or spell_card > 0
 			if spell_card > 0 and not skill_draw_allows_class(SOURCE.row("BuffCard",spell_card),class_id):
-				world.hud.show_message("현재 직업의 스킬 카드 뽑기팩을 사용하세요 · 아이템 보존")
+				refuse(world, "현재 직업의 스킬 카드 뽑기팩을 사용하세요 · 아이템 보존")
 				return true
 		if skill_draw and world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy():
-			world.hud.show_message("먼저 스킬 카드 결과를 확인하세요")
+			refuse(world, "먼저 스킬 카드 결과를 확인하세요")
 			return true
 		var next_rng := RandomNumberGenerator.new()
 		next_rng.state = rng.state
 		var drawn: Dictionary = open(world, item_name, roll_gotcha_with_bonus(spec,next_rng))
 		if drawn.get("ok",false): rng.state = next_rng.state
-		world.hud.show_message(str(drawn.get("message", drawn.get("reason", ""))))
+		notify(world, drawn)
 		return true
 	var next_rng := RandomNumberGenerator.new()
 	next_rng.state = rng.state
@@ -940,12 +940,31 @@ static func try_use(world, item_name: String) -> bool:
 	var rolled: Dictionary = roll_bag(spec, class_id, next_rng)
 	FRAME_HITCH.detail("cash.roll", roll_started)
 	if not rolled.ok:
-		world.hud.show_message(str(rolled.reason) + " · 아이템 보존")
+		refuse(world, str(rolled.reason) + " · 아이템 보존")
 		return true
 	var result: Dictionary = open(world, item_name, rolled.rewards)
 	if result.get("ok",false):rng.state=next_rng.state
-	world.hud.show_message(str(result.get("message", result.get("reason", ""))))
+	notify(world, result)
 	return true
+
+## The line of one opening: the grant line, or the refusal's reason.
+static func notify(world, result: Dictionary) -> void:
+	if result.get("ok", false): world.hud.show_message(str(result.get("message", "")))
+	else: refuse(world, str(result.get("reason", "")) if not str(result.get("reason", "")).is_empty() else "상자를 열 수 없습니다 · 상자 보존")
+
+## A box that does not open always says why. renewal_hud.show_message drops
+## every line while the original 카드 뽑기 window is open (the grant line must
+## not lie over the cards), which left a refused box with no message at all
+## (2026-12-10 pack run: "the box stayed (no message)" after a card box). A
+## refusal is not a grant line: it goes through the HUD's explicit system
+## message with the local priority show_message uses (2) and the combat log.
+static func refuse(world, text: String) -> void:
+	var hud: Variant = world.get("hud")
+	if hud == null: return
+	if hud.has_method("original_gacha_reveal_open") and hud.original_gacha_reveal_open() and hud.has_method("show_source_system_message"):
+		hud.show_source_system_message(text, 2)
+		if hud.has_method("append_log"): hud.append_log(text)
+	else: hud.show_message(text)
 
 ## The original 선택 보상 window over this box's eligible rows
 ## (source523_cash_select); nothing is used until a row is confirmed.

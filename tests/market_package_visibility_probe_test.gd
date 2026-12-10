@@ -281,7 +281,7 @@ func _run() -> void:
 		package_unopenable += 1
 		print("MARKET_PACKAGE_UNOPENABLE ", JSON.stringify(package_problems[id]))
 	print("MARKET_PACKAGE_SUMMARY ", JSON.stringify({"total":total, "shown":shown_count, "hidden":total - shown_count,
-		"hidden_by_reason":by_reason, "package_tab":{"rows":POLICY.package_offers().size(), "probed":package_total, "shown":package_shown, "unopenable":package_unopenable,
+		"hidden_by_reason":by_reason, "package_tab":{"rows":POLICY.package_offers().size(), "box_contents_kept":POLICY.package_box_contents().size(), "probed":package_total, "shown":package_shown, "unopenable":package_unopenable,
 			"excluded_duplicate_store_rows":excluded_duplicate, "excluded_currency_shortage_only":excluded_shortage, "open":open_counts, "store_paid_rows":cash_rows},
 		"by_category":by_category, "all_displayed_offers_by_reason":all_by_reason,
 		"panel_market_entries":panel_ids.size(), "served_entries":served_ids.size(), "tabs":tabs.size()}))
@@ -415,6 +415,14 @@ func _cards(world: Node) -> int:
 	for category: String in ["변신", "마법인형", "성물"]:
 		var owned: Variant = fusion.owned.get(category, {})
 		if owned is Dictionary or owned is Array: total += owned.size()
+	# A skill-card draw pack (e.g. 원본#176972) credits the skill card deck
+	# (skill_card523 state.owned), not the bag or card_draw_fusion.
+	var skills: Variant = world.get("skill_cards523")
+	if skills is Object and is_instance_valid(skills):
+		var state: Variant = skills.get("state")
+		if state is Dictionary:
+			var held: Variant = (state as Dictionary).get("owned", {})
+			if held is Dictionary or held is Array: total += held.size()
 	return total
 
 ## One use of box `name` through the bag's use; a selection box takes its
@@ -449,12 +457,16 @@ func _open_box(world: Node, name: String) -> Dictionary:
 				choice.claim_entity(int(choice.original_rows()[0].entity_id))
 		for i: int in range(4): await process_frame
 	var message: String = str(hud.message_label.text)
+	# renewal_hud.show_message drops lines while the original 카드 뽑기 window
+	# is open (a card box opened before); refusals then come as a system
+	# message (source523_cash_packages.refuse). Recorded to read the run.
+	var reveal_open: bool = hud.has_method("original_gacha_reveal_open") and hud.original_gacha_reveal_open()
 	_close_windows(world)
 	var opened: bool = int(world.inventory.get(name, 0)) == count - 1
 	var yielded: Dictionary = _gained(inventory_before, world.inventory, [name])
 	var result: Dictionary = {"box":name, "id":_box_id(world, name), "ok":opened, "via":via, "yielded":yielded,
 		"yield_count":yielded.values().reduce(func(sum: int, value: int) -> int: return sum + value, 0), "cards":_cards(world) - cards_before,
-		"new_physical":world.item_instances.size() - instances_before}
+		"new_physical":world.item_instances.size() - instances_before, "card_window_open":reveal_open}
 	if not opened:
 		result.refusal = message if not message.is_empty() else "the box stayed (no message)"
 		if message.contains("무게"): result.weight = {"carried":CashPackages._weight_of(world, world.inventory), "capacity":world._carrying_capacity()}
@@ -488,6 +500,13 @@ func _close_windows(world: Node) -> void:
 	if is_instance_valid(select):
 		select.name = "Source523CashSelectClosed"
 		select.queue_free()
+	# The original 카드 뽑기 result window (BM_Gacha) of a card/skill-card box
+	# stays open and refuses the next draw pack; close it as the player would.
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if controller is Object and is_instance_valid(controller) and controller.has_method("feature_window"):
+		var gacha: Variant = controller.feature_window("card_gacha_result")
+		if gacha is Object and is_instance_valid(gacha) and gacha.has_method("is_open") and gacha.has_method("close") and gacha.is_open():
+			gacha.close()
 	for popup: Node in root.find_children("*", "AcceptDialog", true, false):
 		if (popup as Window).visible:
 			(popup as Window).hide()

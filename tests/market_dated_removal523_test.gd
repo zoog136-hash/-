@@ -15,6 +15,14 @@ extends SceneTree
 ## contract over the Host catalog). A SCRIPT ERROR anywhere in the run (e.g. a
 ## method the Host lacks) fails the test through the ScriptErrors logger
 ## instead of only being logged.
+## Package box contents (2026-12-10 pack run: 13 of 21 Package boxes refused
+## "사용할 수 없는 물품입니다. · 상자 보존" because their rows were dated items no
+## offer names): what a Package offer's box delivers, through a nested box, is
+## exempt and kept at run time and the box opens through
+## source523_cash_packages; a non-Package offer's box rows keep the original
+## dated rule; a 2026-12-08 box-row removal (cash_box_removed523) stays out;
+## a refused box always shows its reason, also while the original 카드 뽑기
+## window drops show_message.
 const Runtime = preload("res://scripts/shop/source523_shop_runtime.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const POLICY = preload("res://scripts/shop/market_removal_policy523.gd")
@@ -22,6 +30,9 @@ const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const Writer = preload("res://scripts/skills/save_writer.gd")
+const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
+const CashSelect = preload("res://scripts/shop/source523_cash_select.gd")
+const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 ## 366184/366204: Package-tab boxes; 366224: in-period non-Package offer;
 ## 374534: ended non-Package offer (deletion 12/31 not yet passed on 12/10);
 ## 374654: dated item in no offer.
@@ -30,6 +41,16 @@ const PKG_OFF_SALE := 366204
 const OPEN_ITEM := 366224
 const ENDED_ITEM := 374534
 const LOOSE_ITEM := 374654
+## Box rows (real removed_items523 members, named by no offer): PKG_ENDED's
+## bag gives PKG_CONTENT and the nested selection box PKG_NESTED, which gives
+## NESTED_CONTENT; OPEN_ITEM (non-Package) is a bag giving OTHER_CONTENT.
+## BOX_ROW_REMOVED (할로윈 영웅 카드 선택 상자) is a cash_box_removed523 row and
+## a dated removal at once.
+const PKG_CONTENT := 365543
+const PKG_NESTED := 374818
+const NESTED_CONTENT := 361032
+const OTHER_CONTENT := 366154
+const BOX_ROW_REMOVED := 374678
 var checks: int = 0
 var failures: int = 0
 
@@ -122,6 +143,53 @@ class Host extends Node:
 		if result == OK: pending_map_save_record.clear()
 		return result
 
+## The HUD contract the box owner talks to. Like renewal_hud.show_message,
+## show_message drops the line while the original 카드 뽑기 window is open.
+class CashHud extends Node:
+	var messages: Array = []
+	var system_messages: Array = []
+	var logs: Array = []
+	var reveal_open: bool = false
+	func original_gacha_reveal_open() -> bool: return reveal_open
+	func show_message(text: String) -> void:
+		if reveal_open: return
+		messages.append(text)
+	func show_source_system_message(text: String, priority: int) -> Dictionary:
+		system_messages.append([text, priority])
+		return {"ok":true}
+	func append_log(text: String) -> void: logs.append(text)
+	func refresh_inventory(_inventory: Dictionary) -> void: pass
+	func present_card_reveal(_category: String, _awarded: Dictionary, _fusion: bool) -> void: pass
+
+## A small world for source523_cash_packages.try_use/open (as
+## source523_cash_box_open_test's host).
+class CashHost extends Node:
+	var inventory: Dictionary = {}
+	var item_instances: Dictionary = {}
+	var next_item_instance_id: int = 1
+	var item_db: Array = []
+	var catalog_db: Dictionary = {"아이템":[], "변신":[], "마법인형":[], "성물":[]}
+	var item_weight_index: Dictionary = {}
+	var job_class: String = ""
+	var hud: CashHud = CashHud.new()
+	var saves: int = 0
+	func _ready() -> void: add_child(hud)
+	func _find_catalog_item_record(name: String, _source_id: String = "") -> Dictionary:
+		for row: Dictionary in catalog_db["아이템"] + item_db:
+			if row.name == name: return row
+		return {}
+	func _catalog_item_from_source_id(_id: String) -> Dictionary: return {}
+	func _index_item_weights() -> void: pass
+	func _index_item_weights_appended(_catalog_size: int, _item_db_size: int) -> void: pass
+	func _enhancement_kind_for_record(_record: Dictionary) -> String: return ""
+	func _carrying_capacity() -> int: return 100000
+	func _save_game(_quiet: bool, _override: Dictionary = {}, _movement: Dictionary = {}, _validate_only: bool = false, _background: bool = false) -> Error:
+		saves += 1
+		return OK
+	func _request_general_save() -> void: pass
+	func _queue_inventory_hud_refresh() -> void: pass
+	func _update_hud() -> void: pass
+
 func _init() -> void: call_deferred("_run")
 
 func check(value: bool, message: String) -> void:
@@ -171,7 +239,71 @@ func policy_rows(t: Dictionary) -> Dictionary:
 	rows.MarketDisplayCategoryType = [{"ID":1,"Name":"Package","DescID":0,"DisplayOnBmShopCategory":true},{"ID":2,"Name":"Daily","DescID":0,"DisplayOnBmShopCategory":true}]
 	rows.MarketDisplay = []
 	for purchase: int in OFFERS: rows.MarketDisplay.append({"ID":purchase,"PurchaseID":purchase,"DisplayIndex":purchase,"DisplayCategoryTypeID":int(OFFERS[purchase][0])})
+	# Box rules as the original definitions hold them (ItemBonus -> Bonus ->
+	# BonusType; LuckyBagEntityView; Reward / SelectReward / SelectRewardEntity).
+	rows.BonusType = [{"ID":71,"Name":"LuckyBagClassID"},{"ID":72,"Name":"SelectRewardClassID"}]
+	rows.Bonus = [{"ID":81,"BonusTypeID":71,"Value":501},{"ID":82,"BonusTypeID":72,"Value":601},{"ID":83,"BonusTypeID":71,"Value":502}]
+	rows.ItemBonus = [{"ID":91,"ItemClassID":PKG_ENDED,"BonusID":81},{"ID":92,"ItemClassID":PKG_NESTED,"BonusID":82},{"ID":93,"ItemClassID":OPEN_ITEM,"BonusID":83}]
+	rows.LuckyBagEntityView = [{"ID":901,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_CONTENT,"ItemAmount":2},
+		{"ID":902,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_NESTED,"ItemAmount":1},
+		{"ID":903,"LuckyBagClassID":501,"LuckyBagEntityTypeID":0,"ItemClassID":BOX_ROW_REMOVED,"ItemAmount":1,"Probability":10},
+		{"ID":904,"LuckyBagClassID":502,"LuckyBagEntityTypeID":1,"ItemClassID":OTHER_CONTENT,"ItemAmount":1}]
+	rows.Reward = [{"ID":601,"RewardTypeID":111,"RewardClassID":701},{"ID":602,"RewardTypeID":2,"RewardClassID":NESTED_CONTENT,"Amount":1}]
+	rows.SelectReward = [{"ID":701,"SelectMaxCount":1}]
+	rows.SelectRewardEntity = [{"ID":711,"SelectRewardID":701,"RewardID":602}]
 	return rows
+
+func _open_boxes() -> void:
+	CashPackages.reset()
+	var all: int = CashPackages.ALL_CLASSES
+	CashPackages._definitions[PKG_ENDED] = {"kind":"bag", "item_class_id":PKG_ENDED, "lucky_bag_class_id":501, "entries":[
+		{"entity_id":901, "item_class_id":PKG_CONTENT, "amount":2, "given":true, "probability":0, "limit_class":all, "bless":1, "enchant":0},
+		{"entity_id":902, "item_class_id":PKG_NESTED, "amount":1, "given":true, "probability":0, "limit_class":all, "bless":1, "enchant":0}]}
+	CashPackages._definitions[PKG_NESTED] = {"kind":"select", "item_class_id":PKG_NESTED, "reward_id":601, "select_reward_id":701, "root_class_id":0, "max":1, "entries":[
+		{"entity_id":711, "reward_id":602, "item_class_id":NESTED_CONTENT, "amount":1, "class_id":0, "bless":1}]}
+	CashPackages._definitions[OPEN_ITEM] = {"kind":"bag", "item_class_id":OPEN_ITEM, "lucky_bag_class_id":502, "entries":[
+		{"entity_id":904, "item_class_id":OTHER_CONTENT, "amount":1, "given":true, "probability":0, "limit_class":all, "bless":1, "enchant":0}]}
+	CashPackages._names[PKG_NESTED] = "합성 중첩 상자"
+	var host := CashHost.new()
+	host.catalog_db["아이템"].append_array([
+		{"name":"합성 패키지 상자", "source":CashPackages.TAG, "source_item_class_id":PKG_ENDED, "weight":0},
+		{"name":"합성 중첩 상자", "source":CashPackages.TAG, "source_item_class_id":PKG_NESTED, "weight":0},
+		{"name":"합성 일반 상자", "source":CashPackages.TAG, "source_item_class_id":OPEN_ITEM, "weight":0},
+		{"name":"합성 구성품", "source_item_class_id":PKG_CONTENT, "weight":1, "slot":"consumable"},
+		{"name":"합성 중첩 구성품", "source_item_class_id":NESTED_CONTENT, "weight":1, "slot":"consumable"},
+		{"name":"합성 일반 구성품", "source_item_class_id":OTHER_CONTENT, "weight":1, "slot":"consumable"}])
+	host.inventory = {"합성 패키지 상자":1, "합성 일반 상자":1}
+	root.add_child(host)
+	await process_frame
+	check(CashPackages.roll_bag(CashPackages.definition(PKG_ENDED), 0, RandomNumberGenerator.new()).get("ok", false), "the Package bag rolls its dated rows")
+	check(CashPackages.try_use(host, "합성 패키지 상자"), "the bag's use reaches the cash box owner")
+	check(int(host.inventory.get("합성 패키지 상자", 0)) == 0 and int(host.inventory.get("합성 구성품", 0)) == 2 and int(host.inventory.get("합성 중첩 상자", 0)) == 1,
+		"the Package box opens and gives its dated row and the nested box: %s / %s" % [host.inventory, host.hud.messages])
+	var choices: Array = CashPackages.options(CashPackages.definition(PKG_NESTED), 0)
+	check(choices.size() == 1 and int(choices[0].item_class_id) == NESTED_CONTENT, "the nested selection box offers its dated row: %s" % [choices])
+	var select: Node = CashSelect.new()
+	select.configure(host, "합성 중첩 상자", choices)
+	host.add_child(select)
+	check(select.claim_entity(711), "the nested box opens through its selection owner: %s" % [select.last_result])
+	check(int(host.inventory.get("합성 중첩 상자", 0)) == 0 and int(host.inventory.get("합성 중첩 구성품", 0)) == 1, "the nested box gives its dated row: %s" % [host.inventory])
+	# Non-Package box: the original dated rule refuses its row, with the reason.
+	host.hud.messages.clear()
+	check(CashPackages.try_use(host, "합성 일반 상자"), "the non-Package box reaches the owner")
+	check(int(host.inventory.get("합성 일반 상자", 0)) == 1 and not host.inventory.has("합성 일반 구성품"), "the non-Package box with a removed row stays")
+	check(host.hud.messages.size() == 1 and str(host.hud.messages[0]).begins_with(RETIRED.REASON), "the refusal shows its reason: %s" % [host.hud.messages])
+	# While the original 카드 뽑기 window drops show_message, a refusal still
+	# reaches the screen (explicit system message, priority 2) and the log.
+	host.hud.messages.clear()
+	host.hud.reveal_open = true
+	CashPackages.try_use(host, "합성 일반 상자")
+	check(host.hud.messages.is_empty() and host.hud.system_messages.size() == 1 and str(host.hud.system_messages[0][0]).begins_with(RETIRED.REASON) and int(host.hud.system_messages[0][1]) == 2,
+		"a refusal under the card window is shown as a system message: %s" % [host.hud.system_messages])
+	check(host.hud.logs.filter(func(line: String) -> bool: return line.begins_with(RETIRED.REASON)).size() == 1 and str(host.hud.logs.back()).begins_with(RETIRED.REASON), "and logged: %s" % [host.hud.logs])
+	host.hud.reveal_open = false
+	print("MARKET_DATED_REMOVAL523_BOXES ", JSON.stringify({"inventory":host.inventory, "messages":host.hud.messages, "system_messages":host.hud.system_messages, "saves":host.saves}))
+	CashPackages.reset()
+	host.queue_free()
+	await process_frame
 
 func catalog_from(t: Dictionary) -> RefCounted:
 	var provenance: Dictionary = {}
@@ -211,6 +343,19 @@ func _run() -> void:
 	check(not RETIRED.item(OPEN_ITEM) and not RETIRED.item(ENDED_ITEM), "items of displayed OnSale offers are no folded removal, whatever the date")
 	check(RETIRED.item(LOOSE_ITEM), "a dated item in no offer stays removed")
 	check(POLICY.package_offers() == [2001, 2002], "Package tab offers come from MarketDisplayCategoryType Package: %s" % [POLICY.package_offers()])
+	# Package box contents (bag -> nested selection box -> row), date-independent.
+	for id: int in [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT, OTHER_CONTENT, BOX_ROW_REMOVED]: check(REMOVED.item(id), "box row %d is a real removed_items523 member" % id)
+	check(BOX_REMOVED.item(BOX_ROW_REMOVED), "box row %d is a cash_box_removed523 row" % BOX_ROW_REMOVED)
+	var rows_a: Array = [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT, OTHER_CONTENT, BOX_ROW_REMOVED].map(func(id: int) -> Array: return [RETIRED.item(id), POLICY.exempt(id), POLICY.package_item(id)])
+	clock.now = at("2026-12-10T03:00:00")
+	POLICY.reset()
+	var rows_b: Array = [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT, OTHER_CONTENT, BOX_ROW_REMOVED].map(func(id: int) -> Array: return [RETIRED.item(id), POLICY.exempt(id), POLICY.package_item(id)])
+	check(rows_a == rows_b and int(clock.reads) == 0, "box-content exemption identical under two clocks, clock never read: %s %s reads=%d" % [rows_a, rows_b, int(clock.reads)])
+	for id: int in [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT]:
+		check(POLICY.exempt(id) and POLICY.package_item(id) and not RETIRED.item(id), "Package box content %d (nested too) is exempt, a package item and no folded removal" % id)
+	check(POLICY.package_box_contents() == [NESTED_CONTENT, PKG_CONTENT, PKG_NESTED], "Package box contents no offer names: %s" % [POLICY.package_box_contents()])
+	check(not POLICY.exempt(OTHER_CONTENT) and RETIRED.item(OTHER_CONTENT), "a non-Package offer's box row keeps the original dated rule (removed)")
+	check(not POLICY.exempt(BOX_ROW_REMOVED) and RETIRED.item(BOX_ROW_REMOVED), "a cash_box_removed523 row in a Package box stays removed")
 
 	# 2. Year rule (MM/DD has no year).
 	check(POLICY.deletion_time(2, 17, at("2026-12-01T10:00:00")) == at("2027-02-17T00:00:00"), "Dec sale + 02/17 -> next year (Dec->Feb rollover)")
@@ -271,6 +416,14 @@ func _run() -> void:
 	check(RUNTIME_RETIRED.item(OPEN_ITEM) and RUNTIME_RETIRED.item(ENDED_ITEM), "dated items past their date with no open offer are removed again")
 	check(runtime.served_here(2001) and runtime.quote(2001).get("ok", false) and not RUNTIME_RETIRED.item(PKG_ENDED), "Package offer still sells in 2027")
 	check(not RETIRED.item(OPEN_ITEM) and not RETIRED.item(PKG_ENDED), "base list unchanged by the later clock")
+	for id: int in [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT]:
+		check(POLICY.kept_now(id) and not RUNTIME_RETIRED.item(id), "Package box content %d is kept at run time in 2027" % id)
+	check(not POLICY.kept_now(OTHER_CONTENT) and RUNTIME_RETIRED.item(OTHER_CONTENT), "a non-Package box row stays removed at run time")
+	check(RUNTIME_RETIRED.item(BOX_ROW_REMOVED), "a cash_box_removed523 row stays removed at run time")
+
+	# 5. The Package box opens through source523_cash_packages (bag, then the
+	# nested selection box); the non-Package box is refused with its reason.
+	await _open_boxes()
 
 	POLICY.fixture_rows = {}
 	POLICY.reset()
