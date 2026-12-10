@@ -1834,6 +1834,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
 	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
+	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
+	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
+		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")
 	_last_source_transition["ok"]=true
 	return true
 

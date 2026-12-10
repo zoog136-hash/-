@@ -800,6 +800,45 @@ func equipment_spell_records(jobs: Array) -> Array:
 		out.append(record)
 	return out
 
+## Map skills (LandAttribute GivenSpellClassID, type 31; 120 rows): the
+## SpellClass a Land gives while the player is inside it (e.g. [도전]턴 언데드,
+## [도전][임시]미티어 스트라이크, [월드보스][맵 스킬] 에너지 볼트). Built like
+## the equipment spells (same approximation of the original child spell);
+## skill_catalog owns one only inside a Land that gives it. A spell the
+## approximation cannot express is left out (map_spell_skipped lists why).
+const APPROX_MAP_SPELLS := true
+var map_spell_skipped: Dictionary = {}
+
+func map_spell_records(jobs: Array) -> Array:
+	map_spell_skipped = {}
+	var out: Array = []
+	if not APPROX_MAP_SPELLS or SOURCE_ROWS.identity().is_empty(): return out
+	var ids: Dictionary = {}
+	var rows: Array[Dictionary] = SOURCE_ROWS.rows_matching("LandAttribute", "LandAttributeTypeID", {31:true}) if SOURCE_ROWS.integer_field("LandAttribute", "LandAttributeTypeID") else SOURCE_ROWS.rows("LandAttribute")
+	for row: Dictionary in rows:
+		if int(row.get("LandAttributeTypeID", -1)) == 31 and _source_integer(row.get("Value")) and int(row.Value) > 0: ids[int(row.Value)] = true
+	var sorted: Array = ids.keys(); sorted.sort()
+	for spell_id: int in sorted:
+		var spell: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+		if spell.is_empty() or spell.get("TestSpell") != false: map_spell_skipped[spell_id] = "테스트 또는 없는 SpellClass"; continue
+		var child := approx_child_spell(spell_id, 2)
+		if child.has("reason"): map_spell_skipped[spell_id] = str(child.reason); continue
+		var targeting := int(spell.get("TargettingTypeID",2))
+		var effect := str(child.get("effect",""))
+		if targeting == 2 and effect in ["heal_pct","cleanse","self_buff"] and not APPROX_EXTRA_EFFECTS: map_spell_skipped[spell_id] = "대상 지정 " + effect; continue
+		var title := str(spell.get("Name",""))
+		while title.begins_with("["): title = title.substr(title.find("]") + 1).strip_edges()
+		var record: Dictionary = {"id":"mapspell523_%d" % spell_id, "name":title + " (맵 스킬)", "class":"맵 스킬", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
+			"map_spell523":spell_id}
+		var spec: Dictionary = {"spell_id":spell_id,"child":child,"weapons":[],"minimum_level":0,"mp":int(spell.get("MPCost",0)),"hp":int(spell.get("HPCost",0)),"items":{},
+			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":int(spell.TargetLimitCount) if int(spell.get("TargetLimitCount",0)) > 0 else 8,
+			"cooldown":maxf(0.0,float(spell.get("CastDelay",0)))/1000.0,"range":maxf(64.0,float(spell.get("CastRange",0))*32.0),"pvp_only_to_npc":false}
+		_open_approx_active(record, spec)
+		record["local_kind"] = "source_approx523_map_spell"
+		record["desc"] = "이 지역에서 사용 · " + str(record.get("desc",""))
+		out.append(record)
+	return out
+
 func configure_arguments() -> void:
 	var path := ""
 	var expected := ""

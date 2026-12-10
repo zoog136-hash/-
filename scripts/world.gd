@@ -11151,6 +11151,7 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	# worn; the load-time slot migration (skill_catalog.migrate_slots) drops an
 	# unowned one, so registration refuses it the same way.
 	if skill.has("equipment_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
+	if skill.has("map_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "이 지역에서만 쓸 수 있는 맵 스킬입니다"
 	return ""
 
 ## The bag's own action for this owned reference ("사용"/"장착"/"해제"), or "".
