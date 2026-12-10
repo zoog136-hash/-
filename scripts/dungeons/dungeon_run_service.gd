@@ -85,17 +85,21 @@ func validate(value: Variant) -> String:
 	return ""
 
 func restore(value: Variant) -> bool:
+	# 시련의 탑 is closed: a run saved while it was open ends here, with no
+	# reward and no charge (its entry was already paid when it began), before
+	# validation, so a run whose original stage rows cannot be checked never
+	# blocks the save. The next save writes the empty run; the local settings
+	# keys are ignored.
+	closed_on_load = {}
+	if CLOSED.CLOSED and value is Dictionary and value.get("active") is Dictionary and not (value.active as Dictionary).is_empty():
+		closed_on_load = (value.active as Dictionary).duplicate(true)
+		value = (value as Dictionary).duplicate(true)
+		value.active = {}
 	problem = validate(value)
 	save_blocked = not problem.is_empty()
 	if save_blocked: return false
 	state = value.duplicate(true)
 	compact_history(state)
-	# 시련의 탑 is closed: a run saved while it was open ends here, with no
-	# reward and no charge (its entry was already paid when it began). The
-	# next save writes the empty run; the local settings keys are ignored.
-	if CLOSED.CLOSED and not (state.get("active", {}) as Dictionary).is_empty():
-		closed_on_load = (state.active as Dictionary).duplicate(true)
-		state.active = {}
 	# The local Tower of Trials host is on by default; older saves are switched on once.
 	if not state.get("local_default_on_v2", false):
 		var local: Dictionary = state.get("local_settings", {"enabled":true,"time_scale":1})
