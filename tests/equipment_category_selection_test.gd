@@ -18,7 +18,9 @@ func run() -> void:
 	host.automation = auto
 	auto.configure(host)
 	host.inventory = {"고급 검":4,"고급 갑옷":1,"일반 검":1,"각인 검":1}
-	host.loot_catalog.by_name = {"고급 검":{"name":"고급 검","slot":"weapon","grade":"고급"},"고급 갑옷":{"name":"고급 갑옷","slot":"armor","grade":"고급"},"일반 검":{"name":"일반 검","slot":"weapon","grade":"일반"},"각인 검":{"name":"각인 검","slot":"weapon","grade":"고급","bound":true}}
+	# source_item_class_id: the fixture BuyList rows of BASE.Host.source_shop
+	# (sales are priced by the original BuyList only, audit #1539).
+	host.loot_catalog.by_name = {"고급 검":{"name":"고급 검","slot":"weapon","grade":"고급","source_item_class_id":9002},"고급 갑옷":{"name":"고급 갑옷","slot":"armor","grade":"고급","source_item_class_id":9005},"일반 검":{"name":"일반 검","slot":"weapon","grade":"일반","source_item_class_id":9006},"각인 검":{"name":"각인 검","slot":"weapon","grade":"고급","bound":true,"source_item_class_id":9007}}
 	host.item_instances = {"a":{"name":"고급 검","level":0},"b":{"name":"고급 검","level":3},"c":{"name":"고급 검","level":0},"d":{"name":"고급 검","level":0},"armor":{"name":"고급 갑옷","level":0},"normal":{"name":"일반 검","level":0},"marked":{"name":"각인 검","level":0}}
 	host.equipped_items = {"weapon":{"instance_id":"c"}}
 	host.ui_preferences.item_locks["고급 검@@@d"] = true
@@ -40,7 +42,7 @@ func run() -> void:
 	var before: String = host.snapshot()
 	check(not service.preview(config).ok and host.snapshot() == before,"native-only scope cannot silently broaden")
 	var plan: Dictionary = service.preview(config,true)
-	check(plan.ok and plan.cart.size() == 1 and plan.cart[0].id == "a" and plan.cart[0].quantity == 1 and plan.payment == 200,"explicit host scope reviews exact ID quantity and existing grade price")
+	check(plan.ok and plan.cart.size() == 1 and plan.cart[0].id == "a" and plan.cart[0].quantity == 1 and plan.payment == 200,"explicit host scope reviews exact ID quantity and its BuyList price (fixture row)")
 	check(host.snapshot() == before,"preview and cancel leave settings and items untouched")
 	host.fail_write = true
 	check(not service.activate(config,plan.stamp,true).ok and host.snapshot() == before,"activation writer failure preserves all settings inventory and wallet")
@@ -76,7 +78,13 @@ func run() -> void:
 	config.max_enchant = 3
 	config.targets = [target(auto,"고급 검","b")]
 	plan = service.preview(config)
-	check(plan.ok and plan.payment == 260,"explicit configurable enchant limit uses the priced exact physical instance")
+	# MerchantGoods BuyList rows are Enchant 0 (the original buys +0 only), so
+	# the +3 instance is refused instead of priced +10% per level.
+	check(not plan.ok and str(plan.get("reason","")).contains("+0"),"an enchanted exact instance is not bought: "+str(plan.get("reason","")))
+	host.item_instances.b.level = 0
+	config.targets = [target(auto,"고급 검","b")]
+	plan = service.preview(config)
+	check(plan.ok and plan.payment == 200,"the exact +0 instance is priced at its BuyList row")
 	check(auto.set_target("sell","일반 검","normal",true,1).ok,"keep an independent pre-existing manual retention rule")
 	auto.state["maintenance"] = auto.maintenance.fresh()
 	auto.state.maintenance["automatic"] = {"mode":"twilight_existing_auto_day_once_v1","enabled":true,"resume_auto":false,"scope":auto.maintenance._scope(auto.state),"configured_day":1,"last_started_day":-1,"last_completed_day":-1,"run_day":-1}
@@ -87,7 +95,7 @@ func run() -> void:
 	check(not service.execute(config,plan.stamp).ok and host.snapshot() == before,"final combined writer failure preserves items wallet and category metadata")
 	host.fail_write = false
 	var wallet: int = host.gold
-	check(service.execute(config,plan.stamp).ok and not host.item_instances.has("b") and host.item_instances.has("a") and host.item_instances.has("new") and host.gold == wallet+260 and not auto.maintenance.automatic_enabled(),"only selected exact ID sold durably; scope change disables prior automatic approval")
+	check(service.execute(config,plan.stamp).ok and not host.item_instances.has("b") and host.item_instances.has("a") and host.item_instances.has("new") and host.gold == wallet+200 and not auto.maintenance.automatic_enabled(),"only selected exact ID sold durably; scope change disables prior automatic approval")
 	check(auto.state.equipment_category.targets.is_empty() and auto.state.equipment_category.enabled and auto.state.sell.size() == 1 and auto.state.sell[0].keep == 1,"consumed category IDs cleared; manual keep preserved")
 	before = host.snapshot()
 	check(not service.execute(config,plan.stamp).ok and host.snapshot() == before,"duplicate confirmation cannot pay twice")

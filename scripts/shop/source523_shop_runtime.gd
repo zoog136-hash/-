@@ -1141,6 +1141,47 @@ func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	var spell: String = SkillBooks.sale_class_problem(item_id, class_id)
 	return "" if spell == SkillBooks.UNRESOLVED_CLASS else spell
 
+const TIME_UNRESOLVED: String = "NPC 원본 시간 조건 해석 필요"
+const BLESS_UNRESOLVED: String = "NPC 상품 축복 코드 미해석"
+const ISSUABLE_BLESS_NAMES: Dictionary = {1:"Normal", 2:"Blessed", 3:"Cursed"}
+
+## A goods row's ItemBlessCodeID is issued only when ItemBlessCode names it
+## Normal, Blessed or Cursed (the three states the shared 523 supplier issues).
+func bless_code_issuable(code: int) -> bool:
+	if not ISSUABLE_BLESS_NAMES.has(code):return false
+	var names: Variant = npc_definitions.source_semantics.get("item_bless_codes",{}) if npc_definitions != null else {}
+	return not (names is Dictionary and not (names as Dictionary).is_empty()) or (names as Dictionary).get(str(code)) == ISSUABLE_BLESS_NAMES[code]
+
+## The refusal of a time-limited goods row. MerchantGoods.LimitStartTime and
+## LimitEndTime are DateTimes_Korean IDs (523: 36 sell rows, merchants 613,
+## 862, 963 and 1014, every window in 2019-2020), so the original outcome
+## today is no sale; the text names the original date. A row is never sold
+## here, even inside its window. LimitStartHour/LimitEndHour (no 523 row uses
+## them) and an ID that does not resolve keep the unresolved refusal. The
+## dates are read on demand from the shared 523 definitions (no new cache).
+func merchant_time_refusal(row: Dictionary, now: int = -1) -> String:
+	if int(row.get("LimitStartHour",0))!=0 or int(row.get("LimitEndHour",0))!=0:return TIME_UNRESOLVED
+	var start_id: int = int(row.get("LimitStartTime",0))
+	var end_id: int = int(row.get("LimitEndTime",0))
+	var start: Dictionary = _limit_date(start_id)
+	var end: Dictionary = _limit_date(end_id)
+	if (start_id!=0 and start.is_empty()) or (end_id!=0 and end.is_empty()):return TIME_UNRESOLVED
+	var clock: int = _now() if now < 0 else now
+	if not end.is_empty() and clock>=_date(end):return "판매 기간이 종료된 상품입니다 (종료 %s)" % _day_text(end)
+	if not start.is_empty() and clock<_date(start):return "판매 시작 전 상품입니다 (시작 %s)" % _day_text(start)
+	return TIME_UNRESOLVED
+
+func _limit_date(id: int) -> Dictionary:
+	if id<=0:return {}
+	var date: Dictionary = preload("res://scripts/resources/current523_definition_rows.gd").row("DateTimes_Korean",id)
+	for field: String in ["Year","Month","Day","Hour","Minute"]:
+		if not date.get(field) is int and not date.get(field) is float:return {}
+	if int(date.Month)<1 or int(date.Month)>12 or int(date.Day)<1 or int(date.Day)>31:return {}
+	return date
+
+static func _day_text(date: Dictionary) -> String:
+	return "%04d-%02d-%02d" % [int(date.Year),int(date.Month),int(date.Day)]
+
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
 	if not ready.ok:return ready
@@ -1190,6 +1231,14 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not row.get("AvailableSiegeTime") is bool or not row.get("LimitNotInSiegeTime") is bool:return fail("NPC 공성 시간 조건 형식 오류")
 	if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true):return fail("공성 중에는 구매할 수 없습니다")
 	if int(row.get("DialogActionTypeID",0))!=1:return fail("NPC 원본 판매 동작 조건 미충족")
+	# Original sale window first (MerchantGoods LimitStartTime/LimitEndTime ->
+	# DateTimes_Korean), so a closed row says its own date before any local
+	# offline NPC rule.
+	for key: String in ["LimitStartTime","LimitEndTime","LimitStartHour","LimitEndHour"]:
+		if int(row.get(key,0))!=0:return fail(merchant_time_refusal(row))
+	# ItemBlessCode: only Normal/Blessed/Cursed have a meaning for a goods row;
+	# 0 "Invalid" and any other code stay refused as 미해석 (no 523 sell row has one).
+	if not bless_code_issuable(int(row.get("ItemBlessCodeID",0))):return fail(BLESS_UNRESOLVED)
 	var local_context: Dictionary={}
 	if profile.get("time_unrestricted")!=true:
 		local_context=npc_definitions.context(int(row.MerchantsID),id,world)
@@ -1198,8 +1247,6 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 		if not npc_definitions.rules.zero_hours_are_open or not npc_definitions.rules.zero_dates_are_open:return fail("NPC 0시간·0날짜 자체 동작이 비활성입니다")
 		var saved_rule: String=str(state.get("npc_rule_hashes",{}).get(str(int(row.MerchantsID)),""))
 		if not saved_rule.is_empty() and saved_rule!=str(local_context.rules_sha256):return fail("NPC 자체 규칙 변경 감지 · 기존 규칙으로 확인 필요")
-	for key: String in ["LimitStartTime","LimitEndTime","LimitStartHour","LimitEndHour"]:
-		if int(row.get(key,0))!=0:return fail("NPC 원본 시간 조건 해석 필요")
 	if int(world.level)<int(row.LimitMinLevel) or (int(row.LimitMaxLevel)>0 and int(world.level)>int(row.LimitMaxLevel)):return fail("NPC 구매 레벨 조건 미충족")
 	var quota: Dictionary={}
 	if int(row.LimitCount)>0:
@@ -1231,13 +1278,17 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	# supplier with the row's own ItemBlessCodeID and a receipt, never as a
 	# bare name balance (#1513 deleted the Inven name rows that used to bind
 	# these goods, e.g. 장검 (각인) #929).
-	if not target.ok or target.binding.get("native_supply",false) or target.binding.get("exact_native",false):
+	# A blessed/cursed goods row (MerchantGoods.ItemBlessCodeID 2/3: 41 sell
+	# rows) is always issued by the shared 523 supplier with that row's own
+	# bless code, never as a bound plain name (which would issue it normal).
+	var row_bless: int=int(row.get("ItemBlessCodeID",1))
+	if not target.ok or target.binding.get("native_supply",false) or target.binding.get("exact_native",false) or row_bless!=1:
 		# An original 523 item the game owns as a physical stack (e.g. the
 		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
 		# is issued by the shared 523 supplier at claim time, with its receipt.
-		var native: Dictionary=_native_supply_binding(int(row.ItemClassID),int(row.get("ItemBlessCodeID",1)))
-		if native.is_empty():return target if not target.ok else fail("원본 상품 축복 상태 확인 필요")
-		token["native_supply"]=true;token["bless_raw"]=int(row.get("ItemBlessCodeID",1))
+		var native: Dictionary=_native_supply_binding(int(row.ItemClassID),row_bless)
+		if native.is_empty():return target if not target.ok and row_bless==1 else fail("원본 상품 축복 상태 확인 필요")
+		token["native_supply"]=true;token["bless_raw"]=row_bless
 		target={"ok":true,"binding":native}
 	if native_repeat:
 		var repeat: Dictionary=SkillBooks.native_repeat_qualification(world,row,target.binding.get("record",{}))
@@ -1251,14 +1302,16 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
 		var record: Dictionary=target.binding.get("record",{})
 		if local_context.is_empty() or not npc_definitions.supports_normal_equipment(int(row.MerchantsID),int(row.get("ItemBlessCodeID",0))) or record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "):return fail("NPC 장비 축복·강화 지급 조건 미확정")
-	var original_name: String=str(offer.item.get("Name",""))
-	# A native 523 item is admitted by the 523 supplier only with a resolved
-	# lifetime (current523_native_stack.supply_profile), so its internal
-	# "이벤트/기간/삭제" name note is no refusal of its own.
-	var native_goods: bool=token.get("native_supply",false)==true
+	# Period/deleted goods are read from original data only, never from the
+	# item name (audit #1539; user decision 2026-12-08): ItemClass.TestItem
+	# below, the removed/retired lists (RETIRED_ITEMS, checked at the top:
+	# removed_items523 holds the deleted event items) and, for a native 523
+	# item, the 523 supplier's resolved lifetime
+	# (current523_native_stack.supply_profile). ItemClass has no period or
+	# delete column of its own. The old "기간/삭제/이벤트" name match is gone.
 	# A 혈맹 상인 box is a TestItem row only that shop sells (_clan_merchant_goods).
 	var clan_box: bool=int(target.binding.get(CLAN_GOODS_BOX,0))==int(row.ItemClassID)
-	if (offer.item.get("TestItem",false) and not clan_box) or (not native_goods and (original_name.contains("기간") or original_name.contains("삭제") or original_name.contains("이벤트"))):return fail("NPC 기간제·테스트 상품 조건 미확정")
+	if offer.item.get("TestItem",false) and not clan_box:return fail("NPC 기간제·테스트 상품 조건 미확정")
 	var identity: Dictionary=_source_item_identity(int(row.ItemClassID))
 	if identity.get("excluded")==true and not clan_box:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
@@ -1288,6 +1341,9 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 ## Percentage / 100 × Amount adena (user list 2026-11-21 #16: the 잡화상인
 ## buys with these rows, TWILIGHT 근사 for the seller NPC).
 const BUY_LIST_ACTION: int = 2
+## ItemClassID -> the MerchantGoods ID of its BuyList row (ints only; the row
+## is read on demand: every sale, automatic selling included, now asks it, and
+## keeping 1,293 whole row dictionaries cost about 3.5 MB).
 var _buy_rows: Dictionary = {}
 
 func buy_row(item_class_id: int) -> Dictionary:
@@ -1297,8 +1353,10 @@ func buy_row(item_class_id: int) -> Dictionary:
 			if int(row.get("DialogActionTypeID", 0)) != BUY_LIST_ACTION or int(row.get("ItemBlessCodeID", 0)) != 1 or int(row.get("Enchant", 0)) != 0: continue
 			var id: int = int(row.get("ItemClassID", 0))
 			if RETIRED_ITEMS.item(id):continue
-			if not _buy_rows.has(id) or int(row.ID) < int(_buy_rows[id].ID): _buy_rows[id] = row
-	return _buy_rows.get(item_class_id, {})
+			if not _buy_rows.has(id) or int(row.ID) < int(_buy_rows[id]): _buy_rows[id] = int(row.ID)
+	if not _buy_rows.has(item_class_id):return {}
+	var found: Dictionary = catalog.record("MerchantGoods", int(_buy_rows[item_class_id]))
+	return found if int(found.get("ItemClassID", -1)) == item_class_id and int(found.get("DialogActionTypeID", 0)) == BUY_LIST_ACTION else {}
 
 ## The original ItemClass of an owned item (a physical `id`, else the stack).
 func _owned_class(name: String, id: String) -> Dictionary:
@@ -1325,16 +1383,11 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		"record": held.record, "class_id": int(held.record.source_item_class_id),
 		"bless": int(held.record.source_bless_raw),
 	}
-	if owned.is_empty() or int(owned.class_id) <= 0: return fail("원본 매입 대상이 아닙니다")
-	var row: Dictionary = buy_row(int(owned.class_id))
-	if row.is_empty(): return fail("원본 매입 대상이 아닙니다")
-	if int(owned.bless) != 1: return fail("원본 매입은 일반 아이템만 받습니다")
-	var item: Dictionary = catalog.record("ItemClass", int(owned.class_id))
-	var unit: Dictionary = Catalog._checked_product([item.get("Cost", 0), row.get("Percentage", 0), row.get("Amount", 1)])
-	if not unit.ok: return fail("매입가 계산 범위 오류")
-	@warning_ignore("integer_division")
-	var each: int = int(unit.value) / 100
-	if each < 1: return fail("원본 매입가 0")
+	if owned.is_empty() or int(owned.class_id) <= 0: return fail(NOT_ON_BUY_LIST)
+	var priced: Dictionary = buy_list_price(int(owned.class_id), int(owned.bless))
+	if not priced.ok: return priced
+	var row: Dictionary = priced.row
+	var each: int = int(priced.unit)
 	if int(world.inventory.get(name, 0)) < quantity: return fail("판매할 수량이 부족합니다")
 	if world._item_locked(name, id): return fail("잠긴 아이템은 판매할 수 없습니다")
 	var STACK: Script = preload("res://scripts/loot/current523_native_stack.gd")
@@ -1360,7 +1413,26 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
 	var total: Dictionary = Catalog._checked_product([each, quantity])
 	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
-	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
+	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
+
+## The original sale price of one ItemClass: its BuyList row (MerchantGoods
+## DialogActionTypeID 2, normal bless, +0) at ItemClass.Cost × Percentage / 100
+## × Amount adena, or the refusal. The one price every NPC sale uses (store
+## window, the TWILIGHT sale screen and automatic selling): an item the
+## original BuyList does not list is not bought (audit #1539).
+const NOT_ON_BUY_LIST: String = "원본 매입 대상이 아닙니다 · 원본 매입 목록(BuyList)에 없는 아이템은 판매할 수 없습니다"
+func buy_list_price(item_class_id: int, bless: int = 1) -> Dictionary:
+	if catalog == null or not catalog.available(): return fail("원본 매입 목록을 읽을 수 없어 판매하지 않습니다")
+	var row: Dictionary = buy_row(item_class_id) if item_class_id > 0 else {}
+	if row.is_empty(): return fail(NOT_ON_BUY_LIST)
+	if bless != 1: return fail("원본 매입은 일반 아이템만 받습니다")
+	var item: Dictionary = catalog.record("ItemClass", item_class_id)
+	var unit: Dictionary = Catalog._checked_product([item.get("Cost", 0), row.get("Percentage", 0), row.get("Amount", 1)])
+	if not unit.ok: return fail("매입가 계산 범위 오류")
+	@warning_ignore("integer_division")
+	var each: int = int(unit.value) / 100
+	if each < 1: return fail("원본 매입가 0")
+	return {"ok": true, "unit": each, "row": row, "price_basis": "원본 매입행 #%d · Cost %d × %d%%" % [int(row.ID), int(item.get("Cost", 0)), int(row.get("Percentage", 0))]}
 
 ## Sells at the original buy row: the item leaves (a receipted original stack
 ## through its receipts, an equipment instance whole) and the adena arrives in
@@ -1424,8 +1496,16 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	var D: Script=preload("res://scripts/loot/patch523_monster_drops.gd")
 	var summary: Dictionary=D.definition_id(str(item_class_id))
 	if summary.is_empty() or summary.get("original_item",{}).get("TestItem",true):return {}
-	var record: Dictionary=D.variant_item(summary.get("native_record",{}),bless)
-	if record.is_empty() or not D.matches(world._catalog_item_from_source_id(str(record.get("sourceId",""))),record):return {}
+	var base: Dictionary=summary.get("native_record",{})
+	var record: Dictionary=D.variant_item(base,bless)
+	var catalog_row: Dictionary=world._catalog_item_from_source_id(str(record.get("sourceId","")))
+	# The shared 523 supplier's own rule (patch523_item_inventory._prepare): a
+	# blessed/cursed non-equipment stack (" · 축복"/" · 저주") is no catalog row
+	# of its own but the variant of its registered base row (bless_stack_record).
+	if catalog_row.is_empty() and bless in [2,3] and not record.is_empty() and not D.equipment(record):
+		var base_row: Dictionary=world._catalog_item_from_source_id(str(base.get("sourceId","")))
+		if D.matches(base_row,base):catalog_row=D.variant_item(base_row,bless)
+	if record.is_empty() or not D.matches(catalog_row,record):return {}
 	# Original equipment (e.g. 무관의 장검, 몽둥이) is issued as +0 physical
 	# instances by the same 523 supplier; other items need a stack owner.
 	if D.equipment(record):return {"name":str(record.name),"record":record,"native_supply":true,"native_equipment":true}

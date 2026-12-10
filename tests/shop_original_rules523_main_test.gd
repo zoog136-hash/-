@@ -1,0 +1,300 @@
+extends SceneTree
+## NPC shop rules read from the original 523 tables (audit PR #1539, the shop
+## rows of "드랍·화폐·상점·교환"):
+## 1. Time-limited goods (MerchantGoods.LimitStartTime/LimitEndTime ->
+##    DateTimes_Korean): refused with the original date ("판매 기간이 종료된
+##    상품입니다 (종료 YYYY-MM-DD)"), never sold; LimitStartHour/LimitEndHour and
+##    an unresolved ID keep "NPC 원본 시간 조건 해석 필요".
+## 2. Blessed/cursed goods (MerchantGoods.ItemBlessCodeID 2/3) are issued by
+##    the shared 523 supplier with the row's own bless code; a code ItemBlessCode
+##    does not name Normal/Blessed/Cursed (0 "Invalid", 14 "Lost") is 미해석.
+## 3. No item-name keyword ("기간"/"삭제"/"이벤트") refuses goods; the original
+##    data does (ItemClass.TestItem, removed_items523/RETIRED_ITEMS, the 523
+##    supplier's lifetime).
+## 4. A sale is priced only by the original BuyList (MerchantGoods
+##    DialogActionTypeID 2, ItemClass.Cost × Percentage / 100); an item it does
+##    not list is not bought, automatic selling included.
+## Without the pack the rule pieces run on fixtures (PRESENCE.partial).
+##   godot --headless --path <repo> --script res://tests/shop_original_rules523_main_test.gd -- --source523-pack=<pack>
+const QA := preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
+const AUTO = preload("res://scripts/warehouse/inventory_automation.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const SUPPLY := preload("res://scripts/loot/patch523_item_inventory.gd")
+const ENDED: String = "판매 기간이 종료된 상품입니다 (종료 "
+const NOT_STARTED: String = "판매 시작 전 상품입니다 (시작 "
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+var world: Node
+var pack_mode: bool = false
+
+class FixtureRuntime:
+	extends "res://scripts/shop/source523_shop_runtime.gd"
+	var dates: Dictionary = {}
+	var clock: int = 0
+	func _limit_date(id: int) -> Dictionary:
+		return dates.get(id, {})
+	func _now() -> int:
+		return clock
+
+class NoShopHost:
+	extends Node
+	var inventory: Dictionary = {"HP 물약":5}
+	var item_instances: Dictionary = {}
+	var equipped_items: Dictionary = {}
+	var loot_catalog: Dictionary = {"by_name":{"HP 물약":{"name":"HP 물약","slot":"consumable","grade":"일반"}}}
+	func _find_catalog_item_record(name: String) -> Dictionary: return loot_catalog.by_name.get(name,{})
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("SHOP_ORIGINAL_RULES523_FAIL: ", label)
+	return ok
+
+func frames(n: int = 2) -> void:
+	for i: int in n: await process_frame
+
+func _initialize() -> void: run.call_deferred()
+
+func run() -> void:
+	synthetic()
+	root.size = Vector2i(1280,720)
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene = world
+	world.save_timer = -100000
+	if check(QA.enter_game(world,"기사"),"normal Main entry"):
+		await frames(10)
+		var runtime: Variant = world.get("source_shop")
+		pack_mode = PRESENCE.definitions() and runtime != null and runtime.catalog != null and runtime.catalog.available() and runtime.npc_definitions.problem.is_empty()
+		evidence["pack_mode"] = pack_mode
+		if pack_mode: pack_route(runtime)
+	print("SHOP_ORIGINAL_RULES523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, pack_mode, "523 MerchantGoods rows on actual Main")))
+	world.queue_free()
+	await frames(2)
+	quit(0 if failures.is_empty() else 1)
+
+## --- Rule pieces (no pack) -----------------------------------------------------
+
+func synthetic() -> void:
+	var rt := FixtureRuntime.new()
+	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
+	rt.dates = {
+		11:{"Year":2019,"Month":8,"Day":28,"Hour":5,"Minute":0},
+		12:{"Year":2020,"Month":8,"Day":26,"Hour":4,"Minute":59},
+		21:{"Year":2030,"Month":1,"Day":2,"Hour":5,"Minute":0},
+		31:{"Year":2026,"Month":1,"Day":1,"Hour":0,"Minute":0},
+		32:{"Year":2027,"Month":1,"Day":1,"Hour":0,"Minute":0},
+	}
+	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":12}) == ENDED + "2020-08-26)", "past end names the DateTimes_Korean end date")
+	check(rt.merchant_time_refusal({"LimitStartTime":0,"LimitEndTime":12}) == ENDED + "2020-08-26)", "end only")
+	check(rt.merchant_time_refusal({"LimitStartTime":21,"LimitEndTime":0}) == NOT_STARTED + "2030-01-02)", "future start names the start date")
+	check(rt.merchant_time_refusal({"LimitStartTime":31,"LimitEndTime":32}) == RUNTIME.TIME_UNRESOLVED, "inside the window: still refused, never sold")
+	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":99}) == RUNTIME.TIME_UNRESOLVED, "an unresolved DateTimes_Korean ID keeps the old refusal")
+	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":12,"LimitStartHour":5}) == RUNTIME.TIME_UNRESOLVED, "LimitStartHour stays unresolved")
+	check(rt.merchant_time_refusal({"LimitEndHour":3}) == RUNTIME.TIME_UNRESOLVED, "LimitEndHour stays unresolved")
+	# ItemBlessCode semantics (ID -> Name): only Normal/Blessed/Cursed issue.
+	rt.npc_definitions.source_semantics = {"item_bless_codes":{"0":"Invalid","1":"Normal","2":"Blessed","3":"Cursed","14":"Lost"}}
+	check(rt.bless_code_issuable(1) and rt.bless_code_issuable(2) and rt.bless_code_issuable(3), "Normal, Blessed and Cursed rows issue")
+	check(not rt.bless_code_issuable(0) and not rt.bless_code_issuable(14) and not rt.bless_code_issuable(7), "0 Invalid, 14 Lost and unknown codes are 미해석")
+	rt.npc_definitions.source_semantics = {"item_bless_codes":{"0":"Invalid","1":"Normal","2":"Cursed","3":"Blessed"}}
+	check(not rt.bless_code_issuable(2) and not rt.bless_code_issuable(3), "a code whose table name differs is not issued")
+	# No name-keyword refusal left in quote_merchant.
+	var source: String = FileAccess.get_file_as_string("res://scripts/shop/source523_shop_runtime.gd")
+	var body: String = source.get_slice("func quote_merchant(", 1).get_slice("\nfunc ", 0)
+	check(not body.is_empty() and not body.contains("contains(\"기간\")") and not body.contains("contains(\"삭제\")") and not body.contains("contains(\"이벤트\")"), "quote_merchant has no item-name keyword check")
+	check(body.contains("RETIRED_ITEMS.item(row.get(\"ItemClassID\"))") and body.contains("offer.item.get(\"TestItem\",false)"), "removed/retired lists and ItemClass.TestItem still refuse")
+	check(body.contains("row_bless!=1") and body.contains("token[\"bless_raw\"]=row_bless"), "a blessed/cursed row goes through the 523 supplier with its own bless code")
+	# Sale pricing: the BuyList unit only, +0 equipment only.
+	var original: Dictionary = {"ok":true,"unit":250,"row":{"ID":77},"price_basis":"원본 매입행 #77 · Cost 500 × 50%"}
+	var priced: Dictionary = AUTO._original_priced({"ok":true,"item_name":"x","quantity":3,"payment":120,"enhancement":0}, original, 3, 0)
+	check(priced.get("ok",false) and int(priced.payment) == 750 and int(priced.unit_price) == 250 and str(priced.price_basis).contains("원본 매입행"), "a sale pays the BuyList unit × count")
+	check(not AUTO._original_priced({"ok":true,"quantity":1,"payment":99,"enhancement":2}, original, 1, 0).get("ok",true), "the original buys +0 equipment only")
+	check(not AUTO._original_priced({"ok":false,"reason":"r"}, original, 1, 0).get("ok",true), "a structural refusal stays a refusal")
+	var host := NoShopHost.new()
+	root.add_child(host)
+	var service = AUTO.new()
+	service.world = host
+	var refused: Dictionary = service.sale_quote("HP 물약",1,"",host.inventory,host.item_instances,0,false)
+	check(not refused.get("ok",true) and str(refused.get("reason","")).contains("원본 매입 목록"), "without the original BuyList nothing is bought (no TWILIGHT grade price): " + str(refused.get("reason","")))
+	check(not service.set_native_price("117163",123).get("ok",true), "a self-set sale price is not taken")
+	host.free()
+
+## --- Actual Main with the pack ------------------------------------------------
+
+func pack_route(runtime) -> void:
+	var static_before: int = OS.get_static_memory_usage()
+	var sell_rows: Array = []
+	for row: Dictionary in runtime.catalog.rows("MerchantGoods"):
+		if int(row.get("DialogActionTypeID",0)) == 1: sell_rows.append(row)
+	world.level = 85
+	world.gold = 2000000000
+	# Memory of the on-demand date read (DateTimes_Korean through the shared
+	# 523 definitions reader; nothing new is cached by the shop itself).
+	var DEF: Script = preload("res://scripts/resources/current523_definition_rows.gd")
+	evidence["dates_table_loaded_before"] = DEF._tables.has("DateTimes_Korean")
+	var date_before: int = OS.get_static_memory_usage()
+	var date_start: int = Time.get_ticks_usec()
+	check(not runtime._limit_date(98901).is_empty(), "DateTimes_Korean resolves a MerchantGoods LimitEndTime ID")
+	evidence["date_read_ms"] = (Time.get_ticks_usec() - date_start) / 1000
+	evidence["date_read_static_kb_delta"] = (OS.get_static_memory_usage() - date_before) / 1024
+	_time_rows(runtime, sell_rows)
+	_bless_rows(runtime, sell_rows)
+	_name_rows(runtime, sell_rows)
+	_sales(runtime)
+	evidence["static_memory_kb_delta_route"] = (OS.get_static_memory_usage() - static_before) / 1024
+
+func _time_rows(runtime, sell_rows: Array) -> void:
+	var timed: Array = []
+	var hours: Array = []
+	for row: Dictionary in sell_rows:
+		if int(row.get("LimitStartHour",0)) != 0 or int(row.get("LimitEndHour",0)) != 0: hours.append(int(row.ID))
+		if int(row.get("LimitStartTime",0)) != 0 or int(row.get("LimitEndTime",0)) != 0 or hours.has(int(row.ID)): timed.append(row)
+	evidence["time_rows"] = timed.size()
+	evidence["hour_rows"] = hours
+	check(timed.size() == 36, "MerchantGoods has 36 time-limited sell rows: %d" % timed.size())
+	var before: int = OS.get_static_memory_usage()
+	var outcomes: Dictionary = {}
+	for row: Dictionary in timed:
+		var quote: Dictionary = runtime.quote_merchant(int(row.ID), 1)
+		check(not quote.get("ok",false), "time-limited row %d is never sold" % int(row.ID))
+		var reason: String = str(quote.get("reason",""))
+		var kind: String = "ended" if reason.begins_with(ENDED) else "retired" if reason == RETIRED.REASON else reason
+		outcomes[kind] = int(outcomes.get(kind,0)) + 1
+		if RETIRED.item(row.get("ItemClassID")): check(reason == RETIRED.REASON, "a removed item row keeps the removed reason %d" % int(row.ID))
+		else: check(reason.begins_with(ENDED) and reason.contains(" 20") and reason.ends_with(")"), "row %d names its ended original window: %s" % [int(row.ID), reason])
+		if hours.has(int(row.ID)): check(reason == RUNTIME.TIME_UNRESOLVED, "hour row %d stays unresolved" % int(row.ID))
+	evidence["time_outcomes"] = outcomes
+	evidence["time_static_kb_delta"] = (OS.get_static_memory_usage() - before) / 1024
+
+func _bless_rows(runtime, sell_rows: Array) -> void:
+	var by_code: Dictionary = {}
+	var outcomes: Dictionary = {}
+	var bindings: Dictionary = {}
+	for row: Dictionary in sell_rows:
+		var code: int = int(row.get("ItemBlessCodeID",0))
+		if code == 1: continue
+		by_code[str(code)] = int(by_code.get(str(code),0)) + 1
+		var item_id: int = int(row.ItemClassID)
+		var quote: Dictionary = runtime.quote_merchant(int(row.ID), 1)
+		var reason: String = str(quote.get("reason","")) if not quote.get("ok",false) else "OK"
+		outcomes[reason] = int(outcomes.get(reason,0)) + 1
+		check(not reason.contains("축복 상태 확인 필요") and not reason.contains("축복·강화 지급 조건"), "row %d is not refused for its bless code: %s" % [int(row.ID), reason])
+		if quote.get("ok",false): check(int(quote.goods[0].get("bless_raw",-1)) == code and quote.goods[0].get("native_supply",false), "row %d is issued by the 523 supplier as bless %d" % [int(row.ID), code])
+		if not code in [2,3]:
+			check(reason == RUNTIME.BLESS_UNRESOLVED, "row %d bless code %d is 미해석" % [int(row.ID), code])
+			continue
+		if RETIRED.item(item_id): continue
+		var binding: Dictionary = runtime._native_supply_binding(item_id, code)
+		var suffix: String = " · 축복" if code == 2 else " · 저주"
+		bindings["%d:%d" % [item_id, code]] = str(binding.get("name",""))
+		check(str(binding.get("name","")).ends_with(suffix) and int(binding.get("record",{}).get("source_bless_raw",0)) == code, "item %d bless %d resolves to its own 523 %s stack: %s" % [item_id, code, suffix, str(binding.get("name",""))])
+	evidence["bless_rows"] = by_code
+	evidence["bless_outcomes"] = outcomes
+	evidence["bless_bindings"] = bindings
+	check(int(by_code.get("2",0)) == 25 and int(by_code.get("3",0)) == 16 and by_code.size() == 2, "41 blessed/cursed sell rows (25 + 16), no other code: %s" % str(by_code))
+	# The shared 523 supplier issues each resolved bless stack (staged, no save).
+	for key: String in bindings:
+		var parts: PackedStringArray = key.split(":")
+		var staged: Dictionary = preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world, world.inventory.duplicate(true), world.item_instances.duplicate(true), int(world.gold), int(parts[0]), 2, int(parts[1]), {"kind":"shop_original_rules523_test"})
+		var name: String = str(bindings[key])
+		check(staged.get("ok",false) and int(staged.get("overrides",{}).get("inventory",{}).get(name,0)) >= 2, "the 523 supplier stages %s ×2 (%s)" % [name, str(staged.get("error",""))])
+
+func _name_rows(runtime, sell_rows: Array) -> void:
+	var keyword_rows: int = 0
+	var name_only: Array = []
+	var outcomes: Dictionary = {}
+	for row: Dictionary in sell_rows:
+		var item: Dictionary = runtime.catalog.record("ItemClass", int(row.ItemClassID))
+		var name: String = str(item.get("Name",""))
+		if not (name.contains("기간") or name.contains("삭제") or name.contains("이벤트")): continue
+		keyword_rows += 1
+		# Rows the old name match alone refused, whatever the buyer: a bound
+		# (non-523-supplier) goods row, not removed/retired, not TestItem.
+		var target: Dictionary = runtime._resolve(runtime._token(4, int(row.ItemClassID), 1), true, world.inventory, int(world.gold))
+		var native: bool = not target.get("ok",false) or target.binding.get("native_supply",false) or target.binding.get("exact_native",false) or int(row.get("ItemBlessCodeID",1)) != 1
+		if not native and not RETIRED.item(row.ItemClassID) and item.get("TestItem",false) != true: name_only.append(int(row.ID))
+		var quote: Dictionary = runtime.quote_merchant(int(row.ID), 1)
+		var reason: String = "OK" if quote.get("ok",false) else str(quote.get("reason",""))
+		outcomes[reason] = int(outcomes.get(reason,0)) + 1
+		if reason == "NPC 기간제·테스트 상품 조건 미확정": check(item.get("TestItem",false) == true, "row %d is refused only by ItemClass.TestItem, not by its name" % int(row.ID))
+		if not RETIRED.item(row.ItemClassID) and reason == RETIRED.REASON: check(false, "row %d: a name is not a removed item" % int(row.ID))
+	evidence["name_keyword_rows"] = keyword_rows
+	evidence["name_keyword_outcomes"] = outcomes
+	evidence["name_only_refused_before"] = name_only
+
+func _sales(runtime) -> void:
+	var auto = world.inventory_automation
+	runtime._buy_rows = {}
+	var before: int = OS.get_static_memory_usage()
+	var first: Dictionary = runtime.buy_row(1)
+	evidence["buy_list_cache_kb"] = (OS.get_static_memory_usage() - before) / 1024
+	evidence["buy_list_items"] = runtime._buy_rows.size()
+	check(runtime._buy_rows.size() == 1340 or runtime._buy_rows.size() > 1000, "the BuyList holds the original rows: %d" % runtime._buy_rows.size())
+	# Every catalog name: a sale is the BuyList price or a refusal.
+	var sellable: int = 0
+	var refused_off_list: Array = []
+	for name: Variant in world.loot_catalog.get("by_name",{}).keys():
+		var record: Dictionary = world.loot_catalog.by_name[name]
+		var slot: String = str(record.get("slot",""))
+		var equipment: bool = not slot.is_empty() and slot not in ["consumable","material","currency"]
+		var id: String = "probe-1" if equipment else ""
+		var physical: Dictionary = {"probe-1":{"name":str(name),"level":0,"record":record}} if equipment else {}
+		var quote: Dictionary = auto.sale_quote(str(name),1,id,{str(name):1},physical,0,false)
+		var class_id: int = int(record.get("source_item_class_id",0))
+		var priced: Dictionary = runtime.buy_list_price(class_id, int(record.get("source_bless_raw",1)))
+		if quote.get("ok",false):
+			sellable += 1
+			check(priced.get("ok",false) and int(quote.payment) == int(priced.unit) and str(quote.price_basis).begins_with("원본 매입행"), "%s sells only at its BuyList price (%d)" % [str(name), int(quote.payment)])
+		elif not priced.get("ok",false):
+			refused_off_list.append(str(name))
+			check(not str(quote.reason).contains("TWILIGHT") and not str(quote.get("price_basis","")).contains("TWILIGHT"), "%s: no TWILIGHT grade price" % str(name))
+	evidence["catalog_names_sellable"] = sellable
+	evidence["catalog_names_off_buy_list"] = refused_off_list.size()
+	# A BuyList native stack: store-window quote and automation agree on the price.
+	var sample: Dictionary = {}
+	for item_id: int in runtime._buy_rows:
+		if RETIRED.item(item_id): continue
+		var native: Dictionary = runtime._native_supply_binding(item_id, 1)
+		if native.is_empty() or native.get("native_equipment",false): continue
+		var priced: Dictionary = runtime.buy_list_price(item_id, 1)
+		if priced.get("ok",false): sample = {"id":item_id,"name":str(native.name),"unit":int(priced.unit)}; break
+	if check(not sample.is_empty(), "a BuyList item has a 523 stack owner"):
+		var committed: bool = SUPPLY.commit(world,[{"item_class_id":int(sample.id),"amount":3,"bless_raw":1,"enchant":0}],{"kind":"shop_original_rules523_test"})
+		check(committed and int(world.inventory.get(sample.name,0)) >= 3, "BuyList item %s handed out" % sample.name)
+		var receipt: String = ""
+		for uid: Variant in world.item_instances:
+			if world.item_instances[uid] is Dictionary and world.item_instances[uid].get("name") == sample.name: receipt = str(uid)
+		var store_quote: Dictionary = runtime.sale_quote(str(sample.name), 1, receipt)
+		var cost: int = int(runtime.catalog.record("ItemClass", int(sample.id)).get("Cost",0))
+		var row: Dictionary = runtime.buy_row(int(sample.id))
+		@warning_ignore("integer_division")
+		var expected: int = cost * int(row.Percentage) * int(row.Amount) / 100
+		check(store_quote.get("ok",false) and int(store_quote.unit) == expected and expected == int(sample.unit), "the original Store_All sale is ItemClass.Cost × Percentage / 100 (%d): %s" % [expected, str(store_quote.get("reason",""))])
+		evidence["buy_list_sample"] = {"item_class_id":int(sample.id),"unit":expected}
+	# Automatic selling: a target off the BuyList is refused in the cart.
+	var off_list: String = ""
+	for name: String in refused_off_list:
+		if str(world.loot_catalog.by_name[name].get("slot","")) in ["consumable","material"] and not name.contains("각인"):
+			off_list = name; break
+	if check(not off_list.is_empty(), "a catalog item off the BuyList exists"):
+		var saved_state: Dictionary = auto.state.duplicate(true)
+		var had: int = int(world.inventory.get(off_list,0))
+		world.inventory[off_list] = had + 3
+		var set_result: Dictionary = auto.set_target("sell", off_list, "", true, 0)
+		check(not set_result.get("ok",true) and str(set_result.get("reason","")).contains("원본 매입 목록"), "an off-BuyList item cannot become an automatic sale target: " + str(set_result.get("reason","")))
+		# A target saved before this rule (older save) is refused in the cart.
+		var next: Dictionary = auto.state.duplicate(true)
+		next["sell"] = [{"name":off_list,"id":"","keep":0,"identity":auto._identity(off_list,"")}]
+		auto.state = next
+		var plan: Dictionary = auto.preview("sell")
+		check(not plan.get("ok",true) and str(plan.get("reason","")).contains("원본 매입 목록"), "automatic selling refuses a saved target %s (not on the BuyList): %s" % [off_list, str(plan.get("reason",""))])
+		var manual: Dictionary = auto.sale_quote(off_list, 1, "", world.inventory, world.item_instances, int(world.gold), false)
+		check(not manual.get("ok",true) and str(manual.reason).contains("원본 매입 목록"), "the sale screen refuses it with the BuyList reason")
+		auto.state = saved_state
+		if had > 0: world.inventory[off_list] = had
+		else: world.inventory.erase(off_list)
+		evidence["auto_sell_refused"] = off_list

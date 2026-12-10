@@ -26,7 +26,11 @@ class Host extends Node:
 	var item_instances: Dictionary = {}
 	var equipped_items: Dictionary = {}
 	var ui_preferences: Dictionary = {"item_locks":{}}
-	var loot_catalog: Dictionary = {"by_name":{"HP 물약":{"name":"HP 물약","slot":"consumable","grade":"일반"}}}
+	var loot_catalog: Dictionary = {"by_name":{"HP 물약":{"name":"HP 물약","slot":"consumable","grade":"일반","source_item_class_id":9001}}}
+	# Sales are priced by the original BuyList only (audit #1539:
+	# MerchantGoods DialogActionTypeID 2 × ItemClass.Cost × Percentage); the
+	# fixture row keeps the earlier unit amount (40).
+	var source_shop = preload("res://tests/buy_list_fixture523.gd").new({9001:40})
 	var warehouse = STORAGE.new()
 	var player = Player.new()
 	var field_map = Field.new()

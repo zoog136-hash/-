@@ -117,7 +117,9 @@ func run() -> void:
 	world.inventory[name] = 5
 	world._update_hud()
 	settings._refresh()
-	check(choose_source(settings,767) and not settings.fallback.editable and settings.details.text.contains("확인값"),"confirmed native price is visible and read only")
+	# Audit #1539: the shown price is the original BuyList row (MerchantGoods
+	# DialogActionTypeID 2 × ItemClass.Cost × Percentage), read only.
+	check(choose_source(settings,767) and not settings.fallback.editable and settings.details.text.contains("원본 매입행"),"the BuyList price is visible and read only")
 	check(not auto.set_native_price("767",1).ok,"cannot overwrite confirmed native price")
 	settings.keep.value = 1
 	await click(settings.register,true)
@@ -131,10 +133,12 @@ func run() -> void:
 	var custom: Dictionary = SOURCE_TEST.native(auto.source_rules.definition("117163"))
 	world.loot_catalog.by_name[custom.name] = custom
 	world.inventory[custom.name] = 2
-	check(choose_source(settings,117163) and settings.fallback.editable and settings.details.text.contains("자체"),"unknown price is explicitly editable custom value")
+	# No self-set price any more (audit #1539): the field is read only and the
+	# save button does not store a price.
+	check(choose_source(settings,117163) and not settings.fallback.editable and settings.price_action.disabled,"no editable self-set price")
 	settings.fallback.value = 123
 	await click(settings.price_action,true)
-	check(auto.state.native_prices.get("117163") == 123,"touch saves only unknown native price")
+	check(not auto.state.get("native_prices",{}).has("117163"),"touch saves no self-set price")
 	choose_source(settings,767)
 	await reveal(settings.details)
 	await capture("native-prices-1280x720")
@@ -156,16 +160,16 @@ func run() -> void:
 	check(world.inventory[name] == 1 and world.gold == wallet+80000,"real touch cart settles original verified price")
 	world._load_game(true)
 	freeze()
-	check(world.inventory[name] == 1 and world.gold == wallet+80000 and auto.state.native_prices.get("117163") == 123,"native sale and custom settings survive actual restart")
+	check(world.inventory[name] == 1 and world.gold == wallet+80000 and not auto.state.get("native_prices",{}).has("117163"),"native sale survives actual restart; no self-set price")
 	world._sell_shop_item(name,1,"")
 	check(world.inventory.get(name,0) == 0 and world.gold == wallet+100000,"manual source quote and actual settlement agree")
 	world._load_game(true)
 	freeze()
 	check(world.inventory.get(name,0) == 0 and world.gold == wallet+100000,"manual sale is durable before publication")
-	# Existing generic items remain manually sellable in native-only auto mode.
+	# An item without an original BuyList row is not bought (audit #1539).
 	world.inventory["HP 물약"] = 250
-	check(auto.sale_quote("HP 물약",1,"",world.inventory,world.item_instances,world.gold,false).ok,"native-only auto scope preserves unrelated manual sale")
-	check(auto.set_source_only(false).ok and auto.clear("sell").ok and auto.set_target("deposit","HP 물약","",true,7).ok and auto.set_target("sell","HP 물약","",true,2).ok,"explicit custom maintenance scope and reserve counts")
+	check(not auto.sale_quote("HP 물약",1,"",world.inventory,world.item_instances,world.gold,false).ok,"an item off the original BuyList is not sold")
+	check(auto.set_source_only(false).ok and auto.clear("sell").ok and auto.set_target("deposit","HP 물약","",true,7).ok and not auto.set_target("sell","HP 물약","",true,2).ok,"explicit custom maintenance scope; the off-BuyList item is no sale target")
 	var m = auto.maintenance
 	var portals: Array[Dictionary] = m.portals()
 	var chosen: Dictionary = {}
@@ -211,12 +215,12 @@ func run() -> void:
 			if not m.settings().armed: break
 		world.player.set_physics_process(false)
 		await frames()
-		check(not m.settings().armed and world.inventory.get("HP 물약") == 2 and world.warehouse.stacks.get("HP 물약") == 243 and world.gold == wallet+200,"actual physics walk and portal trigger atomically store then sell once")
+		check(not m.settings().armed and world.inventory.get("HP 물약") == 7 and world.warehouse.stacks.get("HP 물약") == 243 and world.gold == wallet,"actual physics walk and portal trigger atomically store once (nothing off the BuyList is sold)")
 		check(world.player.global_position.distance_to(Vector2(chosen.target_position[0],chosen.target_position[1])) < 6,"existing portal lands at its authoritative local destination")
 		var token: int = m.settings().completed_run_id
 		world._load_game(true)
 		freeze()
-		check(not m.settings().armed and m.settings().completed_run_id == token and world.inventory.get("HP 물약") == 2 and world.gold == wallet+200,"actual completed token and both phases survive restart without replay")
+		check(not m.settings().armed and m.settings().completed_run_id == token and world.inventory.get("HP 물약") == 7 and world.gold == wallet,"actual completed token and the store phase survive restart without replay")
 		root.size = Vector2i(1280,720)
 		DisplayServer.window_set_size(root.size)
 		hud._fit_hud()

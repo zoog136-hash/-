@@ -54,19 +54,24 @@ func run() -> void:
 	host.loot_catalog.by_name[teleport.name] = teleport;host.loot_catalog.by_name[mana.name] = mana
 	auto.source_rules.registered_records = [teleport,mana]
 	host.inventory["순간이동 주문서"] = 8;host.inventory["마나 회복 물약"] = 9
-	check(auto.set_target("deposit",teleport.name,"",true,2).ok and auto.set_native_price("385",17).ok and auto.set_target("sell",mana.name,"",true,1).ok,"supplier exact keys and explicit own unknown price can be selected")
+	# Audit #1539: the sale price is the original BuyList row only (385:
+	# MerchantGoods DialogActionTypeID 2, Cost × Percentage = 100 adena); a
+	# self-set price is no longer taken.
+	host.source_shop = preload("res://tests/buy_list_fixture523.gd").new({385:100})
+	check(not auto.set_native_price("385",17).ok,"a self-set unknown price is not taken")
+	check(auto.set_target("deposit",teleport.name,"",true,2).ok and auto.set_target("sell",mana.name,"",true,1).ok,"supplier exact keys can be selected")
 	var plan: Dictionary = auto.maintenance.preview(true,true)
-	check(plan.ok and plan.cart.size() == 2 and plan.payment == 51 and plan.override.inventory[teleport.name] == 2 and plan.override.inventory[mana.name] == 1,"supplier cart keeps reserves and separately priced merchant target")
-	check(plan.override.inventory["순간이동 주문서"] == 8 and plan.override.inventory["마나 회복 물약"] == 9 and str(plan.cart[1].price_basis).contains("자체"),"ordinary same-name stacks unchanged and unknown price clearly local")
+	check(plan.ok and plan.cart.size() == 2 and plan.payment == 300 and plan.override.inventory[teleport.name] == 2 and plan.override.inventory[mana.name] == 1,"supplier cart keeps reserves and the BuyList-priced merchant target")
+	check(plan.override.inventory["순간이동 주문서"] == 8 and plan.override.inventory["마나 회복 물약"] == 9 and str(plan.cart[1].price_basis).contains("원본 매입행"),"ordinary same-name stacks unchanged and the price names its BuyList row")
 	host.ui_preferences.item_locks[mana.name] = true
 	check(auto.preview("sell").cart.is_empty(),"existing locks still exclude supplier stack")
 	host.ui_preferences.item_locks.clear()
 	var snapshot: String = host.snapshot(auto);host.fail_write = true
 	check(not auto.commit_plan(plan).ok and host.snapshot(auto) == snapshot,"writer failure preserves supplier quantities, reserves and wallet")
 	host.fail_write = false
-	check(auto.commit_plan(plan).ok and host.inventory[teleport.name] == 2 and host.warehouse.stacks[teleport.name] == 3 and host.inventory[mana.name] == 1 and host.gold == 10051,"supplier contract can commit existing transaction atomically")
+	check(auto.commit_plan(plan).ok and host.inventory[teleport.name] == 2 and host.warehouse.stacks[teleport.name] == 3 and host.inventory[mana.name] == 1 and host.gold == 10300,"supplier contract can commit existing transaction atomically")
 	auto.restore(JSON.parse_string(JSON.stringify(auto.state)))
-	check(auto.preview("sell").cart.is_empty() and host.gold == 10051,"save restoration cannot duplicate supplier sale")
+	check(auto.preview("sell").cart.is_empty() and host.gold == 10300,"save restoration cannot duplicate supplier sale")
 	host.free()
 	print("INVENTORY_SUPPLIER_CONTRACT: %d checks, %d failures" % [checks,failures.size()])
 	quit(0 if failures.is_empty() else 1)
