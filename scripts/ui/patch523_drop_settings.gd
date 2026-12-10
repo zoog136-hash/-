@@ -1,6 +1,5 @@
 extends VBoxContainer
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
-var picker: FileDialog
 var status: Label
 var weapon_scope: OptionButton
 var bleed_rule: OptionButton
@@ -28,22 +27,8 @@ func _ready() -> void:
 	var document: Dictionary = DROPS.data()
 	status.text = _status_text(document)
 	add_child(status)
-	var choose := Button.new()
-	choose.name = "InstallPatch523DropPack"
-	choose.text = "523 원본 아이템·드랍 ZIP 설치"
-	choose.pressed.connect(func() -> void: picker.popup_centered_ratio(0.8))
-	# The game builds item and drop data from the installed original 523 tables;
-	# this separate pack is a legacy, optional input: developer builds only.
-	choose.visible = preload("res://scripts/boot/build_flags.gd").developer_ui()
-	add_child(choose)
-	picker = FileDialog.new()
-	picker.title = "523 원본 아이템·드랍 자료 선택"
-	picker.access = FileDialog.ACCESS_FILESYSTEM
-	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	picker.use_native_dialog = true
-	picker.filters = PackedStringArray(["*.zip;TWILIGHT 523 드랍 자료;application/zip"])
-	picker.file_selected.connect(_selected)
-	add_child(picker)
+	# Drops and items are built from the original 523 definition tables; the
+	# former drop-ZIP installer was retired 2026-12-10.
 	var note := Label.new()
 	note.text = "이도류 배율 적용 범위 · TWILIGHT 보완 규칙\n발동 확률·배율은 원본. 적용 범위는 공개 실험에 근거한 추정입니다."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -159,14 +144,13 @@ func _world() -> Node:
 	return null
 
 func _status_text(document: Dictionary) -> String:
-	if document.is_empty(): return "미설치 · 드랍 자료 ZIP을 선택하세요."
-	var line: String = "설치됨 · 드랍 연결 %d종 · 도감에서 드랍원 확인" % int(document.get("counts",{}).get("verified_item_bindings",0))
+	if document.is_empty(): return "523 원본 정의 표를 읽지 못했습니다 · 원본 자료 팩 확인 필요"
+	var line: String = "원본 정의 표 · 드랍 연결 %d종 · 도감에서 드랍원 확인" % int(document.get("counts",{}).get("verified_item_bindings",0))
 	if document.get("full_item_catalog",false): line += "\n원본 전체 %d개 · 정상 카탈로그 %d개 · 테스트 보존 %d개" % [int(document.counts.source_item_class_rows),int(document.counts.catalog_items),int(document.counts.source_test_items)]
 	if document.has("item_use_counts"):
 		var counts: Dictionary = document.item_use_counts
 		line += "\n원본 사용 정의 · 지정 카드 %d종 · 지속 버프 %d종 · 확정/확률/혼합 상자 %d/%d/%d종" % [int(counts.get("fixed_card",0)),int(counts.get("source_timed_buff",0)),int(counts.get("guaranteed_bag",0)),int(counts.get("source_weighted_bag",0)),int(counts.get("mixed_rewards_bag",0))]
 		line += "\n선택 상자 %d종 · 스킬서 원본 정의 %d종 (PR245 연결 검증 필요)" % [int(counts.get("source_selectable_reward",0)),int(counts.get("source_skill_book",0))]
-	else: line += "\n이전 자료 버전 · 사용 효과 확장 ZIP 설치 가능"
 	return line
 
 func _scope_selected(index: int) -> void:
@@ -205,17 +189,6 @@ func _reward_rule_changed(_value: Variant) -> void:
 		reward_draw_count.set_value_no_signal(int(before.get("patch523_reward_bag_draw_count",1)))
 		status.text = "상자 선택 규칙 저장 실패 · 기존 설정 유지"
 	else: status.text = "TWILIGHT 상자 선택 규칙 저장 완료"
-
-func _selected(path: String) -> void:
-	var result: Dictionary = DROPS.install_zip(path)
-	if result.ok:
-		var ancestor: Node = get_parent()
-		while ancestor != null:
-			if ancestor.has_method("_refresh_patch523_drop_catalog"):
-				ancestor.call("_refresh_patch523_drop_catalog")
-				break
-			ancestor = ancestor.get_parent()
-	status.text = "드랍 자료 설치 완료 · "+_status_text(DROPS.data()) if result.ok else str(result.error)
 
 func _select_initial_changed(enabled: bool) -> void:
 	var world: Node = _world()
