@@ -800,6 +800,45 @@ func equipment_spell_records(jobs: Array) -> Array:
 		out.append(record)
 	return out
 
+## Map skills (LandAttribute GivenSpellClassID, type 31; 120 rows): the
+## SpellClass a Land gives while the player is inside it (e.g. [도전]턴 언데드,
+## [도전][임시]미티어 스트라이크, [월드보스][맵 스킬] 에너지 볼트). Built like
+## the equipment spells (same approximation of the original child spell);
+## skill_catalog owns one only inside a Land that gives it. A spell the
+## approximation cannot express is left out (map_spell_skipped lists why).
+const APPROX_MAP_SPELLS := true
+var map_spell_skipped: Dictionary = {}
+
+func map_spell_records(jobs: Array) -> Array:
+	map_spell_skipped = {}
+	var out: Array = []
+	if not APPROX_MAP_SPELLS or SOURCE_ROWS.identity().is_empty(): return out
+	var ids: Dictionary = {}
+	var rows: Array[Dictionary] = SOURCE_ROWS.rows_matching("LandAttribute", "LandAttributeTypeID", {31:true}) if SOURCE_ROWS.integer_field("LandAttribute", "LandAttributeTypeID") else SOURCE_ROWS.rows("LandAttribute")
+	for row: Dictionary in rows:
+		if int(row.get("LandAttributeTypeID", -1)) == 31 and _source_integer(row.get("Value")) and int(row.Value) > 0: ids[int(row.Value)] = true
+	var sorted: Array = ids.keys(); sorted.sort()
+	for spell_id: int in sorted:
+		var spell: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+		if spell.is_empty() or spell.get("TestSpell") != false: map_spell_skipped[spell_id] = "테스트 또는 없는 SpellClass"; continue
+		var child := approx_child_spell(spell_id, 2)
+		if child.has("reason"): map_spell_skipped[spell_id] = str(child.reason); continue
+		var targeting := int(spell.get("TargettingTypeID",2))
+		var effect := str(child.get("effect",""))
+		if targeting == 2 and effect in ["heal_pct","cleanse","self_buff"] and not APPROX_EXTRA_EFFECTS: map_spell_skipped[spell_id] = "대상 지정 " + effect; continue
+		var title := str(spell.get("Name",""))
+		while title.begins_with("["): title = title.substr(title.find("]") + 1).strip_edges()
+		var record: Dictionary = {"id":"mapspell523_%d" % spell_id, "name":title if title.contains("맵스킬") or title.contains("맵 스킬") else title + " (맵 스킬)", "class":"맵 스킬", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
+			"map_spell523":spell_id}
+		var spec: Dictionary = {"spell_id":spell_id,"child":child,"weapons":[],"minimum_level":0,"mp":int(spell.get("MPCost",0)),"hp":int(spell.get("HPCost",0)),"items":{},
+			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":int(spell.TargetLimitCount) if int(spell.get("TargetLimitCount",0)) > 0 else 8,
+			"cooldown":maxf(0.0,float(spell.get("CastDelay",0)))/1000.0,"range":maxf(64.0,float(spell.get("CastRange",0))*32.0),"pvp_only_to_npc":false}
+		_open_approx_active(record, spec)
+		record["local_kind"] = "source_approx523_map_spell"
+		record["desc"] = "이 지역에서 사용 · " + str(record.get("desc",""))
+		out.append(record)
+	return out
+
 func configure_arguments() -> void:
 	var path := ""
 	var expected := ""
@@ -997,7 +1036,8 @@ func _load_source_profiles() -> void:
 	var key := BAKE.key([PROFILE_BAKE, original, code, BAKE.engine_key(), str(SOURCE_ROWS.approximate_test_items)]) if not (original.is_empty() or code.is_empty()) else ""
 	var stored: Variant = BAKE.read(PROFILE_BAKE, key) if not key.is_empty() else null
 	if stored is Dictionary and stored.get("identity") == identity and stored.get("profiles") is Dictionary and not stored.profiles.is_empty() and stored.get("metadata") is Dictionary and stored.get("status") is Dictionary and stored.status.get("state") == "loaded" and stored.status.get("applied") == stored.profiles.keys() and stored.status.get("material_holds") is Dictionary:
-		_adopt_original_profiles(stored, local)
+		# `stored` is this call's own decode of the bake: adopted without a copy.
+		_adopt_original_profiles(stored, local, true)
 		return
 	var material_check: Dictionary = source_material_holds(local)
 	if material_check.invalid:
@@ -1050,10 +1090,13 @@ func _load_source_profiles() -> void:
 	if not key.is_empty(): BAKE.write(PROFILE_BAKE, key, built)
 	_adopt_original_profiles(built, local)
 
-func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary) -> void:
+## `owned`: nothing else holds `snapshot` (a fresh bake decode), so its
+## profiles are kept as they are instead of a second deep copy (about 32 MB
+## at once on world entry; phone memory report 2026-12-10).
+func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bool = false) -> void:
 	source_fallback_status = snapshot.status
 	material_holds = snapshot.status.material_holds.duplicate(true)
-	profiles = snapshot.profiles.duplicate(true)
+	profiles = snapshot.profiles if owned else snapshot.profiles.duplicate(true)
 	bindings = local.duplicate(true)
 	recovery_rules.configure_pack(snapshot.metadata)
 	# active_sha256 remains the compiled-pack fingerprint, never the archive SHA.
@@ -1282,10 +1325,40 @@ func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int
 	var child: Dictionary = original_damage_values(spell_id)
 	if child.is_empty(): return
 	record["power"] = int(child.get("base", 0))
-	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id}
+	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id, "damage_spell_id":int(child.get("spell_id", spell_id))}
 	if child.has("via"): record.source_damage_dice["via"] = child.via
 	record.source523["combat_formula"] = "ORIGINAL_DAMAGE_BASE_DICE+EXISTING_TWILIGHT_STAGES"
 	record.source523.applied.append("damage_dice")
+
+## Original SpellBonus calculation flags of the player's own SpellClass
+## (level 0, bonus application 0/0, value 1), read from the bound spell and
+## the spell that holds its damage rows: IgnoreMagicResistance (MR does not
+## lower the hit), IgnoreDamageReductionCalculation (no target reduction
+## stage) and IgnoreCalculateReductionPercent (no percent reduction stage).
+## The same flags equipment / option spells already honour
+## (patch523_equipment_spells, native_option_combat, set_invoke).
+const ORIGINAL_IGNORE_FLAGS: Dictionary = {"IgnoreMagicResistance":"magic_resistance","IgnoreDamageReductionCalculation":"damage_reduction","IgnoreCalculateReductionPercent":"reduction_percent"}
+func _apply_original_ignore_flags(record: Dictionary, mode: String, spell_id: int) -> void:
+	if mode not in ORIGINAL_DAMAGE_MODES: return
+	var spells: Array[int] = [spell_id]
+	var dice: Variant = record.get("source_damage_dice")
+	if dice is Dictionary and int(dice.get("damage_spell_id", spell_id)) not in spells: spells.append(int(dice.damage_spell_id))
+	var flags: Dictionary = {}
+	for id: int in spells: flags.merge(original_ignore_flags(id))
+	if flags.is_empty(): return
+	flags["spell_ids"] = spells
+	record["source_spell_ignores"] = flags
+	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("ignore_flags")
+
+func original_ignore_flags(spell_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		var name: String = str(entry.type.get("Name", ""))
+		if not ORIGINAL_IGNORE_FLAGS.has(name) or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
+		if not _source_integer(entry.bonus.get("Value")) or int(entry.bonus.Value) != 1: continue
+		result[ORIGINAL_IGNORE_FLAGS[name]] = true
+	return result
 
 ## The spell's own level-0 SpellDamageBase / SpellDamageDice* rows (bonus
 ## application 0/0), whatever else the spell carries: 룬 스턴 95102 also names a
@@ -1327,7 +1400,7 @@ func original_damage_values(spell_id: int, depth: int = 2, top: bool = true) -> 
 	var number: int = int(values.get("SpellDamageDiceNumber", 0))
 	var sides: int = int(values.get("SpellDamageDiceSpotCount", 0))
 	if number < 0 or number > 100 or (number > 0 and sides < 1): return {}
-	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides}
+	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides, "spell_id":spell_id}
 
 ## The original base + dice roll of a skill record (power alone otherwise).
 static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
@@ -1398,6 +1471,11 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	for prefix: String in bindings.get("reference_only_prefixes", []):
 		if id.begins_with(prefix) and estimate.is_empty():
 			_apply_reference_cast_delay(record, timing)
+			# Coordinator decision 2026-12-10: the bound original spell's
+			# SpellBonus calculation flags are properties of that spell, so a
+			# reference-only skill carries them too; its damage stays the
+			# existing TWILIGHT approximation.
+			_apply_original_ignore_flags(record, str(record.get("mode", "")), int(row.ID))
 			return record
 	if not progression.is_empty() and str(record.activation)=="passive":
 		var class_id:=int(bindings.class_ids.get(job,-1))
@@ -1512,6 +1590,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
 	_apply_original_damage_dice(record, mode, int(row.ID))
+	_apply_original_ignore_flags(record, mode, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:

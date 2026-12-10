@@ -128,7 +128,7 @@ func _run() -> void:
 		var shot: String = arg("--shot=")
 		if not shot.is_empty() and DisplayServer.get_name() != "headless":
 			for _frame: int in 20: await process_frame
-			root.get_viewport().get_texture().get_image().save_png(shot)
+			preload("res://scripts/ui/screen_capture.gd").save_screen(root.get_viewport(), shot)
 	_finish()
 
 func _finish() -> void:
