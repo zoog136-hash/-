@@ -138,6 +138,8 @@ CI: `.github/workflows/pack-usage-trace.yml`(선택). 원본 팩 CI의 764개 �
 - 메인 결정: 기본 게임 팩은 폰 전용, 쿡이 덮는 raw는 제외, PC는 개발용으로 원본 팩 유지.
 - 폰 기준 정적 집합(`usage_static.py --platform phone --cooked`): 쿡 r6 기준 **161,904 멤버 / 8.929 GB**, 쿡 덮힘 스프라이트 2,924개의 전용 멤버 48,925개(2.53 GB) 제외. 덮힘 = 그 스프라이트의 모든 사용처가 번들이 있는 소비자를 거칠 때만(지도 오브젝트·지상 아이템·달리기 몸체는 raw 유지).
 - **2026-12-09 수정(항목 단위 덮힘)**: 덮힘 판정을 번들 파일 존재에서 **잡 종류별 쿡 항목 존재**로 바꿈(`usage_static_actors.gd --cooked`). 번들 `npc_17821.twca`에 마을 idle 항목만 있고 필드 몸체 항목이 없었는데 묶음 단위 판정은 덮힘으로 보고 raw를 뺐음. 쿡 r8 기준 실측: 잡 9,719 중 쿡 항목 일치 9,717(불일치 2 = r8 npc failed_entries 2), 정적 폰 집합 **159,491 멤버 / 8.228 GB**(list_sha256 16598d29…) — 묶음 단위(158,707) 대비 784 멤버를 더 유지. r9 쿡 후 다시 산출.
+- **2026-12-10 r9 확정**: 쿡 r9(`cooked-63fb1355-v2-r9`, COOKED_ID ca986773…, code 1ea2286 = #1502: 걷기 없는 몸체 idle 쿡 + 오림 NPC/영웅/혈맹 레이드 보스 쿡). 항목 단위 대조 결과 잡 9,922 중 9,919 일치. 불일치 3(npc 148·3136, 오림 79492)은 원본 SP2 디코더가 레이아웃을 읽지 못하는 경우로, 런타임도 원본으로 그리지 못한다. 폰 static 집합은 **155,916 멤버 / 8.024 GB(list_sha256 4da8fc22…)**, static∪dynamic은 156,431 / 8.088 GB(4aa4f0cc…).
+- **폰 게이트 r9 PASS**: #1482 b2c4248 + r9, 실제 Main `--phone=1`, 원본 팩과 두 후보를 4청크로 실행. required_miss 0(3팩×4청크, "cooked actor entry missing" 0줄), missing_gate PASS(두 후보), 정적 존재 검사 missing 0, tables 출력 동일, Land 진입 919/1,065 동일. r8에서는 17821 required_miss 20(원본 팩 포함)으로 FAIL이었다.
 - 폰 경로 진단(PR #1482 코드, 13 클래스 + Land 200곳): required_miss 42건 = 고유 7스프라이트, **전부 마을 NPC 몸체**(필드 NPC와 같은 `npc_<id>.twca`를 쓰는데 r6가 town 종류를 쿡하지 않음; 항목 차이는 role_actions·loop_policy).
 - 조치: 쿡 r8(kinds에 town 추가) 실행, 폰 쿡 필수 코드 PR #1482(r8과 함께 병합), r8 기준 폰 목록·폰 게이트 재산출.
 
