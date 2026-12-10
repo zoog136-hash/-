@@ -2210,6 +2210,12 @@ const MENU_EXTRA_GROUPS: Array = [
 	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save","save_export"]],
 ]
 
+## TWILIGHT-only tiles whose screen the original HUD already opens (user
+## decision 2026-12-10: "원본 HUD 버튼과 기능이 겹치는 것은 정리"): Hud_TopMenu
+## 가방 / 스킬 / 상점 / 퀘스트, the character portrait and the minimap's world
+## map. They leave the original full menu; the pack-free menu keeps them.
+const HUD_DUPLICATE_TILES: Array[String]=["inventory","skills","shop","quests","character","map"]
+
 ## Category of a menu section (the pack-free filter, and the extra groups).
 static func menu_category_of(section_id: String) -> String:
 	for group: Array in MENU_EXTRA_GROUPS:
@@ -2350,7 +2356,7 @@ func _build_menu_page() -> void:
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
-		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()))
+		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and id in HUD_DUPLICATE_TILES))
 	menu_pairs = place_menu_pairs(menu_pairs)
 	menu_original_spaces.clear()
 	for index: int in menu_pairs.size():
