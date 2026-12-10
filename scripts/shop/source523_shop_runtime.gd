@@ -1196,7 +1196,12 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not old_restoration_name.is_empty() and (row.get("ItemBlessCodeID") != 1 or row.get("Enchant") != 0):
 		return fail("NPC 회복제의 축복·강화 상태 확인 필요")
 	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold))
-	if not target.ok or (int(row.ItemClassID) == 117544 and target.binding.get("native_supply",false)) or target.binding.get("exact_native",false):
+	# A goods row with no bound name record resolves to the shared 523 supplier
+	# (_resolve -> _native_supply_binding, native_supply): it is issued by that
+	# supplier with the row's own ItemBlessCodeID and a receipt, never as a
+	# bare name balance (#1513 deleted the Inven name rows that used to bind
+	# these goods, e.g. 장검 (각인) #929).
+	if not target.ok or target.binding.get("native_supply",false) or target.binding.get("exact_native",false):
 		# An original 523 item the game owns as a physical stack (e.g. the
 		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
 		# is issued by the shared 523 supplier at claim time, with its receipt.
@@ -1472,7 +1477,9 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			and not CashPackages.shared_inventory_package(world,received_id).is_empty()
 		# An older order (no native_supply mark) whose bound item now resolves
 		# to that 523 item is issued the same way, never as a bare name balance.
-		var exact_order: bool = binding.get("exact_native",false) and int(token.unit_id) == 4 and received_id == int(token.class_id)
+		# The same holds for an order whose goods resolve to the shared 523
+		# supplier itself (native_supply) without the quote's mark.
+		var exact_order: bool = (binding.get("exact_native",false) or binding.get("native_supply",false)) and int(token.unit_id) == 4 and received_id == int(token.class_id)
 		if token.get("native_supply",false) or old_material_order or period_order or shared_box or exact_order:
 			var item_id: int = received_id if old_material_order or (period_order and int(token.unit_id)!=4) else int(token.class_id)
 			if legacy_restoration_keys.has(item_id):

@@ -31,10 +31,9 @@ MODELS = {
     "native_item_templates", "option_combat523_records", "player_original_profiles523", "protection523_original",
     "quest523_payload", "quest523_records", "quest_startup_rewards523", "relic_spell_levels", "shop_skill_book_contracts523",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_image_pack",
-    "totem523_input",
     "skill_card523_index", "source523_shop_input", "source523_ticket_model", "source_dungeon_candidate", "trade523_market_index",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top", "world_initial_item_weights",
-    "skill_source_direct523",
+    "skill_source_direct523", "unconfirmed523_item_contracts",
 }
 REQUIRED = {
     "native_item_templates", "equipment_rules", "equipment_rules_catalog_records",

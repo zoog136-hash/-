@@ -34,7 +34,11 @@ func _initialize() -> void:
  host.hp=100;host.mp=20;host.reject=true
  check(not runtime.apply_policy({"death_damage_per_point":4.0},{}).ok,"controlled failed write")
  check(runtime.export_policy()==prior and runtime.source_server_context()==prior_context and host.hp==100 and host.mp==20,"rejected write restores policy/context and HP/MP")
- check(not Policy.validate({"final_blow_multiplier":NAN}).ok and not Policy.validate({"estimates_enabled":1}).ok and not Policy.validate({"ranged_burst_min_hits":2.5}).ok,"invalid/nonfinite policy values rejected")
+ # The local final-blow multiplier and weapon-block % settings are removed
+ # (one original model, 2026-12-10); an old saved value is dropped, not used.
+ var stale: Dictionary=Policy.validate({"final_blow_multiplier":3.0,"weapon_block_reduction":40.0})
+ check(stale.ok and not stale.values.has("final_blow_multiplier") and not stale.values.has("weapon_block_reduction"),"retired local block/final-blow settings are dropped")
+ check(not Policy.validate({"life_heal_per_point":NAN}).ok and not Policy.validate({"estimates_enabled":1}).ok and not Policy.validate({"ranged_burst_min_hits":2.5}).ok,"invalid/nonfinite policy values rejected")
  host.free()
  print("CARD_COLLECTION_POLICY_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"scope":"policy state only; actual saving covered by Main/UI tests"}))
  quit(0 if failures.is_empty() else 1)

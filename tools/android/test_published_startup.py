@@ -387,6 +387,25 @@ class ReplayPublishedStartupTests(unittest.TestCase):
         later.metadata[scene] += b"different scene content"
         self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(later))
 
+    def test_class_cache_order_is_free_but_its_entries_are_not(self):
+        def classes(rows):
+            return b"list=[{\n" + b"\n}, {\n".join(rows) + b"\n}]\n"
+
+        def with_classes(pack, data):
+            metadata = {**pack.metadata, ota.ORDER_FREE[0]: data}
+            return ota.Pack({name: (len(value), ota.digest(value)) for name, value in metadata.items()}, metadata)
+
+        rows = [b'"class": &"A",\n"path": "res://a.gd"', b'"class": &"B",\n"path": "res://b.gd"',
+                b'"class": &"C",\n"path": "res://c.gd"']
+        original = with_classes(self.pack(1191), classes(rows))
+        reordered = with_classes(self.pack(1560), classes(rows[::-1]))
+        self.assertNotEqual(original.members[ota.ORDER_FREE[0]], reordered.members[ota.ORDER_FREE[0]])
+        self.assertEqual(replay.runtime_identity(original), replay.runtime_identity(reordered))
+        changed = with_classes(self.pack(1560), classes(rows[:2] + [b'"class": &"C",\n"path": "res://other.gd"']))
+        self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(changed))
+        missing = with_classes(self.pack(1560), classes(rows[:2]))
+        self.assertNotEqual(replay.runtime_identity(original), replay.runtime_identity(missing))
+
     def test_proof_is_rebound_to_actual_stamp_and_refuses_drift(self):
         original = self.pack(1191)
         later = self.pack(1192)
