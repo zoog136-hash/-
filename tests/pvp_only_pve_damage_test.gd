@@ -96,7 +96,13 @@ func main_world() -> void:
 			var pvp_before: float = world._pvp_stat(pvp_key)
 			var pve_before: float = world._equipment_inven_sum(pair[1])
 			var outgoing_before: int = world._pvp_outgoing_bonus("melee")
-			world.equipped_items = {slot:{"name":str(item.name),"sourceId":str(item.sourceId),"slot":slot}}
+			# Worn as the full original record (source_m_native_item, ItemClass
+			# ID, display name): _source_catalog_record re-reads the live catalog
+			# entry by sourceId, the one the bound-input PvP undo restored. A bare
+			# {name, sourceId} entry resolves to itself and carries no option.
+			var worn: Dictionary = item.duplicate(true)
+			worn["slot"] = slot
+			world.equipped_items = {slot:worn}
 			world._invalidate_equipment_static()
 			var pvp_value: int = int(NATIVE_FIELDS.field_view(item, pvp_key, 0))
 			if pvp_key == "pvp_damage_reduction":

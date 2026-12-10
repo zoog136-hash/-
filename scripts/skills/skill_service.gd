@@ -1398,8 +1398,18 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 	# equipment procs. Instant death intentionally bypasses that boundary.
 	var pierce: float = world.totem_reduction_pierce() if world.has_method("totem_reduction_pierce") else 0.0
 	if world.job_class in ["광전사","뇌신","마검사"]: amount += int(stat("referenceReductionIgnore"))
-	var result: int=status.damage_after_reduction(amount,target,maxf(pierce, local_pierce))
-	if kind=="ranged":result=maxi(1,result-int(status.modifier(target,"source_ranged_reduction")))
+	# Original Pierce*DamageReduction of this attack kind lowers each flat
+	# reduction of the target in order, never below 0; what is left reaches
+	# the target's own reduction (NPC DamageReduction / AI user reduction).
+	var ignore: int = world.PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(world,kind) if kind in ["melee","ranged","magic"] else 0
+	var status_reduction: float = status.effective_reduction(target,maxf(pierce, local_pierce))
+	var result: int=status.damage_after_reduction(amount,target,maxf(pierce, local_pierce),ignore)
+	ignore = maxi(0, ignore - int(ceil(maxf(0.0, status_reduction))))
+	if kind=="ranged":
+		var ranged_reduction: int = int(status.modifier(target,"source_ranged_reduction"))
+		result=maxi(1,result-world.PATCH523_EQUIPMENT_COMBAT.reduction_after_ignore(ranged_reduction,ignore))
+		if ranged_reduction > 0: ignore = maxi(0, ignore - ranged_reduction)
+	world.PATCH523_EQUIPMENT_COMBAT.carry_ignore(target, ignore)
 	if kind in ["melee","ranged","magic"]:
 		var settings: Dictionary=world.PATCH523_ENHANCE.policy()
 		var percentage: float=clampf(status.modifier(target,"source_"+kind+"_reduction_pct"),float(settings.get("source_buff_reduction_min_pct",-300)),float(settings.get("source_buff_reduction_max_pct",90)))

@@ -17,6 +17,8 @@ var refused_by_source: Dictionary = {}
 ## Per-path breakdowns printed for the first exact-delta mismatches (pack run
 ## evidence: which path adds what; no check depends on them).
 var breakdowns: int = 0
+## Worn ranks with an original damage-reduction ignore that were checked.
+var ignore_checked: int = 0
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -121,6 +123,47 @@ func breakdown(slot: String, level_value: int, key: String, delta: int, expected
 		out["world_equipment_accuracy"] = world._equipment_accuracy_bonus(kind)
 	return out
 
+const ATTRIBUTES: Array[String] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+
+func attribute_bonus() -> Dictionary:
+	world._invalidate_equipment_static()
+	var out: Dictionary = {}
+	for attribute: String in ATTRIBUTES: out[attribute] = world._equipment_attribute_bonus(attribute)
+	return out
+
+## Original Pierce{Melee,Range,Magic}DamageReduction of the worn rank: it is
+## damage-reduction ignore, never damage (2026-12-10, "everything as in the
+## original"). Against a fixture monster with flat reduction R the hit loses
+## max(R - ignore, 0), and never more than the base when R < ignore.
+func reduction_ignore_checks(slot: String, level_value: int, item_name: String, values: Dictionary) -> void:
+	for kind: String in ["melee", "ranged", "magic"]:
+		var ignore: int = int(values.get("source_" + kind + "_flat_reduction_ignore", 0))
+		if ignore <= 0: continue
+		ignore_checked += 1
+		world._invalidate_equipment_static()
+		check(PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(world, kind) == ignore, "+%d %s %s damage-reduction ignore is its original %d" % [level_value, item_name, kind, ignore])
+		# The damage stat itself is checked above: the sheet delta expectation
+		# (stat_values + attribute rules) has no ignore term.
+		var target: TwilightMonster = reduction_target()
+		for reduction: int in [ignore + 3, maxi(0, ignore - 1)]:
+			set_reduction(target, reduction)
+			var hit: int = world.original_skills.target_damage(100, target, kind)
+			PATCH523_EQUIPMENT_COMBAT.take_ignore(target)
+			check(hit == 100 - maxi(reduction - ignore, 0), "+%d %s %s hit against reduction %d loses max(R - ignore, 0): %d" % [level_value, item_name, kind, reduction, hit])
+			check(hit <= 100, "+%d %s %s ignore never adds damage beyond the base (R %d)" % [level_value, item_name, kind, reduction])
+		target.queue_free()
+
+func reduction_target() -> TwilightMonster:
+	var target: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(target)
+	target.setup({"name":"리덕션 무시 검증", "hp":999999, "lv":1, "ac":0, "crit":0}, world.player, world, null)
+	target.set_physics_process(false)
+	return target
+
+## A flat status reduction R on the target (the step target_damage applies).
+func set_reduction(target: TwilightMonster, reduction: int) -> void:
+	world.original_skills.status.debuffs[target.get_instance_id()] = {"life_id":int(target.get("life_id")), "remaining":60.0, "values":{"reduction":reduction}}
+
 func terms(kind: String) -> Dictionary:
 	var out: Dictionary = {"sp":world._spell_power_stat(), "effective_attack":world._effective_attack()}
 	if kind == "": return out
@@ -175,14 +218,43 @@ func exercise_all_accessories() -> void:
 		tested += 1
 		world.item_instances[uid]["level"] = 0
 		var base: Dictionary = sheet()
+		# Enchant values are increments over +0: the sheet delta is measured
+		# from the +0 sheet, so the expectation is stat_values(+L) - stat_values(+0)
+		# (a seal already carries its +0 row, original ItemEnchantBonus rank 0).
+		var values0: Dictionary = ENCHANT.stat_values("accessory", 0, world._physical_enhancement_record(world.equipped_items[slot]))
+		var attributes0: Dictionary = attribute_bonus()
 		var previous_total: int = 0
 		for level_value: int in LEVELS:
 			world.item_instances[uid]["level"] = level_value
 			var now: Dictionary = sheet()
 			var prepared: Dictionary = world._physical_enhancement_record(world.equipped_items[slot])
-			var expected: Dictionary = ENCHANT.stat_values("accessory", level_value, prepared)
-			if level_value == 5 and expected.is_empty(): broken_before += 1
-			check(not expected.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name])
+			var values: Dictionary = ENCHANT.stat_values("accessory", level_value, prepared)
+			if level_value == 5 and values.is_empty(): broken_before += 1
+			check(not values.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name])
+			var expected: Dictionary = {}
+			for key: String in values: expected[key] = float(values[key]) - float(values0.get(key, 0))
+			# Original attribute flats of the rank (strFlat, dexFlat, intFlat …)
+			# reach the sheet through the game's own attribute rules
+			# (world._effective_attribute -> _melee_damage_stat's STR/DEX step
+			# bonus, _melee/_ranged_accuracy_stat, _spell_power_stat's INT):
+			# measured by raising the base attribute by the same amount at +0.
+			var flats: Dictionary = {}
+			for attribute: String in ATTRIBUTES:
+				var change: int = int(round(float(values.get(attribute.to_lower() + "Flat", 0)) - float(values0.get(attribute.to_lower() + "Flat", 0))))
+				if change != 0: flats[attribute] = change
+			var attributes_now: Dictionary = attribute_bonus()
+			for attribute: String in ATTRIBUTES:
+				check(int(attributes_now[attribute]) - int(attributes0[attribute]) == int(flats.get(attribute, 0)), "+%d %s %s attribute bonus is its original flat %d" % [level_value, item_name, attribute, int(flats.get(attribute, 0))])
+			if not flats.is_empty():
+				world.item_instances[uid]["level"] = 0
+				for attribute: String in flats: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) + int(flats[attribute]))
+				var raised: Dictionary = sheet()
+				for attribute: String in flats: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) - int(flats[attribute]))
+				world.item_instances[uid]["level"] = level_value
+				sheet()
+				for key: String in raised:
+					if int(raised[key]) != int(base[key]) and key not in ["hp", "mp", "capacity", "potion_heal_flat", "potion_heal_pct"]:
+						expected[key] = float(expected.get(key, 0)) + float(int(raised[key]) - int(base[key]))
 			var total: int = 0
 			for key: String in expected:
 				if not now.has(key): continue
@@ -199,6 +271,7 @@ func exercise_all_accessories() -> void:
 					check(delta > 0 or int(expected[key]) <= 0, "+%d %s %s applied (delta %d)" % [level_value, item_name, key, delta])
 			check(total >= previous_total, "+%d %s bonus does not shrink" % [level_value, item_name])
 			previous_total = total
+			reduction_ignore_checks(slot, level_value, item_name, values)
 		check(previous_total > 0, "%s +8 changes the stat sheet" % item_name)
 		# Tooltip/detail text shows the same applied bonus.
 		var summary_text: String = ENCHANT.summary("accessory", 8, world._physical_enhancement_record(world.equipped_items[slot]))
@@ -210,6 +283,7 @@ func exercise_all_accessories() -> void:
 		world.inventory.erase(item_name)
 		world.item_instances.erase(uid)
 	check(tested >= 100, "equipped and measured %d catalog accessories" % tested)
+	check(ignore_checked > 0, "an original accessory rank with damage-reduction ignore was checked (%d)" % ignore_checked)
 	print("ACCESSORY_ENCHANT_STATS_MEASURED ", tested, " of ", seen.size())
 
 func exercise_scrolls() -> void:

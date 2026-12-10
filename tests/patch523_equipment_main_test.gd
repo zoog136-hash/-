@@ -1,5 +1,6 @@
 extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var capture_dir: String = ""
@@ -43,18 +44,23 @@ func run() -> void:
 	# Pending population must not consume test RNG while awaiting UI frames.
 	world.field_population.set_process(false)
 	var recipe_id: String = "patch523:77552"
-	var actual_source: bool = not OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty()
+	# Rules source: an explicit private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES,
+	# kept until its retirement is decided) or, with the original 523
+	# definitions installed, the rules Main compiles itself from the original
+	# pack at startup (world._load_patch523_equipment -> load_original_bound).
+	var private_rules: bool = not OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty()
+	var compiled_rules: bool = not private_rules and PRESENCE.definitions()
+	var actual_source: bool = private_rules or compiled_rules
 	# The synthetic seal transaction that ran here was bound to the Inven
 	# catalog seal (catalog_v19 sourceId "30671"); the craft rules accept a
 	# result only through an original 523 record now
 	# (patch523_rules.catalog_identity_matches). The Inven catalog is deleted
-	# (original 523 only, 2026-12-09), so the Main transaction runs only with
-	# the installed private equipment rules and the original seal
-	# m523:item:30671.
+	# (original 523 only, 2026-12-09), so the Main transaction runs on the
+	# original seal m523:item:30671 and the original ItemCraftID 77552.
 	if not actual_source:
-		print("VALIDATION_SCOPE no installed private equipment rules (TWILIGHT_PATCH523_EQUIPMENT_RULES): the Main seal craft/enhance transaction needs the original seal record")
+		print("VALIDATION_SCOPE no original 523 definitions and no private equipment rules: the Main seal craft/enhance transaction needs the original seal and craft 77552")
 		var skipped: Dictionary = {"checks":checks,"failures":failures,"actual_source":actual_source,"captures":capture_dir,"skipped":true,
-			"skip_reason":"partial: pack-only part not run (Main seal craft, box and enhancement transactions with the installed private equipment rules)"}
+			"skip_reason":"partial: pack-only part not run (Main seal craft, box and enhancement transactions on the original seal and craft 77552)"}
 		print("PATCH523_MAIN_RESULT ",JSON.stringify(skipped))
 		world.queue_free()
 		await process_frame
@@ -63,7 +69,11 @@ func run() -> void:
 	var record: Dictionary = world._catalog_item_from_source_id("m523:item:30671").duplicate(true)
 	check(not record.is_empty() and int(record.get("source_item_class_id", 0)) == 30671, "exact original seal catalog ID exists")
 	seal_name = str(record.get("name", ""))
-	check(world.patch523_equipment.recipes.size()==347, "private current523 rules installed during Main startup")
+	if private_rules:
+		check(world.patch523_equipment.recipes.size()==347, "private current523 rules installed during Main startup")
+	else:
+		check(world.patch523_equipment.problem.is_empty() and not world.patch523_equipment.recipes.is_empty(), "Main compiled the equipment rules from the original 523 pack at startup: " + str(world.patch523_equipment.problem))
+	check(world.patch523_equipment.recipes.has(recipe_id) and int(world.patch523_equipment.recipes.get(recipe_id, {}).get("source_craft_id", 0)) == 77552, "the original craft 77552 is a compiled recipe")
 	world.inventory[seal_name] = 3
 	world.gold = 7654321
 	for id: Variant in world.item_instances.keys():
@@ -157,7 +167,7 @@ func run() -> void:
 	if actual_source: await continuation(world)
 	world.queue_free()
 	await process_frame
-	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"captures":capture_dir}))
+	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"rules":"private" if private_rules else "original_compiled","captures":capture_dir}))
 	quit(0 if failures.is_empty() else 1)
 
 func continuation(world: TwilightWorld) -> void:

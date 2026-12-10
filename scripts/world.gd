@@ -2193,7 +2193,8 @@ func _equipment_additional_damage(kind: String) -> int:
 
 func _equipment_additional_damage_uncached(kind: String) -> int:
 	var projected: int=0
-	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
+	# Original Pierce*DamageReduction is damage-reduction ignore, not damage
+	# (2026-12-10): skill_service.target_damage applies it to the target.
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
