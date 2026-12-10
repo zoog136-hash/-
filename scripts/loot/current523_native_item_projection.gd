@@ -71,6 +71,11 @@ const TYPED={"RangeEvasion":["er","Value"],"MeleeEvasion":["dg","Value"],
 	"UndeadAdditionalMaxDamage":["source_undead_damage_max","Value"],
 	"MeleeCritical":["melee_crit","ValuePercent"],"RangeCritical":["ranged_crit","ValuePercent"],"MagicCritical":["magic_crit","ValuePercent"],
 	"PierceDamageReductionPercent":["damage_amp_pct","Percentage"],
+	# Original Ignore*DamageReductionPercent (지배의 룬 #226348: 8% each) lowers
+	# the target's percent reduction at the reduction step, floored at 0, never
+	# damage (user decision 2026-12-10); read by world._damage_reduction_ignore_percent.
+	"IgnoreDamageReductionPercent":["reduction_ignore_pct","Percentage"],
+	"IgnoreMeleeDamageReductionPercent":["melee_reduction_ignore_pct","Percentage"],"IgnoreRangeDamageReductionPercent":["ranged_reduction_ignore_pct","Percentage"],"IgnoreMagicDamageReductionPercent":["magic_reduction_ignore_pct","Percentage"],
 	"DamageReductionPercent":["pve_damage_reduction_pct","Percentage"],"PVEDamageReductionPercent":["pve_damage_reduction_pct","Percentage"],
 	"MeleeDamageReductionPercent":["melee_damage_reduction_pct","Percentage"],"RangeDamageReductionPercent":["ranged_damage_reduction_pct","Percentage"],"MagicDamageReductionPercent":["magic_damage_reduction_pct","Percentage"],
 	"MeleeCriticalResist":["melee_critical_resistance","Percentage"],"RangeCriticalResist":["ranged_critical_resistance","Percentage"],

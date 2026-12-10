@@ -80,7 +80,7 @@ func run() -> void:
 	var original_service=world.original_skills
 	world.original_skills=null
 	var target_hp: int=target.hp;world._deal_successful_player_hit(target,100,false,"melee")
-	check(target_hp-target.hp==135,"actual successful-hit boundary combines generic/type/PvE percent")
+	check(target_hp-target.hp==105,"actual successful-hit boundary adds only PVE 대미지 증가; percent ignore lowers target reduction, never damage")
 	cache({"final_blow_probability:percent":100,"final_blow_damage:flat":2,"final_blow_amplification:percent":10})
 	target_hp=target.hp;world._deal_successful_player_hit(target,100,false,"melee",true)
 	check(target_hp-target.hp==167,"ordinary attack final blow runs once with explicit local critical base")

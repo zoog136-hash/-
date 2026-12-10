@@ -254,7 +254,7 @@ func _refresh_effect_fingerprint() -> void:
 
 # Typed consumers already used by native doll options and existing world stats.
 # Percentage/Weight scaling comes from exact source UIUnit.Denominator, not guesswork.
-const EXTRA_MAP := {"ArmorClass":"def","CarryPlus":"weightBonus","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","MagicCritical":"magicCrit","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","ExperienceAdditionPercent":"xpPct","RangeEvasion":"er","CriticalMeleeDamage":"melee_critical_damage","CriticalRangeDamage":"ranged_critical_damage","CriticalMagicDamage":"magic_critical_damage","PVEDamageReduction":"pve_damage_reduction","PVEDamageReductionPercent":"pve_damage_reduction_pct","DamageReductionPercent":"damage_reduction_pct","RegenMP":"mp_regeneration","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","MeleeDamageReduction":"melee_damage_reduction","RangeDamageReduction":"ranged_damage_reduction","MagicDamageReduction":"magic_damage_reduction","MeleeDamageReductionPercent":"melee_damage_reduction_pct","RangeDamageReductionPercent":"ranged_damage_reduction_pct","MagicDamageReductionPercent":"magic_damage_reduction_pct","IgnoreDamageReductionPercent":"damage_amp_pct","PVEPierceDamageReductionPercent":"damage_amp_pct","IgnoreMeleeDamageReductionPercent":"melee_damage_amp_pct","IgnoreRangeDamageReductionPercent":"ranged_damage_amp_pct","IgnoreMagicDamageReductionPercent":"magic_damage_amp_pct"}
+const EXTRA_MAP := {"ArmorClass":"def","CarryPlus":"weightBonus","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","MagicCritical":"magicCrit","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","ExperienceAdditionPercent":"xpPct","RangeEvasion":"er","CriticalMeleeDamage":"melee_critical_damage","CriticalRangeDamage":"ranged_critical_damage","CriticalMagicDamage":"magic_critical_damage","PVEDamageReduction":"pve_damage_reduction","PVEDamageReductionPercent":"pve_damage_reduction_pct","DamageReductionPercent":"damage_reduction_pct","RegenMP":"mp_regeneration","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","MeleeDamageReduction":"melee_damage_reduction","RangeDamageReduction":"ranged_damage_reduction","MagicDamageReduction":"magic_damage_reduction","MeleeDamageReductionPercent":"melee_damage_reduction_pct","RangeDamageReductionPercent":"ranged_damage_reduction_pct","MagicDamageReductionPercent":"magic_damage_reduction_pct","IgnoreDamageReductionPercent":"reduction_ignore_pct","PVEPierceDamageReductionPercent":"pve_damage_amp_pct","IgnoreMeleeDamageReductionPercent":"melee_reduction_ignore_pct","IgnoreRangeDamageReductionPercent":"ranged_reduction_ignore_pct","IgnoreMagicDamageReductionPercent":"magic_reduction_ignore_pct"}
 
 func bonus_status(bonus: Dictionary) -> String:
 	var type: Dictionary = catalog.row("BonusType",int(bonus.BonusTypeID))
@@ -265,8 +265,6 @@ func bonus_status(bonus: Dictionary) -> String:
 	return "전투 소비자 연결 필요 · 원문 보존"
 
 func _typed_stat_key(bonus: Dictionary, type: Dictionary) -> String:
-	if str(type.get("Name","")).begins_with("Ignore") or type.get("Name") == "PVEPierceDamageReductionPercent":
-		if economy.settings.get("ignore_percent_policy") != "existing_single_player_amplification": return ""
 	if type.get("Name") in ["MeleeDamageReduction","RangeDamageReduction","MagicDamageReduction","MeleeDamageReductionPercent","RangeDamageReductionPercent","MagicDamageReductionPercent"] and economy.settings.get("typed_damage_policy") != "existing_flat_then_percent": return ""
 	if int(bonus.BonusApplicationTypeID) == 0 and int(bonus.BonusApplicationTargetID) == 0: return str(EXTRA_MAP.get(str(type.get("Name","")),""))
 	if type.get("Name") not in ["SpecialResistance","HitSpecialResistance"]: return ""
@@ -320,7 +318,15 @@ func incoming_damage(amount: int, kind: String) -> int:
 	var percent: float = clampf(float(stats.get(kind+"_damage_reduction_pct",0)),0,90)
 	return maxi(1,int(round(float(maxi(1,amount-flat))*(1.0-percent/100.0))))
 
-func outgoing_percent(kind: String) -> float:
-	if economy.settings.get("ignore_percent_policy") != "existing_single_player_amplification": return 0
-	return float(extra_stats().get(kind+"_damage_amp_pct",0))
+## Original Ignore*DamageReductionPercent: percentage points off the target's
+## percent reduction at the reduction step (world._damage_reduction_ignore_
+## percent), never damage (user decision 2026-12-10).
+func reduction_ignore_percent(kind: String) -> float:
+	var stats := extra_stats()
+	return float(stats.get("reduction_ignore_pct",0)) + float(stats.get(kind+"_reduction_ignore_pct",0))
+
+## Original PVEPierceDamageReductionPercent (DescData "PVE 대미지 증가"):
+## damage increase against monsters only.
+func pve_damage_amplification(vs_player: bool) -> float:
+	return 0.0 if vs_player else float(extra_stats().get("pve_damage_amp_pct",0))
 

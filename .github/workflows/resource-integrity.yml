@@ -36,6 +36,8 @@ jobs:
             # The mastery/symbol percent-ignore rule scans these policy files.
             /data/config/
             /data/growth/
+            # ... and the monster book balance file (retired ignore_percent_policy).
+            /data/monsterbook523_balance.json
             /scripts/
             /addons/
             /scenes/

@@ -1593,7 +1593,7 @@ func _refresh_equipment_effects() -> void:
 	equipment_effects_dirty=false
 	equipment_effect_rebuilds+=1
 	var quest_recovery_hp: int=0;var quest_recovery_mp: int=0
-	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0}
+	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0,"pve_damage_amp_pct":0.0,"reduction_ignore_pct":0.0,"melee_reduction_ignore_pct":0.0,"ranged_reduction_ignore_pct":0.0,"magic_reduction_ignore_pct":0.0}
 	var native_passives: Dictionary = {}
 	var source_mp_regeneration: int=0
 	for record: Dictionary in _all_equipped_records():
@@ -1612,6 +1612,8 @@ func _refresh_equipment_effects() -> void:
 		if not record.has("source_card_attack_drain_hp") and (bool(record.get("hpAbsorption",record.get("hp_absorption",false))) or str(record.get("desc","")).contains("HP 흡수")):
 			flags.hp_absorption=true
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
+		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
+			flags[key]=float(flags[key])+float(record.get(key,0.0))
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -1687,7 +1689,10 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var kind: String = attack_kind
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_amp:int=oracle.oracle_damage_percent(active_item_buffs,bool(target.get_meta("is_player_combatant",false))) if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
+	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
+	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
+	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp, 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -2186,11 +2191,17 @@ func _damage_reduction_ignore(kind: String) -> int:
 ## target's percent damage reduction at the reduction step
 ## (skill_service.target_damage), never below 0 and never damage (user
 ## decision 2026-12-10). Sources: weapon mastery Ignore{Melee,Range,Magic}
-## DamageReductionPercent and the symbol's IgnoreDamageReductionPercent
-## (symbol_source523 -> local_ignore / local_<kind>_ignore).
+## DamageReductionPercent, the symbol's IgnoreDamageReductionPercent
+## (symbol_source523 -> local_ignore / local_<kind>_ignore), equipment and
+## equipped-card rows (지배의 룬 -> reduction_ignore_pct / <kind>_reduction_
+## ignore_pct), card collections and the monster book.
 func _damage_reduction_ignore_percent(kind: String) -> float:
 	if kind not in ["melee", "ranged", "magic"]: return 0.0
 	var total: float = 0.0
+	_refresh_equipment_effects()
+	total += float(equipment_effects.get("reduction_ignore_pct", 0.0)) + float(equipment_effects.get(kind + "_reduction_ignore_pct", 0.0))
+	if card_collections != null: total += float(card_collections.reduction_ignore_percent(kind))
+	if monsterbook523_runtime != null: total += float(monsterbook523_runtime.reduction_ignore_percent(kind))
 	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
 	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
 	return maxf(0.0, total)
