@@ -1194,7 +1194,7 @@ ISOLATED_CHECKS = frozenset({
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
     'original_ui_post_window_main_test',
-    # Saves pass tier claims (sent to the mailbox).
+    # Saves pass tier claims.
     'original_ui_pass_window_main_test',
     # Writes the lobby scope into the bake cache.
     'original_lobby_scope_test',
