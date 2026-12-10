@@ -112,7 +112,10 @@ func _source() -> void:
 	var material_before: int = _remaining(MATERIAL)
 	await tap(center(slot_control(hud,8)))
 	var refusal: String = hud.message_label.text
-	check(_remaining(MATERIAL) == material_before and (refusal.contains("보존") or refusal.contains("직접 사용할 수 없")),"original material is visible and inert")
+	# A quick slot tap is the bag's own use (world _activate_inventory_input):
+	# a material answers with the bag's explanation (current523_native_stack:
+	# "원본 소비 재료입니다 · 해당 스킬·제작에서 …", shown cleaned).
+	check(_remaining(MATERIAL) == material_before and (refusal.contains("소비 재료입니다") or refusal.contains("보존") or refusal.contains("직접 사용할 수 없")),"original material is visible and inert (%s)" % refusal)
 	await _pull(8,1.0)
 	check(not _auto(8) and _remaining(MATERIAL) == material_before,"material cannot be made automatic")
 	var weapon_id: String = _uid(WEAPON)
