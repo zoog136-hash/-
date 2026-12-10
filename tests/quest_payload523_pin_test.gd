@@ -13,6 +13,8 @@ extends SceneTree
 ## (accept -> next chain quest), the tutorial-chain class start quests stay
 ## acceptable, and an existing save (with deleted tutorial claims) keeps its
 ## history and continues.
+const QUEST_WINDOW = preload("res://tests/qa_quest_window.gd")
+const QUEST_WINDOW_SCRIPT = preload("res://scripts/ui/original_ui/source_main_quest_window.gd")
 const SOURCE = preload("res://scripts/quests/source_quest523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const SERVICE = preload("res://scripts/quests/quest_service.gd")
@@ -72,8 +74,14 @@ func accept_in_window(world: Node, target: String) -> bool:
 	var hud: Node = world.hud
 	hud.open_quests()
 	for frame: int in 2: await process_frame
-	var view: Node = hud.quest_view
-	if not check(is_instance_valid(view), "quest window opens"): return false
+	var shown: Dictionary = QUEST_WINDOW.opened(world)
+	if not check(not shown.is_empty(), "quest window opens"): return false
+	if shown.kind == "original":
+		var problem: String = QUEST_WINDOW.press_original(world, target)
+		if not check(problem.is_empty(), "%s has an enabled [수락] in the quest window %s" % [target, problem]): return false
+		for frame: int in 3: await process_frame
+		return world.quest_service.claimed.has(target)
+	var view: Node = shown.window
 	view.search.text = str(int(world.quest_service.index.get(target,{}).get("source_id",0)))
 	view.refresh()
 	for frame: int in 2: await process_frame
@@ -113,23 +121,44 @@ func runtime() -> void:
 	for category: String in ["main","common","achievement","other"]:
 		var page: Dictionary = service.text_page(int(world.level),category,0,60,"","all",-1,class_id)
 		var acceptable: int = 0
+		var paged_ids: Array[String] = []
+		var paged_rows: Array = []
 		for index: int in page.pages:
 			for row: Dictionary in service.text_page(int(world.level),category,index,60,"","all",-1,class_id).rows:
-				if bool(row.can_accept): acceptable += 1
+				if bool(row.can_accept): acceptable += 1; paged_ids.append(str(row.id)); paged_rows.append(row)
 		counts[category] = {"listed":page.matches,"acceptable":acceptable}
+		# The original quest window's one-pass list of acceptable rows is
+		# exactly text_page's can_accept rows over every page, in order (up to
+		# its MAX_ROWS).
+		var window_model = QUEST_WINDOW_SCRIPT.new()
+		window_model._category = category
+		var one_pass: Array = []
+		for row: Dictionary in window_model._acceptable_rows(service,int(world.level),class_id): one_pass.append(row)
+		check(one_pass == paged_rows.slice(0, QUEST_WINDOW_SCRIPT.MAX_ROWS), "%s window acceptable rows (id/title/status) equal text_page can_accept over all pages (%d)" % [category, paged_ids.size()])
+		if window_model is Node: window_model.free()
 	evidence["new_character"] = counts
 	check(int(counts.main.listed) > 900 and int(counts.main.acceptable) >= 1, "main quests listed and acceptable: "+str(counts.main))
 	check(int(counts.common.listed) > 500, "common quests listed: "+str(counts.common))
 	# The window's first page shows acceptable quests (no paging needed).
 	world.hud.open_quests()
 	for frame: int in 2: await process_frame
+	var window_shown: Dictionary = QUEST_WINDOW.opened(world)
 	var shown: int = 0; var shown_open: int = 0
-	for row: Node in world.hud.quest_view.listing.get_children():
-		shown += 1
-		for child: Node in row.get_children():
-			if child is Button and not (child as Button).disabled: shown_open += 1
-	evidence["window_first_page"] = {"rows":shown,"acceptable":shown_open,"summary":world.hud.quest_view.summary.text}
-	check(shown == 30 and shown_open >= 1, "quest window first page lists quests with [수락]: "+str(evidence.window_first_page))
+	if window_shown.get("kind", "") == "original":
+		# The original Quest_All window lists its tab's first MAX_ROWS rows,
+		# acceptable ones first, each with its receive button.
+		for row: Dictionary in QUEST_WINDOW.original_rows(window_shown.window, "main"):
+			shown += 1
+			if bool(row.get("available", false)): shown_open += 1
+		evidence["window_first_page"] = {"kind":"original","rows":shown,"acceptable":shown_open}
+		check(shown == mini(int(counts.main.listed), window_shown.window.MAX_ROWS) and shown_open >= 1, "original quest window first page lists quests with [수락]: "+str(evidence.window_first_page))
+	else:
+		for row: Node in world.hud.quest_view.listing.get_children():
+			shown += 1
+			for child: Node in row.get_children():
+				if child is Button and not (child as Button).disabled: shown_open += 1
+		evidence["window_first_page"] = {"rows":shown,"acceptable":shown_open,"summary":world.hud.quest_view.summary.text}
+		check(shown == 30 and shown_open >= 1, "quest window first page lists quests with [수락]: "+str(evidence.window_first_page))
 	# Accept the knight start quest, then follow what each acceptance unlocks.
 	var chain: Array[String] = []
 	var before: Array[String] = acceptable(world)

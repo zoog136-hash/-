@@ -18,6 +18,7 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const RoutinePage=preload("res://scripts/ui/original_ui/source_main_routine_page.gd")
 ## 업적 tab: the level growth rewards (former 96레벨 보상 screen, world.growth96).
 const GrowthRows=preload("res://scripts/progression/growth96_achievements.gd")
+const QuestSource=preload("res://scripts/quests/source_quest523.gd")
 const ROOT="UI/Quest/Quest_All.csb"
 const TAB_MAIN="UI/Quest/Quest_Tab_Main.csb"
 const ROW_REWARD="UI/Quest/Quest_List_Reward.csb"
@@ -186,8 +187,17 @@ func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 	var ready: Array[Dictionary]=[]
 	var waiting: Array[Dictionary]=[]
 	var done: Array[Dictionary]=[]
+	# Acceptable rows first from the whole tab: the first page alone showed 1
+	# of the 7 quests a new 기사 can accept on 메인 (the others sat behind 60
+	# waiting rows, and this window has no paging or search).
+	var accepted: Dictionary={}
+	for row: Dictionary in _acceptable_rows(service,level,class_id):
+		ready.append(_text_row(row));accepted[str(row.id)]=true
 	for row: Dictionary in service.text_page(level,_category,0,MAX_ROWS,"","waiting",-1,class_id).get("rows",[]):
-		(ready if bool(row.get("can_accept",false)) else waiting).append(_text_row(row))
+		if bool(row.get("can_accept",false)):
+			if not accepted.has(str(row.id)) and ready.size()<MAX_ROWS:ready.append(_text_row(row));accepted[str(row.id)]=true
+		else:waiting.append(_text_row(row))
+	if waiting.size()>MAX_ROWS-ready.size():waiting.resize(maxi(0,MAX_ROWS-ready.size()))
 	var shown: Array[Dictionary]=[]
 	shown.append_array(ready)
 	shown.append_array(waiting)
@@ -195,6 +205,36 @@ func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 		for row: Dictionary in service.text_page(level,_category,0,MAX_ROWS-shown.size(),"","done",-1,class_id).get("rows",[]):done.append(_text_row(row))
 	shown.append_array(done)
 	return shown
+
+## The rows quest_service.text_page() marks can_accept on this tab, in its
+## quest order, up to MAX_ROWS, from one pass over the quests (text_page() is
+## per page and filters every quest again on each call). Read-only: the
+## service's own done() and source.gate() decisions; the status text is
+## text_page()'s for an acceptable row.
+func _acceptable_rows(service: Object, level: int, class_id: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary]=[]
+	if not service.has_method("done") or bool(service.get("save_blocked")):return rows
+	var source: Variant=service.get("source")
+	var claimed: Variant=service.get("claimed")
+	if not source is Object or not source.has_method("gate") or not claimed is Dictionary:return rows
+	var context: Dictionary=(service.get("source_context") as Dictionary).duplicate() if service.get("source_context") is Dictionary else {}
+	context["level"]=level
+	context["max_level"]=level
+	context["class_id"]=class_id
+	var at_time: int=int(Time.get_unix_time_from_system())
+	for quest: Dictionary in service.get("quests"):
+		if rows.size()>=MAX_ROWS:break
+		if not quest.has("source_id") or str(quest.get("category",""))!=_category:continue
+		if service.done(str(quest.id),at_time):continue
+		if not str(source.gate(quest,context,claimed,at_time)).is_empty():continue
+		var status: String="수락 가능"
+		var rule: Dictionary=QuestSource.repeat_rule(quest)
+		if not rule.is_empty() and claimed.has(str(quest.id)):
+			var entry: Variant=(service.get("repeats") as Dictionary).get(str(quest.id)) if service.get("repeats") is Dictionary else null
+			var used: int=int(entry.count) if entry is Dictionary and service.period_key(str(rule.period),at_time)<=int(entry.period) else 0
+			status="반복 수락 가능 · %s 초기화 (%d/%d)" % ["일간 05시" if rule.period=="daily" else "주간 수요일 05시",used,int(rule.limit)]
+		rows.append({"id":str(quest.id),"source_id":int(quest.get("source_id",0)),"title":str(quest.get("title","")),"completed":false,"can_accept":true,"status":status})
+	return rows
 
 static func _text_row(row: Dictionary) -> Dictionary:
 	var accept: bool=bool(row.get("can_accept",false))
