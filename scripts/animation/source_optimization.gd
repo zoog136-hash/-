@@ -6,6 +6,10 @@ const HASHES: Dictionary = {
 	"EffectSpriteSimplify.json":"a5d81dc541e08e4b5c0739b0f4fcebae38d900469561071276db496370b644ab",
 	"UIFlashEffectHideList.json":"af7460c9cd4de6d3e894c1fd6c7ca280acbdb1268020d39c489344abeb5cb099"
 }
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const VERIFIED_STAMPS = preload("res://scripts/io/verified_stamps.gd")
+const ZIP_SHA := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
+const ZIP_BYTES := 25031173
 var directory: String = ""
 var territories: Array[Dictionary] = []
 var by_id: Dictionary = {}
@@ -32,10 +36,10 @@ func load_directory(path: String) -> Dictionary:
 
 func load_zip(path: String) -> Dictionary:
 	var file := FileAccess.open(path,FileAccess.READ)
-	if file == null or file.get_length()!=25031173:
+	if file == null or file.get_length()!=ZIP_BYTES:
 		return {"ok":false,"error":"검증된523 원본 자료 ZIP이 아닙니다."}
 	file.close()
-	if FileAccess.get_sha256(path)!="d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832":
+	if not _archive_verified(path):
 		return {"ok":false,"error":"523 원본 ZIP 해시가 다릅니다."}
 	var zip := ZIPReader.new()
 	if zip.open(path)!=OK: return {"ok":false,"error":"원본 ZIP을 열 수 없습니다."}
@@ -55,6 +59,19 @@ func load_zip(path: String) -> Dictionary:
 		staged[name] = parsed.rows
 	zip.close()
 	return _install_tables(staged,path)
+
+## The pinned 25 MB original ZIP is not re-hashed on the main thread (a frame
+## stall): when the original definitions already opened this same file and
+## verified this same SHA-256 in this process, that check stands; otherwise
+## the device's verified stamp (size + mtime of a file that hashed correctly
+## here, verified_stamps.gd) skips the read, and only a new or changed file is
+## hashed. The four settings files inside are still hash-checked below.
+static func _archive_verified(path: String) -> bool:
+	var same_file: bool = ProjectSettings.globalize_path(DEFINITIONS.archive_path()) == ProjectSettings.globalize_path(path)
+	if same_file and DEFINITIONS.verified_key() == ZIP_SHA + ":" + str(ZIP_BYTES): return true
+	var ok: bool = VERIFIED_STAMPS.matches(path, ZIP_SHA)
+	VERIFIED_STAMPS.flush()
+	return ok
 
 func _install_tables(staged: Dictionary, path: String) -> Dictionary:
 	if staged["OptimizedTerritoryView.json"].size()!=195 or staged["EffectSpriteSimplify.json"].size()!=1 or staged["ClientOptimizeTerritoryConditionType.json"].size()!=3 or staged["UIFlashEffectHideList.json"].size()!=90:
