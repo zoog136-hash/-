@@ -118,7 +118,7 @@ func order_and_retired(hud: Node) -> void:
 	var source: Dictionary={
 		0:"crafting",1:"exchange",2:"변신",3:"마법인형",4:"성물",
 		5:"source_dungeons",6:"attendance",8:"skill_card523",9:"equipment_collections",10:"clan523",12:"memory_places",
-		16:"refine523",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
+		16:"refine523",17:"post",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
 		24:"domination_stone",25:"titles",28:"settings",29:"restart",
 	}
 	var original: bool=hud.menu_original_shell.get("ok",false)
