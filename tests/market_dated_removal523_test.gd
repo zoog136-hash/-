@@ -7,6 +7,14 @@ extends SceneTree
 ## catalog registration and the sealed bakes read never depends on the clock.
 ## ItemClass IDs below are real removed_items523 members (so the removal bit is
 ## the real one); every row, name, date and price is a synthetic fixture.
+## The fake Host carries the world methods the runtime's install/resolve paths
+## call: with the original pack those paths reach
+## source523_cash_packages.native_equipment/native_record and
+## patch523_item_inventory.period_record, which read
+## world._catalog_item_from_source_id (answered here by world.gd's own index
+## contract over the Host catalog). A SCRIPT ERROR anywhere in the run (e.g. a
+## method the Host lacks) fails the test through the ScriptErrors logger
+## instead of only being logged.
 const Runtime = preload("res://scripts/shop/source523_shop_runtime.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const POLICY = preload("res://scripts/shop/market_removal_policy523.gd")
@@ -25,6 +33,33 @@ const LOOSE_ITEM := 374654
 var checks: int = 0
 var failures: int = 0
 
+## Collects the engine SCRIPT ERRORs of this run (Logger callbacks may come
+## from any thread).
+class ScriptErrors extends Logger:
+	var mutex := Mutex.new()
+	var lines: Array = []
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type != ERROR_TYPE_SCRIPT: return
+		var where: String = "%s:%d %s" % [file, line, function]
+		for backtrace: ScriptBacktrace in script_backtraces:
+			if backtrace != null and backtrace.get_frame_count() > 0:
+				where = "%s:%d %s" % [backtrace.get_frame_file(0), backtrace.get_frame_line(0), backtrace.get_frame_function(0)]
+				break
+		mutex.lock()
+		lines.append("%s @ %s" % [rationale if not rationale.is_empty() else code, where])
+		mutex.unlock()
+	func _log_message(_message: String, _error: bool) -> void: pass
+	func count() -> int:
+		mutex.lock()
+		var result: int = lines.size()
+		mutex.unlock()
+		return result
+	func first(limit: int) -> Array:
+		mutex.lock()
+		var result: Array = lines.slice(0, limit)
+		mutex.unlock()
+		return result
+
 class Host extends Node:
 	var inventory: Dictionary = {"다이아":100000}
 	var gold: int = 10000
@@ -36,6 +71,10 @@ class Host extends Node:
 	var item_db: Array = []
 	var catalog_db: Dictionary = {"아이템":[]}
 	var item_weight_index: Dictionary = {}
+	var catalog_item_by_source_id: Dictionary = {}
+	var _source_index_size: int = -1
+	## Every sourceId the runtime asked for -> whether a record answered.
+	var source_lookups: Dictionary = {}
 	var source_shop
 	var path: String = "user://market-dated-removal-unit.json"
 	func _find_catalog_item_record(name: String) -> Dictionary:
@@ -44,6 +83,30 @@ class Host extends Node:
 		return {}
 	func _index_item_weights() -> void:
 		for row: Dictionary in catalog_db["아이템"] + item_db: item_weight_index[str(row.name)] = int(row.get("weight",3))
+		_index_source_ids()
+	## world.gd contract (_index_catalog / _catalog_item_from_source_id): the
+	## first catalog_db["아이템"] record with this sourceId, else {}. The index
+	## is rebuilt when the catalog grew (install only appends).
+	func _index_source_ids() -> void:
+		var rows: Array = catalog_db["아이템"]
+		if rows.size() == _source_index_size: return
+		catalog_item_by_source_id.clear()
+		for row: Variant in rows:
+			if not row is Dictionary: continue
+			var source_id: String = str(row.get("sourceId", ""))
+			if source_id != "" and not catalog_item_by_source_id.has(source_id): catalog_item_by_source_id[source_id] = row
+		_source_index_size = rows.size()
+	func _catalog_item_from_source_id(source_id: String) -> Dictionary:
+		_index_source_ids()
+		var found: Variant = catalog_item_by_source_id.get(source_id, {})
+		var record: Dictionary = found as Dictionary if found is Dictionary else {}
+		source_lookups[source_id] = not record.is_empty()
+		return record
+	## A direct scan, to prove the index answers as world.gd's would.
+	func scan_source_id(source_id: String) -> Dictionary:
+		for row: Variant in catalog_db["아이템"]:
+			if row is Dictionary and str(row.get("sourceId", "")) == source_id: return row
+		return {}
 	func _enhancement_kind_for_record(_record: Dictionary) -> String: return ""
 	func _item_locked(_name: String, _id: String) -> bool: return false
 	func _carrying_capacity() -> int: return 100000
@@ -117,6 +180,8 @@ func catalog_from(t: Dictionary) -> RefCounted:
 	return result
 
 func _run() -> void:
+	var script_errors := ScriptErrors.new()
+	OS.add_logger(script_errors)
 	var t: Dictionary = tables()
 	for id: int in LABELS: check(REMOVED.item(id), "fixture id %d is a real removed_items523 member" % id)
 	POLICY.fixture_rows = policy_rows(t)
@@ -174,6 +239,19 @@ func _run() -> void:
 	runtime.configure(host)
 	runtime.bind_source(catalog)
 	runtime.test_clock = func() -> int: return int(clock.now)
+	# The install/resolve walk (with the original pack: native_equipment,
+	# native_record, period_record) looked records up through the Host's world
+	# method; each answer equals a direct catalog scan (world.gd's contract).
+	var lookup_mismatch: Array = []
+	for source_id: String in host.source_lookups:
+		var indexed: Dictionary = host._catalog_item_from_source_id(source_id)
+		var scanned: Dictionary = host.scan_source_id(source_id)
+		if not (is_same(indexed, scanned) or (indexed.is_empty() and scanned.is_empty())): lookup_mismatch.append(source_id)
+	check(lookup_mismatch.is_empty(), "every runtime sourceId lookup answers as world.gd's index: %s" % [lookup_mismatch.slice(0, 10)])
+	for id: int in [PKG_ENDED, PKG_OFF_SALE, OPEN_ITEM, ENDED_ITEM]:
+		check(str(host._catalog_item_from_source_id(str(id)).get("name", "")) == LABELS[id], "fixture record %d found by sourceId" % id)
+	check(script_errors.count() == 0, "no SCRIPT ERROR while installing the catalog (a Host method missing?): %s" % [script_errors.first(5)])
+	print("MARKET_DATED_REMOVAL523_LOOKUPS ", JSON.stringify({"source_lookups":host.source_lookups.size(), "found":host.source_lookups.values().count(true)}))
 	check(runtime.served_here(2001) and runtime.quote(2001).get("ok", false), "ended non-KR1 Package offer is listed and buyable: %s" % [runtime.quote(2001)])
 	check(runtime.served_here(2002) and runtime.quote(2002).get("ok", false), "OnSale=false Package offer is listed and buyable: %s" % [runtime.quote(2002)])
 	check(runtime.served_here(2003) and runtime.quote(2003).get("ok", false), "in-period offer with a dated-removal item is listed and buyable: %s" % [runtime.quote(2003)])
@@ -194,5 +272,7 @@ func _run() -> void:
 	POLICY.test_clock = Callable()
 	host.queue_free()
 	await process_frame
-	print("MARKET_DATED_REMOVAL523_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	check(script_errors.count() == 0, "no SCRIPT ERROR in the whole run (%d): %s" % [script_errors.count(), script_errors.first(5)])
+	OS.remove_logger(script_errors)
+	print("MARKET_DATED_REMOVAL523_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "script_errors":script_errors.count()}))
 	quit(1 if failures > 0 else 0)
