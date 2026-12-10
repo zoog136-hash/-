@@ -165,6 +165,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_kind_bound.clear()
 	_boss_prewarm_queue.clear()
 	_boss_prewarm_done.clear()
+	_boss_loading_prewarmed = false
 	_idle_drop_queue.clear()
 	_idle_ground_queue.clear()
 	_idle_ground_seen.clear()
@@ -676,12 +677,21 @@ func _boss_body_requests() -> Array[Dictionary]:
 	FRAME_HITCH.detail("boss.requests", started)
 	return out
 
+## Under a loading screen only the first call of a map entry builds bodies
+## (the BOSS_PREWARM_MAX nearest). The map entry asks twice under the same
+## loading screen (configure, then World.loading_readiness); the second call
+## built the next eight bodies too (~0.8 s more Loading on PC). Every later
+## request of the entry joins the in-play queue (one bounded step every
+## BOSS_PREWARM_FRAME_STRIDE frames), so all bosses are still prepared.
+var _boss_loading_prewarmed: bool = false
 func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
 	var summary: Dictionary = {"requested":0,"cooked":0,"bank":0,"queued":0,"other":0}
 	var started: int = FRAME_HITCH.now()
+	var queue_only: bool = in_play or _boss_loading_prewarmed
+	if not in_play: _boss_loading_prewarmed = true
 	for request: Dictionary in _boss_body_requests():
 		summary.requested += 1
-		if in_play or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
+		if queue_only or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
 			_boss_prewarm_done[int(request.sprite)] = true
 			_boss_prewarm_queue.append(request)
 			summary.queued += 1

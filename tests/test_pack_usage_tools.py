@@ -125,27 +125,62 @@ class LogSignalsTest(unittest.TestCase):
 
 
 class PhoneBasisTest(unittest.TestCase):
-    def test_label_consumers(self):
-        self.assertEqual(usage_static.label_consumers('A:town'), {'npc'})
-        self.assertEqual(usage_static.label_consumers('B1:PolymorphEntity.SpriteID'), {'transform'})
-        self.assertEqual(usage_static.label_consumers('B2:repo_data:cards.json'), {'transform', 'doll', 'relic'})
-        self.assertIsNone(usage_static.label_consumers('A:map_object_s32_tail'))
-        self.assertIsNone(usage_static.label_consumers('B1:ItemClass.SpriteID'))
-        self.assertIsNone(usage_static.label_consumers('A:SpriteRun'))
+    def test_label_kinds(self):
+        self.assertEqual(usage_static.label_kinds('A:town'), {'town'})
+        self.assertEqual(usage_static.label_kinds('A:npc'), {'npc'})
+        self.assertEqual(usage_static.label_kinds('C:NpcClass.Sprite'), {'npc'})
+        self.assertEqual(usage_static.label_kinds('B1:EarthObjectClass.SpriteID'), {'town'})
+        self.assertEqual(usage_static.label_kinds('B1:PolymorphEntity.SpriteID'), {'transform'})
+        self.assertEqual(usage_static.label_kinds('B1:SpellClass.EffectSpriteID'), {'effect'})
+        self.assertEqual(usage_static.label_kinds('B2:repo_data:cards.json'), {'transform', 'doll', 'relic'})
+        self.assertIsNone(usage_static.label_kinds('A:map_object_s32_tail'))
+        self.assertIsNone(usage_static.label_kinds('B1:ItemClass.SpriteID'))
+        self.assertIsNone(usage_static.label_kinds('A:SpriteRun'))
+
+    def _usage(self, tmp, jobs):
+        usage = usage_static.Usage(Path(tmp))
+        usage.job_cooked = jobs
+        return usage
 
     def test_only_members_of_covered_sprites_leave(self):
         with tempfile.TemporaryDirectory() as tmp:
-            cooked = Path(tmp) / 'v2' / 'actors'
-            cooked.mkdir(parents=True)
-            (cooked / 'npc_10.twca').write_bytes(b'x')
-            (cooked / 'npc_20.twca').write_bytes(b'x')
-            usage = usage_static.Usage(Path(tmp))
+            usage = self._usage(tmp, {('npc', 10): True, ('npc', 20): True, ('npc', 30): False})
             usage.sprite_contexts = {10: {'A:npc', 'C:NpcClass.Sprite'}, 20: {'A:npc', 'A:map_object_s32_tail'}, 30: {'A:npc'}}
             usage.bank_owners = {'bank/raw/a': {10}, 'bank/raw/shared': {10, 20}, 'bank/raw/c': {30}}
             usage.reasons = {m: 'bank:A:npc' for m in usage.bank_owners}
             result = usage_static.phone_exclusions(usage, Path(tmp))
             self.assertEqual(result['covered_sprites'], 1)
             self.assertEqual(set(result['excluded']), {'bank/raw/a'})
+
+    def test_town_entry_does_not_cover_a_field_body(self):
+        # 2026-12-09: npc_17821.twca held only the town idle entry; the field
+        # NPC body (NpcClass.Sprite) had no cooked entry, its raw must stay.
+        with tempfile.TemporaryDirectory() as tmp:
+            usage = self._usage(tmp, {('town', 17821): True})
+            usage.sprite_contexts = {17821: {'A:town', 'C:NpcClass.Sprite'}}
+            usage.bank_owners = {'bank/raw/b': {17821}}
+            usage.reasons = {'bank/raw/b': 'bank:A:town'}
+            self.assertEqual(usage_static.phone_exclusions(usage, Path(tmp))['excluded'], {})
+            usage.job_cooked[('npc', 17821)] = True
+            self.assertEqual(set(usage_static.phone_exclusions(usage, Path(tmp))['excluded']), {'bank/raw/b'})
+
+    def test_keep_clears_an_earlier_exclusion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'bank').mkdir()
+            (Path(tmp) / 'bank' / 'x').write_bytes(b'1')
+            usage = usage_static.Usage(Path(tmp))
+            usage.excluded['bank/x'] = 'phone:cooked_covered_sprite'
+            usage.keep('bank/x', 'dynamic:touched_by_traced_run')
+            self.assertIn('bank/x', usage.reasons)
+            self.assertNotIn('bank/x', usage.excluded)
+
+    def test_phone_basis_needs_entry_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            usage = self._usage(tmp, {})
+            usage.sprite_contexts = {}
+            usage.bank_owners = {}
+            with self.assertRaises(ValueError):
+                usage_static.phone_exclusions(usage, Path(tmp))
 
 
 class StaticCheckTest(unittest.TestCase):

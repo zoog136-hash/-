@@ -412,8 +412,25 @@ static func _box_record(world, item_id: int, lookup: LOOKUP.CashInstallScope) ->
 		"sourceId":"cash523:%d" % item_id, "cash_package":true, "desc":_summary(item_id)},lookup)
 
 ## Where one original reward item goes in TWILIGHT.
+## The registered native record of `item_id` as its definition gives it.
+## item_register baked exactly that record (definition.native_record) into
+## the native item templates; reading it back by ID replaces describing the
+## whole original item again (~1.2 ms each, ~0.6 s for the 521 shop box
+## items at start). Without a bound template for the ID the definition is
+## described as before. tests/cash_install_template_base_test.gd compares
+## both paths for every item the install reaches.
+static var use_templates: bool = true
+static func _native_definition(item_id: int) -> Dictionary:
+	if use_templates:
+		var store: Object = NATIVE_FIELDS._store
+		if store != null and store.has_method("record"):
+			var baked: Variant = store.record(str(item_id))
+			if baked is Dictionary and not (baked as Dictionary).is_empty():
+				return {"native_record": baked}
+	return DROPS.definition_id(str(item_id))
+
 static func native_record(world, item_id: int) -> Dictionary:
-	var definition: Dictionary = DROPS.definition_id(str(item_id))
+	var definition: Dictionary = _native_definition(item_id)
 	var base: Dictionary = definition.get("native_record", {})
 	if base.is_empty() or definition.get("excluded") == true: return {}
 	var record: Dictionary = DROPS.variant_item(base, 1)
@@ -576,7 +593,7 @@ static func inven_twin_target(world, item_id: int, row: Dictionary) -> Dictionar
 ## Original native equipment (e.g. Halpas stones, slot relic_item) that the
 ## shared native supplier can issue as a physical equipment instance.
 static func native_equipment(world, item_id: int) -> Dictionary:
-	var definition: Dictionary = DROPS.definition_id(str(item_id))
+	var definition: Dictionary = _native_definition(item_id)
 	var base: Dictionary = definition.get("native_record", {})
 	if base.is_empty() or definition.get("excluded") == true: return {}
 	var record: Dictionary = DROPS.variant_item(base, 1)
