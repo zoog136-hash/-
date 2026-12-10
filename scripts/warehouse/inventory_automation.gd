@@ -170,13 +170,11 @@ func set_source_only(enabled: bool) -> Dictionary:
 	next["source_only"] = enabled
 	return save_settings(next)
 
-func set_native_price(id: String, price: int) -> Dictionary:
-	var row: Dictionary = source_rules.definition(id)
-	if row.is_empty() or not row.merchant_auto or row.virtual or not row.price.is_empty() or price < 0 or price > 1000000000: return {"ok":false,"reason":"확인된 원본 가격은 변경할 수 없습니다"}
-	var next: Dictionary = state.duplicate(true)
-	if not next.has("native_prices"): next["native_prices"] = {}
-	next.native_prices[id] = price
-	return save_settings(next)
+## A self-set sale price is no longer taken (audit #1539): the original
+## BuyList price is the only price. A saved "native_prices" value stays in the
+## save untouched and is not read.
+func set_native_price(_id: String, _price: int) -> Dictionary:
+	return {"ok":false,"reason":"원본 매입 목록(BuyList) 가격만 사용합니다 · 자체 매입값은 쓰지 않습니다"}
 
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
 	var record: Dictionary = item_record(name)
@@ -184,12 +182,49 @@ func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, 
 	var resolved: Dictionary = source_rules.resolve(record,physical.get(id,{}) if id != "" else {})
 	if not resolved.is_empty() and (resolved.item.virtual or resolved.item.test_item or resolved.item.currency):
 		return {"ok":false,"reason":"원본 범주 선택자·시험용·재화 아이템은 매입하지 않습니다"}
+	# Original BuyList only (audit #1539): the original buys only the items of
+	# MerchantGoods DialogActionTypeID 2 (BuyList, 1,340 rows), at ItemClass.Cost
+	# × Percentage / 100 × Amount (source523_shop_runtime.buy_list_price). An item
+	# it does not list is refused here, on the sale screen and in automatic
+	# selling; the old TWILIGHT grade price (local_buyback GRADE_BUYBACK,
+	# "TWILIGHT 기존 매입가") and the 자체 매입값 no longer price a sale.
+	var original: Dictionary = original_buy_price(record,id,physical)
+	if not original.get("ok",false): return {"ok":false,"reason":str(original.get("reason","원본 매입 대상이 아닙니다"))}
+	var quote: Dictionary
 	if not resolved.is_empty() and source_rules.eligible(resolved,"sell"):
-		return source_rules.quote(record,name,quantity,id,inventory,physical,world.equipped_items,wallet,state.get("native_prices",{}))
-	if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
-	var quote: Dictionary = BUYBACK.quote(name,quantity,id,inventory,world.loot_catalog.get("by_name",{}),physical,world.equipped_items,wallet)
-	quote["price_basis"] = "TWILIGHT 기존 매입가"
-	return quote
+		quote = source_rules.quote(record,name,quantity,id,inventory,physical,world.equipped_items,wallet,original)
+	else:
+		if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
+		quote = BUYBACK.quote(name,quantity,id,inventory,world.loot_catalog.get("by_name",{}),physical,world.equipped_items,wallet)
+	return _original_priced(quote,original,quantity,wallet)
+
+## The class and bless of an owned item (a physical `id` entry's own record
+## first) -> its original BuyList price, or the refusal.
+func original_buy_price(record: Dictionary, id: String, physical: Dictionary) -> Dictionary:
+	var shop: Variant = world.get("source_shop")
+	if shop == null or not shop.has_method("buy_list_price"): return {"ok":false,"reason":"원본 매입 목록을 읽을 수 없어 판매하지 않습니다"}
+	var owned: Dictionary = record
+	var entry: Variant = physical.get(id,{}) if id != "" else {}
+	if entry is Dictionary and entry.get("record") is Dictionary and not (entry.record as Dictionary).is_empty(): owned = entry.record
+	var class_id: int = int(owned.get("source_item_class_id",0))
+	if class_id <= 0 and str(owned.get("sourceId","")).is_valid_int(): class_id = int(str(owned.sourceId))
+	# PR247's registered engraved shop stack names its ItemClass this way.
+	if class_id <= 0 and owned.get("source") == "twilight-shop523-consumable": class_id = int(owned.get("source523_shop_item_id",0))
+	return shop.buy_list_price(class_id,int(owned.get("source_bless_raw",1)))
+
+## A validated sale quote priced at the original BuyList unit. The original
+## buys equipment at +0 only (BuyList rows are Enchant 0).
+static func _original_priced(quote: Dictionary, original: Dictionary, quantity: int, wallet: int) -> Dictionary:
+	if not quote.get("ok",false): return quote
+	if int(quote.get("enhancement",0)) != 0: return {"ok":false,"reason":"원본 매입은 +0 장비만 받습니다"}
+	var unit: int = int(original.unit)
+	if unit <= 0 or quantity < 1 or unit > BUYBACK.MAX_WALLET / quantity or wallet > BUYBACK.MAX_WALLET - unit*quantity: return {"ok":false,"reason":"판매 금액이 허용 범위를 초과합니다"}
+	var priced: Dictionary = quote.duplicate()
+	priced["unit_price"] = unit
+	priced["payment"] = unit*quantity
+	priced["price_basis"] = str(original.price_basis)
+	priced["buy_row"] = int(original.row.get("ID",0))
+	return priced
 
 func _stamp(mode: String) -> String:
 	var identities: Array = []

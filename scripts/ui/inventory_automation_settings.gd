@@ -122,7 +122,7 @@ func configure(controller: Node, operation: String) -> void:
 	fallback.step = 1
 	fallback.prefix = "미확인 매입가 자체값 "
 	add_child(fallback)
-	price_action = _button("자체값 저장 · 확인된 원본가는 유지" if FLAGS.developer_ui() else "입력값 저장 · 확인된 원본가는 유지",_save_price)
+	price_action = _button("원본 매입 목록 가격만 사용",_save_price)
 	add_child(price_action)
 	_label("가방 정비 → 기존 이동진 이용 (TWILIGHT 자체 동작)" if FLAGS.developer_ui() else "가방 정비 → 이동진 이용")
 	if FLAGS.developer_ui(): _label("현재 가방/창고 메뉴 거래를 사용합니다. 원본 M의 창고 NPC 좌표·스케줄 활성화를 추정하지 않습니다.")
@@ -301,19 +301,21 @@ func _select(index: int) -> void:
 		if not held.is_empty() and target.name == held.name and str(target.get("id","")) == "":
 			keep.value = int(target.get("keep",0))
 			break
-	var policy: Dictionary = item.price
-	var unit: int = int(policy.get("adena",service.state.get("native_prices",{}).get(id,preload("res://scripts/shop/local_buyback.gd").GRADE_BUYBACK.get(str(item.grade),0))))
-	fallback.prefix = "원본·공개 확인 매입가 " if not policy.is_empty() else "미확인 매입가 자체값 "
+	# The sale price is the original BuyList row only (audit #1539): shown,
+	# never edited; an item off the BuyList is not bought.
+	var original: Dictionary = service.original_buy_price({"source_item_class_id":int(id)},"",{})
+	var unit: int = int(original.get("unit",0)) if original.get("ok",false) else 0
+	fallback.prefix = "원본 매입 목록 매입가 " if original.get("ok",false) else "원본 매입 목록에 없음 · 판매 안 함 "
 	fallback.value = unit
 	fallback.visible = mode == "sell" and not item.virtual
 	price_action.visible = fallback.visible
-	fallback.editable = mode == "sell" and item.merchant_auto and not item.virtual and policy.is_empty()
-	price_action.disabled = not fallback.editable
+	fallback.editable = false
+	price_action.disabled = true
 	register.disabled = held.is_empty()
 	_bind_register_image(held)
 	category_action.visible = mode == "sell" and bool(item.virtual)
 	details.text = "#%s %s\n%s" % [id,str(item.label),"범주 선택자 · 실제 아이템 등록 안 함" if item.virtual else "원본 TestItem · 자동 처리 보류" if item.test_item else ("소지: "+str(held.name) if not held.is_empty() else "일치하는 소지품 없음 · 이름 추정 연결 안 함")]
-	if mode == "sell" and not item.virtual: details.text += "\n매입 %d 아데나 · %s" % [unit,"원본·공개 확인값" if not policy.is_empty() else "자체값(수정 가능)"]
+	if mode == "sell" and not item.virtual: details.text += "\n매입 %d 아데나 · %s" % [unit,str(original.price_basis)] if original.get("ok",false) else "\n%s" % str(original.get("reason","원본 매입 대상이 아닙니다"))
 
 func _source_item_image(item_class_id: int) -> Dictionary:
 	return SOURCE_IMAGES.describe_item_class(item_class_id) if SOURCE_IMAGES.selected() else {}

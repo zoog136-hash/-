@@ -14,7 +14,6 @@ const SOURCE_TABLES = ["StorageAutoStore","MerchantAutoSell","ItemClass","ItemCa
 const SOURCE_POLICY = "Native selection IDs/bless states; items identified by original ItemClass ID only. Publicly corroborated prices win; otherwise existing host grade rates, labelled as host policy. No virtual item grants, native activation, coordinates or NPC placements inferred."
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const FIELDS = ["name","source","sourceId","sourceUrl","slot","type","grade"]
-const SHOP = preload("res://scripts/shop/shop_catalog.gd")
 var document: Dictionary = {}
 var problem: String = "523 원본 규칙을 설치해 주세요"
 var registered_records: Array = []
@@ -352,17 +351,22 @@ func eligible(resolved: Dictionary, mode: String) -> bool:
 		return false
 	return mode == "sell" and row.merchant_auto and int(resolved.bless) == 1
 
-func quote(record: Dictionary, name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, equipped: Dictionary, wallet: int, overrides: Dictionary) -> Dictionary:
+## `original` is the item's original BuyList price
+## (source523_shop_runtime.buy_list_price: MerchantGoods DialogActionTypeID 2,
+## ItemClass.Cost × Percentage / 100). It is the only price (audit #1539): the
+## grade price and the 자체 매입값 · 사용자 설정 no longer price a sale, and an
+## item without a BuyList row is not bought. The 11 confirmed public prices
+## equal their BuyList price; a disagreement refuses.
+func quote(record: Dictionary, name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, equipped: Dictionary, wallet: int, original: Dictionary) -> Dictionary:
 	var resolved: Dictionary = resolve(record,physical.get(id,{}) if id != "" else {})
 	if not eligible(resolved,"sell"): return {"ok":false,"reason":"원본 매입 대상·축복 상태를 확인할 수 없습니다"}
 	if id != "" or quantity < 1 or quantity > BUYBACK.MAX_STACK_SALE or int(inventory.get(name,0)) < quantity or wallet < 0: return {"ok":false,"reason":"매입 수량 또는 소지품이 유효하지 않습니다"}
 	if bool(record.get("bound",false)) or record.get("tradeable",true) == false or bool(record.get("quest_item",false)): return {"ok":false,"reason":"귀속·퀘스트·명시적 거래 보호 아이템입니다"}
 	var row: Dictionary = resolved.item
 	var policy: Dictionary = row.price
-	var unit: int = int(policy.adena) if not policy.is_empty() else int(overrides.get(str(int(row.id)),BUYBACK.GRADE_BUYBACK.get(str(row.grade),0)))
-	var basis: String = "523 원본·공개 확인 매입가" if not policy.is_empty() else "자체 매입값 · 기존 등급 기준" if not overrides.has(str(int(row.id))) else "자체 매입값 · 사용자 설정"
-	if policy.is_empty():
-		var purchase: int = SHOP.price_for(name)
-		if purchase > 0: unit = mini(unit,purchase)
+	if original.get("ok") != true or not original.get("unit") is int: return {"ok":false,"reason":"원본 매입 대상이 아닙니다 · 원본 매입 목록(BuyList)에 없는 아이템은 판매할 수 없습니다"}
+	var unit: int = int(original.unit)
+	if not policy.is_empty() and int(policy.adena) != unit: return {"ok":false,"reason":"원본 매입 목록 가격과 확인 매입가가 다릅니다"}
+	var basis: String = str(original.get("price_basis","원본 매입 목록"))
 	if unit <= 0 or unit > 1000000000 or wallet > BUYBACK.MAX_WALLET-unit*quantity: return {"ok":false,"reason":"매입가 미설정 또는 지갑 한도 초과"}
 	return {"ok":true,"item_name":name,"quantity":quantity,"instance_id":"","enhancement":0,"payment":unit*quantity,"unit_price":unit,"price_basis":basis,"source_item_class_id":int(row.id)}

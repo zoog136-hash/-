@@ -12,7 +12,11 @@ class Host extends Node:
 	var item_instances: Dictionary = {"a":{"name":"수정 단검","level":5,"element":"water"},"b":{"name":"수정 단검","level":9,"element":"fire"},"c":{"name":"수정 단검","level":0}}
 	var equipped_items: Dictionary = {"weapon":{"instance_id":"a"}}
 	var ui_preferences: Dictionary = {"item_locks":{}}
-	var loot_catalog: Dictionary = {"by_name":{"HP 물약":{"name":"HP 물약","slot":"consumable","grade":"일반"},"수정 단검":{"name":"수정 단검","slot":"weapon","grade":"고급"},"귀속품":{"name":"귀속품","slot":"consumable","grade":"일반","bound":true},"퀘스트":{"name":"퀘스트","slot":"consumable","grade":"일반","quest_item":true}}}
+	var loot_catalog: Dictionary = {"by_name":{"HP 물약":{"name":"HP 물약","slot":"consumable","grade":"일반","source_item_class_id":9001},"수정 단검":{"name":"수정 단검","slot":"weapon","grade":"고급","source_item_class_id":9002},"귀속품":{"name":"귀속품","slot":"consumable","grade":"일반","bound":true,"source_item_class_id":9003},"퀘스트":{"name":"퀘스트","slot":"consumable","grade":"일반","quest_item":true,"source_item_class_id":9004}}}
+	# Sales are priced by the original BuyList only (audit #1539:
+	# MerchantGoods DialogActionTypeID 2 × ItemClass.Cost × Percentage); the
+	# fixture rows keep the earlier unit amounts (40 / 200).
+	var source_shop = preload("res://tests/buy_list_fixture523.gd").new({9001:40,9002:200,9003:40,9004:40,9005:200,9006:40,9007:200})
 	var gold: int = 10000
 	var warehouse = STORAGE.new()
 	var hud = FakeHud.new()
@@ -86,6 +90,9 @@ func run() -> void:
 	check(service.set_target("sell","수정 단검","c",true).ok,"exact sale gear target")
 	host.item_instances.c.level = 1
 	check(service.preview("sell").cart.is_empty(),"changed equipment metadata requires re-selection")
+	# The original BuyList rows are Enchant 0: a +1 item is not bought.
+	check(not service.set_target("sell","수정 단검","c",true).ok,"enchanted gear is not an original sale target")
+	host.item_instances.c.level = 0
 	check(service.set_target("sell","수정 단검","c",true).ok,"review changed gear")
 	plan = service.preview("sell")
 	host.equipped_items["other"] = {"instance_id":"c"}

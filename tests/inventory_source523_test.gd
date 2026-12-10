@@ -39,12 +39,18 @@ func run() -> void:
 		if row.merchant_auto and not row.virtual and not row.test_item:
 			var record: Dictionary = native(row)
 			var inventory: Dictionary = {record.name:10}
-			var quote: Dictionary = rules.quote(record,record.name,2,"",inventory,{}, {},100, {id:77})
+			# The original BuyList price (MerchantGoods DialogActionTypeID 2 ×
+			# ItemClass.Cost × Percentage, source523_shop_runtime.buy_list_price)
+			# is the only price (audit #1539); the 11 confirmed prices equal it.
 			var expected: int = int(row.price.adena) if not row.price.is_empty() else 77
-			check(quote.get("ok",false) and int(quote.payment) == 2*expected,"confirmed price wins; only unknown prices configurable "+id)
-			check(str(quote.price_basis).contains("원본") if not row.price.is_empty() else str(quote.price_basis).contains("자체"),"price provenance visible "+id)
+			var original: Dictionary = {"ok":true,"unit":expected,"row":{"ID":1},"price_basis":"원본 매입행 #1 (fixture)"}
+			var quote: Dictionary = rules.quote(record,record.name,2,"",inventory,{}, {},100, original)
+			check(quote.get("ok",false) and int(quote.payment) == 2*expected,"the BuyList price is the sale price "+id)
+			check(str(quote.price_basis).contains("원본 매입행"),"price provenance visible "+id)
+			check(not rules.quote(record,record.name,2,"",inventory,{}, {},100,{}).get("ok",false),"no BuyList row: not bought (no grade or self-set price) "+id)
+			if not row.price.is_empty(): check(not rules.quote(record,record.name,1,"",inventory,{}, {},100,original.merged({"unit":expected+1},true)).get("ok",false),"a confirmed price that disagrees with the BuyList refuses "+id)
 			record.bound = true
-			check(not rules.quote(record,record.name,1,"",inventory,{}, {},100,{}).get("ok",false),"explicit bound flag protected "+id)
+			check(not rules.quote(record,record.name,1,"",inventory,{}, {},100,original).get("ok",false),"explicit bound flag protected "+id)
 	for id: String in ["45011","45021","45031","45041"]:
 		var record: Dictionary = native(rules.definition(id))
 		check(not rules.eligible(rules.resolve(record),"sell"),"virtual group never becomes a sellable item "+id)
@@ -70,7 +76,7 @@ func run() -> void:
 	var row: Dictionary = rules.definition("767")
 	var record: Dictionary = native(row)
 	var inventory: Dictionary = {record.name:5}
-	check(not rules.quote(record,record.name,1,"",inventory,{}, {},9000000000000000000,{}).get("ok",false),"wallet ceiling checked before mutation")
+	check(not rules.quote(record,record.name,1,"",inventory,{}, {},9000000000000000000,{"ok":true,"unit":int(row.price.adena),"row":{"ID":1},"price_basis":"원본 매입행 #1 (fixture)"}).get("ok",false),"wallet ceiling checked before mutation")
 	record.erase("source_bless_raw")
 	check(rules.resolve(record).is_empty(),"unresolved native blessing cannot flatten into normal")
 	record = native(row)
