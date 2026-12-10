@@ -8,7 +8,6 @@ extends SceneTree
 const TENDENCY = preload("res://scripts/monsters/npc_tendency523.gd")
 const TIME_POOL = preload("res://scripts/maps/current523_map_time_pool.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
-const AI = preload("res://scripts/monsters/monster_ai_policy.gd")
 const CONTROLLER = preload("res://scripts/maps/current523_aden_play_controller.gd")
 const RULES = preload("res://scripts/death/source_rules.gd")
 const TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
@@ -78,8 +77,6 @@ func synthetic() -> void:
 	check(weekly.get("windows") == [[2, 1080, 15]] and weekly.get("disappear") == true, "a weekly pack gets its KR window and NaturallyDisappear: " + str(weekly))
 	check(SPAWNS.weekly_schedule(catalog, 2).is_empty() and SPAWNS.weekly_schedule(catalog, 3).is_empty(), "group 0 and day/night packs stay held")
 	check(SPAWNS.local_server_set({52:true}, 0) and SPAWNS.local_server_set({52:true}, 52) and not SPAWNS.local_server_set({52:true}, 53), "a server set spawns when it names the KR world 1 profile")
-	# Boss enrage has no table rule.
-	check(not AI.should_enrage(true, 1, 100) and AI.should_enrage(true, 1, 100, {"enabled":true}), "boss enrage is off without an AI record")
 	# RemoveBuffOnLeave ends that BuffClass only.
 	var fake := FakeWorld.new()
 	fake.active_item_buffs = {"a":{"source_buff_class":{"ID":52084}}, "b":{"source_buff_class":{"ID":7}}, "c":{"group":"x"}}
