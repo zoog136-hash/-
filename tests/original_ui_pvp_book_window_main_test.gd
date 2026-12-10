@@ -94,6 +94,7 @@ func _run() -> void:
 				var revenge: Dictionary=window.last_result.get("filled",{})
 				check(str(revenge.get("tab",""))=="revenge" and int(revenge.get("rows",0))>=1,"복수 요청 lists the AI user that killed the player: "+str(revenge))
 				window.close()
+				check(bool(window.last_release.get("released",false)),"closing returns the window's cache growth: "+str(window.last_release))
 			hud.call("_close_workspace")
 		world.queue_free()
 		await process_frame

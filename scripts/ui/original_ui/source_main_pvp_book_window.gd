@@ -52,7 +52,16 @@ func open(parent: Node) -> Dictionary:
 	if not read.get("ok",false):return read
 	tab="record"
 	filter="all"
+	if not is_open():_cache.remember(_pack)
 	return open_window(parent)
+
+## Closing returns what the window added to the shared UI caches.
+var _cache=preload("res://scripts/ui/original_ui/source_window_cache_floor.gd").new()
+var last_release: Dictionary={}
+func close() -> void:
+	var was_open: bool=is_open()
+	super.close()
+	if was_open:last_release=_cache.release(_pack)
 
 func shown_records() -> Array:
 	return _records if filter=="all" else _records.filter(func(entry: Dictionary) -> bool: return str(entry.kind)==filter)
