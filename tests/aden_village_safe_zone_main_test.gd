@@ -51,6 +51,10 @@ func _runtime() -> void:
 	check(field.is_safe(at.call(GIRAN_RESTART)), "the Giran restart point (Location 473) is safe")
 	check(field.is_safe(at.call(Vector2(GIRAN.StartX, 32700))) and field.is_safe(at.call(Vector2(GIRAN.EndX, 32700))), "the village's first and last columns are safe")
 	check(not field.is_safe(at.call(Vector2(GIRAN.StartX - 1, 32700))) and not field.is_safe(at.call(Vector2(GIRAN.EndX + 1, 32700))), "the columns just outside the village are not safe")
+	# The HUD reads the region type: "· 안전 지역" inside a village
+	# (world.gd region update), the field name outside.
+	check(str(field.region_at(at.call(GIRAN_RESTART)).get("type")) == "safe", "the village region reads as safe for the HUD")
+	check(str(field.region_at(at.call(Vector2(GIRAN.StartX - 1, 32700))).get("type")) == "neutral", "just outside the village the region is neutral")
 	# Every placed town NPC inside a village stands in a safe zone (린 the
 	# 혈맹상인 included: an AI user killed the player beside it before).
 	for i: int in 600:
