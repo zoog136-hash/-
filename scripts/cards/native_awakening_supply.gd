@@ -33,17 +33,6 @@ static func exact(value: Dictionary,id: int) -> bool:
 	for field: String in expected:
 		if value.get(field)!=expected[field]:return false
 	return true
-static func _issued_v1_exact(value: Dictionary,id: int) -> bool:
-	# Historical issuance proof only. Current source is mandatory and its full
-	# row must agree; old files never supply final definitions or use effects.
-	var current: Dictionary=definition(id).get("original_item",{})
-	var issued: Dictionary=D.issued_definition_for_reference(str(id))
-	if current.is_empty() or issued.get("original_item")!=current:return false
-	var expected: Dictionary=D.variant_item(issued.get("native_record",{}),1)
-	if expected.is_empty() or value.get("source_m_native_item")!=true:return false
-	for field: String in expected:
-		if value.get(field)!=expected[field]:return false
-	return true
 static func key(value: Dictionary) -> String:
 	if value.get("source_current523_awakening_supply")==true:return str(value.get("name",""))
 	var wallet: String=D.currency_identity_name(value)
@@ -83,8 +72,8 @@ static func proof(world: Node,physical_id: String,item_id: int) -> Dictionary:
 		if entry.get("name","")!=key(entry.record) or not integer(entry.get(QUANTITY)) or int(entry[QUANTITY])<1 or stamp.get("item_class_id")!=item_id or not stamp.get("origin") is Dictionary or stamp.origin.is_empty():return {"ok":false}
 		if stamp.get("schema")==2:
 			if not integer(stamp.get("granted_quantity")) or int(stamp.granted_quantity)<int(entry[QUANTITY]) or stamp.get("source_definition_archive")!=ORIGINAL.identity() or not exact(entry.record,item_id):return {"ok":false}
-		elif stamp.get("schema")==1:
-			if stamp.get("pack_sha256")!=D.DATA_SHA or not _issued_v1_exact(entry.record,item_id):return {"ok":false}
+		# Schema-1 stamps were proven against the retired 523 drop ZIP store
+		# (removed 2026-12-10); they stay saved byte-for-byte but are not spendable.
 		else:return {"ok":false}
 		return {"ok":true,"receipt_kind":"source","physical_id":physical_id,"inventory_key":str(entry.name),"quantity":int(entry[QUANTITY]),"record":entry.record,"item_class_id":item_id}
 	# Existing explicit m523 physical ownership retains its original provenance.
@@ -172,7 +161,7 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 			if exact(previous,id):continue
 			var same_original: bool=previous.get("source_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity() and previous.get("source_snapshot")=="patch523" and previous.get("source")=="lineagem_patch523"
 			var current_projection: bool=previous.get("source_projection")=="current523_original_typed_game_dto_v1" and NATIVE_FIELDS.full(previous).get("source_original_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity()
-			if not same_original and not current_projection and not _issued_v1_exact(previous,id):pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
+			if not same_original and not current_projection:pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
 			# Preserve the former definition for provenance only; no owned record,
 			# inventory key, quantity or receipt is rewritten here.
 			if not catalog.has("_preserved_awakening_supply_definitions"):catalog["_preserved_awakening_supply_definitions"]={}

@@ -51,7 +51,13 @@ func _ground_adena(w: Node) -> int:
 	return count
 
 func _runtime() -> void:
+	# A release (phone) build starts a new character with 0 adena; debug runs
+	# keep developer funds (608e5d502). Preview the release rule while Main's
+	# fields initialise, then restore the debug screens.
+	var flags: Script = preload("res://scripts/boot/build_flags.gd")
+	flags.release_screens_preview = true
 	var w: Node = load("res://Main.tscn").instantiate()
+	flags.release_screens_preview = false
 	root.add_child(w)
 	for i: int in 1500:
 		if bool(w.get("current523_aden_play_active")): break
@@ -59,7 +65,7 @@ func _runtime() -> void:
 	if not check(QA.enter_game(w), "actual Main entry"): return
 	w.save_timer = -100000
 	evidence["start_gold"] = int(w.gold)
-	check(int(w.gold) == 0, "a new character starts with 0 adena (%d)" % int(w.gold))
+	check(int(w.gold) == 0, "a new character in a release build starts with 0 adena (%d)" % int(w.gold))
 	# A new character starts in a village without monsters. Build original
 	# actors the way a spawn does (base508 record + explicit spawn NpcLevel
 	# -> Monster.setup -> current523 projection) and kill them on actual Main.

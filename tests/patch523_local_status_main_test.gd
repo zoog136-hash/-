@@ -26,7 +26,7 @@ func run() -> void:
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"다크엘프"),"actual Main with installed exact source catalog")
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
- check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog, no download/install")
+ check(int(world.patch523_craft_catalog_status.get("registered_count",0))>0 and int(world.patch523_craft_catalog_status.get("registered_count",0))==int(preload("res://scripts/loot/patch523_monster_drops.gd").data().get("current_native_registered_count",-1)),"reuse full catalog, no download/install (count from the original tables, not the retired 30,398-row catalog)")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
  # monster_db is empty since 2026-11-10 (monsters come from the 523 pack); a
  # plain fixture monster carries the same combat inputs.

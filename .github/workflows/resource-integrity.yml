@@ -42,6 +42,8 @@ jobs:
             /data/monsterbook523_balance.json
             # The blessing rule rejects placeholder success rates in this policy.
             /data/crafting/patch523_enhancement_policy.json
+            # The removed-fishing rule reads doc text (user decision 2026-12-10).
+            /docs/
             /scripts/
             /addons/
             /scenes/

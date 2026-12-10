@@ -11,7 +11,6 @@ var detail: RichTextLabel
 var ids: Array[String] = []
 var scroll_ids: Array[String] = []
 var source_action: Button
-var catalog_dialog: FileDialog
 var catalog_status: Label
 
 var bag_scroll_id: String = ""
@@ -26,24 +25,9 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(UI.label("원본523 장비 강화 정보", 20, UI.GOLD))
 	add_child(UI.label("아이템·주문서 그룹별 원본 강화 확률과 적용 효과를 확인합니다.", 12, UI.MUTED))
-	var catalog_install: Button=UI.button("제작 아이템 자료 ZIP 설치",func() -> void: catalog_dialog.popup_centered_ratio(.75))
-	catalog_install.name="Patch523InstallCraftCatalog"
-	# Legacy optional input (the catalog is built from the installed original
-	# 523 tables): developer builds only.
-	catalog_install.visible=preload("res://scripts/boot/build_flags.gd").developer_ui()
-	add_child(catalog_install)
-	catalog_dialog=FileDialog.new()
-	catalog_dialog.name="Patch523CraftCatalogDialog"
-	catalog_dialog.file_mode=FileDialog.FILE_MODE_OPEN_FILE
-	catalog_dialog.access=FileDialog.ACCESS_FILESYSTEM
-	catalog_dialog.filters=PackedStringArray(["*.zip ; 검증된523 공통 아이템 자료"])
-	catalog_dialog.file_selected.connect(func(path: String) -> void:
-		if world.install_patch523_craft_catalog_zip(path): catalog_status.text="제작 아이템 자료 등록 완료 · 추가 %d개" % int(world.patch523_craft_catalog_status.get("added",0))
-		else: catalog_status.text=world.PATCH523_CRAFT_CATALOG.problem)
-	add_child(catalog_dialog)
 	catalog_status=UI.label("제작 재료·결과의 정확한 아이템 정체를 등록합니다.",11,UI.MUTED)
 	catalog_status.name="Patch523CraftCatalogStatus"
-	if world.patch523_craft_catalog_status.get("ok",false):catalog_status.text="공통 제작 아이템 %d개 등록됨 · 검증된 설치 자료" % int(world.patch523_craft_catalog_status.get("registered_count",0))
+	if world.patch523_craft_catalog_status.get("ok",false):catalog_status.text="공통 제작 아이템 %d개 등록됨 · 원본 정의 표" % int(world.patch523_craft_catalog_status.get("registered_count",0))
 	add_child(catalog_status)
 	# 불멸·파멸 가호 is off the player's screens (user list 2026-11-21 #5;
 	# renewal_hud RETIRED_SECTIONS); its saved state is kept.
