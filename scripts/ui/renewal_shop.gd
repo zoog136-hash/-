@@ -323,7 +323,7 @@ func _refresh_selection() -> void:
 	for row: Array in [["단가",UI.money_text(price)+" 아데나"],["수량",UI.number_text(quantity)+"개"],["합계",UI.money_text(total)+" 아데나"],["보유",UI.number_text(count)+"개"],["아데나",UI.money_text(available)]]:
 		detail.text += "[cell]%s[/cell][cell expand=1][right]%s[/right][/cell]" % [row[0],row[1]]
 	detail.text += "[/table]\n\n"+UI.safe(info.get("desc",info.get("description","기존 게임 데이터의 소모품 / 강화 주문서")))
-	purchase.disabled = price <= 0 or available < total or (name == "드래곤의 용옥" and quantity != 1)
+	purchase.disabled = price <= 0 or available < total
 	purchase.text = "구매 불가" if purchase.disabled else "%s개 구매 · %s 아데나" % [UI.number_text(quantity),UI.money_text(total)]
 	purchase.tooltip_text = "판매하지 않는 상품입니다" if price <= 0 else ("아데나가 부족합니다" if available < total else ("한 번에 1개만 구매할 수 있습니다" if name == "드래곤의 용옥" and quantity != 1 else "구매 내용을 확인합니다"))
 	purchase_state.text = purchase.tooltip_text if purchase.disabled else "선택한 상품 · 확인 후 구매"

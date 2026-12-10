@@ -32,15 +32,10 @@ func _run() -> void:
 	_check(not ain.start_dragon_orb(), "orb cannot stack")
 	_check(ain.protected_drops() and is_equal_approx(ain.experience_rate(), 4.0), "orb zero-stage protection")
 	_check(ain.charge(201) == 201 and is_equal_approx(ain.experience_rate(), 7.0), "gold overrides orb")
-	_check(TwilightAinhasadService.charge_amount("드래곤의 다이아몬드", 35) == 100, "base recharge")
-	_check(TwilightAinhasadService.charge_amount("드래곤의 다이아몬드", 85) == 200, "level 85 recharge")
-	_check(TwilightAinhasadService.charge_amount("드래곤의 고급 다이아몬드", 89) == 2500, "level 89 recharge")
 	var now: int = int(Time.get_unix_time_from_system())
 	ain.import_state({"blessing":196, "last_regen_at":now - 240, "dragon_orb_expires_at":0})
 	_check(ain.blessing == 198, "offline time recovery")
 	_check(ain.advance_time(now + 240) and ain.blessing == 200, "regen caps at 200")
-	ain.last_orb_purchase_month = TwilightAinhasadService.month_key()
-	_check(not ain.may_purchase_orb(), "monthly orb purchase limit")
 	var save: Dictionary = ain.export_state()
 	var restored: TwilightAinhasadService = service_script.new()
 	restored.import_state(save)
@@ -65,11 +60,12 @@ func _run() -> void:
 			world.call("_update_ain_hud")
 			_check(leaf.text == "0", "real leaf count instead of old green leaf inventory")
 			var owned: Dictionary = world.get("inventory") as Dictionary
+			# 2026-12-10 (new app, no old-save migration): the TWILIGHT name-keyed
+			# 드래곤 charge records and the global auto-recharge option are removed.
 			owned["드래곤의 루비"] = 2
 			world.call("_on_inventory_item_activated", "드래곤의 루비")
-			_check(runtime_ain.blessing == 30 and int(owned.get("드래곤의 루비", 0)) == 1, "inventory item applies +30 and consumes exactly one")
-			world.call("_on_ain_auto_changed", true)
-			_check(runtime_ain.auto_recharge, "auto recharge checkbox persists")
+			_check(runtime_ain.blessing == 0 and int(owned.get("드래곤의 루비", 0)) == 2, "a bare name-keyed ruby neither charges nor is consumed")
+			_check(not world.has_method("_on_ain_auto_changed"), "no name-keyed global recharge option")
 			world.call("_save_game", true)
 			var bought: Dictionary = world.get("inventory") as Dictionary
 			_check(bought.has("드래곤의 루비"), "game save path intact")

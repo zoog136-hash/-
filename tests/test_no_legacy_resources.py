@@ -152,6 +152,25 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(CHECK.retired_rules_file_violations("scripts/x.gd", "# the private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES) was retired\n"), [])
         self.assertEqual(CHECK.retired_rules_file_violations("tools/check_no_legacy_resources.py", "TWILIGHT_PATCH523_EQUIPMENT_RULES\n"), [])
 
+    def test_retired_drop_zip_path_fails(self):
+        for name, line in [("scripts/loot/x.gd", 'const STORE = "user://lineagem_patch523_drops"\n'),
+                           ("scripts/loot/x.gd", 'if arg.begins_with("--patch523-drop-root="): pass\n'),
+                           ("tests/x_test.gd", 'if arg.begins_with("--equipment523-native-drop-zip="): pass\n'),
+                           ("tests/x_test.gd", 'if arg.begins_with("--equipment523-pending-native-zip="): pass\n'),
+                           ("tests/x_test.gd", 'var zip: String = OS.get_environment("TWILIGHT_PATCH523_DROP_ZIP")\n'),
+                           ("scripts/ui/x.gd", 'choose.name = "InstallPatch523DropPack"\n'),
+                           ("scripts/ui/x.gd", 'choose.text = "523 원본 아이템·드랍 ZIP 설치"\n'),
+                           ("scripts/ui/x.gd", 'var b: Button = UI.button("제작 아이템 자료 ZIP 설치", f)\n'),
+                           ("scripts/ui/x.gd", 'b.name = "Patch523InstallCraftCatalog"\n'),
+                           ("scripts/world.gd", 'func install_patch523_craft_catalog_zip(path: String) -> bool:\n'),
+                           ("tools/x.py", "ROOT = 'user://lineagem_patch523_drops'\n")]:
+            self.assertEqual(len(CHECK.retired_drop_zip_violations(name, line)), 1, line)
+        self.assertEqual(len(CHECK.code_violations("scripts/loot/x.gd", 'const STORE = "user://lineagem_patch523_drops"\n')), 1)
+        self.assertEqual(CHECK.retired_drop_zip_violations("scripts/x.gd", "# the drop-ZIP store (lineagem_patch523_drops) was retired\n"), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("tests/retired_drop_store_main_test.gd", 'const STORE := "user://lineagem_patch523_drops"\n'), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("tools/check_no_legacy_resources.py", "lineagem_patch523_drops\n"), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("scripts/ui/x.gd", 'status.name = "Patch523CraftCatalogStatus"\n'), [])
+
     def test_runtime_never_reads_the_test_item_fixture(self):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const F = preload("res://tests/support/original_item_fixture.gd")\n')), 1)
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if record.get("source_test_fixture", false): pass\n')), 1)
@@ -281,6 +300,21 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(bad("scripts/cards/r.gd", 'const F = {"PVPDamageReduction":"pvpDamageReduction"}'), [])
         self.assertEqual(bad("scripts/world.gd", "# reverting the old PvP -> PvE projection"), [])
         self.assertEqual(bad("tests/some_test.gd", '"PVPDamageReduction":["pve_damage_reduction",1]'), [])
+
+    def test_fishing_is_removed(self):
+        # 낚시 is not in TWILIGHT (user decision 2026-12-10).
+        bad = CHECK.fishing_violations
+        for path in ["docs/FISHING523.md", "scripts/fishing/fishing523_runtime.gd", "tools/import_fishing523.py", "tests/fishing523_source_test.gd"]:
+            self.assertEqual(len(bad(path)), 1, path)
+            self.assertEqual(CHECK.violations([path]), bad(path))
+        self.assertEqual(len(bad("scripts/ui/renewal_hud.gd", '\t"fishing": open_fishing()')), 1)
+        self.assertEqual(len(bad("tools/x.py", 'PACK = os.environ["TWILIGHT_FISHING523_PACK"]')), 1)
+        self.assertEqual(len(bad("docs/MENU.md", "user://private_content/fishing523.json 설치")), 1)
+        # Original data that names fishing is not the feature; tests may assert its removal.
+        self.assertEqual(bad("scripts/world.gd", '"fishing_rod":"낚싯대"'), [])
+        self.assertEqual(bad("scripts/unconfirmed523/events_domain.gd", 'return kind == "fishing_success"'), [])
+        self.assertEqual(bad("tests/unconfirmed523_host_test.gd", 'runtime.observe_staged_owner({"fishing523":{}})'), [])
+        self.assertEqual(bad("data/cards/patch523_collections.json"), [])
 
 if __name__ == "__main__":
     unittest.main()

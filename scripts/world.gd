@@ -668,7 +668,9 @@ var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
-var gold: int = 100000000 # Playtest-only starting funds; existing saved funds still load unchanged.
+## A new character starts with no adena (user 2026-12-10 "검수 도구 다 빼");
+## developer builds keep the old 1억 test funds. Saved funds load unchanged.
+var gold: int = 100000000 if preload("res://scripts/boot/build_flags.gd").developer_ui() else 0
 ## A new character starts with original 523 items (current523_starter_kit.gd);
 ## pre-November item names are not used.
 var inventory: Dictionary = {}:
@@ -774,7 +776,9 @@ func _ready() -> void:
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
 	_boot_step("world_npc_spells")
-	if patch523_npc_spells.configure(self):
+	# The "보스 기술" inspector is a developer tool (user 2026-12-10): the
+	# NPC spells themselves still run; only the HUD panel is not added.
+	if patch523_npc_spells.configure(self) and preload("res://scripts/boot/build_flags.gd").developer_ui():
 		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
 		source_panel.service = patch523_npc_spells
 		add_child(source_panel)
@@ -904,7 +908,10 @@ func _ready() -> void:
 			inventory = starter.overrides.inventory
 			item_instances = starter.overrides.item_instances
 	_boot_step("world_finish")
-	if _full_cards_playtest_active():
+	# User 2026-12-10 "검수 도구 다 빼": the full-card grant is a developer
+	# tool only. A phone keeps its existing save namespace (save_profile) so
+	# its saved cards and progress load unchanged; nothing is granted anymore.
+	if _full_cards_playtest_active() and preload("res://scripts/boot/build_flags.gd").developer_ui():
 		var playtest_totals: Dictionary = card_draw_fusion.grant_full_collection_for_playtest(10)
 		card_collections.restore_from_owned()
 		_invalidate_equipment_static()
@@ -2333,28 +2340,10 @@ func _merge_local_consumables_into_catalog() -> void:
 		catalog_items.append(record.duplicate(true))
 		seen_names[item_name] = true
 
-	var enhancement_scrolls: Array[Dictionary] = [
-		{"name":"무기 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"무기 강화에 사용. 안전강화 이후 실패 시 장비 소실 가능"},
-		{"name":"갑옷 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"방어구 강화에 사용. 안전강화 이후 실패 시 장비 소실 가능"},
-		{"name":"장신구 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"장신구 강화에 사용. 실패 시 장비 소실 가능"},
-		{"name":"축복 부여 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"무기·방어구 축복에 사용 · 실패해도 장비 유지 · TWILIGHT 조정 확률"},
-		{"name":"축복받은 무기 마법 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"성공 시 강화 단계가 +1~+3 상승할 수 있는 무기 주문서"},
-		{"name":"축복받은 갑옷 마법 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"성공 시 강화 단계가 +1~+3 상승할 수 있는 방어구 주문서"},
-		{"name":"장인의 무기 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"+9 무기 강화. 실패해도 장비가 소실되지 않음"},
-		{"name":"장인의 갑옷 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"+7~+8 방어구 강화. 실패해도 장비가 소실되지 않음"},
-		{"name":"오림의 장신구 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"실패 시 장신구가 유지되거나 강화 단계가 1 하락"},
-		{"name":"축복받은 오림의 장신구 마법 주문서 (각인)", "grade":"전설", "type":"강화주문서", "slot":"consumable", "desc":"실패해도 장신구 강화 단계가 유지됨"}
-	]
-	for regional_record: Dictionary in REGIONAL_RETURN.catalog_items():
-		if not seen_names.has(str(regional_record.name)):
-			catalog_items.append(regional_record)
-			seen_names[str(regional_record.name)] = true
-	for scroll_record: Dictionary in enhancement_scrolls:
-		var scroll_name: String = str(scroll_record.get("name", ""))
-		if seen_names.has(scroll_name):
-			continue
-		catalog_items.append(scroll_record.duplicate(true))
-		seen_names[scroll_name] = true
+	# 2026-12-10 (original-only): no name-only enchant or bless scroll records.
+	# The original ItemClass rows (6401/6411/226992/1184/271248/227002 enchant,
+	# 3581/65291 bless) are the scrolls; an old enchant name balance still
+	# enchants through the original rule aliases in _source_enhancement_rule.
 	for i: int in range(catalog_items.size() - 1, -1, -1):
 		var entry: Variant = catalog_items[i]
 		if entry is Dictionary and CONSUMABLE_RULES.is_removed_item(str((entry as Dictionary).get("name", ""))):
@@ -2485,10 +2474,6 @@ func _connect_signals() -> void:
 		hud.connect("npc_dialogue_action_requested", _npc_dialogue_action)
 	if hud.has_signal("ain_item_requested"):
 		hud.connect("ain_item_requested", _on_ain_item_requested)
-	if hud.has_signal("ain_shop_requested"):
-		hud.connect("ain_shop_requested", _on_ain_shop_requested)
-	if hud.has_signal("ain_auto_changed"):
-		hud.connect("ain_auto_changed", _on_ain_auto_changed)
 	hud.inventory_item_activated.connect(_activate_inventory_input)
 	if hud.has_signal("blessing_target_requested"):
 		hud.connect("blessing_target_requested", _on_blessing_target_requested)
@@ -4412,8 +4397,6 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var level_before: int = level
 	_check_level_up()
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
-	if player.auto_enabled:
-		_auto_recharge_ain()
 	if monster == selected_monster:
 		selected_monster = null
 	if monster == auto_target:
@@ -4874,10 +4857,8 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
-		if not can_drop_tradeable_equipment and not item_name.contains("각인"):
-			var drop_record: Dictionary = _find_catalog_item_record(item_name)
-			if _equipment_slot_base(drop_record) != "":
-				continue
+		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
+			continue
 		var metadata_started: int = FRAME_HITCH.now()
 		var metadata: Dictionary=LOOT_DROP.PATCH523_DROPS.ground_metadata(entry)
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
@@ -4886,6 +4867,23 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
+
+## Empty Einasad gauge (stage 0, EinasadBenefit GetItem "거래 불가 장비 획득
+## 가능"): a rolled entry still drops unless it is tradable equipment. The
+## original ItemClass IsTradable/IsPersonalTradable decides, never the name
+## (before 2026-12-10 only names containing "각인" were kept).
+func _drops_without_blessing(entry: Dictionary) -> bool:
+	if _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == "": return true
+	return AIN_SERVICE.untradable_equipment_id(_drop_entry_item_class_id(entry))
+
+## The original ItemClass ID of a rolled drop entry: its drop proof, else the
+## native record's own ID; -1 when the entry names none.
+static func _drop_entry_item_class_id(entry: Dictionary) -> int:
+	var proof: Variant = entry.get("source_m_drop_proof")
+	if proof is Dictionary and int((proof as Dictionary).get("source_item_class_id", -1)) > 0: return int(proof.source_item_class_id)
+	var record: Variant = entry.get("item_record")
+	if record is Dictionary and (record as Dictionary).get("source_m_native_item", false): return int((record as Dictionary).get("source_item_class_id", -1))
+	return -1
 
 ## One original final blow for every outgoing source: titles, card
 ## collections and worn cards share one roll, the ConstantData base scale and
@@ -5498,13 +5496,19 @@ func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entrie
 func _playtest_grant_limit(record: Dictionary) -> int:
 	return 10 if record.is_empty() or _equipment_slot_base(record) != "" else 1000
 
+## Original ItemClass rows behind the HUD test scroll buttons (the same IDs the
+## enhancement rule aliases use).
+const PLAYTEST_ORIGINAL_SCROLLS: Dictionary = {"무기 마법 주문서 (각인)":6401, "갑옷 마법 주문서 (각인)":6411, "장신구 마법 주문서 (각인)":226992}
+
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
 	# A legacy catalog row that is exactly one 523 item is granted as that
 	# item (before: a bare name balance collections/crafting did not count).
 	var twin_id: int = preload("res://scripts/loot/legacy_item_migration523.gd").native_twin_id(self, item_name)
 	if twin_id > 0: source_record = _catalog_item_from_source_id("m523:item:%d" % twin_id)
+	# The HUD test enchant scroll buttons grant the original scrolls.
+	if PLAYTEST_ORIGINAL_SCROLLS.has(item_name): source_record = _catalog_item_from_source_id("m523:item:%d" % int(PLAYTEST_ORIGINAL_SCROLLS[item_name]))
 	if RETIRED_ITEMS.record(source_record):hud.show_message(RETIRED_ITEMS.REASON);return
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
@@ -5521,8 +5525,6 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 		return
 	var permitted: bool = not _find_catalog_item_record(item_name).is_empty()
 	if not permitted:
-		permitted = item_name in ["무기 마법 주문서 (각인)", "갑옷 마법 주문서 (각인)", "장신구 마법 주문서 (각인)"]
-	if not permitted:
 		hud.show_message("도감에 없는 아이템은 지급할 수 없습니다")
 		return
 	var quantity: int = clampi(amount,1,limit)
@@ -5536,7 +5538,7 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	_save_game(true)
 
 func _grant_playtest_catalog_variant(source_id: String, amount: int) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	var record: Dictionary = _catalog_item_from_source_id(source_id)
 	if record.is_empty() or str(record.get("name", "")) == "":
 		hud.show_message("유효하지 않은 도감 원본 ID")
@@ -5568,7 +5570,7 @@ func _grant_playtest_catalog_variant(source_id: String, amount: int) -> void:
 		_save_game(true)
 
 func _grant_playtest_aden() -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	gold = maxi(gold,100000000)
 	_update_hud()
 	hud.show_message("테스트 아데나 · 현재 %d" % gold)
@@ -5655,6 +5657,27 @@ func _activate_travel_item(reference: String) -> Dictionary:
 	return {}
 
 
+## A blessed/cursed stack ("<name> · 축복"/" · 저주") without its own catalog
+## row is the original variant of its registered base row. No original use
+## owner is linked to such a variant, so it must never fall through to the
+## name-based enhancement/quickslot paths (2026-12-10, #1531: the retired
+## drop-ZIP store used to add these as catalog-only automation rows).
+const UNLINKED_BLESS_STACK_REASON: String = "원본 사용 효과가 연결되지 않은 축복·저주 아이템입니다"
+func _unlinked_bless_stack(item_name: String, uid: String = "") -> bool:
+	if not uid.is_empty() or not _find_catalog_item_record(item_name).is_empty(): return false
+	return not LOOT_DROP.PATCH523_DROPS.bless_stack_record(item_name, Callable(self, "_find_catalog_item_record")).is_empty()
+
+## The enchant scroll lists (the original EnchantScene scroll tab and the
+## TWILIGHT forge, via renewal_forge.activate_listed_scroll) select a listed
+## scroll with `observed` {"enchant_scroll_list": true}. A blessed/cursed
+## scroll balance those lists show (renewal_forge.owned_scrolls: an enchant
+## scroll kind or 축복 부여) opens its targets there; the guard above still
+## refuses the same stack from a bag tap or a quick slot.
+const ENCHANT_SCROLL_LIST_SELECTION: String = "enchant_scroll_list"
+func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
+	if not observed is Dictionary or (observed as Dictionary).get(ENCHANT_SCROLL_LIST_SELECTION) != true: return false
+	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
+
 func _on_inventory_item_activated_core(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
@@ -5681,6 +5704,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		return
 	var selected: Dictionary = _parse_enhancement_target(item_name)
 	item_name = str(selected.get("name", item_name))
+	if _unlinked_bless_stack(item_name, str(selected.get("id",""))) and not _enchant_list_scroll(item_name, observed):
+		hud.show_message(UNLINKED_BLESS_STACK_REASON)
+		return
 	var selected_source: Dictionary=item_instances.get(str(selected.get("id","")),{}).get("record",source_reward)
 	if RETIRED_ITEMS.record(selected_source) or RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(selected_source,item_name):
 		hud.show_message(RETIRED_ITEMS.REASON)
@@ -7237,19 +7263,20 @@ func _equipped_items_snapshot() -> Dictionary:
 			result[slot] = {}
 	return result
 
-func _on_ain_item_requested(item_name: String) -> void:
-	if int(inventory.get(item_name, 0)) <= 0 and int(inventory.get(item_name + " (각인)", 0)) > 0:
-		item_name += " (각인)"
-	_on_inventory_item_activated(item_name)
+## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
+## 124662 (② lookup, source d5192c3c): no shop sells it; it comes from its
+## original LuckyBags. The Einasad panel uses that original stack.
+const DRAGON_ORB_ITEM_CLASS_ID: int = 124662
 
-func _on_ain_shop_requested() -> void:
-	_buy_shop_item("드래곤의 용옥", AIN_SERVICE.DRAGON_ORB_PRICE)
+func _dragon_orb_item_key() -> String:
+	return str(_catalog_item_from_source_id("m523:item:%d" % DRAGON_ORB_ITEM_CLASS_ID).get("name", ""))
 
-func _on_ain_auto_changed(enabled: bool) -> void:
-	ain_service.auto_recharge = enabled
-	hud.show_message("축복 자동충전 %s" % ("ON" if enabled else "OFF"))
-	_update_ain_hud()
-	_request_deferred_save()
+func _on_ain_item_requested(_item_name: String) -> void:
+	var key: String = _dragon_orb_item_key()
+	if key.is_empty():
+		hud.show_message("원본 드래곤의 용옥(#124662) 정의가 설치되지 않았습니다")
+		return
+	_on_inventory_item_activated(key)
 
 func _update_ain_hud() -> void:
 	if _area_hud_refresh_depth > 0:
@@ -7258,76 +7285,12 @@ func _update_ain_hud() -> void:
 	if hud.has_method("set_ain_state"):
 		var state: Dictionary = ain_service.snapshot()
 		state["blessing_reduction_pct"] = _blessing_consumption_reduction_percent()
+		state["orb_item_key"] = _dragon_orb_item_key()
 		hud.call("set_ain_state", state, inventory)
-
-func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
-	if not _patch523_item_allowed(): return false
-	var kind: String = str(spec.get("kind", ""))
-	var base_name: String = CONSUMABLE_RULES.normalize_name(item_name)
-	if kind == "ain_orb":
-		if not ain_service.start_dragon_orb():
-			hud.show_message("드래곤의 보호가 이미 적용 중입니다")
-			return false
-		hud.show_message("드래곤의 보호 · 30일 활성화")
-		_update_ain_hud()
-		return true
-	if kind != "ain_charge":
-		return false
-	if base_name == "드래곤의 성수" and level < 45:
-		hud.show_message("드래곤의 성수는 45레벨부터 사용 가능합니다")
-		return false
-	var charged: int = ain_service.charge(_legacy_ain_charge_amount(base_name))
-	if charged <= 0:
-		hud.show_message("아인하사드 축복이 최대치입니다")
-		return false
-	if base_name == "드래곤의 성수":
-		experience += EXP_PROGRESSION.HOLY_WATER_EXP
-		_check_level_up()
-	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
-	_update_ain_hud()
-	return true
-
-func _legacy_ain_charge_amount(item_name: String) -> int:
-	return _amount_with_ainhasad_charge_bonuses(AIN_SERVICE.charge_amount(item_name, level))
-
-## Old name-keyed charges share the original save boundary for a debit and
-## its effect. Only the existing legacy charge amounts are used here.
-func _use_legacy_ain_charge(item_name: String) -> void:
-	if _item_locked(item_name) or int(inventory.get(item_name, 0)) <= 0:
-		hud.show_message("아이템이 없거나 잠겨 있습니다")
-		return
-	var points: int = _legacy_ain_charge_amount(CONSUMABLE_RULES.normalize_name(item_name))
-	var charged: int = mini(points, ain_service.quest_reward_room())
-	if charged <= 0:
-		hud.show_message("충전할 아인하사드 축복이 없습니다 · 아이템 보존")
-		return
-	var stock: Dictionary = preload("res://scripts/loot/patch523_item_use.gd").debit(self, item_name)
-	var next_ain: Dictionary = ain_service.export_state()
-	next_ain.blessing = ain_service.blessing + charged
-	if _save_game(true, {"inventory":stock,"ainhasad_state":next_ain}) != OK:
-		hud.show_message("저장 실패 · 아이템과 기존 상태 보존")
-		return
-	inventory = stock
-	ain_service.blessing = int(next_ain.blessing)
-	deferred_save.cancel()
-	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
-	_update_ain_hud()
-	publish_hud(HUD_ITEMS, true)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
 	return int(round(float(amount)*(1.0+percent/100.0)))
-
-func _auto_recharge_ain() -> void:
-	if not ain_service.auto_recharge or not _automatic_charge_ready() or _manual_item_input_pending():
-		return
-	for item_name: String in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
-		for inventory_name: String in [item_name, item_name + " (각인)"]:
-			if int(inventory.get(inventory_name, 0)) > 0 and not _item_locked(inventory_name):
-				var before: int = ain_service.blessing
-				consumable_service.call("try_use", inventory_name)
-				if ain_service.blessing > before: _remember_automatic_item_use(inventory_name, true)
-				return
 
 func _buy_shop_item(item_name: String, _ui_price: int) -> void:
 	if death_recovery.blocked(): return
@@ -7388,16 +7351,6 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	if SHOP_CATALOG.price_for(item_name) <= 0:
 		hud.show_message("상점에 등록되지 않은 아이템입니다")
 		return
-	if item_name == "드래곤의 용옥":
-		if quantity != 1:
-			hud.show_message("드래곤의 용옥은 1개씩만 구매할 수 있습니다")
-			return
-		if not ain_service.may_purchase_orb():
-			hud.show_message("드래곤의 용옥은 월 1회 구매 가능합니다")
-			return
-		if SHOP_CATALOG.price_for(item_name) != AIN_SERVICE.DRAGON_ORB_PRICE:
-			hud.show_message("용옥 상점 가격 데이터가 일치하지 않습니다")
-			return
 	# Server-side item index is the source of truth for capacity and price;
 	# never use a total, discount or item count from the UI.
 	var unit_weight: int = maxi(0, int(item_weight_index.get(item_name, 3)))
@@ -7412,8 +7365,6 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	gold -= total
 	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) + quantity
-	if item_name == "드래곤의 용옥":
-		ain_service.register_orb_purchase()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s ×%d 구매 · %d 아데나" % [item_name, quantity, total])
 	hud.append_log("상점 구매 · %s ×%d (-%d)" % [item_name, quantity, total])
@@ -7678,18 +7629,6 @@ func _load_patch523_equipment() -> void:
 		return
 	_apply_loaded_patch523_equipment()
 
-func install_patch523_craft_catalog_zip(path: String) -> bool:
-	var installed: Dictionary=PATCH523_CRAFT_CATALOG.install_zip(path)
-	if installed.is_empty(): return false
-	var result: Dictionary=PATCH523_CRAFT_CATALOG.register(catalog_db,installed.document)
-	if not result.get("ok",false):
-		PATCH523_CRAFT_CATALOG.problem=str(result.get("reason","공통 아이템 등록 실패")); return false
-	patch523_craft_catalog_status=result
-	_index_catalog_item_sources(); _index_item_weights()
-	if is_instance_valid(hud):
-		hud.set_catalog_data(catalog_db,catalog_image_index)
-		hud.refresh_inventory(inventory)
-	return true
 
 func _apply_loaded_patch523_equipment() -> void:
 	patch523_material_choices.clear()
@@ -10344,7 +10283,7 @@ func _load_game(quiet: bool) -> void:
 	monsterbook523_runtime.save_blocked = false
 	card_collections.import_policy(data.get("card_collection_policy",{}))
 	card_draw_fusion.import_state(data.get("card_draw_fusion", {}))
-	if _full_cards_playtest_active(): card_draw_fusion.grant_full_collection_for_playtest(10)
+	if _full_cards_playtest_active() and preload("res://scripts/boot/build_flags.gd").developer_ui(): card_draw_fusion.grant_full_collection_for_playtest(10)
 	# Old version-1 ownership is already permanent. Derive silently before HP/MP
 	# clamping, with no card consumption, grant, or new mutable save field.
 	card_collections.restore_from_owned()
@@ -10983,6 +10922,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	var item_name: String = str(selected.name)
 	var uid: String = str(selected.id)
 	var record: Dictionary = _quickslot_item_record(selected)
+	if _unlinked_bless_stack(item_name, uid): return false
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(record) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(record,item_name):return false
 	if not uid.is_empty() and record.is_empty():return false
 	if preload("res://scripts/quests/source_dummy523.gd").reason(record)!="":return false
@@ -11230,8 +11170,6 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		return {"kind":"hp"}
 	var local_spec: Dictionary = CONSUMABLE_RULES.definition(item)
 	if CONSUMABLE_AUTO.is_timed_buff(local_spec) or local_spec.get("kind") == "instant_mp": return local_spec
-	if local_spec.get("kind") == "ain_charge" and CONSUMABLE_RULES.normalize_name(item) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
-		return local_spec
 	return {}
 
 func _on_quickslot_edit_requested(action: String, source_index: int, target: int) -> void:
@@ -12515,7 +12453,7 @@ func _on_class_selected(value: int) -> void:
 # Card acquisition is the only debug-only action. Real pack ownership/cost is
 # not modelled yet; fusion is available whenever saved duplicate cards exist.
 func _on_card_pack_draw_requested(category: String) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest():
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui():
 		return
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):

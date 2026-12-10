@@ -102,7 +102,7 @@ func run() -> void:
 	# defence_flat_reduction through incoming): 33 + 98 = 131 rows, every one
 	# of them. The spell, counter and weapon-scale kinds are driven by
 	# items523_equipment_enchant_spell_test, patch523_native_equipment_spell_main_test
-	# and patch523_local_weapon_flat_main_test.
+	# (the weapon-scale pack test was retired with the drop-ZIP store, 2026-12-10).
 	var by_kind: Dictionary={}
 	for row_id: int in cases:by_kind[cases[row_id].row.kind]=int(by_kind.get(cases[row_id].row.kind,0))+1
 	check(cases.size()==1733 and by_kind=={"attack_fixed_damage":33,"attack_source_spell":1555,"attack_weapon_scale":15,"defence_fixed_counter":32,"defence_flat_reduction":98},"all connected source invoke rows by kind "+JSON.stringify(by_kind))

@@ -16,9 +16,9 @@ main은 병합·수정하지 않는다. 기존 원본·사용자 세이브·이�
   RequiredQuestID를 합치지 않으며, 이름 유사도로 기존 몬스터에 연결하지 않는다.
 - 실제 Monster/World의 추첨 → 바닥 → 습득 → 장비 물리 ID·저장 경로를 쓴다.
   문양·퀘스트·혈맹·공성 등 다른 시스템을 재도입하지 않는다.
-- 설정의 **523 드랍 자료 ZIP 설치**에서 데이터 해시·ZIP 구조·크기·버전을
-  검사한다. 설치 직후 도감과 실제 드랍용 조회를 갱신한다. 기존 팩은 덮어쓰지
-  않고 해시별 경로에 남긴다. 최초999 매핑 팩도 읽을 수 있다.
+- 드랍과 아이템 정의는 원본 523 정의 표에서 직접 읽는다
+  (`input_kind=current523_original_reference_rows`). 과거 드랍 ZIP 설치기와
+  보관 폴더는 2026-12-10에 제거했다.
 - 아이템 도감에서 원본 드랍원·축복/퀘스트 조건·실제 지원 기본 옵션·원본
   직업/레벨 제한·미지원 효과를 표시한다. 원본에 없는 아이콘을 만들지 않는다.
 - 기존485 아이템 드랍 풀을 넓히지 않는 별도 원본 조회를 사용한다. 새 원본
@@ -101,17 +101,8 @@ Library 정식 materialize로 원본523 ZIP과 기존 분석 인계2ZIP을 실�
 사용한 모든 표는 index.json의 SHA·CRC·바이트·행 수를 확인한다.
 공개 Git에는 코드·합성 검사·문서만 담으며 원문은 별도 Library 설치 ZIP이다.
 
-```sh
-python3 tools/monsters/build_patch523_monster_drops.py \
-  --source /private/validated523 \
-  --output /private/patch523-drops
-python3 -m unittest discover -s tests -p 'test_patch523*py' -v
-```
-
-새 monster_drops.bin:1,806,317B,
-SHA-256 `bec901d26a7766f2c77e9781ce636f17c14e7ba1b33617840eb5a5d5123bafd3`.
-실행 옵션 `--patch523-drop-root=/private/patch523-drops`를 지원한다.
-기본 설치는 `user://lineagem_patch523_drops/<SHA>/monster_drops.bin`이다.
+과거 팩 생성기(`build_patch523_monster_drops.py`)는 삭제됐고, 그 결과 BIN
+(`bec901d2…`, 1,806,317 B)은 기록으로만 남는다. 2026-12-10: 드랍 자료 ZIP 설치·`user://lineagem_patch523_drops` 보관·`--patch523-drop-root` 인자는 제거됐다. 드랍과 아이템은 원본 523 정의 표에서 직접 읽으며, 기기에 남은 폴더는 읽지도 지우지도 않는다.
 
 ## 검증과 한계
 

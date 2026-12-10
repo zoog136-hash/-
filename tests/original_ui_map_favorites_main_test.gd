@@ -52,14 +52,17 @@ func exercise_favorites() -> void:
 	var context:=func() -> Dictionary:return {"ok":true,"field_map":field,"offered_world_id":WORLD_ID,"world_label":"아덴"}
 	var input:=func(_event: InputEvent, _context: Dictionary) -> Dictionary:return {"ok":false}
 	if not ck(controller.bind_world_map(AreaOffer.new(),context,input).get("ok",false),"normal HUD presenter configured"):return
+	# The original HUD opens the world map from the minimap (field_minimap's
+	# tap); the TWILIGHT 월드맵 menu tile left the original menu (user decision
+	# 2026-12-10, renewal_hud.HUD_DUPLICATE_TILES).
 	if not await tap(area(controller._menu_scene,TOP.ALL)):return
-	var tile: Control=hud.menu_page.find_child("MenuTile_map",true,false)
-	if not ck(tile!=null and tile.get_parent().name=="MenuExtraGrid","world map is in the reachable extra menu"):return
-	hud.menu_scroll_view.ensure_control_visible(tile)
+	ck(hud.menu_page.find_child("MenuTile_map",true,false)==null,"the original menu has no 월드맵 tile")
+	hud.call("_close_workspace")
 	await frames()
-	if not await tap(tile):return
+	if not ck(hud.open_world_map_from_minimap(),"the minimap route opens the map"):return
+	await frames()
 	view=controller.get("_world_map")
-	if not ck(view.is_open() and not hud.workspace.visible,"the hamburger's world map opens the native Map_All"):return
+	if not ck(view.is_open() and not hud.workspace.visible,"the minimap's world map opens the native Map_All"):return
 	tab=view.area_tab()
 	if not ck(tab!=null and tab.rows().size()>1,"the original area list is mounted"):return
 	var position: Vector2=world.player.global_position
