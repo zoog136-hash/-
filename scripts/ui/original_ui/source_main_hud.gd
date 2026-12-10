@@ -1445,6 +1445,7 @@ const FEATURE_WINDOW_PATHS={
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
+	"pvp_book":"res://scripts/ui/original_ui/source_main_pvp_book_window.gd",
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",
