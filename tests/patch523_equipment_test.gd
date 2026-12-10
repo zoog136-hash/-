@@ -162,41 +162,47 @@ func run() -> void:
 		check(rules.supported_seal_options("30671",1).is_empty(),"unresolved raw0 matching never changes Normal1 stats")
 		check(int(seal.get("8",{}).get("xp_pct",-1))==13 and int(seal.get("8",{}).get("ain_saving_pct",-1))==11 and int(seal.get("8",{}).get("stun_resistance",-1))==8,"guard source XP/saving/targeted stun values remain distinct")
 		check(int(recovery.get("8",{}).get("potion_cooldown_pct",-1))==6 and int(recovery.get("8",{}).get("stun_resistance",-1))==8,"recovery source cooldown and targeted stun supported")
+		# An older derived cache: the pre-"source_exact_level" basis name
+		# "exact_level_only" with only the rows connected then. prepare()
+		# rebuilds such a cache from the current original rows; a cache with
+		# the current basis, digest and policy is kept as it is.
 		var old_record: Dictionary = crafted_pinned(rules, "30671", 2)
 		old_record["enhancement_options"] = {"8":{"melee_accuracy":int(seal.get("8",{}).get("melee_accuracy",-1))}}
+		old_record["patch523_effect_basis"] = {"selection":"exact_level_only"}
 		var old_physical: Dictionary = {"record":old_record,"bless_state":"blessed","level":8}
 		var refreshed: bool = rules.refresh_derived_options(old_physical)
 		evidence["derived_cache"] = {"refreshed":refreshed, "cached_after":old_physical.record.get("enhancement_options",{}).get("8",{}), "fresh":seal.get("8",{}), "bless_code":rules.bless_code(old_physical)}
 		check(refreshed and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("xp_pct",-1))==int(seal.get("8",{}).get("xp_pct",-2)),"older matching derived cache safely gains newly connected source effects")
 		if old_physical.record.get("enhancement_options",{}).get("8") is Dictionary: old_physical.record.enhancement_options["8"].melee_accuracy = 999
 		check(not rules.refresh_derived_options(old_physical) and int(old_physical.record.get("enhancement_options",{}).get("8",{}).get("melee_accuracy",-1))==999,"custom derived record is never overwritten by source cache refresh")
-		# Craftsman qualification of original weapons comes from Main's source
-		# enhancement rule (the old craftsman_weapon_rule read Inven records only).
 		# Expected: the official craftsman table by original GradeID.
-		var grades: Dictionary = {}
-		for id: String in ["322","176582","425","362391"]:
-			grades[id] = int(rules.item_entry(id).get("item_class",{}).get("GradeID",-1))
-		var mythic: String = "425"
-		if int(grades["425"]) != 32:
-			mythic = ""
-			for id: Variant in rules.data.get("items",{}).keys():
-				var item_class: Dictionary = rules.item_entry(str(id)).get("item_class",{})
-				if int(item_class.get("GradeID",-1)) == 32 and not bool(item_class.get("TestItem",true)) and str(rules.record(str(id)).get("slot","")) == "weapon":
-					mythic = str(id)
-					break
-		evidence["craftsman_grades"] = {"grades":grades, "mythic_weapon":mythic}
+		# Craftsman qualification comes from the original equipment-group ->
+		# probability-group mapping, never from GradeID alone: #426 생명의 단검
+		# (Mythic, equipment group 234 -> probability group 214 "장인의 무기 마법
+		# 주문서(신화)", rows at +9/+10/+11), #176582 (group 204, +9/+10), #322
+		# (group 13, +9), while #425 바람칼날의 단검 (Mythic too) has equipment
+		# group 41 -> groups 7/51 only, no craftsman group, and #362391 (Unique)
+		# none. Read on the installed original pack.
 		var craftsman: Dictionary = {}
-		for weapon: Array in [["322",[9]],["176582",[9,10]],[mythic,[9,10,11]],["362391",[]]]:
+		var craftsman_rules: Dictionary = {}
+		for weapon: Array in [["322",[9]],["176582",[9,10]],["426",[9,10,11]],["425",[]],["362391",[]]]:
 			var allowed: Array = []
+			var per_level: Dictionary = {}
 			for level_value: int in range(7,13):
 				if world._enhancement_level_allowed("weapon","craftsman",level_value,rules.record(weapon[0])): allowed.append(level_value)
+				var rule: Dictionary = world._source_enhancement_rule(rules.record(weapon[0]), level_value, "craftsman")
+				per_level[str(level_value)] = {"success":rule.get("success"), "reason":rule.get("reason","")}
 			craftsman[weapon[0]] = allowed
+			craftsman_rules[weapon[0]] = per_level
 		evidence["craftsman_levels"] = craftsman
-		check(craftsman["322"]==[9],"original Hero craftsman weapon is +9 only: "+str(craftsman["322"]))
-		check(craftsman["176582"]==[9,10],"original Legendary craftsman weapon is +9/+10: "+str(craftsman["176582"]))
-		check(not mythic.is_empty() and craftsman[mythic]==[9,10,11],"original Mythic (GradeID 32) craftsman weapon #"+mythic+" is +9/+10/+11: "+str(craftsman.get(mythic)))
+		evidence["craftsman_source_rules"] = craftsman_rules
+		check(craftsman["322"]==[9],"original craftsman group 13 weapon #322 is +9 only: "+str(craftsman["322"]))
+		check(craftsman["176582"]==[9,10],"original craftsman group 204 weapon #176582 is +9/+10: "+str(craftsman["176582"]))
+		check(craftsman["426"]==[9,10,11],"original Mythic craftsman group 214 weapon #426 is +9/+10/+11: "+str(craftsman["426"]))
+		check(craftsman["425"].is_empty(),"Mythic #425 without an original craftsman group gets no craftsman level: "+str(craftsman["425"]))
 		check(craftsman["362391"].is_empty(),"Unique weapon does not borrow standard craftsman qualification: "+str(craftsman["362391"]))
-		check(rules.craftsman_weapon_rule({"name":"fixture","source":"local","slot":"weapon","grade":"영웅"}).is_empty(),"unidentified/local custom weapon never inherits official source override")
+		var craft_chance: Dictionary = world._enhancement_chance("weapon",9,"craftsman",rules.record("426"))
+		check(float(craft_chance.get("success",0.0)) > 0.0 and craft_chance.get("source_rule",false),"Mythic #426 craftsman chance comes from the original rule: "+str(craft_chance))
 		var actions = preload("res://scripts/crafting/patch523_seal_actions.gd")
 		var shine_key: String = str(rules.record("320802").get("name",""))
 		var protect_key: String = str(rules.record("166044").get("name",""))

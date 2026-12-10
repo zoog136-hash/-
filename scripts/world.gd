@@ -6804,9 +6804,6 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 func _enhancement_level_allowed(kind: String, mode: String, current_level: int, record: Dictionary = {}) -> bool:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return float(source_rule.get("success",0))>0
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty(): return current_level in original.levels
 	if mode == "craftsman":
 		if kind == "weapon":
 			return current_level == 9
@@ -6878,10 +6875,6 @@ func _safe_enhancement_level(kind: String, record: Dictionary = {}) -> int:
 func _enhancement_chance(kind: String, current_level: int, mode: String = "normal", record: Dictionary = {}) -> Dictionary:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return source_rule
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty():
-			return original if current_level in original.levels else {"success":0.0,"no_change":0.0,"destroy":0.0,"decrease":0.0}
 	if mode == "craftsman":
 		if kind == "weapon" and current_level == 9:
 			return {"success": 0.6, "no_change": 99.4, "destroy": 0.0, "decrease": 0.0}

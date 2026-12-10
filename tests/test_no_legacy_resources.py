@@ -145,7 +145,8 @@ class NoLegacyResources(unittest.TestCase):
                            ("scripts/ui/x.gd", 'var b := UI.button("규칙 팩 설치·교체", f)\n'),
                            ("tests/x_test.gd", 'OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")\n'),
                            ("tools/x.py", "from build_patch523_rules import read_source\n"),
-                           ("scripts/x.gd", 'if FileAccess.file_exists("user://patch523-equipment-active.json"): pass\n')]:
+                           ("scripts/x.gd", 'if FileAccess.file_exists("user://patch523-equipment-active.json"): pass\n'),
+                           ("scripts/world.gd", 'var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)\n')]:
             self.assertEqual(len(CHECK.retired_rules_file_violations(name, line)), 1, line)
         self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'world.install_patch523_equipment_file(p, s)\n')), 1)
         self.assertEqual(CHECK.retired_rules_file_violations("scripts/x.gd", "# the private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES) was retired\n"), [])

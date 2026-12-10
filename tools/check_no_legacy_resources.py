@@ -93,7 +93,9 @@ RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipmen
 # are compiled from the installed original 523 definitions only. Its
 # environment path, user:// active pointer, store, GUI installer and the
 # catalog_v19-bound Python builder never come back in scripts/, tests/, tools/.
-RETIRED_RULES_FILE = re.compile(r"TWILIGHT_PATCH523_EQUIPMENT_(?:RULES|SHA256)|patch523-equipment-active\.json|patch523_pack_store|install_patch523_equipment_file|build_patch523_rules|규칙 팩 설치·교체")
+# Neither does the GradeID -> craftsman-level table (craftsman_weapon_rule):
+# craftsman qualification is the original equipment/probability group rows.
+RETIRED_RULES_FILE = re.compile(r"TWILIGHT_PATCH523_EQUIPMENT_(?:RULES|SHA256)|patch523-equipment-active\.json|patch523_pack_store|install_patch523_equipment_file|build_patch523_rules|규칙 팩 설치·교체|craftsman_weapon_rule")
 
 
 # The CI test that boots Main over a leftover pointer names them on purpose.

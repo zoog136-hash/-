@@ -1020,20 +1020,6 @@ func record(source_id: String, stack_bless: int=1) -> Dictionary:
 	if not use.is_empty(): result["patch523_item_use"]=use.duplicate(true)
 	return result
 
-func craftsman_weapon_rule(pinned: Dictionary) -> Dictionary:
-	# Public table is grade scoped. Only exact current523/catalog identities
-	# enter this override; local and unidentified host items keep their rules.
-	if pinned.get("source","")!="inven" or pinned.get("slot","")!="weapon": return {}
-	var id: String = str(pinned.get("sourceId",""))
-	var entry: Dictionary = item_entry(id)
-	var canonical: Dictionary = catalog_record_of(id)
-	if canonical.get("source","")!="inven" or canonical.get("name")!=pinned.get("name") or canonical.get("grade")!=pinned.get("grade"): return {}
-	var grade: int = int(entry.get("item_class",{}).get("GradeID",-1))
-	var names: Dictionary = {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}
-	if not names.has(grade) or canonical.get("grade")!=names[grade]: return {}
-	return {"levels":[] if grade==52 else ([9,10,11] if grade==32 else ([9,10] if grade==5 else [9])),
-		"success":5.0,"no_change":95.0,"destroy":0.0,"decrease":0.0}
-
 static func identity(physical: Dictionary) -> String:
 	var pinned: Variant = physical.get("record", {})
 	if not pinned is Dictionary:
