@@ -58,7 +58,10 @@ func run() -> void:
 		check(staged.ok,"source supplier supports exact awakening identity "+str(id))
 		host.inventory=staged.overrides.inventory;host.item_instances=staged.overrides.item_instances
 		check(S.available(host,id)==2 and S.prepare_debit(host,id,1).ok,"consumer accepts same typed identity without renaming "+str(id))
-	check(not S.exact(GRANTS.D.variant_item(S.definition(75184).native_record,2),75184),"blessed source book never aliases the reviewed normal awakening input")
+	# definition() is {original_item, source_definition_archive}; the supplier's
+	# source-derived record is record(id).
+	var normal_record: Dictionary=S.record(75184)
+	check(not normal_record.is_empty() and not S.exact(GRANTS.D.variant_item(normal_record,2),75184),"blessed source book never aliases the reviewed normal awakening input")
 	var runtime=Runtime.new();runtime.world=host
 	var scroll_name: String=S.record(365758).name
 	runtime.progress={"native_relic_subslot_identity":"source:m508:98:20548",Runtime.RELIC_SUMMON_TIME:{"expires_utc":int(Time.get_unix_time_from_system())+20}}

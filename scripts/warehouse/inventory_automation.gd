@@ -28,7 +28,8 @@ func refresh_catalog() -> Dictionary:
 	if world == null or not world.get("catalog_db") is Dictionary: return {}
 	# Items are registered from the original 523 definition tables at boot;
 	# the former drop-ZIP payload reader was retired 2026-12-10.
-	return source_rules.registered_status(world.catalog_db.get("아이템",[]))
+	var lookup: Callable = Callable(world,"source_item_definition") if world.has_method("source_item_definition") else Callable()
+	return source_rules.registered_status(world.catalog_db.get("아이템",[]), lookup)
 
 ## A held name's item record. Blessed/cursed stacks ("<name> · 축복"/" · 저주")
 ## are not catalog rows: their record is the original variant of the

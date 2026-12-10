@@ -243,7 +243,12 @@ static func _canonical_identity(record: Dictionary) -> Array:
 	for key: String in ["source_snapshot","source_m_native_item","source_item_class_id","source_display_name","source_bless_raw"]: out.append(str(NATIVE_FIELDS.field(record,key,"")))
 	return out
 
-func registered_status(records: Array) -> Dictionary:
+## `definition_lookup(item_class_id) -> {native_record, ...}` is the original
+## 523 definition read-through (world.source_item_definition). A rule row whose
+## item is not yet a catalog row still counts when its original definition
+## resolves: the item is reachable through the original supplier, which
+## registers it on grant. (The retired drop-ZIP store used to add such rows.)
+func registered_status(records: Array, definition_lookup: Callable = Callable()) -> Dictionary:
 	registered_records = records
 	var matched: Dictionary = {}
 	var bases: Dictionary = {}
@@ -252,6 +257,17 @@ func registered_status(records: Array) -> Dictionary:
 		if resolved.is_empty(): continue
 		matched[str(int(resolved.item.id))+":"+str(int(resolved.bless))] = resolved
 		if int(resolved.bless) == 1: bases[str(int(resolved.item.id))] = record
+	if definition_lookup.is_valid():
+		for mode_rows: String in ["storage_rows","sell_rows"]:
+			for row: Dictionary in document.get(mode_rows,[]):
+				var base_id: String = str(int(row.ItemClassID))
+				if bases.has(base_id): continue
+				var looked: Variant = definition_lookup.call(int(row.ItemClassID))
+				var native: Dictionary = looked.get("native_record",{}) if looked is Dictionary else {}
+				var resolved_base: Dictionary = resolve(native)
+				if resolved_base.is_empty() or int(resolved_base.bless) != 1: continue
+				bases[base_id] = native
+				matched[base_id+":1"] = resolved_base
 	# Blessed/cursed stacks are not catalog rows: an original row's blessing
 	# state is the variant of its registered base record (the same identity
 	# the bag, warehouse and supplier use), never a separately installed record.

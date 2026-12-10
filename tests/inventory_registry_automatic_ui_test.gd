@@ -5,7 +5,21 @@ var hud: Node
 var checks: int = 0
 var failures: Array[String] = []
 var folder: String = "/tmp/registry-automatic523-evidence"
-func _initialize() -> void: call_deferred("run")
+var evidence: Dictionary = {}
+var finished: bool = false
+const DEADLINE_SECONDS: float = 900.0
+func _initialize() -> void:
+	call_deferred("run")
+	# Hard deadline: a stuck await must end as a reported failure, not a hang.
+	create_timer(DEADLINE_SECONDS).timeout.connect(func() -> void:
+		if finished: return
+		failures.append("deadline %.0fs reached before the run finished" % DEADLINE_SECONDS)
+		finish(1))
+func finish(code: int) -> void:
+	if finished: return
+	finished = true
+	print("REGISTRY_AUTO_UI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
+	quit(code)
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok: failures.append(label); printerr("REGISTRY_AUTO_UI_FAIL: "+label)
@@ -33,6 +47,11 @@ func dialog() -> Control:
 		if child.name == "TwilightConfirmation" and not child.is_queued_for_deletion(): return child
 	return null
 func capture(label: String) -> void:
+	# The headless renderer never fires frame_post_draw; a capture there would
+	# wait forever. Record it as not run instead of hanging.
+	if DisplayServer.get_name() == "headless":
+		evidence["captures_skipped"] = evidence.get("captures_skipped",[]) + [label]
+		return
 	await frames(8);await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(folder+"/"+label+".png") == OK,"capture "+label)
 func select_source(screen: Control, id: int, bless: int = 1) -> bool:
@@ -52,6 +71,8 @@ func run() -> void:
 	var rng_before: int = world.rng.state
 	var loot_before: Dictionary = world.loot_catalog.duplicate(true)
 	var registration: Dictionary = auto.refresh_catalog()
+	evidence["registration"] = {"deposit":registration.get("deposit"),"sell":registration.get("sell"),"deposit_allowed":registration.get("deposit_allowed"),"sell_allowed":registration.get("sell_allowed"),"registered_keys":registration.get("registered_keys"),"missing":registration.get("missing",[])}
+	print("REGISTRY_AUTO_UI_REGISTRATION ",JSON.stringify(evidence.registration))
 	check(registration.deposit == 80 and registration.sell == 19 and registration.deposit_allowed == 79,"actual Main registered target coverage and TestItem protection")
 	check(world.inventory == inventory_before and world.item_instances == instances_before and world.rng.state == rng_before and world.loot_catalog == loot_before,"catalog application grants no ownership and leaves RNG and legacy loot pool unchanged")
 	var normal: String = "무기 마법 주문서 · 원본#137"
@@ -92,7 +113,7 @@ func run() -> void:
 		var distance: float = world.player.global_position.distance_to(position)
 		if distance > float(portal.radius) and not path.is_empty() and m.safe_walk(path,str(portal.id)) and distance < closest: closest = distance;chosen = portal
 	check(not chosen.is_empty(),"verified existing local portal and safe current walk path")
-	if chosen.is_empty(): world.queue_free();await frames();quit(1);return
+	if chosen.is_empty(): world.queue_free();await frames();finish(1);return
 	for index: int in range(screen.local_portals.size()):
 		if screen.local_portals[index].id == chosen.id: screen.portal_choice.select(index)
 	await click(screen.resume_auto)
@@ -136,4 +157,4 @@ func run() -> void:
 	world._load_game(true);freeze()
 	check(not m.automatic_enabled() and world.inventory[normal] == 3 and world.inventory[cursed] == 7 and world.warehouse.stacks[blessed] == 3,"disable and distinct identity quantities survive another reconnect")
 	print("REGISTRY_AUTOMATIC_UI: %d checks, %d failures" % [checks,failures.size()])
-	world.queue_free();await frames();quit(0 if failures.is_empty() else 1)
+	world.queue_free();await frames();finish(0 if failures.is_empty() else 1)

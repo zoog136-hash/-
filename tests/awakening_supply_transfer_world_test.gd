@@ -23,9 +23,14 @@ func run() -> void:
 	for frame: int in range(6):await process_frame
 	check(QA.enter_game(world) and not world.map_bootstrap_blocked,"actual Main and pinned map start")
 	if world.map_bootstrap_blocked:finish();return
+	# 3252 is an original coin wallet (patch523_item_inventory.COIN_WALLETS):
+	# its grant credits the wallet key and never makes a physical instance.
+	var wallet: String=G.coin_wallet(3252)
+	var wallet_before: int=int(world.inventory.get(wallet,0)) if not wallet.is_empty() else 0
 	check(G.commit(world,[{"item_class_id":75184,"amount":3,"bless_raw":1,"enchant":0},{"item_class_id":3252,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"focused_transfer_input"}),"actual source supplier creates typed stacks")
-	var uid: String=uid_for(75184);var coin: String=uid_for(3252)
-	if uid.is_empty() or coin.is_empty():check(false,"typed inputs present");finish();return
+	var uid: String=uid_for(75184)
+	check(not wallet.is_empty() and int(world.inventory.get(wallet,0))==wallet_before+2 and uid_for(3252).is_empty(),"3252 credits only its original coin wallet, never a physical instance")
+	if uid.is_empty() or wallet.is_empty():check(false,"typed inputs present");finish();return
 	var book: Dictionary=world.item_instances[uid].record.duplicate(true);var name_value: String=book.name
 	var before: int=state_hash();var disk: String=FileAccess.get_sha256(world.save_path())
 	world.ui_preferences.item_locks[name_value]=true
@@ -40,8 +45,8 @@ func run() -> void:
 	check(stored!=uid and physical.record==book and physical.source_awakening_quantity==1,"warehouse retains original record and provenance under unique split ID")
 	world._warehouse_transfer(name_value,1,"withdraw",stored)
 	check(world.item_instances.get(stored,{})==physical and world.warehouse.instances.is_empty() and S.available(world,75184)==3,"withdraw restores exact stored identity and usable source quantity")
-	before=state_hash();world._warehouse_transfer(str(world.item_instances[coin].name),1,"deposit",coin)
-	check(state_hash()==before,"source non-storable coin cannot become an anonymous warehouse stack")
+	before=state_hash();world._warehouse_transfer(wallet,1,"deposit","")
+	check(state_hash()==before,"source non-storable coin wallet cannot become an anonymous warehouse stack")
 	check(world._drop_inventory_reference(name_value+"@@@"+uid,world.player.global_position),"actual floor transfer splits one source book")
 	check(world.item_instances[uid].source_awakening_quantity==1 and S.available(world,75184)==2,"floor split preserves original stack remainder")
 	await create_timer(1.0).timeout

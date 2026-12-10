@@ -5745,6 +5745,16 @@ func _activate_travel_item(reference: String) -> Dictionary:
 	return {}
 
 
+## A blessed/cursed stack ("<name> · 축복"/" · 저주") without its own catalog
+## row is the original variant of its registered base row. No original use
+## owner is linked to such a variant, so it must never fall through to the
+## name-based enhancement/quickslot paths (2026-12-10, #1531: the retired
+## drop-ZIP store used to add these as catalog-only automation rows).
+const UNLINKED_BLESS_STACK_REASON: String = "원본 사용 효과가 연결되지 않은 축복·저주 아이템입니다"
+func _unlinked_bless_stack(item_name: String, uid: String = "") -> bool:
+	if not uid.is_empty() or not _find_catalog_item_record(item_name).is_empty(): return false
+	return not LOOT_DROP.PATCH523_DROPS.bless_stack_record(item_name, Callable(self, "_find_catalog_item_record")).is_empty()
+
 func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
@@ -5771,6 +5781,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		return
 	var selected: Dictionary = _parse_enhancement_target(item_name)
 	item_name = str(selected.get("name", item_name))
+	if _unlinked_bless_stack(item_name, str(selected.get("id",""))):
+		hud.show_message(UNLINKED_BLESS_STACK_REASON)
+		return
 	var selected_source: Dictionary=item_instances.get(str(selected.get("id","")),{}).get("record",source_reward)
 	if RETIRED_ITEMS.record(selected_source) or RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(selected_source,item_name):
 		hud.show_message(RETIRED_ITEMS.REASON)
@@ -11064,6 +11077,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	var item_name: String = str(selected.name)
 	var uid: String = str(selected.id)
 	var record: Dictionary = _quickslot_item_record(selected)
+	if _unlinked_bless_stack(item_name, uid): return false
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(record) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(record,item_name):return false
 	if not uid.is_empty() and record.is_empty():return false
 	if preload("res://scripts/quests/source_dummy523.gd").reason(record)!="":return false
