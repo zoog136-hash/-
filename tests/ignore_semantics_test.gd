@@ -60,7 +60,7 @@ func run() -> void:
 	check(hp-target.hp==no_skills_hit,"a feared target takes no extra outgoing damage from the fear-conditional ignore (%d/%d)"%[hp-target.hp,no_skills_hit])
 	target.fear_remaining=0
 	world.original_skills=skills
-	check(not COMBAT.has_method("fear_flat_ignore"),"the retired fear-as-damage consumer is gone")
+	check(not (COMBAT as Script).get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.name)=="fear_flat_ignore"),"the retired fear-as-damage consumer is gone")
 	# --- Evasion ignore at the avoidance step ---------------------------------
 	equipped([])
 	var base_ignore: int=world._evasion_ignore("melee")
