@@ -63,14 +63,22 @@ func old_save_phase(names: Array) -> void:
 	w._load_game(true)
 	await frames(6)
 	w._clear_monsters(); w._clear_drops()
+	# The load's legacy migration (legacy_item_migration523, user 2026-12-08:
+	# a bare name balance that is exactly one 523 ItemClass is that item)
+	# folds the plain balance into its 523 item "<name> · 원본#<id>" and
+	# renames the quick slot reference with it.
+	var loaded: Array = []
 	for i: int in names.size():
 		var name: String = names[i]
 		var entry: Variant = w.quickslots[i]
-		var kept: bool = entry is Dictionary and str((entry as Dictionary).get("id", "")) == name and bool((entry as Dictionary).get("auto", false))
+		var id: String = str((entry as Dictionary).get("id", "")) if entry is Dictionary else ""
+		var same_item: bool = id == name or id.begins_with(name + " · 원본#")
+		var kept: bool = same_item and bool((entry as Dictionary).get("auto", false))
 		check(kept, "reload keeps the old AUTO slot of %s (%s)" % [name, str(entry)])
-		check(int(w.inventory.get(name, 0)) == 3, "reload restores the plain balance of %s" % name)
+		check(same_item and int(w.inventory.get(id, 0)) == 3 and (id == name or not w.inventory.has(name)), "reload restores the balance of %s as %s" % [name, id])
+		loaded.append(id if same_item else name)
 	for i: int in names.size():
-		var name: String = names[i]
+		var name: String = loaded[i]
 		# One AUTO slot at a time so each open is attributed to its box.
 		for j: int in names.size(): if j != i and w.quickslots[j] is Dictionary and not (w.quickslots[j] as Dictionary).is_empty(): w.quickslots[j]["auto"] = false
 		w.quickslots[i]["auto"] = true
