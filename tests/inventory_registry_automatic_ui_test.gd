@@ -73,7 +73,29 @@ func run() -> void:
 	var registration: Dictionary = auto.refresh_catalog()
 	evidence["registration"] = {"deposit":registration.get("deposit"),"sell":registration.get("sell"),"deposit_allowed":registration.get("deposit_allowed"),"sell_allowed":registration.get("sell_allowed"),"registered_keys":registration.get("registered_keys"),"missing":registration.get("missing",[])}
 	print("REGISTRY_AUTO_UI_REGISTRATION ",JSON.stringify(evidence.registration))
-	check(registration.deposit == 80 and registration.sell == 19 and registration.deposit_allowed == 79,"actual Main registered target coverage and TestItem protection")
+	# 80/19/79 were the 2026-11-04 coverage with the retired drop-ZIP store
+	# (docs/auto_inventory523/registry_automatic_validation.json): missing
+	# then were 235/237/313/385 (deposit), 235/385 + the 4 virtual selectors
+	# (sell), and the TestItem 8271 was matched through a store-installed row
+	# but never allowed. The store is gone (#1531): registered_status resolves
+	# 235/237/313/385 through the original definitions, and 8271 (TestItem) and
+	# the virtual [자동판매] selectors 45011/45021/45031/45041 (bless 1 =
+	# ItemBlessCode normal) have no original item definition, so they stay
+	# unregistered and can never be selected (protection = not matched).
+	var rules = auto.source_rules
+	var expected_missing: Array = [["deposit",8271],["sell",45011],["sell",45021],["sell",45031],["sell",45041]]
+	var missing_keys: Array = []
+	for row: Dictionary in registration.get("missing",[]):
+		missing_keys.append([str(row.mode),int(row.id)])
+		# Pack-only evidence of why a row stays unregistered.
+		var looked: Dictionary = world.source_item_definition(int(row.id))
+		var native_row: Dictionary = looked.get("native_record",{})
+		var rule: Dictionary = rules.definition(str(int(row.id)))
+		print("REGISTRY_AUTO_UI_MISSING_ROW ",JSON.stringify({"mode":row.mode,"id":row.id,"bless":row.bless,"rule_test_item":rule.get("test_item"),"rule_virtual":rule.get("virtual"),"definition":not looked.is_empty(),"definition_test_item":looked.get("original_item",{}).get("TestItem"),"native_record":not native_row.is_empty(),"native_name":str(native_row.get("name","")),"native_display":str(native_row.get("source_display_name","")),"rule_label":str(rule.get("label","")),"native_grade":str(native_row.get("grade","")),"rule_grade":str(rule.get("grade","")),"native_bless":native_row.get("source_bless_raw"),"resolved":not rules.resolve(native_row).is_empty()}))
+	missing_keys.sort();expected_missing.sort()
+	var protected_ok: bool = bool(rules.definition("8271").get("test_item",false))
+	for id: String in ["45011","45021","45031","45041"]: protected_ok = protected_ok and bool(rules.definition(id).get("virtual",false))
+	check(registration.deposit == 83 and registration.sell == 21 and registration.deposit_allowed == 83 and registration.sell_allowed == 21 and missing_keys == expected_missing and protected_ok,"actual Main registered target coverage and TestItem protection")
 	check(world.inventory == inventory_before and world.item_instances == instances_before and world.rng.state == rng_before and world.loot_catalog == loot_before,"catalog application grants no ownership and leaves RNG and legacy loot pool unchanged")
 	var normal: String = "무기 마법 주문서 · 원본#137"
 	var blessed: String = normal+" · 축복"
@@ -112,6 +134,21 @@ func run() -> void:
 		var path: PackedVector2Array = world.find_world_path(world.player.global_position,position)
 		var distance: float = world.player.global_position.distance_to(position)
 		if distance > float(portal.radius) and not path.is_empty() and m.safe_walk(path,str(portal.id)) and distance < closest: closest = distance;chosen = portal
+	if chosen.is_empty():
+		# Pack-only evidence: inventory_maintenance and the map are untouched
+		# by #1531; record which gate rejected every portal of the current map.
+		var field = world.get("field_map")
+		var raw_portals: Array = field.data.get("portal",[]) if field != null else []
+		var rejected: Array = []
+		for portal: Dictionary in raw_portals:
+			var contract: Dictionary = m._portal_contract(portal)
+			var entry: Dictionary = {"id":str(portal.get("id","")),"target_map":str(portal.get("target_map","")),"has_target_source":portal.has("target_source"),"contract_ok":contract.get("ok",false),"reason":str(contract.get("reason",contract.get("error","")))}
+			if contract.get("ok",false):
+				var at := Vector2(portal.position[0],portal.position[1])
+				var walk: PackedVector2Array = world.find_world_path(world.player.global_position,at)
+				entry.merge({"distance":world.player.global_position.distance_to(at),"radius":float(portal.radius),"path_points":walk.size(),"safe_walk":m.safe_walk(walk,str(portal.id)) if not walk.is_empty() else false})
+			rejected.append(entry)
+		print("REGISTRY_AUTO_UI_PORTALS ",JSON.stringify({"active_map_id":str(world.active_map_id),"source_map84":bool(field.get_meta("source_map84",false)) if field != null else false,"layout_revision":int(field.data.get("layout_revision",0)) if field != null else -1,"player":[world.player.global_position.x,world.player.global_position.y],"level":world.level,"portal_count":raw_portals.size(),"portals":rejected}))
 	check(not chosen.is_empty(),"verified existing local portal and safe current walk path")
 	if chosen.is_empty(): world.queue_free();await frames();finish(1);return
 	for index: int in range(screen.local_portals.size()):

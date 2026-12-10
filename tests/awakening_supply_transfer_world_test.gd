@@ -15,7 +15,16 @@ func uid_for(id: int) -> String:
 	for uid: String in world.item_instances:
 		if S.proof(world,uid,id).get("ok",false):return uid
 	return ""
-func _initialize() -> void:call_deferred("run")
+var finished: bool=false
+const DEADLINE_SECONDS: float=900.0
+func _initialize() -> void:
+	call_deferred("run")
+	# A script error aborts run() without finish(); end that as a reported
+	# failure instead of a hang (the #1531 pack run hit rc=124).
+	create_timer(DEADLINE_SECONDS).timeout.connect(func() -> void:
+		if finished:return
+		errors.append("deadline %.0fs reached before the run finished" % DEADLINE_SECONDS)
+		finish())
 func run() -> void:
 	if OS.get_environment("TWILIGHT_SUPPLY_TRANSFER_ISOLATED")!="1":push_error("Explicit isolated profile required");quit(2);return
 	world=load("res://Main.tscn").instantiate();root.add_child(world)
@@ -45,7 +54,13 @@ func run() -> void:
 	check(stored!=uid and physical.record==book and physical.source_awakening_quantity==1,"warehouse retains original record and provenance under unique split ID")
 	world._warehouse_transfer(name_value,1,"withdraw",stored)
 	check(world.item_instances.get(stored,{})==physical and world.warehouse.instances.is_empty() and S.available(world,75184)==3,"withdraw restores exact stored identity and usable source quantity")
-	before=state_hash();world._warehouse_transfer(wallet,1,"deposit","")
+	before=state_hash();var wallet_held: int=int(world.inventory.get(wallet,0));world._warehouse_transfer(wallet,1,"deposit","")
+	var wallet_record: Dictionary=world._find_catalog_item_record(wallet)
+	# Pack-only evidence: which original storage flag and catalog record the
+	# wallet deposit was decided on (_warehouse_record_deposit_blocked reads
+	# only source_m_native_item / inven records, not a wallet's
+	# source_wallet_item_class_id).
+	print("SUPPLY_TRANSFER_WALLET_DEPOSIT ",JSON.stringify({"wallet":wallet,"held_before":wallet_held,"held_after":int(world.inventory.get(wallet,0)),"warehouse_stack":int(world.warehouse.stacks.get(wallet,0)),"original_3252_IsStorable":S.ORIGINAL.row("ItemClass",3252).get("IsStorable"),"record_source":str(wallet_record.get("source","")),"record_sourceId":str(wallet_record.get("sourceId","")),"record_wallet_item_class_id":wallet_record.get("source_wallet_item_class_id"),"record_storable":wallet_record.get("storable"),"deposit_blocked_by_record":world._warehouse_record_deposit_blocked(wallet_record)}))
 	check(state_hash()==before,"source non-storable coin wallet cannot become an anonymous warehouse stack")
 	check(world._drop_inventory_reference(name_value+"@@@"+uid,world.player.global_position),"actual floor transfer splits one source book")
 	check(world.item_instances[uid].source_awakening_quantity==1 and S.available(world,75184)==2,"floor split preserves original stack remainder")
@@ -56,15 +71,33 @@ func run() -> void:
 	check(collected and S.available(world,75184)==3,"actual pickup restores physical source provenance without increasing total")
 	check(world._save_game(true)==OK,"transferred source stacks save through actual writer")
 	var previous: int=state_hash();world._load_game(true)
-	check(state_hash()==previous and S.available(world,75184)==3 and S.available(world,3252)==2,"actual reload preserves physical IDs, quantities and source usability")
+	# 3252 is a coin wallet (checked above): S.available() counts only physical
+	# provenance stacks, so the wallet's usability is its exact balance (the
+	# two granted coins; the refused wallet deposit above moved none) with
+	# still no physical 3252 instance.
+	var reload_state: Dictionary={"state_hash_same":state_hash()==previous,"available_75184":S.available(world,75184),"wallet_balance":int(world.inventory.get(wallet,0)),"wallet_expected":wallet_before+2,"physical_3252":not uid_for(3252).is_empty()}
+	print("SUPPLY_TRANSFER_RELOAD ",JSON.stringify(reload_state))
+	check(reload_state.state_hash_same and reload_state.available_75184==3 and reload_state.wallet_balance==wallet_before+2 and not reload_state.physical_3252,"actual reload preserves physical IDs, quantities and source usability")
+	var unlock_stage: Dictionary=G.stage(world,[{"item_class_id":365748,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"})
+	var unlock_row: Dictionary=world._catalog_item_from_source_id("m523:item:365748")
+	# Pack-only evidence: the supplier needs the catalog row m523:item:365748 to
+	# be S.exact(); native_relic_unlock_item.install registers its own record
+	# for that ID first at boot (world._load_data), which neither the native
+	# projection nor install_current_definitions replaces.
+	print("SUPPLY_TRANSFER_UNLOCK_STAGE ",JSON.stringify({"stage_ok":unlock_stage.get("ok",false),"stage_error":str(unlock_stage.get("error","")),"supply_record":not S.record(365748).is_empty(),"catalog_row":not unlock_row.is_empty(),"catalog_row_exact":S.exact(unlock_row,365748),"catalog_row_supply":unlock_row.get("source_current523_awakening_supply"),"catalog_row_native":unlock_row.get("source_m_native_item"),"catalog_row_archive":unlock_row.has("source_definition_archive"),"catalog_row_same_source_item":unlock_row.get("source_item")==S.record(365748).get("source_item"),"catalog_row_desc":str(unlock_row.get("desc",""))}))
 	check(G.commit(world,[{"item_class_id":365748,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"}),"native unlock supplied for quickslot contract")
 	var unlock_uid: String=uid_for(365748)
+	# A failed supply must end as a reported failure, never a script error
+	# that leaves the run without quit() (the pack run then timed out).
+	if unlock_uid.is_empty() or not world.item_instances.has(unlock_uid):check(false,"native unlock physical stack present");finish();return
 	world.consumable_service.try_use(str(world.item_instances[unlock_uid].name),unlock_uid)
 	var chosen: String="source:m508:98:20548"
 	world.card_draw_fusion.owned["성물"][chosen]=true
 	check(world.option_awakening.select_relic_subslot(chosen).ok and not world.option_awakening.relic_subslot_view().active,"new unlock and selection without a proven scroll grant no effects")
 	check(G.commit(world,[{"item_class_id":365758,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"}),"native unlimited scroll supplied")
-	var scroll_uid: String=uid_for(365758);var scroll_name: String=world.item_instances[scroll_uid].name
+	var scroll_uid: String=uid_for(365758)
+	if scroll_uid.is_empty() or not world.item_instances.has(scroll_uid):check(false,"native unlimited scroll physical stack present");finish();return
+	var scroll_name: String=world.item_instances[scroll_uid].name
 	check(world._quickslot_registration_error("item",scroll_name).is_empty(),"existing quickslot registration accepts exact proven scroll")
 	world._use_quickslot_item(scroll_name)
 	check(world.option_awakening.relic_subslot_view().active and S.available(world,365758)==1,"existing manual quickslot activates source slot11 and retains scroll")
@@ -89,6 +122,8 @@ func run() -> void:
 	check(int(world.option_awakening.progress[timer_key].expires_utc)==deadline and world.quickslots[0].get("auto",false) and S.available(world,365758)==1,"actual reconnect retains refreshed timer, auto choice and exact scroll")
 	finish()
 func finish() -> void:
+	if finished:return
+	finished=true
 	print("AWAKENING_SUPPLY_TRANSFER_WORLD ",JSON.stringify({"checks":checks,"errors":errors,"scope":"ACTUAL_MAIN_PHYSICAL_TRANSFER; FIXTURE_SUPPLIER_INPUT"}))
 	if is_instance_valid(world):world.queue_free();await process_frame
 	quit(0 if errors.is_empty() else 1)
