@@ -368,11 +368,42 @@ jobs:
             build/android-validation/
           if-no-files-found: ignore
 
+  publish-gate:
+    # A committed .github/playtest-publish-paused file holds main builds back
+    # from playtest-latest: phones on a sealed hotfix APK share its compat_key
+    # and would otherwise install an unsealed main OTA (2026-12-10, 523.1649).
+    # Remove the file in the PR that seals main again.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      paused: ${{ steps.gate.outputs.paused }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: gate
+        shell: bash
+        run: |
+          if [[ -f .github/playtest-publish-paused ]]; then
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::playtest-latest publishing is paused: $(head -n 1 .github/playtest-publish-paused)"
+            {
+              echo "## playtest-latest publishing paused"
+              echo
+              head -n 5 .github/playtest-publish-paused
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "paused=false" >> "$GITHUB_OUTPUT"
+          fi
+
   publish-update:
     # Only main builds reach players. The pack and APK hold public repository
     # content only; the private 523 resource pack is never uploaded.
-    needs: build-android-apk
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: [build-android-apk, publish-gate]
+    if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.publish-gate.outputs.paused != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -507,10 +538,15 @@ jobs:
           finish_release_metadata
           version=${file#twilight-update-}
           version=${version%.pck}
-          for old in $(gh release view playtest-latest --json assets --jq '.assets[].name' | grep -E '^twilight-update-[1-9][0-9]*\.pck$' || true); do
-            old_version=${old#twilight-update-}
-            if (( ${old_version%.pck} < version )); then
-              gh release delete-asset playtest-latest "$old" --yes
+          # Keep the newest older pack: a phone that read the previous feed may
+          # still be downloading it (deleting it mid-download made phones discard
+          # the file and fetch ~100 MB again on every start). Older ones go.
+          older=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/playtest-latest" --jq '.assets[].name' \
+            | sed -nE 's/^twilight-update-([1-9][0-9]*)\.pck$/\1/p' | awk -v v="$version" '$1 < v' | sort -n)
+          keep=$(tail -n 1 <<< "$older")
+          for old_version in $older; do
+            if [[ "$old_version" != "$keep" ]]; then
+              gh release delete-asset playtest-latest "twilight-update-$old_version.pck" --yes
             fi
           done
           echo "PUBLISHED $file"
