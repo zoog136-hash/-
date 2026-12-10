@@ -840,6 +840,7 @@ CHECKS = [
     ('source_effect_validation_once_test', []),
     ('reference_sp2_native_build_test', []),
     ('inventory_maintenance_no_route_test', []),
+    ('schedule_return_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1645,6 +1646,26 @@ def verify_shard_results(checks, plan, directory: Path) -> dict:
             'failures': failures}
 
 
+def with_ui_pack_arg(user_args):
+    """Optional pack run only: the original-UI checks read their UI pack from
+    --pack=<ui folder> (the installed pack's ui/ with its receipt.json), not
+    --source523-pack=<root>. Given the root, also pass its ui/ so those checks
+    run their pack part instead of the no-pack contract. Without
+    --source523-pack (the required gate) nothing changes; an explicit --pack=
+    is kept as given."""
+    user_args = list(user_args)
+    if any(str(a).startswith('--pack=') for a in user_args):
+        return user_args
+    for value in list(user_args):
+        value = str(value)
+        if value.startswith('--source523-pack='):
+            ui = Path(value[len('--source523-pack='):]) / 'ui'
+            if (ui / 'receipt.json').is_file():
+                user_args.append('--pack=' + str(ui))
+                break
+    return user_args
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('.'))
@@ -1680,6 +1701,7 @@ def main():
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
+    args.user_arg = with_ui_pack_arg(args.user_arg)
     if args.check_timeout is not None:
         globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
     if args.stall_after_error:
@@ -2547,7 +2569,8 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT',
-                      'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT'}[name]
+                      'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
+                      'schedule_return_test':'SCHEDULE_RETURN_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':

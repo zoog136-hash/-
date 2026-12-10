@@ -328,7 +328,7 @@ func offer_removed_item(runtime: Object, id: int) -> int:
 	var purchase: Dictionary = catalog.record("MarketPurchase_Korean", id)
 	var rows: Array = [[catalog.record("MarketPayment_Korean", int(purchase.get("MarketPaymentID", 0))), false]]
 	for table: String in ["MarketPurchaseProduct", "MarketBonusForPurchase"]:
-		for link: Dictionary in catalog._links.get(table, {}).get(str(id), []):
+		for link: Dictionary in catalog._link_rows(table, id):
 			rows.append([catalog.record("MarketProduct", int(link.MarketProductID)), true])
 	for pair: Array in rows:
 		var row: Dictionary = pair[0]

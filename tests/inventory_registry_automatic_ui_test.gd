@@ -261,3 +261,127 @@ func no_route_branch(screen: Control, normal: String, blessed: String, cursed: S
 	check(auto.contains("deposit",normal,""),"manual registration still saves without a route")
 	world._load_game(true);freeze()
 	check(auto.contains("deposit",normal,"") and world.warehouse.stacks[blessed] == 3 and world.gold == gold_before+3000 and not m.settings().armed,"manual results survive reload")
+	await schedule_loop(normal,blessed,sale_name)
+
+## Original 523 스케줄 return route (phase (a)-1), one full loop on the original
+## map: ReturnByFullInventory → return scroll → town → 자동 보관 → 자동 판매 →
+## re-entry → AUTO. Bag filler stacks, the level and the scroll count are
+## explicit test ownership fixtures; every rule value is read from the pack.
+func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
+	var auto = world.inventory_automation
+	var m = auto.maintenance
+	var SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
+	var definitions: Dictionary = SCHEDULE.read_definitions()
+	print("SCHEDULE_LOOP_DEFINITIONS ",JSON.stringify(definitions))
+	check(definitions.get("ok",false),"original schedule constants and report types read from the pack")
+	if not definitions.get("ok",false): return
+	# Report texts come from the original Message/Desc DescData IDs, never the
+	# internal row Name.
+	for name: String in SCHEDULE.REPORTS:
+		var report: Dictionary = definitions.reports.get(name,{})
+		var text: String = str(report.get("text",""))
+		print("SCHEDULE_LOOP_REPORT ",JSON.stringify({"name":name,"text":text,"source":report.get("source","")}))
+		check(not text.strip_edges().is_empty() and text != name and str(report.get("source","Name")) != "Name","report %s text resolved from the original DescData (not the row Name)" % name)
+	var scroll_id: int = int(definitions.scroll_id)
+	var limit: int = int(definitions.limit_level)
+	m.schedule_step_listener = func(name: String, detail: Dictionary) -> void:
+		var spot: Dictionary = world.auto_schedule_position()
+		print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":name,"detail":detail,"position":spot,"auto":world.player.auto_enabled,"gold":world.gold}))
+	hud.open_inventory_automation_settings("sell");await frames()
+	var screen: Control = hud.transaction_view
+	var enable: Button = screen.find_child("ScheduleReturnEnable",true,false)
+	check(enable != null,"settings screen has the schedule return control")
+	if world.level < limit:
+		screen._refresh_maintenance();await frames()
+		check(enable.disabled and str(limit) in enable.tooltip_text,"below ServerAutoScheduleLimitLevel the schedule route is unavailable with a message")
+		check(not m.enable_schedule(true,true).get("ok",true) and not m.schedule_enabled(),"enabling below the limit level is refused")
+	var level_before: int = world.level
+	world.level = maxi(world.level,limit)
+	screen._refresh_maintenance();await frames()
+	check(not enable.disabled,"schedule return can be enabled at the limit level")
+	await click(enable)
+	check(m.schedule_enabled() and not m.automatic_enabled() and not m.settings().armed,"touch enables the schedule route; portal policy off")
+	hud._close_workspace();await frames()
+	# Move to an original hunting ground (the first original AutoSchedule field
+	# destination) so the return and the re-entry are distinct places.
+	var hunting: Dictionary = {}
+	for entry: Dictionary in world.auto_hunting_destinations().get("entries",[]):
+		if int(entry.category.ID) == 11 and not entry.destinations.is_empty(): hunting = entry.destinations[0].territory;break
+	var moved: bool = false
+	if not hunting.is_empty():
+		moved = world._aden_play_controller().call("enter_source_land",int(hunting.LandID),[int(hunting.StartX),int(hunting.StartY),int(hunting.EndX),int(hunting.EndY)],world.get_script().get_script_constant_map()["MAP523_ARRIVAL_WAIVE"],{})
+		world.current523_aden_play_active = bool(world._aden_play_controller().get("active"))
+		await frames()
+	freeze()
+	var recorded: Dictionary = world.auto_schedule_position()
+	print("SCHEDULE_LOOP_HUNTING ",JSON.stringify({"territory":hunting.get("ID",-1),"moved":moved,"position":recorded}))
+	check(recorded.get("kind") == "source","hunting position is an original Land cell")
+	# Ownership fixtures: the return scroll stack and registered targets.
+	var REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
+	var scroll_key: String = REGIONAL_RETURN.native_key(scroll_id)
+	world.inventory[scroll_key] = 3
+	world.inventory[blessed] = int(world.inventory.get(blessed,0))+3
+	world.inventory[normal] = int(world.inventory.get(normal,0))+2
+	world.inventory[sale_name] = int(world.inventory.get(sale_name,0))+3
+	check(m.schedule_scroll_key(scroll_id) == scroll_key,"the original Normal return scroll stack is recognised")
+	var fillers: Array[String] = []
+	var slot: int = 0
+	while m.schedule_occupied_slots() < int(definitions.slot_capacity):
+		var filler: String = "SCHEDULE_FILL_%03d" % slot
+		slot += 1
+		world.inventory[filler] = 1;world.item_weight_index[filler] = 0;fillers.append(filler)
+	world._update_hud()
+	var warehouse_before: Dictionary = world.warehouse.stacks.duplicate(true)
+	var bag_before: Dictionary = world.inventory.duplicate(true)
+	var gold_before: int = world.gold
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"fill","slots":m.schedule_occupied_slots(),"capacity":definitions.slot_capacity,"fillers":fillers.size(),"overweight":m.schedule_overweight(),"scroll":world.inventory[scroll_key]}))
+	world.player.set_auto_enabled(true);await frames()
+	# Right after the hunting-ground arrival the existing return owner refuses
+	# for the 2 s travel cooldown ("현재 이동 상태에서는 귀환할 수 없습니다."):
+	# the schedule waits on that movement state instead of cancelling.
+	var block: String = world.auto_schedule_return_block()
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"arrival_state","block":block,"portal_cooldown":world.portal_cooldown,"movement_locked":world.player.movement_locked}))
+	if not block.is_empty():
+		m.next_automatic_check_ms = 0
+		world._run_auto_hunt();await frames()
+		check(m.schedule_settings().phase == "idle" and m.schedule_enabled() and not m.schedule_machine.paused and m.schedule_machine.waiting_block == block and int(world.inventory.get(scroll_key,0)) == 3 and world.player.auto_enabled,"transient movement state after arrival: the schedule waits (no cancel, scroll kept)")
+		# Let the arrival state clear with the world clock running (AUTO off so
+		# hunting frames do not act meanwhile), then hunt again.
+		world.player.set_auto_enabled(false)
+		check(m.schedule_settings().phase == "idle" and not m.schedule_machine.paused,"AUTO off while waiting (idle phase) does not cancel the schedule")
+		world.set_process(true)
+		var waited_ms: int = Time.get_ticks_msec()
+		while not world.auto_schedule_return_block().is_empty() and Time.get_ticks_msec()-waited_ms < 15000: await process_frame
+		freeze()
+		print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"arrival_settled","block":world.auto_schedule_return_block(),"waited_ms":Time.get_ticks_msec()-waited_ms}))
+		check(world.auto_schedule_return_block().is_empty(),"arrival movement state clears")
+		world.player.set_auto_enabled(true);await frames()
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt();await frames()
+	var schedule: Dictionary = m.schedule_settings()
+	var town: Dictionary = world.auto_schedule_position()
+	check(schedule.phase == "returned" and schedule.report == SCHEDULE.RETURN_FULL,"ReturnByFullInventory started the schedule return")
+	check(int(world.inventory.get(scroll_key,0)) == 2,"return scroll count -1")
+	check(town.get("kind") == "source" and town != recorded and not world.player.auto_enabled,"town arrival through the existing return scroll owner")
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"town","position":town,"message":m.schedule_machine.status}))
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	var stacks: Dictionary = world.warehouse.stacks
+	var stored: int = int(stacks.get(blessed,0))-int(warehouse_before.get(blessed,0))
+	check(m.schedule_settings().phase == "stocked" and stored == int(bag_before[blessed])-2 and stored > 0 and int(world.inventory.get(blessed,0)) == 2,"warehouse stack +N for the registered blessed target")
+	check(int(stacks.get(normal,0))-int(warehouse_before.get(normal,0)) == int(bag_before[normal])-1,"registered normal stack deposited down to its keep count")
+	check(int(world.inventory.get(sale_name,0)) == 1 and world.gold == gold_before+1000*(int(bag_before[sale_name])-1),"gold +sale of the registered NPC target")
+	var unregistered: bool = true
+	for filler: String in fillers: unregistered = unregistered and int(world.inventory.get(filler,0)) == 1
+	check(unregistered,"unregistered stacks untouched")
+	m.next_schedule_step_ms = 0;m.tick();await frames()
+	freeze()
+	var back: Dictionary = world.auto_schedule_position()
+	schedule = m.schedule_settings()
+	var near: bool = back.get("kind") == "source" and int(back.get("land_id",-1)) == int(recorded.land_id) and maxi(absi(int(back.cell[0])-int(recorded.cell[0])),absi(int(back.cell[1])-int(recorded.cell[1]))) <= int(world.get_script().get_script_constant_map()["AUTO_SCHEDULE_REENTRY_RADIUS"])
+	check(near,"re-entry near the recorded hunting position")
+	check(schedule.phase == "idle" and int(schedule.completed_run_id) == int(schedule.run_id) and world.player.auto_enabled,"run completed and AUTO resumed")
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"done","position":back,"recorded":recorded,"auto":world.player.auto_enabled,"run":schedule.run_id}))
+	world.player.set_auto_enabled(false)
+	for filler: String in fillers: world.inventory.erase(filler);world.item_weight_index.erase(filler)
+	check(m.disable_schedule().get("ok",false) and not m.schedule_enabled(),"schedule disabled after the loop")
+	world.level = level_before

@@ -42,7 +42,17 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const BAKE_NAME := "source523_shop_input"
 var _tables: Dictionary = {}
 var _indices: Dictionary = {}
+## JOINS table -> key -> rows. An activated model keeps each group as the
+## row positions (PackedInt32Array) of its packed table below; an Array of
+## row Dictionaries (fixtures) is still read as before.
 var _links: Dictionary = {}
+## JOINS tables of an activated model, packed (performance, 2026-12-10): all
+## rows of a table as var_to_bytes() in one PackedByteArray with their start
+## offsets (one more for the end). ~31,000 relation rows held as Dictionaries
+## kept ~29 MB resident after world entry; each read decodes a fresh row with
+## the same keys, order and values.
+var _join_bytes: Dictionary = {}
+var _join_offsets: Dictionary = {}
 var _retired_offers: Dictionary = {}
 ## Original-path tables served by the shared definitions reader.
 var _shared: Dictionary = {}
@@ -296,17 +306,46 @@ static func _sorted_ids(indexed: Dictionary) -> PackedInt64Array:
 func _activate(tables: Dictionary, indices: Dictionary, actual: String, input_identity: Dictionary, shared: Dictionary) -> bool:
 	var links: Dictionary = {}
 	var joins: Dictionary = JOINS
+	var join_bytes: Dictionary = {}
+	var join_offsets: Dictionary = {}
+	var kept: Dictionary = tables.duplicate(false)
+	var kept_indices: Dictionary = indices.duplicate(false)
 	for table: String in joins:
 		var grouped: Dictionary = {}
-		for row: Dictionary in tables[table]:
+		var packed := PackedByteArray()
+		var offsets := PackedInt32Array()
+		var positions: Dictionary = {}  # str(ID) -> position
+		var rows: Array = tables[table]
+		for position: int in rows.size():
+			var row: Dictionary = rows[position]
 			if not _integer(row.get(joins[table])): return _fail("상점 팩 연결 ID 오류: " + table)
 			var key: String = str(int(row[joins[table]]))
-			if not grouped.has(key): grouped[key] = []
-			grouped[key].append(row)
+			# Packed arrays are values: append, then store the array back.
+			var group: PackedInt32Array = grouped.get(key, PackedInt32Array())
+			group.append(position)
+			grouped[key] = group
+			offsets.append(packed.size())
+			packed.append_array(var_to_bytes(row))
+			if row.has("ID") and _integer(row.ID): positions[str(int(row.ID))] = position
+		offsets.append(packed.size())
 		links[table] = grouped
-	_tables = tables
-	_indices = indices
+		join_bytes[table] = packed
+		join_offsets[table] = offsets
+		# The ID index names the same row by its position.
+		var index: Variant = indices.get(table)
+		if index is Dictionary and not (index as Dictionary).is_empty():
+			var by_position: Dictionary = {}
+			for id: Variant in index:
+				var at: int = int(positions.get(str(id), -1))
+				if at < 0 or not is_same(index[id], rows[at]): return _fail("상점 팩 색인 오류: " + table)
+				by_position[id] = at
+			kept_indices[table] = by_position
+		kept[table] = []
+	_tables = kept
+	_indices = kept_indices
 	_links = links
+	_join_bytes = join_bytes
+	_join_offsets = join_offsets
 	_retired_offers.clear()
 	_shared = shared.duplicate()
 	loaded_sha256 = actual
@@ -337,7 +376,28 @@ func rows(table: String) -> Array:
 		for index: int in (_shared[table] as PackedInt32Array): selected.append(Definitions.row_at(table,index))
 		return selected
 	if _shared.has(table): return Definitions.rows(table)
+	if _join_offsets.has(table):
+		var all: Array = []
+		var offsets: PackedInt32Array = _join_offsets[table]
+		for position: int in offsets.size() - 1: all.append(_join_row(table, position))
+		return all
 	return _tables.get(table, []).duplicate(true)
+
+## A fresh copy of row `position` of a packed JOINS table.
+func _join_row(table: String, position: int) -> Dictionary:
+	var offsets: PackedInt32Array = _join_offsets[table]
+	var packed: PackedByteArray = _join_bytes[table]
+	return bytes_to_var(packed.slice(offsets[position], offsets[position + 1]))
+
+## The JOINS rows grouped under `id`, in table order (fresh copies of packed
+## rows; a fixture's own Array as it is).
+func _link_rows(table: String, id: int) -> Array:
+	var group: Variant = _links.get(table, {}).get(str(id), [])
+	if not group is PackedInt32Array: return group
+	var positions: PackedInt32Array = group
+	var result: Array = []
+	for position: int in positions: result.append(_join_row(table, position))
+	return result
 
 ## The original definitions index preserves the full table's order. An
 ## explicitly supplied shop pack keeps its own verified rows and ordering.
@@ -364,7 +424,9 @@ func record(table: String, id: int) -> Dictionary:
 		if _shared[table] is PackedInt32Array and not _selected_has(table, id): return {}
 		var matches: Array[Dictionary] = Definitions.related(table, "ID", id)
 		return matches[0] if matches.size() == 1 and id >= 0 else {}
-	return _indices.get(table, {}).get(str(id), {}).duplicate(true)
+	var indexed: Variant = _indices.get(table, {}).get(str(id), {})
+	if indexed is int and _join_offsets.has(table): return _join_row(table, indexed)
+	return (indexed as Dictionary).duplicate(true) if indexed is Dictionary else {}
 
 func _selected_has(table: String, id: int) -> bool:
 	var ids: Variant = _indices.get(table)
@@ -374,7 +436,8 @@ func _selected_has(table: String, id: int) -> bool:
 	return ids is Dictionary and (ids as Dictionary).has(str(id))
 
 func _related(table: String, id: int) -> Array:
-	return _links.get(table, {}).get(str(id), []).duplicate(true)
+	var group: Variant = _links.get(table, {}).get(str(id), [])
+	return _link_rows(table, id) if group is PackedInt32Array else (group as Array).duplicate(true)
 
 func _definition_record(table: String, id: int) -> Dictionary:
 	return record(table,id) if available() else Definitions.row(table,id)
@@ -389,6 +452,12 @@ func _definition_related(table: String, field: String, id: int) -> Array:
 	if _shared.has(table):
 		for index: int in Definitions.row_count(table):
 			var row: Dictionary = Definitions.row_at(table,index)
+			if _integer(row.get(field)) and int(row[field]) == id: result.append(row)
+		return result
+	if _join_offsets.has(table):
+		# The rows grouped by this table's own join field, in table order.
+		if JOINS.get(table) == field: return _link_rows(table, id)
+		for row: Dictionary in rows(table):
 			if _integer(row.get(field)) and int(row[field]) == id: result.append(row)
 		return result
 	for row: Dictionary in _tables.get(table,[]):
