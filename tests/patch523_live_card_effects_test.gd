@@ -3,6 +3,7 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const Registry=preload("res://scripts/lineagem_base508.gd")
 const Unlock=preload("res://scripts/cards/native_relic_unlock_item.gd")
+const CLASS_CAPS=preload("res://scripts/combat/original_class_caps523.gd")
 var checks: int=0
 var errors: Array[String]=[]
 var world: Node
@@ -26,10 +27,28 @@ func run() -> void:
 	clear_equipped()
 	var nemesis: Dictionary=Registry.canonical({"source":"lineagem_patch523","sourceId":"m523:2:25152"})
 	world.card_draw_fusion.owned["마법인형"]["source:m523:2:25152"]=true
+	# The class's original MaxBonusByCharacterClass critical cap (#1554) clamps
+	# the applied rate (e.g. MagicCritical 2 for 기사 계열). Prove the +2 with
+	# the class's caps lifted (a fixture class with no rows), then check the
+	# capped value equals min(raw, original cap).
+	var class_id: int=world._original_class_id()
+	var cap_types: Dictionary={"melee":"MeleeCritical","ranged":"RangeCritical","magic":"MagicCritical"}
+	var caps: Dictionary={}
+	for style: String in cap_types:caps[style]=world._class_bonus_cap(str(cap_types[style]),world.CLASS_CAP_GAP_CRITICAL)
+	CLASS_CAPS.use_fixture({class_id:{}})
 	var before: Dictionary={}
-	for style: String in ["melee","ranged","magic"]:before[style]=world._player_critical_rate(style)
+	for style: String in ["melee","ranged","magic"]:world._stat_memo.clear();before[style]=world._player_critical_rate(style)
 	world._equip_catalog("마법인형",nemesis)
-	for style: String in ["melee","ranged","magic"]:check(world._player_critical_rate(style)-int(before[style])==2,"actual Nemesis "+style+" critical percentage adds exactly2 without description double count")
+	var raw_after: Dictionary={}
+	for style: String in ["melee","ranged","magic"]:world._stat_memo.clear();raw_after[style]=world._player_critical_rate(style)
+	CLASS_CAPS.reset_cache()
+	for style: String in ["melee","ranged","magic"]:
+		world._stat_memo.clear()
+		var capped: int=world._player_critical_rate(style)
+		var cap: int=int(caps[style])
+		print("LIVE_CARD_NEMESIS_CRITICAL ",JSON.stringify({"style":style,"class_id":class_id,"before_uncapped":before[style],"after_uncapped":raw_after[style],"class_cap":cap,"after_capped":capped}))
+		check(int(raw_after[style])-int(before[style])==2,"actual Nemesis "+style+" critical percentage adds exactly2 without description double count")
+		check(capped==(mini(int(raw_after[style]),cap) if cap>=0 else int(raw_after[style])),"actual Nemesis "+style+" critical stays within the class's original cap ("+str(cap)+")")
 	clear_equipped()
 	var dg: int=world._effective_dg();var er: int=world._effective_er()
 	var spear: Dictionary=Registry.canonical({"source":"lineagem_patch523","sourceId":"m523:1:25344"})
