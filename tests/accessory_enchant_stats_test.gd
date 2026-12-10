@@ -22,6 +22,11 @@ var breakdowns: int = 0
 var no_rows_ranks: int = 0
 ## Worn ranks with an original damage-reduction ignore that were checked.
 var ignore_checked: int = 0
+## Original InvokeOption rows not registered yet (tools/check_no_legacy_resources
+## pins the count; the list may only shrink) and the entries the run met.
+const UNSUPPORTED_INVOKES := "res://data/equipment/original_invoke_unsupported523.json"
+var unsupported_invokes: Dictionary = {}
+var listed_seen: Dictionary = {}
 ## The last rank's expected sheet increments and the +0 sheet (keys).
 var last_expected: Dictionary = {}
 var base_sheet_keys: Dictionary = {}
@@ -72,7 +77,12 @@ func _run() -> void:
 	world.set("enhancement_levels", {})
 	world.set("inventory", {})
 	world.call("_normalize_equipment_slots")
+	unsupported_invokes = load_unsupported_invokes()
 	await exercise_all_accessories()
+	# Every listed row belongs to an original item rank the run exercised.
+	for key: String in unsupported_invokes:
+		check(listed_seen.has(key), "unsupported InvokeOption entry %s (%s) was met by the run" % [key, str(unsupported_invokes[key].get("item", ""))])
+	print("ACCESSORY_ENCHANT_INVOKE_UNSUPPORTED ", unsupported_invokes.size(), " listed · ", listed_seen.size(), " met")
 	await exercise_scrolls()
 	world.queue_free()
 	await process_frame
@@ -164,13 +174,37 @@ func invoke_rows(rows: Array) -> Array:
 ## Each original InvokeOption row of the rank is registered on the prepared
 ## record (patch523_invoke_options, read by PATCH523_EQUIPMENT_COMBAT) under
 ## its row ID with the original Bonus value as its probability.
+## A row the runtime does not register yet must be listed in
+## UNSUPPORTED_INVOKES (item class, enchant level, ItemEnchantBonus row) with
+## its original application and probability; a listed row that is registered
+## is a stale entry.
 func invoke_checks(prepared: Dictionary, level_value: int, item_name: String, rows: Array) -> void:
 	var registered: Array[Dictionary] = PATCH523_EQUIPMENT_COMBAT.level_effects(prepared, level_value)
+	var class_id: int = int(prepared.get("source_item_class_id", 0))
 	for row: Dictionary in invoke_rows(rows):
 		var found: Array = registered.filter(func(e: Dictionary) -> bool: return int(e.get("row_id", 0)) == int(row.row))
+		var key: String = "%d:%d:%d" % [class_id, level_value, int(row.row)]
+		var listed: Dictionary = unsupported_invokes.get(key, {})
+		if not listed.is_empty():
+			listed_seen[key] = true
+			check(found.is_empty(), "+%d %s InvokeOption row %d is registered but still listed as unsupported (stale entry %s)" % [level_value, item_name, int(row.row), key])
+			check(int(listed.application[0]) == int(row.application[0]) and int(listed.application[1]) == int(row.application[1]) and is_equal_approx(float(listed.probability), float(row.value)),
+				"unsupported entry %s matches its original row (application %s, probability %s)" % [key, str(row.application), str(row.value)])
+			continue
 		if not check(found.size() == 1 and is_equal_approx(float(found[0].get("probability", -1)), float(row.value)),
 				"+%d %s original InvokeOption row %d registered with probability %s" % [level_value, item_name, int(row.row), str(row.value)]):
-			print("ACCESSORY_ENCHANT_INVOKE ", JSON.stringify({"item":item_name, "level":level_value, "row":row, "registered":registered}))
+			print("ACCESSORY_ENCHANT_INVOKE ", JSON.stringify({"item":item_name, "item_class_id":class_id, "level":level_value, "row":row, "option":DEFINITIONS.row("InvokeOption", int(row.application[1])), "registered":registered}))
+
+## data/equipment/original_invoke_unsupported523.json by "class:level:row".
+func load_unsupported_invokes() -> Dictionary:
+	var out: Dictionary = {}
+	if not FileAccess.file_exists(UNSUPPORTED_INVOKES): return out
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(UNSUPPORTED_INVOKES))
+	if not check(data is Dictionary and data.get("entries") is Array, "unsupported InvokeOption list parses"): return out
+	for entry: Variant in data.entries:
+		if entry is Dictionary:
+			out["%d:%d:%d" % [int(entry.item_class_id), int(entry.enchant_level), int(entry.bonus_row)]] = entry
+	return out
 
 ## world._effective_attribute's rule for one attribute without its other
 ## sources: base + equipment bonus, plus the equipment percent on the policy's

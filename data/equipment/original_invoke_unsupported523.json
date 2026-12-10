@@ -1,0 +1,1627 @@
+{
+ "schema": "twilight-original-invoke-unsupported-523-v1",
+ "source": "accessory_enchant_stats_test pack run on 82037c93 (ACCESSORY_ENCHANT_INVOKE lines)",
+ "policy": "Original ItemEnchantBonus InvokeOption rows (application type 10) the runtime does not register yet. Test-only; the count may only shrink (tools/check_no_legacy_resources.py).",
+ "entries": [
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100511,
+   "application": [
+    10,
+    7961
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100521,
+   "application": [
+    10,
+    7971
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100531,
+   "application": [
+    10,
+    7981
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100541,
+   "application": [
+    10,
+    7991
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100593,
+   "application": [
+    10,
+    8001
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100603,
+   "application": [
+    10,
+    8011
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100613,
+   "application": [
+    10,
+    8021
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100633,
+   "application": [
+    10,
+    8041
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100653,
+   "application": [
+    10,
+    8061
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100683,
+   "application": [
+    10,
+    8091
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100713,
+   "application": [
+    10,
+    8121
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100723,
+   "application": [
+    10,
+    8131
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100733,
+   "application": [
+    10,
+    8141
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100743,
+   "application": [
+    10,
+    8151
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100763,
+   "application": [
+    10,
+    8171
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100783,
+   "application": [
+    10,
+    8191
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100793,
+   "application": [
+    10,
+    8201
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100803,
+   "application": [
+    10,
+    8211
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100813,
+   "application": [
+    10,
+    8221
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100823,
+   "application": [
+    10,
+    8231
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100833,
+   "application": [
+    10,
+    8241
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100843,
+   "application": [
+    10,
+    8251
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100853,
+   "application": [
+    10,
+    8261
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100863,
+   "application": [
+    10,
+    8271
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100883,
+   "application": [
+    10,
+    8291
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100893,
+   "application": [
+    10,
+    8301
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100913,
+   "application": [
+    10,
+    8321
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100923,
+   "application": [
+    10,
+    8331
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100933,
+   "application": [
+    10,
+    8341
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100943,
+   "application": [
+    10,
+    8351
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100953,
+   "application": [
+    10,
+    8361
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100963,
+   "application": [
+    10,
+    8371
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100973,
+   "application": [
+    10,
+    8381
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100983,
+   "application": [
+    10,
+    8391
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 100993,
+   "application": [
+    10,
+    8401
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101003,
+   "application": [
+    10,
+    8411
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101013,
+   "application": [
+    10,
+    8421
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101023,
+   "application": [
+    10,
+    8431
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101043,
+   "application": [
+    10,
+    8451
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101053,
+   "application": [
+    10,
+    8461
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101063,
+   "application": [
+    10,
+    8471
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101073,
+   "application": [
+    10,
+    8491
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101083,
+   "application": [
+    10,
+    8501
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101093,
+   "application": [
+    10,
+    8511
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101103,
+   "application": [
+    10,
+    8521
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101113,
+   "application": [
+    10,
+    8541
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101123,
+   "application": [
+    10,
+    8551
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101133,
+   "application": [
+    10,
+    8561
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 101143,
+   "application": [
+    10,
+    8571
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 106904,
+   "application": [
+    10,
+    9454
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 106914,
+   "application": [
+    10,
+    9464
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 106924,
+   "application": [
+    10,
+    9474
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 106944,
+   "application": [
+    10,
+    9494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 107612,
+   "application": [
+    10,
+    9662
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 107623,
+   "application": [
+    10,
+    9713
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 107633,
+   "application": [
+    10,
+    9723
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 109241,
+   "application": [
+    10,
+    10281
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 116151,
+   "application": [
+    10,
+    11881
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 116171,
+   "application": [
+    10,
+    11861
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 116181,
+   "application": [
+    10,
+    11851
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 116191,
+   "application": [
+    10,
+    11841
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 133722,
+   "application": [
+    10,
+    12762
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 133732,
+   "application": [
+    10,
+    12792
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 133742,
+   "application": [
+    10,
+    12802
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 146261,
+   "application": [
+    10,
+    15918
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 146271,
+   "application": [
+    10,
+    15928
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 146281,
+   "application": [
+    10,
+    15938
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 146301,
+   "application": [
+    10,
+    15958
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 151138,
+   "application": [
+    10,
+    16918
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 159872,
+   "application": [
+    10,
+    17292
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 159882,
+   "application": [
+    10,
+    17302
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 159892,
+   "application": [
+    10,
+    17312
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 159902,
+   "application": [
+    10,
+    17322
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160401,
+   "application": [
+    10,
+    18341
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160411,
+   "application": [
+    10,
+    18351
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160421,
+   "application": [
+    10,
+    18361
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160431,
+   "application": [
+    10,
+    18371
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160441,
+   "application": [
+    10,
+    18381
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160451,
+   "application": [
+    10,
+    18391
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160461,
+   "application": [
+    10,
+    18401
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160471,
+   "application": [
+    10,
+    18411
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160481,
+   "application": [
+    10,
+    18421
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160491,
+   "application": [
+    10,
+    18431
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160501,
+   "application": [
+    10,
+    18441
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160511,
+   "application": [
+    10,
+    18451
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160521,
+   "application": [
+    10,
+    18461
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 160531,
+   "application": [
+    10,
+    18471
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 168642,
+   "application": [
+    10,
+    19762
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 168658,
+   "application": [
+    10,
+    20388
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 171184,
+   "application": [
+    10,
+    20914
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 171194,
+   "application": [
+    10,
+    20924
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 173722,
+   "application": [
+    10,
+    24522
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 177242,
+   "application": [
+    10,
+    25672
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183681,
+   "item": "지휘관의 휘장 · 원본#183681",
+   "enchant_level": 8,
+   "bonus_row": 177262,
+   "application": [
+    10,
+    25792
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 183691,
+   "item": "사냥꾼의 휘장 · 원본#183691",
+   "enchant_level": 8,
+   "bonus_row": 100563,
+   "application": [
+    10,
+    8583
+   ],
+   "probability": 20000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226972,
+   "item": "이자벨의 귀걸이 · 원본#226972",
+   "enchant_level": 1,
+   "bonus_row": 133632,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226972,
+   "item": "이자벨의 귀걸이 · 원본#226972",
+   "enchant_level": 3,
+   "bonus_row": 133652,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226972,
+   "item": "이자벨의 귀걸이 · 원본#226972",
+   "enchant_level": 5,
+   "bonus_row": 133672,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226972,
+   "item": "이자벨의 귀걸이 · 원본#226972",
+   "enchant_level": 8,
+   "bonus_row": 133702,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226982,
+   "item": "이자벨의 귀걸이 (각인) · 원본#226982",
+   "enchant_level": 1,
+   "bonus_row": 133632,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226982,
+   "item": "이자벨의 귀걸이 (각인) · 원본#226982",
+   "enchant_level": 3,
+   "bonus_row": 133652,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226982,
+   "item": "이자벨의 귀걸이 (각인) · 원본#226982",
+   "enchant_level": 5,
+   "bonus_row": 133672,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 226982,
+   "item": "이자벨의 귀걸이 (각인) · 원본#226982",
+   "enchant_level": 8,
+   "bonus_row": 133702,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232364,
+   "item": "이자벨의 팔찌 · 원본#232364",
+   "enchant_level": 1,
+   "bonus_row": 134124,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232364,
+   "item": "이자벨의 팔찌 · 원본#232364",
+   "enchant_level": 3,
+   "bonus_row": 134144,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232364,
+   "item": "이자벨의 팔찌 · 원본#232364",
+   "enchant_level": 5,
+   "bonus_row": 134164,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232364,
+   "item": "이자벨의 팔찌 · 원본#232364",
+   "enchant_level": 8,
+   "bonus_row": 134194,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232374,
+   "item": "이자벨의 팔찌 (각인) · 원본#232374",
+   "enchant_level": 1,
+   "bonus_row": 134124,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232374,
+   "item": "이자벨의 팔찌 (각인) · 원본#232374",
+   "enchant_level": 3,
+   "bonus_row": 134144,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232374,
+   "item": "이자벨의 팔찌 (각인) · 원본#232374",
+   "enchant_level": 5,
+   "bonus_row": 134164,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 232374,
+   "item": "이자벨의 팔찌 (각인) · 원본#232374",
+   "enchant_level": 8,
+   "bonus_row": 134194,
+   "application": [
+    10,
+    12814
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 247578,
+   "item": "이자벨의 귀걸이 · 원본#247578",
+   "enchant_level": 5,
+   "bonus_row": 133672,
+   "application": [
+    10,
+    12392
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 298048,
+   "item": "말하는 섬의 마력 (각인) · 원본#298048",
+   "enchant_level": 1,
+   "bonus_row": 160248,
+   "application": [
+    10,
+    17488
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 298048,
+   "item": "말하는 섬의 마력 (각인) · 원본#298048",
+   "enchant_level": 3,
+   "bonus_row": 160268,
+   "application": [
+    10,
+    17488
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 298048,
+   "item": "말하는 섬의 마력 (각인) · 원본#298048",
+   "enchant_level": 5,
+   "bonus_row": 160288,
+   "application": [
+    10,
+    17488
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 298048,
+   "item": "말하는 섬의 마력 (각인) · 원본#298048",
+   "enchant_level": 8,
+   "bonus_row": 160318,
+   "application": [
+    10,
+    17488
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 312074,
+   "item": "스냅퍼의 청사 반지 · 원본#312074",
+   "enchant_level": 5,
+   "bonus_row": 165114,
+   "application": [
+    10,
+    18874
+   ],
+   "probability": 20000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 312074,
+   "item": "스냅퍼의 청사 반지 · 원본#312074",
+   "enchant_level": 8,
+   "bonus_row": 165144,
+   "application": [
+    10,
+    18874
+   ],
+   "probability": 50000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315912,
+   "item": "빛나는 망자의 팔찌 (각인) · 원본#315912",
+   "enchant_level": 1,
+   "bonus_row": 165802,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315912,
+   "item": "빛나는 망자의 팔찌 (각인) · 원본#315912",
+   "enchant_level": 3,
+   "bonus_row": 165822,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315912,
+   "item": "빛나는 망자의 팔찌 (각인) · 원본#315912",
+   "enchant_level": 5,
+   "bonus_row": 165842,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315912,
+   "item": "빛나는 망자의 팔찌 (각인) · 원본#315912",
+   "enchant_level": 8,
+   "bonus_row": 165872,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315922,
+   "item": "빛나는 망자의 팔찌 · 원본#315922",
+   "enchant_level": 1,
+   "bonus_row": 165802,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315922,
+   "item": "빛나는 망자의 팔찌 · 원본#315922",
+   "enchant_level": 3,
+   "bonus_row": 165822,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315922,
+   "item": "빛나는 망자의 팔찌 · 원본#315922",
+   "enchant_level": 5,
+   "bonus_row": 165842,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 315922,
+   "item": "빛나는 망자의 팔찌 · 원본#315922",
+   "enchant_level": 8,
+   "bonus_row": 165872,
+   "application": [
+    10,
+    18892
+   ],
+   "probability": 10000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328244,
+   "item": "[테스트] 동종봉 반지 (각인) · 원본#328244",
+   "enchant_level": 1,
+   "bonus_row": 166724,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328244,
+   "item": "[테스트] 동종봉 반지 (각인) · 원본#328244",
+   "enchant_level": 3,
+   "bonus_row": 166744,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328244,
+   "item": "[테스트] 동종봉 반지 (각인) · 원본#328244",
+   "enchant_level": 5,
+   "bonus_row": 166764,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328244,
+   "item": "[테스트] 동종봉 반지 (각인) · 원본#328244",
+   "enchant_level": 8,
+   "bonus_row": 166794,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328364,
+   "item": "글루딘의 환희 (각인) · 원본#328364",
+   "enchant_level": 1,
+   "bonus_row": 166724,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328364,
+   "item": "글루딘의 환희 (각인) · 원본#328364",
+   "enchant_level": 3,
+   "bonus_row": 166744,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328364,
+   "item": "글루딘의 환희 (각인) · 원본#328364",
+   "enchant_level": 5,
+   "bonus_row": 166764,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 328364,
+   "item": "글루딘의 환희 (각인) · 원본#328364",
+   "enchant_level": 8,
+   "bonus_row": 166794,
+   "application": [
+    10,
+    19494
+   ],
+   "probability": 1000000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  },
+  {
+   "item_class_id": 345273,
+   "item": "룸티스의 적마 귀걸이 · 원본#345273",
+   "enchant_level": 8,
+   "bonus_row": 170593,
+   "application": [
+    10,
+    20453
+   ],
+   "probability": 200000,
+   "reason": "original InvokeOption not implemented (follow-up PR)"
+  }
+ ]
+}

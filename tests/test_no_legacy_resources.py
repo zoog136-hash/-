@@ -157,5 +157,25 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line * 2)), 1)
 
 
+    def test_invoke_unsupported_list(self):
+        entry = {"item_class_id": 226328, "item": "분노의 룬", "enchant_level": 1, "bonus_row": 100,
+                 "application": [10, 5], "probability": 300, "reason": "InvokeOptionType 7 not run"}
+        text = lambda entries: CHECK.json.dumps({"entries": entries})
+        self.assertEqual(CHECK.invoke_unsupported_violations(text([entry]), limit=1), [])
+        # Count above the pin fails: the list may only shrink.
+        bad = CHECK.invoke_unsupported_violations(text([entry, dict(entry, bonus_row=101)]), limit=1)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("may only shrink", bad[0])
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([entry, entry]), limit=2))
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([dict(entry, reason="")]), limit=1))
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([dict(entry, application=[10])]), limit=1))
+        missing = dict(entry)
+        del missing["probability"]
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([missing]), limit=1))
+        self.assertTrue(CHECK.invoke_unsupported_violations("{}", limit=1))
+        # Runtime code never reads it; tests do.
+        self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'load("res://data/equipment/original_invoke_unsupported523.json")')), 1)
+        self.assertEqual(CHECK.code_violations("tests/accessory_enchant_stats_test.gd", 'const P = "res://data/equipment/original_invoke_unsupported523.json"'), [])
+
 if __name__ == "__main__":
     unittest.main()
