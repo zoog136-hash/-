@@ -24,27 +24,41 @@ const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
 const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
+const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+## A refusal on the screen is the original client sentence, not the owner's
+## internal reason (hud.show_message → use_refusal_text.gd, phone report
+## 2026-11-30): "저장 실패 …" / "… 상자 보존" read UIErrorTextData_Korean 451.
+static func shown(reason: String) -> String:
+	return USE_REFUSAL.scoped(reason, "item")
 const REUSABLE_BUFFS = [196204, 295544, 302461]
 ## [id, rule, expected bag result, quick-slot second unit, old plain save form]
 ## expected: consume (one used, visible effect) / equip / window / msg:<text>
+## Each rule uses an item the grant button can issue: a record of the pinned
+## catalog archive (world.catalog_item_by_source_id) that is not a deleted
+## item (removed_items523.gd, user decision 2026-12-08). Replaced 2026-12-10:
+## #371161 지배석 특별 제작 상자, #339713 블랙 프라이데이 선택 상자,
+## #217112 드래곤의 고급 다이아몬드 and #273043 최상급 변신 픽업팩 are deleted
+## items; #180382 민트 초콜릿(MP), #125602 카시오페아의 축복 주문서,
+## #367732 무기 수련의 서 and #301122 [미스터리 성물 카드] 희귀 have no catalog
+## record. Each replacement has the same original category / use rule.
 const CASES = [
 	[4241, "hp", "consume", "consume", true], # 강력 체력 회복제
-	[180382, "mp", "consume", "consume", false], # 민트 초콜릿(MP)
+	[248238, "mp", "consume", "consume", false], # 마나 즉시 회복 물약 (각인) (source_mp_dice)
 	[248198, "buff", "consume", "", true], # 전투 강화의 주문서
-	[125602, "buff_scroll", "consume", "", false], # 카시오페아의 축복 주문서
-	[371161, "bag", "consume", "consume", true], # 지배석 특별 제작 상자
+	[6451, "buff_scroll", "consume", "", false], # 메티스의 축복 주문서 (Scroll, source_timed_buff)
+	[323843, "bag", "consume", "consume", true], # 일반 지배석 상자 (각인) (LuckyBag)
 	[340503, "selection_bag", "consume", "consume", false], # [+5] 축복받은 … 선택 상자
-	[339713, "select_reward", "consume", "consume", false], # 블랙 프라이데이 선택 상자
+	[155163, "select_reward", "consume", "consume", false], # 판도라의 선물 선택 상자 (SelectReward)
 	[197121, "card", "consume", "", true], # [변신 카드] 천상의 수호 기사
 	[120072, "skill_book", "consume", "", false], # [기사] 기술서 (그랜드 마스터: 카운터)
 	[117304, "bless_points", "consume", "consume", true], # 축복의 성수(대)
-	[217112, "ain", "consume", "consume", false], # 드래곤의 고급 다이아몬드
-	[367732, "mastery", "consume", "consume", false], # 무기 수련의 서
+	[549, "ain", "consume", "consume", false], # 드래곤의 다이아몬드 (EinasadRecharager)
+	[168713, "mastery", "consume", "consume", false], # 무기 수련의 서 한손검 (MasteryPointRecharger)
 	[267921, "fusion_points", "consume", "consume", false], # 성물 카드 합성 포인트 주문서
 	[328198, "exact_experience", "consume", "consume", false], # 승리의 열매
 	[4151, "elixir", "consume", "", false], # 엘릭서 (stat choice)
-	[273043, "draw_ticket", "window", "", false], # 최상급 변신 픽업팩
-	[301122, "mystery_card", "window", "", false], # [미스터리 성물 카드] 희귀
+	[303201, "draw_ticket", "window", "", false], # 최상급 변신 픽업팩(클래식) (LinMarketProduct)
+	[244698, "mystery_card", "window", "", false], # [미스터리 성물 카드] 희귀 (ScrollBuffCardRetry)
 	[198031, "element_remove", "window", "", false], # 속성 제거 주문서
 	[226872, "earring", "equip", "", false], # 성령의 귀걸이
 	[571, "cloak", "equip", "", false], # 거대 여왕 개미의 금빛 날개
@@ -287,7 +301,8 @@ func reusable_mp(id: int) -> void:
 	w.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
 	var denied: Dictionary = await use_from_bag(name)
 	w.equipment_collections.test_save_writer = Callable()
-	check(str(denied.get("message", "")).contains("저장 실패") and w.mp == 0 and w.rng.state == rng \
+	var said: String = str(denied.get("message", ""))
+	check((said.contains("저장 실패") or said == USE_REFUSAL.original(USE_REFUSAL.ITEM)) and w.mp == 0 and w.rng.state == rng \
 		and FileAccess.get_sha256(w.save_path()) == before and NATIVE_STACK.proof(w, uid) == owned,
 		"#%d failed write preserves exact stock, MP, RNG and save: %s" % [id, denied])
 
@@ -411,12 +426,18 @@ func reusable_buff(id: int) -> void:
 	w.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
 	var denied := await use_from_bag(name)
 	w.equipment_collections.test_save_writer = Callable()
-	check(denied.get("marker") == "사용" and str(denied.get("message", "")).contains("저장 실패") \
-		and w.active_item_buffs.is_empty() and _buff_stats() == stats and w.rng.state == rng \
+	# A timed buff is checked and committed in memory; the coalesced play save
+	# writes it (current523_native_stack checked_only, user decision
+	# 2026-11-21 option A: no full save per consumable use). A failing writer
+	# therefore leaves the file, the stock and the journal as they were, and
+	# nothing of the use survives a reload of that file.
+	check(denied.get("marker") == "사용" and denied.get("used") == 0 and w.rng.state == rng \
 		and NATIVE_STACK.proof(w, uid) == owned and w.consumable_service.export_state() == journal \
 		and FileAccess.get_sha256(w.save_path()) == save, "#%d failed write preserves save, stock and stats: %s" % [id, denied])
 	w._load_game(true)
 	await frames(4)
+	check(w.active_item_buffs.is_empty() and _buff_stats() == stats and NATIVE_STACK.proof(w, uid) == owned,
+		"#%d reloading the unwritten save keeps no buff and the same stock" % id)
 	var used := await use_from_bag(name)
 	var key := "m523:item:%d" % id
 	var bag_used: bool = used.get("marker") == "사용" and used.get("used") == 0 and _reusable_buff_applied(name, id, stats)
@@ -545,8 +566,9 @@ func runtime() -> void:
 	if "--reusable-mp-only" in args: cases = []
 	for case: Array in cases:
 		var id: int = case[0]
-		if "--reusable-buffs-only" in args and id not in [248198, 371161, 167424]: continue
+		if "--reusable-buffs-only" in args and id not in [248198, 323843, 167424]: continue
 		var expected: String = case[2]
+		if expected.begins_with("msg:"): expected = "msg:" + shown(expected.trim_prefix("msg:"))
 		reset()
 		var equip: bool = expected == "equip"
 		var name: String = grant_button(id, 1 if equip else 2)

@@ -9,7 +9,9 @@ var problem := ""
 var state: Dictionary = fresh()
 var save_blocked := false
 var busy := false
-var policy: Dictionary = {"project_pvp_to_pve":true,"same_group":"keep_stronger","possession":"highest","title":"highest"}
+## 가호 PvP numbers are PvP-only (original meaning, 2026-12-10): there is no
+## PvE projection switch; world._pvp_stat reads them against AI users only.
+var policy: Dictionary = {"same_group":"keep_stronger","possession":"highest","title":"highest"}
 var clock_anchor := 0
 var clock_ticks := 0
 var binding_cache: Dictionary = {}
@@ -17,7 +19,7 @@ var binding_catalog_size := -1
 
 static func fresh() -> Dictionary:
 	return {"schema":1,"source_sha256":Source.SOURCE_SHA,"crafted":{},"titles":[],
-		"active":{},"cooldowns":{},"last_seen":0,"policy":{"project_pvp_to_pve":true,"same_group":"keep_stronger"}}
+		"active":{},"cooldowns":{},"last_seen":0,"policy":{"same_group":"keep_stronger"}}
 
 static func integer(value: Variant, minimum: int = 0, maximum: int = 4102444800) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floor(float(value)) and float(value) >= minimum and float(value) <= maximum
@@ -33,7 +35,7 @@ static func validate(value: Variant) -> String:
 	if s.get("schema") != 1 or s.get("source_sha256") != Source.SOURCE_SHA: return "가호 저장 출처·버전 오류"
 	if not s.get("crafted") is Dictionary or not s.get("titles") is Array or not s.get("cooldowns") is Dictionary or not s.get("active") is Dictionary: return "가호 저장 장부 오류"
 	if not integer(s.get("last_seen")) or not s.get("policy") is Dictionary: return "가호 저장 시각·설정 오류"
-	if not s.policy.get("project_pvp_to_pve") is bool or s.policy.get("same_group") not in ["keep_stronger","replace"]: return "가호 설정 확인 필요"
+	if s.policy.get("same_group") not in ["keep_stronger","replace"]: return "가호 설정 확인 필요"
 	var recipes := [132033,162988,205288,223294,239231,258788]
 	var titles := [1173,1508,1788,2144,2521,2658]
 	for key: Variant in s.crafted:
@@ -64,7 +66,6 @@ func setup(host: Node) -> void:
 		source = result
 		register_missing()
 	else: problem = str(result.get("error","가호 원본 설치 필요"))
-	state.policy.project_pvp_to_pve = bool(policy.get("project_pvp_to_pve",true))
 	state.policy.same_group = str(policy.get("same_group","keep_stronger"))
 	reset_clock()
 
@@ -113,7 +114,6 @@ func load_state(data: Dictionary) -> bool:
 				return false
 	var candidate: Variant = data.get(SAVE_KEY,fresh())
 	if not data.has(SAVE_KEY):
-		candidate.policy.project_pvp_to_pve = bool(policy.get("project_pvp_to_pve",true))
 		candidate.policy.same_group = str(policy.get("same_group","keep_stronger"))
 	var error := validate(candidate)
 	if not error.is_empty():
@@ -517,12 +517,12 @@ func craft(item_id: int) -> Dictionary:
 	if log.size() > 200: log.pop_front()
 	return commit({"inventory":inventory,"item_instances":instances,SAVE_KEY:next,"crafting_log":log},"가호 확정 제작 · 영구 호칭 획득 · 일반 리덕션 +%d" % int(d.title_flat))
 
-func set_policy(project_to_pve: bool, group_policy: String) -> Dictionary:
+func set_policy(group_policy: String) -> Dictionary:
 	if group_policy not in ["keep_stronger","replace"]: return fail("알 수 없는 비중첩 정책")
 	var ready := ready_action()
 	if not bool(ready.ok): return ready
 	var next := snapshot()
-	next.policy = {"project_pvp_to_pve":project_to_pve,"same_group":group_policy}
+	next.policy = {"same_group":group_policy}
 	return commit({SAVE_KEY:next},"가호 전투·비중첩 정책 저장")
 
 func commit(staged: Dictionary, message: String) -> Dictionary:

@@ -17,7 +17,7 @@ extends RefCounted
 ##  - PVPDamageReductionPercent: Unit 3 "Percentage", UIUnit Denominator 10000
 ##    ("%") -> 50000 = 5%, the same divisor the projection uses for
 ##    SpecialResistance (9091: Stun 50000 -> stun_resistance 5) and the clan
-##    horn's PVPDamageReductionPercent (runtime_typed_effects: Value / 10000).
+##    horn's PVPDamageReductionPercent (baked pvp_damage_reduction_pct: Value / 10000).
 ##    It joins the existing PvP-only pvp_damage_reduction_pct (world._pvp_stat,
 ##    user decision 2026-12-07: read only against player combatants / AI users).
 ## Only direct rows (IsPossession false, BonusApplicationType 0 "Character",

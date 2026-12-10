@@ -6,7 +6,8 @@ extends SceneTree
 ## Without the original archive (CI) nothing changes: the TWILIGHT cooldown
 ## stays and no original effect row is returned. With the archive installed
 ## (--source523-pack locally) the row's canonical SHA-256 matches, the cooldown
-## is the original CastDelay and the effect owner selects that row, while the
+## stays (decision B, 2026-12-10: no SpellLearnLimit, blocked by the 12-08
+## original-only rule) and the effect owner selects that row, while the
 ## public skill binding file stays untouched.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -50,9 +51,19 @@ func run() -> void:
 		var row: Dictionary = world.original_skills._current_source_effect_row(record)
 		metrics[str(record.name)] = {"cooldown":record.get("cooldown"),"row":int(row.get("ID",-1))}
 		if installed:
-			check(is_equal_approx(float(record.cooldown), float(CAST_DELAY[id]) / 1000.0), "%s cooldown is the original CastDelay %s" % [str(record.name), str(record.get("cooldown"))])
-			check(int(row.get("ID",-1)) == int(skills[id].spell_id), "%s effect owner selects the reviewed row" % str(record.name))
-			check(record.get("source523_archived",{}).get("spell_id") == int(skills[id].spell_id), "%s keeps the evidence" % str(record.name))
+			# Decision (B) 2026-12-10, with the 12-08 original-only rule (9a65940a):
+			# the exact row exists but has no SpellLearnLimit row, so the original
+			# 523 cannot learn it. The skill stays blocked and its values unchanged:
+			# no CastDelay projection (archived_rows523.apply refuses a blocked row).
+			var spell_id: int = int(skills[id].spell_id)
+			check(not ARCHIVED.row_for(id).is_empty() and ARCHIVED.SOURCE_ROWS.related("SpellLearnLimit", "SpellClassID", spell_id).is_empty(),
+				"%s exact archived row has no original SpellLearnLimit" % str(record.name))
+			check(bool(record.get("runtime_blocked", false)) and not catalog.original_spell_bound(record),
+				"%s stays blocked by the original-only rule: %s" % [str(record.name), str(record.get("blocked_reason"))])
+			check(not record.has("source523_archived") and not record.has("source523_cast_delay_ms") \
+				and not is_equal_approx(float(record.get("cooldown", 0)), float(CAST_DELAY[id]) / 1000.0),
+				"%s keeps its value without the archived CastDelay %s" % [str(record.name), str(record.get("cooldown"))])
+			check(int(row.get("ID",-1)) == spell_id, "%s effect owner selects the reviewed row" % str(record.name))
 		else:
 			check(row.is_empty() and not record.has("source523_archived"), "%s unchanged without the original archive" % str(record.name))
 	world.queue_free()

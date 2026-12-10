@@ -5,6 +5,7 @@ extends SceneTree
 ## open and swallowed every tap, the close X included. The category row is now
 ## plain buttons. Real InputEventScreenTouch through Input, phone resolution.
 const QA = preload("res://tests/qa_class_selection.gd")
+const TOP = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -31,6 +32,12 @@ func touch(control: Control) -> void:
 	Input.parse_input_event(up)
 	await frames(3)
 
+## The original tray's authored close (Btn_All_Off) input area.
+static func original_close(shell: Node2D) -> Control:
+	var target: Node = shell.source_nodes.get(TOP.ALL_OFF) if is_instance_valid(shell) else null
+	var button: Node = target.get_meta("source_button") if is_instance_valid(target) and target.has_meta("source_button") else null
+	return button.get("_input_area") as Control if is_instance_valid(button) else null
+
 func popups_open() -> int:
 	var open: int = 0
 	for window: Window in root.find_children("*", "PopupMenu", true, false):
@@ -48,20 +55,29 @@ func run() -> void:
 	await frames(6)
 	var hud: Node = world.hud
 	hud.toggle_menu(); await frames(5)
-	var close: Button = hud.workspace.find_child("CloseWindow", true, false) as Button
+	# With the original 523 pack the menu is the original tray (Hud_TopMenu
+	# shell): its authored Btn_All_Off is the close and it has no category
+	# row (the TWILIGHT category buttons and CloseWindow stay hidden).
+	var shell: Node2D = hud.menu_original_shell.get("scene") as Node2D
+	var native: bool = is_instance_valid(shell) and shell.is_visible_in_tree()
+	var close: Control = original_close(shell) if native else hud.workspace.find_child("CloseWindow", true, false) as Control
 	check(close != null and close.is_visible_in_tree(), "menu close X is shown")
-	check(hud.workspace.find_children("*", "OptionButton", true, false).is_empty(), "the full menu has no popup dropdown")
+	check(hud.workspace.find_children("*", "OptionButton", true, false).filter(func(node: Node) -> bool: return (node as Control).is_visible_in_tree()).is_empty(), "the full menu has no popup dropdown")
 	check(hud.menu_category_buttons.size() == 4, "four category buttons")
 	if close == null or hud.menu_category_buttons.size() != 4:
 		await finish(world); return
-	await touch(hud.menu_category_buttons[3])
-	var shown: int = hud.menu_tiles.filter(func(tile: Control) -> bool: return tile.visible).size()
-	check(hud.menu_category_index == 3 and shown > 0 and shown < hud.menu_tiles.size() and popups_open() == 0, "a category tap filters the tiles with no popup left open")
+	if native:
+		check(not hud.menu_category_filter.visible and hud.menu_tiles.all(func(tile: Control) -> bool: return tile.visible) and popups_open() == 0, "the original tray has no category row: every tile shows, no popup open")
+	else:
+		await touch(hud.menu_category_buttons[3])
+		var shown: int = hud.menu_tiles.filter(func(tile: Control) -> bool: return tile.visible).size()
+		check(hud.menu_category_index == 3 and shown > 0 and shown < hud.menu_tiles.size() and popups_open() == 0, "a category tap filters the tiles with no popup left open")
 	await touch(close)
 	check(not hud.workspace.visible, "X closes the menu right after a category tap")
 	hud.toggle_menu(); await frames(5)
 	check(hud.menu_category_index == 0 and hud.menu_tiles.all(func(tile: Control) -> bool: return tile.visible), "reopen starts on 전체")
-	await touch(hud.menu_category_buttons[1]); await touch(hud.menu_category_buttons[0])
+	if not native:
+		await touch(hud.menu_category_buttons[1]); await touch(hud.menu_category_buttons[0])
 	var tile: Button = hud.workspace.find_child("MenuTile_character", true, false) as Button
 	check(tile != null and tile.is_visible_in_tree(), "character tile shown on 전체")
 	if tile != null:

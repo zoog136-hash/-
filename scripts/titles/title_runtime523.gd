@@ -136,13 +136,8 @@ func effect_label(kind: String) -> String:
 		if effect.type==kind: return str(effect.label)
 	return kind
 
-func pve_reduction() -> int:
-	return int(bonus("PVPDamageReduction")) if policy.get("pvp_bonus_in_pve",false) else 0
-
-func pve_pierce() -> int:
-	return int(bonus("PiercePVPDamageReduction")) if policy.get("pvp_bonus_in_pve",false) else 0
-
-## Original PvP-only reads (user decision 2026-12-07): world._pvp_stat, AI users.
+## Original PvP-only reads (user decision 2026-12-07; the old PvE switch is
+## removed 2026-12-10): world._pvp_stat, AI users only.
 func pvp_reduction() -> int:
 	return int(bonus("PVPDamageReduction"))
 

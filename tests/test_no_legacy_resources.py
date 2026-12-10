@@ -163,6 +163,19 @@ class NoLegacyResources(unittest.TestCase):
             self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# _enrich_inven_catalog was removed\n"), [])
 
+    def test_removed_enchant_tables_fail(self):
+        for code in ("var roomtis: Dictionary = _roomtis(name_value, rank)\n",
+                     'const ROOMTIS_SOURCE: String = "x"\n',
+                     'const DOPPEL_SOURCE: String = "https://lineagem.inven.co.kr/db/item/665"\n',
+                     'const S = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_roomtis.html"\n'):
+            self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        for code in ('return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}\n',
+                     "return generic_weapon_armor(kind, rank)\n",
+                     'const GENERIC_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"\n'):
+            self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
+        self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
+
     def test_inven_source_reads_are_frozen(self):
         line = 'if record.get("source") == "inven": pass\n'
         self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
@@ -189,6 +202,25 @@ class NoLegacyResources(unittest.TestCase):
         # Runtime code never reads it; tests do.
         self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'load("res://data/equipment/original_invoke_unsupported523.json")')), 1)
         self.assertEqual(CHECK.code_violations("tests/accessory_enchant_stats_test.gd", 'const P = "res://data/equipment/original_invoke_unsupported523.json"'), [])
+
+    def test_pvp_rows_never_become_pve(self):
+        # Original PvP rows apply only against AI users (2026-12-10).
+        bad = CHECK.pvp_to_pve_violations
+        self.assertEqual(len(bad("scripts/titles/item_appellation523.gd", '\t"PVPDamageReduction":["pve_damage_reduction",1],')), 1)
+        self.assertEqual(len(bad("scripts/mastery/mastery_runtime.gd", 'm.merge({"PVPMeleeAdditionDamage":"meleeDamage","PiercePVPDamageReduction":"damage_reduction_ignore"})')), 2)
+        self.assertEqual(len(bad("tools/import_symbol523.py", '    "PVPDamageReduction": ("pve_damage_reduction:flat", 1),')), 1)
+        self.assertEqual(len(bad("tools/build_patch523_cards.py", "PVP_PERCENT={'IgnorePVPDamageReductionPercent':'damage_reduction_ignore'}")), 1)
+        self.assertEqual(len(bad("scripts/titles/title_runtime523.gd", 'return 0 if policy.get("pvp_bonus_in_pve",false) else 1')), 1)
+        self.assertEqual(len(bad("scripts/protection/protection523_runtime.gd", 'var p = {"project_pvp_to_pve":true}')), 1)
+        self.assertEqual(len(bad("scripts/ui/x.gd", 'UI.label("기존 PvP\u2192PvE 규칙")')), 1)
+        self.assertEqual(len(bad("scripts/world.gd", "\t_apply_pvp_only_catalog()")), 1)
+        # PvP keys, labels, comments and files outside scripts/ and tools/ pass.
+        self.assertEqual(bad("scripts/titles/item_appellation523.gd", '\t"PVPDamageReduction":["pvp_damage_reduction",1],'), [])
+        self.assertEqual(bad("scripts/crafting/p.gd", '"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore",1],'), [])
+        self.assertEqual(bad("scripts/ui/p.gd", 'labels.merge({"PVPDamageReduction":"PVP 대미지 리덕션"})'), [])
+        self.assertEqual(bad("scripts/cards/r.gd", 'const F = {"PVPDamageReduction":"pvpDamageReduction"}'), [])
+        self.assertEqual(bad("scripts/world.gd", "# reverting the old PvP -> PvE projection"), [])
+        self.assertEqual(bad("tests/some_test.gd", '"PVPDamageReduction":["pve_damage_reduction",1]'), [])
 
 if __name__ == "__main__":
     unittest.main()

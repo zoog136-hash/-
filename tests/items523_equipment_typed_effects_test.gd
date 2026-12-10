@@ -265,7 +265,16 @@ func runtime() -> void:
 		await group_case(world,picks.group)
 		await load_correction_case(world,picks.group)
 	await pvp_case(world,286641,"pvp_flat_ignore",func() -> int: return COMBAT.pvp_flat_ignore(world,"melee"),12)
-	await pvp_case(world,315922,"pvp_status_level",func() -> int: return COMBAT.status_caster_level(world,10),1)
+	# PvP-only (user decision 2026-12-07, patch523_equipment_combat
+	# status_caster_level): the level is added only against a player
+	# combatant (an AI user), never against a monster.
+	var ai_user := Node.new()
+	ai_user.set_meta("is_player_combatant",true)
+	var monster := Node.new()
+	await pvp_case(world,315922,"pvp_status_level",func() -> int: return COMBAT.status_caster_level(world,10,ai_user),1)
+	check(COMBAT.status_caster_level(world,10,monster)==10 and COMBAT.status_caster_level(world,10)==10,"pvp_status_level #315922 adds nothing against a monster or no target")
+	ai_user.free()
+	monster.free()
 	world.queue_free()
 	await process_frame
 

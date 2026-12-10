@@ -84,7 +84,7 @@ static func eligible(world: Node,profile: Dictionary,target: Node,life: int,cont
  return true
 
 const BUFF_FIELDS={
- "ArmorClassBonus":["ac",1,-1.0],"MagicResist":["mr",1,1.0],"DamageReduction":["reduction",1,1.0],"PVPDamageReduction":["reduction",1,1.0],
+ "ArmorClassBonus":["ac",1,-1.0],"MagicResist":["mr",1,1.0],"DamageReduction":["reduction",1,1.0],"PVPDamageReduction":["pvp_damage_reduction",1,1.0],
  "RangeDamageReduction":["source_ranged_reduction",1,1.0],"MeleeHit":["source_melee_hit",1,1.0],"RangeHit":["source_ranged_hit",1,1.0],
  "MeleeDamage":["source_melee_damage",1,1.0],"RangeDamage":["source_ranged_damage",1,1.0],"MeleeEvasion":["source_melee_evasion",1,1.0],"RangeEvasion":["source_ranged_evasion",1,1.0],
  "AttackSpeedBonus":["source_attack_speed_pct",3,.0001],"HPHealDecreasePercent":["source_hp_heal_decrease_raw",3,1.0],"HPPotionDecreasePercent":["source_potion_heal_decrease_raw",3,1.0],

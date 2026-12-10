@@ -189,7 +189,10 @@ func actual_main(archive: String = "") -> void:
 
 func bag_books(world: Node) -> void:
 	var callers := GACHA.callers()
-	check(callers.size() == 13 and not callers.has(241972) and not callers.has(125883),"test-labelled book and a book requiring a test-only material stay excluded")
+	# The same eight books original_tables() pins: the 13 of the older count
+	# included five books removed by the 523 item removal (사용자 결정
+	# 2026-12-08, docs/ITEMS523_REMOVAL.md · #1463), checked there one by one.
+	check(callers == [754, 98094, 122804, 138263, 142922, 145734, 155812, 160443] and not callers.has(241972) and not callers.has(125883),"test-labelled book and a book requiring a test-only material stay excluded: "+str(callers))
 	var grants := []
 	for id: int in callers:
 		grants.append({"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0})

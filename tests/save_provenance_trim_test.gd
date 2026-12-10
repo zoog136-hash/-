@@ -11,6 +11,7 @@ extends SceneTree
 ## the same bag/warehouse/gold/weight/locks, validates and re-saves smaller,
 ## save -> load -> save is byte-stable, and a new floor pickup stores no
 ## monster/drop rows.
+const COMPACT = preload("res://scripts/loot/native_stack_compact.gd")
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -281,7 +282,19 @@ func runtime() -> void:
 	for uid: String in world.consumable_service.export_state().get(STACK.USES,{}):
 		var row: Dictionary = world.consumable_service.export_state()[STACK.USES][uid]
 		after_ledger[uid] = [row.used_quantity, row.remaining_quantity]
-	check(after_ledger == before_ledger and not after_ledger.is_empty(), "use ledger quantities unchanged")
+	# User decision 2026-12-05 (native_stack_compact.gd, "영수증 단순화"): a
+	# partly used stack keeps its one ledger row only until the next load,
+	# where it is flattened to a first-grant receipt of its remaining count.
+	# So the row is gone after this reload and the stack holds what remained.
+	check(not before_ledger.is_empty(), "the old save had a partly used stack in the use ledger")
+	var flattened: bool = true
+	for uid: String in before_ledger:
+		var entry: Dictionary = world.item_instances.get(uid, {})
+		var receipt: Variant = entry.get(STACK.RECEIPT)
+		if after_ledger.has(uid) or not receipt is Dictionary or not COMPACT.is_flat(uid, entry) or int(receipt.get("granted_quantity", -1)) != int(before_ledger[uid][1]):
+			flattened = false
+	evidence["use_ledger"] = {"before":before_ledger,"after":after_ledger}
+	check(flattened, "a partly used stack is flattened on load to its remaining count (ledger row dropped)")
 	check(STACK.state_error(world.inventory,world.item_instances,world.consumable_service.export_state(),world.warehouse.snapshot(),world._ground_drops_snapshot(),world.dormant_character_items()).is_empty(), "trimmed ownership validates")
 	for uid: String in world.item_instances:
 		if world.item_instances[uid].has(STACK.RECEIPT): check(not STACK.proof(world, uid).is_empty(), "proof of %s" % uid.left(6))

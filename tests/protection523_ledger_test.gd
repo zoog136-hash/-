@@ -292,9 +292,8 @@ func run() -> void:
 	service.state = invalid
 	check(world._save_game(true) != OK and FileAccess.get_sha256(world.save_path()) == before,"ordinary save cannot publish an invalid runtime namespace")
 	var old_policy: Dictionary = service.policy.duplicate(true)
-	service.policy.project_pvp_to_pve = false
 	service.policy.same_group = "replace"
-	check(service.load_state({}) and service.state.policy.project_pvp_to_pve == false and service.state.policy.same_group == "replace","legacy migration respects configured host defaults")
+	check(service.load_state({}) and not service.state.policy.has("project_pvp_to_pve") and service.state.policy.same_group == "replace","legacy migration respects configured host defaults; no PvE projection switch")
 	service.policy = old_policy
 	service.state = old_state
 	world.inventory = old_inventory

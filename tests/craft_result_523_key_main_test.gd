@@ -129,7 +129,12 @@ func _audit(w: Node) -> void:
 			classes[kind] = int(classes.get(kind, 0)) + 1
 			if kind in ["523_key", "physical_523_key", "bare_523_item"]: recipes_523[id] = true
 	evidence["audit"] = {"listed":listed, "patch523":native_rows, "outputs":classes, "recipes_with_523_result":recipes_523.size(), "bare_523_results":bare_523, "unrouted":unrouted, "bare_own_owner":own_owner}
-	ck(listed >= 1400 and native_rows == listed, "the craft window lists the original recipes (%d/%d)" % [native_rows, listed])
+	# Floor = the 1,328 crafts the original tables admit without any TWILIGHT
+	# approximation (#1472 · craft523_approx_rest_test). The real tables
+	# compile 1,379 recipes since the approximation blocks (#1472, 사용자 규칙
+	# 2026-12-08) and the item removal (docs/ITEMS523_REMOVAL.md, #1463);
+	# 72b2934c records the same 1,379 on the original-only rules model.
+	ck(listed >= 1328 and native_rows == listed, "the craft window lists the original recipes (%d/%d)" % [native_rows, listed])
 	ck(not bare_523.is_empty() and bare_523.any(func(row: Array) -> bool: return row[0] == RECIPE), "the audit finds %s as a bare-key 523 result: %s" % [RECIPE, JSON.stringify(bare_523)])
 	ck(unrouted.is_empty(), "every bare-key 523 result has a 523-key route: " + JSON.stringify(unrouted))
 	# Which bare catalog names the supplier rule reads as its items (the load

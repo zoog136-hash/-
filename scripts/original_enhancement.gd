@@ -4,32 +4,16 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 
 # Base equipment stats are stored on the item record. These are ENCHANTMENT
 # INCREMENTS relative to the unequipped +0 item's original base options.
-# Verified named tables only. The Inven-catalog approximations (the armor
-# name labels and accessory_fallback) were removed with catalog_v19
-# (original 523 only, 2026-12-09); original items use their own tables.
-const ROOMTIS_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_roomtis.html"
-const DOPPEL_SOURCE: String = "https://lineagem.inven.co.kr/db/item/665?vtype=pc"
-const ARMOR_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"
-
-static func _roomtis(name_value: String, rank: int) -> Dictionary:
-	var i: int = clampi(rank, 0, 8)
-	if name_value.contains("룸티스의 푸른빛 귀걸이"):
-		var flats: Array[int] = [2, 6, 8, 10, 12, 14, 16, 18, 20]
-		var rates: Array[int] = [2, 6, 8, 10, 12, 16, 19, 22, 25]
-		var armors: Array[int] = [0, 0, 0, 0, 0, 1, 2, 2, 3]
-		return {"potion_heal_flat":flats[i] - flats[0], "potion_heal_pct":rates[i] - rates[0], "defense":armors[i]}
-	if name_value.contains("룸티스의 검은빛 귀걸이"):
-		return {"defense":i, "melee_damage":maxi(0, i - 2), "ranged_damage":maxi(0, i - 2)}
-	if name_value.contains("룸티스의 붉은빛 귀걸이"):
-		var hp: Array[int] = [10, 30, 40, 50, 60, 70, 80, 90, 100]
-		return {"hp":hp[i] - hp[0], "reduction":maxi(0, i - 2)}
-	if name_value.contains("룸티스의 보랏빛 귀걸이") or name_value.contains("룸티스의 보라빛 귀걸이"):
-		var mana: Array[int] = [5, 15, 20, 35, 40, 55, 60, 75, 100]
-		var sp: Array[int] = [0, 0, 0, 1, 1, 2, 2, 3, 4]
-		var mp_regen: Array[int] = [0, 0, 0, 0, 1, 1, 2, 2, 3]
-		var ac: Array[int] = [0, 0, 0, 0, 0, 2, 3, 4, 5]
-		return {"mp":mana[i] - mana[0], "sp":sp[i], "mp_recovery":mp_regen[i], "defense":ac[i]}
-	return {}
+# Original items take them only from their own ItemEnchantBonus rows (original
+# 523 only). The plaync 룸티스 guidebook table, the Inven 도펠겡어 table
+# (removed 2026-12-10) and the Inven-catalog approximations (removed with
+# catalog_v19) are gone; an accessory with no original row has no enchant
+# bonus.
+#
+# Weapons and armour too: the plaync rank formula (damage = rank, doubled past
+# +9; accuracy = rank; AC = rank) had no original basis and was removed (user
+# decision 2026-12-10). An item without any original ItemEnchantBonus row gets
+# no stat increase from enchanting.
 
 static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictionary:
 	var rank: int = maxi(0, level)
@@ -51,38 +35,10 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 					if table.has(key) or extras.has(key + "Flat"): continue
 					table[key] = native[key]
 			return table
+	# Original items: their own ItemEnchantBonus rows only (none -> nothing).
+	# Anything else (non-original records) gets no enchant bonus.
 	if record.get("source_m_native_item",false):
-		var source: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
-		var fallback: Dictionary = record.duplicate(true)
-		fallback.erase("source_m_native_item")
-		fallback["_native_source_checked"] = true
-		fallback["name"] = str(NATIVE_FIELDS.field(record,"source_display_name",record.get("name","")))
-		var result: Dictionary = stats(kind,rank,fallback)
-		result.merge(source,true)
-		return result
-	var name_value: String = str(record.get("name", ""))
-	match kind:
-		"weapon":
-			return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}
-		"armor":
-			return {"defense":rank}
-		"accessory":
-			var roomtis: Dictionary = _roomtis(name_value, rank)
-			if not roomtis.is_empty():
-				return roomtis
-			# Only the original item actually having this published table.
-			if name_value == "도펠겡어 보스의 오른쪽 반지":
-				var result: Dictionary = {"hp":rank * 10, "capacity":rank * 10}
-				if rank >= 5:
-					var bonus: int = rank - 4
-					result.merge({"melee_damage":bonus, "ranged_damage":bonus,
-						"melee_accuracy":bonus, "ranged_accuracy":bonus,
-						"magic_accuracy":bonus, "sp":bonus})
-				return result
-			# Do not grant the Doppel ring's unique progression to other rings.
-			# Source-native records are resolved from their own original tables
-			# (patch523 runtime); there is no catalog fallback.
-			return {}
+		return preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
 	return {}
 
 ## Stat values at `level` with the item's per-level extra options (the

@@ -11,6 +11,8 @@ extends SceneTree
 ## daily receipt-free quest is accepted from the quest window, refused again
 ## in the same period, accepted again after the reset, a held-reward
 ## repeatable stays one-time, and save/load keeps the ledger.
+const QUEST_WINDOW = preload("res://tests/qa_quest_window.gd")
+const QUEST_WINDOW_SCRIPT = preload("res://scripts/ui/original_ui/source_main_quest_window.gd")
 const SERVICE = preload("res://scripts/quests/quest_service.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE = preload("res://scripts/quests/source_quest523.gd")
@@ -132,8 +134,15 @@ func accept_in_window(world: Node, target: String) -> bool:
 	var hud: Node = world.hud
 	hud.open_quests()
 	for frame: int in 2: await process_frame
-	var view: Node = hud.quest_view
-	if not check(is_instance_valid(view), "quest window opens"): return false
+	var shown: Dictionary = QUEST_WINDOW.opened(world)
+	if not check(not shown.is_empty(), "quest window opens"): return false
+	if shown.kind == "original":
+		world.quest_auto.last_completed = [] as Array[String]
+		var problem: String = QUEST_WINDOW.press_original(world, target)
+		if not problem.is_empty(): return false
+		for frame: int in 3: await process_frame
+		return world.quest_auto.last_completed.has(target)
+	var view: Node = shown.window
 	view.search.text = str(int(world.quest_service.index.get(target,{}).get("source_id",0)))
 	view.selected = "common"
 	view.refresh()
@@ -206,6 +215,18 @@ func runtime() -> void:
 	# After the reset (the ledger's period is yesterday): accepted again once.
 	service.repeats[free_id].period = int(service.repeats[free_id].period) - 1
 	check(acceptable(world,"common").has(free_id), "after the 05:00 reset the daily quest is acceptable again")
+	# The quest window's acceptable row shows text_page's repeat status.
+	var paged_status: String = ""
+	for index: int in int(service.text_page(int(world.level),"common",0,60,"","all",-1,class_id).pages):
+		for row: Dictionary in service.text_page(int(world.level),"common",index,60,"","all",-1,class_id).rows:
+			if str(row.id) == free_id: paged_status = str(row.status)
+	var window_model = QUEST_WINDOW_SCRIPT.new()
+	window_model._category = "common"
+	var window_status: String = ""
+	for row: Dictionary in window_model._acceptable_rows(service,int(world.level),class_id):
+		if str(row.id) == free_id: window_status = str(row.status)
+	if window_model is Node: window_model.free()
+	check(paged_status.begins_with("반복 수락 가능") and window_status == paged_status, "quest window repeat status matches text_page: %s / %s" % [window_status,paged_status])
 	var inventory_before: Dictionary = world.inventory.duplicate(true)
 	var receipts_before: String = JSON.stringify([service.item_grants, service.claimed.size()])
 	check(await accept_in_window(world, free_id), "repeat accepted from the quest window")

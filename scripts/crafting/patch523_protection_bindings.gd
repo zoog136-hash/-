@@ -8,7 +8,10 @@ extends RefCounted
 ## (_pending_use_instances) instead of walking every physical item; the same
 ## pending_material_id() check runs on each, and binding_cache /
 ## binding_catalog_size are unchanged.
-const REVIEWED_OWNER_BLOB="75471c84c0135290c3d4ebd88b040d5399f68760"
+## Re-reviewed 2026-12-10 at blob 34e0c11: only the project_pvp_to_pve policy
+## switch is removed (가호 PvP numbers are PvP-only, AI users); records_for(),
+## binding_cache, binding_catalog_size and every transaction are unchanged.
+const REVIEWED_OWNER_BLOB="34e0c11936cd837655d447f0cb3dad9115afb7e4"
 const IDS=[200723,245718,297828,328254,346911,371108,75764,123373]
 static var views: Dictionary={}
 

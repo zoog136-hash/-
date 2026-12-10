@@ -171,7 +171,7 @@ func run() -> void:
 	# Real consumers for the later stages, without claiming natural progression.
 	t.state.achieved=[]
 	for stage: Dictionary in t.source.stages: t.state.achieved.append(int(stage.id))
-	check(world._equipment_accuracy_bonus("melee")>=4 and t.pve_pierce()==5,"all stage accuracy and pierce consumer")
+	check(world._equipment_accuracy_bonus("melee")>=4 and t.pvp_pierce()==5,"all stage accuracy and PvP pierce consumer")
 	check(t.incoming(100,"melee",0.0)==50 and t.outgoing(100,0.0)==205,"explicit advanced combat policies")
 	t.restore(data()); world._update_hud()
 	if DisplayServer.get_name()!="headless":
