@@ -341,6 +341,26 @@ func activate(map_id: String) -> void:
 			_create_view(record)
 	revision += 1
 
+## Moves every floor record of `from_id` to `to_id`, its position through
+## `convert` (world point -> world point on the new map). Records whose point
+## does not convert stay where they are. Views are rebuilt by activate().
+## Returns how many records moved.
+func rebind_map(from_id: String, to_id: String, convert: Callable = Callable()) -> int:
+	if from_id == to_id: return 0
+	var moved: int = 0
+	for record: Dictionary in records.values():
+		if str(record["map_id"]) != from_id: continue
+		var point: Vector2 = _position(record)
+		if convert.is_valid(): point = convert.call(point)
+		if not point.is_finite(): continue
+		_unindex_record(record)
+		record["map_id"] = to_id
+		record["position"] = [point.x, point.y]
+		_index_record(record)
+		moved += 1
+	if moved > 0: revision += 1
+	return moved
+
 ## Original 523 field (current523_source_field.gd "m523_land_<LandID>"): its
 ## floor is kept and shown when that field is entered again.
 static func source_field_map(map_id: String) -> bool:
