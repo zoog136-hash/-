@@ -94,6 +94,14 @@ func run() -> void:
 	var chosen: String="source:m508:98:20548"
 	world.card_draw_fusion.owned["성물"][chosen]=true
 	check(world.option_awakening.select_relic_subslot(chosen).ok and not world.option_awakening.relic_subslot_view().active,"new unlock and selection without a proven scroll grant no effects")
+	var scroll_stage: Dictionary=G.stage(world,[{"item_class_id":365758,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"})
+	var scroll_row: Dictionary=world._catalog_item_from_source_id("m523:item:365758")
+	var scroll_self: Dictionary=S.self_made_record(365758)
+	# Pack-only evidence: the supplier needs the catalog row m523:item:365758
+	# to be S.exact(); native_relic_reward_box.install registers its own
+	# record(365758) first at boot, which install_current_definitions replaces
+	# only through S.self_made_source_diff (printed here as the field diff).
+	print("SUPPLY_TRANSFER_SCROLL_STAGE ",JSON.stringify({"stage_ok":scroll_stage.get("ok",false),"stage_error":str(scroll_stage.get("error","")),"supply_record":not S.record(365758).is_empty(),"catalog_row":not scroll_row.is_empty(),"catalog_row_exact":S.exact(scroll_row,365758),"catalog_row_supply":scroll_row.get("source_current523_awakening_supply"),"catalog_row_native":scroll_row.get("source_m_native_item"),"catalog_row_archive":scroll_row.has("source_definition_archive"),"catalog_row_same_source_item":scroll_row.get("source_item")==S.record(365758).get("source_item"),"catalog_row_desc":str(scroll_row.get("desc","")),"preserved_self_made":world.catalog_db.get("_preserved_awakening_supply_definitions",{}).has("m523:item:365758"),"self_record":not scroll_self.is_empty(),"self_made_diff_vs_preserved":S.self_made_source_diff(world.catalog_db.get("_preserved_awakening_supply_definitions",{}).get("m523:item:365758",scroll_row),scroll_self,S.record(365758),365758).diff,"summon_spec":not S.RELIC_REWARD_BOX.record(365758).is_empty() and not preload("res://scripts/cards/native_secondary_summon_scroll.gd").spec(365758).is_empty()}))
 	check(G.commit(world,[{"item_class_id":365758,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"}),"native unlimited scroll supplied")
 	var scroll_uid: String=uid_for(365758)
 	if scroll_uid.is_empty() or not world.item_instances.has(scroll_uid):check(false,"native unlimited scroll physical stack present");finish();return
