@@ -464,9 +464,24 @@ func _exp_gain(amount: int) -> Dictionary:
 		if out[key] == world.get(property): out.erase(key)
 	return out
 
+## {} when no 523 field session owns the map (the legacy field keeps its own
+## start point); else the restart travel's result.
+func _restart_village() -> Dictionary:
+	if not bool(world.get("current523_aden_play_active")): return {}
+	var controller: Variant = world.get("_current523_aden_play_controller")
+	if controller == null or not bool(controller.get("source_owned")) or not controller.has_method("restart_after_death"): return {}
+	return controller.restart_after_death()
+
 func resurrect() -> Dictionary:
 	if busy or pending.size() > 0 or str(state.dead_id).is_empty(): return fail("사망 내역을 먼저 저장해야 합니다")
-	var destination: Vector2 = world._spawn_position()
+	# On a 523 field the original restarts at the Land's restart village
+	# (Locations "[리스타트 좌표]" + TerritoriesVillage), as a return scroll
+	# chooses it; the travel saves the new Land with the death still pending,
+	# so a failure after it leaves a dead player in the village to revive.
+	var restarted: Dictionary = _restart_village()
+	if not restarted.is_empty() and not restarted.get("ok",false):
+		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
+	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
 	if not destination.is_finite() or not world._is_walkable_world(destination): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
 	busy = true
 	var next: Dictionary = export_state()
@@ -491,7 +506,7 @@ func resurrect() -> Dictionary:
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
 	world._update_hud()
-	return {"ok":true,"message":"현재 지역 시작 지점에서 부활했습니다"}
+	return {"ok":true,"message":"%s에서 부활했습니다" % (str(restarted.get("reason","")).trim_suffix("로 귀환했습니다.") if restarted.get("ok",false) else "현재 지역 시작 지점")}
 
 func _publish(fields: Dictionary) -> void:
 	for key: String in fields:

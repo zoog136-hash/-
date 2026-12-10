@@ -1400,18 +1400,27 @@ func return_to_aden(save_changes: Dictionary={}, departure_waive: Array=[], item
 func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array, item_id: int=0) -> Dictionary:
 	return await _return_to_aden_impl(save_changes,departure_waive,true,item_id)
 
-func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int) -> Dictionary:
+## Restart after death (death/runtime.resurrect): the original restarts at the
+## restart village of the Land (Locations "[리스타트 좌표]" rows with their
+## TerritoriesVillage, the same Land→village rule as a return scroll:
+## current523_return_destination.for_scroll), not at the cell where the player
+## entered this Land. A dead player has no movement state and no departure
+## rule holds a restart. The caller saves the revive itself afterwards.
+func restart_after_death() -> Dictionary:
+	return call("_return_to_aden_impl",{},[],false,0,true)
+
+func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int, restart: bool=false) -> Dictionary:
 	problem="";_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var world: Node=_world()
 	if _source_travel_busy or not active or not source_owned or not is_instance_valid(world):
 		return {"ok":false,"saved":false,"reason":"현재 원문 맵의 귀환 소비자가 없습니다."}
-	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0)
+	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0) if not restart else {"ok":true}
 	if not permitted.get("ok",false):return permitted
 	# Auto hunting does not block a return (user request 2026-12-08 "자동 사냥
 	# 중에도 귀환 가능"): the return button and every return scroll work while
 	# it runs, and it is turned off on arrival in the village, like the 523 map
 	# teleport (current523_map_teleport turns auto hunting off on arrival).
-	if int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0:
+	if not restart and (int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0):
 		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
@@ -1425,11 +1434,11 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 			for hold: Variant in departure.source_travel_holds:
 				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
-		if not str(departure.get("source_travel_hold","missing")).is_empty():
+		if not restart and not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
 			_source_travel_busy=false
 			return {"ok":false,"saved":false,"handled":true,"reason":problem}
-		if item_id > 0:
+		if item_id > 0 or restart:
 			destination = RETURN_DESTINATION.for_scroll(item_id,int(settings.native_land_id),current_cell)
 			if destination.is_empty():
 				_source_travel_busy = false

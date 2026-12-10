@@ -130,7 +130,7 @@ static func monsters(world_id: int, area_id: int, field: Object) -> Array:
 		var name: String = _desc(int(npc.get("DescId", 0)))
 		if name.is_empty(): name = MAP_TELEPORT._strip_tags(str(npc.get("Name", "")))
 		entry["name"] = name
-		entry["aggressive"] = int(npc.get("Tendency", 0)) >= 2
+		entry["aggressive"] = preload("res://scripts/monsters/npc_tendency523.gd").npc_aggressive(npc)
 		out.append(entry)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.boss != b.boss: return a.boss
