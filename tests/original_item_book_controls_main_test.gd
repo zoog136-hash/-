@@ -8,6 +8,25 @@ var book: RefCounted
 
 func result_marker() -> String:return "ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT"
 
+## Whether the detail offers to register this item: the Registration_On face
+## bound to the bag's registration (renewal_inventory._tooltip_registration
+## with register=true). User 523.1290 (824497f9): with a 제작 button the same
+## face carries 컬렉션 (register=false), which only opens the collection.
+## strict=true: only a bound register=true counts (for the positive check);
+## otherwise any action that is not the known 컬렉션 binding counts as an offer.
+func registration_offered(popup: RefCounted, strict: bool=false) -> bool:
+	var exact_node: Dictionary=TREE.locate(popup._scene,popup._out,"ToolTip_Button/Registration_On/Button")
+	if not exact_node.get("ok",false):return false
+	var node: Node=exact_node.player.source_nodes.get(exact_node.offset)
+	var button: Node=node.get_meta("source_button",null) if is_instance_valid(node) else null
+	if not is_instance_valid(button) or not is_instance_valid(button.get("_input_area")):return false
+	var action: Variant=button.get("_activation")
+	if not action is Callable or not (action as Callable).is_valid():return false
+	var bound: Array=(action as Callable).get_bound_arguments()
+	var known: bool=(action as Callable).get_method()=="_tooltip_registration" and not bound.is_empty()
+	if strict:return known and bound.back()==true
+	return not known or bound.back()==true
+
 func fallback() -> void:
 	ck(not WINDOW.Search.supports_item_book(null),"the original search requires its authored scene")
 
@@ -111,7 +130,7 @@ func _from_bag() -> void:
 	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"unrelated original item has no registration action")
 	if not await tap(popup_button(popup,"Btn_Close"),"close the potion details"):return
 	if not await select_reference(wrong_level) or not await tap(view._detail_area,"ineligible guarder details"):return
-	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"same original ID at the wrong enhancement does not offer registration")
+	ck(controller.item_tooltip_is_open() and not registration_offered(popup),"same original ID at the wrong enhancement does not offer registration")
 	if not await tap(popup_button(popup,"Btn_Close"),"close the ineligible guarder details"):return
 	if not await select_reference(same_name) or not await tap(view._detail_area,"same displayed name from a different ItemClass"):return
 	ck(controller.item_tooltip_is_open() and popup.last_result.item_class_id==other_id and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"another ItemClass cannot register the ordinary guarder's collection by name")
@@ -121,16 +140,16 @@ func _from_bag() -> void:
 	var other_uid: String=guarders[0].get_slice("@@@",1)
 	if not await select_reference(ref) or not await tap(native_button(Chrome.LOCK_BUTTON),"lock this exact guarder"):return
 	if not await tap(view._detail_area,"locked guarder details"):return
-	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"locked eligible gear has no registration button")
+	ck(controller.item_tooltip_is_open() and not registration_offered(popup),"locked eligible gear has no registration button")
 	if not await tap(popup_button(popup,"Btn_Close"),"close locked details") or not await tap(native_button(Chrome.LOCK_BUTTON),"unlock this exact guarder"):return
 	w._equip_reference_in_slot(ref,"")
 	if not ck(w._is_instance_equipped(uid),"the exact guarder is equipped in the isolated profile"):return
 	if not await tap(view._detail_area,"details of the equipped guarder"):return
-	ck(controller.item_tooltip_is_open() and not is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"equipped eligible gear has no registration button")
+	ck(controller.item_tooltip_is_open() and not registration_offered(popup),"equipped eligible gear has no registration button")
 	if not await tap(popup_button(popup,"Btn_Close"),"close equipped details"):return
 	w._unequip_item_reference(ref)
 	if not await tap(view._detail_area,"selected guarder details"):return
-	ck(controller.item_tooltip_is_open() and is_instance_valid(popup_button(popup,"ToolTip_Button/Registration_On/Button")),"the whole original bag tooltip has registration for this exact UID")
+	ck(controller.item_tooltip_is_open() and registration_offered(popup,true),"the whole original bag tooltip has registration for this exact UID")
 	if not await tap(popup_button(popup,"Btn_Close"),"close the full tooltip"):return
 	# Recreate the supported header-only admission on the same original UI
 	# archive. The normal bag gesture now opens the authored CommonType scene.
