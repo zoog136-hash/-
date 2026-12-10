@@ -7,6 +7,33 @@ var capture_dir: String = ""
 ## The original seal, ItemClass 30671 (ItemCraftID 77552 outputs it at +3,
 ## BlessCode 2): its registered 523 record name ("수호의 인장 · 원본#30671").
 var seal_name: String = ""
+## What each confirmation step found (pack-run evidence).
+var evidence: Dictionary = {}
+
+## Confirms the transaction dialog the HUD opened: with the original UI pack it
+## is the original review (source_main_awakening_review.gd, one confirm per
+## page, renewal_hud.confirm_source_action); without it the renewal
+## confirmation's ConfirmTransaction button. Both live at Root/TwilightConfirmation.
+func confirm_dialog(world: TwilightWorld, step: String, screen: Node = null) -> bool:
+	var dialog: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	var report: Dictionary = {"message":str(world.hud.message_label.text) if world.hud.get("message_label") != null else "",
+		"dialog":"" if dialog == null else str(dialog.get_script().resource_path) if dialog.get_script() != null else str(dialog.name)}
+	if screen != null:
+		report["action_disabled"] = bool(screen.action.disabled) if screen.get("action") != null else null
+		report["quote"] = JSON.stringify(world._craft_quote(str(screen.get("current_id")), 1)) if screen.get("current_id") != null else ""
+	evidence[step] = report
+	if dialog == null or dialog.is_queued_for_deletion(): return false
+	if dialog.get("_pages") is Array and dialog.get("confirm_button") is Button:
+		for _page: Variant in dialog._pages:
+			if not is_instance_valid(dialog) or dialog.is_queued_for_deletion(): break
+			(dialog.confirm_button as Button).pressed.emit()
+			await process_frame
+		return true
+	var confirm: Button = dialog.find_child("ConfirmTransaction", true, false)
+	if confirm == null: return false
+	confirm.pressed.emit()
+	await process_frame
+	return true
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -125,17 +152,13 @@ func run() -> void:
 			await capture("source-recipe")
 			screen.action.pressed.emit()
 			await process_frame
-			var confirm: Button = world.hud.find_child("ConfirmTransaction",true,false)
-			check(confirm!=null,"source craft uses actual confirmation dialog")
-			if confirm!=null:
-				confirm.pressed.emit()
-				await process_frame
+			check(await confirm_dialog(world, "source_craft", screen),"source craft uses actual confirmation dialog")
 	check(int(world.inventory.get(seal_name,0))==2,"UI transaction consumes two and creates one seal")
 	check(world.item_instances.has("7003") and not world.item_instances.has("7001") and not world.item_instances.has("7002"),"source transaction preserves unrelated +7 instance")
-	check(world.item_instances.has("7004") and int(world.item_instances["7004"].level)==3 and world.item_instances["7004"].bless_state=="blessed","UI result receives declared level, blessing and distinct ID")
+	check(world.item_instances.has("7004") and int(world.item_instances.get("7004",{}).get("level",-1))==3 and world.item_instances.get("7004",{}).get("bless_state","")=="blessed","UI result receives declared level, blessing and distinct ID")
 	check(world.gold==7654321 and world.next_item_instance_id==7005,"original no-Adena conversion preserves wallet")
 	world._load_game(true)
-	check(world.item_instances.has("7004") and world.item_instances["7004"].bless_state=="blessed","saved source result reloads through Main")
+	check(world.item_instances.has("7004") and world.item_instances.get("7004",{}).get("bless_state","")=="blessed","saved source result reloads through Main")
 	if actual_source and world.item_instances.has("7004"):
 		world._equip_reference_in_slot(seal_name + "@@@7004", "seal1")
 		check(world.equipped_items.get("seal1", {}).get("instance_id", "")=="7004", "source result equips through actual physical-ID path")
@@ -167,7 +190,7 @@ func run() -> void:
 	if actual_source: await continuation(world)
 	world.queue_free()
 	await process_frame
-	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"rules":"private" if private_rules else "original_compiled","captures":capture_dir}))
+	print("PATCH523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":actual_source,"rules":"private" if private_rules else "original_compiled","evidence":evidence,"captures":capture_dir}))
 	quit(0 if failures.is_empty() else 1)
 
 func continuation(world: TwilightWorld) -> void:
@@ -177,7 +200,12 @@ func continuation(world: TwilightWorld) -> void:
 	await process_frame
 	var info: Node = world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
 	check(info!=null and info.find_child("Patch523InstallPack",true,false)!=null,"pack installer is reachable from ordinary game UI")
-	if info!=null:
+	# The private rules file install (GUI install, restore without the
+	# environment path) exists only with that file; with the rules Main
+	# compiles from the original pack there is no file to install.
+	if source_path.is_empty():
+		print("VALIDATION_SCOPE no private equipment rules file: GUI pack installation checks belong to the private-file path")
+	elif info!=null:
 		info.pack_sha.text = expected
 		info.find_child("Patch523InstallPack",true,false).pressed.emit()
 		check(info.pack_dialog.visible,"native rules file chooser opens")
@@ -213,7 +241,7 @@ func continuation(world: TwilightWorld) -> void:
 	check(FileAccess.get_sha256(world.save_path())==save_sha,"failed enhancement save preserves durable bytes")
 	world.source_save_blocked = false
 	world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
-	check(int(world.item_instances["7004"].level)==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
 	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==5,"enhancing crafted seal selects exact next supported source row")
 	check(world._experience_multiplier()>=1.06 and world._blessing_consumption_reduction_percent()>=3.0,"source XP and Einasad saving reach existing host consumers")
 	if world.hud.is_enhancement_presenting():
@@ -221,7 +249,7 @@ func continuation(world: TwilightWorld) -> void:
 		world.hud.enhancement_reveal.close_reveal()
 	await process_frame
 	world._load_game(true)
-	check(int(world.item_instances["7004"].level)==4,"enhanced source level survives actual save/load")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==4,"enhanced source level survives actual save/load")
 	# Real rune conversion has two alternative original SlotIndex1 rows.
 	for pair: Array in [["884","8001"],["886","8002"]]:
 		var rec: Dictionary = world.patch523_equipment.record(pair[0])
@@ -249,10 +277,7 @@ func continuation(world: TwilightWorld) -> void:
 			var execute: Button = world.hud.workspace.find_child("CraftExecute",true,false)
 			execute.pressed.emit()
 			await process_frame
-			var confirm: Button = world.hud.find_child("ConfirmTransaction",true,false)
-			check(confirm!=null,"candidate craft has normal transaction confirmation")
-			if confirm!=null: confirm.pressed.emit()
-			await process_frame
+			check(await confirm_dialog(world, "candidate_craft"),"candidate craft has normal transaction confirmation")
 	check(world.item_instances.has("8001") and not world.item_instances.has("8002"),"only chosen wisdom rune physical ID is consumed")
 	check(int(world.inventory.get("룬 변환석",0))==1,"chosen original recipe output reaches actual inventory")
 	# Source recovery seal: inventory equip + shared quick/inventory HP potion.
@@ -306,10 +331,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 	world.source_save_blocked=false
 	world.hud.inventory_item_activated.emit("수호의 인장 상자")
 	await process_frame
-	var confirm: Button = world.hud.find_child("ConfirmTransaction",true,false)
-	check(confirm!=null,"inventory source box has actual confirmation UI")
-	if confirm!=null: confirm.pressed.emit()
-	await process_frame
+	check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
 	check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
 	check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
 	var quote: Dictionary = world.patch523_seal_quote("9001","320802")
@@ -344,15 +366,12 @@ func native_seal_actions(world: TwilightWorld) -> void:
 	await capture("source-protected-enhancement")
 	info.source_action.pressed.emit()
 	await process_frame
-	confirm=world.hud.find_child("ConfirmTransaction",true,false)
-	check(confirm!=null,"native source enhancement uses normal irreversible-action confirmation")
 	world.rng.seed=seed_value
-	if confirm!=null: confirm.pressed.emit()
-	await process_frame
-	check(int(world.item_instances["7004"].level)==5 and int(world.inventory["빛나는 장비 보호 주문서"])==3 and world.gold==before_gold-11000,"actual UI native attempt applies source +1, three scrolls and fee once")
+	check(await confirm_dialog(world, "native_enhancement"),"native source enhancement uses normal irreversible-action confirmation")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and int(world.inventory["빛나는 장비 보호 주문서"])==3 and world.gold==before_gold-11000,"actual UI native attempt applies source +1, three scrolls and fee once")
 	await finish_reveal(world)
 	world._load_game(true)
-	check(int(world.item_instances["7004"].level)==5 and world.gold==before_gold-11000,"native enhancement durable state reloads")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and world.gold==before_gold-11000,"native enhancement durable state reloads")
 	# Failure retains protected equipment. Select deterministic failure, no reroll.
 	world.inventory["빛나는 장비 보호 주문서"]=10
 	seed_value=1
@@ -362,7 +381,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		seed_value+=1
 	world.rng.seed=seed_value
 	world._patch523_attempt_seal("7004","166044")
-	check(int(world.item_instances["7004"].level)==5 and not world.inventory.has("빛나는 장비 보호 주문서"),"failed +5 protected attempt consumes ten scrolls and preserves equipment")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and not world.inventory.has("빛나는 장비 보호 주문서"),"failed +5 protected attempt consumes ten scrolls and preserves equipment")
 	await finish_reveal(world)
 	# Ordinary failure destroys only the exact chosen physical ID.
 	seed_value=1
