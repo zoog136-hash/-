@@ -361,6 +361,30 @@ OLD_CATALOG_SUFFIXES = CODE_SUFFIXES + (".py",)
 OLD_CATALOG_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
 
 
+# 낚시 is not in TWILIGHT (user decision 2026-12-10: "낚시: 넣지 않습니다. 남아
+# 있는 낚시 문서와 잔여 참조를 삭제하고, 검사기로 막아 주세요"). No fishing
+# feature file and no reference to its private pack, importer or policy in
+# runtime, tool or doc text. Original 523 data that names fishing (item
+# options, the fishing_rod equipment slot, NPC rows) is not the feature.
+FISHING_FILE = re.compile(r"(?:^|/)[^/]*fishing[^/]*\.(?:gd|py|md|json|tscn)$", re.IGNORECASE)
+FISHING_CODE = re.compile(r"fishing523|TWILIGHT_FISHING523_PACK|private_content/fishing|import_fishing|audit_fishing|fishing_policy\.json|fishing_contest_runtime|open_fishing")
+FISHING_TEXT_ROOTS = ("scripts/", "tools/", "docs/")
+FISHING_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
+
+
+def fishing_violations(name, text=None):
+    if name in FISHING_SELF:
+        return []
+    if text is None:
+        return [name + " (removed fishing feature, user decision 2026-12-10)"] if FISHING_FILE.search(name) else []
+    bad = []
+    if name.startswith(FISHING_TEXT_ROOTS):
+        for number, line in enumerate(text.splitlines(), 1):
+            if FISHING_CODE.search(line):
+                bad.append("%s:%d removed fishing feature %s (user decision 2026-12-10)" % (name, number, FISHING_CODE.search(line).group(0)))
+    return bad
+
+
 def tracked(root, *paths):
     out = subprocess.run(["git", "-C", root, "ls-files", "-z", "--", *paths],
                          stdout=subprocess.PIPE, check=True).stdout
@@ -385,6 +409,7 @@ def violations(paths):
             bad.append(path + " (retired old map file)")
         elif path in OLD_CATALOG_PATHS:
             bad.append(path + " (deleted old catalog)")
+        bad.extend(fishing_violations(path))
     return bad
 
 
@@ -491,6 +516,10 @@ def main():
         if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(percent_ignore_switch_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(FISHING_TEXT_ROOTS) and path.endswith(CODE_SUFFIXES + (".py", ".md")):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(fishing_violations(path, handle.read()))
     if BLESSING_POLICY_PATH in paths:
         with open("%s/%s" % (root, BLESSING_POLICY_PATH), encoding="utf-8") as handle:
             if "blessing_success_pct" in handle.read():
