@@ -1176,7 +1176,7 @@ func land_rule_values(name: String) -> Array:
 
 ## RemoveBuffOnLeave (LandAttribute 174, Value = BuffClassID; 79 rows of the
 ## party/Orim dungeons): leaving the Land ends those original item buffs.
-static func remove_buffs_on_leave(world: Node, buff_class_ids: Array) -> int:
+static func remove_buffs_on_leave(world: Object, buff_class_ids: Array) -> int:
 	var removed: int=0
 	if buff_class_ids.is_empty():return removed
 	for key: Variant in world.active_item_buffs.keys():
