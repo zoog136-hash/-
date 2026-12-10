@@ -1252,7 +1252,10 @@ func _load_data() -> void:
 		original_skills.configure(self)
 	spell_group_conversion.configure(self)
 	BOOT_LOG.end("world_original_skills", skills_started)
-	skills_db = original_skills.catalog.records.duplicate(true)
+	# The catalog's records are final after configure(): later reads resolve()
+	# into copies, so the world and HUD share them instead of holding two more
+	# deep copies (about 23 MB static on entry, phone memory report 2026-12-10).
+	skills_db = original_skills.catalog.records.duplicate(false)
 	_rebuild_skill_record_index()
 	mark = FRAME_HITCH.detail_next("boot.data_skills", mark)
 	_enrich_weapon_records(item_db)

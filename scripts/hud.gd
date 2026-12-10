@@ -241,7 +241,8 @@ func set_character_state(value: Dictionary) -> void:
 
 func set_job_data(classes_value: Array, skills_value: Array) -> void:
 	job_classes = classes_value.duplicate(true)
-	job_skills = skills_value.duplicate(true)
+	# Read-only here; the world passes the skill catalog's shared records.
+	job_skills = skills_value.duplicate(false)
 	_rebuild_job_class_buttons()
 
 func _rebuild_job_class_buttons() -> void:

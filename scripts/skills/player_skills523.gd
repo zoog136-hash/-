@@ -1036,7 +1036,8 @@ func _load_source_profiles() -> void:
 	var key := BAKE.key([PROFILE_BAKE, original, code, BAKE.engine_key(), str(SOURCE_ROWS.approximate_test_items)]) if not (original.is_empty() or code.is_empty()) else ""
 	var stored: Variant = BAKE.read(PROFILE_BAKE, key) if not key.is_empty() else null
 	if stored is Dictionary and stored.get("identity") == identity and stored.get("profiles") is Dictionary and not stored.profiles.is_empty() and stored.get("metadata") is Dictionary and stored.get("status") is Dictionary and stored.status.get("state") == "loaded" and stored.status.get("applied") == stored.profiles.keys() and stored.status.get("material_holds") is Dictionary:
-		_adopt_original_profiles(stored, local)
+		# `stored` is this call's own decode of the bake: adopted without a copy.
+		_adopt_original_profiles(stored, local, true)
 		return
 	var material_check: Dictionary = source_material_holds(local)
 	if material_check.invalid:
@@ -1089,10 +1090,13 @@ func _load_source_profiles() -> void:
 	if not key.is_empty(): BAKE.write(PROFILE_BAKE, key, built)
 	_adopt_original_profiles(built, local)
 
-func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary) -> void:
+## `owned`: nothing else holds `snapshot` (a fresh bake decode), so its
+## profiles are kept as they are instead of a second deep copy (about 32 MB
+## at once on world entry; phone memory report 2026-12-10).
+func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bool = false) -> void:
 	source_fallback_status = snapshot.status
 	material_holds = snapshot.status.material_holds.duplicate(true)
-	profiles = snapshot.profiles.duplicate(true)
+	profiles = snapshot.profiles if owned else snapshot.profiles.duplicate(true)
 	bindings = local.duplicate(true)
 	recovery_rules.configure_pack(snapshot.metadata)
 	# active_sha256 remains the compiled-pack fingerprint, never the archive SHA.
