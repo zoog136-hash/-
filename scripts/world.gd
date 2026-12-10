@@ -5654,10 +5654,6 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
 	if not source_random_teleport_scroll(record): return false
-	var gate: Dictionary = consumable_service.random_teleport_gate()
-	if not gate.ok:
-		hud.show_message(str(gate.reason))
-		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
 
@@ -12399,10 +12395,6 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if patch523_npc_spells.blocks("CannotTeleport"): return false
-	var gate: Dictionary = consumable_service.random_teleport_gate()
-	if not gate.ok:
-		hud.show_message(str(gate.reason))
-		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
