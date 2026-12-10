@@ -69,10 +69,13 @@ func run() -> void:
 		w.ui_preferences.edited_quickslots[w.job_class]=true
 		w._publish_player_hud(false)
 		if original:
-			h.toggle_menu();await frames(4)
-			var skill_tile: Control=h.workspace.find_child("MenuTile_skills",true,false)
-			if ck(is_instance_valid(skill_tile) and skill_tile.is_visible_in_tree(),"actual Main menu's skills touch target"):
-				h.menu_scroll_view.ensure_control_visible(skill_tile);await frames()
+			# The original Hud_TopMenu 스킬 button (its menu tile left the original
+			# menu: user decision 2026-12-10, the HUD opens skills itself).
+			var top: Variant=h.original_main_ui_controller.get("_menu_scene")
+			var node: Variant=top.source_nodes.get(preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd").SKILL) if is_instance_valid(top) else null
+			var button: Variant=node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
+			var skill_tile: Control=button.get("_input_area") as Control if is_instance_valid(button) else null
+			if ck(is_instance_valid(skill_tile) and skill_tile.is_visible_in_tree(),"actual Main HUD's skills touch target"):
 				var at: Vector2=center(skill_tile)
 				touch(at,true);touch(at,false)
 		else:h.open_skills()

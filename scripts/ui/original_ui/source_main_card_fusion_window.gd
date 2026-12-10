@@ -139,7 +139,7 @@ func _spec() -> Dictionary:
 	for index: int in range(4):
 		var gauge: String=mileage+"Nd_Gauge_0%d" % (index+1)
 		var tier:String=Cards.ORIGINAL_POINT_GRADES[index] if index<Cards.ORIGINAL_POINT_GRADES.size() else ""
-		if tier.is_empty() or (tier not in Cards.PITY_GRADES and not _point_progress(tier).get("known",false)):
+		if tier.is_empty() or (tier not in Cards.ORIGINAL_POINT_GRADES and not _point_progress(tier).get("known",false)):
 			spec[gauge]={"visible":false}
 			continue
 		var count:int=int(pity.get(tier,0))
@@ -151,7 +151,7 @@ func _spec() -> Dictionary:
 	spec[mix+"Label_Tip02"]={"role":"source_text","text":"%s ~ %s 1장 획득 가능!" % [grade,target] if required>0 else "유일 등급은 합성할 수 없습니다"}
 	spec[mix+"Btn_Probability"]={"activate":Callable(self,"_probability")}
 	var points:Dictionary=_point_progress(grade)
-	var pity_grade:bool=Cards.PITY_GRADES.has(grade) or points.get("known",false)
+	var pity_grade:bool=Cards.ORIGINAL_POINT_GRADES.has(grade) or points.get("known",false)
 	var pending:bool=bool(points.get("pending",false))
 	spec[mix+"Nd_Mileage_Reward"]={"visible":pity_grade}
 	spec[mix+"Nd_Mileage_Reward/Btn_Reward"]={"visible":pending,"displaystate":pending,"activate":Callable(self,"_claim_reward")}
@@ -295,7 +295,7 @@ func _claim_reward() -> Dictionary:
 func _help() -> Dictionary:
 	var points:Dictionary=_point_progress(grade)
 	if points.get("known",false):_message("합성 실패나 전용 주문서로 점수를 모으세요. %d점마다 보상을 한 번 받고, 남은 점수는 이월됩니다." % Cards.PITY_LIMIT)
-	else:_message("TWILIGHT 기본 합성: 희귀·영웅 실패 %d회 누적 시 상위 등급 카드 1장 추가" % Cards.PITY_LIMIT)
+	else:_message("희귀·영웅·전설 합성 실패마다 1점이 쌓입니다. %d점 보상은 원본 보상 자료가 확인되면 받을 수 있고, 점수는 보존됩니다." % Cards.PITY_LIMIT)
 	return {"ok":true}
 
 func _fixed() -> Dictionary:

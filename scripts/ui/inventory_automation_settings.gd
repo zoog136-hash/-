@@ -215,7 +215,7 @@ func _held_matches(row: Dictionary) -> Array[Dictionary]:
 	for raw: Variant in world.inventory:
 		var name: String = str(raw)
 		if int(world.inventory[raw]) <= 0: continue
-		var record: Dictionary = world._find_catalog_item_record(name)
+		var record: Dictionary = service.item_record(name)
 		var resolved: Dictionary = service.source_rules.resolve(record)
 		if not resolved.is_empty() and int(resolved.item.id) == wanted and int(resolved.bless) == bless and service.source_rules.eligible(resolved,mode): matches.append(record)
 	return matches
