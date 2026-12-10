@@ -730,6 +730,7 @@
   "verified_worker_envelope_test": 10.7,
   "vfx_draw_transform_test": 0.7,
   "walk_root_motion_test": 11.3,
+  "transform_walk_root_motion_test": 1.0,
   "walk_run_playback_test": 10.3,
   "warehouse_busy_retry_test": 22.1,
   "warehouse_item_forms_main_test": 13.0,

@@ -37,6 +37,11 @@ var idle_clock: float = 0.0
 var visual_hold: float = 0.0
 var visual_progress: float = 0.0
 var move_ratio: float = 0.0
+## Travel-free time kept in the current walk/run (see advance): three 60 Hz
+## physics steps, below one frame of the original walk (2 ticks at 36 fps,
+## 0.056 s), so a real stop still shows idle within that frame.
+const MOVE_GAP_SECONDS: float = 0.05
+var move_gap_clock: float = 0.0
 var locomotion_weight: float = 0.0
 var stride_phase: float = 0.0
 var hit_direction: Vector2 = Vector2.ZERO
@@ -77,6 +82,30 @@ func face(vector: Vector2) -> void:
 		facing4 = 2 if vector.x < 0.0 else 3
 	else:
 		facing4 = 1 if vector.y < 0.0 else 0
+
+## While walking or running, a new heading must hold for FACING_SETTLE_SECONDS
+## before the actor turns: a cell corner of an original 523 route can give one
+## physics step along another heading (diagonal, one straight step, diagonal),
+## which drew one frame of another direction's sprite and turned back (user
+## report 2026-12-10 "방향 전환 시 프레임이 튐"; current523_walk_jitter_test
+## auto pursuit A-B-A facing). Starting to move, attacks and stops turn at once.
+const FACING_SETTLE_SECONDS: float = 0.03
+var _pending_facing: int = -1
+var _pending_facing_clock: float = 0.0
+func face_moving(vector: Vector2, delta: float) -> void:
+	if dead or vector.length_squared() < 0.01: return
+	var next: int = posmod(int(round(vector.angle() / (PI / 4.0))), 8)
+	if next == facing8 or not state in ["walk", "run"]:
+		_pending_facing = -1
+		face(vector)
+		return
+	if next != _pending_facing:
+		_pending_facing = next
+		_pending_facing_clock = 0.0
+	_pending_facing_clock += maxf(0.0, delta)
+	if _pending_facing_clock >= FACING_SETTLE_SECONDS:
+		_pending_facing = -1
+		face(vector)
 
 func begin_attack(total: float, aim: Vector2, style: String = "", marker: float = -1.0) -> int:
 	if dead: return -1
@@ -237,8 +266,17 @@ func advance(delta: float, real_velocity: Vector2) -> void:
 		_set_state("hit", delta)
 		return
 	if move_ratio > 0.01:
-		face(real_velocity)
+		face_moving(real_velocity, delta)
+		move_gap_clock = 0.0
 		_set_state("run" if not TRANSFORM_MOVEMENT_SCOPE.requires_walk(profile.profile_id) or move_ratio > 1.12 or (profile.reference_speed >= 180.0 and move_ratio >= 0.92) else "walk", delta)
+	elif state in ["walk", "run"] and move_gap_clock + delta <= MOVE_GAP_SECONDS:
+		# A route point, a new auto path or a cell corner can leave one
+		# physics step without travel while the actor keeps walking (auto
+		# hunt: one idle step every route leg). That step showed the breath
+		# pose for a frame and restarted the walk loop at frame 0 (user
+		# report 2026-12-10, transforms "튀어 보임" in manual and AUTO moves).
+		move_gap_clock += delta
+		_set_state(state, delta)
 	elif hit_clock > 0.0:
 		_set_state("hit", delta)
 	else:
