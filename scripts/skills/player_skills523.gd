@@ -336,6 +336,22 @@ const APPROX_EXTRA_EFFECTS := true
 ## bound; the largest 523 player value is 4).
 const MAX_SOURCE_HITS := 12
 const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],"AttackedMeleeDamageScale":["taken",3,0.000001]}
+## Enemy-PC area target kinds: 244 PCEnemyNCompanyButEnemyClan, 352
+## AlertPCEnemyNCompanyButEnemyClan.
+const PC_AREA_TARGET_KINDS := [244, 352]
+
+## 사용자 결정 B 2026-12-10 (2026-11-16 pvp_only_to_npc 방침): an original area
+## row aimed at enemy PCs (TargetKind 244/352) hits that many monsters too.
+## `row` gives TargetAreaRadius / TargetLimitCount, `effect_row` (default: the
+## same row) the TargetKind. {} when it is not such an area.
+func _pc_area(row: Dictionary, effect_row: Dictionary = {}) -> Dictionary:
+	var kind_row: Dictionary = row if effect_row.is_empty() else effect_row
+	if row.is_empty() or int(kind_row.get("TargetKindID",0)) not in PC_AREA_TARGET_KINDS: return {}
+	var radius: float = float(row.get("TargetAreaRadius",0))
+	var limit: int = int(row.get("TargetLimitCount",0))
+	if radius <= 0.0 or limit <= 0: return {}
+	return {"radius":radius * 48.0, "limit":limit, "spell_id":int(row.get("ID",0))}
+
 func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
@@ -349,6 +365,16 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.type.get("Name",""))
 		if not _source_integer(entry.bonus.get("Value")): ignored.append(name); continue
+		if name == "NextSpellClassID" and allow_next > 0 and int(entry.bonus.get("BonusApplicationTypeID",0)) == 5 \
+				and not _pc_area(SOURCE_ROWS.row("SpellClass", int(entry.bonus.Value))).is_empty():
+			# 사용자 결정 B 2026-12-10 (2026-11-16 pvp_only_to_npc 방침): the
+			# follow-up area row aimed at enemy PCs (룬 스트라이크 95752 → 95742,
+			# 카이저 87448 → 87478) also runs on monsters. Its condition
+			# (BonusApplicationType 5 ItemClass, target 1) is 미해석 and taken as met.
+			var area_next := approx_child_spell(int(entry.bonus.Value), allow_next - 1)
+			if not area_next.has("reason"):
+				values["_next"] = area_next
+				continue
 		if int(entry.bonus.get("BonusApplicationTypeID",0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID",0)) != 0:
 			if name not in ignored: ignored.append(name)
 			continue
@@ -409,6 +435,11 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		values.erase("_next")
 		if not values.has("SpellDamageBase") and not values.has("SpellDamageDiceNumber") and buff_id <= 0:
 			var only: Dictionary = base.next.duplicate(true)
+			# A search row (블레이드 스턴 #범위 탐색 99741: radius 2, limit 2) whose
+			# effect row aims at enemy PCs (55314 TargetKind 244) gives that effect its area.
+			if not only.has("pc_area"):
+				var searched: Dictionary = _pc_area(row, SOURCE_ROWS.row("SpellClass", int(only.get("spell_id",0))))
+				if not searched.is_empty(): only["pc_area"] = searched
 			only["spell_id"] = spell_id; only["name"] = str(row.get("Name",""))
 			if base.get("dash",false): only["dash"] = true
 			return only
@@ -418,6 +449,8 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		base.merge({"effect":"damage","base":int(values.get("SpellDamageBase",0)),"number":number,"sides":sides,
 			"attack_type":"melee" if int(values.get("SpellAttackType",0)) == 1 else ("ranged" if int(values.get("SpellAttackType",0)) == 2 else "magic")})
 		if int(values.get("SpellAttackMultiple",1)) > 1: base["hits"] = clampi(int(values.SpellAttackMultiple),1,MAX_SOURCE_HITS)
+		var own_area: Dictionary = _pc_area(row)
+		if not own_area.is_empty(): base["pc_area"] = own_area
 		if buff_id > 0 and APPROX_EXTRA_EFFECTS and int(values.get("SpellBuffDuration",0)) <= 0:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
@@ -761,9 +794,60 @@ func source_approx_active(id: String, job: String) -> Dictionary:
 	var friendly: bool = int(row.TargetKindID) in FRIENDLY_TARGET_KINDS
 	if friendly and effect == "damage" and not child.has("next") and int(child.get("number",0)) + int(child.get("base",0)) <= 0: return {"reason":"회복량 없음"}
 	return {"friendly":friendly,"spell_id":int(row.ID),"child":child,"weapons":weapons,"minimum_level":minimum,"mp":int(row.MPCost),"hp":int(row.HPCost),"items":items,
-		"radius":radius * 48.0,"targets":int(row.TargetLimitCount) if int(row.TargetLimitCount) > 0 else 8,
+		"radius":radius * 48.0,"targets":_sampled_target_count(row),
 		"cooldown":maxf(0.0,float(row.CastDelay))/1000.0,"range":maxf(64.0,float(row.CastRange)*32.0) if not bool(row.get("IsAttackRange",false)) else 240.0,
 		"pvp_only_to_npc":int(row.TargetKindID) == 52,"required_card":required_card}
+
+## 사용자 결정 B 2026-12-10: a self-buff active whose bundle also strikes enemy
+## PCs around the caster (우라칸 70091: 107823 둔화, 107843 번개 표식
+## TargetLimitCount 4, 107203 광역 대미지, all TargetKind 352 radius 3) runs
+## those damage/debuff children on monsters: radius = the largest child radius,
+## count = the smallest positive TargetLimitCount among them. {} otherwise.
+func _pc_area_after_buff(child: Dictionary) -> Dictionary:
+	var nodes: Array = []
+	var radius: float = 0.0
+	var limit: int = 0
+	var cursor: Dictionary = child.get("next", {})
+	while not cursor.is_empty():
+		var row: Dictionary = SOURCE_ROWS.row("SpellClass", int(cursor.get("spell_id",0)))
+		if str(cursor.get("effect","")) in ["damage","debuff"] and int(row.get("TargetKindID",0)) in PC_AREA_TARGET_KINDS and float(row.get("TargetAreaRadius",0)) > 0.0:
+			var node: Dictionary = cursor.duplicate(true)
+			node.erase("next")
+			node.erase("pc_area")
+			nodes.append(node)
+			radius = maxf(radius, float(row.TargetAreaRadius))
+			if int(row.get("TargetLimitCount",0)) > 0: limit = int(row.TargetLimitCount) if limit <= 0 else mini(limit, int(row.TargetLimitCount))
+		for limited: int in _bundle_limits(int(cursor.get("spell_id",0))):
+			limit = limited if limit <= 0 else mini(limit, limited)
+		cursor = cursor.get("next", {})
+	# The count can sit on a bundle child that has no monster effect of its
+	# own (우라칸 107843 번개 표식, TargetLimitCount 4): read the bundle rows.
+	for entry: Dictionary in SOURCE_SPELLS.describe(int(child.get("spell_id",0))).get("bonuses",[]):
+		if str(entry.type.get("Name","")) != "SpellClassID" or int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		for limited: int in _bundle_limits(int(entry.bonus.Value)):
+			limit = limited if limit <= 0 else mini(limit, limited)
+	if nodes.is_empty() or limit <= 0: return {}
+	return {"radius":radius * 48.0, "limit":limit, "nodes":nodes}
+
+## TargetLimitCount of enemy-PC rows in this spell's own effect row only.
+func _bundle_limits(spell_id: int) -> Array[int]:
+	var out: Array[int] = []
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	if int(row.get("TargetKindID",0)) in PC_AREA_TARGET_KINDS and int(row.get("TargetLimitCount",0)) > 0 and float(row.get("TargetAreaRadius",0)) > 0.0: out.append(int(row.TargetLimitCount))
+	return out
+
+## Targets of an approximated area active: SampleTargetMaxCount (the count
+## actually struck among the candidates; 골든 플레이트 73102: 4, its text
+## "적 PC 4인") when it is below TargetLimitCount (73102: 5), else
+## TargetLimitCount, else 8 (TWILIGHT default).
+func _sampled_target_count(row: Dictionary) -> int:
+	var limit: int = int(row.get("TargetLimitCount",0))
+	for entry: Dictionary in SOURCE_SPELLS.describe(int(row.get("ID",0))).get("bonuses",[]):
+		if str(entry.type.get("Name","")) != "SampleTargetMaxCount" or int(entry.link.get("MinSpellLevel",0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		var sampled: int = int(entry.bonus.Value)
+		if sampled > 0 and (limit <= 0 or sampled < limit): return sampled
+	return limit if limit > 0 else 8
 
 func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	var child: Dictionary = spec.child
@@ -788,6 +872,8 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		"minimum_level":int(spec.minimum_level),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}
 	if effect == "self_buff":
 		runtime.merge({"mode":"buff","stats":child.stats.duplicate(true),"duration":float(child.duration),"shape":"self"})
+		var area_after: Dictionary = _pc_area_after_buff(child)
+		if not area_after.is_empty(): runtime["approx_pc_area_after_buff"] = area_after
 	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
