@@ -527,7 +527,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			costs["명예 코인"]=int(reward.spell.SpellMaterialItemAmount)
 			text="%s · 명예 코인 %d개 · HP %d / MP %d 회복" % [str(node(id).name),int(costs["명예 코인"]),int(spell.values.get("HPRestoration",0)),int(spell.values.get("MPRestoration",0))]
 		"guardian_debug_gems":
-			if not preload("res://scripts/boot/build_flags.gd").playtest():return fail("개발 빌드 전용 검증 재화")
+			if not preload("res://scripts/boot/build_flags.gd").developer_ui():return fail("개발 빌드 전용 검증 재화")
 			text=("검증용 다이아 %d 추가 · 개발 편의 기능" if preload("res://scripts/boot/build_flags.gd").developer_ui() else "수호성 다이아 %d 추가") % int(guardian_local_rules.development.gem_grant)
 		"guardian_reset":
 			var group: Dictionary=guardian_group(id)
@@ -539,7 +539,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if price<=0:return fail("원본 초기화 비용 오류")
 			var earned: int=maxi(0,int(world.inventory.get("다이아",0)))
 			debug_gem_cost=maxi(0,price-earned)
-			var debug_balance: int=int(state.get("guardian_wallet",{}).get("4",0)) if preload("res://scripts/boot/build_flags.gd").playtest() else 0
+			var debug_balance: int=int(state.get("guardian_wallet",{}).get("4",0)) if preload("res://scripts/boot/build_flags.gd").developer_ui() else 0
 			if debug_gem_cost>debug_balance:return fail("다이아 부족 · 필요 %d / 게임 보유 %d" % [price,earned])
 			if price>debug_gem_cost:costs["다이아"]=price-debug_gem_cost
 			text="%s 분류 초기화 · 다이아 %d · 기록으로 확인되는 수호석 %d개 환급\n이 분류의 개방/강화를 초기화합니다. 재사용 대기시간 유지 · 분류/환급 범위는 TWILIGHT 자체 설정입니다." % [str(group.name),price,guardian_refund(int(group.category_id))]
