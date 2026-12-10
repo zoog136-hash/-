@@ -87,6 +87,10 @@ func run() -> void:
 	check(destination.is_finite() and world.field_map.point_clear(destination,4),"real current source-map second location")
 	world.player.global_position=destination
 	check(travel.remember("다음 위치",int(rt.state.revision)).ok,"remember second source-map point")
+	# 이름 변경 (audit 2026-12-10 A14): validated save, same name rule.
+	var renamed: Dictionary=travel.rename(1,"  사냥터 입구  ",int(rt.state.revision))
+	check(renamed.ok and str(travel.marks()[1].name)=="사냥터 입구" and travel.marks().size()==2,"rename stores the trimmed name of the selected mark: "+str(renamed))
+	check(not travel.rename(1,"   ",int(rt.state.revision)).ok and not travel.rename(5,"x",int(rt.state.revision)).ok and not travel.rename(1,"x",int(rt.state.revision)-1).ok,"rename refuses an empty name, a missing mark and a stale revision")
 	var revision: int=int(rt.state.revision)
 	check(not travel.quote(0,request,"other_map",revision).ok,"stale origin map rejected")
 	check(not travel.quote(0,request,world.active_map_id,revision-1).ok,"stale revision rejected")
@@ -110,6 +114,7 @@ func run() -> void:
 	check(not travel.travel(0,request,world.active_map_id,revision).ok,"failed scroll save rejected")
 	check(world.player.global_position==destination and world.inventory==inv and rt.state==before and world.item_instances==ids and FileAccess.get_sha256(world.save_path())==sha,"failed move preserves position, scrolls, physical IDs, growth and file bytes")
 	check(not travel.remember("저장 실패",revision).ok and travel.marks().size()==2,"failed bookmark write leaves list intact")
+	check(not travel.rename(0,"새 이름",revision).ok and str(travel.marks()[0].name)!="새 이름","failed rename write keeps the old name")
 	world.equipment_collections.test_save_writer=Callable()
 	# An original 523 use whose save failed blocks further original uses
 	# until the save is loaded again (patch523_owner_state_problem), as the

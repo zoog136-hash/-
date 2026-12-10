@@ -76,9 +76,14 @@ jobs:
               raise SystemExit("the build is not sealed")
           if feed.get("commit") != sha or tag != f"sealed-{feed.get('version_name')}":
               raise SystemExit(f"tag or commit does not match the build ({feed.get('version_name')}, {feed.get('commit')})")
-          pck = Path("build") / feed["file"]
+          # The build uploads the pack as twilight-update.pck; the publish job
+          # renames it to the feed's file name (twilight-update-<code>.pck).
+          pck = Path("build/twilight-update.pck")
           if pck.stat().st_size != feed["size"] or hashlib.sha256(pck.read_bytes()).hexdigest() != feed["sha256"]:
               raise SystemExit("the OTA pack does not match its feed")
+          if feed["file"] != f"twilight-update-{feed['version_code']}.pck":
+              raise SystemExit("unexpected OTA file name in the feed")
+          pck.rename(Path("build") / feed["file"])
           for apk in ("build/TWILIGHT.apk", "build/TWILIGHT_DEBUG_PUBLISH.apk"):
               if not Path(apk).exists():
                   continue

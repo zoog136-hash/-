@@ -114,6 +114,8 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
+const BLOCK_FINAL = preload("res://scripts/combat/original_block_final_blow.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
 const TRANSFORM_SKILL = preload("res://scripts/transform_skill_options.gd")
@@ -1725,8 +1727,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 		adjusted_damage+=rng.randi_range(1,int(source_combat.undead_max_damage))
 	hit_context=unconfirmed523.outgoing_context(kind,hit_context)
 	adjusted_damage=growth.guardian_combat.outgoing(target,adjusted_damage,critical,kind,hit_context)
-	if titles.bonus("FinalBlowProbability")>0: adjusted_damage=titles.outgoing(adjusted_damage,rng.randf())
-	var final: Dictionary=card_collections.final_blow(adjusted_damage,rng,_equipped_numeric_sum("source_card_final_blow_pct"),int(_equipped_numeric_sum("source_card_final_blow_damage")),_equipped_numeric_sum("source_card_final_blow_scale")) if ordinary_attack else {"damage":adjusted_damage,"triggered":false}
+	var final: Dictionary=_original_final_blow(adjusted_damage) if ordinary_attack else {"damage":adjusted_damage,"triggered":false}
 	if final.triggered:hud.append_log("결정타 · "+target.monster_name)
 	var available_hp: int=maxi(0,target.hp-stolen)
 	var available_mp: int=target.mp
@@ -4414,6 +4415,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.exp_reward+int(source_reward.get("experience",0)))
 	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
+	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
+	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
 	# the temporary factor over existing blessing and equipment multipliers.
 	var growth_drop_rate: float = 1.0
@@ -4916,6 +4919,18 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
+## One original final blow for every outgoing source: titles, card
+## collections and worn cards share one roll, the ConstantData base scale and
+## the summed original chance, flat addition and amplification.
+func _original_final_blow(amount: int) -> Dictionary:
+	var title_terms: Dictionary=titles.final_blow_terms()
+	var collection_terms: Dictionary=card_collections.final_blow_terms()
+	var chance: float=float(title_terms.chance)+float(collection_terms.chance)+_equipped_numeric_sum("source_card_final_blow_pct")
+	var flat: int=int(title_terms.flat)+int(collection_terms.flat)+int(_equipped_numeric_sum("source_card_final_blow_damage"))
+	var amplification: float=float(title_terms.amplification)+float(collection_terms.amplification)+_equipped_numeric_sum("source_card_final_blow_scale")
+	if chance<=0.0:return {"damage":amount,"triggered":false}
+	return BLOCK_FINAL.final_blow(amount,chance,flat,amplification,rng)
+
 func _physical_hit_chance(attacker_accuracy: int, target_ac: int, avoidance: int) -> float:
 	return PHYSICAL_RESOLUTION.physical_hit_chance(attacker_accuracy,target_ac,avoidance)
 
@@ -5118,12 +5133,14 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if active_item_buffs.has(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_KEY) and damage_value > 0 and guard_attack == "magic" and not attacker_is_pc \
 			and _try_counter_magic523(original_spell, attacker.symbol_hit_context.get("ordinary_magic_damage") == true):
 		return false
-	if card_collections.blocks_weapon_hit(normalized_type,rng):
-		damage_value=maxi(0,int(round(damage_value*(1.0-float(card_collections.policy_values.weapon_block_reduction)/100.0))))
+	# One original weapon block for every source (card collections + titles).
+	var block: Dictionary=BLOCK_FINAL.weapon_block(damage_value,normalized_type,card_collections.weapon_block_chance()+titles.weapon_block_chance(),rng)
+	if block.blocked:
+		damage_value=int(block.damage)
 		hud.append_log("무기 막기 · "+attacker.monster_name)
 		if damage_value<=0:player.show_miss();return false
 	var collection_context: Dictionary=card_collections.incoming_context(attacker,normalized_type)
-	var final: Dictionary=card_collections.incoming_final_blow(damage_value,normalized_type,collection_context,rng)
+	var final: Dictionary=card_collections.incoming_final_blow(damage_value,normalized_type,collection_context,rng,float(titles.final_blow_terms().resistance))
 	damage_value=int(final.damage)
 	if final.triggered:hud.append_log("몬스터 결정타 · "+attacker.monster_name)
 	_ph = FRAME_HITCH.detail_next("pchit.cards", _ph)
@@ -5136,7 +5153,6 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var critical: bool = rng.randf() < critical_chance
 	var contextual_damage: int=maxi(1,damage_value+int(original_skills.status.modifier(attacker,"source_"+normalized_type+"_damage") if original_skills!=null else 0)+growth.guardian_combat.npc_damage_delta(attacker,normalized_type))
 	var incoming_damage: int = _critical_damage(contextual_damage) if critical else contextual_damage
-	if titles.bonus("WeaponBlock")>0: incoming_damage=titles.incoming(incoming_damage,normalized_type,rng.randf())
 	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
 	var reduced: int = maxi(1, incoming_damage - int(_patch523_protection_effects().get("title_flat",0))) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
 	# Original equipment RangeDamageReduction (Value, shown as is): flat, ranged
@@ -5719,8 +5735,18 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
 	if not source_random_teleport_scroll(record): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
+
+## Values of a Land-wide rule of the open 523 Land (controller
+## land_rule_values); [] off the 523 fields.
+func current523_land_rule(name: String) -> Array:
+	if not current523_aden_play_active or _current523_aden_play_controller == null: return []
+	return _current523_aden_play_controller.land_rule_values(name)
 
 func source_random_teleport_scroll(record: Dictionary) -> bool:
 	if record.is_empty(): return false
@@ -12516,13 +12542,17 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
 	for _attempt: int in range(100):
 		var candidate: Vector2 = player.global_position + Vector2(rng.randf_range(-700.0, 700.0), rng.randf_range(-500.0, 500.0))
 		var safe_only: bool = bool(skill.get("safe_zone_only", false))
-		if _teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate):
+		if (_teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate)) and consumable_service.landing_allowed(candidate):
 			if loading:
 				var task: Callable = func() -> Dictionary:
 					return {"ok":_commit_job_teleport(skill,candidate)}
@@ -13337,6 +13367,23 @@ func source_relic_spell_level(source_grade_id: int, base_level: int) -> Dictiona
 	# skill database's names/ranks as native spell identities or level curves.
 	return preload("res://scripts/cards/relic_spell_levels.gd").level_for(self, source_grade_id, base_level)
 
+## Original ItemAdditionalWeaponTypeBonus of every worn item for the worn
+## weapon's original WeaponTypeID, as one stat record (rebuilt with the
+## equipped-record cache, so a weapon change re-reads it). {} without a weapon.
+func _weapon_type_bonus_record() -> Dictionary:
+	var weapon: Variant=equipped_items.get("weapon",{})
+	if not weapon is Dictionary or (weapon as Dictionary).is_empty():return {}
+	var weapon_type: int=preload("res://scripts/cards/polymorph_weapon_limit523.gd").weapon_type_id(weapon as Dictionary)
+	if weapon_type<=0:return {}
+	var record: Dictionary={}
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant=equipped_items.get(slot,{})
+		if not worn is Dictionary or not (worn as Dictionary).get("source_m_native_item",false):continue
+		var fields: Dictionary=NATIVE_PROJECTION523.weapon_type_bonus_fields(int((worn as Dictionary).get("source_item_class_id",0)),weapon_type)
+		for key: String in fields:record[key]=record.get(key,0)+fields[key]
+	if not record.is_empty():record["source_weapon_type_bonus"]=weapon_type
+	return record
+
 func _all_equipped_records() -> Array[Dictionary]:
 	combinations.reconcile()
 	if not equipment_records_dirty:return equipment_records_cache
@@ -13351,6 +13398,8 @@ func _all_equipped_records() -> Array[Dictionary]:
 		var item_value: Variant = equipped_items.get(slot, {})
 		if item_value is Dictionary and not (item_value as Dictionary).is_empty():
 			records.append(_equipment_record_for_stats(slot, item_value as Dictionary))
+	var weapon_type_record: Dictionary=_weapon_type_bonus_record()
+	if not weapon_type_record.is_empty():records.append(weapon_type_record)
 	var combination_record: Dictionary=combinations.stat_record()
 	if not combination_record.is_empty():records.append(combination_record)
 	var collection_record: Dictionary = equipment_collections.stat_record()
@@ -14202,7 +14251,28 @@ func _player_critical_rate(attack_type: String) -> int:
 		base += _record_critical_bonus(record, attack_type)
 	base += _catalog_critical_bonus(attack_type)
 	if original_skills != null: base += int(original_skills.stat("meleeCrit" if attack_type == "melee" else "rangedCrit" if attack_type == "ranged" else "magicCrit"))
-	return clampi(base, 0, 50)
+	var cap: int = _class_bonus_cap("RangeCritical" if attack_type == "ranged" else "MagicCritical" if attack_type == "magic" else "MeleeCritical", CLASS_CAP_GAP_CRITICAL)
+	return maxi(0, base) if cap < 0 else clampi(base, 0, cap)
+
+## Original ClassID of the current class (0 when it is not an original class).
+func _original_class_id() -> int:
+	return BASE508.source_class_id(job_class)
+
+## The original classes 뇌신 (111) and 마검사 (142) have no
+## MaxBonusByCharacterClass rows; until the user decides their caps they keep
+## the clamp they had before the original caps were read (exposed gap, not an
+## original value).
+const CLASS_CAP_GAP_CRITICAL: int = 50
+
+## MaxBonusByCharacterClass cap of a BonusType for the current class (Character
+## application). -1 means no cap applies: the original definitions are not
+## installed, or the class has rows but none for this type. A class without any
+## cap row keeps `gap_value`.
+func _class_bonus_cap(bonus_type: String, gap_value: int) -> int:
+	var class_id: int = _original_class_id()
+	if not CLASS_CAPS.has_caps(class_id): return gap_value if CLASS_CAPS.installed() else -1
+	var value: float = CLASS_CAPS.cap(class_id, bonus_type)
+	return -1 if value < 0.0 else int(value)
 
 func _record_stun_accuracy(record: Dictionary) -> int:
 	return maxi(0, int(record.get(

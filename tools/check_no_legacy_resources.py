@@ -157,6 +157,19 @@ RETIRED_ENCHANT_TABLE_CODE = re.compile(
     r"generic_weapon_armor|GENERIC_WEAPON_ARMOR_PENDING)\b|game_item_roomtis|"
     r"game_item_enchant\.html|lineagem\.inven\.co\.kr/db/item/665|"
     r"\(\s*(?:rank|level|lv)\s*-\s*9\s*\)\s*\*\s*2")
+# Non-original equipment blessing values removed 2026-12-10 (original 523 only):
+# the TWILIGHT per-grade blessing bonus tables and the placeholder success
+# percents used while no original was installed. Blessing bonuses come only
+# from a record's original ItemBlessBonus, rates only from BlessSuccessRate.
+RETIRED_BLESSING_TABLE_CODE = re.compile(
+    r"\b(?:SUCCESS_CHANCES|WEAPON_BONUSES|ARMOR_BONUSES|ACCESSORY_BONUSES|PLACEHOLDER_BASIS)\b|blessing_success_pct")
+BLESSING_POLICY_PATH = "data/crafting/patch523_enhancement_policy.json"
+# The local weapon-block / final-blow numbers removed 2026-12-10: titles and
+# card collections share one model on the original ConstantData constants
+# (scripts/combat/original_block_final_blow.gd).
+RETIRED_BLOCK_FINAL_CODE = re.compile(
+    r"\b(?:final_blow_multiplier|weapon_block_reduction|weapon_block_remaining_damage_scale|"
+    r"final_blow_base_multiplier|weapon_block_enabled|final_blow_enabled)\b")
 # Lines still reading a `source == "inven"` record (old saves, shop and craft
 # identities), per file, frozen 2026-12-09: a file may lose them, never gain
 # one, and no other runtime file may start reading Inven records.
@@ -218,6 +231,56 @@ def invoke_unsupported_violations(text, limit=None):
         seen.add(key)
     if len(entries) > limit:
         bad.append("%s lists %d unsupported original InvokeOption rows, pinned at %d (the list may only shrink)" % (INVOKE_UNSUPPORTED_PATH, len(entries), limit))
+    return bad
+
+
+# Catalog records must carry an original identity (2026-12-10). The records
+# still without one are listed in a shrink-only file; the runtime test
+# tests/catalog_original_identity_test.gd fails on any record not listed.
+# A literal currency record in scripts/ must name its original identity or be
+# built by currency_drops.wallet_record (the one wallet constructor).
+NON_ORIGINAL_PENDING_PATH = "data/catalog/non_original_records_pending.json"
+NON_ORIGINAL_PENDING_MAX = 55
+CURRENCY_LITERAL = re.compile(r'"slot"\s*:\s*"currency"')
+CURRENCY_IDENTITY = re.compile(r'"(source_item_class_id|sourceId|source_wallet_item_class_id|source_intangible_id|source_currency_id)"\s*:')
+CURRENCY_CONSTRUCTOR = "scripts/loot/currency_drops.gd"
+
+
+def non_original_pending_violations(text, limit=None):
+    """Entries {name, origin}, unique names, count <= pin (the list may only shrink)."""
+    limit = NON_ORIGINAL_PENDING_MAX if limit is None else limit
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return ["%s is not JSON (%s)" % (NON_ORIGINAL_PENDING_PATH, error)]
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return ["%s has no entries list" % NON_ORIGINAL_PENDING_PATH]
+    bad = []
+    seen = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != {"name", "origin"} or not all(isinstance(entry[k], str) and entry[k].strip() for k in ("name", "origin")):
+            bad.append("%s entry %d needs a non-empty name and origin" % (NON_ORIGINAL_PENDING_PATH, index))
+            continue
+        if entry["name"] in seen:
+            bad.append("%s entry %d duplicates %s" % (NON_ORIGINAL_PENDING_PATH, index, entry["name"]))
+        seen.add(entry["name"])
+    if len(entries) > limit:
+        bad.append("%s lists %d identity-less catalog records, pinned at %d (the list may only shrink)" % (NON_ORIGINAL_PENDING_PATH, len(entries), limit))
+    return bad
+
+
+def currency_identity_violations(name, text):
+    """A literal currency record names its original identity."""
+    if not name.startswith("scripts/") or not name.endswith(".gd") or name == CURRENCY_CONSTRUCTOR:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith(("#", "##")) or not CURRENCY_LITERAL.search(line) or "{" not in line:
+            continue
+        if not CURRENCY_IDENTITY.search(line):
+            bad.append("%s:%d currency record without an original identity (use currency_drops.wallet_record)" % (name, number))
     return bad
 
 
@@ -344,6 +407,10 @@ def code_violations(name, text):
             bad.append("%s:%d runtime reads the test-only item fixture (%s)" % (name, number, TEST_FIXTURE_CODE.search(line).group(0)))
         if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_ENCHANT_TABLE_CODE.search(line):
             bad.append("%s:%d non-original enchant table %s (use the item's original ItemEnchantBonus rows)" % (name, number, RETIRED_ENCHANT_TABLE_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_BLOCK_FINAL_CODE.search(line):
+            bad.append("%s:%d local weapon-block/final-blow number %s (use scripts/combat/original_block_final_blow.gd)" % (name, number, RETIRED_BLOCK_FINAL_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_BLESSING_TABLE_CODE.search(line):
+            bad.append("%s:%d non-original blessing value %s (use the record's original ItemBlessBonus and BlessSuccessRate)" % (name, number, RETIRED_BLESSING_TABLE_CODE.search(line).group(0)))
         if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and INVOKE_UNSUPPORTED_CODE.search(line):
             bad.append("%s:%d runtime reads the test-only unsupported InvokeOption list" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):
@@ -428,9 +495,22 @@ def main():
         if path.startswith(FISHING_TEXT_ROOTS) and path.endswith(CODE_SUFFIXES + (".py", ".md")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(fishing_violations(path, handle.read()))
+    if BLESSING_POLICY_PATH in paths:
+        with open("%s/%s" % (root, BLESSING_POLICY_PATH), encoding="utf-8") as handle:
+            if "blessing_success_pct" in handle.read():
+                bad.append("%s non-original blessing value blessing_success_pct (rates come only from the original BlessSuccessRate)" % BLESSING_POLICY_PATH)
     if INVOKE_UNSUPPORTED_PATH in paths:
         with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
             bad.extend(invoke_unsupported_violations(handle.read()))
+    if NON_ORIGINAL_PENDING_PATH in paths:
+        with open("%s/%s" % (root, NON_ORIGINAL_PENDING_PATH), encoding="utf-8") as handle:
+            bad.extend(non_original_pending_violations(handle.read()))
+    else:
+        bad.append("%s is missing (the shrink-only list of identity-less catalog records)" % NON_ORIGINAL_PENDING_PATH)
+    for path in paths:
+        if path.startswith("scripts/") and path.endswith(".gd"):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(currency_identity_violations(path, handle.read()))
     if bad:
         print("OLD OR SELF-MADE PICTURES (%d):" % len(bad))
         for line in bad[:80]:

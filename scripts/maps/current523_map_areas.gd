@@ -96,7 +96,7 @@ static func _area(area: Dictionary) -> Dictionary:
 	return {"area_id": area_id, "world_id": int(area.get("WorldID", 0)), "name": name, "source_name": source_name,
 		"type_id": type_id, "filter": filter_of(type_id), "level_label": level_label, "land_id": int(territory.LandID),
 		"territory_id": territory_id, "box": box, "destination_id": str(destination.get("id", "")),
-		"min_level": int(destination.get("min_level", 1)), "price": int(destination.get("price", 0)),
+		"min_level": int(destination.get("min_level", 1)), "max_level": int(destination.get("max_level", 0)), "price": int(destination.get("price", 0)),
 		"currency_id": int(destination.get("currency_id", MAP_TELEPORT.ADENA))}
 
 static func _desc(desc_id: int) -> String:
@@ -130,7 +130,7 @@ static func monsters(world_id: int, area_id: int, field: Object) -> Array:
 		var name: String = _desc(int(npc.get("DescId", 0)))
 		if name.is_empty(): name = MAP_TELEPORT._strip_tags(str(npc.get("Name", "")))
 		entry["name"] = name
-		entry["aggressive"] = int(npc.get("Tendency", 0)) >= 2
+		entry["aggressive"] = preload("res://scripts/monsters/npc_tendency523.gd").npc_aggressive(npc)
 		out.append(entry)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.boss != b.boss: return a.boss
