@@ -22,16 +22,10 @@ func _run() -> void:
 	world.set("source_save_blocked", true)
 	var cards: Object = world.get("card_draw_fusion")
 	var generator: RandomNumberGenerator = cards.get("rng") as RandomNumberGenerator
-	var inventory: Dictionary = world.get("inventory")
-	var ticket: String = "최상급 성물 뽑기권 11회 팩"
-	inventory[ticket] = 1
-	check(bool(cards.call("can_draw", "성물")), "relic card pool supports a real draw")
-	var before: Dictionary = cards.call("export_state")
+	# The TWILIGHT-only draw tickets were retired 2026-12-10 (no original
+	# identity); original tickets are covered by the source523 ticket tests.
+	var before: Dictionary = {}
 	var roll_before: int = generator.state
-	world.call("_use_card_pack_item", ticket)
-	check(int(inventory.get(ticket, 0)) == 1, "blocked save does not spend ticket")
-	check(cards.call("export_state") == before, "blocked save does not award unrecoverable cards")
-	check(generator.state == roll_before, "failed transaction restores draw RNG state")
 	var chosen: String = ""
 	for raw: Variant in (world.get("catalog_db") as Dictionary).get("변신", []):
 		if raw is Dictionary and str((raw as Dictionary).get("grade", "")) == "고급":

@@ -2,6 +2,16 @@ extends RefCounted
 ## Local single-save progression. Unknown source values fail closed, never become zero costs.
 const Stats = preload("res://scripts/collections/equipment_collection_stats.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+## 2026-12-10: 수호석 제작 is the original ItemCraft 71112 (② lookup, source
+## d5192c3c). Its inputs and outputs are read from ItemCraftInput /
+## ItemCraftOutputView at runtime; inputs are debited from receipted original
+## stacks and the output is granted through the original supply. Rows that
+## share a SlotIndex are alternatives: "craft_stone" takes the first that is
+## held (ItemClassID order), "craft_stone_engraved" the last.
+const CRAFT_STONE_RECIPE: int = 71112
 const DATA = "res://data/growth/lineage_growth.json"
 const GuardianSource = preload("res://scripts/growth/guardian_source.gd")
 var guardian_source = GuardianSource.new()
@@ -383,6 +393,8 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	var text: String = ""
 	var consume_instance: String = ""
 	var recharge_amount: int = 0
+	var stack_debit: Array = []
+	var craft_outputs: Array = []
 	var transaction_day: int = -1
 	if action in ["save_emblem","restore_emblem"]:
 		var offer: Dictionary=history.quote(action,id)
@@ -461,9 +473,11 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			costs["축복의 성수(중)"] = 1
 			text = "축복의 성수(중) 1개 → 축복 포인트 100"
 		"craft_stone", "craft_stone_engraved":
-			costs["축복 부여 주문서" if action == "craft_stone" else "축복 부여 주문서(각인)"] = 2
-			costs["마력의 돌"] = 100
-			text = "수호석 1개 제작 · 축복 부여 주문서 2장 + 마력의 돌 100개"
+			var recipe: Dictionary = _craft_stone_recipe(action == "craft_stone_engraved")
+			if not recipe.get("ok", false): return fail(str(recipe.get("reason", "원본 수호석 제작 정의를 확인하세요")))
+			stack_debit = recipe.requests
+			craft_outputs = recipe.outputs
+			text = "원본 제작 #%d · %s" % [CRAFT_STONE_RECIPE, str(recipe.text)]
 		"activate":
 			var row: Dictionary = node(id)
 			if row.is_empty(): return fail("알 수 없는 슬롯")
@@ -554,7 +568,73 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 		if int(world.inventory.get(item,0)) < int(costs[item]): return fail("%s 부족 · 필요 %d / 보유 %d" % [item,int(costs[item]),int(world.inventory.get(item,0))])
 	var quoted := {"ok":true,"message":text,"costs":costs,"points":points,"revision":state.revision,"gold_cost":gold_cost,"debug_gem_cost":debug_gem_cost,"consume_instance":consume_instance,"day":transaction_day}
 	if recharge_amount > 0: quoted["recharge_amount"] = recharge_amount
+	if not stack_debit.is_empty(): quoted["stack_debit"] = stack_debit
+	if not craft_outputs.is_empty(): quoted["craft_outputs"] = craft_outputs
 	return quoted
+
+## Debit requests for `need` units of original ItemClass `id` across the
+## held receipted stacks (stage_debit's five-field form); [] when short.
+## ItemCraft 71112 from the installed original tables: debit requests for
+## its inputs (one alternative per SlotIndex) and its outputs as supply grants.
+func _craft_stone_recipe(engraved: bool) -> Dictionary:
+	if SOURCE_ROWS.not_installed(): return {"ok":false, "reason":"원본 제작 정의가 설치되지 않았습니다"}
+	var inputs: Array = SOURCE_ROWS.related("ItemCraftInput", "ItemCraftID", CRAFT_STONE_RECIPE)
+	var outputs: Array = SOURCE_ROWS.related("ItemCraftOutputView", "ItemCraftID", CRAFT_STONE_RECIPE)
+	if inputs.is_empty() or outputs.is_empty(): return {"ok":false, "reason":"원본 제작 #%d의 재료·결과 행이 없습니다" % CRAFT_STONE_RECIPE}
+	var slots: Dictionary = {}
+	for row: Dictionary in inputs:
+		if int(row.get("Enchant", 0)) != 0 or int(row.get("ItemHoningEpithetID", 0)) != 0 or int(row.get("Amount", 0)) <= 0:
+			return {"ok":false, "reason":"원본 제작 #%d 재료 조건 미지원 · 보존" % CRAFT_STONE_RECIPE}
+		var slot: int = int(row.get("SlotIndex", 0))
+		if not slots.has(slot): slots[slot] = []
+		slots[slot].append(row)
+	var requests: Array = []
+	var parts: Array[String] = []
+	var slot_keys: Array = slots.keys()
+	slot_keys.sort()
+	for slot: Variant in slot_keys:
+		var choices: Array = slots[slot]
+		choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ItemClassID) < int(b.ItemClassID))
+		if engraved: choices.reverse()
+		var picked: Array = []
+		var picked_row: Dictionary = {}
+		for row: Dictionary in choices:
+			picked = _original_stack_debit(int(row.ItemClassID), int(row.Amount), int(row.get("ItemBlessCodeID", 0)))
+			if not picked.is_empty():
+				picked_row = row
+				break
+		if picked.is_empty():
+			var names: Array[String] = []
+			for row: Dictionary in choices: names.append("#%d ×%d" % [int(row.ItemClassID), int(row.Amount)])
+			return {"ok":false, "reason":"원본 재료 부족 · " + " 또는 ".join(names)}
+		requests.append_array(picked)
+		parts.append("#%d ×%d" % [int(picked_row.ItemClassID), int(picked_row.Amount)])
+	var grants: Array = []
+	for row: Dictionary in outputs:
+		if int(row.get("Enchant", 0)) != 0 or int(row.get("Amount", 0)) <= 0 or int(row.get("ClanItemClassID", 0)) != 0:
+			return {"ok":false, "reason":"원본 제작 #%d 결과 조건 미지원 · 보존" % CRAFT_STONE_RECIPE}
+		var bless: int = int(row.get("ItemBlessCodeID", 0))
+		grants.append({"item_class_id":int(row.ItemClassID), "amount":int(row.Amount), "bless_raw":bless if bless > 0 else 1, "enchant":0})
+	var made: Array[String] = []
+	for grant: Dictionary in grants: made.append("#%d ×%d" % [int(grant.item_class_id), int(grant.amount)])
+	return {"ok":true, "requests":requests, "outputs":grants, "text":" + ".join(parts) + " → " + ", ".join(made)}
+
+func _original_stack_debit(id: int, need: int, bless: int = 0) -> Array:
+	var requests: Array = []
+	if world == null: return requests
+	var uids: Array = world.item_instances.keys()
+	uids.sort()
+	for uid: Variant in uids:
+		if need <= 0: break
+		var owned: Dictionary = NATIVE_STACK.proof(world, str(uid))
+		if owned.is_empty() or int(owned.record.get("source_item_class_id", 0)) != id: continue
+		if bless > 0 and int(owned.record.get("source_bless_raw", 1)) != bless: continue
+		var take: int = mini(int(owned.remaining), need)
+		if take <= 0: continue
+		requests.append({"physical_id":str(uid), "quantity":take, "expected_quantity":owned.remaining,
+			"expected_remaining":int(owned.remaining)-take, "source_native_stack_receipt":owned.receipt})
+		need -= take
+	return requests if need <= 0 else []
 
 func execute(action: String, id: String, count: int, revision: int, quote_day: int = -1) -> Dictionary:
 	if busy or revision != int(state.revision): return fail("중복 또는 오래된 요청 · 다시 확인하세요")
@@ -569,6 +649,27 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	# retain their existing staged inventory and physical-item handling.
 	var inventory: Dictionary = world.inventory.duplicate(not upgrade_only)
 	var instances: Dictionary = world.item_instances.duplicate(true) if not str(offer.consume_instance).is_empty() else {}
+	var stack_state: Dictionary = {}
+	if offer.has("stack_debit"):
+		var paid: Dictionary = NATIVE_STACK.stage_debit(world, offer.stack_debit)
+		if not paid.get("ok", false):
+			busy = false
+			return fail(str(paid.get("reason", "원본 주문서 소지 수량을 확인하세요")))
+		inventory = paid.overrides.inventory
+		instances = paid.overrides.item_instances
+		stack_state = paid.overrides.consumable_state
+	var acquired: Dictionary = {}
+	if offer.has("craft_outputs"):
+		var view := NATIVE_STACK.SupplierView.new()
+		view.host = world; view.inventory = inventory; view.item_instances = instances; view.gold = int(world.gold)
+		var staged: Dictionary = SUPPLY.stage(view, offer.craft_outputs, {"kind":"growth_craft_stone", "item_craft_id":CRAFT_STONE_RECIPE})
+		view.free()
+		if not staged.get("ok", false):
+			busy = false
+			return fail(str(staged.get("error", "원본 제작 결과 지급 준비 실패")) + " · 재료 보존")
+		inventory = staged.overrides.inventory
+		instances = staged.overrides.item_instances
+		acquired = staged.get("acquired_classes", {})
 	for item: String in offer.costs:
 		inventory[item] = int(inventory.get(item,0))-int(offer.costs[item])
 	var vital: Dictionary={}
@@ -654,7 +755,7 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 			next.points += int(offer.recharge_amount)
 			_ledger(next,"recharged",int(offer.recharge_amount))
 			if action == "recharge": instances.erase(id)
-		"craft_stone", "craft_stone_engraved": inventory["수호석"] = int(inventory.get("수호석",0))+1
+		"craft_stone", "craft_stone_engraved": message = "수호석 제작 완료"
 		"activate":
 			var row: Dictionary = node(id)
 			if not next.searches.has(id):
@@ -723,7 +824,8 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if not upgrade_only or inventory_changed:payload["inventory"]=inventory
 	payload.merge(vital,true)
 	if int(offer.get("gold_cost",0))>0:payload.gold=world.gold-int(offer.gold_cost)
-	if not str(offer.consume_instance).is_empty():payload["item_instances"]=instances
+	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty():payload["item_instances"]=instances
+	if not stack_state.is_empty():payload["consumable_state"]=stack_state
 	var error: Error = world._save_game(true,payload)
 	started = FRAME_HITCH.detail_next("growth.action_save",started)
 	if error != OK:
@@ -742,7 +844,11 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 		world.hp=int(vital.hp);world.mp=int(vital.mp)
 		guardian_combat.visuals.emit_spell(guardian_rewards(id)[0].spell,world.player)
 		world.player.show_status_text(message)
-	if not str(offer.consume_instance).is_empty(): world.item_instances = instances
+	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty(): world.item_instances = instances
+	if not stack_state.is_empty():
+		world.consumable_service.import_state(stack_state)
+		NATIVE_STACK.clear_proof_cache()
+	if not acquired.is_empty(): SUPPLY.note_committed_acquisitions(world, acquired)
 	if action == "reroll": rerolls[id] = rolled
 	elif action in ["enhance","reset","restore_emblem"]: rerolls.erase(id)
 	if refresh_emblem_stage: _replace_emblem_stage(id)

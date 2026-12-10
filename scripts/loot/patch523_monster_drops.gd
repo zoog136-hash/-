@@ -895,7 +895,8 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 			if choices.size()!=1:continue
 			item=choices[0]
 		var typed: bool=supply!=null and supply.call("exact",item,int(id))
-		if not typed and not matches(item,current):continue
+		var card_coin: bool=_card_coin_owner(item,int(id))
+		if not typed and not card_coin and not matches(item,current):continue
 		if not NATIVE_FIELDS.field(current,"source_condition_pending",[]).is_empty() or current.get("source_delete_time_unresolved",false):document.unresolved_item_ids[id]="current_native_lifecycle_or_context_pending";continue
 		var dated: bool=current.has("source_start_time_raw") or current.has("source_end_time_raw") or NATIVE_FIELDS.has_field(current,"source_delete_time_raw")
 		if dated:
@@ -913,7 +914,7 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		var stock: Script=load("res://scripts/loot/current523_native_stack.gd")
 		var stack_supported: bool=_stack_supported(stock,item,id)
 		var wallet_coin: bool=not currency_identity_name(item).is_empty() and not load("res://scripts/loot/patch523_item_inventory.gd").coin_wallet(int(id)).is_empty()
-		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported and not wallet_coin:
+		if not equipment(item) and currency_identity_name(item)!="아데나" and not typed and not stack_supported and not wallet_coin and not card_coin:
 			document.unresolved_item_ids[id]="current_native_stack_consumer_pending";continue
 		if retired_label:
 			retired_slots[id] = {"kind":item_kind(item),"grade":item.get("grade","일반")}
@@ -923,6 +924,24 @@ static func _current_native_bindings(document: Dictionary,catalog: Dictionary,co
 		document.bindings[id]=link;document.unresolved_item_ids.erase(id);document.host_binding_problems.erase(id)
 		document.binding_provenance[id]={"membership":"current523_original_NpcItemDropView","item_reference":"current523_original_ItemData","game_dto":"current523_original_typed_projection","source_input_identity":CURRENT_SOURCE.identity(),"effect_completion":false,"native_quantity_or_rate_inferred":false}
 	return document
+
+## The catalog's 마법인형 제작 코인 (#3252) is the exact original record that
+## native_card_acquisition installs (ItemClass.Name, sourceId m523:item:3252,
+## its own ItemClass row), and register_catalog keeps it instead of a second
+## native record for the same sourceId. That record did not match the native
+## projection (other name), so all 1,416 NpcItemDropView rows of 3252 on
+## admitted NPCs stayed "missing_current_native_record_projection" and the coin
+## never dropped. It is accepted as the coin's drop record when it is that exact
+## card-acquisition coin of a coin wallet and carries the same original row;
+## the floor pickup then joins the wallet (legacy_item_migration523
+## .coin_drop_wallet, as for the other coins).
+static func _card_coin_owner(item: Dictionary, id: int) -> bool:
+	if load("res://scripts/loot/patch523_item_inventory.gd").coin_wallet(id).is_empty(): return false
+	var card: Script = load("res://scripts/cards/native_card_acquisition.gd")
+	if card == null or not card.exact(item,id) or str(item.get("slot","")) != "currency": return false
+	var raw: Variant = item.get("source_item")
+	var row: Dictionary = CURRENT_SOURCE.row("ItemClass",id)
+	return raw is Dictionary and not row.is_empty() and int(raw.get("ID",-1)) == id and raw.get("Name") == row.get("Name") and raw.get("TestItem") == false and row.get("TestItem") == false
 
 ## supply_profile() admission of one catalog record, by original item ID. The
 ## profile reads only the record and the fixed original tables, and catalog

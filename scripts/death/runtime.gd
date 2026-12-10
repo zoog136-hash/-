@@ -4,6 +4,9 @@ const Progression = preload("res://scripts/experience_progression.gd")
 const KEY: String = "death_recovery523"
 var world
 var source = Source.new()
+## QA fixtures only: a fixed item-loss chance in percent (-1: the original
+## Experience.DropRate of the level, or the policy file without it).
+var item_loss_override: float = -1.0
 var state: Dictionary = fresh()
 var policy: Dictionary = {}
 var pending: Dictionary = {}
@@ -221,7 +224,10 @@ func death_stats() -> Dictionary:
 			var sid: String = str(physical.get("sourceId",record.get("sourceId","")))
 			if str(record.get("name","")) != item_name or not source.matches_item(record,sid) or bool(source.items[sid].TestItem): continue
 			value += int(source.item_death_stats.get(sid,0))
-	value = clampi(value,0,int(policy.get("death_stat_custom_cap",50)))
+	# ConstantData MaxDeathAttribute (52691, 50) caps the summed KarmaDeath
+	# (죽음) stat; single items grant up to 50 (ItemBonus KarmaDeath values 1-50),
+	# so MaxLifeDeathStatValue (52681, 15) is not this cap.
+	value = clampi(value,0,source.constant(52691,int(policy.get("death_stat_custom_cap",50))))
 	# Native equipment declares KarmaDeath, but no server reduction formula
 	# exists. These two coefficients and cap are explicitly local policy.
 	var maximum: float = float(policy.get("death_stat_maximum_reduction_percent",90.0))
@@ -231,7 +237,10 @@ func _select_loss(reduction: float = 0.0) -> Dictionary:
 	if not source.ready: return {}
 	var draw := RandomNumberGenerator.new()
 	draw.randomize()
-	if draw.randf()*100.0 >= float(policy.get("item_loss_percent",5.0))*(1.0-reduction/100.0): return {}
+	# Experience.DropRate of the level (0 up to 30, 5 from 31) is the chance.
+	var level_row: Dictionary = source.row(int(world.level))
+	var percent: float = item_loss_override if item_loss_override >= 0.0 else (float(level_row.DropRate) if level_row.has("DropRate") else float(policy.get("item_loss_percent",5.0)))
+	if draw.randf()*100.0 >= percent*(1.0-reduction/100.0): return {}
 	var candidates: Array = []
 	for id: String in world.item_instances:
 		var physical: Dictionary = world.item_instances[id]
@@ -464,16 +473,32 @@ func _exp_gain(amount: int) -> Dictionary:
 		if out[key] == world.get(property): out.erase(key)
 	return out
 
+## {} when no 523 field session owns the map (the legacy field keeps its own
+## start point); else the restart travel's result.
+func _restart_village() -> Dictionary:
+	if not bool(world.get("current523_aden_play_active")): return {}
+	var controller: Variant = world.get("_current523_aden_play_controller")
+	if controller == null or not bool(controller.get("source_owned")) or not controller.has_method("restart_after_death"): return {}
+	return controller.restart_after_death()
+
 func resurrect() -> Dictionary:
 	if busy or pending.size() > 0 or str(state.dead_id).is_empty(): return fail("사망 내역을 먼저 저장해야 합니다")
-	var destination: Vector2 = world._spawn_position()
+	# On a 523 field the original restarts at the Land's restart village
+	# (Locations "[리스타트 좌표]" + TerritoriesVillage), as a return scroll
+	# chooses it; the travel saves the new Land with the death still pending,
+	# so a failure after it leaves a dead player in the village to revive.
+	var restarted: Dictionary = _restart_village()
+	if not restarted.is_empty() and not restarted.get("ok",false):
+		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
+	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
 	if not destination.is_finite() or not world._is_walkable_world(destination): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
 	busy = true
 	var next: Dictionary = export_state()
 	var entry: Dictionary = _staged_entry(next,str(next.dead_id))
 	entry.revived = true; entry.resurrected_at = now()
 	next.dead_id = ""; next.revision = int(next.revision)+1
-	var hp_ratio: float = 1.0 if bool(entry.get("full_revive",false)) else float(policy.get("restart_hp_fraction",0.5))
+	# ConstantData DeadRestartHP (51742, 55): the restart HP percent.
+	var hp_ratio: float = 1.0 if bool(entry.get("full_revive",false)) else clampf(float(source.constant(51742,int(round(float(policy.get("restart_hp_fraction",0.5))*100.0))))/100.0,0.01,1.0)
 	var fields: Dictionary = {"hp":maxi(1,int(world._effective_max_hp()*hp_ratio)),"mp":int(world._effective_max_mp()*float(policy.get("restart_mp_fraction",0.2))),KEY:next}
 	var before: Vector2 = world.player.global_position
 	world.player.global_position = destination
@@ -491,7 +516,7 @@ func resurrect() -> Dictionary:
 	var controller: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_death_popup"): controller.close_death_popup()
 	world._update_hud()
-	return {"ok":true,"message":"현재 지역 시작 지점에서 부활했습니다"}
+	return {"ok":true,"message":"%s에서 부활했습니다" % (str(restarted.get("reason","")).trim_suffix("로 귀환했습니다.") if restarted.get("ok",false) else "현재 지역 시작 지점")}
 
 func _publish(fields: Dictionary) -> void:
 	for key: String in fields:

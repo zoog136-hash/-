@@ -78,7 +78,6 @@ func _plan(id: String, bundles: int, internal: bool = false) -> Dictionary:
 	var record: Dictionary = native_definition.get("native_record",{})
 	if not record.get("source_m_native_item",false) or record.get("source") != "lineagem_patch523" or record.get("source_snapshot") != "patch523" or int(record.get("source_item_class_id",0)) != int(row.item_class_id) or record.get("sourceId") != "m523:item:" + str(int(row.item_class_id)) or NativeFields.field(record,"source_display_name","") != row.item_name: return _fail("원본 아이템의 실제 공급 개체 미확인 · 구 아이템으로 대체하지 않습니다")
 	if int(row.enchant) > 0 and (not NativeItems.equipment(record) or NativeFields.field(record,"source_equipment_status","") != "mapped" or int(record.get("source_bless_raw",0)) != 1 or row.get("observed_item_name","") != "+%d %s" % [int(row.enchant),row.item_name]): return _fail("강화 매물의 일반 원본 장비 연결 미확인 · 구매 잠금")
-	if row.item_name == "드래곤의 용옥": return _fail("드래곤의 용옥은 기존 전용 상점의 월 1회 규칙을 이용하세요")
 	if not NativeFields.field(record,"source_condition_pending",[]).is_empty() or NativeFields.has_field(record,"source_delete_time_raw") or NativeFields.has_field(record,"source_delete_time_unresolved"): return _fail("원본 아이템 기간·서버 조건 미확인 · 구매 잠금")
 	if record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "): return _fail("축복·저주 실제 개체 연결 미검증")
 	var payment: Dictionary = shop._resolve({"unit_id":34,"class_id":2,"amount":total},false,world.inventory,int(world.gold))

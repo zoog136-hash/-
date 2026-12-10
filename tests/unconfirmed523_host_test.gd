@@ -283,6 +283,14 @@ func _run() -> void:
 	var malformed: Dictionary = runtime.fresh()
 	malformed.domains.erase("events")
 	check(not runtime.validate(malformed).is_empty(),"missing events subsection rejected instead of resetting claims RNG")
+	# 12-08 saves: the namespace with counters but no domain ever stored.
+	var before_domains: Dictionary = runtime.fresh()
+	before_domains.domains = {}
+	before_domains.event_counters = {"craft": 121, "blessing_use": 7725}
+	check(runtime.validate(before_domains).is_empty(),"a save from before content domains were stored is accepted")
+	runtime.restore({"unconfirmed523":before_domains})
+	check(not runtime.save_blocked and runtime.state.domains.keys().size() == runtime.fresh().domains.keys().size() and int(runtime.state.event_counters.craft) == 121,"its domains start fresh and its counters are kept")
+	runtime.restore({"unconfirmed523":runtime.fresh()})
 	malformed = runtime.fresh(); malformed.domains.erase("jade_grail")
 	var preserved_live: Dictionary = runtime.state.duplicate(true)
 	runtime.restore({"unconfirmed523":malformed})
