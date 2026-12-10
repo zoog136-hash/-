@@ -33,6 +33,9 @@ jobs:
             /tests/
             # The checker pins the unsupported original InvokeOption list's size.
             /data/equipment/original_invoke_unsupported523.json
+            # The mastery/symbol percent-ignore rule scans these policy files.
+            /data/config/
+            /data/growth/
             /scripts/
             /addons/
             /scenes/
