@@ -168,8 +168,9 @@ func _run() -> void:
 	restored.import_state(snapshot)
 	_check(restored.export_state() == snapshot, "card ownership and counters save round-trip")
 
-	# Set pity to 19 and find one ordinary failure; its next failed attempt must
-	# award the extra higher-grade card and reset only that category/grade.
+	# BuffCardRuleMergeView: grades 3/4/5 have RewardFailPoint 20 and
+	# OnFailReward. A failure earns one original point; no local random card
+	# is added, and the 20-point reward is only paid by the verified lane.
 	var pity_case = RULES.new()
 	pity_case.configure(_fixture())
 	pity_case.rng.seed = 90816
@@ -179,6 +180,7 @@ func _run() -> void:
 		"spare": {"마법인형": {"source:마법인형-희귀-0": 200}},
 		"pity": {"마법인형": {"희귀": 19}}
 	})
+	_check(int(pity_case.export_state()["pity"]["마법인형"]["희귀"]) == 19, "older local count is kept")
 	var encountered_failure: bool = false
 	for attempt: int in range(10):
 		var sample: Dictionary = pity_case.fuse("마법인형", "희귀")
@@ -186,11 +188,43 @@ func _run() -> void:
 			break
 		if not bool(sample.get("success", true)):
 			encountered_failure = true
-			var reward: Dictionary = sample.get("pity_reward", {}) as Dictionary
-			_check(str(reward.get("grade", "")) == "영웅", "20th failure grants extra hero")
-			_check(int(sample.get("pity_progress", -1)) == 0, "pity counter resets on reward")
+			_check((sample.get("pity_reward", {}) as Dictionary).is_empty(), "failure adds no local random card")
+			_check(int(sample.get("pity_progress", -1)) == 20, "failure earns one original point")
+			_check(pity_case.original_points_active("마법인형", "희귀") and pity_case.can_claim_original_points("마법인형", "희귀"), "20 points wait for the original reward claim")
+			_check(pity_case.claim_original_points("마법인형", "희귀") and int(pity_case.export_state()["pity"]["마법인형"]["희귀"]) == 0, "claim spends 20 points")
 			break
 	_check(encountered_failure, "pity test reached a failure")
+	var legend_case = RULES.new()
+	legend_case.configure(_fixture())
+	legend_case.rng.seed = 7
+	legend_case.import_state({
+		"owned": {"변신": {"source:변신-전설-0": true}},
+		"spare": {"변신": {"source:변신-전설-0": 200}},
+		"pity": {}
+	})
+	var legend_failed: bool = false
+	for attempt: int in range(20):
+		var legend: Dictionary = legend_case.fuse("변신", "전설")
+		if not bool(legend.get("ok", false)): break
+		if not bool(legend.get("success", true)):
+			legend_failed = true
+			_check(int(legend.get("pity_progress", -1)) == 1, "legend failure earns an original point (RewardFailPoint 20)")
+			break
+	_check(legend_failed, "legend test reached a failure")
+	var common_case = RULES.new()
+	common_case.configure(_fixture())
+	common_case.rng.seed = 11
+	common_case.import_state({
+		"owned": {"변신": {"source:변신-일반-0": true}},
+		"spare": {"변신": {"source:변신-일반-0": 200}},
+		"pity": {}
+	})
+	for attempt: int in range(10):
+		var plain: Dictionary = common_case.fuse("변신", "일반")
+		if not bool(plain.get("ok", false)): break
+		if not bool(plain.get("success", true)):
+			_check(int(plain.get("pity_progress", -1)) == 0 and not common_case.original_points_active("변신", "일반"), "common grade has no fail point in the original")
+			break
 
 	var myth = RULES.new()
 	myth.configure(_fixture())

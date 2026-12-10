@@ -813,7 +813,7 @@ func _extra_detail_bindings(scope: Array[int], bindings: Dictionary, selected: D
 	for index: int in range(MILEAGE_GAUGES.size()):
 		var gauge: Array=MILEAGE_GAUGES[index]
 		var tier: String=Cards.ORIGINAL_POINT_GRADES[index] if index<Cards.ORIGINAL_POINT_GRADES.size() else ""
-		var shown: bool=not tier.is_empty() and (tier in Cards.PITY_GRADES or bool(point_progress(tier).get("known",false)))
+		var shown: bool=not tier.is_empty() and (tier in Cards.ORIGINAL_POINT_GRADES or bool(point_progress(tier).get("known",false)))
 		scope.append(int(gauge[0]))
 		bindings[int(gauge[0])]={"visible":shown}
 		if not shown:continue

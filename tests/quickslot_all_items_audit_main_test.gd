@@ -258,7 +258,7 @@ func check_stale_binding() -> void:
 func plain_row(test: Callable) -> Dictionary:
 	# No original pack (CI): the test fixture's records
 	# (tests/support/original_item_fixture.gd).
-	ITEM_FIXTURE.install(world, ["potion", "sword"])
+	ITEM_FIXTURE.install(world, ["potion", "sword", "weapon_scroll"])
 	for raw: Variant in world.catalog_db.get("아이템", []):
 		if raw is Dictionary and not raw.get("source_m_native_item", false) and test.call(raw): return raw
 	return {}

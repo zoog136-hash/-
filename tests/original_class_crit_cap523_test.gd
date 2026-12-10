@@ -31,6 +31,30 @@ func run() -> void:
 	world.set_process(false);world.save_timer=-100000;world.player.set_physics_process(false)
 	var class_id: int=world._original_class_id()
 	check(class_id==BASE508.source_class_id(world.job_class) and (class_id>0 or not installed),"the world resolves the original ClassID of its class (%d)"%class_id)
+	# Per class, print the cap the world applies next to the original
+	# MaxBonusByCharacterClass row value (-1 = no row) for comparison.
+	CAPS.reset_cache()
+	var saved_class: String=world.job_class
+	var table: Array=[]
+	for row: Dictionary in BASE508.cards().get("classes",[]):
+		var name: String=str(row.get("name",""))
+		var id: int=BASE508.source_class_id(name)
+		if name.is_empty() or id<=0:continue
+		world.job_class=name;world._stat_memo.clear()
+		var entry: Dictionary={"class":name,"class_id":id,"has_original_rows":CAPS.has_caps(id)}
+		for type: String in ["MeleeCritical","RangeCritical","MagicCritical"]:
+			var original: float=CAPS.cap(id,type)
+			var applied: int=world._class_bonus_cap(type,world.CLASS_CAP_GAP_CRITICAL)
+			entry[type]={"original_row":original,"applied":applied}
+			if original>=0.0:
+				check(applied==int(original),"%s applies its original %s row (%d vs %s)"%[name,type,applied,original])
+			elif installed and not CAPS.has_caps(id):
+				check(applied==world.CLASS_CAP_GAP_CRITICAL,"%s has no original rows and shows the gap %s cap (%d)"%[name,type,applied])
+		print("ORIGINAL_CLASS_CRIT_CAP_ROW ",JSON.stringify(entry))
+		if installed and not CAPS.has_caps(id):print("CLASS_CAP_GAP_CRITICAL ",JSON.stringify({"class":name,"class_id":id,"applied":world.CLASS_CAP_GAP_CRITICAL}))
+		table.append(entry)
+	world.job_class=saved_class;world._stat_memo.clear()
+	check(not installed or not table.is_empty(),"the class table lists original classes with the pack installed")
 	# Raise the raw critical above any small cap through the skill stat channel.
 	CAPS.use_fixture({})
 	var raw: int=crit("melee")

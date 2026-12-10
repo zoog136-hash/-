@@ -85,5 +85,39 @@ class CodeKeyImpactTest(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+class RecordWriterTest(unittest.TestCase):
+    def writers(self, text):
+        return impact.record_writers(["scripts/a.gd"], {"scripts/a.gd": text}.get)
+
+    def test_writes_are_found(self):
+        text = ('func f(world):\n'
+                '\tworld.item_db.append({"name":"x"})\n'
+                '\tworld.catalog_db["아이템"].append(r)\n'
+                '\titem_db = []\n'
+                '\titem_db[3]["name"] = "y"\n'
+                '\tworld.catalog_db.erase("아이템")\n')
+        self.assertEqual(self.writers(text), {"scripts/a.gd": [2, 3, 4, 5, 6]})
+
+    def test_reads_are_not_writes(self):
+        text = ('func f(world):\n'
+                '\tvar rows = world.item_db\n'
+                '\tif world.item_db.size() == 0: return\n'
+                '\tfor r in item_db.filter(func(x): return x.weight >= 1): pass\n'
+                '\tvar n = catalog_db["아이템"].size()\n'
+                '\t# world.item_db.append(x) in a comment\n'
+                '\titem_db_cache = {}\n')
+        self.assertEqual(self.writers(text), {})
+
+    def test_the_1546_tower_item_is_a_weight_input(self):
+        # #1546 renamed the item local_tower_host.gd appends to item_db; the
+        # world_initial_item_weights bytes changed while the report said none.
+        import subprocess
+        files = [f for f in subprocess.check_output(["git", "-C", ROOT, "ls-files", "scripts"], text=True).split() if f.endswith(".gd")]
+        inputs = impact.record_inputs(files, lambda p: impact._read(os.path.join(ROOT, p)))
+        self.assertEqual(inputs["scripts/dungeons/local_tower_host.gd"], [impact.RECORD_MODEL])
+        self.assertIn("scripts/world.gd", inputs)
+        self.assertNotIn("scripts/ui/renewal_hud.gd", inputs)
+
+
 if __name__ == "__main__":
     unittest.main()

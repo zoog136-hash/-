@@ -7,6 +7,13 @@ const CONSUMPTION=preload("res://scripts/quests/quest_reward_consumption.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
 const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
+const RELIC_UNLOCK=preload("res://scripts/cards/native_relic_unlock_item.gd")
+const RELIC_REWARD_BOX=preload("res://scripts/cards/native_relic_reward_box.gd")
+## Self-made boot rows that may be replaced by the original-derived supply
+## record only through self_made_source_diff: {ItemClass ID: print label}.
+## 365748 is registered by native_relic_unlock_item.install, 365758 by
+## native_relic_reward_box.install (its record(365758)).
+const SELF_MADE_ROWS={365748:"RELIC_UNLOCK_SOURCE",365758:"RELIC_SCROLL_SOURCE"}
 const IDS=[3252,370562,346921,365748,365758,75184,75194,95624,118992,243043]
 const QUANTITY="source_awakening_quantity"
 static func integer(value: Variant) -> bool:return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0 and float(value)<=9007199254740991
@@ -30,17 +37,6 @@ static func record(id: int) -> Dictionary:
 static func exact(value: Dictionary,id: int) -> bool:
 	var expected: Dictionary=record(id)
 	if expected.is_empty() or value.get("source_pending_use",false):return false
-	for field: String in expected:
-		if value.get(field)!=expected[field]:return false
-	return true
-static func _issued_v1_exact(value: Dictionary,id: int) -> bool:
-	# Historical issuance proof only. Current source is mandatory and its full
-	# row must agree; old files never supply final definitions or use effects.
-	var current: Dictionary=definition(id).get("original_item",{})
-	var issued: Dictionary=D.issued_definition_for_reference(str(id))
-	if current.is_empty() or issued.get("original_item")!=current:return false
-	var expected: Dictionary=D.variant_item(issued.get("native_record",{}),1)
-	if expected.is_empty() or value.get("source_m_native_item")!=true:return false
 	for field: String in expected:
 		if value.get(field)!=expected[field]:return false
 	return true
@@ -83,8 +79,8 @@ static func proof(world: Node,physical_id: String,item_id: int) -> Dictionary:
 		if entry.get("name","")!=key(entry.record) or not integer(entry.get(QUANTITY)) or int(entry[QUANTITY])<1 or stamp.get("item_class_id")!=item_id or not stamp.get("origin") is Dictionary or stamp.origin.is_empty():return {"ok":false}
 		if stamp.get("schema")==2:
 			if not integer(stamp.get("granted_quantity")) or int(stamp.granted_quantity)<int(entry[QUANTITY]) or stamp.get("source_definition_archive")!=ORIGINAL.identity() or not exact(entry.record,item_id):return {"ok":false}
-		elif stamp.get("schema")==1:
-			if stamp.get("pack_sha256")!=D.DATA_SHA or not _issued_v1_exact(entry.record,item_id):return {"ok":false}
+		# Schema-1 stamps were proven against the retired 523 drop ZIP store
+		# (removed 2026-12-10); they stay saved byte-for-byte but are not spendable.
 		else:return {"ok":false}
 		return {"ok":true,"receipt_kind":"source","physical_id":physical_id,"inventory_key":str(entry.name),"quantity":int(entry[QUANTITY]),"record":entry.record,"item_class_id":item_id}
 	# Existing explicit m523 physical ownership retains its original provenance.
@@ -172,7 +168,12 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 			if exact(previous,id):continue
 			var same_original: bool=previous.get("source_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity() and previous.get("source_snapshot")=="patch523" and previous.get("source")=="lineagem_patch523"
 			var current_projection: bool=previous.get("source_projection")=="current523_original_typed_game_dto_v1" and NATIVE_FIELDS.full(previous).get("source_original_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity()
-			if not same_original and not current_projection and not _issued_v1_exact(previous,id):pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
+			var self_made: bool=false
+			if not same_original and not current_projection and SELF_MADE_ROWS.has(id):
+				var compared: Dictionary=self_made_source_diff(previous,self_made_record(id),current,id)
+				self_made=compared.accepted
+				print(str(SELF_MADE_ROWS[id])+("_ACCEPTED " if self_made else "_DIFF ")+JSON.stringify(compared.diff))
+			if not same_original and not current_projection and not self_made:pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
 			# Preserve the former definition for provenance only; no owned record,
 			# inventory key, quantity or receipt is rewritten here.
 			if not catalog.has("_preserved_awakening_supply_definitions"):catalog["_preserved_awakening_supply_definitions"]={}
@@ -186,3 +187,46 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 			records.append(current)
 	catalog["아이템"]=records
 	return {"ok":true,"source_definition_archive":ORIGINAL.identity(),"pending":pending,"ownership_changed":false}
+
+## The record() our own boot code registers for a SELF_MADE_ROWS ID, or {}.
+static func self_made_record(id: int) -> Dictionary:
+	if id==RELIC_UNLOCK.ITEM:return RELIC_UNLOCK.record()
+	if id==RELIC_REWARD_BOX.SCROLL:return RELIC_REWARD_BOX.record(RELIC_REWARD_BOX.SCROLL)
+	return {}
+
+## A boot-registered self-made row (SELF_MADE_ROWS: the relic unlock row from
+## native_relic_unlock_item.install, the unlimited relic summon scroll row from
+## native_relic_reward_box.install) carries no source_definition_archive, so it
+## is only replaced by the original-derived supply record when it is exactly
+## the unmodified record() of its own provider (`self_record`) AND its
+## source_item equals the current original ItemClass row
+## (`current.source_item`) field for field, with the flags it derives from
+## that row (storable/IsStorable, droppable/IsDroppable,
+## source_grade_id/GradeID, source_item_class_id/ID) matching. Any other
+## self-made row is rejected; `diff` names each field that differs
+## ({field: [catalog, expected]}).
+static func self_made_source_diff(previous: Dictionary,self_record: Dictionary,current: Dictionary,item_class_id: int) -> Dictionary:
+	var diff: Dictionary={}
+	var original: Variant=current.get("source_item")
+	if not SELF_MADE_ROWS.has(item_class_id):diff["item_class_id"]=[item_class_id,SELF_MADE_ROWS.keys()]
+	if self_record.is_empty():diff["self_record"]=["missing","record() of the boot registration"]
+	elif self_record.get("source_item_class_id")!=item_class_id:diff["self_record.source_item_class_id"]=[self_record.get("source_item_class_id"),item_class_id]
+	if not original is Dictionary or original.is_empty():diff["original_item"]=["missing","current ItemClass row"];original={}
+	for field: String in self_record:
+		if field!="source_item" and previous.get(field)!=self_record[field]:diff["record."+field]=[previous.get(field),self_record[field]]
+	for field: String in previous:
+		if not self_record.has(field):diff["record."+field]=[previous[field],null]
+	var source: Variant=previous.get("source_item")
+	if not source is Dictionary:diff["source_item"]=[source,"Dictionary"];source={}
+	for field: String in original:
+		if source.get(field)!=original[field]:diff["source_item."+field]=[source.get(field),original[field]]
+	for field: String in source:
+		if not original.has(field):diff["source_item."+field]=[source[field],null]
+	if self_record.has("source_item") and self_record.source_item!=source:diff["record.source_item"]=["catalog row differs from its own record()",null]
+	for pair: Array in [["storable","IsStorable"],["droppable","IsDroppable"],["source_grade_id","GradeID"],["source_item_class_id","ID"]]:
+		if original.has(pair[1]) and previous.get(pair[0])!=original[pair[1]]:diff["derived."+str(pair[0])]=[previous.get(pair[0]),original[pair[1]]]
+	return {"accepted":diff.is_empty(),"item_class_id":item_class_id,"diff":diff}
+
+## 365748 form kept for existing callers (native_relic_unlock_item.record()).
+static func relic_unlock_source_diff(previous: Dictionary,unlock_record: Dictionary,current: Dictionary) -> Dictionary:
+	return self_made_source_diff(previous,unlock_record,current,RELIC_UNLOCK.ITEM)

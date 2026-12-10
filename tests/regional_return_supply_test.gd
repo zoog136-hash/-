@@ -43,7 +43,9 @@ func run() -> void:
 	wrong = native.duplicate(true); wrong.source_bless_raw = 2
 	check(RULE.stack_identity(key, wrong).is_empty(), "Normal stack cannot claim blessing variant")
 	check(RULE.stack_identity(key, {}).is_empty(), "name suffix without registered metadata rejected")
-	check(RULE.stack_identity("유일한 귀환 주문서 (각인)").infinite and RULE.stack_identity("무한한 귀환 주문서 (각인)").infinite, "both pinned infinite identities preserved")
+	# 2026-12-10: the name-only TWILIGHT return records were removed; a bare
+	# name (no original record) never identifies a return stack.
+	check(RULE.stack_identity("유일한 귀환 주문서 (각인)").is_empty() and RULE.stack_identity("무한한 귀환 주문서 (각인)").is_empty() and RULE.stack_identity("귀환 주문서").is_empty(), "bare names without the original record are rejected")
 	# Controlled supply into the existing floor/pickup path, not an NPC kill or shop sale.
 	world.inventory["귀환 주문서"] = 10
 	var drop: Button = world.ground_loot.spawn(key, world.player.global_position, 2, "", {"item_record":native})
