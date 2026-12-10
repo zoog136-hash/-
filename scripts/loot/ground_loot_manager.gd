@@ -200,7 +200,22 @@ func _create_view(record: Dictionary) -> Button:
 	FRAME_HITCH.detail("drop.view_attach", started)
 	view.pressed.connect(world._on_ground_drop_clicked.bind(view))
 	views[record["id"]] = view
+	_spread_name(view)
 	return view
+
+## Names of drops within NAME_SPREAD_RADIUS that would overlap this one's.
+const NAME_SPREAD_RADIUS := 160.0
+func _spread_name(view: Button) -> void:
+	if not view.has_method("spread_name") or not view.is_visible_in_tree(): return
+	var origin: Vector2 = view.get_meta("world_position", Vector2.INF)
+	var others: Array = []
+	for id: Variant in views:
+		var other: Variant = views[id]
+		if other == view or not is_instance_valid(other) or not other.is_visible_in_tree(): continue
+		if (other.get_meta("world_position", Vector2.INF) as Vector2).distance_to(origin) > NAME_SPREAD_RADIUS: continue
+		var rect: Rect2 = other.name_rect()
+		if rect.has_area(): others.append(rect)
+	if not others.is_empty(): view.spread_name(others)
 
 func floor_item_record(record: Dictionary) -> Dictionary:
 	var item_name: String = str(record.get("item_name", ""))
