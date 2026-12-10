@@ -19,7 +19,7 @@ name: Pack usage trace (optional)
         default: pack-63fb1355
       cooked:
         description: Twm release tag of the cooked actor pack for the scenario jobs ('' = none)
-        default: cooked-63fb1355-v2-r8
+        default: cooked-63fb1355-v2-r9
       compare_to:
         description: Run ID of a baseline run of this workflow (gate mode); empty = baseline run
         default: ''
@@ -39,7 +39,7 @@ concurrency:
 env:
   PACK_REPO: zoog136-hash/twm
   PACK_RELEASE: ${{ inputs.release || 'pack-63fb1355' }}
-  COOKED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.cooked || 'cooked-63fb1355-v2-r8' }}
+  COOKED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.cooked || 'cooked-63fb1355-v2-r9' }}
   CORE_SHARDS: '8'
   CORE_SHARD_LANES: '2'
   SCENARIO_LAND_SLICES: '0:270 270:540 540:810 810:'

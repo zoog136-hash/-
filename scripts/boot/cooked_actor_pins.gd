@@ -15,30 +15,32 @@ const COOKED_DIR := "cooked"
 ## pack-b2162b06 (28 parts) or its repack pack-63fb1355 (8 parts) both work).
 const SOURCE_PACK_ID := "63fb13551f0335bcc83efcde79170ec0deebc850a3138fa3b90493af879a357c"
 const SOURCE_BANK_MANIFEST_SHA256 := "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
-## Release cooked-63fb1355-v2-r8 (zoog136-hash/Twm), cook run 48219868827 from
-## game code 76dcbcac, kinds npc,town,class,transform,effect,doll,relic,
-## lossless: 4,146 bundles / 9,717 entries (town 153), 3.88 GB; one npc bundle
-## (3136, original_sp2_layout_unsupported_by_decoder) failed (r6: 28). r8 holds
-## every bundle of the former r6 add-on addon1 (5ef7f8b5, 26/26 by name), so no
-## cooked add-on pack is carried next to it. The previous releases stay published.
+## Release cooked-63fb1355-v2-r9 (zoog136-hash/Twm), cook run 48417414100 from
+## game code 1ea2286a (PR #1502), kinds npc,town,class,transform,effect,doll,relic,
+## lossless: 4,337 bundles / 9,919 entries, 4.05 GB. Over r8 it adds the bodies
+## without a walk action (109 non-boss sprites / NpcClass 267) and the Orim NPCs.
+## Of 9,922 cook jobs 3 are not cooked (npc 148, npc 3136, orim npc 79492:
+## original_sp2_layout_unsupported_by_decoder; the runtime cannot draw them from
+## the original either). r9 holds every bundle of the former r6 add-on addon1
+## (5ef7f8b5, 26/26 by name). The previous releases stay published.
 ## Identity of the cooked pack (every part's source523_part.json pack_id).
-const COOKED_ID := "f03e2776337e757b87fc819107f1e8be9be220bf2dc20711c908c18c4bf12660"
+const COOKED_ID := "ca98677331b486611f8cdc356063523c93f4231555fa098287fe45c8aa6adac8"
 ## SHA-256 of each cooked ZIP part -> [part, parts, file name].
 const PARTS := {
-	"c8ca6ea2a3d8724dea839e860804fb4a48c1516971ad4c10e7d9eff80da0d318": [1, 3, "twilight523-cooked-1of3.zip"],
-	"3ee6dd32fc62d31fff9e71d73de05ddafce7554f25781fccf197a805f316b0b1": [2, 3, "twilight523-cooked-2of3.zip"],
-	"03330e129f8c3c045f521a412cba2f0216a50e468e893ca257b2f7740c61db75": [3, 3, "twilight523-cooked-3of3.zip"],
+	"f564f822b26f13f22e20b42d75472f53cacf2d238b11e94f928d51a81ef2115b": [1, 3, "twilight523-cooked-1of3.zip"],
+	"199e8a292304fcfba2d0b0ab6ebc8245519ab70dbe469d1cc5915f5812cbcc85": [2, 3, "twilight523-cooked-2of3.zip"],
+	"931cdb6b6b5f358cd4dda660e4c59c2a646d423a9d212049b115812333b726d8": [3, 3, "twilight523-cooked-3of3.zip"],
 }
 ## Cooked add-on packs carried by the game pack next to the main cooked pack
-## (same format and bank, no file name overlap). None with r8.
+## (same format and bank, no file name overlap). None with r9.
 ## Cooked id -> {SHA-256 of each part -> [part, parts, file]}.
 const ADDON_PACKS := {}
 ## Game pack seal (tools/pack/build_game_pack.py): the same cooked members,
 ## carried inside the game pack parts instead of the ZIPs above, are accepted
 ## only when the installer's digest over their verified rows (sorted
-## "path\0bytes\0sha256\n" of r8 and every ADDON_PACKS member: 4,148 members,
-## 3,876,284,642 bytes, computed from the pinned parts) equals this pin.
-const MEMBERS_DIGEST := "957b10971ea4b87118e5bad39c48987f9374e50c2f8f5c39cab8cab2238a68a5"
+## "path\0bytes\0sha256\n" of r9 and every ADDON_PACKS member: 4,339 members,
+## 4,050,929,024 bytes, computed from the pinned parts) equals this pin.
+const MEMBERS_DIGEST := "a458fc7bf9383155a43d6bf1c049308113118e4770249ec86f4092b2b531a487"
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
 static var parts: Dictionary = PARTS
