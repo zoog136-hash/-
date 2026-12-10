@@ -31,6 +31,8 @@ jobs:
             # paths and runtime use of the test-only item fixture there.
             /tools/
             /tests/
+            # The checker pins the unsupported original InvokeOption list's size.
+            /data/equipment/original_invoke_unsupported523.json
             /scripts/
             /addons/
             /scenes/
