@@ -223,7 +223,7 @@ func run() -> void:
 	runtime.view.prefix_level = 1
 	runtime.view.refresh()
 	var fee: Dictionary = runtime.quote("change",1,3,1)
-	check(fee.ok and int(fee.charge.CurrencyID) == 4 and int(fee.charge.Cost) == int(fee.charge.BaseCost)+int(fee.charge.AdditionalCost),"linked source Gem base plus independent-service level fee")
+	check(fee.ok and int(fee.charge.CurrencyID) == 4 and int(fee.charge.Cost) == int(fee.charge.BaseCost)+int(fee.charge.AdditionalCost),"linked source Gem base plus independent-service level fee: "+str(fee.get("reason","")))
 	before = runtime.state.duplicate(true)
 	bag = world.inventory.duplicate(true)
 	saved_sha = FileAccess.get_sha256(world.save_path())
@@ -232,8 +232,10 @@ func run() -> void:
 	check(not runtime.execute("change",1,3,1,before).ok,"change save failure rejected")
 	check(runtime.state == before and world.inventory == bag and FileAccess.get_sha256(save_path) == saved_sha,"failed change preserves source target and Gem")
 	world.equipment_collections.test_save_writer = Callable()
-	confirm(world,"MasteryTransfer")
-	check(int(world.inventory[world.CURRENCY_DROP.DIAMOND]) == int(bag[world.CURRENCY_DROP.DIAMOND])-int(fee.charge.Cost),"UI change pays full source Gem fee once")
+	# 숙련도 교체 (MarketPurchase 95441) runs through the mastery service; its
+	# entry (the original undisplayed shop row) is a separate change.
+	check(runtime.execute("change",1,3,1,before).ok,"mastery exchange service commits")
+	check(int(world.inventory[world.CURRENCY_DROP.DIAMOND]) == int(bag[world.CURRENCY_DROP.DIAMOND])-int(fee.charge.Cost) and int(fee.charge.BaseCost) == 800 and int(fee.charge.AdditionalCost) == 100 and int(fee.charge.market_purchase_id) == 95441,"change pays the original 800 service fee plus the level-1 option cost once")
 	check(runtime.core.record(runtime.state,1).points == "0" and runtime.core.record(runtime.state,1).options.is_empty(),"source points and unselected options cleared after commit")
 	var destination: Dictionary = runtime.core.record(runtime.state,3)
 	check(destination.points == str(threshold) and normalized(destination.options) == normalized(options) and destination.colors == runtime.core.record(before,1).colors and destination.locks.is_empty(),"target preserves raw sum options colors and resets locks")
@@ -242,6 +244,8 @@ func run() -> void:
 	check(runtime.core.types[int(runtime.core.bonuses[int(first.BonusID)].BonusTypeID)].Name == "RangeHit","source hit group resolves target ranged type")
 	check(FileAccess.get_sha256(save_path+".pre-mastery-change-"+saved_sha) == saved_sha,"independent before-change backup preserves exact source bytes")
 	check(runtime.quote("change",3,1,0).ok,"official product has no purchase-count limit after first paid use")
+	# Only an owned, active prefix of option levels moves.
+	check(runtime.quote("change",3,1,2).get("reason") == "option_level_not_active","options above the active level cannot be carried")
 	await capture(world,"change",3)
 	runtime.view.selected_weapon = 3
 	runtime.view.target_weapon = 1
@@ -249,9 +253,9 @@ func run() -> void:
 	runtime.view.refresh()
 	var repeat_fee: Dictionary = runtime.quote("change",3,1,0)
 	var repeat_gems: int = int(world.inventory[world.CURRENCY_DROP.DIAMOND])
-	confirm(world,"MasteryTransfer")
-	check(runtime.core.record(runtime.state,3).points == "0" and runtime.core.record(runtime.state,1).points == str(threshold),"actual second UI transfer runs with exact raw sum")
-	check(int(world.inventory[world.CURRENCY_DROP.DIAMOND]) == repeat_gems-int(repeat_fee.charge.Cost),"second UI transfer debits its own original service fee once")
+	check(runtime.execute("change",3,1,0,runtime.state.duplicate(true)).ok,"second exchange commits")
+	check(runtime.core.record(runtime.state,3).points == "0" and runtime.core.record(runtime.state,1).points == str(threshold),"second transfer runs with exact raw sum")
+	check(int(world.inventory[world.CURRENCY_DROP.DIAMOND]) == repeat_gems-int(repeat_fee.charge.Cost) and int(repeat_fee.charge.AdditionalCost) == 0,"second transfer debits its own original service fee once (no option cost)")
 	# Produce rare matching outcomes through the real paid reroll, using a
 	# deterministic test seed. No owned options or colors are injected.
 	for item: Dictionary in world.catalog_db.get("아이템",[]):
@@ -304,12 +308,9 @@ func run() -> void:
 	runtime.view.target_weapon = 1
 	runtime.view.prefix_level = 0
 	runtime.view.refresh()
-	var blocked_button: Button = runtime.view.find_child("MasteryTransfer",true,false)
-	check(blocked_button != null and blocked_button.disabled,"actual UI cannot charge for unresolved target-option policy")
-	var existing_preview: bool = false
-	for label: Node in runtime.view.body.get_children():
-		if label.has_meta("mastery_existing_target") and int(label.get_meta("mastery_existing_target")) == 1: existing_preview = true
-	check(existing_preview and runtime.state == guard_state and world.inventory == guard_bag,"existing-target UI previews owned options without changing state or paying")
+	# The entry screen (a later change) shows these; the service already
+	# refuses without changing state or paying.
+	check(not runtime.execute("change",3,1,0,guard_state).ok and runtime.state == guard_state and world.inventory == guard_bag,"unresolved target-option policy cannot charge and changes nothing")
 	runtime.balance_config.point_only_target_options = "preserve_existing"
 	runtime.view.refresh()
 	var target_before: Dictionary = runtime.core.record(runtime.state,1)
@@ -319,20 +320,12 @@ func run() -> void:
 	check(only_points.ok and int(only_points.charge.Cost) == int(only_points.charge.BaseCost) and int(only_points.charge.AdditionalCost) == 0,"custom point-only path uses original base fee with no option fee")
 	var point_only_gems: int = int(world.inventory[world.CURRENCY_DROP.DIAMOND])
 	var point_only_rng: int = runtime.reset_rng.state
-	var point_button: Button = runtime.view.find_child("MasteryTransfer",true,false)
-	check(point_button != null and not point_button.disabled,"actual point-only UI action enabled")
-	point_button.pressed.emit()
-	var point_dialog = world.hud.get_node_or_null("Root/TwilightConfirmation")
-	check(point_dialog != null,"actual point-only confirmation exists")
-	var custom_warning: bool = false
-	if point_dialog != null:
-		for label: Node in point_dialog.find_children("*","Label",true,false):
-			if label.text.contains("자체 동작") and label.text.contains("보존"): custom_warning = true
-	check(custom_warning,"actual confirmation explicitly labels the custom destination-preservation behavior")
-	await capture(world,"point-only",3)
-	if point_dialog != null: point_dialog.confirm_button.pressed.emit()
+	# The point-only quote names the custom destination policy that the
+	# confirmation shows (original description 4: points only are summed).
+	check(only_points.get("target_policy") == "preserve_existing","point-only quote names the custom destination-preservation policy")
+	check(runtime.execute("change",3,1,0,runtime.state.duplicate(true)).ok,"point-only exchange commits")
 	target_before.points = str(int(target_before.points)+1)
-	check(normalized(runtime.core.record(runtime.state,1)) == normalized(target_before) and runtime.core.record(runtime.state,3).points == "0","actual UI point-only transfer preserves all target values colors locks and exact point sum")
+	check(normalized(runtime.core.record(runtime.state,1)) == normalized(target_before) and runtime.core.record(runtime.state,3).points == "0","point-only transfer preserves all target values colors locks and exact point sum")
 	check(int(world.inventory[world.CURRENCY_DROP.DIAMOND]) == point_only_gems-int(only_points.charge.Cost) and runtime.reset_rng.state == point_only_rng,"point-only execution pays once and never rerolls target")
 	var custom_receipt: bool = false
 	for receipt: Dictionary in runtime.state.receipts.values():

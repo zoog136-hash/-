@@ -1252,7 +1252,10 @@ func _load_data() -> void:
 		original_skills.configure(self)
 	spell_group_conversion.configure(self)
 	BOOT_LOG.end("world_original_skills", skills_started)
-	skills_db = original_skills.catalog.records.duplicate(true)
+	# The catalog's records are final after configure(): later reads resolve()
+	# into copies, so the world and HUD share them instead of holding two more
+	# deep copies (about 23 MB static on entry, phone memory report 2026-12-10).
+	skills_db = original_skills.catalog.records.duplicate(false)
 	_rebuild_skill_record_index()
 	mark = FRAME_HITCH.detail_next("boot.data_skills", mark)
 	_enrich_weapon_records(item_db)
@@ -1655,7 +1658,11 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var deal_stage: int = FRAME_HITCH.now()
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context)
+	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
+	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, skill_attack)
+	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
+	# damage left after the target's reduction (below).
+	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
 	# 대장간 연마 수식어(태고의 PierceDamageReductionPercent 5%): the original
 	# BonusType 4073 DescData_Korean is "대미지 증가" (docs/PATCH523_CRAFTING_EQUIPMENT.md v10),
 	# so it stays a damage increase, like PVEPierceDamageReductionPercent ("PVE 대미지 증가").
@@ -1722,7 +1729,8 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 			var minimum: int=clampi(int(settings.get("source_undead_damage_min",1)),0,maximum)
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
-	if original_skills != null: adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell))
+	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell),bool(context.get("ignore_reduction_percent", false)))
+	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
 	if attack_kind == "magic" and target.has_meta("magic_shield_reduction_percent"):
@@ -4395,7 +4403,10 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var growth_drop_rate: float = 1.0
 	if not active_item_buffs.is_empty():
 		growth_drop_rate += clampf(_active_item_buff_total("source_npc_adena_drop_pct"), 0.0, 20.0) / 100.0
-	var gained_adena: int = maxi(0, int(round(float(monster.gold_reward) * adena_rate * item_adena_rate * growth_drop_rate)))
+	# Original NPCs: the kill base comes from hunt_adena523 (adena rows only),
+	# so the blessing/equipment/growth multipliers act on a real amount.
+	var base_adena: int = monster.gold_reward if monster.source_m_original.is_empty() else HUNT_ADENA.base_amount(monster.loot_source_identity, monster.monster_level, monster.rolls_boss_drops())
+	var gained_adena: int = maxi(0, int(round(float(base_adena) * adena_rate * item_adena_rate * growth_drop_rate)))
 	experience += gained_experience
 	gold += gained_adena
 	var clan_level_before: int = clan523.level()
@@ -4876,6 +4887,8 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	for entry: Dictionary in earned:
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
+		# Adena is paid as the kill amount (hunt_adena523), not as a 1-coin drop.
+		if HUNT_ADENA.is_adena_drop(entry): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
 		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
 			continue
@@ -12504,6 +12517,7 @@ func _on_card_pack_draw_requested(category: String) -> void:
 	hud.call("present_card_reveal", category, result, false)
 
 const SOURCE_FUSION_POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
+const HUNT_ADENA=preload("res://scripts/loot/hunt_adena523.gd")
 
 ## Display lookup is small and data-only; no card list or draw on a menu-open.
 func source_fusion_progress(category:String,grade:String)->Dictionary:

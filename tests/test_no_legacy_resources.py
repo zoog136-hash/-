@@ -295,6 +295,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'load("res://data/equipment/original_invoke_unsupported523.json")')), 1)
         self.assertEqual(CHECK.code_violations("tests/accessory_enchant_stats_test.gd", 'const P = "res://data/equipment/original_invoke_unsupported523.json"'), [])
 
+    def test_skill_receivers_keep_pvp_and_typed_reductions(self):
+        # data/skills receivers (combat audit B, 2026-12-10).
+        bad = CHECK.skill_receiver_violations
+        f = "data/skills/source_approx523.json"
+        self.assertEqual(len(bad(f, '    "PVPDamageReduction": {"stat": "pveDamageReduction", "unit": "Value", "scale": 1},')), 1)
+        self.assertEqual(len(bad(f, '    "MeleeDamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},')), 1)
+        self.assertEqual(len(bad(f, '    "PVEDamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},')), 1)
+        self.assertEqual(bad(f, '    "PVPDamageReduction": {"stat": "pvpDamageReduction", "unit": "Value", "scale": 1},'), [])
+        self.assertEqual(bad(f, '    "MeleeDamageReductionPercent": {"stat": "receivedMeleeReductionPct", "unit": "Percentage"},'), [])
+        self.assertEqual(bad(f, '    "DamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},'), [])
+        # Only data/skills JSON is scanned by this rule.
+        self.assertEqual(bad("data/cards/x.json", '"PVPDamageReduction": {"stat": "pveDamageReduction"}'), [])
+
     def test_pvp_rows_never_become_pve(self):
         # Original PvP rows apply only against AI users (2026-12-10).
         bad = CHECK.pvp_to_pve_violations

@@ -11,7 +11,7 @@ func check(ok: bool, message: String) -> void:
 func capture(label: String) -> void:
 	for frame: int in range(8): await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+label+".png")==OK,"capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+label+".png")==OK,"capture "+label)
 func touch(index: int, point: Vector2, pressed: bool) -> void:
 	var event:=InputEventScreenTouch.new();event.index=index;event.position=point;event.pressed=pressed;root.push_input(event,true)
 func run() -> void:

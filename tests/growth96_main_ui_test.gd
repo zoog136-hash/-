@@ -76,7 +76,7 @@ func capture(name: String) -> void:
 	DirAccess.make_dir_recursive_absolute(evidence)
 	await frames()
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(evidence.path_join(name+".png")) == OK,"viewport capture " + name)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, evidence.path_join(name+".png")) == OK,"viewport capture " + name)
 
 func encoded(value: Variant) -> String:
 	return JSON.stringify(canonical(value),"",true,true)
