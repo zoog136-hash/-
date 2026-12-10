@@ -190,8 +190,13 @@ func _run() -> void:
 		var fresh: Dictionary=window.last_result.duplicate()
 		var preview: Callable=world.production_preview_quote()
 		var original_order: Array[String] = []
+		# 장비 / 기타: ItemCraftView MainCategoryID 1 / 21 for original recipes,
+		# the TWILIGHT category for recipes without an ItemCraftView row.
+		var views: Dictionary = preload("res://scripts/crafting/craft_tabs523.gd").view_categories(world.crafting.recipes)
 		for id: String in world.crafting.recipes:
-			if world.crafting.recipes[id].get("category") in PRODUCTION.TABS[window.tab()]: original_order.append(id)
+			if views.has(id):
+				if int(views[id][0]) == int(PRODUCTION.TAB_MAIN_CATEGORY.get(window.tab(), -1)): original_order.append(id)
+			elif world.crafting.recipes[id].get("category") in PRODUCTION.TABS[window.tab()]: original_order.append(id)
 		var availability: Dictionary = {}
 		for id: String in original_order:
 			availability[id]=bool(preview.call(id,1).get("ok",false))

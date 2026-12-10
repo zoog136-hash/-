@@ -436,7 +436,12 @@ func hunt_path_step(from: Vector2,to: Vector2,work: Dictionary = {}) -> Dictiona
 
 func navigation_search_limit() -> int: return int(policy.get("path_search_limit",8192))
 
-func region_at(_point: Vector2) -> Dictionary:
+## A village (is_safe: the original TerritoriesVillage rectangles) reads as
+## "safe" for the HUD ("· 안전 지역"), minimap and region UI, as the safety
+## rule itself already does; elsewhere neutral.
+func region_at(point: Vector2) -> Dictionary:
+	if point.is_finite() and is_safe(point):
+		return {"id":"current523_village", "name":"아덴", "type":"safe", "color":"738e81", "native_m_rules_verified":true}
 	return {"id":"current523_own_neutral", "name":"아덴 523 · 지역 의미 미확정", "type":"neutral", "color":"738e81", "native_m_rules_verified":false}
 
 ## Original villages are safe zones: a point is safe when its absolute source

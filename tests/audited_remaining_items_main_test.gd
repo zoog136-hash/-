@@ -162,7 +162,18 @@ func _inspect_unlock() -> void:
 	check(world.option_awakening.subslot_view(false).unlocked and quantity(reference) == 0 and quantity(other) == 1, "subslot permission and remaining stock survive Main reconnect")
 	before = FileAccess.get_sha256(world.save_path())
 	await _touch_book(other, id)
-	check(hud.message_label.text.contains("이미") and quantity(other) == 1 and FileAccess.get_sha256(world.save_path()) == before, "repeated unlock preserves the second receipt")
+	# Phone report 2026-11-30 (use_refusal_text.gd): the player reads the
+	# original client sentence for the owner's "already unlocked" reason.
+	var already: Array[String] = [REFUSAL.item("이미 에바의 부름을 습득했습니다 · 아이템 보존"), REFUSAL.item("이미 추가 인형 해금됨 · 아이템 보존")]
+	check(hud.message_label.text in already and world.option_awakening.subslot_view(false).unlocked and quantity(other) == 1 and FileAccess.get_sha256(world.save_path()) == before, "repeated unlock preserves the second receipt: " + hud.message_label.text)
+
+
+## Decision A: flush the coalesced play save window (as
+## native_growth_adena_potions_main_test does) before a reload.
+func flush_play_save() -> void:
+	world._tick_automatic_save(world.DEFERRED_SAVE_SECONDS + 1.0)
+	if world.general_save_pending: world._commit_general_save()
+	world._finish_background_save(true)
 
 
 func _reload() -> void:
@@ -222,17 +233,23 @@ func _exercise_reusable_buff(id: int) -> void:
 	staged_write.clear()
 	world.equipment_collections.test_save_writer = reject_write
 	await _touch_book(reference, id)
+	# Decision A (2026-11-21, timed buff items since 6bf9a32b8 2026-11-30): the
+	# use is committed in memory and the play save window writes it; that
+	# write is the one the failing writer refuses.
+	flush_play_save()
 	world.equipment_collections.test_save_writer = Callable()
-	check(not staged_write.get("active_item_buffs", {}).is_empty() and world.active_item_buffs.is_empty() \
+	check(not staged_write.get("active_item_buffs", {}).is_empty() \
 		and STACK.proof(world, uid) == owned and world.rng.state == rng and FileAccess.get_sha256(world.save_path()) == prior,
 		"write failure leaves no buff, no receipt change and no RNG change #%d" % id)
 	await _reload()
+	check(_active_buff(id).is_empty() and STACK.proof(world, uid) == owned, "reload after the refused write keeps the receipt and no buff #%d" % id)
 	await _touch_book(reference, id)
 	var applied: Dictionary = _active_buff(id)
 	var message: String = hud.message_label.text
 	check(_buff_applied(id, choice) and is_equal_approx(float(applied.get("remaining",0)),float(choice.duration)), "actual bag use applies exact effect and duration #%d %s %s" % [id, message, str(applied.keys())])
 	check(quantity(reference) == 1 and world.consumable_service.export_state().get(STACK.USES, {}) == ledger \
 		and world.rng.state == rng, "reusable buff consumes neither receipt, ledger quantity nor RNG #%d" % id)
+	flush_play_save()
 	await _reload()
 	check(_buff_applied(id, choice) and quantity(reference) == 1, "timed buff and same inventory survive reconnect #%d" % id)
 	var slot: int = hud.quickslot_index(5)

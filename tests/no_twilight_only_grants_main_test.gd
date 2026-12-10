@@ -86,7 +86,7 @@ func _run() -> void:
 	# 2. NPC merchants.
 	w.level=99; w.gold=2000000000
 	var shop: Object=w.source_shop
-	var sellable: int=0; var bad_quotes: Array=[]; var ammo: Array=[]; var sword_offer: int=-1
+	var sellable: int=0; var bad_quotes: Array=[]; var ammo: Array=[]; var sword_offer: int=-1; var supply_rows: Array=[]
 	for row: Dictionary in shop.catalog.rows("MerchantGoods"):
 		if int(row.get("DialogActionTypeID",0))!=1:continue
 		var q: Dictionary=shop.quote_merchant(int(row.ID),1)
@@ -94,12 +94,13 @@ func _run() -> void:
 		sellable+=1
 		var name: String=str(q.get("name",""))
 		if q.goods[0].get("native_supply",false):
+			supply_rows.append(int(row.ID))
 			if int(row.ItemClassID)==929 and int(row.get("ItemBlessCodeID",1))==1 and sword_offer<0:sword_offer=int(row.ID)
 			continue
 		var why: String=forbidden(w,name)
 		if not why.is_empty():bad_quotes.append([int(row.ID),int(row.ItemClassID),name,why])
 		elif not name.contains(SUFFIX) and str(w._find_catalog_item_record(name).get("source",""))=="twilight-shop523-ammo" and not ammo.has(name):ammo.append(name)
-	evidence["merchant"]={"sellable":sellable,"bad":bad_quotes.size(),"bad_rows":bad_quotes.slice(0,12),"ammo_bare_keys":ammo}
+	evidence["merchant"]={"sellable":sellable,"native_supply_rows":supply_rows,"bad":bad_quotes.size(),"bad_rows":bad_quotes.slice(0,12),"ammo_bare_keys":ammo}
 	ck(sellable>100,"NPC merchant rows are sellable: %d" % sellable)
 	ck(bad_quotes.is_empty(),"no merchant row sells a legacy / bare 523 key: %d %s" % [bad_quotes.size(),str(bad_quotes.slice(0,6))])
 	if ck(sword_offer>0,"a merchant sells 장검 (각인) #929 through the 523 supplier"):

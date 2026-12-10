@@ -39,8 +39,10 @@ const REUSABLE_BUFFS = [196204, 295544, 302461]
 ## #371161 지배석 특별 제작 상자, #339713 블랙 프라이데이 선택 상자,
 ## #217112 드래곤의 고급 다이아몬드 and #273043 최상급 변신 픽업팩 are deleted
 ## items; #180382 민트 초콜릿(MP), #125602 카시오페아의 축복 주문서,
-## #367732 무기 수련의 서 and #301122 [미스터리 성물 카드] 희귀 have no catalog
-## record. Each replacement has the same original category / use rule.
+## #367732 무기 수련의 서 and #301122 [미스터리 성물 카드] 희귀 are original
+## "(이벤트)" items that item_label_exclusions523 leaves out on purpose, so they
+## have no catalog record. Each replacement has the same original category /
+## use rule.
 const CASES = [
 	[4241, "hp", "consume", "consume", true], # 강력 체력 회복제
 	[248238, "mp", "consume", "consume", false], # 마나 즉시 회복 물약 (각인) (source_mp_dice)
