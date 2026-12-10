@@ -99,7 +99,29 @@ func actual_main() -> void:
 	FIELDS.end_prefetch()
 	check(var_to_bytes(rest) == var_to_bytes(plain), "block-wise indexing gives the same index")
 	evidence["index"] = {"entries":fast.size(),"ordinary_ms":plain_ms,"prefetch_ms":fast_ms,"main_thread_ms_without_decoding":main_us/1000,"cpus":OS.get_processor_count()}
-	check(fast.size() > 30000, "original craft item index built (%d)" % fast.size())
+	# The index is the registered item catalog plus every craft model item it
+	# binds. Since the rules model binds original records only (72b2934c, no
+	# Inven catalog_v19 rows: 11,435 items on the real tables) and the removed
+	# 523 items are no longer registered (docs/ITEMS523_REMOVAL.md, #1463),
+	# the real index holds ~11,600 names, not the >30,000 of the catalog_v19
+	# era. Built = the base catalog is in it and every listed recipe's result
+	# and material names resolve in it.
+	var base: Dictionary = world._craft_item_index()
+	var missing_base: int = 0
+	for key: Variant in base:
+		if not fast.has(key): missing_base += 1
+	var names: Dictionary = {}
+	for recipe_id: Variant in world.patch523_equipment.recipes:
+		var recipe: Dictionary = world.patch523_equipment.recipes[recipe_id]
+		for material: Dictionary in [recipe.get("result",{})] + recipe.get("materials",[]):
+			if material.get("wallet",false) or str(material.get("item","")).is_empty(): continue
+			names[str(material.item)] = true
+	var unresolved: Array = names.keys().filter(func(name: Variant) -> bool: return not fast.has(name))
+	evidence["index"]["base"] = base.size()
+	evidence["index"]["recipe_names"] = names.size()
+	evidence["index"]["unresolved_sample"] = unresolved.slice(0,10)
+	check(fast.size() > base.size() and missing_base == 0 and world.patch523_equipment.recipes.size() >= 1328 and not names.is_empty() and unresolved.is_empty(),
+		"original craft item index built (%d entries, base %d, %d recipe item names, %d unresolved)" % [fast.size(), base.size(), names.size(), unresolved.size()])
 	check(var_to_bytes(fast) == var_to_bytes(plain) and fast.keys() == plain.keys(), "the index is byte-identical with read-ahead")
 	check(FIELDS._prefetched.is_empty(), "no template is held after the index")
 	world.queue_free()
