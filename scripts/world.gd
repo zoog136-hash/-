@@ -5018,7 +5018,12 @@ func _respawn_player(message_text: String) -> void:
 	var death_texture: Texture2D = death_sprite.sprite_frames.get_frame_texture(death_sprite.animation, death_sprite.frame) if death_sprite.sprite_frames != null and death_sprite.sprite_frames.has_animation(death_sprite.animation) else null
 	var death_scale: Vector2 = death_sprite.scale
 	var death_offset: Vector2 = death_sprite.position
+	# The schedule route (ReturnByDead / CancelByDead) learns where and whether
+	# AUTO hunting was on before the existing death runtime turns AUTO off.
+	var schedule_hunting: bool = player.auto_enabled
+	var schedule_record: Dictionary = auto_schedule_position()
 	death_recovery.begin_death(message_text)
+	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
 	if player.original_source_preview.current523_source_only_presentation():
 		player.original_source_preview.notify_current_source_death_pose(death_position,player.motion.facing8)
 	elif combat_vfx != null and death_texture != null:

@@ -3,6 +3,7 @@ const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const Touch = preload("res://scripts/ui/inventory_settings_touch.gd")
 const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
+const SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
 var hud: Node
 var world: Node
 var service
@@ -22,12 +23,18 @@ var store: CheckBox
 var sell: CheckBox
 var timeout: SpinBox
 var portal_choice: OptionButton
-var automatic_status: Label
-var automatic_start: Button
-var resume_auto: CheckBox
 var maintenance_status: Label
 var schedule_status: Label
 var schedule_start: Button
+var schedule_save_life: SpinBox
+var schedule_keep_on_death: CheckBox
+var schedule_restore: CheckBox
+var schedule_buy: CheckBox
+var schedule_buy_first: CheckBox
+var schedule_buy_choice: OptionButton
+var schedule_buy_count: SpinBox
+var schedule_buy_status: Label
+var schedule_buy_candidates: Array = []
 var file_dialog: FileDialog
 var source_rows: Array = []
 var local_portals: Array = []
@@ -139,23 +146,57 @@ func configure(controller: Node, operation: String) -> void:
 	var start: Button = _button("한 번 정비 예약 · 이동진으로 걷기",_arm)
 	start.name = "MaintenanceStart"
 	add_child(start)
-	_label("AUTO 중 게임 날짜당 1회 정비 · 현재 로컬 경로 · 이동 비용0 / 보관 비용0")
-	resume_auto = CheckBox.new()
-	resume_auto.set_script(Touch)
-	resume_auto.name = "MaintenanceResumeAuto"
-	resume_auto.text = "도착 정비 후 기존 AUTO 사냥 재개"
-	resume_auto.button_pressed = bool(settings.get("automatic",{}).get("resume_auto",false))
-	add_child(resume_auto)
-	automatic_start = _button("자동 정비 켜기 · 대상·비용 확인",_enable_automatic)
-	automatic_start.name = "MaintenanceAutomaticEnable"
-	add_child(automatic_start)
-	var automatic_stop: Button = _button("자동 정비 끄기",func() -> void: _report(service.maintenance.disable_automatic()); _refresh_maintenance())
-	automatic_stop.name = "MaintenanceAutomaticDisable"
-	add_child(automatic_stop)
-	automatic_status = _label("")
-	automatic_status.name = "MaintenanceAutomaticInfo"
-	_label("원본 스케줄 자동 귀환 (523 AutoSchedule)")
-	_label("AUTO 사냥 중 인벤토리가 가득 차면 귀환 주문서를 사용해 마을로 귀환 → 자동 보관 → 자동 판매 → 기록한 사냥 위치로 재입장 후 AUTO 재개. 자동 복구·자동 구매는 다음 단계입니다.")
+	_label("스케줄 자동 귀환")
+	# Option names and descriptions are the original UIStaticTextData_Korean
+	# rows (SCHEDULE.OPTION_LABELS); the short fallback shows only while the
+	# pack row is missing.
+	var help: Label = _label(_option_text("help",""))
+	help.name = "ScheduleHelp"
+	help.visible = not help.text.is_empty()
+	var schedule_options: Dictionary = service.maintenance.schedule_settings()
+	schedule_save_life = SpinBox.new()
+	schedule_save_life.name = "ScheduleSaveLifePercent"
+	schedule_save_life.min_value = 0
+	schedule_save_life.max_value = 100
+	schedule_save_life.step = 1
+	schedule_save_life.prefix = _option_text("save_life","자동 귀환")+" HP"
+	schedule_save_life.suffix = "%"
+	schedule_save_life.value = int(schedule_options.save_life_percent)
+	schedule_save_life.value_changed.connect(func(value: float) -> void: _schedule_option("save_life_percent",int(value)))
+	add_child(schedule_save_life)
+	_option_description("ScheduleSaveLifeDesc","save_life_desc")
+	schedule_keep_on_death = _schedule_check("ScheduleKeepOnDeath",_option_text("keep_on_death","사망 시 스케줄 유지"),"keep_on_death",schedule_options)
+	_option_description("ScheduleKeepOnDeathDesc","keep_on_death_desc")
+	schedule_restore = _schedule_check("ScheduleAutoRestore",_option_text("restore","자동 복구"),"restore",schedule_options)
+	_option_description("ScheduleAutoRestoreDesc","restore_desc")
+	schedule_buy = _schedule_check("ScheduleAutoBuy",_option_text("buy","자동 구매"),"buy",schedule_options)
+	_option_description("ScheduleAutoBuyDesc","buy_desc")
+	schedule_buy_first = _schedule_check("ScheduleBuyFirst",_option_text("buy_first","소모품 구매 먼저 시작"),"buy_first",schedule_options)
+	_option_description("ScheduleBuyFirstDesc","buy_first_desc")
+	var buy_load: Button = _button("잡화상 상품 목록 불러오기",_load_buy_candidates)
+	buy_load.name = "ScheduleBuyLoad"
+	add_child(buy_load)
+	schedule_buy_choice = OptionButton.new()
+	schedule_buy_choice.name = "ScheduleBuyChoice"
+	add_child(schedule_buy_choice)
+	schedule_buy_count = SpinBox.new()
+	schedule_buy_count.name = "ScheduleBuyCount"
+	schedule_buy_count.min_value = 1
+	schedule_buy_count.max_value = 1000000
+	schedule_buy_count.step = 1
+	schedule_buy_count.prefix = "유지할 개수 "
+	add_child(schedule_buy_count)
+	var buy_register: Button = _button("자동 구매 등록",_register_buy)
+	buy_register.name = "ScheduleBuyRegister"
+	add_child(buy_register)
+	var buy_remove: Button = _button("선택 상품 자동 구매 해제",func() -> void:
+		if schedule_buy_choice.selected >= 0 and schedule_buy_choice.selected < schedule_buy_candidates.size():
+			_report(service.maintenance.schedule_unregister_buy(int(schedule_buy_candidates[schedule_buy_choice.selected].item_class_id)))
+		_refresh_maintenance())
+	buy_remove.name = "ScheduleBuyRemove"
+	add_child(buy_remove)
+	schedule_buy_status = _label("")
+	schedule_buy_status.name = "ScheduleBuyInfo"
 	schedule_start = _button("스케줄 자동 귀환 켜기",func() -> void: _report(service.maintenance.enable_schedule(store.button_pressed,sell.button_pressed)); _refresh_maintenance())
 	schedule_start.name = "ScheduleReturnEnable"
 	add_child(schedule_start)
@@ -333,17 +374,8 @@ func _refresh_maintenance() -> void:
 	for index: int in range(local_portals.size()):
 		portal_choice.add_item(str(local_portals[index].get("name",local_portals[index].id)))
 		if str(local_portals[index].id) == str(settings.portal_id): portal_choice.selected = index
-	var automatic: Dictionary = settings.get("automatic",{})
-	var day: int = preload("res://scripts/quests/quest_service.gd").korean_daily_key(service.maintenance._now())
-	automatic_status.text = "자동 정비 %s · 게임 날짜 %d · 오늘 %s\n재접속 후 AUTO를 직접 켜야 합니다. 새 장비 ID는 추가하지 않습니다." % ["켜짐" if automatic.get("enabled",false) else "꺼짐",day,"실행 시작됨" if int(automatic.get("last_started_day",-1)) >= day else "미실행"]
 	maintenance_status.text = service.maintenance.status if service.maintenance.status != "" else ("예약됨 · 재확인 필요" if settings.armed else "정비 예약 없음")
 	if local_portals.is_empty(): maintenance_status.text += "\n현재 맵에 확인된 이동진이 없습니다. 원본 M 이동은 기존 이동 작업의 검증이 필요합니다."
-	# Automatic route availability uses the maintenance's own portal contract and
-	# walk checks. Manual registration and transactions stay available.
-	var route: bool = service.maintenance.route_available()
-	automatic_start.disabled = not route
-	automatic_start.tooltip_text = "" if route else MAINTENANCE.NO_ROUTE_MESSAGE
-	if not route: automatic_status.text += "\n자동 정비 사용 불가 · "+MAINTENANCE.NO_ROUTE_MESSAGE
 	var schedule: Dictionary = service.maintenance.schedule_settings()
 	var available: Dictionary = service.maintenance.schedule_availability()
 	schedule_start.disabled = not available.get("ok",false)
@@ -351,26 +383,61 @@ func _refresh_maintenance() -> void:
 	schedule_status.text = "스케줄 자동 귀환 %s%s" % ["켜짐" if schedule.enabled else "꺼짐"," · 진행 "+str(schedule.phase) if schedule.phase != "idle" else ""]
 	if not available.get("ok",false): schedule_status.text += "\n사용 불가 · "+str(available.get("reason",""))
 	if service.maintenance.schedule_machine.status != "": schedule_status.text += "\n"+service.maintenance.schedule_machine.status
+	var definitions: Dictionary = available.get("definitions",{})
+	var lines: Array[String] = []
+	for entry: Dictionary in schedule.buy_list: lines.append("%s · 유지 %d · 보유 %d" % [str(entry.key),int(entry.count),service.maintenance.schedule_owned(str(entry.key))])
+	schedule_buy_status.text = "자동 구매 등록 %d/%d\n%s" % [schedule.buy_list.size(),int(definitions.get("auto_buy_max",0)),"\n".join(lines)]
+	# Each option is usable only while its original report rows exist and no
+	# run is in progress.
+	var idle: bool = schedule.phase == "idle"
+	schedule_save_life.editable = idle and SCHEDULE.feature(definitions,"save_life")
+	schedule_keep_on_death.disabled = not idle or not SCHEDULE.feature(definitions,"dead")
+	schedule_restore.disabled = not idle or not SCHEDULE.feature(definitions,"restore")
+	schedule_buy.disabled = not idle or not SCHEDULE.feature(definitions,"buy")
+	schedule_buy_first.disabled = schedule_buy.disabled
+	if int(schedule.save_life_percent) > 0 and service.maintenance.schedule_scroll_key(int(definitions.get("scroll_id",0))).is_empty():
+		# The original disabled label (PANEL_AUTOTELEPORT BTN_DISABLED).
+		schedule_status.text += "\n"+_option_text("save_life_disabled","자동 귀환 · 귀환 주문서 없음")
 
-func _enable_automatic() -> void:
-	if not service.maintenance.route_available(): hud.show_message(MAINTENANCE.NO_ROUTE_MESSAGE); _refresh_maintenance(); return
-	if portal_choice.selected < 0 or portal_choice.selected >= local_portals.size(): hud.show_message("검증된 이동진을 선택해주세요"); return
-	var plan: Dictionary = service.maintenance.preview(store.button_pressed,sell.button_pressed)
-	if not plan.get("ok",false): _report(plan); return
-	var id: String = str(local_portals[portal_choice.selected].id)
-	var do_store: bool = store.button_pressed
-	var do_sell: bool = sell.button_pressed
-	var seconds: int = int(timeout.value)
-	var resume: bool = resume_auto.button_pressed
-	var lines: Array[String] = ["TWILIGHT 현재 맵의 기존 이동진 · 원본 M/NPC 좌표 재현 아님", "보관 → 판매 · 이동 비용0 / 보관 비용0", "AUTO 사냥 중 등록 대상이 있으면 게임 날짜당 1회 보행·정비합니다. 게임 날짜는 기존 한국05시 기준입니다.", "등록한 스택은 도착 당시 남길 수량을 유지합니다. 새 장비 ID는 추가하지 않습니다.", "기존 1회 예약은 대체합니다. 대상·가격·모드 변경 시 꺼지고, 실패/재접속 후 재확인이 필요합니다.", "도착 후 AUTO 재개: "+("켜짐" if resume else "꺼짐")]
-	for entry: Dictionary in plan.cart: lines.append("%s%s ×%d · %d 아데나" % [entry.name," ["+entry.id+"]" if entry.id != "" else "",int(entry.quantity),int(entry.payment)])
-	for skipped: String in plan.skipped: lines.append("제외 · "+skipped)
-	lines.append("현재 예상 판매 수입 %d 아데나 · 보관대상%d/판매대상%d" % [int(plan.payment),service.state.deposit.size() if do_store else 0,service.state.sell.size() if do_sell else 0])
-	var stamp: String = str(plan.stamp)
-	_confirm("자동 정비 대상·비용 확인","\n".join(lines),"자동 정비 켜기",func(_amount: int) -> void:
-		if stamp != service._stamp("maintenance"): hud.show_message("대상·상태가 변경됐습니다. 다시 확인해주세요"); return
-		_report(service.maintenance.arm(id,do_store,do_sell,seconds,false,{"setup":true,"resume_auto":resume}))
-		_refresh_maintenance())
+## The original option text (SCHEDULE.OPTION_LABELS), else `fallback`.
+func _option_text(name: String, fallback: String) -> String:
+	var text: String = SCHEDULE.option_label(name)
+	return text if not text.is_empty() else fallback
+
+## The original description line of an option; hidden when the row is missing.
+func _option_description(node_name: String, name: String) -> Label:
+	var label: Label = _label(SCHEDULE.option_label(name))
+	label.name = node_name
+	label.visible = not label.text.is_empty()
+	return label
+
+func _schedule_check(node_name: String, caption: String, key: String, options: Dictionary) -> CheckBox:
+	var check := CheckBox.new()
+	check.set_script(Touch)
+	check.name = node_name
+	check.text = caption
+	check.button_pressed = bool(options.get(key,false))
+	check.toggled.connect(func(enabled: bool) -> void: _schedule_option(key,enabled))
+	add_child(check)
+	return check
+
+func _schedule_option(key: String, value: Variant) -> void:
+	var result: Dictionary = service.maintenance.schedule_set_options({key:value})
+	_report(result)
+	_refresh_maintenance()
+
+func _load_buy_candidates() -> void:
+	schedule_buy_candidates = service.maintenance.schedule_buy_candidates()
+	schedule_buy_choice.clear()
+	for entry: Dictionary in schedule_buy_candidates: schedule_buy_choice.add_item(str(entry.key))
+	if schedule_buy_candidates.is_empty(): hud.show_message("자동 구매할 수 있는 잡화상 상품이 없습니다")
+
+func _register_buy() -> void:
+	if schedule_buy_choice.selected < 0 or schedule_buy_choice.selected >= schedule_buy_candidates.size():
+		hud.show_message("잡화상 상품을 선택해주세요")
+		return
+	_report(service.maintenance.schedule_register_buy(int(schedule_buy_candidates[schedule_buy_choice.selected].item_class_id),int(schedule_buy_count.value)))
+	_refresh_maintenance()
 
 func _arm() -> void:
 	if portal_choice.selected < 0 or portal_choice.selected >= local_portals.size():
