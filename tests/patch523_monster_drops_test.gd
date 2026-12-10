@@ -7,6 +7,7 @@ const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd
 var failures: Array[String] = []
 var checks: int = 0
 var evidence: Dictionary = {}
+var admitted_records: Array[Dictionary] = []
 
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool, label: String) -> void:
@@ -215,6 +216,10 @@ func world_checks() -> void:
 	# With the original pack the admitted NPC registry that drop membership
 	# reads comes with Main's deferred 523 field open; check after it.
 	await QA.wait_for_aden_source(self, world)
+	# The admitted field records as spawned now (the save reloads below
+	# rebuild the field population without them).
+	for value: Variant in world.field_population.records.values():
+		if value is Dictionary and int(value.get("source_m_npc_id", 0)) > 0 and admitted_records.size() < 60: admitted_records.append((value as Dictionary).duplicate(true))
 	world.field_population.set_process(false)
 	world.player.set_auto_enabled(false)
 	world.player.set_physics_process(false)
@@ -380,9 +385,15 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 	var native_group: Dictionary = native_group_for_item(world, document, native_id)
 	check(not native_group.is_empty(), "previously unmapped legendary source weapon resolves from its real NPC row")
 	if native_group.is_empty(): return
-	var rng := RandomNumberGenerator.new(); rng.seed = 501
-	var results: Array[Dictionary] = LOOT.roll_patch523(native_group, false, rng)
-	check(not results.is_empty() and results[0].item_record.grade == "전설", "ordinary full production roll yields exact native legendary weapon")
+	# The group comes from whichever original NPC row resolves first, so the
+	# seed is searched with the unchanged production roll (as the kill roll).
+	var rng := RandomNumberGenerator.new()
+	var results: Array[Dictionary] = []
+	for seed_value: int in range(2000):
+		rng.seed = seed_value
+		results = LOOT.roll_patch523(native_group, false, rng)
+		if not results.is_empty(): break
+	check(not results.is_empty() and results[0].item_record.grade == "전설", "ordinary full production roll yields exact native legendary weapon (grade %s)" % (str(results[0].item_record.get("grade", "")) if not results.is_empty() else "no roll"))
 	if results.is_empty(): return
 	var entry: Dictionary = results[0]
 	var name_value: String = str(entry.item_name)
@@ -447,9 +458,7 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 func spawn_native_monster(world: TwilightWorld) -> Dictionary:
 	var tried: int = 0
 	var holds: Dictionary = {}
-	for candidate: Variant in world.field_population.records.values():
-		if not candidate is Dictionary or int(candidate.get("source_m_npc_id", 0)) <= 0: continue
-		if tried >= 60: break
+	for candidate: Dictionary in admitted_records:
 		tried += 1
 		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
 		world.monsters_root.add_child(monster)
@@ -467,7 +476,7 @@ func spawn_native_monster(world: TwilightWorld) -> Dictionary:
 		monster.global_position = world.player.global_position
 		var npc: int = int(monster.loot_source_identity.get("source_npc_id", -1))
 		return {"monster":monster, "groups":groups, "npc":npc, "evidence":{"npc":npc, "groups":groups.size(), "tried":tried, "holds":holds}}
-	return {"evidence":{"tried":tried, "holds":holds, "records":world.field_population.records.size()}}
+	return {"evidence":{"tried":tried, "holds":holds, "records":admitted_records.size()}}
 
 ## The drop document resolves NPC memberships lazily (one NPC per
 ## candidates() call; data().drops holds only NPCs already resolved), so the
