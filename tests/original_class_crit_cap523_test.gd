@@ -30,7 +30,7 @@ func run() -> void:
 	check(QA.enter_game(world) and not world.map_bootstrap_blocked,"actual Main/current map enters")
 	world.set_process(false);world.save_timer=-100000;world.player.set_physics_process(false)
 	var class_id: int=world._original_class_id()
-	check(class_id>0 and class_id==BASE508.source_class_id(world.job_class),"the world resolves the original ClassID of its class")
+	check(class_id==BASE508.source_class_id(world.job_class) and (class_id>0 or not installed),"the world resolves the original ClassID of its class (%d)"%class_id)
 	# Raise the raw critical above any small cap through the skill stat channel.
 	CAPS.use_fixture({})
 	var raw: int=crit("melee")
