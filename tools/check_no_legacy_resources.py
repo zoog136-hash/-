@@ -264,7 +264,7 @@ def invoke_unsupported_violations(text, limit=None):
 # A literal currency record in scripts/ must name its original identity or be
 # built by currency_drops.wallet_record (the one wallet constructor).
 NON_ORIGINAL_PENDING_PATH = "data/catalog/non_original_records_pending.json"
-NON_ORIGINAL_PENDING_MAX = 55
+NON_ORIGINAL_PENDING_MAX = 47
 CURRENCY_LITERAL = re.compile(r'"slot"\s*:\s*"currency"')
 CURRENCY_IDENTITY = re.compile(r'"(source_item_class_id|sourceId|source_wallet_item_class_id|source_intangible_id|source_currency_id)"\s*:')
 CURRENCY_CONSTRUCTOR = "scripts/loot/currency_drops.gd"

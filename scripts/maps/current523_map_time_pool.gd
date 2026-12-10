@@ -7,7 +7,17 @@ const PATH="user://current523_map_time_v1.json"
 const LOCK_PATH=PATH+".lock"
 const REGISTRATION_PATH=PATH+".registered"
 const PIN="2de8cebbcf486e5c2afa3e471ddc0cceeebe20ab8389916291eb24a5739ffa90"
+## POLICY names the stored file format (save heads are checked against it)
+## and stays; resets now follow RESET_POLICY.
 const POLICY="OWN_BOUNDED_SOURCE_LIMIT_NO_AUTO_RESET_V1"
+## LandTimeLimitGroup.ContentsResetScheduleTypeID (ContentsResetScheduleType:
+## 1 Daily 일간, 11 WeeklyWed 주간, 24 DailyMidnight, 41 Monthly 월간,
+## 52 Specific 특수, 62 WeeklyMon 주간(월요일)) refills a group's TimeLimit when
+## its period changes, on the game calendar the dungeon pools already use
+## (dungeon_play_service.period: the 05:00 KST day of quest_service). Time
+## recharged above TimeLimit is kept. Specific has no period: never refilled.
+const RESET_POLICY="SOURCE_CONTENTS_RESET_SCHEDULE_TYPE_V1"
+const CLOCK=preload("res://scripts/quests/quest_service.gd")
 const SCOPE_POLICY="OWN_SERVICE_REGION_WORLD_SHARED_LOCAL_CHARACTERS_V1"
 const RECOVERY_POLICY="OWN_UNCLOSED_LEASE_OFFLINE_DEBIT_UNTIL_RECOVERY_OR_FIRST_EXHAUSTION_V1"
 const MAX_FILE_BYTES=2*1024*1024
@@ -98,7 +108,7 @@ static func _integer(value: Variant, minimum: int, maximum: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and CONDITIONS.integer(value,minimum,maximum)
 
 func _result(ok: bool, reason: String="", extra: Dictionary={}) -> Dictionary:
-	var result: Dictionary={"ok":ok,"reason":reason,"policy":POLICY,"scope_policy":SCOPE_POLICY,"orphan_recovery_policy":RECOVERY_POLICY,"definition_manifest_sha256":PIN,"remaining_ms":-1,"group_remaining_ms":{},"remaining_by_group":{},"active":_owned_active,"prepared":false,"committed":false,"expired":false,"save_error":OK}
+	var result: Dictionary={"ok":ok,"reason":reason,"policy":POLICY,"reset_policy":RESET_POLICY,"scope_policy":SCOPE_POLICY,"orphan_recovery_policy":RECOVERY_POLICY,"definition_manifest_sha256":PIN,"remaining_ms":-1,"group_remaining_ms":{},"remaining_by_group":{},"active":_owned_active,"prepared":false,"committed":false,"expired":false,"save_error":OK}
 	result.merge(extra,true)
 	return result
 
@@ -171,6 +181,7 @@ func _document_problem(state: Variant) -> String:
 			var source: Dictionary=_source_group(stored.get("source_group"))
 			if source.is_empty() or group_key!=str(source.id) or stored.get("source_group_sha256")!=source.source_group_sha256 or stored.get("initial_ms")!=source.initial_ms or not _integer(stored.get("remaining_ms"),0,int(source.cap_ms)) or (stored.has("recharged_ms") and not _integer(stored.recharged_ms,1,MAX_SAFE_INTEGER)):return "map_time_group_definition_or_budget_invalid"
 			if int(stored.remaining_ms)>int(source.initial_ms) and not stored.has("recharged_ms"):return "map_time_group_definition_or_budget_invalid"
+			if stored.has("period") and not _integer(stored.period,-1,MAX_SAFE_INTEGER):return "map_time_group_definition_or_budget_invalid"
 	var lease: Dictionary=state.lease
 	if lease.is_empty():return ""
 	if not _integer(lease.get("owner_pid"),1,2147483647) or not _integer(lease.get("world_instance_id"),1,MAX_SAFE_INTEGER) or not lease.get("owner_token") is String or lease.owner_token.length()!=64 or not lease.owner_token.is_valid_hex_number(false):return "map_time_lease_invalid"
@@ -192,7 +203,10 @@ func _rollback_problem(state: Dictionary, signature: String) -> String:
 		for id: String in _seen.scopes[scope_key].groups:
 			var old: Dictionary=_seen.scopes[scope_key].groups[id]
 			var current: Dictionary=state.scopes[scope_key].groups.get(id,{})
-			if current.is_empty() or current.source_group_sha256!=old.source_group_sha256 or current.initial_ms!=old.initial_ms or int(current.get("recharged_ms",0))<int(old.get("recharged_ms",0)) or int(current.remaining_ms)-int(old.remaining_ms)>int(current.get("recharged_ms",0))-int(old.get("recharged_ms",0)):return "map_time_registered_budget_rollback"
+			if current.is_empty() or current.source_group_sha256!=old.source_group_sha256 or current.initial_ms!=old.initial_ms or int(current.get("recharged_ms",0))<int(old.get("recharged_ms",0)):return "map_time_registered_budget_rollback"
+			# A refill is only a new reset period (never an older one).
+			if int(current.get("period",-1))<int(old.get("period",-1)):return "map_time_registered_budget_rollback"
+			if int(current.get("period",-1))==int(old.get("period",-1)) and int(current.remaining_ms)-int(old.remaining_ms)>int(current.get("recharged_ms",0))-int(old.get("recharged_ms",0)):return "map_time_registered_budget_rollback"
 	return ""
 
 func _observe(state: Dictionary, signature: String) -> void:
@@ -251,10 +265,13 @@ func _project(state: Dictionary, now_ms: int) -> Dictionary:
 	var lease: Dictionary=next.lease
 	var own: bool=_owns(lease)
 	if _owned_active and not own:return _result(false,"map_time_owned_lease_missing_or_changed")
-	if lease.is_empty():return {"ok":true,"state":next,"owned":false,"orphan":false,"charge":{"expired":false,"charged_ms":0,"elapsed_ms":0}}
+	if lease.is_empty():
+		_reset_periods(next,now_ms)
+		return {"ok":true,"state":next,"owned":false,"orphan":false,"charge":{"expired":false,"charged_ms":0,"elapsed_ms":0}}
 	if not own and OS.is_process_running(int(lease.owner_pid)):return _result(false,"map_time_other_live_process_or_world_lease")
 	var charge: Dictionary=_charge(next,now_ms)
 	if not own:next.lease={}
+	_reset_periods(next,now_ms)
 	return {"ok":true,"state":next,"owned":own,"orphan":not own,"charge":charge}
 
 func _ensure_groups(state: Dictionary, request: Dictionary, allow_new: bool) -> Dictionary:
@@ -275,9 +292,36 @@ func _ensure_groups(state: Dictionary, request: Dictionary, allow_new: bool) -> 
 			continue
 		if not allow_new:return _result(false,"map_time_groups_not_prepared")
 		if stored.size()>=MAX_SCOPE_GROUPS or total>=MAX_TOTAL_GROUPS:return _result(false,"map_time_group_limit")
-		stored[key]={"source_group":group.source_group.duplicate(true),"source_group_sha256":group.source_group_sha256,"initial_ms":group.initial_ms,"remaining_ms":group.initial_ms}
+		stored[key]={"source_group":group.source_group.duplicate(true),"source_group_sha256":group.source_group_sha256,"initial_ms":group.initial_ms,"remaining_ms":group.initial_ms,
+			"period":reset_period(int(group.source_group.ContentsResetScheduleTypeID),int(state.clock_highwater_ms))}
 		added=true;total+=1
 	return {"ok":true,"added":added}
+
+## Reset period key of a ContentsResetScheduleType at now_ms (-1: no reset).
+static func reset_period(type_id: int, now_ms: int) -> int:
+	var now: int=floori(float(now_ms)/1000.0)
+	var day: int=CLOCK.korean_daily_key(now)
+	match type_id:
+		1:return day
+		24:return floori(float(now+9*3600)/86400.0)
+		11:return floori(float(day-6)/7.0)
+		62:return floori(float(day-4)/7.0)
+		41:
+			var t: Dictionary=Time.get_datetime_dict_from_unix_time(now+4*3600)
+			return int(t.year)*12+int(t.month)
+	return -1
+
+## Refills every stored group whose reset period moved on. A group stored
+## before resets were applied starts its period now (no refill until the next).
+static func _reset_periods(state: Dictionary, now_ms: int) -> void:
+	for scope: Dictionary in state.scopes.values():
+		for stored: Dictionary in scope.groups.values():
+			var period: int=reset_period(int(stored.source_group.get("ContentsResetScheduleTypeID",0)),now_ms)
+			if not stored.has("period"):
+				stored["period"]=period
+			elif period>int(stored.period):
+				stored.period=period
+				stored.remaining_ms=maxi(int(stored.remaining_ms),int(stored.initial_ms))
 
 func _view(state: Dictionary, request: Dictionary) -> Dictionary:
 	var balances: Dictionary={}

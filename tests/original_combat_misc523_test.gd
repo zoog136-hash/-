@@ -31,7 +31,10 @@ func _initialize() -> void: call_deferred("run")
 func static_rules() -> void:
 	# Block / final-blow arithmetic for a given original constant.
 	check(BLOCK_FINAL.divided(100, 2.0) == 50 and BLOCK_FINAL.divided(100, 0.5) == 100 and BLOCK_FINAL.divided(7, 4.0) == 1, "a blocked hit is damage / the original divider (a divider below 1 does nothing)")
-	check(BLOCK_FINAL.final_blow_damage(100, 1.5, 0, 0.0) == 150 and BLOCK_FINAL.final_blow_damage(100, 1.5, 10, 10.0) == 176, "final blow = (damage x base scale + flat) x (1 + amplification)")
+	check(BLOCK_FINAL.final_blow_damage(100, 0.0, 0, 0.0) == 100 and BLOCK_FINAL.final_blow_damage(100, 0.0, 10, 10.0) == 121 and BLOCK_FINAL.final_blow_damage(100, 0.5, 10, 10.0) == 176, "final blow = (damage x (1 + extra scale) + flat) x (1 + amplification)")
+	# The original FinalBlowScale is 0: a triggered final blow is never weaker than the hit.
+	for amount: int in [1, 7, 100, 9999]:
+		check(BLOCK_FINAL.final_blow_damage(amount, 0.0, 0, 0.0) >= amount and BLOCK_FINAL.final_blow_damage(amount, 0.0, 5, 20.0) > amount, "a final blow with extra scale 0 is never weaker than the %d hit and grows with its bonuses" % amount)
 	var policy: Dictionary = POLICY.validate({"final_blow_multiplier":3.0, "weapon_block_reduction":40.0})
 	check(policy.ok and not policy.values.has("final_blow_multiplier") and not policy.values.has("weapon_block_reduction"), "the local final-blow multiplier and weapon-block % settings are gone")
 	var titles: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/titles/local_policy523.json"))
@@ -51,11 +54,16 @@ func static_rules() -> void:
 
 func pack_rows() -> void:
 	var divider: Dictionary = BLOCK_FINAL.constant(BLOCK_FINAL.WEAPON_BLOCK_DIVIDER_ID)
-	var scale: Dictionary = BLOCK_FINAL.constant(BLOCK_FINAL.FINAL_BLOW_BASE_SCALE_ID)
-	evidence["constant_52843"] = divider; evidence["constant_53021"] = scale
+	var scale: Dictionary = BLOCK_FINAL.constant(BLOCK_FINAL.FINAL_BLOW_BASE_SCALE_ID, true)
+	evidence["constant_52843"] = divider
 	print("ORIGINAL_COMBAT_MISC523_CONSTANTS ", JSON.stringify({"52843":divider, "53021":scale}))
 	check(divider.ok and float(divider.value) >= 1.0, "ConstantData 52843 (weapon-block divider) is a value of at least 1")
-	check(scale.ok and BLOCK_FINAL.final_blow_base_scale() >= 1.0 and BLOCK_FINAL.final_blow_base_scale() <= 10.0, "ConstantData 53021 read in 1/10000 is a final-blow base scale between x1 and x10 (got %s)" % str(BLOCK_FINAL.final_blow_base_scale()))
+	var extra_scale: Dictionary = BLOCK_FINAL.constant(BLOCK_FINAL.FINAL_BLOW_BASE_SCALE_ID, true)
+	evidence["constant_53021"] = extra_scale
+	check(extra_scale.ok and BLOCK_FINAL.final_blow_extra_scale() >= 0.0 and BLOCK_FINAL.final_blow_extra_scale() <= 10.0 and BLOCK_FINAL.available(), "ConstantData 53021 (FinalBlowScale) reads as an extra scale of 0..x10 and keeps final blows available (got %s)" % str(BLOCK_FINAL.final_blow_extra_scale()))
+	var roll := RandomNumberGenerator.new(); roll.seed = 11
+	var blow: Dictionary = BLOCK_FINAL.final_blow(100, 100.0, 0, 0.0, roll)
+	check(blow.triggered and int(blow.damage) >= 100, "with the original constants a 100% final blow triggers and is not weaker than the hit (got %s)" % JSON.stringify(blow))
 	var rows: Array[Dictionary] = SOURCE.rows("ItemAdditionalWeaponTypeBonus")
 	var classes: Dictionary = {}; var pairs: Dictionary = {}
 	for row: Dictionary in rows:

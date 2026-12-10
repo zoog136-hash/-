@@ -6,6 +6,7 @@ const IMAGE_OWNER_PATH := "res://scripts/ui/source523_image_assets.gd"
 const STYLE = preload("res://scripts/boot/boot_style.gd")
 const PROFILE = preload("res://scripts/characters/save_profile.gd")
 const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const PANEL_WIDTH := 860.0
 const PORTRAIT_HEIGHT := 120.0
 const PREVIEW_HEIGHT := 240.0
@@ -81,13 +82,16 @@ func _ready() -> void:
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
-	var install := _button("생성 연출 팩 설치", _open_pack_installer, "InstallLobbyPack")
-	install.size_flags_horizontal = Control.SIZE_FILL
-	install.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	install.clip_text = false
-	install.custom_minimum_size.y = 42
-	install.add_theme_font_size_override("font_size", 14)
-	heading.add_child(install)
+	# Developer tool (user 2026-12-10 "개발화면 다 정리해"): the pack installer
+	# is not part of the original lobby; release builds never show it.
+	if FLAGS.developer_ui():
+		var install := _button("생성 연출 팩 설치", _open_pack_installer, "InstallLobbyPack")
+		install.size_flags_horizontal = Control.SIZE_FILL
+		install.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		install.clip_text = false
+		install.custom_minimum_size.y = 42
+		install.add_theme_font_size_override("font_size", 14)
+		heading.add_child(install)
 	scroll = ScrollContainer.new()
 	scroll.name = "RosterScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -336,7 +340,7 @@ func _show_creation() -> void:
 	source_animation_controls = VBoxContainer.new()
 	source_animation_controls.name = "SourceAnimationControls"
 	content.add_child(source_animation_controls)
-	details = STYLE.label("원본 Class 초기 능력치와 ClassAssets 성별 연결을 사용합니다.",16)
+	details = STYLE.label("원본 Class 초기 능력치와 ClassAssets 성별 연결을 사용합니다." if FLAGS.developer_ui() else "",16)
 	content.add_child(details)
 	# The name sits right above the button it unlocks: on a phone the class
 	# grid pushes a top field off screen and the button looks dead.
@@ -344,7 +348,7 @@ func _show_creation() -> void:
 	create_button = _button("캐릭터 생성",_create,"CreateCharacter")
 	content.add_child(create_button)
 	content.add_child(_button("취소 · 목록으로",func() -> void: _show_roster(selected_id),"CancelCreation"))
-	status.text = "생성 가능한 직업 수와 계정의 13개 슬롯은 별개입니다."
+	status.text = "생성 가능한 직업 수와 계정의 13개 슬롯은 별개입니다." if FLAGS.developer_ui() else ""
 	_layout_creation_preview()
 	_refresh_create()
 
@@ -397,8 +401,11 @@ func _choose_gender(gender: int) -> void:
 	var presented: Dictionary = source_presentation.select_profile(selected_class,gender)
 	source_presentation.visible = presented.get("has_layers",false)
 	_source_controls(presented)
-	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d\n%s%s" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha,_source_note(presented),"\n원본 초상화 팩 미설치 · 대체 이미지는 표시하지 않습니다." if portrait.texture == null else ""]
-	details.tooltip_text = _source_note(presented)
+	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha]
+	# Pack / presentation notes are verification text: developer builds only.
+	if FLAGS.developer_ui():
+		details.text += "\n%s%s" % [_source_note(presented),"\n원본 초상화 팩 미설치 · 대체 이미지는 표시하지 않습니다." if portrait.texture == null else ""]
+		details.tooltip_text = _source_note(presented)
 	portrait.visible = portrait.texture != null
 	if source_presentation.visible or portrait.visible:
 		var preview: Control = source_presentation if source_presentation.visible else portrait
@@ -431,6 +438,11 @@ func _source_note(state: Dictionary) -> String:
 
 func _source_controls(state: Dictionary) -> void:
 	_clear_source_controls()
+	# Release builds: no per-clip play buttons (a verification tool); the
+	# original presentation loops its idle clip on its own instead.
+	if not FLAGS.developer_ui():
+		_autoplay_source(state)
+		return
 	for role: String in ["back_effect","spine","front_effect"]:
 		var layer: Dictionary = state.get("layers",{}).get(role,{})
 		if not layer.get("mounted",false): continue
@@ -445,6 +457,20 @@ func _source_controls(state: Dictionary) -> void:
 				var played: Dictionary = source_presentation.play_layer(source_role,clip,false)
 				if not played.get("ok",false): status.text = "원본 연출을 재생하지 못했습니다.")
 			source_animation_controls.add_child(button)
+
+## The idle loop of each mounted original layer (the character's "idle",
+## an effect's "*Loop*" clip, else its first clip), repeating.
+func _autoplay_source(state: Dictionary) -> void:
+	if not is_instance_valid(source_presentation): return
+	for role: String in ["back_effect","spine","front_effect"]:
+		var layer: Dictionary = state.get("layers",{}).get(role,{})
+		var clips: Array = layer.get("clips",[])
+		if not layer.get("mounted",false) or clips.is_empty(): continue
+		var pick: String = str(clips[0])
+		for clip: Variant in clips:
+			var name: String = str(clip)
+			if (role == "spine" and name == "idle") or (role != "spine" and name.to_lower().contains("loop")): pick = name; break
+		source_presentation.play_layer(role,pick,true)
 
 func _refresh_create() -> void:
 	if create_button == null: return
