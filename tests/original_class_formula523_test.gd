@@ -53,7 +53,7 @@ func run() -> void:
 	check(high.melee_hit-low.melee_hit==7,"melee hit: floor(60/3)-floor(40/3) = 7 %s→%s"%[low.melee_hit,high.melee_hit])
 	check(high.ranged_hit-low.ranged_hit==4,"ranged hit: 12-8 = 4")
 	check(high.magic_hit-low.magic_hit==3,"magic hit: 8-5 = 3")
-	check(high.melee_damage-low.melee_damage==2 and high.ranged_damage-low.ranged_damage==1 and high.magic_damage-low.magic_damage==1,"damage terms 6-4, 3-2, 1-1 %s %s"%[low,high])
+	check(high.melee_damage-low.melee_damage==2 and high.ranged_damage-low.ranged_damage==1 and high.magic_damage-low.magic_damage==0,"damage terms 6-4, 3-2, 1-1 %s %s"%[low,high])
 	check(high.melee_crit-low.melee_crit==2,"melee critical: 6-4 = 2")
 	FORMULA.use_fixture({})
 	var none: Dictionary=at.call(60)
