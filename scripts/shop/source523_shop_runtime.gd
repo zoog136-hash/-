@@ -25,7 +25,10 @@ const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
 const SAVE_KEY: String = "source_shop"
 const LIMIT: int = 9007199254740991
-const ITEM_BINDINGS: Dictionary = {3631:"명예 코인",549:"드래곤의 다이아몬드",859:"전투 강화의 주문서 (각인)",2501:"마녀의 마력 회복제",6411:"갑옷 마법 주문서 (각인)",65291:"축복 부여 주문서 (각인)",3581:"축복 부여 주문서"}
+## 859 (전투 강화의 주문서) and 2501 (마녀의 마력 회복제) are no longer bound to a
+## TWILIGHT name record (removed 2026-12-10); their goods go through the 523
+## supplier and use the original item's own owner.
+const ITEM_BINDINGS: Dictionary = {3631:"명예 코인",549:"드래곤의 다이아몬드",6411:"갑옷 마법 주문서 (각인)",65291:"축복 부여 주문서 (각인)",3581:"축복 부여 주문서"}
 const INTANGIBLE_BINDINGS: Dictionary = {2:"다이아",1:"마일리지"}
 var world
 ## The original shop model (about 4 MB) stays loaded after boot binds it:

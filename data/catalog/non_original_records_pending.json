@@ -31,10 +31,6 @@
    "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
   },
   {
-   "name": "순간이동 주문서",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
    "name": "무기 마법 주문서 (각인)",
    "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
   },
@@ -129,74 +125,6 @@
   {
    "name": "드래곤의 용옥",
    "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "마나 회복 물약",
-   "origin": "recovery potions: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "MP 회복 물약",
-   "origin": "recovery potions: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "마녀의 마력 회복제",
-   "origin": "recovery potions: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "힘센 한우 스테이크",
-   "origin": "food: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "날쌘 연어 찜",
-   "origin": "food: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "영리한 칠면조 구이",
-   "origin": "food: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "전투 강화의 주문서",
-   "origin": "combat scroll: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "힘의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "민첩의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "체력의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "지식의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "지혜의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "매력의 엘릭서",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "하프 엘릭서 (근거리)",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "하프 엘릭서 (원거리)",
-   "origin": "elixirs: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "하프 엘릭서 (마법)",
-   "origin": "elixirs: scripts/consumable_rules.gd"
   },
   {
    "name": "최상급 변신 뽑기권",
