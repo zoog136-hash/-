@@ -7,6 +7,7 @@ const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
+const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const LEVELS: Array[int] = [1, 3, 5, 8]
 
 var world: Node
@@ -98,6 +99,19 @@ func breakdown(slot: String, level_value: int, key: String, delta: int, expected
 		"record_field_bare":NATIVE_FIELDS.field_view(bare, key, null), "record_field_resolved":NATIVE_FIELDS.field_view(resolved, key, null),
 		"enchant_path":world._enhancement_float_for_slots(world.EQUIPMENT_SLOT_ORDER, key),
 		"equipment523_records":world._equipment523_bonus_records().map(func(r: Dictionary) -> Variant: return r.get(key, 0)).filter(func(v: Variant) -> bool: return float(v) != 0.0)}
+	# Every term of the sheet sums that can carry an enchant-rank value, at this
+	# rank and at +0 (the sheet delta is their difference).
+	out["stats_all"] = ENCHANT.stats("accessory", level_value, physical)
+	out["extras_all"] = physical.get("enhancement_extra_options",{}).get(str(level_value),{})
+	out["terms"] = terms(kind)
+	var uid: String = str(worn.get("instance_id", ""))
+	if world.item_instances.has(uid):
+		var kept: int = int(world.item_instances[uid].get("level", 0))
+		world.item_instances[uid]["level"] = 0
+		world._invalidate_equipment_static()
+		out["terms_at_0"] = terms(kind)
+		world.item_instances[uid]["level"] = kept
+		world._invalidate_equipment_static()
 	if kind != "":
 		out["additional_damage_resolved"] = ITEM_OPTIONS.additional_damage(resolved, kind)
 		out["additional_damage_bare"] = ITEM_OPTIONS.additional_damage(bare, kind)
@@ -105,6 +119,21 @@ func breakdown(slot: String, level_value: int, key: String, delta: int, expected
 		out["accuracy_bare"] = ITEM_OPTIONS.accuracy(bare, kind)
 		out["world_equipment_damage"] = world._equipment_additional_damage(kind)
 		out["world_equipment_accuracy"] = world._equipment_accuracy_bonus(kind)
+	return out
+
+func terms(kind: String) -> Dictionary:
+	var out: Dictionary = {"sp":world._spell_power_stat(), "effective_attack":world._effective_attack()}
+	if kind == "": return out
+	out["typed_flat_ignore"] = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(world, kind)
+	out["enchant_slots_damage"] = world._enhancement_float_for_slots(world.EQUIPMENT_SLOT_ORDER, kind + "_damage")
+	out["enchant_slots_accuracy"] = world._enhancement_float_for_slots(world.EQUIPMENT_SLOT_ORDER, kind + "_accuracy")
+	out["inven_sum_pve_damage"] = world._equipment_inven_sum("pve_" + kind + "_damage")
+	out["inven_sum_reduction_ignore"] = world._equipment_inven_sum(kind + "_reduction_ignore")
+	out["equipped_evasion_ignore"] = world._equipped_numeric_sum(kind + "_evasion_ignore")
+	out["bless_damage"] = world._equipped_bless_bonus("damage")
+	out["bless_accuracy"] = world._equipped_bless_bonus("accuracy")
+	out["equipment_damage"] = world._equipment_additional_damage(kind)
+	out["equipment_accuracy"] = world._equipment_accuracy_bonus(kind)
 	return out
 
 func grant(item_name: String) -> String:

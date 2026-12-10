@@ -93,11 +93,11 @@ RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipmen
 # missing original item stays missing, never a fixture fallback.
 TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
 # The Inven catalog (catalog_v19) and its runtime were removed 2026-12-09:
-# its enrichment, name/ID index, PvP -> PvE projection and the TWILIGHT
-# accessory/armor enchant approximations never come back in scripts/.
+# its enrichment, name/ID index and the TWILIGHT accessory/armor enchant
+# approximations never come back in scripts/. (The bound-input PvP -> PvE
+# projection and its restore cover the original 523 records too: kept.)
 RETIRED_INVEN_CODE = re.compile(
     r"\b(?:_enrich_inven_catalog|_stash_inven_raw_options|inven_record_index|"
-    r"_pvp_only_catalog\w*|_apply_pvp_only_catalog|_has_pvp_option|"
     r"accessory_fallback|NAMED_ACCESSORY_TABLES|ACCESSORY_TYPE_FAMILIES)\b")
 # Lines still reading a `source == "inven"` record (old saves, shop and craft
 # identities), per file, frozen 2026-12-09: a file may lose them, never gain

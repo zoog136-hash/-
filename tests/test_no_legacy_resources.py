@@ -146,7 +146,7 @@ class NoLegacyResources(unittest.TestCase):
 
     def test_removed_inven_runtime_fails(self):
         for code in ("_enrich_inven_catalog()\n", "var inven_record_index: Dictionary = {}\n",
-                     "_apply_pvp_only_catalog()\n", "return accessory_fallback(record, rank)\n"):
+                     "_stash_inven_raw_options()\n", "return accessory_fallback(record, rank)\n"):
             self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# _enrich_inven_catalog was removed\n"), [])
 

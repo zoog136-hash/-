@@ -829,6 +829,7 @@ func _ready() -> void:
 	source_shop.configure(self)
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
+	_apply_pvp_only_catalog()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -1517,21 +1518,66 @@ const RETIRED_OPTION_FIELD := {
 	"indestructible": true, "weapon_damage_prevention": true,
 }
 
+## catalog_db["아이템"] entries whose single-player PvP -> PvE projection is
+## undone after the equipment rules are bound (see _apply_pvp_only_catalog).
+var _pvp_only_catalog_log: Array = []
+var _pvp_only_catalog_index: Dictionary = {}
+
 func _normalize_option_policies() -> void:
 	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
 	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
 	# Deprecated durability and curse labels must never reach UI/character data.
+	# catalog_db["아이템"] is the registered input the equipment rules bind and
+	# identify (patch523_rules.load_original_bound). Its startup model is pinned
+	# to the published archive, which was compiled with the earlier PvP -> PvE
+	# projection, so those entries keep that projection until the rules are
+	# bound; _apply_pvp_only_catalog() then restores the PvP-only values in place.
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
 	for source: Dictionary in [game_db, catalog_db]:
-		var raw_entries: Variant = source.get("아이템", [])
-		if not (raw_entries is Array):
-			continue
-		for entry: Variant in raw_entries as Array:
-			if entry is Dictionary:
-				_normalize_option_entry(entry as Dictionary)
+		for category: String in ["아이템"]:
+			var raw_entries: Variant = source.get(category, [])
+			if not (raw_entries is Array):
+				continue
+			var bound_input: bool = is_same(source, catalog_db) and category == "아이템"
+			var entries: Array = raw_entries as Array
+			for index: int in entries.size():
+				if not (entries[index] is Dictionary):
+					continue
+				var entry: Dictionary = entries[index] as Dictionary
+				if bound_input and _has_pvp_option(entry):
+					var pvp_only: Dictionary = entry.duplicate(true)
+					_normalize_option_entry(pvp_only, false)
+					_normalize_option_entry(entry, true)
+					_pvp_only_catalog_index[index] = _pvp_only_catalog_log.size()
+					_pvp_only_catalog_log.append({"ref":entry, "projected":entry.duplicate(true), "pvp_only":pvp_only})
+				else:
+					_normalize_option_entry(entry, false)
 
-func _normalize_option_entry(entry: Dictionary) -> void:
+static func _has_pvp_option(entry: Dictionary) -> bool:
 	for key: Variant in entry.keys():
-		if RETIRED_OPTION_FIELD.has(str(key)):
+		if str(key).begins_with("pvp_"):
+			return true
+	var description: String = str(entry.get("desc", ""))
+	if description.contains("PVP") or description.contains("PvP"):
+		return true
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		for raw_option: Variant in options_value as Array:
+			if str(raw_option).contains("PVP") or str(raw_option).contains("PvP"):
+				return true
+	return false
+
+## `project_pvp`: the earlier single-player projection (pvp_* -> pve_*, PVP
+## text -> PVE), kept only for the bound equipment input until it is bound.
+func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
+	for key: Variant in entry.keys():
+		var label: String = str(key)
+		if project_pvp and label.begins_with("pvp_"):
+			var dest: String = "pve_" + label.substr(4)
+			entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
+			entry.erase(key)
+		elif RETIRED_OPTION_FIELD.has(label):
 			entry.erase(key)
 	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
 		entry.erase("bless_state")
@@ -1541,8 +1587,10 @@ func _normalize_option_entry(entry: Dictionary) -> void:
 		var part: String = fragment.strip_edges()
 		if part.contains("손상") or part.contains("저주"):
 			continue
-		kept.append(part)
+		kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else part)
 	entry["desc"] = " · ".join(kept)
+	# Keep the encyclopedia detail lines aligned with the single-player
+	# policies, not just the summary description.
 	var options_value: Variant = entry.get("sourceOptions", null)
 	if options_value is Array:
 		var normalized_options: Array = []
@@ -1550,8 +1598,31 @@ func _normalize_option_entry(entry: Dictionary) -> void:
 			var option_text: String = str(raw_option).strip_edges()
 			if option_text.contains("손상") or option_text.contains("저주"):
 				continue
-			normalized_options.append(option_text)
+			normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else option_text)
 		entry["sourceOptions"] = normalized_options
+
+## After the equipment rules are bound: every logged catalog entry gets its
+## PvP-only values back, in place (indexes and holders keep the same record).
+## A field changed since normalization by another owner is left as it is.
+func _apply_pvp_only_catalog() -> void:
+	if _pvp_only_catalog_log.is_empty():
+		return
+	for change: Dictionary in _pvp_only_catalog_log:
+		var entry: Dictionary = change.ref
+		var projected: Dictionary = change.projected
+		var pvp_only: Dictionary = change.pvp_only
+		for key: Variant in projected:
+			if not pvp_only.has(key) and entry.has(key) and entry[key] == projected[key]:
+				entry.erase(key)
+		for key: Variant in pvp_only:
+			if not projected.has(key):
+				if not entry.has(key):
+					entry[key] = pvp_only[key]
+			elif entry.get(key) == projected[key] and pvp_only[key] != projected[key]:
+				entry[key] = pvp_only[key]
+	_pvp_only_catalog_log = []
+	_pvp_only_catalog_index = {}
+	_invalidate_equipment_static()
 
 ## Stat reads resolve the same worn 변신/인형/성물 record several times per
 ## publish (catalog damage, accuracy, critical and the record list). Within one
