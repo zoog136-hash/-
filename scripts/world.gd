@@ -662,7 +662,9 @@ var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
 
-var gold: int = 100000000 # Playtest-only starting funds; existing saved funds still load unchanged.
+## A new character starts with no adena (user 2026-12-10 "검수 도구 다 빼");
+## developer builds keep the old 1억 test funds. Saved funds load unchanged.
+var gold: int = 100000000 if preload("res://scripts/boot/build_flags.gd").developer_ui() else 0
 ## A new character starts with original 523 items (current523_starter_kit.gd);
 ## pre-November item names are not used.
 var inventory: Dictionary = {}:
@@ -898,7 +900,10 @@ func _ready() -> void:
 			inventory = starter.overrides.inventory
 			item_instances = starter.overrides.item_instances
 	_boot_step("world_finish")
-	if _full_cards_playtest_active():
+	# User 2026-12-10 "검수 도구 다 빼": the full-card grant is a developer
+	# tool only. A phone keeps its existing save namespace (save_profile) so
+	# its saved cards and progress load unchanged; nothing is granted anymore.
+	if _full_cards_playtest_active() and preload("res://scripts/boot/build_flags.gd").developer_ui():
 		var playtest_totals: Dictionary = card_draw_fusion.grant_full_collection_for_playtest(10)
 		card_collections.restore_from_owned()
 		_invalidate_equipment_static()
@@ -5528,7 +5533,7 @@ func _playtest_grant_limit(record: Dictionary) -> int:
 	return 10 if record.is_empty() or _equipment_slot_base(record) != "" else 1000
 
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
 	# A legacy catalog row that is exactly one 523 item is granted as that
 	# item (before: a bare name balance collections/crafting did not count).
@@ -5565,7 +5570,7 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	_save_game(true)
 
 func _grant_playtest_catalog_variant(source_id: String, amount: int) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	var record: Dictionary = _catalog_item_from_source_id(source_id)
 	if record.is_empty() or str(record.get("name", "")) == "":
 		hud.show_message("유효하지 않은 도감 원본 ID")
@@ -5597,7 +5602,7 @@ func _grant_playtest_catalog_variant(source_id: String, amount: int) -> void:
 		_save_game(true)
 
 func _grant_playtest_aden() -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui(): return
 	gold = maxi(gold,100000000)
 	_update_hud()
 	hud.show_message("테스트 아데나 · 현재 %d" % gold)
@@ -10437,7 +10442,7 @@ func _load_game(quiet: bool) -> void:
 	monsterbook523_runtime.save_blocked = false
 	card_collections.import_policy(data.get("card_collection_policy",{}))
 	card_draw_fusion.import_state(data.get("card_draw_fusion", {}))
-	if _full_cards_playtest_active(): card_draw_fusion.grant_full_collection_for_playtest(10)
+	if _full_cards_playtest_active() and preload("res://scripts/boot/build_flags.gd").developer_ui(): card_draw_fusion.grant_full_collection_for_playtest(10)
 	# Old version-1 ownership is already permanent. Derive silently before HP/MP
 	# clamping, with no card consumption, grant, or new mutable save field.
 	card_collections.restore_from_owned()
@@ -12604,7 +12609,7 @@ func _on_class_selected(value: int) -> void:
 # Card acquisition is the only debug-only action. Real pack ownership/cost is
 # not modelled yet; fusion is available whenever saved duplicate cards exist.
 func _on_card_pack_draw_requested(category: String) -> void:
-	if not preload("res://scripts/boot/build_flags.gd").playtest():
+	if not preload("res://scripts/boot/build_flags.gd").developer_ui():
 		return
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):

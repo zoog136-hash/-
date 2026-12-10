@@ -424,11 +424,10 @@ func developer_tools_visible() -> bool:
 	return playtest_tools_enabled() and preload("res://scripts/boot/build_flags.gd").developer_ui()
 
 ## The item catalog's grant tools (선택 아이템 지급, 주문서 ×10, 변신·인형·성물
-## 뽑기권, 아데나 1억) stay on the phone's playtest APK too (user 2026-11-20:
-## "검수용 아이템지급 버튼은 일단 살려"); only the verification text above is
-## limited to debug/dev-UI builds.
+## 뽑기권, 아데나 1억): developer builds only. User 2026-12-10 "검수 도구 다
+## 빼" replaces the 2026-11-20 decision that kept them on the playtest APK.
 func catalog_grant_tools_visible() -> bool:
-	return playtest_tools_enabled()
+	return developer_tools_visible()
 
 func _panel_style(alpha: float = .9, radius: int = 3, border: Color = UI.BRONZE) -> StyleBoxFlat:
 	var s := UI.box(Color(.035,.045,.055,alpha),border,7)
@@ -3065,7 +3064,7 @@ func _build_catalog_panel() -> void:
 	for pack_name: String in ["최상급 변신 뽑기권", "최상급 변신 뽑기권 11회 팩", "최상급 마법인형 뽑기권", "최상급 마법인형 뽑기권 11회 팩", "최상급 성물 뽑기권", "최상급 성물 뽑기권 11회 팩"]:
 		var grant_pack_name: String = pack_name
 		var ticket_button := UI.button("테스트 " + grant_pack_name + " ×1", func() -> void:
-			if playtest_tools_enabled():
+			if catalog_grant_tools_visible():
 				playtest_catalog_grant_requested.emit(grant_pack_name, 1), Vector2(0, 39))
 		catalog_test_tools.add_child(ticket_button)
 	old.queue_free()
@@ -3287,7 +3286,7 @@ func _new_card_reveal_stage() -> Control:
 	return stage
 
 func _preview_card_reveal_grades() -> void:
-	if not playtest_tools_enabled() or is_card_reveal_busy():
+	if not catalog_grant_tools_visible() or is_card_reveal_busy():
 		return
 	_new_card_reveal_stage().present_showcase()
 
