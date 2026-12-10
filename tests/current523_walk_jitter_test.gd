@@ -366,7 +366,7 @@ func real_main(base: String) -> void:
 				pursuit.reset_direction()
 				if before_target == fixture and is_instance_valid(fixture) and stuck_before > 1.9: drops += 1
 			if p.path_index < p.click_path.size(): pursuit_frames += 1; spot_frames += 1
-			if world.auto_target == fixture and world._target_in_current_weapon_range(fixture) and bool(p.motion.active):
+			if world.auto_target == fixture and is_instance_valid(fixture) and world._target_in_current_weapon_range(fixture) and bool(p.motion.active):
 				arrived = true
 				break
 		p.set_auto_enabled(false)
