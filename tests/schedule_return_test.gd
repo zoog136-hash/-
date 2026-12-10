@@ -690,4 +690,13 @@ func option_labels() -> void:
 	var texts: Dictionary = SCHEDULE.option_texts_from(rows)
 	check(texts.size() == 2 and SCHEDULE.option_label("keep_on_death",texts) == "fixture keep" and SCHEDULE.option_label("help",texts) == "fixture help","schedule option rows resolve by TextDesc: "+JSON.stringify(texts))
 	check(SCHEDULE.option_label("restore",texts) == "" and SCHEDULE.option_label("buy",texts) == "" and SCHEDULE.option_label("unknown",texts) == "","missing or empty rows give no text")
-	check(SCHEDULE.option_texts().is_empty(),"no pack: no original option text")
+	# Without the original definitions no option text is read; with them,
+	# every schedule option label resolves from UIStaticTextData_Korean.
+	if SCHEDULE.SOURCE.not_installed():
+		check(SCHEDULE.option_texts().is_empty(),"no pack: no original option text")
+	else:
+		var original: Dictionary = SCHEDULE.option_texts()
+		var missing: Array = []
+		for key: String in SCHEDULE.OPTION_LABELS:
+			if SCHEDULE.option_label(key,original).is_empty(): missing.append(key)
+		check(not original.is_empty() and missing.is_empty(),"original pack: every schedule option label resolves (missing %s)" % str(missing))
