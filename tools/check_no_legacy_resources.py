@@ -221,6 +221,56 @@ def invoke_unsupported_violations(text, limit=None):
     return bad
 
 
+# Catalog records must carry an original identity (2026-12-10). The records
+# still without one are listed in a shrink-only file; the runtime test
+# tests/catalog_original_identity_test.gd fails on any record not listed.
+# A literal currency record in scripts/ must name its original identity or be
+# built by currency_drops.wallet_record (the one wallet constructor).
+NON_ORIGINAL_PENDING_PATH = "data/catalog/non_original_records_pending.json"
+NON_ORIGINAL_PENDING_MAX = 55
+CURRENCY_LITERAL = re.compile(r'"slot"\s*:\s*"currency"')
+CURRENCY_IDENTITY = re.compile(r'"(source_item_class_id|sourceId|source_wallet_item_class_id|source_intangible_id|source_currency_id)"\s*:')
+CURRENCY_CONSTRUCTOR = "scripts/loot/currency_drops.gd"
+
+
+def non_original_pending_violations(text, limit=None):
+    """Entries {name, origin}, unique names, count <= pin (the list may only shrink)."""
+    limit = NON_ORIGINAL_PENDING_MAX if limit is None else limit
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return ["%s is not JSON (%s)" % (NON_ORIGINAL_PENDING_PATH, error)]
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return ["%s has no entries list" % NON_ORIGINAL_PENDING_PATH]
+    bad = []
+    seen = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != {"name", "origin"} or not all(isinstance(entry[k], str) and entry[k].strip() for k in ("name", "origin")):
+            bad.append("%s entry %d needs a non-empty name and origin" % (NON_ORIGINAL_PENDING_PATH, index))
+            continue
+        if entry["name"] in seen:
+            bad.append("%s entry %d duplicates %s" % (NON_ORIGINAL_PENDING_PATH, index, entry["name"]))
+        seen.add(entry["name"])
+    if len(entries) > limit:
+        bad.append("%s lists %d identity-less catalog records, pinned at %d (the list may only shrink)" % (NON_ORIGINAL_PENDING_PATH, len(entries), limit))
+    return bad
+
+
+def currency_identity_violations(name, text):
+    """A literal currency record names its original identity."""
+    if not name.startswith("scripts/") or not name.endswith(".gd") or name == CURRENCY_CONSTRUCTOR:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith(("#", "##")) or not CURRENCY_LITERAL.search(line) or "{" not in line:
+            continue
+        if not CURRENCY_IDENTITY.search(line):
+            bad.append("%s:%d currency record without an original identity (use currency_drops.wallet_record)" % (name, number))
+    return bad
+
+
 # Percent damage-reduction ignore keeps its original meaning only (user
 # decision 2026-12-10, final): it lowers the target's percent reduction at the
 # reduction step. The former damage-amplifier mode, its display-only switch and
@@ -402,6 +452,15 @@ def main():
     if INVOKE_UNSUPPORTED_PATH in paths:
         with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
             bad.extend(invoke_unsupported_violations(handle.read()))
+    if NON_ORIGINAL_PENDING_PATH in paths:
+        with open("%s/%s" % (root, NON_ORIGINAL_PENDING_PATH), encoding="utf-8") as handle:
+            bad.extend(non_original_pending_violations(handle.read()))
+    else:
+        bad.append("%s is missing (the shrink-only list of identity-less catalog records)" % NON_ORIGINAL_PENDING_PATH)
+    for path in paths:
+        if path.startswith("scripts/") and path.endswith(".gd"):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(currency_identity_violations(path, handle.read()))
     if bad:
         print("OLD OR SELF-MADE PICTURES (%d):" % len(bad))
         for line in bad[:80]:

@@ -172,7 +172,9 @@ func configure(host: Node) -> void:
 	# This currency uses the real inventory/save path, never a parallel wallet.
 	for name: String in INTANGIBLE_BINDINGS.values():
 		if not world._find_catalog_item_record(name).is_empty(): continue
-		var record: Dictionary = {"name":name,"grade":"일반","slot":"currency","type":"화폐","weight":0,"droppable":false,"sellable":false,"stackable":true,"desc":"보유 재화"}
+		# The shared wallet shape carries the original intangible identity.
+		var record: Dictionary = preload("res://scripts/loot/currency_drops.gd").wallet_record(name, "보유 재화")
+		if record.is_empty(): continue
 		world.item_db.append(record.duplicate(true))
 		world.catalog_db["아이템"].append(record)
 	world._index_item_weights()
