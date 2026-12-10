@@ -8,6 +8,7 @@ var failures: Array[String] = []
 var checks: int = 0
 var evidence: Dictionary = {}
 var admitted_records: Array[Dictionary] = []
+var group_lookup: Dictionary = {}
 
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool, label: String) -> void:
@@ -427,7 +428,7 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 	await capture("patch523-native-legendary-item")
 	for source_id: String in ["26", "3242", "236"]:
 		var group: Dictionary = native_group_for_item(world, document, source_id)
-		check(not group.is_empty(), "native currency/potion has an eligible source membership: "+source_id)
+		check(not group.is_empty(), "native currency/potion has an eligible source membership: %s %s" % [source_id, JSON.stringify(group_lookup)])
 		if group.is_empty(): continue
 		var kind: String = "potion" if source_id == "236" else "currency"
 		var selected: Dictionary = DROPS.pick(group, kind, "", rng)
@@ -496,15 +497,22 @@ func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id:
 	var ordered: Array[int] = npc_ids.filter(func(id: int) -> bool: return admitted.has(id))
 	ordered.append_array(npc_ids.filter(func(id: int) -> bool: return not admitted.has(id)))
 	var npc_catalog: Variant = world.patch523_npc_spells.get("catalog") if world.get("patch523_npc_spells") != null else null
+	group_lookup = {"npcs":npc_ids.size(), "admitted_first":npc_ids.size()-ordered.size()+ordered.filter(func(id: int) -> bool: return admitted.has(id)).size(), "tried":0, "native":0, "bound_other":0, "reasons":{}}
 	for npc_id: int in ordered.slice(0, 150):
+		group_lookup.tried += 1
 		var record: Dictionary = world.BASE508.npc_record(npc_id, {"atk":8,"speed":70.0,"drop":[]})
 		if npc_catalog != null and npc_catalog.has_method("project_actor_record"):
 			var projected: Variant = npc_catalog.project_actor_record(record)
 			if projected is Dictionary: record = projected
 		var identity: Dictionary = DROPS.identity(record, npc_catalog)
-		if not DROPS.native(identity): continue
+		if not DROPS.native(identity):
+			var why: String = str(identity.get("reason", identity.get("status", "not_native")))
+			group_lookup.reasons[why] = int(group_lookup.reasons.get(why, 0)) + 1
+			continue
+		group_lookup.native += 1
 		var candidates: Dictionary = DROPS.candidates(identity, world.loot_catalog)
 		if candidates.has(item_id): return {item_id:candidates[item_id]}
+		if not candidates.is_empty(): group_lookup.bound_other += 1
 	return {}
 
 func run() -> void:
