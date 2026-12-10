@@ -34,12 +34,13 @@ func check_merged() -> void:
 	var current: Dictionary = STACK.proof(w,reference(PACK_KEY).get_slice("@@@",1))
 	var journal: Dictionary = w.consumable_service.export_state().get(STACK.MERGES,{})
 	var receipt: Dictionary = current.get("receipt",{})
-	var components: Array = journal.get(receipt.get("origin",{}).get("merge_id",""),{}).get("components",[])
-	check(components.size() == 2 and components.all(func(component: Dictionary) -> bool:
-		var part: Dictionary = component.receipt
-		return (part.item_class_id == KNIGHT_PACK and part.bless_raw == 1 and part.granted_quantity == 1
-			and component.remaining_quantity == 1 and part.origin == {"kind":TRIM.GRANT_KIND})
-	), "both grants keep their distinct exact units without source information")
+	# User decision 2026-12-05 (a9dfd3b71, native_stack_compact.gd): a stack is
+	# its item ID, bless and remaining count only; bag stacking writes one flat
+	# first-grant receipt of the merged count and no merge journal.
+	evidence["receipt"] = receipt
+	check(int(current.get("remaining",0)) == 2 and int(receipt.get("item_class_id",0)) == KNIGHT_PACK and int(receipt.get("bless_raw",0)) == 1
+		and int(receipt.get("granted_quantity",0)) == 2 and receipt.get("origin") == {"kind":TRIM.GRANT_KIND} and journal.is_empty(),
+		"both grants merge into one flat two-unit receipt of the exact pack without source information")
 
 func open_both_boxes() -> void:
 	var native: Dictionary = issue(NATIVE_BOX)
