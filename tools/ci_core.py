@@ -462,6 +462,7 @@ CHECKS = [
     ('presentation_settings_test', []),
     ('settings_lazy_sections_test', []),
     ('original_character_lobby_test', []),
+    ('original_lobby_scope_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('release_screen_scrub_test', []),
     ('settings_memo_cache_test', []),
@@ -1177,6 +1178,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Writes the lobby scope into the bake cache.
+    'original_lobby_scope_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     # Writes and reloads a save with wallet balances.
@@ -2177,6 +2180,7 @@ def main():
                       'presentation_settings_test':'PRESENTATION_SETTINGS_RESULT',
                       'settings_lazy_sections_test':'SETTINGS_LAZY_SECTIONS_RESULT',
                       'original_character_lobby_test':'ORIGINAL_CHARACTER_LOBBY_RESULT',
+                      'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
                       'settings_memo_cache_test':'SETTINGS_MEMO_CACHE_RESULT',

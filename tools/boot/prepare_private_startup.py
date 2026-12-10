@@ -76,7 +76,8 @@ def preparation_scope(options, ui_sha256=None):
         "current523_tile_pack_" + options["tile_manifest_sha256"][:16],
     }
     if ui_sha256:
-        scope |= {"original_ui_pack_" + ui_sha256[:16], "original_ui_loading_" + ui_sha256[:16]}
+        scope |= {"original_ui_pack_" + ui_sha256[:16], "original_ui_loading_" + ui_sha256[:16],
+                  "original_ui_lobby_" + ui_sha256[:16]}
     return scope
 
 
