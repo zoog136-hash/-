@@ -149,8 +149,19 @@ func run() -> void:
 				entry.merge({"distance":world.player.global_position.distance_to(at),"radius":float(portal.radius),"path_points":walk.size(),"safe_walk":m.safe_walk(walk,str(portal.id)) if not walk.is_empty() else false})
 			rejected.append(entry)
 		print("REGISTRY_AUTO_UI_PORTALS ",JSON.stringify({"active_map_id":str(world.active_map_id),"source_map84":bool(field.get_meta("source_map84",false)) if field != null else false,"layout_revision":int(field.data.get("layout_revision",0)) if field != null else -1,"player":[world.player.global_position.x,world.player.global_position.y],"level":world.level,"portal_count":raw_portals.size(),"portals":rejected}))
+	# Coordinator option (b), interim pending original auto-return evidence: the
+	# original 523 maps have no local portal (aden_world portal_count 0), so the
+	# automatic route is refused there. Branch on the maintenance's own check.
+	var usable: bool = m.route_available()
+	evidence["branch"] = "usable_portal" if usable else "no_usable_portal"
+	print("REGISTRY_AUTO_UI_BRANCH ",JSON.stringify({"branch":evidence.branch,"active_map_id":str(world.active_map_id),"contract_portals":m.portals().size(),"walking_candidate":not chosen.is_empty()}))
+	if not usable:
+		await no_route_branch(screen,normal,blessed,cursed,sale_name)
+		print("REGISTRY_AUTOMATIC_UI: %d checks, %d failures" % [checks,failures.size()])
+		world.queue_free();await frames();finish(0 if failures.is_empty() else 1);return
 	check(not chosen.is_empty(),"verified existing local portal and safe current walk path")
 	if chosen.is_empty(): world.queue_free();await frames();finish(1);return
+	check(not screen.find_child("MaintenanceAutomaticEnable",true,false).disabled,"usable local route keeps automatic enable available")
 	for index: int in range(screen.local_portals.size()):
 		if screen.local_portals[index].id == chosen.id: screen.portal_choice.select(index)
 	await click(screen.resume_auto)
@@ -195,3 +206,58 @@ func run() -> void:
 	check(not m.automatic_enabled() and world.inventory[normal] == 3 and world.inventory[cursed] == 7 and world.warehouse.stacks[blessed] == 3,"disable and distinct identity quantities survive another reconnect")
 	print("REGISTRY_AUTOMATIC_UI: %d checks, %d failures" % [checks,failures.size()])
 	world.queue_free();await frames();finish(0 if failures.is_empty() else 1)
+func message_text() -> String:
+	return str(hud.message_label.text) if hud.get("message_label") != null else ""
+func state_key() -> String:
+	return JSON.stringify([world.inventory,world.gold,world.inventory_automation.state,world.warehouse.snapshot()])
+func no_route_branch(screen: Control, normal: String, blessed: String, cursed: String, sale_name: String) -> void:
+	var auto = world.inventory_automation
+	var m = auto.maintenance
+	var NO_ROUTE: String = preload("res://scripts/warehouse/inventory_maintenance.gd").NO_ROUTE_MESSAGE
+	check(NO_ROUTE == "이동 경로 없음" and not m.route_available(),"no portal passes the maintenance contract and safe walk path on this map")
+	screen._refresh_maintenance();await frames()
+	var enable: Button = screen.find_child("MaintenanceAutomaticEnable",true,false)
+	check(enable != null and enable.disabled and enable.tooltip_text == NO_ROUTE and NO_ROUTE in screen.automatic_status.text,"settings screen shows automatic route unavailable and disables enabling")
+	var before: String = state_key()
+	await click(enable)
+	check(dialog() == null and state_key() == before and not m.automatic_enabled(),"touching the disabled automatic enable opens nothing and changes nothing")
+	screen._enable_automatic();await frames()
+	check(dialog() == null and NO_ROUTE in message_text() and state_key() == before and not m.automatic_enabled(),"automatic enable request is refused with the no-route message")
+	var refused: Dictionary = m.arm("no_portal",true,true,120,false,{"setup":true,"resume_auto":true})
+	check(not refused.get("ok",true) and str(refused.get("reason","")) == NO_ROUTE and state_key() == before and not m.settings().armed,"automatic setup cannot arm without a usable route")
+	# A policy saved earlier on a map that had a portal must load, be kept, and
+	# never run here.
+	var today: int = preload("res://scripts/quests/quest_service.gd").korean_daily_key(m._now())
+	var next: Dictionary = auto.state.duplicate(true)
+	var policy: Dictionary = m.fresh()
+	policy.merge({"map_id":"saved_portal_map","portal_id":"saved_portal","revision":1,"rules_sha":auto.source_rules.fingerprint(),"automatic":{"mode":"twilight_existing_auto_day_once_v1","enabled":true,"resume_auto":true,"scope":m._scope(auto.state),"configured_day":today,"last_started_day":-1,"last_completed_day":-1,"run_day":-1}},true)
+	next["maintenance"] = policy
+	check(auto.save_settings(next,true).get("ok",false) and m.automatic_enabled(),"saved automatic policy fixture stored through the existing save path")
+	world._load_game(true);freeze()
+	check(m.automatic_enabled() and m.reconnect_wait and not m.settings().armed and str(m.settings().portal_id) == "saved_portal","saved automatic policy loads without crash and is kept")
+	before = state_key()
+	hud.open_macro_info();await frames()
+	await click(hud.workspace.find_child("AutoSettingToggle",true,false),false)
+	hud._close_workspace();await frames()
+	check(world.player.auto_enabled and not m.reconnect_wait,"existing AUTO hunting toggle still works")
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt()
+	var shown: String = message_text()
+	check(not m.settings().armed and m.automatic_enabled() and m.paused and m.status == NO_ROUTE and world.player.auto_enabled and int(m.settings().automatic.last_started_day) == -1,"hunting consumer refuses the saved policy without arming, reserving the day or stopping AUTO")
+	check(state_key() == before,"refused hunting consumer leaves inventory, gold, warehouse and settings unchanged")
+	check(NO_ROUTE in shown,"player is told the no-route message")
+	m.next_automatic_check_ms = 0;world._run_auto_hunt()
+	check(not m.settings().armed and state_key() == before,"repeated hunting frames stay refused")
+	world.player.set_auto_enabled(false)
+	# Manual transactions and registration remain available.
+	var gold_before: int = world.gold
+	var deposit: Dictionary = auto.execute("deposit",auto._stamp("deposit"))
+	check(deposit.get("ok",false) and world.inventory[blessed] == 2 and world.warehouse.stacks[blessed] == 3 and world.inventory[normal] == 3 and world.inventory[cursed] == 7,"manual registered deposit still works without a route")
+	var sale: Dictionary = auto.execute("sell",auto._stamp("sell"))
+	check(sale.get("ok",false) and world.inventory[sale_name] == 1 and world.gold == gold_before+3000,"manual registered sale still works without a route")
+	hud.open_inventory_automation_settings("deposit");await frames();screen = hud.transaction_view
+	check(select_source(screen,137,1) and not screen.register.disabled,"manual registration control stays enabled without a route")
+	screen.keep.value = 1;await click(screen.register)
+	check(auto.contains("deposit",normal,""),"manual registration still saves without a route")
+	world._load_game(true);freeze()
+	check(auto.contains("deposit",normal,"") and world.warehouse.stacks[blessed] == 3 and world.gold == gold_before+3000 and not m.settings().armed,"manual results survive reload")
