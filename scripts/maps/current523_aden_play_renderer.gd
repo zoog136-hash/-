@@ -1368,9 +1368,12 @@ func _bake_block(cell: Vector2i, built: Dictionary) -> Dictionary:
 	# arrival waited for presented blocks until its timeout (original-pack CI
 	# run 48417219584). The next process frame is that display's "after the
 	# draw", as in dungeon_loading._wait_for_draw.
-	if DisplayServer.get_name() == "headless":
-		if not get_tree().process_frame.is_connected(_release_baked):
-			get_tree().process_frame.connect(_release_baked, CONNECT_ONE_SHOT)
+	# The main loop, not get_tree(): a renderer baked before (or without)
+	# entering the tree has none (current523_map_streaming_work_test).
+	var main_loop: SceneTree = Engine.get_main_loop() as SceneTree
+	if DisplayServer.get_name() == "headless" and main_loop != null:
+		if not main_loop.process_frame.is_connected(_release_baked):
+			main_loop.process_frame.connect(_release_baked, CONNECT_ONE_SHOT)
 	elif not RenderingServer.frame_post_draw.is_connected(_release_baked):
 		RenderingServer.frame_post_draw.connect(_release_baked, CONNECT_ONE_SHOT)
 	return block
