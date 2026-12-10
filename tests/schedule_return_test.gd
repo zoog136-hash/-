@@ -9,6 +9,7 @@ const SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
 const EXEC = preload("res://tests/inventory_automatic_execution_test.gd")
 const BASE = preload("res://tests/inventory_maintenance_test.gd")
 const SCROLL: String = "fixture return scroll"
+const SAVE_REFUSED: String = "이동 저장 실패 · 이전 위치와 소지 상태를 복원합니다"
 var checks: int = 0
 var failures: Array[String] = []
 var steps: Array[String] = []
@@ -30,7 +31,9 @@ class Scrolls extends RefCounted:
 		var inventory: Dictionary = host.inventory.duplicate(true)
 		inventory[key] = int(inventory[key])-1
 		if inventory[key] == 0: inventory.erase(key)
-		if host._save_game(true,{"inventory":inventory}) != OK: return {"ok":false,"reason":"save"}
+		# The existing payment boundary's text for a refused arrival save
+		# (current523_map_travel_payment.commit, file unchanged).
+		if host._save_game(true,{"inventory":inventory}) != OK: return {"ok":false,"saved":false,"reason":SAVE_REFUSED}
 		host.inventory = inventory
 		host.player.global_position = host.town
 		host.in_town = true
@@ -130,6 +133,17 @@ class Host extends EXEC.Host:
 	var reenter_calls: Array = []
 	var refuse_reentry: String = ""
 	var block: String = ""
+	## Fixture of the receipted physical records (name -> remaining) and of the
+	## ownership proof current523_native_stack runs on every save that stages
+	## the bag: a bag count below its physical remaining is refused
+	## ("원본 물리 잔량보다 소지 수량이 적습니다"). Saves that stage no bag pass,
+	## as the real proof's revision shortcut lets them.
+	var physical: Dictionary = {}
+	func _save_game(quiet: bool,override: Dictionary = {}) -> Error:
+		if override.has("inventory"):
+			for name: String in physical:
+				if int(override.inventory.get(name,0)) < int(physical[name]): return ERR_INVALID_DATA
+		return super._save_game(quiet,override)
 	func _init() -> void:
 		super._init()
 		consumable_service.host = self
@@ -223,8 +237,10 @@ func run() -> void:
 	death_keep()
 	death_cancel()
 	auto_buy()
+	lack_items_direct_bag_edit()
 	buy_first_and_options()
 	phase2_save_compatibility()
+	option_labels()
 	print("SCHEDULE_RETURN: %d checks, %d failures" % [checks,failures.size()])
 	print("SCHEDULE_RETURN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -576,6 +592,41 @@ func auto_buy() -> void:
 	check(not hunt(m) and host.consumable_service.calls == calls,"auto-buy off: no ReturnByLackItems")
 	host.free()
 
+## Regression of the #1638 original-pack auto-buy loop: the registered stack
+## was set to 0 by a direct bag edit while its receipted physical record
+## stayed. Saves that stage no bag (the schedule settings) still pass, but the
+## return scroll's save stages the bag and the ownership proof refuses it, so
+## the scroll owner reports "이동 저장 실패 · 이전 위치와 소지 상태를 복원합니다".
+## The run cancels cleanly (scroll kept, schedule idle, AUTO off, the reason
+## shown). The same count reached through the owner (record and count leave
+## together) completes ReturnByLackItems → BuyMerchant → re-entry.
+func lack_items_direct_bag_edit() -> void:
+	var made: Array = setup();var host = made[0];var m = made[2]
+	check(m.enable_schedule(true,true).ok and m.schedule_register_buy(40,2).ok and m.schedule_set_options({"buy":true}).ok,"enabled with one registration")
+	m.schedule_definitions_override["slot_capacity"] = 10
+	host.inventory["fixture potion"] = 2
+	host.physical["fixture potion"] = 2
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	check(not hunt(m),"registered item held: hunting continues")
+	# The direct edit the pack test made: the count goes, the record stays.
+	host.inventory.erase("fixture potion")
+	var scrolls: int = int(host.inventory[SCROLL])
+	var start: Vector2 = host.player.global_position
+	steps.clear()
+	check(hunt(m),"count 0 acts")
+	var schedule: Dictionary = m.schedule_settings()
+	check(schedule.phase == "idle" and schedule.record.is_empty() and schedule.report == "" and int(host.inventory[SCROLL]) == scrolls and host.player.global_position == start and not host.in_town and not host.player.auto_enabled,"bag/record mismatch: the scroll save is refused, nothing used or moved, the run cancels")
+	check(m.schedule_machine.paused and m.schedule_machine.status == SAVE_REFUSED and host.hud.messages.has(SAVE_REFUSED) and steps == ["cancel"],"the scroll owner's save failure is the cancel reason: "+str(steps))
+	check(host.source_shop.bought.is_empty() and host.reenter_calls.is_empty(),"nothing bought, no re-entry")
+	# Through the owner: the physical record leaves with the count.
+	host.physical.erase("fixture potion")
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	steps.clear()
+	check(hunt(m) and m.schedule_settings().phase == "returned" and m.schedule_settings().report == SCHEDULE.RETURN_LACK_ITEMS and int(host.inventory[SCROLL]) == scrolls-1,"owner-consistent count 0: ReturnByLackItems with the scroll")
+	step(m);step(m)
+	check(int(host.inventory.get("fixture potion",0)) == 2 and host.source_shop.bought == [[501,2]] and m.schedule_settings().phase == "idle" and host.player.auto_enabled and steps == ["return","deposit","sell","buy","reenter","resume"],"buy then re-entry: "+str(steps))
+	host.free()
+
 ## 스케줄 시작 전 부족한 소모품 구매 먼저 시작, and option changes during a run.
 func buy_first_and_options() -> void:
 	var made: Array = setup();var host = made[0];var auto = made[1];var m = made[2]
@@ -627,3 +678,16 @@ func phase2_save_compatibility() -> void:
 	auto.restore(JSON.parse_string(JSON.stringify(dead)))
 	check(m.schedule_machine.paused and m.reconnect_wait,"dead-phase save loads paused")
 	host.free()
+
+## Option labels resolve by the original widget path (TextDesc, any case);
+## a missing row gives "" so the screen shows its fallback or nothing.
+## Fixture rows (synthetic texts, not the original ones).
+func option_labels() -> void:
+	var rows: Array = [{"TextDesc":str(SCHEDULE.OPTION_LABELS.keep_on_death).to_lower(),"Text":" fixture keep "},
+		{"TextDesc":SCHEDULE.OPTION_LABELS.help,"Text":"fixture help"},
+		{"TextDesc":"OTHER_WINDOW\\LABEL_1","Text":"not a schedule row"},
+		{"TextDesc":SCHEDULE.OPTION_LABELS.restore,"Text":""}]
+	var texts: Dictionary = SCHEDULE.option_texts_from(rows)
+	check(texts.size() == 2 and SCHEDULE.option_label("keep_on_death",texts) == "fixture keep" and SCHEDULE.option_label("help",texts) == "fixture help","schedule option rows resolve by TextDesc: "+JSON.stringify(texts))
+	check(SCHEDULE.option_label("restore",texts) == "" and SCHEDULE.option_label("buy",texts) == "" and SCHEDULE.option_label("unknown",texts) == "","missing or empty rows give no text")
+	check(SCHEDULE.option_texts().is_empty(),"no pack: no original option text")

@@ -224,6 +224,7 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	m.schedule_step_listener = func(name: String, detail: Dictionary) -> void:
 		var spot: Dictionary = world.auto_schedule_position()
 		print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":name,"detail":detail,"position":spot,"auto":world.player.auto_enabled,"gold":world.gold}))
+		if name == "cancel" and str(detail.get("text","")).contains("저장"): save_failure(detail)
 	hud.open_inventory_automation_settings("sell");await frames()
 	var screen: Control = hud.transaction_view
 	var enable: Button = screen.find_child("ScheduleReturnEnable",true,false)
@@ -238,6 +239,22 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	check(not enable.disabled,"schedule return can be enabled at the limit level")
 	await click(enable)
 	check(m.schedule_enabled() and not m.automatic_enabled() and not m.settings().armed,"touch enables the schedule route; portal policy off")
+	# Each option label the screen uses resolves from the original
+	# UIStaticTextData_Korean row (no fallback wording on the pack).
+	var resolved: Dictionary = {}
+	for label_name: String in SCHEDULE.OPTION_LABELS:
+		resolved[label_name] = SCHEDULE.option_label(label_name)
+		check(not str(resolved[label_name]).is_empty(),"original option label resolved: %s (%s)" % [label_name,SCHEDULE.OPTION_LABELS[label_name]])
+	print("SCHEDULE_OPTION_LABELS ",JSON.stringify(resolved))
+	var shown: Dictionary = {"ScheduleKeepOnDeath":"keep_on_death","ScheduleAutoRestore":"restore","ScheduleAutoBuy":"buy","ScheduleBuyFirst":"buy_first",
+		"ScheduleHelp":"help","ScheduleSaveLifeDesc":"save_life_desc","ScheduleKeepOnDeathDesc":"keep_on_death_desc","ScheduleAutoRestoreDesc":"restore_desc",
+		"ScheduleAutoBuyDesc":"buy_desc","ScheduleBuyFirstDesc":"buy_first_desc"}
+	for node_name: String in shown:
+		var node: Control = screen.find_child(node_name,true,false)
+		var text: String = str(node.get("text")) if node != null else ""
+		check(node != null and node.visible and not text.is_empty() and text == SCHEDULE.option_label(shown[node_name]),"settings %s shows the original label %s" % [node_name,shown[node_name]])
+	var save_life: SpinBox = screen.find_child("ScheduleSaveLifePercent",true,false)
+	check(save_life != null and save_life.prefix.begins_with(SCHEDULE.option_label("save_life")) and not SCHEDULE.option_label("save_life").is_empty(),"자동 귀환 control named by the original label")
 	hud._close_workspace();await frames()
 	# Move to an original hunting ground (the first original AutoSchedule field
 	# destination) so the return and the re-entry are distinct places.
@@ -324,6 +341,54 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	check(m.disable_schedule().get("ok",false) and not m.schedule_enabled(),"schedule disabled after the loop")
 	world.level = level_before
 
+## Diagnostic for a cancelled schedule save: the exact rejection the shared
+## save boundary gives now, read from its own validators (the ownership proof
+## of current523_native_stack with the bag staged, as every return-scroll
+## save stages it; the owner boundary; the check-only save) and the source
+## transition the scroll owner recorded.
+func save_failure(detail: Dictionary) -> void:
+	var staged: Dictionary = {"inventory":world.inventory.duplicate(true)}
+	var native: String = preload("res://scripts/loot/current523_native_stack.gd").override_error(world,staged)
+	var owner: String = preload("res://scripts/crafting/patch523_owner_transactions.gd").override_error(world,{})
+	var check_only: int = int(world._save_game(true,{},{},true))
+	var transition: Dictionary = {}
+	if world.current523_aden_source_active(): transition = world._aden_play_controller().call("last_source_transition")
+	print("SCHEDULE_LOOP_SAVE_FAILURE ",JSON.stringify({"text":detail.get("text",""),"native_stack_proof":native,"owner_boundary":owner,"check_only_save":check_only,"transition":transition}))
+
+## A bag key the schedule can drive to 0 without a direct live edit: the
+## count is reached through the existing owners only. A receipted original
+## stack erased from `world.inventory` keeps its physical record, so the next
+## save that stages the bag (the return scroll's) is refused by the ownership
+## proof ("원본 물리 잔량보다 소지 수량이 적습니다") — the #1638 pack failure.
+func physical_units(name: String) -> int:
+	var total: int = 0
+	for uid: Variant in world.item_instances:
+		var entry: Variant = world.item_instances[uid]
+		if entry is Dictionary and entry.get("name") == name: total += 1
+	return total
+
+## Empties the bag of `name` through the existing permanent-delete owner (one
+## save per selection with its use-ledger rows). True when the bag is empty.
+func delete_through_owner(name: String) -> bool:
+	var DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+	for _attempt: int in range(64):
+		if int(world.inventory.get(name,0)) <= 0: return true
+		var references: Array[String] = [name]
+		for uid: Variant in world.item_instances:
+			var entry: Variant = world.item_instances[uid]
+			if entry is Dictionary and entry.get("name") == name: references.append(name+"@@@"+str(uid))
+		var removed: bool = false
+		for reference: String in references:
+			var quoted: Dictionary = DELETE.quote(world,reference)
+			if not quoted.get("ok",false): continue
+			var result: Dictionary = DELETE.commit(world,quoted,int(quoted.maximum))
+			print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"buy_fixture_delete","reference":reference,"quantity":int(quoted.maximum),"ok":result.get("ok",false),"message":result.get("message","")}))
+			if result.get("ok",false):
+				removed = true
+				break
+		if not removed: return false
+	return int(world.inventory.get(name,0)) <= 0
+
 ## Waits (world clock running, AUTO off) until the existing return owner's
 ## transient arrival state clears, then switches AUTO back on.
 func settle_arrival(label: String) -> void:
@@ -388,16 +453,23 @@ func phase2_loops(definitions: Dictionary, scroll_key: String) -> void:
 	var candidates: Array = m.schedule_buy_candidates()
 	print("SCHEDULE_LOOP_BUY_CANDIDATES ",JSON.stringify({"count":candidates.size(),"sample":candidates.slice(0,20)}))
 	check(not candidates.is_empty(),"general-store goods the existing quote accepts are listed")
+	# Prefer goods the bag does not hold (count already 0, nothing edited);
+	# otherwise the held stack leaves through the existing delete owner. The
+	# bag is never edited directly (see physical_units).
 	var chosen: Dictionary = {}
 	for entry: Dictionary in candidates:
-		if int(entry.item_class_id) != int(definitions.scroll_id): chosen = entry;break
+		if int(entry.item_class_id) == int(definitions.scroll_id): continue
+		if chosen.is_empty(): chosen = entry
+		if int(world.inventory.get(str(entry.key),0)) <= 0 and physical_units(str(entry.key)) == 0:
+			chosen = entry
+			break
 	if chosen.is_empty(): return
+	var held: int = int(world.inventory.get(str(chosen.key),0))
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"buy_fixture","item":chosen,"held":held,"physical":physical_units(str(chosen.key))}))
+	if held > 0: check(delete_through_owner(str(chosen.key)),"registered item emptied through the existing delete owner")
 	var registered: Dictionary = m.schedule_register_buy(int(chosen.item_class_id),2)
 	check(registered.get("ok",false),"auto-buy registration of "+str(chosen.key))
 	check(m.schedule_set_options({"buy":true}).get("ok",false),"자동 구매 on")
-	var held: int = int(world.inventory.get(str(chosen.key),0))
-	world.inventory.erase(str(chosen.key))
-	world.gold += 1000000
 	var gold_before: int = world.gold
 	scrolls = int(world.inventory.get(scroll_key,0))
 	world.player.set_auto_enabled(true);await frames()
@@ -417,5 +489,3 @@ func phase2_loops(definitions: Dictionary, scroll_key: String) -> void:
 	check(schedule.phase == "idle" and world.player.auto_enabled,"buy then re-entry and AUTO")
 	world.player.set_auto_enabled(false)
 	check(m.schedule_set_options({"buy":false}).get("ok",false) and m.schedule_unregister_buy(int(chosen.item_class_id)).get("ok",false),"auto-buy off and unregistered")
-	world.inventory[str(chosen.key)] = held
-	if held == 0: world.inventory.erase(str(chosen.key))

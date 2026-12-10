@@ -234,6 +234,55 @@ static func feature(definitions: Dictionary, name: String) -> bool:
 static func report_text(definitions: Dictionary, name: String) -> String:
 	return str(definitions.get("reports",{}).get(name,{}).get("text",name))
 
+## Original option labels of the 스케줄 option tab: UIStaticTextData_Korean
+## rows (columns TextDesc, Text) keyed by the client widget path in TextDesc.
+## LABEL_1 is the option name, LABEL_2 its description line.
+const OPTION_TEXT_TABLE: String = "UIStaticTextData_Korean"
+const _OPTION_L: String = "SCHEDULE_TAP_OPTION\\ND_OPTION\\LISTVIEW_L\\"
+const _OPTION_R: String = "SCHEDULE_TAP_OPTION\\ND_OPTION\\LISTVIEW_R\\"
+const OPTION_LABELS: Dictionary = {
+	"save_life":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_OFF\\LABEL_1",
+	"save_life_desc":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_ON\\LABEL_2",
+	"save_life_disabled":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_DISABLED\\LABEL",
+	"buy_first":_OPTION_L+"PANEL_CONSUMABLE\\BTN_ON\\LABEL_1",
+	"buy_first_desc":_OPTION_L+"PANEL_CONSUMABLE\\BTN_ON\\LABEL_2",
+	"keep_on_death":_OPTION_L+"PANEL_MAINTAINSCHEDULE\\BTN_ON\\LABEL_1",
+	"keep_on_death_desc":_OPTION_L+"PANEL_MAINTAINSCHEDULE\\BTN_ON\\LABEL_2",
+	"restore":_OPTION_R+"PANEL_RESTORE\\BTN_ON\\LABEL_1",
+	"restore_desc":_OPTION_R+"PANEL_RESTORE\\BTN_ON\\LABEL_2",
+	"buy":_OPTION_R+"PANEL_BUY_ITEM\\BTN_ON\\LABEL_1",
+	"buy_desc":_OPTION_R+"PANEL_BUY_ITEM\\BTN_ON\\LABEL_2",
+	"help":"SCHEDULE_TOOLTIP\\ND\\PANEL_3\\LABEL_HELP"}
+const _OPTION_TEXT_PREFIXES: Array[String] = ["SCHEDULE_TAP_OPTION\\","SCHEDULE_TOOLTIP\\"]
+## Upper-case TextDesc -> Text of the schedule rows, read once per process
+## after the pack is installed (21k rows are not rescanned per screen).
+static var _option_texts: Dictionary = {}
+static var _option_texts_read: bool = false
+
+static func option_texts() -> Dictionary:
+	if _option_texts_read: return _option_texts
+	if SOURCE.not_installed(): return {}
+	_option_texts = option_texts_from(SOURCE.rows(OPTION_TEXT_TABLE))
+	_option_texts_read = true
+	return _option_texts
+
+static func option_texts_from(rows: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for row: Variant in rows:
+		if not row is Dictionary: continue
+		var key: String = str(row.get("TextDesc","")).strip_edges().to_upper()
+		var text: Variant = row.get("Text")
+		if not text is String or str(text).strip_edges().is_empty(): continue
+		for prefix: String in _OPTION_TEXT_PREFIXES:
+			if key.begins_with(prefix): result[key] = str(text).strip_edges();break
+	return result
+
+## The original text of OPTION_LABELS[name], or "" when the row is missing.
+static func option_label(name: String, texts: Dictionary = {}) -> String:
+	if not OPTION_LABELS.has(name): return ""
+	if texts.is_empty(): texts = option_texts()
+	return str(texts.get(str(OPTION_LABELS[name]).to_upper(),""))
+
 static func unavailable_text(limit_level: int) -> String:
 	# TWILIGHT wording; the original limit value itself is read at runtime.
 	return "스케줄 자동 귀환은 %d레벨부터 이용할 수 있습니다" % limit_level

@@ -146,23 +146,33 @@ func configure(controller: Node, operation: String) -> void:
 	var start: Button = _button("한 번 정비 예약 · 이동진으로 걷기",_arm)
 	start.name = "MaintenanceStart"
 	add_child(start)
-	_label("이동진 한 번 정비는 직접 예약할 때만 실행됩니다. 자동 정비는 아래 원본 스케줄 자동 귀환만 사용합니다.")
 	_label("스케줄 자동 귀환")
-	_label("AUTO 사냥 중 인벤토리가 가득 차면(또는 아래 조건) 귀환 주문서를 사용해 마을로 귀환 → 자동 복구 → 자동 보관 → 자동 판매 → 자동 구매(잡화상) → 기록한 사냥 위치로 재입장 후 AUTO 재개.")
+	# Option names and descriptions are the original UIStaticTextData_Korean
+	# rows (SCHEDULE.OPTION_LABELS); the short fallback shows only while the
+	# pack row is missing.
+	var help: Label = _label(_option_text("help",""))
+	help.name = "ScheduleHelp"
+	help.visible = not help.text.is_empty()
 	var schedule_options: Dictionary = service.maintenance.schedule_settings()
 	schedule_save_life = SpinBox.new()
 	schedule_save_life.name = "ScheduleSaveLifePercent"
 	schedule_save_life.min_value = 0
 	schedule_save_life.max_value = 100
 	schedule_save_life.step = 1
-	schedule_save_life.prefix = "자동 귀환 HP% (0=끔) "
+	schedule_save_life.prefix = _option_text("save_life","자동 귀환")+" HP"
+	schedule_save_life.suffix = "%"
 	schedule_save_life.value = int(schedule_options.save_life_percent)
 	schedule_save_life.value_changed.connect(func(value: float) -> void: _schedule_option("save_life_percent",int(value)))
 	add_child(schedule_save_life)
-	schedule_keep_on_death = _schedule_check("ScheduleKeepOnDeath","사망 시 스케줄 유지 (무료 복구 횟수까지)","keep_on_death",schedule_options)
-	schedule_restore = _schedule_check("ScheduleAutoRestore","자동 복구 (경험치 무료 복구 · 아이템 아데나 복구)","restore",schedule_options)
-	schedule_buy = _schedule_check("ScheduleAutoBuy","자동 구매 - 잡화상 (등록 개수가 0이면 귀환)","buy",schedule_options)
-	schedule_buy_first = _schedule_check("ScheduleBuyFirst","스케줄 시작 전 부족한 소모품 구매 먼저 시작","buy_first",schedule_options)
+	_option_description("ScheduleSaveLifeDesc","save_life_desc")
+	schedule_keep_on_death = _schedule_check("ScheduleKeepOnDeath",_option_text("keep_on_death","사망 시 스케줄 유지"),"keep_on_death",schedule_options)
+	_option_description("ScheduleKeepOnDeathDesc","keep_on_death_desc")
+	schedule_restore = _schedule_check("ScheduleAutoRestore",_option_text("restore","자동 복구"),"restore",schedule_options)
+	_option_description("ScheduleAutoRestoreDesc","restore_desc")
+	schedule_buy = _schedule_check("ScheduleAutoBuy",_option_text("buy","자동 구매"),"buy",schedule_options)
+	_option_description("ScheduleAutoBuyDesc","buy_desc")
+	schedule_buy_first = _schedule_check("ScheduleBuyFirst",_option_text("buy_first","소모품 구매 먼저 시작"),"buy_first",schedule_options)
+	_option_description("ScheduleBuyFirstDesc","buy_first_desc")
 	var buy_load: Button = _button("잡화상 상품 목록 불러오기",_load_buy_candidates)
 	buy_load.name = "ScheduleBuyLoad"
 	add_child(buy_load)
@@ -386,8 +396,20 @@ func _refresh_maintenance() -> void:
 	schedule_buy.disabled = not idle or not SCHEDULE.feature(definitions,"buy")
 	schedule_buy_first.disabled = schedule_buy.disabled
 	if int(schedule.save_life_percent) > 0 and service.maintenance.schedule_scroll_key(int(definitions.get("scroll_id",0))).is_empty():
-		# 미해석: the original disabled label (Schedule_Tap_Option) is not pinned.
-		schedule_status.text += "\n자동 귀환 · 귀환 주문서 없음"
+		# The original disabled label (PANEL_AUTOTELEPORT BTN_DISABLED).
+		schedule_status.text += "\n"+_option_text("save_life_disabled","자동 귀환 · 귀환 주문서 없음")
+
+## The original option text (SCHEDULE.OPTION_LABELS), else `fallback`.
+func _option_text(name: String, fallback: String) -> String:
+	var text: String = SCHEDULE.option_label(name)
+	return text if not text.is_empty() else fallback
+
+## The original description line of an option; hidden when the row is missing.
+func _option_description(node_name: String, name: String) -> Label:
+	var label: Label = _label(SCHEDULE.option_label(name))
+	label.name = node_name
+	label.visible = not label.text.is_empty()
+	return label
 
 func _schedule_check(node_name: String, caption: String, key: String, options: Dictionary) -> CheckBox:
 	var check := CheckBox.new()
