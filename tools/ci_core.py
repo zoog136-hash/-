@@ -62,6 +62,7 @@ CHECKS = [
     ('current523_compact_records_test', []),
     ('item_icon_bless_variant_test', []),
     ('bag_wallet_icon_test', []),
+    ('catalog_original_identity_test', []),
     ('optional_role_probe_memo_test', []),
     ('source_body_view_recovery_test', []),
     ('cook_npc_hit_absent_filter_test', []),
@@ -1157,6 +1158,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Writes and reloads a save with wallet balances.
+    'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
     'original_ui_option_rows_test',
     'original_commerce_subui_main_test',
@@ -1745,6 +1748,7 @@ def main():
                       'current523_compact_records_test':'CURRENT523_COMPACT_RECORDS_RESULT',
                       'item_icon_bless_variant_test':'ITEM_ICON_BLESS_VARIANT_RESULT',
                       'bag_wallet_icon_test':'BAG_WALLET_ICON_RESULT',
+                      'catalog_original_identity_test':'CATALOG_ORIGINAL_IDENTITY_RESULT',
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
                       'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',

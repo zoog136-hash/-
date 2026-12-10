@@ -33,6 +33,8 @@ jobs:
             /tests/
             # The checker pins the unsupported original InvokeOption list's size.
             /data/equipment/original_invoke_unsupported523.json
+            # The shrink-only list of identity-less catalog records.
+            /data/catalog/non_original_records_pending.json
             # The mastery/symbol percent-ignore rule scans these policy files.
             /data/config/
             /data/growth/
