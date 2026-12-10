@@ -33,8 +33,8 @@ func _init() -> void:
 	if balance_config.get("color_draw_mode") not in ["independent_fields","shared_level"]: balance_error = "숙련 색상 자체 설정 오류"
 	if not balance_config.has("point_only_target_options"): balance_config.point_only_target_options = "preserve_existing"
 	if balance_config.point_only_target_options not in ["preserve_existing","clear_existing","block_unverified"]: balance_error = "숙련 점수 전용 교체 자체 설정 오류"
-	if not balance_config.has("typed_percent_ignore"): balance_config.typed_percent_ignore = "style_amplifier"
-	if balance_config.typed_percent_ignore not in ["style_amplifier","display_only"]: balance_error = "숙련 퍼센트 무시 자체 설정 오류"
+	if not balance_config.has("typed_percent_ignore"): balance_config.typed_percent_ignore = "reduction_step"
+	if balance_config.typed_percent_ignore not in ["reduction_step","style_amplifier","display_only"]: balance_error = "숙련 퍼센트 무시 자체 설정 오류"
 	if not balance_config.has("partial_repair"): balance_config.partial_repair = "fixed_missing_values_only"
 	if balance_config.partial_repair not in ["fixed_missing_values_only","preview_only"] or int(balance_config.partial_repair_cost) < 0: balance_error = "숙련 부분 복구 자체 설정 오류"
 	if not balance_config.has("partial_reroll"): balance_config.partial_reroll = "complete_levels_only"
@@ -326,8 +326,23 @@ func catalog_bonus(key: String, actual_weapon: int) -> int:
 		total += int(value)
 	return total
 
+## Legacy "style_amplifier" mode only: Ignore*DamageReductionPercent as a
+## damage amplifier. The default "reduction_step" (user decision 2026-12-10)
+## routes it to reduction_ignore_percent instead and this returns 0.
 func damage_amplification(kind: String, actual_weapon: int) -> float:
-	if not enabled or balance_config.get("typed_percent_ignore") != "style_amplifier": return 0.0
+	if balance_config.get("typed_percent_ignore") != "style_amplifier": return 0.0
+	return _typed_percent_ignore(kind, actual_weapon)
+
+## Original Ignore{Melee,Range,Magic}DamageReductionPercent of the worn
+## weapon's mastery: percentage points taken off the hit target's percent
+## damage reduction at the reduction step (skill_service.target_damage),
+## never below 0 and never damage (user decision 2026-12-10).
+func reduction_ignore_percent(kind: String, actual_weapon: int) -> float:
+	if balance_config.get("typed_percent_ignore") != "reduction_step": return 0.0
+	return _typed_percent_ignore(kind, actual_weapon)
+
+func _typed_percent_ignore(kind: String, actual_weapon: int) -> float:
+	if not enabled: return 0.0
 	var base: int = core.normalize_weapon(actual_weapon)
 	if base == 0: return 0.0
 	var names: Dictionary = {"melee":"IgnoreMeleeDamageReductionPercent","ranged":"IgnoreRangeDamageReductionPercent","magic":"IgnoreMagicDamageReductionPercent"}
@@ -343,13 +358,13 @@ func damage_amplification(kind: String, actual_weapon: int) -> float:
 	return total
 
 func effect_supported(type_name: String) -> bool:
-	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return balance_config.get("typed_percent_ignore") == "style_amplifier"
+	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return balance_config.get("typed_percent_ignore") in ["reduction_step","style_amplifier"]
 	return type_name in ["MeleeHit","RangeHit","MeleeDamage","RangeDamage","MagicDamage","HPPlus","MPPlus","MagicResist","AttackSpeedBonus","MeleeCritical","RangeCritical","MagicCritical","PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PierceDamageReduction","PiercePVPDamageReduction"]
 
 func application_note(type_name: String) -> String:
 	if type_name in ["PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PiercePVPDamageReduction"]: return " · PvP 전용 (AI 유저 대상)"
 	if type_name == "PierceDamageReduction": return " · 대미지 감소 무시"
-	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return " · 자체 적용: 같은 공격 종류의 피해 증폭" if effect_supported(type_name) else " · 자체 설정: 표시만"
+	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return (" · 자체 적용: 같은 공격 종류의 대상 대미지 감소율에서 차감(0 미만 없음)" if balance_config.get("typed_percent_ignore") == "reduction_step" else " · 자체 적용: 같은 공격 종류의 피해 증폭") if effect_supported(type_name) else " · 자체 설정: 표시만"
 	return ""
 
 func set_color_lock(weapon: int, level: int, slot: int, locked: bool) -> Dictionary:

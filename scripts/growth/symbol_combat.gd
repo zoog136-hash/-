@@ -11,8 +11,14 @@ static func estimates() -> bool:return bool(policy.estimates_enabled)
 func outgoing(amount: int,kind: String) -> int:
 	if not estimates():return amount
 	var death: float=owner.bonus("local_death:flat")*float(policy.death_damage_per_point)
-	var percent: float=(owner.bonus("local_ignore:percent")+owner.bonus("local_"+kind+"_ignore:percent"))*float(policy.ignore_percent_damage_scale)
-	return maxi(1,int(round((amount+death)*(1+clampf(percent,0,float(policy.outgoing_percent_cap))/100.0))))
+	return maxi(1,int(round(amount+death)))
+## Original IgnoreDamageReductionPercent (local_ignore, and its typed
+## local_<kind>_ignore): percentage points taken off the hit target's percent
+## damage reduction at the reduction step (skill_service.target_damage),
+## floored at 0 and never damage (user decision 2026-12-10).
+func reduction_ignore_percent(kind: String) -> float:
+	if not estimates():return 0.0
+	return maxf(0.0,owner.bonus("local_ignore:percent")+owner.bonus("local_"+kind+"_ignore:percent"))
 func incoming(damage: int,flat: int,percent: float,context: Dictionary) -> int:
 	veil_fired=false
 	var chance: float=owner.bonus("veil_proc:percent")

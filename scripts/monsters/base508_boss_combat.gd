@@ -10,6 +10,8 @@ const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
 const SOURCE_PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const ELEMENTS = {"None":"physical","Fire":"fire","Water":"water","Air":"wind","Earth":"earth","Light":"holy","Dark":"dark"}
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+## Original enchant InvokeOption type 26 (피격 SpellClassID 스턴 시간 감소).
+const DEBUFF_TIME_DECREASE = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 const ORDINARY_CONTRACTS = ["base508_exact_context_ordinary_host_action_v1","base508_exact_context_single_spell_host_action_v1","base508_exact_context_core_ready_optional_gaps_v1"]
 static var _catalog: Dictionary = {}
 var owner_ref: WeakRef
@@ -364,10 +366,16 @@ func release(sequence: int) -> bool:
 	if bool(row.IsSpell) and ELEMENTS.has(source_element): actor.attack_element = ELEMENTS[source_element]
 	if raw > 0:
 		# The authoritative host hit/crit/reduction/resistance/counter/death path runs once.
+		# The stun the host hit path lands answers type-26 rows by this SpellClassID.
+		actor.set_meta("source_stun_spell_id",int(row.get("SpellID",0)))
 		scene._on_player_hit(actor,raw,channel)
+		if is_instance_valid(actor): actor.remove_meta("source_stun_spell_id")
 	elif duration > 0.0 and scene._roll_monster_hit(actor,"magic"):
 		var chance: float = scene._status_effect_chance(int(actor.stun_accuracy),int(actor.monster_level),int(scene._stun_resistance_stat()),int(scene.level))
-		if scene.rng.randf() < chance: scene.player.apply_stun(duration)
+		if scene.rng.randf() < chance:
+			# The NPC attack row's SpellClassID is the spell the player is hit by.
+			var stun: float = DEBUFF_TIME_DECREASE.reduce(scene,int(row.get("SpellID",0)),duration)
+			if stun > 0.0: scene.player.apply_stun(stun)
 	if is_instance_valid(actor) and int(actor.life_id) == initial_life:
 		for property: String in old_status: actor.set(property,old_status[property])
 		actor.attack_element = old_element

@@ -9,6 +9,11 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
+## Runtime owners of original enchant InvokeOption rows read from the
+## definition rows (not baked into patch523_invoke_options).
+const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
+const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
+const DEBUFF_TIME_DECREASE523 = preload("res://scripts/crafting/debuff_time_decrease523.gd")
 const LEVELS: Array[int] = [1, 3, 5, 8]
 
 var world: Node
@@ -199,7 +204,7 @@ func original_enchant_rows(record: Dictionary, level: int) -> Array:
 			if int(row.get("EnchantLevel", -1)) != level or int(row.get("BlessCode", 0)) not in [0, 1]: continue
 			var bonus: Dictionary = DEFINITIONS.row("Bonus", int(row.get("BonusID", 0)))
 			var kind: Dictionary = DEFINITIONS.row("BonusType", int(bonus.get("BonusTypeID", 0)))
-			out.append({"row":int(row.get("ID", 0)), "bonus":int(row.get("BonusID", 0)), "type":str(kind.get("Name", "")), "unit":str(DEFINITIONS.row("Unit", int(kind.get("UnitID", 0))).get("Name", "")),
+			out.append({"row":int(row.get("ID", 0)), "bless":int(row.get("BlessCode", 0)), "bonus":int(row.get("BonusID", 0)), "type":str(kind.get("Name", "")), "unit":str(DEFINITIONS.row("Unit", int(kind.get("UnitID", 0))).get("Name", "")),
 				"value":bonus.get("Value"), "application":[bonus.get("BonusApplicationTypeID"), bonus.get("BonusApplicationTargetID")]})
 	return out
 
@@ -213,7 +218,11 @@ func invoke_rows(rows: Array) -> Array:
 
 ## Each original InvokeOption row of the rank is registered on the prepared
 ## record (patch523_invoke_options, read by PATCH523_EQUIPMENT_COMBAT) under
-## its row ID with the original Bonus value as its probability.
+## its row ID with the original Bonus value as its probability, or is run by
+## a runtime owner that reads the definition rows (enchant_attack_spell523
+## type 1, enchant_aura523 type 38 always-on rows, debuff_time_decrease523
+## type 26) at a worn bless (1; a BlessCode 0 row answers bless 1 only where
+## the group authors no BlessCode 1 row, as the owners do).
 ## A row the runtime does not register yet must be listed in
 ## UNSUPPORTED_INVOKES (item class, enchant level, ItemEnchantBonus row) with
 ## its original application and probability; a listed row that is registered
@@ -221,6 +230,7 @@ func invoke_rows(rows: Array) -> Array:
 func invoke_checks(prepared: Dictionary, level_value: int, item_name: String, rows: Array) -> void:
 	var registered: Array[Dictionary] = PATCH523_EQUIPMENT_COMBAT.level_effects(prepared, level_value)
 	var class_id: int = int(prepared.get("source_item_class_id", 0))
+	for owned: Dictionary in runtime_owned_invokes(class_id, level_value): registered.append(owned)
 	for row: Dictionary in invoke_rows(rows):
 		var found: Array = registered.filter(func(e: Dictionary) -> bool: return int(e.get("row_id", 0)) == int(row.row))
 		var key: String = "%d:%d:%d" % [class_id, level_value, int(row.row)]
@@ -234,6 +244,20 @@ func invoke_checks(prepared: Dictionary, level_value: int, item_name: String, ro
 		if not check(found.size() == 1 and is_equal_approx(float(found[0].get("probability", -1)), float(row.value)),
 				"+%d %s original InvokeOption row %d registered with probability %s" % [level_value, item_name, int(row.row), str(row.value)]):
 			print("ACCESSORY_ENCHANT_INVOKE ", JSON.stringify({"item":item_name, "item_class_id":class_id, "level":level_value, "row":row, "option":DEFINITIONS.row("InvokeOption", int(row.application[1])), "registered":registered}))
+
+## {row_id, probability, owner} rows the runtime owners run for one item rank.
+func runtime_owned_invokes(class_id: int, level_value: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if class_id <= 0: return out
+	for entry: Dictionary in ENCHANT_ATTACK_SPELL523.item_options(class_id, level_value, 1):
+		out.append({"row_id":int(entry.row_id), "probability":int(entry.probability), "owner":"enchant_attack_spell523"})
+	for entry: Dictionary in DEBUFF_TIME_DECREASE523.item_options(class_id, level_value, 1):
+		out.append({"row_id":int(entry.row_id), "probability":int(entry.probability), "owner":"debuff_time_decrease523"})
+	# An aura is cast on its own CastDelay, never rolled: only always-on rows count.
+	for entry: Dictionary in ENCHANT_AURA523.item_options(class_id, level_value, 1):
+		if int(entry.get("probability", 0)) == 1000000:
+			out.append({"row_id":int(entry.get("row_id", 0)), "probability":1000000, "owner":"enchant_aura523"})
+	return out
 
 ## data/equipment/original_invoke_unsupported523.json by "class:level:row".
 func load_unsupported_invokes() -> Dictionary:

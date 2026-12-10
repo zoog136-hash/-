@@ -182,7 +182,7 @@ INVEN_SOURCE_LINES = {
 # row (2026-12-10). The list may only shrink: its entry count is pinned here
 # and lowered as rows are implemented. Only tests read it, never scripts/.
 INVOKE_UNSUPPORTED_PATH = "data/equipment/original_invoke_unsupported523.json"
-INVOKE_UNSUPPORTED_MAX = 135
+INVOKE_UNSUPPORTED_MAX = 32
 INVOKE_UNSUPPORTED_FIELDS = {"item_class_id": int, "item": str, "enchant_level": int, "bonus_row": int,
                              "application": list, "probability": (int, float), "reason": str}
 INVOKE_UNSUPPORTED_CODE = re.compile(r"original_invoke_unsupported523")
