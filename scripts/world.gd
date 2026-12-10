@@ -2535,7 +2535,6 @@ func _connect_signals() -> void:
 		if not source_directory.is_empty():
 			if source_directory.get_extension().to_lower()=="zip": source_optimization.load_zip(source_directory)
 			else: source_optimization.load_directory(source_directory)
-		else: _load_installed_source_optimization()
 		var effect_directory: String = str(saved_presentation.get_value("presentation_effect","path",""))
 		if not effect_directory.is_empty(): presentation_effect_pack.load_directory(effect_directory)
 		var effect_enabled: Variant = saved_presentation.get_value("presentation_effect","enabled",false)
@@ -15493,15 +15492,6 @@ func set_region_presentation_settings(map_id: String, settings: Dictionary, enab
 	if enabled: presentation_region_settings[map_id] = PRESENTATION.region(settings)
 	else: presentation_region_settings.erase(map_id)
 	_refresh_presentation_settings()
-
-## The game pack installs the original 523 tables ZIP, which is the only file
-## this setting accepts: use it when the player never picked one, so the
-## setting needs no separate selection. The path is not saved (archive_path()
-## contract); an explicit choice still wins.
-func _load_installed_source_optimization() -> void:
-	var installed: String = CURRENT523_DEFINITION_ROWS.archive_path()
-	if installed.is_empty(): return
-	source_optimization.load_zip(installed)
 
 func load_source_optimization(path: String, before_install: Callable = Callable()) -> Dictionary:
 	var candidate = SOURCE_OPTIMIZATION.new()
