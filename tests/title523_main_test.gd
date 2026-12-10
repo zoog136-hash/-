@@ -1,11 +1,13 @@
 extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const Writer=preload("res://scripts/skills/save_writer.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
 var checks:=0
 var failures: Array[String]=[]
 var world
 var evidence:=OS.get_environment("TWILIGHT_TITLE523_EVIDENCE")
 var writer_failures:=0
+var skip_reason:=""
 
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool,label: String) -> void:
@@ -25,6 +27,21 @@ func shot(name: String) -> void:
 	if evidence.is_empty() or DisplayServer.get_name()=="headless": return
 	await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(evidence.path_join(name+".png"))==OK,"viewport capture "+name)
+## A live actor from the field pool, else one production Monster.tscn actor.
+## A new character now stands in an original village (a safe zone since
+## 6fd700e2, 2026-12-10) with population processing paused, so the pool can be
+## empty; the trial/supply fixtures then use the same production actor scene.
+func live_actor() -> TwilightMonster:
+	for candidate: Node in world.monsters_root.get_children():
+		if candidate is TwilightMonster and not candidate.dead: return candidate
+	var actor: TwilightMonster=world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(actor)
+	actor.setup({"name":"작위 검증 대상","hp":100,"atk":1,"ac":0},world.player,world,null)
+	actor.global_position=world.player.global_position+Vector2(40,0)
+	actor.set_physics_process(false)
+	# Same death -> reward wiring the field population gives its actors.
+	actor.died.connect(world._on_monster_died)
+	return actor
 func data() -> Dictionary: return JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 
 func run() -> void:
@@ -36,6 +53,13 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	world.field_population.set_process(false)
 	await frames(5)
+	# The current source map, original title definitions and the original
+	# source ZIP (TWILIGHT_TITLE523_ZIP) all come from the original 523 pack:
+	# without them nothing below can run.
+	var second_process: bool="--verify-missing" in OS.get_cmdline_user_args() or "--verify-reload" in OS.get_cmdline_user_args()
+	if not PRESENCE.definitions() or world.field_map==null or (not second_process and OS.get_environment("TWILIGHT_TITLE523_ZIP").is_empty()):
+		skip_reason="523 host map, title definitions and TWILIGHT_TITLE523_ZIP"
+		await finish(); return
 	check(world.field_map!=null and world.active_map_id=="aden_world","real current source map")
 	if "--verify-missing" in OS.get_cmdline_user_args():
 		var preserved:=FileAccess.get_sha256(world.save_path())
@@ -56,8 +80,29 @@ func run() -> void:
 		await finish(); return
 	world.hud.toggle_menu(); await frames()
 	await tap(world.hud.menu_page.find_child("MenuTile_titles",true,false),world.hud.menu_scroll_view)
-	check(world.hud.active_section=="titles" and view()!=null,"real menu pointer enters titles")
+	# Since 21f917893 (#483, 2026-11-14) the 작위 menu tile opens the original
+	# 523 Title_All window whenever the original UI pack and the title
+	# definitions are present; the TWILIGHT Title523View is then not mounted by
+	# the menu. It stays the fallback (no UI pack / no definitions) and the
+	# production 개인 호칭 route (original character view -> open_personal_title523),
+	# which still owns install, reviews, trial and display. Assert whichever
+	# window the real pointer opened, then drive the remaining TWILIGHT-view
+	# assertions through that production route.
+	var native_window: Dictionary=world.hud.original_main_ui_status.get("titles_window",{})
+	var original_opened: bool=native_window.get("handled",false) and native_window.get("ok",true)
+	check(world.hud.active_section=="titles" and (original_opened or view()!=null),"real menu pointer enters titles: "+JSON.stringify(native_window))
+	if original_opened:
+		var titles_window: Variant=world.hud.original_main_ui_controller._feature_windows.get("titles")
+		check(titles_window!=null and titles_window.is_open() and not world.hud.workspace.visible,"menu pointer shows the original Title_All window over the field")
+		# The window's own Btn_Close handler, as the player closes it.
+		if titles_window!=null: titles_window._close_requested(); await frames()
+		world.hud.open_personal_title523(); await frames()
+		check(world.hud.active_section=="titles" and view()!=null,"production 개인 호칭 route mounts the TWILIGHT title view")
 	if view()==null: await finish(); return
+	# With the shared 523 pack the definitions are already installed and the
+	# (re)install button sits in the folded rules section: open it by pointer.
+	var install: Control=view().find_child("InstallTitle523",true,false)
+	if install!=null and not install.is_visible_in_tree(): await tap(view().find_child("TitleRules",true,false),view())
 	await tap(view().find_child("InstallTitle523",true,false),view())
 	var dialog: FileDialog=null
 	for child: Node in view().get_children():
@@ -71,6 +116,7 @@ func run() -> void:
 	world.level=85; world.gold=174321
 	world.inventory[key]=2100 # isolated ownership fixture, never production grant
 	var before_quests: Dictionary=world.quest_service.export_state().duplicate(true)
+	var quest_definitions: int=world.quest_service.quests.size()
 	check(world._save_game(true)==OK,"actual baseline atomic save")
 	var baseline_sha:=FileAccess.get_sha256(world.save_path())
 	var before_title: String=JSON.stringify(t.state)
@@ -97,10 +143,8 @@ func run() -> void:
 		await finish(); return
 	var q: Dictionary=t.source.quests[int(t.state.active.quest)]
 	t.state.active.count=int(q.amount)-1
-	var actor: TwilightMonster=null
-	for candidate: Node in world.monsters_root.get_children():
-		if candidate is TwilightMonster and not candidate.dead: actor=candidate; break
-	check(actor!=null,"real pooled actor available")
+	var actor: TwilightMonster=live_actor()
+	check(actor!=null and not actor.dead,"real pooled or production-scene actor available")
 	if actor!=null:
 		actor.source_m_npc_id=int(q.targets[0]); actor.source_m_original=t.source.trial_npcs[actor.source_m_npc_id].duplicate(true)
 		actor.hp=1
@@ -131,7 +175,9 @@ func run() -> void:
 	t.state=owned
 	await tap(view().find_child("ToggleTitleDisplay",true,false),view())
 	check(not world.title_badge.text.is_empty() and world.title_badge.visible,"highest title actual actor badge")
-	check(world.quest_service.export_state().get("claimed",[])==before_quests.get("claimed",[]) and world.quest_service.quests.size()==10,"existing instant quest ownership and all10 definitions preserved")
+	# The quest list is built from the original source now (no fixed 10); the
+	# title flow must leave the same definitions it started with.
+	check(world.quest_service.export_state().get("claimed",[])==before_quests.get("claimed",[]) and world.quest_service.quests.size()==quest_definitions and quest_definitions>0,"existing instant quest ownership and all definitions preserved")
 	var durable: Dictionary=data()
 	check(int(durable.inventory[key])==100 and durable.title523.achieved.size()==1 and int(durable.title523.achieved[0])==8,"real save includes same ownership transaction")
 	await shot("title-achieved")
@@ -149,22 +195,46 @@ func run() -> void:
 	check(not t.blocked and t.state.achieved==[8] and t.display_name()!="","valid reload restores title state")
 	# Supply path: use exact immutable native provider record as a labelled
 	# fixture actor, then the real roll -> floor -> visibility delay -> pickup.
+	# A reload re-stages the 523 field; the floor must belong to the live
+	# field's map before a kill drops onto it (a drop rolled earlier is stored
+	# under the pre-attach map id and is not shown on the live field).
+	var field_map_id:=str(world.field_map.data.get("map_id",""))
+	var settle:=0
+	while world.ground_loot.current_map!=field_map_id and settle<600:
+		await process_frame; settle+=1
+	check(world.ground_loot.current_map==field_map_id,"reloaded floor belongs to the live 523 field: %s"%JSON.stringify([world.ground_loot.current_map,field_map_id,settle]))
 	var supplier_id:=int(t.source.powder_npcs.keys()[0])
-	for candidate: Node in world.monsters_root.get_children():
-		if candidate is TwilightMonster and not candidate.dead: actor=candidate; break
+	actor=live_actor()
+	check(actor!=null and not actor.dead,"supply fixture actor available")
 	if actor!=null:
 		actor.source_m_npc_id=supplier_id; actor.source_m_original=t.source.powder_npcs[supplier_id].duplicate(true)
 		actor.global_position=world.player.global_position
 		var previous_chance: float=t.policy.powder_drop_percent; t.policy.powder_drop_percent=100.0
 		world._roll_drop(actor,true); t.policy.powder_drop_percent=previous_chance
-		var drop: Button=null
+		var drop_id: String=""
 		for id: String in world.ground_loot.records:
-			if world.ground_loot.records[id].item_name==key: drop=world.ground_loot.views.get(id)
+			if world.ground_loot.records[id].item_name==key: drop_id=id
+		var drop: Button=world.ground_loot.views.get(drop_id)
 		check(drop!=null and world.inventory[key]==100,"actual powder supplier rolls to floor; no instant grant")
 		if drop!=null:
-			world.player.global_position=drop.global_position
+			# Stand on the authoritative floor record position, then resolve the
+			# view by its floor ID after the visibility delay (a moved player can
+			# rebuild floor views; a stale Button reference is not the record).
+			var spot: Array=world.ground_loot.records[drop_id].position
+			world.player.global_position=Vector2(float(spot[0]),float(spot[1]))
 			await create_timer(0.9).timeout
-			check(world._collect_ground_drop(drop) and world.inventory[key]==101,"actual visible floor proximity pickup")
+			# Moving the player can make the 523 host re-stage the field, which
+			# hides and later re-shows the floor views (records stay). Wait, as a
+			# player would, until the floor view of this record is back.
+			var current: Button=world.ground_loot.views.get(drop_id)
+			var waited:=0
+			while not (is_instance_valid(current) and world.ground_loot.valid_view(current)) and waited<600:
+				await process_frame; waited+=1
+				current=world.ground_loot.views.get(drop_id)
+			if is_instance_valid(current) and Time.get_ticks_msec()-current.visible_since<world.ground_loot.MIN_VISIBLE_MS: await create_timer(0.9).timeout
+			var valid_view: bool=is_instance_valid(current) and world.ground_loot.valid_view(current)
+			var collected: bool=valid_view and world._collect_ground_drop(current)
+			check(collected and world.inventory[key]==101,"actual visible floor proximity pickup: "+JSON.stringify({"view":valid_view,"collected":collected,"stock":world.inventory.get(key,0),"record_kept":world.ground_loot.records.has(drop_id),"waited_frames":waited,"map":[str(world.ground_loot.records.get(drop_id,{}).get("map_id","")),world.ground_loot.current_map],"can_pickup":world.titles.can_pickup(world.ground_loot.records.get(drop_id,{})),"message":str(world.hud.get("last_message"))}))
 			world.inventory[key]=100 # restore fixture stock for new-process assertion
 	world.gold=174321
 	check(world._save_game(true)==OK,"final real save for new process")
@@ -172,7 +242,29 @@ func run() -> void:
 	t.state.achieved=[]
 	for stage: Dictionary in t.source.stages: t.state.achieved.append(int(stage.id))
 	check(world._equipment_accuracy_bonus("melee")>=4 and t.pvp_pierce()==5,"all stage accuracy and PvP pierce consumer")
-	check(t.incoming(100,"melee",0.0)==50 and t.outgoing(100,0.0)==205,"explicit advanced combat policies")
+	# The local 50%/2.0x incoming()/outgoing() policies were removed in
+	# 984042323 (2026-12-10); title shares now feed the one original
+	# weapon-block / final-blow model. Same guarantee on the live model: all
+	# stages give a positive WeaponBlock and FinalBlowProbability, the original
+	# +5% FinalBlowAdditionalScale, and a triggered roll applies them through
+	# the original ConstantData rows (no local numbers).
+	var block_final=preload("res://scripts/combat/original_block_final_blow.gd")
+	var terms: Dictionary=t.final_blow_terms()
+	var roll:=RandomNumberGenerator.new()
+	var block_seed: int=-1
+	for seed_value: int in range(1,10000):
+		roll.seed=seed_value
+		if roll.randf()<t.weapon_block_chance()/100.0: block_seed=seed_value; break
+	roll.seed=block_seed
+	var blocked: Dictionary=block_final.weapon_block(100,"melee",t.weapon_block_chance(),roll)
+	check(t.weapon_block_chance()>0.0 and block_seed>0 and blocked.blocked and int(blocked.damage)==block_final.blocked_damage(100) and int(blocked.damage)<100,"all-stage title weapon block reaches the original divider")
+	var final_seed: int=-1
+	for seed_value: int in range(1,10000):
+		roll.seed=seed_value
+		if roll.randf()<float(terms.chance)/100.0: final_seed=seed_value; break
+	roll.seed=final_seed
+	var blow: Dictionary=block_final.final_blow(100,float(terms.chance),int(terms.flat),float(terms.amplification),roll)
+	check(float(terms.chance)>0.0 and float(terms.amplification)==5.0 and final_seed>0 and blow.triggered and int(blow.damage)==block_final.final_blow_damage(100,block_final.final_blow_extra_scale(),int(terms.flat),float(terms.amplification)) and int(blow.damage)>100,"all-stage title final blow reaches the original scale")
 	t.restore(data()); world._update_hud()
 	if DisplayServer.get_name()!="headless":
 		root.size=Vector2i(854,480); world.hud.open_titles523(); await frames(8)
@@ -181,6 +273,6 @@ func run() -> void:
 	await finish()
 
 func finish() -> void:
-	print("TITLE523_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"renderer":DisplayServer.get_name(),"fixtures":"isolated ownership/native actor/threshold/RNG; no claim of natural all-map supply or full-thousands-kills gameplay"}))
+	print("TITLE523_MAIN_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"renderer":DisplayServer.get_name(),"fixtures":"isolated ownership/native actor/threshold/RNG; no claim of natural all-map supply or full-thousands-kills gameplay"},skip_reason.is_empty(),skip_reason)))
 	world.queue_free(); await process_frame
 	quit(0 if failures.is_empty() else 1)

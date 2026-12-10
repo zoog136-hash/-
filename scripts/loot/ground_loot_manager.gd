@@ -200,7 +200,22 @@ func _create_view(record: Dictionary) -> Button:
 	FRAME_HITCH.detail("drop.view_attach", started)
 	view.pressed.connect(world._on_ground_drop_clicked.bind(view))
 	views[record["id"]] = view
+	_spread_name(view)
 	return view
+
+## Names of drops within NAME_SPREAD_RADIUS that would overlap this one's.
+const NAME_SPREAD_RADIUS := 160.0
+func _spread_name(view: Button) -> void:
+	if not view.has_method("spread_name") or not view.is_visible_in_tree(): return
+	var origin: Vector2 = view.get_meta("world_position", Vector2.INF)
+	var others: Array = []
+	for id: Variant in views:
+		var other: Variant = views[id]
+		if other == view or not is_instance_valid(other) or not other.is_visible_in_tree(): continue
+		if (other.get_meta("world_position", Vector2.INF) as Vector2).distance_to(origin) > NAME_SPREAD_RADIUS: continue
+		var rect: Rect2 = other.name_rect()
+		if rect.has_area(): others.append(rect)
+	if not others.is_empty(): view.spread_name(others)
 
 func floor_item_record(record: Dictionary) -> Dictionary:
 	var item_name: String = str(record.get("item_name", ""))
@@ -325,6 +340,26 @@ func activate(map_id: String) -> void:
 				_index_record(record)
 			_create_view(record)
 	revision += 1
+
+## Moves every floor record of `from_id` to `to_id`, its position through
+## `convert` (world point -> world point on the new map). Records whose point
+## does not convert stay where they are. Views are rebuilt by activate().
+## Returns how many records moved.
+func rebind_map(from_id: String, to_id: String, convert: Callable = Callable()) -> int:
+	if from_id == to_id: return 0
+	var moved: int = 0
+	for record: Dictionary in records.values():
+		if str(record["map_id"]) != from_id: continue
+		var point: Vector2 = _position(record)
+		if convert.is_valid(): point = convert.call(point)
+		if not point.is_finite(): continue
+		_unindex_record(record)
+		record["map_id"] = to_id
+		record["position"] = [point.x, point.y]
+		_index_record(record)
+		moved += 1
+	if moved > 0: revision += 1
+	return moved
 
 ## Original 523 field (current523_source_field.gd "m523_land_<LandID>"): its
 ## floor is kept and shown when that field is entered again.

@@ -20,6 +20,25 @@ const NAME_CARD_ANCHOR := Vector2(28, 10)
 ## (NameCardLayout Text_NameCard y 8 minus the text lift; TWILIGHT 해석).
 const NAME_PICTURE_GAP := 2.0
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+## TWILIGHT 근사 (user report 2026-12-10, "바닥 아이템이 이상하게 보임"): an item
+## whose original ItemClass has no floor picture (SpriteID 0, e.g. most
+## selection/reward boxes) shows its original inventory icon instead (user
+## 2026-11-20: never invisible). That icon is a 64 px tile on an opaque black
+## ground; drawn whole at 32 px it lay as a black square twice the size of
+## the floor pictures. Only the icon itself is drawn: the black ground that
+## touches the tile edge becomes transparent (the icon's own dark pixels stay),
+## cropped to the icon and scaled so its longer side is the mean longer side
+## of the original floor pictures (222 drawn native items measured on actual
+## Main: mean 19.2 x 13.9, median 15 x 11 world px).
+const FALLBACK_ICON_SIDE := 19.0
+## Edge-connected pixels at most this bright (0..255 per channel) are the tile ground.
+const FALLBACK_GROUND_MAX := 12
+const FALLBACK_CACHE_LIMIT := 64
+static var _floor_icons: Dictionary = {}
+## Names of nearby drops are lifted by whole lines until they no longer
+## overlap (TWILIGHT 근사: every drop keeps its own name over it, as the
+## original; the original stacking rule is not in the tables).
+var name_lift: float = 0.0
 ## Holds the name labels; hidden by 설정 > 출력 > 드롭 아이템 이름 출력.
 var name_card: Node2D
 var source_drop_effect: Node2D
@@ -170,11 +189,13 @@ func _refresh_fallback() -> void:
 	if not drawn and fallback_icon != null and not is_instance_valid(fallback_sprite) and is_instance_valid(visual):
 		fallback_sprite = Sprite2D.new()
 		fallback_sprite.name = "InventoryIconFallback"
-		fallback_sprite.texture = fallback_icon
-		fallback_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		fallback_sprite.position = Vector2(0,-14)
-		var size: Vector2 = fallback_icon.get_size()
-		if size.x > 0 and size.y > 0: fallback_sprite.scale = Vector2.ONE * (32.0 / maxf(size.x,size.y))
+		fallback_sprite.texture = floor_icon(fallback_icon)
+		fallback_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var size: Vector2 = fallback_sprite.texture.get_size()
+		var scale_factor: float = FALLBACK_ICON_SIDE / maxf(size.x,size.y) if size.x > 0 and size.y > 0 else 1.0
+		fallback_sprite.scale = Vector2.ONE * scale_factor
+		# Bottom of the icon on the drop point, like a floor picture.
+		fallback_sprite.position = Vector2(0, 2.0 - size.y * scale_factor * 0.5)
 		visual.add_child(fallback_sprite)
 	if is_instance_valid(fallback_sprite): fallback_sprite.visible = not drawn
 	if is_instance_valid(fallback_icon_scene):
@@ -196,8 +217,9 @@ func _refresh_fallback() -> void:
 func _mount_fallback_icon_scene(info: Dictionary) -> void:
 	var icon := TextureRect.new()
 	icon.name = "InventoryIconSceneFallback"
-	icon.position = Vector2(-16,-30)
-	icon.size = Vector2(32,32)
+	# Animated original icon scenes keep their own drawing; same floor size.
+	icon.position = Vector2(-FALLBACK_ICON_SIDE * 0.5, 2.0 - FALLBACK_ICON_SIDE)
+	icon.size = Vector2(FALLBACK_ICON_SIDE, FALLBACK_ICON_SIDE)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	visual.add_child(icon)
@@ -241,9 +263,80 @@ func _picture_top() -> float:
 	return top
 
 func _place_item_names() -> void:
-	var anchor: Vector2 = name_card_anchor()
+	var anchor: Vector2 = name_card_anchor() - Vector2(0, name_lift)
 	for label: Label in [source_name_label, fallback_name_label]:
 		if is_instance_valid(label): FIELD_CAMERA.keep_screen_size(label, NAME_CARD.place(label, anchor))
+
+## The original inventory icon without its black tile ground, cropped to the
+## icon (cached per source texture; at most FALLBACK_CACHE_LIMIT kept).
+static func floor_icon(texture: Texture2D) -> Texture2D:
+	if texture == null: return texture
+	var key: int = texture.get_instance_id()
+	var cached: Variant = _floor_icons.get(key)
+	if cached is Array and is_instance_valid(cached[0]) and cached[0] == texture: return cached[1]
+	var image: Image = texture.get_image()
+	if image == null or image.is_empty(): return texture
+	image = image.duplicate()
+	if image.is_compressed() and image.decompress() != OK: return texture
+	image.convert(Image.FORMAT_RGBA8)
+	var width: int = image.get_width()
+	var height: int = image.get_height()
+	var data: PackedByteArray = image.get_data()
+	var cleared := PackedByteArray()
+	cleared.resize(width * height)
+	var stack := PackedInt32Array()
+	for x: int in width:
+		stack.append(x)
+		stack.append((height - 1) * width + x)
+	for y: int in height:
+		stack.append(y * width)
+		stack.append(y * width + width - 1)
+	while not stack.is_empty():
+		var at: int = stack[stack.size() - 1]
+		stack.resize(stack.size() - 1)
+		if cleared[at] != 0: continue
+		var offset: int = at * 4
+		if maxi(data[offset], maxi(data[offset + 1], data[offset + 2])) > FALLBACK_GROUND_MAX: continue
+		cleared[at] = 1
+		data[offset + 3] = 0
+		var x: int = at % width
+		if x > 0: stack.append(at - 1)
+		if x < width - 1: stack.append(at + 1)
+		if at >= width: stack.append(at - width)
+		if at < (height - 1) * width: stack.append(at + width)
+	var cleaned := Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, data)
+	var used: Rect2i = cleaned.get_used_rect()
+	if used.size.x <= 0 or used.size.y <= 0: return texture
+	var result: Texture2D = ImageTexture.create_from_image(cleaned.get_region(used))
+	if _floor_icons.size() >= FALLBACK_CACHE_LIMIT: _floor_icons.clear()
+	_floor_icons[key] = [texture, result]
+	return result
+
+## Screen rectangle of the shown name text, or an empty rect.
+func name_rect() -> Rect2:
+	for label: Label in [source_name_label, fallback_name_label]:
+		if not is_instance_valid(label) or not label.is_visible_in_tree() or label.text.is_empty(): continue
+		var font: Font = label.get_theme_font("font")
+		var font_size: int = label.get_theme_font_size("font_size")
+		var text_width: float = font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x if font != null else label.size.x
+		var local := Rect2(Vector2((label.size.x - text_width) * 0.5, 0), Vector2(text_width, label.size.y))
+		return label.get_global_transform_with_canvas() * local
+	return Rect2()
+
+## Lifts this name by whole lines while it overlaps one of `others`.
+func spread_name(others: Array) -> void:
+	var rect: Rect2 = name_rect()
+	if not rect.has_area(): return
+	var label: Label = source_name_label if is_instance_valid(source_name_label) and source_name_label.visible else fallback_name_label
+	var line: float = label.size.y * 0.8 if is_instance_valid(label) else 12.0
+	for step: int in 8:
+		var hit: bool = false
+		for other: Rect2 in others:
+			if other.grow(-1.0).intersects(rect): hit = true; break
+		if not hit: return
+		name_lift += line
+		_place_item_names()
+		rect = name_rect()
 
 func _name_card() -> Node2D:
 	if not is_instance_valid(name_card):

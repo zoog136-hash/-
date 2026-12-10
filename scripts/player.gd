@@ -351,6 +351,9 @@ func _walk_velocity(direction: Vector2, legacy_speed: float) -> Vector2:
 
 func _update_facing(motion_vector: Vector2) -> void:
 	if motion.active: return
+	# A walk/run turns in motion.advance (face_moving: one-step corner headings
+	# are not drawn); from a stand the first step faces at once.
+	if motion.state in ["walk", "run"]: return
 	motion.face(motion_vector)
 	facing = motion.facing4
 

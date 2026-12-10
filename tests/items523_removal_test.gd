@@ -25,7 +25,11 @@ const TJ_COUPONS: Array[int] = [246113,298073,365404]
 ## "-12/30 삭제", "(삭제-2/21)", "- 9/29삭제" deleted event items.
 const DELETED: Array[int] = [167314,34032,162282,144153,163013]
 ## Kept: 캐릭터 삭제 티켓, "삭제일자 없음" coin, an ordinary item.
-const KEPT: Array[int] = [151972,216053,196231]
+const KEPT: Array[int] = [151972,216053,196231,263378]
+## Siege-only items (user decision 2026-12-10, "공성 포인트 그냥 삭제"): 공성 포인트,
+## its scroll, Giran siege stones, a [공성전] coin and loot box. 263378 (relic
+## card "공성 병기") only shares the word and is kept above.
+const SIEGE: Array[int] = [195371,350552,133094,160032,29533,203692]
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -38,8 +42,8 @@ func check(condition: bool, label: String) -> bool:
 func _initialize() -> void: call_deferred("run")
 
 func rules() -> void:
-	check(REMOVED.GROUP_COUNTS=={"deleted_event":7502,"mission":2,"scroll_quest":0,"awaken_confirm":12,"tj_coupon":197} and REMOVED.UNION_COUNT==7703, "group counts (%s, %d)" % [str(REMOVED.GROUP_COUNTS),REMOVED.UNION_COUNT])
-	for id: int in MISSION_ITEMS + AWAKEN_TICKETS + DELETED + TJ_COUPONS:
+	check(REMOVED.GROUP_COUNTS=={"deleted_event":7502,"mission":2,"scroll_quest":0,"awaken_confirm":12,"tj_coupon":197,"siege":34} and REMOVED.UNION_COUNT==7737, "group counts (%s, %d)" % [str(REMOVED.GROUP_COUNTS),REMOVED.UNION_COUNT])
+	for id: int in MISSION_ITEMS + AWAKEN_TICKETS + DELETED + TJ_COUPONS + SIEGE:
 		check(REMOVED.item(id) and RUNTIME.item(id) and RUNTIME.record({"source_item_class_id":id}) and RUNTIME.retired_reference("x · 원본#%d" % id), "#%d is removed at runtime" % id)
 		if PERIOD.MAP.has(id):
 			check(not RETIRED.item(id) and not RETIRED.item(PERIOD.canonical(id)), "#%d is a period copy: it stays out of the base list so its holders keep the permanent #%d" % [id, PERIOD.canonical(id)])

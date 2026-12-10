@@ -108,7 +108,13 @@ func _to_field(world: Node, waive: Array) -> bool:
 
 func _grant_return_scroll(world: Node) -> String:
 	var before: Dictionary = world.inventory.duplicate()
-	world._grant_playtest_catalog_variant("239", 3)
+	# Catalog records carry the original key "m523:item:<ItemClass>" (the bare
+	# "239" is no sourceId, so nothing was granted); a blessed copy is the
+	# record ":bless:1" key when the plain one is absent.
+	for key: String in ["m523:item:239", "m523:item:239:bless:1"]:
+		if not world._catalog_item_from_source_id(key).is_empty():
+			world._grant_playtest_catalog_variant(key, 3)
+			break
 	for name: Variant in world.inventory:
 		if int(world.inventory[name]) > int(before.get(name, 0)) and str(name).contains("귀환"): return str(name)
 	return ""

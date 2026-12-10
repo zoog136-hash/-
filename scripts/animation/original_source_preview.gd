@@ -852,7 +852,42 @@ func _walk_anchor_points(frames: Array, source_direction: int) -> Array[Vector2]
 func _fit_walk_root_motion(frames: Array, source_direction: int) -> Vector2:
 	var points: Array[Vector2] = _walk_anchor_points(frames, source_direction)
 	var slope: Vector2 = endpoint_root_motion(points) if root_motion_endpoint_fit else fit_root_motion(points)
-	return snap_root_motion(slope, points.size(), root_motion_cell_steps)
+	var snapped: Vector2 = snap_root_motion(slope, points.size(), root_motion_cell_steps)
+	if points.size() < 3 or root_motion_cell_steps.is_empty(): return snapped
+	return facing_step_root_motion(points, facing_cell_step(source_direction, root_motion_cell_steps), snapped)
+
+## The one-cell step (of `steps`) this stored direction walks: the host faces
+## source_direction - 3 (source_direction_for), eight 45° headings from E.
+static func facing_cell_step(source_direction: int, steps: Array[Vector2]) -> Vector2:
+	var heading: float = float(posmod(source_direction - 3, 8)) * PI / 4.0
+	var best: Vector2 = Vector2.ZERO
+	var best_difference: float = INF
+	for step: Vector2 in steps:
+		var difference: float = absf(angle_difference(step.angle(), heading))
+		if difference < best_difference:
+			best_difference = difference
+			best = step
+	return best
+
+## A loop whose body anchor sways (capes, wings, a bobbing head) missed the
+## fit quality or snapped to the nearest step of another heading, so its
+## travel stayed in the frames: the body crossed a cell inside every loop on
+## top of the host's own move and jumped back (or sideways) at the seam (user
+## report 2026-12-10, 달의 질리언 and "제법 있는" transforms; audit of the 402
+## original transforms: 137 had such a direction, e.g. 흑장로 walk N 17 px of a
+## 24 px step at R² < 0.6, 발록 run SE snapped to E). The original draws the
+## actor at its cell plus the frame offset and advances one cell per loop in
+## the facing direction, so a loop whose own first-to-last travel goes forward
+## at least half a step (and at most one step and a snap fraction) cancels
+## exactly the facing step. In-place cycles and longer (dash) loops keep
+## `fallback`, the fitted drift as before.
+static func facing_step_root_motion(points: Array[Vector2], step: Vector2, fallback: Vector2) -> Vector2:
+	var n: int = points.size()
+	if n < 3 or step == Vector2.ZERO: return fallback
+	var travel: Vector2 = (points[n - 1] - points[0]) * float(n) / float(n - 1)
+	var length: float = step.length()
+	if travel.dot(step) / length < length * 0.5 or travel.length() > length * (1.0 + ROOT_MOTION_SNAP_FRACTION): return fallback
+	return step / float(n)
 
 ## Per-frame travel of a loop from its first to its last frame, or ZERO for an
 ## in-place cycle (see root_motion_endpoint_fit).

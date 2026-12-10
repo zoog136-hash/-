@@ -164,6 +164,43 @@ func rules() -> void:
 	check(CASH.pack_bonus_draws("최상급 변신 뽑기팩","변신",10) == 1 and CASH.pack_bonus_draws("신비한 변신 뽑기팩","마법인형",10) == 1, "a ten-card 뽑기팩 draws one bonus card")
 	check(CASH.pack_bonus_draws("변신 뽑기팩","변신",5) == 0 and CASH.pack_bonus_draws("변신 카드 뽑기권","변신",10) == 0 and CASH.pack_bonus_draws("스킬 뽑기팩","스킬",10) == 0, "half packs, tickets and skill packs keep their count")
 
+## 2026-12-10 (probe on the original pack): a second 스킬 카드 뽑기팩 used
+## while the first result was still open stayed in the bag with no message:
+## the refusal went through show_message, which the open window holds like a
+## grant line. A use refused because a result is open is now shown over the
+## window and logged (hud.show_reveal_refusal), and a draw pack opened then is
+## kept (a card pack used to be debited and credited with no result window).
+## The pack below is a test-only definition (no original id or row): it
+## checks the routing only; the original packs run in
+## tests/gotcha_pack_open_probe_test.gd with the pack.
+const TEST_PACK_ID: int = -523176972
+func reveal_pending_refusal(world: Node) -> void:
+	var hud: Node = world.hud
+	check(hud.has_method("show_reveal_refusal"), "the HUD has the reveal refusal line")
+	if not hud.has_method("show_reveal_refusal"): return
+	hud.show_reveal_refusal(CASH.REVEAL_PENDING_SKILL)
+	check(reveal_open(hud) and hud.message_label.text == CASH.REVEAL_PENDING_SKILL, "a use refused while the result is open is shown over it (%s)" % hud.message_label.text)
+	hud.message_label.text = ""
+	var name: String = "시험 카드 뽑기팩 · 검증"
+	var record: Dictionary = {"name":name, "type":"상자", "slot":"consumable", "stackable":true, "weight":0, "source":CASH.TAG,
+		"source_item_class_id":TEST_PACK_ID, "sourceId":"cash523-test:%d" % TEST_PACK_ID}
+	world.catalog_db["아이템"].append(record)
+	var entry: Dictionary = {"entity_id":0, "card_id":1, "probability":1, "amount":1, "item_class_id":0}
+	CASH._definitions[TEST_PACK_ID] = {"kind":"gotcha", "item_class_id":TEST_PACK_ID, "market_purchase_id":0,
+		"draws":[{"gotcha_class_id":0, "count":1, "total":1, "entries":[entry]}], "entries":[entry]}
+	world.inventory[name] = 1
+	var found: bool = world._find_catalog_item_record(name).get("source") == CASH.TAG
+	check(found, "the test pack is found as a cash draw pack")
+	if found:
+		world._on_inventory_item_activated(name)
+		await frames(4)
+		check(int(world.inventory.get(name, 0)) == 1, "a draw pack used while a result is open is kept")
+		check(hud.message_label.text == CASH.REVEAL_PENDING_CARD, "its refusal is shown over the open window (%s)" % hud.message_label.text)
+	world.inventory.erase(name)
+	CASH._definitions.erase(TEST_PACK_ID)
+	world.catalog_db["아이템"].erase(record)
+	hud.message_label.text = ""
+
 static func reveal_open(hud: Node) -> bool:
 	return hud.has_method("original_gacha_reveal_open") and hud.call("original_gacha_reveal_open")
 
@@ -193,6 +230,7 @@ func run() -> void:
 	hud.message_label.text = ""
 	hud.show_message("신비한 변신 뽑기팩 개봉 · 시험")
 	check(reveal_open(hud) and hud.message_label.text.is_empty(), "no toast over the open card draw window")
+	await reveal_pending_refusal(world)
 	hud.card_reveal_stage = previous
 	guard.queue_free()
 	hud.show_message("시험 문구")

@@ -120,7 +120,11 @@ static func try_use(world: Node, saved: Dictionary) -> bool:
 	if float(world.item_use_cooldowns.get(cooldown_key, 0.0)) > 0.0:
 		world.hud.show_message("원본 아이템 재사용 대기 %s" % world._format_seconds_short(float(world.item_use_cooldowns[cooldown_key])))
 		return true
-	if world._option_awakening_busy() or (world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy()): return true
+	if world._option_awakening_busy(): return true
+	if world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy():
+		# Kept while a card result is open; said over the window, never silently.
+		if world.hud.has_method("show_reveal_refusal"): world.hud.show_reveal_refusal("카드 결과 연출 중 · 아이템 보존")
+		return true
 	match str(spec.get("kind", "")):
 		"fixed_card": _fixed_card(world, record, spec)
 		"source_timed_buff": _flat_buff(world, record, spec)
