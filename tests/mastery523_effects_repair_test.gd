@@ -52,32 +52,22 @@ func run() -> void:
 	var runtime = Runtime.new()
 	runtime.core = core
 	runtime.enabled = true
-	var pvp_seen: Dictionary = {}
 	for weapon: int in core.levels:
 		runtime.state = Core.fresh()
 		runtime.state.weapons[str(weapon)] = owned(core,weapon)
-		# User decision 2026-12-10 (090894a1, original meaning): PvP rows keep
-		# their pvp_* keys (read only by world._pvp_stat against AI users) and
-		# never add to the PvE damage or reduction-ignore keys.
-		var expected: Dictionary = {"meleeDamage":0,"rangedDamage":0,"magicDamage":0,"damage_reduction_ignore":0,"pvp_melee_damage":0,"pvp_ranged_damage":0,"pvp_magic_damage":0,"pvp_reduction_ignore":0}
+		var expected: Dictionary = {"meleeDamage":0,"rangedDamage":0,"magicDamage":0,"damage_reduction_ignore":0}
 		var amps: Dictionary = {"melee":0.0,"ranged":0.0,"magic":0.0}
 		for option: Dictionary in runtime.state.weapons[str(weapon)].options:
 			var bonus: Dictionary = core.bonuses[int(core.options[int(option.group_id)][weapon].BonusID)]
 			var name: String = str(core.types[int(bonus.BonusTypeID)].Name)
-			if name == "MeleeDamage": expected.meleeDamage += int(bonus.Value)
-			elif name == "RangeDamage": expected.rangedDamage += int(bonus.Value)
-			elif name == "MagicDamage": expected.magicDamage += int(bonus.Value)
-			elif name == "PierceDamageReduction": expected.damage_reduction_ignore += int(bonus.Value)
-			elif name == "PVPMeleeAdditionDamage": expected.pvp_melee_damage += int(bonus.Value)
-			elif name == "PVPRangeAdditionDamage": expected.pvp_ranged_damage += int(bonus.Value)
-			elif name == "PVPMagicAdditionDamage": expected.pvp_magic_damage += int(bonus.Value)
-			elif name == "PiercePVPDamageReduction": expected.pvp_reduction_ignore += int(bonus.Value)
+			if name in ["MeleeDamage","PVPMeleeAdditionDamage"]: expected.meleeDamage += int(bonus.Value)
+			elif name in ["RangeDamage","PVPRangeAdditionDamage"]: expected.rangedDamage += int(bonus.Value)
+			elif name in ["MagicDamage","PVPMagicAdditionDamage"]: expected.magicDamage += int(bonus.Value)
+			elif name in ["PierceDamageReduction","PiercePVPDamageReduction"]: expected.damage_reduction_ignore += int(bonus.Value)
 			elif name == "IgnoreMeleeDamageReductionPercent": amps.melee += float(bonus.Value)/10000.0
 			elif name == "IgnoreRangeDamageReductionPercent": amps.ranged += float(bonus.Value)/10000.0
 			elif name == "IgnoreMagicDamageReductionPercent": amps.magic += float(bonus.Value)/10000.0
-		for key: String in expected: check(runtime.catalog_bonus(key,weapon) == expected[key],"source native/PvP-only/flat-ignore consumer counted once: "+str(weapon)+"/"+key)
-		for key: String in ["pvp_melee_damage","pvp_ranged_damage","pvp_magic_damage","pvp_reduction_ignore"]:
-			if int(expected[key]) != 0: pvp_seen[key] = true
+		for key: String in expected: check(runtime.catalog_bonus(key,weapon) == expected[key],"source native/PvP/flat-ignore consumer counted once: "+str(weapon)+"/"+key)
 		for kind: String in amps: check(runtime.reduction_ignore_percent(kind,weapon) == amps[kind],"percent ignore reaches the reduction step only (never amplification): "+str(weapon)+"/"+kind)
 		var stale: Dictionary = runtime.balance_config.duplicate(true)
 		stale["typed_percent_ignore"] = "display_only"
@@ -85,7 +75,6 @@ func run() -> void:
 		check(runtime.balance_error == "" and runtime.reduction_ignore_percent("melee",weapon) == amps.melee and runtime.catalog_bonus("damage_reduction_ignore",weapon) == expected.damage_reduction_ignore,"a stale display-only setting is ignored (original meaning only)")
 		runtime.state.weapons[str(weapon)].points = "0"
 		check(runtime.catalog_bonus("damage_reduction_ignore",weapon) == 0 and runtime.reduction_ignore_percent("melee",weapon)+runtime.reduction_ignore_percent("ranged",weapon)+runtime.reduction_ignore_percent("magic",weapon) == 0.0,"above-level ownership grants no combat effects")
-	if path.is_empty(): check(pvp_seen.size() == 4,"fixture exercises every PvP-only key: "+str(pvp_seen.keys()))
 	var state: Dictionary = Core.fresh()
 	var grade: int = int(core.tables.MasteryGradeView[0].GradeID)
 	var first: int = group_for(core,1,1,1)

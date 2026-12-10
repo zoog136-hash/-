@@ -206,7 +206,12 @@ func _touch_route() -> void:
 	metrics["forms"]={}
 	for label: String in forms:metrics.forms[label]=str(forms[label].name)
 	# The engraved name-quantity ammo has no original buy row (no form to sell).
-	check(forms.size()>=6,"every sellable item form has a catalog record "+str(forms.keys()))
+	# Original 523 only (#1513, 2026-12-09): the plain "장비" and "이름 수량
+	# 재료" forms were Inven catalog_v19 rows (바람칼날의 단검, 고대 거인의 유물
+	# (각인)) with no original record; no original BuyList row backs them, so
+	# every sellable form left is one the original tables price.
+	var required: Array=["일반 (이름 수량)","원본 장비","원본 묶음","원본 재료 묶음"]
+	check(required.all(func(label: String) -> bool: return forms.has(label)),"every original sellable item form has a catalog record "+str(forms.keys()))
 	for label: String in forms:await _grant(forms[label],3)
 	(hud.get("playtest_scroll_buttons")[0] as Button).pressed.emit()
 	await frames(2)

@@ -12,6 +12,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const COMBAT = preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -55,17 +56,44 @@ func restore_user(path: String) -> void:
 			var out := FileAccess.open(full,FileAccess.WRITE)
 			if out != null: out.store_buffer(user_files[full]); out.close()
 
+## Ground metadata the drops carry (a real kill's proven original entry with
+## the pack; none for the fixture).
+var floor_metadata: Dictionary = {}
+
 func spawn(world: Node, item: String, at: Vector2) -> Button:
-	var view: Button = world._spawn_ground_drop(item,at)
+	var view: Button = world._spawn_ground_drop(item,at,1,"",floor_metadata.duplicate(true))
 	if is_instance_valid(view): view.set("visible_since",Time.get_ticks_msec()-900)
 	return view
 
 func floor_item(world: Node) -> String:
-	var native: String = str(D.definition_id("233").get("native_record",{}).get("name",""))
-	if not native.is_empty() and not world._find_catalog_item_record(native).is_empty(): return native
+	# Original 523 only (#1513, 2026-12-09): the floor catalog by name held the
+	# Inven "HP 물약" row; an original item reaches the floor only as a monster
+	# drop entry with its NpcItemDropView proof (world._roll_drop ->
+	# PATCH523_DROPS.ground_metadata), so the drops here are such entries.
+	var entry: Dictionary = proven_entry(233)
+	if not entry.is_empty():
+		floor_metadata = D.ground_metadata(entry)
+		return str(entry.item_name)
 	# No original pack (CI): the test fixture's potion
 	# (tests/support/original_item_fixture.gd).
 	return str(ITEM_FIXTURE.install(world, ["potion"]).get("potion", {}).get("name", ""))
+
+## A monster drop entry of ItemClass `id` (normal bless, no quest) with the
+## proof an original NpcItemDropView row gives, or {} without the pack.
+func proven_entry(id: int) -> Dictionary:
+	if DEF.not_installed(): return {}
+	for row: Dictionary in DEF.related("NpcItemDropView","ItemClassID",id):
+		var npc: Dictionary = DEF.row("NpcClass",int(row.get("NpcClassID",0)))
+		if npc.is_empty(): continue
+		D._current_source_document({"source_input_identity":DEF.identity(),"current_source_admitted":true,"source_npc_id":int(npc.ID),"source_sprite_id":npc.get("Sprite"),"source_desc_id":npc.get("DescId"),"source_name":npc.get("Name")})
+		for drop: Variant in D.data().get("drops",{}).get(str(int(npc.ID)),[]):
+			if not drop is Dictionary or int(drop.get("ItemClassID",0)) != id or int(drop.get("Bless",0)) != 1 or int(drop.get("RequiredQuestID",-1)) != 0: continue
+			var item: Dictionary = D.variant_item(D.definition_id(str(id)).get("native_record",{}),1)
+			item["source_m_item_id"] = id; item["bless_state"] = "normal"
+			var proof: Dictionary = {"source_snapshot":"patch523","source_npc_id":int(npc.ID),"source_item_class_id":id,"bless_raw":1,"bless_state":"normal","required_quest_id":0,"source_rows":[drop.duplicate(true)],"selection_policy":"host_uniform_distinct_items_then_distinct_variants","quantity_policy":"host_one"}
+			item["source_m_drop_proof"] = proof
+			if ACQUIRE._proof_problem(item,proof,1).is_empty(): return {"item_name":str(item.name),"quantity":1,"item_record":item,"source_m_drop_proof":proof}
+	return {}
 
 ## The original pickup button's touch area, or null.
 func pickup_control(hud: Node) -> Control:

@@ -25,6 +25,10 @@ const RECORDS: Dictionary = {
 	# A second definition under the potion's name (a different bless state),
 	# the way several original ItemClass rows share one Korean name.
 	"potion_variant": {"name":"체력 회복제 (각인)", "variant_of":"potion", "slot":"consumable", "type":"회복물약", "grade":"일반", "kind":"heal", "heal":28, "source_bless_raw":2},
+	# A "[테스트]" pair sharing one name (no original name can collide with it,
+	# unlike potion_variant, whose name the original pack also registers).
+	"shared_name": {"name":"[테스트] 같은 이름 물약", "slot":"consumable", "type":"회복물약", "grade":"일반", "kind":"heal", "heal":28},
+	"shared_name_variant": {"name":"[테스트] 같은 이름 물약", "variant_of":"shared_name", "slot":"consumable", "type":"회복물약", "grade":"일반", "kind":"heal", "heal":28, "source_bless_raw":2},
 	"mana_potion": {"name":"마나 회복 물약 (각인)", "item_class_id":385, "slot":"consumable", "type":"회복물약", "grade":"일반"},
 	"sword": {"name":"장검", "item_class_id":702, "slot":"weapon", "type":"한손검", "grade":"일반", "damage_small":8, "damage_large":12},
 	"bow": {"name":"[테스트] 활", "slot":"weapon", "type":"활", "grade":"일반", "damage_small":6, "damage_large":6},
