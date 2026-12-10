@@ -296,6 +296,17 @@ func page(key: String) -> Dictionary:
 		content.notes.append(policy_problem)
 	return content
 
+## The original attendance window's read: events_domain.attendance_rows with
+## the light event context (no inventory export). Claims still go through
+## execute("events", request, ...), which repeats every check and saves.
+func attendance_rows() -> Dictionary:
+	if not source.ready() or not _source_configured or not domains.has("events"): return _fail("원본523 팩을 먼저 설치하고 재시작하세요")
+	if not problem.is_empty(): return _fail(problem)
+	var listed: Dictionary = domains.events.attendance_rows(_fresh_context(state),state.domains.get("events",{}))
+	if not listed.get("ok",false): return _fail(str(listed.get("error","출석 정보 확인 필요")))
+	listed["revision"] = int(state.revision)
+	return listed
+
 func fingerprint() -> String:
 	var service: Variant = world.get("quest_service")
 	var quest_state: Dictionary = service.export_state() if service != null and service.has_method("export_state") else {}

@@ -261,6 +261,7 @@ CHECKS = [
     ('original_ui_memory_window_test', []),
     ('original_ui_trial_dungeon_window_test', []),
     ('original_ui_schedule_window_test', []),
+    ('original_ui_attendance_window_main_test', []),
     ('original_ui_approx523_test', []),
     ('original_ui_forge_window_test', []),
     ('forge_name_scroll_reference_test', []),
@@ -1186,6 +1187,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Saves attendance claims, one of them dated the next 05:00 KST day.
+    'original_ui_attendance_window_main_test',
     # Writes the lobby scope into the bake cache.
     'original_lobby_scope_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
@@ -1981,6 +1984,7 @@ def main():
                       'original_ui_memory_window_test':'ORIGINAL_UI_MEMORY_WINDOW_RESULT',
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
+                      'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
                       'original_ui_approx523_test':'ORIGINAL_UI_APPROX523_RESULT',
                       'original_ui_forge_window_test':'ORIGINAL_UI_FORGE_WINDOW_RESULT',
                       'forge_name_scroll_reference_test':'FORGE_NAME_SCROLL_RESULT',

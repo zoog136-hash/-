@@ -27,6 +27,7 @@ const MEMBERS: Dictionary={
 	"skill_card523":"UI/CsbFile/MainMenu/MainMenu_SkillCard.csb",
 	"monsterbook523":"UI/CsbFile/MainMenu/MainMenu_MonsterBook.csb",
 	"source_dungeons":"UI/CsbFile/MainMenu/MainMenu_Dungeon.csb",
+	"attendance":"UI/CsbFile/MainMenu/MainMenu_Attendance.csb",
 	"exchange":"UI/CsbFile/MainMenu/MainMenu_Trade.csb",
 	"crafting":"UI/CsbFile/MainMenu/MainMenu_Production.csb",
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",
