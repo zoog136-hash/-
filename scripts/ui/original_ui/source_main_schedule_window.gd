@@ -20,6 +20,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const OPTION=preload("res://scripts/ui/original_ui/source_schedule_option_bindings.gd")
 const SCHEDULE=preload("res://scripts/warehouse/schedule_return.gd")
 const ROOT="UI/Schedule/Schedule_All.csb"
+## The option tab's help (SCHEDULE_TOOLTIP\ND\PANEL_3 texts). A literal here
+## so the UI pack builder includes the scene (OPTION.TOOLTIP is the same path).
+const TOOLTIP="UI/Schedule/Schedule_Tooltip.csb"
 const ROWS={1:"UI/Schedule/Schedule_List_Hunt_Special.csb",11:"UI/Schedule/Schedule_List_Hunt_Field.csb",21:"UI/Schedule/Schedule_List_Hunt_Teleport.csb"}
 ## Original AutoScheduleCategory.ID -> Schedule_Tap_Hunt category panel.
 const PANELS={1:"Panel_Special",11:"Panel_Field",21:"Panel_Teleport"}
@@ -281,9 +284,9 @@ func _option_step(delta: int) -> Dictionary:
 func _option_help() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	var texts: Dictionary={}
-	if _pack!=null and _pack.manifest.get("scenes",{}).has(OPTION.TOOLTIP):
-		texts=OPTION.original_texts(StageReads.node_tree(_pack,OPTION.TOOLTIP,{}),OPTION.TOOLTIP,SCHEDULE.option_texts())
-	var shown: Dictionary=_open_help(OPTION.TOOLTIP,texts,OPTION.help_page())
+	if _pack!=null and _pack.manifest.get("scenes",{}).has(TOOLTIP):
+		texts=OPTION.original_texts(StageReads.node_tree(_pack,TOOLTIP,{}),TOOLTIP,SCHEDULE.option_texts())
+	var shown: Dictionary=_open_help(TOOLTIP,texts,OPTION.help_page())
 	if not shown.get("handled",false):
 		var help: String=SCHEDULE.option_label("help")
 		if not help.is_empty():_message(help)
