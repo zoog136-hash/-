@@ -8,8 +8,14 @@ const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 func result_marker() -> String:
 	return "TOWER_CLEAR_MAIN_RESULT"
 
+## The local Tower clear needs the original definitions, UI pack and current
+## field: without them (the core gate) nothing pack-only runs and the marker
+## says so (tests/pack_presence.gd), never a pass.
 func fallback() -> void:
-	ck(false,"the original definitions, UI pack and current field are required")
+	pass
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "local Trial Tower challenge, clear and recovery on actual Main"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
 
 func exact(archive: String) -> void:
 	await QA.wait_for_aden_source(self,w)
@@ -39,7 +45,9 @@ func exact(archive: String) -> void:
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open() and window.trial_list and h.original_main_ui_status["dungeon_window"].get("handled",false),"authored Trial selection opened"): return
 	var list: Node=window._list_content(window._scene,window.node_keys(),"Mission_Dungeon_Trial/ListView_Daily")
-	if not ck(is_instance_valid(list) and list.get_child_count()==2,"authored Trial Tower and Trial Dungeon rows"): return
+	# Only the 시련의 탑 row: no Trial Dungeon (시련 던전) host exists here
+	# (acquisition treats its place as closed; the window builds one row).
+	if not ck(is_instance_valid(list) and list.get_child_count()==1,"authored Trial Tower row"): return
 	var tower_row: Node=list.get_child(0)
 	var hit: Control
 	for node: Node in tower_row.source_nodes.values():
