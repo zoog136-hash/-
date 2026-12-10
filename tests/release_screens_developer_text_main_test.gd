@@ -295,6 +295,7 @@ func windows() -> void:
 		hud.callv(str(entry[1]), entry[2])
 		await frames(4)
 		audit("window:" + str(entry[0]))
+	await fixture_windows()
 	for category: String in ["변신", "마법인형", "성물"]:
 		await close_all()
 		if hud.has_method("open_card_fusion"): hud.open_card_fusion(category)
@@ -309,6 +310,57 @@ func windows() -> void:
 		if hud.has_method("open_growth"): hud.open_growth(section)
 		await frames(4)
 		audit("성장:" + section)
+	await close_all()
+
+## A record's original item class id ("m523:item:N" or an id field), or 0.
+func item_class_id(record: Dictionary) -> int:
+	for key: String in ["source_item_class_id", "item_class_id", "ItemClassID", "source523_item_id"]:
+		if int(record.get(key, 0)) > 0: return int(record.get(key, 0))
+	var source: String = str(record.get("source_id", record.get("id", "")))
+	if source.begins_with("m523:item:"): return int(source.trim_prefix("m523:item:"))
+	return 0
+
+## 2026-12-10 (총괄): the screens that need a game object, opened the way
+## the game opens them, with one representative item, card or slot from the
+## bag the bag step filled. A screen that cannot be opened for this profile
+## is recorded under screens["not_opened"], not failed.
+func fixture_windows() -> void:
+	var not_opened: Array[String] = []
+	var bag_reference: String = ""
+	var bag_uid: String = ""
+	var bag_class: int = 0
+	var ctl: Variant = hud.get("original_main_ui_controller")
+	var view: Variant = ctl.get("_inventory_view") if is_instance_valid(ctl) else null
+	if view != null:
+		for ref: Variant in view.get("_hits").keys():
+			bag_reference = str(ref)
+			bag_uid = bag_reference.get_slice("@@@", 1) if bag_reference.contains("@@@") else ""
+			bag_class = item_class_id(world._find_catalog_item_record(bag_reference.get_slice("@@@", 0)))
+			if bag_class > 0: break
+	var potion: Dictionary = world._find_catalog_item_record("체력 회복제")
+	var steps: Array = [
+		["원본 강화", func() -> Variant: return hud.open_original_enhancement("", [])],
+		["강화 주문서 사용", func() -> Variant: return world._activate_inventory_impl("무기 마법 주문서", false)],
+		["퀵슬롯 아이템 검색", func() -> Variant: return hud.open_quickslot_item_search(7)],
+		["장비523", func() -> Variant: return world._equipment523_open()],
+		["일반 카드 컬렉션", func() -> Variant: return hud.open_normal_card_collections("변신")],
+		["카드 스킬 각성", func() -> Variant: return hud.open_card_skill_awakening("변신", "")],
+		["카드 스킬 성장", func() -> Variant: return hud.open_card_skill_growth("변신", "")],
+		["빠른 변신", func() -> Variant: return hud.open_quick_cards("quick_change", "빠른 변신", "ChangeQuick_All")],
+		["빠른 소환", func() -> Variant: return hud.open_quick_cards("quick_summon", "빠른 소환", "SummonQuick_All")],
+		["획득처", func() -> Variant: return hud.open_item_acquisition523(item_class_id(potion), "체력 회복제") if item_class_id(potion) > 0 else {"ok":false}],
+		["가방 강화", func() -> Variant: return hud.open_bag_item_enhancement(bag_reference) if not bag_reference.is_empty() else {"ok":false}],
+		["가방 컬렉션", func() -> Variant: return hud.open_bag_item_collection(bag_class, bag_uid) if bag_class > 0 else {"ok":false}],
+	]
+	for step: Array in steps:
+		await close_all()
+		hud.message_label.text = ""
+		var result: Variant = (step[1] as Callable).call()
+		await frames(4)
+		var opened: bool = (hud.workspace != null and hud.workspace.visible) or (is_instance_valid(ctl) and ctl.has_method("any_window_open") and ctl.any_window_open())
+		if result is Dictionary and not bool((result as Dictionary).get("ok", (result as Dictionary).get("handled", true))) and not opened: not_opened.append(str(step[0]))
+		audit("fixture:" + str(step[0]))
+	screens["not_opened"] = not_opened
 	await close_all()
 
 ## The release filter keeps the player's part of a line.
@@ -371,5 +423,5 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds()}, pack_mode, "release screens over the original 523 map, NPCs and windows")))
+	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds(),"not_opened":screens.get("not_opened",[])}, pack_mode, "release screens over the original 523 map, NPCs and windows")))
 	quit(0 if failures.is_empty() else 1)
