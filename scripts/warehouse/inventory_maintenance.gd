@@ -12,6 +12,8 @@ extends RefCounted
 const SCHEDULE = preload("res://scripts/warehouse/schedule_return.gd")
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const SHOP = preload("res://scripts/shop/source523_shop_runtime.gd")
+## The one game calendar (05:00 Korea time) of every daily reset.
+const QUEST_CALENDAR = preload("res://scripts/quests/quest_service.gd")
 ## Bag names the existing inventory readout never shows as a slot
 ## (lineage_inventory_ui.WALLET_ONLY) plus the 아데나 wallet.
 const WALLET_ONLY: Array[String] = ["아데나","다이아","마일리지","수호석"]
@@ -140,6 +142,7 @@ func reset_session() -> void:
 	schedule_machine.paused = false
 	schedule_machine.status = ""
 	schedule_machine.waiting_block = ""
+	_time_last_unix = 0
 
 func _stop_walk() -> void:
 	# Only stop a route that this controller actually started and still owns.
@@ -158,6 +161,7 @@ func _pause(message: String) -> void:
 	if world.get("hud") != null: world.hud.show_message(message)
 
 func tick() -> void:
+	_time_tick()
 	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})
 	if not local.get("armed",false) or paused: return
@@ -622,3 +626,78 @@ func schedule_restore() -> Dictionary:
 ## Called by the world right after the existing death runtime handled a death.
 func schedule_after_death(was_auto: bool, record: Dictionary) -> void:
 	schedule_machine.on_death(schedule_settings(),was_auto,record)
+
+# --- Phase (a)-3: hunting time per AutoScheduleCategory (ReturnByTimeExpired)
+
+## TWILIGHT engineering bound (not an original value): a gap between two
+## hunting ticks longer than this (the app suspended, a long load) is not
+## counted as hunting time.
+const TIME_GAP_SECONDS: int = 10
+var _time_last_unix: int = 0
+
+## The game-calendar day of the existing clock (_now, test_unix_time): 05:00
+## Korea time, the boundary every daily reset uses (quest_service).
+func schedule_day() -> int:
+	return QUEST_CALENDAR.korean_daily_key(_now())
+
+## Seconds left today in the running schedule's category (-1: no limit).
+func schedule_time_left(definitions: Dictionary) -> int:
+	return SCHEDULE.time_left(schedule_settings(),definitions,schedule_day())
+
+## The per-category hunting time today, for readouts and pack evidence.
+func schedule_time_status() -> Dictionary:
+	var definitions: Dictionary = schedule_definitions()
+	var schedule: Dictionary = schedule_settings()
+	var day: int = schedule_day()
+	var time: Dictionary = definitions.get("time",{})
+	var categories: Array = []
+	for id: Variant in time.get("categories",{}):
+		categories.append({"id":int(id),"limit_seconds":SCHEDULE.category_limit(definitions,int(id)),"used_seconds":SCHEDULE.time_used(schedule,int(id),day),"left_seconds":SCHEDULE.time_left(schedule,definitions,day,int(id))})
+	return {"available":SCHEDULE.feature(definitions,"time"),"reason":str(time.get("reason","")),"unit":str(time.get("unit","")),"day":day,"hunt_category":int(schedule.hunt_category),"categories":categories}
+
+## Whether a schedule may start in category `id` (스케줄 시작): refused only
+## while the schedule route is on and that category has no time left today.
+func schedule_category_start(id: int) -> Dictionary:
+	if not schedule_enabled(): return {"ok":true}
+	var definitions: Dictionary = schedule_definitions()
+	if SCHEDULE.time_left(schedule_settings(),definitions,schedule_day(),id) != 0: return {"ok":true}
+	return {"ok":false,"reason":SCHEDULE.report_text(definitions,SCHEDULE.RETURN_TIME_EXPIRED)}
+
+## A schedule started in category `id` (the world's 스케줄 시작 move): that
+## category's time counts from now. Kept in the held settings and written by
+## the next save (the move itself was already saved).
+func schedule_hunt_started(id: int) -> void:
+	if not schedule_enabled() or id <= 0: return
+	var schedule: Dictionary = schedule_settings()
+	if schedule.phase != "idle": return
+	schedule["hunt_category"] = id
+	_time_last_unix = 0
+	_schedule_in_memory(schedule)
+
+## Hunting time: while the schedule route is on, idle (hunting), its
+## category set, AUTO on and the player alive, each whole second of the
+## existing clock counts for that category. A clock moved backwards adds
+## nothing and never resets the day.
+func _time_tick() -> void:
+	var schedule: Dictionary = schedule_settings()
+	var category: int = int(schedule.hunt_category)
+	var counting: bool = bool(schedule.enabled) and schedule.phase == "idle" and category > 0 and not schedule_machine.paused \
+		and owner != null and not owner.busy and is_instance_valid(world) and is_instance_valid(world.get("player")) and bool(world.player.auto_enabled) and int(world.hp) > 0
+	if not counting:
+		_time_last_unix = 0
+		return
+	var now: int = _now()
+	if _time_last_unix <= 0 or now < _time_last_unix:
+		_time_last_unix = now
+		return
+	var elapsed: int = now-_time_last_unix
+	if elapsed < 1: return
+	_time_last_unix = now
+	if elapsed > TIME_GAP_SECONDS: return
+	_schedule_in_memory(SCHEDULE.add_time(schedule,category,schedule_day(),elapsed))
+
+## Writes the schedule state into the held settings without a save of its
+## own; every later game save (world save, schedule_save) carries it.
+func _schedule_in_memory(next: Dictionary) -> void:
+	if not owner.state.get("maintenance") is Dictionary or not SCHEDULE.valid(next): return
+	owner.state.maintenance["schedule"] = next
