@@ -36,8 +36,6 @@ func _run() -> void:
 	ain.import_state({"blessing":196, "last_regen_at":now - 240, "dragon_orb_expires_at":0})
 	_check(ain.blessing == 198, "offline time recovery")
 	_check(ain.advance_time(now + 240) and ain.blessing == 200, "regen caps at 200")
-	ain.last_orb_purchase_month = TwilightAinhasadService.month_key()
-	_check(not ain.may_purchase_orb(), "monthly orb purchase limit")
 	var save: Dictionary = ain.export_state()
 	var restored: TwilightAinhasadService = service_script.new()
 	restored.import_state(save)

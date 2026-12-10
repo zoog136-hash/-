@@ -2,6 +2,10 @@ extends RefCounted
 ## Local single-save progression. Unknown source values fail closed, never become zero costs.
 const Stats = preload("res://scripts/collections/equipment_collection_stats.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+## 2026-12-10: 수호석 제작 pays original 축복 부여 주문서 rows (3581 normal,
+## 65291 engraved) through their receipted stacks, not a name balance.
+const CRAFT_STONE_SCROLLS := {"craft_stone":3581, "craft_stone_engraved":65291}
 const DATA = "res://data/growth/lineage_growth.json"
 const GuardianSource = preload("res://scripts/growth/guardian_source.gd")
 var guardian_source = GuardianSource.new()
@@ -383,6 +387,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	var text: String = ""
 	var consume_instance: String = ""
 	var recharge_amount: int = 0
+	var stack_debit: Array = []
 	var transaction_day: int = -1
 	if action in ["save_emblem","restore_emblem"]:
 		var offer: Dictionary=history.quote(action,id)
@@ -461,7 +466,9 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			costs["축복의 성수(중)"] = 1
 			text = "축복의 성수(중) 1개 → 축복 포인트 100"
 		"craft_stone", "craft_stone_engraved":
-			costs["축복 부여 주문서" if action == "craft_stone" else "축복 부여 주문서(각인)"] = 2
+			var scroll_id: int = int(CRAFT_STONE_SCROLLS[action])
+			stack_debit = _original_stack_debit(scroll_id, 2)
+			if stack_debit.is_empty(): return fail("원본 축복 부여 주문서 #%d 2장이 필요합니다" % scroll_id)
 			costs["마력의 돌"] = 100
 			text = "수호석 1개 제작 · 축복 부여 주문서 2장 + 마력의 돌 100개"
 		"activate":
@@ -554,7 +561,26 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 		if int(world.inventory.get(item,0)) < int(costs[item]): return fail("%s 부족 · 필요 %d / 보유 %d" % [item,int(costs[item]),int(world.inventory.get(item,0))])
 	var quoted := {"ok":true,"message":text,"costs":costs,"points":points,"revision":state.revision,"gold_cost":gold_cost,"debug_gem_cost":debug_gem_cost,"consume_instance":consume_instance,"day":transaction_day}
 	if recharge_amount > 0: quoted["recharge_amount"] = recharge_amount
+	if not stack_debit.is_empty(): quoted["stack_debit"] = stack_debit
 	return quoted
+
+## Debit requests for `need` units of original ItemClass `id` across the
+## held receipted stacks (stage_debit's five-field form); [] when short.
+func _original_stack_debit(id: int, need: int) -> Array:
+	var requests: Array = []
+	if world == null: return requests
+	var uids: Array = world.item_instances.keys()
+	uids.sort()
+	for uid: Variant in uids:
+		if need <= 0: break
+		var owned: Dictionary = NATIVE_STACK.proof(world, str(uid))
+		if owned.is_empty() or int(owned.record.get("source_item_class_id", 0)) != id: continue
+		var take: int = mini(int(owned.remaining), need)
+		if take <= 0: continue
+		requests.append({"physical_id":str(uid), "quantity":take, "expected_quantity":owned.remaining,
+			"expected_remaining":int(owned.remaining)-take, "source_native_stack_receipt":owned.receipt})
+		need -= take
+	return requests if need <= 0 else []
 
 func execute(action: String, id: String, count: int, revision: int, quote_day: int = -1) -> Dictionary:
 	if busy or revision != int(state.revision): return fail("중복 또는 오래된 요청 · 다시 확인하세요")
@@ -569,6 +595,15 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	# retain their existing staged inventory and physical-item handling.
 	var inventory: Dictionary = world.inventory.duplicate(not upgrade_only)
 	var instances: Dictionary = world.item_instances.duplicate(true) if not str(offer.consume_instance).is_empty() else {}
+	var stack_state: Dictionary = {}
+	if offer.has("stack_debit"):
+		var paid: Dictionary = NATIVE_STACK.stage_debit(world, offer.stack_debit)
+		if not paid.get("ok", false):
+			busy = false
+			return fail(str(paid.get("reason", "원본 주문서 소지 수량을 확인하세요")))
+		inventory = paid.overrides.inventory
+		instances = paid.overrides.item_instances
+		stack_state = paid.overrides.consumable_state
 	for item: String in offer.costs:
 		inventory[item] = int(inventory.get(item,0))-int(offer.costs[item])
 	var vital: Dictionary={}
@@ -723,7 +758,8 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if not upgrade_only or inventory_changed:payload["inventory"]=inventory
 	payload.merge(vital,true)
 	if int(offer.get("gold_cost",0))>0:payload.gold=world.gold-int(offer.gold_cost)
-	if not str(offer.consume_instance).is_empty():payload["item_instances"]=instances
+	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty():payload["item_instances"]=instances
+	if not stack_state.is_empty():payload["consumable_state"]=stack_state
 	var error: Error = world._save_game(true,payload)
 	started = FRAME_HITCH.detail_next("growth.action_save",started)
 	if error != OK:
@@ -742,7 +778,10 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 		world.hp=int(vital.hp);world.mp=int(vital.mp)
 		guardian_combat.visuals.emit_spell(guardian_rewards(id)[0].spell,world.player)
 		world.player.show_status_text(message)
-	if not str(offer.consume_instance).is_empty(): world.item_instances = instances
+	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty(): world.item_instances = instances
+	if not stack_state.is_empty():
+		world.consumable_service.import_state(stack_state)
+		NATIVE_STACK.clear_proof_cache()
 	if action == "reroll": rerolls[id] = rolled
 	elif action in ["enhance","reset","restore_emblem"]: rerolls.erase(id)
 	if refresh_emblem_stage: _replace_emblem_stage(id)

@@ -22,8 +22,6 @@ static func is_removed_item(item_name: String) -> bool:
 # compatibility policy, not verified Korean live eligibility.
 static func records() -> Array[Dictionary]:
 	return [
-		{"name":"드래곤의 용옥", "grade":"희귀", "type":"축복버프", "slot":"consumable", "kind":"ain_orb",
-		 "desc":"30일간 드래곤의 보호 · 축복 0에서도 EXP 400% / 아데나 150% · 캐릭터별 실제 시간 적용"},
 		{"name":"마나 회복 물약", "grade":"일반", "type":"회복물약", "slot":"consumable", "kind":"regen",
 		 "duration":300.0, "group":"mana_potion", "buff":{"mp_regen_tick":5, "tick_interval":30.0},
 		 "desc":"지속 시간 300초 · 30초마다 MP 5 회복 (TWILIGHT 밸런스)"},
@@ -53,8 +51,6 @@ static func records() -> Array[Dictionary]:
 		 "kind":"return", "desc":"가장 가까운 안전 마을로 귀환 (던전은 아덴 마을)"},
 		{"name":"순간이동 주문서", "grade":"일반", "type":"이동주문서", "slot":"consumable",
 		 "kind":"teleport", "desc":"현재 맵 안의 도달 가능한 무작위 위치로 순간이동"},
-		{"name":"축복 부여 주문서", "grade":"희귀", "type":"강화주문서", "slot":"consumable",
-		 "kind":"equipment_bless", "desc":"무기·방어구에 축복 옵션 부여 · 실패 시 장비 유지, 주문서 소모 · 성공률은 원본 523 축복 성공률(원본 미설치 시 TWILIGHT 임시값)"},
 		{"name":"엘릭서", "grade":"희귀", "type":"성장소모품", "slot":"consumable", "kind":"elixir",
 		 "desc":"50레벨 이상 · 선택한 기본 스탯 영구 +1 · TWILIGHT 최대 10회 / 스탯 45 제한"},
 		{"name":"힘의 엘릭서", "grade":"희귀", "type":"성장소모품", "slot":"consumable", "kind":"elixir", "stat":"STR",

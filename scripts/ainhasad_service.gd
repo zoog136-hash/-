@@ -10,7 +10,6 @@ const NATURAL_REGEN_CAP: int = 200
 const AUTO_RECHARGE_THRESHOLD: int = 200
 const MAX_BLESSING: int = 999999
 const DRAGON_ORB_SECONDS: int = 30 * 24 * 60 * 60
-const DRAGON_ORB_PRICE: int = 1000000
 
 var blessing: int = 200
 var spend_remainder: float = 0.0
@@ -169,12 +168,6 @@ static func month_key() -> String:
 	var date: Dictionary = Time.get_datetime_dict_from_system()
 	return "%04d-%02d" % [int(date.get("year", 2026)), int(date.get("month", 1))]
 
-func may_purchase_orb() -> bool:
-	return last_orb_purchase_month != month_key()
-
-func register_orb_purchase() -> void:
-	last_orb_purchase_month = month_key()
-
 func advance_time(now: int = 0) -> bool:
 	if now <= 0:
 		now = int(Time.get_unix_time_from_system())
@@ -235,6 +228,5 @@ func snapshot() -> Dictionary:
 		"dragon_orb_remaining": remaining,
 		"auto_recharge": auto_recharge,
 		"natural_regen_seconds": NATURAL_REGEN_SECONDS,
-		"next_regen_seconds": maxi(0, NATURAL_REGEN_SECONDS - (now - last_regen_at)) if blessing < NATURAL_REGEN_CAP else 0,
-		"monthly_orb_available": may_purchase_orb()
+		"next_regen_seconds": maxi(0, NATURAL_REGEN_SECONDS - (now - last_regen_at)) if blessing < NATURAL_REGEN_CAP else 0
 	}

@@ -419,9 +419,6 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 			world.call("_use_timed_item_buff", record)
 		"instant_mp":
 			_use_instant_mp(item_name, spec)
-		"ain_charge", "ain_orb":
-			if bool(world.call("_apply_ain_consumable", item_name, spec)):
-				_consume(item_name)
 		"return":
 			if loading: await _use_return_impl(item_name,true)
 			else: _use_return(item_name)

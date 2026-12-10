@@ -2345,24 +2345,14 @@ func _merge_local_consumables_into_catalog() -> void:
 		catalog_items.append(record.duplicate(true))
 		seen_names[item_name] = true
 
-	# 2026-12-10 (original-only): the name-only TWILIGHT enchant scroll records
-	# are gone; the original ItemClass rows (6401/6411/226992/1184/271248/227002
-	# with their bless codes) are the scrolls. An old name balance still enchants
-	# through the original rule aliases in _source_enhancement_rule. The bless
-	# scroll below is held: growth_runtime craft_stone pays it by name.
-	var enhancement_scrolls: Array[Dictionary] = [
-		{"name":"축복 부여 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"무기·방어구 축복에 사용 · 실패해도 장비 유지 · TWILIGHT 조정 확률"}
-	]
+	# 2026-12-10 (original-only): no name-only enchant or bless scroll records.
+	# The original ItemClass rows (6401/6411/226992/1184/271248/227002 enchant,
+	# 3581/65291 bless) are the scrolls; an old enchant name balance still
+	# enchants through the original rule aliases in _source_enhancement_rule.
 	for regional_record: Dictionary in REGIONAL_RETURN.catalog_items():
 		if not seen_names.has(str(regional_record.name)):
 			catalog_items.append(regional_record)
 			seen_names[str(regional_record.name)] = true
-	for scroll_record: Dictionary in enhancement_scrolls:
-		var scroll_name: String = str(scroll_record.get("name", ""))
-		if seen_names.has(scroll_name):
-			continue
-		catalog_items.append(scroll_record.duplicate(true))
-		seen_names[scroll_name] = true
 	for i: int in range(catalog_items.size() - 1, -1, -1):
 		var entry: Variant = catalog_items[i]
 		if entry is Dictionary and CONSUMABLE_RULES.is_removed_item(str((entry as Dictionary).get("name", ""))):
@@ -2512,10 +2502,6 @@ func _connect_signals() -> void:
 		hud.connect("npc_dialogue_action_requested", _npc_dialogue_action)
 	if hud.has_signal("ain_item_requested"):
 		hud.connect("ain_item_requested", _on_ain_item_requested)
-	if hud.has_signal("ain_shop_requested"):
-		hud.connect("ain_shop_requested", _on_ain_shop_requested)
-	if hud.has_signal("ain_auto_changed"):
-		hud.connect("ain_auto_changed", _on_ain_auto_changed)
 	hud.inventory_item_activated.connect(_activate_inventory_input)
 	if hud.has_signal("blessing_target_requested"):
 		hud.connect("blessing_target_requested", _on_blessing_target_requested)
@@ -7315,19 +7301,20 @@ func _equipped_items_snapshot() -> Dictionary:
 			result[slot] = {}
 	return result
 
-func _on_ain_item_requested(item_name: String) -> void:
-	if int(inventory.get(item_name, 0)) <= 0 and int(inventory.get(item_name + " (각인)", 0)) > 0:
-		item_name += " (각인)"
-	_on_inventory_item_activated(item_name)
+## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
+## 124662 (② lookup, source d5192c3c): no shop sells it; it comes from its
+## original LuckyBags. The Einasad panel uses that original stack.
+const DRAGON_ORB_ITEM_CLASS_ID: int = 124662
 
-func _on_ain_shop_requested() -> void:
-	_buy_shop_item("드래곤의 용옥", AIN_SERVICE.DRAGON_ORB_PRICE)
+func _dragon_orb_item_key() -> String:
+	return str(_catalog_item_from_source_id("m523:item:%d" % DRAGON_ORB_ITEM_CLASS_ID).get("name", ""))
 
-func _on_ain_auto_changed(enabled: bool) -> void:
-	ain_service.auto_recharge = enabled
-	hud.show_message("축복 자동충전 %s" % ("ON" if enabled else "OFF"))
-	_update_ain_hud()
-	_request_deferred_save()
+func _on_ain_item_requested(_item_name: String) -> void:
+	var key: String = _dragon_orb_item_key()
+	if key.is_empty():
+		hud.show_message("원본 드래곤의 용옥(#124662) 정의가 설치되지 않았습니다")
+		return
+	_on_inventory_item_activated(key)
 
 func _update_ain_hud() -> void:
 	if _area_hud_refresh_depth > 0:
@@ -7336,22 +7323,8 @@ func _update_ain_hud() -> void:
 	if hud.has_method("set_ain_state"):
 		var state: Dictionary = ain_service.snapshot()
 		state["blessing_reduction_pct"] = _blessing_consumption_reduction_percent()
+		state["orb_item_key"] = _dragon_orb_item_key()
 		hud.call("set_ain_state", state, inventory)
-
-func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
-	if not _patch523_item_allowed(): return false
-	var kind: String = str(spec.get("kind", ""))
-	if kind == "ain_orb":
-		if not ain_service.start_dragon_orb():
-			hud.show_message("드래곤의 보호가 이미 적용 중입니다")
-			return false
-		hud.show_message("드래곤의 보호 · 30일 활성화")
-		_update_ain_hud()
-		return true
-	# 2026-12-10: the TWILIGHT name-keyed 드래곤 charge records are removed
-	# (new app, no old-save migration); original EinasadRecharger rows charge
-	# through the native item path.
-	return false
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
@@ -7416,16 +7389,6 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	if SHOP_CATALOG.price_for(item_name) <= 0:
 		hud.show_message("상점에 등록되지 않은 아이템입니다")
 		return
-	if item_name == "드래곤의 용옥":
-		if quantity != 1:
-			hud.show_message("드래곤의 용옥은 1개씩만 구매할 수 있습니다")
-			return
-		if not ain_service.may_purchase_orb():
-			hud.show_message("드래곤의 용옥은 월 1회 구매 가능합니다")
-			return
-		if SHOP_CATALOG.price_for(item_name) != AIN_SERVICE.DRAGON_ORB_PRICE:
-			hud.show_message("용옥 상점 가격 데이터가 일치하지 않습니다")
-			return
 	# Server-side item index is the source of truth for capacity and price;
 	# never use a total, discount or item count from the UI.
 	var unit_weight: int = maxi(0, int(item_weight_index.get(item_name, 3)))
@@ -7440,8 +7403,6 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	gold -= total
 	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) + quantity
-	if item_name == "드래곤의 용옥":
-		ain_service.register_orb_purchase()
 	hud.refresh_inventory(inventory)
 	hud.show_message("%s ×%d 구매 · %d 아데나" % [item_name, quantity, total])
 	hud.append_log("상점 구매 · %s ×%d (-%d)" % [item_name, quantity, total])
