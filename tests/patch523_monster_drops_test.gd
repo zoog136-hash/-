@@ -3,6 +3,7 @@ const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var evidence: Dictionary = {}
@@ -258,6 +259,12 @@ func world_checks() -> void:
 				var source_record: Dictionary = definition.get("native_record", {})
 				if source_record.is_empty(): continue
 				var registered: Dictionary = world.loot_catalog.patch523_by_name.get(str(source_record.name), {})
+				# Awakening books (각성서) are owned by the typed awakening supply
+				# (native_awakening_supply.gd IDS), whose record is named from the
+				# original DescData_Korean display text (75184 -> "희귀 각성서 (각인)"),
+				# not from ItemClass.Name ("[변신/마법인형/성물각성] 희귀 변신/마법인형/성물 각성서 (각인)").
+				if registered.is_empty() and int(key) in AWAKENING_SUPPLY.IDS:
+					registered = world.loot_catalog.patch523_by_name.get(str(AWAKENING_SUPPLY.record(int(key)).get("name", "")), {})
 				var registered_ok: bool = registered.get("source_item_class_id", -1) == int(key) and registered.get("sourceId") == "m523:item:"+key
 				var same_name: Array = []
 				if not registered_ok:
@@ -302,9 +309,10 @@ func world_checks() -> void:
 			await native_item_world_checks(world, document)
 		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
 		world.monsters_root.add_child(monster)
-		monster.setup(record, world.player, world, null)
-		monster.global_position = world.player.global_position
-		check(DROPS.native(monster.loot_source_identity), "actual Monster.setup exact native identity")
+		var accepted: bool = monster.setup(record, world.player, world, null)
+		var hold: String = str(monster.get_meta("patch523_spawn_hold", "")) if is_instance_valid(monster) else "freed"
+		if is_instance_valid(monster): monster.global_position = world.player.global_position
+		check(accepted and DROPS.native(monster.loot_source_identity), "actual Monster.setup exact native identity (accepted %s, hold %s)" % [accepted, hold])
 		world._clear_drops(); before = world.inventory.duplicate(true)
 		# Find a successful deterministic seed with the unchanged production roll.
 		# A 20-kill sample can legitimately contain no rare equipment.
@@ -329,7 +337,9 @@ func world_checks() -> void:
 		world.hud._refresh_catalog_list("지식의 부츠")
 		var selected_index: int = -1
 		for index: int in range(world.hud.catalog_results.size()):
-			if str(world.hud.catalog_results[index].get("sourceId", "")) == "582": selected_index = index; break
+			# With the pack the boots are the native record "m523:item:582"
+			# (the exact-ID registration check above); "582" is the Inven host row.
+			if str(world.hud.catalog_results[index].get("sourceId", "")) in ["582", "m523:item:582"]: selected_index = index; break
 		check(selected_index >= 0, "actual catalog search finds exact source ID")
 		if selected_index >= 0: world.hud._select_catalog_index(selected_index)
 		check(world.hud.catalog_detail.text.contains("523 원본 드랍원") and world.hud.catalog_detail.text.contains("축복"), "actual item catalog renders original source conditions")
@@ -358,16 +368,7 @@ func world_checks() -> void:
 
 func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> void:
 	var native_id: String = "126592" # Formerly unmapped engraved Helvain source weapon.
-	var native_group: Dictionary = {}
-	for npc_id: String in document.drops:
-		var has_item: bool = false
-		for row: Dictionary in document.drops[npc_id]:
-			if int(row.ItemClassID) == int(native_id) and int(row.RequiredQuestID) == 0: has_item = true; break
-		if not has_item: continue
-		var npc: Dictionary = document.npcs[npc_id]
-		var identity: Dictionary = {"kind":DROPS.KIND,"source_npc_id":int(npc_id),"source_sprite_id":npc.sprite_id,"source_name":npc.source_name}
-		var candidates: Dictionary = DROPS.resolve(document, identity, world.loot_catalog)
-		if candidates.has(native_id): native_group[native_id] = candidates[native_id]; break
+	var native_group: Dictionary = native_group_for_item(world, document, native_id)
 	check(not native_group.is_empty(), "previously unmapped legendary source weapon resolves from its real NPC row")
 	if native_group.is_empty(): return
 	var rng := RandomNumberGenerator.new(); rng.seed = 501
@@ -431,15 +432,24 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 			check(world.hp > hp_before and int(world.inventory.get(native_name, 0)) == native_before, "real source potion consumes one and heals through native dice adapter")
 	check(world._save_game(true) == OK, "new native currency and potion state save")
 
-func native_group_for_item(world: TwilightWorld, document: Dictionary, item_id: String) -> Dictionary:
-	for npc_id: String in document.drops:
-		var has_item: bool = false
-		for row: Dictionary in document.drops[npc_id]:
-			if int(row.ItemClassID) == int(item_id) and int(row.RequiredQuestID) == 0: has_item = true; break
-		if not has_item: continue
-		var npc: Dictionary = document.npcs[npc_id]
-		var identity: Dictionary = {"kind":DROPS.KIND,"source_npc_id":int(npc_id),"source_sprite_id":npc.sprite_id,"source_name":npc.source_name}
-		var candidates: Dictionary = DROPS.resolve(document, identity, world.loot_catalog)
+## The drop document resolves NPC memberships lazily (one NPC per
+## candidates() call; data().drops holds only NPCs already resolved), so the
+## NPCs that drop an item are found in the original NpcItemDropView rows and
+## resolved through the production path: the NPC catalog projects (admits)
+## the record, DROPS.identity() reads that registry, DROPS.candidates() binds.
+func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id: String) -> Dictionary:
+	var npc_ids: Array[int] = []
+	for row: Dictionary in SOURCE_ROWS.rows("NpcItemDropView"):
+		if int(row.ItemClassID) == int(item_id) and int(row.RequiredQuestID) == 0 and not npc_ids.has(int(row.NpcClassID)): npc_ids.append(int(row.NpcClassID))
+	var npc_catalog: Variant = world.patch523_npc_spells.get("catalog") if world.get("patch523_npc_spells") != null else null
+	for npc_id: int in npc_ids.slice(0, 40):
+		var record: Dictionary = world.BASE508.npc_record(npc_id, {"atk":8,"speed":70.0,"drop":[]})
+		if npc_catalog != null and npc_catalog.has_method("project_actor_record"):
+			var projected: Variant = npc_catalog.project_actor_record(record)
+			if projected is Dictionary: record = projected
+		var identity: Dictionary = DROPS.identity(record, npc_catalog)
+		if not DROPS.native(identity): continue
+		var candidates: Dictionary = DROPS.candidates(identity, world.loot_catalog)
 		if candidates.has(item_id): return {item_id:candidates[item_id]}
 	return {}
 
