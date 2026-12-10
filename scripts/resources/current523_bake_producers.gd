@@ -1172,12 +1172,10 @@ const PRODUCERS := {
 		"roots": ["res://scripts/skills/skill_catalog.gd"],
 		"ignore": [],
 		"files": [
-			"res://data/catalog_v19.json",
 			"res://data/collections/equipment_collections.json",
 			"res://data/crafting/patch523_enhancement_policy.json",
 			"res://data/current523_unique_stock_ids.bin",
 			"res://data/experience_progression_v1.json",
-			"res://data/game_db_v17.json",
 			"res://data/lineagem_base508/cards.json",
 			"res://data/lineagem_base508/cards_patch523.json",
 			"res://data/lineagem_base508/identity_rules.json",
