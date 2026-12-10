@@ -66,6 +66,11 @@ const FAVORITES_KEY="craft_recipe_favorites"
 const SEARCH_KEYPAD="UI/Production/Production_Popup_Keypad.csb"
 ## Original-table tabs (craft_tabs523): tab -> its Nd_TabMenu button.
 const SOURCE_TABS: Dictionary={"main":"Btn_Main","event":"Btn_Event","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
+## The 대장간 제작 list: ItemCraftMainCategory 68 (Forge), opened from the
+## forge window's 제작 tab (its Forge_Panel_Item_Craft member is not in the
+## 523 pack). No Nd_TabMenu button is on while it is shown.
+const FORGE_TAB="forge"
+const FORGE_MAIN_CATEGORY: int=68
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
@@ -82,8 +87,8 @@ var _category: String=""
 ## Selected ItemCraftSub2Category of the selected sub category (0 = 전체).
 var _sub2: int=0
 ## A focused recipe no original tab lists (ItemCraftView MainCategoryID 0 such
-## as the two ElixirCraft recipes, 68 Forge): shown first in 기타 until the tab
-## or category changes, so 엘릭서 제조 and 획득처 → 제작 still open on it.
+## as the two ElixirCraft recipes): shown first in 기타 until the tab or
+## category changes, so 엘릭서 제조 and 획득처 → 제작 still open on it.
 var _pinned: String=""
 var _selected: String=""
 var _count: int=1
@@ -371,7 +376,7 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 func _tab_pool(world: Node, views: Dictionary) -> Array[String]:
 	var registry: Dictionary=world.crafting.recipes
 	var ids: Array[String]=[]
-	if SOURCE_TABS.has(_tab):
+	if SOURCE_TABS.has(_tab) or _tab==FORGE_TAB:
 		for id: String in _source_ids:
 			if registry.has(id):ids.append(id)
 		return ids
@@ -1238,8 +1243,9 @@ func _toggle_favorite(id: String) -> Dictionary:
 
 ## The recipe ids of an original-table tab for this character now.
 static func source_tab_ids(world: Node, tab_name: String, reader: RefCounted=null) -> Array[String]:
-	if world==null or not SOURCE_TABS.has(tab_name):return []
+	if world==null or not (SOURCE_TABS.has(tab_name) or tab_name==FORGE_TAB):return []
 	var registry: Dictionary=world.crafting.recipes
+	if tab_name==FORGE_TAB:return CraftTabs.by_main_category(registry,FORGE_MAIN_CATEGORY,reader)
 	if tab_name=="event":return CraftTabs.by_main_category(registry,CraftTabs.EVENT,reader)
 	if tab_name=="limited":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_ACCOUNT,reader)
 	if tab_name=="server":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_SERVER,reader)
@@ -1275,6 +1281,10 @@ func _select(id: String) -> Dictionary:
 		(_scrolls.materials as ListScroll).y=0.0
 	return _stage()
 
+## The forge window's 제작 tab: the 대장간 제작 list (MainCategoryID 68).
+func show_forge() -> Dictionary:
+	return _set_tab(FORGE_TAB)
+
 func select_recipe(id: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or not world.crafting.recipes.has(id):return _fail("source_production_window_recipe_missing")
@@ -1282,7 +1292,7 @@ func select_recipe(id: String) -> Dictionary:
 	_pinned=""
 	if views.has(id):
 		var main: int=int(views[id][0])
-		var source_tab: String={CraftTabs.EVENT:"event",CraftTabs.LIMITED_ACCOUNT:"limited",CraftTabs.LIMITED_SERVER:"server"}.get(main,"")
+		var source_tab: String={CraftTabs.EVENT:"event",CraftTabs.LIMITED_ACCOUNT:"limited",CraftTabs.LIMITED_SERVER:"server",FORGE_MAIN_CATEGORY:FORGE_TAB}.get(main,"")
 		var listed: bool=false
 		for name: String in TAB_MAIN_CATEGORY:
 			if main==int(TAB_MAIN_CATEGORY[name]):_tab=name;listed=true

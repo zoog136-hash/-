@@ -12,7 +12,8 @@ extends SceneTree
 ##  - a category lists its recipes and shows its Sub2 groups right below it
 ##    (SortOrder); a Sub2 group lists only its recipes,
 ##  - 기타's 22 category rows are mounted a screen at a time,
-##  - a focused recipe of no tab (ElixirCraft, MainCategoryID 0) opens on it.
+##  - a focused recipe of no tab (ElixirCraft, MainCategoryID 0) opens on it,
+##  - the 대장간 window's 제작 tab opens the Forge (MainCategoryID 68) crafts.
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_production_window.gd")
@@ -131,7 +132,20 @@ func runtime() -> void:
 		check(focused.get("ok", false) and window.selected() == elixirs[0] and window.tab() == "other", "select_recipe focuses an elixir recipe in 기타")
 		window._set_tab("equip")
 		check(not window._recipes(world, false).has(elixirs[0]), "the pinned elixir recipe leaves with the tab change")
+	# 대장간: the forge window's 제작 tab lists exactly the 33 Forge crafts.
 	window.close()
+	world.hud.open_forge()
+	await frames(4)
+	var forge: RefCounted = controller.feature_window("forge") if controller.has_method("feature_window") else null
+	if check(forge != null and controller.feature_window_is_open("forge"), "the original 대장간 window opens"):
+		var routed: Dictionary = forge._craft_missing()
+		await frames(4)
+		var production: RefCounted = controller.production_window()
+		var forge_list: Array = sorted(production._recipes(world, false)) if production != null and production.is_open() else []
+		var want_forge: Array = expected_main(world, 68)
+		evidence["forge"] = [forge_list.size(), want_forge.size()]
+		check(routed.get("forge", false) and production.tab() == "forge" and forge_list == want_forge and want_forge.size() > 0, "대장간 제작 opens the 제작 window on the MainCategoryID 68 recipes: " + str(evidence.forge))
+		if production != null: production.close()
 	world.queue_free()
 	await frames(4)
 
