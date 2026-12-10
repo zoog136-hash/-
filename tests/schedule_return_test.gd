@@ -219,6 +219,15 @@ func movement_wait() -> void:
 	check(steps == ["wait"],"owner movement refusal reports the wait: "+str(steps))
 	host.consumable_service.refuse_block = ""
 	check(hunt(m) and m.schedule_settings().phase == "returned" and host.inventory[SCROLL] == 1,"retry after the owner state clears")
+	step(m);step(m)
+	# Stun, fear and hold are not travel locks: the owner's refusal cancels
+	# the run (no retry), and the scroll is kept.
+	host.inventory["HP 물약"] = 250;fill(host)
+	host.block = "stunned";host.consumable_service.refuse_block = "stunned"
+	steps.clear()
+	check(hunt(m),"stunned: the return is attempted and refused")
+	check(not steps.has("wait") and m.schedule_machine.waiting_block == "" and m.schedule_machine.paused and host.inventory[SCROLL] == 1,"stunned refusal cancels without retry and keeps the scroll: "+str(steps))
+	host.block = "";host.consumable_service.refuse_block = ""
 	host.free()
 
 func missing_scroll() -> void:

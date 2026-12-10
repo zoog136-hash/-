@@ -1483,9 +1483,8 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	# 중에도 귀환 가능"): the return button and every return scroll work while
 	# it runs, and it is turned off on arrival in the village, like the 523 map
 	# teleport (current523_map_teleport turns auto hunting off on arrival).
-	var movement_block: String = "" if restart else return_movement_block(world)
-	if not movement_block.is_empty():
-		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다.","movement_block":movement_block}
+	if not restart and (int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0):
+		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다.","movement_block":return_movement_block(world)}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
 	var completed: bool=false
