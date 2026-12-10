@@ -1455,6 +1455,23 @@ func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array, it
 func restart_after_death() -> Dictionary:
 	return call("_return_to_aden_impl",{},[],false,0,true)
 
+## The movement state that refuses a return right now ("" = none): the same
+## states _return_to_aden_impl refuses with "현재 이동 상태에서는 귀환할 수
+## 없습니다.". All are transient (death aside): portal_cooldown is the 2 s
+## travel cooldown set on every map arrival. Callers that retry (the schedule
+## return route) wait on this; they never bypass it.
+func return_movement_block(world: Node = null) -> String:
+	if world == null: world = _world()
+	if not is_instance_valid(world): return "world"
+	if int(world.hp)<=0: return "dead"
+	if world.player.movement_locked: return "movement_locked"
+	if world.player.is_stunned(): return "stunned"
+	if world.player.is_held(): return "held"
+	if world.player.is_feared(): return "feared"
+	if not world.charge_skill.is_empty(): return "charge_skill"
+	if float(world.portal_cooldown)>0: return "portal_cooldown"
+	return ""
+
 func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int, restart: bool=false) -> Dictionary:
 	problem="";_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var world: Node=_world()
@@ -1467,7 +1484,7 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	# it runs, and it is turned off on arrival in the village, like the 523 map
 	# teleport (current523_map_teleport turns auto hunting off on arrival).
 	if not restart and (int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0):
-		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
+		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다.","movement_block":return_movement_block(world)}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
 	var completed: bool=false
