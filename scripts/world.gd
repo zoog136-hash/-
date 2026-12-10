@@ -7248,8 +7248,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
+## The roll results that are failures (유지 / 하락 / 소실 / 실패); a success
+## is not counted (the rule of the removed failure log, enhancement_fail_log523
+## RESULTS, kept when the TJ coupon system was removed on 2026-12-08).
+const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## A failed roll is saved at once (a series saves once at its end).
-func _note_enhancement_failure(_result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
+func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
+	if result not in ENHANCEMENT_FAILURE_RESULTS:return
 	enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
