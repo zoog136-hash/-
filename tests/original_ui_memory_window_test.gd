@@ -33,7 +33,7 @@ class FakeTravel extends RefCounted:
 		list.remove_at(index)
 		return {"ok":true,"message":"기억 장소를 삭제했습니다"}
 	func open_native(source: Dictionary) -> void:
-		calls.append(["open_native",source.get("kind","")])
+		calls.append(["open_native",source.get("kind","")] if not source.has("rename_index") else ["open_native",source.get("kind",""),source.rename_index])
 
 class FakeGrowth extends RefCounted:
 	var travel:=FakeTravel.new()
@@ -87,6 +87,11 @@ func _run() -> void:
 	check(travel.calls[-1]==["forget",1,4] and travel.list.size()==1 and window.selected==-1,"삭제 forgets the selected mark through the confirmation")
 	window._edit()
 	check(travel.calls[-1]==["open_native","scroll"],"편집 opens the existing 기억 장소 page with the same source")
+	# 이름 변경 (audit 2026-12-10 A14): the selected mark on that page.
+	window.selected=-1
+	check(not window._rename().get("ok",true),"이름 변경 needs a selection")
+	window.selected=0
+	check(window._rename().get("rename_index",-1)==0 and travel.calls[-1]==["open_native","scroll",0],"이름 변경 opens the existing page on the selected mark: "+str(travel.calls[-1]))
 	var growth: String=FileAccess.get_file_as_string("res://scripts/growth/symbol_travel.gd")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(growth.contains("open_memory_places") and growth.contains("func open_native") and renewal.contains("_open_original_feature(\"memory_places\",[source])"),"growth.travel.open tries the original window first")

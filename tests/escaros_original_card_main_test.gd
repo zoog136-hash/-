@@ -28,7 +28,20 @@ func run()->void:
 	var pack:String=OS.get_environment("TWILIGHT_ESCAROS_IMAGES")
 	if defs.is_empty() or pack.is_empty():
 		h._navigate("content523")
-		ck(h.active_section=="content523" and h.workspace.visible and h.find_child("Content523Panel",true,false)==null,"Escaros route never opens combined debug panel")
+		ck(h.active_section=="content523" and h.find_child("Content523Panel",true,false)==null,"Escaros route never opens combined debug panel")
+		# With the original UI pack installed the same route is the native
+		# Mission_Dungeon_All window and the workspace is hidden
+		# (renewal_hud._open_source_dungeons, 1b0f63b79), exactly as the pinned
+		# branch below asserts; without it the fallback workspace shows.
+		var status:Dictionary=h.original_main_ui_status.get("dungeon_window",{})
+		var controller:Node=h.original_main_ui_controller
+		var native:RefCounted=controller.dungeon_window() if is_instance_valid(controller) and status.get("handled",false) else null
+		if native!=null:
+			ck(not h.workspace.visible and native.is_open() and native.tab=="world" and native.rows.size()==1 and int(native.rows[0].id)==314,"Escaros route opens only the exact original Escaros row in the native dungeon window")
+			h._close_workspace();await process_frame
+			ck(not native.is_open(),"native window closes through existing close owner")
+		else:
+			ck(h.workspace.visible,"Escaros route shows the fallback workspace without the original UI")
 	else:
 		OS.set_environment("TWILIGHT_PATCH523_CONTENT",defs);SRC.reset()
 		ck(SRC.identity().get("source_sha256")==SRC.SOURCE_SHA,"pinned source definitions")

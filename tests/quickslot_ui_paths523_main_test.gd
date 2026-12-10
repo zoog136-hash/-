@@ -137,6 +137,14 @@ func fill_bag() -> void:
 	var match_parts: PackedStringArray = []
 	for arg: String in args():
 		if arg.begins_with("--match="): match_parts = arg.trim_prefix("--match=").split(",", false)
+	# No original pack (CI): the original 523 records are the only catalogue
+	# rows (#1559), so a no-pack run adds the test-only item fixture's rows
+	# of every category (tests/support/original_item_fixture.gd; "[테스트]"
+	# rows claim no original ID). Fixture same-name pairs stay out: the
+	# "[테스트]" pair is same_name_variant()'s own case and the potion pair
+	# shares an original record's name.
+	if not native:
+		ITEM_FIXTURE.install(w, ITEM_FIXTURE.RECORDS.keys().filter(func(kind: String) -> bool: return not kind.begins_with("shared_name") and kind != "potion_variant"))
 	var picked: Dictionary = {}
 	var refused: Array = []
 	var name_stacks: int = 0

@@ -177,6 +177,8 @@ func exercise() -> void:
 	var tab1_node: Node2D = tab1.player.source_nodes.get(tab1.offset) if tab1.get("ok", false) else null
 	ck(tab2_node != null and tab2_node.is_visible_in_tree(), "the 스킬 각성 tab bar (Nd_Awaken_Tab_2) is shown")
 	ck(tab1_node == null or not tab1_node.is_visible_in_tree(), "the 옵션 각성 tab bar (Nd_Awaken_Tab_1) is not")
+	# 각성서 제작 / 각성서 조각 제작 (audit 2026-12-10 A13) are live buttons.
+	ck(button_for(page._scene, "_production", ["book"]) != null and button_for(page._scene, "_production", ["piece"]) != null, "각성서 제작 and 각성서 조각 제작 are shown")
 	# 각 성 with the held book, then the review's confirmation.
 	var gold_before: int = int(w.gold)
 	var go: Control = button_for(page._scene, "_review")
@@ -199,6 +201,22 @@ func exercise() -> void:
 	w._load_game(true)
 	await frames(4)
 	ck(int(w.skill_awakening.view(rare).get("entry", {}).get("spell_id", 0)) == int(entry.get("spell_id", -1)), "reload keeps the awakened skill")
+	w.hud._close_workspace()
+	await frames(4)
+	# 각성서 조각 제작 opens the original 제작 window on the 각성서 조각 recipe.
+	var again: RefCounted = await choose("마법인형", rare)
+	if again != null and await tap(button_for(again._scene, "_awaken_requested")):
+		await frames(6)
+		var skill_page: RefCounted = w.hud.original_main_ui_controller.feature_window("card_awakening")
+		if ck(skill_page != null and skill_page.is_open(), "the skill awakening page opens again"):
+			if await tap(button_for(skill_page._scene, "_production", ["piece"])):
+				await frames(8)
+				var production: RefCounted = w.hud.original_main_ui_controller.production_window()
+				var chosen: String = production.selected() if production != null and production.is_open() else ""
+				var made: String = str((w.crafting.recipes.get(chosen, {}) as Dictionary).get("result", {}).get("source_id", ""))
+				evidence["piece_recipe"] = [chosen, made]
+				ck(made == "98454", "각성서 조각 제작 opens the 제작 window on the 각성서 조각 recipe: " + str(evidence.piece_recipe))
+				if production != null: production.close()
 	w.hud._close_workspace()
 	await frames(4)
 	# A 영웅 doll still opens option awakening from the same 각 성.

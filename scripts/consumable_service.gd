@@ -543,7 +543,10 @@ func _random_destination(candidate_rng: RandomNumberGenerator = null) -> Vector2
 	var start: Vector2 = world.player.global_position
 	var rng: RandomNumberGenerator = candidate_rng if candidate_rng != null else world.rng
 	if field is OriginalPlayableField:
-		return field.random_landing(rng,start)
+		for _attempt: int in range(24):
+			var landing: Vector2 = field.random_landing(rng,start)
+			if landing == Vector2.INF or landing_allowed(landing): return landing
+		return Vector2.INF
 	if field != null:
 		for attempt: int in range(1500):
 			var x: int = rng.randi_range(0, field.width - 1)
@@ -570,6 +573,10 @@ func _use_random_teleport_impl(item_name: String, loading: bool) -> void:
 	if _player_busy_for_travel():
 		_message("현재 상태에서는 순간이동할 수 없습니다")
 		return
+	var gate: Dictionary = random_teleport_gate()
+	if not gate.ok:
+		_message(str(gate.reason))
+		return
 	if world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"scroll","name":item_name})
 		return
@@ -581,6 +588,34 @@ func _use_random_teleport_impl(item_name: String, loading: bool) -> void:
 	_teleport_player(destination)
 	_consume(item_name)
 	_message("현재 맵 내 무작위 순간이동")
+
+## On a 523 field a random teleport follows the original Land rules at the
+## player's position: NoTeleport (LandAttribute 8, Value 1 on 700 Lands such
+## as the 오만의 탑 floors) bars it unless a carried item ignores NoTeleport
+## for this Land (ItemBonus IgnoreNoTeleport, e.g. 지배 부적:
+## item_possession523.lands()); NeverTeleport (234) bars it always.
+## Every random teleport (scrolls, original 523 scrolls, the job skill, the
+## 에바 remembered-point travel) asks this first.
+func random_teleport_gate() -> Dictionary:
+	var controller: Variant = _area_controller()
+	if controller == null: return {"ok":true}
+	var names: Array = controller.area_declarations(world.player.global_position)
+	var land: int = int(controller.get("settings").get("native_land_id",-1))
+	if "NeverTeleport" in names or ("NoTeleport" in names and not world.item_possession523.lands().has(land)):
+		return {"ok":false,"reason":"이 지역에서는 순간이동할 수 없습니다"}
+	return {"ok":true}
+
+## A random landing on a 523 field never ends in a NoTeleportCome territory
+## (LandAttribute 13; 46 rows, e.g. Aden territories).
+func landing_allowed(destination: Vector2) -> bool:
+	var controller: Variant = _area_controller()
+	return controller == null or not "NoTeleportCome" in controller.area_declarations(destination)
+
+func _area_controller() -> Variant:
+	if not bool(world.get("current523_aden_play_active")): return null
+	var controller: Variant = world.get("_current523_aden_play_controller")
+	if controller == null or not controller.has_method("area_declarations") or not bool(controller.get("source_owned")): return null
+	return controller
 
 func _stat_value(stat_name: String) -> int:
 	match stat_name:
