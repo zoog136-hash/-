@@ -828,7 +828,7 @@ func map_spell_records(jobs: Array) -> Array:
 		if targeting == 2 and effect in ["heal_pct","cleanse","self_buff"] and not APPROX_EXTRA_EFFECTS: map_spell_skipped[spell_id] = "대상 지정 " + effect; continue
 		var title := str(spell.get("Name",""))
 		while title.begins_with("["): title = title.substr(title.find("]") + 1).strip_edges()
-		var record: Dictionary = {"id":"mapspell523_%d" % spell_id, "name":title + " (맵 스킬)", "class":"맵 스킬", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
+		var record: Dictionary = {"id":"mapspell523_%d" % spell_id, "name":title if title.contains("맵스킬") or title.contains("맵 스킬") else title + " (맵 스킬)", "class":"맵 스킬", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
 			"map_spell523":spell_id}
 		var spec: Dictionary = {"spell_id":spell_id,"child":child,"weapons":[],"minimum_level":0,"mp":int(spell.get("MPCost",0)),"hp":int(spell.get("HPCost",0)),"items":{},
 			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":int(spell.TargetLimitCount) if int(spell.get("TargetLimitCount",0)) > 0 else 8,

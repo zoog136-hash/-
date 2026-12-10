@@ -131,6 +131,8 @@ func _skills(hud: Node) -> Array[Dictionary]:
 		var record: Dictionary=value
 		# A skill with no original 523 spell is not shown (user rule 2026-12-08).
 		if catalog.has_method("original_chain_bound") and not catalog.original_chain_bound(record):continue
+		# A map skill (GivenSpellClassID) is listed only while its Land gives it.
+		if record.has("map_spell523") and not catalog.owned(record):continue
 		var status: Dictionary=catalog.source_learning_status(record)
 		var source_for_job: bool=not status.is_empty() and int(status.learned_class_id)==source_class
 		var allowed: Array=record.get("classes",[record.get("class","공용")])
