@@ -30,6 +30,7 @@ const MEMBERS: Dictionary={
 	"attendance":"UI/CsbFile/MainMenu/MainMenu_Attendance.csb",
 	"post":"UI/CsbFile/MainMenu/MainMenu_Post.csb",
 	"pass":"UI/CsbFile/MainMenu/MainMenu_Pass.csb",
+	"pvp_book":"UI/CsbFile/MainMenu/MainMenu_PvpBook.csb",
 	"exchange":"UI/CsbFile/MainMenu/MainMenu_Trade.csb",
 	"crafting":"UI/CsbFile/MainMenu/MainMenu_Production.csb",
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",

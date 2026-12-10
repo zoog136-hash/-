@@ -1472,6 +1472,7 @@ func _navigate(section: String) -> void:
 		"attendance": open_attendance()
 		"post": open_post()
 		"pass": open_pass()
+		"pvp_book": open_pvp_book()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
 		"enhance": _open_enhance_chooser()
@@ -1963,6 +1964,17 @@ func open_pass() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	workspace.mount(note)
 
+## The original 523 PvP 도감 window (source_main_pvp_book_window over the AI
+## users' PvP records). Without the original UI pack it only says so.
+func open_pvp_book() -> void:
+	_open_window("pvp_book","PvP 도감","")
+	if _open_original_feature("pvp_book"):return
+	var native: Dictionary=original_main_ui_status.get("pvp_book_window",{})
+	var reason: String=str(native.get("error",""))
+	var note := UI.label(preload("res://scripts/ui/source523_item_identity.gd").screen_text("PvP 도감은 원본 523 UI 팩(ui51 이상)이 필요합니다."+("\n"+reason if not reason.is_empty() else "")),14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
 	if _open_original_feature("schedule"):return
@@ -2229,7 +2241,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","attendance","pass","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
-	"","refine523","post","guardians","emblems",
+	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
@@ -2374,7 +2386,7 @@ func _build_menu_page() -> void:
 	menu_tiles = tiles
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
-		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
