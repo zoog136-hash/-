@@ -436,8 +436,6 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 			_use_elemental_scroll(item_name, spec)
 		"equipment_bless":
 			_use_bless_scroll(item_name)
-		"element_change", "element_reset":
-			_use_element_management_scroll(item_name, spec)
 	return true
 
 func _message(value: String) -> void:
@@ -876,92 +874,6 @@ func _use_elemental_scroll(item_name: String, spec: Dictionary) -> void:
 		return
 	_select_option(item_name, candidates, "element", str(spec.get("element", "")) == "")
 
-func _use_element_management_scroll(item_name: String, spec: Dictionary) -> void:
-	world.call("_sync_item_instances")
-	var instances: Dictionary = world.get("item_instances") as Dictionary
-	var candidates: Array[String] = []
-	for key: Variant in instances.keys():
-		var id: String = str(key)
-		var entry: Dictionary = instances[key] as Dictionary
-		var name_value: String = str(entry.get("name", ""))
-		if int(entry.get("element_level", 0)) <= 0 or int((world.get("inventory") as Dictionary).get(name_value, 0)) <= 0:
-			continue
-		if str(world.call("_enhancement_kind_for_record", world.call("_find_catalog_item_record", name_value))) == "weapon":
-			candidates.append(name_value + "@@@" + id)
-	candidates.sort()
-	if candidates.is_empty():
-		_message("속성 강화된 무기가 없습니다")
-		return
-	var kind: String = str(spec.get("kind", ""))
-	_select_option(item_name, candidates, kind, kind == "element_change")
-
-func apply_element_management(scroll_name: String, weapon_reference: String, new_element: String = "") -> void:
-	var spec: Dictionary = RULES.definition(scroll_name)
-	var kind: String = str(spec.get("kind", ""))
-	if kind != "element_change" and kind != "element_reset":
-		return
-	var selection: Dictionary = world.call("_parse_enhancement_target", weapon_reference)
-	var item_id: String = str(selection.get("id", ""))
-	var item_name: String = str(selection.get("name", ""))
-	var inventory: Dictionary = world.get("inventory") as Dictionary
-	var instances: Dictionary = world.get("item_instances") as Dictionary
-	if not instances.has(item_id) or int(inventory.get(scroll_name, 0)) <= 0 or int(inventory.get(item_name, 0)) <= 0:
-		return
-	var item: Dictionary = instances[item_id] as Dictionary
-	if str(item.get("name", "")) != item_name or int(item.get("element_level", 0)) <= 0:
-		return
-	if item.get("equipment523", {}) is Dictionary and item.get("equipment523", {}).has("elemental_smith"):
-		_apply_processed_element_management(scroll_name,item_id,item_name,new_element,kind)
-		return
-	if kind == "element_change":
-		if not RULES.ELEMENT_NAMES.has(new_element) or new_element == str(item.get("element", "")):
-			_message("기존 속성과 다른 속성을 선택하세요")
-			return
-		item["element"] = new_element
-	else:
-		item["element"] = ""
-		item["element_level"] = 0
-	instances[item_id] = item
-	_consume(scroll_name)
-	_message("%s [%s] 속성 %s" % [item_name, item_id, "변경 완료" if kind == "element_change" else "초기화 완료"])
-
-func _apply_processed_element_management(scroll_name: String, item_id: String, item_name: String, new_element: String, kind: String) -> void:
-	if not world.item_instances[item_id].equipment523.elemental_smith is Dictionary:
-		_message("기존 속성 세공 기록을 해석할 수 없어 장비와 주문서를 보존합니다")
-		return
-	if kind == "element_change" and (not RULES.ELEMENT_NAMES.has(new_element) or new_element == str(world.item_instances[item_id].get("element", ""))):
-		_message("기존 속성과 다른 속성을 선택하세요")
-		return
-	if world.has_method("_item_locked") and (world.call("_item_locked",item_name,item_id) or world.call("_item_locked",scroll_name,"")):
-		_message("잠긴 장비와 주문서는 사용할 수 없습니다")
-		return
-	# This legacy chooser selects a named stack, not a physical source reward.
-	# Refuse ambiguous physical scrolls rather than lose their remaining quantity.
-	for physical: Dictionary in world.item_instances.values():
-		if str(physical.get("name", "")) == scroll_name:
-			_message("물리 개체로 보관한 주문서는 정확한 개체 선택 경로가 필요합니다")
-			return
-	var staged_items: Dictionary = world.item_instances.duplicate(true)
-	var staged_inventory: Dictionary = world.inventory.duplicate(true)
-	var changed: Dictionary = staged_items[item_id]
-	changed["equipment523_retired_elemental_smith"] = changed.equipment523.elemental_smith.duplicate(true)
-	changed.equipment523.erase("elemental_smith")
-	changed["element"] = new_element if kind == "element_change" else ""
-	if kind == "element_reset": changed["element_level"] = 0
-	staged_inventory[scroll_name] = int(staged_inventory[scroll_name]) - 1
-	if int(staged_inventory[scroll_name]) == 0: staged_inventory.erase(scroll_name)
-	var saved: Error = world.call("_save_game",true,{"inventory":staged_inventory,"item_instances":staged_items})
-	if saved != OK:
-		if world.has_method("_equipment523_commit") and world.equipment523._saved_candidate(world,{"inventory":staged_inventory,"item_instances":staged_items}):
-			world.equipment523.save_blocked = true
-			world.equipment523.problem = "속성 변경 저장 후보의 활성화가 불확실합니다. 정상 저장을 다시 불러오세요."
-		_message("속성 변경 저장 실패 · 주문서와 세공 효과를 보존했습니다")
-		return
-	world.item_instances = staged_items
-	world.inventory = staged_inventory
-	world.call("_update_hud")
-	_message("%s [%s] 속성 %s · 기존 속성 세공 효과 소실" % [item_name,item_id,"변경 완료" if kind == "element_change" else "초기화 완료"])
-
 func _select_option(item_name: String, candidates: Array[String], purpose: String, choose_element: bool, apply_choice: Callable = Callable()) -> void:
 	if candidates.is_empty():
 		return
@@ -970,8 +882,6 @@ func _select_option(item_name: String, candidates: Array[String], purpose: Strin
 	dialog.ok_button_text = "확인"
 	dialog.cancel_button_text = "취소"
 	var guide: String = "대상을 고른 다음 확인하세요. 확인 전에는 아이템이 소모되지 않습니다."
-	if purpose in ["element_change", "element_reset"]:
-		guide += "\n속성 변경·초기화 시 기존 속성 세공 효과가 사라집니다."
 	var column: VBoxContainer = preload("res://scripts/ui/dialog_korean_texts.gd").content(dialog, guide)
 	var selector: OptionButton = OptionButton.new()
 	selector.custom_minimum_size = Vector2(330, 42)
@@ -1024,11 +934,6 @@ func _select_option(item_name: String, candidates: Array[String], purpose: Strin
 				if choose_element and element_selector != null:
 					element_code = ["fire", "water", "earth", "wind"][element_selector.selected]
 				apply_element_scroll(item_name, candidate, element_code)
-			elif purpose in ["element_change", "element_reset"]:
-				var new_element: String = ""
-				if choose_element and element_selector != null:
-					new_element = ["fire", "water", "earth", "wind"][element_selector.selected]
-				apply_element_management(item_name, candidate, new_element)
 		dialog.queue_free()
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())

@@ -43,14 +43,6 @@
    "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
   },
   {
-   "name": "속성 변경 주문서",
-   "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
-  },
-  {
-   "name": "속성 초기화 주문서",
-   "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
-  },
-  {
    "name": "드래곤의 용옥",
    "origin": "blessing charge and buff: scripts/consumable_rules.gd"
   },
