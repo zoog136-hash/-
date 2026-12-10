@@ -1,5 +1,7 @@
 extends SceneTree
 
+const SKILL_IMAGES = preload("res://scripts/ui/source523_skill_buff_images.gd")
+const RETIRED = preload("res://scripts/resources/retired_assets.gd")
 var failures: Array[String] = []
 func _initialize() -> void: call_deferred("run")
 func check(value: bool, message: String) -> void:
@@ -32,9 +34,10 @@ func run() -> void:
 		world.active_skill_buffs.clear()
 		world.skill_cooldowns.clear()
 		world.skill_global_cooldown = 0
-		world.job_class = str(record.classes[0])
-		world.equipped_items["weapon"] = {"name":"검사 무기","type":str(record.weapons[0]) if not record.weapons.is_empty() else "한손검","slot":"weapon"}
-		catalog.schools["요정"] = record.school if record.school in ["water","earth","wind","fire"] else "water"
+		world.job_class = str(record.get("classes",[record.get("class","기사")])[0])
+		var weapons: Array = record.get("weapons",[])
+		world.equipped_items["weapon"] = {"name":"검사 무기","type":str(weapons[0]) if not weapons.is_empty() else "한손검","slot":"weapon"}
+		catalog.schools["요정"] = record.get("school","") if record.get("school","") in ["water","earth","wind","fire"] else "water"
 		world.mp = 999
 		world.hp = world._effective_max_hp() - 5
 		world.player.clear_status_effects()
@@ -44,13 +47,21 @@ func run() -> void:
 		# a valid undead target, and revive the fixture before each later record.
 		dummy.dead = false
 		dummy.hp = dummy.max_hp
-		dummy.undead = str(record.mode) == "turn_undead"
+		dummy.undead = str(record.get("mode","")) == "turn_undead"
 		dummy.monster_type = "언데드" if dummy.undead else ""
-		if record.mode == "convert": world.mp = 0
-		for item: String in record.items: world.inventory[item] = 100
-		check(ResourceLoader.exists(str(record.icon)), "icon "+str(record.name))
-		check(ResourceLoader.exists("res://assets/skills/audio/"+str(record.id)+".wav"), "sound "+str(record.name))
-		if record.activation == "passive":
+		if record.get("mode","") == "convert": world.mp = 0
+		for item: Variant in record.get("items",{}): world.inventory[str(item)] = 100
+		# The skill picture is the original SpellClass IconID from the original
+		# image pack (source523_skill_buff_images; equipment spells and map
+		# skills carry their SpellClass row, not an "icon" path). The old
+		# res://assets/skills icons and audio were deleted with the pre-November
+		# pack (9b686855a, 2026-11-10); skill_audio loads a sound only through the
+		# retired_assets gate, so that file must never be usable.
+		if SKILL_IMAGES.selected():
+			var picture: Dictionary = SKILL_IMAGES.describe_skill(record)
+			check(bool(picture.get("ok", false)), "icon "+str(record.name)+": "+str(picture.get("reason","")))
+		check(not RETIRED.usable("res://assets/skills/audio/"+str(record.id)+".wav"), "retired sound is never loaded "+str(record.name))
+		if str(record.get("activation","")) == "passive":
 			check(not world._cast_job_skill(str(record.name)), "passive callable "+str(record.name))
 		else:
 			active_count += 1
