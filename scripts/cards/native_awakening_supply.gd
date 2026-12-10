@@ -7,6 +7,7 @@ const CONSUMPTION=preload("res://scripts/quests/quest_reward_consumption.gd")
 const ORIGINAL=preload("res://scripts/resources/current523_definition_rows.gd")
 const RETIRED=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const TRIM=preload("res://scripts/loot/save_provenance_trim.gd")
+const RELIC_UNLOCK=preload("res://scripts/cards/native_relic_unlock_item.gd")
 const IDS=[3252,370562,346921,365748,365758,75184,75194,95624,118992,243043]
 const QUANTITY="source_awakening_quantity"
 static func integer(value: Variant) -> bool:return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>=0 and float(value)<=9007199254740991
@@ -161,7 +162,12 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 			if exact(previous,id):continue
 			var same_original: bool=previous.get("source_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity() and previous.get("source_snapshot")=="patch523" and previous.get("source")=="lineagem_patch523"
 			var current_projection: bool=previous.get("source_projection")=="current523_original_typed_game_dto_v1" and NATIVE_FIELDS.full(previous).get("source_original_item")==current.source_item and previous.get("source_definition_archive")==ORIGINAL.identity()
-			if not same_original and not current_projection:pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
+			var relic_unlock: bool=false
+			if not same_original and not current_projection and id==RELIC_UNLOCK.ITEM:
+				var compared: Dictionary=relic_unlock_source_diff(previous,RELIC_UNLOCK.record(),current)
+				relic_unlock=compared.accepted
+				print(("RELIC_UNLOCK_SOURCE_ACCEPTED " if relic_unlock else "RELIC_UNLOCK_SOURCE_DIFF ")+JSON.stringify(compared.diff))
+			if not same_original and not current_projection and not relic_unlock:pending.append({"item_class_id":id,"reason":"unverified_registered_prototype_preserved"});continue
 			# Preserve the former definition for provenance only; no owned record,
 			# inventory key, quantity or receipt is rewritten here.
 			if not catalog.has("_preserved_awakening_supply_definitions"):catalog["_preserved_awakening_supply_definitions"]={}
@@ -175,3 +181,32 @@ static func install_current_definitions(catalog: Dictionary) -> Dictionary:
 			records.append(current)
 	catalog["아이템"]=records
 	return {"ok":true,"source_definition_archive":ORIGINAL.identity(),"pending":pending,"ownership_changed":false}
+
+## The boot-registered relic unlock row (native_relic_unlock_item.install)
+## carries no source_definition_archive, so it is only replaced by the
+## original-derived supply record when it is exactly the unmodified
+## native_relic_unlock_item.record() AND its source_item equals the current
+## original ItemClass row (`current.source_item`) field for field, with the
+## flags it derives from that row (storable/IsStorable,
+## droppable/IsDroppable, source_grade_id/GradeID, source_item_class_id/ID)
+## matching. Any other self-made row is rejected; `diff` names each field
+## that differs ({field: [catalog, expected]}).
+static func relic_unlock_source_diff(previous: Dictionary,unlock_record: Dictionary,current: Dictionary) -> Dictionary:
+	var diff: Dictionary={}
+	var original: Variant=current.get("source_item")
+	if unlock_record.is_empty():diff["unlock_record"]=["missing","native_relic_unlock_item.record()"]
+	if not original is Dictionary or original.is_empty():diff["original_item"]=["missing","current ItemClass row"];original={}
+	for field: String in unlock_record:
+		if field!="source_item" and previous.get(field)!=unlock_record[field]:diff["record."+field]=[previous.get(field),unlock_record[field]]
+	for field: String in previous:
+		if not unlock_record.has(field):diff["record."+field]=[previous[field],null]
+	var source: Variant=previous.get("source_item")
+	if not source is Dictionary:diff["source_item"]=[source,"Dictionary"];source={}
+	for field: String in original:
+		if source.get(field)!=original[field]:diff["source_item."+field]=[source.get(field),original[field]]
+	for field: String in source:
+		if not original.has(field):diff["source_item."+field]=[source[field],null]
+	if unlock_record.has("source_item") and unlock_record.source_item!=source:diff["record.source_item"]=["catalog row differs from native_relic_unlock_item.record()",null]
+	for pair: Array in [["storable","IsStorable"],["droppable","IsDroppable"],["source_grade_id","GradeID"],["source_item_class_id","ID"]]:
+		if original.has(pair[1]) and previous.get(pair[0])!=original[pair[1]]:diff["derived."+str(pair[0])]=[previous.get(pair[0]),original[pair[1]]]
+	return {"accepted":diff.is_empty(),"item_class_id":RELIC_UNLOCK.ITEM,"diff":diff}

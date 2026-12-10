@@ -8177,6 +8177,10 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 		item_id = int(record.get("source_item_class_id", 0))
 	elif record.get("source") == "inven" and str(record.get("sourceId", "")).is_valid_int():
 		item_id = int(record.sourceId)
+	else:
+		# An original wallet record names its ItemClass in
+		# source_wallet_item_class_id; same original IsStorable gate.
+		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
 	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
 
 func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
