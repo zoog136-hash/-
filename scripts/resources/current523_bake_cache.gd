@@ -134,6 +134,7 @@ static func projection_key(name: String, source_sha256: String) -> String:
 ## list out of date with the sources, a file that cannot be hashed) it is the
 ## global projection_key(), never a key without code. "" without an original.
 const PRODUCERS = preload("res://scripts/resources/current523_bake_producers.gd")
+const STAMPED = preload("res://scripts/io/verified_stamps.gd")
 const DEPENDENCIES = preload("res://scripts/resources/current523_bake_dependencies.gd")
 const PRODUCER_KEY_FORMAT := "twilight.current523.producer-key.v1"
 static var _producer_code: Dictionary = {}
@@ -402,9 +403,16 @@ static func _verify_storage(name: String, entry: Dictionary) -> bool:
 	var size: int = _size(path)
 	var expected_size: int = STARTUP_BAKES.storage_size(meta) if compact else int(meta.get("bytes", -2))
 	var expected_digest: String = STARTUP_BAKES.storage_digest(meta) if compact else str(meta.get("sha256", ""))
-	if size != expected_size or FileAccess.get_sha256(path) != expected_digest:
+	# An unchanged stamp of a file that already hashed to this digest on this
+	# device is not hashed again (verified_stamps.gd): the original UI bake
+	# alone is 108 MB and was re-hashed on every warm boot.
+	if size != expected_size or not STAMPED.matches(path, expected_digest):
 		LOG.cache(name, "missing" if size < 0 else "verify_fail")
 		return false
+	# Keep a newly recorded stamp: bakes verified after the original UI opened
+	# (e.g. native_item_templates, 160 MB, in item_register) were hashed again
+	# on every start because nothing wrote their stamp. No write when unchanged.
+	STAMPED.flush()
 	var fields := {"bytes": int(meta.bytes), "seed": entry.get("seed", false), "reused": entry.get("reused", false)}
 	if compact: fields["stored_bytes"] = size
 	LOG.cache(name, "hit", fields)

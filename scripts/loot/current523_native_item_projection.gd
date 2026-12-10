@@ -652,7 +652,33 @@ class TemplateStore extends RefCounted:
 		if not value is Dictionary:return null
 		if (value as Dictionary).is_empty():return value # pending: no native record
 		value[FIELDS.MARK]=true
-		return _shared(value) if interning else value
+		return _shared_record(value) if interning else value
+	## _shared() of one record Dictionary in a single loop: the same keys, key
+	## order and pooled Strings, nested containers still through _shared().
+	## Registration interns ~19,000 light records; the per-key/value recursive
+	## call was about 0.4 s of a warm item_register.
+	func _shared_record(value: Dictionary) -> Dictionary:
+		var result: Dictionary={}
+		for key: Variant in value:
+			# Same evaluation order as result[_shared(key)]=_shared(value[key]):
+			# the value is pooled before its key.
+			var item: Variant=value[key]
+			if item is String:
+				var pooled: Variant=strings.get(item)
+				if pooled==null:
+					strings[item]=item
+				else:
+					item=pooled
+			elif item is Dictionary or item is Array:
+				item=_shared(item)
+			var pooled_key: Variant=key
+			if key is String:
+				pooled_key=strings.get(key)
+				if pooled_key==null:
+					strings[key]=key
+					pooled_key=key
+			result[pooled_key]=item
+		return result
 	func _shared(value: Variant) -> Variant:
 		if value is String:
 			var known: Variant=strings.get(value)

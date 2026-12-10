@@ -45,6 +45,11 @@ func _sheet(world: Node) -> Dictionary:
 		sheet["catalog_critical_" + kind] = world._catalog_critical_bonus(kind)
 		sheet["equipment_accuracy_" + kind] = world._equipment_accuracy_bonus(kind)
 		sheet["equipment_damage_" + kind] = world._equipment_additional_damage(kind)
+		# An original card's critical option (MeleeCritical/RangeCritical/
+		# MagicCritical -> meleeCrit/rangedCrit/magicCrit, active_card_options523)
+		# is counted through the worn records here; _catalog_critical_bonus skips
+		# it so it is not counted twice.
+		sheet["critical_rate_" + kind] = world._player_critical_rate(kind)
 	return sheet
 
 func _compare(world: Node, label: String) -> void:
@@ -58,7 +63,7 @@ func _compare(world: Node, label: String) -> void:
 	world._stat_memo_end()
 	var sheet: Dictionary = JSON.parse_string(plain)
 	for kind_pair: Array in [["melee", "ranged"], ["ranged", "magic"]]:
-		for family: String in ["catalog_damage_", "catalog_accuracy_", "catalog_critical_", "equipment_accuracy_", "equipment_damage_"]:
+		for family: String in ["catalog_damage_", "catalog_accuracy_", "catalog_critical_", "equipment_accuracy_", "equipment_damage_", "critical_rate_"]:
 			if sheet.get(family + kind_pair[0]) != sheet.get(family + kind_pair[1]): distinct[family] = true
 	for kind: String in ["melee", "ranged", "magic"]:
 		if int(sheet.get("catalog_damage_" + kind, 0)) != 0 or int(sheet.get("catalog_accuracy_" + kind, 0)) != 0: catalog_values_seen = true
@@ -126,6 +131,38 @@ func _run() -> void:
 		if chosen == null: chosen = fallback
 		if chosen != null: world.equipped_catalog[category] = chosen
 		_compare(world, "card %s" % category)
+	# An original card with a per-kind critical option: the shown critical rate
+	# of that kind rises by exactly the option, the others do not, memoized or
+	# not (2026-12-10: the card's critical lives in the worn-record sum, not in
+	# _catalog_critical_bonus).
+	var critical_card: Array = []
+	for category: String in ["변신", "마법인형", "성물"]:
+		var rows: Variant = world.catalog_db.get(category, [])
+		if not rows is Array or not critical_card.is_empty(): continue
+		for row: Variant in rows:
+			if not row is Dictionary: continue
+			var fields: Array = [int((row as Dictionary).get("meleeCrit", 0)), int((row as Dictionary).get("rangedCrit", 0)), int((row as Dictionary).get("magicCrit", 0))]
+			if fields.max() > 0 and (fields[0] != fields[1] or fields[1] != fields[2]):
+				critical_card = [category, row, fields]
+				break
+	if not critical_card.is_empty():
+		var category: String = critical_card[0]
+		var kept: Variant = world.equipped_catalog.get(category, {})
+		world.equipped_catalog.erase(category)
+		world._invalidate_equipment_static()
+		var before: Array = ["melee", "ranged", "magic"].map(func(kind: String) -> int: return world._player_critical_rate(kind))
+		world.card_draw_fusion.owned.get(category, {})[world.CARD_DRAW_FUSION.card_id(critical_card[1])] = true
+		world.equipped_catalog[category] = critical_card[1]
+		world._invalidate_equipment_static()
+		var after: Array = ["melee", "ranged", "magic"].map(func(kind: String) -> int: return world._player_critical_rate(kind))
+		var expected: Array = []
+		for i: int in 3: expected.append(mini(before[i] + int(critical_card[2][i]), 50))
+		check(after == expected, "original card %s raises the critical rate by its per-kind option %s: %s -> %s" % [str(critical_card[1].get("name", "")), str(critical_card[2]), str(before), str(after)])
+		_compare(world, "card with a per-kind critical option")
+		world.equipped_catalog[category] = kept
+		world._invalidate_equipment_static()
+	elif not world.BASE508.cards().is_empty():
+		check(false, "the original cards include one with a per-kind critical option")
 	# A name-only legacy (Inven) card record carries per-kind values in its
 	# description. Cards are original BuffCard records only (2026-12-09): such
 	# a record grants nothing, memoized or not. (With the 523 pack the loop
@@ -155,7 +192,10 @@ func _run() -> void:
 	# Gear damage differs per kind in every catalog and the test card above
 	# differs in every catalog family. Equipment accuracy depends on the
 	# class's wearable gear and is reported, not required.
-	var families: Array[String] = ["equipment_damage_", "catalog_damage_", "catalog_accuracy_", "catalog_critical_"]
+	# With original cards only, a card's critical option is counted in the
+	# critical rate (critical_rate_), not in _catalog_critical_bonus, which is
+	# still compared memo vs plain above in every step.
+	var families: Array[String] = ["equipment_damage_", "catalog_damage_", "catalog_accuracy_", "critical_rate_"]
 	# Card (catalog_*) values come only from original BuffCard records now; the
 	# synthetic legacy card no longer grants them. Without the 523 pack there
 	# is no original card, so only the equipment family is required here.

@@ -111,6 +111,13 @@ func run() -> void:
 	check(sprites == [5020, 5030], "boss bodies nearest first, once each, unresolved skipped: " + str(sprites))
 	check(int(population.last_boss_prewarm.get("requested", -1)) == 2 and int(population.last_boss_prewarm.get("other", -1)) == 2, "the unbudgeted call asked for the boss bodies: " + str(population.last_boss_prewarm))
 	check(population._boss_body_requests().size() == 2, "a body whose original tables were not ready is asked again later")
+	# The map entry asks twice under the same loading screen (configure, then
+	# World.loading_readiness): only the first builds bodies; the second
+	# queues them for play (it used to build the next eight under Loading).
+	var built_before: Dictionary = BOSS.counters.duplicate()
+	population._preadmit_active_kinds()
+	check(int(population.last_boss_prewarm.get("requested", -1)) == 2 and int(population.last_boss_prewarm.get("queued", -1)) == 2 and BOSS.counters == built_before, "a second loading call of the same entry queues the bodies: " + str(population.last_boss_prewarm))
+	population._boss_prewarm_queue.clear()
 	# 4. A map entered in play: kinds over frames, then boss bodies queued.
 	population._preadmit_done.clear()
 	population._boss_prewarm_done.clear()

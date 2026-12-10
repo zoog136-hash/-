@@ -165,6 +165,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_kind_bound.clear()
 	_boss_prewarm_queue.clear()
 	_boss_prewarm_done.clear()
+	_boss_loading_prewarmed = false
 	_idle_drop_queue.clear()
 	_idle_ground_queue.clear()
 	_idle_ground_seen.clear()
@@ -617,8 +618,9 @@ func _live_boss_regions() -> Array:
 	return live
 
 ## Walkless bodies (current523_source_bank_selection WALK_FROM_IDLE_STATUS:
-## 딥 플라워, 폭탄 꽃, 텐타클, chests ...) are drawn since 2026-12-06 but are
-## not in the cooked pack, so the phone builds them from the original bank; a
+## 딥 플라워, 폭탄 꽃, 텐타클, chests ...) are drawn since 2026-12-06; a cooked
+## pack older than the 2026-12-09 cook filter lacks them, and then a PC (never
+## the phone game pack) builds them from the original bank; a
 ## single budgeted spawn attempt of one measured 58 ms (median) to 1.3 s on a
 ## PC. Like boss bodies they are prepared under the loading screen, after the
 ## bosses and within the same request cap. sprite -> bool, per session.
@@ -675,12 +677,21 @@ func _boss_body_requests() -> Array[Dictionary]:
 	FRAME_HITCH.detail("boss.requests", started)
 	return out
 
+## Under a loading screen only the first call of a map entry builds bodies
+## (the BOSS_PREWARM_MAX nearest). The map entry asks twice under the same
+## loading screen (configure, then World.loading_readiness); the second call
+## built the next eight bodies too (~0.8 s more Loading on PC). Every later
+## request of the entry joins the in-play queue (one bounded step every
+## BOSS_PREWARM_FRAME_STRIDE frames), so all bosses are still prepared.
+var _boss_loading_prewarmed: bool = false
 func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
 	var summary: Dictionary = {"requested":0,"cooked":0,"bank":0,"queued":0,"other":0}
 	var started: int = FRAME_HITCH.now()
+	var queue_only: bool = in_play or _boss_loading_prewarmed
+	if not in_play: _boss_loading_prewarmed = true
 	for request: Dictionary in _boss_body_requests():
 		summary.requested += 1
-		if in_play or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
+		if queue_only or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
 			_boss_prewarm_done[int(request.sprite)] = true
 			_boss_prewarm_queue.append(request)
 			summary.queued += 1

@@ -56,12 +56,21 @@ func run() -> void:
 	world._show_potion_feedback("강력 HP 물약", "hp")
 	check(not is_instance_valid(world.potion_feedback), "source-only Main adapter does not allocate authored feedback")
 	player.original_source_preview._current523_source_only = false
+	# With the original 523 bank installed (--source523-pack) the policy is
+	# source-only for every actor (original_source_preview: the bank's
+	# options are enabled), so the legacy halo has no path to run there.
+	var bank_source_only: bool = player.original_source_preview.current523_source_only_presentation()
 	world._show_potion_feedback("강력 HP 물약", "hp")
-	check(is_instance_valid(world.potion_feedback) and world.potion_feedback.emitted == 1, "legacy Main adapter still emits once")
-	player.original_source_preview._current523_source_only = true
-	world._show_potion_feedback("강력 HP 물약", "hp")
-	check(world.potion_feedback.emitted == 1 and world.potion_feedback.active.is_empty(), "source policy clears retained legacy feedback without a second emission")
+	if bank_source_only:
+		check(not is_instance_valid(world.potion_feedback), "with the installed 523 bank the Main adapter never allocates the authored halo")
+	else:
+		check(is_instance_valid(world.potion_feedback) and world.potion_feedback.emitted == 1, "legacy Main adapter still emits once")
+		player.original_source_preview._current523_source_only = true
+		world._show_potion_feedback("강력 HP 물약", "hp")
+		check(is_instance_valid(world.potion_feedback) and world.potion_feedback.emitted == 1 and world.potion_feedback.active.is_empty(), "source policy clears retained legacy feedback without a second emission")
 	player.free()
 	world.free()
-	print("SOURCE_PRESENTATION_ATTACHMENT_GUARD " + JSON.stringify({"checks":checks,"failures":failures,"scope":"existing source-only presentation policy; no original-pixel proof"}))
+	# The legacy emission path exists only without the bank (the core run
+	# without the pack asserts it); with the bank its absence is asserted.
+	print("SOURCE_PRESENTATION_ATTACHMENT_GUARD " + JSON.stringify({"checks":checks,"failures":failures,"bank_source_only":bank_source_only,"scope":"existing source-only presentation policy; no original-pixel proof"}))
 	quit(0 if failures.is_empty() else 1)
