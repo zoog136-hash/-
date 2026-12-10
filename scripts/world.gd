@@ -4395,7 +4395,10 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var growth_drop_rate: float = 1.0
 	if not active_item_buffs.is_empty():
 		growth_drop_rate += clampf(_active_item_buff_total("source_npc_adena_drop_pct"), 0.0, 20.0) / 100.0
-	var gained_adena: int = maxi(0, int(round(float(monster.gold_reward) * adena_rate * item_adena_rate * growth_drop_rate)))
+	# Original NPCs: the kill base comes from hunt_adena523 (adena rows only),
+	# so the blessing/equipment/growth multipliers act on a real amount.
+	var base_adena: int = monster.gold_reward if monster.source_m_original.is_empty() else HUNT_ADENA.base_amount(monster.loot_source_identity, monster.monster_level, monster.rolls_boss_drops())
+	var gained_adena: int = maxi(0, int(round(float(base_adena) * adena_rate * item_adena_rate * growth_drop_rate)))
 	experience += gained_experience
 	gold += gained_adena
 	var clan_level_before: int = clan523.level()
@@ -4876,6 +4879,8 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	for entry: Dictionary in earned:
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
+		# Adena is paid as the kill amount (hunt_adena523), not as a 1-coin drop.
+		if HUNT_ADENA.is_adena_drop(entry): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
 		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
 			continue
@@ -12504,6 +12509,7 @@ func _on_card_pack_draw_requested(category: String) -> void:
 	hud.call("present_card_reveal", category, result, false)
 
 const SOURCE_FUSION_POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
+const HUNT_ADENA=preload("res://scripts/loot/hunt_adena523.gd")
 
 ## Display lookup is small and data-only; no card list or draw on a menu-open.
 func source_fusion_progress(category:String,grade:String)->Dictionary:
