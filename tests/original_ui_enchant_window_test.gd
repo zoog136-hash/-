@@ -128,4 +128,5 @@ func _sources() -> void:
 	check(world_text.contains("\"stats_now\": ENCHANT.stat_values") and world_text.contains("\"stats_next\": ENCHANT.stat_values"),"the candidates carry the numbers behind bonus_text")
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 	check(not text.contains("Image.create") and not text.contains("ImageTexture.create_from_image") and not text.contains("draw_rect"),"no picture is drawn in the enchant window")
-	check(text.contains("Forge.request_target(") and text.contains("inventory_item_activated.emit"),"강화 시작 and the 주문서 tab use the existing owners")
+	var forge_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_forge.gd")
+	check(text.contains("Forge.request_target(") and text.contains("Forge.activate_listed_scroll(") and forge_text.contains("\"_activate_inventory_input\",reference,false,{\"enchant_scroll_list\":true}") and forge_text.contains("inventory_item_activated.emit(reference)"),"강화 시작 and the 주문서 tab use the existing owners (the world's scroll activation, marked as a list selection)")

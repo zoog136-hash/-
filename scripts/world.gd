@@ -5646,6 +5646,27 @@ func _activate_travel_item(reference: String) -> Dictionary:
 	return {}
 
 
+## A blessed/cursed stack ("<name> · 축복"/" · 저주") without its own catalog
+## row is the original variant of its registered base row. No original use
+## owner is linked to such a variant, so it must never fall through to the
+## name-based enhancement/quickslot paths (2026-12-10, #1531: the retired
+## drop-ZIP store used to add these as catalog-only automation rows).
+const UNLINKED_BLESS_STACK_REASON: String = "원본 사용 효과가 연결되지 않은 축복·저주 아이템입니다"
+func _unlinked_bless_stack(item_name: String, uid: String = "") -> bool:
+	if not uid.is_empty() or not _find_catalog_item_record(item_name).is_empty(): return false
+	return not LOOT_DROP.PATCH523_DROPS.bless_stack_record(item_name, Callable(self, "_find_catalog_item_record")).is_empty()
+
+## The enchant scroll lists (the original EnchantScene scroll tab and the
+## TWILIGHT forge, via renewal_forge.activate_listed_scroll) select a listed
+## scroll with `observed` {"enchant_scroll_list": true}. A blessed/cursed
+## scroll balance those lists show (renewal_forge.owned_scrolls: an enchant
+## scroll kind or 축복 부여) opens its targets there; the guard above still
+## refuses the same stack from a bag tap or a quick slot.
+const ENCHANT_SCROLL_LIST_SELECTION: String = "enchant_scroll_list"
+func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
+	if not observed is Dictionary or (observed as Dictionary).get(ENCHANT_SCROLL_LIST_SELECTION) != true: return false
+	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
+
 func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
@@ -5672,6 +5693,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		return
 	var selected: Dictionary = _parse_enhancement_target(item_name)
 	item_name = str(selected.get("name", item_name))
+	if _unlinked_bless_stack(item_name, str(selected.get("id",""))) and not _enchant_list_scroll(item_name, observed):
+		hud.show_message(UNLINKED_BLESS_STACK_REASON)
+		return
 	var selected_source: Dictionary=item_instances.get(str(selected.get("id","")),{}).get("record",source_reward)
 	if RETIRED_ITEMS.record(selected_source) or RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(selected_source,item_name):
 		hud.show_message(RETIRED_ITEMS.REASON)
@@ -7594,18 +7618,6 @@ func _load_patch523_equipment() -> void:
 		return
 	_apply_loaded_patch523_equipment()
 
-func install_patch523_craft_catalog_zip(path: String) -> bool:
-	var installed: Dictionary=PATCH523_CRAFT_CATALOG.install_zip(path)
-	if installed.is_empty(): return false
-	var result: Dictionary=PATCH523_CRAFT_CATALOG.register(catalog_db,installed.document)
-	if not result.get("ok",false):
-		PATCH523_CRAFT_CATALOG.problem=str(result.get("reason","공통 아이템 등록 실패")); return false
-	patch523_craft_catalog_status=result
-	_index_catalog_item_sources(); _index_item_weights()
-	if is_instance_valid(hud):
-		hud.set_catalog_data(catalog_db,catalog_image_index)
-		hud.refresh_inventory(inventory)
-	return true
 
 func _apply_loaded_patch523_equipment() -> void:
 	patch523_material_choices.clear()
@@ -10899,6 +10911,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	var item_name: String = str(selected.name)
 	var uid: String = str(selected.id)
 	var record: Dictionary = _quickslot_item_record(selected)
+	if _unlinked_bless_stack(item_name, uid): return false
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(record) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(record,item_name):return false
 	if not uid.is_empty() and record.is_empty():return false
 	if preload("res://scripts/quests/source_dummy523.gd").reason(record)!="":return false

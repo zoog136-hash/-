@@ -34,6 +34,8 @@
 
 아이템 소비는 PR238의 [기존 비공개 정상 팩](https://drive.google.com/file/d/1yhPldWHmsnf758yFfwrJO7v9ZrB91oNa/view)을 재사용한다. ZIP 23,637,249바이트/SHA `fb2a4de030b7d302fd7d8d2c541ca3cc8d1fbe246cf67ef574d812d3ccb6fc8d`, BIN 3,050,707바이트/SHA `38ee3ec74d12adaa9847c507f6fb093c41a4f7a8c5c1cefcd08c3a9629920d27`, gzip sidecar 136개다. 정식 Drive 다운로드→크기/SHA/ZIP CRC→생산 설치기→새 소비 프로필의 실제 Main을 확인했다. 별도 원본/보고서/캡처 업로드와 공유 변경은 없다.
 
+> 2026-12-10: 드랍 자료 ZIP 설치·`user://lineagem_patch523_drops` 보관·`--patch523-drop-root` 인자는 제거됐다. 드랍과 아이템은 원본 523 정의 표에서 직접 읽으며, 기기에 남은 폴더는 읽지도 지우지도 않는다. 아래는 당시 기록이다.
+
 게임 자체 Drive 자동 다운로드는 없다. 기존 퀘스트 팩 UI의 수동 ZIP 설치·재시작에 더해, 아이템 팩은 기존 PR238 생산 설치기 `patch523_monster_drops.install_zip()`로 설치한 검증 폴더를 `--patch523-drop-root=<설치폴더>`로 지정해 실행했다. 퀘스트 ZIP 하나에 이 아이템 팩이 포함됐다고 주장하지 않는다. 현재 Draft 코드와 main/기존 실행본의 설치는 별개다.
 
 ## 남은 의존
