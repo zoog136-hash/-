@@ -277,7 +277,13 @@ func _open_boxes() -> void:
 	await process_frame
 	check(CashPackages.roll_bag(CashPackages.definition(PKG_ENDED), 0, RandomNumberGenerator.new()).get("ok", false), "the Package bag rolls its dated rows")
 	check(CashPackages.try_use(host, "합성 패키지 상자"), "the bag's use reaches the cash box owner")
-	check(int(host.inventory.get("합성 패키지 상자", 0)) == 0 and int(host.inventory.get("합성 구성품", 0)) == 2 and int(host.inventory.get("합성 중첩 상자", 0)) == 1,
+	# With the original pack installed the dated row's ItemClass resolves to its
+	# original catalog name ("할파스의 성장 스톤 주머니" in the 523 pack), not the
+	# fixture's; count what the box gave apart from the boxes themselves.
+	var given: int = 0
+	for key: Variant in host.inventory:
+		if str(key) not in ["합성 패키지 상자", "합성 일반 상자", "합성 중첩 상자"]: given += int(host.inventory[key])
+	check(int(host.inventory.get("합성 패키지 상자", 0)) == 0 and given == 2 and int(host.inventory.get("합성 중첩 상자", 0)) == 1 and int(host.inventory.get("합성 일반 상자", 0)) == 1,
 		"the Package box opens and gives its dated row and the nested box: %s / %s" % [host.inventory, host.hud.messages])
 	var choices: Array = CashPackages.options(CashPackages.definition(PKG_NESTED), 0)
 	check(choices.size() == 1 and int(choices[0].item_class_id) == NESTED_CONTENT, "the nested selection box offers its dated row: %s" % [choices])
