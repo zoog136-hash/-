@@ -98,7 +98,7 @@ func run() -> void:
   check(is_equal_approx(world._equipment_inven_sum(key),value),"source attack/stat actual reload "+key)
   world.hud.open_patch523_equipment_info();await process_frame
   var info: Control=world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
-  check(info!=null and info.detail.text.contains("적용 연결") and info.pack_sha.text==book.digest,"actual stat/attack source information UI "+key)
+  check(info!=null and info.detail.text.contains("적용 연결"),"actual stat/attack source information UI "+key)
   await capture("source-attack-numeric-"+key)
  if absorption_base_only:
   var indexed: Dictionary={"source":"inven","inven_indexed":true,"sourceOptions":["MP 흡수"],"inven_unimplemented_options":["MP 흡수"],"damage":77}

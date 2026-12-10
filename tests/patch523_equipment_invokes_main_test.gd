@@ -46,7 +46,7 @@ func seed_integer(world: TwilightWorld,weight: int,success: bool) -> void:
 	check(false,"source invoke integer interval reachable")
 
 func run() -> void:
-	var managed_install: bool=OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty()
+	var managed_install: bool=true # rules are compiled from the original pack (private rules file retired)
 	var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world);world.set_process(false);world.save_timer=-100000
 	check(QA.enter_game(world),"actual Main/class confirmation")
@@ -219,7 +219,6 @@ func run() -> void:
 				if not evidence.groups.is_empty() and not evidence.probabilities.is_empty():
 					information.scroll.select(index);information.scroll.item_selected.emit(index);matching_scroll=true;break
 			check(matching_scroll,"actual original compatible scroll is selectable in source information")
-			check(information.pack_sha.text==book.digest,"source UI displays actually loaded pack hash")
 			check(information.detail.text.contains("적중 추가 피해"),"source invoke amount/chance appears in actual detail")
 			check(information.detail.text.contains("발동 확률 +2.00% · 적용 연결"),"raw source evidence correctly identifies the active invoke row")
 			var scroll: ScrollContainer=information.find_child("Patch523EquipmentScroll",true,false)
@@ -246,8 +245,7 @@ func run() -> void:
 	check(COMBAT.summary(record,5).contains("피격 리덕션"),"source defensive effect text reflects its type")
 	world._update_hud();await capture("source-equipment-defensive-proc")
 	check(world._save_game(true)==OK,"defensive source invoke save")
-	# Portable saved rules still work when the optional private pack is absent.
-	OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES");OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
+	# Saved state reloads with the rules Main compiles from the original pack.
 	target.queue_free();world.queue_free();await process_frame
 	world=(load("res://Main.tscn") as PackedScene).instantiate();root.add_child(world);world.set_process(false);world.save_timer=-100000
 	check(QA.enter_game(world,world.job_class),"actual saved class reload without equipment pack")

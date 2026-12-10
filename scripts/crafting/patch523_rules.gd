@@ -38,26 +38,6 @@ static func valid_outcome(value: Variant) -> bool:
 	if not value.get("empty_result",false): return valid_material(value)
 	return value.get("empty_result")==true and value.get("source_id")=="0" and value.get("item")=="지급 없음" and value.get("label")=="실패" and value.get("quantity")==0 and value.get("level")==0 and value.get("bless_code")==1 and value.get("physical")==false and not value.has("inventory_key")
 
-func load_file(path: String, expected_sha256: String) -> bool:
-	problem = ""
-	if expected_sha256.length() != 64 or not FileAccess.file_exists(path):
-		problem = "원본523 제작 규칙 파일·해시가 필요합니다"
-		return false
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	var size: int = file.get_length() if file != null else -1
-	if size < 0 or size > MAX_BYTES:
-		problem = "원본523 제작 규칙 파일 크기를 확인하세요"
-		return false
-	var bytes: PackedByteArray = file.get_buffer(size)
-	file.close()
-	# Verify raw bytes before decoding, from the same read used for the model.
-	if bytes.size() != size or preload("res://scripts/lineagem_pack_install.gd").sha(bytes) != expected_sha256:
-		problem = "원본523 제작 규칙 SHA 불일치"
-		return false
-	var text: String = bytes.get_string_from_utf8()
-	bytes = PackedByteArray()
-	return _load_payload(text,expected_sha256)
-
 func load_original(binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> bool:
 	if not data.is_empty(): return true # Preserve an already accepted live model.
 	var projection = _new_projection()
@@ -418,16 +398,6 @@ func _load_candidate(projection: Variant, candidate: Dictionary, key: String) ->
 	_release_cold()
 	BOOT_LOG.end("rules_cold_release",started)
 	return COMPILED
-
-func _load_payload(text: String, expected_sha256: String) -> bool:
-	if text.to_utf8_buffer().size() > MAX_BYTES:
-		problem = "원본523 제작 규칙 파일 크기를 확인하세요"
-		return false
-	var parser := JSON.new()
-	if parser.parse(text) != OK:
-		problem = "원본523 규칙 JSON 형식 오류"
-		return false
-	return _accept(parser.data,expected_sha256)
 
 func _accept(parsed: Variant, expected_sha256: String, catalog_records: BAKE.RecordFile = null,
 		runtime_records: BAKE.RecordFile = null) -> bool:

@@ -1,5 +1,5 @@
 extends RefCounted
-## UNVERIFIED: in-memory input port of tools/equipment/build_patch523_rules.py.
+## UNVERIFIED: in-memory input port of the retired Python rules builder.
 ## Existing public policies only; no item registration, alias, grant, or save.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")

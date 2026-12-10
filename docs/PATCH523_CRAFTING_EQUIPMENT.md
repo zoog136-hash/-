@@ -1,5 +1,7 @@
 # 원본523 제작·장비 가공 연결
 
+> **2026-12-10 · 별도 규칙 파일 설치 경로 폐지.** 장비·제작 규칙은 설치된 원본 523 정의(원본 팩)에서 Main이 시작할 때 직접 컴파일하고(`world._load_patch523_equipment` → `patch523_rules.load_original_bound`) 베이크 캐시에 둔다. 아래 기록에 나오는 private 규칙 JSON(`TWILIGHT_PATCH523_EQUIPMENT_RULES`/`_SHA256` 환경 변수, 정보 화면의 규칙 팩 설치 버튼, `user://` 활성 포인터)과 그 생성기 `tools/equipment/build_patch523_rules.py`(catalog_v19 필수 입력)는 제거되었다. 남아 있는 옛 포인터·설치 폴더는 읽지도 지우지도 않는다. 이하 v4~v12 절은 당시 기록으로만 남긴다.
+
 **LOCAL_ONLY 후속 작업:** 마지막36행 절은 공개 체크포인트 `1f99135ac7b50482add176b7bff9e64078a87af0` 이후의 미게시 변경이다. 공개 PR·원격/로컬 refs·Drive/Library v12를 갱신하지 않았다.
 
 **최신 후속 상태는 문서 마지막의 `전체 소지 증명·공개 소유자 거래·1045 제작 후보` 절이다.** 앞 절의732/912 제작·미연결4208 수치는 각 당시 팩/커밋의 기록이다. 영구 전달/관리 설치팩은 v12로 유지되며 새1045 제작 후보는 LOCAL_ONLY다.
@@ -40,7 +42,7 @@
 
 제작 장인→`원본523` 제작식→원본 후보 선택→강화/축복·사용 가능/필요 재료·비용 확인→제작→확인창→결과. 제작/기존 강화 화면→`원본 강화 정보`→보유 물리 ID/주문서 선택→원본 인장 강화→확률·실패·소비 확인→저장 후 기존 강화 결과 연출이다. 인벤토리의 빛나는 주문서 사용도 해당 화면으로 연결한다.
 
-팩이 없어도 위 정보 화면을 열고 `규칙 팩 설치·교체`에서 파일을 선택할 수 있다. SHA·스키마·현재 카탈로그를 검증하고 `user://patch523-equipment/<SHA>/rules.json`에 복사한다. 활성 포인터를 원자적으로 저장하며 다음 시작에 자동 복원한다. 잘못된 파일·해시·설치 실패는 마지막 정상 레지스트리/설치/세이브를 유지한다. 명시적 환경 변수는 설치 포인터보다 우선한다. 기존 세이브를 강제로 새 원본 ID로 바꾸지 않는다.
+원본 팩이 없으면 규칙을 컴파일하지 않고 "보유 원본523 정의 ZIP이 필요합니다"를 표시한다. 별도 규칙 파일을 골라 설치하는 경로는 없다(2026-12-10 폐지). 기존 세이브를 강제로 새 원본 ID로 바꾸지 않는다.
 
 공개 Git에는 코드·검사·작은 공개 확률/자체 경제 설정과 이 문서만 넣는다. 원문 행·분석 ZIP·이미지와 큰 런타임 JSON은 Git에 넣지 않는다. Library 같은 파일 ID의 버전을 갱신했고 공식 materialization으로 소비 폴더에 재다운로드하여 실제 파일로 검증했다.
 
@@ -49,16 +51,7 @@
 - SHA256: `55742a65350649f5efc044fa06e7ab4d8f762a106c7b040366e75c0b4e2824dd`.
 - 소비 복원 경로: `/workspace/drive-consumer239-v7/runtime/patch523-equipment-rules-v7-732.json`. Work 경로는 임시이며 영구 전달은 Library 파일이다.
 
-```sh
-python3 tools/equipment/build_patch523_rules.py \
-  --content /private/current523/content \
-  --catalog data/catalog_v19.json \
-  --output /private/patch523-equipment-rules.json
-
-TWILIGHT_PATCH523_EQUIPMENT_RULES=/private/patch523-equipment-rules.json \
-TWILIGHT_PATCH523_EQUIPMENT_SHA256=55742a65350649f5efc044fa06e7ab4d8f762a106c7b040366e75c0b4e2824dd \
-godot --path .
-```
+(폐지된 private 규칙 파일 생성·실행 명령. 2026-12-10부터 규칙은 원본 팩에서 Main이 직접 컴파일한다.)
 
 ## 원문 증거와 기술적 잔여
 
@@ -147,12 +140,7 @@ Drive에서 새 소비 폴더 `/workspace/drive-consumer239/runtime/patch523-equ
 
 PR238 `58b07798753d56f87e08cd0cc95febffe694af37`의 실제 코드에서 `m523:item:<ItemClassID>`, `source_item_class_id`, `source_snapshot=patch523`, 별도 소지 키, 원본 클래스/장착 ID 및 드랍 provenance 계약을 확인했다. 제작기는 이를 **이미 등록된 카탈로그를 읽는 경로**로 지원한다. 아이템을 새로 생성·등록하거나 같은 이름의 기존 스택에 병합하지 않는다.
 
-```sh
-python3 tools/equipment/build_patch523_rules.py \
-  --content /private/current523/content --catalog data/catalog_v19.json \
-  --binding-catalog /private/actually_registered_catalog.json \
-  --output /private/rebuilt-equipment-rules.json
-```
+(폐지된 private 규칙 파일 생성·실행 명령. 2026-12-10부터 규칙은 원본 팩에서 Main이 직접 컴파일한다.)
 
 `--binding-catalog`은 실제 게임의 `world.catalog_db`를 내보낸 동일 형식의 `아이템` 배열이다. 기반 Git 카탈로그 SHA는 유지하고 추가 카탈로그의 SHA를 별도로 기록한다. 이름/ID뿐 아니라 snapshot·등록 네임스페이스·원본 설명·stackable·직업/레벨·장착ID가 원본과 일치해야 한다. 고유 기존 Inven 정체를 덮지 않는다. 출력도 현재 실제 카탈로그에 등록돼 있어야 하고, 제작 재료의 namespace·강화·축복·원본 드랍 provenance를 검사한다. 퀘스트 제한 provenance나 알 수 없는 개별 옵션은 소비하지 않는다. 출력 물리 ID와 저장 record도 namespace를 유지한다. 원본 스택의 축복/저주 별도 키와 아직 없는 슬롯을 임의 평탄화하지 않는다.
 
@@ -411,12 +399,7 @@ PR262 공개 `ee4856dda9793aca27af3fd9dffea7bb486ba51f`의 실제 `quest_auto_ru
 
 최신 후보를 기존 v12파일/활성 포인터 위에 덮지 않는다. 이전 팩·원본 백업·정상 수신 원본 ZIP `d5192c3c...`를 보존한다. 입력 PR238 전체 팩은 이미 받은 `TWILIGHT_patch523_full_items_38ee3ec7.zip`23637249bytes/SHA`fb2a4de030b7d302fd7d8d2c541ca3cc8d1fbe246cf67ef574d812d3ccb6fc8d`와136조각을 재사용했다. 게임에 Drive 자동 다운로드 기능이 생긴 것이 아니다. 새 큰 팩/원본/보고서/캡처를 외부로 전송하지 않았다.
 
-```sh
-TWILIGHT_PATCH523_EQUIPMENT_RULES=/workspace/source523/candidate-enhancement-complete-ordinary-local.json \
-TWILIGHT_PATCH523_EQUIPMENT_SHA256=bcafb3e219145ce94ebf519e428a065808f58aad5539cdabbc81ae950953ba7d \
-TWILIGHT_SOURCE_MAP_PACK=/private/installed-map-pack \
-godot --path /private/current-game
-```
+(폐지된 private 규칙 파일 생성·실행 명령. 2026-12-10부터 규칙은 원본 팩에서 Main이 직접 컴파일한다.)
 
 ### 제작 자격·기간·실패 정책
 

@@ -89,6 +89,27 @@ RETIRED_MAP_CODE = re.compile(
 # The private quest equipment view (its file, pins and command-line route)
 # is retired: quest gear reads the compiled original rules model (2026-12-09).
 RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipment-view-v1|build_quest_equipment_view")
+# The private equipment-rules file install is retired (2026-12-10): the rules
+# are compiled from the installed original 523 definitions only. Its
+# environment path, user:// active pointer, store, GUI installer and the
+# catalog_v19-bound Python builder never come back in scripts/, tests/, tools/.
+RETIRED_RULES_FILE = re.compile(r"TWILIGHT_PATCH523_EQUIPMENT_(?:RULES|SHA256)|patch523-equipment-active\.json|patch523_pack_store|install_patch523_equipment_file|build_patch523_rules|규칙 팩 설치·교체")
+
+
+# The CI test that boots Main over a leftover pointer names them on purpose.
+RETIRED_RULES_FILE_PROBE = "tests/retired_rules_file_main_test.gd"
+
+
+def retired_rules_file_violations(name, text):
+    if name in OLD_CATALOG_SELF or name == RETIRED_RULES_FILE_PROBE:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip().startswith(("#", "##")) and RETIRED_RULES_FILE.search(line):
+            bad.append("%s:%d retired private equipment-rules file path %s (rules compile from the original pack)" % (name, number, RETIRED_RULES_FILE.search(line).group(0)))
+    return bad
+
+
 # Test-only item records (tests/support/original_item_fixture.gd) for runs
 # without the original pack. The runtime never reads them or their mark: a
 # missing original item stays missing, never a fixture fallback.
@@ -224,7 +245,7 @@ def code_violations(name, text):
         inven_lines = sum(1 for line in text.splitlines() if '"inven"' in line)
         if inven_lines > INVEN_SOURCE_LINES.get(name, 0):
             bad.append("%s reads Inven (source \"inven\") records on %d lines, frozen at %d (catalog_v19 is deleted)" % (name, inven_lines, INVEN_SOURCE_LINES.get(name, 0)))
-    return bad + old_catalog_violations(name, text) + bypass_violations(name, text)
+    return bad + old_catalog_violations(name, text) + bypass_violations(name, text) + retired_rules_file_violations(name, text)
 
 
 def old_catalog_violations(name, text):
@@ -284,7 +305,9 @@ def main():
     for path in paths:
         if path.startswith(("tests/", "tools/")) and path.endswith(OLD_CATALOG_SUFFIXES):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
-                bad.extend(old_catalog_violations(path, handle.read()))
+                text = handle.read()
+                bad.extend(old_catalog_violations(path, text))
+                bad.extend(retired_rules_file_violations(path, text))
     if INVOKE_UNSUPPORTED_PATH in paths:
         with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
             bad.extend(invoke_unsupported_violations(handle.read()))

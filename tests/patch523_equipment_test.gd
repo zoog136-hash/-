@@ -95,14 +95,14 @@ func _initialize() -> void:
 	var indexed: Dictionary = physical.duplicate(true)
 	indexed["7"].record["originalSourceOptions"] = []
 	check(bool(rules.quote("patch523:17",1,inventory,100,items,indexed,{},3,100).get("ok",false)),"Main's immutable original-option metadata remains eligible")
-	var old_data: Dictionary = rules.data.duplicate(true)
-	check(not rules.load_file("user://not-present-equipment.json", "0".repeat(64)) and rules.data==old_data,"missing replacement retains active registry")
-	var pack: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")
-	if not pack.is_empty():
-		var expected: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-		check(rules.load_file(pack, expected),"actual Library-materialized 523 rules load")
-		check(rules.recipes.size()==347,"347 conservative source recipes mapped into current catalog")
-		check(not rules.load_file(pack, "0".repeat(64)) and rules.recipes.size()==347,"wrong SHA replacement retains real registry")
+	# The original rules are compiled from the installed original 523
+	# definitions (the private rules-file install is retired, 2026-12-10).
+	var pack: bool = not preload("res://scripts/resources/current523_definition_rows.gd").not_installed()
+	if not pack:
+		print("VALIDATION_SCOPE original 523 definitions not installed: the compiled original seal/craft rows are not checked here")
+	if pack:
+		rules = RULES.new()
+		check(rules.load_original(),"rules compile from the installed original 523 definitions: " + str(rules.problem))
 		var chain: Dictionary = rules.recipe_evidence(258618)
 		check(chain.inputs.size()==8 and chain.outputs.size()==1,"all elemental earring candidates preserved")
 		check(rules.recipes.has("patch523:258618") and not bool(rules.material_selection("patch523:258618").get("ok",false)),"elemental earring candidates require explicit row selection")
@@ -178,11 +178,5 @@ func _initialize() -> void:
 		check(bool(critical_result.get("ok",false)) and critical_result.inventory.get("일반 지배석 상자",0)==1 and not critical_result.inventory.has("일반 지배석 상자 (각인)"),"original critical boundary grants exactly one distinct unengraved result")
 		check(not bool(rules.execute("patch523:221973",1,fragments,0,mapped,{}, {},30,1000,1).get("ok",false)),"random craft cannot execute without authoritative roll")
 		check(not bool(rules.quote("patch523:221973",2,fragments,0,mapped,{}, {},30,1000).get("ok",false)),"random craft batch bound enforces one attempt")
-		var store = preload("res://scripts/crafting/patch523_pack_store.gd")
-		var installed: Dictionary = store.install(pack,expected)
-		check(not installed.is_empty() and FileAccess.get_sha256(str(installed.get("path","")))==expected,"private pack copied to durable user directory")
-		var index_sha: String = FileAccess.get_sha256(store.INDEX)
-		check(store.install(pack,"0".repeat(64)).is_empty() and FileAccess.get_sha256(store.INDEX)==index_sha,"rejected installation preserves active configuration")
-		check(str(store.active().get("sha256",""))==expected,"installed pack selection can be restored without environment variables")
-	print("PATCH523_EQUIPMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":not pack.is_empty()}))
+	print("PATCH523_EQUIPMENT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"actual_source":pack}))
 	quit(0 if failures.is_empty() else 1)
