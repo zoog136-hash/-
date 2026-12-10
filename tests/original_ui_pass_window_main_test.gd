@@ -1,20 +1,20 @@
 extends SceneTree
 ## The original 523 패스 window (source_main_pass_window.gd, Pass_All with
-## Pass_Tab_SeasonPass) over the existing pass feature, and pass tier rewards
-## routed to the 우편함 (user decision 2026-12-10).
-## Pack-free: runtime._mail_pass_rewards turns a tier claim's bag rewards
-## (item, currency, blessing, experience) into one mail with a unique receipt
-## and keeps the other kinds (bonus, pass experience) direct; the HUD routes
-## the 패스 menu cell (MainMenuUIButtons 116, row 2 column 3) to the window.
+## Pass_Tab_SeasonPass) over the existing pass feature. Tier rewards keep the
+## feature's current grant (runtime.execute pass_claim): no original text or
+## table names a mailbox route for pass rewards (main session 2026-12-10).
+## Pack-free: runtime.execute has no pass-to-mailbox route, the window lays
+## out only the shown level state, and the HUD routes the 패스 menu cell
+## (MainMenuUIButtons 116, row 2 column 3) to the window.
 ## With --source523-pack (actual Main): the KR1 season passes list as tabs
-## with their 30 PassSystemLevel rows and daily missions; nothing is
-## receivable before purchase (the feature's own rule); with recorded
-## progress (base pass, experience) a tier's Btn_Accept and 패스 보상 받기
-## put its rewards in the mailbox (not the bag) and mark the tier received.
+## with their 30 PassSystemLevel rows and daily missions (mounted the frame
+## after the window opens); nothing is receivable before purchase (the
+## feature's own rule); with recorded progress (base pass, experience) a
+## tier's Btn_Accept and 패스 보상 받기 receive through the existing claim
+## (no mail is created) and mark the tier received; closing returns the
+## window's UI cache growth.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
-const MAILBOX=preload("res://scripts/unconfirmed523/mailbox_domain.gd")
-const RUNTIME=preload("res://scripts/unconfirmed523/runtime.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_pass_window.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -29,22 +29,13 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _pack_free() -> void:
-	var runtime=RUNTIME.new()
-	var box=MAILBOX.new()
-	runtime.domains={"mailbox":box}
-	var next: Dictionary={"revision":7,"domains":{"mailbox":box.initial_state()}}
-	var rewards: Array=[{"kind":"item","id":233,"amount":2},{"kind":"bonus","id":5,"amount":1},{"kind":"blessing","id":0,"amount":100}]
-	var routed: Dictionary=runtime._mail_pass_rewards({"action":"pass_claim","pass_id":692,"level_id":9,"premium":true},rewards,next)
-	check(routed.get("ok",false) and routed.mailed==[rewards[0],rewards[2]] and routed.direct==[rewards[1]],"bag rewards are mailed, a bonus stays direct: "+str(routed))
-	var mails: Array=box.mails(next.domains.mailbox)
-	check(mails.size()==1 and str(mails[0].from)=="패스" and str(mails[0].source)=="pass:692:9:true:r7" and mails[0].rewards.size()==2,"one mail per tier claim with a unique receipt: "+str(mails))
-	var direct: Dictionary=runtime._mail_pass_rewards({"action":"pass_claim","pass_id":1,"level_id":1,"premium":false},[{"kind":"pass_exp","id":1,"amount":5}],next)
-	check(direct.get("ok",false) and direct.mailed.is_empty() and box.mails(next.domains.mailbox).size()==1,"a claim with nothing to mail adds no mail")
+	var runtime_text: String=FileAccess.get_file_as_string("res://scripts/unconfirmed523/runtime.gd")
+	check(not runtime_text.contains("_mail_pass_rewards") and not runtime_text.contains("\"pass_claim\" and domains.has(\"mailbox\")"),"pass tier claims keep the existing grant (no mailbox route)")
+	var window_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_pass_window.gd")
+	check(window_text.contains("{\"visible\":true} if not reached else {\"exclude\":true}"),"a level row binds only its shown state group")
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("\"source_dungeons\",\"attendance\",\"pass\",\"skill_card523\"") and hud_text.contains("\"pass\": open_pass()") and hud_text.contains("_open_original_feature(\"pass\")"),
 		"the 패스 menu cell (MainMenuUIButtons 116: row 2, column 3) opens the original window")
-	var runtime_text: String=FileAccess.get_file_as_string("res://scripts/unconfirmed523/runtime.gd")
-	check(runtime_text.contains("str(request.get(\"action\",\"\")) == \"pass_claim\" and domains.has(\"mailbox\")"),"only pass tier claims are routed to the mailbox (quests and purchases are unchanged)")
 
 func _run() -> void:
 	_pack_free()
@@ -87,25 +78,27 @@ func _run() -> void:
 				entry=window.current()
 				var ready: Array=WINDOW.receivable(entry)
 				check(ready.size()>=2,"recorded progress makes reached base tiers receivable: %d" % ready.size())
-				if not ready.is_empty():
-					var inventory: Dictionary=world.inventory.duplicate(true)
-					# A tier whose reward is an item (LV1 is a pass bonus, applied at once).
-					var items: Array=ready.filter(func(reward: Dictionary) -> bool: return int(reward.item_class_id)>0)
-					var first: Dictionary=items[0] if not items.is_empty() else ready[0]
-					var claimed: Dictionary=window._claim(first.request.duplicate(true))
-					var mails: Array=runtime.mailbox_rows().mails
-					check(claimed.get("ok",false) and mails.size()==1 and str(mails[0].from)=="패스","a tier's Btn_Accept sends its rewards to the mailbox: "+str(claimed.get("error",""))+" "+str(mails).left(200))
-					check(world.inventory==inventory or not first.get("item_class_id",0),"the tier's item does not go to the bag directly")
-					var after: Dictionary=window.current()
-					var tier_claimed: bool=false
-					for tier: Dictionary in after.tiers:
-						if int(tier.level_id)==int(first.request.level_id):tier_claimed=bool(tier.rewards[false].claimed)
-					check(tier_claimed,"the tier shows as received")
-					# Item (2), experience (1), Einasad (5) and gem (6) rewards are mailed.
-					var mailable: int=WINDOW.receivable(window.current()).filter(func(reward: Dictionary) -> bool: return int(reward.reward_type) in [1,2,5,6]).size()
-					var rest: Dictionary=window._receive_all()
-					check(rest.get("ok",false) and runtime.mailbox_rows().mails.size()==1+mailable and WINDOW.receivable(window.current()).is_empty(),"패스 보상 받기 mails every other receivable tier: %s mails=%d expected=%d" % [str(rest),runtime.mailbox_rows().mails.size(),1+mailable])
+				# Each receivable reward goes through the existing claim: received
+				# ones are marked, a refused one keeps its tier and shows the
+				# feature's own reason (some pass items are refused by the
+				# existing bag rules). No mail is ever created.
+				var received: int=0
+				var consistent: bool=true
+				for reward: Dictionary in ready:
+					var revision: int=int(runtime.state.revision)
+					var result: Dictionary=window._claim(reward.request.duplicate(true))
+					var marked: bool=false
+					for tier: Dictionary in window.current().tiers:
+						if int(tier.level_id)==int(reward.request.level_id):marked=bool(tier.rewards[bool(reward.request.premium)].claimed)
+					if result.get("ok",false):
+						received+=1
+						consistent=consistent and marked and int(runtime.state.revision)==revision+1
+					else:
+						consistent=consistent and not marked and int(runtime.state.revision)==revision and not str(result.get("error","")).is_empty()
+				check(received>=1 and consistent,"Btn_Accept receives through the existing claim (received %d of %d; refusals keep the tier)" % [received,ready.size()])
+				check(runtime.mailbox_rows().mails.is_empty(),"no pass reward is mailed")
 				window.close()
+				check(bool(window.last_release.get("released",false)),"closing returns the window's cache growth: "+str(window.last_release))
 			hud.call("_close_workspace")
 		world.queue_free()
 		await process_frame
