@@ -117,17 +117,18 @@ func order_and_retired(hud: Node) -> void:
 	var grid: Control=hud.workspace.find_child("MenuGrid",true,false)
 	var source: Dictionary={
 		0:"crafting",1:"exchange",2:"변신",3:"마법인형",4:"성물",
-		5:"source_dungeons",8:"skill_card523",9:"equipment_collections",10:"clan523",12:"memory_places",
-		16:"refine523",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
+		5:"source_dungeons",6:"attendance",7:"pass",8:"skill_card523",9:"equipment_collections",10:"clan523",12:"memory_places",15:"pvp_book",
+		16:"refine523",17:"post",18:"guardians",19:"emblems",20:"half_elixir",21:"auto",22:"weapon_mastery",
 		24:"domination_stone",25:"titles",28:"settings",29:"restart",
 	}
 	var original: bool=hud.menu_original_shell.get("ok",false)
 	var visible_cells: Array=grid.get_children().filter(func(cell: Control) -> bool:return cell.visible)
 	if original:
 		var controller: Node=hud.original_main_ui_controller
+		# Hud_TopMenu's 상점 button opens the shop, so its TWILIGHT tile left the
+		# original menu (user decision 2026-12-10, renewal_hud.HUD_DUPLICATE_TILES).
 		var source_shop: Dictionary=controller.menu_action_art("shop")
-		var shop_art: TextureRect=hud.menu_page.find_child("MenuTile_shop",true,false).get_node("SourceActionIcon")
-		check(source_shop.get("texture")!=null and shop_art.texture==source_shop.texture and shop_art.material==source_shop.material,"the menu shop tile uses the authored HUD shop icon")
+		check(source_shop.get("texture")!=null and hud.menu_page.find_child("MenuTile_shop",true,false)==null,"the original menu has no shop tile (the HUD 상점 button opens it)")
 		for index: int in 35:
 			var cell: Control=visible_cells[index]
 			var id:String=str(source.get(index,""))
@@ -148,6 +149,11 @@ func order_and_retired(hud: Node) -> void:
 	check(shown.has("save"), "the 저장 tile stays")
 	for id: String in GONE: check(not shown.has(id), id + " stays out of the menu")
 	for id: String in TWILIGHT_ONLY:
+		# Tiles the original HUD opens itself are not in the original menu
+		# (user decision 2026-12-10); the pack-free menu keeps them.
+		if original and id in hud.HUD_DUPLICATE_TILES:
+			check(not shown.has(id), id + " is opened by the original HUD and left the original menu")
+			continue
 		var cell: Node=hud.menu_page.find_child("MenuTile_"+id,true,false)
 		var extra: bool=cell!=null and (cell.get_parent().name=="MenuExtraGrid" if original else cell.get_index()>=35)
 		check(extra,id+" is below the seven original rows")
@@ -167,7 +173,12 @@ func grouped_extras(hud: Node, shown: Array[String], original: bool) -> void:
 	var ranks: Array[int] = []
 	for id: String in extras: ranks.append(hud.menu_extra_group(id))
 	var sorted_ranks: Array[int] = ranks.duplicate(); sorted_ranks.sort()
-	check(not extras.is_empty() and extras[0] == "map" and ranks == sorted_ranks, "the extra tiles follow their groups, 월드맵 first: " + str(extras))
+	# 월드맵 leads; with the original HUD (whose minimap opens the world map)
+	# the first shown tile of 사냥·모험 does.
+	var lead: String = ""
+	for id: String in groups[0][1]:
+		if shown.has(id): lead = id; break
+	check(not extras.is_empty() and extras[0] == lead and (original or lead == "map") and ranks == sorted_ranks, "the extra tiles follow their groups, %s first: %s" % [lead, str(extras)])
 	for id: String in extras:
 		var tile: Control = hud.menu_page.find_child("MenuTile_"+id,true,false)
 		check(tile != null and str(tile.get_meta("menu_category","")) == str(groups[hud.menu_extra_group(id)][0]), id + " filters with its group")

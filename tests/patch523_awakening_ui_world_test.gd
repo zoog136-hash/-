@@ -25,7 +25,7 @@ func tap(button: Control) -> void:
 	await settle()
 func capture(name_value: String) -> void:
 	await settle();await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+name_value+".png")==OK,"capture "+name_value)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+name_value+".png")==OK,"capture "+name_value)
 func select_card(category: String,identity: String) -> void:
 	hud.open_catalog(category);hud.catalog_search.text=identity.trim_prefix("source:");hud._refresh_catalog_list(hud.catalog_search.text);await settle()
 	var found: bool=false

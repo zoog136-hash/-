@@ -229,7 +229,7 @@ func _run() -> void:
 		# The picture is of the playing HUD, not the first-run class picker.
 		if bool(hud.get("class_picker_initial")): hud.call("complete_class_selection")
 		for _frame: int in 30: await process_frame
-		root.get_viewport().get_texture().get_image().save_png(shot)
+		preload("res://scripts/ui/screen_capture.gd").save_screen(root.get_viewport(), shot)
 	if not penalty_state.is_empty():
 		hud.get("lineage_inventory_ui").character_state.merge(penalty_state, true)
 		controller.call("refresh_menu_state")
@@ -294,7 +294,7 @@ func _run() -> void:
 				check(not (presenter.get("_area") as CanvasItem).is_visible_in_tree(), "the area view hides")
 				if not shot.is_empty() and DisplayServer.get_name() != "headless":
 					for _frame: int in 10: await process_frame
-					root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_world.png")
+					preload("res://scripts/ui/screen_capture.gd").save_screen(root.get_viewport(), shot.get_basename() + "_world.png")
 				check((nodes.get(int(bindings.MAP_TABS.World[0])) as CanvasItem).is_visible_in_tree() and not (nodes.get(int(bindings.MAP_TABS.World[2])) as CanvasItem).is_visible_in_tree(), "월드맵 is On: " + str(bindings.shown_tab))
 				# A marker inside the view: pan it there, then touch it.
 				var target: Dictionary = {}
@@ -329,6 +329,6 @@ func _run() -> void:
 			var home_on: Variant = nodes.get(int(bindings.MAP_TABS[bindings.map_tab][2]))
 			check(home_on is CanvasItem and await _touch(home_on) and not overview.is_open() and (presenter.get("_area") as CanvasItem).is_visible_in_tree(), "touching the map's own tab returns to the area view")
 		if not shot.is_empty() and DisplayServer.get_name() != "headless":
-			root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_map.png")
+			preload("res://scripts/ui/screen_capture.gd").save_screen(root.get_viewport(), shot.get_basename() + "_map.png")
 		controller.call("close_world_map")
 	_finish({"real_input_checked":true,"components":mounted,"world_map":map})

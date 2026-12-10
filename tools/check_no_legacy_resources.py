@@ -112,6 +112,30 @@ def retired_rules_file_violations(name, text):
     return bad
 
 
+# The 523 drop-ZIP install path is retired (2026-12-10): drops and items are
+# read from the original 523 definition tables only (patch523_monster_drops
+# data(), input_kind current523_original_reference_rows). Its user:// store,
+# the dev root argument, the drop/native-pack test ZIP arguments and both
+# install UIs (settings drop ZIP, information-screen craft-item ZIP) never come
+# back in scripts/, tests/, tools/.
+RETIRED_DROP_ZIP = re.compile(
+    r"lineagem_patch523_drops|--patch523-drop-root|--equipment523-native-drop-zip|--equipment523-pending-native-zip|"
+    r"TWILIGHT_PATCH523_DROP_(?:UI_)?ZIP|InstallPatch523DropPack|Patch523InstallCraftCatalog|Patch523CraftCatalogDialog|"
+    r"install_patch523_craft_catalog_zip|드랍 ZIP 설치|드랍 자료 ZIP|제작 아이템 자료 ZIP")
+# The CI test that boots Main over a leftover drop store names it on purpose.
+RETIRED_DROP_ZIP_PROBE = "tests/retired_drop_store_main_test.gd"
+
+
+def retired_drop_zip_violations(name, text):
+    if name in OLD_CATALOG_SELF or name == RETIRED_DROP_ZIP_PROBE:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip().startswith(("#", "##")) and RETIRED_DROP_ZIP.search(line):
+            bad.append("%s:%d retired 523 drop-ZIP path %s (drops come from the original definition tables)" % (name, number, RETIRED_DROP_ZIP.search(line).group(0)))
+    return bad
+
+
 # Test-only item records (tests/support/original_item_fixture.gd) for runs
 # without the original pack. The runtime never reads them or their mark: a
 # missing original item stays missing, never a fixture fallback.
@@ -126,6 +150,27 @@ PVP_TO_PVE_SWITCH = re.compile(
 PVP_TO_PVE_MAPPING = re.compile(
     r"[\"'](?:Pierce|Ignore)?PVP\w*[\"']\s*:\s*[\[(]?\s*[\"'](?!pvp|source_pvp)([a-z_][\w:]*)[\"']")
 PVP_TO_PVE_SUFFIXES = (".gd", ".py")
+# Skill passive receivers (data/skills/*.json) are data, not code: a PvP row's
+# receiver stat must stay a PvP stat, and a typed or PvE-only percent
+# reduction must never land in the shared received-reduction bucket (it would
+# reduce every attack kind, or AI users' hits). 2026-12-10, combat audit B.
+SKILL_RECEIVER_FILES = "data/skills/"
+PVP_RECEIVER = re.compile(
+    r"[\"](?:Pierce|Ignore)?PVP\w*[\"]\s*:\s*\{[^{}]*?[\"]stat[\"]\s*:\s*[\"](?!pvp)([A-Za-z_][\w:]*)[\"]")
+TYPED_REDUCTION_RECEIVER = re.compile(
+    r"[\"]((?:Melee|Range|Magic|PVE)DamageReductionPercent)[\"]\s*:\s*\{[^{}]*?[\"]stat[\"]\s*:\s*[\"]receivedReductionPct[\"]")
+
+
+def skill_receiver_violations(name, text):
+    if not name.startswith(SKILL_RECEIVER_FILES) or not name.endswith(".json"):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for mapped in PVP_RECEIVER.finditer(line):
+            bad.append("%s:%d PvP receiver mapped to non-PvP stat %s (PvP rows apply only against AI users)" % (name, number, mapped.group(1)))
+        for mapped in TYPED_REDUCTION_RECEIVER.finditer(line):
+            bad.append("%s:%d %s mapped to the shared receivedReductionPct (typed / PvE-only reductions apply only to their own hits)" % (name, number, mapped.group(1)))
+    return bad
 
 
 def pvp_to_pve_violations(name, text):
@@ -240,7 +285,7 @@ def invoke_unsupported_violations(text, limit=None):
 # A literal currency record in scripts/ must name its original identity or be
 # built by currency_drops.wallet_record (the one wallet constructor).
 NON_ORIGINAL_PENDING_PATH = "data/catalog/non_original_records_pending.json"
-NON_ORIGINAL_PENDING_MAX = 55
+NON_ORIGINAL_PENDING_MAX = 0
 CURRENCY_LITERAL = re.compile(r'"slot"\s*:\s*"currency"')
 CURRENCY_IDENTITY = re.compile(r'"(source_item_class_id|sourceId|source_wallet_item_class_id|source_intangible_id|source_currency_id)"\s*:')
 CURRENCY_CONSTRUCTOR = "scripts/loot/currency_drops.gd"
@@ -328,6 +373,36 @@ def ignore_percent_amp_violations(name, text):
     return bad
 
 
+# Reduction and evasion ignores are never damage or accuracy (decision a-2,
+# 2026-12-10): a reduction ignore lowers the target's reduction at the
+# reduction step and an evasion ignore lowers its DG/ER at the avoidance step,
+# both floored at 0. These retired consumers must not come back.
+IGNORE_AS_GAIN_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
+IGNORE_AS_GAIN_LINES = (
+    (re.compile(r"fear_flat_ignore\("), "fear-conditional reduction ignore added as damage (use fear_reduction_ignore at the reduction step)"),
+    (re.compile(r"(?:amount|damage)\s*\+=.*referenceReductionIgnore"), "skill reduction ignore added to damage"),
+    (re.compile(r"""['"]Pierce(?:Melee|Range)Evasion['"]\s*:\s*\{\s*['"]stat['"]\s*:\s*['"](?:melee|ranged|range)Hit['"]"""), "evasion ignore received as accuracy"),
+    (re.compile(r"avoidance_after_pierce\("), "second evasion-ignore helper (use world._avoidance_after_evasion_ignore)"),
+)
+ACCURACY_WITH_EVASION_IGNORE = re.compile(r"func _(?:melee|ranged)_accuracy_stat\(\)[^\n]*\n[^\n]*evasion_ignore")
+
+
+def ignore_as_gain_violations(name, text):
+    """Reduction/evasion ignores never become damage or accuracy."""
+    if name in IGNORE_AS_GAIN_SELF or not name.startswith(("scripts/", "tools/", "data/")) or not name.endswith((".gd", ".py", ".json")):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith(("#", "##")):
+            continue
+        for pattern, label in IGNORE_AS_GAIN_LINES:
+            if pattern.search(line):
+                bad.append("%s:%d %s (decision a-2, 2026-12-10)" % (name, number, label))
+    if ACCURACY_WITH_EVASION_IGNORE.search(text):
+        bad.append("%s evasion ignore summed into accuracy (lower the target DG/ER instead, decision a-2, 2026-12-10)" % name)
+    return bad
+
+
 OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
                      "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
 OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
@@ -335,6 +410,30 @@ OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_in
 # not come back through a test fixture or a producer script).
 OLD_CATALOG_SUFFIXES = CODE_SUFFIXES + (".py",)
 OLD_CATALOG_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
+
+
+# 낚시 is not in TWILIGHT (user decision 2026-12-10: "낚시: 넣지 않습니다. 남아
+# 있는 낚시 문서와 잔여 참조를 삭제하고, 검사기로 막아 주세요"). No fishing
+# feature file and no reference to its private pack, importer or policy in
+# runtime, tool or doc text. Original 523 data that names fishing (item
+# options, the fishing_rod equipment slot, NPC rows) is not the feature.
+FISHING_FILE = re.compile(r"(?:^|/)[^/]*fishing[^/]*\.(?:gd|py|md|json|tscn)$", re.IGNORECASE)
+FISHING_CODE = re.compile(r"fishing523|TWILIGHT_FISHING523_PACK|private_content/fishing|import_fishing|audit_fishing|fishing_policy\.json|fishing_contest_runtime|open_fishing")
+FISHING_TEXT_ROOTS = ("scripts/", "tools/", "docs/")
+FISHING_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
+
+
+def fishing_violations(name, text=None):
+    if name in FISHING_SELF:
+        return []
+    if text is None:
+        return [name + " (removed fishing feature, user decision 2026-12-10)"] if FISHING_FILE.search(name) else []
+    bad = []
+    if name.startswith(FISHING_TEXT_ROOTS):
+        for number, line in enumerate(text.splitlines(), 1):
+            if FISHING_CODE.search(line):
+                bad.append("%s:%d removed fishing feature %s (user decision 2026-12-10)" % (name, number, FISHING_CODE.search(line).group(0)))
+    return bad
 
 
 def tracked(root, *paths):
@@ -361,6 +460,7 @@ def violations(paths):
             bad.append(path + " (retired old map file)")
         elif path in OLD_CATALOG_PATHS:
             bad.append(path + " (deleted old catalog)")
+        bad.extend(fishing_violations(path))
     return bad
 
 
@@ -394,7 +494,7 @@ def code_violations(name, text):
         inven_lines = sum(1 for line in text.splitlines() if '"inven"' in line)
         if inven_lines > INVEN_SOURCE_LINES.get(name, 0):
             bad.append("%s reads Inven (source \"inven\") records on %d lines, frozen at %d (catalog_v19 is deleted)" % (name, inven_lines, INVEN_SOURCE_LINES.get(name, 0)))
-    return bad + old_catalog_violations(name, text) + bypass_violations(name, text) + retired_rules_file_violations(name, text)
+    return bad + old_catalog_violations(name, text) + bypass_violations(name, text) + retired_rules_file_violations(name, text) + retired_drop_zip_violations(name, text)
 
 
 def old_catalog_violations(name, text):
@@ -457,15 +557,27 @@ def main():
                 text = handle.read()
                 bad.extend(old_catalog_violations(path, text))
                 bad.extend(retired_rules_file_violations(path, text))
+                bad.extend(retired_drop_zip_violations(path, text))
         if path.startswith(("scripts/", "tools/")) and path.endswith(PVP_TO_PVE_SUFFIXES):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 text = handle.read()
                 bad.extend(pvp_to_pve_violations(path, text))
                 bad.extend(ignore_percent_amp_violations(path, text))
     for path in paths:
+        if path.startswith(SKILL_RECEIVER_FILES) and path.endswith(".json"):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(skill_receiver_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(("scripts/", "tools/", "data/skills/")) and path.endswith((".gd", ".py", ".json")):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(ignore_as_gain_violations(path, handle.read()))
         if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(percent_ignore_switch_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(FISHING_TEXT_ROOTS) and path.endswith(CODE_SUFFIXES + (".py", ".md")):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(fishing_violations(path, handle.read()))
     if BLESSING_POLICY_PATH in paths:
         with open("%s/%s" % (root, BLESSING_POLICY_PATH), encoding="utf-8") as handle:
             if "blessing_success_pct" in handle.read():

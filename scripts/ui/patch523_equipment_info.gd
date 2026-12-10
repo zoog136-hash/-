@@ -11,7 +11,6 @@ var detail: RichTextLabel
 var ids: Array[String] = []
 var scroll_ids: Array[String] = []
 var source_action: Button
-var catalog_dialog: FileDialog
 var catalog_status: Label
 
 var bag_scroll_id: String = ""
@@ -26,24 +25,9 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(UI.label("원본523 장비 강화 정보", 20, UI.GOLD))
 	add_child(UI.label("아이템·주문서 그룹별 원본 강화 확률과 적용 효과를 확인합니다.", 12, UI.MUTED))
-	var catalog_install: Button=UI.button("제작 아이템 자료 ZIP 설치",func() -> void: catalog_dialog.popup_centered_ratio(.75))
-	catalog_install.name="Patch523InstallCraftCatalog"
-	# Legacy optional input (the catalog is built from the installed original
-	# 523 tables): developer builds only.
-	catalog_install.visible=preload("res://scripts/boot/build_flags.gd").developer_ui()
-	add_child(catalog_install)
-	catalog_dialog=FileDialog.new()
-	catalog_dialog.name="Patch523CraftCatalogDialog"
-	catalog_dialog.file_mode=FileDialog.FILE_MODE_OPEN_FILE
-	catalog_dialog.access=FileDialog.ACCESS_FILESYSTEM
-	catalog_dialog.filters=PackedStringArray(["*.zip ; 검증된523 공통 아이템 자료"])
-	catalog_dialog.file_selected.connect(func(path: String) -> void:
-		if world.install_patch523_craft_catalog_zip(path): catalog_status.text="제작 아이템 자료 등록 완료 · 추가 %d개" % int(world.patch523_craft_catalog_status.get("added",0))
-		else: catalog_status.text=world.PATCH523_CRAFT_CATALOG.problem)
-	add_child(catalog_dialog)
 	catalog_status=UI.label("제작 재료·결과의 정확한 아이템 정체를 등록합니다.",11,UI.MUTED)
 	catalog_status.name="Patch523CraftCatalogStatus"
-	if world.patch523_craft_catalog_status.get("ok",false):catalog_status.text="공통 제작 아이템 %d개 등록됨 · 검증된 설치 자료" % int(world.patch523_craft_catalog_status.get("registered_count",0))
+	if world.patch523_craft_catalog_status.get("ok",false):catalog_status.text="공통 제작 아이템 %d개 등록됨 · 원본 정의 표" % int(world.patch523_craft_catalog_status.get("registered_count",0))
 	add_child(catalog_status)
 	# 불멸·파멸 가호 is off the player's screens (user list 2026-11-21 #5;
 	# renewal_hud RETIRED_SECTIONS); its saved state is kept.
@@ -165,8 +149,8 @@ func _refresh() -> void:
 	var final_base: Dictionary=preload("res://scripts/crafting/patch523_final_blow.gd").base(book,physical.get("record",{}),blessing)
 	if not final_base.is_empty():text+="\n원본 기본 결정타 %.2f%% · 증폭 %.2f%% · 적용 범위/계산 순서는 TWILIGHT 설정\n" % [float(final_base.get("source_final_blow_chance_pct",0)),float(final_base.get("source_final_blow_amp_pct",0))]
 	text+="\n스턴 조건 주체: %s · 원본 상태6/단위/수치 보존, 주체와 계산 범위는 TWILIGHT 설정\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_stun_condition_subject","disabled")))
-	text+="\nPVP 수치(PvP 전용, AI 유저 대상): %s / PVP 스킬 성공 가상 레벨: %s\n실제 캐릭터 레벨·경험치 불변 · 여섯 기존 상태 성공 계산만 사용(TWILIGHT 설정)\n공포8 조건: 주체 %s · 범위 %s · 처리 %s\n" % [UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_flat_ignore_consumer")),UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_status_level_consumer")),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","disabled")))]
-	text+="\n유형별 리덕션 무시 처리: %s\n원본 수치 보존 · NPC AC/리덕션 공식 복원이 아닌 TWILIGHT 기존 추가 피해 해석\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer","disabled")))
+	text+="\nPVP 수치(PvP 전용, AI 유저 대상): %s / PVP 스킬 성공 가상 레벨: %s\n실제 캐릭터 레벨·경험치 불변 · 여섯 기존 상태 성공 계산만 사용(TWILIGHT 설정)\n공포8 조건 대미지 감소 무시: 대상의 대미지 감소에서 차감(0 미만 없음) · 주체 %s · 범위 %s · 처리 %s\n" % [UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_flat_ignore_consumer")),UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_status_level_consumer")),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","disabled")))]
+	text+="\n유형별 대미지 감소 무시: 원본 수치 보존 · 대상의 대미지 감소에서 차감(0 미만 없음) · NPC AC/리덕션 공식 복원 아님 · 정책 값 %s\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer","disabled")))
 	if book.data.get("equipment_spell_item_constraints",{}).has(str(source_id)):
 		var source_spell_reason: String=preload("res://scripts/crafting/patch523_equipment_spells.gd").item_reason(world,record,str(source_id))
 		text+="\n장비 발동 실행 자격: %s\n원본 주문 수치·확률·기간 보존 / MR·속성·리덕션 단계와 반격 순서는 TWILIGHT 설정\n" % UI.safe("현재 소유/직업/기간 조건 충족" if source_spell_reason.is_empty() else source_spell_reason)
@@ -218,7 +202,7 @@ func _refresh() -> void:
 				application_label="PvP 전용 연결(AI 유저 대상)" if preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_only(setting) else "설정 꺼짐·원본 보존"
 			if applied and kind=="PierceDamageReduction" and int(effect.bonus.BonusApplicationTypeID)==2 and int(effect.bonus.BonusApplicationTargetID)==8:
 				label="공포8 조건 대미지 리덕션 무시"
-				application_label="공포 상태·주체·범위 조건부 연결(TWILIGHT)" if world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer")=="existing_flat_damage_projection" and world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject") in ["target_status","self_status"] and world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope") in ["all_successful_hits","normal_only","spell_hits_only"] else "설정 꺼짐·원본 보존"
+				application_label="공포 상태·주체·범위 조건부 연결 · 대상의 대미지 감소에서 차감(0 미만 없음)(TWILIGHT)" if str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","")) in preload("res://scripts/crafting/patch523_equipment_combat.gd").FEAR_IGNORE_ENABLED_VALUES and world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject") in ["target_status","self_status"] and world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope") in ["all_successful_hits","normal_only","spell_hits_only"] else "설정 꺼짐·원본 보존"
 			effect_text += "%s %s%s · %s\n" % [UI.safe(label),sign,value,application_label]
 	var displayed: Dictionary = {}
 	var blessing_branches: Array = [1]

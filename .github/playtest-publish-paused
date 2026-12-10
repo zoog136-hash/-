@@ -1,0 +1,1 @@
+Paused 2026-12-10: the phone runs sealed hotfix 523.1649 (same compat_key); do not ship unsealed main OTAs until main is sealed again. Delete this file in that PR.

@@ -1,12 +1,16 @@
 extends SceneTree
-## Exercises the production pack admission + projection. Optional --pack uses
-## the exact ui44 release. No originals or caches are stored in git.
+## Exercises the production pack admission + projection. Optional --pack takes
+## the pinned UI pack (source_ui_pack_version.gd EXPECTED_SHA256, now ui51); the
+## exact ui44 release is still accepted under its own pin, and --scope-sample
+## stays the audited ui44 33-scene closure. No originals or caches are stored in git.
 const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const SELECT=preload("res://scripts/ui/original_ui/source_node_scope.gd")
 const GACHA=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
 const SLOT=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const MAP=preload("res://scripts/ui/original_ui/source_main_map_bindings.gd")
 const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
+const VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
+## ui44: the release the --scope-sample closure was audited from.
 const PIN="5263d92594e8f44248ad799d6b56ba7816fc5f30bdc4ead0bafaf0bf2dd0b94c"
 const CASE="UI/fixture/Scope.csb"
 var n:=0;var failures: Array[String]=[]
@@ -52,9 +56,12 @@ func run()->void:
 	print("SOURCE_UI_OWNED_SCOPE_RESULT ",JSON.stringify({"checks":n,"failures":failures,"pc_scope_usec_old_new":samples}))
 	quit(0 if failures.is_empty() else 1)
 func real(path: String)->void:
+	# The pinned pack by default; the ui44 release keeps its own pin.
+	var pin: String=PIN if FileAccess.get_sha256(path.path_join("original_ui.json"))==PIN else VERSION.EXPECTED_SHA256
+	var label: String="ui44" if pin==PIN else VERSION.EXPECTED_NAME
 	var p:=PACK.new()
-	var opened: Dictionary=p.open(path,PIN)
-	ck(opened.get("ok",false),"real ui44 accepts pinned originals")
+	var opened: Dictionary=p.open(path,pin)
+	ck(opened.get("ok",false),"real "+label+" accepts pinned originals "+str(opened.get("error","")))
 	if not opened.get("ok",false):return
 	bench(p)
 func sample_pack(path: String)->void:

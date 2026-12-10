@@ -3,7 +3,7 @@ const FLAGS = preload("res://scripts/boot/build_flags.gd")
 ## Release and playtest builds: the rule/provenance wording of this panel is
 ## filtered after every update, not only when the window opens (2026-11-29).
 func _release_text() -> void:
-	if not FLAGS.developer_ui(): preload("res://scripts/ui/release_text.gd").scrub(self, false)
+	if not FLAGS.developer_ui(): preload("res://scripts/ui/release_screen_scrub.gd").scrub(self, false)
 
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 

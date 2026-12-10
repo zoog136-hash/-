@@ -40,8 +40,12 @@ jobs:
             /data/growth/
             # ... and the monster book balance file (retired ignore_percent_policy).
             /data/monsterbook523_balance.json
+            # Skill passive receivers: PvP and typed reductions keep their scope.
+            /data/skills/
             # The blessing rule rejects placeholder success rates in this policy.
             /data/crafting/patch523_enhancement_policy.json
+            # The removed-fishing rule reads doc text (user decision 2026-12-10).
+            /docs/
             /scripts/
             /addons/
             /scenes/

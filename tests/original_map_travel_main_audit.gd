@@ -1,6 +1,6 @@
 extends "res://tests/original_trade_actions_main_audit.gd"
-## Run with a rendering display, a fresh XDG profile and the original 523
-## definitions, UI49, world-map contract and destination terrain. Interact
+## Run with a fresh XDG profile and the original 523 definitions, UI, map
+## contract and terrain. The full visual suite needs a rendering display. Interact
 ## with the authored UI through the Viewport at a mobile aspect ratio.
 const TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
 const OMAN = preload("res://scripts/maps/current523_oman_travel.gd")
@@ -20,7 +20,8 @@ func run() -> void:
 		return
 	baseline = "--baseline" in OS.get_cmdline_user_args()
 	missing_terrain = "--missing-terrain" in OS.get_cmdline_user_args()
-	if DisplayServer.get_name() == "headless":
+	var forest_case: bool = "--forest-pass" in OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" and not forest_case:
 		printerr("Map travel audit needs frame_post_draw to verify presented ground")
 		quit(2)
 		return
@@ -35,7 +36,9 @@ func run() -> void:
 		world.inventory["다이아"] = 100
 		world.mark_ownership_changed()
 		check(world._save_game(true) == OK, "store the single test character's funds")
-		if "--tower-and-refusal" in OS.get_cmdline_user_args():
+		if forest_case:
+			await _forest_pass_travel()
+		elif "--tower-and-refusal" in OS.get_cmdline_user_args():
 			await _restricted_map()
 			await _dungeon_visit()
 		else:
@@ -46,6 +49,88 @@ func run() -> void:
 	await frames()
 	print("ORIGINAL_MAP_TRAVEL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+## Exercise one tariff from the visible area tab. This case checks the wallet,
+## map cell and disk save, so it can also run with the headless display driver.
+func _forest_pass_travel() -> void:
+	var row: Dictionary = TRAVEL.destination("m523area:10042")
+	if not check(row.get("land_teleport_id") == 15741 and row.get("price") == 100000, "the original forest tariff is installed"): return
+	var pass_name: String = str(world.source_item_definition(359751).get("native_record", {}).get("name", ""))
+	if not check(not pass_name.is_empty() and _count(pass_name) == 0 and _ids(pass_name).is_empty(), "the disposable knight has no forest pass"): return
+	world.gold = 99999
+	if not check(world._save_game(true) == OK, "save the initial wallet"): return
+	var before: Array = _wallet_and_land()
+	var minimap: Control = world.field_minimap
+	if not check(is_instance_valid(minimap) and minimap.is_visible_in_tree(), "the field HUD minimap is visible"): return
+	if not await _hit(minimap, "open 월드맵 from the minimap"): return
+	await frames(10)
+	var map: Node = ui.get("_world_map")
+	evidence["forest_map"] = world.hud.original_main_ui_status.get("world_map_selection", {}).duplicate()
+	if not check(is_instance_valid(map) and map.is_open() and evidence.forest_map.get("image_applied", false), "the source Aden map picture is active"): return
+	var tab: RefCounted = map.area_tab()
+	if tab.filter() != "field":
+		if not await _hit(_button_for(map._scene, "_set_filter", ["field"]), "field areas"): return
+	if not await _tap_visible_row(map._scene, tab._content, "_select", [10042], "숨겨진 결계의 숲"): return
+	if not check(int(tab.selected_area().get("area_id", 0)) == 10042, "the forest row is selected"): return
+	if not await _hit(_button_for(map._scene, "_teleport_input", []), "이동하기 with insufficient adena"): return
+	await _finish_travel()
+	evidence["insufficient_reason"] = world.hud.message_label.text
+	if not check(_wallet_and_land() == before and str(evidence.insufficient_reason).contains("부족"), "insufficient adena preserves the wallet, source cell, and save bytes"): return
+
+	world.gold = 250000
+	if not check(world._save_game(true) == OK, "save the funded wallet"): return
+	var funded: Array = _wallet_and_land()
+	world.equipment_collections.test_save_writer = func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
+	var tapped: bool = await _hit(_button_for(map._scene, "_teleport_input", []), "이동하기 with a failing writer")
+	await _finish_travel()
+	world.equipment_collections.test_save_writer = Callable()
+	evidence["failed_save_reason"] = world.hud.message_label.text
+	if not check(tapped and _wallet_and_land() == funded and str(evidence.failed_save_reason).contains("저장 실패"), "a failed arrival save rolls back the location and charge"): return
+	world._load_game(true)
+	await frames(8)
+	if not map.is_open():
+		if not await _hit(minimap, "reopen the minimap for the same knight"): return
+		await frames(8)
+	if not check(map.is_open(), "the same knight can retry from the map"): return
+	tab = map.area_tab()
+	if tab.filter() != "field":
+		if not await _hit(_button_for(map._scene, "_set_filter", ["field"]), "field areas after reload"): return
+	if int(tab.selected_area().get("area_id", 0)) != 10042:
+		if not await _tap_visible_row(map._scene, tab._content, "_select", [10042], "select forest after reload"): return
+	if not await _hit(_button_for(map._scene, "_teleport_input", []), "이동하기 after reload"): return
+	await _finish_travel()
+	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	evidence["forest"] = {"origin":before[2], "arrival":world.orim_current_land(), "gold_before":funded[0], "gold_after":world.gold}
+	if not check(not map.is_open() and _at(4, row.bounds), "the knight arrives inside the original forest landing box"): return
+	if not check(world.gold == 150000 and disk is Dictionary and disk.get("gold") == 150000, "the forest fare is committed exactly once"): return
+	var cell: Array = world.orim_current_land().cell
+	var cursor: Dictionary = disk.get("character_source_cursor", {})
+	check(cursor.get("native_land_id") == 4 and cursor.get("source_position") == [cell[0]+0.5, cell[1]+0.5], "the same save records the actual forest landing")
+	await _return_with_departure_flags()
+	await _field_works("Giran after return")
+
+## The forest naturally has NoTeleportCome, but none of the three departure
+## flags. Apply those flags to its territory in this process for the return test.
+func _return_with_departure_flags() -> void:
+	var controller: RefCounted = world._aden_play_controller()
+	var definition: RefCounted = controller._source_portal_provider._definition(4, "Aden/")
+	var original: Array = definition.land_attribute_rows(4)
+	var with_flags: Array = original.duplicate()
+	for type_id: int in [8, 234, 592]:
+		with_flags.append({"ID":-type_id, "LandID":4, "TerritoryID":295231, "LandAttributeTypeID":type_id, "Value":1, "Param1":0, "Param2":0, "Param3":0})
+	definition._scoped_land_attributes = with_flags
+	var names: Array = controller.area_declarations(world.player.global_position)
+	var declared := not ["NoTeleport", "NeverTeleport", "CannotEscape"].any(func(flag: String) -> bool: return flag not in names)
+	if check(declared, "the return fixture exposes all three departure declarations"):
+		var deadline := Time.get_ticks_msec() + 12000
+		while world.portal_cooldown > 0.0 and Time.get_ticks_msec() < deadline: await process_frame
+		world.hud.return_pressed.emit()
+		await _finish_travel()
+	definition._scoped_land_attributes = original
+	var arrival: Dictionary = world.orim_current_land()
+	evidence["return_fixture"] = {"flags":names, "arrival":arrival, "gold":world.gold}
+	var point: Array = arrival.get("cell", [])
+	check(arrival.get("land_id") == 4 and point.size() == 2 and preload("res://scripts/maps/current523_start_village.gd").in_village(Vector2i(point[0], point[1])) and world.gold == 150000, "return input leaves the restricted fixture and reaches Giran without a fee")
 
 func _audit_travel() -> void:
 	await _world_map_visit()

@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const CHANNELS=["fire","water","wind","earth"]
 
+func result_tag() -> String:
+ return "PATCH523_ELEMENTAL_MAIN_RESULT"
 func run() -> void:
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
@@ -9,11 +11,11 @@ func run() -> void:
  var book: Object=world.patch523_equipment
  check(book.problem.is_empty(),"actual full registered source rules loaded")
  var rows: Dictionary={};var cases: Dictionary={};var examples: Dictionary={}
- for id: String in book.data.equipment_runtime:
-  var runtime: Dictionary=book.data.equipment_runtime[id]
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   var bonus: Dictionary=book.data.bonuses[str(int(row.BonusID))]
-   if book.data.bonus_types[str(int(bonus.BonusTypeID))].Name!="ElementalDamage" or int(row.ID) in runtime.unconnected_effect_row_ids:continue
+ for id: String in runtime_ids(book):
+  var runtime: Dictionary=book.equipment_runtime_of(id)
+  for row: Dictionary in enchant_effects(book,id):
+   var bonus: Dictionary=book.bonus_row(str(int(row.BonusID)))
+   if book.bonus_type(str(int(bonus.BonusTypeID))).Name!="ElementalDamage" or int(row.ID) in runtime.unconnected_effect_row_ids:continue
    rows[str(int(row.ID))]=true
    for bless: int in [1,2]:
     var rank: int=int(row.EnchantLevel)
@@ -39,7 +41,7 @@ func run() -> void:
   var amount: float=world._equipment_inven_sum("source_elemental_flat_"+channel)
   check(amount>0,"actual source positive elemental component "+channel)
   var target: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(target)
-  target.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+  check(setup_fixture_actor(world,target,"장비 효과 검증"),"controlled actor setup")
   target.set_process(false);target.set_physics_process(false);target.undead=false;target.monster_type="일반";target.max_hp=1000000
   var skills: Object=world.original_skills;world.original_skills=null
   for resistance: float in [-80.0,0.0,50.0,85.0]:

@@ -1,0 +1,500 @@
+extends RefCounted
+## Original 523 스케줄(AutoSchedule) return route for automatic maintenance.
+## Phase (a)-1: ReturnByFullInventory → return scroll → 자동 보관 → 자동 판매 →
+## 사냥터 재입장. Phase (a)-2 (this file): ReturnBySaveLife / CancelBySaveLife,
+## ReturnByDead / CancelByDead (사망 시 스케줄 유지 within the free restore
+## count), town step 1 자동 복구 (AutoRestoreExp / AutoRestoreItem), town step
+## 5 자동 구매 - 잡화상 (BuyMerchant) with ReturnByLackItems and "스케줄 시작 전
+## 부족한 소모품 구매 먼저 시작".
+##
+## Original basis (read at runtime from the original definition tables; no
+## original value or string is committed here):
+## - ConstantData PowerSavingModeReturnScrollItemClassID: the return scroll an
+##   automatic town return uses (UI: the return scroll is used automatically).
+## - ConstantData ServerAutoScheduleLimitLevel: below it the schedule route is
+##   unavailable.
+## - ConstantData MaxExtendableInventorySlotCount: the bag size the existing
+##   inventory readout uses (lineage_inventory_ui._slot_capacity).
+## - ConstantData AutoBuyMaxCount: the most auto-buy registrations (TWILIGHT
+##   reading of the coordinator's evidence; see the PR's 미해석 list).
+## - AutoScheduleReportType rows (ID, Name, Desc, Message): every report text.
+## The original town order is 자동 복구 → 자동 보관 → 자동 판매 → 자동 구매(마법
+## 주문서 상인) → 자동 구매(잡화상) → 재입장, only checked options run.
+## 미해석 (not run, nothing guessed): 자동 구매 - 마법 주문서 상인 (BuyMagic; the
+## merchant's identity is not pinned), AutoEquipItem (TWILIGHT death losses
+## never take a worn item), paid EXP restore once the free count is spent,
+## ReturnByTimeExpired, CancelByLackPotion, CancelByFullInventory, and the
+## meaning of ScheduleAutoReturnItem / ScheduleReturnItemCostlimit (read and
+## reported only).
+##
+## The machine is host driven: every world effect goes through `host`
+## (inventory_maintenance.gd in the game, a fixture in tests), so the steps
+## below are the whole policy.
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const MODE: String = "original_auto_schedule_return_v1"
+## [ConstantData ID, expected original Name]. Values are read at runtime.
+const RETURN_SCROLL: Array = [51612,"PowerSavingModeReturnScrollItemClassID"]
+const LIMIT_LEVEL: Array = [53004,"ServerAutoScheduleLimitLevel"]
+const SLOT_CAPACITY: Array = [851,"MaxExtendableInventorySlotCount"]
+const AUTO_RETURN_ITEM: Array = [52424,"ScheduleAutoReturnItem"]
+const RETURN_ITEM_COST_LIMIT: Array = [52434,"ScheduleReturnItemCostlimit"]
+const AUTO_BUY_MAX: Array = [41214,"AutoBuyMaxCount"]
+const REPORT_TABLE: String = "AutoScheduleReportType"
+## Report types this phase uses (by original Name).
+const RETURN_FULL: String = "ReturnByFullInventory"
+const CANCEL_LACK_COST: String = "CancelByLackCost"
+const CANCEL_OVER_WEIGHT: String = "CancelByOverWeight"
+const CANCEL_NPC_SHOP: String = "CancelByNpcShop"
+const CANCEL_USER_INPUT: String = "CancelByUserInput"
+const REPORTS: Array[String] = [RETURN_FULL,CANCEL_LACK_COST,CANCEL_OVER_WEIGHT,CANCEL_NPC_SHOP,CANCEL_USER_INPUT]
+## Phase (a)-2 report types. Each feature runs only while its own rows are in
+## the original table (feature_reports); phase (a)-1 never depends on them.
+const RETURN_SAVE_LIFE: String = "ReturnBySaveLife"
+const CANCEL_SAVE_LIFE: String = "CancelBySaveLife"
+const RETURN_DEAD: String = "ReturnByDead"
+const CANCEL_DEAD: String = "CancelByDead"
+const RETURN_LACK_ITEMS: String = "ReturnByLackItems"
+const BUY_MERCHANT: String = "BuyMerchant"
+const AUTO_RESTORE_EXP: String = "AutoRestoreExp"
+const AUTO_RESTORE_ITEM: String = "AutoRestoreItem"
+## Read and reported only (미해석 steps).
+const BUY_MAGIC: String = "BuyMagic"
+const AUTO_EQUIP_ITEM: String = "AutoEquipItem"
+const RETURN_TIME_EXPIRED: String = "ReturnByTimeExpired"
+const PHASE2_REPORTS: Array[String] = [RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE,RETURN_DEAD,CANCEL_DEAD,RETURN_LACK_ITEMS,BUY_MERCHANT,AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM,BUY_MAGIC,AUTO_EQUIP_ITEM,RETURN_TIME_EXPIRED]
+## The reports each phase (a)-2 feature needs.
+const FEATURES: Dictionary = {
+	"save_life":[RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE],
+	"dead":[RETURN_DEAD,CANCEL_DEAD],
+	"restore":[AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM],
+	"buy":[BUY_MERCHANT,RETURN_LACK_ITEMS]}
+## Bound of a saved registration list (validation only; the registration
+## limit itself is the original AutoBuyMaxCount).
+const BUY_LIST_BOUND: int = 256
+## idle: hunting. dead: died on the schedule and kept (resurrection next).
+## returned: in town after the return (restore/deposit/sale next). stocked:
+## deposit/sale committed (auto-buy and re-entry next).
+const PHASES: Array[String] = ["idle","dead","returned","stocked"]
+## Travel locks the schedule return waits out instead of cancelling.
+const RETRY_BLOCKS: Array[String] = ["portal_cooldown","movement_locked"]
+
+## The host (inventory_maintenance) owns this machine, so the back
+## reference is weak: a strong one is a RefCounted cycle that leaks both
+## scripts at exit ("2 resources still in use").
+var _host_ref: WeakRef = null
+var host: Object:
+	get: return _host_ref.get_ref() if _host_ref != null else null
+	set(value): _host_ref = weakref(value) if value != null else null
+var paused: bool = false
+var status: String = ""
+var last_step: String = ""
+## The movement state the return is waiting on ("" = not waiting).
+var waiting_block: String = ""
+
+func configure(value: Object) -> void:
+	host = value
+
+## Phase (a)-2 options (added 2026-12-10; saves without them load with these
+## defaults): save_life_percent 0 = 자동 귀환 off, else return at HP <= that
+## percent; keep_on_death = 사망 시 스케줄 유지; restore = 자동 복구; buy = 자동
+## 구매 - 잡화상 with buy_list [{item_class_id, offer_id, key, count}];
+## buy_first = 스케줄 시작 전 부족한 소모품 구매 먼저 시작.
+const OPTION_DEFAULTS: Dictionary = {"save_life_percent":0,"keep_on_death":false,"restore":false,"buy":false,"buy_first":false,"buy_list":[]}
+
+static func fresh() -> Dictionary:
+	var result: Dictionary = {"mode":MODE,"enabled":false,"deposit":true,"sell":true,"phase":"idle","run_id":0,"completed_run_id":0,"report":"","record":{}}
+	result.merge(OPTION_DEFAULTS.duplicate(true))
+	return result
+
+static func _whole(value: Variant, low: float = 0.0) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) >= low and float(value) <= 9007199254740991.0
+
+static func valid(raw: Variant) -> bool:
+	if not raw is Dictionary: return false
+	if raw.is_empty(): return true
+	if raw.get("mode") != MODE: return false
+	for key: String in ["enabled","deposit","sell"]:
+		if not raw.get(key) is bool: return false
+	if not raw.get("phase") in PHASES or not raw.get("report") is String: return false
+	if not _whole(raw.get("run_id")) or not _whole(raw.get("completed_run_id")) or raw.completed_run_id > raw.run_id: return false
+	for key: String in ["keep_on_death","restore","buy","buy_first"]:
+		if raw.has(key) and not raw[key] is bool: return false
+	if raw.has("save_life_percent") and (not _whole(raw.save_life_percent) or float(raw.save_life_percent) > 100.0): return false
+	if raw.has("buy_list") and not valid_buy_list(raw.buy_list): return false
+	return valid_record(raw.get("record"), raw.phase != "idle")
+
+static func valid_buy_list(raw: Variant) -> bool:
+	if not raw is Array or raw.size() > BUY_LIST_BOUND: return false
+	var seen: Dictionary = {}
+	for entry: Variant in raw:
+		if not entry is Dictionary: return false
+		for key: String in ["item_class_id","offer_id","count"]:
+			if not _whole(entry.get(key),1.0): return false
+		if not entry.get("key") is String or str(entry.key).is_empty(): return false
+		if seen.has(int(entry.item_class_id)): return false
+		seen[int(entry.item_class_id)] = true
+	return true
+
+static func valid_record(raw: Variant, required: bool) -> bool:
+	if not raw is Dictionary: return false
+	if raw.is_empty(): return not required
+	if raw.get("kind") == "source":
+		var cell: Variant = raw.get("cell")
+		return _whole(raw.get("land_id")) and cell is Array and cell.size() == 2 and _whole(cell[0]) and _whole(cell[1])
+	if raw.get("kind") == "map":
+		var point: Variant = raw.get("position")
+		if not raw.get("map_id") is String or str(raw.map_id).is_empty() or not point is Array or point.size() != 2: return false
+		for value: Variant in point:
+			if not (value is int or value is float) or not is_finite(float(value)): return false
+		return true
+	return false
+
+## {ok, value, name} for one pinned ConstantData row (Name must match).
+static func constant(pin: Array) -> Dictionary:
+	if SOURCE.not_installed(): return {"ok":false,"id":pin[0],"reason":"원본 정의 미설치"}
+	var row: Dictionary = SOURCE.row("ConstantData", int(pin[0]))
+	var value: String = str(row.get("Value","")).strip_edges()
+	if row.is_empty() or str(row.get("Name","")) != str(pin[1]) or not value.is_valid_int():
+		return {"ok":false,"id":pin[0],"reason":"원본 상수 없음: ConstantData#%d" % int(pin[0])}
+	return {"ok":true,"id":pin[0],"name":str(row.Name),"value":int(value)}
+
+## Report text columns in preference order: Message, else Desc. In the
+## original table they hold DescData IDs (integers), resolved through
+## DescData_Korean like every other original text.
+const REPORT_TEXT_FIELDS: Array = [["Message","MessageID","MessageDescID"],["Desc","DescID"]]
+const DESC_TABLE: String = "DescData_Korean"
+
+## The original report rows by Name: {Name: {id, name, text, source}}.
+static func report_rows() -> Dictionary:
+	if SOURCE.not_installed(): return {}
+	var describe: Callable = func(id: int) -> String: return str(SOURCE.row(DESC_TABLE,id).get("Description","")).strip_edges()
+	return report_rows_from(SOURCE.rows(REPORT_TABLE),describe)
+
+static func _desc_id(value: Variant) -> int:
+	if value is int: return value
+	if value is float and is_finite(value) and value == floorf(value): return int(value)
+	if value is String and str(value).strip_edges().is_valid_int(): return int(str(value).strip_edges())
+	return 0
+
+## The text is the row's Message, else its Desc: a DescData ID resolved with
+## `describe` (id → Korean text, "" when missing), or literal non-numeric text.
+## Only when neither resolves is the row Name used. `source` names the column
+## (and DescData ID) the text came from; one SCHEDULE_REPORT_TEXT line each.
+static func report_rows_from(rows: Array, describe: Callable) -> Dictionary:
+	var result: Dictionary = {}
+	for row: Variant in rows:
+		if not row is Dictionary: continue
+		var name: String = str(row.get("Name",""))
+		if not name in REPORTS and not name in PHASE2_REPORTS: continue
+		var text: String = ""
+		var source: String = ""
+		for group: Array in REPORT_TEXT_FIELDS:
+			for field: String in group:
+				if not row.has(field) or row[field] == null: continue
+				var id: int = _desc_id(row[field])
+				if id > 0:
+					var described: String = str(describe.call(id)).strip_edges()
+					if not described.is_empty(): text = described; source = "%s→%s#%d" % [field,DESC_TABLE,id]
+				elif not row[field] is int and not row[field] is float:
+					var literal: String = str(row[field]).strip_edges()
+					if not literal.is_empty() and not literal.is_valid_float() and literal != "<null>": text = literal; source = field
+				if not text.is_empty(): break
+			if not text.is_empty(): break
+		if text.is_empty(): text = name; source = "Name"
+		result[name] = {"id":int(row.get("ID",0)),"name":name,"text":text,"source":source}
+		print("SCHEDULE_REPORT_TEXT ",JSON.stringify({"name":name,"source":source,"text":text}))
+	return result
+
+## Everything this phase needs from the original tables, or ok=false with the
+## first missing input (the route is then unavailable; nothing is guessed).
+static func read_definitions() -> Dictionary:
+	var scroll: Dictionary = constant(RETURN_SCROLL)
+	var limit: Dictionary = constant(LIMIT_LEVEL)
+	var slots: Dictionary = constant(SLOT_CAPACITY)
+	for value: Dictionary in [scroll,limit,slots]:
+		if not value.ok: return {"ok":false,"reason":str(value.reason)}
+	var reports: Dictionary = report_rows()
+	for name: String in REPORTS:
+		if not reports.has(name): return {"ok":false,"reason":"원본 스케줄 보고 유형 없음: "+name}
+	if scroll.value <= 0 or limit.value < 0 or slots.value <= 0: return {"ok":false,"reason":"원본 스케줄 상수 값 확인 필요"}
+	var buy_max: Dictionary = constant(AUTO_BUY_MAX)
+	return {"ok":true,"scroll_id":int(scroll.value),"limit_level":int(limit.value),"slot_capacity":int(slots.value),"reports":reports,
+		"auto_buy_max":int(buy_max.value) if buy_max.ok else 0,
+		# 미해석: read and reported only (no rule uses them).
+		"auto_return_item":constant(AUTO_RETURN_ITEM),"return_item_cost_limit":constant(RETURN_ITEM_COST_LIMIT)}
+
+## Whether a phase (a)-2 feature has its original report rows (and, for the
+## auto-buy, its original AutoBuyMaxCount).
+static func feature(definitions: Dictionary, name: String) -> bool:
+	if not definitions.get("ok",false) or not FEATURES.has(name): return false
+	for report: String in FEATURES[name]:
+		if not definitions.get("reports",{}).has(report): return false
+	return name != "buy" or int(definitions.get("auto_buy_max",0)) > 0
+
+static func report_text(definitions: Dictionary, name: String) -> String:
+	return str(definitions.get("reports",{}).get(name,{}).get("text",name))
+
+## Original option labels of the 스케줄 option tab: UIStaticTextData_Korean
+## rows (columns TextDesc, Text) keyed by the client widget path in TextDesc.
+## LABEL_1 is the option name, LABEL_2 its description line.
+const OPTION_TEXT_TABLE: String = "UIStaticTextData_Korean"
+const _OPTION_L: String = "SCHEDULE_TAP_OPTION\\ND_OPTION\\LISTVIEW_L\\"
+const _OPTION_R: String = "SCHEDULE_TAP_OPTION\\ND_OPTION\\LISTVIEW_R\\"
+const OPTION_LABELS: Dictionary = {
+	"save_life":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_OFF\\LABEL_1",
+	"save_life_desc":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_ON\\LABEL_2",
+	"save_life_disabled":_OPTION_L+"PANEL_AUTOTELEPORT\\BTN_DISABLED\\LABEL",
+	"buy_first":_OPTION_L+"PANEL_CONSUMABLE\\BTN_ON\\LABEL_1",
+	"buy_first_desc":_OPTION_L+"PANEL_CONSUMABLE\\BTN_ON\\LABEL_2",
+	"keep_on_death":_OPTION_L+"PANEL_MAINTAINSCHEDULE\\BTN_ON\\LABEL_1",
+	"keep_on_death_desc":_OPTION_L+"PANEL_MAINTAINSCHEDULE\\BTN_ON\\LABEL_2",
+	"restore":_OPTION_R+"PANEL_RESTORE\\BTN_ON\\LABEL_1",
+	"restore_desc":_OPTION_R+"PANEL_RESTORE\\BTN_ON\\LABEL_2",
+	"buy":_OPTION_R+"PANEL_BUY_ITEM\\BTN_ON\\LABEL_1",
+	"buy_desc":_OPTION_R+"PANEL_BUY_ITEM\\BTN_ON\\LABEL_2",
+	"help":"SCHEDULE_TOOLTIP\\ND\\PANEL_3\\LABEL_HELP"}
+const _OPTION_TEXT_PREFIXES: Array[String] = ["SCHEDULE_TAP_OPTION\\","SCHEDULE_TOOLTIP\\"]
+## Upper-case TextDesc -> Text of the schedule rows, read once per process
+## after the pack is installed (21k rows are not rescanned per screen).
+static var _option_texts: Dictionary = {}
+static var _option_texts_read: bool = false
+
+static func option_texts() -> Dictionary:
+	if _option_texts_read: return _option_texts
+	if SOURCE.not_installed(): return {}
+	_option_texts = option_texts_from(SOURCE.rows(OPTION_TEXT_TABLE))
+	_option_texts_read = true
+	return _option_texts
+
+static func option_texts_from(rows: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for row: Variant in rows:
+		if not row is Dictionary: continue
+		var key: String = str(row.get("TextDesc","")).strip_edges().to_upper()
+		var text: Variant = row.get("Text")
+		if not text is String or str(text).strip_edges().is_empty(): continue
+		for prefix: String in _OPTION_TEXT_PREFIXES:
+			if key.begins_with(prefix): result[key] = str(text).strip_edges();break
+	return result
+
+## The original text of OPTION_LABELS[name], or "" when the row is missing.
+static func option_label(name: String, texts: Dictionary = {}) -> String:
+	if not OPTION_LABELS.has(name): return ""
+	if texts.is_empty(): texts = option_texts()
+	return str(texts.get(str(OPTION_LABELS[name]).to_upper(),""))
+
+static func unavailable_text(limit_level: int) -> String:
+	# TWILIGHT wording; the original limit value itself is read at runtime.
+	return "스케줄 자동 귀환은 %d레벨부터 이용할 수 있습니다" % limit_level
+
+## Whether enabling is allowed now: original tables present and level >= limit.
+func availability() -> Dictionary:
+	var definitions: Dictionary = host.schedule_definitions()
+	if not definitions.get("ok",false): return {"ok":false,"reason":str(definitions.get("reason","원본 스케줄 자료 없음"))}
+	if int(host.schedule_level()) < int(definitions.limit_level): return {"ok":false,"reason":unavailable_text(int(definitions.limit_level)),"definitions":definitions}
+	return {"ok":true,"definitions":definitions}
+
+## Hunting-frame check (AUTO on, phase idle). True when the schedule acted.
+## Order: ReturnBySaveLife (life first), CancelByOverWeight, ReturnByLackItems,
+## ReturnByFullInventory.
+func try_return(schedule: Dictionary) -> bool:
+	if paused or not schedule.get("enabled",false) or schedule.get("phase") != "idle": return false
+	var definitions: Dictionary = host.schedule_definitions()
+	if not definitions.get("ok",false): _pause(str(definitions.get("reason","원본 스케줄 자료 없음"))); return false
+	# 자동 귀환: HP at or below the set percent returns with the return item.
+	var percent: int = int(schedule.get("save_life_percent",0))
+	if percent > 0 and feature(definitions,"save_life") and host.schedule_hp_at_or_below(percent):
+		return _return(schedule,definitions,RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE)
+	# CancelByOverWeight: the original only cancels on weight; it never returns.
+	if host.schedule_overweight(): return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
+	# ReturnByLackItems: with 자동 구매 on, a registered item's count reaching 0
+	# returns (town → 자동 구매 → 사냥터 재입장).
+	if schedule.get("buy",false) and feature(definitions,"buy"):
+		for entry: Dictionary in schedule.get("buy_list",[]):
+			if int(host.schedule_owned(str(entry.key))) <= 0: return _return(schedule,definitions,RETURN_LACK_ITEMS)
+	if int(host.schedule_occupied_slots()) < int(definitions.slot_capacity): return false
+	return _return(schedule,definitions,RETURN_FULL)
+
+## One return with `report`: the original return scroll (existing owner).
+## Without a scroll the run stops with `lack_report`.
+func _return(schedule: Dictionary, definitions: Dictionary, report: String, lack_report: String = CANCEL_LACK_COST) -> bool:
+	if int(host.schedule_level()) < int(definitions.limit_level): _pause(unavailable_text(int(definitions.limit_level))); return false
+	var key: String = str(host.schedule_scroll_key(int(definitions.scroll_id)))
+	if key.is_empty(): return _cancel(schedule,definitions,lack_report)
+	# Only a travel lock (the 2 s portal cooldown set on every map arrival, or
+	# the movement lock while a map loads) is waited out: the run retries on a
+	# later hunting frame, nothing is saved or used. Every other refusal
+	# (stun, fear, hold, a charging skill, death, no-return Lands) is not
+	# retried: the scroll owner refuses it below and the run cancels with
+	# that reason.
+	var block: String = str(host.schedule_return_block())
+	if block in RETRY_BLOCKS:
+		_wait_for(block)
+		return false
+	waiting_block = ""
+	var record: Dictionary = host.schedule_record_position()
+	if not valid_record(record,true): return _cancel(schedule,definitions,"","사냥 위치를 기록할 수 없어 스케줄을 중단했습니다")
+	var next: Dictionary = schedule.duplicate(true)
+	next.merge({"phase":"returned","run_id":int(schedule.run_id)+1,"report":report,"record":record},true)
+	if not host.schedule_save(next): _pause("스케줄 저장 실패 · 이전 상태 보존"); return false
+	var used: Dictionary = host.schedule_use_return_scroll(key)
+	if not used.get("ok",false):
+		# Nothing moved: the debit was refused by the existing scroll owner.
+		var reason: String = str(used.get("reason",used.get("message","")))
+		# The owner reported a transient movement state: restore the pre-run
+		# record and retry later instead of cancelling.
+		var refused_block: String = str(used.get("movement_block",""))
+		if refused_block in RETRY_BLOCKS and _wait_for(refused_block,reason):
+			if not host.schedule_save(schedule): _pause("스케줄 저장 실패 · 이전 상태 보존")
+			return false
+		var stop: String = lack_report if used.get("lack_cost",false) or report == RETURN_SAVE_LIFE else ""
+		return _cancel(next,definitions,stop,reason)
+	waiting_block = ""
+	_step("return",{"report":report,"text":report_text(definitions,report),"scroll":key,"record":record})
+	host.schedule_message(report_text(definitions,report))
+	return true
+
+## The player died (the death record is saved by the existing death runtime).
+## `hunting` = AUTO was on when the death happened; `record` = where. With 사망
+## 시 스케줄 유지 and a free restore left (kept only up to the remaining free
+## restore count) the run continues as ReturnByDead: resurrection in the
+## restart village, then the town steps. Otherwise CancelByDead.
+func on_death(schedule: Dictionary, hunting: bool, record: Dictionary) -> bool:
+	if not schedule.get("enabled",false): return false
+	var definitions: Dictionary = host.schedule_definitions()
+	if not definitions.get("ok",false) or not feature(definitions,"dead"): return false
+	if schedule.get("phase") != "idle": return _cancel(schedule,definitions,CANCEL_DEAD)
+	if not hunting: return false
+	waiting_block = ""
+	if not schedule.get("keep_on_death",false) or int(host.schedule_free_restore_remaining()) <= 0 or not host.schedule_death_saved() or not valid_record(record,true):
+		return _cancel(schedule,definitions,CANCEL_DEAD)
+	var next: Dictionary = schedule.duplicate(true)
+	next.merge({"phase":"dead","run_id":int(schedule.run_id)+1,"report":RETURN_DEAD,"record":record},true)
+	if not host.schedule_save(next): return _cancel(schedule,definitions,CANCEL_DEAD,"스케줄 저장 실패")
+	paused = false
+	status = ""
+	_step("dead",{"report":RETURN_DEAD,"text":report_text(definitions,RETURN_DEAD),"record":record,"free_restore":int(host.schedule_free_restore_remaining())})
+	host.schedule_message(report_text(definitions,RETURN_DEAD))
+	return true
+
+## 스케줄 시작 전 부족한 소모품 구매 먼저 시작: at the schedule start (AUTO on,
+## hunting phase) the registered shortfall is bought first, in place.
+func start_buy(schedule: Dictionary) -> bool:
+	if paused or not schedule.get("enabled",false) or schedule.get("phase") != "idle": return false
+	if not schedule.get("buy",false) or not schedule.get("buy_first",false): return false
+	var definitions: Dictionary = host.schedule_definitions()
+	if not feature(definitions,"buy"): return false
+	return _buy(schedule,definitions,"buy_first").ok
+
+## Town/re-entry steps, one per call (also while AUTO is off after arrival).
+func advance(schedule: Dictionary) -> bool:
+	if paused or not schedule.get("enabled",false): return false
+	var phase: String = str(schedule.get("phase","idle"))
+	if phase == "idle": return false
+	var definitions: Dictionary = host.schedule_definitions()
+	if not definitions.get("ok",false): _pause(str(definitions.get("reason","원본 스케줄 자료 없음"))); return false
+	if phase == "dead":
+		# The existing resurrection (restart village on a 523 field).
+		var revived: Dictionary = host.schedule_resurrect()
+		if not revived.get("ok",false): return _cancel(schedule,definitions,CANCEL_DEAD,str(revived.get("message",revived.get("reason",""))))
+		var town: Dictionary = schedule.duplicate(true)
+		town["phase"] = "returned"
+		if not host.schedule_save(town): _pause("스케줄 저장 실패 · 부활 후 상태 확인 필요"); return false
+		_step("resurrect",{"report":RETURN_DEAD,"message":str(revived.get("message",""))})
+		return true
+	if phase == "returned":
+		# Town step 1 자동 복구 (existing death recovery; idempotent: claimed
+		# records are skipped), then 2 자동 보관 and 3 자동 판매.
+		if schedule.get("restore",false) and feature(definitions,"restore"):
+			var restored: Dictionary = host.schedule_restore()
+			for kind: String in ["exp","item"]:
+				var report: String = AUTO_RESTORE_EXP if kind == "exp" else AUTO_RESTORE_ITEM
+				var done: Array = restored.get(kind,[])
+				_step("restore_"+kind,{"report":report,"text":report_text(definitions,report) if not done.is_empty() else "","restored":done,"skipped":restored.get(kind+"_skipped",[])})
+				if not done.is_empty(): host.schedule_message(report_text(definitions,report))
+		var next: Dictionary = schedule.duplicate(true)
+		next["phase"] = "stocked"
+		var stocked: Dictionary = host.schedule_stock(bool(schedule.deposit),bool(schedule.sell),next)
+		if not stocked.get("ok",false): return _cancel(schedule,definitions,CANCEL_NPC_SHOP,str(stocked.get("reason","")))
+		_step("deposit",{"items":stocked.get("deposit",[]),"enabled":bool(schedule.deposit)})
+		_step("sell",{"items":stocked.get("sell",[]),"payment":int(stocked.get("payment",0)),"enabled":bool(schedule.sell)})
+		return true
+	if phase == "stocked":
+		# TWILIGHT 근사 (원본 규칙 미해석): with 자동 귀환 on, re-entry waits in
+		# town while HP is still at or below the set percent, so a low-HP
+		# return cannot loop return scrolls.
+		var percent: int = int(schedule.get("save_life_percent",0))
+		if percent > 0 and feature(definitions,"save_life") and host.schedule_hp_at_or_below(percent):
+			if last_step != "heal_wait": _step("heal_wait",{"percent":percent})
+			return false
+		# Town step 5 자동 구매 - 잡화상 (BuyMerchant). Step 4 (마법 주문서
+		# 상인, BuyMagic) is 미해석 and never runs.
+		if schedule.get("buy",false) and feature(definitions,"buy"):
+			if not _buy(schedule,definitions,"buy").ok: return true
+		var entered: Dictionary = host.schedule_reenter(schedule.record)
+		if not entered.get("ok",false): return _cancel(schedule,definitions,"",str(entered.get("reason","사냥터 재입장 실패")))
+		var done: Dictionary = schedule.duplicate(true)
+		done.merge({"phase":"idle","completed_run_id":int(schedule.run_id),"record":{}},true)
+		if not host.schedule_save(done): _pause("스케줄 저장 실패 · 재입장 후 상태 확인 필요"); return false
+		host.schedule_set_auto(true)
+		_step("reenter",{"record":schedule.record})
+		_step("resume",{"auto":true})
+		return true
+	return false
+
+## Buys each registered item's shortfall (count - owned) through the existing
+## NPC merchant purchase. ok=false after a cancel (CancelByLackCost when the
+## adena runs short, else CancelByNpcShop with the shop's reason).
+func _buy(schedule: Dictionary, definitions: Dictionary, step_name: String) -> Dictionary:
+	var lines: Array = []
+	for entry: Dictionary in schedule.get("buy_list",[]):
+		var owned: int = int(host.schedule_owned(str(entry.key)))
+		var missing: int = int(entry.count)-owned
+		if missing <= 0: continue
+		var result: Dictionary = host.schedule_buy(entry,missing)
+		if not result.get("ok",false):
+			_cancel(schedule,definitions,CANCEL_LACK_COST if result.get("lack_cost",false) else CANCEL_NPC_SHOP,str(result.get("reason","")))
+			return {"ok":false}
+		lines.append({"item_class_id":int(entry.item_class_id),"key":str(entry.key),"bought":int(result.get("quantity",missing)),"owned":int(host.schedule_owned(str(entry.key)))})
+	_step(step_name,{"report":BUY_MERCHANT,"text":report_text(definitions,BUY_MERCHANT) if not lines.is_empty() else "","items":lines})
+	if not lines.is_empty(): host.schedule_message(report_text(definitions,BUY_MERCHANT))
+	return {"ok":true,"items":lines}
+
+## The player switched AUTO off during a run: CancelByUserInput.
+func user_stopped(schedule: Dictionary) -> void:
+	if not schedule.get("enabled",false) or schedule.get("phase") == "idle": return
+	var definitions: Dictionary = host.schedule_definitions()
+	_cancel(schedule,definitions,CANCEL_USER_INPUT)
+
+func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, detail: String = "") -> bool:
+	var text: String = report_text(definitions,report) if not report.is_empty() else ""
+	if not detail.is_empty(): text = detail if text.is_empty() else text+" · "+detail
+	var next: Dictionary = schedule.duplicate(true)
+	next.merge({"phase":"idle","record":{},"report":report},true)
+	host.schedule_save(next)
+	host.schedule_set_auto(false)
+	_step("cancel",{"report":report,"text":text})
+	_pause(text)
+	return true
+
+## True while `block` (a movement state name) holds the return. Prints one
+## diagnostic per new blocking state, and a "wait" step for listeners.
+func _wait_for(block: String, reason: String = "") -> bool:
+	if block.is_empty():
+		waiting_block = ""
+		return false
+	if block != waiting_block:
+		waiting_block = block
+		print("SCHEDULE_RETURN_WAIT ",JSON.stringify({"block":block,"reason":reason}))
+		_step("wait",{"block":block,"reason":reason})
+	return true
+
+func _pause(message: String) -> void:
+	if paused: return
+	paused = true
+	status = message
+	host.schedule_message(message)
+
+func _step(name: String, detail: Dictionary) -> void:
+	last_step = name
+	host.schedule_step(name,detail)

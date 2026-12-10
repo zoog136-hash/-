@@ -3,12 +3,77 @@ const ROSTER=preload("res://scripts/monsters/base508_source_roster.gd")
 const COMBAT=preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const EQUIP_LIMIT=preload("res://scripts/loot/current523_equip_group_limit.gd")
 const SOURCE523=preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
 var ui_only: bool=false
 
+## Fail-fast harness shared by this test and every test extending it. A
+## SCRIPT ERROR aborts run() without reaching its result/quit (2026-12-10:
+## the pack run then hung until the 2400 s timeout); _guarded_run() records
+## that as a failure and quits, and _process() enforces a wall-clock deadline
+## (TWILIGHT_TEST_DEADLINE_SEC or -- --deadline-sec=N, default 2100 s).
+## Tests put their counts in result_counts as they go, so an aborted run still
+## prints them on its result line.
+var result_counts: Dictionary={}
+var _deadline_msec: int=0
+var _aborted: bool=false
+
+## The result line tag of this test (each extending test overrides it).
+func result_tag() -> String:
+	return "PATCH523_EQUIPMENT_INVOKE_MAIN_RESULT"
+
 func _initialize() -> void:
+	var deadline: int=int(OS.get_environment("TWILIGHT_TEST_DEADLINE_SEC")) if OS.get_environment("TWILIGHT_TEST_DEADLINE_SEC").is_valid_int() else 2100
 	for argument: String in OS.get_cmdline_user_args():
 		if argument=="--ui-only":ui_only=true
-	super._initialize()
+		if argument.begins_with("--capture-dir="):captures=argument.trim_prefix("--capture-dir=")
+		if argument.begins_with("--deadline-sec=") and argument.trim_prefix("--deadline-sec=").is_valid_int():deadline=int(argument.trim_prefix("--deadline-sec="))
+	_deadline_msec=Time.get_ticks_msec()+maxi(1,deadline)*1000
+	call_deferred("_guarded_run")
+
+func _guarded_run() -> void:
+	if SOURCE523.not_installed():
+		# Pack-only: nothing meaningful runs without the original 523 pack.
+		print(result_tag()," ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},false,"actual Main with the original-compiled equipment rules")))
+		quit(0 if failures.is_empty() else 1)
+		return
+	await run()
+	# A finished run() has called quit(), so no further frame arrives here.
+	await process_frame;await process_frame
+	abort("run() ended before its result line (SCRIPT ERROR above)")
+
+func _process(_delta: float) -> bool:
+	if not _aborted and _deadline_msec>0 and Time.get_ticks_msec()>_deadline_msec:abort("deadline exceeded")
+	return false
+
+func abort(reason: String) -> void:
+	if _aborted:return
+	_aborted=true
+	failures.append("aborted: "+reason)
+	printerr("PATCH523_ENHANCE_FAIL: aborted: ",reason)
+	var line: Dictionary={"checks":checks,"failures":failures,"aborted":reason}
+	line.merge(result_counts)
+	print(result_tag()," ",JSON.stringify(line))
+	quit(1)
+
+## Source ids with a compiled equipment runtime, resident or offloaded to the
+## bake record file (data.equipment_runtime is then only the RUNTIME_MARK).
+func runtime_ids(book: Object) -> Array:
+	var runtime: Dictionary=book.data.get("equipment_runtime",{})
+	return book._runtime_ids.keys() if runtime.get(book.RUNTIME_MARK)==true else runtime.keys()
+
+## The original enchant effect rows of one item: the rules model keeps them
+## on the shared original reader (twilight_source_lazy), read back through
+## item_entry() exactly as the runtime (effect_evidence, FINAL.base) does.
+func enchant_effects(book: Object,id: String) -> Array:
+	var rows: Variant=book.item_entry(id).get("enchant_effects",[])
+	return rows if rows is Array else []
+
+## monster_db is empty since 2026-11-10 (NPCs come from the 523 pack): the
+## controlled actor then gets a plain fixture record with the same combat
+## inputs, as patch523_local_status_main_test.
+func setup_fixture_actor(world: TwilightWorld,actor: TwilightMonster,label: String) -> bool:
+	if not world.monster_db.is_empty():return actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+	return actor.setup({"name":label,"hp":1000000,"lv":1,"ac":0,"mr":0},world.player,world,null)
 
 func equip_source(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
 	var source: Dictionary=world.patch523_equipment.record(id)
@@ -82,9 +147,7 @@ func run() -> void:
 	# The bounded rules model offloads the per-item runtime to its record file
 	# (data.equipment_runtime is then only the RUNTIME_MARK); read every item
 	# through the public accessor, as the game does.
-	var offloaded: bool=book.data.equipment_runtime.get(book.RUNTIME_MARK)==true
-	var runtime_ids: Array=book._runtime_ids.keys() if offloaded else book.data.equipment_runtime.keys()
-	for id: String in runtime_ids:
+	for id: String in runtime_ids(book):
 		var runtime: Dictionary=book.equipment_runtime_of(id)
 		if runtime.is_empty():continue
 		for bless: String in runtime.invokes:
@@ -102,7 +165,7 @@ func run() -> void:
 	# defence_flat_reduction through incoming): 33 + 98 = 131 rows, every one
 	# of them. The spell, counter and weapon-scale kinds are driven by
 	# items523_equipment_enchant_spell_test, patch523_native_equipment_spell_main_test
-	# and patch523_local_weapon_flat_main_test.
+	# (the weapon-scale pack test was retired with the drop-ZIP store, 2026-12-10).
 	var by_kind: Dictionary={}
 	for row_id: int in cases:by_kind[cases[row_id].row.kind]=int(by_kind.get(cases[row_id].row.kind,0))+1
 	check(cases.size()==1733 and by_kind=={"attack_fixed_damage":33,"attack_source_spell":1555,"attack_weapon_scale":15,"defence_fixed_counter":32,"defence_flat_reduction":98},"all connected source invoke rows by kind "+JSON.stringify(by_kind))

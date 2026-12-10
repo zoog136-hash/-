@@ -295,9 +295,17 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	# the player is told once to reinstall it.
 	var pack_info: Dictionary=PackVersion.describe(str(pack.get("manifest_sha256")),pack.get("manifest").get("scenes",{}) if pack.get("manifest") is Dictionary else null)
 	if pack_info.outdated and hud.is_inside_tree():
+		# The SceneTree timer outlives the HUD; hold it weakly so a HUD freed
+		# within 3 s is not captured ("Lambda capture at index 0 was freed").
+		var hud_ref: WeakRef=weakref(hud)
 		hud.get_tree().create_timer(3.0).timeout.connect(func() -> void:
-			if is_instance_valid(hud):PackVersion.warn_once(hud,pack_info))
+			var live: Variant=hud_ref.get_ref()
+			if live!=null and is_instance_valid(live):_warn_outdated_pack(live,pack_info))
 	return {"ok":true,"source_design_size":_design_size,"game_state_written":false,"complete_screen_contract":false}
+
+## The bound HUD asks once for a reinstall of an outdated UI pack.
+static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
+	PackVersion.warn_once(hud,pack_info)
 
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
@@ -1118,9 +1126,23 @@ func inventory_name_hint_context(reference: String) -> Dictionary:
 	if context.get("ok",false) and is_instance_valid(canvas):context["host"]=canvas
 	return context
 
+## The bag's information popup (ToolTipScene Inventory_ToolTip_Layout at
+## 1008,345) lies over the bag (FloatingUiScene Inventory_All_Layout at
+## 1015,345), its panel covering every slot. A touch on one of the popup's
+## own buttons stays the popup's; any other touch over a bag slot belongs to
+## that slot (user request #21, coordinator decision 2026-12-10: one tap
+## selects another slot). The tap then closes the popup
+## (close_item_tooltip_for_slot_tap).
 func inventory_hit_at(viewport_point: Vector2) -> Dictionary:
-	if item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point):return {}
+	if item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point) and _item_tooltip.button_at(viewport_point):return {}
 	return _inventory_view.hit_at(viewport_point) if inventory_is_open() and not inventory_search_is_open() else {}
+
+## A bag slot tap made while the popup lies over the bag closes the popup in
+## the same tap. True when a popup was open.
+func close_item_tooltip_for_slot_tap() -> bool:
+	if not item_tooltip_is_open():return false
+	close_item_tooltip()
+	return true
 
 func inventory_blocks_point(viewport_point: Vector2) -> bool:
 	return (item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point)) or (inventory_is_open() and (_inventory_view.blocks_point(viewport_point) or _inventory_view.search_blocks_point(viewport_point)))
@@ -1420,6 +1442,10 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
+	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
+	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
+	"pvp_book":"res://scripts/ui/original_ui/source_main_pvp_book_window.gd",
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",

@@ -9,11 +9,14 @@ extends SceneTree
 ## selection sheet), the bag item details (one touch on each slot), and the
 ## other player windows (상점, 퀘스트, 각성, 합성, 제작, 컬렉션, 설정 정보 …).
 ## Debug builds (CI, editor, twilight_dev_ui) keep the full verification text.
+## 2026-12-10 ("개발화면 다 정리해", PR5): also banned are TWILIGHT's own-rule
+## notes (자체), data-version tags (원본523), paths, files, hashes and
+## verification words (검수, 디버그, 진단, 개발 검증, ZIP).
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLAGS := preload("res://scripts/boot/build_flags.gd")
-const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@"]
+const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@", "자체", "원본523", "원본 523", "523 원본", "res://", "user://", ".csb", "sha256", "SHA", "검수", "디버그", "진단", "개발 검증", "개발용", "개발 전용", "ZIP"]
 var checks: int = 0
 var failures: Array[String] = []
 var leaks: Dictionary = {}
@@ -188,12 +191,19 @@ func bag() -> void:
 		if int(kinds.get(kind, 0)) >= 1 or names.size() >= 40: continue
 		kinds[kind] = 1
 		names.append(str(rec.name))
+	# Test setup, not a screen under test: the grant is a developer tool since
+	# the user's 2026-12-10 "검수 도구 다 빼", so it runs with the release
+	# preview off and the bag is then read with it on again.
+	var preview: bool = FLAGS.release_screens_preview
+	FLAGS.release_screens_preview = false
 	for name: String in names:
 		var record: Dictionary = world._find_catalog_item_record(name)
 		if record.is_empty(): continue
-		hud.catalog_category = "아이템"; hud.selected_catalog_record = record
-		var button: Variant = hud.get("playtest_grant_button")
-		if is_instance_valid(button): (button as Button).pressed.emit()
+		world._grant_playtest_catalog_item(name, 1)
+	FLAGS.release_screens_preview = preview
+	# The developer grant's own log lines ("테스트 도감 지급 …") are setup output.
+	hud.log_label.clear()
+	if "log_history" in hud: hud.log_history.clear()
 	await frames(2)
 	if not await open_bag(): return
 	hud.refresh_inventory(world.inventory); await frames(2)
@@ -216,6 +226,7 @@ func bag() -> void:
 		# The detail popup closes on the next touch elsewhere.
 		await tap(point + Vector2(0, -2000))
 	screens["bag_items_touched"] = touched
+	check(touched >= 10, "the bag details of a spread of items were read (%d)" % touched)
 
 func _find_script(node: Node, file: String) -> Node:
 	var script: Variant = node.get_script()
@@ -262,6 +273,29 @@ func windows() -> void:
 		hud.call(str(entry[1]))
 		await frames(4)
 		audit("window:" + str(entry[0]))
+	# 2026-12-10 (총괄): every other HUD screen that opens without a game
+	# object to act on, the 자동 정비 settings in both modes, the equipment
+	# category picker and the TWILIGHT 세부 설정 with every foldout open.
+	# Screens that act when opened (하딘 이동, 클래스 선택) or need an item,
+	# card or slot argument are not opened here.
+	var extra: Array = [["자동 정비 · 보관", "open_inventory_automation_settings", ["deposit"]], ["자동 정비 · 매입", "open_inventory_automation_settings", ["sell"]],
+		["장비 범주", "open_equipment_category_settings", []], ["세부 설정", "open_settings_info", [true, false]],
+		["쿠폰", "open_promo_code", []], ["동결 교환", "open_frozen_exchange", []], ["상점 NPC", "open_npc_shop", []], ["텔레포트", "open_npc_teleport", []],
+		["비법서 제작", "open_gacha_craft523", []], ["장비 정보", "open_patch523_equipment_info", []], ["매입", "open_item_sell", []],
+		["자동사냥", "open_macro_info", []], ["전투 기록", "open_combat_log", []], ["능력치 분배", "open_stat_distribution", []], ["AI 유저", "open_ai_users", []],
+		["혈맹 관리", "open_clan_manage523", []], ["혈맹", "open_clan523", []], ["에스카로스", "open_escaros523", []], ["혈맹 문장", "open_clan_emblem523", []],
+		["월드 지도", "open_world_map_from_minimap", []], ["장비 컬렉션(이전)", "open_legacy_equipment_collections", []], ["무기 숙련(원본)", "open_mastery_native", []],
+		["인형 탐험", "open_doll_explore", []], ["카드 제작", "open_native_card_craft", []], ["기억의 장소", "open_memory_places", []], ["카드 변경", "open_card_change", []],
+		["던전", "open_source_dungeons", []], ["조합", "open_combinations", []], ["반엘릭서", "open_half_elixir", []], ["작위", "open_titles523", []],
+		["개인 작위", "open_personal_title523", []], ["토템", "open_totems", []], ["몬스터 도감", "open_monsterbook523", []], ["보호", "open_protection523", []],
+		["제련", "open_refine523", []], ["대장간", "open_forge", []], ["축복 제련", "open_bless_refine523", []]]
+	for entry: Array in extra:
+		if not hud.has_method(str(entry[1])): continue
+		await close_all()
+		hud.callv(str(entry[1]), entry[2])
+		await frames(4)
+		audit("window:" + str(entry[0]))
+	await fixture_windows()
 	for category: String in ["변신", "마법인형", "성물"]:
 		await close_all()
 		if hud.has_method("open_card_fusion"): hud.open_card_fusion(category)
@@ -278,6 +312,57 @@ func windows() -> void:
 		audit("성장:" + section)
 	await close_all()
 
+## A record's original item class id ("m523:item:N" or an id field), or 0.
+func item_class_id(record: Dictionary) -> int:
+	for key: String in ["source_item_class_id", "item_class_id", "ItemClassID", "source523_item_id"]:
+		if int(record.get(key, 0)) > 0: return int(record.get(key, 0))
+	var source: String = str(record.get("source_id", record.get("id", "")))
+	if source.begins_with("m523:item:"): return int(source.trim_prefix("m523:item:"))
+	return 0
+
+## 2026-12-10 (총괄): the screens that need a game object, opened the way
+## the game opens them, with one representative item, card or slot from the
+## bag the bag step filled. A screen that cannot be opened for this profile
+## is recorded under screens["not_opened"], not failed.
+func fixture_windows() -> void:
+	var not_opened: Array[String] = []
+	var bag_reference: String = ""
+	var bag_uid: String = ""
+	var bag_class: int = 0
+	var ctl: Variant = hud.get("original_main_ui_controller")
+	var view: Variant = ctl.get("_inventory_view") if is_instance_valid(ctl) else null
+	if view != null:
+		for ref: Variant in view.get("_hits").keys():
+			bag_reference = str(ref)
+			bag_uid = bag_reference.get_slice("@@@", 1) if bag_reference.contains("@@@") else ""
+			bag_class = item_class_id(world._find_catalog_item_record(bag_reference.get_slice("@@@", 0)))
+			if bag_class > 0: break
+	var potion: Dictionary = world._find_catalog_item_record("체력 회복제")
+	var steps: Array = [
+		["원본 강화", func() -> Variant: return hud.open_original_enhancement("", [])],
+		["강화 주문서 사용", func() -> Variant: return world._activate_inventory_impl("무기 마법 주문서", false)],
+		["퀵슬롯 아이템 검색", func() -> Variant: return hud.open_quickslot_item_search(7)],
+		["장비523", func() -> Variant: return world._equipment523_open()],
+		["일반 카드 컬렉션", func() -> Variant: return hud.open_normal_card_collections("변신")],
+		["카드 스킬 각성", func() -> Variant: return hud.open_card_skill_awakening("변신", "")],
+		["카드 스킬 성장", func() -> Variant: return hud.open_card_skill_growth("변신", "")],
+		["빠른 변신", func() -> Variant: return hud.open_quick_cards("quick_change", "빠른 변신", "ChangeQuick_All")],
+		["빠른 소환", func() -> Variant: return hud.open_quick_cards("quick_summon", "빠른 소환", "SummonQuick_All")],
+		["획득처", func() -> Variant: return hud.open_item_acquisition523(item_class_id(potion), "체력 회복제") if item_class_id(potion) > 0 else {"ok":false}],
+		["가방 강화", func() -> Variant: return hud.open_bag_item_enhancement(bag_reference) if not bag_reference.is_empty() else {"ok":false}],
+		["가방 컬렉션", func() -> Variant: return hud.open_bag_item_collection(bag_class, bag_uid) if bag_class > 0 else {"ok":false}],
+	]
+	for step: Array in steps:
+		await close_all()
+		hud.message_label.text = ""
+		var result: Variant = (step[1] as Callable).call()
+		await frames(4)
+		var opened: bool = (hud.workspace != null and hud.workspace.visible) or (is_instance_valid(ctl) and ctl.has_method("any_window_open") and ctl.any_window_open())
+		if result is Dictionary and not bool((result as Dictionary).get("ok", (result as Dictionary).get("handled", true))) and not opened: not_opened.append(str(step[0]))
+		audit("fixture:" + str(step[0]))
+	screens["not_opened"] = not_opened
+	await close_all()
+
 ## The release filter keeps the player's part of a line.
 func rules() -> void:
 	var R := preload("res://scripts/ui/release_text.gd")
@@ -290,6 +375,13 @@ func rules() -> void:
 	check(R.line("스킬북 3000 아데나", false) == "스킬북 3000 아데나" and R.line("TWILIGHT 추가 비용 500 아데나", false) == "추가 비용 500 아데나", "plain costs stay")
 	check(R.line("TWILIGHT 추정 · 마법사", true) == "TWILIGHT 추정 · 마법사", "debug builds keep the verification text")
 	check(not R.needs_filter("0.9.1\nUI 팩 ui46") and not R.needs_filter("TWILIGHT\nUI 팩 ui46") and R.needs_filter("TWILIGHT 매물 3건") and R.needs_filter("동일 등급 추정가"), "original text nodes filter only provenance text (the version lines stay)")
+	# 설정 → 버전 정보 (2026-12-10): no bare game name, SHA or OK status line in release.
+	var OPTION := preload("res://scripts/ui/original_ui/source_main_option_window.gd")
+	var info: Dictionary = {"installed":true,"name":"ui51","sha8":"9056ebe9","outdated":false}
+	var shown: String = OPTION.version_text("", info, {"ok":true}, false)
+	check(shown == "UI 팩 ui51", "release 버전 정보 shows the pack name only: " + shown)
+	check(OPTION.version_text("1.2.3", info, {"ok":false}, false) == "버전 1.2.3\nUI 팩 ui51\n아이템 아이콘 리소스 없음(팩 재설치 필요)", "release 버전 정보 keeps the version and a missing-icons notice")
+	check(OPTION.version_text("", info, {"ok":true}, true).begins_with("TWILIGHT\nUI 팩 ui51 (9056ebe9)"), "developer 버전 정보 keeps the full lines")
 	FLAGS.release_screens_preview = true
 	check(T.shown_text("TWILIGHT 매물 3건 · 동일 등급 추정가") == "매물 3건" and T.shown_text("기란 마을") == "기란 마을", "an original text node draws the player's part only")
 	FLAGS.release_screens_preview = false
@@ -331,5 +423,5 @@ func run() -> void:
 	world.queue_free()
 	await frames(2)
 	restore_user("user://")
-	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds()}, pack_mode, "release screens over the original 523 map, NPCs and windows")))
+	print("RELEASE_SCREENS_DEV_TEXT_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures.map(func(f: String) -> String: return f.left(400)),"pack_mode":pack_mode,"leaks":leaks,"screens":screens.size(),"kinds":kinds(),"not_opened":screens.get("not_opened",[])}, pack_mode, "release screens over the original 523 map, NPCs and windows")))
 	quit(0 if failures.is_empty() else 1)

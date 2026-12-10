@@ -3,6 +3,9 @@ signal changed
 ## Durable local execution. The map/clock owner must supply a verified523 host;
 ## a menu selection, Land number, JSON flag or test scene cannot authorize entry.
 const SOURCE_SHA := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
+const CLOSED = preload("res://scripts/dungeons/trial_tower_closed.gd")
+## The run a closed tower ended on load ({} when none): for the log and tests.
+var closed_on_load: Dictionary = {}
 var world: Node
 var rules: RefCounted
 var state: Dictionary = empty_state()
@@ -21,6 +24,12 @@ func configure(owner: Node, definitions: RefCounted) -> void:
 	rules = definitions
 
 func validate(value: Variant) -> String:
+	# 시련의 탑 is closed: a run saved while it was open is not checked (restore
+	# ends it); the rest of the state is validated as before, so the load of
+	# such a save is never refused for it.
+	if CLOSED.CLOSED and value is Dictionary and value.get("active") is Dictionary and not (value.active as Dictionary).is_empty():
+		value = (value as Dictionary).duplicate(true)
+		value.active = {}
 	if not value is Dictionary: return "던전 저장 형식이 손상되었습니다."
 	if not whole(value.get("schema"),1,1) or value.get("source_sha256","") != SOURCE_SHA: return "알 수 없는 던전 저장 버전입니다."
 	if not whole(value.get("local_day",0)): return "현재 지역 도전의 일일 기록이 손상되었습니다."
@@ -82,6 +91,16 @@ func validate(value: Variant) -> String:
 	return ""
 
 func restore(value: Variant) -> bool:
+	# 시련의 탑 is closed: a run saved while it was open ends here, with no
+	# reward and no charge (its entry was already paid when it began), before
+	# validation, so a run whose original stage rows cannot be checked never
+	# blocks the save. The next save writes the empty run; the local settings
+	# keys are ignored.
+	closed_on_load = {}
+	if CLOSED.CLOSED and value is Dictionary and value.get("active") is Dictionary and not (value.active as Dictionary).is_empty():
+		closed_on_load = (value.active as Dictionary).duplicate(true)
+		value = (value as Dictionary).duplicate(true)
+		value.active = {}
 	problem = validate(value)
 	save_blocked = not problem.is_empty()
 	if save_blocked: return false
@@ -175,6 +194,7 @@ func context(stage_id: int) -> Dictionary:
 	return value
 
 func check(stage_id: int, immediate: bool = false) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reasons":[CLOSED.REASON],"host":{},"payment":{}}
 	var reasons: Array[String] = []
 	var stage: Dictionary = rules.stage("tower",stage_id)
 	if stage.is_empty(): return {"ok":false,"reasons":["시련의 탑 원본 자료가 없습니다."]}
@@ -218,6 +238,7 @@ func begin(stage_id: int) -> Dictionary:
 	return _commit(next,checked.payment)
 
 func configure_local(enabled: bool, time_scale: int) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reason":CLOSED.REASON}
 	if time_scale < 1 or time_scale > 10: return {"ok":false,"reason":"시간 배율은 1~10입니다."}
 	if not state.active.is_empty() and state.active.status in ["active","cleared"]: return {"ok":false,"reason":"현재 도전과 보상을 먼저 처리해 주세요."}
 	var next := state.duplicate(true)
@@ -225,6 +246,7 @@ func configure_local(enabled: bool, time_scale: int) -> Dictionary:
 	return _commit(next,{})
 
 func buy_attempt(stage_id: int) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reason":CLOSED.REASON}
 	var stage: Dictionary = rules.stage("tower",stage_id)
 	var host := context(stage_id)
 	if stage.is_empty() or host.is_empty() or int(world.level) < int(stage.stage.MinLevel): return {"ok":false,"reason":"입장 자격과 일일 주기 연결이 필요합니다."}

@@ -384,6 +384,13 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Clan/Clan_Popup_Symbol.csb":[1208],
 	# Original 오림의 흔적 buff icons (source_main_dungeon_window): BuffClass OnIconID.
 	"UI/Mission/Mission_Dungeon_TracesOrim_SlotBtn.csb":[4196],
+	# Original attendance reward pictures (source_main_attendance_window):
+	# the slots' Sp_IconSample (a serialized sample, never the reward's art).
+	"UI/Attendance/Attendance_Slot.csb":[2972],
+	"UI/Attendance/Attendance_SlotBig.csb":[2524],
+	# Original pass tier reward pictures (source_main_pass_window).
+	"UI/Pass/Pass_Slot_Common.csb":[5724],
+	"UI/Pass/Pass_Slot_Premium.csb":[6728],
 }
 
 func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> void:

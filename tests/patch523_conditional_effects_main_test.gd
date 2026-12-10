@@ -1,4 +1,6 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
+func result_tag() -> String:
+ return "PATCH523_CONDITIONAL_MAIN_RESULT"
 func run() -> void:
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
@@ -6,17 +8,17 @@ func run() -> void:
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
  var book: RefCounted=world.patch523_equipment
  var rows: Dictionary={};var cases: Dictionary={}
- for id: String in book.data.equipment_runtime:
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   var bonus: Dictionary=book.data.bonuses[str(int(row.BonusID))]
+ for id: String in runtime_ids(book):
+  for row: Dictionary in enchant_effects(book,id):
+   var bonus: Dictionary=book.bonus_row(str(int(row.BonusID)))
    if (int(bonus.BonusTypeID)==4 and int(bonus.BonusApplicationTypeID)==2 and int(bonus.BonusApplicationTargetID)==6):
-    check(int(row.ID) not in book.data.equipment_runtime[id].unconnected_effect_row_ids,"all exact conditional source rows compile "+str(row.ID))
+    check(int(row.ID) not in book.equipment_runtime_of(id).unconnected_effect_row_ids,"all exact conditional source rows compile "+str(row.ID))
     rows[str(int(row.ID))]=true
     var bless: int=2 if int(row.BlessCode)==2 else 1
     cases[id+":"+str(bless)+":"+str(int(row.EnchantLevel))]={"id":id,"bless":bless,"rank":int(row.EnchantLevel)}
  check(rows.size()==2 and cases.size()==2,"all2 exact stunned-magic source rows; FixedDesc remains spell-scoped evidence")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.hp=actor.max_hp;actor.monster_type="일반";actor.undead=false
  for sample: Dictionary in cases.values():
   var record: Dictionary=own(world,sample.id,sample.rank,sample.bless)

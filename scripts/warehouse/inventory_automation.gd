@@ -5,10 +5,9 @@ const KEY: String = "inventory_automation"
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const STORAGE = preload("res://scripts/warehouse/local_warehouse.gd")
 const SOURCE_RULES = preload("res://scripts/warehouse/inventory_source523.gd")
-const REGISTERED = preload("res://scripts/warehouse/inventory_registered523.gd")
 const EQUIPMENT_CATEGORIES = preload("res://scripts/warehouse/equipment_category_selection.gd")
 const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
-var registered = REGISTERED.new()
+const BLESSED_STACKS = preload("res://scripts/loot/patch523_monster_drops.gd")
 var equipment_categories = EQUIPMENT_CATEGORIES.new()
 var source_rules = SOURCE_RULES.new()
 var maintenance = MAINTENANCE.new()
@@ -27,9 +26,19 @@ func configure(host: Node) -> void:
 
 func refresh_catalog() -> Dictionary:
 	if world == null or not world.get("catalog_db") is Dictionary: return {}
-	var registration: Dictionary = registered.attach(world.catalog_db,source_rules)
-	if int(registration.get("added",0)) > 0 and world.has_method("_index_catalog_item_sources"): world._index_catalog_item_sources()
-	return source_rules.registered_status(world.catalog_db.get("아이템",[]))
+	# Items are registered from the original 523 definition tables at boot;
+	# the former drop-ZIP payload reader was retired 2026-12-10.
+	var lookup: Callable = Callable(world,"source_item_definition") if world.has_method("source_item_definition") else Callable()
+	return source_rules.registered_status(world.catalog_db.get("아이템",[]), lookup)
+
+## A held name's item record. Blessed/cursed stacks ("<name> · 축복"/" · 저주")
+## are not catalog rows: their record is the original variant of the
+## registered base row (patch523_monster_drops.bless_stack_record), the same
+## lookup the bag and warehouse use.
+func item_record(name: String) -> Dictionary:
+	var record: Dictionary = world._find_catalog_item_record(name)
+	if record.is_empty(): record = BLESSED_STACKS.bless_stack_record(name, Callable(world, "_find_catalog_item_record"))
+	return record
 
 static func valid(raw: Variant) -> bool:
 	if not raw is Dictionary: return false
@@ -81,14 +90,14 @@ static func _canonical(value: Variant) -> Variant:
 	return value
 
 func _identity(name: String, id: String) -> String:
-	var record: Dictionary = world._find_catalog_item_record(name)
+	var record: Dictionary = item_record(name)
 	var physical: Dictionary = world.item_instances.get(id, {}) if id != "" else {}
 	return JSON.stringify(_canonical([record, physical])).sha256_text()
 
 func _protected(name: String, id: String, mode: String = "deposit") -> bool:
 	if world._item_locked(name, "") or world._item_locked(name, id): return true
 	if id != "" and STORAGE.equipped_id(world.equipped_items, id): return true
-	var record: Dictionary = world._find_catalog_item_record(name)
+	var record: Dictionary = item_record(name)
 	if name == "아데나" or record.is_empty() or bool(record.get("quest_item", false)) or bool(record.get("source_test_item",false)): return true
 	var native: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
 	if not native.is_empty():
@@ -117,7 +126,7 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 	if selected:
 		if rules.size() >= 256 or _protected(name, id, mode) or int(world.inventory.get(name, 0)) <= 0:
 			return {"ok":false,"reason":"보호 중이거나 소지하지 않은 아이템입니다"}
-		var record: Dictionary = world._find_catalog_item_record(name)
+		var record: Dictionary = item_record(name)
 		var gear: bool = str(world._enhancement_kind_for_record(record)) != ""
 		if gear != (id != "") or (gear and (not world.item_instances.has(id) or str(world.item_instances[id].get("name", "")) != name)):
 			return {"ok":false,"reason":"장비 고유 ID를 확인해주세요"}
@@ -129,7 +138,7 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"원본 자동 대상·ID·축복 상태를 확인해주세요"}
 			var total: int = 0
 			for rule: Dictionary in rules:
-				if not source_rules.resolve(world._find_catalog_item_record(str(rule.name))).is_empty(): total += 1
+				if not source_rules.resolve(item_record(str(rule.name))).is_empty(): total += 1
 			if mode == "sell" and total >= int(source_rules.document.get("auto_sell_max",40)): return {"ok":false,"reason":"원본 자동 판매 대상은 최대40개입니다"}
 		rules.append({"name":name,"id":id,"keep":keep,"identity":_identity(name,id)})
 	return save_settings(next)
@@ -139,7 +148,8 @@ func save_settings(next: Dictionary, preserve_maintenance: bool = false) -> Dict
 	sync_category_targets(next)
 	if not preserve_maintenance and next.has("maintenance"):
 		next.maintenance["armed"] = false
-		if next.maintenance.has("automatic"): next.maintenance.automatic["enabled"] = false
+	# The removed automatic portal policy's field is never written again.
+	if next.has("maintenance"): MAINTENANCE.strip_legacy(next.maintenance)
 	busy = true
 	var error: Error = world._save_game(true, {KEY:next})
 	busy = false
@@ -169,7 +179,7 @@ func set_native_price(id: String, price: int) -> Dictionary:
 	return save_settings(next)
 
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
-	var record: Dictionary = world._find_catalog_item_record(name)
+	var record: Dictionary = item_record(name)
 	if bool(record.get("source_test_item",false)): return {"ok":false,"reason":"원본 시험용 아이템은 매입하지 않습니다"}
 	var resolved: Dictionary = source_rules.resolve(record,physical.get(id,{}) if id != "" else {})
 	if not resolved.is_empty() and (resolved.item.virtual or resolved.item.test_item or resolved.item.currency):
@@ -213,7 +223,7 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		if _protected(name,id,mode) or _identity(name,id) != str(rule.identity):
 			skipped.append(name + " · 보호 중 또는 아이템 정보 변경")
 			continue
-		if working.get("source_only",false) and not source_rules.eligible(source_rules.resolve(world._find_catalog_item_record(name),physical.get(id,{}) if id != "" else {}),mode):
+		if working.get("source_only",false) and not source_rules.eligible(source_rules.resolve(item_record(name),physical.get(id,{}) if id != "" else {}),mode):
 			skipped.append(name+" · 원본 대상·축복 상태 불일치")
 			continue
 		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))

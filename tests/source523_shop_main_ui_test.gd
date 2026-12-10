@@ -119,4 +119,4 @@ func capture(label: String) -> void:
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(capture_directory.path_join(label + ".png")) == OK, "rendered " + label + " capture")
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture_directory.path_join(label + ".png")) == OK, "rendered " + label + " capture")

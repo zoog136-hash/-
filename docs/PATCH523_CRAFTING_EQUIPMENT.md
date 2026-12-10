@@ -194,7 +194,7 @@ python3 tools/equipment/audit_patch523_recipe_dependencies.py \
 
 `patch523_craft_catalog.gd`는 이 고정 해시의 자료에서 제공된 native/reward 정체만 읽는다. 테스트 아이템을 제외한 **1416개**를 실제 Main의 카탈로그 인덱스에 등록한1429검사를 통과했다. 원문 행에 존재한다는 이유만으로 등록으로 계산하지 않는다. 기존 소유·재화·물리 ID·저장 파일을 바꾸거나 아이템을 지급하지 않았다. 같은 자료 재설치의 중복 등록과 잘못된 파일의 교체도 검사했다.
 
-기존 원본 강화 정보 화면의 `제작 아이템 자료 ZIP 설치`는 현재 게임에 실제 등록하며, 설치 BIN은 PR238의 공통 경로 `user://lineagem_patch523_drops/<BIN SHA>/monster_drops.bin`에 보관한다. 설정 파일을 복제해 별도 소유 키를 만들지 않는다. 개발용 `TWILIGHT_PATCH523_CRAFT_CATALOG_BIN` 또는 기존 `--patch523-drop-root`도 지원한다. 소스 자료가 없거나 다른 SHA이면 등록/제작을 차단하고 기존 세이브는 보존한다. 이 로더는 드랍·카드 사용·버프·발동·전용 장착 엔진을 복제하지 않는다.
+제작 재료·결과 아이템은 원본 523 정의 표에서 등록한다(`patch523_craft_catalog.available()` → `patch523_monster_drops.data()`). 이전의 `제작 아이템 자료 ZIP 설치` 버튼과 공통 보관 폴더는 2026-12-10에 제거했다. 원본 표를 읽지 못하면 등록/제작을 차단하고 기존 세이브는 보존한다. 이 로더는 드랍·카드 사용·버프·발동·전용 장착 엔진을 복제하지 않는다.
 
 게임이 실제 내보낸 `/workspace/pr238-drive239/actually-registered-catalog.json`으로 `--binding-catalog`를 컴파일했다. ID뿐 아니라 snapshot/정확한 namespace/두 원본 설명ID 중 하나/직업·레벨·장착ID/stackable을 검증한다. 생산자가 실제 활성 카탈로그에서 제거한 옛 정의를 기반 Git JSON에서 되살리지 않는다. 기존 소지 별칭의 이관은 생산자의 원본 전면 교체 계약과 맞춰 처리하며, 모호한 이름의 자동 변환은 하지 않는다.
 

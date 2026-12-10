@@ -122,8 +122,7 @@ func install_item_products(id: int, include_bonuses: bool) -> PackedInt64Array:
 	var result := PackedInt64Array()
 	if record("MarketPurchase_Korean", id).is_empty(): return result
 	for table: String in (["MarketPurchaseProduct", "MarketBonusForPurchase"] if include_bonuses else ["MarketPurchaseProduct"]):
-		# The checked link rows aren't returned publicly and are never mutated.
-		for link: Dictionary in _links.get(table, {}).get(str(id), []):
+		for link: Dictionary in _link_rows(table, id):
 			var row: Dictionary = record("MarketProduct", int(link.MarketProductID))
 			if int(row.get("UnitID", 0)) == 4: result.append(int(row.ClassID))
 	return result
@@ -140,7 +139,7 @@ func _references_retired_item(id: int) -> bool:
 	var payment: Dictionary = record("MarketPayment_Korean", int(purchase.get("MarketPaymentID",0)))
 	if _retired_item_unit(payment,false):return true
 	for table: String in ["MarketPurchaseProduct", "MarketBonusForPurchase"]:
-		for link: Dictionary in _links.get(table,{}).get(str(id),[]):
+		for link: Dictionary in _link_rows(table, id):
 			var row: Dictionary = record("MarketProduct",int(link.MarketProductID))
 			if CashMarket.strip(id,row):continue
 			if _retired_item_unit(row,true):return true
@@ -165,7 +164,7 @@ func _retired_item_unit(row: Dictionary, giving: bool) -> bool:
 ## show. A missing purchase has no server limits, just as market_offer().
 func market_server_limit_sets(id: int) -> Array[int]:
 	var result: Array[int] = []
-	var rows: Array = _links.get("MarketPurchaseServerLimitGroup", {}).get(str(id), [])
+	var rows: Array = _link_rows("MarketPurchaseServerLimitGroup", id)
 	if rows.is_empty() or record("MarketPurchase_Korean", id).is_empty(): return result
 	for row: Dictionary in rows: result.append(int(row.ServerLimitSetID))
 	return result

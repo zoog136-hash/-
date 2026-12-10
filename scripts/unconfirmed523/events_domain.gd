@@ -392,6 +392,105 @@ func view(context: Dictionary, state: Dictionary) -> Dictionary:
 			result.rows.append({"id": "%s:%d" % [table, int(row.ID)], "label": "룰렛 연출 · %s" % ("추첨" if table == "RouletteDisplayOfGachaProbability" else "합성"), "detail": "Step %d · Grade %d · Route %d · Type %d · 원문 확률 %d" % [int(row.RouletteDisplayStepID), int(row.GradeID), int(row.RouletteDisplayRouteID), int(row.RouletteDisplayTypeID), int(row.Probability)], "actions": []})
 	return result
 
+## Read-only attendance projection for the original Attendance_All window:
+## the same versions, server rows, requests and refusal reasons as view(),
+## without the pass, container and roulette rows (no reward is resolved,
+## rolled or granted here). One entry per AttendanceReward row of this
+## region/server, in table order: {version_id, type_id, version, key, index,
+## goal, reward_id, reward_type, item_class_id, amount, summary, claimed,
+## reason, request}. `count` per version key is the daily attendance count.
+func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
+	var error := validate_state(state)
+	if not error.is_empty():
+		return {"ok": false, "error": error}
+	var rows: Array = []
+	var counts: Dictionary = {}
+	for version in _rows("AttendanceVersion"):
+		if int(version.get("AttendanceTypeID", 0)) not in [1, 2] or str(version.get("ServiceRegionCode", "")) != str(context.get("region", "KR")):
+			continue
+		var key := _attendance_key(version)
+		var progress := _attendance_progress(state, key)
+		counts[key] = int(progress.get("count", 0))
+		for reward in _attendance.get(str(int(version.ID)), []):
+			if not _server_ok(int(reward.get("ServerLimitSetID", 0)), context):
+				continue
+			var index := int(reward.get("RewardIndex", 0))
+			var source_reward := _row("Reward", int(reward.RewardID))
+			var reward_type := int(source_reward.get("RewardTypeID", 0))
+			rows.append({"version_id": int(version.ID), "type_id": int(version.AttendanceTypeID), "version": int(version.get("Version", 0)), "key": key,
+				"index": index, "goal": int(reward.get("Goal", 0)), "reward_id": int(reward.RewardID), "reward_type": reward_type,
+				"item_class_id": int(source_reward.get("RewardClassID", 0)) if reward_type == 2 else 0, "amount": int(source_reward.get("Amount", 0)),
+				"summary": _reward_summary(int(reward.RewardID), context), "claimed": progress.claims.has(str(index)),
+				"reason": _attendance_reason(version, reward, context, state),
+				"request": {"action": "attendance_claim", "version_id": int(version.ID), "index": index}})
+	return {"ok": true, "rows": rows, "counts": counts}
+
+## Read-only pass projection for the original Pass_All window: the passes
+## view() lists (available on this server and season), with the same
+## purchase, tier and quest requests and refusal reasons. Nothing is
+## resolved, rolled, bought or granted here. Per pass: {id, type_id, name,
+## notice, notice2, experience, base, premium, season:[start,end] (the current
+## rotation, unix), purchases:{false/true:{reason, request, price}}, tiers:[{level_id,
+## level, experience, rewards:{false/true:{reward_id, reward_type,
+## item_class_id, amount, summary, claimed, reason, request}}}],
+## quests:{daily:[...], season:[...]} with {quest_id, title, detail,
+## reward_exp, claimed, reason, request}}.
+## include_quests=false leaves quests empty (a caller that shows them later).
+func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = true) -> Dictionary:
+	var error := validate_state(state)
+	if not error.is_empty():
+		return {"ok": false, "error": error}
+	var passes: Array = []
+	for pass_row in _rows("PassSystem"):
+		if not _pass_available(pass_row, context).is_empty():
+			continue
+		var pass_id := int(pass_row.ID)
+		var mapped := _pass_ctx(pass_row, context)
+		var progress := _pass_progress(state, pass_id, context)
+		var span: Array = _pass_season_length(pass_row, context)
+		var turn := int(mapped.get("pass_rotation", 0))
+		var season: Array = [int(span[0]) + turn * int(span[1]), int(span[0]) + (turn + 1) * int(span[1])] if int(span[1]) > 0 else [0, 0]
+		var purchases: Dictionary = {}
+		for premium in [false, true]:
+			purchases[premium] = {"reason": _purchase_reason(pass_row, premium, context, state), "price": _purchase_price(pass_row, premium),
+				"request": {"action": "pass_purchase", "pass_id": pass_id, "premium": premium}}
+		var tiers: Array = []
+		for tier in _level_rows(str(pass_id)):
+			var rewards: Dictionary = {}
+			for premium in [false, true]:
+				var reward_id := int(tier.get("PremiumRewardID" if premium else "RewardID", 0))
+				var reward := _row("Reward", reward_id)
+				var reward_type := int(reward.get("RewardTypeID", 0))
+				rewards[premium] = {"reward_id": reward_id, "reward_type": reward_type, "item_class_id": int(reward.get("RewardClassID", 0)) if reward_type == 2 else 0,
+					"amount": int(reward.get("Amount", 0)), "summary": _reward_summary(reward_id, context) if reward_id > 0 else "",
+					"claimed": progress.claims.has(_tier_key(tier, premium)), "reason": _tier_reason(pass_row, tier, premium, context, state),
+					"request": {"action": "pass_claim", "pass_id": pass_id, "level_id": int(tier.ID), "premium": premium}}
+			tiers.append({"level_id": int(tier.ID), "level": int(tier.get("Level", 0)), "experience": int(tier.get("Experience", 0)), "rewards": rewards})
+		tiers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.level) < int(b.level))
+		var quests: Dictionary = {"season": [], "daily": []}
+		for list in ([["season", int(pass_row.get("PassSystemQuestListID", 0))], ["daily", int(pass_row.get("PassSystemDailyQuestListID", 0))]] if include_quests else []):
+			for quest_id in _quests.get(str(list[1]), []):
+				var quest := _row("QuestView", int(quest_id))
+				var experience := 0
+				for quest_reward_id in _quest_rewards.get(str(int(quest_id)), []):
+					var quest_reward := _row("Reward", int(quest_reward_id))
+					if int(quest_reward.get("RewardTypeID", 0)) == 172:
+						experience += int(quest_reward.get("Amount", 0))
+				quests[list[0]].append({"quest_id": int(quest_id), "title": str(_row("DescData_Korean", int(quest.get("TitleDescID", 0))).get("Description", "")),
+					"detail": _pass_quest_detail(pass_row, quest, context, state), "reward_exp": experience,
+					"claimed": state.get("quest_claims", {}).has(_quest_token(pass_row, quest, context)), "reason": _pass_quest_reason(pass_row, quest, context, state),
+					"eligible": _pass_quest_eligible(pass_row, quest, context),
+					"request": {"action": "pass_quest_claim", "pass_id": pass_id, "quest_id": int(quest_id)}})
+		passes.append({"id": pass_id, "type_id": int(pass_row.get("PassSystemTypeID", 0)), "priority": int(pass_row.get("DisplayPriority", 0)),
+			"name": str(_row("DescData_Korean", int(pass_row.get("DescID", 0))).get("Description", "")),
+			"notice": str(_row("DescData_Korean", int(pass_row.get("PassUIFirstBottomDescID", 0))).get("Description", "")).replace("\r", ""),
+			"notice2": str(_row("DescData_Korean", int(pass_row.get("PassUISecondBottomDescID", 0))).get("Description", "")).replace("\r", ""),
+			"image_node": str(pass_row.get("PassImageNode", "")), "experience": _pass_experience(pass_id, context, state),
+			"base": bool(progress.get("base", false)), "premium": bool(progress.get("premium", false)), "season": season,
+			"purchases": purchases, "tiers": tiers, "quests": quests})
+	passes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.priority) < int(b.priority) if int(a.priority) != int(b.priority) else int(a.id) < int(b.id))
+	return {"ok": true, "passes": passes}
+
 func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dictionary:
 	var error := validate_state(state)
 	if not error.is_empty():

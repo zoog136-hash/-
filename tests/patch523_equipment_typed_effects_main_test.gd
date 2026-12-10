@@ -2,13 +2,13 @@ extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const TYPED_KEYS=["stun_accuracy","fear_accuracy","hold_resistance","fear_resistance","healing_magic_pct","castSpeed","melee_critical_resistance","ranged_critical_resistance","melee_damage_reduction_pct","ranged_damage_reduction_pct","magic_damage_reduction_pct","dot_damage_reduction_pct"]
 var rune_only: bool=false
 var install_from: String=""
-var catalog_zip: String=""
 
+func result_tag() -> String:
+ return "PATCH523_TYPED_MAIN_RESULT"
 func _initialize() -> void:
  for argument: String in OS.get_cmdline_user_args():
   if argument=="--rune-only":rune_only=true
   if argument.begins_with("--install-from="):install_from=argument.trim_prefix("--install-from=")
-  if argument.begins_with("--catalog-zip="):catalog_zip=argument.trim_prefix("--catalog-zip=")
  super._initialize()
 
 func verify_actual_npc_hit(world: TwilightWorld,key: String) -> void:
@@ -20,7 +20,7 @@ func verify_actual_npc_hit(world: TwilightWorld,key: String) -> void:
  check(not world.field_map.is_safe(position),"actual traversable non-safe combat cell "+key)
  world.player.global_position=position
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.global_position=position+Vector2(24,0)
  actor.max_hp=1000000;actor.hp=actor.max_hp
  actor.melee_accuracy=100000;actor.ranged_accuracy=100000;actor.magic_accuracy=100000
@@ -62,15 +62,12 @@ func run() -> void:
   var inventory_before: String=JSON.stringify([world.inventory,world.item_instances,world.gold])
   var save_before: String=FileAccess.get_sha256(world.save_path())
   check(info!=null,"actual existing pack install screen opens")
-  if not catalog_zip.is_empty():
-   info.catalog_dialog.file_selected.emit(catalog_zip)
-   check(world.patch523_craft_catalog_status.get("ok",false),"existing shared catalog ZIP installs through actual UI")
   check(JSON.stringify([world.inventory,world.item_instances,world.gold])==inventory_before and FileAccess.get_sha256(world.save_path())==save_before,"pack UI installation grants nothing and preserves existing save bytes")
   book=world.patch523_equipment
   await capture("source-v11-installation")
  var representatives: Dictionary={};var reads: int=0;var affected: int=0
- for id: String in book.data.equipment_runtime:
-  var runtime: Dictionary=book.data.equipment_runtime[id]
+ for id: String in runtime_ids(book):
+  var runtime: Dictionary=book.equipment_runtime_of(id)
   var used: bool=false
   for state: Dictionary in runtime.extra_options.values():
    for values: Dictionary in state.values():

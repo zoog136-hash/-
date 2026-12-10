@@ -61,7 +61,9 @@ func unit() -> void:
 	adapter.profiles = {"lmref_v":profile}
 	var opened: Dictionary = adapter.source_approx_passive("lmref_v","기사")
 	check(opened.get("requires",[]) == ["lm_base"] and int(opened.get("minimum_level",-1)) == 70, "prerequisite mapped to its bound record, learn level kept: "+str(opened))
-	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":11.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row as PvE (사용자 결정): "+str(ADAPTER.approx_values(opened,90,0)))
+	# Original PvP rows apply only against AI users (2026-12-10): the PvP row
+	# keeps its own pvpDamageReduction stat and never adds to the PvE one.
+	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":8.0,"pvpDamageReduction":3.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row kept PvP-only: "+str(ADAPTER.approx_values(opened,90,0)))
 	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("IgnoreCounterBarrierProbability"), "unreceived rows listed, not applied")
 	profile.bonuses.append(entry.call("CounterRevenge",1.0,"Value"))
 	check(adapter.source_approx_passive("lmref_v","기사").has("reason"), "unsupported spell bonus still holds")
@@ -302,16 +304,99 @@ func run() -> void:
 		world.level = 84
 		catalog.learned[str(blow.id)] = 1; catalog.revision += 1
 		var list: Array = catalog.approx_invoke_list().filter(func(entry: Dictionary) -> bool: return str(entry.skill_id) == str(blow.id))
+		# 블로우 어택's invoke is Attack_DamageScaleAfterReduction: the game rolls it
+		# in after_reduction_multiplier() and applies it to the damage left after
+		# target reduction (world._deal_successful_player_hit), never in the
+		# pre-reduction outgoing_damage() stage.
 		var amplified: int = 0
+		var pre_reduction: int = 0
 		var context: Dictionary = world.original_skills.attack_context("melee", false, true)
 		for _i: int in 2000:
-			if world.original_skills.outgoing_damage(100, context) >= 250: amplified += 1
+			if world.original_skills.after_reduction_multiplier(context) >= 2.5: amplified += 1
+			if world.original_skills.outgoing_damage(100, context) >= 250: pre_reduction += 1
 		var spell_hits: int = 0
 		for _i: int in 500:
-			if world.original_skills.outgoing_damage(100, world.original_skills.attack_context("melee", true, true)) >= 250: spell_hits += 1
-		real["blow_attack"] = {"approx":blow.has("source_approx523"),"invokes":list,"amplified_of_2000":amplified,"spell_amplified_of_500":spell_hits}
+			if world.original_skills.after_reduction_multiplier(world.original_skills.attack_context("melee", true, true)) >= 2.5: spell_hits += 1
+		real["blow_attack"] = {"approx":blow.has("source_approx523"),"invokes":list,"amplified_of_2000":amplified,"pre_reduction_amplified_of_2000":pre_reduction,"spell_amplified_of_500":spell_hits}
 		check(list.size() == 1 and is_equal_approx(float(list[0].chance),0.15) and is_equal_approx(float(list[0].multiplier),3.0), "블로우 어택 Lv84 발동 15% x3: "+str(list))
-		check(amplified > 200 and amplified < 420, "블로우 어택 실제 일반 근접 2000회 중 약 15%% 증폭: %d" % amplified)
+		check(list.size() == 1 and SERVICE.invoke_after_reduction(list[0]), "블로우 어택 invoke is an AfterReduction type: "+str(list))
+		check(amplified > 200 and amplified < 420, "블로우 어택 실제 일반 근접 2000회 중 약 15%% 증폭 (after reduction): %d" % amplified)
+		check(pre_reduction == 0, "블로우 어택 never scales the pre-reduction stage: %d" % pre_reduction)
+		check(spell_hits == 0, "블로우 어택 (by_spell false) never scales a spell hit: %d" % spell_hits)
+		# Original SpellBonus calculation flags carried by player skills (#1545).
+		var flag_counts: Dictionary = {"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		for record: Variant in catalog.records:
+			if not record is Dictionary: continue
+			var resolved: Dictionary = catalog._resolved_reference(record)
+			var flags: Variant = resolved.get("source_spell_ignores", record.get("source_spell_ignores"))
+			if not flags is Dictionary: continue
+			for key: String in flag_counts:
+				if bool(flags.get(key, false)): flag_counts[key] += 1
+		real["source_spell_ignores"] = flag_counts
+		print("SKILL523_SPELL_IGNORE_FLAGS ", JSON.stringify(flag_counts))
+		# Diagnostics: raw flags of every original profile's own SpellClass, and
+		# where profiles with raw flags stand once resolved under each class.
+		var raw_counts: Dictionary = {"profiles":0,"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		var resolved_counts: Dictionary = {"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		var raw_ids: Array[String] = []
+		for id: String in catalog.source523.profiles:
+			raw_counts.profiles += 1
+			var spell_id: int = int(catalog.source523.profiles[id].get("row", {}).get("ID", 0))
+			var raw: Dictionary = catalog.source523.original_ignore_flags(spell_id) if spell_id > 0 else {}
+			if raw.is_empty(): continue
+			raw_ids.append(id)
+			for key: String in raw: raw_counts[key] = int(raw_counts.get(key, 0)) + 1
+		var saved_job: String = world.job_class
+		var stand: Dictionary = {}
+		for id: String in raw_ids:
+			var base: Dictionary = catalog.record_for(id)
+			if base.is_empty(): stand["no_catalog_record"] = int(stand.get("no_catalog_record", 0)) + 1; continue
+			var job: String = str(base.get("class", saved_job))
+			if not job.is_empty() and job != "공용": world.job_class = job
+			var resolved_row: Dictionary = catalog._resolve_uncached(base)
+			var flags_row: Variant = resolved_row.get("source_spell_ignores")
+			var bucket: String = "flags" if flags_row is Dictionary else "mode:%s|activation:%s|blocked:%s" % [str(resolved_row.get("mode","")), str(resolved_row.get("activation","")), str(resolved_row.get("source523_block_reason", resolved_row.get("runtime_blocked", "")))]
+			stand[bucket] = int(stand.get(bucket, 0)) + 1
+			if flags_row is Dictionary:
+				for key: String in resolved_counts:
+					if bool(flags_row.get(key, false)): resolved_counts[key] += 1
+		# Coordinator decision 2026-12-10: reference-only (lmref_) skills carry
+		# their bound original spell's flags; every flagged profile must resolve
+		# with exactly its raw flags, and no unflagged profile may gain any.
+		for id: String in raw_ids:
+			var base_row: Dictionary = catalog.record_for(id)
+			if base_row.is_empty(): continue
+			var own_job: String = str(base_row.get("class", saved_job))
+			if not own_job.is_empty() and own_job != "공용": world.job_class = own_job
+			var spell_id: int = int(catalog.source523.profiles[id].get("row", {}).get("ID", 0))
+			var expected: Dictionary = catalog.source523.original_ignore_flags(spell_id)
+			var got: Variant = catalog._resolve_uncached(base_row).get("source_spell_ignores")
+			var got_flags: Dictionary = {}
+			if got is Dictionary:
+				for key: String in ["magic_resistance","damage_reduction","reduction_percent"]:
+					if bool(got.get(key, false)): got_flags[key] = true
+			print("SKILL523_SPELL_IGNORE_FLAGS_SKILL ", JSON.stringify({"id":id,"name":str(base_row.get("name","")),"class":own_job,"spell_id":spell_id,"spell_ids":got.get("spell_ids", []) if got is Dictionary else [],"flags":got_flags,"expected":expected}))
+			check(got_flags == expected, "원본 무시 플래그가 묶인 원본 주문 그대로 붙음: %s %s" % [id, JSON.stringify(got_flags)])
+		var stray: Array[String] = []
+		for id: String in catalog.source523.profiles:
+			if id in raw_ids or not id.begins_with("lmref_"): continue
+			var other: Dictionary = catalog.record_for(id)
+			if other.is_empty(): continue
+			var other_job: String = str(other.get("class", saved_job))
+			if not other_job.is_empty() and other_job != "공용": world.job_class = other_job
+			if catalog._resolve_uncached(other).get("source_spell_ignores") is Dictionary: stray.append(id)
+		print("SKILL523_SPELL_IGNORE_FLAGS_OTHERS ", JSON.stringify({"stray":stray}))
+		check(stray.is_empty(), "다른 참조 스킬은 원본 무시 플래그 없음: " + str(stray))
+		world.job_class = saved_job
+		catalog.resolved_cache.clear()
+		print("SKILL523_SPELL_IGNORE_FLAGS_DIAG ",JSON.stringify({"raw_profile_flags":raw_counts,"resolved_by_own_class":resolved_counts,"resolve_outcomes":stand,"sample_ids":raw_ids.slice(0, 8)}))
+		# 룬 블로우 (InvokeOption 17002, Attack_DamageScaleAfterReduction): x3 after reduction.
+		var rune_id: String = "lm_3728e0e8b8a822aa"
+		var rune: Dictionary = catalog.record_for(rune_id)
+		var rune_resolved: Dictionary = catalog._resolved_reference(rune) if not rune.is_empty() else {}
+		real["rune_blow"] = {"found":not rune.is_empty(),"mode":str(rune_resolved.get("mode","")),"multiplier":rune_resolved.get("multiplier"),"proc_chance":rune_resolved.get("proc_chance"),"after_reduction":SERVICE.after_reduction_skill_ids().has(rune_id)}
+		print("SKILL523_RUNE_BLOW ", JSON.stringify(real.rune_blow))
+		check(not rune.is_empty() and str(rune_resolved.get("mode","")) == "amplify" and is_equal_approx(float(rune_resolved.get("multiplier",0)), 3.0) and SERVICE.after_reduction_skill_ids().has(rune_id), "룬 블로우 is an after-reduction x3 amplify: " + JSON.stringify(real.rune_blow))
 		world.equipped_items["weapon"] = saved_weapon
 		# 4b) Attack_Spell child spells (TWILIGHT 근사): one damage and one debuff
 		# passive without weapon/prerequisite conditions, on a real monster.
