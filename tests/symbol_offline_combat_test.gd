@@ -116,10 +116,15 @@ func run() -> void:
 	own({"paagrio":0});var stats: Array=[world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]
 	own({"paagrio":1});check([world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]==[stats[0]+3,stats[1]+3,stats[2]+3],"source three PvP damage3 convert to three distinct PvE channels once")
 	stats=[world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]
-	own({"paagrio":2});check([world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]==[stats[0]+5,stats[1]+5,stats[2]+5],"flat ignore5 reuses existing offline extra-damage model")
+	var ignore_before: Array=["melee","ranged","magic"].map(func(kind: String) -> int: return world._damage_reduction_ignore(kind))
+	# Flat reduction ignore is damage-reduction ignore, never damage (user rule
+	# 2026-12-10 "everything as in the original"): the damage stats stay and
+	# every kind's damage-reduction ignore rises by 5.
+	own({"paagrio":2});check([world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]==stats and ["melee","ranged","magic"].map(func(kind: String) -> int: return world._damage_reduction_ignore(kind))==[ignore_before[0]+5,ignore_before[1]+5,ignore_before[2]+5],"flat ignore5 reuses existing offline extra-damage model")
 	var source_spell: Dictionary={"id":"offline_fixture","name":"검증","power":1000,"attack_type":"magic","element":"physical"}
 	attacker.hp=10000;attacker.dead=false;world.original_skills.deal_damage(source_spell,attacker)
-	check(10000-attacker.hp==1008+(1 if world._has_hp_absorption() else 0),"actual fixed-power spell receives source PvE3 and typed flat-ignore5 once")
+	# The ignore lowers a target reduction only; this target has none.
+	check(10000-attacker.hp==1003+(1 if world._has_hp_absorption() else 0),"actual fixed-power spell receives source PvE3 and typed flat-ignore5 once")
 	own({"shilen":4});var hit: Array=[world._melee_accuracy_stat(),world._ranged_accuracy_stat()]
 	own({"shilen":5});check(world._melee_accuracy_stat()==hit[0]+2 and world._ranged_accuracy_stat()==hit[1]+2,"evasion-ignore2 reuses existing separate accuracy consumers")
 	own({"grankain":1});var ordinary: int=incoming("ranged",{"boss_kind":"volley"})

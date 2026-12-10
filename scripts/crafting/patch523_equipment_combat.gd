@@ -160,9 +160,36 @@ static func base_integer(world: Node,key: String) -> int:
 			if applied is Dictionary and applied.get("field")==key and typeof(applied.get("value")) in [TYPE_INT,TYPE_FLOAT] and float(applied.value)==floorf(float(applied.value)) and int(applied.value)>0:total+=int(applied.value)
 	return total
 
+## Original Pierce{Melee,Range,Magic}DamageReduction enchant extras
+## (source_*_flat_reduction_ignore): damage-reduction ignore of that attack
+## kind. It lowers the hit target's flat damage reduction, never below 0, and
+## is never added to damage (user rule 2026-12-10 "everything as in the
+## original"; the policy value existing_typed_flat_damage_projection no longer
+## turns it into flat damage). Applied by skill_service.target_damage,
+## patch523_npc_extensions.before_damage and ai_user_actor.take_damage.
 static func typed_flat_ignore(world: Node,attack_kind: String) -> int:
 	if attack_kind not in ["melee","ranged","magic"]:return 0
 	return source_integer(world,"source_"+attack_kind+"_flat_reduction_ignore")
+
+## The reduction left after `ignore`: max(reduction - ignore, 0); a negative
+## reduction (a received-damage bonus) is not an amount to ignore.
+static func reduction_after_ignore(reduction: int, ignore: int) -> int:
+	return reduction if reduction <= 0 else maxi(0, reduction - maxi(0, ignore))
+
+## The ignore left for the hit's next reduction step, kept on the target for
+## this frame only (one hit: target_damage, then take_damage).
+static func carry_ignore(target: Node, left: int) -> void:
+	if not is_instance_valid(target): return
+	if left > 0: target.set_meta("incoming_reduction_ignore", {"amount": left, "frame": Engine.get_process_frames()})
+	elif target.has_meta("incoming_reduction_ignore"): target.remove_meta("incoming_reduction_ignore")
+
+## Takes the carried ignore of this frame's hit (0 when none), once.
+static func take_ignore(target: Node) -> int:
+	if not is_instance_valid(target) or not target.has_meta("incoming_reduction_ignore"): return 0
+	var carried: Variant = target.get_meta("incoming_reduction_ignore")
+	target.remove_meta("incoming_reduction_ignore")
+	if not carried is Dictionary or int(carried.get("frame", -1)) != Engine.get_process_frames(): return 0
+	return maxi(0, int(carried.get("amount", 0)))
 
 ## The policy file keeps its published "existing_singleplayer_*" values: it is
 ## part of the equipment_rules startup model, which an OTA must not change.
@@ -263,7 +290,7 @@ static func summary(record: Dictionary,level: int) -> String:
 	var settings: Dictionary=ENHANCE.policy()
 	var extras: Dictionary=record.get("enhancement_extra_options",{}).get(str(clampi(level,0,21)),{})
 	for key: String in ["source_melee_flat_reduction_ignore","source_ranged_flat_reduction_ignore","source_magic_flat_reduction_ignore"]:
-		if extras.has(key):result.append("유형별 무시 처리: %s · 원본 수치와 TWILIGHT 추가 피해 투영 구분" % str(settings.get("source_typed_flat_ignore_consumer","disabled")));break
+		if extras.has(key):result.append("%s 대미지 감소 무시 %d · 대상의 대미지 감소에서 차감(0 미만 없음)" % [{"source_melee_flat_reduction_ignore":"근거리","source_ranged_flat_reduction_ignore":"원거리","source_magic_flat_reduction_ignore":"마법"}[key],int(extras[key])])
 	if extras.has("source_pvp_flat_reduction_ignore"):result.append("PVP 리덕션 무시: PvP 전용(AI 유저 대상) · %s" % pvp_consumer_label("source_pvp_flat_ignore_consumer"))
 	if extras.has("source_pvp_status_success_level"):result.append("PVP 스킬 성공 가상 레벨: PvP 전용(AI 유저 대상) · 실제 레벨/XP 불변 · %s" % pvp_consumer_label("source_pvp_status_level_consumer"))
 	if extras.has("source_fear_flat_reduction_ignore"):result.append("공포8 조건 리덕션 무시: %s · 주체 %s · 범위 %s/TWILIGHT 설정" % [str(settings.get("source_fear_flat_ignore_consumer","disabled")),str(settings.get("source_fear_condition_subject","disabled")),str(settings.get("source_fear_flat_ignore_scope","disabled"))])

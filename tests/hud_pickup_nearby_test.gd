@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## User list 2026-11-21 #25: a pickup button beside the 셀프 (self/auto)
 ## button. With the original UI pack it is the original Hud_AttackPad
 ## Nd_PickUp (Hud_Btn_Pad_Get.png, placed by the original beside Nd_Self),
@@ -60,9 +61,11 @@ func spawn(world: Node, item: String, at: Vector2) -> Button:
 	return view
 
 func floor_item(world: Node) -> String:
-	for name_value: String in ["HP 물약",str(D.definition_id("233").get("native_record",{}).get("name",""))]:
-		if not name_value.is_empty() and not world._find_catalog_item_record(name_value).is_empty(): return name_value
-	return ""
+	var native: String = str(D.definition_id("233").get("native_record",{}).get("name",""))
+	if not native.is_empty() and not world._find_catalog_item_record(native).is_empty(): return native
+	# No original pack (CI): the test fixture's potion
+	# (tests/support/original_item_fixture.gd).
+	return str(ITEM_FIXTURE.install(world, ["potion"]).get("potion", {}).get("name", ""))
 
 ## The original pickup button's touch area, or null.
 func pickup_control(hud: Node) -> Control:

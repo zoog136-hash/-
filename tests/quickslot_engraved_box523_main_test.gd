@@ -21,6 +21,9 @@ func box_rows() -> Array:
 	for arg: String in args():
 		if arg.begins_with("--match="): parts = Array(arg.trim_prefix("--match=").split(",", false))
 	var rows: Array = []
+	# No original pack (CI): the test fixture's engraved box
+	# (tests/support/original_item_fixture.gd).
+	if not native: ITEM_FIXTURE.install(w, ["box"])
 	for raw: Variant in w.catalog_db.get("아이템", []):
 		if not raw is Dictionary: continue
 		var row: Dictionary = raw

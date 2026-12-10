@@ -72,10 +72,7 @@ const TOTEMS_REMOVED523: bool = true
 const SAVE_PATH: String = "user://twilight_v20_save.json"
 const SAVE_TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const SAVE_SNAPSHOT = preload("res://scripts/save/owned_snapshot.gd")
-const DB_PATH: String = "res://data/game_db_v17.json"
-const CATALOG_PATH: String = "res://data/catalog_v19.json"
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
-const CATALOG_IMAGE_INDEX_PATH: String = "res://data/catalog_image_index_v19.json"
 const DIRECTIONAL_PATH: String = "res://data/directional_art_v19.json"
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
@@ -117,7 +114,6 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
-const INVEN_OPTIONS = preload("res://scripts/inven_option_adapter.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
 const TRANSFORM_SKILL = preload("res://scripts/transform_skill_options.gd")
@@ -474,7 +470,6 @@ var auto_quickslot_order_cache: Array[int] = []
 var self_mode_enabled: bool = false
 var auto_buff_check_timer: float = 0.0
 var catalog_db: Dictionary = {}
-var inven_record_index: Dictionary = {}
 var catalog_item_by_source_id: Dictionary = {} # stable Inven ID -> full record
 var catalog_item_variant_count: Dictionary = {} # name -> count; never dedupe rows
 const CARD_CATEGORIES: Array[String] = ["변신", "마법인형", "성물"]
@@ -1224,18 +1219,14 @@ func _load_data() -> void:
 	maps = [{"id":CURRENT523_HOST.MAP_ID, "name":"아덴 월드", "kind":"current523_host", "source_map_id":4, "tile_size_world":32}]
 	for map_data: Dictionary in maps: maps_by_id[str(map_data.id)] = map_data
 	mark = FRAME_HITCH.detail_next("boot.data_maps", mark)
-	var db_value: Variant = BUILT_IN_DATA.read_json(DB_PATH)
-	if db_value is Dictionary:
-		game_db = db_value as Dictionary
-	# The old game_db card sections are not read (original 523 only,
-	# 2026-12-09): cards come from the original BuffCard decks.
-	for card_category: String in CARD_CATEGORIES:
-		game_db.erase(card_category)
-	# Pre-November monster records (game_db_v17, the old world catalog and the
-	# reviewed L1J monsters) are not used (user decision 2026-11-10): monsters
-	# come from the installed 523 pack (SP2 bank and 523 spawn regions).
+	# Original 523 only (2026-12-09): the old local item/card/monster DB
+	# (game_db_v17) and the Inven-scraped item catalog (catalog_v19) are
+	# deleted. Items come from the original 523 pack registrations below
+	# (native items, craft catalog, current 523 definitions); cards from the
+	# original BuffCard decks; monsters from the installed 523 pack.
+	game_db = {}
 	monster_db = []
-	item_db = RETIRED_ITEMS.catalog(game_db.get("아이템", []))
+	item_db = []
 	game_db["아이템"] = item_db
 	for item_index: int in range(item_db.size() - 1, -1, -1):
 		var item_value: Variant = item_db[item_index]
@@ -1256,19 +1247,11 @@ func _load_data() -> void:
 	CURRENCY_DROP.ensure_items(item_db)
 	loot_catalog = LOOT_DROP.build_catalog(item_db)
 	mark = FRAME_HITCH.detail_next("boot.data_items", mark)
-	var catalog_value: Variant = BUILT_IN_DATA.read_json(CATALOG_PATH)
-	if catalog_value is Dictionary:
-		catalog_db = catalog_value as Dictionary
-	# The Inven card sections of catalog_v19 are never used (original 523
-	# only, 2026-12-09): BASE508.apply_catalog fills 변신/마법인형/성물 from
-	# the original BuffCard decks 1/2/98 below. The file bytes stay unchanged
-	# (other models pin its SHA).
-	for card_category: String in CARD_CATEGORIES:
-		catalog_db.erase(card_category)
-	var catalog_items_value: Variant = catalog_db.get("아이템", [])
-	if catalog_items_value is Array:
-		CURRENCY_DROP.ensure_items(catalog_items_value as Array)
-		_enrich_weapon_records(catalog_items_value as Array)
+	# The catalog starts empty: BASE508.apply_catalog fills 변신/마법인형/성물
+	# from the original BuffCard decks 1/2/98, the item section is filled by
+	# the original 523 registrations below.
+	catalog_db = {"아이템": []}
+	CURRENCY_DROP.ensure_items(catalog_db["아이템"] as Array)
 	mark = FRAME_HITCH.detail_next("boot.data_catalog_read", mark)
 	var card_inputs_started := BOOT_LOG.begin("world_card_slot_inputs")
 	preload("res://scripts/cards/patch523_slot_data.gd").prepare_original()
@@ -1289,18 +1272,16 @@ func _load_data() -> void:
 	preload("res://scripts/cards/native_awakening_supply.gd").install_current_definitions(catalog_db)
 	mark = FRAME_HITCH.detail_next("boot.data_register_native", mark)
 	_index_catalog_item_sources()
-	_stash_inven_raw_options()
 	_normalize_option_policies()
 	mark = FRAME_HITCH.detail_next("boot.data_catalog_options", mark)
-	_enrich_inven_catalog()
 	_index_item_weights()
 	mark = FRAME_HITCH.detail_next("boot.data_inven_weights", mark)
 	catalog_db = BASE508.apply_catalog(catalog_db)
 	loot_catalog["patch523_by_name"] = LOOT_DROP.PATCH523_DROPS.catalog_index(catalog_db.get("아이템", []))
 	mark = FRAME_HITCH.detail_next("boot.data_base508_index", mark)
-	var image_index_value: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_IMAGE_INDEX_PATH))
-	if image_index_value is Dictionary:
-		catalog_image_index = image_index_value as Dictionary
+	# The old catalog image index (Inven pictures) is deleted; original item
+	# pictures resolve through the 523 icon bindings.
+	catalog_image_index = {}
 	var directional_value: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIRECTIONAL_PATH))
 	if directional_value is Dictionary:
 		directional_art = directional_value as Dictionary
@@ -1353,54 +1334,6 @@ func _refresh_patch523_drop_catalog() -> void:
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	_refresh_inventory_hud()
 
-func _stash_inven_raw_options() -> void:
-	# Preserve authoritative raw source clauses for audit while displaying
-	# a local single-player normalized subset in the encyclopedia.
-	for category: String in ["아이템"]:
-		var entries: Variant = catalog_db.get(category, [])
-		if not (entries is Array):
-			continue
-		for value: Variant in entries as Array:
-			if not (value is Dictionary):
-				continue
-			var record: Dictionary = value as Dictionary
-			if str(record.get("source", "")) != "inven":
-				continue
-			if not record.has("originalSourceOptions"):
-				record["originalSourceOptions"] = (record.get("sourceOptions", []) as Array).duplicate(true)
-
-func _enrich_inven_catalog() -> void:
-	# Keep the entire Inven source catalog, including every original option;
-	# attach typed passives only to exact source rows.
-	inven_record_index.clear()
-	var parsed_options: Dictionary = {}
-	for category: String in ["아이템"]:
-		var category_index: Dictionary = {}
-		var value: Variant = catalog_db.get(category, [])
-		if value is Array:
-			var entries: Array = value as Array
-			for index: int in range(entries.size()):
-				if not (entries[index] is Dictionary):
-					continue
-				var raw: Dictionary = entries[index] as Dictionary
-				if str(raw.get("source", "")) != "inven":
-					continue
-				var annotated: Dictionary = INVEN_OPTIONS.annotate(raw, parsed_options)
-				entries[index] = annotated
-				if category == "아이템" and is_same(value, catalog_db.get(category)) and _pvp_only_catalog_index.has(index):
-					var change: Dictionary = _pvp_only_catalog_log[int(_pvp_only_catalog_index[index])]
-					if is_same(change.ref, raw):
-						change.ref = annotated
-						change.projected = annotated.duplicate(true)
-						change.pvp_only = INVEN_OPTIONS.annotate(change.pvp_only, parsed_options)
-				var original_name: String = str(annotated.get("name", ""))
-				var original_id: String = str(annotated.get("sourceId", ""))
-				if not category_index.has(original_name):
-					category_index[original_name] = annotated
-				if not original_id.is_empty():
-					category_index["id:" + original_id] = annotated
-		inven_record_index[category] = category_index
-
 func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 	# Old physical receipts must not fall back to a same-name active variant.
 	if category=="아이템" and RETIRED_ITEMS.record(saved):return saved
@@ -1424,25 +1357,9 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 			return _source_native_accessory_extra_record(updated, saved)
 	if str(saved.get("name", "")).is_empty():
 		return saved
-	# Exact source IDs are authoritative. Preserve explicitly typed, locally
-	# equipped records without sourceId; never replace a test/save item's
-	# attack/hit fields merely because an Inven entry has the same name.
-	if category == "아이템" and str(saved.get("sourceId", "")).is_empty() and (saved.has("atk") or saved.has("hit")):
-		return saved
-	var catalog_index: Dictionary = inven_record_index.get(category, {}) as Dictionary
-	var candidate: Variant = {}
-	var item_id: String = str(saved.get("sourceId", ""))
-	if not item_id.is_empty():
-		candidate = catalog_index.get("id:" + item_id, {})
-	if not (candidate is Dictionary) or (candidate as Dictionary).is_empty():
-		candidate = catalog_index.get(str(saved.get("name", "")), {})
-	if not (candidate is Dictionary) or (candidate as Dictionary).is_empty():
-		return _source_enhancement_extra_record(saved,saved) if category=="아이템" else saved
-	var original: Dictionary = (candidate as Dictionary).duplicate(true)
-	for state_key: String in ["instance_id", "enhance_level", "is_engraved", "bless_state"]:
-		if saved.has(state_key):
-			original[state_key] = saved[state_key]
-	return _source_enhancement_extra_record(original,saved) if category=="아이템" else original
+	# Only original 523 records (above) resolve to a catalog record; the Inven
+	# name/ID index is gone with catalog_v19 (original 523 only, 2026-12-09).
+	return _source_enhancement_extra_record(saved,saved) if category=="아이템" else saved
 
 # The native catalog replacement above is only the original +0 record.
 # Reattach the existing exact-rank extras for the owned accessory read.
@@ -2211,7 +2128,27 @@ func _equipment_attribute_bonus_uncached(stat: String) -> int:
 			result += ITEM_OPTIONS.attribute(_equipment_record_for_stats(slot, entry as Dictionary), stat)
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.attribute(record, stat)
-	return result + _source_enchantment_extra([],stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+
+## A worn original item's ItemEnchantBonus attribute row (Strength, Dexterity,
+## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: an
+## accessory whose rank extras already carry the same row as `<stat>Flat`
+## (patch523_enchantment_projection EXTRA, merged into the worn record by
+## _source_native_accessory_extra_record and read by ITEM_OPTIONS.attribute)
+## is not added again from native_enchant_stats.
+func _native_attribute_enchant(stat: String) -> int:
+	var total: int = 0
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = equipped_items.get(slot,{})
+		if not worn.get("source_m_native_item",false): continue
+		var value: int = int(_native_enchantment_for_stats(slot, worn).get(stat, 0))
+		if value == 0: continue
+		var resolved: Dictionary = _equipment_record_for_stats(slot, worn)
+		if resolved.get("_patch523_effective_extras",false):
+			var rank: String = str(_item_instance_level(str(worn.get("instance_id","")), str(worn.get("name",""))))
+			if _physical_enhancement_record(worn).get("enhancement_extra_options",{}).get(rank,{}).has(stat+"Flat"): continue
+		total += value
+	return total
 
 func _effective_attribute(stat: String) -> int:
 	if _stat_memo_depth == 0: return _effective_attribute_uncached(stat)
@@ -2276,8 +2213,9 @@ func _equipment_additional_damage(kind: String) -> int:
 
 func _equipment_additional_damage_uncached(kind: String) -> int:
 	var projected: int=0
-	if PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer")=="existing_typed_flat_damage_projection":projected=PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self,kind)
-	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
+	# Original Pierce*DamageReduction is damage-reduction ignore, not damage
+	# (2026-12-10): skill_service.target_damage applies it to the target.
+	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -2285,17 +2223,27 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 		if entry is Dictionary and not (entry as Dictionary).is_empty():
 			var item: Dictionary = _equipment_record_for_stats(slot, entry as Dictionary)
 			result += ITEM_OPTIONS.additional_damage(item, kind)
-			var typed_ignore: int = int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
-			result += typed_ignore
-			if typed_ignore == 0:
-				for fragment: String in str(item.get("desc", "")).split("·"):
-					var segment: String = fragment.strip_edges()
-					if segment.begins_with("대미지 리덕션 무시"):
-						result += maxi(0, ITEM_OPTIONS._signed_integer(segment.substr("대미지 리덕션 무시".length())))
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
-		result += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
+
+## Damage-reduction ignore of an attack kind (original PierceDamageReduction,
+## Pierce{Melee,Range,Magic}DamageReduction and their growth/collection
+## counterparts): it lowers the hit target's flat damage reduction, never
+## below 0, and is never damage (user rule 2026-12-10 "everything as in the
+## original"). skill_service.target_damage applies it.
+func _damage_reduction_ignore(kind: String) -> int:
+	if kind not in ["melee", "ranged", "magic"]: return 0
+	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
+	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat")) + int(growth.catalog_bonus("damage_reduction_ignore"))
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var entry: Variant = equipped_items.get(slot, {})
+		if entry is Dictionary and not (entry as Dictionary).is_empty():
+			var item: Dictionary = _equipment_record_for_stats(slot, entry as Dictionary)
+			total += int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
+	for record: Dictionary in _equipment523_bonus_records():
+		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
+	return maxi(0, total)
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
@@ -8764,10 +8712,12 @@ func _use_healing_item(item_name: String, heal_amount: int) -> void:
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	# Existing host potion bonuses and shared cooldown, used by the verified
 	# source dice consumer without replacing the NPC healing adjustment/event.
+	# The cooldown takes the worn enchant potion_cooldown_pct like the host
+	# path (_use_quick_item), e.g. a +8 회복의 인장's original 6%.
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
 	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
-	return {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent"),0.0,90.0)/100.0)}
+	return {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct"),0.0,90.0)/100.0)}
 
 func _source_hp_potion_committed(amount: int) -> void:
 	if amount>0:patch523_npc_spells.extensions.on_player_event("healed")

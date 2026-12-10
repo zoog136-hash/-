@@ -95,10 +95,11 @@ func _main_flow() -> void:
 ## A 도감 지급 catalog weapon with an original scroll: the phone's ordinary
 ## 강화 window touches, a vaporizing roll, and the stacked powder award.
 func _vaporize_catalog_weapon(world: Node) -> void:
-	var catalog: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))
+	# The world's registered catalog (original 523 items only since the
+	# Inven catalog_v19 was deleted, 2026-12-09).
 	var source_id: String = ""
 	var level: int = 7
-	for item: Dictionary in catalog["아이템"]:
+	for item: Dictionary in world.catalog_db.get("아이템", []):
 		if str(item.get("slot", "")) != "weapon" or str(item.get("grade", "")) != "영웅": continue
 		var record: Dictionary = world._catalog_item_from_source_id(str(item.sourceId))
 		if record.is_empty() or world._enhancement_kind_for_record(record) != "weapon": continue

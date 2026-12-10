@@ -279,7 +279,9 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 	active[actor.get_instance_id()] = {"actor":weakref(actor),"bindings":matching}
 	var packet: Dictionary = incoming.get(actor.get_instance_id(),{})
 	incoming.erase(actor.get_instance_id())
-	var reduced: int = maxi(0,amount-int(actor_values(actor).get("DamageReduction",0)))
+	# The hit's leftover damage-reduction ignore (skill_service.target_damage).
+	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(int(actor_values(actor).get("DamageReduction",0)), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
+	var reduced: int = maxi(0,amount-reduction)
 	if not reaction_enabled or packet.is_empty() or reaction_depth > 0 or amount <= 0: return reduced
 	for binding: Dictionary in matching:
 		if bool(binding.get("drop_profile",false)): continue

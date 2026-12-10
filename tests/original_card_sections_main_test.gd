@@ -38,7 +38,7 @@ func run() -> void:
 			else: check(false, "%s holds a non-original card %s" % [category, str(row.get("name", ""))])
 		check(inven == 0, "%s holds no catalog_v19 Inven card (%d)" % [category, inven])
 		check(not world.game_db.has(category), "the old game_db %s section is not kept" % category)
-		check(not world.inven_record_index.has(category), "no Inven option index for %s" % category)
+		check(world.get("inven_record_index") == null, "no Inven option index for %s (removed)" % category)
 	var legacy: Dictionary = {"name": "에티", "grade": "일반", "type": "공통", "source": "inven", "sourceId": "26",
 		"desc": "경험치 보너스 3% · 무게 보너스 +300 · AC -3 · 축복 소모 감소 1%", "def": 3, "xp": 3}
 	check(world._verified_catalog_record("마법인형", legacy).is_empty(), "a legacy equipped Inven doll resolves to nothing")

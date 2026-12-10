@@ -391,6 +391,7 @@
   "obstacle_detour_test": 28.8,
   "old_map_save_relocation523_test": 0.8,
   "original_shop_price_rules_test": 0.5,
+  "damage_reduction_ignore_test": 0.5,
   "original_card_sections_main_test": 2.0,
   "old_map_save_refusal_main_test": 2.0,
   "original_skill_damage523_test": 3.0,

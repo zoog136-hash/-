@@ -58,7 +58,7 @@ static func requires_walk(profile_id: String) -> bool:
 			if not grades.has(grade):
 				return true
 		# The run-only list was keyed by Inven transform IDs read from
-		# catalog_v19 (retired, original 523 only 2026-12-09). Original card
+		# the deleted Inven catalog (original 523 only 2026-12-09). Original card
 		# profiles ("transform:m508:<deck>:<id>") never matched those keys, so
 		# original transforms keep the WALK requirement exactly as before.
 	return not _run_only.has(profile_id)

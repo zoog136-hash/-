@@ -1,4 +1,5 @@
 extends SceneTree
+const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 const Fixtures = preload("res://tests/mastery523_test.gd")
 const Core = preload("res://scripts/mastery/mastery523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -23,6 +24,9 @@ func run() -> void:
 	world.save_timer = -100000.0
 	check(QA.enter_game(world),"actual Main class confirmation")
 	world.player.set_physics_process(false)
+	# No original pack (CI): the test fixture's sword
+	# (tests/support/original_item_fixture.gd).
+	if not PRESENCE.definitions(): ITEM_FIXTURE.install(world, ["sword"])
 	for item: Dictionary in world.catalog_db.get("아이템",[]):
 		if item.get("type") == "한손검" and item.get("slot") == "weapon":
 			world._equip_or_acquire_item(item)

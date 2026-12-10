@@ -1468,6 +1468,7 @@ func _refresh_detail(item_reference: String) -> void:
 		if not description.is_empty(): lines.append(UI.safe(description))
 	var source_use: String = preload("res://scripts/crafting/patch523_item_use.gd").summary(controller.get_parent()._patch523_use_record(item_reference) if controller!=null else item)
 	if not source_use.is_empty(): lines.append(UI.safe(source_use))
+	var enchant_line: String = ""
 	if not selected_id.is_empty():
 		var enhance_level: int = _enhance_level(item_reference)
 		lines.append("강화  +%d" % enhance_level)
@@ -1479,10 +1480,13 @@ func _refresh_detail(item_reference: String) -> void:
 			enchant_worn["instance_id"] = selected_id
 			var enchant_record: Dictionary = enchant_host.call("_physical_enhancement_record", enchant_worn)
 			if not enchant_host.ENCHANT.stat_values("accessory", enhance_level, enchant_record).is_empty():
-				lines.append("강화 효과  " + UI.safe(enchant_host.ENCHANT.summary("accessory", enhance_level, enchant_record)))
+				enchant_line = "강화 효과  " + UI.safe(enchant_host.ENCHANT.summary("accessory", enhance_level, enchant_record))
+				lines.append(enchant_line)
 	if preload("res://scripts/shop/source523_inventory_tickets.gd").claims(item):
 		lines.append(preload("res://scripts/shop/source523_inventory_tickets.gd").UI_POLICY_TEXT)
-	detail_text.text = verified_source_text if item.get("source_m_native_item",false) else "\n".join(lines) if not lines.is_empty() else "표시할 추가 효과가 없습니다."
+	# Original items keep the verified source text; the applied enchant effect
+	# of the selected physical rank is added to it, as for other items.
+	detail_text.text = (verified_source_text + ("\n" + enchant_line if not enchant_line.is_empty() else "")) if item.get("source_m_native_item",false) else "\n".join(lines) if not lines.is_empty() else "표시할 추가 효과가 없습니다."
 	if QUEST_GEAR.REGEN_GEAR.has(int(item.get("source_item_class_id",0))):detail_text.text+="\n\n원본 재생량 / TWILIGHT 장비 회복 주기 30초 (원본 주기 미확인)"
 	if int(item.get("source_item_class_id",0)) in [376,385]:
 		var cadence: float=preload("res://scripts/quests/quest_regen523.gd").interval(controller.get_parent()) if controller!=null else 30.0

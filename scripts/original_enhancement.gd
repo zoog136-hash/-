@@ -4,8 +4,9 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 
 # Base equipment stats are stored on the item record. These are ENCHANTMENT
 # INCREMENTS relative to the unequipped +0 item's original base options.
-# Verified named tables first; other real catalog accessories use the
-# documented accessory_fallback() approximation (see below).
+# Verified named tables only. The Inven-catalog approximations (the armor
+# name labels and accessory_fallback) were removed with catalog_v19
+# (original 523 only, 2026-12-09); original items use their own tables.
 const ROOMTIS_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_roomtis.html"
 const DOPPEL_SOURCE: String = "https://lineagem.inven.co.kr/db/item/665?vtype=pc"
 const ARMOR_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"
@@ -37,7 +38,19 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 		var custom: Dictionary = custom_value as Dictionary
 		var entry_value: Variant = custom.get(str(clampi(rank, 0, 21)), {})
 		if entry_value is Dictionary:
-			return (entry_value as Dictionary).duplicate(true)
+			var table: Dictionary = (entry_value as Dictionary).duplicate(true)
+			# The rules table is built from patch523_enchantment_projection
+			# FIELDS/EXTRA, which have no Constitution/Wisdom/Charisma: an
+			# original item's ItemEnchantBonus rows the table lacks come from
+			# the original definitions, never overriding a key the table (or
+			# the rank extras, as <stat>Flat) already has.
+			if record.get("source_m_native_item",false):
+				var extras: Dictionary = record.get("enhancement_extra_options",{}).get(str(clampi(rank, 0, 21)),{})
+				var native: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
+				for key: String in native:
+					if table.has(key) or extras.has(key + "Flat"): continue
+					table[key] = native[key]
+			return table
 	if record.get("source_m_native_item",false):
 		var source: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
 		var fallback: Dictionary = record.duplicate(true)
@@ -52,14 +65,7 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 		"weapon":
 			return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}
 		"armor":
-			var result: Dictionary = {"defense":rank}
-			if name_value in ["마법 방어 투구", "마법 방어 사슬 갑옷", "마법 망토", "은색의 망토"]:
-				result["mr"] = rank * 2
-			elif name_value in ["거대 여왕 개미의 금빛 날개", "거대 여왕 개미의 은빛 날개", "뱀파이어의 망토"]:
-				result["mr"] = rank * 3
-			elif name_value == "리치 로브" and rank >= 3:
-				result["sp"] = rank - 2
-			return result
+			return {"defense":rank}
 		"accessory":
 			var roomtis: Dictionary = _roomtis(name_value, rank)
 			if not roomtis.is_empty():
@@ -74,107 +80,10 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 						"magic_accuracy":bonus, "sp":bonus})
 				return result
 			# Do not grant the Doppel ring's unique progression to other rings.
-			# Source-native records were already resolved from their own
-			# original tables (patch523 runtime); never stack a fallback there.
-			if record.get("_native_source_checked", false):
-				return {}
-			return accessory_fallback(record, rank)
+			# Source-native records are resolved from their own original tables
+			# (patch523 runtime); there is no catalog fallback.
+			return {}
 	return {}
-
-# --- Accessory enchant fallback (TWILIGHT approximation) ---------------------
-# Before this table every catalog accessory except the Roomtis earrings and the
-# Doppelganger ring returned {} here, so +N 장신구 강화 (장신구/오림의 장신구 마법
-# 주문서) raised the item's level but never its stats.
-# Applied only to real catalog accessories (source "inven" with a sourceId);
-# arbitrary/unknown records still get nothing, and records carrying original
-# enhancement_options (patch523 runtime) never reach this function.
-# Named rows below are the ORIGINAL 523 ItemEnchantBonus increments (+0..+8,
-# BlessCode 1) read from the installed private 523 definitions (tables/
-# source.zip, items 2391/2421/2401/313554/312074/346913/345273) via
-# PATCH523_ENHANCE.prepare(), so catalog copies match the original items.
-# Only keys the catalog enchant stat path consumes are kept; original-only
-# extras (+5~ 공격 속도 5%, PVE 리덕션, 대미지 증가%) apply to the original
-# (source-native) items, not to these catalog copies.
-# Earlier web snippets (m-s-y.com Snapper pages) gave the same shape.
-const SNAPPER_SOURCE: String = "original523 ItemEnchantBonus (tables/source.zip)"
-const SNAPPER_AC: Array[int] = [0, 1, 2, 3, 4, 4, 4, 4, 5]
-const SNAPPER_STUN: Array[int] = [0, 0, 0, 0, 0, 0, 5, 7, 9]
-const SNAPPER_LINE: Array[int] = [0, 0, 0, 0, 1, 1, 2, 3, 4]
-const NAMED_ACCESSORY_TABLES: Dictionary = {
-	"스냅퍼의 용사 반지": {"defense":SNAPPER_AC, "hp":[0, 5, 5, 10, 10, 10, 15, 20, 30],
-		"melee_damage":SNAPPER_LINE, "ranged_damage":SNAPPER_LINE,
-		"melee_accuracy":SNAPPER_LINE, "ranged_accuracy":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
-	"스냅퍼의 지혜 반지": {"defense":SNAPPER_AC, "mp_recovery":[0, 1, 1, 2, 2, 2, 3, 4, 6],
-		"sp":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
-	"스냅퍼의 방어 반지": {"defense":SNAPPER_AC, "mr":[0, 1, 1, 2, 2, 2, 3, 4, 6],
-		"reduction":SNAPPER_LINE, "stun_resistance":SNAPPER_STUN},
-	"스냅퍼의 성장 반지": {"defense":SNAPPER_AC, "xp_pct":[0, 1, 1, 2, 3, 3, 8, 13, 23]},
-	"스냅퍼의 청사 반지": {"defense":[0, 1, 2, 3, 3, 3, 3, 4, 5], "xp_pct":[0, 0, 1, 2, 2, 7, 12, 22, 32]},
-	"룸티스의 성장 귀걸이": {"defense":[0, 1, 2, 3, 4, 5, 6, 7, 9], "xp_pct":[0, 0, 1, 1, 2, 2, 7, 7, 12]},
-	"룸티스의 적마 귀걸이": {"defense":[0, 1, 2, 3, 4, 5, 6, 8, 9], "xp_pct":[0, 1, 1, 2, 2, 7, 7, 12, 17]},
-}
-
-# Generic per-family progression for catalog accessories without a published
-# table. TWILIGHT approximation of the Lineage Remaster/Classic 장신구 인챈트
-# tendency (HP or MP every rank, one offensive/defensive line from +5):
-#   반지: Max HP +5/단계, +5부터 근·원거리 대미지·SP +(N-4)
-#   목걸이: Max HP +5/단계, +5부터 대미지 리덕션 +(N-4)
-#   귀걸이: Max MP +5/단계, +5부터 AC -(N-4)
-#   벨트: Max MP +5/단계, +5부터 대미지 리덕션 +(N-4)
-#   팔찌: Max HP +5/단계, +5부터 근·원·마법 명중 +(N-4)
-#   룬·수정·카탈리스트·휘장·인장: Max HP +5/단계, +5부터 AC -(N-4)
-const ACCESSORY_FAMILIES: Array[String] = ["ring", "necklace", "earring", "belt", "bracelet", "rune", "crystal", "catalyst", "badge", "seal"]
-const ACCESSORY_TYPE_FAMILIES: Dictionary = {"반지":"ring", "목걸이":"necklace", "귀걸이":"earring",
-	"벨트":"belt", "팔찌":"bracelet", "룬":"rune", "수정":"crystal", "카탈리스트":"catalyst",
-	"휘장":"badge", "인장":"seal"}
-
-static func accessory_family(record: Dictionary) -> String:
-	var slot: String = str(record.get("slot", "")).rstrip("0123456789")
-	if slot in ACCESSORY_FAMILIES:
-		return slot
-	return str(ACCESSORY_TYPE_FAMILIES.get(str(record.get("type", "")), ""))
-
-static func accessory_fallback(record: Dictionary, rank: int) -> Dictionary:
-	if rank <= 0 or record.get("source") != "inven" or str(record.get("sourceId", "")).is_empty():
-		return {}
-	var family: String = accessory_family(record)
-	if family.is_empty():
-		return {}
-	var name_value: String = str(record.get("name", "")).trim_suffix(" (각인)")
-	if NAMED_ACCESSORY_TABLES.has(name_value):
-		var table: Dictionary = NAMED_ACCESSORY_TABLES[name_value]
-		var i: int = mini(rank, 8)
-		var named: Dictionary = {}
-		for key: String in table:
-			var totals: Array = table[key]
-			var value: int = int(totals[i]) - int(totals[0])
-			if rank > 8 and key != "stun_resistance":
-				value += (rank - 8) * maxi(1, int(totals[8]) - int(totals[7]))
-			if value != 0:
-				named[key] = value
-		return named
-	var high: int = maxi(0, rank - 4)
-	var result: Dictionary = {}
-	match family:
-		"ring":
-			result = {"hp":rank * 5}
-			if high > 0: result.merge({"melee_damage":high, "ranged_damage":high, "sp":high})
-		"necklace":
-			result = {"hp":rank * 5}
-			if high > 0: result["reduction"] = high
-		"earring":
-			result = {"mp":rank * 5}
-			if high > 0: result["defense"] = high
-		"belt":
-			result = {"mp":rank * 5}
-			if high > 0: result["reduction"] = high
-		"bracelet":
-			result = {"hp":rank * 5}
-			if high > 0: result.merge({"melee_accuracy":high, "ranged_accuracy":high, "magic_accuracy":high})
-		_:
-			result = {"hp":rank * 5}
-			if high > 0: result["defense"] = high
-	return result
 
 ## Stat values at `level` with the item's per-level extra options (the
 ## numbers summary() writes as text).
@@ -197,7 +106,8 @@ static func _labels() -> Dictionary:
 		"ranged_accuracy":"원거리 명중", "magic_accuracy":"마법 명중",
 		"potion_heal_flat":"물약 회복량", "potion_heal_pct":"물약 회복률",
 		"mp_recovery":"MP 회복 옵션", "xp_pct":"경험치 획득량", "ain_saving_pct":"아인하사드 축복 소모량 감소",
-		"potion_cooldown_pct":"물약 재사용 대기 감소", "stun_resistance":"스턴 내성"}
+		"potion_cooldown_pct":"물약 재사용 대기 감소", "stun_resistance":"스턴 내성",
+		"str":"STR", "dex":"DEX", "con":"CON", "int":"INT", "wis":"WIS", "cha":"CHA"}
 	labels.merge({"strFlat":"STR","dexFlat":"DEX","intFlat":"INT","er":"ER","dg":"DG",
 		"strPercent":"STR(%)","dexPercent":"DEX(%)","intPercent":"INT(%)","conPercent":"CON(%)","wisPercent":"WIS(%)","chaPercent":"CHA(%)",
 		"source_elemental_flat_fire":"불 속성 추가 피해","source_elemental_flat_water":"물 속성 추가 피해","source_elemental_flat_wind":"바람 속성 추가 피해","source_elemental_flat_earth":"땅 속성 추가 피해",
@@ -212,8 +122,8 @@ static func _labels() -> Dictionary:
 		"mpRecoveryTick":"MP 회복","magicDamage":"마법 대미지","attackSpeed":"공격 속도(%)",
 		"speedBonusPct":"이동 속도(%)","pve_damage_reduction":"PVE 리덕션","pve_damage_reduction_pct":"PVE 리덕션(%)",
 		"source_pvp_flat_reduction_ignore":"PVP 리덕션 무시(싱글플레이어 추가 피해 해석)","source_pvp_status_success_level":"PVP 스킬 성공 레벨(가상 레벨 해석)","source_fear_flat_reduction_ignore":"공포8 조건 리덕션 무시(추가 피해 해석)",
-		"source_melee_flat_reduction_ignore":"근거리 리덕션 무시(게임 추가 피해 해석)","source_ranged_flat_reduction_ignore":"원거리 리덕션 무시(게임 추가 피해 해석)","source_magic_flat_reduction_ignore":"마법 리덕션 무시(게임 추가 피해 해석)",
-		"damage_reduction_ignore":"리덕션 무시","pve_melee_damage":"PVE 근거리 대미지","pve_ranged_damage":"PVE 원거리 대미지",
+		"source_melee_flat_reduction_ignore":"근거리 대미지 감소 무시","source_ranged_flat_reduction_ignore":"원거리 대미지 감소 무시","source_magic_flat_reduction_ignore":"마법 대미지 감소 무시",
+		"damage_reduction_ignore":"대미지 감소 무시","pve_melee_damage":"PVE 근거리 대미지","pve_ranged_damage":"PVE 원거리 대미지",
 		"pve_magic_damage":"PVE 마법 대미지","melee_crit":"근거리 치명타(%)","ranged_crit":"원거리 치명타(%)","magic_crit":"마법 치명타(%)"})
 	return labels
 

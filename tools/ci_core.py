@@ -437,6 +437,7 @@ CHECKS = [
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
     ('original_shop_price_rules_test', []),
+    ('damage_reduction_ignore_test', []),
     ('original_card_sections_main_test', []),
     ('old_map_save_refusal_main_test', []),
     ('original_skill_damage523_test', []),
@@ -855,7 +856,6 @@ def current_actor_scope(read, exists):
     profiles = json.loads(read('data/combat_animation_profiles.json'))['profiles']
     keys = {key for key in profiles if key.startswith('class:') or key in {'monster:'+n for n in names}}
     records = [profiles[key] for key in sorted(keys)]
-    records += [row for row in json.loads(read('data/game_db_v17.json'))['몬스터'] if row['name'] in names]
     for path in ['data/monsters/reviewed_source_monsters.json', 'data/monsters/reviewed_source_additions.json']:
         if exists(path):
             live_source = [row for row in json.loads(read(path)).get('records', [])
@@ -2114,6 +2114,7 @@ def main():
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
                       'original_shop_price_rules_test':'ORIGINAL_SHOP_PRICE_RULES_RESULT',
+                      'damage_reduction_ignore_test':'DAMAGE_REDUCTION_IGNORE_RESULT',
                       'original_card_sections_main_test':'ORIGINAL_CARD_SECTIONS_RESULT',
                       'old_map_save_refusal_main_test':'OLD_MAP_SAVE_REFUSAL_RESULT',
                       'original_skill_damage523_test':'ORIGINAL_SKILL_DAMAGE523_RESULT',

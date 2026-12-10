@@ -11,7 +11,7 @@ class NoLegacyResources(unittest.TestCase):
     def test_allowed(self):
         self.assertEqual(CHECK.violations(["assets/fonts/NotoSansKR.ttf", "assets/boot/twilight_icon.png",
                                            "assets/boot/twilight_icon_192.png", "assets/maps/aden/ground.gdshader",
-                                           "docs/README.md", "data/catalog_v19.json"]), [])
+                                           "docs/README.md"]), [])
 
     def test_old_art_fails(self):
         for path in ["assets/external_l1j/items/1.png", "assets/catalog/a.png", "assets/skills/icons/x.png", "external_map_packs/source84_v3/maps/a.json", "samples/twilight-ui/dist/a.png", "assets/effects/awakening/lightning_arc_frames.png"]:
@@ -110,14 +110,27 @@ class NoLegacyResources(unittest.TestCase):
         ok = "## The native PNG field (NativePngField) was removed.\nfunc f(field):\n\treturn field is RemakePlayableField\n"
         self.assertEqual(CHECK.code_violations("scripts/x.gd", ok), [])
 
-    def test_old_catalog_reads_outside_the_pin_sites_fail(self):
+    def test_deleted_old_catalogs_stay_deleted(self):
+        for path in CHECK.OLD_CATALOG_PATHS:
+            with self.subTest(path=path):
+                self.assertEqual(CHECK.violations([path]), [path + " (deleted old catalog)"])
+
+    def test_old_catalog_reads_fail_everywhere(self):
         line = 'var c = JSON.parse_string(FileAccess.get_file_as_string("res://data/catalog_v19.json"))\n'
         self.assertEqual(len(CHECK.code_violations("scripts/cards/new_card_reader.gd", line)), 1)
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const P = "res://data/game_db_v17.json"\n')), 1)
-        self.assertEqual(CHECK.code_violations("scripts/world.gd", line), [])
-        # The rules model no longer reads the old catalog (C-1): a new read there fails.
-        self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_rules.gd", line)), 1)
+        # No reader is exempt any more (step D deleted the files).
+        for name in ["scripts/world.gd", "scripts/resources/built_in_startup_data.gd",
+                     "scripts/resources/current523_bake_producers.gd", "scripts/ui/item_visual_resolver.gd"]:
+            self.assertEqual(len(CHECK.code_violations(name, line)), 1, name)
+        # Tests and tools are covered too, with or without res://.
+        self.assertEqual(len(CHECK.old_catalog_violations("tests/x_test.gd", line)), 1)
+        self.assertEqual(len(CHECK.old_catalog_violations("tools/x.py", "db = json.load(open('data/game_db_v17.json'))\n")), 1)
+        self.assertEqual(len(CHECK.old_catalog_violations("tools/x.py", "p = 'data/lineagem_verified_base_options.json'\n")), 1)
+        self.assertEqual(len(CHECK.old_catalog_violations("tools/x.py", "p = 'data/catalog_image_index_v19.json'\n")), 1)
+        # Comments may name them.
         self.assertEqual(CHECK.code_violations("scripts/x.gd", '# res://data/catalog_v19.json was retired\n'), [])
+        self.assertEqual(CHECK.old_catalog_violations("tools/x.py", '# data/catalog_v19.json was retired\n'), [])
 
 
     def test_retired_quest_equipment_view_fails(self):
@@ -126,6 +139,43 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if v.get("schema")=="twilight-quest-equipment-view-v1": pass\n')), 1)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the --quest-equipment-view route was retired\n"), [])
 
+    def test_runtime_never_reads_the_test_item_fixture(self):
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const F = preload("res://tests/support/original_item_fixture.gd")\n')), 1)
+        self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if record.get("source_test_fixture", false): pass\n')), 1)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# tests/support/ holds test-only records\n"), [])
+
+    def test_removed_inven_runtime_fails(self):
+        for code in ("_enrich_inven_catalog()\n", "var inven_record_index: Dictionary = {}\n",
+                     "_stash_inven_raw_options()\n", "return accessory_fallback(record, rank)\n"):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# _enrich_inven_catalog was removed\n"), [])
+
+    def test_inven_source_reads_are_frozen(self):
+        line = 'if record.get("source") == "inven": pass\n'
+        self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
+        self.assertEqual(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line), [])
+        self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line * 2)), 1)
+
+
+    def test_invoke_unsupported_list(self):
+        entry = {"item_class_id": 226328, "item": "분노의 룬", "enchant_level": 1, "bonus_row": 100,
+                 "application": [10, 5], "probability": 300, "reason": "InvokeOptionType 7 not run"}
+        text = lambda entries: CHECK.json.dumps({"entries": entries})
+        self.assertEqual(CHECK.invoke_unsupported_violations(text([entry]), limit=1), [])
+        # Count above the pin fails: the list may only shrink.
+        bad = CHECK.invoke_unsupported_violations(text([entry, dict(entry, bonus_row=101)]), limit=1)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("may only shrink", bad[0])
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([entry, entry]), limit=2))
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([dict(entry, reason="")]), limit=1))
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([dict(entry, application=[10])]), limit=1))
+        missing = dict(entry)
+        del missing["probability"]
+        self.assertTrue(CHECK.invoke_unsupported_violations(text([missing]), limit=1))
+        self.assertTrue(CHECK.invoke_unsupported_violations("{}", limit=1))
+        # Runtime code never reads it; tests do.
+        self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'load("res://data/equipment/original_invoke_unsupported523.json")')), 1)
+        self.assertEqual(CHECK.code_violations("tests/accessory_enchant_stats_test.gd", 'const P = "res://data/equipment/original_invoke_unsupported523.json"'), [])
 
 if __name__ == "__main__":
     unittest.main()

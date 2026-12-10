@@ -338,6 +338,9 @@ func _fallback_route() -> void:
 	var hud: Node=world.hud
 	var plain: String=""
 	var gear: String=""
+	# No original pack (CI): the test fixture's potion and sword
+	# (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(world, ["potion", "sword"])
 	for rec: Variant in world.catalog_db.get("아이템",[]):
 		if not rec is Dictionary or rec.get("source_m_native_item",false) or RETIRED.record(rec):continue
 		var name: String=str(rec.get("name",""))

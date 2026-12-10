@@ -2,7 +2,7 @@
 
 No original rows are written to the public repository. Items are identified by
 their original ItemClass ID only (schema v2, 2026-12-09): the former join to
-the Inven-scraped data/catalog_v19.json (not an original) is gone.
+the Inven-scraped catalog (catalog_v19, not an original) is gone.
 """
 from __future__ import annotations
 import argparse

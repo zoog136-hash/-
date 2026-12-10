@@ -1070,15 +1070,24 @@ static func identity(physical: Dictionary) -> String:
 ## numbers inside arrays as floats ([2] -> [2.0], e.g. source_equip_group_ids),
 ## and a Godot Array compares 2.0 != 2, so a reloaded seal stopped matching
 ## its own catalog entry; array elements compare by numeric value, in order.
+## JSON restores every saved number as a float ([2] -> [2.0], {"melee": 2} ->
+## {"melee": 2.0}), and Godot compares 2.0 != 2 inside Arrays and Dictionaries,
+## so a reloaded seal stopped matching its own catalog entry and its compiled
+## enhancement tables (it could not be enhanced after any save/load). Numbers
+## compare by value at every depth; keys, sizes, strings and every other
+## value compare exactly.
 static func _saved_value_matches(saved: Variant, canonical: Variant) -> bool:
+	if typeof(saved) in [TYPE_INT,TYPE_FLOAT] and typeof(canonical) in [TYPE_INT,TYPE_FLOAT]:
+		return float(saved)==float(canonical)
 	if saved is Array and canonical is Array:
 		if saved.size()!=canonical.size(): return false
 		for index: int in saved.size():
-			var left: Variant=saved[index]
-			var right: Variant=canonical[index]
-			if typeof(left) in [TYPE_INT,TYPE_FLOAT] and typeof(right) in [TYPE_INT,TYPE_FLOAT]:
-				if float(left)!=float(right): return false
-			elif left!=right: return false
+			if not _saved_value_matches(saved[index],canonical[index]): return false
+		return true
+	if saved is Dictionary and canonical is Dictionary:
+		if saved.size()!=canonical.size(): return false
+		for key: Variant in canonical:
+			if not saved.has(key) or not _saved_value_matches(saved[key],canonical[key]): return false
 		return true
 	return saved==canonical
 
@@ -1132,7 +1141,6 @@ func catalog_identity_matches(item: Dictionary, source_id: String, stack_bless: 
 	if canonical.is_empty() or item.get("name")!=canonical.get("name") or item.get("source")!=canonical.get("source") or item.get("sourceId")!=canonical.get("sourceId"): return false
 	if owner=="supply": return load("res://scripts/cards/native_awakening_supply.gd").call("exact",item,int(source_id))
 	if owner=="owner": return int(item.get("source_item_class_id",0))==PERIOD.canonical(int(source_id)) and item.get("source_m_native_item",false)!=true
-	if canonical.get("source")=="inven": return str(item.sourceId)==source_id
 	if canonical.get("source")!="lineagem_patch523" or not canonical.get("source_m_native_item",false): return false
 	for key: String in ["source_snapshot","source_item_class_id","source_display_name","source_is_stackable","source_test_item","source_level_limit_min","source_level_limit_max","slot"]:
 		if NATIVE_FIELDS.field_view(item,key)!=NATIVE_FIELDS.field_view(canonical,key): return false
@@ -1210,12 +1218,12 @@ func _state_matches(physical: Dictionary, material: Dictionary, allow_smelt_loss
 			if pinned[key] != canonical.get("sourceOptions", []):
 				return false
 		elif key == "enhancement_options":
-			if pinned[key] != canonical.get(key, {}) and pinned[key] != supported_seal_options(str(material.source_id), int(material.bless_code)) and pinned[key] != ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{}):
+			if not _saved_value_matches(pinned[key],canonical.get(key, {})) and not _saved_value_matches(pinned[key],supported_seal_options(str(material.source_id), int(material.bless_code))) and not _saved_value_matches(pinned[key],ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{})):
 				return false
 		elif key in ["enhancement_extra_options","patch523_blessing_bonus","patch523_invoke_options"]:
-			if pinned[key]!=ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{}): return false
+			if not _saved_value_matches(pinned[key],ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{})): return false
 		elif key == "patch523_item_use":
-			if pinned[key]!=canonical.get(key,{}): return false
+			if not _saved_value_matches(pinned[key],canonical.get(key,{})): return false
 		elif key == "source_m_drop_proof":
 			if not _drop_proof_matches(pinned[key],str(material.source_id),int(material.bless_code)): return false
 		elif key == "source_m_item_id":
@@ -1412,7 +1420,7 @@ func ownership_key(material: Dictionary) -> String:
 
 func _stack_identity_matches(item: Dictionary, material: Dictionary) -> bool:
 	if str(data.get("items",{}).get(str(material.source_id),{}).get("twilight_owner_binding",""))=="wallet": return int(material.bless_code)==1 and int(material.level)==0 and ownership_key(material)==str(record(str(material.source_id)).get("wallet_inventory_key","-"))
-	if item.get("source","") in ["inven","lineagem_patch523"]: return catalog_identity_matches(item,str(material.source_id),1 if material.physical else int(material.bless_code))
+	if item.get("source","") == "lineagem_patch523": return catalog_identity_matches(item,str(material.source_id),1 if material.physical else int(material.bless_code))
 	if str(item.get("sourceId",""))!=str(material.source_id): return false
 	var canonical: Dictionary=record(str(material.source_id))
 	return item.get("source","")=="twilight_host_binding" and canonical.get("source","")=="twilight_host_binding" and item.get("name")==canonical.get("name") and item.get("host_kind")==canonical.get("host_kind") and item.get("host_amount")==canonical.get("host_amount")

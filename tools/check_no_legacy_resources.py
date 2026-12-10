@@ -28,11 +28,13 @@ unconnected slot stays empty.
    deleted (RETIRED_MAP_PATHS), and code names neither those paths nor their
    class/registry names (RETIRED_MAP_CODE).
 5. Old catalogs (2026-12-09, original 523 only): catalog_v19.json,
-   game_db_v17.json and catalog_image_index_v19.json are named only by the
-   files in OLD_CATALOG_READERS (their SHA pins and the item-only readers that
-   remain until the old catalogs are deleted). Cards (변신/마법인형/성물) come
-   from the original BuffCard decks; no new code may read the old catalogs.
+   game_db_v17.json, catalog_image_index_v19.json and
+   lineagem_verified_base_options.json are deleted (OLD_CATALOG_PATHS) and
+   stay deleted; no code in scripts/, addons/, scenes/, tests/ or tools/
+   names them outside a comment. Items come from the original 523 pack,
+   cards from the original BuffCard decks.
 """
+import json
 import re
 import subprocess
 import sys
@@ -87,14 +89,88 @@ RETIRED_MAP_CODE = re.compile(
 # The private quest equipment view (its file, pins and command-line route)
 # is retired: quest gear reads the compiled original rules model (2026-12-09).
 RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipment-view-v1|build_quest_equipment_view")
-OLD_CATALOG_FILE = re.compile(r"res://data/(?:catalog_v19|game_db_v17|catalog_image_index_v19)\.json")
-# Exactly what still names the old catalogs (removed with the files, step D).
-OLD_CATALOG_READERS = (
-    "scripts/world.gd",                            # item section (CATALOG_PATH)
-    "scripts/resources/built_in_startup_data.gd",  # prepared startup companions
-    "scripts/resources/current523_bake_producers.gd",  # generated producer file lists
-    "scripts/ui/item_visual_resolver.gd",          # item-only reader
-)
+# Test-only item records (tests/support/original_item_fixture.gd) for runs
+# without the original pack. The runtime never reads them or their mark: a
+# missing original item stays missing, never a fixture fallback.
+TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
+# The Inven catalog (catalog_v19) and its runtime were removed 2026-12-09:
+# its enrichment, name/ID index and the TWILIGHT accessory/armor enchant
+# approximations never come back in scripts/. (The bound-input PvP -> PvE
+# projection and its restore cover the original 523 records too: kept.)
+RETIRED_INVEN_CODE = re.compile(
+    r"\b(?:_enrich_inven_catalog|_stash_inven_raw_options|inven_record_index|"
+    r"accessory_fallback|NAMED_ACCESSORY_TABLES|ACCESSORY_TYPE_FAMILIES)\b")
+# Lines still reading a `source == "inven"` record (old saves, shop and craft
+# identities), per file, frozen 2026-12-09: a file may lose them, never gain
+# one, and no other runtime file may start reading Inven records.
+INVEN_SOURCE_LINES = {
+    "scripts/crafting/patch523_enhance_source_book.gd": 1,
+    "scripts/crafting/patch523_enhancement.gd": 1,
+    "scripts/crafting/patch523_item_use.gd": 1,
+    "scripts/crafting/patch523_rules.gd": 3,
+    "scripts/crafting/patch523_rules_projection.gd": 2,
+    "scripts/expedition/reward_bridge.gd": 1,
+    "scripts/inven_option_adapter.gd": 1,
+    "scripts/loot/current523_catalog_stack.gd": 2,
+    "scripts/loot/legacy_item_migration523.gd": 3,
+    "scripts/loot/patch523_monster_drops.gd": 2,
+    "scripts/mastery/mastery_runtime.gd": 1,
+    "scripts/protection/protection523_runtime.gd": 1,
+    "scripts/shop/source523_cash_packages.gd": 4,
+    "scripts/shop/source523_shop_runtime.gd": 3,
+    "scripts/ui/quickslot_item_search.gd": 1,
+    "scripts/world.gd": 6,
+}
+# Original InvokeOption rows the runtime does not register yet, listed one per
+# row (2026-12-10). The list may only shrink: its entry count is pinned here
+# and lowered as rows are implemented. Only tests read it, never scripts/.
+INVOKE_UNSUPPORTED_PATH = "data/equipment/original_invoke_unsupported523.json"
+INVOKE_UNSUPPORTED_MAX = 135
+INVOKE_UNSUPPORTED_FIELDS = {"item_class_id": int, "item": str, "enchant_level": int, "bonus_row": int,
+                             "application": list, "probability": (int, float), "reason": str}
+INVOKE_UNSUPPORTED_CODE = re.compile(r"original_invoke_unsupported523")
+
+
+def invoke_unsupported_violations(text, limit=None):
+    """Entries well formed, unique per (item, enchant level, row), count <= pin."""
+    limit = INVOKE_UNSUPPORTED_MAX if limit is None else limit
+    try:
+        data = json.loads(text)
+    except ValueError as error:
+        return ["%s is not JSON (%s)" % (INVOKE_UNSUPPORTED_PATH, error)]
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        return ["%s has no entries list" % INVOKE_UNSUPPORTED_PATH]
+    bad = []
+    seen = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != set(INVOKE_UNSUPPORTED_FIELDS):
+            bad.append("%s entry %d needs exactly %s" % (INVOKE_UNSUPPORTED_PATH, index, sorted(INVOKE_UNSUPPORTED_FIELDS)))
+            continue
+        for key, kind in INVOKE_UNSUPPORTED_FIELDS.items():
+            if not isinstance(entry[key], kind) or isinstance(entry[key], bool):
+                bad.append("%s entry %d: %s is not %s" % (INVOKE_UNSUPPORTED_PATH, index, key, kind))
+        application = entry["application"]
+        if not (isinstance(application, list) and len(application) == 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in application)):
+            bad.append("%s entry %d: application must be [type, id]" % (INVOKE_UNSUPPORTED_PATH, index))
+        if isinstance(entry["reason"], str) and not entry["reason"].strip():
+            bad.append("%s entry %d: empty reason" % (INVOKE_UNSUPPORTED_PATH, index))
+        key = (entry.get("item_class_id"), entry.get("enchant_level"), entry.get("bonus_row"))
+        if key in seen:
+            bad.append("%s entry %d duplicates %s" % (INVOKE_UNSUPPORTED_PATH, index, key))
+        seen.add(key)
+    if len(entries) > limit:
+        bad.append("%s lists %d unsupported original InvokeOption rows, pinned at %d (the list may only shrink)" % (INVOKE_UNSUPPORTED_PATH, len(entries), limit))
+    return bad
+
+
+OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
+                     "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
+OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
+# The old-catalog rule also covers test and tool code (a deleted catalog must
+# not come back through a test fixture or a producer script).
+OLD_CATALOG_SUFFIXES = CODE_SUFFIXES + (".py",)
+OLD_CATALOG_SELF = ("tools/check_no_legacy_resources.py", "tests/test_no_legacy_resources.py")
 
 
 def tracked(root, *paths):
@@ -119,6 +195,8 @@ def violations(paths):
             bad.append(path)
         elif path.startswith(RETIRED_MAP_PATHS):
             bad.append(path + " (retired old map file)")
+        elif path in OLD_CATALOG_PATHS:
+            bad.append(path + " (deleted old catalog)")
     return bad
 
 
@@ -134,11 +212,29 @@ def code_violations(name, text):
             bad.append("%s:%d ResourceLoader.exists() (use retired_assets.gd usable())" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_MAP_CODE.search(line):
             bad.append("%s:%d retired old map module %s" % (name, number, RETIRED_MAP_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_INVEN_CODE.search(line):
+            bad.append("%s:%d removed Inven catalog runtime %s" % (name, number, RETIRED_INVEN_CODE.search(line).group(0)))
+        if not line.strip().startswith(("#", "##")) and TEST_FIXTURE_CODE.search(line):
+            bad.append("%s:%d runtime reads the test-only item fixture (%s)" % (name, number, TEST_FIXTURE_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and INVOKE_UNSUPPORTED_CODE.search(line):
+            bad.append("%s:%d runtime reads the test-only unsupported InvokeOption list" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):
             bad.append("%s:%d retired private quest equipment view %s (use the compiled rules model)" % (name, number, RETIRED_QUEST_VIEW.search(line).group(0)))
-        if name not in OLD_CATALOG_READERS and not line.strip().startswith(("#", "##")) and OLD_CATALOG_FILE.search(line):
-            bad.append("%s:%d old catalog read %s (cards come from the original BuffCard decks)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
-    return bad + bypass_violations(name, text)
+    if name.startswith("scripts/"):
+        inven_lines = sum(1 for line in text.splitlines() if '"inven"' in line)
+        if inven_lines > INVEN_SOURCE_LINES.get(name, 0):
+            bad.append("%s reads Inven (source \"inven\") records on %d lines, frozen at %d (catalog_v19 is deleted)" % (name, inven_lines, INVEN_SOURCE_LINES.get(name, 0)))
+    return bad + old_catalog_violations(name, text) + bypass_violations(name, text)
+
+
+def old_catalog_violations(name, text):
+    if name in OLD_CATALOG_SELF:
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip().startswith("#") and OLD_CATALOG_FILE.search(line):
+            bad.append("%s:%d deleted old catalog %s (original 523 only)" % (name, number, OLD_CATALOG_FILE.search(line).group(0)))
+    return bad
 
 
 def _script_path(argument, window):
@@ -185,6 +281,13 @@ def main():
     for path in code:
         with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
             bad.extend(code_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(("tests/", "tools/")) and path.endswith(OLD_CATALOG_SUFFIXES):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(old_catalog_violations(path, handle.read()))
+    if INVOKE_UNSUPPORTED_PATH in paths:
+        with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
+            bad.extend(invoke_unsupported_violations(handle.read()))
     if bad:
         print("OLD OR SELF-MADE PICTURES (%d):" % len(bad))
         for line in bad[:80]:

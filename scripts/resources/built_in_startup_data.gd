@@ -4,8 +4,6 @@ extends RefCounted
 ## skip UTF-8 conversion and JSON parsing, and still use the active JSON when
 ## a companion is missing, damaged, or came from a different layered pack.
 const PATHS := [
-	"res://data/catalog_v19.json",
-	"res://data/game_db_v17.json",
 	"res://data/skills/master.json",
 	"res://data/skills/official_roster.json",
 	"res://data/skills/reference_profiles523.json",

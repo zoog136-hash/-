@@ -489,7 +489,9 @@ class AdmissionTest(unittest.TestCase):
     def test_actual_pinned_tables_and_all_raw_rows(self):
         directory=Path(os.environ['TWILIGHT_PATCH523_CONTENT'])
         tables,evidence=BUILDER.read_source(directory)
-        catalog=(Path(__file__).resolve().parents[1]/'data/catalog_v19.json').read_bytes()
+        # The Inven catalog (old data file) is deleted; the runtime binds original
+        # records only (world.gd leaves the Inven rows out since 2026-12-09).
+        catalog=json.dumps({'아이템':[]}).encode()
         result=BUILDER.compile_rules(tables,evidence,catalog)
         self.assertEqual(len(result['recipes']),398)
         self.assertEqual(sum('active_window' in r.get('craft_conditions',{}) for r in result['recipes'].values()),44)
