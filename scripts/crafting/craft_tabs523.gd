@@ -45,6 +45,33 @@ static func registry_ids(registry: Dictionary) -> Dictionary:
 		if (value is int or value is float) and int(value) > 0 and not ids.has(int(value)): ids[int(value)] = str(raw)
 	return ids
 
+static var _view_memo: Array = []
+
+## recipe id -> [MainCategoryID, SubCategoryID, Sub2CategoryID] of the
+## registry recipes that have an ItemCraftView row (the original 제작 window's
+## tab, category list and its Sub2 list; audit 2026-12-10 A1). Recipes without
+## a row (TWILIGHT rows, tables absent) are not in it.
+static func view_categories(registry: Dictionary, reader: RefCounted = null) -> Dictionary:
+	if reader == null and _view_memo.size() == 3 and is_same(_view_memo[0], registry) and _view_memo[1] == registry.size(): return _view_memo[2]
+	var found: Dictionary = {}
+	if reader == null and COMMON_SOURCE.not_installed(): return found
+	var source: RefCounted = _reader(reader)
+	var ids: Dictionary = registry_ids(registry)
+	for craft_id: int in ids:
+		var views: Array = source.related("ItemCraftView", "ItemCraftID", craft_id)
+		if views.is_empty(): continue
+		found[str(ids[craft_id])] = [int(views[0].get("MainCategoryID", 0)), int(views[0].get("SubCategoryID", 0)), int(views[0].get("Sub2CategoryID", 0))]
+	if reader == null: _view_memo = [registry, registry.size(), found]
+	return found
+
+## [SortOrder, name] of an ItemCraftSubCategory / ItemCraftSub2Category row
+## (its DescData_Korean text); [large, ""] for an unknown ID.
+static func category_entry(table: String, id: int, reader: RefCounted = null) -> Array:
+	var source: RefCounted = _reader(reader)
+	var row: Dictionary = source.row(table, id)
+	if row.is_empty(): return [1 << 30, ""]
+	return [int(row.get("SortOrder", 1 << 30)), str(source.row("DescData_Korean", int(row.get("DescID", 0))).get("Description", "")).strip_edges()]
+
 ## Registry recipes whose ItemCraftView MainCategoryID is `main_category`.
 static func by_main_category(registry: Dictionary, main_category: int, reader: RefCounted = null) -> Array[String]:
 	var source: RefCounted = _reader(reader)
