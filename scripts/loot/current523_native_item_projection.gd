@@ -1132,6 +1132,17 @@ static func enchant_stats(item: Dictionary,level: int,bless: int) -> Dictionary:
 			if not stat.is_empty():result[stat]=float(result.get(stat,0.0))+float(bonus.Value)/divisor
 	return result
 
+## True when the item's original enchant groups hold any ItemEnchantBonus
+## row (any level or blessing). Such an item's enchant values come only from
+## those rows (original_enhancement.stats).
+static func has_enchant_rows(item: Dictionary) -> bool:
+	item=FIELDS.full(item)
+	for group: Variant in item.get("source_enchant_group_ids",[]):
+		if not integer(group) or int(group)<=0:continue
+		for row: Dictionary in SOURCE.related("ItemEnchantBonus","ItemEnchantBonusGroupID",int(group)):
+			if SOURCE.declared_exclusion("ItemEnchantBonus",row).is_empty():return true
+	return false
+
 # The seven original enabled issues (three ranks) share the same exact
 # full-floor restrictions. The three rows marked 미사용 are not admitted.
 const TRIAL_COIN_IDS=[137513,137523,137533,141664,141674,141684,154793,154803,154813,165143,165153,165163,180904,180914,180924,194274,194284,194294,200018,200028,200038]

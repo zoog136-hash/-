@@ -17,9 +17,9 @@ func _run() -> void:
 	check(int(ENCHANT.stats("weapon", 14).get("damage", 0)) == 19, "weapon +14 damage")
 	check(int(ENCHANT.stats("weapon", 10).get("accuracy", 0)) == 10, "weapon +10 hit")
 	check(int(ENCHANT.stats("armor", 6).get("defense", 0)) == 6, "armor +6 AC")
-	check(int(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지", "slot":"ring"}).get("hp", 0)) == 50, "ring HP +50")
-	check(int(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지", "slot":"ring"}).get("sp", 0)) == 1, "ring +5 SP +1")
-	check(int(ENCHANT.stats("accessory", 5, {"name":"룸티스의 보랏빛 귀걸이", "slot":"earring"}).get("mp", 0)) == 50, "Roomtis purple earring +5 MP additional +50 over base")
+	# Non-original (Inven/plaync) enchant tables removed 2026-12-10.
+	check(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지", "slot":"ring"}).is_empty(), "no Inven Doppel ring table")
+	check(ENCHANT.stats("accessory", 5, {"name":"룸티스의 보랏빛 귀걸이", "slot":"earring"}).is_empty(), "no plaync Roomtis table")
 	check((ENCHANT.stats("accessory", 5, {"name":"검증용 목걸이", "slot":"necklace"})).is_empty(), "unknown accessory enhancement must not be fabricated")
 
 	var scene: PackedScene = load("res://Main.tscn") as PackedScene

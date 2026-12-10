@@ -100,6 +100,12 @@ TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
 RETIRED_INVEN_CODE = re.compile(
     r"\b(?:_enrich_inven_catalog|_stash_inven_raw_options|inven_record_index|"
     r"accessory_fallback|NAMED_ACCESSORY_TABLES|ACCESSORY_TYPE_FAMILIES)\b")
+# Non-original enchant tables removed 2026-12-10 (original 523 only): the
+# plaync 룸티스 guidebook table and the Inven 도펠겡어 ring table. Original
+# items take enchant values only from their own ItemEnchantBonus rows.
+RETIRED_ENCHANT_TABLE_CODE = re.compile(
+    r"\b(?:_roomtis|ROOMTIS_SOURCE|DOPPEL_SOURCE)\b|game_item_roomtis|"
+    r"lineagem\.inven\.co\.kr/db/item/665")
 # Lines still reading a `source == "inven"` record (old saves, shop and craft
 # identities), per file, frozen 2026-12-09: a file may lose them, never gain
 # one, and no other runtime file may start reading Inven records.
@@ -216,6 +222,8 @@ def code_violations(name, text):
             bad.append("%s:%d removed Inven catalog runtime %s" % (name, number, RETIRED_INVEN_CODE.search(line).group(0)))
         if not line.strip().startswith(("#", "##")) and TEST_FIXTURE_CODE.search(line):
             bad.append("%s:%d runtime reads the test-only item fixture (%s)" % (name, number, TEST_FIXTURE_CODE.search(line).group(0)))
+        if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and RETIRED_ENCHANT_TABLE_CODE.search(line):
+            bad.append("%s:%d non-original enchant table %s (use the item's original ItemEnchantBonus rows)" % (name, number, RETIRED_ENCHANT_TABLE_CODE.search(line).group(0)))
         if name.startswith("scripts/") and not line.strip().startswith(("#", "##")) and INVOKE_UNSUPPORTED_CODE.search(line):
             bad.append("%s:%d runtime reads the test-only unsupported InvokeOption list" % (name, number))
         if not line.strip().startswith(("#", "##")) and RETIRED_QUEST_VIEW.search(line):

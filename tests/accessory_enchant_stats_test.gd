@@ -41,6 +41,37 @@ func check(ok: bool, message: String) -> bool:
 		printerr("ACCESSORY_ENCHANT_STATS_FAIL ", message)
 	return ok
 
+## Weapons/armour: original ItemEnchantBonus rows are the only source when an
+## item has any; the generic rank formula (GENERIC_WEAPON_ARMOR_PENDING, no
+## original basis) applies only to an original piece without any row. Prints
+## the counts for the user's decision (2026-12-10).
+func weapon_armor_enchant_basis() -> void:
+	var drops: Script = preload("res://scripts/loot/patch523_monster_drops.gd")
+	var counts: Dictionary = {"weapon":[0,0], "armor":[0,0]}
+	var samples: Dictionary = {"weapon":[], "armor":[]}
+	var seen: Dictionary = {}
+	for record: Dictionary in world.catalog_db.get("아이템", []):
+		if not record.get("source_m_native_item", false): continue
+		var kind: String = str(world._enhancement_kind_for_record(record))
+		if kind not in ["weapon", "armor"]: continue
+		var id: String = str(int(record.get("source_item_class_id", -1)))
+		if seen.has(id): continue
+		seen[id] = true
+		var rows: bool = drops.native_has_enchant_rows(record)
+		counts[kind][0 if rows else 1] += 1
+		# A compiled rules table (enhancement_options) takes precedence; the
+		# row/formula choice applies to the records without one.
+		var compiled: Variant = record.get("enhancement_options", {})
+		if compiled is Dictionary and not (compiled as Dictionary).is_empty(): continue
+		var at5: Dictionary = ENCHANT.stats(kind, 5, record)
+		if rows:
+			check(at5 == drops.native_enchant_stats(record, 5), "%s with original enchant rows takes only those rows at +5" % str(record.get("name", "")))
+		else:
+			check(at5 == ENCHANT.generic_weapon_armor(kind, 5), "%s without original enchant rows uses the pending generic formula" % str(record.get("name", "")))
+			if samples[kind].size() < 10: samples[kind].append(str(record.get("name", "")))
+	print("ENCHANT_BASIS weapon with_rows=%d without_rows=%d · armor with_rows=%d without_rows=%d" % [counts.weapon[0], counts.weapon[1], counts.armor[0], counts.armor[1]])
+	print("VALIDATION_SCOPE generic weapon/armour enchant formula has no original basis; it applies to %d weapons and %d armour pieces without any ItemEnchantBonus row (user decision pending). Samples: %s" % [counts.weapon[1], counts.armor[1], JSON.stringify(samples)])
+
 func _run() -> void:
 	# Pure table checks (no world).
 	check(ENCHANT.stats("accessory", 5, {"name":"검증용 목걸이", "slot":"necklace"}).is_empty(), "non-catalog record still gets no fabricated bonus")
@@ -52,7 +83,12 @@ func _run() -> void:
 	check(ENCHANT.stats("accessory", 5, {"name":"x", "slot":"ring", "source":"inven", "sourceId":"1"}).is_empty(), "no generic Inven ring approximation")
 	check(ENCHANT.stats("accessory", 0, {"name":"x", "slot":"belt", "source":"inven", "sourceId":"1"}).is_empty(), "+0 adds nothing")
 	check(ENCHANT.stats("armor", 5, {"name":"마법 망토", "slot":"cloak"}) == {"defense":5}, "no armor name-label MR approximation")
-	check(ENCHANT.stats("accessory", 3, {"name":"룸티스의 붉은빛 귀걸이", "slot":"earring"}) == {"hp":40, "reduction":1}, "published Roomtis table stays")
+	# The plaync 룸티스 guidebook table and the Inven 도펠겡어 table were removed
+	# (original 523 only, 2026-12-10): a record by those names gets nothing
+	# unless its original ItemEnchantBonus rows say so (pack part below).
+	check(ENCHANT.stats("accessory", 3, {"name":"룸티스의 붉은빛 귀걸이", "slot":"earring"}).is_empty(), "no plaync Roomtis table")
+	check(ENCHANT.stats("accessory", 8, {"name":"룸티스의 보랏빛 귀걸이", "slot":"earring"}).is_empty(), "no plaync Roomtis table at +8")
+	check(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지", "slot":"ring"}).is_empty(), "no Inven Doppel ring table")
 	var native: Dictionary = {"name":"x", "slot":"ring", "source":"lineagem_patch523", "source_m_native_item":true}
 	check(not ENCHANT.stats("accessory", 5, native).has("sp"), "source-native records never get the catalog fallback")
 
@@ -83,6 +119,7 @@ func _run() -> void:
 	for key: String in unsupported_invokes:
 		check(listed_seen.has(key), "unsupported InvokeOption entry %s (%s) was met by the run" % [key, str(unsupported_invokes[key].get("item", ""))])
 	print("ACCESSORY_ENCHANT_INVOKE_UNSUPPORTED ", unsupported_invokes.size(), " listed · ", listed_seen.size(), " met")
+	weapon_armor_enchant_basis()
 	await exercise_scrolls()
 	world.queue_free()
 	await process_frame
