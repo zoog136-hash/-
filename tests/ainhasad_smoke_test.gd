@@ -60,11 +60,12 @@ func _run() -> void:
 			world.call("_update_ain_hud")
 			_check(leaf.text == "0", "real leaf count instead of old green leaf inventory")
 			var owned: Dictionary = world.get("inventory") as Dictionary
+			# 2026-12-10 (new app, no old-save migration): the TWILIGHT name-keyed
+			# 드래곤 charge records and the global auto-recharge option are removed.
 			owned["드래곤의 루비"] = 2
 			world.call("_on_inventory_item_activated", "드래곤의 루비")
-			_check(runtime_ain.blessing == 30 and int(owned.get("드래곤의 루비", 0)) == 1, "inventory item applies +30 and consumes exactly one")
-			world.call("_on_ain_auto_changed", true)
-			_check(runtime_ain.auto_recharge, "auto recharge checkbox persists")
+			_check(runtime_ain.blessing == 0 and int(owned.get("드래곤의 루비", 0)) == 2, "a bare name-keyed ruby neither charges nor is consumed")
+			_check(not world.has_method("_on_ain_auto_changed"), "no name-keyed global recharge option")
 			world.call("_save_game", true)
 			var bought: Dictionary = world.get("inventory") as Dictionary
 			_check(bought.has("드래곤의 루비"), "game save path intact")
