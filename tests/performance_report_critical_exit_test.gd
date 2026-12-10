@@ -22,6 +22,31 @@ func ck(ok: bool, label: String) -> void:
 		failures.append(label)
 		printerr("PERFORMANCE_REPORT_CRITICAL_EXIT_FAIL ", label)
 
+func check_recovered_critical(clean: Dictionary) -> void:
+	var saved := clean.duplicate(true)
+	saved.session = "2030-01-02T030400Z-000000000000000000000001"
+	saved.capture = "checkpoint"
+	var next := "2030-01-02T030401Z-000000000000000000000002"
+	var dir := "user://critical_recovery_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	ck(REPORT.write_private(dir, saved), "first run writes its projected critical flags")
+	var recovered: Array[Dictionary] = []
+	REPORT.recover_reports(dir, next, func(_directory: String, report: Dictionary) -> bool:
+		recovered.append(report)
+		return false)
+	var report: Dictionary = recovered[0] if recovered.size() == 1 else {}
+	var rows: Array = report.get("critical", {}).get("rows", [])
+	var row: Dictionary = rows[0] if rows.size() == 1 else {}
+	var sprites: Array = row.get("sprites", [])
+	var sprite: Dictionary = sprites[0] if sprites.size() == 1 else {}
+	ck(report.get("capture") == "recovered_checkpoint" and row.get("cooked") == 0 and row.get("render_scale") == 1,
+		"next run recovers the on-disk row and preserves both flag values")
+	var flags: Array = []
+	for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]:
+		flags.append(sprite.get(key))
+	ck(flags == [1, 1, 0, 1, 0, 0], "next run preserves the six sprite flags: " + str(flags))
+	DirAccess.remove_absolute(dir.path_join(REPORT._file_name(saved.session)))
+	DirAccess.remove_absolute(dir)
+
 func _initialize() -> void:
 	REPORT.force = true
 	var row: Dictionary = {"sprite":13410, "consumer":"weapon_critical", "cooked":false, "verdict":"blank", "changed":12,
@@ -50,6 +75,7 @@ func _initialize() -> void:
 	var sprites: Array = rows[0].get("sprites", []) if not rows.is_empty() else []
 	ck(sprites.size() == 1 and sprites[0].get("material") == "canvas_blend_1" and sprites[0].get("texture") == "ImageTexture" and int(sprites[0].get("scaled_draws", 0)) == 1 and int(sprites[0].get("root_draws", 1)) == 0 and int(sprites[0].get("top_level", 0)) == 1, "sprite draw path exported: " + str(sprites))
 	ck(not JSON.stringify(clean).contains("·"), "no non-ASCII text in the report")
+	check_recovered_critical(clean)
 	# 2. Previous exit.
 	var exit_part: Dictionary = clean.get("previous_exit", {})
 	var exits: Array = exit_part.get("android_exits", [])

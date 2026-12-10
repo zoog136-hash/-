@@ -393,6 +393,13 @@ static func _build(value: Variant) -> Dictionary:
 	if not value is Dictionary: return {}
 	return {"version_name":_label(value.get("version_name")), "commit":_label(value.get("commit"))}
 
+## Live samples use booleans. A saved report contains 0 or 1, which the JSON
+## reader returns as floats when a later launch recovers the report.
+static func _critical_flag(value: Variant) -> int:
+	if value is bool: return int(value)
+	if value is int or value is float: return int(value == 1)
+	return 0
+
 ## Critical-effect counters and the screen samples (critical_screen_probe):
 ## verdict, changed/area pixels and each sprite's draw path, numbers and
 ## ASCII labels only.
@@ -407,14 +414,14 @@ static func _critical(value: Variant) -> Dictionary:
 			var clean: Dictionary = _numbers(row, ["sprite", "changed", "control_changed", "area", "first_drawn_frame"])
 			for key: String in ["verdict", "consumer", "renderer"]: clean[key] = _label(row.get(key))
 			clean["adapter"] = PREVIOUS_EXIT.ascii(row.get("adapter"), 80)
-			for key: String in ["cooked", "render_scale"]: clean[key] = 1 if row.get(key) == true else 0
+			for key: String in ["cooked", "render_scale"]: clean[key] = _critical_flag(row.get(key))
 			var sprites: Array = []
 			if row.get("sprites") is Array:
 				for sprite: Variant in (row.sprites as Array).slice(0, CRITICAL_SPRITES):
 					if not sprite is Dictionary: continue
 					var one: Dictionary = _numbers(sprite, ["z", "layer", "vis", "light_mask", "clip"])
 					for key: String in ["material", "texture"]: one[key] = _label(sprite.get(key))
-					for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]: one[key] = 1 if sprite.get(key) == true else 0
+					for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]: one[key] = _critical_flag(sprite.get(key))
 					one["a"] = _number(sprite.get("a"))
 					sprites.append(one)
 			clean["sprites"] = sprites
