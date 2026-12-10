@@ -164,6 +164,16 @@ class PhoneBasisTest(unittest.TestCase):
             usage.job_cooked[('npc', 17821)] = True
             self.assertEqual(set(usage_static.phone_exclusions(usage, Path(tmp))['excluded']), {'bank/raw/b'})
 
+    def test_keep_clears_an_earlier_exclusion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'bank').mkdir()
+            (Path(tmp) / 'bank' / 'x').write_bytes(b'1')
+            usage = usage_static.Usage(Path(tmp))
+            usage.excluded['bank/x'] = 'phone:cooked_covered_sprite'
+            usage.keep('bank/x', 'dynamic:touched_by_traced_run')
+            self.assertIn('bank/x', usage.reasons)
+            self.assertNotIn('bank/x', usage.excluded)
+
     def test_phone_basis_needs_entry_flags(self):
         with tempfile.TemporaryDirectory() as tmp:
             usage = self._usage(tmp, {})

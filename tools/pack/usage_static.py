@@ -209,6 +209,9 @@ class Usage:
     def keep(self, member: str, reason: str) -> None:
         if (self.pack / member).is_file() and member not in self.reasons:
             self.reasons[member] = reason
+            # A later rule (the dynamic union after the phone basis) can keep
+            # a member an earlier one left out: it is then kept, not both.
+            self.excluded.pop(member, None)
 
     def keep_tree(self, folder: str, reason: str) -> None:
         base = self.pack / folder
