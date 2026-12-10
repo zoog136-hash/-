@@ -667,4 +667,16 @@ class CorePackCheckConfigTest(unittest.TestCase):
                     CORE.load_pack_check_config(path)
 
 
+class CoreLogNameTest(unittest.TestCase):
+    def test_every_check_variant_writes_its_own_log(self):
+        # Sharded lanes can run two argument variants of one test at once;
+        # a shared log let one variant read the other's partial output.
+        names = [CORE.check_log_name(name, args) for name, args in CORE.CHECKS]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(CORE.check_log_name('x_test', []), 'x_test')
+        self.assertEqual(CORE.check_log_name('x_test', ['--cached-frames']), 'x_test__cached_frames')
+        for name in names:
+            self.assertRegex(name, r'^\w+$')
+
+
 if __name__=='__main__':unittest.main()

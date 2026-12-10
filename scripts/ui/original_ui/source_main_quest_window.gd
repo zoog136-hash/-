@@ -6,10 +6,21 @@ extends RefCounted
 ## ListView, the way the client fills it. The detail side shows the selected
 ## quest's goals, story and original reward slots (Quest_Slot_Set).
 ## quest_service and the World claim handler keep every rule, reward and save.
-## With quest_service.text_page (the resident text model) the list is the
-## first MAX_ROWS uncompleted quests of the tab (acceptable first), then the
-## completed ones; only the selected quest's full record is read for its
-## goals and reward pictures (no category-wide decode or reward planning).
+## With quest_service.text_page (the resident text model) the list is every
+## quest of the tab's selected chapter (acceptable first, then waiting, then
+## completed), mounted a screen at a time; only the selected quest's full
+## record is read for its goals and reward pictures (no category-wide decode
+## or reward planning).
+## Original grouping (audit 2026-12-10 A3, A7, A8; QuestView/QuestLevel via
+## quest_view_flags523): the 메인 and 서브 tabs list one QuestLevel chapter at a
+## time, picked from Quest_Tab_Main's Nd_Button list of Quest_List_Button rows
+## (QuestLevel DescID text, Sp_Lock below MinLevel). bHideUntilGetReward
+## quests stay out of the list until done, and a quest of a ServerLimitSetID
+## lists only on a server of its set (the crafting rule,
+## patch523_rules_projection._server_set_state). CannotReveal is not a list
+## rule: 207 of the 545 daily requests (판도라의 부탁 …) carry it, so it cannot
+## mean "not listed". Display only: quest_service and source_quest523.gate
+## decide acceptance and completion as before.
 ## A row that can be accepted shows the receive button (수락 = 즉시 완료, the
 ## existing World claim); the detail shows text_page's status, repeat cycle
 ## included (#658), and an empty tab shows quest_service.problem (#653).
@@ -19,6 +30,10 @@ const RoutinePage=preload("res://scripts/ui/original_ui/source_main_routine_page
 ## 업적 tab: the level growth rewards (former 96레벨 보상 screen, world.growth96).
 const GrowthRows=preload("res://scripts/progression/growth96_achievements.gd")
 const QuestSource=preload("res://scripts/quests/source_quest523.gd")
+const FLAGS=preload("res://scripts/quests/quest_view_flags523.gd")
+const SERVER_PROFILE=preload("res://scripts/loot/current523_server_profile.gd")
+const CRAFT_APPROX=preload("res://scripts/crafting/patch523_craft_approx.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const ROOT="UI/Quest/Quest_All.csb"
 const TAB_MAIN="UI/Quest/Quest_Tab_Main.csb"
 const ROW_REWARD="UI/Quest/Quest_List_Reward.csb"
@@ -26,6 +41,13 @@ const ROW_PROGRESS="UI/Quest/Quest_List_Progress.csb"
 const ROW_COMPLETE="UI/Quest/Quest_List_Complete.csb"
 const SLOT_SET="UI/Quest/Quest_Slot_Set.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
+const CHAPTER_ROW="UI/Quest/Quest_List_Button.csb"
+## Quest_Tab_Main Nd_Button/ListView and the Quest_List_Button nodes.
+const CHAPTER_LIST=904
+const CHAPTER={"panel":156,"normal":3340,"normal_img":3844,"normal_label":3392,"pressed":1772,"pressed_img":2188,"pressed_label":1824,"lock":988,"new":612,"event":220}
+const CHAPTER_HEIGHT: float=66.0
+## Tabs whose quests carry QuestLevel chapters (TypeID 1 메인, 3 일반).
+const CHAPTER_TABS: Array[String]=["main","common"]
 const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const RewardInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const MAIN_PROJECT=1728
@@ -61,7 +83,7 @@ const ROW_HEIGHT: float=80.0
 const LIST_SIZE:=Vector2(450,460)
 ## The list content origin sits this far below the ListView's top edge.
 const LIST_TOP_INSET: float=50.0
-## Rows offered by the existing quest model (the client lists the current chapter).
+## text_page() page size (its own maximum); the window reads every page.
 const MAX_ROWS: int=60
 const ROW_OVERSCAN: int=1
 signal closed
@@ -76,6 +98,11 @@ var _quest_rows: Array[Dictionary]=[]
 var _row_scenes: Dictionary={}
 var _row_window: Vector2i=Vector2i.ZERO
 var _category: String="main"
+## Selected QuestLevel chapter of a CHAPTER_TABS tab (0: the player's band).
+var _chapter: int=0
+var _chapter_rows: Array[Dictionary]=[]
+var _server_memo: Dictionary={}
+var _chapter_buttons: bool=false
 var _selected_id: String=""
 var _scroll: float=0.0
 var _scroll_min: float=0.0
@@ -93,6 +120,8 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_quest_window_member_missing","member":member}
 	_pack=pack
 	_hud=weakref(hud)
+	# Without Quest_List_Button a tab lists all its quests (no chapter buttons).
+	_chapter_buttons=pack.manifest.get("scenes",{}).has(CHAPTER_ROW)
 	var page=RoutinePage.new()
 	_routine_page=page if page.configure(pack,hud,Callable(self,"refresh")).get("ok",false) else null
 	return {"ok":true,"configured":true,"mission_tab":_routine_page!=null}
@@ -140,16 +169,19 @@ func _rows() -> Array[Dictionary]:
 	var waiting: Array[Dictionary]=[]
 	var done: Array[Dictionary]=[]
 	var offered: Array=service.entries_for_category(int(world.get("level")),world.get("inventory"),_category) if service.has_method("entries_for_category") else service.entries(int(world.get("level")),world.get("inventory"))
+	var open: Dictionary={}
+	for quest: Dictionary in offered:
+		if quest.has("source_id") and str(quest.get("category",""))==_category and _receivable(quest):open[_quest_chapter(int(quest.source_id))]=true
+	var chapter: int=_current_chapter(world,service,open)
 	for quest: Dictionary in offered:
 		if not quest.has("source_id") or str(quest.get("category",""))!=_category:continue
+		if not _listed(world,int(quest.source_id),bool(quest.get("completed",false))):continue
+		if chapter>0 and _quest_chapter(int(quest.source_id))!=chapter:continue
 		if bool(quest.get("completed",false)):done.append(quest)
 		elif _receivable(quest):ready.append(quest)
 		else:waiting.append(quest)
 	# Receivable first, then the next ones still waiting, then finished ones.
-	for group: Array[Dictionary] in [ready,waiting,done]:
-		for quest: Dictionary in group:
-			if shown.size()>=MAX_ROWS:return _with_growth(world,shown)
-			shown.append(quest)
+	for group: Array[Dictionary] in [ready,waiting,done]:shown.append_array(group)
 	return _with_growth(world,shown)
 
 ## 업적 tab: the growth reward rows join the list (receivable ones first, then
@@ -177,64 +209,98 @@ func _with_growth(world: Object, shown: Array[Dictionary]) -> Array[Dictionary]:
 	merged.append_array(done)
 	return merged
 
-## Resident text rows (quest_service.text_page): acceptable, then still
-## waiting, then completed, at most MAX_ROWS.
+## Resident text rows (quest_service.text_page, every page): the tab's
+## selected chapter, acceptable first, then still waiting, then completed.
+## text_page() keeps its status texts, gate and repeat cycle.
 func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 	var level: int=int(world.get("level"))
 	var source: Variant=service.get("source")
 	var classes: Variant=source.get("class_ids") if source is Object else null
 	var class_id: int=int(classes.get(str(world.get("job_class")),-1)) if classes is Dictionary else -1
+	var listed: Array[Dictionary]=[]
+	var open: Dictionary={}
+	var first: Dictionary=service.text_page(level,_category,0,MAX_ROWS,"","all",-1,class_id)
+	for page: int in range(int(first.get("pages",1))):
+		var rows: Array=first.get("rows",[]) if page==0 else service.text_page(level,_category,page,MAX_ROWS,"","all",-1,class_id).get("rows",[])
+		for row: Dictionary in rows:
+			if not _listed(world,int(row.get("source_id",0)),bool(row.get("completed",false))):continue
+			listed.append(row)
+			if bool(row.get("can_accept",false)):open[_quest_chapter(int(row.get("source_id",0)))]=true
+	var chapter: int=_current_chapter(world,service,open)
 	var ready: Array[Dictionary]=[]
 	var waiting: Array[Dictionary]=[]
 	var done: Array[Dictionary]=[]
-	# Acceptable rows first from the whole tab: the first page alone showed 1
-	# of the 7 quests a new 기사 can accept on 메인 (the others sat behind 60
-	# waiting rows, and this window has no paging or search).
-	var accepted: Dictionary={}
-	for row: Dictionary in _acceptable_rows(service,level,class_id):
-		ready.append(_text_row(row));accepted[str(row.id)]=true
-	for row: Dictionary in service.text_page(level,_category,0,MAX_ROWS,"","waiting",-1,class_id).get("rows",[]):
-		if bool(row.get("can_accept",false)):
-			if not accepted.has(str(row.id)) and ready.size()<MAX_ROWS:ready.append(_text_row(row));accepted[str(row.id)]=true
+	for row: Dictionary in listed:
+		if chapter>0 and _quest_chapter(int(row.get("source_id",0)))!=chapter:continue
+		if bool(row.get("completed",false)):done.append(_text_row(row))
+		elif bool(row.get("can_accept",false)):ready.append(_text_row(row))
 		else:waiting.append(_text_row(row))
-	if waiting.size()>MAX_ROWS-ready.size():waiting.resize(maxi(0,MAX_ROWS-ready.size()))
 	var shown: Array[Dictionary]=[]
 	shown.append_array(ready)
 	shown.append_array(waiting)
-	if shown.size()<MAX_ROWS:
-		for row: Dictionary in service.text_page(level,_category,0,MAX_ROWS-shown.size(),"","done",-1,class_id).get("rows",[]):done.append(_text_row(row))
 	shown.append_array(done)
 	return shown
 
-## The rows quest_service.text_page() marks can_accept on this tab, in its
-## quest order, up to MAX_ROWS, from one pass over the quests (text_page() is
-## per page and filters every quest again on each call). Read-only: the
-## service's own done() and source.gate() decisions; the status text is
-## text_page()'s for an acceptable row.
-func _acceptable_rows(service: Object, level: int, class_id: int) -> Array[Dictionary]:
-	var rows: Array[Dictionary]=[]
-	if not service.has_method("done") or bool(service.get("save_blocked")):return rows
-	var source: Variant=service.get("source")
-	var claimed: Variant=service.get("claimed")
-	if not source is Object or not source.has_method("gate") or not claimed is Dictionary:return rows
-	var context: Dictionary=(service.get("source_context") as Dictionary).duplicate() if service.get("source_context") is Dictionary else {}
-	context["level"]=level
-	context["max_level"]=level
-	context["class_id"]=class_id
-	var at_time: int=int(Time.get_unix_time_from_system())
+## Whether the original list shows this quest now: a bHideUntilGetReward
+## row once done, and a ServerLimitSetID only on a
+## server its ServerLimit rows name (a set without rows: the crafting
+## approximation, KR 1). Unknown IDs stay listed.
+func _listed(world: Object, quest_id: int, completed: bool) -> bool:
+	var flags: PackedInt32Array=FLAGS.of(quest_id)
+	if flags.is_empty():return true
+	if (flags[2] & FLAGS.HIDE_UNTIL_REWARD)!=0 and not completed:return false
+	return flags[3]==0 or _server_allows(world,flags[3])
+
+func _server_allows(world: Object, set_id: int) -> bool:
+	if _server_memo.has(set_id):return bool(_server_memo[set_id])
+	var allowed: bool
+	if SOURCE.related("ServerLimit","ServerLimitSetID",set_id).is_empty():
+		allowed=CRAFT_APPROX.empty_server_set_allows(SERVER_PROFILE.profile(world))
+	else:
+		allowed=bool(SERVER_PROFILE.allows(world,set_id).get("ok",false))
+	_server_memo[set_id]=allowed
+	return allowed
+
+static func _quest_chapter(quest_id: int) -> int:
+	var flags: PackedInt32Array=FLAGS.of(quest_id)
+	return flags[1] if not flags.is_empty() else 0
+
+## The QuestLevel chapters of this tab's quests: [{id, min, max, label,
+## locked}] in QuestLevel order. Empty on a tab without chapters.
+func _chapters(world: Object, service: Object) -> Array[Dictionary]:
+	var chapters: Array[Dictionary]=[]
+	if not _chapter_buttons or _category not in CHAPTER_TABS or service==null or not service.get("quests") is Array:return chapters
+	var present: Dictionary={}
 	for quest: Dictionary in service.get("quests"):
-		if rows.size()>=MAX_ROWS:break
-		if not quest.has("source_id") or str(quest.get("category",""))!=_category:continue
-		if service.done(str(quest.id),at_time):continue
-		if not str(source.gate(quest,context,claimed,at_time)).is_empty():continue
-		var status: String="수락 가능"
-		var rule: Dictionary=QuestSource.repeat_rule(quest)
-		if not rule.is_empty() and claimed.has(str(quest.id)):
-			var entry: Variant=(service.get("repeats") as Dictionary).get(str(quest.id)) if service.get("repeats") is Dictionary else null
-			var used: int=int(entry.count) if entry is Dictionary and service.period_key(str(rule.period),at_time)<=int(entry.period) else 0
-			status="반복 수락 가능 · %s 초기화 (%d/%d)" % ["일간 05시" if rule.period=="daily" else "주간 수요일 05시",used,int(rule.limit)]
-		rows.append({"id":str(quest.id),"source_id":int(quest.get("source_id",0)),"title":str(quest.get("title","")),"completed":false,"can_accept":true,"status":status})
-	return rows
+		if quest.has("source_id") and str(quest.get("category",""))==_category:present[_quest_chapter(int(quest.source_id))]=true
+	var level: int=int(world.get("level"))
+	for at: int in range(0,FLAGS.CHAPTERS.size(),4):
+		var id: int=FLAGS.CHAPTERS[at]
+		if not present.has(id):continue
+		var label: String=str(SOURCE.row("DescData_Korean",FLAGS.CHAPTERS[at+3]).get("Description","")).strip_edges()
+		if label.is_empty():label="%d~%d LV" % [FLAGS.CHAPTERS[at+1],FLAGS.CHAPTERS[at+2]]
+		chapters.append({"id":id,"min":FLAGS.CHAPTERS[at+1],"max":FLAGS.CHAPTERS[at+2],"label":label,"locked":level<FLAGS.CHAPTERS[at+1]})
+	return chapters
+
+## The selected chapter; first opened, the first chapter with a quest the
+## player can accept now (where the story continues), else the chapter of the
+## player's level band (the highest unlocked one when the band has none).
+func _current_chapter(world: Object, service: Object, acceptable: Dictionary={}) -> int:
+	_chapter_rows=_chapters(world,service)
+	if _chapter_rows.is_empty():return 0
+	for chapter: Dictionary in _chapter_rows:
+		if int(chapter.id)==_chapter and not bool(chapter.locked):return _chapter
+	for chapter: Dictionary in _chapter_rows:
+		if acceptable.has(int(chapter.id)) and not bool(chapter.locked):
+			_chapter=int(chapter.id)
+			return _chapter
+	var pick: int=int(_chapter_rows[0].id)
+	var level: int=int(world.get("level"))
+	for chapter: Dictionary in _chapter_rows:
+		if not bool(chapter.locked):pick=int(chapter.id)
+		if level>=int(chapter.min) and level<=int(chapter.max):break
+	_chapter=pick
+	return pick
 
 static func _text_row(row: Dictionary) -> Dictionary:
 	var accept: bool=bool(row.get("can_accept",false))
@@ -339,6 +405,8 @@ func _stage() -> Dictionary:
 	var row_scenes: Dictionary={}
 	var mounted: Dictionary=_mount_rows(content,rows,visible_rows,row_scenes)
 	if not mounted.get("ok",false):next.free();return mounted
+	var buttons: Dictionary=_mount_chapters(page_player)
+	if not buttons.get("ok",false):next.free();return buttons
 	var previous: Node2D=_scene
 	# QuestScene places Quest_All_Layout at the design centre (600, 337.5).
 	next.position=Vector2(600.0,-337.5)
@@ -356,7 +424,57 @@ func _stage() -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	return {"ok":true,"handled":true,"member":ROOT,"category":_category,"rows":rows.size(),"selected_id":_selected_id}
+	return {"ok":true,"handled":true,"member":ROOT,"category":_category,"chapter":_chapter if not _chapter_rows.is_empty() else 0,"chapters":_chapter_rows.size(),"rows":rows.size(),"selected_id":_selected_id}
+
+## One Quest_List_Button per chapter in Nd_Button's ListView (at most the
+## six QuestLevel bands, which fit its 460 height without scrolling).
+func _mount_chapters(page_player: Node2D) -> Dictionary:
+	var list_node: Variant=page_player.get("source_nodes").get(CHAPTER_LIST)
+	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
+	if not content is Node2D:return _fail("source_quest_window_chapter_list_missing")
+	for index: int in _chapter_rows.size():
+		var row: Dictionary=_chapter_row(_chapter_rows[index])
+		if not row.get("ok",false):return row
+		var scene: Node2D=row.scene
+		scene.position=Vector2(-float(row.panel_x),-LIST_SIZE.y-LIST_TOP_INSET+CHAPTER_HEIGHT*float(index+1))
+		content.add_child(scene)
+	return {"ok":true}
+
+func _chapter_row(chapter: Dictionary) -> Dictionary:
+	var id: int=int(chapter.id)
+	var selected: bool=id==_chapter
+	var locked: bool=bool(chapter.locked)
+	var activate: Callable=Callable(self,"_select_chapter").bind(id)
+	var scope: Array[int]=[int(CHAPTER.panel),int(CHAPTER.normal),int(CHAPTER.normal_img),int(CHAPTER.normal_label),int(CHAPTER.pressed),int(CHAPTER.pressed_img),int(CHAPTER.pressed_label),int(CHAPTER.lock)]
+	var bindings: Dictionary={int(CHAPTER.normal):{"role":"button","visible":not selected,"activate":activate},
+		int(CHAPTER.pressed):{"role":"button","visible":selected,"activate":activate},
+		int(CHAPTER.normal_label):{"role":"source_text","text":str(chapter.label)},int(CHAPTER.pressed_label):{"role":"source_text","text":str(chapter.label)},
+		int(CHAPTER.lock):{"visible":locked}}
+	var tree: Dictionary=_pack.scene(CHAPTER_ROW).get("nodeTree",{})
+	_consume_tree_touch(tree,scope,bindings)
+	var scene:=Scene.new()
+	var result: Dictionary=scene.configure_nodes(_pack,CHAPTER_ROW,scope,bindings)
+	if not result.get("ok",false):scene.free();return result
+	var panel: Dictionary=Scene._node_at_offset(tree,int(CHAPTER.panel))
+	var widget: Dictionary=panel.get("options",{}).get("widgetOptions",{})
+	var anchor: Array=widget.get("anchorPoint",[0,0])
+	var panel_x: float=float(widget.get("position",[0,0])[0])-float(anchor[0])*float(widget.get("size",[0,0])[0])
+	return {"ok":true,"scene":scene,"panel_x":panel_x}
+
+## A chapter button: its quests replace the list. A locked chapter (below
+## its QuestLevel MinLevel) does not open.
+func _select_chapter(id: int) -> Dictionary:
+	for chapter: Dictionary in _chapter_rows:
+		if int(chapter.id)!=id:continue
+		if bool(chapter.locked):return {"ok":false,"chapter":id,"locked":true}
+		if id==_chapter:return {"ok":true,"chapter":id,"already_selected":true}
+		_cancel_pending_refresh()
+		_chapter=id
+		_selected_id=""
+		_scroll=0.0
+		_stage()
+		return {"ok":true,"chapter":id}
+	return {"ok":false,"chapter":id}
 
 func _clear_row_window() -> void:
 	_quest_rows.clear()
@@ -404,6 +522,9 @@ func _page_bindings(selected: Dictionary, empty: bool) -> Dictionary:
 	bindings[5564]={"role":"source_list","row_offsets":[GOAL_TEXT],"input":Callable(self,"_ignore_input")}
 	bindings[4312]={"role":"source_list","row_offsets":[STORY_TEXT],"input":Callable(self,"_ignore_input")}
 	scope.append(NOTICE_TEXT)
+	# Nd_Button: the chapter buttons (Quest_List_Button rows) of this tab.
+	scope.append(CHAPTER_LIST)
+	bindings[CHAPTER_LIST]={"role":"source_list","row_offsets":[],"input":Callable(self,"_ignore_input")}
 	scope.append(GOAL_TEXT)
 	scope.append(STORY_TEXT)
 	var goals: PackedStringArray=[]
@@ -515,6 +636,7 @@ func _select_quest(id: String) -> Dictionary:
 func _select_category(category: String) -> Dictionary:
 	_cancel_pending_refresh()
 	_category=category
+	_chapter=0
 	_selected_id=""
 	_scroll=0.0
 	_stage()

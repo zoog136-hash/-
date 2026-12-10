@@ -176,6 +176,22 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
         self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
 
+    def test_removed_blessing_tables_fail(self):
+        for code in ('const WEAPON_BONUSES: Dictionary = {"영웅": {"damage":1}}\n',
+                     "return (ARMOR_BONUSES.get(grade, {}) as Dictionary).duplicate()\n",
+                     "const SUCCESS_CHANCES: Dictionary = {}\n",
+                     'settings.get("blessing_success_pct", {})\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# WEAPON_BONUSES was removed\n"), [])
+        self.assertEqual(CHECK.code_violations("tests/x.gd", "WEAPON_BONUSES\n"), [])
+
+    def test_local_block_final_blow_numbers_fail(self):
+        for code in ('var m = float(policy_values.final_blow_multiplier)\n',
+                     'policy.get("weapon_block_remaining_damage_scale",0.5)\n',
+                     'const DEFAULTS = {"weapon_block_reduction":100.0}\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# final_blow_multiplier was removed\n"), [])
+
     def test_inven_source_reads_are_frozen(self):
         line = 'if record.get("source") == "inven": pass\n'
         self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
@@ -205,6 +221,27 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(rule("scripts/loot/x.gd", '"IgnoreDamageReductionPercent":["reduction_ignore_pct","Percentage"],\n'), [])
         self.assertEqual(rule("scripts/cards/c.gd", '"IgnoreDamageReductionPercent":"damage_reduction_ignore",\n'), [])
         self.assertEqual(rule("tests/old_test.gd", '"IgnoreDamageReductionPercent":"damage_amp_pct",\n'), [])
+
+    def test_non_original_pending_list(self):
+        text = lambda entries: CHECK.json.dumps({"entries": entries})
+        entry = {"name": "화살", "origin": "ammo"}
+        self.assertEqual(CHECK.non_original_pending_violations(text([entry]), limit=1), [])
+        bad = CHECK.non_original_pending_violations(text([entry, {"name": "총알", "origin": "ammo"}]), limit=1)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("may only shrink", bad[0])
+        self.assertTrue(CHECK.non_original_pending_violations(text([entry, entry]), limit=2))
+        self.assertTrue(CHECK.non_original_pending_violations(text([{"name": "화살", "origin": ""}]), limit=1))
+        self.assertTrue(CHECK.non_original_pending_violations("{}", limit=1))
+
+    def test_currency_identity(self):
+        rule = CHECK.currency_identity_violations
+        old = 'var record: Dictionary = {"name":name,"grade":"일반","slot":"currency","type":"화폐","weight":0}\n'
+        self.assertEqual(len(rule("scripts/shop/source523_shop_runtime.gd", old)), 1)
+        bound = '{"name":name,"type":"화폐","slot":"currency","source_item_class_id":id}\n'
+        self.assertEqual(rule("scripts/dungeons/dungeon_economy.gd", bound), [])
+        self.assertEqual(rule("scripts/loot/currency_drops.gd", old), [])
+        self.assertEqual(rule("scripts/x.gd", '# {"slot":"currency"}\n'), [])
+        self.assertEqual(rule("tests/x.gd", old), [])
 
     def test_invoke_unsupported_list(self):
         entry = {"item_class_id": 226328, "item": "분노의 룬", "enchant_level": 1, "bonus_row": 100,

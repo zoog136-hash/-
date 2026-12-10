@@ -58,10 +58,20 @@ func run() -> void:
 	check(host.inventory.size() == 2 and service.state.claims.is_empty(), "loading definitions never grants ownership")
 	check(host.catalog_db["아이템"][0].sourceId == "259483", "same-name Inven identity is preserved")
 	check(Source.item_key(96084) != "[마법인형 카드 상자](영웅)", "source inventory key does not alias authored box")
+	# 2026-12-10 decision: original TestItem rows (96094/96084 card boxes) stay
+	# out of the game, as the catalog's exclusion rule; the others are kept.
+	var test_items: Array[String] = []
 	for id: String in source.items:
 		var record: Dictionary = source.item_record(int(id))
+		if Source.is_test_item(source.items[id]):
+			test_items.append(id)
+			check(record.is_empty() and not host.item_weight_index.has(Source.item_key(int(id))),"original TestItem gets no item record: " + id)
+			continue
 		check(record.source_original == source.items[id] and not record.storable and not record.tradeable and not record.deletable and record.droppable,"all original item protections survive projection")
 		check(int(host.item_weight_index[record.name]) == int(source.items[id].Weight),"all original weights include legitimate zero")
+	test_items.sort()
+	check(test_items == ["96084","96094"],"the original TestItem rows are exactly the two card boxes: " + str(test_items))
+	check(Source.is_test_item({"TestItem":"True"}) and Source.is_test_item({"TestItem":true}) and Source.is_test_item({"TestItem":1}) and not Source.is_test_item({"TestItem":"False"}) and not Source.is_test_item({"TestItem":false}) and not Source.is_test_item({}),"TestItem reads the same as bool or table text")
 	var seen_rewards: Dictionary = {}
 	for cap: String in ["cap0","cap1","cap2"]:
 		service.restore(Runtime.fresh()); service.state.policy = cap
@@ -70,12 +80,14 @@ func run() -> void:
 			var selected: Array = service.selected_rewards(point)
 			if selected.is_empty(): continue
 			var before_rng: String = str(host.rng.state)
+			var payable: Array = service.payable_rewards(point)
 			var result: Dictionary = service.execute("claim",point,int(service.state.revision))
-			check(result.ok,"source point/version claim " + point + "/" + cap)
+			check(result.ok == not payable.is_empty(),"source point/version claim " + point + "/" + cap)
 			check(str(host.rng.state) == before_rng,"sealed rewards never consume card acquisition RNG")
 			for rid: String in selected:
 				seen_rewards[rid] = true
-				check(service.state.claims.has(rid),"every selected source reward has receipt")
+				var withheld: bool = Source.is_test_item(source.items.get(Source.sid(source.rewards[rid].RewardClassID),{}))
+				check(service.state.claims.has(rid) != withheld and payable.has(rid) != withheld,"every selected source reward has receipt, an original TestItem reward none")
 			var before: String = JSON.stringify(service.state)
 			check(not service.execute("claim",point,int(service.state.revision)).ok and JSON.stringify(service.state) == before,"duplicate point rejected without mutation")
 	check(seen_rewards.size() == 269,"all269 source rows exercised through explicit version policies")
@@ -103,7 +115,8 @@ func run() -> void:
 	host.fail_write = false
 	for point: Dictionary in source.points.values():
 		if int(point.Level) == 96: check(service.execute("claim",Source.sid(point.ID),int(service.state.revision)).ok,"actual96 claim")
-	for item: int in [96094,96084,254268,371128]: check(int(host.inventory.get(Source.item_key(item),0)) == 27,"exact96 quantity for each original item")
+	for item: int in [254268,371128]: check(int(host.inventory.get(Source.item_key(item),0)) == 27,"exact96 quantity for each paid original item")
+	for item: int in [96094,96084]: check(not host.inventory.has(Source.item_key(item)),"original TestItem reward is never granted: " + str(item))
 	check(int(host.inventory["[마법인형 카드 상자](영웅)"]) == 11 and int(host.inventory["existing-material"]) == 19,"unrelated inventory untouched")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(host.path))
 	check(saved.quest_state.existing_quest.complete and saved.card_draw_fusion.owned["old-card"] == 1 and int(saved.gold) == 1234,"quests card ownership and gold preserved")
@@ -139,7 +152,9 @@ func run() -> void:
 		check(service.bonus("pvp_"+kind+"_damage:flat") == 5 and service.bonus("pve_"+kind+"_damage:flat") == 0,"original PvP flat rows stay PvP-only")
 		check(service.bonus(kind+"_critical_damage:flat") == 7,"actual critical damage effect")
 		check(service.bonus("local_"+kind+"_ignore:percent") == 5,"channel-specific optional percent model")
-	check(service.bonus("local_ignore:percent") == 10 and service.status_accuracy(40) == 42,"both distinct PvP percent effects and opt-in4-status multiplier")
+	# IgnorePVPDamageReductionPercent / PVPPierceDamageReductionPercent stay
+	# PvP-only (3c3f20de 2026-12-07, user decision 2026-12-10 090894a1).
+	check(service.bonus("pvp_reduction_ignore:percent") == 10 and service.bonus("local_ignore:percent") == 0 and service.status_accuracy(40) == 42,"both distinct PvP percent effects stay PvP-only and opt-in4-status multiplier")
 	check(not service.quote("register",first_card).ok,"full registration never reconsumes")
 	saved = JSON.parse_string(FileAccess.get_file_as_string(host.path))
 	service.restore(saved.growth96)

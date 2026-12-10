@@ -155,6 +155,16 @@ func _run() -> void:
 		var regions: Dictionary = town_npcs.prepare()
 		phases.build_town_npc_regions_us = Time.get_ticks_usec() - begin
 		_check(regions.ok, "prepared_town_npc_regions:" + str(regions.get("reason", "")))
+		# The item acquisition window (아이템 획득처) maps a monster to its shown
+		# places through two whole-table relation indexes. Their first lookup
+		# sorts each table, so build both here and ship them in the seed.
+		var acquisition_begin: int = Time.get_ticks_usec()
+		var rows := load("res://scripts/resources/current523_definition_rows.gd") as Script
+		if not _check(rows != null, "mounted_definition_rows_available"): _write();return
+		for relation: Array in [["NpcSpawnPackNpcClassView", "NpcClassID"], ["NpcSpawnPackTerritory", "NpcSpawnPackID"]]:
+			rows.related(relation[0], relation[1], 0)
+			_check(rows._relations.has(relation[0] + ":" + relation[1]), "prepared_acquisition_index:" + relation[0] + "." + relation[1] + " " + str(rows.problem()))
+		phases.build_acquisition_indexes_us = Time.get_ticks_usec() - acquisition_begin
 	_write()
 
 func _probe_movement(world: Node) -> void:

@@ -1892,8 +1892,9 @@ func advance_source_option_debuffs(delta: float) -> void:
 	if speed_changed:_refresh_source_option_speed()
 
 func hit_armor_class() -> int:
-	# Existing local formula expects nonpositive armor; preserve raw native AC for display/audit.
-	var base: int = mini(0, armor_class) if not source_m_original.is_empty() else armor_class
+	# A native NPC hits with its original NpcClass.AC as-is: a positive AC is
+	# worse armor and makes it easier to hit (physical_hit_chance).
+	var base: int = armor_class
 	var source523 = _patch523_service()
 	return base-int(source523.extensions.actor_values(self).get("ArmorClass",0)) if source523 != null else base
 

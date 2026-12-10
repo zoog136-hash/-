@@ -1,0 +1,195 @@
+extends SceneTree
+## Audit 2026-12-10 (docs/audit/ORIGINAL_GAP_AUDIT_20261210.md) A3/A7/A8: the
+## original quest window cut each tab at 60 rows (completed rows dropped once
+## 60 were open), listed bHideUntilGetReward achievements before they were
+## done and listed other-server quests. The original Quest_Tab_Main has a
+## Nd_Button list of Quest_List_Button rows: the 메인/서브 tabs list one
+## QuestLevel chapter at a time (QuestLevel DescID text, Sp_Lock below
+## MinLevel). Display only: acceptance and completion stay quest_service's.
+## Without the pinned 523 archive: the generated index against its own rules.
+## With it, on actual Main through real touches:
+##  - quest_view_flags523 equals QuestView/QuestLevel for every quest,
+##  - the 메인 tab shows one button per chapter with its original label and
+##    lock, opens on the chapter where the story continues, and lists every
+##    quest of that chapter (more than the old 60) and nothing else,
+##  - a touch on another chapter's button lists that chapter's quests; a
+##    touch on a locked chapter changes nothing,
+##  - bHideUntilGetReward and other-server quests are not listed.
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const QA = preload("res://tests/qa_class_selection.gd")
+const QUEST_WINDOW = preload("res://tests/qa_quest_window.gd")
+const WINDOW = preload("res://scripts/ui/original_ui/source_main_quest_window.gd")
+const FLAGS = preload("res://scripts/quests/quest_view_flags523.gd")
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func check(condition: bool, label: String) -> bool:
+	checks += 1
+	if not condition: failures.append(label); printerr("QUEST_WINDOW_CHAPTERS523_FAIL: ", label)
+	return condition
+
+func _initialize() -> void: call_deferred("run")
+
+func frames(count: int = 3) -> void:
+	for frame: int in count: await process_frame
+
+func rules() -> void:
+	check(FLAGS.COUNT == 3621 and FLAGS.ROWS.size() == FLAGS.COUNT * FLAGS.WIDTH and FLAGS.CHAPTERS.size() == 24, "index holds 3,621 quests and 6 QuestLevel bands")
+	var ascending: bool = true
+	for at: int in range(FLAGS.WIDTH, FLAGS.ROWS.size(), FLAGS.WIDTH):
+		if FLAGS.ROWS[at] <= FLAGS.ROWS[at - FLAGS.WIDTH]: ascending = false
+	check(ascending and FLAGS.of(236) == PackedInt32Array([1, 1, 0, 0]) and FLAGS.of(1).is_empty(), "index is sorted by ID; quest 236 is 메인 chapter 1; unknown IDs are empty")
+	check(WINDOW._quest_chapter(236) == 1 and WINDOW._quest_chapter(1) == 0, "the window reads the chapter from the index")
+
+func index_matches_archive() -> void:
+	var mismatches: Array = []
+	for at: int in range(0, FLAGS.ROWS.size(), FLAGS.WIDTH):
+		var row: Dictionary = ROWS.row("QuestView", FLAGS.ROWS[at])
+		var flags: int = (1 if row.get("CannotReveal") == true else 0) | (2 if row.get("bHideUntilGetReward") == true else 0)
+		if row.is_empty() or int(row.TypeID) != FLAGS.ROWS[at + 1] or int(row.QuestLevelID) != FLAGS.ROWS[at + 2] or flags != FLAGS.ROWS[at + 3] or int(row.ServerLimitSetID) != FLAGS.ROWS[at + 4]:
+			mismatches.append(FLAGS.ROWS[at])
+			if mismatches.size() > 5: break
+	check(mismatches.is_empty(), "quest_view_flags523 equals QuestView for every quest: " + str(mismatches))
+	var levels: Array = []
+	for at: int in range(0, FLAGS.CHAPTERS.size(), 4):
+		var level: Dictionary = ROWS.row("QuestLevel", FLAGS.CHAPTERS[at])
+		levels.append(not level.is_empty() and int(level.MinLevel) == FLAGS.CHAPTERS[at + 1] and int(level.MaxLevel) == FLAGS.CHAPTERS[at + 2] and int(level.DescID) == FLAGS.CHAPTERS[at + 3])
+	check(not levels.has(false), "chapters equal QuestLevel: " + str(levels))
+
+func window_point(control: Control) -> Vector2:
+	return root.get_final_transform() * (control.get_global_transform_with_canvas() * (control.size * 0.5))
+
+func touch(control: Control) -> void:
+	var at: Vector2 = window_point(control)
+	var down := InputEventScreenTouch.new(); down.index = 0; down.pressed = true; down.position = at
+	Input.parse_input_event(down)
+	await frames(2)
+	var up := InputEventScreenTouch.new(); up.index = 0; up.pressed = false; up.position = at
+	Input.parse_input_event(up)
+	await frames(4)
+
+## The input area of chapter `id`'s visible button (Btn_Normal or Btn_Pressed).
+func chapter_button(window: RefCounted, id: int) -> Control:
+	var list: Node = window._page.source_nodes.get(WINDOW.CHAPTER_LIST) if is_instance_valid(window._page) else null
+	var content: Node = list.get_meta("source_list_content") if is_instance_valid(list) and list.has_meta("source_list_content") else null
+	if content == null: return null
+	var index: int = -1
+	for at: int in window._chapter_rows.size():
+		if int(window._chapter_rows[at].id) == id: index = at
+	if index < 0 or index >= content.get_child_count(): return null
+	var scene: Node = content.get_child(index)
+	for offset: int in [WINDOW.CHAPTER.normal, WINDOW.CHAPTER.pressed]:
+		var node: Node = scene.source_nodes.get(offset)
+		if is_instance_valid(node) and node.is_visible_in_tree() and node.has_meta("source_button"):
+			var area: Variant = node.get_meta("source_button").get("_input_area")
+			if area is Control: return area
+	return null
+
+## Every listed quest of `chapter` on the 메인 tab, from text_page alone.
+func expected_rows(world: Node, window: RefCounted, chapter: int) -> Array[String]:
+	var service: Variant = world.quest_service
+	var class_id: int = int(service.source.class_ids.get(str(world.job_class), -1))
+	var ids: Array[String] = []
+	var pages: int = int(service.text_page(int(world.level), "main", 0, 60, "", "all", -1, class_id).pages)
+	for page: int in pages:
+		for row: Dictionary in service.text_page(int(world.level), "main", page, 60, "", "all", -1, class_id).rows:
+			if WINDOW._quest_chapter(int(row.source_id)) == chapter and window._listed(world, int(row.source_id), bool(row.completed)): ids.append(str(row.id))
+	return ids
+
+func shown_ids(window: RefCounted) -> Array[String]:
+	var ids: Array[String] = []
+	for row: Dictionary in window._quest_rows: ids.append(str(row.id))
+	return ids
+
+func runtime() -> void:
+	index_matches_archive()
+	root.size = Vector2i(2048, 919)
+	var world: Node = load("res://Main.tscn").instantiate()
+	root.add_child(world); world.set_process(false); world.save_timer = -100000
+	if not check(QA.enter_game(world), "actual Main new character (기사)"): return
+	await frames(10)
+	world.hud.open_quests()
+	await frames(4)
+	var shown: Dictionary = QUEST_WINDOW.opened(world)
+	if not check(shown.get("kind", "") == "original", "the original Quest_All window opens"): return
+	var window: RefCounted = shown.window
+	# 메인 tab: QuestLevel chapters 1, 2, 3, 4 and 6 (no 메인 quest is in band 5).
+	var labels: Array = []
+	var locks: Array = []
+	for chapter: Dictionary in window._chapter_rows:
+		labels.append(str(chapter.label)); locks.append(bool(chapter.locked))
+		check(bool(chapter.locked) == (int(world.level) < int(chapter.min)), "chapter %d locked below its MinLevel %d" % [int(chapter.id), int(chapter.min)])
+	evidence["main_chapters"] = labels
+	evidence["level"] = world.level
+	check(labels == ["1~30 LV", "31~40 LV", "41~50 LV", "51~60 LV", "71~80 LV"], "메인 chapter buttons carry the QuestLevel DescID texts: " + str(labels))
+	var buttons: int = 0
+	for chapter: Dictionary in window._chapter_rows:
+		if chapter_button(window, int(chapter.id)) != null: buttons += 1
+	check(buttons == window._chapter_rows.size(), "one Quest_List_Button per chapter in Nd_Button (%d)" % buttons)
+	# Opened on the chapter where the story continues (acceptable quests).
+	var first: Array[String] = shown_ids(window)
+	var open: int = 0
+	for row: Dictionary in window._quest_rows: if bool(row.get("available", false)): open += 1
+	evidence["opened_chapter"] = [window._chapter, first.size(), open]
+	check(window._chapter == 1 and open >= 1, "the window opens on chapter 1 with its acceptable quests: " + str(evidence.opened_chapter))
+	var expected: Array[String] = expected_rows(world, window, 1)
+	var same_set: bool = first.size() == expected.size()
+	for id: String in expected: if not first.has(id): same_set = false
+	check(same_set and first.size() > 60, "chapter 1 lists all %d of its quests (no 60-row cut)" % expected.size())
+	# A touch on 31~40 LV lists that chapter.
+	var second: Control = chapter_button(window, 2)
+	if check(second != null, "31~40 LV button is touchable"):
+		await touch(second)
+		var listed: Array[String] = shown_ids(window)
+		var want: Array[String] = expected_rows(world, window, 2)
+		var all_two: bool = true
+		for id: String in listed: if WINDOW._quest_chapter(int(id.trim_prefix("m523:quest:"))) != 2: all_two = false
+		evidence["chapter_2"] = [window._chapter, listed.size(), want.size()]
+		check(window._chapter == 2 and listed.size() == want.size() and all_two and listed.size() > 0, "a touch on 31~40 LV lists exactly its quests: " + str(evidence.chapter_2))
+	# A locked chapter does not open.
+	var locked: Control = chapter_button(window, 6)
+	if check(locked != null, "71~80 LV button is shown"):
+		var before: Array[String] = shown_ids(window)
+		await touch(locked)
+		check(window._chapter == 2 and shown_ids(window) == before, "a touch on locked 71~80 LV changes nothing")
+	# 업적: bHideUntilGetReward achievements stay out until done; no tab
+	# lists another server's quest.
+	var hidden: Array = []
+	var other_server: Array = []
+	for category: String in ["main", "common", "achievement"]:
+		window._select_category(category)
+		await frames(2)
+		for chapter: Dictionary in (window._chapter_rows if not window._chapter_rows.is_empty() else [{"id":0,"locked":false}]):
+			if bool(chapter.locked): continue
+			if int(chapter.id) > 0: window._select_chapter(int(chapter.id))
+			for row: Dictionary in window._rows():
+				var flags: PackedInt32Array = FLAGS.of(int(row.source_id))
+				if flags.is_empty(): continue
+				if (flags[2] & FLAGS.HIDE_UNTIL_REWARD) != 0 and not bool(row.completed): hidden.append(row.source_id)
+				if flags[3] in [782, 921, 1254, 1304, 1622]: other_server.append(row.source_id)
+	# Those quests exist on these tabs (the checks below are not vacuous).
+	var candidates: Array = [0, 0]
+	for quest: Dictionary in world.quest_service.quests:
+		if not quest.has("source_id") or str(quest.get("category", "")) not in ["main", "common", "achievement"]: continue
+		var flags: PackedInt32Array = FLAGS.of(int(quest.source_id))
+		if flags.is_empty(): continue
+		if (flags[2] & FLAGS.HIDE_UNTIL_REWARD) != 0: candidates[0] += 1
+		if flags[3] in [782, 921, 1254, 1304, 1622]: candidates[1] += 1
+	evidence["candidates"] = candidates
+	check(candidates[0] > 0 and candidates[1] > 0, "hidden and other-server quests exist on these tabs: " + str(candidates))
+	evidence["hidden_listed"] = hidden
+	evidence["other_server_listed"] = other_server
+	check(hidden.is_empty(), "bHideUntilGetReward achievements are not listed before they are done")
+	check(other_server.is_empty(), "quests of sets 782/921/1254/1304/1622 (no KR 1 row) are not listed")
+	window.close()
+	world.queue_free()
+	await frames(4)
+
+func run() -> void:
+	rules()
+	var installed: bool = not ROWS.not_installed()
+	if installed: await runtime()
+	print("QUEST_WINDOW_CHAPTERS523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, installed, "QuestView index against the archive and chapter touches on actual Main")))
+	quit(0 if failures.is_empty() else 1)
