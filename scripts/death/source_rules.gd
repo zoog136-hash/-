@@ -204,8 +204,19 @@ func matches_item(record: Dictionary, id: String) -> bool:
 func row(level: int) -> Dictionary:
 	return experience.get(level,{})
 
+## An integer ConstantData value by ID, or `fallback` when the original row is
+## absent or not an integer.
+static func constant(id: int, fallback: int) -> int:
+	var value: String = str(CommonSource.row("ConstantData", id).get("Value", ""))
+	return int(value) if value.is_valid_int() else fallback
+
+## ConstantData NoDeathPenaltyLevel (11071, 30): below it a death costs no
+## experience (Experience.ExperienceLossOnDie is 0 below level 30 too).
+func no_death_penalty_level() -> int:
+	return constant(11071, REVIEWED_ITEM_EXEMPTION_LEVEL)
+
 func exp_loss(level: int, current: int, need: int) -> int:
-	if level < 30: return 0
+	if level < no_death_penalty_level(): return 0
 	var source: Dictionary = row(level)
 	if source.is_empty(): return mini(current,maxi(0,int(floor(need*fallback_loss_percent/100.0))))
 	var previous: Dictionary = row(level-1)

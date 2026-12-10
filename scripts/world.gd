@@ -4415,6 +4415,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.exp_reward+int(source_reward.get("experience",0)))
 	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
+	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
+	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
 	# the temporary factor over existing blessing and equipment multipliers.
 	var growth_drop_rate: float = 1.0
@@ -5733,8 +5735,18 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
 	if not source_random_teleport_scroll(record): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
+
+## Values of a Land-wide rule of the open 523 Land (controller
+## land_rule_values); [] off the 523 fields.
+func current523_land_rule(name: String) -> Array:
+	if not current523_aden_play_active or _current523_aden_play_controller == null: return []
+	return _current523_aden_play_controller.land_rule_values(name)
 
 func source_random_teleport_scroll(record: Dictionary) -> bool:
 	if record.is_empty(): return false
@@ -12530,13 +12542,17 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
 	for _attempt: int in range(100):
 		var candidate: Vector2 = player.global_position + Vector2(rng.randf_range(-700.0, 700.0), rng.randf_range(-500.0, 500.0))
 		var safe_only: bool = bool(skill.get("safe_zone_only", false))
-		if _teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate):
+		if (_teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate)) and consumable_service.landing_allowed(candidate):
 			if loading:
 				var task: Callable = func() -> Dictionary:
 					return {"ok":_commit_job_teleport(skill,candidate)}
