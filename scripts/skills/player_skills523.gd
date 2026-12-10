@@ -1428,6 +1428,11 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	for prefix: String in bindings.get("reference_only_prefixes", []):
 		if id.begins_with(prefix) and estimate.is_empty():
 			_apply_reference_cast_delay(record, timing)
+			# Coordinator decision 2026-12-10: the bound original spell's
+			# SpellBonus calculation flags are properties of that spell, so a
+			# reference-only skill carries them too; its damage stays the
+			# existing TWILIGHT approximation.
+			_apply_original_ignore_flags(record, str(record.get("mode", "")), int(row.ID))
 			return record
 	if not progression.is_empty() and str(record.activation)=="passive":
 		var class_id:=int(bindings.class_ids.get(job,-1))

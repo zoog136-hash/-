@@ -360,9 +360,36 @@ func run() -> void:
 			if flags_row is Dictionary:
 				for key: String in resolved_counts:
 					if bool(flags_row.get(key, false)): resolved_counts[key] += 1
+		# Coordinator decision 2026-12-10: reference-only (lmref_) skills carry
+		# their bound original spell's flags; every flagged profile must resolve
+		# with exactly its raw flags, and no unflagged profile may gain any.
+		for id: String in raw_ids:
+			var base_row: Dictionary = catalog.record_for(id)
+			if base_row.is_empty(): continue
+			var own_job: String = str(base_row.get("class", saved_job))
+			if not own_job.is_empty() and own_job != "공용": world.job_class = own_job
+			var spell_id: int = int(catalog.source523.profiles[id].get("row", {}).get("ID", 0))
+			var expected: Dictionary = catalog.source523.original_ignore_flags(spell_id)
+			var got: Variant = catalog._resolve_uncached(base_row).get("source_spell_ignores")
+			var got_flags: Dictionary = {}
+			if got is Dictionary:
+				for key: String in ["magic_resistance","damage_reduction","reduction_percent"]:
+					if bool(got.get(key, false)): got_flags[key] = true
+			print("SKILL523_SPELL_IGNORE_FLAGS_SKILL ", JSON.stringify({"id":id,"name":str(base_row.get("name","")),"class":own_job,"spell_id":spell_id,"spell_ids":got.get("spell_ids", []) if got is Dictionary else [],"flags":got_flags,"expected":expected}))
+			check(got_flags == expected, "원본 무시 플래그가 묶인 원본 주문 그대로 붙음: %s %s" % [id, JSON.stringify(got_flags)])
+		var stray: Array[String] = []
+		for id: String in catalog.source523.profiles:
+			if id in raw_ids or not id.begins_with("lmref_"): continue
+			var other: Dictionary = catalog.record_for(id)
+			if other.is_empty(): continue
+			var other_job: String = str(other.get("class", saved_job))
+			if not other_job.is_empty() and other_job != "공용": world.job_class = other_job
+			if catalog._resolve_uncached(other).get("source_spell_ignores") is Dictionary: stray.append(id)
+		print("SKILL523_SPELL_IGNORE_FLAGS_OTHERS ", JSON.stringify({"stray":stray}))
+		check(stray.is_empty(), "다른 참조 스킬은 원본 무시 플래그 없음: " + str(stray))
 		world.job_class = saved_job
 		catalog.resolved_cache.clear()
-		print("SKILL523_SPELL_IGNORE_FLAGS_DIAG ", JSON.stringify({"raw_profile_flags":raw_counts,"resolved_by_own_class":resolved_counts,"resolve_outcomes":stand,"sample_ids":raw_ids.slice(0, 8)}))
+		print("SKILL523_SPELL_IGNORE_FLAGS_DIAG ",JSON.stringify({"raw_profile_flags":raw_counts,"resolved_by_own_class":resolved_counts,"resolve_outcomes":stand,"sample_ids":raw_ids.slice(0, 8)}))
 		# 룬 블로우 (InvokeOption 17002, Attack_DamageScaleAfterReduction): x3 after reduction.
 		var rune_id: String = "lm_3728e0e8b8a822aa"
 		var rune: Dictionary = catalog.record_for(rune_id)
