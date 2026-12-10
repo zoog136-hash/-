@@ -2168,7 +2168,10 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 func _damage_reduction_ignore(kind: String) -> int:
 	if kind not in ["melee", "ranged", "magic"]: return 0
 	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
-	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat")) + int(growth.catalog_bonus("damage_reduction_ignore"))
+	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat"))
+	# Catalog-wide holders (transformation/doll/relic records, card and equipment
+	# collections, growth, weapon mastery ...) through the shared catalog sum.
+	total += _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var entry: Variant = equipped_items.get(slot, {})
 		if entry is Dictionary and not (entry as Dictionary).is_empty():
@@ -13985,7 +13988,9 @@ func _catalog_damage_bonus_uncached(kind: String) -> int:
 	# Native secondary doll effects are counted once, separately from general attack.
 	var source_damage: int=monsterbook523_runtime.flat_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + option_awakening.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""))+halphas_star.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,"")) + weapon_mastery.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeDamage","ranged":"RangeDamage"}.get(kind,"")))
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
-	var total: int = (0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") + item_possession523.buff_value("magic_damage") if kind == "magic" else 0) + _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
+	var total: int = (0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") + item_possession523.buff_value("magic_damage") if kind == "magic" else 0)
+	# Reduction ignore (catalog, collections, growth, mastery) is never damage
+	# (2026-12-10): _damage_reduction_ignore applies it at the reduction step.
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
 		if value is Dictionary and not (value as Dictionary).is_empty():
