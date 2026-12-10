@@ -25,8 +25,15 @@ func configure(owner, request: Dictionary) -> void:
 	confirm.expand_icon=true
 	var bottom:=HBoxContainer.new();add_child(bottom)
 	button("선택한 장소 삭제","SymbolForget",func() -> void: show_result(service.forget(selected,revision)),bottom)
+	# 이름 변경: the selected mark takes the name typed above.
+	button("이름 변경","SymbolRename",func() -> void: show_result(service.rename(selected,label_input.text,revision)),bottom)
 	button("닫기 · 소모 없음","SymbolTravelCancel",func() -> void: service.world.hud._close_workspace(),bottom)
 	refresh()
+	# Opened from the original window's 이름 변경: that mark, its name to edit.
+	var renaming: int=int(request.get("rename_index",-1))
+	if renaming>=0 and renaming<listing.item_count:
+		listing.select(renaming);select(renaming)
+		label_input.text=str(service.marks()[renaming].name)
 
 func button(caption: String, id: String, action: Callable, parent: Node=null) -> Button:
 	if parent==null:parent=self
