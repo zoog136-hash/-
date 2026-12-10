@@ -307,10 +307,12 @@ func _enchant() -> void:
 ## --- 자동 강화 / 실패 이력 --------------------------------------------------------------
 
 func _auto_enchant() -> void:
-	var record: Dictionary=w._catalog_item_from_source_id("423")
+	# 수정 단검: the original 523 ItemClass 423 (the Inven catalog row "423"
+	# was deleted with catalog_v19, 3f83d4ac; items come from the 523 pack).
+	var record: Dictionary=w._catalog_item_from_source_id("m523:item:423")
 	if not ck(not record.is_empty(),"catalog weapon 423"):return
 	var before_ids: Dictionary=w.item_instances.duplicate()
-	w._grant_playtest_catalog_variant("423",1)
+	w._grant_playtest_catalog_variant("m523:item:423",1)
 	var id: String=""
 	for key: String in w.item_instances:
 		if not before_ids.has(key) and str(w.item_instances[key].get("name",""))==str(record.name):id=key
