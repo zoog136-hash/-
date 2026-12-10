@@ -22,6 +22,7 @@ const BOOK = preload("res://scripts/loot/patch523_skill_book.gd")
 const RULES = preload("res://scripts/skill_rules.gd")
 const LABELS = preload("res://scripts/ui/source523_item_identity.gd")
 const BOX = preload("res://scripts/ui/original_ui/source_main_box_probability_window.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const MONSTER = preload("res://scenes/Monster.tscn")
 const SKILL_WINDOW = preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 ## [직업, 원본 BuffCard(덱 41), 이 게임의 스킬 ID] — 원본 판매처 혈맹 상인 31행 + 입수처 없음 30행.
@@ -206,10 +207,17 @@ func contract_job(job: String) -> void:
 		if grants.is_empty() or not grants.all(func(g: Dictionary) -> bool: return pools.has(int(g.pool_id))): continue
 		var definition: Dictionary = CASH.definition(int(key))
 		if definition.get("kind") != "gotcha": continue
+		var item: Dictionary = DROPS.variant_item(DROPS.definition_id(key).get("native_record", {}), 1)
+		# A deleted event pack (e.g. #293372 "[BM][2406019] 스킬 카드 뽑기팩(마검사)
+		# - 24/08/28 삭제") is a removed item (removed_items523, user decision
+		# 2026-12-08, docs/ITEMS523_REMOVAL.md, 51668ae80): it has no
+		# probability list and is not one of the class's live packs.
+		if RETIRED.record(item):
+			check(not BOX.disclosed(item, class_id) and BOX.bag_rows(item, class_id).is_empty(), "%s removed pack #%s shows no probability list" % [job, key])
+			continue
 		packs += 1
 		for draw: Dictionary in definition.draws: check(int(draw.total) == 1000000, "%s pack #%s draw total stays 1,000,000" % [job, key])
 		# The original probability list (Probability_All) of the same item.
-		var item: Dictionary = DROPS.variant_item(DROPS.definition_id(key).get("native_record", {}), 1)
 		if LABELS.row(int(key)).get("IsShowProbability") == true and BOX.is_skill_draw(item):
 			var listed: Dictionary = {}
 			var percent: float = 0.0
