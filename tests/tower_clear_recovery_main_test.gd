@@ -8,8 +8,14 @@ const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 func result_marker() -> String:
 	return "TOWER_CLEAR_MAIN_RESULT"
 
+## The local Tower clear needs the original definitions, UI pack and current
+## field: without them (the core gate) nothing pack-only runs and the marker
+## says so (tests/pack_presence.gd), never a pass.
 func fallback() -> void:
-	ck(false,"the original definitions, UI pack and current field are required")
+	pass
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "local Trial Tower challenge, clear and recovery on actual Main"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
 
 func exact(archive: String) -> void:
 	await QA.wait_for_aden_source(self,w)
