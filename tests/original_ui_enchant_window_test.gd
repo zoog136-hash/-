@@ -78,8 +78,10 @@ func _texts() -> void:
 	var defense: Array[Dictionary]=window._stat_rows({"stats_now":{"defense":2},"stats_next":{"defense":3}})
 	check(defense.size()==1 and defense[0].label=="AC" and defense[0].now=="-2" and defense[0].next=="-3(-1)","AC is shown as the negative value")
 	check(window._stat_rows({}).is_empty(),"no stat fields -> no rows")
-	check(ENCHANT.stat_label("damage")=="추가 대미지" and ENCHANT.stat_values("weapon",3).get("damage")==3,"stat labels and values come from original_enhancement")
-	check(ENCHANT.summary("weapon",3).contains("추가 대미지 +3.00") and ENCHANT.summary("weapon",3).contains("명중 +3.00"),"the enhancement summary text is unchanged")
+	# No original ItemEnchantBonus row -> no value (the plaync rank formula was
+	# removed 2026-12-10); the label still comes from original_enhancement.
+	check(ENCHANT.stat_label("damage")=="추가 대미지" and ENCHANT.stat_values("weapon",3).is_empty(),"stat labels and values come from original_enhancement")
+	check(ENCHANT.summary("weapon",3)=="추가 강화 옵션 없음","a record without original rows shows no enhancement value")
 	check(WINDOW._number(1000)=="1,000" and WINDOW._number(0)=="0","the fee is grouped like the client's amount text")
 
 func _confirmation() -> void:

@@ -150,6 +150,19 @@ class NoLegacyResources(unittest.TestCase):
             self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# _enrich_inven_catalog was removed\n"), [])
 
+    def test_removed_enchant_tables_fail(self):
+        for code in ("var roomtis: Dictionary = _roomtis(name_value, rank)\n",
+                     'const ROOMTIS_SOURCE: String = "x"\n',
+                     'const DOPPEL_SOURCE: String = "https://lineagem.inven.co.kr/db/item/665"\n',
+                     'const S = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_roomtis.html"\n'):
+            self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        for code in ('return {"damage":rank if rank <= 9 else 9 + (rank - 9) * 2, "accuracy":rank}\n',
+                     "return generic_weapon_armor(kind, rank)\n",
+                     'const GENERIC_SOURCE: String = "https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_enchant.html"\n'):
+            self.assertGreaterEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
+        self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
+
     def test_inven_source_reads_are_frozen(self):
         line = 'if record.get("source") == "inven": pass\n'
         self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
