@@ -248,7 +248,11 @@ func run() -> void:
 					var why: String = str(record.get("source_direct523_hold",["",""])[-1]).replace("근사 규칙: ","").split("(")[0].split(" ")[0]
 					holds[why] = int(holds.get(why,0)) + 1
 		real.merge({"bound_references":refs,"blocked_after":blocked,"blocked_before":blocked + approx.size(),"opened_by_approx":approx.size(),"passive_blocked_after":passive_blocked,"approx_names":approx,"passive_hold_heads":holds,"hold_reasons":all_holds}, true)
-		check(approx.size() > 0 and blocked + approx.size() == 294, "held references 294 -> %d (approx %d)" % [blocked, approx.size()])
+		# 2026-12-07 (ada395eb, 스킬창 전 직업 스킬 100% 사용 가능화): the 294
+		# formerly held references are all runnable now - the approximation opens
+		# its share and the rest run on their admitted native route - so no bound
+		# reference stays runtime-blocked (it was 294 -> 142 before that change).
+		check(approx.size() > 0 and blocked == 0 and refs == 322, "held references 294 -> %d (approx %d, bound %d)" % [blocked, approx.size(), refs])
 		real["books"] = book_owners(catalog, bound)
 		# 1) Level threshold: 이글 아이 (요정) RangeHit 5 @ level 0 ... 10 @ 85.
 		world.job_class = "요정"

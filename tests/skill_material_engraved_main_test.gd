@@ -365,7 +365,7 @@ func find_sellers() -> void:
 				if wanted.has(str(g.name)) and bool(g.ok) and not sellers.has(str(g.name)): sellers[str(g.name)] = npc
 		await close_store(window)
 	world.player.global_position = here
-	metrics["sellers"] = sellers.keys().map(func(k: String) -> String: return k + "@" + str(sellers[k].name))
+	metrics["sellers_" + str(world.job_class)] = sellers.keys().map(func(k: String) -> String: return k + "@" + str(sellers[k].name))
 
 static func button_point(node: Variant) -> Vector2:
 	var button: Variant = node.get_meta("source_button") if node is Node and is_instance_valid(node) and node.has_meta("source_button") else null
@@ -478,13 +478,33 @@ func engraved_count(engraved: String, bag: Dictionary = {}) -> int:
 	for key: String in engraved_keys(engraved, source): total += int(source.get(key,0))
 	return total
 
+## A bought NPC 상점 stack is a physical original stack with a use ledger
+## (7b722cb2 2026-12-08). Removing it from the bag behind the game's back
+## leaves a ledger row with remaining quantity and no physical unit, and every
+## later save (the next purchase) is refused ("남은 원본 물리 개체가 없습니다").
+## The test therefore empties a stack through the game's own 휴지통 delete
+## (inventory_item_delete: one save carries the debit and the ledger row).
+func take_out(key: String) -> void:
+	var DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+	for guard: int in 16:
+		if int(world.inventory.get(key, 0)) <= 0: break
+		var uid: String = ""
+		for id: Variant in world.item_instances:
+			if str((world.item_instances[id] as Dictionary).get("name","")) == key: uid = str(id); break
+		var reference: String = key + ("@@@" + uid if not uid.is_empty() else "")
+		var offered: Dictionary = DELETE.quote(world, reference)
+		if not offered.get("ok", false) or not DELETE.commit(world, offered, int(offered.maximum)).get("ok", false):
+			metrics["take_out_problem_" + key] = str(offered.get("message", offered))
+			break
+	if int(world.inventory.get(key, 0)) <= 0: world.inventory.erase(key)
+
 ## Only the wanted spelling of each material stays in the bag (the engraved
 ## stacks stay unless `engraved_too`).
 func clear_material(skill: Dictionary, item: String, engraved_too: bool = false) -> void:
-	for key: String in [PROFILES.local_item_name(skill,item), item]: world.inventory.erase(key)
+	for key: String in [PROFILES.local_item_name(skill,item), item]: take_out(key)
 	if engraved_too or not pack_mode:
 		for alias: String in SOURCE.HOST_MATERIAL_ALIASES[item]:
-			for key: String in engraved_keys(alias): world.inventory.erase(key)
+			for key: String in engraved_keys(alias): take_out(key)
 
 func job_records(job: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -520,8 +540,15 @@ func sweep(job: String) -> void:
 		for item: String in mats:
 			var engraved: String = SOURCE.HOST_MATERIAL_ALIASES[item][0]
 			totals[engraved] = int(totals.get(engraved,0)) + int(mats[item])
+	if pack_mode and not totals.is_empty():
+		# The 잡화상인 shelf lists only rows the active class can use (original
+		# ItemClassLimit, c4c5c0f8 2026-12-06): 정령옥 · 영혼석 ... appear only
+		# for their own class, so each class finds its sellers itself.
+		sellers.clear()
+		await find_sellers()
+		world.player.global_position = home
 	for engraved: String in totals:
-		for key: String in engraved_keys(engraved): world.inventory.erase(key)
+		for key: String in engraved_keys(engraved): take_out(key)
 		if pack_mode:
 			var got: int = await buy(engraved, int(totals[engraved]))
 			# The bag weight limit stops large counts (정제석 4000+): buy up to it.
@@ -588,10 +615,9 @@ func sweep(job: String) -> void:
 			if not str(row.material_quote).is_empty(): stats.material_refused.append(str(r.name)+":quote:"+str(row.material_quote))
 		# 2) the plain name stack (테스트 아이템 지급 / 이름 수량 형태) only.
 		if spent_ok:
-			var hidden: Dictionary = {}
 			for item: String in mats:
 				for alias: String in SOURCE.HOST_MATERIAL_ALIASES[item]:
-					for key: String in engraved_keys(alias): hidden[key] = world.inventory[key]
+					for key: String in engraved_keys(alias): take_out(key)
 				clear_material(skill,item,true)
 				await grant_plain(item, int(mats[item]))
 			before_bag = world.inventory.duplicate()
@@ -606,8 +632,7 @@ func sweep(job: String) -> void:
 			row["plain"] = "cast_plain" if plain_ok else str(plain.msg)
 			if plain_ok: stats.cast_plain += 1
 			else: stats.material_refused.append(str(r.name)+":plain:"+str(plain.msg))
-			for item: String in mats: world.inventory.erase(item)
-			for key: String in hidden: world.inventory[key] = hidden[key]
+			for item: String in mats: take_out(item)
 		for item: String in mats: clear_material(skill,item)
 		metrics.skills.append(row)
 		if REPORTED.has(str(r.name)):
@@ -647,7 +672,6 @@ func run() -> void:
 	var ctl: Variant = world.hud.get("original_main_ui_controller")
 	pack_mode = world.current523_aden_source_active() and is_instance_valid(ctl) and ctl.call("can_open_shop_window")
 	metrics["pack_mode"] = pack_mode
-	if pack_mode: await find_sellers()
 	for job: String in world.JOB_CLASS_ORDER: await sweep(job)
 	var reported: Array = metrics.skills.filter(func(row: Dictionary) -> bool: return REPORTED.has(row.name))
 	if not service.catalog.source523.profiles.is_empty():

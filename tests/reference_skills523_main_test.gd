@@ -185,6 +185,23 @@ func spawn(point: Vector2, label: String) -> TwilightMonster:
 func learn(skill_name: String) -> Dictionary:
 	var catalog := service.catalog
 	var record: Dictionary = catalog.record_for(skill_name)
+	if bool(record.get("reference_original_book523", false)):
+		# 사용자 결정 2026-12-08 (B, bb5149d5): a skill an original 523 skill
+		# book teaches (skill merchant contract) is learned only from that
+		# book; the TWILIGHT 교본 purchase refuses it. The merchant's original
+		# book goes into the bag and is used through the book owner.
+		var books = preload("res://scripts/shop/source523_skill_books.gd")
+		var book: String = ""
+		var contracts: Dictionary = books._contracts()
+		for key: String in contracts:
+			if str(contracts[key].skill_id) == str(record.id): book = str(contracts[key].name)
+		check(not book.is_empty() and books.registered(world, book, str(record.id)) and not catalog.buy_book(str(record.id)),
+			"buy " + skill_name + " only as the original merchant book " + book)
+		if not book.is_empty():
+			world.inventory[book] = int(world.inventory.get(book, 0)) + 1
+			books.try_use(world, book)
+		check(catalog.owned(record) and int(world.inventory.get(book, 0)) == 0, "learn " + skill_name + " from " + book)
+		return record
 	check(catalog.buy_book(str(record.id)), "buy " + skill_name)
 	check(catalog.learn(str(record.id)) and catalog.owned(record), "learn " + skill_name)
 	return record

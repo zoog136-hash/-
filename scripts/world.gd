@@ -10859,7 +10859,11 @@ func _sanitize_quickslots_for_current_job() -> bool:
 			changed = true
 			continue
 		var skill_class: String = str(skill.get("class", "공용"))
-		if skill_class != "공용" and skill_class != job_class:
+		# Same class rule as registration (_quickslot_registration_error): a
+		# record whose classes list names this job (an equipment spell, class
+		# "장비"; a skill the original lets several classes learn) keeps its
+		# slot across a reload.
+		if skill_class != "공용" and skill_class != job_class and not (original_skills != null and original_skills.catalog.permitted(skill)):
 			quickslots[index] = {}
 			changed = true
 		elif skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
@@ -11172,6 +11176,10 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	# registrable by every class in its classes list, as its learning/cast are.
 	if str(skill.get("class","공용")) not in [job_class,"공용"] and not (original_skills!=null and original_skills.catalog.permitted(skill)): return "현재 직업의 스킬이 아닙니다"
 	if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
+	# An equipment spell (EquipSpellClassID) is owned only while its item is
+	# worn; the load-time slot migration (skill_catalog.migrate_slots) drops an
+	# unowned one, so registration refuses it the same way.
+	if skill.has("equipment_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
 	return ""
 
 ## The bag's own action for this owned reference ("사용"/"장착"/"해제"), or "".
