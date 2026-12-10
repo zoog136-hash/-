@@ -114,6 +114,7 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const CLASS_FORMULA = preload("res://scripts/combat/original_class_formula523.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
 const TRANSFORM_SKILL = preload("res://scripts/transform_skill_options.gd")
@@ -14502,6 +14503,11 @@ func _record_mr(record: Dictionary) -> int:
 		return maxi(0, int(record.get("마법 방어력", 0)))
 	return maxi(0, int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력(MR)")) + int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력")) )
 
+## Original ClassID of the current class (0 when the class is not one of the
+## original classes).
+func _original_class_id() -> int:
+	return BASE508.source_class_id(job_class)
+
 func _effective_mr() -> int:
 	if _stat_memo_depth == 0: return _effective_mr_uncached()
 	var memo_key: String = "effective_mr"
@@ -14509,7 +14515,11 @@ func _effective_mr() -> int:
 	return _stat_memo[memo_key]
 
 func _effective_mr_uncached() -> int:
-	var total: int = 10 + level + _effective_attribute("WIS") * 2 + weapon_mastery.catalog_bonus("mr", _mastery_actual_weapon_type())
+	# Original class terms: ClassLevelDenominator BaseMagicResist (a flat class
+	# value) plus one point per MagicResist-denominator levels. Without the
+	# installed original definitions both are 0 (no stand-in base).
+	var class_id: int = _original_class_id()
+	var total: int = CLASS_FORMULA.flat_value(class_id, "BaseMagicResist") + CLASS_FORMULA.level_term(class_id, "MagicResist", level) + _effective_attribute("WIS") * 2 + weapon_mastery.catalog_bonus("mr", _mastery_actual_weapon_type())
 	for record: Dictionary in _all_equipped_records():
 		total += _record_mr(record)
 	total += monsterbook523_runtime.flat_bonus("MagicResist")
