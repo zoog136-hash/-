@@ -9,16 +9,29 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## charge). Selecting a ground shows the existing movement assessment;
 ## 스케줄 시작 moves there through world.auto_hunting_move (quote -> HUD
 ## confirmation; the world repeats every check, charges and saves) and turns
-## AUTO on, 스케줄 중지 turns AUTO off. The 옵션 tab opens the existing 자동사냥
-## panel (TWILIGHT movement settings, landing choice, maintenance).
+## AUTO on, 스케줄 중지 turns AUTO off. The 옵션 tab (Schedule_Tap_Option,
+## source_schedule_option_bindings.gd) shows the schedule return options of
+## inventory_maintenance (the state the TWILIGHT settings screen edits) on
+## the original option widgets, and its help opens the original
+## Schedule_Tooltip; when the pack has no option tab layout the 옵션 button
+## opens the existing 자동사냥 panel instead.
 ## Left empty (no TWILIGHT feature): the schedule list and its time budgets,
-## 1/2/3 SET, sort, 무접속 플레이, 스케줄 자동 등록, report and help.
+## 1/2/3 SET, sort, 무접속 플레이, 스케줄 자동 등록, report and the hunt help.
+const OPTION=preload("res://scripts/ui/original_ui/source_schedule_option_bindings.gd")
+const SCHEDULE=preload("res://scripts/warehouse/schedule_return.gd")
 const ROOT="UI/Schedule/Schedule_All.csb"
+## The option tab's help (SCHEDULE_TOOLTIP\ND\PANEL_3 texts). A literal here
+## so the UI pack builder includes the scene (OPTION.TOOLTIP is the same path).
+const TOOLTIP="UI/Schedule/Schedule_Tooltip.csb"
 const ROWS={1:"UI/Schedule/Schedule_List_Hunt_Special.csb",11:"UI/Schedule/Schedule_List_Hunt_Field.csb",21:"UI/Schedule/Schedule_List_Hunt_Teleport.csb"}
 ## Original AutoScheduleCategory.ID -> Schedule_Tap_Hunt category panel.
 const PANELS={1:"Panel_Special",11:"Panel_Field",21:"Panel_Teleport"}
 var category: int=11
 var selected: int=-1
+## hunt / option.
+var tab: String="hunt"
+var _option_layout: Dictionary={}
+var _option_layout_pack: int=0
 
 func required_members() -> Array[String]:
 	return [ROOT,ROWS[1],ROWS[11],ROWS[21]]
@@ -34,6 +47,7 @@ func _entries() -> Array:
 func open(parent: Node) -> Dictionary:
 	if _entries().is_empty():return _fail("source_schedule_window_destinations_unavailable")
 	selected=-1
+	tab="hunt"
 	return open_window(parent)
 
 func _auto_on() -> bool:
@@ -60,13 +74,18 @@ func _assess(entry: Dictionary) -> Dictionary:
 
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
+	var option: bool=tab=="option" and option_layout().get("ok",false)
 	for name: String in ["Fx_Img_BG_Particle","Btn_ScheduleReport","Btn_Registration","Btn_NoConnection","Schedule_Popup_Registration","Btn_Play/Label_NoConnection",
-		"Nd_Hunt/ListView_Schedule","Sp_Title_ScheduleList","Label_Title_ScheduleList","Nd_Category","Nd_Menu","Btn_Help","Nd_Hunt/Label","Btn_Reset","Btn_Delete","Nd_Time","Btn_Sort","Label_SpecialNotice"]:spec[name]={"exclude":true}
+		"Nd_Hunt/ListView_Schedule","Sp_Title_ScheduleList","Label_Title_ScheduleList","Nd_Category","Nd_Menu","Btn_Help","Nd_Hunt/Label","Btn_Reset","Btn_Delete","Nd_Time","Btn_Sort","Label_SpecialNotice"]:
+		if not (option and name=="Btn_Help"):spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	spec["Nd_TabMenu/Btn_Hunt_On"]={"visible":true}
-	spec["Nd_TabMenu/Btn_Hunt_Off"]={"visible":false}
-	spec["Nd_TabMenu/Btn_Option_On"]={"visible":false}
-	spec["Nd_TabMenu/Btn_Option_Off"]={"visible":true,"activate":Callable(self,"_options")}
+	spec["Nd_TabMenu/Btn_Hunt_On"]={"visible":not option}
+	spec["Nd_TabMenu/Btn_Hunt_Off"]={"visible":option,"activate":Callable(self,"_tab").bind("hunt")}
+	spec["Nd_TabMenu/Btn_Option_On"]={"visible":option}
+	spec["Nd_TabMenu/Btn_Option_Off"]={"visible":not option,"activate":Callable(self,"_options")}
+	if option:
+		spec.merge(_option_spec(),true)
+		return spec
 	spec["Schedule_Tap_Option"]={"exclude":true}
 	for id: int in PANELS:
 		var on: bool=id==category
@@ -81,6 +100,11 @@ func _spec() -> Dictionary:
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	if tab=="option" and option_layout().get("ok",false):
+		var shown: Dictionary={}
+		var state: Dictionary=_option_states()
+		for name: String in state:shown[name]=OPTION.shown(state[name])
+		return {"ok":true,"tab":"option","options":shown,"percent":int(state.get("save_life",{}).get("percent",0))}
 	var rows: Array=[]
 	for entry: Dictionary in _entries():
 		if int(entry.category.ID)!=category or not ROWS.has(category):continue
@@ -151,7 +175,119 @@ func _stop() -> Dictionary:
 	if _auto_on() and owner!=null and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
 	return _stage()
 
-## 옵션: the existing 자동사냥 panel.
+## 옵션: the original option tab when the pack has its layout, else the
+## existing 자동사냥 panel.
 func _options() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if option_layout().get("ok",false):return _tab("option")
 	return _route("open_macro_info")
+
+func _tab(next: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if next==tab:return {"ok":true,"same":true}
+	tab=next
+	return _stage()
+
+## --- 옵션 tab (Schedule_Tap_Option) ---------------------------------------------
+
+## The option tab's original widgets (source_schedule_option_bindings
+## resolve), read once per pack; {ok:false} without the pack or its layout.
+func option_layout() -> Dictionary:
+	if _pack==null:return _fail("source_schedule_option_pack_unavailable")
+	if _option_layout_pack==_pack.get_instance_id() and not _option_layout.is_empty():return _option_layout
+	_option_layout_pack=_pack.get_instance_id()
+	var reads: Dictionary={}
+	var tabs: Dictionary=OPTION.locate_tabs(StageReads.node_tree(_pack,ROOT,reads))
+	if not tabs.get("ok",false):
+		_option_layout=tabs
+		return _option_layout
+	var member: String=str(tabs.option.member)
+	if not _pack.manifest.get("scenes",{}).has(member):
+		_option_layout=_fail("source_schedule_option_member_missing")
+		return _option_layout
+	_option_layout=OPTION.resolve(StageReads.node_tree(_pack,member,reads),member)
+	_option_layout["tabs"]=tabs
+	return _option_layout
+
+## The existing schedule host (world.inventory_automation.maintenance).
+func maintenance() -> Object:
+	var owner: Object=world()
+	var service: Variant=owner.get("inventory_automation") if owner!=null else null
+	var host: Variant=service.get("maintenance") if service is Object else null
+	return host if host is Object and (host as Object).has_method("schedule_set_options") else null
+
+func _option_states() -> Dictionary:
+	var host: Object=maintenance()
+	return OPTION.states(host) if host!=null else {}
+
+func _option_spec() -> Dictionary:
+	var layout: Dictionary=option_layout()
+	var tabs: Dictionary=layout.tabs
+	var spec: Dictionary={}
+	# The hunt tab's own widgets are not shown under the option tab.
+	if not (tabs.hunt as Dictionary).is_empty():spec[str(tabs.hunt.name)]={"exclude":true}
+	else:spec["Nd_Hunt"]={"visible":false}
+	spec["ListView_Button"]={"visible":false}
+	spec["Btn_Play"]={"visible":false}
+	spec["Btn_Help"]={"activate":Callable(self,"_option_help")}
+	var base: String=str(tabs.option.name)+"/"
+	spec[str(tabs.option.name)]={"visible":true}
+	spec.merge(OPTION.spec(layout,_option_states(),base,self,SCHEDULE.option_texts()),true)
+	return spec
+
+## SCHEDULE_OPTION_TAB records (one per panel) of the option tab.
+func option_report() -> Array:
+	var layout: Dictionary=option_layout()
+	return OPTION.describe(layout,_option_states(),SCHEDULE.option_texts()) if layout.get("ok",false) else []
+
+## The authored Slider percent of PANEL_AUTOTELEPORT, else the default.
+func _start_percent() -> int:
+	var entry: Dictionary=option_layout().get("panels",{}).get("save_life",{})
+	var authored: float=float(entry.get("slider_percent",-1.0))
+	return int(round(authored)) if authored>=1.0 else OPTION.DEFAULT_PERCENT
+
+func _option_done(result: Dictionary) -> Dictionary:
+	if not result.get("ok",false):_message(str(result.get("reason","설정할 수 없습니다")))
+	if is_open():_stage()
+	return result
+
+func _option_toggle(option: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var host: Object=maintenance()
+	if host==null:return _option_done({"ok":false,"reason":"스케줄 설정을 사용할 수 없습니다"})
+	return _option_done(OPTION.toggle(host,option,_start_percent()))
+
+## A tap on an unavailable option: its reason (the original disabled label
+## where the pack has one).
+func _option_refused(option: String) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var reason: String=str(_option_states().get(option,{}).get("reason",""))
+	_message(reason if not reason.is_empty() else "사용할 수 없습니다")
+	return {"ok":false,"reason":reason}
+
+func _option_percent(percent: float) -> void:
+	var host: Object=maintenance()
+	if host!=null:_option_done(OPTION.set_percent(host,int(round(percent))))
+
+func _option_slider_refused(_percent: float) -> void:
+	_option_refused("save_life")
+	if is_open():_stage()
+
+func _option_step(delta: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var host: Object=maintenance()
+	if host==null:return _option_done({"ok":false,"reason":"스케줄 설정을 사용할 수 없습니다"})
+	return _option_done(OPTION.step_percent(host,delta))
+
+## The original Schedule_Tooltip (its help page) with its original texts;
+## the original help text as a message when the pack has no tooltip.
+func _option_help() -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var texts: Dictionary={}
+	if _pack!=null and _pack.manifest.get("scenes",{}).has(TOOLTIP):
+		texts=OPTION.original_texts(StageReads.node_tree(_pack,TOOLTIP,{}),TOOLTIP,SCHEDULE.option_texts())
+	var shown: Dictionary=_open_help(TOOLTIP,texts,OPTION.help_page())
+	if not shown.get("handled",false):
+		var help: String=SCHEDULE.option_label("help")
+		if not help.is_empty():_message(help)
+	return shown

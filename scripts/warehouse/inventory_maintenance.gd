@@ -491,6 +491,24 @@ func schedule_set_options(options: Dictionary) -> Dictionary:
 	if not SCHEDULE.valid(schedule): return _fail("스케줄 옵션 값이 유효하지 않습니다")
 	return {"ok":schedule_save(schedule),"reason":"설정 저장 실패 · 이전 설정 보존"}
 
+## Town steps 2/3 of the schedule (자동 보관 / 자동 판매: schedule deposit /
+## sell), set alone (the original 옵션 tab's PANEL_STORAGE / PANEL_SELL).
+## Refused while a run is in progress, and while the schedule is on with both
+## off (enable_schedule's own rule).
+func schedule_set_stock(do_store: bool, do_sell: bool) -> Dictionary:
+	var schedule: Dictionary = schedule_settings()
+	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 옵션을 바꿀 수 없습니다")
+	if schedule.enabled and not do_store and not do_sell: return _fail("보관 또는 판매를 선택해 주세요")
+	schedule["deposit"] = do_store
+	schedule["sell"] = do_sell
+	if not SCHEDULE.valid(schedule): return _fail("스케줄 옵션 값이 유효하지 않습니다")
+	return {"ok":schedule_save(schedule),"reason":"설정 저장 실패 · 이전 설정 보존"}
+
+## Registered 통합 창고 auto-deposit / 아이템 매입 auto-sell targets (the
+## original 옵션 tab's PANEL_STORAGE / PANEL_SELL are usable only with some).
+func schedule_stock_targets() -> Dictionary:
+	return {"deposit":(owner.state.get("deposit",[]) as Array).size(),"sell":(owner.state.get("sell",[]) as Array).size()}
+
 ## The general-store goods (자동 구매 - 잡화상) an item can be bought from:
 ## the existing NPC merchant offers (MerchantGoods, sale action) of a merchant
 ## the shop runtime classifies as a 잡화상인, lowest offer ID that the existing
