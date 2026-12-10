@@ -13044,8 +13044,30 @@ func _current_transform_visual_record(saved: Dictionary) -> Dictionary:
 		else: visual.erase(property)
 	return visual
 
+## 사용자 확인(원본 플레이 관찰, 2026-12-10): a weapon the equipped original
+## transform does not allow (PolymorphEntityWeaponLimit has no row for its
+## WeaponType; attacks stay blocked by polymorph_weapon_limit523) is still
+## held, and the form is drawn with its bare-hand (no weapon) actions. The
+## original tables give no fallback action (ListSprAction has no such column
+## and the form's list_*.spr declares no action for that weapon); the rule is
+## the user's observation of the original game. Without the rule (no transform,
+## no limit rows, an allowed weapon) the held weapon's actions are used.
+func _transform_visual_weapon_type() -> String:
+	var weapon: String = _current_weapon_type()
+	var transform: Variant = equipped_catalog.get("변신", {})
+	if not transform is Dictionary or (transform as Dictionary).is_empty(): return weapon
+	return "" if not POLYMORPH_WEAPON_LIMIT.attack_reason(self).is_empty() else weapon
+
+func _transform_source_visual_context() -> Dictionary:
+	var context: Dictionary = _source_visual_context()
+	var weapon: String = _transform_visual_weapon_type()
+	if weapon != str(context.get("local_weapon_type", "")):
+		context["local_weapon_type"] = weapon
+		context["source_weapon_type"] = preload("res://scripts/animation/source_weapon_banks.gd").local_type(weapon)
+	return context
+
 func _apply_transform_visual(record: Dictionary) -> void:
-	player.source_visual_context = _source_visual_context()
+	player.source_visual_context = _transform_source_visual_context() if not record.is_empty() else _source_visual_context()
 	if record.is_empty():
 		player.clear_transform_visual()
 		_sync_option_awakening_aura("변신")
@@ -14051,7 +14073,7 @@ func _refresh_speed_modifiers() -> void:
 		return
 	hud_publish_counts.speed_refreshes += 1
 	_stat_memo_begin()
-	player.set_source_weapon_visual(_current_weapon_type())
+	player.set_source_weapon_visual(_transform_visual_weapon_type())
 	player.set_equipment_speed_multipliers(_effective_move_speed_multiplier(), _effective_attack_speed_multiplier())
 	_speed_encumbrance = _inventory_encumbrance_multiplier()
 	_stat_memo_end()
