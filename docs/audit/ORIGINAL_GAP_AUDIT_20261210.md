@@ -438,6 +438,7 @@ Paths are relative to the repo root. Row counts are from the 523 tables (IDs/cou
 - source_main_gacha_craft_result_window.gd:18: Fx_Compose_Spine not connected (hidden in the original).
 - source_main_currency_window.gd:8: acquisition places / tooltip left empty.
 - source_main_mastery_window.gd: radial gauge TWILIGHT 근사 (rendering).
+- 숙련도 교체(MarketPurchase 95441): 기능 로직은 #1593. 진입 보류(A3, 2026-12-10 사용자 결정): 95441 MarketDisplay 행 없음.
 - renewal_settings.gd:326-358: camera zoom 근사 (presentation).
 - hud.gd:1265: class sheet fallback picture (rendering).
 - source_main_menu_tiles.gd:24: no tile member for totems (user-deleted). Sections without a client tile keep their TWILIGHT tile.
