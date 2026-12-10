@@ -288,6 +288,21 @@ func _control(key: String) -> Dictionary:
 			if found.key==key:return found
 	return {}
 
+## 버전 정보. Developer builds: the project version (or the game name), the
+## UI pack with its SHA and the icon pack status. Release builds (2026-12-10
+## release scan): the version, the UI pack name (and the reinstall notice
+## when it is old or missing), and the icon line only when icons are missing.
+static func version_text(version: String, pack_info: Dictionary, icons: Dictionary, developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
+	var ICONS := preload("res://scripts/ui/item_icon_resource_status.gd")
+	if developer:
+		return (version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+"\n"+ICONS.label(icons)
+	var lines: Array[String] = []
+	if not version.is_empty(): lines.append("버전 " + version)
+	if not bool(pack_info.get("installed", false)): lines.append("UI 팩 설치 안 됨")
+	else: lines.append("UI 팩 %s%s" % [str(pack_info.get("name", "")), " · 오래됨" if bool(pack_info.get("outdated", false)) else ""])
+	if not bool(icons.get("ok", false)): lines.append(ICONS.label(icons))
+	return "\n".join(lines)
+
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
@@ -441,7 +456,7 @@ func _info_spec(spec: Dictionary) -> void:
 	# 버전 정보: the project version, then the installed UI add-on (two lines
 	# of the authored 500x45 text).
 	var pack_info: Dictionary=PackVersion.describe(str(_pack.get("manifest_sha256")) if _pack!=null else "",_pack.get("manifest").get("scenes",{}) if _pack!=null and _pack.get("manifest") is Dictionary else null)
-	spec[p+"RightContents/Version/Text_Desc"]={"role":"source_text","text":(version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+"\n"+preload("res://scripts/ui/item_icon_resource_status.gd").label(preload("res://scripts/ui/item_icon_resource_status.gd").check(true))}
+	spec[p+"RightContents/Version/Text_Desc"]={"role":"source_text","text":version_text(version,pack_info,preload("res://scripts/ui/item_icon_resource_status.gd").check(true))}
 	spec[p+"RightContents/Coupon/TextField"]={"role":"source_text_field","editor":_editor()}
 	spec[p+"RightContents/Coupon/Btn_Confirm"]={"activate":Callable(self,"_coupon_requested")}
 	# 업적 (Google achievements) is authored hidden.

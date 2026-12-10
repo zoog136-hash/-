@@ -36,6 +36,10 @@ func run() -> void:
 	check(SCRUB.line("2연사/위력38 · 거리/시전/재사용/총알 소모는 자체 설정 · 노드 복원 아님") == "2연사/위력38", "own-rule parts go, the values stay: " + SCRUB.line("2연사/위력38 · 거리/시전/재사용/총알 소모는 자체 설정 · 노드 복원 아님"))
 	check(SCRUB.line("탐험 다이아 0 · 자체 교환비1개=아데나10000") == "탐험 다이아 0 · 교환비1개=아데나10000", "the exchange rate stays without 자체")
 	check(SCRUB.line("화살 3개 발사") == "화살 3개 발사", "ordinary text with 개 발사 stays")
+	# 2026-12-10 coverage pass (보호, 자동 정비).
+	check(SCRUB.line("원본523 ZIP을 설치해 주세요") == "자료를 사용할 수 없습니다.", "an install notice reads as a plain notice: " + SCRUB.line("원본523 ZIP을 설치해 주세요"))
+	check(SCRUB.line("자체값 저장 · 확인된 원본가는 유지") == "입력값 저장 · 확인된 원본가는 유지", "자체값 is the player's input value: " + SCRUB.line("자체값 저장 · 확인된 원본가는 유지"))
+	check(SCRUB.line("원본523 ZIP 설치") == "", "an installer button stays hidden")
 	# A release panel.
 	var box: Control = panel()
 	var keep: Button = button(box, "구매")
