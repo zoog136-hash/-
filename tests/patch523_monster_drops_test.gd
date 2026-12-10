@@ -211,6 +211,9 @@ func world_checks() -> void:
 	world.set_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "actual Main startup")
+	# With the original pack the admitted NPC registry that drop membership
+	# reads comes with Main's deferred 523 field open; check after it.
+	await QA.wait_for_aden_source(self, world)
 	world.field_population.set_process(false)
 	world.player.set_auto_enabled(false)
 	world.player.set_physics_process(false)
@@ -257,7 +260,15 @@ func world_checks() -> void:
 				var registered: Dictionary = world.loot_catalog.patch523_by_name.get(str(source_record.name), {})
 				check(registered.get("source_item_class_id", -1) == int(key) and registered.get("sourceId") == "m523:item:"+key, "native item catalog exact ID: "+key)
 		var record: Dictionary = world.BASE508.npc_record(382, {"is_boss":true,"atk":8,"speed":70.0,"drop":[]})
-		var native_identity: Dictionary = DROPS.identity(record)
+		# As Monster.setup: the world's NPC catalog projects (admits) the record
+		# and is the admitted registry DROPS.identity() reads; without it every
+		# identity stays current523_admitted_npc_registry_unavailable.
+		var npc_catalog: Variant = world.patch523_npc_spells.get("catalog") if world.get("patch523_npc_spells") != null else null
+		if npc_catalog != null and npc_catalog.has_method("project_actor_record"):
+			var projected: Variant = npc_catalog.project_actor_record(record)
+			if projected is Dictionary: record = projected
+		var native_identity: Dictionary = DROPS.identity(record, npc_catalog)
+		evidence["boots_identity"] = native_identity
 		var groups: Dictionary = DROPS.candidates(native_identity, world.loot_catalog)
 		check(groups.has("582") and groups["582"].variants.has("2:0"), "real 523 blessed boots resolve by exact ID")
 		var one: Dictionary = {"582":groups.get("582", {}).duplicate(true)}
