@@ -133,7 +133,9 @@ func configure(owner: Node) -> void:
 		records.append(built)
 		source_built_ids[str(built.id)] = true
 		by_id[str(built.id)] = built
-		by_name[str(built.name)] = str(built.id)
+		# An existing name stays where it is: "셋팅 업" is the roster alias of
+		# the saved 세팅 업 identity (official_roster.json aliases).
+		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
