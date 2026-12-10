@@ -489,8 +489,14 @@ func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id:
 	var npc_ids: Array[int] = []
 	for row: Dictionary in SOURCE_ROWS.rows("NpcItemDropView"):
 		if int(row.ItemClassID) == int(item_id) and int(row.RequiredQuestID) == 0 and not npc_ids.has(int(row.NpcClassID)): npc_ids.append(int(row.NpcClassID))
+	# NPCs admitted on the opened field first (their membership is already
+	# admitted), then the other original rows.
+	var admitted: Dictionary = {}
+	for value: Dictionary in admitted_records: admitted[int(value.get("source_m_npc_id", 0))] = true
+	var ordered: Array[int] = npc_ids.filter(func(id: int) -> bool: return admitted.has(id))
+	ordered.append_array(npc_ids.filter(func(id: int) -> bool: return not admitted.has(id)))
 	var npc_catalog: Variant = world.patch523_npc_spells.get("catalog") if world.get("patch523_npc_spells") != null else null
-	for npc_id: int in npc_ids.slice(0, 40):
+	for npc_id: int in ordered.slice(0, 150):
 		var record: Dictionary = world.BASE508.npc_record(npc_id, {"atk":8,"speed":70.0,"drop":[]})
 		if npc_catalog != null and npc_catalog.has_method("project_actor_record"):
 			var projected: Variant = npc_catalog.project_actor_record(record)
