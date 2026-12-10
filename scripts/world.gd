@@ -2345,17 +2345,13 @@ func _merge_local_consumables_into_catalog() -> void:
 		catalog_items.append(record.duplicate(true))
 		seen_names[item_name] = true
 
+	# 2026-12-10 (original-only): the name-only TWILIGHT enchant scroll records
+	# are gone; the original ItemClass rows (6401/6411/226992/1184/271248/227002
+	# with their bless codes) are the scrolls. An old name balance still enchants
+	# through the original rule aliases in _source_enhancement_rule. The bless
+	# scroll below is held: growth_runtime craft_stone pays it by name.
 	var enhancement_scrolls: Array[Dictionary] = [
-		{"name":"무기 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"무기 강화에 사용. 안전강화 이후 실패 시 장비 소실 가능"},
-		{"name":"갑옷 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"방어구 강화에 사용. 안전강화 이후 실패 시 장비 소실 가능"},
-		{"name":"장신구 마법 주문서 (각인)", "grade":"일반", "type":"강화주문서", "slot":"consumable", "desc":"장신구 강화에 사용. 실패 시 장비 소실 가능"},
-		{"name":"축복 부여 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"무기·방어구 축복에 사용 · 실패해도 장비 유지 · TWILIGHT 조정 확률"},
-		{"name":"축복받은 무기 마법 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"성공 시 강화 단계가 +1~+3 상승할 수 있는 무기 주문서"},
-		{"name":"축복받은 갑옷 마법 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"성공 시 강화 단계가 +1~+3 상승할 수 있는 방어구 주문서"},
-		{"name":"장인의 무기 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"+9 무기 강화. 실패해도 장비가 소실되지 않음"},
-		{"name":"장인의 갑옷 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"+7~+8 방어구 강화. 실패해도 장비가 소실되지 않음"},
-		{"name":"오림의 장신구 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"실패 시 장신구가 유지되거나 강화 단계가 1 하락"},
-		{"name":"축복받은 오림의 장신구 마법 주문서 (각인)", "grade":"전설", "type":"강화주문서", "slot":"consumable", "desc":"실패해도 장신구 강화 단계가 유지됨"}
+		{"name":"축복 부여 주문서 (각인)", "grade":"희귀", "type":"강화주문서", "slot":"consumable", "desc":"무기·방어구 축복에 사용 · 실패해도 장비 유지 · TWILIGHT 조정 확률"}
 	]
 	for regional_record: Dictionary in REGIONAL_RETURN.catalog_items():
 		if not seen_names.has(str(regional_record.name)):
@@ -5514,6 +5510,10 @@ func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entrie
 func _playtest_grant_limit(record: Dictionary) -> int:
 	return 10 if record.is_empty() or _equipment_slot_base(record) != "" else 1000
 
+## Original ItemClass rows behind the HUD test scroll buttons (the same IDs the
+## enhancement rule aliases use).
+const PLAYTEST_ORIGINAL_SCROLLS: Dictionary = {"무기 마법 주문서 (각인)":6401, "갑옷 마법 주문서 (각인)":6411, "장신구 마법 주문서 (각인)":226992}
+
 func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	if not preload("res://scripts/boot/build_flags.gd").playtest(): return
 	var source_record: Dictionary = _find_catalog_item_record(item_name)
@@ -5521,6 +5521,8 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 	# item (before: a bare name balance collections/crafting did not count).
 	var twin_id: int = preload("res://scripts/loot/legacy_item_migration523.gd").native_twin_id(self, item_name)
 	if twin_id > 0: source_record = _catalog_item_from_source_id("m523:item:%d" % twin_id)
+	# The HUD test enchant scroll buttons grant the original scrolls.
+	if PLAYTEST_ORIGINAL_SCROLLS.has(item_name): source_record = _catalog_item_from_source_id("m523:item:%d" % int(PLAYTEST_ORIGINAL_SCROLLS[item_name]))
 	if RETIRED_ITEMS.record(source_record):hud.show_message(RETIRED_ITEMS.REASON);return
 	# The same receipted supply a box or drop uses, so the granted item is used
 	# like a real one. Without the full drop catalog (the installed phone pack)
@@ -5536,8 +5538,6 @@ func _grant_playtest_catalog_item(item_name: String, amount: int) -> void:
 		hud.show_message("테스트 지급 불가 아이템")
 		return
 	var permitted: bool = CARD_PACK_ITEMS.is_pack(item_name) or not _find_catalog_item_record(item_name).is_empty()
-	if not permitted:
-		permitted = item_name in ["무기 마법 주문서 (각인)", "갑옷 마법 주문서 (각인)", "장신구 마법 주문서 (각인)"]
 	if not permitted:
 		hud.show_message("도감에 없는 아이템은 지급할 수 없습니다")
 		return
