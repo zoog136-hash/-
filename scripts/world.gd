@@ -4903,10 +4903,8 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
-		if not can_drop_tradeable_equipment and not item_name.contains("각인"):
-			var drop_record: Dictionary = _find_catalog_item_record(item_name)
-			if _equipment_slot_base(drop_record) != "":
-				continue
+		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
+			continue
 		var metadata_started: int = FRAME_HITCH.now()
 		var metadata: Dictionary=LOOT_DROP.PATCH523_DROPS.ground_metadata(entry)
 		if metadata.is_empty():metadata=LOOT_DROP.BASE508_DROPS.ground_metadata(entry,not _enhancement_kind_for_record(entry.get("item_record",{})).is_empty())
@@ -4915,6 +4913,23 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
+
+## Empty Einasad gauge (stage 0, EinasadBenefit GetItem "거래 불가 장비 획득
+## 가능"): a rolled entry still drops unless it is tradable equipment. The
+## original ItemClass IsTradable/IsPersonalTradable decides, never the name
+## (before 2026-12-10 only names containing "각인" were kept).
+func _drops_without_blessing(entry: Dictionary) -> bool:
+	if _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == "": return true
+	return AIN_SERVICE.untradable_equipment_id(_drop_entry_item_class_id(entry))
+
+## The original ItemClass ID of a rolled drop entry: its drop proof, else the
+## native record's own ID; -1 when the entry names none.
+static func _drop_entry_item_class_id(entry: Dictionary) -> int:
+	var proof: Variant = entry.get("source_m_drop_proof")
+	if proof is Dictionary and int((proof as Dictionary).get("source_item_class_id", -1)) > 0: return int(proof.source_item_class_id)
+	var record: Variant = entry.get("item_record")
+	if record is Dictionary and (record as Dictionary).get("source_m_native_item", false): return int((record as Dictionary).get("source_item_class_id", -1))
+	return -1
 
 func _physical_hit_chance(attacker_accuracy: int, target_ac: int, avoidance: int) -> float:
 	return PHYSICAL_RESOLUTION.physical_hit_chance(attacker_accuracy,target_ac,avoidance)
