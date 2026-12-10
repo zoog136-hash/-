@@ -396,7 +396,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
 			# lost the buff; it now follows the hit on the same target.
-			var rider: Dictionary = _approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored)
+			var rider: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored), buff_id)
 			if not rider.has("reason") and str(rider.get("effect","")) == "debuff":
 				if base.has("next"): rider["next"] = base.next
 				base["next"] = rider
@@ -414,7 +414,36 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			base.merge({"effect":"dash"})
 			return base
 	if buff_id <= 0: return {"reason":"%d 효과 없음" % spell_id}
-	return _approx_buff_child(spell_id, buff_id, values, base, ignored)
+	return _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, base, ignored), buff_id)
+
+## A target debuff whose original buff casts a spell when it runs out
+## (BuffBonus RemoveBuffAfterSpellClassID with RemoveBuffAfterActionByTimeout):
+## 데스 스턴(레퀴엠) 66264 → 63164 "처형". Only a lost-HP damage spell is read
+## (SpellDamagePercentByHP + SpellDamagePercentByHPType 4 "잃은 HP 비례",
+## SpellDamageMin/MaxByHP, FixedMagicDamage, SpellHitProbabilityBase/Max);
+## anything else is left out (the debuff itself is unchanged).
+func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
+	if child.has("reason") or str(child.get("effect","")) != "debuff": return child
+	var spell_id: int = 0
+	var timeout: bool = false
+	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses", []):
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0: continue
+		var name: String = str(entry.get("type",{}).get("Name",""))
+		if name == "RemoveBuffAfterSpellClassID" and _source_integer(entry.bonus.get("Value")): spell_id = int(entry.bonus.Value)
+		elif name == "RemoveBuffAfterActionByTimeout" and int(entry.bonus.get("Value",0)) == 1: timeout = true
+	if spell_id <= 0 or not timeout: return child
+	var values: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel",0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID",-1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
+	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0: return child
+	var denominator: float = float(recovery_rules.percent_denominator) * 100.0
+	if denominator <= 0: return child
+	child["on_expire"] = {"spell_id":spell_id, "lost_hp_percent":float(values.SpellDamagePercentByHP) / denominator,
+		"min":int(values.get("SpellDamageMinByHP",0)), "max":int(values.get("SpellDamageMaxByHP",0)),
+		"fixed_magic":int(values.get("FixedMagicDamage",0)) == 1,
+		"hit_chance":clampf(float(values.get("SpellHitProbabilityBase",int(denominator))) / denominator, 0.0, 1.0)}
+	return child
 
 ## The BuffClassID part of an approximated child spell: a self buff
 ## (SpellBuffDuration) or a target debuff / control status.

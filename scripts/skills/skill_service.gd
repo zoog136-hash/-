@@ -69,6 +69,7 @@ func configure(owner: Node) -> void:
 
 func clear() -> void:
 	_auto_area_targets.clear()
+	expire_spells.clear()
 	estimated_nodes.clear()
 	spell_move.clear()
 	_spell_move_effect.clear()
@@ -93,6 +94,7 @@ func tick(delta: float) -> void:
 	# Stage times for the phone record (523.681: skills 78 ms/s, no split).
 	var stage: int = FRAME_HITCH.now()
 	local_runtime.tick(delta)
+	if not expire_spells.is_empty(): _tick_expire_spells()
 	stage = FRAME_HITCH.detail_next("skills.local", stage)
 	estimated_nodes.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.estimated", stage)
@@ -1112,6 +1114,45 @@ func requiem_genocide_strikes(skill: Dictionary, npcs: Array[TwilightMonster], a
 	for target: Variant in struck:
 		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
 
+## Original "cast when the debuff runs out" spells (player_skills523
+## _with_expire_spell): 데스 스턴(레퀴엠) stun 66264 → 63164 처형. One small
+## record per stunned target, bounded; nothing is spawned while waiting.
+const MAX_EXPIRE_SPELLS := 64
+var expire_spells: Array = []
+## Last fired execution, for tests: {target, hit, damage}.
+var last_expire_spell: Dictionary = {}
+
+func _tick_expire_spells() -> void:
+	for index: int in range(expire_spells.size() - 1, -1, -1):
+		var entry: Dictionary = expire_spells[index]
+		var target: TwilightMonster = entry.target.get_ref() as TwilightMonster
+		if not is_instance_valid(target) or target.dead or target.life_id != int(entry.life_id):
+			expire_spells.remove_at(index)
+			continue
+		if target.is_stunned(): continue
+		expire_spells.remove_at(index)
+		fire_expire_spell(str(entry.owner), entry.spec, target)
+
+## 63164: damage = lost HP × SpellDamagePercentByHP (15 %), clamped to
+## SpellDamageMin/MaxByHP (500..1500), fixed magic (no critical, no element)
+## that skips the damage-reduction stage (IgnoreDamageReductionCalculation).
+## Hit = SpellHitProbabilityBase (55 %); the by-level rise to Max (70 %) has no
+## formula in the rows (미해석) and is not applied.
+func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster) -> void:
+	last_expire_spell = {"target":target.get_instance_id(), "hit":false, "damage":0}
+	if world.rng.randf() >= float(spec.get("hit_chance", 0.0)):
+		target.show_miss()
+		return
+	var lost: int = maxi(0, int(target.max_hp) - int(target.hp))
+	var amount: int = int(float(lost) * float(spec.get("lost_hp_percent", 0.0)))
+	if int(spec.get("max", 0)) > 0: amount = mini(amount, int(spec.max))
+	amount = maxi(amount, int(spec.get("min", 0)))
+	if amount <= 0: return
+	var before: int = target.hp
+	world._deal_successful_player_hit(target, amount, false, "magic", true, true, {"ignore_damage_reduction":true})
+	last_expire_spell = {"target":target.get_instance_id(), "hit":true, "damage":before - (target.hp if is_instance_valid(target) else 0), "amount":amount}
+	event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+
 static func presentation_id(skill: Dictionary) -> String:
 	return str(skill.get("visual_skill_id", skill.get("id", "")))
 
@@ -1668,6 +1709,8 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+					if child.has("on_expire") and str(child.status) == "stun" and expire_spells.size() < MAX_EXPIRE_SPELLS:
+						expire_spells.append({"target":weakref(target),"life_id":target.life_id,"owner":owner,"spec":child.on_expire})
 					# The skill's own original SpellClass sprite shows on the
 					# debuffed target with or without a TWILIGHT reference style
 					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
