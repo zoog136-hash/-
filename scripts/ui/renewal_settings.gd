@@ -52,17 +52,19 @@ func configure(controller: Node) -> void:
 			pack_state.name = "SourcePackStatus"
 			pack_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			stack.add_child(pack_state)
-	# Monster spawning state of this running game, for a device screenshot.
-	var monster_state := UI.label("\n".join(MONSTER_DIAGNOSTICS.lines(hud.get_parent())), 13)
-	monster_state.name = "MonsterDiagnostics"
-	monster_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stack.add_child(monster_state)
-	var monster_refresh := Button.new()
-	monster_refresh.name = "RefreshMonsterDiagnostics"
-	monster_refresh.text = "몬스터 진단 새로 고침"
-	monster_refresh.custom_minimum_size = Vector2(0,40)
-	monster_refresh.pressed.connect(func() -> void: monster_state.text = "\n".join(MONSTER_DIAGNOSTICS.lines(hud.get_parent())))
-	stack.add_child(monster_refresh)
+	# Monster spawning state of this running game, for a device screenshot:
+	# developer builds only (user 2026-12-10 "개발화면 다 정리해").
+	if preload("res://scripts/boot/build_flags.gd").developer_ui():
+		var monster_state := UI.label("\n".join(MONSTER_DIAGNOSTICS.lines(hud.get_parent())), 13)
+		monster_state.name = "MonsterDiagnostics"
+		monster_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		stack.add_child(monster_state)
+		var monster_refresh := Button.new()
+		monster_refresh.name = "RefreshMonsterDiagnostics"
+		monster_refresh.text = "몬스터 진단 새로 고침"
+		monster_refresh.custom_minimum_size = Vector2(0,40)
+		monster_refresh.pressed.connect(func() -> void: monster_state.text = "\n".join(MONSTER_DIAGNOSTICS.lines(hud.get_parent())))
+		stack.add_child(monster_refresh)
 	if source_pack != null:
 		var addon_button := Button.new()
 		addon_button.name = "InstallSourceAddon"
@@ -199,7 +201,7 @@ func configure(controller: Node) -> void:
 	stack.add_child(UI.section("지도 좌표·충돌·몬스터 배치를 변경하지 않는 시각 설정입니다.",12))
 	map_visual_mode = OptionButton.new()
 	map_visual_mode.name = "MapVisualMode"
-	map_visual_mode.add_item("기존 TWILIGHT 외형")
+	map_visual_mode.add_item("기본 외형")
 	map_visual_mode.add_item("클래식 판타지 외형")
 	map_visual_mode.select(1 if str(config.get_value("visual","map_mode","twilight")) == "classic" else 0)
 	map_visual_mode.item_selected.connect(_map_visual_mode_changed)
@@ -211,9 +213,12 @@ func configure(controller: Node) -> void:
 	# create file pickers/installers or read large original tables (Android
 	# closed the app while settings was being built, 2026-11-13).
 	stack.add_child(UI.label("세부 설정 · 누르면 열림",18,UI.GOLD))
-	_lazy_section(stack,"drops","아이템·몬스터 드랍","",func(body: VBoxContainer) -> void:
+	# TWILIGHT rule switches, original-table installers and presentation
+	# previews are developer tools (user 2026-12-10 "개발화면 다 정리해").
+	var developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()
+	if developer: _lazy_section(stack,"drops","아이템·몬스터 드랍","",func(body: VBoxContainer) -> void:
 		body.add_child(preload("res://scripts/ui/patch523_drop_settings.gd").new()))
-	_lazy_section(stack,"skills523","복합 회복·스킬 전환","",func(body: VBoxContainer) -> void:
+	if developer: _lazy_section(stack,"skills523","복합 회복·스킬 전환","",func(body: VBoxContainer) -> void:
 		var recovery_settings:=preload("res://scripts/ui/skill_recovery523_settings.gd").new()
 		recovery_settings.configure(hud)
 		body.add_child(recovery_settings)
@@ -221,7 +226,7 @@ func configure(controller: Node) -> void:
 		var progression_settings:=preload("res://scripts/ui/skill_progression523_settings.gd").new()
 		progression_settings.configure(hud)
 		body.add_child(progression_settings))
-	_lazy_section(stack,"source_optimization","원본 지역 권장 설정 · 간소화 효과","",func(body: VBoxContainer) -> void:
+	if developer: _lazy_section(stack,"source_optimization","원본 지역 권장 설정 · 간소화 효과","",func(body: VBoxContainer) -> void:
 		var source_settings = preload("res://scripts/ui/source_optimization_settings.gd").new()
 		source_settings.configure(self)
 		body.add_child(source_settings))

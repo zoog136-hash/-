@@ -121,7 +121,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		if item_name.is_empty() or quantity <= 0 or not item is Dictionary or item.get("name") != item_name:
 			_native_drop_block("native_rolled_entry_rejected")
 			continue
-		if not can_drop_tradeable_equipment and not item_name.contains("각인") and _equipment_slot_base(item) != "":
+		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
 			_native_drop_block("host_tradeable_equipment_protection",{"item_name":item_name})
 			continue
 		var metadata: Dictionary = owner.ground_metadata(entry)

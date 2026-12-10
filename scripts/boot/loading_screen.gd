@@ -24,6 +24,17 @@ const ORIGINAL_LOADING_FX: bool = true
 const SOURCE_ART := preload("res://scripts/boot/source_loading_art.gd")
 const PACK_VERSION := preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ICON_STATUS := preload("res://scripts/ui/item_icon_resource_status.gd")
+const FLAGS := preload("res://scripts/boot/build_flags.gd")
+
+## Run diagnostics and progress-accounting notes are developer text (user
+## 2026-12-10 "개발화면 다 정리해"): a release build shows the player status,
+## the bar, warnings that need the player and the retry controls only.
+## The same records stay in the boot logs on disk.
+static func _dev() -> bool:
+	return FLAGS.developer_ui()
+
+static func _dev_note(text: String) -> String:
+	return text if _dev() else ""
 ## Show the title picture after loading until a touch (off in headless runs).
 var title_after_loading: bool = true
 ## Test hook: also show the title stage under the headless display server.
@@ -158,9 +169,11 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 7)
 	add_child(column)
 	_column = column
-	_status = STYLE.label("원본 데이터 확인을 준비하는 중…", 22, STYLE.TEXT)
+	_status = STYLE.label("원본 데이터 확인을 준비하는 중…" if _dev() else "게임을 준비하는 중…", 22, STYLE.TEXT)
 	column.add_child(_status)
 	_bar = STYLE.progress_bar()
+	if not _dev():
+		hitch_line = ""; end_line = ""; error_line = ""
 	if not hitch_line.is_empty():
 		var hitch := STYLE.label(hitch_line + " · 기록 " + FRAME_HITCH.PREV_NAME, 15, STYLE.GOLD)
 		hitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -178,9 +191,10 @@ func _ready() -> void:
 	_bar.show_percentage = true
 	column.add_child(_bar)
 	_count = STYLE.label("완료 작업 0/0 · 작업 수 기준", 16, STYLE.GOLD)
+	_count.visible = _dev()
 	column.add_child(_count)
-	column.add_child(STYLE.label("준비 중에는 완료한 작업만 표시합니다. 단계별 소요 시간은 다릅니다.", 16, STYLE.MUTED))
-	_stage = STYLE.label("지난 실행 중단 단계: " + _previous if not _previous.is_empty() else "", 14, STYLE.MUTED)
+	if _dev(): column.add_child(STYLE.label("준비 중에는 완료한 작업만 표시합니다. 단계별 소요 시간은 다릅니다.", 16, STYLE.MUTED))
+	_stage = STYLE.label("지난 실행 중단 단계: " + _previous if not _previous.is_empty() and _dev() else "", 14, STYLE.MUTED)
 	column.add_child(_stage)
 	_cache_warning = STYLE.label("", 14, STYLE.GOLD)
 	_cache_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -215,7 +229,7 @@ func _ready() -> void:
 	_refresh_ui_pack()
 	_start.call_deferred()
 
-## UI 팩 ui50 (19b95140); an old pack adds the reinstall notice. The game
+## UI 팩 ui51 (9056ebe9); an old pack adds the reinstall notice. The game
 ## is never held for it.
 func _refresh_ui_pack() -> void:
 	if not is_instance_valid(_ui_pack): return
@@ -223,12 +237,14 @@ func _refresh_ui_pack() -> void:
 	if sha == _ui_pack_sha and not _ui_pack.text.is_empty(): return
 	_ui_pack_sha = sha
 	var info: Dictionary = PACK_VERSION.installed()
-	_ui_pack.text = PACK_VERSION.label(info) + ("\n" + PACK_VERSION.WARNING if bool(info.outdated) else "")
+	# The pack name and hash are developer text; a release shows only the
+	# reinstall notice when the pack is old.
+	_ui_pack.text = (PACK_VERSION.label(info) + ("\n" + PACK_VERSION.WARNING if bool(info.outdated) else "")) if _dev() else (PACK_VERSION.WARNING if bool(info.outdated) else "")
 	# Item icons (images section of the resource pack), checked without
 	# opening the image list: only a missing one is announced here.
 	var icons: Dictionary = ICON_STATUS.check(false)
 	var icons_missing: bool = not bool(icons.ok) and not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty()
-	if icons_missing: _ui_pack.text += "\n" + ICON_STATUS.label(icons)
+	if icons_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + ICON_STATUS.label(icons)
 	_ui_pack.add_theme_color_override("font_color", Color(1.0, 0.72, 0.35) if bool(info.outdated) or icons_missing else Color(STYLE.MUTED, 0.75))
 
 func _version_text() -> String:
@@ -316,7 +332,7 @@ func _boot() -> void:
 	BOOT_LOG.mark("loading_plan", {"verification_items": steps.size(), "scene": destination})
 	for step: Dictionary in steps:
 		_progress.begin_task(str(step.id), "%s 준비 중…" % str(step.label))
-		_render("현재 단계의 남은 시간은 계산할 수 없습니다.")
+		_render(_dev_note("현재 단계의 남은 시간은 계산할 수 없습니다."))
 		await get_tree().process_frame
 		_job = JOB.new()
 		var result: Dictionary
@@ -336,14 +352,14 @@ func _boot() -> void:
 			# when the optional metadata preparation cannot be adopted.
 			BOOT_LOG.mark("sp2_manifest_handoff_skipped", {"verified":result.get("ok", false)})
 			_progress.complete_task(str(step.id))
-			_render("원본 스프라이트 목록을 미리 준비하지 못했습니다. 게임 준비를 계속합니다.")
+			_render(_dev_note("원본 스프라이트 목록을 미리 준비하지 못했습니다. 게임 준비를 계속합니다."))
 			continue
 		if not result.get("ok", false):
 			_fail("%s 준비 실패 · 파일과 저장 공간을 확인한 뒤 다시 시도하세요." % str(step.label))
 			return
 		if not result.get("baked", false):
 			_cache_misses.append(str(step.label))
-			_cache_warning.text = "기기 캐시 저장 실패: %s · 다음 실행에 다시 정리합니다." % ", ".join(_cache_misses)
+			_cache_warning.text = ("기기 캐시 저장 실패: %s · 다음 실행에 다시 정리합니다." % ", ".join(_cache_misses)) if _dev() else "기기 캐시 저장 실패 · 다음 실행에 다시 정리합니다."
 			_cache_warning.show()
 		_progress.complete_task(str(step.id))
 		_attach_original_loading_fx()
@@ -352,7 +368,7 @@ func _boot() -> void:
 		_progress.begin_task("definitions", "원본 표를 준비하는 중…")
 		var definitions_started: int = BOOT_LOG.begin("definitions_prepare", {"tables": tables.size()})
 		for index: int in tables.size():
-			_render("업데이트 후 한 번만: 원본 표 %d/%d (%s)" % [index + 1, tables.size(), tables[index]])
+			_render(("업데이트 후 한 번만: 원본 표 %d/%d (%s)" % [index + 1, tables.size(), tables[index]]) if _dev() else ("업데이트 후 한 번만 준비하는 중 %d/%d" % [index + 1, tables.size()]))
 			await get_tree().process_frame
 			DEFINITIONS.prepare_table(tables[index])
 		DEFINITIONS.release_caches()
@@ -372,7 +388,7 @@ func _boot() -> void:
 		BOOT_LOG.end("main_scene_prepare", prepare_started, {"ok": _prepared_main != null})
 		_progress.complete_task("main_prepare")
 	_progress.begin_task("scene_load", "게임 장면을 불러오는 중…")
-	_render("게임 장면 준비 · 세부 진행률을 측정할 수 없어 완료 작업 수를 유지합니다.")
+	_render(_dev_note("게임 장면 준비 · 세부 진행률을 측정할 수 없어 완료 작업 수를 유지합니다."))
 	await get_tree().process_frame
 	# Main stays on the main thread: Android GL shader preloads failed with
 	# worker-thread ResourceLoader in the prior implementation.
@@ -386,7 +402,7 @@ func _boot() -> void:
 		return
 	_progress.complete_task("scene_load")
 	_progress.begin_task("scene_change", "게임과 캐릭터를 초기화하는 중…")
-	_render("초기화 중 · 완료 전에는 100%로 표시하지 않습니다.")
+	_render(_dev_note("초기화 중 · 완료 전에는 100%로 표시하지 않습니다."))
 	await get_tree().process_frame
 	get_tree().paused = true
 	_owns_pause = true
@@ -408,13 +424,13 @@ func _boot() -> void:
 	while is_instance_valid(target):
 		var readiness: Dictionary = target.call("loading_readiness") if target.has_method("loading_readiness") else {"ready": target.is_node_ready(), "failed": false}
 		if readiness.get("failed", false):
-			_fail("게임 준비를 완료하지 못했습니다: " + str(readiness.get("reason", "원본 팩 또는 저장 파일 확인 필요")))
+			_fail(("게임 준비를 완료하지 못했습니다: " + str(readiness.get("reason", "원본 팩 또는 저장 파일 확인 필요"))) if _dev() else "게임 준비를 완료하지 못했습니다. 다시 시도해 주세요.")
 			return
 		if readiness.get("ready", false): break
 		var world_work: Variant = readiness.get("world_work")
 		if world_work is Dictionary and _progress.observe_scene_work(int(world_work.completed), int(world_work.total), str(world_work.status)):
 			readiness_started = Time.get_ticks_msec()
-			_render("완료한 월드 준비 단계만 반영합니다.")
+			_render(_dev_note("완료한 월드 준비 단계만 반영합니다."))
 		if Time.get_ticks_msec() - readiness_started >= readiness_timeout_msec:
 			_fail("준비 완료 응답을 확인하지 못했습니다. 오류 화면을 확인하거나 다시 시도하세요.")
 			return
@@ -598,7 +614,7 @@ func _release_original_loading_fx() -> void:
 func _fail(message: String) -> void:
 	_release_original_loading_fx() # keep 다시 시도 / 오류 화면 보기 reachable
 	_progress.fail_task(message)
-	_render("진행률은 유지됩니다. 실패한 작업은 완료로 계산하지 않습니다.")
+	_render(_dev_note("진행률은 유지됩니다. 실패한 작업은 완료로 계산하지 않습니다."))
 	_running = false
 	_retry.show()
 	_dismiss.visible = get_tree().current_scene != null

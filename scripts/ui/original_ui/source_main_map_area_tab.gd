@@ -417,7 +417,7 @@ func _row(area: Dictionary, level: int) -> Dictionary:
 		for frame: String in ["Img_Base","Img_Dungeon","Img_Field","Img_Village"]:spec[state+"/Nd_Bg/"+frame]={"visible":frame==frame_name}
 	spec["Btn_CheckBox"]={"exclude":true}
 	spec["Label_Lv"]={"role":"source_text","text":str(area.level_label)}
-	spec["Nd_Lock"]={"visible":not str(area.destination_id).is_empty() and level<int(area.min_level)}
+	spec["Nd_Lock"]={"visible":not str(area.destination_id).is_empty() and (level<int(area.min_level) or (int(area.get("max_level",0))>0 and level>int(area.max_level)))}
 	var out: Dictionary={}
 	var row_tree: RefCounted=NamedTree.new(_pack)
 	var built: Dictionary=row_tree.scene_of(ROW,spec,out)

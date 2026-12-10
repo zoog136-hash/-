@@ -20,7 +20,8 @@ const FUSION_MATERIALS: Dictionary = {
 	"일반": 4, "고급": 4, "희귀": 4,
 	"영웅": 4, "전설": 2, "신화": 4
 }
-const PITY_GRADES: Array[String] = ["희귀", "영웅"]
+# BuffCardRuleMergeView decks 1/2/98, grades 3/4/5: RewardFailPoint 20,
+# OnFailReward true. Grades 1/2/32 have no fail reward in the original.
 const PITY_LIMIT: int = 20
 const ORIGINAL_POINT_GRADES: Array[String] = ["희귀", "영웅", "전설"]
 const PACK_SIZE: int = 11
@@ -272,11 +273,12 @@ func _valid_fusion_selection(category: String, grade: String, material_ids: Arra
 		if int(used[identity]) > int(spare[category].get(identity, 0)): return false
 	return true
 
-func fuse(category: String, grade: String, original_points:bool=false, selection: Array[String]=[]) -> Dictionary:
+## A failed fusion of an original fail-point grade always earns one original
+## point; the reward itself is only paid by claim_source_fusion_reward from the
+## verified original purchase lane. `_original_points` is kept for callers.
+func fuse(category: String, grade: String, _original_points:bool=false, selection: Array[String]=[]) -> Dictionary:
 	if not CATEGORIES.has(category) or not FUSION_NEXT.has(grade):
 		return {"ok": false, "error": "지원하지 않는 합성입니다"}
-	if original_points_active(category,grade) and not original_points:
-		return {"ok":false,"error":"원본 합성 포인트 보상 자료 필요 · 기존 포인트와 재료 보존"}
 	var target_grade: String = str(FUSION_NEXT[grade])
 	var grade_pools: Dictionary = pools[category] as Dictionary
 	if (grade_pools.get(grade, []) as Array).is_empty() or (grade_pools.get(target_grade, []) as Array).is_empty():
@@ -311,17 +313,8 @@ func fuse(category: String, grade: String, original_points:bool=false, selection
 	var awarded: Dictionary = _receive(category, selected)
 	var bonus: Dictionary = {}
 	var counter: Dictionary = pity[category] as Dictionary
-	if not success and original_points:
+	if not success and ORIGINAL_POINT_GRADES.has(grade):
 		credit_original_points(category,grade)
-	elif not success and PITY_GRADES.has(grade):
-		var failures: int = int(counter.get(grade, 0)) + 1
-		if failures >= PITY_LIMIT:
-			# The target pool was validated above; compensation is additional
-			# to the normal same-grade failure result.
-			bonus = _receive(category, _sample_card(category, target_grade))
-			counter[grade] = 0
-		else:
-			counter[grade] = failures
 	return {
 		"ok": true, "category": category, "from_grade": grade,
 		"to_grade": outcome_grade, "success": success, "consumed": required,
@@ -470,7 +463,9 @@ func import_state(input: Variant) -> void:
 					if not original_point_lanes.has(category):original_point_lanes[category]={}
 					original_point_lanes[category][grade]=true
 					counter[grade]=maxi(0,int(saved_pity.get(grade,0)))
-				elif grade in PITY_GRADES:
+				elif saved_pity.has(grade):
+					# Older local counts are kept below one reward; the next
+					# failure activates the original lane.
 					counter[grade]=clampi(int(saved_pity.get(grade,0)),0,PITY_LIMIT-1)
 
 	# A temporarily absent optional catalog must not erase a genuine marker.

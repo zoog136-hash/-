@@ -100,6 +100,7 @@ func run() -> void:
 	var physical: Dictionary = {"name":name_value,"record":record.duplicate(true),"level":7,"element":"fire","element_level":3,"opaque":{"keep":"unchanged"}}
 	world.inventory[name_value] = 1; world.item_instances["900001"] = physical.duplicate(true); world.next_item_instance_id = 900002
 	service.policy.item_loss_percent = 100.0 # Explicit deterministic QA fixture.
+	service.item_loss_override = 100.0 # Also over the original Experience.DropRate.
 	var danger: Vector2 = Vector2.INF
 	world.field_map._build_entry_reach()
 	for flat: int in world.field_map.entry_cells:
@@ -151,7 +152,9 @@ func run() -> void:
 	world.equipment_collections.test_save_writer = Callable()
 	var restart: Button = world.hud.get_node("Root").find_child("Death523Restart",true,false)
 	await tap(restart)
-	check(not service.blocked() and world.hp > 0 and world.player.global_position == world._spawn_position(),"actual restart button revives at current start")
+	# A 523 field restarts in the Land's restart village (Locations [리스타트 좌표]).
+	var in_village: bool = bool(world.get("current523_aden_play_active")) and world.field_map.is_safe(world.player.global_position)
+	check(not service.blocked() and world.hp > 0 and (world.player.global_position == world._spawn_position() or in_village),"actual restart button revives at current start (523: restart village)")
 	check(world.hud.active_section == "death523","revival opens real recovery screen")
 	var q: Dictionary = service.quote(str(entry.id),"exp","free")
 	check(q.ok,"free EXP quote")
@@ -201,6 +204,7 @@ func run() -> void:
 	check(not service.check_load(collision).is_empty(),"duplicate escrow and owned physical ID rejected")
 	# Actual ledger quotes at the source24/72hour boundaries and day rollback.
 	service.policy.item_loss_percent = 0.0
+	service.item_loss_override = 0.0
 	world.player.global_position = danger; world.hp = 1
 	world._on_player_bleed_tick(2)
 	check(service.resurrect().ok,"second actual bleed death restarts")
