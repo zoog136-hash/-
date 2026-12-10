@@ -13,6 +13,7 @@ const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
+const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
 const CELLS_PER_ACTOR: int = 800
@@ -80,9 +81,26 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 ## Field bosses from the current original only: the NpcClass or Territory name
 ## carries the original "[필드보스" label. No old base508 catalog is consulted.
 static func _boss(npc: Dictionary, territory: Dictionary) -> bool:
+	if ui_boss(int(npc.get("ID", -1))): return true
 	for title: String in [str(npc.get("Name", "")), str(territory.get("Name", ""))]:
 		if title.contains("[필드보스") or title.contains("[필드 보스"): return true
 	return false
+
+static var _ui_bosses: Dictionary = {}
+static var _ui_bosses_generation: int = -1
+## The original boss list: an NpcClass with a UIBossNpcClass row (685 classes,
+## the boss name card and overhead). Only 92 of them carry the "[필드보스"
+## name label the spawn used to read, so e.g. the 오만의 탑 floor bosses
+## ([오만보스][1층] ...) spawned as ordinary monsters (60-120 s respawn,
+## normal drops, no boss mark).
+static func ui_boss(npc_id: int) -> bool:
+	if npc_id < 0: return false
+	if _ui_bosses_generation != DEF.cache_generation():
+		_ui_bosses = {}
+		_ui_bosses_generation = DEF.cache_generation()
+		if not DEF.not_installed():
+			for row: Dictionary in DEF.rows("UIBossNpcClass"): _ui_bosses[int(row.get("NpcClassID", -1))] = true
+	return _ui_bosses.has(npc_id)
 
 ## Fixed (walkless) bosses the spawn tables place (2026-12-07 user decision
 ## "보스는 보스 드랍으로 처리"; tests/stationary_boss_combat_test.gd). Their
