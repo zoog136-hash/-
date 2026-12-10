@@ -24,13 +24,19 @@ SEED_MEMBER = "prepared_startup/source523_seed.json"
 SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
 # item_book523_collections: built when the 장비 컬렉션 window first opens; the
 # build opens the feature windows once (benchmark_full_startup.gd).
-STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index", "item_book523_collections"}
+# The two definitions relation indexes of the item acquisition window
+# (item_acquisition523.npc_places); the build prepares them as well.
+STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index", "item_book523_collections",
+                       "definitions_index_NpcSpawnPackNpcClassView_NpcClassID",
+                       "definitions_index_NpcSpawnPackTerritory_NpcSpawnPackID"}
 REQUIRED_AT_BOOT = REQUIRED | {
     "card_collection523_projection", "shop_skill_book_contracts523", "source523_shop_input", "source_dungeon_candidate",
     "source523_consumable_territories", "source523_craft_input_ids", "source523_town_npc_regions",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top",
     # Skill catalog records after prepare_source_direct (skill_catalog.gd).
     "skill_source_direct523",
+    # Unconfirmed-item contracts (unconfirmed523.configure at boot).
+    "unconfirmed523_item_contracts",
 }
 WORLD_HITS = {
     "card_collection523_projection",

@@ -73,7 +73,7 @@ func _run() -> void:
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled = false
 	# 1. Every box entry.
 	var shop: Object = w.source_shop
-	var seen: Dictionary = {}; var stack: Array = []; var left: Array = []; var wallets: Dictionary = {}
+	var seen: Dictionary = {}; var stack: Array = []; var left: Array = []; var wallets: Dictionary = {}; var wallets_removed: Array = []
 	var shrunk_bag: int = 0; var shrunk_select: int = 0; var entries: int = 0
 	for key: String in shop._bindings:
 		if key.begins_with("4:"): stack.append(int(key.substr(2)))
@@ -86,6 +86,8 @@ func _run() -> void:
 		if not spec.get("removed_entries", []).is_empty():
 			if spec.kind == "bag" and shrunk_bag == 0: shrunk_bag = id
 			if spec.kind == "select" and shrunk_select == 0: shrunk_select = id
+		for e: Dictionary in spec.get("removed_entries", []):
+			if int(e.get("item_class_id", 0)) in KEPT_WALLETS: wallets_removed.append([id, int(e.item_class_id)])
 		for e: Dictionary in spec.get("entries", []):
 			var eid: int = int(e.item_class_id)
 			stack.append(eid)
@@ -96,7 +98,14 @@ func _run() -> void:
 	evidence["entries"] = entries
 	ck(entries > 1000, "box entries walked: %d" % entries)
 	ck(left.is_empty(), "no removed item is left in a box: %s" % str(left.slice(0, 8)))
-	ck(wallets.size() == KEPT_WALLETS.size(), "every kept wallet/owner is still in a box: %s" % str(wallets.keys()))
+	# Original 523 only (#1513, 2026-12-09): the walk starts from the offers
+	# the original shops list (CashMarket, MarketDisplay, NPC goods). Before
+	# #1513 every Inven name row matching an ItemClass was also bound, so boxes
+	# no original offer sells were walked too and reached all 8 wallets. The
+	# removal rule itself is that no box loses a kept wallet/owner entry.
+	evidence["wallets_reached"] = wallets.keys()
+	ck(not wallets.is_empty() and wallets.keys().all(func(id: int) -> bool: return id in KEPT_WALLETS), "kept wallets/owners stay in the offered boxes: %s" % str(wallets.keys()))
+	ck(wallets_removed.is_empty(), "no box lost a kept wallet/owner entry: %s" % str(wallets_removed.slice(0, 8)))
 	# 2. Boxes emptied by the removal.
 	var emptied: Dictionary = CASH.emptied_boxes()
 	var emptied_rows: Array = []
@@ -173,7 +182,10 @@ func _run() -> void:
 	# (user decision 2026-12-08, cash_box_removed523.KEPT_SUBSTITUTES), in the rows' amounts.
 	for box: int in [265778, 245961]:
 		var spec: Dictionary = CASH.definition(box)
-		ck(CASH.is_package(box) and not emptied.has(box) and shop._bindings.has("4:%d" % box), "드래곤의 다이아몬드 box %d is kept and sold" % box)
+		# Kept (a box, not emptied). Whether a shop sells it depends on an
+		# original offer listing it; its Inven name-row binding went with #1513.
+		evidence["diamond_box_%d_offered" % box] = shop._bindings.has("4:%d" % box)
+		ck(CASH.is_package(box) and not emptied.has(box) and not shop._bindings.get("4:%d" % box, {}).has("gold"), "드래곤의 다이아몬드 box %d is kept" % box)
 		var given: Dictionary = CASH.resolve(w, 113892)
 		ck(given.get("name") == "드래곤의 다이아몬드 · 원본#549" and int(given.get("substituted_from", 0)) == 113892, "the box row gives 드래곤의 다이아몬드 · 원본#549: " + str(given.get("name")))
 		var record: Dictionary = CASH.box_record(w, box)

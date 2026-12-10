@@ -473,11 +473,15 @@ func via_picker(ref: String, catalogue_row: bool = false) -> String:
 ## drop leaves it) must be found as held and registered from its detail too.
 func same_name_variant() -> void:
 	var name: String = ""
-	# No original pack (CI): the test fixture's potion and its same-name
-	# variant (tests/support/original_item_fixture.gd).
-	ITEM_FIXTURE.install(w, ["potion", "potion_variant"])
+	# Original 523 only (#1513, 2026-12-09): original non-equipment records
+	# never share a name (native keys carry " · 원본#<id>"); the Inven variant
+	# rows this used (e.g. 다크엘프 장군의 배지) are gone. The case uses the
+	# fixture's "[테스트]" same-name pair in both modes: the potion pair's name
+	# is also a real original record with the pack, which made the name a
+	# fixture-only collision (tests/support/original_item_fixture.gd).
+	ITEM_FIXTURE.install(w, ["shared_name", "shared_name_variant"])
 	for raw: Variant in w.catalog_db.get("아이템", []):
-		if not raw is Dictionary: continue
+		if not raw is Dictionary or not ITEM_FIXTURE.is_fixture(raw): continue
 		var row: Dictionary = raw
 		if int(w.catalog_item_variant_count.get(row.get("name"), 0)) <= 1 or not w._enhancement_kind_for_record(row).is_empty(): continue
 		if Retired.record(row) or Retired.retired_reference(str(row.get("name", ""))) or not Dummy.reason(row).is_empty(): continue

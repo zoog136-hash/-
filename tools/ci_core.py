@@ -62,6 +62,7 @@ CHECKS = [
     ('current523_compact_records_test', []),
     ('item_icon_bless_variant_test', []),
     ('bag_wallet_icon_test', []),
+    ('catalog_original_identity_test', []),
     ('optional_role_probe_memo_test', []),
     ('source_body_view_recovery_test', []),
     ('cook_npc_hit_absent_filter_test', []),
@@ -496,6 +497,7 @@ CHECKS = [
     ('test_item_allowlist523_test', []),
     ('quest_payload523_pin_test', []),
     ('quest_repeat_reset523_test', []),
+    ('quest_window_chapters523_main_test', []),
     ('cards_static_records_test', []),
     ('current523_bake_producer_key_test', []),
     ('native_item_templates_narrow_key_test', []),
@@ -530,6 +532,7 @@ CHECKS = [
     ('enchant_attack_spell523_test', []),
     ('enchant_aura523_test', []),
     ('debuff_time_decrease523_test', []),
+    ('original_combat_misc523_test', []),
     ('items523_equipment_enchant_spell_test', []),
     ('items523_grade_presentation_test', []),
     ('ground523_original_sprites_test', []),
@@ -1158,6 +1161,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Writes and reloads a save with wallet balances.
+    'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
     'original_ui_option_rows_test',
     'original_commerce_subui_main_test',
@@ -1317,6 +1322,11 @@ def unexpected_skips(skipped, allowed: dict) -> list:
     """Skipped checks that the original-pack run does not accept."""
     return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
 
+
+def check_log_name(name, user_args):
+    # Word characters only, so failure reports still parse the log name.
+    suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
+    return name + '__' + suffix if suffix else name
 
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
@@ -1700,6 +1710,9 @@ def main():
         skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
+            # A check listed twice with different arguments needs its own log:
+            # sharded lanes can run both variants at once in one directory.
+            log_name = check_log_name(name, user_args)
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
@@ -1738,6 +1751,7 @@ def main():
                       'current523_compact_records_test':'CURRENT523_COMPACT_RECORDS_RESULT',
                       'item_icon_bless_variant_test':'ITEM_ICON_BLESS_VARIANT_RESULT',
                       'bag_wallet_icon_test':'BAG_WALLET_ICON_RESULT',
+                      'catalog_original_identity_test':'CATALOG_ORIGINAL_IDENTITY_RESULT',
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
                       'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',
@@ -2178,6 +2192,7 @@ def main():
                       'test_item_allowlist523_test':'TEST_ITEM_ALLOWLIST523_RESULT',
                       'quest_payload523_pin_test':'QUEST_PAYLOAD523_PIN_RESULT',
                       'quest_repeat_reset523_test':'QUEST_REPEAT_RESET523_RESULT',
+                      'quest_window_chapters523_main_test':'QUEST_WINDOW_CHAPTERS523_RESULT',
                       'cards_static_records_test':'CARDS_STATIC_RECORDS_RESULT',
                       'current523_bake_producer_key_test':'CURRENT523_BAKE_PRODUCER_KEY_RESULT',
                       'native_item_templates_narrow_key_test':'NATIVE_TEMPLATES_NARROW_KEY_RESULT',
@@ -2211,6 +2226,7 @@ def main():
                       'enchant_attack_spell523_test':'ENCHANT_ATTACK_SPELL523_RESULT',
                       'enchant_aura523_test':'ENCHANT_AURA523_RESULT',
                       'debuff_time_decrease523_test':'DEBUFF_TIME_DECREASE523_RESULT',
+                      'original_combat_misc523_test':'ORIGINAL_COMBAT_MISC523_RESULT',
                       'defence_spell523_test':'DEFENCE_SPELL523_RESULT',
                       'items523_equipment_enchant_spell_test':'ITEMS523_EQUIP_ENCHANT_SPELL_RESULT',
                       'items523_grade_presentation_test':'ITEMS523_GRADE_PRESENTATION_RESULT',
@@ -2465,7 +2481,7 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:

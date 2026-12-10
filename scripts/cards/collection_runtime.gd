@@ -9,6 +9,7 @@ const NATIVE_PATH: String="res://data/cards/patch523_collections.json"
 const ExistingStats=preload("res://scripts/collections/equipment_collection_stats.gd")
 const PATH: String="res://data/cards/normal_collections.json"
 const Policy=preload("res://scripts/cards/collection_policy.gd")
+const BLOCK_FINAL=preload("res://scripts/combat/original_block_final_blow.gd")
 const SHARED=preload("res://scripts/resources/shared_values.gd")
 var policy_values: Dictionary=Policy.DEFAULTS.duplicate(true)
 var policy_saved: Variant={}
@@ -413,20 +414,13 @@ func magic_heal(amount: int) -> int:
 	var life: float=bonus("life:flat")*float(policy_values.life_heal_per_point) if estimated() else 0.0
 	return maxi(0,int(round((amount+life)*(1.0+maxf(0.0,bonus("magic_heal:percent"))/100.0))))
 
-func blocks_weapon_hit(kind: String,rng: RandomNumberGenerator) -> bool:
-	if kind not in ["melee","ranged"] or not estimated():return false
-	var chance: float=clampf(bonus("weapon_block:percent"),0.0,100.0)
-	return chance>0.0 and rng.randf()<chance/100.0
+## Collection shares of the one original weapon-block / final-blow model
+## (scripts/combat/original_block_final_blow.gd); the roll happens there.
+func weapon_block_chance() -> float:
+	return bonus("weapon_block:percent")
 
-func final_blow(amount: int,rng: RandomNumberGenerator,card_chance: float=0.0,card_damage: int=0,card_scale: float=0.0) -> Dictionary:
-	var collection_chance: float=bonus("final_blow_probability:percent") if estimated() else 0.0
-	var chance: float=clampf(collection_chance+card_chance,0.0,100.0)
-	if chance<=0.0 or rng.randf()>=chance/100.0:return {"damage":amount,"triggered":false}
-	# Explicit local fallback: reuse the game's1.5x critical base, then source
-	# final-blow flat/percent. Called once for an ordinary successful attack only.
-	var base: int=int(round(amount*float(policy_values.final_blow_multiplier)))+card_damage+int(bonus("final_blow_damage:flat") if estimated() else 0)
-	var amplification: float=card_scale+(bonus("final_blow_amplification:percent") if estimated() else 0.0)
-	return {"damage":maxi(1,int(round(base*(1.0+clampf(amplification,0.0,300.0)/100.0)))),"triggered":true}
+func final_blow_terms() -> Dictionary:
+	return {"chance":bonus("final_blow_probability:percent"),"flat":int(bonus("final_blow_damage:flat")),"amplification":bonus("final_blow_amplification:percent"),"resistance":bonus("final_blow_resistance:percent")}
 
 func estimated() -> bool:return bool(policy_values.estimates_enabled)
 
@@ -513,10 +507,12 @@ func incoming_ignore(context: Dictionary) -> float:
 	var efficiency: float=bonus("reduction_efficiency:percent")*float(policy_values.reduction_efficiency_factor) if estimated() else 0.0
 	return clampf(amount-efficiency,0.0,90.0)
 
-func incoming_final_blow(amount: int,kind: String,context: Dictionary,rng: RandomNumberGenerator) -> Dictionary:
-	if not estimated() and not context.has("final_blow_multiplier"):return {"damage":amount,"triggered":false}
+## A monster's final blow on the player: its chance (context or the npc
+## default setting) less the player's original FinalBlowResistance, through
+## the one original model. extra_resistance is the player's other sources'
+## FinalBlowResistance (titles).
+func incoming_final_blow(amount: int,kind: String,context: Dictionary,rng: RandomNumberGenerator,extra_resistance: float=0.0) -> Dictionary:
+	if kind not in ["melee","ranged"]:return {"damage":amount,"triggered":false}
 	var chance: float=float(context.get("final_blow_probability",policy_values.npc_final_blow_default if estimated() else 0.0))
-	chance=clampf(chance-bonus("final_blow_resistance:percent"),0.0,100.0)
-	if kind not in ["melee","ranged"] or chance<=0 or rng.randf()>=chance/100.0:return {"damage":amount,"triggered":false}
-	var multiplier: float=clampf(float(context.get("final_blow_multiplier",policy_values.final_blow_multiplier)),1.0,5.0)
-	return {"damage":maxi(1,int(round(amount*multiplier))),"triggered":true}
+	chance-=bonus("final_blow_resistance:percent")+extra_resistance
+	return BLOCK_FINAL.final_blow(amount,chance,int(context.get("final_blow_damage",0)),float(context.get("final_blow_amplification",0.0)),rng)

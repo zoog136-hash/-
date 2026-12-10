@@ -1,0 +1,123 @@
+name: Preserve a sealed playtest build
+
+# Copies the APKs and OTA of one finished main build into a fixed release
+# (for example sealed-523.1565), so the sealed build keeps a stable download
+# link after playtest-latest moves on. Nothing is rebuilt: the files are the
+# exact artifact bytes of the given run, and only a sealed build is accepted.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run ID of a successful "TWILIGHT Android ARM64 APK Playtest" main build'
+        required: true
+      tag:
+        description: 'New release tag, sealed-523.<version code> (must not exist)'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: preserve-sealed-release
+  cancel-in-progress: false
+
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check the source run
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id must be a number"; exit 1; }
+          [[ "$TAG" =~ ^sealed-523\.[1-9][0-9]{0,7}$ ]] || { echo "::error::tag must be sealed-523.<version code>"; exit 1; }
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '[.name, .head_branch, .event, .status, .conclusion, .head_sha] | @tsv')
+          IFS=$'\t' read -r name branch event status conclusion sha <<< "$info"
+          if [[ "$name" != "TWILIGHT Android ARM64 APK Playtest" || "$branch" != main || "$event" != push \
+                || "$status" != completed || "$conclusion" != success ]]; then
+            echo "::error::run $RUN_ID is not a successful main push build of the playtest workflow ($name/$branch/$event/$status/$conclusion)"
+            exit 1
+          fi
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Download the build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TWILIGHT_UPDATE_${{ steps.run.outputs.sha }}
+          path: build
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify the sealed build
+        env:
+          SHA: ${{ steps.run.outputs.sha }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build/TWILIGHT.apk
+          test -s build/update.json
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          from pathlib import Path
+          feed = json.loads(Path("build/update.json").read_text())
+          sha, tag = os.environ["SHA"], os.environ["TAG"]
+          if feed.get("sealed") is not True:
+              raise SystemExit("the build is not sealed")
+          if feed.get("commit") != sha or tag != f"sealed-{feed.get('version_name')}":
+              raise SystemExit(f"tag or commit does not match the build ({feed.get('version_name')}, {feed.get('commit')})")
+          # The build uploads the pack as twilight-update.pck; the publish job
+          # renames it to the feed's file name (twilight-update-<code>.pck).
+          pck = Path("build/twilight-update.pck")
+          if pck.stat().st_size != feed["size"] or hashlib.sha256(pck.read_bytes()).hexdigest() != feed["sha256"]:
+              raise SystemExit("the OTA pack does not match its feed")
+          if feed["file"] != f"twilight-update-{feed['version_code']}.pck":
+              raise SystemExit("unexpected OTA file name in the feed")
+          pck.rename(Path("build") / feed["file"])
+          for apk in ("build/TWILIGHT.apk", "build/TWILIGHT_DEBUG_PUBLISH.apk"):
+              if not Path(apk).exists():
+                  continue
+              with zipfile.ZipFile(apk) as archive:
+                  info = json.loads(archive.read("assets/build_info.json"))
+                  names = set(archive.namelist())
+              if (info.get("commit"), info.get("version_code")) != (sha, feed["version_code"]):
+                  raise SystemExit(f"{apk} was built from another commit or version")
+              if "assets/prepared_startup/builtin_startup_proof.json" not in names:
+                  raise SystemExit(f"{apk} carries no startup approval")
+          print("SEALED_BUILD_OK", feed["version_name"], sha)
+          PY
+          mv build/TWILIGHT_DEBUG_PUBLISH.apk build/TWILIGHT_DEBUG.apk 2>/dev/null || true
+          (cd build && sha256sum TWILIGHT.apk TWILIGHT_DEBUG.apk twilight-update-*.pck update.json 2>/dev/null > SHA256SUMS.txt; cat SHA256SUMS.txt)
+      - name: Publish the fixed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.run.outputs.sha }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${TAG#sealed-}
+          {
+            echo "TWILIGHT ${version} 봉인(sealed) 빌드입니다. 이 릴리스의 파일은 바뀌지 않습니다."
+            echo
+            echo "- 커밋: ${SHA}"
+            echo "- 원본 빌드: main CI run ${RUN_ID} (playtest-latest에 게시된 것과 같은 바이트)"
+            echo "- SHA-256: SHA256SUMS.txt"
+          } > notes.md
+          files=(build/TWILIGHT.apk build/SHA256SUMS.txt build/update.json build/twilight-update-*.pck)
+          if [[ -f build/TWILIGHT_DEBUG.apk ]]; then files+=(build/TWILIGHT_DEBUG.apk); fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$SHA" --prerelease --latest=false \
+            --title "TWILIGHT ${version} (sealed)" --notes-file notes.md "${files[@]}"
+          echo "## Preserved ${TAG}" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/TWILIGHT.apk" >> "$GITHUB_STEP_SUMMARY"
