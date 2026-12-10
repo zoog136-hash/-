@@ -23,9 +23,19 @@ extends RefCounted
 ## 미해석 (not run, nothing guessed): 자동 구매 - 마법 주문서 상인 (BuyMagic; the
 ## merchant's identity is not pinned), AutoEquipItem (TWILIGHT death losses
 ## never take a worn item), paid EXP restore once the free count is spent,
-## ReturnByTimeExpired, CancelByLackPotion, CancelByFullInventory, and the
+## CancelByLackPotion, CancelByFullInventory, and the
 ## meaning of ScheduleAutoReturnItem / ScheduleReturnItemCostlimit (read and
 ## reported only).
+## Phase (a)-3 (2026-12-10): ReturnByTimeExpired. AutoScheduleCategory.
+## CategorylimitTime is each category's daily hunting time; the time hunted
+## per category is kept in the schedule save (time_day / time_used) and starts
+## over on TWILIGHT's one game calendar (quest_service.korean_daily_key: 05:00
+## Korea time, a clock moved backwards never resets). When the category of the
+## running schedule has no time left the schedule returns (the same scroll
+## route, report ReturnByTimeExpired), runs the town steps and ends there
+## without re-entry. The unit of CategorylimitTime is not stated by the table:
+## it is used only when an original text states the same durations
+## (time_limits_from); otherwise the time return stays 미해석 and never runs.
 ##
 ## The machine is host driven: every world effect goes through `host`
 ## (inventory_maintenance.gd in the game, a fixture in tests), so the steps
@@ -57,7 +67,8 @@ const RETURN_LACK_ITEMS: String = "ReturnByLackItems"
 const BUY_MERCHANT: String = "BuyMerchant"
 const AUTO_RESTORE_EXP: String = "AutoRestoreExp"
 const AUTO_RESTORE_ITEM: String = "AutoRestoreItem"
-## Read and reported only (미해석 steps).
+## BuyMagic / AutoEquipItem: read and reported only (미해석 steps).
+## ReturnByTimeExpired: phase (a)-3 (feature "time").
 const BUY_MAGIC: String = "BuyMagic"
 const AUTO_EQUIP_ITEM: String = "AutoEquipItem"
 const RETURN_TIME_EXPIRED: String = "ReturnByTimeExpired"
@@ -100,10 +111,19 @@ func configure(value: Object) -> void:
 ## 구매 - 잡화상 with buy_list [{item_class_id, offer_id, key, count}];
 ## buy_first = 스케줄 시작 전 부족한 소모품 구매 먼저 시작.
 const OPTION_DEFAULTS: Dictionary = {"save_life_percent":0,"keep_on_death":false,"restore":false,"buy":false,"buy_first":false,"buy_list":[]}
+## Phase (a)-3 hunting-time state (added 2026-12-10; saves without it load with
+## these defaults): hunt_category = AutoScheduleCategory.ID of the hunting
+## ground the schedule last started (0 = none); time_day = the game-calendar
+## day of time_used; time_used = {"<category ID>": hunted seconds that day}.
+const TIME_DEFAULTS: Dictionary = {"hunt_category":0,"time_day":0,"time_used":{}}
+## Bound of the saved per-category map (validation only; the original table
+## has a handful of categories).
+const TIME_CATEGORY_BOUND: int = 64
 
 static func fresh() -> Dictionary:
 	var result: Dictionary = {"mode":MODE,"enabled":false,"deposit":true,"sell":true,"phase":"idle","run_id":0,"completed_run_id":0,"report":"","record":{}}
 	result.merge(OPTION_DEFAULTS.duplicate(true))
+	result.merge(TIME_DEFAULTS.duplicate(true))
 	return result
 
 static func _whole(value: Variant, low: float = 0.0) -> bool:
@@ -121,6 +141,9 @@ static func valid(raw: Variant) -> bool:
 		if raw.has(key) and not raw[key] is bool: return false
 	if raw.has("save_life_percent") and (not _whole(raw.save_life_percent) or float(raw.save_life_percent) > 100.0): return false
 	if raw.has("buy_list") and not valid_buy_list(raw.buy_list): return false
+	for key: String in ["hunt_category","time_day"]:
+		if raw.has(key) and not _whole(raw[key]): return false
+	if raw.has("time_used") and not valid_time_used(raw.time_used): return false
 	return valid_record(raw.get("record"), raw.phase != "idle")
 
 static func valid_buy_list(raw: Variant) -> bool:
@@ -133,6 +156,13 @@ static func valid_buy_list(raw: Variant) -> bool:
 		if not entry.get("key") is String or str(entry.key).is_empty(): return false
 		if seen.has(int(entry.item_class_id)): return false
 		seen[int(entry.item_class_id)] = true
+	return true
+
+static func valid_time_used(raw: Variant) -> bool:
+	if not raw is Dictionary or raw.size() > TIME_CATEGORY_BOUND: return false
+	for key: Variant in raw:
+		if not key is String or not str(key).is_valid_int() or int(key) <= 0 or str(int(key)) != str(key): return false
+		if not _whole(raw[key]): return false
 	return true
 
 static func valid_record(raw: Variant, required: bool) -> bool:
@@ -218,14 +248,19 @@ static func read_definitions() -> Dictionary:
 		if not reports.has(name): return {"ok":false,"reason":"원본 스케줄 보고 유형 없음: "+name}
 	if scroll.value <= 0 or limit.value < 0 or slots.value <= 0: return {"ok":false,"reason":"원본 스케줄 상수 값 확인 필요"}
 	var buy_max: Dictionary = constant(AUTO_BUY_MAX)
-	return {"ok":true,"scroll_id":int(scroll.value),"limit_level":int(limit.value),"slot_capacity":int(slots.value),"reports":reports,
+	var time: Dictionary = time_limits(reports)
+	return {"ok":true,"time":time,"scroll_id":int(scroll.value),"limit_level":int(limit.value),"slot_capacity":int(slots.value),"reports":reports,
 		"auto_buy_max":int(buy_max.value) if buy_max.ok else 0,
 		# 미해석: read and reported only (no rule uses them).
 		"auto_return_item":constant(AUTO_RETURN_ITEM),"return_item_cost_limit":constant(RETURN_ITEM_COST_LIMIT)}
 
 ## Whether a phase (a)-2 feature has its original report rows (and, for the
 ## auto-buy, its original AutoBuyMaxCount).
+## Phase (a)-3 "time" (ReturnByTimeExpired) needs its report row and the
+## resolved per-category limits (time_limits).
 static func feature(definitions: Dictionary, name: String) -> bool:
+	if name == "time":
+		return definitions.get("ok",false) and definitions.get("reports",{}).has(RETURN_TIME_EXPIRED) and bool(definitions.get("time",{}).get("ok",false))
 	if not definitions.get("ok",false) or not FEATURES.has(name): return false
 	for report: String in FEATURES[name]:
 		if not definitions.get("reports",{}).has(report): return false
@@ -233,6 +268,189 @@ static func feature(definitions: Dictionary, name: String) -> bool:
 
 static func report_text(definitions: Dictionary, name: String) -> String:
 	return str(definitions.get("reports",{}).get(name,{}).get("text",name))
+
+# --- Phase (a)-3: ReturnByTimeExpired (AutoScheduleCategory.CategorylimitTime)
+
+const CATEGORY_TABLE: String = "AutoScheduleCategory"
+const LIMIT_FIELD: String = "CategorylimitTime"
+## Seconds per CategorylimitTime unit for each unit an original text can
+## confirm ("millisecond": the value is divided by 1000).
+const LIMIT_UNITS: Dictionary = {"millisecond":0,"second":1,"minute":60,"hour":3600}
+## A reviewed pin of the unit (a LIMIT_UNITS key) once a pack run shows it;
+## "" = derive it from the original texts only (time_limits_from).
+## Pinned "hour" from the 523 pack run of 2026-12-10 (#1658): the original
+## rows are Field 5, Hadin 12, Bookmark 5 (IsWorking false), others 0. The
+## hunt tab's own label SCHEDULE_TAP_HUNT\ND_HUNT\LABEL_TIME_NUM reads
+## "0 / 5 시간" (Field 5 = 5 hours) and the tooltip PANEL_1 says "아덴 필드와
+## 하딘의 텔레포트는 일일 이용 가능 시간이 제한되어 있으며, 05시에 초기화 됩니다."
+## No text states Hadin's 12 hours, so the every-value text match alone left
+## it open; the pack test checks that Field's limit under this pin equals a
+## stated original duration.
+const PINNED_LIMIT_UNIT: String = "hour"
+## UIStaticTextData_Korean rows whose TextDesc starts with this are the
+## schedule window's own texts (Schedule_All, its tabs, lists and tooltip).
+const SCHEDULE_TEXT_PREFIX: String = "SCHEDULE"
+static var _schedule_texts: Array = []
+static var _schedule_texts_read: bool = false
+
+## The original texts that can state a schedule duration: the schedule
+## window's UIStaticTextData_Korean rows ([TextDesc, Text]), read once.
+static func schedule_texts() -> Array:
+	if _schedule_texts_read: return _schedule_texts
+	if SOURCE.not_installed(): return []
+	_schedule_texts = schedule_texts_from(SOURCE.rows(OPTION_TEXT_TABLE))
+	_schedule_texts_read = true
+	return _schedule_texts
+
+static func schedule_texts_from(rows: Array) -> Array:
+	var result: Array = []
+	for row: Variant in rows:
+		if not row is Dictionary: continue
+		var key: String = str(row.get("TextDesc","")).strip_edges().to_upper()
+		var text: Variant = row.get("Text")
+		if key.begins_with(SCHEDULE_TEXT_PREFIX) and text is String and not str(text).strip_edges().is_empty():
+			result.append([key,str(text).strip_edges()])
+	return result
+
+## Durations (in minutes) a Korean text states: "N시간", "N시간 M분", "N분".
+static func text_minutes(text: String) -> Array[int]:
+	var result: Array[int] = []
+	var hours := RegEx.create_from_string("(\\d+)\\s*시간(?:\\s*(\\d+)\\s*분)?")
+	var covered: Array = []
+	for found: RegExMatch in hours.search_all(text):
+		var minutes: int = int(found.get_string(1))*60
+		if not found.get_string(2).is_empty(): minutes += int(found.get_string(2))
+		result.append(minutes)
+		covered.append([found.get_start(),found.get_end()])
+	var bare := RegEx.create_from_string("(\\d+)\\s*분")
+	for found: RegExMatch in bare.search_all(text):
+		var inside: bool = false
+		for span: Array in covered:
+			if found.get_start() >= int(span[0]) and found.get_end() <= int(span[1]): inside = true
+		if not inside: result.append(int(found.get_string(1)))
+	return result
+
+## Minutes `raw` stands for in `unit`, or -1 when it is not a whole minute.
+static func _unit_minutes(raw: int, unit: String) -> int:
+	match unit:
+		"millisecond": return raw/60000 if raw % 60000 == 0 else -1
+		"second": return raw/60 if raw % 60 == 0 else -1
+		"minute": return raw
+		"hour": return raw*60
+	return -1
+
+static func limit_seconds_of(raw: int, unit: String) -> int:
+	if raw <= 0 or not LIMIT_UNITS.has(unit): return -1
+	return raw/1000 if unit == "millisecond" else raw*int(LIMIT_UNITS[unit])
+
+## The per-category limits from the original rows. `categories` are the
+## AutoScheduleCategory rows, `texts` [[key, text], ...] original Korean
+## texts (the categories' DescData, the ReturnByTimeExpired report text and
+## the schedule window's UI texts). The unit is `pinned` (PINNED_LIMIT_UNIT),
+## else the one unit under which every positive CategorylimitTime equals a
+## duration an original text states ("text_match"); anything else is 미해석
+## (ok=false: the time return never runs). A category whose
+## CategorylimitTime is <= 0 has no time return (its meaning is 미해석).
+static func time_limits_from(categories: Array, texts: Array, pinned: String = PINNED_LIMIT_UNIT) -> Dictionary:
+	var rows: Dictionary = {}
+	var values: Dictionary = {}
+	for row: Variant in categories:
+		if not row is Dictionary or not row.has("ID"): continue
+		var raw: Variant = row.get(LIMIT_FIELD)
+		var id: int = _desc_id(row.ID)
+		if id <= 0 or not (raw is int or raw is float) or not is_finite(float(raw)) or float(raw) != floorf(float(raw)): continue
+		rows[id] = {"id":id,"name":str(row.get("Name","")),"raw":int(raw),"is_working":bool(row.get("IsWorking",false)),"seconds":-1}
+		if int(raw) > 0: values[int(raw)] = true
+	var stated: Dictionary = {}
+	var evidence: Array = []
+	for entry: Variant in texts:
+		if not entry is Array or entry.size() != 2: continue
+		var minutes: Array[int] = text_minutes(str(entry[1]))
+		if minutes.is_empty(): continue
+		evidence.append({"key":str(entry[0]),"text":str(entry[1]),"minutes":minutes})
+		for value: int in minutes: stated[value] = true
+	var result: Dictionary = {"ok":false,"unit":"","unit_source":"","reason":"","categories":rows,"evidence":evidence}
+	if rows.is_empty():
+		result.reason = "원본 AutoScheduleCategory.CategorylimitTime 없음"
+		return result
+	if values.is_empty():
+		result.reason = "양수 CategorylimitTime 없음 · 의미 미해석"
+		return result
+	var unit: String = ""
+	if not pinned.is_empty():
+		if not LIMIT_UNITS.has(pinned):
+			result.reason = "고정 단위 오류: "+pinned
+			return result
+		unit = pinned
+		result.unit_source = "pinned"
+	else:
+		var matching: Array[String] = []
+		for candidate: String in LIMIT_UNITS:
+			var all: bool = true
+			for value: int in values:
+				var minutes: int = _unit_minutes(value,candidate)
+				if minutes <= 0 or not stated.has(minutes):
+					all = false
+					break
+			if all: matching.append(candidate)
+		if matching.size() != 1:
+			result.reason = "CategorylimitTime 단위 미해석 · 원본 문구의 시간과 일치하는 단위 %d개" % matching.size()
+			return result
+		unit = matching[0]
+		result.unit_source = "text_match"
+	for id: int in rows: rows[id].seconds = limit_seconds_of(int(rows[id].raw),unit)
+	result.ok = true
+	result.unit = unit
+	return result
+
+## time_limits_from over the original tables (no pack: ok=false, nothing
+## guessed). `reports` = report_rows() (for the ReturnByTimeExpired text).
+static func time_limits(reports: Dictionary) -> Dictionary:
+	if SOURCE.not_installed(): return {"ok":false,"unit":"","unit_source":"","reason":"원본 정의 미설치","categories":{},"evidence":[]}
+	var categories: Array[Dictionary] = SOURCE.rows(CATEGORY_TABLE)
+	var texts: Array = []
+	for row: Dictionary in categories:
+		var id: int = _desc_id(row.get("DescID",0))
+		if id > 0: texts.append(["%s#%d.DescID→%s#%d" % [CATEGORY_TABLE,int(row.get("ID",0)),DESC_TABLE,id],str(SOURCE.row(DESC_TABLE,id).get("Description","")).strip_edges()])
+	if reports.has(RETURN_TIME_EXPIRED): texts.append([RETURN_TIME_EXPIRED+"."+str(reports[RETURN_TIME_EXPIRED].source),str(reports[RETURN_TIME_EXPIRED].text)])
+	texts.append_array(schedule_texts())
+	var result: Dictionary = time_limits_from(categories,texts)
+	print("SCHEDULE_TIME_LIMIT_DEFINITIONS ",JSON.stringify({"ok":result.ok,"unit":result.unit,"unit_source":result.unit_source,"reason":result.reason,"categories":result.categories.values()}))
+	return result
+
+## Seconds of category `id` per day, or -1 (no limit applies / 미해석).
+static func category_limit(definitions: Dictionary, id: int) -> int:
+	if not feature(definitions,"time") or id <= 0: return -1
+	return int(definitions.time.categories.get(id,{}).get("seconds",-1))
+
+## Seconds hunted in category `id` on game day `day` (a saved earlier day
+## counts as 0; a saved later day, from a clock moved back, is kept).
+static func time_used(schedule: Dictionary, id: int, day: int) -> int:
+	if int(schedule.get("time_day",0)) < day: return 0
+	return int(schedule.get("time_used",{}).get(str(id),0))
+
+## Seconds left today in category `id` (default: the schedule's running
+## category), or -1 when no limit applies.
+static func time_left(schedule: Dictionary, definitions: Dictionary, day: int, id: int = -1) -> int:
+	if id < 0: id = int(schedule.get("hunt_category",0))
+	var limit: int = category_limit(definitions,id)
+	if limit < 0: return -1
+	return maxi(0,limit-time_used(schedule,id,day))
+
+## The schedule state after `seconds` more hunted in category `id` on game
+## day `day`: a later day starts the map over (the 05:00 reset); an earlier
+## day (clock moved back) never rewinds or resets it.
+static func add_time(schedule: Dictionary, id: int, day: int, seconds: int) -> Dictionary:
+	var next: Dictionary = schedule.duplicate(true)
+	var used: Dictionary = next.get("time_used",{}).duplicate(true)
+	if int(next.get("time_day",0)) < day:
+		used = {}
+		next["time_day"] = day
+	if id > 0 and seconds > 0 and (used.has(str(id)) or used.size() < TIME_CATEGORY_BOUND):
+		used[str(id)] = int(used.get(str(id),0))+seconds
+	next["time_used"] = used
+	return next
+
 
 ## Original option labels of the 스케줄 option tab: UIStaticTextData_Korean
 ## rows (columns TextDesc, Text) keyed by the client widget path in TextDesc.
@@ -295,8 +513,9 @@ func availability() -> Dictionary:
 	return {"ok":true,"definitions":definitions}
 
 ## Hunting-frame check (AUTO on, phase idle). True when the schedule acted.
-## Order: ReturnBySaveLife (life first), CancelByOverWeight, ReturnByLackItems,
-## ReturnByFullInventory.
+## Order: ReturnBySaveLife (life first), ReturnByTimeExpired,
+## CancelByOverWeight, ReturnByLackItems, ReturnByFullInventory (TWILIGHT
+## order; the original order of the checks is 미해석).
 func try_return(schedule: Dictionary) -> bool:
 	if paused or not schedule.get("enabled",false) or schedule.get("phase") != "idle": return false
 	var definitions: Dictionary = host.schedule_definitions()
@@ -305,6 +524,10 @@ func try_return(schedule: Dictionary) -> bool:
 	var percent: int = int(schedule.get("save_life_percent",0))
 	if percent > 0 and feature(definitions,"save_life") and host.schedule_hp_at_or_below(percent):
 		return _return(schedule,definitions,RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE)
+	# ReturnByTimeExpired: the running category's daily CategorylimitTime is
+	# used up (the host counts hunted time on the game calendar).
+	if feature(definitions,"time") and _time_left(definitions) == 0:
+		return _return(schedule,definitions,RETURN_TIME_EXPIRED)
 	# CancelByOverWeight: the original only cancels on weight; it never returns.
 	if host.schedule_overweight(): return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
 	# ReturnByLackItems: with 자동 구매 on, a registered item's count reaching 0
@@ -420,6 +643,10 @@ func advance(schedule: Dictionary) -> bool:
 		_step("sell",{"items":stocked.get("sell",[]),"payment":int(stocked.get("payment",0)),"enabled":bool(schedule.sell)})
 		return true
 	if phase == "stocked":
+		# ReturnByTimeExpired ends in town: no re-entry into a category with no
+		# time left (also after another return when the time ran out).
+		if str(schedule.get("report","")) == RETURN_TIME_EXPIRED or (feature(definitions,"time") and _time_left(definitions) == 0):
+			return _end_time_expired(schedule,definitions)
 		# TWILIGHT 근사 (원본 규칙 미해석): with 자동 귀환 on, re-entry waits in
 		# town while HP is still at or below the set percent, so a low-HP
 		# return cannot loop return scrolls.
@@ -441,6 +668,23 @@ func advance(schedule: Dictionary) -> bool:
 		_step("resume",{"auto":true})
 		return true
 	return false
+
+## Seconds left in the running category today (-1: no limit applies). Hosts
+## without hunting-time tracking (fixtures of earlier phases) have no limit.
+func _time_left(definitions: Dictionary) -> int:
+	return int(host.schedule_time_left(definitions)) if host.has_method("schedule_time_left") else -1
+
+## The time-expired run ends in town after the town steps: phase idle, no
+## re-entry, AUTO stays off, the category is cleared (a new 스케줄 시작
+## sets one).
+func _end_time_expired(schedule: Dictionary, definitions: Dictionary) -> bool:
+	var done: Dictionary = schedule.duplicate(true)
+	done.merge({"phase":"idle","completed_run_id":int(schedule.run_id),"record":{},"report":RETURN_TIME_EXPIRED,"hunt_category":0},true)
+	if not host.schedule_save(done): _pause("스케줄 저장 실패 · 이전 상태 보존"); return false
+	host.schedule_set_auto(false)
+	_step("time_expired_end",{"report":RETURN_TIME_EXPIRED,"text":report_text(definitions,RETURN_TIME_EXPIRED),"category":int(schedule.get("hunt_category",0))})
+	if str(schedule.get("report","")) != RETURN_TIME_EXPIRED: host.schedule_message(report_text(definitions,RETURN_TIME_EXPIRED))
+	return true
 
 ## Buys each registered item's shortfall (count - owned) through the existing
 ## NPC merchant purchase. ok=false after a cancel (CancelByLackCost when the
@@ -470,7 +714,8 @@ func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, deta
 	var text: String = report_text(definitions,report) if not report.is_empty() else ""
 	if not detail.is_empty(): text = detail if text.is_empty() else text+" · "+detail
 	var next: Dictionary = schedule.duplicate(true)
-	next.merge({"phase":"idle","record":{},"report":report},true)
+	# A cancelled schedule is over: its category stops counting time.
+	next.merge({"phase":"idle","record":{},"report":report,"hunt_category":0},true)
 	host.schedule_save(next)
 	host.schedule_set_auto(false)
 	_step("cancel",{"report":report,"text":text})

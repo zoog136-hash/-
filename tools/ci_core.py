@@ -847,6 +847,7 @@ CHECKS = [
     ('reference_sp2_native_build_test', []),
     ('inventory_maintenance_no_route_test', []),
     ('schedule_return_test', []),
+    ('schedule_time_limit_test', []),
     ('schedule_option_tab_test', []),
     ('schedule_option_tab_main_test', []),
 ]
@@ -2587,6 +2588,7 @@ def main():
                       'content523_approx_test':'CONTENT523_APPROX_RESULT',
                       'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
                       'schedule_return_test':'SCHEDULE_RETURN_RESULT',
+                      'schedule_time_limit_test':'SCHEDULE_TIME_LIMIT_RESULT',
                       'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
                       'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,

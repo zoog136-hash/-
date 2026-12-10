@@ -3707,6 +3707,13 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if not bool(quote.ok):
 		auto_hunting_move_in_progress = false
 		return quote
+	# ReturnByTimeExpired: a category with no hunting time left today
+	# (AutoScheduleCategory.CategorylimitTime) does not start.
+	var schedule_category: int = int(auto_hunting_schedule.destination(schedule_id).get("category",{}).get("ID",0))
+	var schedule_time: Dictionary = inventory_automation.maintenance.schedule_category_start(schedule_category)
+	if not bool(schedule_time.get("ok",false)):
+		auto_hunting_move_in_progress = false
+		return AUTO_HUNTING_LOCAL.fail("SCHEDULE_TIME_EXPIRED", str(schedule_time.get("reason","")))
 	# Persist the validated destination and original fee before changing live
 	# state. Save faults leave position, gold, AUTO, paths and items untouched.
 	var staged_cost: Dictionary = AUTO_HUNTING_LOCAL.cost_override(self, quote)
@@ -3751,6 +3758,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if int(quote.currency_id) == 4: hud.refresh_inventory(inventory)
 	_update_hud()
 	quote["code"] = "MOVED"
+	inventory_automation.maintenance.schedule_hunt_started(schedule_category)
 	quote["reason"] = "지역 이동 완료 · %d %s 소모 · TWILIGHT 자체 정책" % [int(quote.price), str(quote.currency_label)]
 	hud.show_message(quote.reason)
 	hud.append_log(quote.reason)
