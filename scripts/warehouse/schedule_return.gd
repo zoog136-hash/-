@@ -47,6 +47,8 @@ var host: Object
 var paused: bool = false
 var status: String = ""
 var last_step: String = ""
+## The movement state the return is waiting on ("" = not waiting).
+var waiting_block: String = ""
 
 func configure(value: Object) -> void:
 	host = value
@@ -90,19 +92,51 @@ static func constant(pin: Array) -> Dictionary:
 		return {"ok":false,"id":pin[0],"reason":"원본 상수 없음: ConstantData#%d" % int(pin[0])}
 	return {"ok":true,"id":pin[0],"name":str(row.Name),"value":int(value)}
 
-## The original report rows by Name: {Name: {id, name, text}}. The text is the
-## row's Message, else Desc (whichever is non-empty, non-numeric text).
+## Report text columns in preference order: Message, else Desc. In the
+## original table they hold DescData IDs (integers), resolved through
+## DescData_Korean like every other original text.
+const REPORT_TEXT_FIELDS: Array = [["Message","MessageID","MessageDescID"],["Desc","DescID"]]
+const DESC_TABLE: String = "DescData_Korean"
+
+## The original report rows by Name: {Name: {id, name, text, source}}.
 static func report_rows() -> Dictionary:
+	if SOURCE.not_installed(): return {}
+	var describe: Callable = func(id: int) -> String: return str(SOURCE.row(DESC_TABLE,id).get("Description","")).strip_edges()
+	return report_rows_from(SOURCE.rows(REPORT_TABLE),describe)
+
+static func _desc_id(value: Variant) -> int:
+	if value is int: return value
+	if value is float and is_finite(value) and value == floorf(value): return int(value)
+	if value is String and str(value).strip_edges().is_valid_int(): return int(str(value).strip_edges())
+	return 0
+
+## The text is the row's Message, else its Desc: a DescData ID resolved with
+## `describe` (id → Korean text, "" when missing), or literal non-numeric text.
+## Only when neither resolves is the row Name used. `source` names the column
+## (and DescData ID) the text came from; one SCHEDULE_REPORT_TEXT line each.
+static func report_rows_from(rows: Array, describe: Callable) -> Dictionary:
 	var result: Dictionary = {}
-	if SOURCE.not_installed(): return result
-	for row: Dictionary in SOURCE.rows(REPORT_TABLE):
+	for row: Variant in rows:
+		if not row is Dictionary: continue
 		var name: String = str(row.get("Name",""))
 		if not name in REPORTS: continue
 		var text: String = ""
-		for field: String in ["Message","Desc"]:
-			var value: String = str(row.get(field,"")).strip_edges()
-			if not value.is_empty() and not value.is_valid_float() and value != "<null>": text = value; break
-		result[name] = {"id":int(row.get("ID",0)),"name":name,"text":text if not text.is_empty() else name}
+		var source: String = ""
+		for group: Array in REPORT_TEXT_FIELDS:
+			for field: String in group:
+				if not row.has(field) or row[field] == null: continue
+				var id: int = _desc_id(row[field])
+				if id > 0:
+					var described: String = str(describe.call(id)).strip_edges()
+					if not described.is_empty(): text = described; source = "%s→%s#%d" % [field,DESC_TABLE,id]
+				elif not row[field] is int and not row[field] is float:
+					var literal: String = str(row[field]).strip_edges()
+					if not literal.is_empty() and not literal.is_valid_float() and literal != "<null>": text = literal; source = field
+				if not text.is_empty(): break
+			if not text.is_empty(): break
+		if text.is_empty(): text = name; source = "Name"
+		result[name] = {"id":int(row.get("ID",0)),"name":name,"text":text,"source":source}
+		print("SCHEDULE_REPORT_TEXT ",JSON.stringify({"name":name,"source":source,"text":text}))
 	return result
 
 ## Everything this phase needs from the original tables, or ok=false with the
@@ -146,6 +180,12 @@ func try_return(schedule: Dictionary) -> bool:
 	if int(host.schedule_level()) < int(definitions.limit_level): _pause(unavailable_text(int(definitions.limit_level))); return false
 	var key: String = str(host.schedule_scroll_key(int(definitions.scroll_id)))
 	if key.is_empty(): return _cancel(schedule,definitions,CANCEL_LACK_COST)
+	# A transient movement state of the scroll's own owner (e.g. the travel
+	# cooldown right after arriving at the hunting ground) refuses the return
+	# for now: the run waits and retries on a later hunting frame, nothing is
+	# saved or used. Area refusals (no-return Lands) are not movement states
+	# and still cancel below with their own reason.
+	if _wait_for(str(host.schedule_return_block())): return false
 	var record: Dictionary = host.schedule_record_position()
 	if not valid_record(record,true): return _cancel(schedule,definitions,"","사냥 위치를 기록할 수 없어 스케줄을 중단했습니다")
 	var next: Dictionary = schedule.duplicate(true)
@@ -155,7 +195,13 @@ func try_return(schedule: Dictionary) -> bool:
 	if not used.get("ok",false):
 		# Nothing moved: the debit was refused by the existing scroll owner.
 		var reason: String = str(used.get("reason",used.get("message","")))
+		# The owner reported a transient movement state: restore the pre-run
+		# record and retry later instead of cancelling.
+		if _wait_for(str(used.get("movement_block","")),reason):
+			if not host.schedule_save(schedule): _pause("스케줄 저장 실패 · 이전 상태 보존")
+			return false
 		return _cancel(next,definitions,CANCEL_LACK_COST if used.get("lack_cost",false) else "",reason)
+	waiting_block = ""
 	_step("return",{"report":RETURN_FULL,"text":report_text(definitions,RETURN_FULL),"scroll":key,"record":record})
 	host.schedule_message(report_text(definitions,RETURN_FULL))
 	return true
@@ -204,6 +250,18 @@ func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, deta
 	host.schedule_set_auto(false)
 	_step("cancel",{"report":report,"text":text})
 	_pause(text)
+	return true
+
+## True while `block` (a movement state name) holds the return. Prints one
+## diagnostic per new blocking state, and a "wait" step for listeners.
+func _wait_for(block: String, reason: String = "") -> bool:
+	if block.is_empty():
+		waiting_block = ""
+		return false
+	if block != waiting_block:
+		waiting_block = block
+		print("SCHEDULE_RETURN_WAIT ",JSON.stringify({"block":block,"reason":reason}))
+		_step("wait",{"block":block,"reason":reason})
 	return true
 
 func _pause(message: String) -> void:

@@ -162,6 +162,7 @@ func reset_session() -> void:
 	next_schedule_step_ms = 0
 	schedule_machine.paused = false
 	schedule_machine.status = ""
+	schedule_machine.waiting_block = ""
 
 func _stop_walk() -> void:
 	# Only stop a route that this controller actually started and still owns.
@@ -466,6 +467,11 @@ func schedule_scroll_key(id: int) -> String:
 	if int(world.inventory.get(key,0)) < 1 or world._item_locked(key,""): return ""
 	var identity: Dictionary = REGIONAL_RETURN.stack_identity(key,world._find_catalog_item_record(key))
 	return key if int(identity.get("item_class_id",0)) == id else ""
+
+## The transient movement state that refuses the return scroll now ("" =
+## none); the schedule waits on it (world.auto_schedule_return_block).
+func schedule_return_block() -> String:
+	return str(world.auto_schedule_return_block()) if world.has_method("auto_schedule_return_block") else ""
 
 func schedule_record_position() -> Dictionary:
 	return world.auto_schedule_position() if world.has_method("auto_schedule_position") else {}

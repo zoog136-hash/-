@@ -275,6 +275,13 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	print("SCHEDULE_LOOP_DEFINITIONS ",JSON.stringify(definitions))
 	check(definitions.get("ok",false),"original schedule constants and report types read from the pack")
 	if not definitions.get("ok",false): return
+	# Report texts come from the original Message/Desc DescData IDs, never the
+	# internal row Name.
+	for name: String in SCHEDULE.REPORTS:
+		var report: Dictionary = definitions.reports.get(name,{})
+		var text: String = str(report.get("text",""))
+		print("SCHEDULE_LOOP_REPORT ",JSON.stringify({"name":name,"text":text,"source":report.get("source","")}))
+		check(not text.strip_edges().is_empty() and text != name and str(report.get("source","Name")) != "Name","report %s text resolved from the original DescData (not the row Name)" % name)
 	var scroll_id: int = int(definitions.scroll_id)
 	var limit: int = int(definitions.limit_level)
 	m.schedule_step_listener = func(name: String, detail: Dictionary) -> void:
@@ -329,6 +336,26 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	var gold_before: int = world.gold
 	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"fill","slots":m.schedule_occupied_slots(),"capacity":definitions.slot_capacity,"fillers":fillers.size(),"overweight":m.schedule_overweight(),"scroll":world.inventory[scroll_key]}))
 	world.player.set_auto_enabled(true);await frames()
+	# Right after the hunting-ground arrival the existing return owner refuses
+	# for the 2 s travel cooldown ("현재 이동 상태에서는 귀환할 수 없습니다."):
+	# the schedule waits on that movement state instead of cancelling.
+	var block: String = world.auto_schedule_return_block()
+	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"arrival_state","block":block,"portal_cooldown":world.portal_cooldown,"movement_locked":world.player.movement_locked}))
+	if not block.is_empty():
+		m.next_automatic_check_ms = 0
+		world._run_auto_hunt();await frames()
+		check(m.schedule_settings().phase == "idle" and m.schedule_enabled() and not m.schedule_machine.paused and m.schedule_machine.waiting_block == block and int(world.inventory.get(scroll_key,0)) == 3 and world.player.auto_enabled,"transient movement state after arrival: the schedule waits (no cancel, scroll kept)")
+		# Let the arrival state clear with the world clock running (AUTO off so
+		# hunting frames do not act meanwhile), then hunt again.
+		world.player.set_auto_enabled(false)
+		check(m.schedule_settings().phase == "idle" and not m.schedule_machine.paused,"AUTO off while waiting (idle phase) does not cancel the schedule")
+		world.set_process(true)
+		var waited_ms: int = Time.get_ticks_msec()
+		while not world.auto_schedule_return_block().is_empty() and Time.get_ticks_msec()-waited_ms < 15000: await process_frame
+		freeze()
+		print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"arrival_settled","block":world.auto_schedule_return_block(),"waited_ms":Time.get_ticks_msec()-waited_ms}))
+		check(world.auto_schedule_return_block().is_empty(),"arrival movement state clears")
+		world.player.set_auto_enabled(true);await frames()
 	m.next_automatic_check_ms = 0
 	world._run_auto_hunt();await frames()
 	var schedule: Dictionary = m.schedule_settings()

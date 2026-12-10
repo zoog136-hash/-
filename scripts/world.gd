@@ -16287,6 +16287,20 @@ func auto_schedule_position() -> Dictionary:
 	if field_map == null or player == null: return {}
 	return {"kind":"map","map_id":str(active_map_id),"position":[player.global_position.x,player.global_position.y]}
 
+## The transient movement state that makes the return scroll refuse right now
+## ("" = none), read from the scroll's own owners: on a 523 source map the
+## controller's return_movement_block (the "현재 이동 상태에서는 귀환할 수
+## 없습니다." states, e.g. the 2 s portal_cooldown after an arrival), elsewhere
+## the consumable owner's survival/travel-busy states. The schedule route waits
+## while it is non-empty instead of cancelling; it never bypasses it.
+func auto_schedule_return_block() -> String:
+	if current523_aden_source_active():
+		return str(_aden_play_controller().call("return_movement_block",self))
+	if int(hp) <= 0: return "dead"
+	if player.is_stunned(): return "stunned"
+	if player.is_feared(): return "feared"
+	return ""
+
 ## Re-entry of the schedule return route. TWILIGHT approximation: the original
 ## re-enters through its schedule's hunting-ground teleport; TWILIGHT moves
 ## back to the recorded spot with the existing world teleport — on a 523

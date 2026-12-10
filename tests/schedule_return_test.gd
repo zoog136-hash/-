@@ -20,9 +20,12 @@ class Scrolls extends RefCounted:
 	var host
 	var calls: int = 0
 	var refuse: String = ""
+	var refuse_block: String = ""
 	func use_owned_native_return(key: String) -> Dictionary:
 		calls += 1
 		if not refuse.is_empty(): return {"ok":false,"reason":refuse}
+		# The owner's own transient movement refusal (scroll kept).
+		if not refuse_block.is_empty(): return {"ok":false,"saved":false,"reason":"fixture movement refusal","movement_block":refuse_block}
 		var inventory: Dictionary = host.inventory.duplicate(true)
 		inventory[key] = int(inventory[key])-1
 		if inventory[key] == 0: inventory.erase(key)
@@ -41,11 +44,13 @@ class Host extends EXEC.Host:
 	var capacity: int = 1000
 	var reenter_calls: Array = []
 	var refuse_reentry: String = ""
+	var block: String = ""
 	func _init() -> void:
 		super._init()
 		consumable_service.host = self
 	func _carrying_capacity() -> int: return capacity
 	func _inventory_total_weight() -> int: return weight
+	func auto_schedule_return_block() -> String: return block
 	func auto_schedule_position() -> Dictionary:
 		return {"kind":"map","map_id":str(active_map_id),"position":[player.global_position.x,player.global_position.y]}
 	func auto_schedule_reenter(record: Dictionary) -> Dictionary:
@@ -64,9 +69,21 @@ func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok: failures.append(label); printerr("SCHEDULE_RETURN_FAIL: "+label)
 
+## Fixture DescData (synthetic IDs and texts, not the original rows).
+var fixture_desc: Dictionary = {}
+func describe(id: int) -> String: return str(fixture_desc.get(id,""))
+
+## Fixture AutoScheduleReportType rows: Message/Desc hold DescData IDs, as the
+## original columns do; the texts resolve through the fixture DescData.
 func definitions() -> Dictionary:
-	var reports: Dictionary = {}
-	for name: String in SCHEDULE.REPORTS: reports[name] = {"id":0,"name":name,"text":"fixture "+name}
+	var rows: Array = []
+	var id: int = 700
+	for name: String in SCHEDULE.REPORTS:
+		id += 1
+		fixture_desc[9000+id] = "fixture "+name
+		fixture_desc[8000+id] = "fixture desc "+name
+		rows.append({"ID":id,"Name":name,"Desc":8000+id,"Message":9000+id})
+	var reports: Dictionary = SCHEDULE.report_rows_from(rows,describe)
 	# Synthetic numbers, deliberately not the original ones.
 	return {"ok":true,"scroll_id":9001,"limit_level":30,"slot_capacity":4,"reports":reports}
 
@@ -101,7 +118,9 @@ func step(m) -> void:
 	m.tick()
 
 func run() -> void:
+	report_texts()
 	full_loop()
+	movement_wait()
 	missing_scroll()
 	below_limit()
 	overweight()
@@ -144,6 +163,62 @@ func full_loop() -> void:
 	host.inventory["HP 물약"] = 250;fill(host)
 	host.consumable_service.refuse = "fixture area refusal"
 	check(hunt(m) and m.schedule_settings().phase == "idle" and not host.player.auto_enabled and host.inventory[SCROLL] == 2 and "fixture area refusal" in m.schedule_machine.status,"refused scroll keeps scroll and stops")
+	host.free()
+
+## Report texts: Message (a DescData ID) first, else Desc, else the row Name;
+## `source` says which column was used.
+func report_texts() -> void:
+	fixture_desc = {11:"fixture message text",12:"fixture desc text",22:"fixture desc only"}
+	var rows: Array = [
+		{"ID":1,"Name":SCHEDULE.RETURN_FULL,"Desc":12,"Message":11},
+		{"ID":2,"Name":SCHEDULE.CANCEL_LACK_COST,"Desc":22,"Message":0},
+		{"ID":3,"Name":SCHEDULE.CANCEL_OVER_WEIGHT,"Desc":"22","Message":99},
+		{"ID":4,"Name":SCHEDULE.CANCEL_NPC_SHOP,"Desc":98,"Message":null},
+		{"ID":5,"Name":SCHEDULE.CANCEL_USER_INPUT,"Desc":"fixture literal text"},
+		{"ID":6,"Name":"NotUsedHere","Desc":12}]
+	var reports: Dictionary = SCHEDULE.report_rows_from(rows,describe)
+	print("SCHEDULE_REPORT_FIXTURE ",JSON.stringify(reports))
+	check(reports.size() == 5 and not reports.has("NotUsedHere"),"only the report types this phase uses")
+	check(reports[SCHEDULE.RETURN_FULL].text == "fixture message text" and reports[SCHEDULE.RETURN_FULL].source.begins_with("Message"),"Message DescData ID preferred over Desc")
+	check(reports[SCHEDULE.CANCEL_LACK_COST].text == "fixture desc only" and reports[SCHEDULE.CANCEL_LACK_COST].source.begins_with("Desc"),"Desc used when Message is 0")
+	check(reports[SCHEDULE.CANCEL_OVER_WEIGHT].text == "fixture desc only" and reports[SCHEDULE.CANCEL_OVER_WEIGHT].source.begins_with("Desc"),"Desc used when the Message ID does not resolve (numeric string ID)")
+	check(reports[SCHEDULE.CANCEL_NPC_SHOP].text == SCHEDULE.CANCEL_NPC_SHOP and reports[SCHEDULE.CANCEL_NPC_SHOP].source == "Name","Name only when neither Message nor Desc resolves")
+	check(reports[SCHEDULE.CANCEL_USER_INPUT].text == "fixture literal text" and reports[SCHEDULE.CANCEL_USER_INPUT].source == "Desc","literal text column kept")
+	var full: Dictionary = definitions()
+	for name: String in SCHEDULE.REPORTS:
+		check(SCHEDULE.report_text(full,name) == "fixture "+name and SCHEDULE.report_text(full,name) != name,"fixture definitions resolve %s through DescData" % name)
+
+## A transient movement state (e.g. the travel cooldown right after arriving
+## at the hunting ground) holds the return: wait and retry, never cancel or
+## use the scroll; it fires once the state clears.
+func movement_wait() -> void:
+	var made: Array = setup();var host = made[0];var auto = made[1];var m = made[2]
+	check(m.enable_schedule(true,true).ok,"enabled")
+	host.player.set_auto_enabled(true);m.mode_changed(true);fill(host)
+	steps.clear()
+	host.block = "portal_cooldown"
+	var before: String = JSON.stringify([host.inventory,m.schedule_settings()])
+	check(not hunt(m) and not hunt(m),"blocked movement state: no action yet")
+	check(host.consumable_service.calls == 0 and JSON.stringify([host.inventory,m.schedule_settings()]) == before and m.schedule_settings().phase == "idle","waiting uses nothing and saves nothing")
+	check(not m.schedule_machine.paused and m.schedule_enabled() and host.player.auto_enabled and m.schedule_machine.waiting_block == "portal_cooldown","waiting keeps the schedule and AUTO on")
+	check(steps == ["wait"],"one wait diagnostic per blocking state: "+str(steps))
+	host.block = ""
+	check(hunt(m) and m.schedule_settings().phase == "returned" and host.consumable_service.calls == 1 and host.inventory[SCROLL] == 2,"state cleared: the return fires")
+	check(m.schedule_machine.waiting_block == "" and steps == ["wait","return"],"wait then return: "+str(steps))
+	step(m);step(m)
+	check(m.schedule_settings().phase == "idle" and host.player.auto_enabled,"run completes after waiting")
+	# The owner itself refuses with a movement state (state changed between the
+	# check and the use): the pre-run record is restored and the run retries.
+	host.inventory["HP 물약"] = 250;fill(host)
+	var run_id: int = int(m.schedule_settings().run_id)
+	host.consumable_service.refuse_block = "movement_locked"
+	steps.clear()
+	check(not hunt(m),"owner movement refusal: no action")
+	var held: Dictionary = m.schedule_settings()
+	check(held.phase == "idle" and int(held.run_id) == run_id and held.record.is_empty() and host.inventory[SCROLL] == 2 and not m.schedule_machine.paused and host.player.auto_enabled,"owner movement refusal: run restored, scroll kept, no cancel")
+	check(steps == ["wait"],"owner movement refusal reports the wait: "+str(steps))
+	host.consumable_service.refuse_block = ""
+	check(hunt(m) and m.schedule_settings().phase == "returned" and host.inventory[SCROLL] == 1,"retry after the owner state clears")
 	host.free()
 
 func missing_scroll() -> void:
