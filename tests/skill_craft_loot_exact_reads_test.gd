@@ -24,7 +24,7 @@ func write(path: String,bytes: PackedByteArray) -> void:
 		file.store_buffer(bytes)
 		file.close()
 
-func craft(path: String) -> void:
+func craft(_path: String) -> void:
 	# The private rules-file loader (load_file) is retired (2026-12-10): rules
 	# are compiled from the original 523 definitions. The model gate the
 	# compiler uses (_accept/_valid_model) still pins the original definitions.
@@ -40,9 +40,11 @@ func craft(path: String) -> void:
 	var old_catalog: Dictionary=parsed.duplicate(true)
 	old_catalog["catalog_sha256"]="0".repeat(64)
 	check(not rules._accept(old_catalog,"2".repeat(64)) and rules.data.label=="제작 가죽 신화","a model bound to the old catalog identity is refused")
-	var blank:=PackedByteArray()
-	write(path,blank)
-	check(CraftCatalog.install_zip(path).is_empty() and "SHA" in CraftCatalog.problem,"unrecognized ZIP edition cannot reach installer")
+	# The shared-item ZIP installer was retired 2026-12-10: crafting items are
+	# registered from the original 523 definition tables only.
+	var craft_methods: Array=(CraftCatalog as Script).get_script_method_list().map(func(m: Dictionary) -> String:return str(m.name))
+	check(craft_methods.has("register") and craft_methods.has("available") and not craft_methods.has("install_zip") and not craft_methods.has("install_full_zip") and not craft_methods.has("read"),"the craft catalog has no ZIP installer or store reader")
+	check(not CraftCatalog.register({},{}).get("ok",true),"an empty document never registers craft items")
 
 func skill(path: String) -> void:
 	var rules:=Skills.new()

@@ -25,7 +25,10 @@ const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
 const SAVE_KEY: String = "source_shop"
 const LIMIT: int = 9007199254740991
-const ITEM_BINDINGS: Dictionary = {3631:"명예 코인",549:"드래곤의 다이아몬드",859:"전투 강화의 주문서 (각인)",2501:"마녀의 마력 회복제",6411:"갑옷 마법 주문서 (각인)",65291:"축복 부여 주문서 (각인)",3581:"축복 부여 주문서"}
+## 859 (전투 강화의 주문서), 2501 (마녀의 마력 회복제), 549, 6411, 3581 and 65291 are no
+## longer bound to TWILIGHT name records (removed 2026-12-10); their goods go
+## through the 523 supplier and use the original item's own owner.
+const ITEM_BINDINGS: Dictionary = {3631:"명예 코인"}
 const INTANGIBLE_BINDINGS: Dictionary = {2:"다이아",1:"마일리지"}
 var world
 ## The original shop model (about 4 MB) stays loaded after boot binds it:
@@ -743,7 +746,6 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 				return fail("테스트·기간제 상품의 사용·만료 조건 미확인")
 		var resolved: Dictionary = _resolve(token, true, world.inventory, int(world.gold))
 		if not resolved.ok: return resolved
-		if resolved.binding.get("name")=="드래곤의 용옥":return fail("드래곤의 용옥은 기존 전용 상점의 월 1회·가격 규칙을 이용하세요")
 		# Currency tokens keep their original Unit and Currency ID. Resolve the
 		# one source ItemClass again at claim rather than debiting by that ID.
 		if resolved.binding.get("native_supply") == true and (int(token.unit_id)==4 or not PERIOD.TARGETS.has(int(resolved.binding.get("record",{}).get("source_item_class_id",0)))):
@@ -1246,7 +1248,6 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
 		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
 	if stack_limit>0 and stocked>stack_limit-int(count.value):return fail("원본 단일 스택 수량 한도 초과")
-	if target.binding.get("name")=="드래곤의 용옥":return fail("드래곤의 용옥은 기존 전용 상점의 월 1회·가격 규칙을 이용하세요")
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
 		var record: Dictionary=target.binding.get("record",{})
 		if local_context.is_empty() or not npc_definitions.supports_normal_equipment(int(row.MerchantsID),int(row.get("ItemBlessCodeID",0))) or record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "):return fail("NPC 장비 축복·강화 지급 조건 미확정")

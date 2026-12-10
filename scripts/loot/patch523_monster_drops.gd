@@ -6,24 +6,10 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## 523 membership selects candidates; loot_drop.gd owns all chances and counts.
 const KIND = "patch523_monster_drop_membership"
 const DATA_SHA = "9cff91f07850257accd3886b5696fd341c4f8e0cd73a2d632a076749c2d5c299"
-const PREVIOUS_FULL_DATA_SHA = "b812b3dc4b8e79dad50fedeb3ee279113a6dcad24d8a51f9fb1868ce98fb3750"
-const PHASE4_DATA_SHA = "45e21a871a09f4ccf2898896adc8cfb1b766890646911d20b5a5b3c12f33fa45"
 const FULL_ITEMS = preload("res://scripts/loot/patch523_item_catalog.gd")
 const CURRENT_DTO=preload("res://scripts/loot/current523_native_item_projection.gd")
 const CURRENT_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const CONSUMABLE_QUERIES = preload("res://scripts/resources/current523_consumable_queries.gd")
-const PHASE3_DATA_SHA = "bec901d26a7766f2c77e9781ce636f17c14e7ba1b33617840eb5a5d5123bafd3"
-const PREVIOUS_DATA_SHA = "1d0756f1adc4de14e003af99fa487789f27d954a98e7c7e6ed7152d147164b6f"
-const LEGACY_DATA_SHA = "4455cbbd2e6dc5392ccb2f142d99124ad2b5966e2dbca6d5fd3bb1f7b0cde0a3"
-const FILE_NAME = "monster_drops.bin"
-const RESOURCE_PATH = "res://data/lineagem_patch523/monster_drops.bin"
-const STORE = "user://lineagem_patch523_drops"
-const MAX_PACKED = 8 * 1024 * 1024
-const MAX_RAW = 64 * 1024 * 1024
-static var _data: Dictionary = {}
-static var _checked: bool = false
-static var _root: String = ""
-static var _active_sha: String = ""
 static var _sources: Dictionary = {}
 static var diagnostics: Dictionary = {}
 ## Most recently resolved per-NPC membership documents (newest last). Older
@@ -53,54 +39,6 @@ static var _definition_lru: Dictionary = {}
 
 static func _source_integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value) == floorf(float(value)) and absf(float(value)) <= 9007199254740991.0
-
-static func installed_path(fingerprint: String = DATA_SHA) -> String:
-	return STORE.path_join(fingerprint).path_join(FILE_NAME)
-
-static func decode(packed: PackedByteArray) -> Dictionary:
-	if packed.size() > MAX_PACKED or packed.is_empty(): return {}
-	if preload("res://scripts/lineagem_pack_install.gd").sha(packed) not in [DATA_SHA, PREVIOUS_FULL_DATA_SHA, PHASE4_DATA_SHA, PHASE3_DATA_SHA, PREVIOUS_DATA_SHA, LEGACY_DATA_SHA]: return {}
-	var raw: PackedByteArray = packed.decompress_dynamic(MAX_RAW, FileAccess.COMPRESSION_GZIP)
-	if raw.is_empty(): return {}
-	var value: Variant = JSON.parse_string(raw.get_string_from_utf8())
-	if not value is Dictionary or int(value.get("schema", 0)) not in [1, 2, 3] or value.get("kind") != KIND or value.get("source_snapshot") != "patch523": return {}
-	if int(value.schema) < 3 and raw.size() > 32*1024*1024: return {}
-	return value
-
-static func _legacy_data_for_reference() -> Dictionary:
-	# Decoder/installation/reference compatibility only. Final data() and
-	# candidates() never select this former packed numeric input or fall back.
-	if _checked: return _data
-	_checked = true
-	var paths: Array[String] = []
-	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with("--patch523-drop-root="): paths.append(arg.trim_prefix("--patch523-drop-root=").path_join(FILE_NAME))
-	var explicit_count: int = paths.size()
-	paths.append(installed_path())
-	paths.append(RESOURCE_PATH)
-	paths.append(installed_path(PREVIOUS_FULL_DATA_SHA))
-	paths.append(installed_path(PHASE4_DATA_SHA))
-	paths.append(installed_path(PHASE3_DATA_SHA))
-	paths.append(installed_path(PREVIOUS_DATA_SHA))
-	if LEGACY_DATA_SHA != DATA_SHA: paths.append(installed_path(LEGACY_DATA_SHA))
-	var best_rank: int = 99
-	var versions: Array[String] = [DATA_SHA,PREVIOUS_FULL_DATA_SHA,PHASE4_DATA_SHA,PHASE3_DATA_SHA,PREVIOUS_DATA_SHA,LEGACY_DATA_SHA]
-	for index: int in range(paths.size()):
-		var path: String = paths[index]
-		if not FileAccess.file_exists(path): continue
-		var file := FileAccess.open(path, FileAccess.READ)
-		if file == null or file.get_length() > MAX_PACKED: continue
-		var packed: PackedByteArray = file.get_buffer(file.get_length())
-		var rank: int = versions.find(preload("res://scripts/lineagem_pack_install.gd").sha(packed))
-		if rank < 0 or (index >= explicit_count and rank >= best_rank): continue
-		var document: Dictionary = decode(packed)
-		if document.is_empty() or not FULL_ITEMS.validate_files(document,path.get_base_dir()): continue
-		_root = path.get_base_dir()
-		_active_sha = versions[rank]
-		_data = document
-		best_rank = rank
-		if index < explicit_count or rank == 0: return _data
-	return _data
 
 static func data() -> Dictionary:
 	var source_identity: Dictionary = CURRENT_SOURCE.identity()
@@ -1248,10 +1186,6 @@ static func pack_identity() -> Dictionary:
 	if identity.is_empty():return {}
 	return {"schema":4,"source_snapshot":"patch523","kind":"current523_original_definition_projection","sha256":identity.source_sha256,"source_definition_archive":identity,"projection":"current523_original_typed_game_dto_v1","registered_count":int(data().get("current_native_registered_count",0)),"full_native_effects_complete":false}
 
-static func issued_definition_for_reference(item_id: String) -> Dictionary:
-	var historical: Dictionary=_legacy_data_for_reference()
-	return FULL_ITEMS.definition(historical,_root,item_id) if not historical.is_empty() else {}
-
 static func current_owned_record(saved: Dictionary) -> Dictionary:
 	if saved.get("source_m_native_item")!=true:return saved
 	var id: String=str(int(saved.get("source_item_class_id",0)))
@@ -1590,7 +1524,7 @@ static func source_rows(item: Dictionary) -> Array:
 	return _sources.get(item_id, [])
 
 static func source_text(item: Dictionary) -> String:
-	if data().is_empty(): return "523 드랍 자료 미설치 · 설정에서 드랍 자료 ZIP을 설치하세요."
+	if data().is_empty(): return "523 원본 정의 표를 읽지 못했습니다 · 원본 자료 팩 확인 필요"
 	var rows: Array = source_rows(item)
 	if rows.is_empty(): return "523 드랍원: 현재 아이템 ID와 검증된 연결 없음"
 	var lines: PackedStringArray = ["523 원본 드랍원 · 실제 출현·획득 보장 아님", "확률·수량: TWILIGHT 규칙 · 일반·보스 모두 전 등급 추첨", "일반 몬스터 상위 등급: 기존 게임 전설 0.2% · 신화 0.025% · 유일 0.001% / 회"]
@@ -1702,41 +1636,6 @@ static func invoke_details(item: Dictionary) -> String:
 		elif effect.get("kind") == "normal_attack_source_bleed" and effect.get("activation_status") == "unrestricted": lines.append("원본 총 출혈: %.1f%% 확률 · %d초 · %dD%d 피해\n틱 간격·HP 상한: TWILIGHT 추정 규칙 · 기본 0.75초·누적 피해 최대 HP 50%% 상한 · 설정 가능" % [float(effect.probability_raw)/10000.0,int(effect.duration_seconds),int(effect.damage_dice_number),int(effect.damage_dice_spot_count)])
 		else: lines.append("원본 무기 발동: 효과·조건 연결 미완료 · 기존 게임 발동 설정 유지")
 	return "\n".join(lines)
-
-static func install_zip(path: String) -> Dictionary:
-	var validation: Dictionary = preload("res://scripts/lineagem_pack_install.gd").validate_zip(path)
-	if not validation.get("ok", false) or not validation.entries.has("payload/monster_drops.bin") or int(validation.entries["payload/monster_drops.bin"]) > MAX_PACKED:
-		return {"ok":false, "error":"지원되는 드랍 자료 ZIP이 아닙니다."}
-	var zip := ZIPReader.new()
-	if zip.open(path) != OK: return {"ok":false, "error":"드랍 ZIP을 열 수 없습니다."}
-	var header: Variant = JSON.parse_string(zip.read_file("pack.json").get_string_from_utf8())
-	var packed: PackedByteArray = zip.read_file("payload/monster_drops.bin")
-	zip.close()
-	if not header is Dictionary or header.get("kind") != KIND or header.get("sha256") not in [DATA_SHA, PREVIOUS_FULL_DATA_SHA, PHASE4_DATA_SHA, PHASE3_DATA_SHA, PREVIOUS_DATA_SHA, LEGACY_DATA_SHA] or preload("res://scripts/lineagem_pack_install.gd").sha(packed) != header.get("sha256") or int(header.get("bytes", -1)) != packed.size() or decode(packed).is_empty():
-		return {"ok":false, "error":"드랍 자료 버전 또는 무결성 검사 실패 · 기존 자료 유지"}
-	var decoded: Dictionary = decode(packed)
-	if int(header.get("schema",0)) == 3:
-		var installed: Dictionary = FULL_ITEMS.install(path,validation.entries,header,decoded,installed_path(str(header.sha256)).get_base_dir())
-		if not installed.get("ok",false): return installed
-	elif validation.entries.size() != 2: return {"ok":false,"error":"지원하지 않는 추가 파일"}
-	var fingerprint: String = str(header.sha256)
-	var target: String = installed_path(fingerprint)
-	if FileAccess.file_exists(target):
-		if FileAccess.get_sha256(target) != fingerprint: return {"ok":false, "error":"기존 드랍 자료 손상 · 파일을 보존했습니다."}
-	else:
-		if DirAccess.make_dir_recursive_absolute(target.get_base_dir()) != OK: return {"ok":false, "error":"드랍 자료 폴더를 만들 수 없습니다."}
-		var pending: String = target + ".pending"
-		var file := FileAccess.open(pending, FileAccess.WRITE)
-		if file == null: return {"ok":false, "error":"드랍 자료를 기록할 수 없습니다."}
-		file.store_buffer(packed)
-		file.close()
-		if FileAccess.get_sha256(pending) != fingerprint or DirAccess.rename_absolute(pending, target) != OK: return {"ok":false, "error":"드랍 자료 설치 실패 · 기존 자료 유지"}
-	FULL_ITEMS.reset()
-	_checked = false
-	_data = {}
-	_sources = {}
-	return {"ok":true, "path":target, "sha256":fingerprint}
-
 
 # Existing exact effect owners use this current-original definition proof;
 # historical BIN fingerprints remain receipt evidence, not final input gates.

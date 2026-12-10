@@ -7,7 +7,7 @@ func run() -> void:
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"다크엘프"),"actual Main with previously installed exact source catalog")
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
- check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog installation without another download/install")
+ check(int(world.patch523_craft_catalog_status.get("registered_count",0))>0 and int(world.patch523_craft_catalog_status.get("registered_count",0))==int(preload("res://scripts/loot/patch523_monster_drops.gd").data().get("current_native_registered_count",-1)),"reuse full catalog installation without another download/install (count from the original tables, not the retired 30,398-row catalog)")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
  check(setup_fixture_actor(world,actor,"타입 피해 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(32,0)

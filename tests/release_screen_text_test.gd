@@ -45,7 +45,9 @@ func _initialize() -> void:
 	check(not dev_label.visible and plain.visible and plain.text.begins_with("지도 좌표") and tagged.text == "장비 강화 정보", "release panels hide developer notes and drop version tags")
 	panel.free()
 	var settings_src: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_settings.gd")
-	check(settings_src.contains("release_text.gd\").scrub(entry.body)") and hud.contains("release_text.gd\").scrub(workspace)"), "settings sections and workspace windows are scrubbed")
+	# 2026-12-10 PR3: the screen-wide filter (release_screen_scrub.gd, over
+	# release_text line/body) also re-reads the workspace while it is shown.
+	check(settings_src.contains("release_screen_scrub.gd\").scrub(entry.body)") and hud.contains("release_screen_scrub.gd\").scrub(workspace)") and hud.contains("release_screen_scrub.gd\").watch(workspace)"), "settings sections and workspace windows are scrubbed and re-read while shown")
 	_ui_audit_2026_11_21(hud)
 	print("RELEASE_SCREEN_TEXT_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
