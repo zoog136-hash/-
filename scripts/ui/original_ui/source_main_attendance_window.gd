@@ -68,6 +68,7 @@ func open(parent: Node) -> Dictionary:
 	if not read.get("ok",false):return read
 	if _of_type(DAILY).is_empty():return _fail("source_attendance_window_daily_rows_missing")
 	received=_receive_offered()
+	if not is_open():_cache.remember(_pack)
 	var opened: Dictionary=open_window(parent)
 	if opened.get("handled",false):opened["clip"]=_play_start()
 	if not received.is_empty():_message("출석 보상을 받았습니다 · "+", ".join(received))
@@ -85,6 +86,14 @@ func _play_start() -> String:
 		if not projected.get("ok",false):return ""
 		return "Fx_Start" if projected.player.play("Fx_Start",false).get("ok",false) else ""
 	return ""
+
+## Closing returns what the window added to the shared UI caches.
+var _cache=preload("res://scripts/ui/original_ui/source_window_cache_floor.gd").new()
+var last_release: Dictionary={}
+func close() -> void:
+	var was_open: bool=is_open()
+	super.close()
+	if was_open:last_release=_cache.release(_pack)
 
 ## Every claim the existing feature offers now, oldest first: the next daily
 ## reward, then 누적 rewards whose goal the new count reached. Each one is a
