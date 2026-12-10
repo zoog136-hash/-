@@ -23,7 +23,7 @@ func _run() -> void:
 	world.set_physics_process(false)
 	world.set("source_save_blocked", true)
 	check(world is TwilightWorld, "production scene preserves world type")
-	check(world.get_script().get_base_script().resource_path == "res://scripts/world.gd", "inherits authoritative gameplay")
+	check(world.get_script().resource_path == "res://scripts/world.gd" and bool(world.get("potion_feedback_enabled")), "authoritative gameplay script with potion feedback on")
 	var inventory: Dictionary = world.get("inventory") as Dictionary
 	var cooldowns: Dictionary = world.get("item_use_cooldowns") as Dictionary
 	inventory["HP 물약"] = 5

@@ -267,6 +267,12 @@ const CONSUMABLE_AUTO = preload("res://scripts/consumable_auto_policy.gd")
 const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
+const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
+## Main.tscn turns on the potion light. It used to be a world.gd subclass;
+## compiling any subclass of this script keeps a second ~270MB parse of the
+## whole world script cluster resident, so Main now uses world.gd directly.
+@export var potion_feedback_enabled: bool = false
+var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
@@ -1246,7 +1252,10 @@ func _load_data() -> void:
 		original_skills.configure(self)
 	spell_group_conversion.configure(self)
 	BOOT_LOG.end("world_original_skills", skills_started)
-	skills_db = original_skills.catalog.records.duplicate(true)
+	# The catalog's records are final after configure(): later reads resolve()
+	# into copies, so the world and HUD share them instead of holding two more
+	# deep copies (about 23 MB static on entry, phone memory report 2026-12-10).
+	skills_db = original_skills.catalog.records.duplicate(false)
 	_rebuild_skill_record_index()
 	mark = FRAME_HITCH.detail_next("boot.data_skills", mark)
 	_enrich_weapon_records(item_db)
@@ -1649,9 +1658,14 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var deal_stage: int = FRAME_HITCH.now()
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
-	normal_damage+=PATCH523_EQUIPMENT_COMBAT.fear_flat_ignore(self,target,by_spell)
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context)
-	# TWILIGHT 근사: 대장간 연마 수식어(태고의 PierceDamageReductionPercent 5% = NC "대미지 증가 +5%").
+	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
+	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, skill_attack)
+	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
+	# damage left after the target's reduction (below).
+	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
+	# 대장간 연마 수식어(태고의 PierceDamageReductionPercent 5%): the original
+	# BonusType 4073 DescData_Korean is "대미지 증가" (docs/PATCH523_CRAFTING_EQUIPMENT.md v10),
+	# so it stays a damage increase, like PVEPierceDamageReductionPercent ("PVE 대미지 증가").
 	var honing_percent: float = preload("res://scripts/honing/honing523_service.gd").damage_percent(self)
 	if honing_percent > 0.0: normal_damage = int(normal_damage * (1.0 + honing_percent / 100.0))
 	if target.get_meta("dungeon_play_role","")=="Boss":normal_damage=int(round(normal_damage*(1.0+dungeon_play.modifier("boss_damage")/100.0)))
@@ -1715,7 +1729,8 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 			var minimum: int=clampi(int(settings.get("source_undead_damage_min",1)),0,maximum)
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
-	if original_skills != null: adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)))
+	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell),bool(context.get("ignore_reduction_percent", false)))
+	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
 	if attack_kind == "magic" and target.has_meta("magic_shield_reduction_percent"):
@@ -1921,7 +1936,7 @@ func _index_item_weights(startup: bool = false) -> void:
 ## omitted heavy fields are fixed by the verified template content digest.
 ## Other index rebuilds still use the general live-record validation path.
 func _startup_weight_key(inputs: Array, rules: Dictionary) -> String:
-	if scene_file_path != "res://Main.tscn" or get_script().resource_path != "res://scripts/potion_feedback_world.gd": return ""
+	if scene_file_path != "res://Main.tscn" or get_script().resource_path != "res://scripts/world.gd": return ""
 	if not NATIVE_FIELDS._weight_store_exact: return ""
 	var archive: String = CURRENT523_DEFINITION_ROWS.verified_key()
 	var templates: String = PATCH523_EQUIPMENT.NATIVE_PROJECTION.template_content_key()
@@ -2191,6 +2206,25 @@ func _damage_reduction_ignore(kind: String) -> int:
 	for record: Dictionary in _equipment523_bonus_records():
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	return maxi(0, total)
+
+## Evasion ignore of an attack kind (original PierceMeleeEvasion /
+## PierceRangeEvasion from equipment, growth, item buffs, card collections and
+## learned skills): it lowers the hit target's DG (melee) or ER (ranged) at the
+## avoidance step, never below 0, and is never accuracy (decision a-2,
+## 2026-12-10). skill_service.physical_hit_chance applies it.
+func _evasion_ignore(kind: String) -> int:
+	if kind not in ["melee", "ranged"]: return 0
+	var total: int = int(_equipped_numeric_sum(kind + "_evasion_ignore")) + _active_item_buff_total(kind + "_evasion_ignore")
+	if growth != null: total += int(growth.bonus(kind + "_evasion_ignore:flat"))
+	if card_collections != null: total += int(card_collections.bonus(kind + "_evasion_ignore:flat"))
+	if original_skills != null: total += int(original_skills.stat(kind + "EvasionIgnore"))
+	return maxi(0, total)
+
+## The target's avoidance left after this attacker's evasion ignore: a positive
+## DG/ER is lowered, never below 0; a zero or negative one is left as it is.
+func _avoidance_after_evasion_ignore(avoidance: int, kind: String) -> int:
+	if avoidance <= 0: return avoidance
+	return maxi(0, avoidance - _evasion_ignore(kind))
 
 ## Percent damage-reduction ignore of an attack kind (original
 ## Ignore*DamageReductionPercent): percentage points taken off the hit
@@ -4369,7 +4403,10 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var growth_drop_rate: float = 1.0
 	if not active_item_buffs.is_empty():
 		growth_drop_rate += clampf(_active_item_buff_total("source_npc_adena_drop_pct"), 0.0, 20.0) / 100.0
-	var gained_adena: int = maxi(0, int(round(float(monster.gold_reward) * adena_rate * item_adena_rate * growth_drop_rate)))
+	# Original NPCs: the kill base comes from hunt_adena523 (adena rows only),
+	# so the blessing/equipment/growth multipliers act on a real amount.
+	var base_adena: int = monster.gold_reward if monster.source_m_original.is_empty() else HUNT_ADENA.base_amount(monster.loot_source_identity, monster.monster_level, monster.rolls_boss_drops())
+	var gained_adena: int = maxi(0, int(round(float(base_adena) * adena_rate * item_adena_rate * growth_drop_rate)))
 	experience += gained_experience
 	gold += gained_adena
 	var clan_level_before: int = clan523.level()
@@ -4850,6 +4887,8 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	for entry: Dictionary in earned:
 		var item_name: String = str(entry["item_name"])
 		if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(entry.get("item_record", {})): continue
+		# Adena is paid as the kill amount (hunt_adena523), not as a 1-coin drop.
+		if HUNT_ADENA.is_adena_drop(entry): continue
 		var quantity: int = maxi(1, int(entry.get("quantity", 1)))
 		if not can_drop_tradeable_equipment and not _drops_without_blessing(entry):
 			continue
@@ -5628,10 +5667,6 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
 	if not source_random_teleport_scroll(record): return false
-	var gate: Dictionary = consumable_service.random_teleport_gate()
-	if not gate.ok:
-		hud.show_message(str(gate.reason))
-		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
 
@@ -5672,7 +5707,7 @@ func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
 	if not observed is Dictionary or (observed as Dictionary).get(ENCHANT_SCROLL_LIST_SELECTION) != true: return false
 	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
 
-func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
+func _on_inventory_item_activated_core(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
 ## Original items whose bag owner needs one physical stack (비법서,
@@ -6077,7 +6112,7 @@ func _format_seconds_short(seconds: float) -> String:
 		return "%d분 %d초" % [whole / 60, whole % 60]
 	return "%d초" % whole
 
-func _use_timed_item_buff(record: Dictionary) -> bool:
+func _use_timed_item_buff_core(record: Dictionary) -> bool:
 	if not _patch523_item_allowed(): return false
 	if protection523.legacy_group_blocked(record):
 		hud.show_message("Group604 가호 버프가 활성화되어 있습니다 · 비중첩")
@@ -8408,7 +8443,7 @@ func _begin_use_refusal(kind: String) -> String:
 func _end_use_refusal(previous: String) -> void:
 	if is_instance_valid(hud) and hud.has_method("end_use_refusal"): hud.end_use_refusal(previous)
 
-func _use_quick_item(item_name: String) -> void:
+func _use_quick_item_core(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
@@ -8445,7 +8480,7 @@ func _use_quick_item_impl(item_name: String) -> void:
 		return
 	hud.show_message("사용할 수 없는 퀵 아이템입니다")
 
-func _use_healing_item(item_name: String, heal_amount: int) -> void:
+func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 	var buffs_before: int=player_npc_buff_signature()
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
@@ -10984,6 +11019,7 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	# worn; the load-time slot migration (skill_catalog.migrate_slots) drops an
 	# unowned one, so registration refuses it the same way.
 	if skill.has("equipment_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
+	if skill.has("map_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "이 지역에서만 쓸 수 있는 맵 스킬입니다"
 	return ""
 
 ## The bag's own action for this owned reference ("사용"/"장착"/"해제"), or "".
@@ -12372,10 +12408,6 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if patch523_npc_spells.blocks("CannotTeleport"): return false
-	var gate: Dictionary = consumable_service.random_teleport_gate()
-	if not gate.ok:
-		hud.show_message(str(gate.reason))
-		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
@@ -12485,6 +12517,7 @@ func _on_card_pack_draw_requested(category: String) -> void:
 	hud.call("present_card_reveal", category, result, false)
 
 const SOURCE_FUSION_POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
+const HUNT_ADENA=preload("res://scripts/loot/hunt_adena523.gd")
 
 ## Display lookup is small and data-only; no card list or draw on a menu-open.
 func source_fusion_progress(category:String,grade:String)->Dictionary:
@@ -14024,13 +14057,13 @@ func _melee_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
 func _melee_accuracy_stat() -> int:
-	return int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + int(_equipped_numeric_sum("melee_evasion_ignore")) + int(growth.bonus("melee_evasion_ignore:flat")) + _active_item_buff_total("melee_evasion_ignore") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
+	return int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
 
 func _ranged_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
 
 func _ranged_accuracy_stat() -> int:
-	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + int(_equipped_numeric_sum("ranged_evasion_ignore")) + int(growth.bonus("ranged_evasion_ignore:flat")) + _active_item_buff_total("ranged_evasion_ignore") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
 
 func _magic_damage_stat() -> int:
 	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage"))
@@ -16788,3 +16821,47 @@ func character_cursor_snapshot() -> Dictionary:
 
 func set_character_cursor_snapshot(value: Dictionary) -> void:
 	character_source_cursor=value.duplicate(true)
+
+func _show_potion_feedback(item_name: String, kind: String) -> void:
+	if not potion_feedback_enabled: return
+	if not POTION_LIGHT.allowed_for_actor(player):
+		if is_instance_valid(potion_feedback): potion_feedback.clear()
+		return
+	var channel: String = POTION_LIGHT.channel_for(item_name, kind)
+	if channel.is_empty() or not is_instance_valid(player): return
+	if not is_instance_valid(potion_feedback):
+		potion_feedback = POTION_LIGHT.new()
+		potion_feedback.name = "PotionFeedback"
+		player.add_child(potion_feedback)
+		potion_feedback.setup(self, player)
+	potion_feedback.play(channel)
+
+func _use_healing_item(item_name: String, heal_amount: int) -> void:
+	var before: int = int(inventory.get(item_name, 0))
+	var hp_before: int = hp
+	_use_healing_item_core(item_name, heal_amount)
+	if hp > hp_before and int(inventory.get(item_name, 0)) == before - 1:
+		_show_potion_feedback(item_name, "hp")
+
+func _use_timed_item_buff(record: Dictionary) -> bool:
+	var applied: bool = _use_timed_item_buff_core(record)
+	if applied: _show_potion_feedback(str(record.get("name", "")), "timed")
+	return applied
+
+func _instant_mana_feedback(item_name: String, before: int, mp_before: int) -> void:
+	if str(CONSUMABLE_RULES.definition(item_name).get("kind", "")) != "instant_mp": return
+	if mp > mp_before and int(inventory.get(item_name, 0)) == before - 1:
+		_show_potion_feedback(item_name, "instant_mp")
+
+func _use_quick_item(item_name: String) -> void:
+	var before: int = int(inventory.get(item_name, 0))
+	var mp_before: int = mp
+	_use_quick_item_core(item_name)
+	_instant_mana_feedback(item_name, before, mp_before)
+
+func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
+	var name_value: String = str(_parse_enhancement_target(item_name).get("name", item_name))
+	var before: int = int(inventory.get(name_value, 0))
+	var mp_before: int = mp
+	_on_inventory_item_activated_core(item_name, observed)
+	_instant_mana_feedback(name_value, before, mp_before)

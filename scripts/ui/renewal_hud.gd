@@ -5218,15 +5218,28 @@ func _bind_selected_original_main_ui_once() -> void:
 ## of play; nothing is written when the scope is already present.
 const LOADING_SCOPE_REBUILD_DELAY_SECONDS: float=15.0
 var loading_scope_rebuild: Dictionary={}
+## The account lobby's scope (source_lobby_scope.gd, the original 523
+## character screens) is written the same way, so the next start opens the
+## original lobby without the full bake.
+var lobby_scope_rebuild: Dictionary={}
 func _schedule_loading_scope_rebuild(pack: RefCounted) -> void:
 	var scope: Script=preload("res://scripts/ui/original_ui/source_loading_scope.gd")
-	if pack==null or scope.present(str(pack.get("manifest_sha256"))):return
+	var lobby: Script=preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
+	if pack==null:return
+	var sha: String=str(pack.get("manifest_sha256"))
+	var loading_missing: bool=not scope.present(sha)
+	var lobby_missing: bool=not lobby.present(sha) and pack.get("manifest") is Dictionary and pack.manifest.get("scenes",{}).has("UI/CharacterSelectScene.csb")
+	if not loading_missing and not lobby_missing:return
 	var weak: WeakRef=weakref(pack)
 	get_tree().create_timer(LOADING_SCOPE_REBUILD_DELAY_SECONDS).timeout.connect(func() -> void:
 		var held: Variant=weak.get_ref()
 		if held!=null and is_inside_tree():
-			loading_scope_rebuild=scope.rebuild_from(held)
-			preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild))
+			if loading_missing:
+				loading_scope_rebuild=scope.rebuild_from(held)
+				preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild)
+			if lobby_missing:
+				lobby_scope_rebuild=lobby.rebuild_from(held)
+				preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_lobby_scope_rebuild",lobby_scope_rebuild))
 
 ## Why the original UI did not bind at all (empty once it did).
 var original_main_ui_bind_problem: Dictionary={"ok":false,"code":"source_ui_not_bound_yet"}

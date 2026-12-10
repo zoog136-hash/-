@@ -3,6 +3,15 @@ extends VBoxContainer
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
+## User 2026-12-10 ("개발화면 다 정리해", 총괄 option a): this view stays the
+## hidden owner of the original dungeon windows and the fallback screen, but
+## its TWILIGHT-only controls (dungeon data installer, the 현재 지역 도전
+## rule switch and time multiplier, 자체 실행 설정, 자체 충전석 purchase) and
+## the "TWILIGHT 자체 …" explanations are developer builds only. Saved
+## settings and runs are untouched and keep applying.
+static func _dev() -> bool:
+	return FLAGS.developer_ui()
 var world: Node
 var family: OptionButton
 var listing: ItemList
@@ -61,12 +70,13 @@ func _build_fallback_controls() -> void:
 	family.item_selected.connect(func(_index: int) -> void: _refresh())
 	family.reparent(tools, false)
 	family.show()
-	var load_button := Button.new()
-	load_button.name = "DungeonLoadPack"
-	load_button.text = "자료 불러오기"
-	load_button.custom_minimum_size.y = 42
-	load_button.pressed.connect(_choose_pack)
-	tools.add_child(load_button)
+	if _dev():
+		var load_button := Button.new()
+		load_button.name = "DungeonLoadPack"
+		load_button.text = "자료 불러오기"
+		load_button.custom_minimum_size.y = 42
+		load_button.pressed.connect(_choose_pack)
+		tools.add_child(load_button)
 	var adaptation := HBoxContainer.new()
 	add_child(adaptation)
 	local_toggle = CheckButton.new()
@@ -162,6 +172,7 @@ func _build_play_panel() -> void:
 	for pair: Array in [["settings","자체 실행 설정"],["begin","현재 지역에서 시작"],["claim","보상 받기"],["stop","종료 / 정산 폐기"],["recharge","충전석 사용"],["buy_charge","자체 충전석 구입"],["retry","저장 재시도"],["cancel","미실행 저장 취소"]]:
 		var action:=str(pair[0]);var button:=Button.new();button.text=str(pair[1]);button.name="DungeonPlay_"+action;button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_play_action.bind(action));row.add_child(button);play_buttons[action]=button
+	play_buttons.settings.visible=_dev()
 	orim_hero.reparent(play_panel, false)
 	var buffs:=HBoxContainer.new();buffs.name="OrimPreparation";play_panel.add_child(buffs)
 	for pair: Array in [[71672,"가속 20만"],[71682,"용기 30만"],[71692,"진주 50만"],[72362,"증표 강화 20다이아"],[0,"스킬 다시 고르기"]]:
@@ -177,11 +188,11 @@ func _update_play() -> void:
 	play_panel.visible=_kind() in ["orim","special","rechargers"]
 	if not play_panel.visible:return
 	var service: RefCounted=world.dungeon_play
-	play_status.text=("오림의 흔적 · 원본 표 · " if _kind()=="orim" else "TWILIGHT 자체 규칙 · 원본 시즌/지도 미복원 · ")+service.status_text()
+	play_status.text=(("오림의 흔적 · 원본 표 · " if _kind()=="orim" else "TWILIGHT 자체 규칙 · 원본 시즌/지도 미복원 · ") if _dev() else "")+service.status_text()
 	play_buttons.begin.visible=_kind() in ["orim","special"]
-	play_buttons.begin.text="오림 지도로 입장" if _kind()=="orim" else "현재 지역에서 시작"
+	play_buttons.begin.text="오림 지도로 입장" if _kind()=="orim" else ("현재 지역에서 시작" if _dev() else "시작")
 	play_buttons.recharge.visible=_kind()=="rechargers"
-	play_buttons.buy_charge.visible=_kind()=="rechargers"
+	play_buttons.buy_charge.visible=_kind()=="rechargers" and _dev()
 	play_buttons.buy_charge.text="자체 충전석 %d아데나" % int(service.state.settings.recharger_price)
 	play_buttons.buy_charge.disabled=not service.check_idle().is_empty() or rows.is_empty()
 	play_buttons.begin.disabled=not service.check_idle().is_empty() or rows.is_empty()
@@ -297,7 +308,7 @@ func _kind() -> String:
 func _refresh() -> void:
 	if listing == null: _build_fallback_controls()
 	selected = -1
-	local_toggle.get_parent().visible=_kind()=="tower"
+	local_toggle.get_parent().visible=_kind()=="tower" and _dev()
 	listing.clear()
 	_set_recharger_icons({})
 	details.text = ""
@@ -395,7 +406,7 @@ func _select(index: int) -> void:
 		lines.append(str(preview.use_text))
 		lines.append_array(_deletion_lines(preview.item))
 		lines.append(str(preview.reason))
-		if world.dungeon_play.state.settings.enabled:
+		if world.dungeon_play.state.settings.enabled and _dev():
 			var pool: Dictionary=world.dungeon_play.pool(int(preview.group.row.ID),int(Time.get_unix_time_from_system()))
 			lines.append("TWILIGHT 자체 풀 적용 · 기본 %d초 / 충전 %d초 · 별도 상한·이월 설정 사용" % [int(pool.base),int(pool.bonus)])
 		if bool(preview.item.row.TestItem): lines.append("테스트 아이템 정의입니다.")
@@ -411,9 +422,11 @@ func _select(index: int) -> void:
 		lines.append("서버·기간·추가 입장 조건과 이동 연결을 확인 중입니다.")
 	else:
 		lines.append("%d%s · %s" % [int(entry.stage.StageIndex),"층" if _kind() == "tower" else "단계",str(entry.place.name)])
-		lines.append("원본 전용 실행 규칙과 TWILIGHT 자체 실행은 구분됩니다.")
+		if _dev(): lines.append("원본 전용 실행 규칙과 TWILIGHT 자체 실행은 구분됩니다.")
 		if _kind() == "tower":
-			if bool(world.LOCAL_TOWER.settings(world.source_dungeon_runs.state).enabled):
+			if bool(world.LOCAL_TOWER.settings(world.source_dungeon_runs.state).enabled) and not _dev():
+				lines.append("제한 시간: %d초" % (int(entry.stage.TimeLimit)*int(local_time_scale.value)))
+			elif bool(world.LOCAL_TOWER.settings(world.source_dungeon_runs.state).enabled):
 				lines.append("TWILIGHT 자체 도전 · 현재 지역의 몬스터/보스 사용 · 원본 맵 이동 없음")
 				lines.append("층 선택 자유 · 시즌 제한 없음 · 인벤토리 정산 · 한국시간 05시 일일 기준")
 				lines.append("수집층: 처치 시 목표물 1개 바닥 생성 · 원본 상자 배치 미복원")
@@ -446,7 +459,7 @@ func _select(index: int) -> void:
 			lines.append("등장 계획 · 위치·전투 연결 확인 중")
 			for spawn: Dictionary in entry.spawns:
 				lines.append("%d초 · 수량 설정 %d%s" % [int(spawn.Second),int(spawn.Count)," · 그룹 구성 확인 중" if int(spawn.NpcGroupID) != 0 else ""])
-		lines.append("원본 전용 던전의 이동·전투와 별도로 자체 실행을 사용할 수 있습니다.")
+		if _dev(): lines.append("원본 전용 던전의 이동·전투와 별도로 자체 실행을 사용할 수 있습니다.")
 	if _kind() == "tower":
 		var run: Dictionary = world.source_dungeon_runs.state.active
 		if not run.is_empty():
@@ -458,12 +471,12 @@ func _select(index: int) -> void:
 	if _kind()=="orim":
 		var run: Dictionary=world.dungeon_play.state.active
 		if not run.is_empty() and run.get("kind","")=="orim" and run.get("status","")=="cleared" and int(run.stage_id)==int(entry.stage.ID):
-			var payout: Array[String]=["TWILIGHT 확정 정산 목록 · 원본 날짜와 별도 보존 여부는 자체 설정에 따름"]
+			var payout: Array[String]=["TWILIGHT 확정 정산 목록 · 원본 날짜와 별도 보존 여부는 자체 설정에 따름" if _dev() else "정산 목록"]
 			for reward: Dictionary in run.rewards:
 				var id:=int(reward.row.RewardClassID)
-				var caption: String=("" if id in [3631,3252,3242,246058] else "TWILIGHT · ")+str(reward.item.name)+(" (축복)" if int(reward.row.ItemBlessCodeID)==2 else "")
+				var caption: String=("" if id in [3631,3252,3242,246058] or not _dev() else "TWILIGHT · ")+str(reward.item.name)+(" (축복)" if int(reward.row.ItemBlessCodeID)==2 else "")
 				payout.append("%s × %d" % [caption,int(reward.row.Amount)])
-			lines=payout+["원본 선언 참고"]+lines
+			lines=payout+(["원본 선언 참고"] if _dev() else [""])+lines
 	details.text = "\n".join(lines)
 	_update_play()
 

@@ -2,6 +2,11 @@ extends RefCounted
 ## One-shot host maintenance at an existing, verified local portal.
 ## Native M schedule/arrival conditions are not inferred by this adapter.
 const DAY = preload("res://scripts/quests/quest_service.gd")
+## Shown when the current map has no portal that passes _portal_contract with a
+## safe walk path from the player (the original 523 maps have no local portal:
+## aden_world portal_count 0). Automatic maintenance is then refused, never armed.
+## Interim block (coordinator option b) pending original auto-return evidence.
+const NO_ROUTE_MESSAGE: String = "이동 경로 없음"
 var internal_mode_change: bool = false
 var reconnect_wait: bool = false
 var next_automatic_check_ms: int = 0
@@ -75,6 +80,8 @@ func try_automatic() -> bool:
 	var today: int = DAY.korean_daily_key(now)
 	if today <= int(automatic.last_started_day): return false
 	if now < int(local.completed_unix) or now < int(local.armed_unix) or today < int(automatic.configured_day): _pause("시계 역행으로 자동 정비를 중지했습니다"); return false
+	# No usable local route: refuse before any save/arm/walk; the saved policy is kept.
+	if not route_available(): _pause(NO_ROUTE_MESSAGE); return false
 	if str(world.active_map_id) != str(local.map_id) or automatic.scope != _scope(owner.state) or local.rules_sha != owner.source_rules.fingerprint(): _pause("자동 정비의 맵·대상·규칙이 변경됐습니다. 다시 확인해주세요"); return false
 	var contract: Dictionary = _portal_contract(_find_portal(str(local.portal_id)))
 	if not contract.get("ok",false) or int(contract.get("revision",-1)) != int(local.revision): _pause("자동 정비 이동진·지도 계약이 변경됐습니다. 다시 확인해주세요"); return false
@@ -205,7 +212,29 @@ func preview(do_store: bool, do_sell: bool) -> Dictionary:
 		payment += int(plan.payment)
 	return {"ok":true,"cart":cart,"skipped":skipped,"payment":payment,"override":base,"stamp":owner._stamp("maintenance")}
 
+## "" when arm() can reach this contract-approved portal from the player's
+## current position (inside its radius, or an authoritative path that ends at it
+## and passes safe_walk); otherwise arm()'s existing refusal reason.
+func _walk_problem(portal_id: String, contract: Dictionary) -> String:
+	var position: Vector2 = contract.position
+	if world.player.global_position.distance_to(position) > float(contract.radius):
+		var path: PackedVector2Array = world.find_world_path(world.player.global_position,position)
+		if path.is_empty() or path[path.size()-1].distance_to(position) > 6.0: return "현재 위치에서 이동진까지의 경로가 없습니다"
+		if not safe_walk(path,portal_id): return "다른 이동진을 지나는 경로입니다. 먼저 가까운 안전 지점으로 이동해주세요"
+	return ""
+
+## True when at least one portal of the current map passes the existing portal
+## contract and walk checks. Read only; no new routing is invented.
+func route_available() -> bool:
+	if world == null or world.get("field_map") == null or world.get("player") == null: return false
+	for portal: Dictionary in portals():
+		var contract: Dictionary = _portal_contract(portal)
+		if contract.get("ok",false) and _walk_problem(str(portal.get("id","")),contract) == "": return true
+	return false
+
 func arm(portal_id: String, do_store: bool, do_sell: bool, timeout_seconds: int, walk: bool = true, automatic_options: Dictionary = {}) -> Dictionary:
+	# Automatic setup/run needs a usable local route; refuse before any state change.
+	if (automatic_options.get("setup",false) or automatic_options.get("run",false)) and not route_available(): return _fail(NO_ROUTE_MESSAGE)
 	if owner.busy or timeout_seconds < 1 or timeout_seconds > 600: return _fail("정비 설정이 유효하지 않습니다")
 	var old: Dictionary = settings()
 	var now: int = _now()
@@ -215,10 +244,8 @@ func arm(portal_id: String, do_store: bool, do_sell: bool, timeout_seconds: int,
 	if not contract.get("ok",false): return contract
 	if world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return _fail("이동 불가 상태에서는 정비 이동을 시작할 수 없습니다")
 	var position: Vector2 = contract.position
-	if world.player.global_position.distance_to(position) > float(contract.radius):
-		var path: PackedVector2Array = world.find_world_path(world.player.global_position,position)
-		if path.is_empty() or path[path.size()-1].distance_to(position) > 6.0: return _fail("현재 위치에서 이동진까지의 경로가 없습니다")
-		if not safe_walk(path,portal_id): return _fail("다른 이동진을 지나는 경로입니다. 먼저 가까운 안전 지점으로 이동해주세요")
+	var walk_problem: String = _walk_problem(portal_id,contract)
+	if walk_problem != "": return _fail(walk_problem)
 	var plan: Dictionary = preview(do_store,do_sell)
 	if not plan.get("ok",false): return plan
 	var next: Dictionary = owner.state.duplicate(true)

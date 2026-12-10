@@ -27,7 +27,7 @@ func click(control: Control) -> void:
 func capture(label: String) -> void:
 	if folder.is_empty():return
 	await frames(3);await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+label+".png")==OK,"capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+label+".png")==OK,"capture "+label)
 func run() -> void:
 	folder=OS.get_environment("TWILIGHT_CARD523_CAPTURE")
 	if not folder.is_empty():DirAccess.make_dir_recursive_absolute(folder)
