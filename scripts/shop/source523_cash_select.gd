@@ -51,7 +51,7 @@ func claim_entity(entity_id: int) -> bool:
 	last_result = CashPackages.open(world, item_name, [chosen])
 	committing = false
 	if is_instance_valid(world) and world.get("hud") != null:
-		world.hud.show_message(str(last_result.get("message", last_result.get("reason", ""))))
+		CashPackages.notify(world, last_result)
 	if last_result.get("ok", false):
 		queue_free()
 		return true

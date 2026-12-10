@@ -7,6 +7,7 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const VerifiedBytes = preload("res://scripts/io/verified_source_bytes.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
+const MARKET = preload("res://scripts/shop/market_removal_policy523.gd")
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
 const Economy = preload("res://scripts/shop/source523_shop_economy.gd")
 const NpcDefinitions = preload("res://scripts/shop/source523_npc_definitions.gd")
@@ -774,11 +775,19 @@ static func _named_bonus_draw(name: String, draws: Array, quantity: int) -> void
 ## Whether this game's server may list market offer `id`: a converted cash
 ## offer always; another offer when its original server sets name the offline
 ## server profile (offers of other servers are not shown by the client either).
+## Package tab rows are all sold (user decision 2026-12-10,
+## MARKET.PACKAGE_SELL_ALL_USER_DECISION_20261210): no period or server rule.
+## Other offers list only inside their original sale window (the same _window
+## the purchase checks), so an ended offer no longer lists (2026-12-10).
 func served_here(id: int) -> bool:
 	if catalog != null and catalog.available() and catalog.market_offer_retired(id):return false
 	if CashMarket.listed(id): return true
 	if catalog == null or not catalog.available(): return true
-	return _server(catalog.market_server_limit_sets(id)).ok
+	if MARKET.package_offer(id): return true
+	if not _server(catalog.market_server_limit_sets(id)).ok: return false
+	var purchase: Dictionary = catalog.record("MarketPurchase_Korean", id)
+	if purchase.is_empty(): return false
+	return _window(catalog.record("DateTimes_Korean", int(purchase.get("EffectiveFromId", 0))), catalog.record("DateTimes_Korean", int(purchase.get("EffectiveToId", 0)))).ok
 
 func quote(id: int, quantity: int = 1) -> Dictionary:
 	return _quote(id, quantity, false)
@@ -787,12 +796,15 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 	var ready: Dictionary = _ready_for_action(internal)
 	if not ready.ok: return ready
 	var offer: Dictionary = catalog.market_offer(id)
-	if offer.is_empty() or offer.purchase.get("OnSale") != true or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
+	# Package tab (user decision 2026-12-10 "패키지는 다 판매해."): every
+	# displayed row, OnSale=false included, with no period or server rule.
+	var package: bool = MARKET.package_offer(id)
+	if offer.is_empty() or (offer.purchase.get("OnSale") != true and not package) or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
 	if catalog.market_offer_retired(id):return fail(RETIRED_ITEMS.REASON)
 	# Converted cash offers (user decision: all of them) are sold in TWILIGHT's
 	# single offline world regardless of the original store server group/period.
 	var cash: bool = CashMarket.listed(id)
-	if not cash:
+	if not cash and not package:
 		var window: Dictionary = _window(offer.effective_from, offer.effective_to)
 		if not window.ok: return window
 		var sets: Array = []

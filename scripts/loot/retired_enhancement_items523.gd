@@ -7,6 +7,13 @@ const DISPLAY_IDS = preload("res://scripts/loot/item_label_exclusions523.gd")
 ## drop them too (they were filtered at runtime only before).
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
+## Original market exemption (2026-12-10, user report "패키지 상품이 사라짐"):
+## an ItemClass named by an original displayed offer (Package tab: every row,
+## user decision PACKAGE_SELL_ALL_USER_DECISION_20261210; other tabs: OnSale)
+## is not a folded removal. Date-independent (pinned definitions only), so the
+## sealed bakes do not change with the clock; the sale-period and deletion-date
+## rules apply at run time only (retired_runtime_items523 -> kept_now).
+const MARKET = preload("res://scripts/shop/market_removal_policy523.gd")
 ## TWILIGHT gameplay decision, not a source dummy marker or save migration.
 ## The earlier enhancement retirement remains a separate exact list.
 const IDS := {133134:true,133144:true,133154:true,133324:true,151863:true,151873:true,153904:true,153914:true,153924:true,153934:true,163603:true,163613:true,163623:true,163633:true,244282:true,351964:true,358932:true}
@@ -38,7 +45,8 @@ static func item(id: Variant) -> bool:
 ## a dated deletion marker) stay out: their holders keep the permanent item.
 static func folded_removal(id: Variant) -> bool:
 	if not REMOVED.item(id): return false
-	return not ((id is int or id is float) and PERIOD.MAP.has(int(id)))
+	if (id is int or id is float) and PERIOD.MAP.has(int(id)): return false
+	return not MARKET.exempt(id)
 
 static func previously_excluded(id: Variant) -> bool:
 	return audited_item(id) or QUEST_ONLY.item(id)
