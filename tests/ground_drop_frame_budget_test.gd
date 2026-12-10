@@ -1,8 +1,10 @@
 extends SceneTree
-## Floor drop and pickup frames with a full bag (every loot-catalog name,
-## ~900 physical items). Actual Main; legacy catalog drops (no private pack),
-## so the original SP2 floor body is not measured here (phone FRAME_HITCH
-## detail drop.ground_* attributes it).
+## Floor drop and pickup frames with a full bag (~900 physical items). Actual
+## Main; the bag is filled with numbered test-only fixture records
+## (tests/support/original_item_fixture.gd): catalog_v19 and game_db_v17 were
+## deleted 2026-12-09 and the measured walk does not depend on item contents.
+## The original SP2 floor body is not measured here (phone FRAME_HITCH detail
+## drop.ground_* attributes it).
 ## - A pickup's HUD refresh walks only the picked names' physical items
 ##   (item.sync_by_name), never the whole bag, with the same result as the
 ##   full walk for every kind of bag/physical change.
@@ -12,6 +14,7 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const RESOLVER = preload("res://scripts/ui/item_visual_resolver.gd")
+const FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -64,8 +67,9 @@ func run() -> void:
 	w._clear_monsters(); w._clear_drops()
 	w.field_map = null; w.astar = AStarGrid2D.new(); w.astar.region = Rect2i(-40, -40, 80, 80); w.astar.update()
 	w.player.global_position = Vector2.ZERO
-	var names: Array = (w.loot_catalog.get("by_name", {}) as Dictionary).keys()
-	check(names.size() > 200, "loot catalog available")
+	var names: Array = FIXTURE.install_bulk(w, "sword", 900)
+	names.append_array(FIXTURE.install_bulk(w, "potion", 60))
+	check(names.size() > 200, "fixture bag names available: %d" % names.size())
 	var physical_names: Array = []
 	var plain_names: Array = []
 	for index: int in names.size():
@@ -196,5 +200,5 @@ func run() -> void:
 	check(median(pickup_usec) < 8000.0, "pickup frame under 8 ms on PC: %d us" % median(pickup_usec))
 	w.queue_free()
 	await process_frame
-	print("GROUND_DROP_FRAME_BUDGET_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence, "scope":"Linux headless actual Main, legacy catalog floor items; not Android or SP2 floor bodies"}))
+	print("GROUND_DROP_FRAME_BUDGET_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence, "scope":"Linux headless actual Main, test-only fixture floor items; not Android or SP2 floor bodies"}))
 	quit(0 if failures.is_empty() else 1)

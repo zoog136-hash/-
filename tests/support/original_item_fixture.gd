@@ -75,6 +75,32 @@ static func install(world: Node, kinds: Array = []) -> Dictionary:
 	world._index_item_weights()
 	return result
 
+## Registers `count` numbered copies of `kind` ("<name> #<n>", own fixture
+## sourceIds) for tests that need many distinct names, e.g. a full bag for a
+## frame-budget walk. They claim no original identity. Returns their names.
+static func install_bulk(world: Node, kind: String, count: int) -> Array:
+	var base: Dictionary = record(kind)
+	if base.is_empty(): return []
+	var items: Array = world.catalog_db.get("아이템", []) as Array
+	world.catalog_db["아이템"] = items
+	var names: Array = []
+	for index: int in count:
+		var value: Dictionary = base.duplicate(true)
+		value.erase("source_item_class_id")
+		value.erase("source_original_item")
+		value["name"] = "[테스트] %s #%04d" % [str(base.name).trim_prefix("[테스트] "), index]
+		value["sourceId"] = "fixture:item:%s:%d" % [kind, index]
+		names.append(value.name)
+		if world._catalog_item_from_source_id(str(value.sourceId)).is_empty(): items.append(value)
+		# Floor drops by name resolve through the loot catalog (ground_loot
+		# item_record), which no longer holds any record without the pack.
+		var by_name: Dictionary = world.loot_catalog.get("by_name", {})
+		world.loot_catalog["by_name"] = by_name
+		if not by_name.has(value.name): by_name[value.name] = value
+	world._index_catalog_item_sources()
+	world._index_item_weights()
+	return names
+
 ## True for a record this helper registered.
 static func is_fixture(value: Variant) -> bool:
 	return value is Dictionary and (value as Dictionary).get(MARK, false) == true
