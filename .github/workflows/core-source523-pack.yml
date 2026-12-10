@@ -18,6 +18,7 @@ name: Core with original 523 pack (optional)
     paths:
       - .github/workflows/core-source523-pack.yml
       - tools/ci_source523_pack.py
+      - tools/ci_source523_addons.json
       - tools/ci_source523_allowed_skips.json
       - tools/ci_core_failure_summary.py
       - tools/ci_source523_pack_checks.json
@@ -91,7 +92,14 @@ jobs:
           zips="$RUNNER_TEMP/source523-zips"
           mkdir -p "$zips"
           gh api "repos/$PACK_REPO/releases/tags/$PACK_RELEASE" \
-            --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/assets.txt"
+            --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/release.txt"
+          # Resource parts plus only the add-ons in tools/ci_source523_addons.json
+          # (the game pack build's list). The release also keeps older add-on
+          # editions (ui49 beside ui50) that overlap by design.
+          jq -r '.addons[]' tools/ci_source523_addons.json > "$RUNNER_TEMP/addons.txt"
+          awk 'NR==FNR {want[$1]=1; next} $3 ~ /^twilight523-resources-/ || ($3 in want) {print; if ($3 in want) seen[$3]=1}
+               END {for (a in want) if (!(a in seen)) {print "::error title=Pack add-on::" a " is listed but not in the release" > "/dev/stderr"; bad=1} exit bad}' \
+            "$RUNNER_TEMP/addons.txt" "$RUNNER_TEMP/release.txt" > "$RUNNER_TEMP/assets.txt"
           awk '{s+=$2} END {printf "PACK_ASSETS %d files, %.2f GB\n", NR, s/1e9}' "$RUNNER_TEMP/assets.txt"
           test -s "$RUNNER_TEMP/assets.txt"
           # A transfer cut short leaves a file of the wrong size (2026-12-09:
