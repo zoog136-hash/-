@@ -7,11 +7,12 @@ extends RefCounted
 ## when it has every scene the expected add-on added; otherwise it is old.
 ## An old pack never blocks the game: the windows it lacks keep their
 ## TWILIGHT fallback; the player is told once to reinstall.
-const EXPECTED_NAME: String="ui49"
-const EXPECTED_SHA256: String="d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e"
+const EXPECTED_NAME: String="ui50"
+const EXPECTED_SHA256: String="19b95140a09833db1018b7d2a7ba1904ef931219ffd5ab68731265d9d1ddbbb6"
 ## Every published build by SHA: an installed one is never "확인되지 않은 팩",
 ## and only an unknown SHA makes installed() read the whole manifest (66 MB).
 const KNOWN: Dictionary={
+	"19b95140a09833db1018b7d2a7ba1904ef931219ffd5ab68731265d9d1ddbbb6":"ui50",
 	"d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e":"ui49",
 	"cb46f61b691234edc27727e3234b27c2b750cabfa818c2f850e321c1b98e30fc":"ui48",
 	"b03daec1db8ed2fd722d7b7afe6e1452b4c6c4589f0ca5f76ffa77b5d9223b0a":"ui47",
@@ -32,12 +33,12 @@ const KNOWN: Dictionary={
 	"e1e8295c1105e786706b7ce4ef6fa97ca253be985d5b73882e48c8f2428beb88":"ui32",
 	"d587efcb87cd7bcfa1b6a2bdd5fa31619595d4c7d450e5fc9d1c165d04417e10":"ui31",
 }
-## Scenes ui49 adds over ui48 that the code now opens: the original skill
-## card fusion result set (source_main_fusion_result_window SKILL_CARD_SET,
-## 스킬 카드 합성 결과 as 변신 합성). ui48 had added the original skill card
-## grade lights of the 스킬 카드 뽑기 result (Fx_Skill_ActiveGreade_<grade>,
-## Fx_Active_<grade>) over ui47.
-const EXPECTED_SCENES: Array[String]=["UI/SkillCard/SkillCard_Fusion_CardSet.csb"]
+## Scenes ui50 adds over ui49 that the code now opens: the original 비법서
+## 제작 window (UI/ComposeScene.csb and its Compose_* children, #1525). ui50
+## keeps every ui49 member (tools/ui/build_client523_main_ui_pack.py
+## UI49_RETAINED, #1526). ui49 had added the original skill card fusion result
+## set (UI/SkillCard/SkillCard_Fusion_CardSet) over ui48.
+const EXPECTED_SCENES: Array[String]=["UI/ComposeScene.csb"]
 const WARNING: String="UI 리소스 팩이 오래됐습니다. twilight523-addon-ui.zip(최신)을 다시 설치하세요"
 static var _warned: bool=false
 
