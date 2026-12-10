@@ -1090,6 +1090,15 @@ func show_message(text: String) -> void:
 	# The original 카드 뽑기 window covers the screen: the grant line stays in
 	# the log (callers append it) and does not lie over the cards.
 	if original_gacha_reveal_open():return
+	_show_local_message(text)
+
+## A refusal of the player's own use while the result is open (hud.gd): the
+## grant-line hold above does not apply to it.
+func show_reveal_refusal(text: String) -> void:
+	append_log(text)
+	_show_local_message(text)
+
+func _show_local_message(text: String) -> void:
 	super.show_message(text)
 	_original_system_message_priority=LOCAL_SYSTEM_MESSAGE_PRIORITY_ESTIMATE
 	_original_system_message_routing={"kind":"TWILIGHT_ESTIMATE","field":"local_show_message_priority","value":2,"original_rule_confirmed":false}

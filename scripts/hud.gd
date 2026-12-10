@@ -450,6 +450,14 @@ func show_message(text: String) -> void:
 	message_label.text = text
 	message_time = 2.6
 
+## A refusal of the player's own use while a card result is still open (a
+## second 뽑기팩 used before the first result is closed): it is logged and
+## shown (renewal_hud shows it over the original 카드 뽑기 window, whose hold
+## keeps grant lines off the cards), so such a use is never refused silently.
+func show_reveal_refusal(text: String) -> void:
+	append_log(text)
+	show_message(text)
+
 func append_log(text: String) -> void:
 	# Release: provenance words inside a log line go first (as show_message).
 	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(text)
