@@ -86,6 +86,11 @@ func _main_rebuild() -> bool:
 		await create_timer(0.5).timeout
 		waited += 0.5
 	check(SCOPE.present(sha), "world writes the scope for the next boot " + JSON.stringify(hud.get("loading_scope_rebuild")))
+	# The same world rebuild writes the account lobby's scope when the pack
+	# carries the original character screens (ui51, source_lobby_scope.gd).
+	var lobby_scope: Script = preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
+	if pack.manifest.get("scenes", {}).has("UI/CharacterSelectScene.csb"):
+		check(lobby_scope.present(sha) and lobby_scope.open(str(pack.root), sha).get("ok", false), "world writes the lobby scope for the next start " + JSON.stringify(hud.get("lobby_scope_rebuild")))
 	BAKE.clear(SCOPE.name_for(sha))
 	var direct: Dictionary = SCOPE.rebuild_from(pack)
 	check(bool(direct.get("written", false)) and int(direct.get("scenes", 0)) >= 1, "rebuild writes from the HUD's verified full bake " + JSON.stringify(direct))

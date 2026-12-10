@@ -69,13 +69,13 @@ func run() -> void:
 		var stage:=CanvasLayer.new();stage.layer=1000;root.add_child(stage)
 		visual.reparent(stage,false);visual.position=Vector2(427,270)
 		await RenderingServer.frame_post_draw
-		check(root.get_texture().get_image().save_png(folder+"/source-wood-body-shadow.png")==OK,"capture real original secondary actor pixels")
+		check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/source-wood-body-shadow.png")==OK,"capture real original secondary actor pixels")
 		visual.reparent(world,false);stage.queue_free();world._update_companion(0)
 
 
 	check(hash(world.card_draw_fusion.export_state())==owned_before and world.gold==money,"UI and visual state consume no card or currency")
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/source-doll-subslot-854x480.png")==OK,"capture source controls")
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/source-doll-subslot-854x480.png")==OK,"capture source controls")
 	world.equipped_catalog["마법인형"]=chosen;world._update_companion(0)
 	check(not world.option_awakening.subslot_view().active and world.secondary_doll_visual.status=="inactive","conflicting main card hides secondary actor")
 	world.queue_free();await settle()

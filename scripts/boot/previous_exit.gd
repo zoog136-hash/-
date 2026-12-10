@@ -25,7 +25,7 @@ const LINE_CHARS: int = 320
 ## The fields of a boot/heartbeat line that the report keeps first: a cut
 ## line kept the static and engine counters and lost the process memory
 ## (vmhwm/vmrss/memavailable are appended last by boot_progress_log).
-const KEY_FIELDS: Array[String] = ["seq", "t", "ev", "stage", "cur", "vmhwm_kb", "vmrss_kb", "rssanon_kb", "memavailable_kb", "available_kb"]
+const KEY_FIELDS: Array[String] = ["seq", "t", "ev", "stage", "cur", "vmhwm_kb", "vmrss_kb", "rssanon_kb", "memavailable_kb", "available_kb", "run"]
 const ERROR_LINES: int = 20
 const ERROR_CHARS: int = 300
 
@@ -34,13 +34,18 @@ const ERROR_CHARS: int = 300
 ## Why the last android_exit_reasons() call returned what it did (phone
 ## 523.1433 reported an empty list with no way to tell an old Android from a
 ## refused bridge): not_android, no_bridge, no_build_version, sdk_<n> (below
-## API 30), no_context, no_activity_manager, no_list, or ok_<count>.
+## API 30), no_context, no_activity_manager, no_list, limit_0,
+## array_unavailable, partial, or ok_<count>.
 static var last_android_status: String = ""
+static var last_android_counts: Dictionary = {}
 
 static func android_exit_reasons(limit: int = MAX_REASONS) -> Array:
+	last_android_counts = {}
 	var out: Array = []
 	if not OS.has_feature("android"):
 		last_android_status = "not_android"; return out
+	if limit <= 0:
+		last_android_status = "limit_0"; return out
 	if not Engine.has_singleton("AndroidRuntime") or not Engine.has_singleton("JavaClassWrapper"):
 		last_android_status = "no_bridge"; return out
 	var java: Object = Engine.get_singleton("JavaClassWrapper")
@@ -59,17 +64,37 @@ static func android_exit_reasons(limit: int = MAX_REASONS) -> Array:
 	var list: Variant = manager.getHistoricalProcessExitReasons(str(context.getPackageName()), 0, limit)
 	if list == null:
 		last_android_status = "no_list"; return out
-	var count: int = int(list.size())
-	last_android_status = "ok_%d" % count
-	for index: int in mini(count, limit):
-		var info: Variant = list.get(index)
-		if info == null: continue
-		out.append(exit_row(int(info.getReason()), str(info.getDescription()), int(info.getTimestamp()),
-			int(info.getPss()), int(info.getRss()), int(info.getImportance()), int(info.getStatus())))
-	return out
+	return _rows_from_list(list, limit)
+
+## JavaObject resolves Godot's Object.get before Java's List.get in a release
+## template. The zero-argument toArray returns a Godot Array of wrapped items.
+static func _rows_from_list(list: Variant, limit: int) -> Array:
+	var returned: int = int(list.size())
+	var items: Variant = list.toArray()
+	var rows: Array = []
+	last_android_counts = {"returned":returned, "converted":0}
+	if not items is Array:
+		last_android_status = "array_unavailable"
+		return rows
+	last_android_counts.array_size = items.size()
+	for info: Variant in items.slice(0, maxi(0, limit)):
+		if not info is Object: continue
+		var reason: Variant = info.getReason()
+		var stamp: Variant = info.getTimestamp()
+		if not reason is int or not stamp is int: continue
+		var row := exit_row(reason, info.getDescription(), stamp,
+			int(info.getPss()), int(info.getRss()), int(info.getImportance()), int(info.getStatus()))
+		row["pid"] = int(info.getPid())
+		var process: Variant = info.getProcessName()
+		if process is String and process.length() <= 48:
+			row["process_name"] = process
+		rows.append(row)
+	last_android_counts.converted = rows.size()
+	last_android_status = "ok_%d" % returned if items.size() == returned and rows.size() == mini(returned, maxi(0, limit)) else "partial"
+	return rows
 
 ## One sanitized row (also used by tests).
-static func exit_row(reason: int, description: String, timestamp_ms: int, pss_kb: int, rss_kb: int, importance: int, status: int) -> Dictionary:
+static func exit_row(reason: int, description: Variant, timestamp_ms: int, pss_kb: int, rss_kb: int, importance: int, status: int) -> Dictionary:
 	return {"reason":reason, "reason_name":str(REASONS.get(reason, "other")), "description":ascii(description, 160),
 		"timestamp_ms":timestamp_ms, "pss_kb":pss_kb, "rss_kb":rss_kb, "importance":importance,
 		"importance_name":str(IMPORTANCE.get(importance, "other")), "status":status}
@@ -86,15 +111,14 @@ static func previous_log_tail(path: String = "", lines: int = TAIL_LINES) -> Arr
 	return out
 
 ## One boot/heartbeat line with KEY_FIELDS first (in that order), then the
-## other fields as written. The "BOOT_PROGRESS run=..." prefix and fields an
-## engine reports as -1 (OS.get_memory_info physical/free/available on
-## Android) are left out; other lines are kept as they are.
+## other fields as written. The disk writer starts at run=, stdout adds a
+## BOOT_PROGRESS prefix. Keep the run identity for timestamp/PID correlation.
 static func key_fields_first(line: String) -> String:
-	if not line.begins_with("BOOT_PROGRESS "): return line
+	if not line.begins_with("run=") and not line.begins_with("BOOT_PROGRESS "): return line
 	var first: Dictionary = {}
 	var rest: PackedStringArray = []
 	for token: String in line.split(" ", false):
-		if token == "BOOT_PROGRESS" or token.begins_with("run="): continue
+		if token == "BOOT_PROGRESS": continue
 		var key: String = token.get_slice("=", 0)
 		if token.ends_with("_kb=-1"): continue
 		if key in KEY_FIELDS and not first.has(key): first[key] = token
@@ -107,8 +131,11 @@ static func key_fields_first(line: String) -> String:
 
 ## Everything the report needs about the previous run, gathered once.
 static func collect() -> Dictionary:
-	return {"android_exits":android_exit_reasons(), "android_exits_status":last_android_status, "previous_log_tail":previous_log_tail(),
+	var rows := android_exit_reasons()
+	var result := {"android_exits":rows, "android_exits_status":last_android_status, "previous_log_tail":previous_log_tail(),
 		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors()}
+	if not last_android_counts.is_empty(): result["android_exits_counts"] = last_android_counts.duplicate()
+	return result
 
 ## The last ERROR_LINES errors/warnings the previous run kept (error_logger.gd):
 ## engine and script error text with its first script frame, ASCII only.

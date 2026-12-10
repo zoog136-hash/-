@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 var absorption_base_only: bool=false
 
+func result_tag() -> String:
+ return "PATCH523_ATTACK_NUMERIC_MAIN_RESULT"
 func _initialize() -> void:
  for argument: String in OS.get_cmdline_user_args():
   if argument=="--absorption-base-only":absorption_base_only=true
@@ -16,8 +18,8 @@ func run() -> void:
  var book: Object=world.patch523_equipment
  check(book.problem.is_empty() and book.data.source_files.size()==38,"actual pinned38-table source pack")
  var cases: Dictionary={};var rows: Dictionary={};var examples: Dictionary={}
- for id: String in book.data.equipment_runtime:
-  var runtime: Dictionary=book.data.equipment_runtime[id]
+ for id: String in runtime_ids(book):
+  var runtime: Dictionary=book.equipment_runtime_of(id)
   for bless: int in [1,2]:
    var prepared: Dictionary=ENGINE.prepare(book,book.record(id),bless)
    for rank: int in range(21):
@@ -27,8 +29,8 @@ func run() -> void:
      var case_key: String=id+":"+str(bless)+":"+str(rank)
      cases[case_key]={"id":id,"rank":rank,"bless":bless}
      if float(extra[key])>0 and not examples.has(key):examples[key]={"id":id,"rank":rank,"bless":bless}
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   var b: Dictionary=book.data.bonuses[str(int(row.BonusID))]
+  for row: Dictionary in enchant_effects(book,id):
+   var b: Dictionary=book.bonus_row(str(int(row.BonusID)))
    if int(b.BonusTypeID) in [10222,10232,10252,432,442,7304]:rows[str(int(row.ID))]=true
  check(rows.size()==116,"all116 new unique source numeric rows present")
  check(examples.size()==FIELDS.size(),"every added consumer has a positive original example")
@@ -56,7 +58,7 @@ func run() -> void:
    check(world._effective_attribute(stat)==flat+int(floor(float(flat)*value/100.0)),"actual source percentage applies configured base/rounding "+key)
   else:
    var target: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(target)
-   target.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+   check(setup_fixture_actor(world,target,"장비 효과 검증"),"controlled actor setup")
    target.set_process(false);target.set_physics_process(false);target.max_hp=1000000;target.hp=target.max_hp
    target.undead=false;target.monster_type="일반"
    var skills: Object=world.original_skills;world.original_skills=null
@@ -113,7 +115,7 @@ func run() -> void:
     var mp_amount: int=int(world._equipment_inven_sum("mpAbsorption"))+int(world._equipment_inven_sum("source_attack_drain_mp"))
     check(hp_amount==1 and mp_amount==1,"source zero HP/MP totals count once across base and enhancement "+id+str(bless))
     var target: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(target)
-    target.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+    check(setup_fixture_actor(world,target,"장비 효과 검증"),"controlled actor setup")
     target.set_process(false);target.set_physics_process(false);target.hp=1000000;target.max_hp=target.hp;target.mp=10;target.max_mp=10
     var service: Object=world.original_skills;world.original_skills=null;world.hp=1;world.mp=0
     world._deal_successful_player_hit(target,100,false,"melee",true,false)

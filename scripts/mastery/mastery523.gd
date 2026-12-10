@@ -408,7 +408,7 @@ func reset_quote(state: Dictionary, weapon: int, level_scope: Array = []) -> Dic
 ## rows grew without bound
 ## and at 10000 blocked every mastery action (사용자 결정 2026-12-08
 ## "기록 다 삭제"). They are no longer written and compact_receipts() drops them.
-const RETAINED_RECEIPTS: Array[String] = ["point_purchase","confirmed_point_credit","server_import","server_departure"]
+const RETAINED_RECEIPTS: Array[String] = ["point_purchase","confirmed_point_credit","server_import","server_departure","local_mastery_change"]
 
 static func compact_receipts(state: Dictionary) -> int:
 	var receipts: Variant = state.get("receipts")
@@ -520,6 +520,77 @@ func plan_purchase(state: Dictionary, weapon: int, receipt: String, period: int 
 		plan.after.purchase_epoch = usage.period
 		plan.after.legacy_purchase_period = usage.legacy_period
 	plan.charge = payment.duplicate(true)
+	return plan
+
+## 숙련도 교체 (MarketPurchase 95441, DescID 2041781/2041801): choose a
+## mastery, then the mastery to exchange into. Its active options up to
+## `carry` levels move with it (an additional cost per option level,
+## MasteryChangeLevelCost); without options only the mastery points are
+## summed. The fee is the service payment (MarketPayment 104111, ClassID 4
+## diamonds) plus that level cost in AdditionalCurrencyID.
+func change_quote(source: int, target: int, carry: int) -> Dictionary:
+	var service: Variant = operations.get("mastery_change")
+	if not service is Dictionary: return fail("operation_source_missing")
+	var payment: Dictionary = service.payment
+	if int(payment.get("UnitID",0)) != 201 or int(payment.get("ClassID",0)) != 4: return fail("service_payment_unverified")
+	var additional: int = 0
+	if carry > 0:
+		var level_row: Dictionary = {}
+		for row: Dictionary in tables.get("MasteryChangeLevelCost",[]):
+			if int(row.MasteryLevel) == carry: level_row = row
+		if level_row.is_empty(): return fail("change_level_cost_missing")
+		additional = int(level_row.CurrencyCost)
+	return {"ok":true,"charge":{"CurrencyID":4,"BaseCost":int(payment.Amount),"AdditionalCurrencyID":int(service.purchase.get("AdditionalCurrencyID",4)),"AdditionalCost":additional,"Cost":int(payment.Amount)+additional,"market_purchase_id":int(service.purchase.ID),"carry_level":carry,"source_weapon":source,"target_weapon":target}}
+
+## A point-only exchange into a mastery that already owns options: the
+## original notices state point summation, source reset and no option fee,
+## not what happens to the target's own options. data/config/
+## mastery523_balance.json point_only_target_options (TWILIGHT 자체 동작):
+## preserve_existing keeps them, clear_existing clears them, anything else
+## refuses; the chosen policy is recorded in the receipt.
+## The original class -> target list (ClassChangeMasteryWeaponType) is one
+## of the class-change tables cut from the game (user decision 2026-11-10,
+## current523_cut_tables.gd), so no class restriction is applied here.
+func plan_change(state: Dictionary, source: int, target: int, carry: int, receipt: String, target_policy: String = "block_unverified") -> Dictionary:
+	if not validate_state(state).is_empty() or not levels.has(source) or not levels.has(target): return fail("invalid_state")
+	if source == target: return fail("same_mastery")
+	var from: Dictionary = record(state,source)
+	var into: Dictionary = record(state,target)
+	if from.points == "0": return fail("no_mastery_to_exchange")
+	if carry < 0 or carry > achieved_level(source,from.points): return fail("option_level_not_active")
+	# Only an actually owned, contiguous 1..carry prefix moves.
+	for level: int in range(1,carry+1):
+		if _owned_slots(from,source,level).size() != 2 or not from.colors.has(str(level)): return fail("option_prefix_not_owned")
+	if int(from.points) > int(MAX_POINT_TEXT)-int(into.points): return fail("point_overflow")
+	var quoted: Dictionary = change_quote(source,target,carry)
+	if not quoted.ok: return quoted
+	var target_owned: bool = not into.options.is_empty() or not into.colors.is_empty() or not into.locks.is_empty()
+	var custom: String = ""
+	if carry == 0:
+		if target_owned:
+			if target_policy not in ["preserve_existing","clear_existing"]: return fail("target_option_policy_unconfirmed")
+			custom = target_policy
+			if target_policy == "clear_existing": into.options = []; into.colors = {}; into.locks = {}
+	else:
+		# The target's options become the selected range (docs/
+		# MASTERY523_RUNTIME.md 6): groups, colors and values move, the
+		# target's BonusID/BonusType are looked up anew, locks reset.
+		into.options = []; into.colors = {}; into.locks = {}
+		for option: Dictionary in from.options:
+			var group: int = int(option.group_id)
+			if int(options[group][source].level) > carry: continue
+			if not options.has(group) or not options[group].has(target): return fail("target_option_unmapped")
+			into.options.append(option.duplicate(true))
+		for key: String in from.colors:
+			if int(key) <= carry: into.colors[key] = from.colors[key].duplicate(true)
+	into.points = str(int(into.points)+int(from.points))
+	var after: Dictionary = state.duplicate(true)
+	after.weapons[str(target)] = into
+	after.weapons[str(source)] = {"points":"0","options":[],"colors":{},"locks":{}}
+	var plan: Dictionary = _plan(state,after,receipt,"local_mastery_change",quoted.charge)
+	if not plan.ok: return plan
+	plan.after.receipts[receipt] = {"kind":"local_mastery_change","market_purchase_id":int(quoted.charge.market_purchase_id),"source_weapon":source,"target_weapon":target,"carry_level":carry}
+	if not custom.is_empty(): plan.after.receipts[receipt]["custom_point_only_target_policy"] = custom
 	return plan
 
 func fixed_reset_availability(state: Dictionary, weapon: int) -> Dictionary:

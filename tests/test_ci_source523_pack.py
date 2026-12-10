@@ -152,7 +152,7 @@ class Source523AddonListTest(unittest.TestCase):
                 PACK.prepare(fixture.zips, Path(d) / 'pack', ['twilight523-addon-ui.zip', 'twilight523-addon-world-links.zip'])
 
     def test_committed_list_matches_game_pack_build(self):
-        self.assertEqual(PACK.load_addon_list(), ['twilight523-addon-ui50.zip', 'twilight523-addon-world-links.zip',
+        self.assertEqual(PACK.load_addon_list(), ['twilight523-addon-ui51.zip', 'twilight523-addon-world-links.zip',
                                                   'twilight523-addon-equipment-smelt.zip'])
 
 

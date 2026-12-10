@@ -48,7 +48,7 @@ func run() -> void:
 			if not capture_dir.is_empty():
 				DirAccess.make_dir_recursive_absolute(capture_dir)
 				await RenderingServer.frame_post_draw
-				check(root.get_texture().get_image().save_png(capture_dir+"/"+str(["변신","마법인형","성물"].find(category))+"-"+str(extent.x)+"-after.png")==OK,"actual collection capture saved")
+				check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture_dir+"/"+str(["변신","마법인형","성물"].find(category))+"-"+str(extent.x)+"-after.png")==OK,"actual collection capture saved")
 			view.search.text="no matching card xyz";view.search.text_changed.emit(view.search.text);await frames()
 			check(view.filtered.is_empty() and view.summary.text.contains("없음"),"search empty state "+category)
 			view.search.text="";view.search.text_changed.emit("");await frames()

@@ -541,14 +541,15 @@ const PRODUCERS := {
 			"res://scripts/ui/source523_item_identity.gd",
 		],
 	},
-	## quest_startup_rewards523 (2026-12-08): the world is reached only through
+	## quest_startup_rewards523 (2026-12-08; Main's script is world.gd since
+	## 2026-12-10): the world is reached only through
 	## the two path literals of the identity guard in _startup_reward_key()
 	## (scene/script path string compares; neither is loaded or executed by
 	## the producer). The world state it reads is hashed into the key's input
 	## part; quest_service.gd, whose index/full() it calls, is a root.
 	"quest_startup_rewards523": {
 		"roots": ["res://scripts/quests/quest_item_provider238.gd", "res://scripts/quests/quest_service.gd"],
-		"ignore": ["res://Main.tscn", "res://scripts/potion_feedback_world.gd"],
+		"ignore": ["res://Main.tscn", "res://scripts/world.gd"],
 		"files": [
 			"res://data/collections/equipment_collections.json",
 			"res://data/crafting/patch523_enhancement_policy.json",
@@ -1164,6 +1165,16 @@ const PRODUCERS := {
 		"ignore": [],
 		"files": [
 			"res://scripts/ui/original_ui/source_loading_scope_producer.gd",
+		],
+	},
+	"original_ui_lobby_scope": {
+		# Account lobby scope records (source_lobby_scope.gd: the original 523
+		# character select/create screens). Its source key is the full
+		# original UI bake key; source_pack.gd itself is not an input.
+		"roots": ["res://scripts/ui/original_ui/source_lobby_scope_producer.gd"],
+		"ignore": [],
+		"files": [
+			"res://scripts/ui/original_ui/source_lobby_scope_producer.gd",
 		],
 	},
 	"skill_source_direct523": {
