@@ -93,10 +93,36 @@ RETIRED_QUEST_VIEW = re.compile(r"--quest-equipment-view|twilight-quest-equipmen
 # without the original pack. The runtime never reads them or their mark: a
 # missing original item stays missing, never a fixture fallback.
 TEST_FIXTURE_CODE = re.compile(r"tests/support/|source_test_fixture")
+# Original PvP rows apply only against AI users (user decision 2026-12-10):
+# no switch, projection or table may turn a PvP row into a PvE number, in the
+# runtime (scripts/) or in the generators that bake data (tools/).
+PVP_TO_PVE_SWITCH = re.compile(
+    r"\b(?:pvp_bonus_in_pve|pvp_numeric_to_pve|project_pvp_to_pve|existing_single_player_pvp_to_pve|"
+    r"_apply_pvp_only_catalog|_pvp_only_catalog_log|SINGLE_PLAYER_PVP)\b|PvP ?(?:→|->) ?PvE")
+# A PvP BonusType name mapped to a lowercase key that is not a PvP key.
+PVP_TO_PVE_MAPPING = re.compile(
+    r"[\"'](?:Pierce|Ignore)?PVP\w*[\"']\s*:\s*[\[(]?\s*[\"'](?!pvp|source_pvp)([a-z_][\w:]*)[\"']")
+PVP_TO_PVE_SUFFIXES = (".gd", ".py")
+
+
+def pvp_to_pve_violations(name, text):
+    if not name.startswith(("scripts/", "tools/")) or not name.endswith(PVP_TO_PVE_SUFFIXES) or name == "tools/check_no_legacy_resources.py":
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith("#"):
+            continue
+        switch = PVP_TO_PVE_SWITCH.search(line)
+        if switch:
+            bad.append("%s:%d PvP -> PvE switch or projection %s (PvP rows apply only against AI users)" % (name, number, switch.group(0)))
+        for mapped in PVP_TO_PVE_MAPPING.finditer(line):
+            bad.append("%s:%d PvP row mapped to non-PvP key %s (PvP rows apply only against AI users)" % (name, number, mapped.group(1)))
+    return bad
+
+
 # The Inven catalog (catalog_v19) and its runtime were removed 2026-12-09:
 # its enrichment, name/ID index and the TWILIGHT accessory/armor enchant
-# approximations never come back in scripts/. (The bound-input PvP -> PvE
-# projection and its restore cover the original 523 records too: kept.)
+# approximations never come back in scripts/.
 RETIRED_INVEN_CODE = re.compile(
     r"\b(?:_enrich_inven_catalog|_stash_inven_raw_options|inven_record_index|"
     r"accessory_fallback|NAMED_ACCESSORY_TABLES|ACCESSORY_TYPE_FAMILIES)\b")
@@ -285,6 +311,9 @@ def main():
         if path.startswith(("tests/", "tools/")) and path.endswith(OLD_CATALOG_SUFFIXES):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(old_catalog_violations(path, handle.read()))
+        if path.startswith(("scripts/", "tools/")) and path.endswith(PVP_TO_PVE_SUFFIXES):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(pvp_to_pve_violations(path, handle.read()))
     if INVOKE_UNSUPPORTED_PATH in paths:
         with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
             bad.extend(invoke_unsupported_violations(handle.read()))

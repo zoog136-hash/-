@@ -37,27 +37,31 @@ ADAPTERS = {
     "TeleportControl": ("teleport_control:flag", 1),
 }
 
-# Existing main world._normalize_option_policies converts PvP numerical
-# options to PvE for the offline game. Keep this separate from native units.
+# Original PvP rows stay PvP-only (user decision 2026-12-10): their keys are
+# read by world._pvp_stat against AI users only, never in monster combat.
+PVP_ONLY_ADAPTERS = {
+    "PVPDamageReduction": ("pvp_damage_reduction:flat", 1),
+    "PVPDamageReductionPercent": ("pvp_damage_reduction:percent", .0001),
+    "PVPMeleeAdditionDamage": ("pvp_melee_damage:flat", 1),
+    "PVPRangeAdditionDamage": ("pvp_ranged_damage:flat", 1),
+    "PVPMagicAdditionDamage": ("pvp_magic_damage:flat", 1),
+    "PiercePVPDamageReduction": ("pvp_reduction_ignore:flat", 1),
+    "PVPPierceMeleeEvasion": ("pvp_melee_evasion_ignore:flat", 1),
+    "PVPPierceRangeEvasion": ("pvp_ranged_evasion_ignore:flat", 1),
+    "IgnorePVPDamageReductionPercent": ("pvp_reduction_ignore:percent", .0001),
+}
+
+# Typed reduction-ignore rows: the target's reduction ignore of that kind.
 SINGLE_PLAYER_ADAPTERS = {
-    "PVPDamageReduction": ("pve_damage_reduction:flat", 1),
-    "PVPDamageReductionPercent": ("pve_damage_reduction:percent", .0001),
-    "PVPMeleeAdditionDamage": ("pve_melee_damage:flat", 1),
-    "PVPRangeAdditionDamage": ("pve_ranged_damage:flat", 1),
-    "PVPMagicAdditionDamage": ("pve_magic_damage:flat", 1),
     "PierceMeleeDamageReduction": ("melee_reduction_ignore:flat", 1),
     "PierceRangeDamageReduction": ("ranged_reduction_ignore:flat", 1),
     "PierceMagicDamageReduction": ("magic_reduction_ignore:flat", 1),
-    "PiercePVPDamageReduction": ("pve_reduction_ignore:flat", 1),
-    "PVPPierceMeleeEvasion": ("melee_evasion_ignore:flat", 1),
-    "PVPPierceRangeEvasion": ("ranged_evasion_ignore:flat", 1),
 }
 
 ESTIMATED_ADAPTERS = {
     "KarmaDeath": ("local_death:flat", 1),
     "DamageDampOption": ("local_damage_damp:percent", .0001),
     "IgnoreDamageReductionPercent": ("local_ignore:percent", .0001),
-    "IgnorePVPDamageReductionPercent": ("local_ignore:percent", .0001),
     "IgnoreMeleeDamageReductionPercent": ("local_melee_ignore:percent", .0001),
     "IgnoreRangeDamageReductionPercent": ("local_ranged_ignore:percent", .0001),
     "IgnoreMagicDamageReductionPercent": ("local_magic_ignore:percent", .0001),
@@ -100,11 +104,12 @@ def build(source: Path, crosslinks: Path) -> dict:
             kind = types[bonus["BonusTypeID"]]
             adapter = ADAPTERS.get(kind["Name"])
             local_policy = ""
+            if adapter is None and kind["Name"] in PVP_ONLY_ADAPTERS:
+                adapter = PVP_ONLY_ADAPTERS[kind["Name"]]
+                local_policy = "original PvP-only option: applied against AI users only (user decision 2026-12-10)"
             if adapter is None and kind["Name"] in SINGLE_PLAYER_ADAPTERS:
                 adapter = SINGLE_PLAYER_ADAPTERS[kind["Name"]]
-                local_policy = ("TWILIGHT existing offline PvP numerical bonus to PvE"
-                                if kind["Name"].startswith("PVP") or kind["Name"] == "PiercePVPDamageReduction"
-                                else "TWILIGHT existing offline flat-ignore extra damage")
+                local_policy = "TWILIGHT existing offline flat-ignore extra damage"
             if adapter is None and kind["Name"] in ESTIMATED_ADAPTERS:
                 adapter = ESTIMATED_ADAPTERS[kind["Name"]]
                 local_policy = "estimate: configurable TWILIGHT combat model; not original server formula"
@@ -207,6 +212,7 @@ def build(source: Path, crosslinks: Path) -> dict:
             "delete_time_application": application_types[298],
             "ui_evidence": cross("relevant_ui_source"),
             "local_adapters": ADAPTERS,
+            "pvp_only_adapters": PVP_ONLY_ADAPTERS,
             "single_player_adapters": SINGLE_PLAYER_ADAPTERS,
             "estimated_adapters": ESTIMATED_ADAPTERS,
             "veil_invoke": {"option": invoke, "type": invoke_type},

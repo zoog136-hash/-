@@ -73,15 +73,63 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func horn_spec() -> void:
-	# The clan horn bake keeps the published PvE field; use/display read PvP-only.
-	var spec: Dictionary = {"kind":"source_timed_buff","approx_listed_effects":[],"typed_effects":{"xp":20,"pve_damage_reduction_pct":3},
-		"source_buff_bonus":[{"bonus":{"Value":30000},"bonus_type":{"Name":"PVPDamageReductionPercent"}},{"bonus":{"Value":200000},"bonus_type":{"Name":"ExperienceAdditionPercent"}}]}
-	check(PROJECTION.HORN_PERCENT_FIELDS.get("PVPDamageReductionPercent") == "pve_damage_reduction_pct", "horn bake field stays the published one")
-	var typed: Dictionary = PROJECTION.runtime_typed_effects(spec)
-	check(typed == {"xp":20,"pvp_damage_reduction_pct":3}, "horn PvP reduction is PvP-only at runtime: " + str(typed))
-	check(spec.typed_effects == {"xp":20,"pve_damage_reduction_pct":3}, "baked horn spec is not modified")
-	var other: Dictionary = {"kind":"source_timed_buff","typed_effects":{"pve_damage_reduction_pct":3},"source_buff_bonus":spec.source_buff_bonus}
-	check(PROJECTION.runtime_typed_effects(other) == {"pve_damage_reduction_pct":3}, "non-horn buffs keep their fields")
+	# The clan horn bakes its PvP reduction under the PvP-only key (no PvE field,
+	# no runtime move: the single-player PvP -> PvE rule is removed 2026-12-10).
+	check(PROJECTION.HORN_PERCENT_FIELDS.get("PVPDamageReductionPercent") == "pvp_damage_reduction_pct", "horn bake field is PvP-only")
+	var spec: Dictionary = {"kind":"source_timed_buff","approx_listed_effects":[],"typed_effects":{"xp":20,"pvp_damage_reduction_pct":3}}
+	check(PROJECTION.runtime_typed_effects(spec) == {"xp":20,"pvp_damage_reduction_pct":3}, "horn typed effects are used as baked")
+
+## Every other holder of original PvP rows (user decision 2026-12-10: the
+## single-player PvP -> PvE rule is removed): each keeps a PvP-only key that
+## monster combat never reads and world._pvp_stat reads against AI users.
+func every_source_pvp_only(world: TwilightWorld, pve_base: int, pvp_base: int, melee_base: int) -> void:
+	# Item buff described in text ("PVP 대미지 리덕션/감소").
+	var described: Dictionary = world._timed_item_buff_from_record({"name":"PvP 시험 버프", "desc":"PVP 대미지 리덕션 +7 · PVP 대미지 감소 +3% · 지속 시간 60초"})
+	check(int(described.get("pvp_damage_reduction", 0)) == 7 and int(described.get("pvp_damage_reduction_pct", 0)) == 3 and not described.has("pve_damage_reduction") and not described.has("pve_damage_reduction_pct"), "described PVP buff lines stay PvP-only: " + str(described))
+	# Growth totals (symbols, guardians, growth96) under the PvP codes.
+	var codes: Dictionary = {"pvp_damage_reduction:flat":9, "pvp_melee_damage:flat":4}
+	for code: String in codes: world.growth.totals[code] = float(world.growth.totals.get(code, 0.0)) + float(codes[code])
+	world._invalidate_equipment_static()
+	check(world._pve_damage_after_item_buffs(100) == pve_base and world._equipment_additional_damage("melee") == melee_base, "growth PvP codes never reach monster combat")
+	check(world._pve_damage_after_item_buffs(100, 0.0, "", true) == pvp_base - 9 and world._pvp_outgoing_bonus("melee") == 4, "growth PvP codes apply against AI users")
+	for code: String in codes: world.growth.totals[code] = float(world.growth.totals.get(code, 0.0)) - float(codes[code])
+	# Relic / skill card PvP reduction increment (브레이브 아머, 썬더 프로텍션).
+	var before_skill: float = world._pvp_stat("pvp_damage_reduction")
+	world.active_skill_buffs["pvp_fixture"] = {"skill_id":"pvp_fixture", "remaining":60.0, "skill_stats":{"pvpDamageReduction":5}}
+	world._invalidate_equipment_static()
+	check(is_equal_approx(world._pvp_stat("pvp_damage_reduction") - before_skill, 5.0), "relic PvP reduction applies against AI users")
+	check(world._pve_damage_after_item_buffs(100) == pve_base, "relic PvP reduction never reduces monster damage")
+	world.active_skill_buffs.erase("pvp_fixture")
+	world._invalidate_equipment_static()
+	# Guardian PvP rows read only in a PvP context.
+	check(world.growth.guardian_combat.pvp_numeric_value("PVPDamageReduction", {}) == 0.0 and not world.growth.guardian_local_rules.get("combat", {}).has("pvp_numeric_to_pve"), "guardian PvP rows have no PvE path")
+	# Static mappings: titles, equipment spells, mastery and protection.
+	check(preload("res://scripts/titles/item_appellation523.gd").RECEIVERS["PVPDamageReduction"][0] == "pvp_damage_reduction", "item appellation PvP reduction is PvP-only")
+	check(preload("res://scripts/crafting/patch523_equipment_spells.gd").BUFF_FIELDS["PVPDamageReduction"][0] == "pvp_damage_reduction", "equipment spell PvP reduction is PvP-only")
+	check(not world.titles.policy.has("pvp_bonus_in_pve") and not preload("res://scripts/protection/protection523_runtime.gd").fresh().policy.has("project_pvp_to_pve"), "no title or 가호 PvE switch")
+	# Baked growth / card data: every original PvP row holds a PvP-only key.
+	var symbol: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/growth/symbol_source523.json"))
+	var cards: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/cards/patch523_collections.json"))
+	var counts: Dictionary = {"symbol":0, "card":0}
+	pvp_rows(symbol, "symbol", counts)
+	pvp_rows(cards, "card", counts)
+	evidence["pvp_only_rows"] = counts
+	check(int(counts.symbol) == 11 and int(counts.card) == 201, "baked symbol/card PvP rows found: " + str(counts))
+
+func pvp_rows(value: Variant, label: String, counts: Dictionary) -> void:
+	if value is Array:
+		for entry: Variant in value: pvp_rows(entry, label, counts)
+		return
+	if not value is Dictionary: return
+	var row: Dictionary = value
+	var type_name: String = str(row.get("bonus_type", {}).get("Name", "")) if row.get("bonus_type") is Dictionary else str(row.get("source_original", {}).get("bonus_type", {}).get("Name", "")) if row.get("source_original") is Dictionary and row.source_original.get("bonus_type") is Dictionary else ""
+	if type_name.contains("PVP"):
+		var keys: Array = (row.get("effects", {}) as Dictionary).keys() if row.get("effects") is Dictionary else ([row.key] if row.has("key") and row.has("runtime_policy") else [])
+		for key: Variant in keys:
+			counts[label] = int(counts[label]) + 1
+			check(str(key).begins_with("pvp_"), "%s PvP row %s keyed %s" % [label, type_name, str(key)])
+	for child: Variant in row.values():
+		if child is Dictionary or child is Array: pvp_rows(child, label, counts)
 
 func main_world() -> void:
 	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
@@ -90,7 +138,8 @@ func main_world() -> void:
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "actual Main class confirmation")
 	world.player.set_physics_process(false)
-	check((world.get("_pvp_only_catalog_log") as Array).is_empty(), "the bound-input PvP projection is undone after boot")
+	# No catalog entry is projected PvP -> PvE (removed 2026-12-10).
+	check(not ("_pvp_only_catalog_log" in world) and not world.has_method("_apply_pvp_only_catalog"), "no PvP -> PvE catalog projection or undo exists")
 	# The Inven catalog (catalog_v19) whose PVP option text this test read is
 	# deleted (original 523 only, 2026-12-09): no Inven record is registered.
 	for entry: Variant in world.catalog_db.get("아이템", []):
@@ -114,6 +163,7 @@ func main_world() -> void:
 	check(world._pvp_outgoing_bonus("melee") == 1, "PvP melee damage adds against AI users")
 	world.active_item_buffs = {}
 	world._invalidate_equipment_static()
+	every_source_pvp_only(world, pve_base, pvp_base, melee_base)
 	# Worn original gear with PvP rows: only the installed 523 pack has such
 	# gear (worn stat fields come from original records only).
 	if PRESENCE.definitions():
@@ -163,8 +213,7 @@ func main_world() -> void:
 	# A used clan horn buff (runtime PvP-only typed effects) reaches AI users only.
 	world.equipped_items = {}
 	world._invalidate_equipment_static()
-	var buff: Dictionary = PROJECTION.runtime_typed_effects({"approx_listed_effects":[],"typed_effects":{"pve_damage_reduction_pct":50},
-		"source_buff_bonus":[{"bonus":{"Value":500000},"bonus_type":{"Name":"PVPDamageReductionPercent"}}]}).duplicate(true)
+	var buff: Dictionary = PROJECTION.runtime_typed_effects({"approx_listed_effects":[],"typed_effects":{"pvp_damage_reduction_pct":50}}).duplicate(true)
 	buff["remaining"] = 60.0
 	world.active_item_buffs = {"horn_fixture":buff}
 	world._invalidate_equipment_static()

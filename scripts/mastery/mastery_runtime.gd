@@ -307,10 +307,10 @@ func catalog_bonus(key: String, actual_weapon: int) -> int:
 	if not enabled: return 0
 	var base: int = core.normalize_weapon(actual_weapon)
 	if base == 0: return 0
-	# Reuse TWILIGHT's explicit single-player PvP->PvE and flat-ignore rules.
-	# Keep source labels/rows immutable; percentages use a separate typed path.
+	# PvP rows keep pvp_* keys: world._pvp_stat reads them against AI users
+	# only (original meaning, 2026-12-10). Percentages use a separate typed path.
 	var mapping: Dictionary = {"HPPlus":"hpFlat","MPPlus":"mpFlat","MagicResist":"mr","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeHit":"meleeHit","RangeHit":"rangedHit","AttackSpeedBonus":"attackSpeed","MeleeCritical":"meleeCritical","RangeCritical":"rangedCritical","MagicCritical":"magicCritical"}
-	mapping.merge({"PVPMeleeAdditionDamage":"meleeDamage","PVPRangeAdditionDamage":"rangedDamage","PVPMagicAdditionDamage":"magicDamage","PierceDamageReduction":"damage_reduction_ignore","PiercePVPDamageReduction":"damage_reduction_ignore"})
+	mapping.merge({"PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage","PierceDamageReduction":"damage_reduction_ignore","PiercePVPDamageReduction":"pvp_reduction_ignore"})
 	var total: int = 0
 	# One flat grant per achieved matched level, as in the official level table.
 	# Sum those grants in the existing consumers; never deduplicate BonusID
@@ -347,8 +347,8 @@ func effect_supported(type_name: String) -> bool:
 	return type_name in ["MeleeHit","RangeHit","MeleeDamage","RangeDamage","MagicDamage","HPPlus","MPPlus","MagicResist","AttackSpeedBonus","MeleeCritical","RangeCritical","MagicCritical","PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PierceDamageReduction","PiercePVPDamageReduction"]
 
 func application_note(type_name: String) -> String:
-	if type_name in ["PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage"]: return " · PvP→PvE (기존 단독플레이 규칙)"
-	if type_name in ["PierceDamageReduction","PiercePVPDamageReduction"]: return " · 추가 피해 적용 (기존 리덕션 무시 규칙)"
+	if type_name in ["PVPMeleeAdditionDamage","PVPRangeAdditionDamage","PVPMagicAdditionDamage","PiercePVPDamageReduction"]: return " · PvP 전용 (AI 유저 대상)"
+	if type_name == "PierceDamageReduction": return " · 대미지 감소 무시"
 	if type_name.begins_with("Ignore") and type_name.ends_with("DamageReductionPercent"): return " · 자체 적용: 같은 공격 종류의 피해 증폭" if effect_supported(type_name) else " · 자체 설정: 표시만"
 	return ""
 

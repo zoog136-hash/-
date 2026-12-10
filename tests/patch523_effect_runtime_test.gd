@@ -30,8 +30,9 @@ func run() -> void:
 				check(not core.availability[row.id].any(func(code: String) -> bool:return code=="effect_unsupported:"+Native.effect_code(effect)),"registered effect capability "+str(raw.bonus.ID))
 				var denominator: float=float(raw.ui_unit.get("Denominator",0))
 				if effect.unit=="percent":check(denominator>0 and float(effect.value)==float(raw.bonus.Value)/denominator,"exact source percentage "+str(raw.bonus.ID))
-			if effect.get("runtime_policy","")=="existing_single_player_pvp_to_pve":
-				pvp_rows+=1;check(not effect.label.contains("PVP") and raw.bonus_type.Name.contains("PVP"),"PvE projection preserves raw PvP identity")
+			if effect.get("runtime_policy","")=="original_pvp_only_ai_users":
+				pvp_rows+=1;check(raw.bonus_type.Name.contains("PVP") and str(effect.key).begins_with("pvp_") and effect.label.contains("PVP"),"original PvP row stays PvP-only "+str(raw.bonus.ID))
+			check(not str(effect.key).begins_with("pve_") or not raw.bonus_type.Name.contains("PVP"),"no PvP row is keyed as PvE "+str(raw.bonus.ID))
 			if effect.key=="stacked_damage_reduction":damp=effect
 	check(missing.is_empty(),"all latest source reward types have explicit consumers/policies")
 	check(Native.local_damp_supported(damp) and not damp.source_original.application_target.resolved,"local target13 policy does not falsify source resolution")
@@ -132,7 +133,7 @@ func run() -> void:
 	var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(saved.card_draw_fusion.owned==ledger.owned,"saved original card identities remain unchanged")
 	world.queue_free();await frames()
-	print("PATCH523_EFFECT_RUNTIME_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"supported_effect_rows":supported,"pvp_projected_rows":pvp_rows,"remaining":missing}))
+	print("PATCH523_EFFECT_RUNTIME_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"supported_effect_rows":supported,"pvp_only_rows":pvp_rows,"remaining":missing}))
 	quit(0 if failures.is_empty() else 1)
 
 func extra_checks(target: TwilightMonster,service) -> void:
