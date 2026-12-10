@@ -21,11 +21,25 @@ const PATH_WORDS: Array[String] = ["res://", "user://", ".csb", ".json", ".zip",
 const SHOWN_META := &"_release_shown"
 const WATCH_NAME := "ReleaseScreenScrubWatch"
 
+## A " · " part saying a value is TWILIGHT's own rule ("자체 밸런스입니다",
+## "자체 설정 · 노드 복원 아님") is a developer note: the part goes, the rest of
+## the line stays. Elsewhere "자체 " is dropped as a word ("자체 교환비" ->
+## "교환비"). PR5 of "개발화면 다 정리해" (2026-12-10).
+const SELF_NOTE_WORDS: Array[String] = ["자체 밸런스", "자체 설정", "자체 규칙", "자체 판정", "자체 구현", "노드 복원"]
+
 ## One line as a release screen shows it, or "" when it is developer text.
 static func line(text: String) -> String:
 	var value: String = RELEASE.line(text, false)
 	for word: String in PATH_WORDS:
 		if value.contains(word): return ""
+	if value.contains("자체") or value.contains("노드 복원"):
+		var kept: Array[String] = []
+		for part: String in value.split(" · "):
+			var note: bool = false
+			for word: String in SELF_NOTE_WORDS:
+				if part.contains(word): note = true
+			if not note: kept.append(part.replace("자체 ", "").strip_edges())
+		value = " · ".join(kept).strip_edges()
 	return value
 
 static func body(text: String) -> String:

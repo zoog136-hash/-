@@ -31,6 +31,11 @@ func run() -> void:
 	check(SCRUB.line("원본523 ZIP 설치") == "" and SCRUB.line("생성 연출 팩 설치") == "", "installers are developer text")
 	check(SCRUB.line("TWILIGHT 추가 비용 500 아데나") == "추가 비용 500 아데나", "a cost keeps its sentence")
 	check(SCRUB.body("체력 회복제\nres://x.png\n무게 1") == "체력 회복제\n무게 1", "a body keeps the player's lines")
+	# 2026-12-10 PR5: TWILIGHT's own-rule notes (요정 턴 언데드, 총사 래피드 샷, 원정).
+	check(SCRUB.line("수치 미확인: 로컬 마법 명중 기반 판정과 보스 제외는 자체 밸런스입니다.") == "", "an own-rule note line goes")
+	check(SCRUB.line("2연사/위력38 · 거리/시전/재사용/총알 소모는 자체 설정 · 노드 복원 아님") == "2연사/위력38", "own-rule parts go, the values stay: " + SCRUB.line("2연사/위력38 · 거리/시전/재사용/총알 소모는 자체 설정 · 노드 복원 아님"))
+	check(SCRUB.line("탐험 다이아 0 · 자체 교환비1개=아데나10000") == "탐험 다이아 0 · 교환비1개=아데나10000", "the exchange rate stays without 자체")
+	check(SCRUB.line("화살 3개 발사") == "화살 3개 발사", "ordinary text with 개 발사 stays")
 	# A release panel.
 	var box: Control = panel()
 	var keep: Button = button(box, "구매")
