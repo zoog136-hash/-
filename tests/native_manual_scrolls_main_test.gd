@@ -7,6 +7,7 @@ const MANUAL=preload("res://scripts/loot/native_manual_scrolls523.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
+const Positions=preload("res://tests/active_source_test_positions.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
 const EFFECTS=preload("res://scripts/loot/source523_item_effects.gd")
 const RULES=preload("res://scripts/einasad/einasad523_rules.gd")
@@ -143,12 +144,14 @@ func exact(definitions:String)->void:
 	w.monsters_root.add_child(target);target.setup({"name":"원본 주문서 검증 대상","hp":10000,"lv":1,"atk":0},w.player,w,null);target.set_physics_process(false)
 	var pve:int=attack(w,target,false);var pvp:int=attack(w,target,true)
 	var safe:Vector2=w.player.global_position
+	# The player stands in an original village, a safe zone since #1527: take
+	# clear ground outside it for the target and the player beside it (+24,0),
+	# from the shared seeded search (active_source_test_positions.combat, #1553).
+	# The 600-1800 px search from the village found none there.
 	var combat_point:Vector2=safe
-	var seeded:=RandomNumberGenerator.new();seeded.seed=802891
 	if w.field_map!=null:
-		for attempt:int in range(128):
-			var candidate:Vector2=w.field_map.random_landing(seeded,safe,600,1800)
-			if w.field_map.point_clear(candidate,4) and not w.field_map.is_safe(candidate+Vector2(24,0)):combat_point=candidate;break
+		var found:Vector2=Positions.combat(w,[Vector2(24,0)])
+		if found.is_finite():combat_point=found
 	target.global_position=combat_point
 	ck(w.field_map==null or combat_point!=safe,"incoming fixture is not prevented by the safe zone")
 	var npc_damage:int=incoming(w,target,false);var pc_damage:int=incoming(w,target,true)

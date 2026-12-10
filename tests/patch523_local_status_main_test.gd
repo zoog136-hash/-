@@ -26,7 +26,7 @@ func run() -> void:
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"다크엘프"),"actual Main with installed exact source catalog")
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
- check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog, no download/install")
+ check(int(world.patch523_craft_catalog_status.get("registered_count",0))>0 and int(world.patch523_craft_catalog_status.get("registered_count",0))==int(preload("res://scripts/loot/patch523_monster_drops.gd").data().get("current_native_registered_count",-1)),"reuse full catalog, no download/install (count from the original tables, not the retired 30,398-row catalog)")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
  # monster_db is empty since 2026-11-10 (monsters come from the 523 pack); a
  # plain fixture monster carries the same combat inputs.
@@ -107,14 +107,17 @@ func run() -> void:
      for scope: String in ["all_successful_hits","normal_only","spell_hits_only","disabled"]:
       policy.source_fear_flat_ignore_scope=scope
       var eligible: bool=feared and (scope=="all_successful_hits" or (scope=="normal_only" and not by_spell) or (scope=="spell_hits_only" and by_spell))
-      check(COMBAT.fear_flat_ignore(world,actor,by_spell)==(4 if eligible else 0),"actual Fear8 subject/scope selection")
+      check(COMBAT.fear_reduction_ignore(world,actor,by_spell)==(4 if eligible else 0),"actual Fear8 subject/scope selection")
       var hp_damage: Array=[]
       for enabled: bool in [false,true]:
        policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection" if enabled else "disabled"
        seed_integer(world,100000,false) # Isolate the existing independent10% final-blow roll.
        actor.hp=actor.max_hp;world._deal_successful_player_hit(actor,100,false,"melee",true,by_spell);hp_damage.append(actor.max_hp-actor.hp)
-      var factor: float=1+clampf(float(world.equipment_effects.damage_amp_pct),0,300)/100
-      check(hp_damage[1]-hp_damage[0]==int(round((100+(4 if eligible else 0))*factor))-int(round(100*factor)),"actual target HP obeys Fear condition, not unconditional bonus")
+      # Fear8 is a flat reduction ignore at the reduction step (decision a-2,
+      # 2026-12-10): it can only take back up to 4 of the target's own
+      # reduction, never add damage, and nothing when not eligible.
+      var gained: int=hp_damage[1]-hp_damage[0]
+      check(gained>=0 and gained<=(4 if eligible else 0),"actual target HP obeys Fear condition as a reduction ignore, never extra damage")
       policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection"
  policy.source_fear_flat_ignore_scope="all_successful_hits";policy.source_fear_condition_subject="target_status";actor.fear_remaining=0;world.player.fear_remaining=0
  # Opaque stored data cannot authorize these new fields; source mismatch fails closed.

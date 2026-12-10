@@ -152,6 +152,25 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(CHECK.retired_rules_file_violations("scripts/x.gd", "# the private rules file (TWILIGHT_PATCH523_EQUIPMENT_RULES) was retired\n"), [])
         self.assertEqual(CHECK.retired_rules_file_violations("tools/check_no_legacy_resources.py", "TWILIGHT_PATCH523_EQUIPMENT_RULES\n"), [])
 
+    def test_retired_drop_zip_path_fails(self):
+        for name, line in [("scripts/loot/x.gd", 'const STORE = "user://lineagem_patch523_drops"\n'),
+                           ("scripts/loot/x.gd", 'if arg.begins_with("--patch523-drop-root="): pass\n'),
+                           ("tests/x_test.gd", 'if arg.begins_with("--equipment523-native-drop-zip="): pass\n'),
+                           ("tests/x_test.gd", 'if arg.begins_with("--equipment523-pending-native-zip="): pass\n'),
+                           ("tests/x_test.gd", 'var zip: String = OS.get_environment("TWILIGHT_PATCH523_DROP_ZIP")\n'),
+                           ("scripts/ui/x.gd", 'choose.name = "InstallPatch523DropPack"\n'),
+                           ("scripts/ui/x.gd", 'choose.text = "523 원본 아이템·드랍 ZIP 설치"\n'),
+                           ("scripts/ui/x.gd", 'var b: Button = UI.button("제작 아이템 자료 ZIP 설치", f)\n'),
+                           ("scripts/ui/x.gd", 'b.name = "Patch523InstallCraftCatalog"\n'),
+                           ("scripts/world.gd", 'func install_patch523_craft_catalog_zip(path: String) -> bool:\n'),
+                           ("tools/x.py", "ROOT = 'user://lineagem_patch523_drops'\n")]:
+            self.assertEqual(len(CHECK.retired_drop_zip_violations(name, line)), 1, line)
+        self.assertEqual(len(CHECK.code_violations("scripts/loot/x.gd", 'const STORE = "user://lineagem_patch523_drops"\n')), 1)
+        self.assertEqual(CHECK.retired_drop_zip_violations("scripts/x.gd", "# the drop-ZIP store (lineagem_patch523_drops) was retired\n"), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("tests/retired_drop_store_main_test.gd", 'const STORE := "user://lineagem_patch523_drops"\n'), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("tools/check_no_legacy_resources.py", "lineagem_patch523_drops\n"), [])
+        self.assertEqual(CHECK.retired_drop_zip_violations("scripts/ui/x.gd", 'status.name = "Patch523CraftCatalogStatus"\n'), [])
+
     def test_runtime_never_reads_the_test_item_fixture(self):
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'const F = preload("res://tests/support/original_item_fixture.gd")\n')), 1)
         self.assertEqual(len(CHECK.code_violations("scripts/x.gd", 'if record.get("source_test_fixture", false): pass\n')), 1)
@@ -176,6 +195,22 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(CHECK.code_violations("scripts/x.gd", "# the _roomtis table was removed\n"), [])
         self.assertEqual(CHECK.code_violations("tests/x.gd", "_roomtis()\n"), [])
 
+    def test_removed_blessing_tables_fail(self):
+        for code in ('const WEAPON_BONUSES: Dictionary = {"영웅": {"damage":1}}\n',
+                     "return (ARMOR_BONUSES.get(grade, {}) as Dictionary).duplicate()\n",
+                     "const SUCCESS_CHANCES: Dictionary = {}\n",
+                     'settings.get("blessing_success_pct", {})\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# WEAPON_BONUSES was removed\n"), [])
+        self.assertEqual(CHECK.code_violations("tests/x.gd", "WEAPON_BONUSES\n"), [])
+
+    def test_local_block_final_blow_numbers_fail(self):
+        for code in ('var m = float(policy_values.final_blow_multiplier)\n',
+                     'policy.get("weapon_block_remaining_damage_scale",0.5)\n',
+                     'const DEFAULTS = {"weapon_block_reduction":100.0}\n'):
+            self.assertEqual(len(CHECK.code_violations("scripts/x.gd", code)), 1, code)
+        self.assertEqual(CHECK.code_violations("scripts/x.gd", "# final_blow_multiplier was removed\n"), [])
+
     def test_inven_source_reads_are_frozen(self):
         line = 'if record.get("source") == "inven": pass\n'
         self.assertEqual(len(CHECK.code_violations("scripts/new_reader.gd", line)), 1)
@@ -195,6 +230,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(rule("data/monsterbook523_balance.json", '  "ignore_percent_policy": "existing_single_player_amplification",\n')), 1)
         self.assertEqual(len(rule("scripts/world.gd", 'x += monsterbook523_runtime.outgoing_percent(kind)\n')), 1)
 
+    def test_ignore_as_gain(self):
+        rule = CHECK.ignore_as_gain_violations
+        self.assertEqual(len(rule("scripts/world.gd", "\tnormal_damage+=PATCH523_EQUIPMENT_COMBAT.fear_flat_ignore(self,target,by_spell)\n")), 1)
+        self.assertEqual(len(rule("scripts/skills/skill_service.gd", '\tif world.job_class in ["x"]: amount += int(stat("referenceReductionIgnore"))\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceRangeEvasion": {"stat": "rangedHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("scripts/cards/collection_runtime.gd", "\treturn world.card_collections.avoidance_after_pierce(a,k)\n")), 1)
+        self.assertEqual(len(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + int(_equipped_numeric_sum("melee_evasion_ignore")) + 10\n')), 1)
+        self.assertEqual(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeEvasionIgnore", "unit": "Value"},\n'), [])
+        self.assertEqual(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + 10\n'), [])
+        self.assertEqual(rule("scripts/skills/skill_service.gd", '\tignore += maxi(0, int(stat("referenceReductionIgnore")))\n'), [])
+        self.assertEqual(rule("scripts/world.gd", "\t## old: fear_flat_ignore(world) was damage\n"), [])
+
     def test_ignore_percent_amp_mapping(self):
         rule = CHECK.ignore_percent_amp_violations
         self.assertEqual(len(rule("scripts/cards/active_card_options523.gd", '\t"IgnoreDamageReductionPercent":"damage_amp_pct",\n')), 1)
@@ -205,6 +253,27 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(rule("scripts/loot/x.gd", '"IgnoreDamageReductionPercent":["reduction_ignore_pct","Percentage"],\n'), [])
         self.assertEqual(rule("scripts/cards/c.gd", '"IgnoreDamageReductionPercent":"damage_reduction_ignore",\n'), [])
         self.assertEqual(rule("tests/old_test.gd", '"IgnoreDamageReductionPercent":"damage_amp_pct",\n'), [])
+
+    def test_non_original_pending_list(self):
+        text = lambda entries: CHECK.json.dumps({"entries": entries})
+        entry = {"name": "화살", "origin": "ammo"}
+        self.assertEqual(CHECK.non_original_pending_violations(text([entry]), limit=1), [])
+        bad = CHECK.non_original_pending_violations(text([entry, {"name": "총알", "origin": "ammo"}]), limit=1)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("may only shrink", bad[0])
+        self.assertTrue(CHECK.non_original_pending_violations(text([entry, entry]), limit=2))
+        self.assertTrue(CHECK.non_original_pending_violations(text([{"name": "화살", "origin": ""}]), limit=1))
+        self.assertTrue(CHECK.non_original_pending_violations("{}", limit=1))
+
+    def test_currency_identity(self):
+        rule = CHECK.currency_identity_violations
+        old = 'var record: Dictionary = {"name":name,"grade":"일반","slot":"currency","type":"화폐","weight":0}\n'
+        self.assertEqual(len(rule("scripts/shop/source523_shop_runtime.gd", old)), 1)
+        bound = '{"name":name,"type":"화폐","slot":"currency","source_item_class_id":id}\n'
+        self.assertEqual(rule("scripts/dungeons/dungeon_economy.gd", bound), [])
+        self.assertEqual(rule("scripts/loot/currency_drops.gd", old), [])
+        self.assertEqual(rule("scripts/x.gd", '# {"slot":"currency"}\n'), [])
+        self.assertEqual(rule("tests/x.gd", old), [])
 
     def test_invoke_unsupported_list(self):
         entry = {"item_class_id": 226328, "item": "분노의 룬", "enchant_level": 1, "bonus_row": 100,
@@ -244,6 +313,21 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(bad("scripts/cards/r.gd", 'const F = {"PVPDamageReduction":"pvpDamageReduction"}'), [])
         self.assertEqual(bad("scripts/world.gd", "# reverting the old PvP -> PvE projection"), [])
         self.assertEqual(bad("tests/some_test.gd", '"PVPDamageReduction":["pve_damage_reduction",1]'), [])
+
+    def test_fishing_is_removed(self):
+        # 낚시 is not in TWILIGHT (user decision 2026-12-10).
+        bad = CHECK.fishing_violations
+        for path in ["docs/FISHING523.md", "scripts/fishing/fishing523_runtime.gd", "tools/import_fishing523.py", "tests/fishing523_source_test.gd"]:
+            self.assertEqual(len(bad(path)), 1, path)
+            self.assertEqual(CHECK.violations([path]), bad(path))
+        self.assertEqual(len(bad("scripts/ui/renewal_hud.gd", '\t"fishing": open_fishing()')), 1)
+        self.assertEqual(len(bad("tools/x.py", 'PACK = os.environ["TWILIGHT_FISHING523_PACK"]')), 1)
+        self.assertEqual(len(bad("docs/MENU.md", "user://private_content/fishing523.json 설치")), 1)
+        # Original data that names fishing is not the feature; tests may assert its removal.
+        self.assertEqual(bad("scripts/world.gd", '"fishing_rod":"낚싯대"'), [])
+        self.assertEqual(bad("scripts/unconfirmed523/events_domain.gd", 'return kind == "fishing_success"'), [])
+        self.assertEqual(bad("tests/unconfirmed523_host_test.gd", 'runtime.observe_staged_owner({"fishing523":{}})'), [])
+        self.assertEqual(bad("data/cards/patch523_collections.json"), [])
 
 if __name__ == "__main__":
     unittest.main()

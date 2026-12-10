@@ -62,8 +62,12 @@ func validate(value: Variant) -> String:
 	if not value is Dictionary: return "추가 콘텐츠 저장 형식 오류"
 	if value.get("schema") != 1 or not _integer(value.get("revision"),0): return "추가 콘텐츠 저장 버전·진행 값 오류"
 	if not value.get("domains") is Dictionary or not value.get("event_counters") is Dictionary or not value.get("bonus_rewards",[]) is Array or not value.get("event_receipts",{}) is Dictionary: return "추가 콘텐츠 저장 구조 오류"
-	for key: String in domains:
-		if not value.domains.has(key): return "추가 콘텐츠 저장 영역 누락: " + key
+	# A save written before any content domain was stored (e.g. 12-08 saves:
+	# counters but "domains": {}) has no domain state to protect: every domain
+	# starts fresh in restore(). A partly missing set is still refused.
+	if not (value.domains as Dictionary).is_empty():
+		for key: String in domains:
+			if not value.domains.has(key): return "추가 콘텐츠 저장 영역 누락: " + key
 	for key: Variant in value.domains:
 		if not key is String or not DOMAIN_PATHS.has(key) or not value.domains[key] is Dictionary: return "추가 콘텐츠 저장 영역 오류"
 		if source.ready() and domains.has(key):

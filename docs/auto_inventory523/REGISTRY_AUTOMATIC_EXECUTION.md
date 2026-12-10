@@ -12,7 +12,9 @@
 - `payload/monster_drops.bin`,1,806,317B, SHA256 `bec901d26a7766f2c77e9781ce636f17c14e7ba1b33617840eb5a5d5123bafd3`.
 - 정식 Drive 응답으로 새 소비 폴더 `/workspace/pr251-catalog-consumer`에 한 번 수신하고 크기·SHA·ZIP CRC와 BIN SHA를 확인했다. 같은 수신을 반복하거나 새 업로드를 하지 않았다. 기존 Library401 경로는 호출하지 않았다.
 
-실행 소비자는 PR238의 기존 설치 위치 `user://lineagem_patch523_drops/<BIN SHA>/monster_drops.bin` 또는 기존 인자 `--patch523-drop-root=<BIN 폴더>`를 읽는다. 새 설치/다운로드 시스템을 만들지 않는다. 이번 실제 Main 검사는 `--patch523-drop-root=/workspace/pr251-catalog-consumer/unpacked/payload`로 수행했다. Drive에 보관된 것만으로 자동 설치되지는 않는다.
+> 2026-12-10: 드랍 자료 ZIP 설치·`user://lineagem_patch523_drops` 보관·`--patch523-drop-root` 인자는 제거됐다. 드랍과 아이템은 원본 523 정의 표에서 직접 읽으며, 기기에 남은 폴더는 읽지도 지우지도 않는다. 이 문서의 실행 소비자(`inventory_registered523.gd`)도 함께 제거됐으며, 아래는 당시 기록이다.
+
+당시 실행 소비자는 PR238의 기존 설치 위치 `user://lineagem_patch523_drops/<BIN SHA>/monster_drops.bin` 또는 기존 인자 `--patch523-drop-root=<BIN 폴더>`를 읽는다. 새 설치/다운로드 시스템을 만들지 않는다. 이번 실제 Main 검사는 `--patch523-drop-root=/workspace/pr251-catalog-consumer/unpacked/payload`로 수행했다. Drive에 보관된 것만으로 자동 설치되지는 않는다.
 
 기존 개인 인벤토리 규칙 ZIP8,872B와 원본 백업25,031,173B, Drive 파일ID·해시는 `delivery.json` 그대로다. 해당 팩도 변경하거나 재전송하지 않았다. 새 실행 증거와 캡처는 LOCAL_ONLY다.
 

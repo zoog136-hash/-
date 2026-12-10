@@ -209,6 +209,15 @@ static func read_addons(base: String) -> Dictionary:
 		result[section] = entry
 	return result
 
+## The selected entry of `section`. An add-on section recorded for this exact
+## game pack (a v2 add-on, bound by its pack_id) replaces the pack's own one,
+## so a later add-on can carry a newer UI for an installed pack. Any other
+## add-on entry (v1, or recorded for another pack) only fills a gap.
+static func section_of(descriptor: Dictionary, addons: Dictionary, section: String) -> Variant:
+	var added: Variant = addons.get(section)
+	if added is Dictionary and _sha(descriptor.get("pack_id")) and str(added.get("pack_id", "")) == str(descriptor.pack_id): return added
+	return descriptor.get(section, added)
+
 ## True when the pack (with its add-ons) supplies the 523 travel definitions.
 static func has_world_links(descriptor: Dictionary, addons: Dictionary) -> bool:
 	return descriptor.has("world_links") or addons.has("world_links")
@@ -228,7 +237,7 @@ static func selections(base: String, descriptor: Dictionary, addons: Dictionary 
 		"TWILIGHT_SOURCE523_IMAGES":base.path_join(descriptor.images.root),
 		"TWILIGHT_SOURCE523_IMAGES_SHA256":str(descriptor.images.manifest_sha256).to_lower()}
 	# The original main HUD pack: in the pack itself or from the UI add-on.
-	var ui: Variant = descriptor.get("ui", addons.get("ui"))
+	var ui: Variant = section_of(descriptor, addons, "ui")
 	if ui is Dictionary:
 		environment.TWILIGHT_SOURCE_UI = base.path_join(ui.root)
 		environment.TWILIGHT_SOURCE_UI_SHA256 = str(ui.manifest_sha256).to_lower()
@@ -252,16 +261,16 @@ static func selections(base: String, descriptor: Dictionary, addons: Dictionary 
 		environment["TWILIGHT_SOURCE_LOBBY"] = base.path_join(descriptor.lobby.root)
 		environment["TWILIGHT_SOURCE_LOBBY_SHA256"] = str(descriptor.lobby.manifest_sha256).to_lower()
 	if descriptor.has("guardian523"): environment["TWILIGHT_GUARDIAN523_PACK"] = base.path_join(descriptor.guardian523.root)
-	var smelt:Variant=descriptor.get(SMELT.SECTION,addons.get(SMELT.SECTION))
+	var smelt:Variant=section_of(descriptor,addons,SMELT.SECTION)
 	if smelt is Dictionary and SMELT.selection_valid(smelt):environment[SMELT.ENV]=base.path_join(smelt.manifest)
 	var bank: Dictionary = {"schema":1,"enabled":true,"source_snapshot":"patch523","tables_zip":tables,
 		"manifest_path":base.path_join(descriptor.bank.manifest),"manifest_sha256":str(descriptor.bank.manifest_sha256).to_lower()}
 	var maps: Dictionary = {"raw_root":base.path_join(descriptor.maps.root),"tile_root":base.path_join(descriptor.tiles.root),
 		"source_manifest_sha256":str(descriptor.maps.manifest_sha256).to_lower(),"tile_manifest_sha256":str(descriptor.tiles.manifest_sha256).to_lower()}
 	var result: Dictionary = {"environment":environment,"bank":bank,"maps":maps,"start_land_id":int(descriptor.get("start_land_id",4)),"tables":tables}
-	var world_map: Variant = descriptor.get("world_map", addons.get("world_map"))
+	var world_map: Variant = section_of(descriptor, addons, "world_map")
 	if world_map is Dictionary: result["world_map"] = {"contract_path":base.path_join(world_map.manifest),"contract_sha256":str(world_map.manifest_sha256).to_lower()}
-	var links: Variant = descriptor.get("world_links", addons.get("world_links"))
+	var links: Variant = section_of(descriptor, addons, "world_links")
 	if links is Dictionary: result["definitions"] = {"directory":base.path_join(links.root),"manifest_sha256":str(links.manifest_sha256).to_lower()}
 	return result
 
@@ -334,7 +343,7 @@ static func _startup_source_key(descriptor: Dictionary, addons: Dictionary) -> S
 	var pins: Dictionary = {"tables": str(descriptor.tables.sha256).to_lower()}
 	for section: String in SECTIONS:
 		if section in PRESENTATION_SECTIONS: continue
-		var selected: Variant = descriptor.get(section, addons.get(section))
+		var selected: Variant = section_of(descriptor, addons, section)
 		if selected is Dictionary: pins[section] = str(selected.manifest_sha256).to_lower()
 	return JSON.stringify(pins).sha256_text()
 
@@ -432,7 +441,7 @@ func status_lines() -> PackedStringArray:
 	var read: Dictionary = read_descriptor(base.path_join("source523_pack.json"))
 	var addons: Dictionary = read_addons(base)
 	for section: String in ADDON_SECTIONS:
-		var entry: Variant = read.descriptor.get(section, addons.get(section)) if read.ok else addons.get(section)
+		var entry: Variant = section_of(read.descriptor, addons, section) if read.ok else addons.get(section)
 		if section==SMELT.SECTION and entry is Dictionary and not _smelt_file_intact(base.path_join(entry.manifest)):
 			lines.append("%s: 파일 누락/손상 → %s 다시 설치" % [ADDON_NAMES[section],ADDON_FILES[section]])
 		elif entry is Dictionary: lines.append("%s: 설치됨 (%s)" % [ADDON_NAMES[section], str(entry.manifest_sha256).left(8)])
@@ -619,8 +628,8 @@ func _waiting_text() -> String:
 	if parts > 0:
 		if installed >= parts:
 			return "원본 리소스 팩 설치 기록: %d / %d 조각 완료." % [installed, parts]
-		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(twilight523-resources-*.zip)을 선택하세요." % [installed, parts]
-	return "게임을 시작하려면 원본 리소스 팩이 필요합니다.\ntwilight523-resources-*.zip 조각을 모두 선택하세요.\n(한 번에 여러 개, 또는 하나씩 선택할 수 있습니다)"
+		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(%s)을 선택하세요." % [installed, parts, PART_FILES]
+	return "게임을 시작하려면 원본 리소스 팩이 필요합니다.\n%s 조각을 모두 선택하세요.\n(한 번에 여러 개, 또는 하나씩 선택할 수 있습니다)" % PART_FILES
 
 func _queue_parts(paths: PackedStringArray) -> void:
 	for path: String in paths: _queue.append(path)
@@ -650,6 +659,20 @@ func _fail_startup_pack(stage: String, reason: String, length: int, sha: String 
 	print("STARTUP_PACK_REJECT ", JSON.stringify({"apk":base_version,"active":active_version,
 		"source":source,"bytes":length,"hash_prefix":sha.left(12),"stage":stage,"reason":reason}))
 	_fail_part(str(descriptions.get(reason, "시작 데이터 팩을 설치할 수 없습니다.")) + "\n" + detail)
+
+## The game pack's part files (tools/pack/build_game_pack.py names them
+## twilight523-game-<pack>-<n>of<N>.zip).
+const PART_FILES := "twilight523-game-*.zip"
+
+## A member of the part being installed did not match its index: name the
+## part (n / N from its own index, and the picked file name) so the player
+## downloads that one ZIP again; parts already installed are kept.
+func _damaged_part_text(member: String, check: String) -> String:
+	var part: int = int(_index.get("part", 0))
+	var parts: int = int(_index.get("parts", 0))
+	var which: String = ("%d / %d 조각" % [part, parts]) if part > 0 and parts > 0 else "조각"
+	if not _copy_name.is_empty(): which += " (%s)" % _copy_name
+	return "%s의 파일이 손상되었습니다 (%s): %s\n이 ZIP 파일을 다시 받아 선택하세요. 이미 설치된 조각은 그대로 유지됩니다." % [which, check, member]
 
 func _fail_part(message: String) -> void:
 	_release_part()
@@ -824,7 +847,7 @@ func _process(_delta: float) -> void:
 			return
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(MOUNT + str(entry[0]))
 		if bytes.size() != int(entry[1]):
-			_fail_part("조각의 파일이 손상되었습니다: " + str(entry[0]))
+			_fail_part(_damaged_part_text(str(entry[0]), "크기"))
 			return
 		if game:
 			var digest := HashingContext.new()
@@ -832,7 +855,7 @@ func _process(_delta: float) -> void:
 			# Empty originals exist; update() refuses an empty buffer.
 			if not bytes.is_empty(): digest.update(bytes)
 			if digest.finish().hex_encode() != str(entry[2]):
-				_fail_part("조각의 파일이 손상되었습니다 (SHA-256): " + str(entry[0]))
+				_fail_part(_damaged_part_text(str(entry[0]), "SHA-256"))
 				return
 			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(("%s\t%d\t%s\n" % [entry[0], int(entry[1]), entry[2]]).to_utf8_buffer())
 		var target: String = root.path_join(entry[0])
@@ -985,7 +1008,10 @@ func _finish_addon() -> void:
 		if FileAccess.get_sha256(root.path_join(entry.manifest)) != str(entry.manifest_sha256).to_lower():
 			_fail_part("설치한 추가 리소스가 설명과 다릅니다: " + section)
 			return
-	if not record_addon_sections(root,addon.sections,addon.get("startup", [])):
+	# A v2 add-on is bound to the installed pack: its sections are recorded
+	# with that pack_id and then take precedence over the pack's own.
+	var bound: String = str(addon.get("requires_pack_id", "")) if addon.has("pinned") else ""
+	if not record_addon_sections(root,addon.sections,addon.get("startup", []),bound):
 		_fail_part("추가 리소스 기록을 저장하지 못했습니다.")
 		return
 	for section: String in addon.sections: _missing.erase(section)
@@ -1007,11 +1033,15 @@ func _finish_addon() -> void:
 	_status.text = "추가 리소스 설치 완료.\n앱을 완전히 닫고 다시 실행하세요.\n(설치에 쓴 zip은 지워도 됩니다)"
 	_offer_quit()
 
-static func record_addon_sections(base:String,sections:Dictionary,startup:Array=[])->bool:
+static func record_addon_sections(base:String,sections:Dictionary,startup:Array=[],pack_id:String="")->bool:
 	var merged: Dictionary = {}
 	var current: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join(ADDONS))) if FileAccess.file_exists(base.path_join(ADDONS)) else {}
 	if current is Dictionary: merged = current
-	for section: String in sections: merged[section] = sections[section]
+	for section: String in sections:
+		var entry: Dictionary = (sections[section] as Dictionary).duplicate()
+		entry.erase("pack_id")
+		if _sha(pack_id): entry["pack_id"] = pack_id
+		merged[section] = entry
 	# Startup/prebaked seed folders an add-on installed (user_data_gc keeps them).
 	var seeds: Array = merged.get("startup", []) if merged.get("startup") is Array else []
 	for index: Variant in startup:

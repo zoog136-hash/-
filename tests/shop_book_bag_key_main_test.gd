@@ -166,7 +166,17 @@ func _other_paths(w: Node, runtime) -> void:
 			if not CASH.is_package(id) and native.get("slot") == "material" and not STACK.supply_profile(native).is_empty():
 				twin_name = str(name_value); twin_id = id; break
 	evidence["twin"] = [twin_name, twin_id]
-	if ck(twin_id > 0, "a catalog twin of a 523 material exists"):
+	# 3f83d4ac4 (2026-12-09, original 523 only) deleted catalog_v19 / game_db_v17:
+	# the item catalog holds no Inven ("source":"inven") row, so no bare-name
+	# twin can exist and no grant path can meet one. Before that, a twin exists
+	# and its grants are checked below.
+	var inven_rows: int = 0
+	for row: Variant in w.catalog_db.get("아이템", []):
+		if row is Dictionary and row.get("source") == "inven": inven_rows += 1
+	evidence["inven_catalog_rows"] = inven_rows
+	if twin_id == 0:
+		ck(inven_rows == 0 and twins is Dictionary and (twins as Dictionary).is_empty(), "no Inven catalog row remains, so no bare-name twin of a 523 item exists")
+	elif ck(twin_id > 0, "a catalog twin of a 523 material exists"):
 		var native_name: String = str(w._catalog_item_from_source_id("m523:item:%d" % twin_id).get("name", ""))
 		var target: Dictionary = CASH.resolve(w, twin_id)
 		ck(str(target.get("name", "")) == native_name and target.get("kind") in ["exact_native", "native"], "a box content that is the twin opens as the 523 item: %s %s" % [str(target.get("kind", "")), str(target.get("name", ""))])

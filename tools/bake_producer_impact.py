@@ -21,6 +21,15 @@ discard that bake and rebuild it cold on the next start (2026-12-08: the
 original UI loading scope keyed on source_pack.gd). global_code_key(), which
 hashes every script, is left out on purpose.
 
+world_initial_item_weights also hashes every item record it is built from
+(world.gd _index_item_weights: catalog_db["아이템"] and item_db), and those
+records are written at run time by scripts that are not in its "files" list
+(#1546 renamed the tower goal item in local_tower_host.gd; the model bytes
+changed and the next reseal was refused, yet this report said none). Every
+script with a line that writes item_db or catalog_db (assignment or an Array
+mutation, see RECORD_WRITE) is therefore reported as a record input of that
+model. A write through a local alias of those arrays is not seen.
+
   python3 tools/bake_producer_impact.py --base <sha> [--head HEAD]
 """
 import argparse
@@ -37,6 +46,16 @@ RULES = "scripts/crafting/patch523_rules.gd"
 # Producers of the required startup models (published archive selection).
 SEALED = ("native_item_templates", "player_original_profiles523", "shop_skill_book_contracts523",
           "monsterbook523", "world_initial_item_weights")
+
+
+# A line whose statement writes world.item_db / catalog_db (or an element):
+# an assignment, or a mutating Array/Dictionary call.
+_MUTATORS = ("append|append_array|push_back|push_front|insert|erase|clear|assign|merge|remove_at|resize|"
+             "sort|sort_custom|reverse|fill|pop_back|pop_front|pop_at|shuffle")
+RECORD_WRITE = re.compile(
+    r"^\s*(?:[A-Za-z_]\w*\.)?(?:item_db|catalog_db)\b(?:\[[^\]\n]*\]|\.(?!(?:%s)\()[A-Za-z_]\w*)*"
+    r"\s*(?:\.(?:%s)\(|[-+]?=(?!=))" % (_MUTATORS, _MUTATORS), re.M)
+RECORD_MODEL = "world_initial_item_weights (item records)"
 
 
 def _res(path):
@@ -145,6 +164,24 @@ def code_key_inputs(files, read, producers_text):
     return {path: sorted(set(keys)) for path, keys in inputs.items()}, sorted(unresolved)
 
 
+def record_writers(files, read):
+    """{repository path: [first write lines]} of scripts that write item records."""
+    writers = {}
+    for path in files:
+        text = read(path)
+        if text is None or ("item_db" not in text and "catalog_db" not in text):
+            continue
+        lines = [text.count("\n", 0, match.start()) + 1 for match in RECORD_WRITE.finditer(text)]
+        if lines:
+            writers[path] = lines
+    return writers
+
+
+def record_inputs(files, read):
+    """{repository path: [RECORD_MODEL]} for record_writers(files, read)."""
+    return {path: [RECORD_MODEL] for path in record_writers(files, read)}
+
+
 def impact(changed, inputs):
     return {path: sorted(set(inputs[path])) for path in changed if path in inputs}
 
@@ -160,7 +197,11 @@ def main(argv=None):
     with open(RULES, encoding="utf-8") as stream:
         rules = stream.read()
     report_code_keys(changed)
-    hits = impact(changed, sealed_inputs(producers, rules))
+    inputs = sealed_inputs(producers, rules)
+    scripts = [f for f in subprocess.check_output(["git", "ls-files", "scripts"], text=True).split() if f.endswith(".gd")]
+    for path, models in record_inputs(scripts, _read).items():
+        inputs.setdefault(path, []).extend(models)
+    hits = impact(changed, inputs)
     if not hits:
         print("BAKE_PRODUCER_IMPACT none (%d changed files)" % len(changed))
         return 0

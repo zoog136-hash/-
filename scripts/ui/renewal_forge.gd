@@ -355,9 +355,21 @@ func _execute() -> void:
 	elif mode == "scroll":
 		var reference: String = str(entry.reference)
 		if owned_scrolls(hud).any(func(row: Dictionary) -> bool: return row.reference==reference):
-			hud.inventory_item_activated.emit(reference)
+			activate_listed_scroll(hud,reference)
 	else:
 		request_target(hud,scroll_name,entry)
+
+## A scroll chosen from an enchant scroll list (this forge's scroll page or
+## the original EnchantScene scroll tab): the world's own scroll activation,
+## marked as a list selection (world._enchant_list_scroll), so a listed
+## blessed/cursed scroll balance opens its targets while a bag tap or a quick
+## slot of the same unlinked stack stays refused.
+static func activate_listed_scroll(controller: Node, reference: String) -> void:
+	var world: Node=controller.get_parent()
+	if world!=null and world.has_method("_activate_inventory_input"):
+		world.call("_activate_inventory_input",reference,false,{"enchant_scroll_list":true})
+	else:
+		controller.inventory_item_activated.emit(reference)
 
 static func request_blessing(controller: Node, scroll: String, entry: Dictionary, confirmed: Callable=Callable()) -> bool:
 	var target: String=str(entry.get("target_id",""))

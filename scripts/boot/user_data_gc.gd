@@ -12,6 +12,10 @@ extends RefCounted
 ##   startup     startup_bakes/<index>/ no pin of this build and no installed
 ##               game pack or add-on names (only with a game pack installed),
 ##               and unfinished *.part files inside kept ones
+##   replaced    a pack section folder (ui/, world_map/) a v2 add-on bound to this
+##               pack (source523_addons.json entry with its pack_id) replaces from
+##               its own folder; only with a finished install, the add-on's
+##               manifest present and no other selection under that folder
 ##   bake        (start only) current523_bake generation files (<name>.g<16 hex>.bin) and
 ##               *.part files the bake's metadata does not point to
 ## Never touched: saves, settings, the installed originals and add-ons, the
@@ -54,6 +58,9 @@ static func run(base: String, reason: String, keep_startup: PackedStringArray = 
 			if name != FEEDBACK.ARCHIVE_SHA: _remove_tree(feedback.path_join(name), "feedback", result)
 		for name: String in _dirs(base.path_join("cooked-feedback")):
 			if name.ends_with(".staging"): _remove_tree(base.path_join("cooked-feedback").path_join(name), "feedback", result)
+	# pack section folders a bound add-on replaced (e.g. ui50's ui/ under ui51)
+	if active and descriptor.get("game_pack") is Dictionary and _install_complete(base, descriptor):
+		_replaced(base, descriptor, _json(base.path_join("source523_addons.json")), result)
 	# startup seeds
 	var game: Variant = descriptor.get("game_pack")
 	var startup_root: String = base.path_join(STARTUP.FOLDER)
@@ -80,6 +87,35 @@ static func run(base: String, reason: String, keep_startup: PackedStringArray = 
 		fields[category + "_mb"] = int(result[category].bytes) >> 20
 	LOG.mark("user_data_gc", fields)
 	return result
+
+## Sections whose pack folder an add-on may make unused (presentation data
+## only; selections fall back to nothing else inside these folders).
+const REPLACEABLE: Array[String] = ["ui", "world_map"]
+
+static func _replaced(base: String, descriptor: Dictionary, addons: Dictionary, result: Dictionary) -> void:
+	var pack_id: String = str(descriptor.get("pack_id", ""))
+	if pack_id.length() != 64: return
+	for section: String in REPLACEABLE:
+		var own: Variant = descriptor.get(section)
+		var added: Variant = addons.get(section)
+		if not own is Dictionary or not added is Dictionary or str(added.get("pack_id", "")) != pack_id: continue
+		var folder: String = str(own.get("root", ""))
+		var other: String = str(added.get("root", ""))
+		if not folder.is_valid_filename() or folder in [".", ".."] or other.is_empty() or other == folder or other.begins_with(folder + "/"): continue
+		var manifest: String = base.path_join(str(added.get("manifest", "")))
+		if not str(added.get("manifest", "")).begins_with(other + "/") or not FileAccess.file_exists(manifest) or FileAccess.get_size(manifest) <= 0: continue
+		if _shared(folder, section, descriptor) or _shared(folder, section, addons): continue
+		_remove_tree(base.path_join(folder), "replaced", result)
+
+## True when any other selection names something inside `folder`.
+static func _shared(folder: String, section: String, entries: Dictionary) -> bool:
+	for key: Variant in entries:
+		var entry: Variant = entries[key]
+		if key == section or not entry is Dictionary: continue
+		for field: String in ["root", "manifest", "path"]:
+			var value: String = str(entry.get(field, ""))
+			if value == folder or value.begins_with(folder + "/"): return true
+	return false
 
 ## Every part of the installed pack is recorded as done.
 static func _install_complete(base: String, descriptor: Dictionary) -> bool:

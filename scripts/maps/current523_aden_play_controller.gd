@@ -1140,6 +1140,59 @@ var _resume_land: int=-1
 const RESUME_WAIVE := ["NoTeleportCome"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
+## A return (button, return scroll) leaves a NoTeleport Land (오만의 탑 floors:
+## 순간이동 is barred there, 귀환 is not) but not a CannotEscape Land
+## (LandAttribute 592: [투기장] 최후의 결전/해저 사원/용의 고원, [방어전] 요정
+## 숲 방어전, [서버이전] 메티스의 방) nor a NeverTeleport one (234; no 523
+## rows). Before, the departure waived all four.
+const RETURN_DEPARTURE_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome"]
+
+## Names of the original LandAttribute declarations in force at a position
+## of the open 523 field (territory-scoped rows included, Value 0 rows are
+## inactive), before any route waive. Empty without an open source field.
+func area_declarations(world_position: Vector2) -> Array:
+	var names: Array=[]
+	for declaration: Dictionary in area_declaration_rows(world_position):
+		if not names.has(declaration.name):names.append(declaration.name)
+	return names
+
+var _land_rules_key: String = ""
+var _land_rules: Dictionary = {}
+## Values of a Land-wide LandAttribute rule of the open 523 Land (rows with
+## TerritoryID 0, e.g. NoExperience 1, NoBuffGroup BuffGroupID,
+## RemoveBuffOnLeave BuffClassID, NoInvokeOption InvokeOptionID), read once
+## per Land. Empty without an open source field.
+func land_rule_values(name: String) -> Array:
+	if not active or not source_owned or _source_field==null or _source_portal_provider==null or not _source_portal_provider.has_method("declarations_at"):return []
+	var key: String="%d|%s" % [int(settings.get("native_land_id",-1)),str(_source_field.get("source_asset"))]
+	if key!=_land_rules_key:
+		_land_rules={}
+		# A cell outside every territory: only Land-wide rows apply there.
+		for declaration: Dictionary in _source_portal_provider.call("declarations_at",int(settings.native_land_id),str(_source_field.get("source_asset")),Vector2i(-1073741824,-1073741824)):
+			if not _land_rules.has(declaration.name):_land_rules[declaration.name]=[]
+			_land_rules[declaration.name].append(int(declaration.row.get("Value",0)))
+		_land_rules_key=key
+	return _land_rules.get(name,[])
+
+## RemoveBuffOnLeave (LandAttribute 174, Value = BuffClassID; 79 rows of the
+## party/Orim dungeons): leaving the Land ends those original item buffs.
+static func remove_buffs_on_leave(world: Object, buff_class_ids: Array) -> int:
+	var removed: int=0
+	if buff_class_ids.is_empty():return removed
+	for key: Variant in world.active_item_buffs.keys():
+		var value: Variant=world.active_item_buffs[key]
+		if value is Dictionary and value.get("source_buff_class") is Dictionary and int(value.source_buff_class.get("ID",0)) in buff_class_ids:
+			world.active_item_buffs.erase(key);removed+=1
+	return removed
+
+## The declarations with their rows (Value/Param1..3), e.g. NoBuffGroup's
+## buff group or GivenSpellClassID's spell (current523_source_portal_provider
+## .declarations_at).
+func area_declaration_rows(world_position: Vector2) -> Array:
+	var world: Node=_world()
+	if not active or not source_owned or _source_field==null or not is_instance_valid(world) or _source_portal_provider==null or not _source_portal_provider.has_method("declarations_at") or not world_position.is_finite():return []
+	var cell: Vector2i=_source_field.world_to_cell(world_position)+_source_field.coordinates.origin
+	return _source_portal_provider.call("declarations_at",int(settings.native_land_id),str(_source_field.get("source_asset")),cell)
 ## Source cell of the start village (Giran, the return destination), for
 ## resuming a character whose saved spot cannot reopen.
 static func village_source_position() -> Array:
@@ -1400,18 +1453,27 @@ func return_to_aden(save_changes: Dictionary={}, departure_waive: Array=[], item
 func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array, item_id: int=0) -> Dictionary:
 	return await _return_to_aden_impl(save_changes,departure_waive,true,item_id)
 
-func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int) -> Dictionary:
+## Restart after death (death/runtime.resurrect): the original restarts at the
+## restart village of the Land (Locations "[리스타트 좌표]" rows with their
+## TerritoriesVillage, the same Land→village rule as a return scroll:
+## current523_return_destination.for_scroll), not at the cell where the player
+## entered this Land. A dead player has no movement state and no departure
+## rule holds a restart. The caller saves the revive itself afterwards.
+func restart_after_death() -> Dictionary:
+	return call("_return_to_aden_impl",{},[],false,0,true)
+
+func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int, restart: bool=false) -> Dictionary:
 	problem="";_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var world: Node=_world()
 	if _source_travel_busy or not active or not source_owned or not is_instance_valid(world):
 		return {"ok":false,"saved":false,"reason":"현재 원문 맵의 귀환 소비자가 없습니다."}
-	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0)
+	var permitted: Dictionary=TRAVEL_PAYMENT.quote(world,0) if not restart else {"ok":true}
 	if not permitted.get("ok",false):return permitted
 	# Auto hunting does not block a return (user request 2026-12-08 "자동 사냥
 	# 중에도 귀환 가능"): the return button and every return scroll work while
 	# it runs, and it is turned off on arrival in the village, like the 523 map
 	# teleport (current523_map_teleport turns auto hunting off on arrival).
-	if int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0:
+	if not restart and (int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0):
 		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
@@ -1419,17 +1481,23 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	if settings.navigation_profile==OPTIONS.GENERIC:
 		var current_cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 		var departure: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),current_cell,_actor_state(world))
-		var allowed_departure: Array=TELEPORT_AREA_WAIVE + departure_waive
+		var allowed_departure: Array=RETURN_DEPARTURE_WAIVE + departure_waive
 		if departure.get("source_travel_holds") is Array:
 			var kept: Array=[]
 			for hold: Variant in departure.source_travel_holds:
 				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
-		if not str(departure.get("source_travel_hold","missing")).is_empty():
+		# The in-Land re-check keeps this Land's arrival waive; CannotEscape and
+		# NeverTeleport are read from the raw declarations so no arrival route
+		# lets a return leave such a Land.
+		if not restart:
+			for name: String in ["CannotEscape","NeverTeleport"]:
+				if name in area_declarations(world.player.global_position) and not name in departure_waive:departure.source_travel_hold="native_definition_conditions_require_policy"
+		if not restart and not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
 			_source_travel_busy=false
 			return {"ok":false,"saved":false,"handled":true,"reason":problem}
-		if item_id > 0:
+		if item_id > 0 or restart:
 			destination = RETURN_DESTINATION.for_scroll(item_id,int(settings.native_land_id),current_cell)
 			if destination.is_empty():
 				_source_travel_busy = false
@@ -1710,6 +1778,7 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	var previous_display: Dictionary={"visible":previous_renderer.visible,"mode":previous_renderer.process_mode,"layer":previous_physics.collision_layer,"physics_mode":previous_physics.process_mode}
 	previous_renderer.hide(); previous_renderer.process_mode=Node.PROCESS_MODE_DISABLED
 	previous_physics.collision_layer=0; previous_physics.process_mode=Node.PROCESS_MODE_DISABLED
+	var leaving_buffs: Array=land_rule_values("RemoveBuffOnLeave") if int(settings.get("native_land_id",-1))!=target_id else []
 	_source_field=proposed; _renderer=candidate; _source_physics=physics; settings=options
 	world.field_map=proposed; world.field_renderer=candidate; world.field_physics=physics
 	world.world_size=proposed.bounds.size; world.astar=proposed.astar
@@ -1764,6 +1833,10 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 	if payment.get("uncertain",false):
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
+	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
+	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
+	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
+		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")
 	_last_source_transition["ok"]=true
 	return true
 

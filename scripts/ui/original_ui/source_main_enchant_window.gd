@@ -1041,7 +1041,7 @@ func _slot_pressed(index: int, expected: Variant=null) -> Dictionary:
 	if reference==_scroll_row.get("reference",""):return _set_tab("equip")
 	# The existing scroll activation: the world reopens this window with that
 	# scroll's targets (a 축복 부여 scroll opens its own blessing list).
-	hud.inventory_item_activated.emit(reference)
+	Forge.activate_listed_scroll(hud,reference)
 	return {"ok":true,"scroll_activated":name,"reference":reference}
 
 func select_target(target_id: String) -> Dictionary:

@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "note": "Catalog records without an original identity (no source_item_class_id, no m523: sourceId, no wallet identity), measured 2026-12-10 on a no-pack boot of main cdf4aea5. Each must be bound to its original row or removed in its own PR. This list may only shrink (pinned in tools/check_no_legacy_resources.py); tests/catalog_original_identity_test.gd fails on any identity-less record not listed here.",
+  "entries": []
+}
