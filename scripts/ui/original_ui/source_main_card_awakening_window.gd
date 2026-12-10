@@ -17,7 +17,12 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## the rule's adena fee). Not connected: the candidate skill list
 ## (Change_Upgrade_Skill_List names no row member), the material card
 ## pictures (ListView_Swipe names no row member), 옵션 각성 (its own window,
-## source_main_option_awakening_window), 각성서/조각 제작 and 발동 확률.
+## source_main_option_awakening_window) and 발동 확률.
+## 각성서 제작 / 각성서 조각 제작 (Nd_Inventory/Btn_Production_Book / _Piece,
+## audit 2026-12-10 A13) open the original 제작 window on the 각성서 / 각성서
+## 조각 recipe (ItemCraftView MainCategoryID 21 SubCategory 514: 희귀~유일
+## 각성서 75184 / 75194 / 95624 / 118992 / 243043 and 각성서 조각 98454); the
+## craft itself stays the 제작 window's.
 const ROOT="UI/Change/Change_Awaken_All.csb"
 const SKILL="UI/Change/Change_Awaken_Skill.csb"
 const SKILL_EXP="UI/Change/Change_Awaken_SkillExp.csb"
@@ -32,6 +37,10 @@ const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const CARD_SPEC={"Panel_Root/CB_Check":{"exclude":true},"Nd_Character/CardSample":{"role":"source_asset_slot","visible":false},
 	"Nd_Character/CardSample_A":{"exclude":true},"Panel_Root/Panel_Fx":{"exclude":true},"Panel_Root/Sp_Lock":{"exclude":true},"Panel_Root/Nd_Attribute":{"exclude":true}}
 const P="Nd_Skill/Nd_Skill/"
+## Results of the 각성서 / 각성서 조각 recipes (ItemCraftView, Other / 514).
+const BOOK_ITEMS: Array[int]=[75184,75194,95624,118992,243043]
+const PIECE_ITEMS: Array[int]=[98454]
+const CRAFT_OTHER: int=21
 var category: String="변신"
 var identity: String=""
 var submitting: bool=false
@@ -92,8 +101,11 @@ func _spec() -> Dictionary:
 	spec["Nd_Awaken_Tab_2/Btn_Skill_Off"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("skill")}
 	spec["Nd_Awaken_Tab_2/Btn_Exp_On"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("exp")}
 	spec["Nd_Awaken_Tab_2/Btn_Exp_Off"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("exp")}
-	spec["Nd_Inventory/Btn_Production_Book"]={"visible":false}
-	spec["Nd_Inventory/Btn_Production_Piece"]={"visible":false}
+	for pair: Array in [["Btn_Production_Book","book"],["Btn_Production_Piece","piece"]]:
+		var recipe: String=production_recipe(world(),str(pair[1]))
+		spec["Nd_Inventory/"+str(pair[0])]={"visible":true,"activate":Callable(self,"_production").bind(str(pair[1])),"displaystate":not recipe.is_empty()}
+		spec["Nd_Inventory/"+str(pair[0])+"/Normal"]={"visible":not recipe.is_empty()}
+		spec["Nd_Inventory/"+str(pair[0])+"/Disabled"]={"visible":recipe.is_empty()}
 	var spell: int=int(snapshot.entry.spell_id)
 	var current: String="현재 각성 스킬 없음" if spell==0 else "%s · Lv.%d" % [str(runtime.core.data.spells.get(str(spell),{}).get("name","")),int(snapshot.entry.level)]
 	spec[P+"Label_Title"]={"role":"source_text","text":"%s 각성" % str(snapshot.card.get("name",""))}
@@ -334,3 +346,33 @@ func _awaken(_count: int, target: String, revision: int, scene_at_review: int) -
 
 func _back() -> Dictionary:
 	return _route("open_catalog",[category])
+
+## The world's 각성서 (book) / 각성서 조각 (piece) recipe: the first registry
+## recipe making one of those items, an ItemCraftView MainCategoryID 21 (기타)
+## one first; "" when the world has none.
+static func production_recipe(owner: Object, kind: String) -> String:
+	var crafting: Variant=owner.get("crafting") if owner!=null else null
+	var recipes: Variant=crafting.get("recipes") if crafting is Object else null
+	if not recipes is Dictionary:return ""
+	var wanted: Array[int]=BOOK_ITEMS if kind=="book" else PIECE_ITEMS
+	var fallback: String=""
+	for id: Variant in recipes:
+		var recipe: Variant=recipes[id]
+		if not recipe is Dictionary:continue
+		var result: String=str((recipe.get("result",{}) as Dictionary).get("source_id","")) if recipe.get("result") is Dictionary else ""
+		if not result.is_valid_int() or int(result) not in wanted:continue
+		var craft: Variant=recipe.get("source_craft_id")
+		var views: Array=preload("res://scripts/resources/current523_definition_rows.gd").related("ItemCraftView","ItemCraftID",int(craft)) if craft is int or craft is float else []
+		if not views.is_empty() and int(views[0].get("MainCategoryID",0))==CRAFT_OTHER:return str(id)
+		if fallback.is_empty():fallback=str(id)
+	return fallback
+
+func _production(kind: String) -> Dictionary:
+	var recipe: String=production_recipe(world(),kind)
+	var host: Object=hud()
+	if recipe.is_empty() or host==null or not host.has_method("open_crafting"):
+		_message("각성서 제작식을 찾을 수 없습니다" if kind=="book" else "각성서 조각 제작식을 찾을 수 없습니다")
+		return {"ok":false,"kind":kind}
+	close()
+	host.call("open_crafting",recipe)
+	return {"ok":true,"kind":kind,"recipe_id":recipe}
