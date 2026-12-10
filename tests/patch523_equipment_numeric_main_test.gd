@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const KEYS=["damage_amp_pct","pve_damage_reduction_pct","adena_drop_pct"]
 
+func result_tag() -> String:
+ return "PATCH523_NUMERIC_MAIN_RESULT"
 func run() -> void:
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
@@ -9,8 +11,8 @@ func run() -> void:
  var book: Object=world.patch523_equipment
  check(book.problem.is_empty() and book.data.source_files.size()==37,"actual37 source tables loaded")
  var changed_rows: Dictionary={};var representatives: Dictionary={};var consumer_reads: int=0;var items: Dictionary={}
- for id: String in book.data.equipment_runtime:
-  var runtime: Dictionary=book.data.equipment_runtime[id]
+ for id: String in runtime_ids(book):
+  var runtime: Dictionary=book.equipment_runtime_of(id)
   var affected: bool=false
   for state: Dictionary in runtime.extra_options.values():
    for rank: Dictionary in state.values():
@@ -21,8 +23,8 @@ func run() -> void:
   if items.size()%50==0:print("PATCH523_NUMERIC_STAGE typed equipment ",items.size())
   var base: Dictionary=book.record(id)
   var new_reduction: bool=false
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   if int(book.data.bonuses[str(int(row.BonusID))].BonusTypeID)==231:new_reduction=true
+  for row: Dictionary in enchant_effects(book,id):
+   if int(book.bonus_row(str(int(row.BonusID))).BonusTypeID)==231:new_reduction=true
   for bless: int in [1,2]:
    var record: Dictionary=ENGINE.prepare(book,base,bless)
    record["instance_id"]="90001";record["bless_state"]="blessed" if bless==2 else "normal"
@@ -45,8 +47,8 @@ func run() -> void:
      var expected: float=float(baseline.get(key,0))+float(extra[key])
      check(is_equal_approx(world._equipment_inven_sum(key),expected),"actual Main exact source rank/state typed sum "+id+"/"+str(bless)+"/"+str(rank)+"/"+key)
      consumer_reads+=1
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   var bonus: Dictionary=book.data.bonuses[str(int(row.BonusID))]
+  for row: Dictionary in enchant_effects(book,id):
+   var bonus: Dictionary=book.bonus_row(str(int(row.BonusID)))
    if int(bonus.BonusTypeID) in [4073,11124,231,6322] and not runtime.unconnected_effect_row_ids.has(row.ID):changed_rows[str(row.ID)]=true
  print("PATCH523_NUMERIC_SOURCE_MATRIX ",JSON.stringify({"items_with_typed_values":items.size(),"new_unique_source_rows":changed_rows.size(),"actual_main_consumer_reads":consumer_reads,"matrix_skipped":ui_only}))
  check(changed_rows.size()==1132,"all1132 newly connected source rows retained and classified")
@@ -63,7 +65,7 @@ func run() -> void:
    check(world._pve_damage_after_item_buffs(1000)==expected,"actual incoming PvE percent damage consumer")
   else:
    var target: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(target)
-   target.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+   check(setup_fixture_actor(world,target,"장비 효과 검증"),"controlled actor setup")
    target.set_process(false);target.set_physics_process(false);target.max_hp=1000000;target.hp=target.max_hp
    if key=="damage_amp_pct":
     var source_damage: int=world.original_skills.outgoing_damage(100)
