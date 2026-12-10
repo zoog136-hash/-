@@ -296,7 +296,7 @@ func _map_time_tick() -> void:
 		reason="서버 문맥이 바뀌어 원문 맵 세션을 종료합니다."
 	elif identity!=_session_condition_identity:
 		var cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
-		var context: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),cell,state)
+		var context: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),cell,state,"",_stay_waive())
 		if not str(context.get("source_travel_hold","missing")).is_empty():reason="현재 지역의 원문 조건이 변경되거나 미확인 상태입니다."
 		else:_active_entry_context=context;_session_condition_identity=identity
 	var local_lobby: bool=_active_entry_context.get("competition_lobby_land",-1)>=0
@@ -312,6 +312,20 @@ func _map_time_tick() -> void:
 			if not _last_map_time.get("ok",false):reason="이전 맵 시간 세션의 종료 정산을 저장할 수 없습니다."
 		elif not _map_time.pulse():reason="맵 잔여시간이 만료되었거나 시간 저장을 계속할 수 없습니다."
 	if not reason.is_empty():world.call("close_current523_aden_play",false,reason)
+
+## Re-checking the Land the player is already in (actor state changed, e.g.
+## a level-up) is not an arrival: the attributes waived when the session
+## entered stay waived, and NoTeleportCome (no teleporting into a territory)
+## cannot hold a player who walked in, as for a saved spot (RESUME_WAIVE).
+## Without it a level change inside such a territory closed the session
+## (Aden NoTeleportCome territory 118243; original-pack run 2026-12-10).
+func _stay_waive() -> Array:
+	var names: Array = RESUME_WAIVE.duplicate()
+	for hold: Variant in _active_entry_context.get("content_entry_waived", []):
+		if not hold is Dictionary: continue
+		var name: String = str(hold.get("type", {}).get("Name", "")) if hold.get("reason") == "native_attribute_requires_policy" else str(hold.get("table", ""))
+		if not name.is_empty() and not names.has(name): names.append(name)
+	return names
 
 func open(value: Dictionary) -> bool:
 	problem = ""
