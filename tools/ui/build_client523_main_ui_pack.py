@@ -33,7 +33,23 @@ from build_original_ui_pack import Builder  # noqa: E402
 
 CODE = ["scripts/ui/original_ui/source_main_*.gd", "scripts/ui/original_ui/source_awakening_result_pack.gd", "scripts/ui/original_ui/sprite_scene.gd",
         "scripts/ui/original_ui/source_button_router.gd", "scripts/ui/original_ui/source_node_scope.gd",
-        "scripts/ui/original_ui/source_pack.gd"]
+        "scripts/ui/original_ui/source_pack.gd",
+        # The original world loading screen (UI/LoadingScene.csb and its
+        # UI/Intro/LoadSceneLayout.csb) is read from this pack by the startup
+        # loading-scope producer.
+        "scripts/ui/original_ui/source_loading_scope_producer.gd"]
+# Scenes the published ui49 add-on (manifest d8a5d843) carried as extra members
+# and that no main code names yet. Kept in every rebuild so a new add-on never
+# drops a member an installed one had (their closures also hold
+# Atlas_Loading and Atlas_Z_Fx_Seet_FusionRare, read by source_main_card_grade_fx).
+UI49_RETAINED = ["UI/CsbFile/MainMenu/MainMenu_Totem.csb",
+                 "UI/FloatingUi/FailHistory_All.csb", "UI/FloatingUi/FailHistory_ButtonSet.csb",
+                 "UI/FloatingUi/FailHistory_List_Text_Info.csb", "UI/FloatingUi/FailHistory_List_Text_Title.csb",
+                 "UI/Recovery/Fx_Awaken_Retry.csb", "UI/Recovery/Recovery_All_Awaken.csb",
+                 "UI/Recovery/Recovery_All_Compose.csb", "UI/Recovery/Recovery_All_Compose_Skill.csb",
+                 "UI/Recovery/Recovery_List_Card.csb", "UI/Recovery/Recovery_List_CardName.csb",
+                 "UI/Recovery/Recovery_Popup_Awaken_CardList.csb", "UI/Recovery/Recovery_Popup_CardList.csb",
+                 "UI/Trade/Trade_Popup_Register.csb"]
 # Parents read through pack.layout_source() (geometry for configure_project).
 LAYOUT_SOURCES = ["UI/MainScene.csb", "UI/HUDScene.csb", "UI/MissionScene.csb", "UI/StorageScene.csb",
                   "UI/ProductionScene.csb", "UI/ShopScene.csb", "UI/StoreScene.csb", "UI/SystemMessageScene.csb",
@@ -209,7 +225,7 @@ def build(source_index: Path, output: Path, repo: Path = REPO, extra_members: li
     entries, skipped = [], {}
     # Scenes named by code not yet on this checkout (open PRs), so one pack
     # serves every pending change; packed by the same closure rule.
-    for member in sorted(set(code_members(repo)) | set(extra_members or [])):
+    for member in sorted(set(code_members(repo)) | set(UI49_RETAINED) | set(extra_members or [])):
         if member in scoped or member in LAYOUT_ONLY:
             continue
         if member not in files:
