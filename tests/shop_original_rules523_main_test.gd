@@ -276,11 +276,14 @@ func _sales(runtime) -> void:
 		check(store_quote.get("ok",false) and int(store_quote.unit) == expected and expected == int(sample.unit), "the original Store_All sale is ItemClass.Cost × Percentage / 100 (%d): %s" % [expected, str(store_quote.get("reason",""))])
 		evidence["buy_list_sample"] = {"item_class_id":int(sample.id),"unit":expected}
 	# Automatic selling: a target off the BuyList is refused in the cart.
+	# The item must pass the existing target protection (_protected: lock,
+	# quest, TestItem, ... checked before any price), so the refusal seen is
+	# the BuyList one and not an earlier protection.
 	var off_list: String = ""
 	for name: String in refused_off_list:
-		if str(world.loot_catalog.by_name[name].get("slot","")) in ["consumable","material"] and not name.contains("각인"):
+		if str(world.loot_catalog.by_name[name].get("slot","")) in ["consumable","material"] and not name.contains("각인") and not auto._protected(name, "", "sell"):
 			off_list = name; break
-	if check(not off_list.is_empty(), "a catalog item off the BuyList exists"):
+	if check(not off_list.is_empty(), "an unprotected catalog item off the BuyList exists"):
 		var saved_state: Dictionary = auto.state.duplicate(true)
 		var had: int = int(world.inventory.get(off_list,0))
 		world.inventory[off_list] = had + 3
