@@ -2357,10 +2357,6 @@ func _merge_local_consumables_into_catalog() -> void:
 		{"name":"오림의 장신구 마법 주문서 (각인)", "grade":"영웅", "type":"강화주문서", "slot":"consumable", "desc":"실패 시 장신구가 유지되거나 강화 단계가 1 하락"},
 		{"name":"축복받은 오림의 장신구 마법 주문서 (각인)", "grade":"전설", "type":"강화주문서", "slot":"consumable", "desc":"실패해도 장신구 강화 단계가 유지됨"}
 	]
-	for regional_record: Dictionary in REGIONAL_RETURN.catalog_items():
-		if not seen_names.has(str(regional_record.name)):
-			catalog_items.append(regional_record)
-			seen_names[str(regional_record.name)] = true
 	for scroll_record: Dictionary in enhancement_scrolls:
 		var scroll_name: String = str(scroll_record.get("name", ""))
 		if seen_names.has(scroll_name):

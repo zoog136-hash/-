@@ -37,8 +37,6 @@ static func records() -> Array[Dictionary]:
 		 "desc":"45레벨 이상 · 아인하사드 축복 +1,500 · 경험치 +31,920,000"},
 		{"name":"드래곤의 용옥", "grade":"희귀", "type":"축복버프", "slot":"consumable", "kind":"ain_orb",
 		 "desc":"30일간 드래곤의 보호 · 축복 0에서도 EXP 400% / 아데나 150% · 캐릭터별 실제 시간 적용"},
-		{"name":"귀환 주문서", "grade":"일반", "type":"이동주문서", "slot":"consumable",
-		 "kind":"return", "desc":"가장 가까운 안전 마을로 귀환 (던전은 아덴 마을)"},
 		{"name":"축복 부여 주문서", "grade":"희귀", "type":"강화주문서", "slot":"consumable",
 		 "kind":"equipment_bless", "desc":"무기·방어구에 축복 옵션 부여 · 실패 시 장비 유지, 주문서 소모 · 성공률은 원본 523 축복 성공률(원본 미설치 시 TWILIGHT 임시값)"},
 		{"name":"속성 강화 주문서", "grade":"고급", "type":"강화주문서", "slot":"consumable",

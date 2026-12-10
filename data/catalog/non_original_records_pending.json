@@ -11,26 +11,6 @@
    "origin": "ammo: world._ensure_ammo_items / scripts/shop/source523_ammo.gd"
   },
   {
-   "name": "귀환 주문서 (각인)",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
-   "name": "유일한 귀환 주문서 (각인)",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
-   "name": "무한한 귀환 주문서 (각인)",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
-   "name": "잊혀진 귀환 주문서 (각인)",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
-   "name": "귀환 주문서",
-   "origin": "movement scrolls: scripts/quickslots/regional_return.gd catalog_items() and scripts/consumable_rules.gd"
-  },
-  {
    "name": "무기 마법 주문서 (각인)",
    "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
   },

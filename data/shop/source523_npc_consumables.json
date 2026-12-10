@@ -2,12 +2,8 @@
   "schema": "twilight.source523.npc-consumables.v1",
   "enabled": true,
   "origin": "TWILIGHT 기존 소모품 효과 재사용 · 원본 각인 ID/스택 보존",
-  "items": {
-    "239": "귀환 주문서 (각인)",
-    "126424": "잊혀진 귀환 주문서 (각인)"
-  },
-  "supply_only_ids": [
-    "126424"
-  ],
-  "supply_origin": "전용 귀환 주문서 · TWILIGHT 잊혀진 섬 대응 지도 시작 지점 귀환"
+  "items": {},
+  "supply_only_ids": [],
+  "supply_origin": "전용 귀환 주문서 · TWILIGHT 잊혀진 섬 대응 지도 시작 지점 귀환",
+  "note": "2026-12-10: 239/126424 name bindings removed; those MerchantGoods are sold as original receipted stacks through the 523 supplier (no TWILIGHT name record)."
 }

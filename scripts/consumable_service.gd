@@ -10,6 +10,7 @@ const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ELIXIR_LIMIT: int = 10
 const STAT_CAP: int = 45
 
@@ -56,6 +57,8 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		result["reason"]="소지량·잠금·생존·이동 상태 조건 미충족 · 주문서 보존";return result
 	var problem: String=preload("res://scripts/loot/patch523_item_use.gd").eligibility(world,record)
 	if not problem.is_empty():result["reason"]=problem;return result
+	var territory_refusal: String=ITEM_EFFECTS.return_refusal(world,stack.get("contract",{}))
+	if not territory_refusal.is_empty():result["reason"]=territory_refusal;return result
 	if world.has_method("current523_aden_source_active") and world.current523_aden_source_active():
 		# Existing exact ownership/debit preparation above remains the owner.
 		# The map adapter supplies only its destination and normal save boundary.
@@ -1057,6 +1060,10 @@ func _try_use_regional_return_impl(item_name: String, loading: bool) -> bool:
 	var stack: Dictionary = REGIONAL_RETURN.stack_identity(item_name, record)
 	if stack.is_empty():
 		_message("귀환 주문서의 원본 ID·이름·Normal 스택 확인 실패 · 아이템 보존")
+		return true
+	var territory_refusal: String = ITEM_EFFECTS.return_refusal(world, stack.get("contract", {}))
+	if not territory_refusal.is_empty():
+		_message(territory_refusal)
 		return true
 	if stack.origin == "patch523_native_normal" and int(stack.item_class_id) == 239:
 		var outcome: Dictionary
