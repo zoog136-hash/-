@@ -458,7 +458,25 @@ func _open_box(world: Node, name: String) -> Dictionary:
 	if not opened:
 		result.refusal = message if not message.is_empty() else "the box stayed (no message)"
 		if message.contains("무게"): result.weight = {"carried":CashPackages._weight_of(world, world.inventory), "capacity":world._carrying_capacity()}
+		result.why = _why_unopened(world, name)
 	return result
+
+## Why the bag's use left the box: which owner the record names and what its
+## original definition holds after the removal rules (diagnostic only).
+func _why_unopened(world: Node, name: String) -> Dictionary:
+	var record: Dictionary = world._find_catalog_item_record(name)
+	var item_id: int = int(record.get("source_item_class_id", 0))
+	if item_id <= 0: item_id = _box_id(world, name)
+	var raw: Dictionary = CashPackages.bonus_values(item_id) if item_id > 0 else {}
+	var spec: Dictionary = CashPackages.definition(item_id) if item_id > 0 else {}
+	var entries: Array = []
+	for entry: Dictionary in spec.get("entries", []): entries.append(int(entry.get("item_class_id", 0)))
+	var removed: Array = []
+	for entry: Dictionary in spec.get("removed_entries", []): removed.append(int(entry.get("item_class_id", 0)))
+	return {"record_source":str(record.get("source", "")), "record_found":not record.is_empty(), "item_id":item_id,
+		"retired":RETIRED.item(item_id), "removed_list":REMOVED.item(item_id),
+		"bonus_keys":raw.keys(), "spec_kind":str(spec.get("kind", "")), "entries":entries, "removed_entries":removed,
+		"emptied":CashPackages.emptied_boxes().get(item_id, null)}
 
 func _close_windows(world: Node) -> void:
 	var hud: Node = world.hud
