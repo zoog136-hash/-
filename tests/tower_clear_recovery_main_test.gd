@@ -40,6 +40,11 @@ func exact(archive: String) -> void:
 	var home: Dictionary=w.orim_current_land()
 	if not ck(w._save_game(true)==OK,"initial test character saves on the source field"): return
 	var admission: Dictionary=w.source_dungeon_runs.check(4)
+	# 시련의 탑 is closed (사용자 결정 2026-12-10, trial_tower_closed.gd): no
+	# floor begins, so the clear and its recovery below cannot run.
+	if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED:
+		ck(not admission.get("ok",true) and admission.get("reasons",[])==[preload("res://scripts/dungeons/trial_tower_closed.gd").REASON],"the closed tower admits no floor: "+str(admission.get("reasons",[])))
+		return
 	if not ck(admission.get("ok",false),"normal local floor is available: "+str(admission.get("reasons",[]))): return
 
 	h._open_source_dungeons("tower",0,"source_dungeons","던전")

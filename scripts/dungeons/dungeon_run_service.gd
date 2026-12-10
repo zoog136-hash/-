@@ -24,6 +24,12 @@ func configure(owner: Node, definitions: RefCounted) -> void:
 	rules = definitions
 
 func validate(value: Variant) -> String:
+	# 시련의 탑 is closed: a run saved while it was open is not checked (restore
+	# ends it); the rest of the state is validated as before, so the load of
+	# such a save is never refused for it.
+	if CLOSED.CLOSED and value is Dictionary and value.get("active") is Dictionary and not (value.active as Dictionary).is_empty():
+		value = (value as Dictionary).duplicate(true)
+		value.active = {}
 	if not value is Dictionary: return "던전 저장 형식이 손상되었습니다."
 	if not whole(value.get("schema"),1,1) or value.get("source_sha256","") != SOURCE_SHA: return "알 수 없는 던전 저장 버전입니다."
 	if not whole(value.get("local_day",0)): return "현재 지역 도전의 일일 기록이 손상되었습니다."

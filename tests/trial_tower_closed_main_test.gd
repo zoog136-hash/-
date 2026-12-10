@@ -69,15 +69,23 @@ func with_pack() -> void:
 		check(not window._set_tab("tower").get("ok", true) and str(window.tab) == "special", "the 시련 tab cannot be selected")
 		window.close()
 	view.free()
-	# An actual save load of a run saved while the tower was open.
+	# An actual save load of a run saved while the tower was open: the run is
+	# written into the saved JSON as an older save holds it (a save made now
+	# refuses a run it cannot verify), then the game loads that file.
 	var gold: int = int(world.gold)
-	var state: Dictionary = world.source_dungeon_runs.state.duplicate(true)
-	state.active = {"id":"tower:4:%d" % int(state.next_run),"stage_id":4,"hard":false,"map_id":str(world.active_map_id),"clock_contract":"twilight-local-kst05-v1","cycle":int(world.source_dungeon_local_cycle()),"status":"active","counts":{"214":0},"events":{},"grantable_ids":[],"host_kind":"twilight_local","local_deadline":int(Time.get_unix_time_from_system()) + 300}
-	world.source_dungeon_runs.state = state
-	check(world._save_game(true) == OK, "a save holding an open tower run")
-	world._load_game(true)
-	evidence["closed_on_load"] = world.source_dungeon_runs.closed_on_load.get("id", "")
-	check(world.source_dungeon_runs.state.active.is_empty() and not world.source_dungeon_runs.save_blocked and int(world.gold) == gold, "the load ends it with no reward or charge and the save stays usable: " + str(world.source_dungeon_runs.problem))
+	check(world._save_game(true) == OK, "a baseline save")
+	var path: String = world.save_path()
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if check(data is Dictionary and data.get("source_dungeon523") is Dictionary, "the save holds the dungeon run state"):
+		var runs: Dictionary = data.source_dungeon523
+		runs.active = {"id":"tower:4:%d" % int(runs.next_run),"stage_id":4,"hard":false,"map_id":str(world.active_map_id),"clock_contract":"twilight-local-kst05-v1","cycle":int(world.source_dungeon_local_cycle()),"status":"active","counts":{"214":0},"events":{},"grantable_ids":[],"host_kind":"twilight_local","local_deadline":int(Time.get_unix_time_from_system()) + 300}
+		runs.next_run = int(runs.next_run) + 1
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(JSON.stringify(data)); file.close()
+		world._load_game(true)
+		evidence["closed_on_load"] = world.source_dungeon_runs.closed_on_load.get("id", "")
+		check(not str(evidence.closed_on_load).is_empty() and world.source_dungeon_runs.state.active.is_empty() and not world.source_dungeon_runs.save_blocked and int(world.gold) == gold, "the load ends it with no reward or charge and the save stays usable: " + str(world.source_dungeon_runs.problem))
+		check(world._save_game(true) == OK, "the next save writes the ended run")
 	world.queue_free()
 	await process_frame
 
