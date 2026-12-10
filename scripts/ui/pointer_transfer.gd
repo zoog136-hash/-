@@ -315,6 +315,14 @@ func _process(_delta: float) -> void:
 		mode="drag"
 		_show_drag()
 
+## Closes the open original bag information popup; true when one was open.
+func _close_bag_popup_for_slot_tap() -> bool:
+	var ui: Variant=hud.get("original_main_ui_controller")
+	if not is_instance_valid(ui) or not ui.has_method("close_item_tooltip_for_slot_tap") or not ui.item_tooltip_is_open():return false
+	var bag: Control=hud.lineage_inventory_ui
+	if bag.has_method("close_item_info"):bag.close_item_info()
+	return ui.close_item_tooltip_for_slot_tap() or not ui.item_tooltip_is_open()
+
 func _tap(open_skill_detail: bool = false) -> void:
 	match str(source.from):
 		"quick":
@@ -328,6 +336,13 @@ func _tap(open_skill_detail: bool = false) -> void:
 		"inventory":
 			var reference: String = str(source.id)
 			var native: bool=bool(source.get("source_native",false))
+			# The original bag popup lies over the bag; a slot tap under it
+			# (not on its buttons, see source_main_hud.inventory_hit_at) closes
+			# it and selects the slot in the same tap (user request #21). It
+			# only selects: an armed marker is cleared, nothing is used.
+			if native and _close_bag_popup_for_slot_tap():
+				reset_tap_history()
+				if hud.lineage_inventory_ui.has_method("disarm_item_action"):hud.lineage_inventory_ui.disarm_item_action()
 			if _native_inventory_move() or (native and _native_inventory_multi()):
 				reset_tap_history()
 				hud.original_inventory_select(reference)

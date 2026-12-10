@@ -385,6 +385,18 @@ func _attach_outside_closer() -> bool:
 func blocks_point(point: Vector2) -> bool:
 	return is_open() and is_instance_valid(_closer) and _closer.panel_rect().has_point(point)
 
+## Whether one of the popup's own touchable original buttons is at `point`.
+func button_at(point: Vector2) -> bool:
+	if not is_open() or not is_instance_valid(_scene):return false
+	return _button_at(_scene,point)
+
+static func _button_at(node: Node, point: Vector2) -> bool:
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree():return false
+	if node.has_method("handle_native_touch") and node.has_method("_hit_viewport") and node.call("_input_available") and node.call("_hit_viewport",point):return true
+	for child: Node in node.get_children():
+		if _button_at(child,point):return true
+	return false
+
 ## Further rows: the same original Panel_set (its own Text_Title/Text_Desc),
 ## stacked under the first one with the list's item margin.
 func _add_rows(rows: Array) -> int:

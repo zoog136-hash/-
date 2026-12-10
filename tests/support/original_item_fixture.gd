@@ -40,6 +40,9 @@ const RECORDS: Dictionary = {
 	"earring": {"name":"[테스트] 귀걸이", "slot":"earring", "type":"귀걸이", "grade":"고급"},
 	"box": {"name":"[테스트] 물약 상자 (각인)", "slot":"consumable", "type":"상자", "grade":"일반"},
 	"seal": {"name":"[테스트] 인장", "slot":"seal", "type":"인장", "grade":"영웅"},
+	# An enchant scroll shaped like the original weapon scroll: its name holds
+	# "무기 마법 주문서", which world._scroll_kind() reads as a weapon scroll.
+	"weapon_scroll": {"name":"[테스트] 무기 마법 주문서", "slot":"consumable", "type":"주문서", "grade":"일반"},
 }
 
 ## The record for `kind`, as the world catalog stores it.

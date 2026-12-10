@@ -33,30 +33,20 @@
 
 근거: [NC 무기 가이드](https://lineagem.plaync.com/guidebook/view?title=%EB%AC%B4%EA%B8%B0+%EC%95%84%EC%9D%B4%ED%85%9C), [무기 대미지를 직접 측정한 공개 실험](https://www.inven.co.kr/board/lineagem/5056/8440), [NC 총사 가이드](https://lineagem.plaync.com/guidebook/view?title=%EC%B4%9D%EC%82%AC+%EB%A7%88%EB%B2%95). 공개 자료에서 확인되지 않은 부분을 원본 공식으로 표시하지 않는다.
 
-## 설치·저장
+## 자료 출처·저장
 
-설정의 **523 드랍 자료 ZIP 설치**에서 적용팩을 선택한다. 원본 보존 ZIP은 설치팩이 아니다. 설치 시 ZIP 경로·크기·파일 목록·SHA를 확인하고 새 버전 폴더에 기록한 뒤 현재 게임의 카탈로그를 갱신한다.
+드랍과 아이템 정의는 설치된 원본 523 정의 표에서 직접 읽는다. `patch523_monster_drops.data()`의 입력은 `input_kind=current523_original_reference_rows`이며, 이전 드랍 BIN·적용팩 같은 과거 부속 자료는 읽지 않는다.
 
-실제 소비 경로는 `user://lineagem_patch523_drops/<payload SHA256>/monster_drops.bin`이다. 개발 실행에서는 검증한 BIN의 폴더를 `--patch523-drop-root=<폴더>`로 지정할 수 있다. Drive 백업은 게임에 자동 적용되지 않는다.
+이전의 **523 드랍 자료 ZIP 설치**(설정 화면), 공통 제작 아이템 ZIP 설치(장비 강화 정보 화면), `user://lineagem_patch523_drops` 보관 폴더와 버전 선택, 개발 실행 인자 `--patch523-drop-root`는 2026-12-10에 제거했다. 기기에 남은 `user://lineagem_patch523_drops` 폴더는 읽지도 지우지도 않는다(`tests/retired_drop_store_main_test.gd`). 검사기 `tools/check_no_legacy_resources.py`가 scripts/·tests/·tools/에서 이 경로·인자·설치 UI가 다시 생기는 것을 막는다.
 
 카드 지급, 상자 지급, 원본 HP/MP 물약, 원본 버프·선택 보상·연결된 스킬서 학습은 자원 변경과 저장을 함께 처리한다. 저장 실패 시 아이템·재화·카드·버프·난수 상태를 게시하지 않는다. 카드 공개 연출은 저장 성공 뒤에 시작한다. 설정 저장 실패도 이전 값을 유지한다. 이름만 비슷한 원본 강화 주문서는 기존 일반 강화 UI로 보내지 않는다.
 
-## 팩 식별
+## 과거 팩 기록
 
-| 구분 | 크기 | SHA256 |
-| --- | ---: | --- |
-| 최신 소비 ZIP · phase4 · Library v3 | 1,958,372 B | `6a18539f0374895f5e9b47d6905c1bf534c847ae70840f6007a16fcff91b2c19` |
-| 이전 적용 ZIP · phase3 보존본 | 1,770,358 B | `91de04c0f3ed613b76a69fea992347d82bdab79b6ef316049d3f77e90a3484d7` |
-| 최신 소비 BIN | 1,994,664 B | `45e21a871a09f4ccf2898896adc8cfb1b766890646911d20b5a5b3c12f33fa45` |
-| 이전 적용 ZIP · phase2 보존본 | 1,401,175 B | `011cb5389a15218d01c2d491fb8cb8119fbdf3325d1c94810571ea60530d74c0` |
-| 원본 523 보존 ZIP | 25,031,173 B | `d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832` |
-
-원본과 phase2·phase3 적용팩은 비공유 프로젝트 Drive에 보존한다. 최신 phase4는 기존 Library 항목의 버전3에 보존됐고 로컬 생성·설치까지 검증했다. phase4의 Drive 전송은 승인 대기 상태로 실행되지 않았으며, Drive에 실제 보관된 최신 파일은 phase3이다. 원본·실행 데이터는 공개 Git에 넣지 않는다. 이전 BIN SHA `bec901d2…`·`1d0756f1…`와 최초 멤버십 BIN `4455cbbd…`의 설치·읽기 호환성을 유지한다.
+과거 적용팩(phase2~phase4, 전체 아이템 팩)의 SHA는 기록으로만 남는다. 게임은 이 팩들을 설치·읽기·검증하지 않는다. 원본 523 정의 ZIP(`d5192c3c…`, 25,031,173 B)만 입력이다.
 
 ## 검증과 남은 범위
 
-합성 원본을 사용하는 Python 회귀 검사와 실제 Main을 사용하는 선택 실행 검사 `tests/patch523_item_use_test.gd`를 제공한다. 개인 세이브 대신 격리된 XDG 프로필과 검증한 맵 팩을 사용한다. 전체 CI나 수동 원격 CI를 재실행하지 않는다.
-
-이번 확장의 로컬 검사: Python61개, 실제 Main/OpenGL 선택·학습 계약446개(선택 상자21종·명시적 옵션98개·새 보상 카드11종), 기존 아이템 사용 회귀1,784개(지정 카드122종·상자75종·저장 실패19회)가 통과했다. 선택 UI·자체 설정20개 검사는 실제 OpenGL 화면과 저장 실패·재진입까지 통과했다. 이전 두 버전의 재설치·최신 유지·축복 스택·장착·재진입25개도 통과했다. 모든 학습 성공 검사는 PR245 엔진이 설치된 것으로 오해하지 않도록 계약 fixture라고 표시한다.
+드랍 팩을 요구하던 비CI 테스트(`equipment523_native_coverage_test`, `equipment523_native_drop_host_test`, `equipment523_pending_adoption_host_test`, `patch523_item_use_test` 등)와 팩 생성·검증 도구(`tools/monsters/build_patch523_monster_drops.py`, `build_patch523_item_catalog.py`, `verify_patch523_item_catalog.py` 등)는 2026-12-10에 제거했다. 원본 표 기반 경로는 CI의 `patch523_monster_drops_test`와 원본 팩 실행에서 검증한다.
 
 미연결 원본 효과는 아이템을 보존하고 UI에서 표시한다. 스킬서 실제 전투 엔진 통합은 PR245에 의존한다. PR238은 ID·원본 행 SHA가 검증된 어댑터를 소비하는 원자적 학습·책 소비·출처 저장을 제공한다. PR245 미설치 보존은 실제 Main에서, 긍정 학습 거래는 실제 Main의 계약 fixture에서 검증하며 이를 PR245 전체 엔진 통합 검증으로 표시하지 않는다. PR245 바인딩에 없는 16개 책, 원본 스펠 그룹 마스터리 조건, 발동 옵션 교체의 선택 상태·재료 처리, 일부 수명·영토·무제한 사용 규칙은 남아 있다. 예를 들어 HP 아이템126702는 ValidLand44611/44621/44631/44641/44651과 Buff54792의 동시 효과가 있어 HP값만 적용하지 않는다. 만료 HP150973/164453/173003과 선택상자174433도 기존 자원을 보존한다. 원본 NPC 픽셀과 전체 출현 조건의 완료를 이 팩의 ID 연결 완료로 대신하지 않는다. Android 실기기 검증은 별도이며, 이 기록은 데스크톱 실제 게임 실행 검증이다.

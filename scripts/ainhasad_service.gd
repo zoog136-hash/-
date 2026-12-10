@@ -8,10 +8,8 @@ const EXP_PER_BLESSING_POINT: float = 42000.0
 const NATURAL_REGEN_SECONDS: int = 120
 const NATURAL_REGEN_CAP: int = 200
 const AUTO_RECHARGE_THRESHOLD: int = 200
-const LEGACY_AUTO_CHARGE_ITEMS: Array[String] = ["드래곤의 루비", "드래곤의 사파이어", "드래곤의 다이아몬드", "드래곤의 고급 다이아몬드"]
 const MAX_BLESSING: int = 999999
 const DRAGON_ORB_SECONDS: int = 30 * 24 * 60 * 60
-const DRAGON_ORB_PRICE: int = 1000000
 
 var blessing: int = 200
 var spend_remainder: float = 0.0
@@ -59,23 +57,6 @@ static func charge_multiplier_fallback(player_level: int) -> int:
 	if player_level >= 85:
 		return 2
 	return 1
-
-static func charge_amount(item_name: String, player_level: int) -> int:
-	var base: int = 0
-	match item_name:
-		"드래곤의 루비":
-			base = 30
-		"드래곤의 사파이어":
-			base = 50
-		"드래곤의 다이아몬드":
-			base = 100
-		"드래곤의 고급 다이아몬드":
-			base = 500
-		"드래곤의 성수":
-			return 1500
-		_:
-			return 0
-	return base * charge_multiplier_percent(player_level) / 100
 
 func orb_active(now: int = 0) -> bool:
 	if now <= 0:
@@ -205,12 +186,6 @@ static func month_key() -> String:
 	var date: Dictionary = Time.get_datetime_dict_from_system()
 	return "%04d-%02d" % [int(date.get("year", 2026)), int(date.get("month", 1))]
 
-func may_purchase_orb() -> bool:
-	return last_orb_purchase_month != month_key()
-
-func register_orb_purchase() -> void:
-	last_orb_purchase_month = month_key()
-
 func advance_time(now: int = 0) -> bool:
 	if now <= 0:
 		now = int(Time.get_unix_time_from_system())
@@ -271,6 +246,5 @@ func snapshot() -> Dictionary:
 		"dragon_orb_remaining": remaining,
 		"auto_recharge": auto_recharge,
 		"natural_regen_seconds": NATURAL_REGEN_SECONDS,
-		"next_regen_seconds": maxi(0, NATURAL_REGEN_SECONDS - (now - last_regen_at)) if blessing < NATURAL_REGEN_CAP else 0,
-		"monthly_orb_available": may_purchase_orb()
+		"next_regen_seconds": maxi(0, NATURAL_REGEN_SECONDS - (now - last_regen_at)) if blessing < NATURAL_REGEN_CAP else 0
 	}

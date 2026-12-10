@@ -14,7 +14,10 @@ const SHARED_SHOP_MATERIAL_IDS: Array[int] = [6241, 129274, 216053]
 ## honor coin add to the existing coin wallets (inventory key = wallet name),
 ## the same wallets the expedition bridge already credits. The original row
 ## must still be this exact non-test Currency row of that wallet.
-const COIN_WALLETS={3242:"변신 제작 코인",3252:"마법인형 제작 코인",3631:"명예 코인",246058:"성물 제작 코인"}
+## 2026-12-10: 147672 ([화폐] 수호석) pays the 수호석 wallet the guardian
+## costs read: original CurrencyUnitClass 832 binds Currency 822 to ItemClass
+## 147672 (data/growth/guardian_source523.json); ItemCraft 71112 makes it.
+const COIN_WALLETS={3242:"변신 제작 코인",3252:"마법인형 제작 코인",3631:"명예 코인",246058:"성물 제작 코인",147672:"수호석"}
 static func coin_wallet(id: int) -> String:
 	if not COIN_WALLETS.has(id):return ""
 	var raw: Dictionary=preload("res://scripts/resources/current523_definition_rows.gd").row("ItemClass",id)

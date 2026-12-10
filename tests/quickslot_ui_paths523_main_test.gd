@@ -137,6 +137,14 @@ func fill_bag() -> void:
 	var match_parts: PackedStringArray = []
 	for arg: String in args():
 		if arg.begins_with("--match="): match_parts = arg.trim_prefix("--match=").split(",", false)
+	# No original pack (CI): the original 523 records are the only catalogue
+	# rows (#1559), so a no-pack run adds the test-only item fixture's rows
+	# of every category (tests/support/original_item_fixture.gd; "[테스트]"
+	# rows claim no original ID). Fixture same-name pairs stay out: the
+	# "[테스트]" pair is same_name_variant()'s own case and the potion pair
+	# shares an original record's name.
+	if not native:
+		ITEM_FIXTURE.install(w, ITEM_FIXTURE.RECORDS.keys().filter(func(kind: String) -> bool: return not kind.begins_with("shared_name") and kind != "potion_variant"))
 	var picked: Dictionary = {}
 	var refused: Array = []
 	var name_stacks: int = 0
@@ -678,6 +686,11 @@ func run() -> void:
 		w.con_stat = 100000
 		await frames(20)
 		native = hud.has_method("requires_original_inventory_ui") and hud.requires_original_inventory_ui() and is_instance_valid(hud.get("original_main_ui_controller"))
+		if not native:
+			# Without the pack the catalog holds only the pinned non-original
+			# records, which are being removed (2026-12-10); the bag of many
+			# categories comes from the test-only fixture records instead.
+			ITEM_FIXTURE.install(w, ["potion", "mana_potion", "sword", "bow", "helmet", "armor", "ring", "necklace", "belt", "earring", "box", "seal"])
 		await fill_bag()
 		var refs: Array = await bag_refs()
 		evidence["bag_rows"] = refs.size()

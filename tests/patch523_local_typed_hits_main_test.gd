@@ -5,9 +5,12 @@ func run() -> void:
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"다크엘프"),"actual Main with previously installed exact source catalog")
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
- check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog installation without another download/install")
+ check(int(world.patch523_craft_catalog_status.get("registered_count",0))>0 and int(world.patch523_craft_catalog_status.get("registered_count",0))==int(preload("res://scripts/loot/patch523_monster_drops.gd").data().get("current_native_registered_count",-1)),"reuse full catalog installation without another download/install (count from the original tables, not the retired 30,398-row catalog)")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ # monster_db is empty since 2026-11-10 (monsters come from the 523 pack); a
+ # plain fixture monster carries the same combat inputs (same as
+ # patch523_local_status_main_test).
+ actor.setup({"name":"상태 이상 검증","hp":1000000,"lv":1,"ac":0,"mr":0},world.player,world,null)
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(32,0)
  world.active_skill_buffs={};world.original_skills.proc_depth=1;world.original_skills.status.clear()
  var policy: Dictionary=world.PATCH523_ENHANCE.policy()
