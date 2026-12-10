@@ -69,9 +69,14 @@ func _run() -> void:
 	check(act("reset","eva").ok,"reset consumes scroll")
 	check(rt.state.points==points-1+spent and world._effective_max_hp()==hp_before,"reset refund/stat removal")
 	check(rt.progress("eva").stage==0 and rt.progress("eva").attempts==0,"reset stage/count")
+	# 2026-12-10: 수호석 제작 pays the original 65291 stack (receipted), never a
+	# name balance; a bare name count cannot pay it.
 	world.inventory["축복 부여 주문서(각인)"] = 2
 	world.inventory["마력의 돌"] = 100
-	check(act("craft_stone_engraved").ok and world.inventory["수호석"]==1,"official recipe exact consumption")
+	check(not act("craft_stone_engraved").ok and int(world.inventory.get("수호석",0))==0 and world.inventory["축복 부여 주문서(각인)"]==2,"a bare name count cannot pay the stone recipe")
+	world.inventory.erase("축복 부여 주문서(각인)")
+	world.inventory["수호석"] = 1
+	world.inventory["마력의 돌"] = 0
 	# Exercise the real source root and child, without replacing the shipped rules.
 	world.inventory["수호석"] = 200
 	var n: Dictionary = rt.node("source523_2022")

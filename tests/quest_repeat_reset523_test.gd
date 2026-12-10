@@ -222,9 +222,12 @@ func runtime() -> void:
 			if str(row.id) == free_id: paged_status = str(row.status)
 	var window_model = QUEST_WINDOW_SCRIPT.new()
 	window_model._category = "common"
+	window_model._world = weakref(world)
+	# The row's QuestLevel chapter, as its chapter button opens it.
+	window_model._chapter = window_model._quest_chapter(int(free_id.trim_prefix("m523:quest:")))
 	var window_status: String = ""
-	for row: Dictionary in window_model._acceptable_rows(service,int(world.level),class_id):
-		if str(row.id) == free_id: window_status = str(row.status)
+	for row: Dictionary in window_model._rows():
+		if str(row.id) == free_id and bool(row.get("available", false)): window_status = str(row.status_reason)
 	if window_model is Node: window_model.free()
 	check(paged_status.begins_with("반복 수락 가능") and window_status == paged_status, "quest window repeat status matches text_page: %s / %s" % [window_status,paged_status])
 	var inventory_before: Dictionary = world.inventory.duplicate(true)

@@ -57,27 +57,18 @@ func _fallback() -> void:
 	check(world.quickslots[hud.quickslot_index(6)].get("id") == material,"owned material is assignable without a use action")
 	await tap(center(slot_control(hud,6)))
 	check(world.inventory[material] == 3 and hud.message_label.text.contains("직접 사용할 수 없"),"inert material tap explains the refusal")
+	# 2026-12-10 (user policy: new app, no old-save migration): the TWILIGHT
+	# name-keyed 드래곤 charge records are removed. A bare name stock has no
+	# catalogue record and no charge owner: it never turns AUTO, never charges
+	# and is never debited. Original charge items are checked in _source().
+	check(world._find_catalog_item_record(legacy).is_empty(),"the removed name-keyed diamond has no catalogue record")
+	world.ain_service.blessing = 0
 	await _pull(7,1.0)
-	check(_auto(7),"old name-keyed diamond supports the same AUTO gesture")
-	world.ain_service.blessing = 201
+	check(not _auto(7),"a bare name-keyed diamond cannot be made automatic")
 	await _poll()
-	check(world.inventory[legacy] == 2 and world.ain_service.blessing == 201,"old stock waits at 201")
-	world.ain_service.blessing = 200
-	check(world._save_game(true) == OK,"saved old name-keyed stock before a failed write")
-	var old_save: String = FileAccess.get_sha256(world.save_path())
-	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
-	await _poll()
-	world.equipment_collections.test_save_writer = Callable()
-	check(world.inventory.get(legacy,0) == 2 and world.ain_service.blessing == 200 and FileAccess.get_sha256(world.save_path()) == old_save,"a failed old-stock charge preserves the live and stored balance and stock")
-	world._load_game(true)
-	await _poll()
-	check(world.inventory.get(legacy,0) == 1 and world.ain_service.blessing == 300,"old stock charges once at 200 after the saved reload")
-	await _pull(7,-1.0)
-	world.ain_service.blessing = 199
-	await _poll()
-	check(not _auto(7) and world.inventory.get(legacy,0) == 1 and world.ain_service.blessing == 199,"AUTO OFF holds old stock at 199")
 	await tap(center(slot_control(hud,7)))
-	check(world.inventory.get(legacy,0) == 0 and world.ain_service.blessing == 299,"manual old-stock tap still uses the same charge owner")
+	check(world.inventory.get(legacy,0) == 2 and world.ain_service.blessing == 0,"a bare name-keyed diamond neither charges nor is debited")
+	check(not world.has_method("_auto_recharge_ain"),"the name-keyed global recharge route is gone")
 
 func _source() -> void:
 	if not check(SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA,"verified source at startup"): return
@@ -372,8 +363,9 @@ func _charges() -> void:
 	await _pull(1,-1.0)
 
 func _global_charge_overlap() -> void:
-	# The old hunt-after-kill route reads name-keyed stock. Give both paths
-	# eligible, distinct stock so depletion or a high balance cannot hide a double use.
+	# 2026-12-10: the name-keyed global recharge route (_auto_recharge_ain) is
+	# removed with the TWILIGHT 드래곤 charge records. With the old global
+	# option on and bare ruby stock held, only the original slot charge acts.
 	var ruby: String = "드래곤의 루비"
 	world.inventory[ruby] = 2
 	world.mark_ownership_changed()
@@ -383,21 +375,13 @@ func _global_charge_overlap() -> void:
 	await _charge_window()
 	world.ain_service.blessing = 0
 	var diamonds: int = _remaining(DIAMOND)
-	world._set_item_locked(ruby, true)
-	world._auto_recharge_ain()
-	check(world.ain_service.blessing == 0 and world.inventory.get(ruby,0) == 2 and _remaining(DIAMOND) == diamonds,"locked legacy charge is preserved by the global option")
-	world._set_item_locked(ruby, false)
-	world._auto_recharge_ain()
-	var after_global: int = world.ain_service.blessing
-	await _poll()
-	check(after_global > 0 and after_global <= 200 and world.ain_service.blessing == after_global and world.inventory.get(ruby,0) == 1 and _remaining(DIAMOND) == diamonds,"global charge first excludes a slot charge on the next frame")
-	await _charge_window()
-	world.ain_service.blessing = 0
 	await _poll()
 	var after_slot: int = world.ain_service.blessing
 	await process_frame
-	world._auto_recharge_ain()
-	check(after_slot == 100 and world.ain_service.blessing == after_slot and world.inventory.get(ruby,0) == 1 and _remaining(DIAMOND) == diamonds-1,"slot charge first excludes the next-frame global charge")
+	check(not world.has_method("_auto_recharge_ain"),"no name-keyed global recharge route")
+	check(after_slot == 100 and world.ain_service.blessing == after_slot and world.inventory.get(ruby,0) == 2 and _remaining(DIAMOND) == diamonds-1,"only the original slot charge acts; bare ruby stock is untouched")
+	world.inventory.erase(ruby)
+	world.mark_ownership_changed()
 	world.ain_service.auto_recharge = false
 	world.player.set_auto_enabled(false)
 	await _pull(6,-1.0)

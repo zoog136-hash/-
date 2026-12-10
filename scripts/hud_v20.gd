@@ -1,8 +1,6 @@
 extends "res://scripts/hud.gd"
 
 signal ain_item_requested(item_name: String)
-signal ain_shop_requested
-signal ain_auto_changed(enabled: bool)
 
 const LineageSideUI = preload("res://scripts/ui/lineage_side_ui.gd")
 const LineageInventoryUI = preload("res://scripts/ui/lineage_inventory_ui.gd")
@@ -33,7 +31,6 @@ var v20_leaf_button: Button
 var v20_ain_panel: PanelContainer
 var v20_ain_status: Label
 var v20_ain_info: Label
-var v20_ain_auto_check: CheckBox
 var v20_ain_item_buttons: Dictionary = {}
 var v20_ain_state: Dictionary = {}
 var v20_quick_item_buttons: Dictionary = {}
@@ -468,7 +465,7 @@ func _build_ain_window() -> void:
 	section.text = "보유 충전 아이템  ·  누르면 사용"
 	section.add_theme_font_size_override("font_size", 13)
 	column.add_child(section)
-	for item_name: String in ["드래곤의 루비", "드래곤의 사파이어", "드래곤의 다이아몬드", "드래곤의 고급 다이아몬드", "드래곤의 성수", "드래곤의 용옥"]:
+	for item_name: String in ["드래곤의 용옥"]:
 		var item_button: Button = Button.new()
 		item_button.name = "Use_" + item_name
 		item_button.text = item_name
@@ -477,16 +474,6 @@ func _build_ain_window() -> void:
 		item_button.pressed.connect(func() -> void: ain_item_requested.emit(item_name))
 		column.add_child(item_button)
 		v20_ain_item_buttons[item_name] = item_button
-	v20_ain_auto_check = CheckBox.new()
-	v20_ain_auto_check.name = "AinhasadAutoRecharge"
-	v20_ain_auto_check.text = "자동사냥 시 축복 200 이하 보석 자동 사용"
-	v20_ain_auto_check.toggled.connect(func(checked: bool) -> void: ain_auto_changed.emit(checked))
-	column.add_child(v20_ain_auto_check)
-	var buy: Button = Button.new()
-	buy.name = "BuyDragonOrb"
-	buy.text = "용옥 구매  ·  1,000,000 아데나 (월 1회)"
-	buy.pressed.connect(func() -> void: ain_shop_requested.emit())
-	column.add_child(buy)
 	var close: Button = Button.new()
 	close.text = "닫기"
 	close.pressed.connect(func() -> void: v20_ain_panel.hide())
@@ -526,11 +513,9 @@ func set_ain_state(value: Dictionary, inventory: Dictionary) -> void:
 		"\n※ 기본 축복 소모량은 TWILIGHT 조정값" if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""]
 	for item_name: String in v20_ain_item_buttons:
 		var button: Button = v20_ain_item_buttons[item_name] as Button
-		var held: int = int(inventory.get(item_name, 0)) + int(inventory.get(item_name + " (각인)", 0))
+		var held: int = int(inventory.get(str(value.get("orb_item_key", "")), 0)) if not str(value.get("orb_item_key", "")).is_empty() else 0
 		button.text = "%s · 보유 %d" % [item_name, held]
 		button.disabled = held <= 0 or (item_name == "드래곤의 용옥" and remaining_orb > 0)
-	if v20_ain_auto_check != null:
-		v20_ain_auto_check.set_pressed_no_signal(bool(value.get("auto_recharge", false)))
 
 func _build_v20_buffs() -> void:
 	var panel: PanelContainer = PanelContainer.new()

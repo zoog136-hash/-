@@ -219,7 +219,10 @@ var card_skills: Dictionary = {}
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
 	if weapon_by_type.is_empty():
-		for rec: Variant in world.item_db:
+		# Weapons come from the original 523 item registration (catalog_db 아이템)
+		# since #1513 removed the Inven catalog from item_db; item_db is kept
+		# for the pack-less fixture records.
+		for rec: Variant in world.item_db + world.catalog_db.get("아이템", []):
 			if rec is Dictionary and str(rec.get("slot","")) == "weapon" and not str(rec.get("name","")).is_empty():
 				var t: String = world._normalized_weapon_type(str(rec.get("type","")))
 				if not t.is_empty() and not weapon_by_type.has(t): weapon_by_type[t] = rec

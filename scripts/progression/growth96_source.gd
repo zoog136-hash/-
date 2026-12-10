@@ -17,6 +17,17 @@ var cards: Dictionary = {}
 var audit: Dictionary = {}
 var current_version: int = -1
 
+## An original ItemClass row's TestItem declaration, the same whether the
+## reader typed it (bool, the common 523 reader) or kept the table text
+## ("True"/"1", a raw ZIP table). TestItem items stay out of the game, as in
+## the catalog's exclusion rule.
+static func is_test_item(row: Dictionary) -> bool:
+	var value: Variant = row.get("TestItem")
+	if value is bool: return value
+	if value is int or value is float: return value != 0
+	if value is String or value is StringName: return str(value).strip_edges().to_lower() in ["true","1"]
+	return false
+
 static func sid(value: Variant) -> String:
 	return str(int(value))
 
@@ -197,5 +208,5 @@ func item_record(id: int) -> Dictionary:
 	var raw: Dictionary = items.get(str(id),{})
 	if raw.is_empty(): return {}
 	# Preserve the original row; its explicit test declaration prevents new activation.
-	if raw.get("TestItem") is bool and raw.TestItem: return {}
+	if is_test_item(raw): return {}
 	return {"name":item_key(id),"display_name":str(raw.Name),"source":"lineagem_patch523_growth","sourceId":"m523:item:" + str(id),"growth96_item_id":id,"grade":"일반","type":"소모품","weight":int(raw.Weight),"tradeable":bool(raw.IsTradable),"storable":bool(raw.IsStorable),"deletable":bool(raw.IsDeletable),"droppable":bool(raw.IsDroppable),"max_stack_amount":int(raw.MaxStackAmount),"use_level_min":int(raw.LevelLimitMin),"use_level_max":int(raw.LevelLimitMax),"desc":"원본 성장 보상 아이템입니다. 다른 출처의 같은 이름 아이템과 합치지 않습니다.","source_original":raw.duplicate(true)}

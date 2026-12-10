@@ -130,10 +130,18 @@ func run() -> void:
 			var cost_items: Dictionary = resolved.get("items", {})
 			var granted_costs: bool = true
 			for cost_name: String in cost_items:
-				var cost_record: Dictionary = world._find_catalog_item_record(cost_name)
-				var class_id: int = int(cost_record.get("source_item_class_id", 0))
+				# A coin wallet (명예 코인 = ItemClass 3631) is granted by its original
+				# class id; a name lookup can return a non-original same-name record.
+				var class_id: int = 0
+				var wallets: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").COIN_WALLETS
+				for wallet_id: int in wallets:
+					if str(wallets[wallet_id]) == cost_name: class_id = wallet_id
+				if class_id <= 0:
+					class_id = int(world._find_catalog_item_record(cost_name).get("source_item_class_id", 0))
+				real["dash_cost_class_id"] = class_id
 				var staged: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").stage(world, [{"item_class_id":class_id,"amount":int(cost_items[cost_name]),"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
 				if class_id <= 0 or not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK:
+					real["dash_cost_error"] = str(staged.get("error", "no class id" if class_id <= 0 else "save"))
 					granted_costs = false; continue
 				world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 			real["dash_cost_granted"] = granted_costs
