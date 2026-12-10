@@ -65,15 +65,27 @@ func spawn(world: Node, item: String, at: Vector2) -> Button:
 	if is_instance_valid(view): view.set("visible_since",Time.get_ticks_msec()-900)
 	return view
 
+## Original consumables proven as monster drops (NpcItemDropView), in order.
+const FLOOR_CANDIDATES: Array[int] = [233, 887, 35201, 32422]
+
 func floor_item(world: Node) -> String:
 	# Original 523 only (#1513, 2026-12-09): the floor catalog by name held the
 	# Inven "HP 물약" row; an original item reaches the floor only as a monster
 	# drop entry with its NpcItemDropView proof (world._roll_drop ->
 	# PATCH523_DROPS.ground_metadata), so the drops here are such entries.
-	var entry: Dictionary = proven_entry(233)
-	if not entry.is_empty():
-		floor_metadata = D.ground_metadata(entry)
-		return str(entry.item_name)
+	# #233 has no NpcItemDropView row in the original pack (②-helper pack run
+	# 2026-12-10), so the first consumable that the original drop table really
+	# drops (normal bless, no quest) is used: 887 (1014 rows), 35201, 32422.
+	if not DEF.not_installed():
+		for id: int in FLOOR_CANDIDATES:
+			var entry: Dictionary = proven_entry(id)
+			if entry.is_empty(): continue
+			floor_metadata = D.ground_metadata(entry)
+			evidence["floor_item_class_id"] = id
+			return str(entry.item_name)
+		# With the pack, a non-original fixture would only hide a broken proof.
+		check(false, "the original pack proves a floor drop for one of %s" % str(FLOOR_CANDIDATES))
+		return ""
 	# No original pack (CI): the test fixture's potion
 	# (tests/support/original_item_fixture.gd).
 	return str(ITEM_FIXTURE.install(world, ["potion"]).get("potion", {}).get("name", ""))
