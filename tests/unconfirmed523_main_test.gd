@@ -403,7 +403,12 @@ func run() -> void:
 	var bless_before: int = world.ain_service.blessing
 	var ui_daily: Dictionary = source_ui_begin("events",{"action":"attendance_claim","version_id":8,"index":1})
 	var daily: Dictionary = rt.source_ui.confirm(str(ui_daily.get("token","")))
-	check(daily.get("ok",false) and world.ain_service.blessing == bless_before+1000,"current actual attendance claims source-rule blessing through Ain consumer")
+	# The claim posts the reward to the 우편함 (사용자 결정 2026-12-10); 받기
+	# then applies it through the same Ain consumer.
+	var daily_box: Array = rt.domains.events.mailbox(rt.state.domains.events)
+	check(daily.get("ok",false) and world.ain_service.blessing == bless_before and daily_box.size() == 1,"attendance claim posts its reward to the mailbox")
+	var received: Dictionary = rt.execute("events",{"action":"mail_claim","mail_id":str(daily_box[0].id) if not daily_box.is_empty() else ""})
+	check(received.get("ok",false) and world.ain_service.blessing == bless_before+1000 and rt.domains.events.mailbox(rt.state.domains.events).is_empty(),"receiving the mail claims source-rule blessing through Ain consumer")
 	var daily_disk: String = FileAccess.get_sha256(world.save_path())
 	check(not rt.execute("events",{"action":"attendance_claim","version_id":8,"index":1}).get("ok",false) and FileAccess.get_sha256(world.save_path()) == daily_disk,"duplicate attendance cannot change durable save")
 	var next: Dictionary = rt.state.duplicate(true)
@@ -412,7 +417,8 @@ func run() -> void:
 	var pre_pass_xp: float = world._experience_multiplier()
 	var ui_claim: Dictionary = source_ui_begin("events",{"action":"pass_claim","pass_id":724,"level_id":17384,"premium":false})
 	var claim: Dictionary = rt.source_ui.confirm(str(ui_claim.get("token","")))
-	check(claim.get("ok",false) and rt.state.bonus_rewards.size() == 1,"actual source Bonus184 pass tier persists one receipt")
+	check(claim.get("ok",false) and rt.state.bonus_rewards.size() == 0 and rt.domains.events.mailbox(rt.state.domains.events).size() == 1,"pass tier claim posts its reward to the mailbox")
+	check(rt.execute("events",{"action":"mail_claim_all"}).get("ok",false) and rt.state.bonus_rewards.size() == 1,"receiving it persists one Bonus184 receipt")
 	check(is_equal_approx(world._experience_multiplier(),pre_pass_xp+0.03),"claimed source Bonus184 contributes actual Main experience3percent")
 	check(not rt.execute("events",{"action":"pass_claim","pass_id":724,"level_id":17384,"premium":false}).get("ok",false),"pass bonus tier cannot be claimed twice")
 	var before_port: Dictionary=rt.state.duplicate(true)

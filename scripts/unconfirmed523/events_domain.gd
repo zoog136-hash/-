@@ -186,6 +186,9 @@ func validate_state(value: Variant) -> String:
 		return "출석/패스 진행 정보가 손상되었습니다."
 	if not _whole(value.get("latest_at", 0), 0):
 		return "콘텐츠 진행 시각이 손상되었습니다."
+	var mail_error := _validate_mailbox(value.get("mailbox", []), value.get("mail_seq", 0))
+	if not mail_error.is_empty():
+		return mail_error
 	var final_error := _validate_final_progress(value.get("final_progress", {}))
 	if not final_error.is_empty():
 		return final_error
@@ -427,7 +430,8 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 				progress.count = int(progress.count) + 1
 				progress.last_day = _local_day(context)
 			next.attendance[key] = progress
-			return _success(next, [], resolved.rewards)
+			_post(next, "attendance", "%s %d일차 보상" % ["출석" if int(version.AttendanceTypeID) == 1 else "누적 출석", int(reward.RewardIndex)], resolved.rewards, context)
+			return _success(next, [], [])
 		"pass_purchase":
 			if not _whole(request.get("pass_id"), 1) or not request.get("premium", false) is bool:
 				return _failure("패스 구매 요청이 올바르지 않습니다.")
@@ -462,7 +466,8 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 			var progress := _pass_progress(next, int(pass_row.ID), context)
 			progress.claims[_tier_key(tier, premium)] = true
 			next.passes[str(int(pass_row.ID))] = progress
-			return _success(next, [], resolved.rewards)
+			_post(next, "pass", "패스 %d단계 %s 보상" % [int(tier.get("Level", 0)), "프리미엄" if premium else "일반"], resolved.rewards, context)
+			return _success(next, [], [])
 		"pass_quest_claim":
 			if not _whole(request.get("pass_id"), 1) or not _whole(request.get("quest_id"), 1):
 				return _failure("패스 퀘스트 요청이 올바르지 않습니다.")
@@ -485,6 +490,22 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 			if not next.has("quest_claims"):
 				next.quest_claims = {}
 			next.quest_claims[_quest_token(pass_row, quest, context)] = true
+			return _success(next, [], rewards)
+		"mail_claim", "mail_claim_all":
+			# 우편함 (Post_All 받은 우편): an attendance / pass reward sent here
+			# is received into the bag by the same reward application as before.
+			var mailbox: Array = next.get("mailbox", []).duplicate(true)
+			var wanted: String = str(request.get("mail_id", ""))
+			var rewards: Array = []
+			var kept: Array = []
+			for entry in mailbox:
+				if str(request.action) == "mail_claim_all" or str(entry.id) == wanted:
+					rewards.append_array(entry.rewards)
+				else:
+					kept.append(entry)
+			if rewards.is_empty():
+				return _failure("받을 우편이 없습니다." if str(request.action) == "mail_claim_all" else "우편을 찾을 수 없습니다.")
+			next.mailbox = kept
 			return _success(next, [], rewards)
 		"consume_item":
 			if not _whole(request.get("item_id"), 1):
@@ -969,6 +990,42 @@ func _row(table: String, id: int) -> Dictionary:
 	if _source == null or id == 0:
 		return {}
 	return _source.call("row", table, id)
+
+## Mailbox entries (사용자 결정 2026-12-10: like the original, attendance and
+## pass rewards go to the 우편함 and are received from there; the 523 tables
+## name no reward row as sent straight to the bag — Reward.RewardGetTimeTypeID
+## has no enum table, so it is not read as one).
+const MAIL_SOURCES: Array[String] = ["attendance", "pass"]
+const MAIL_LIMIT: int = 1000
+
+func mailbox(state: Dictionary) -> Array:
+	var value: Variant = state.get("mailbox", [])
+	return (value as Array).duplicate(true) if value is Array else []
+
+func _post(next: Dictionary, source: String, label: String, rewards: Array, context: Dictionary) -> void:
+	var seq: int = int(next.get("mail_seq", 0)) + 1
+	next.mail_seq = seq
+	var box: Array = next.get("mailbox", []).duplicate(true) if next.get("mailbox", []) is Array else []
+	box.append({"id": "%s:%d" % [source, seq], "source": source, "label": label, "at": int(context.get("now", 0)), "rewards": rewards.duplicate(true)})
+	next.mailbox = box
+
+func _validate_mailbox(value: Variant, seq: Variant) -> String:
+	if not value is Array or not _whole(seq, 0) or (value as Array).size() > MAIL_LIMIT:
+		return "우편함 기록이 손상되었습니다."
+	var ids: Dictionary = {}
+	for entry in value:
+		if not entry is Dictionary or not entry.get("id") is String or ids.has(entry.id) or str(entry.get("source", "")) not in MAIL_SOURCES:
+			return "우편 기록이 손상되었습니다."
+		if not entry.get("label") is String or not _whole(entry.get("at", -1), 0) or not entry.get("rewards") is Array or (entry.rewards as Array).is_empty():
+			return "우편 내용이 손상되었습니다."
+		var number: String = str(entry.id).get_slice(":", 1)
+		if not number.is_valid_int() or int(number) > int(seq):
+			return "우편 번호가 손상되었습니다."
+		for reward in entry.rewards:
+			if not reward is Dictionary or not reward.get("kind") is String:
+				return "우편 보상이 손상되었습니다."
+		ids[entry.id] = true
+	return ""
 
 func _success(state: Dictionary, costs: Array, rewards: Array, assumptions: Array = []) -> Dictionary:
 	return {"ok": true, "error": "", "state": state, "costs": costs, "rewards": rewards, "rng_state": state.rng_state, "assumptions": assumptions.duplicate(true)}

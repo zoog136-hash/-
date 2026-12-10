@@ -298,6 +298,20 @@ func _synthetic_seven_unit_cube() -> void:
 		check(domain.validate_state(state).is_empty(), "synthetic seven-use history reload%d retains valid receipts" % (index + 1))
 	check(reward_counts == [1, 1, 1, 1, 1, 1, 2, 1] and state.final_progress["8951"].completed == 1, "synthetic seventh final is once and eighth cannot repeat or multiply physical charges")
 
+## Attendance and pass rewards go to the 우편함 (사용자 결정 2026-12-10): a
+## claim posts one mail and changes nothing else; receiving it returns the
+## rewards the claim used to return, and the mail is gone after.
+func _received(domain: Object, context: Dictionary, claimed: Dictionary) -> Dictionary:
+	if not claimed.get("ok", false): return claimed
+	var box: Array = domain.mailbox(claimed.state)
+	check(claimed.rewards.is_empty() and not box.is_empty(), "the claim posts its reward to the mailbox, none straight to the bag")
+	if box.is_empty(): return {"ok": false, "rewards": []}
+	var mail: Dictionary = box[-1]
+	var got: Dictionary = domain.propose({"action": "mail_claim", "mail_id": str(mail.id)}, context, claimed.state)
+	check(got.ok and got.rewards == mail.rewards and domain.mailbox(got.state).size() == box.size() - 1 and domain.validate_state(got.state).is_empty(), "receiving the mail returns its rewards once and removes it")
+	check(not domain.propose({"action": "mail_claim", "mail_id": str(mail.id)}, context, got.state).ok, "a received mail cannot be received again")
+	return got
+
 func _real_source(directory: String) -> void:
 	var source := SOURCE.new()
 	var configured := source.configure_directory(directory)
@@ -325,7 +339,8 @@ func _real_source(directory: String) -> void:
 		may_season = may_season or str(entry.id) in ["pass:692", "pass:724"]
 	check(not may_season, "IsActive alone cannot bypass source season start")
 	var daily := domain.propose({"action": "attendance_claim", "version_id": 8, "index": 1}, context, state)
-	check(daily.ok and daily.rewards[0].kind == "blessing" and daily.rewards[0].amount == 1000, "TWILIGHT 200 base times existing level89 multiplier unblocks daily attendance")
+	var daily_mail := _received(domain, context, daily)
+	check(daily_mail.ok and daily_mail.rewards[0].kind == "blessing" and daily_mail.rewards[0].amount == 1000, "TWILIGHT 200 base times existing level89 multiplier unblocks daily attendance")
 	check(daily.ok and not domain.propose({"action": "attendance_claim", "version_id": 8, "index": 2}, context, daily.state).ok, "only one daily claim per local day")
 	var seven_state := state.duplicate(true)
 	var claims: Dictionary = {}
@@ -333,10 +348,18 @@ func _real_source(directory: String) -> void:
 		claims[str(i)] = true
 	seven_state.attendance["8:39:KR"] = {"count": 6, "last_day": int(floor(float(context.now) / 86400.0)) - 1, "claims": claims}
 	var seventh := domain.propose({"action": "attendance_claim", "version_id": 8, "index": 7}, context, seven_state)
-	check(seventh.ok and seventh.rewards.size() == 1 and int(seventh.rewards[0].id) == 369132, "day7 selects only matching server alternative")
+	var seventh_mail := _received(domain, context, seventh)
+	check(seventh_mail.ok and seventh_mail.rewards.size() == 1 and int(seventh_mail.rewards[0].id) == 369132, "day7 selects only matching server alternative")
 	if seventh.ok:
 		var stack := domain.propose({"action": "attendance_claim", "version_id": 18, "index": 1}, context, seventh.state)
 		check(stack.ok and not domain.propose({"action": "attendance_claim", "version_id": 18, "index": 1}, context, stack.state).ok, "stack goal and duplicate claims enforced")
+	if seventh.ok:
+		var all_state: Dictionary = seventh.state.duplicate(true)
+		var all := domain.propose({"action": "mail_claim_all"}, context, all_state)
+		check(all.ok and all.rewards.size() == seventh.state.mailbox.size() and domain.mailbox(all.state).is_empty(), "모두 받기 receives every mail at once")
+		var broken: Dictionary = seventh.state.duplicate(true)
+		broken.mailbox.append(broken.mailbox[0].duplicate(true))
+		check(not domain.validate_state(broken).is_empty(), "a duplicated mail id is rejected as corrupt")
 	var rollover := state.duplicate(true)
 	rollover.attendance["8:38:KR"] = {"count": 6, "last_day": int(floor(float(context.now) / 86400.0)), "claims": claims}
 	check(domain.propose({"action": "attendance_claim", "version_id": 8, "index": 1}, context, rollover).ok, "version38 claim cannot suppress version39")
@@ -348,7 +371,8 @@ func _real_source(directory: String) -> void:
 		var bonus_context := context.duplicate(true)
 		bonus_context.pass_exp["724"] = 300
 		var bonus_tier := domain.propose({"action": "pass_claim", "pass_id": 724, "level_id": 17384, "premium": false}, bonus_context, bought.state)
-		check(bonus_tier.ok and bonus_tier.rewards[0].kind == "bonus" and int(bonus_tier.rewards[0].id) == 2415124 and int(bonus_tier.rewards[0].expires_at) == source.timestamp(292644, bonus_context), "pass bonus retains exact source ID and season expiry")
+		var bonus_mail := _received(domain, bonus_context, bonus_tier)
+		check(bonus_mail.ok and bonus_mail.rewards[0].kind == "bonus" and int(bonus_mail.rewards[0].id) == 2415124 and int(bonus_mail.rewards[0].expires_at) == source.timestamp(292644, bonus_context), "pass bonus retains exact source ID and season expiry")
 		var premium := domain.propose({"action": "pass_purchase", "pass_id": 724, "premium": true}, context, bought.state)
 		check(premium.ok and premium.costs == [{"kind": "currency", "id": 4, "amount": 3000}], "actual premium price charged separately")
 		context.pass_exp["724"] = 8999
