@@ -258,7 +258,12 @@ func world_checks() -> void:
 				var source_record: Dictionary = definition.get("native_record", {})
 				if source_record.is_empty(): continue
 				var registered: Dictionary = world.loot_catalog.patch523_by_name.get(str(source_record.name), {})
-				check(registered.get("source_item_class_id", -1) == int(key) and registered.get("sourceId") == "m523:item:"+key, "native item catalog exact ID: "+key)
+				var registered_ok: bool = registered.get("source_item_class_id", -1) == int(key) and registered.get("sourceId") == "m523:item:"+key
+				var same_name: Array = []
+				if not registered_ok:
+					for row: Variant in world.catalog_db.get("아이템", []):
+						if row is Dictionary and str(row.get("name", "")) == str(source_record.name): same_name.append([row.get("sourceId"), row.get("source"), row.get("slot")])
+				check(registered_ok, "native item catalog exact ID: %s (%s; catalog rows with this name: %s)" % [key, str(source_record.name), str(same_name)])
 		var record: Dictionary = world.BASE508.npc_record(382, {"is_boss":true,"atk":8,"speed":70.0,"drop":[]})
 		# As Monster.setup: the world's NPC catalog projects (admits) the record
 		# and is the admitted registry DROPS.identity() reads; without it every
@@ -284,7 +289,10 @@ func world_checks() -> void:
 			var id: String = floor_record.physical_item.id
 			check(not view.tooltip_text.contains("523") and not view.tooltip_text.contains("원본#"), "the floor tooltip shows no developer source text (2026-11-20)")
 			check(world._collect_ground_drop(view), "actual ground pickup")
-			check(world.item_instances.has(id) and world.item_instances[id].bless_state == "blessed" and world.item_instances[id].record.source_m_drop_proof.source_npc_id == 382, "physical ownership and bless provenance survive pickup")
+			# Owned items keep no drop provenance (#709, user 2026-11-19 "어떤몬스터가
+			# 떨어트렸는가 같은 ... 데이터 다 삭제"); the floor entry keeps it (line below
+			# "real kill roll keeps NPC-specific provenance") because pickup reads it.
+			check(world.item_instances.has(id) and world.item_instances[id].bless_state == "blessed" and not world.item_instances[id].record.has("source_m_drop_proof"), "physical ownership and bless survive pickup; the owned record keeps no drop provenance (#709)")
 			check(world._save_game(true) == OK, "source physical equipment saved")
 			world._load_game(true)
 			check(world.item_instances.has(id) and world.item_instances[id].record.bless_state == "blessed", "source physical equipment survives actual save load")
@@ -384,7 +392,7 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 	world.field_population.set_process(false); world._clear_monsters()
 	check(world.item_instances.has(instance_id) and world.item_instances[instance_id].record.sourceId == "m523:item:"+native_id, "native identity survives actual save reload")
 	var record: Dictionary = world.item_instances[instance_id].record
-	check(record.get("source_m_drop_proof", {}).get("source_item_class_id") == int(native_id), "native drop provenance survives save reload")
+	check(int(record.get("source_item_class_id", -1)) == int(native_id) and not record.has("source_m_drop_proof"), "native item class survives save reload without drop provenance (#709)")
 	check(DROPS.equipment_error({"source_m_native_item":true,"source_class_names":["마법사"]}, "기사", 90) != "", "source class restriction not widened")
 	check(DROPS.equipment_error({"source_m_native_item":true,"source_level_limit_min":90}, "기사", 1) != "", "source level restriction not widened")
 	world.hud.open_catalog("아이템")

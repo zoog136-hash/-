@@ -104,6 +104,10 @@ func crits_in(seconds: float, label: String, target_of: Callable = Callable(), m
 			var target: Variant = target_of.call()
 			if is_instance_valid(target) and not target.dead: world.selected_monster = target
 		await frame()
+		if world.death_recovery.blocked() and not out.has("death"):
+			var rec: Array = world.death_recovery.state.get("records", [])
+			out["death"] = {"at_s":(Time.get_ticks_msec()-started)/1000.0,"events":int(out.events),"max_hp":int(world.max_hp),"level":int(world.level),
+				"cause":str(rec.back().get("cause","")) if not rec.is_empty() else str(world.death_recovery.pending.get("state",{}).get("records",[{}]).back().get("cause",""))}
 		if not is_same(world.last_monster_hit_feedback, last):
 			last = world.last_monster_hit_feedback
 			out.events += 1
@@ -181,7 +185,7 @@ func _run() -> void:
 	var field: Dictionary = await crits_in(25.0,"auto-hunt melee (field)",Callable(),30,120.0)
 	check(int(field.crits) >= 3,"auto-hunt lands criticals on field monsters: %d of %d hits" % [int(field.crits),int(field.events)])
 	check(int(field.original) == int(field.crits),"every auto-hunt critical reports its original effect drawn: %d/%d" % [int(field.original),int(field.crits)])
-	check(not world.death_recovery.blocked(),"the hunter is alive after the field hunt")
+	check(not world.death_recovery.blocked(),"the hunter is alive after the field hunt: %s" % JSON.stringify(field.get("death",{})))
 	# 2. A boss of a boss region, next to the player.
 	world.player.set_auto_enabled(false)
 	freeze_monsters = true
