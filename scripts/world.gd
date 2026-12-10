@@ -10446,7 +10446,6 @@ func _load_game(quiet: bool) -> void:
 	var stored_instances: Variant = data.get("item_instances", {})
 	source_shop.accept_load(data)
 	item_instances = stored_instances as Dictionary if stored_instances is Dictionary else {}
-	LOCAL_TOWER.migrate_legacy(inventory, item_instances)
 	# Before the instance sync below: slots 2/3 hold physical stones.
 	domination_stones.import_state(data.get(DOMINATION_STONES.SAVE_KEY, {}))
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
