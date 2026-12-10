@@ -404,6 +404,11 @@ Paths are relative to the repo root. Row counts are from the 523 tables (IDs/cou
 | A16 | scripts/ui/renewal_hud.gd:1759-1769; scripts/world.gd:5783-5790 | 비법서 제작 opens only by using a ScrollGachaCraft book from the bag, and only when book_id>0 and the pack is present. With the pack but no window, the book use is refused with a message. This matches the original entry point (PR #1525). What's left: the ComposeScene material grid is approximated (see B6). | ItemCategory 233 ScrollGachaCraft; GachaCraft (28), GachaCraftGroupProbability, GachaCraftOutput, ItemBonus 2302-2332 | Mostly fixed. Re-check that every one of the 28 GachaCraft books resolves to a bag stack (book use is refused if NATIVE_FIELDS category != ScrollGachaCraft or the stack has no uid). | a |
 | A17 | scripts/ui/renewal_hud.gd:2350-2353 (menu filter); project.godot:19 `twilight/monsterbook/progression_enabled=false`; renewal_hud.gd:4829 | The 몬스터 도감 menu tile is removed by a project setting that defaults to false. The original menu cell (7,1) stays blank. | MainMenuUIButtons 286 (MainMenuTypeID 266, MainMenu_MonsterBook.csb, IsVisible=true); MainMenuOpenLevel 0 | An original window is hidden by an always-false predicate. Check with the user whether the pause is intended (git: PR #1279). If not intended, remove the gate. | a |
 
+A5 퀘스트 유형 기록(2026-12-10):
+- DominationStone 143: 지배석 창 퀘스트 탭에서 표시(원본 장면 DominationStone_Tab_Quest, DominationStoneQuest 표).
+- Promotion 131: 미해석(장면 없음, Atlas_Promotion 아틀라스만 존재, PromotionQuest 표 미사용) → 비표시.
+- Account 71·WorldCharacters 81: OnHud=true이나 원본 HUD 추적 장면이 팩에 없음 → 보류.
+
 ## (b) Needs user decision
 
 | # | file:line | What differs from original | Original basis (table/column) | Impact | class |
