@@ -5,6 +5,7 @@ const PORTRAIT_PATH := "res://scripts/ui/source523_class_images.gd"
 const IMAGE_OWNER_PATH := "res://scripts/ui/source523_image_assets.gd"
 const STYLE = preload("res://scripts/boot/boot_style.gd")
 const PROFILE = preload("res://scripts/characters/save_profile.gd")
+const QA_SAVE_IMPORT = preload("res://scripts/boot/qa_save_import.gd")
 const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const PANEL_WIDTH := 860.0
@@ -188,12 +189,25 @@ func _show_roster(preferred_id: String = "") -> void:
 			content.add_child(_button("저장 위치 다시 확인", _show_roster, "RetryRoster"))
 			return
 		store.path = resolved.path
+	# A delivered review save is staged once before the roster opens
+	# (scripts/boot/qa_save_import.gd; the app's own start only).
+	var import_message: String = ""
+	if _managed_profile and QA_SAVE_IMPORT.automatic_allowed():
+		var entry: Dictionary = QA_SAVE_IMPORT.pending()
+		if not entry.is_empty():
+			var staged: Dictionary = QA_SAVE_IMPORT.stage(entry, store.path)
+			if not staged.get("ok", false): import_message = "검수 세이브 가져오기 실패: " + str(staged.get("reason","")) + " · 기존 세이브 유지"
+			else:
+				var opened: Dictionary = store.open()
+				if opened.get("ok", false): import_message = "%s를 가져왔습니다. 캐릭터를 선택하면 불러옵니다." % str(entry.label)
+				else: import_message = str(QA_SAVE_IMPORT.restore(staged, str(opened.get("problem","저장 데이터를 열지 못했습니다"))).message)
 	snapshot = store.open()
+	if not import_message.is_empty(): status.text = import_message
 	if not snapshot.get("ok",false):
 		status.text = str(snapshot.get("problem","저장 데이터를 열지 못했습니다. 기존 파일을 보존합니다."))
 		content.add_child(_button("다시 확인",_show_roster,"RetryRoster"))
 		return
-	status.text = ""
+	status.text = import_message
 	if snapshot.get("legacy",false):
 		content.add_child(STYLE.label("기존 캐릭터 저장을 발견했습니다. 원본을 SHA-256으로 검증한 백업을 남긴 뒤 첫 슬롯으로 이전합니다. 기존 진행과 자산은 유지됩니다.",18))
 		content.add_child(_button("기존 저장 백업 후\n캐릭터 목록으로 이전",_migrate,"MigrateLegacy"))

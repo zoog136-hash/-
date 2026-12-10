@@ -73,6 +73,7 @@ const SAVE_PATH: String = "user://twilight_v20_save.json"
 const SAVE_TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const SAVE_SNAPSHOT = preload("res://scripts/save/owned_snapshot.gd")
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
+const QA_SAVE_IMPORT = preload("res://scripts/boot/qa_save_import.gd")
 const DIRECTIONAL_PATH: String = "res://data/directional_art_v19.json"
 const MONSTER_SCENE: PackedScene = preload("res://scenes/Monster.tscn")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
@@ -881,6 +882,19 @@ func _ready() -> void:
 	hud.set_catalog_data(catalog_db, catalog_image_index)
 	hud.set_job_data(job_classes, skills_db)
 	if _boot_overlay_active and not await _show_boot_stage(3, "선택한 캐릭터의 저장과 지도를 불러오는 중…"): return
+	# A delivered review save is applied once, before the first load
+	# (scripts/boot/qa_save_import.gd; the app's own start only).
+	var qa_import: Dictionary = {}
+	if QA_SAVE_IMPORT.automatic_allowed():
+		# Normally the character lobby staged it; a start without the lobby
+		# stages it here.
+		qa_import = QA_SAVE_IMPORT.staged()
+		var qa_entry: Dictionary = QA_SAVE_IMPORT.pending() if qa_import.is_empty() else {}
+		if not qa_entry.is_empty():
+			qa_import = QA_SAVE_IMPORT.stage(qa_entry, save_path())
+			if not qa_import.get("ok",false):
+				hud.append_log("검수 세이브 가져오기 거부: " + str(qa_import.get("reason","")))
+				hud.show_message("검수 세이브 가져오기 실패: " + str(qa_import.get("reason","")) + " · 기존 세이브 유지")
 	var creating_character: bool = not FileAccess.file_exists(save_path()) or (not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path() and not bool(CHARACTER_ACCOUNT.session.get("initialized",true)))
 	# An existing save always enters its own saved map from _load_game, which
 	# replaced the default map set here (phone 523.1269: boot.set_map 2.5 s
@@ -891,6 +905,14 @@ func _ready() -> void:
 	_boot_step("world_load_game")
 	var map_entries_before_load: int = _set_map_entries
 	_load_game(true)
+	if qa_import.get("ok",false):
+		var imported: Dictionary = QA_SAVE_IMPORT.finish(self, qa_import)
+		if not imported.ok:
+			# The previous save is back in place: load it as usual.
+			equipment_collections.save_blocked = false; source_save_blocked = false; patch523_owner_state_problem = ""
+			_load_game(true)
+		hud.append_log(str(imported.message))
+		hud.show_message(str(imported.message))
 	if _set_map_entries == map_entries_before_load: _set_map(active_map_id, false)
 	if creating_character:
 		var starter: Dictionary = preload("res://scripts/loot/current523_starter_kit.gd").stage(self)
