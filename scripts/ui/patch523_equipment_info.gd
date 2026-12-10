@@ -202,7 +202,7 @@ func _refresh() -> void:
 				application_label="PvP 전용 연결(AI 유저 대상)" if preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_only(setting) else "설정 꺼짐·원본 보존"
 			if applied and kind=="PierceDamageReduction" and int(effect.bonus.BonusApplicationTypeID)==2 and int(effect.bonus.BonusApplicationTargetID)==8:
 				label="공포8 조건 대미지 리덕션 무시"
-				application_label="공포 상태·주체·범위 조건부 연결(TWILIGHT)" if world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer")=="existing_flat_damage_projection" and world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject") in ["target_status","self_status"] and world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope") in ["all_successful_hits","normal_only","spell_hits_only"] else "설정 꺼짐·원본 보존"
+				application_label="공포 상태·주체·범위 조건부 연결(TWILIGHT)" if str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","")) in preload("res://scripts/crafting/patch523_equipment_combat.gd").FEAR_IGNORE_ENABLED_VALUES and world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject") in ["target_status","self_status"] and world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope") in ["all_successful_hits","normal_only","spell_hits_only"] else "설정 꺼짐·원본 보존"
 			effect_text += "%s %s%s · %s\n" % [UI.safe(label),sign,value,application_label]
 	var displayed: Dictionary = {}
 	var blessing_branches: Array = [1]
