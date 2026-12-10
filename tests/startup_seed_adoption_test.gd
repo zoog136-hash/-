@@ -55,7 +55,7 @@ func adopt() -> void:
 func run() -> void:
 	var base := "user://seed_adoption_test_" + str(Time.get_ticks_usec())
 	DirAccess.make_dir_recursive_absolute(base)
-	OS.set_environment(BAKE.ADOPT_ENV, "")
+	OS.set_environment(BAKE.ADOPT_ENV, "1")
 	# 1. Plain seed: copied only after start_seed_adoption(), then read locally
 	#    when no seed is selected (the next ordinary OTA).
 	var plain_value := {"plain": "x".repeat(SEED.CHUNK + 17)}
@@ -119,7 +119,13 @@ func run() -> void:
 	check(BAKE.read("adopt_off", KEY) == {"off": 1}, "off seed served")
 	await adopt()
 	check(local_key("adopt_off").is_empty(), "TWILIGHT_SEED_ADOPT=0 copies nothing")
+	# 6. The default since the game pack: seeds are read in place, never copied.
 	OS.set_environment(BAKE.ADOPT_ENV, "")
+	BAKE.clear("adopt_off")
+	check(BAKE.read("adopt_off", KEY) == {"off": 1}, "default: seed served in place")
+	await adopt()
+	check(local_key("adopt_off").is_empty(), "default: no second copy of a seed")
+	OS.set_environment(BAKE.ADOPT_ENV, "1")
 	SEED.select("", "")
 	for name: String in ["adopt_plain", "adopt_compact", "adopt_bad", "adopt_race", "adopt_off"]: BAKE.clear(name)
 	print("STARTUP_SEED_ADOPTION_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))

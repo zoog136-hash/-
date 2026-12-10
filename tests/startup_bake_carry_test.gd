@@ -87,7 +87,7 @@ func run() -> void:
 	check(BAKE.read("carry_alpha", KEY) == entries.carry_alpha and BAKE.read("carry_beta", KEY) == entries.carry_beta,
 		"unchanged producer keys read the installed startup data")
 	check(BAKE.read("carry_alpha", "d".repeat(64)) == null, "a changed producer key is an ordinary miss")
-	check(SEED.pending_downloads(SOURCE).is_empty(), "no startup download is offered")
+	check(not (SEED as Script).get_script_method_list().any(func(m: Dictionary) -> bool: return m.name == "pending_downloads"), "no startup download is offered")
 	var path := BAKE.verified_file("carry_beta", KEY)
 	check(path.begins_with(base.path_join(SEED.FOLDER).path_join(index)), "reads come from the installed index")
 	var damaged := FileAccess.open(path, FileAccess.READ_WRITE)

@@ -260,7 +260,11 @@ def main():
     parser.add_argument("--source523-pack", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=1200)
-    parser.add_argument("--compact", action="store_true", help="Store larger verified bakes in seekable Zstandard blocks")
+    # Raw by default (2026-12-09 policy: read speed before storage). The game
+    # pack deflates the seeds for transport (523.1187: 963 MB raw -> 104 MB in
+    # the pack); on the device they stay in the form read without decoding.
+    parser.add_argument("--compact", action=argparse.BooleanOptionalAction, default=False,
+                        help="Store larger verified bakes in seekable Zstandard blocks on the device (zstd 963 -> 69 MB)")
     args = parser.parse_args()
     try:
         summary = prepare(args.godot.resolve(), args.source523_pack.resolve(), args.output.resolve(), args.timeout, args.compact)

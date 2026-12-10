@@ -110,6 +110,15 @@ func run() -> void:
 	if not only.is_empty():
 		var wanted: PackedStringArray = only.split(",")
 		jobs = jobs.filter(func(job: Dictionary) -> bool: return str(job.sprite) in wanted)
+		# Every requested actor: its jobs, or why none was made.
+		var requested: Dictionary = {}
+		for id: String in wanted:
+			var count: int = jobs.filter(func(job: Dictionary) -> bool: return str(job.sprite) == id).size()
+			var reasons: Array = _filter_sprites.get(int(id), [])
+			if count == 0 and reasons.is_empty(): reasons = ["not_reachable_by_requested_kinds"]
+			requested[id] = {"jobs": count, "filters": reasons}
+			if count == 0: print("COOK_ACTOR_SKIPPED ", id, " ", ",".join(PackedStringArray(reasons)))
+		report["requested_actors"] = requested
 	# One bundle file per consumer body sprite: its entries share frames.
 	var bundles: Dictionary = {}
 	for job: Dictionary in jobs:
@@ -199,12 +208,18 @@ func _job_counts(jobs: Array) -> Dictionary:
 	return out
 
 var _filters: Dictionary = {}
+var _filter_sprites: Dictionary = {}
 var _effect_index: Dictionary = {}
 var _effect_index_stats: Dictionary = {}
 var _failed_examples: Dictionary = {}
 
-func _filtered(reason: String) -> void:
+func _filtered(reason: String, sprite: int = -1) -> void:
 	_filters[reason] = int(_filters.get(reason, 0)) + 1
+	# Per-sprite reasons, so a requested actor without a bundle says why.
+	if sprite >= 0:
+		var reasons: Array = _filter_sprites.get(sprite, [])
+		if not reasons.has(reason): reasons.append(reason)
+		_filter_sprites[sprite] = reasons
 
 ## Every runtime request the cooked pack answers, in a fixed order. Only
 ## identities the game can reach are cooked: NPCs of spawn rows the existing
@@ -233,7 +248,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
 			if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
 			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)):
-				_filtered("npc_class_not_in_admitted_spawn_rows")
+				_filtered("npc_class_not_in_admitted_spawn_rows", int(row.Sprite))
 				continue
 			sprites[int(row.Sprite)] = true
 		var ids: Array = sprites.keys()
@@ -242,7 +257,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 			# Same core roles as the runtime selection: a sprite whose bank
 			# declares no damaged action (2) is cooked without "hit" (#1048).
 			if not _actor_usable(sprite, SELECTION.cook_core_actions(sprite, str(options.manifest_path), str(options.manifest_sha256))):
-				_filtered("npc_core_action_absent_in_bank")
+				_filtered("npc_core_action_absent_in_bank", sprite)
 				continue
 			var selected: Dictionary = SELECTION.cook_selection(sprite, context)
 			if selected.ok: add.call({"kind":"npc","sprite":sprite,"label":"npc:%d" % sprite,"selected":selected,"inputs":STORE.selection_inputs(selected)})
@@ -281,7 +296,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		for sprite: int in town_ids:
 			var job: Dictionary = town_job(sprite, options)
 			if job.is_empty():
-				_filtered("town_idle_action_absent_in_bank")
+				_filtered("town_idle_action_absent_in_bank", sprite)
 				continue
 			add.call(job)
 	if "class" in kinds:

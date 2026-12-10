@@ -1,0 +1,246 @@
+extends SceneTree
+## Game pack install (tools/pack/build_game_pack.py layout): synthetic parts,
+## no original files, no network. Every member row carries its SHA-256; the
+## cooked rows must reproduce the code's members digest; the install ends with
+## the cooked pack recorded as installed and the install leftovers removed.
+const PACK = preload("res://scripts/boot/source523_pack.gd")
+const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
+const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
+const GC = preload("res://scripts/boot/user_data_gc.gd")
+const GUARDIAN = preload("res://scripts/growth/guardian_media.gd")
+const BASE := "user://game_pack_install_test"
+var checks: int = 0
+var failures: Array[String] = []
+
+func check(condition: bool, label: String) -> void:
+	checks += 1
+	if not condition: failures.append(label)
+
+func _initialize() -> void: call_deferred("run")
+
+func sha(bytes: PackedByteArray) -> String:
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(bytes)
+	return context.finish().hex_encode()
+
+func remove_tree(path: String) -> void:
+	var directory := DirAccess.open(path)
+	if directory == null: return
+	for name: String in directory.get_files(): directory.remove(name)
+	for name: String in directory.get_directories(): remove_tree(path.path_join(name))
+	DirAccess.remove_absolute(path)
+
+func write_file(path: String, bytes: PackedByteArray) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+## files: name -> bytes, in builder order (group, then path).
+func write_part(path: String, pack_id: String, part: int, parts: int, files: Dictionary, descriptor: PackedByteArray = PackedByteArray(), tamper: String = "", copies: Array = []) -> void:
+	var rows: Array = []
+	for name: String in files: rows.append([name, files[name].size(), sha(files[name])])
+	var packer := ZIPPacker.new()
+	packer.open(path)
+	packer.start_file("source523/source523_part.json")
+	var index: Dictionary = {"schema":PACK.PART_SCHEMA,"pack_id":pack_id,"part":part,"parts":parts,"game":true,"members":rows}
+	if not copies.is_empty(): index["copies"] = copies
+	packer.write_file(JSON.stringify(index).to_utf8_buffer())
+	packer.close_file()
+	if not descriptor.is_empty():
+		packer.start_file("source523/source523_pack.json")
+		packer.write_file(descriptor)
+		packer.close_file()
+	for name: String in files:
+		packer.start_file("source523/" + name)
+		var bytes: PackedByteArray = files[name].duplicate()
+		if name == tamper: bytes[0] ^= 0xff
+		packer.write_file(bytes)
+		packer.close_file()
+	packer.close()
+
+func write_addon(path: String, addon_id: String, requires: String, part: int, parts: int, files: Dictionary, all_files: Dictionary, startup: Array = []) -> void:
+	var all_rows: Array = []
+	for name: String in all_files: all_rows.append([name, all_files[name].size(), sha(all_files[name])])
+	var descriptor: Dictionary = {"schema":PACK.ADDON_V2_SCHEMA,"cumulative_version":523,"addon_id":addon_id,"requires_pack_id":requires,
+		"members":all_rows,"parts":parts,"startup":startup}
+	var rows: Array = []
+	for name: String in files: rows.append([name, files[name].size(), sha(files[name])])
+	var packer := ZIPPacker.new()
+	packer.open(path)
+	packer.start_file("source523/source523_part.json")
+	packer.write_file(JSON.stringify({"schema":PACK.PART_SCHEMA,"pack_id":addon_id,"part":part,"parts":parts,"addon":true,"game":true,"members":rows}).to_utf8_buffer())
+	packer.close_file()
+	packer.start_file("source523/source523_addon.json")
+	packer.write_file(JSON.stringify(descriptor).to_utf8_buffer())
+	packer.close_file()
+	for name: String in files:
+		packer.start_file("source523/" + name)
+		packer.write_file(files[name])
+		packer.close_file()
+	packer.close()
+
+func install(node: Node, paths: Array) -> void:
+	node._queue_parts(PackedStringArray(paths))
+	for frame: int in 600:
+		if not node.is_processing() and not node._mounted and node._copy_source == null and node._verify.is_empty(): return
+		await process_frame
+
+func new_node(target: String, tables: PackedByteArray) -> Node:
+	var node: Node = PACK.new()
+	node.configured = false; node.needed = false; node.addon_needed = false; node.problem = ""
+	node._base = ""; node.startup_source_key = ""; node._configured_bank_sha = ""; node._missing.clear()
+	node.root = target
+	node.tables_sha = sha(tables)
+	root.add_child(node)
+	node._show_installer()
+	return node
+
+func run() -> void:
+	remove_tree(BASE)
+	DirAccess.make_dir_recursive_absolute(BASE.path_join("in"))
+	var tables := "tables".to_utf8_buffer()
+	var originals: Dictionary = {"bank/manifest.json":"{}".to_utf8_buffer(),"images/manifest.json":"{}".to_utf8_buffer(),
+		"maps/source523.json":"{}".to_utf8_buffer(),"tables/source.zip":tables,"tiles/tilepack523.json":"{}".to_utf8_buffer()}
+	var cooked_a: Dictionary = {"cooked/cooked_manifest.json":"{}".to_utf8_buffer(),"cooked/v2/actors/a.twca":PackedByteArray([1,2,3])}
+	var cooked_b: Dictionary = {"cooked/v2/actors/b.twca":PackedByteArray([4,5,6,7])}
+	var rows := PackedByteArray()
+	for files: Dictionary in [cooked_a, cooked_b]:
+		for name: String in files: rows.append_array(PACK.member_row([name, files[name].size(), sha(files[name])]))
+	var digest: String = sha(rows)
+	PINS.members_digest = digest
+	var pack_id: String = "cd".repeat(32)
+	var descriptor: Dictionary = {"schema":PACK.SCHEMA,"cumulative_version":523,"pack_id":pack_id,"start_land_id":4,"parts":2,
+		"tables":{"path":"tables/source.zip","sha256":sha(tables)},
+		"game_pack":{"schema":PACK.GAME_SCHEMA,"groups":{"original":{},"cooked":{"digest":digest}},
+			"cooked":{"cooked_id":PINS.cooked_id,"root":"cooked/v2"}}}
+	for section: String in ["bank","images","maps","tiles"]:
+		var manifest: String = section + "/" + PACK.SECTIONS[section]
+		descriptor[section] = {"root":section,"manifest":manifest,"manifest_sha256":sha(originals[manifest])}
+	# The planner mixes members across parts: the later paths come first.
+	var part1: Dictionary = originals.duplicate()
+	part1.merge(cooked_b)
+	var descriptor_bytes: PackedByteArray = JSON.stringify(descriptor).to_utf8_buffer()
+	# Identical bytes travel once; the installer writes the listed copy.
+	write_part(BASE.path_join("in/g1.zip"), pack_id, 1, 2, part1, descriptor_bytes, "", [["maps/copy_of_manifest.json", "maps/source523.json"]])
+	write_part(BASE.path_join("in/g2.zip"), pack_id, 2, 2, cooked_a)
+	write_part(BASE.path_join("in/g2bad.zip"), pack_id, 2, 2, cooked_a, PackedByteArray(), "cooked/v2/actors/a.twca")
+
+	# A member whose bytes differ from its row installs nothing of that part.
+	var target: String = BASE.path_join("root")
+	var node: Node = new_node(target, tables)
+	await install(node, [BASE.path_join("in/g2bad.zip")])
+	check(node._state().get("done", []).is_empty() and node._status.text.contains("SHA-256"), "a member that differs from its SHA-256 row is refused")
+	# Both parts picked at once, in reverse order: one pick installs the pack.
+	await install(node, [BASE.path_join("in/g2.zip"), BASE.path_join("in/g1.zip")])
+	check(FileAccess.file_exists(target.path_join("source523_pack.json")), "both parts in one pick activate the pack")
+	var state: Dictionary = PACK.cooked_state(target)
+	check(state.get("complete") == true and state.get("cooked_id") == PINS.cooked_id and state.get("format") == FORMAT.FORMAT and Array(state.get("done", [])).map(func(v: Variant) -> int: return int(v)) == range(1, PINS.parts.size() + 1), "the cooked pack is recorded as installed without its separate ZIPs")
+	check(not DirAccess.dir_exists_absolute(target.path_join(PACK.INSTALL_ROWS)), "install rows are removed after the check")
+	check(FileAccess.get_file_as_bytes(target.path_join("cooked/v2/actors/b.twca")) == PackedByteArray([4,5,6,7]), "cooked members are extracted unchanged")
+	check(FileAccess.get_file_as_bytes(target.path_join("maps/copy_of_manifest.json")) == originals["maps/source523.json"], "a listed copy is written as a real file")
+	check(PACK.write_copies(target, [["../escape", "maps/source523.json"]]) == "copies", "a copy path outside the pack is refused")
+	var leftovers: Array = Array(DirAccess.get_files_at(target)).filter(func(n: String) -> bool: return n.begins_with("incoming-") or n.ends_with(".pending.json"))
+	check(leftovers.is_empty(), "no copied ZIP or pending descriptor remains")
+	node.queue_free()
+
+	# A different cooked digest pin: the descriptor never becomes active.
+	var other: String = BASE.path_join("root2")
+	PINS.members_digest = "00".repeat(32)
+	node = new_node(other, tables)
+	await install(node, [BASE.path_join("in/g1.zip"), BASE.path_join("in/g2.zip")])
+	check(not FileAccess.file_exists(other.path_join("source523_pack.json")) and node._status.text.contains("cooked_members_digest"), "cooked members that do not match the code pin are refused")
+	check(PACK.cooked_state(other).is_empty(), "no cooked state without the pinned digest")
+	node.queue_free()
+	PINS.members_digest = PINS.MEMBERS_DIGEST
+
+	# The equipment five-systems section is handed to pack_store.gd by folder.
+	var with_equipment: Dictionary = descriptor.duplicate(true)
+	with_equipment["equipment523"] = {"root":"equipment523","manifest":"equipment523/rules.json","manifest_sha256":"ab".repeat(32)}
+	check(PACK.selections("/pack", with_equipment).environment.get("TWILIGHT_EQUIPMENT523_PACK") == "/pack/equipment523", "the equipment section is selected for the equipment service")
+	check(not PACK.selections("/pack", descriptor).environment.has("TWILIGHT_EQUIPMENT523_PACK"), "no equipment selection without the section")
+
+	# The original lobby Spine and guardian glow sections go to their readers.
+	var with_media: Dictionary = descriptor.duplicate(true)
+	with_media["lobby"] = {"root":"lobby","manifest":"lobby/original_ui.json","manifest_sha256":PACK.LOBBY.MANIFEST_SHA}
+	var page_pin: String = str(PACK.GUARDIAN_INDEX.data.members[PACK.GUARDIAN_PAGE].sha256)
+	with_media["guardian523"] = {"root":"guardian523","manifest":"guardian523/" + PACK.GUARDIAN_PAGE,"manifest_sha256":page_pin}
+	var media_env: Dictionary = PACK.selections("/pack", with_media).environment
+	check(media_env.get("TWILIGHT_SOURCE_LOBBY") == "/pack/lobby" and media_env.get("TWILIGHT_SOURCE_LOBBY_SHA256") == PACK.LOBBY.MANIFEST_SHA, "the lobby section is the lobby selection")
+	check(media_env.get("TWILIGHT_GUARDIAN523_PACK") == "/pack/guardian523", "the guardian section is handed to guardian_media.gd")
+	check(PACK._startup_source_key(with_media, {}) == PACK._startup_source_key(descriptor, {}), "presentation sections leave startup bakes valid")
+	var media_path: String = BASE.path_join("media_descriptor.json")
+	var media_file := FileAccess.open(media_path, FileAccess.WRITE)
+	media_file.store_string(JSON.stringify(with_media)); media_file.close()
+	check(PACK.read_descriptor(media_path, str(descriptor.tables.sha256)).ok, "pinned lobby and guardian sections are accepted")
+	for section: String in ["lobby","guardian523"]:
+		var wrong: Dictionary = with_media.duplicate(true)
+		wrong[section].manifest_sha256 = "cd".repeat(32)
+		media_file = FileAccess.open(media_path, FileAccess.WRITE)
+		media_file.store_string(JSON.stringify(wrong)); media_file.close()
+		check(PACK.read_descriptor(media_path, str(descriptor.tables.sha256)).reason == "source523_pack_%s_pin" % section.trim_suffix("523"), "a %s section with other bytes is refused" % section)
+	var guardian_root: String = ProjectSettings.globalize_path(BASE.path_join("guardian523"))
+	DirAccess.make_dir_recursive_absolute(guardian_root.path_join(PACK.GUARDIAN_PAGE).get_base_dir())
+	var page_file := FileAccess.open(guardian_root.path_join(PACK.GUARDIAN_PAGE), FileAccess.WRITE)
+	page_file.store_buffer(PackedByteArray()); page_file.close()
+	OS.set_environment(GUARDIAN.GAME_PACK_ENV, guardian_root)
+	check(GUARDIAN.game_pack_root().is_empty(), "a guardian page of another size is not used")
+	page_file = FileAccess.open(guardian_root.path_join(PACK.GUARDIAN_PAGE), FileAccess.WRITE)
+	var page_bytes := PackedByteArray(); page_bytes.resize(int(PACK.GUARDIAN_INDEX.data.members[PACK.GUARDIAN_PAGE].bytes))
+	page_file.store_buffer(page_bytes); page_file.close()
+	check(GUARDIAN.installed() and GUARDIAN.root_path() == guardian_root, "the guardian section counts as installed")
+	check(GUARDIAN.texture(PACK.GUARDIAN_INDEX.data.frames.keys()[0]) == null and GUARDIAN.missing == "page_hash_mismatch", "the guardian page is still checked byte for byte")
+	OS.unset_environment(GUARDIAN.GAME_PACK_ENV)
+
+	# A game pack that names the feedback group needs the pinned feedback files.
+	check(PACK.finish_game_pack(other, {"schema":PACK.GAME_SCHEMA,"groups":{"feedback":{}}}, 0) == "feedback_files", "missing feedback files fail the install check")
+
+	# v2 add-on: bound to the installed game pack, two parts in two picks.
+	var seed_index: String = "5a".repeat(32)
+	var add_a: Dictionary = {"bank/extra.sp2":PackedByteArray([9,8,7])}
+	var add_b: Dictionary = {"startup_bakes/" + seed_index + "/x.bin":PackedByteArray([1,1])}
+	var add_all: Dictionary = add_a.duplicate()
+	add_all.merge(add_b)
+	var addon_id: String = "6b".repeat(32)
+	write_addon(BASE.path_join("in/a1.zip"), addon_id, pack_id, 1, 2, add_a, add_all, [seed_index])
+	write_addon(BASE.path_join("in/a2.zip"), addon_id, pack_id, 2, 2, add_b, add_all, [seed_index])
+	write_addon(BASE.path_join("in/aother.zip"), addon_id, "77".repeat(32), 1, 2, add_a, add_all, [seed_index])
+	node = new_node(target, tables)
+	await install(node, [BASE.path_join("in/aother.zip")])
+	check(not FileAccess.file_exists(target.path_join("bank/extra.sp2")), "an add-on for another game pack installs nothing")
+	await install(node, [BASE.path_join("in/a1.zip")])
+	check(FileAccess.file_exists(target.path_join("bank/extra.sp2")) and not PACK.read_addons(target).has("startup") and node._status.text.contains("남은 조각"), "the first add-on part waits for the rest")
+	await install(node, [BASE.path_join("in/a2.zip")])
+	var recorded: Variant = JSON.parse_string(FileAccess.get_file_as_string(target.path_join(PACK.ADDONS)))
+	check(recorded is Dictionary and recorded.get("startup") == [seed_index], "the complete add-on records its seed folder")
+	check(FileAccess.get_file_as_bytes(target.path_join("startup_bakes/" + seed_index + "/x.bin")) == PackedByteArray([1,1]), "add-on members land in the same root")
+	node.queue_free()
+
+	# User data GC: only derived leftovers go.
+	write_file(target.path_join("incoming-7.zip"), PackedByteArray([1]))
+	write_file(target.path_join("startup-recovery-download.zip.part"), PackedByteArray([1]))
+	write_file(target.path_join("cooked/v1/old.twca"), PackedByteArray([1, 2]))
+	write_file(target.path_join("cooked-feedback/" + "ee".repeat(32) + "/x.twca"), PackedByteArray([1]))
+	write_file(target.path_join("startup_bakes/" + "ab".repeat(32) + "/a.bin"), PackedByteArray([1, 2, 3]))
+	write_file(target.path_join("saves_like.json"), "{}".to_utf8_buffer())
+	var bake: String = BASE.path_join("bake")
+	write_file(bake.path_join("definitions_x.json"), JSON.stringify({"file":"definitions_x.g0123456789abcdef.bin"}).to_utf8_buffer())
+	write_file(bake.path_join("definitions_x.g0123456789abcdef.bin"), PackedByteArray([1]))
+	write_file(bake.path_join("definitions_x.gfedcba9876543210.bin"), PackedByteArray([1, 2]))
+	write_file(bake.path_join("definitions_y.g1111111111111111.bin.part"), PackedByteArray([1]))
+	var install_result: Dictionary = GC.run(target, "install", PackedStringArray(), bake)
+	check(FileAccess.file_exists(bake.path_join("definitions_x.gfedcba9876543210.bin")), "an install never touches the bake folder")
+	var result: Dictionary = GC.run(target, "boot", PackedStringArray(), bake)
+	check(int(install_result.get("install", {}).get("files", 0)) == 2, "copied ZIPs and download leftovers are removed")
+	check(not DirAccess.dir_exists_absolute(target.path_join("cooked/v1")) and FileAccess.file_exists(target.path_join("cooked/v2/actors/a.twca")), "older cooked generations go, the current one stays")
+	check(not DirAccess.dir_exists_absolute(target.path_join("cooked-feedback/" + "ee".repeat(32))), "another feedback generation goes")
+	check(not DirAccess.dir_exists_absolute(target.path_join("startup_bakes/" + "ab".repeat(32))), "startup seeds no pin names go")
+	check(DirAccess.dir_exists_absolute(target.path_join("startup_bakes/" + seed_index)), "an add-on's seed folder stays")
+	check(FileAccess.file_exists(target.path_join("saves_like.json")) and FileAccess.file_exists(target.path_join("source523_pack.json")) and FileAccess.file_exists(target.path_join("tables/source.zip")), "other files and the installed pack stay")
+	check(FileAccess.file_exists(bake.path_join("definitions_x.g0123456789abcdef.bin")) and not FileAccess.file_exists(bake.path_join("definitions_x.gfedcba9876543210.bin")) and not FileAccess.file_exists(bake.path_join("definitions_y.g1111111111111111.bin.part")), "only bake generations nothing points to go")
+	check(int(result.get("bake", {}).get("files", 0)) == 2, "GC reports what it removed")
+	paused = false
+	remove_tree(BASE)
+	print("GAME_PACK_INSTALL_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
+	quit(0 if failures.is_empty() else 1)

@@ -25,6 +25,9 @@ on:
       - 'tools/android/published_startup_ticket.json'
       - 'tools/boot/build_startup_bake_reuse.py'
       - 'tools/boot/build_startup_bakes.py'
+      - 'tools/pack/**'
+      - 'scripts/boot/cooked_actor_pins.gd'
+      - 'scripts/boot/cooked_feedback_supplement.gd'
       - '.github/workflows/client523-source-tool.yml'
   workflow_dispatch:
 
@@ -61,6 +64,9 @@ jobs:
             tools/android
             tools/boot
             tools/lineagem_original
+            tools/pack
+            scripts/boot
+            scripts/resources/cooked_actor_format.gd
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -69,3 +75,9 @@ jobs:
       - name: Run tests
         working-directory: tools/android
         run: python -m unittest test_client523_resource_pack test_client523_addon test_update_pack test_startup_ota test_published_startup -v
+      - name: Run game pack tool tests
+        working-directory: tools/pack
+        run: |
+          python -m unittest test_build_game_pack -v
+          # The pins the builder reads parse from this checkout's game code.
+          python -c "import build_game_pack as g; p = g.code_pins(); assert p['cooked_parts'] and isinstance(p['cooked_addon_packs'], dict) and all(p['cooked_addon_packs'].values()) and len(p['feedback_files']) == 10, p"
