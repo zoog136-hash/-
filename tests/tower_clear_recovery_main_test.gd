@@ -39,7 +39,9 @@ func exact(archive: String) -> void:
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open() and window.trial_list and h.original_main_ui_status["dungeon_window"].get("handled",false),"authored Trial selection opened"): return
 	var list: Node=window._list_content(window._scene,window.node_keys(),"Mission_Dungeon_Trial/ListView_Daily")
-	if not ck(is_instance_valid(list) and list.get_child_count()==2,"authored Trial Tower and Trial Dungeon rows"): return
+	# Only the 시련의 탑 row: no Trial Dungeon (시련 던전) host exists here
+	# (acquisition treats its place as closed; the window builds one row).
+	if not ck(is_instance_valid(list) and list.get_child_count()==1,"authored Trial Tower row"): return
 	var tower_row: Node=list.get_child(0)
 	var hit: Control
 	for node: Node in tower_row.source_nodes.values():
