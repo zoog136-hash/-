@@ -26,7 +26,7 @@ func tap(button: Control) -> void:
 func capture(label: String) -> void:
 	if folder.is_empty():return
 	await frames();await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+label+".png")==OK,"capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+label+".png")==OK,"capture "+label)
 func select(category: String,identity: String) -> void:
 	hud.open_catalog(category);hud.catalog_search.text=identity.trim_prefix("source:");hud._refresh_catalog_list(hud.catalog_search.text);await frames()
 	var found: bool=false

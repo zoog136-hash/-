@@ -53,7 +53,7 @@ func capture(label: String) -> void:
 		evidence["captures_skipped"] = evidence.get("captures_skipped",[]) + [label]
 		return
 	await frames(8);await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+label+".png") == OK,"capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+label+".png") == OK,"capture "+label)
 func select_source(screen: Control, id: int, bless: int = 1) -> bool:
 	for index: int in range(screen.source_rows.size()):
 		if int(screen.source_rows[index].ItemClassID) == id and int(screen.source_rows[index].get("ItemBlessCodeID",1)) == bless:

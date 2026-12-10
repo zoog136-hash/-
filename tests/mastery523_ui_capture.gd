@@ -47,14 +47,14 @@ func run() -> void:
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(output+"/mastery-top.png") == OK,"actual OpenGL top capture")
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, output+"/mastery-top.png") == OK,"actual OpenGL top capture")
 	var button = view.find_child("MasteryLock_2_0",true,false)
 	button.toggled.emit(true)
 	check(runtime.core.record(runtime.state,weapon).locks.get("2",[false])[0],"UI lock event writes actual save")
 	view.get_child(0).scroll_vertical = 10000
 	await process_frame
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(output+"/mastery-preview.png") == OK,"actual OpenGL preview capture")
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, output+"/mastery-preview.png") == OK,"actual OpenGL preview capture")
 	print("MASTERY_UI_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_OPENGL; NATIVE_UI_EQUIVALENCE_NOT_CLAIMED"}))
 	world.queue_free()
 	await process_frame
