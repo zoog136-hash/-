@@ -54,12 +54,8 @@ func run() -> void:
 	world.field_population.set_process(false)
 	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
 	var runtime = world.weapon_mastery
-	# Without an explicit compiled pack, actual Main already compiled the
-	# mastery tables directly from the verified original 523 definitions
-	# (mastery_runtime.configure -> mastery523.load_original).
 	var path: String = OS.get_environment("TWILIGHT_MASTERY523_PACK")
-	if path.is_empty(): check(runtime.enabled and runtime.core.source_mode == "original_tables" and not runtime.core.levels.is_empty(),"actual Main compiles mastery from the original 523 pack: "+str(runtime.core.source_status))
-	else: check(runtime.core.load_pack(path,FileAccess.get_sha256(path)),"actual private source pack")
+	check(not path.is_empty() and runtime.core.load_pack(path,FileAccess.get_sha256(path)),"actual private source pack")
 	if runtime.core.levels.is_empty(): quit(1); return
 	runtime.enabled = true
 	for item: Dictionary in world.catalog_db.get("아이템",[]):

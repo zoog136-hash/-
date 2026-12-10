@@ -206,6 +206,15 @@ func _forms() -> Dictionary:
 		for label: String in wanted:
 			if wanted[label]==kind and not picks.has(label) and str(rec.get("name","")).length()>0:picks[label]=rec
 	return picks
+## A storable original equipment record other than `taken`, by its bag key.
+func _legacy_equipment_name(taken: String) -> String:
+	for rec: Variant in world.catalog_db.get("아이템",[]):
+		if not rec is Dictionary or RETIRED.record(rec) or not rec.get("source_m_native_item",false):continue
+		if world._enhancement_kind_for_record(rec)=="" or world._warehouse_record_deposit_blocked(rec):continue
+		var name: String=str(rec.get("name",""))
+		if name.is_empty() or name==taken:continue
+		return _bag_key(name)
+	return ""
 const RETIRED := preload("res://scripts/loot/retired_enhancement_items523.gd")
 const NOT_STORABLE := "원본 보관 불가 (IsStorable false)"
 
@@ -218,7 +227,10 @@ func _touch_route() -> void:
 	# With the pinned 523 tables every 원본 성물 개체 catalog row is IsStorable
 	# false: that form is then the refusal case (NOT_STORABLE) instead.
 	var forms_ok: bool=forms.has(NOT_STORABLE)
-	for label: String in ["일반 (이름 수량)","이름 수량 재료","각인 이름 수량","장비","원본 장비 (각인)","원본 묶음"]:forms_ok=forms_ok and forms.has(label)
+	# Original 523 only (#1513, 2026-12-09): the plain "장비" form was an Inven
+	# catalog_v19 row (바람칼날의 단검) with no original record, so equipment is
+	# only the original 원본 장비 (각인) form now.
+	for label: String in ["일반 (이름 수량)","이름 수량 재료","각인 이름 수량","원본 장비 (각인)","원본 묶음"]:forms_ok=forms_ok and forms.has(label)
 	check(forms_ok,"every item form has a catalog record, plus one IsStorable-false original "+str(forms.keys()))
 	metrics["storable_relic_form"]=forms.has("원본 성물 개체")
 	for label: String in forms:await _grant(forms[label],3)
@@ -270,8 +282,12 @@ func _touch_route() -> void:
 			check(world.warehouse.instances.get(id,{})==record_before and not world.item_instances.has(id),label+" moves its own physical record into the warehouse")
 			moved_ids[label]=[id,record_before]
 		items[label]["deposited"]=count if ok else 0
-	# Older save: gear the warehouse kept by name only.
-	var legacy: String=str(items["장비"].name)
+	# Older save: gear the warehouse kept by name only. Before #1513 this used
+	# the Inven "장비" row; it now uses another original equipment record than
+	# the 원본 장비 (각인) form, so its name-only row stays apart from that
+	# form's physical records.
+	var legacy: String=_legacy_equipment_name(str(forms["원본 장비 (각인)"].name))
+	check(not legacy.is_empty(),"a second storable original equipment record exists for the name-only row")
 	world.warehouse.stacks[legacy]=int(world.warehouse.stacks.get(legacy,0))+1
 	# Save -> load keeps both sides.
 	var control_name: String=str(items["원본 장비 (각인)"].name)
