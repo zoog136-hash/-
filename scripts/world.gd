@@ -768,7 +768,9 @@ func _ready() -> void:
 	ThemeDB.get_default_theme().default_font = korean_font
 	ThemeDB.fallback_font = korean_font
 	_boot_step("world_npc_spells")
-	if patch523_npc_spells.configure(self):
+	# The "보스 기술" inspector is a developer tool (user 2026-12-10): the
+	# NPC spells themselves still run; only the HUD panel is not added.
+	if patch523_npc_spells.configure(self) and preload("res://scripts/boot/build_flags.gd").developer_ui():
 		var source_panel = preload("res://scripts/ui/patch523_npc_panel.gd").new()
 		source_panel.service = patch523_npc_spells
 		add_child(source_panel)

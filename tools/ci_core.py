@@ -456,6 +456,7 @@ CHECKS = [
     ('lineagem_pack_settings_main_test', ['--settings-test-snapshot523', '--lineagem-original-preview=user://settings-test-523.json']),
     ('presentation_settings_test', []),
     ('settings_lazy_sections_test', []),
+    ('release_dev_tools_gate_main_test', []),
     ('settings_memo_cache_test', []),
     ('symbol_source523_test', []),
     ('symbol_source523_main_ui_test', []),
@@ -1165,6 +1166,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Enters the actual Main (writes a save) with the release screens previewed.
+    'release_dev_tools_gate_main_test',
     # Writes and reloads a save with wallet balances.
     'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
@@ -2157,6 +2160,7 @@ def main():
                       'lineagem_pack_settings_main_test':'LINEAGEM_PACK_SETTINGS_RESULT',
                       'presentation_settings_test':'PRESENTATION_SETTINGS_RESULT',
                       'settings_lazy_sections_test':'SETTINGS_LAZY_SECTIONS_RESULT',
+                      'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'settings_memo_cache_test':'SETTINGS_MEMO_CACHE_RESULT',
                       'symbol_source523_test':'SYMBOL523_TEST',
                       'symbol_source523_main_ui_test':'SYMBOL523_MAIN_RESULT',
