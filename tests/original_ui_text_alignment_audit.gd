@@ -239,7 +239,7 @@ func run() -> void:
 				var shot: String = arg("shot")
 				if not shot.is_empty():
 					DirAccess.make_dir_recursive_absolute(shot)
-					root.get_texture().get_image().save_png(shot.path_join(name + ".png"))
+					preload("res://scripts/ui/screen_capture.gd").save_screen(root, shot.path_join(name + ".png"))
 			else:
 				result = {"window": name, "error": "unknown window"}
 	if is_instance_valid(w): w.queue_free()

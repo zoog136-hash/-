@@ -12,7 +12,7 @@ func settle() -> void:
 func capture(name_value: String) -> void:
 	await settle()
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+name_value+".png")==OK,"capture "+name_value)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+name_value+".png")==OK,"capture "+name_value)
 func run() -> void:
 	var private_root: String=""
 	for arg: String in OS.get_cmdline_user_args():
