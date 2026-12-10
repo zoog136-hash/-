@@ -300,8 +300,12 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 		var hud_ref: WeakRef=weakref(hud)
 		hud.get_tree().create_timer(3.0).timeout.connect(func() -> void:
 			var live: Variant=hud_ref.get_ref()
-			if live!=null and is_instance_valid(live):PackVersion.warn_once(live,pack_info))
+			if live!=null and is_instance_valid(live):_warn_outdated_pack(live,pack_info))
 	return {"ok":true,"source_design_size":_design_size,"game_state_written":false,"complete_screen_contract":false}
+
+## The bound HUD asks once for a reinstall of an outdated UI pack.
+static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
+	PackVersion.warn_once(hud,pack_info)
 
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
