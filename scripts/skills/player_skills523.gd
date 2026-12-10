@@ -297,6 +297,9 @@ const APPROX_EXTRA_EFFECTS := true
 ## TWILIGHT 근사(근거 약함) 2026-11-17: AttackedMeleeDamageScale (Percentage, 350000 = 35 %)
 ## = the target takes that much more damage → the existing "taken" multiplier (fraction).
 ## The Range/Magic/Dark rows of the same buff are not added on top (one multiplier).
+## Upper bound for an original SpellAttackMultiple (the existing marker launch
+## bound; the largest 523 player value is 4).
+const MAX_SOURCE_HITS := 12
 const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],"AttackedMeleeDamageScale":["taken",3,0.000001]}
 func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
@@ -338,6 +341,10 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			values["_next"] = next
 		elif name in rule.get("blocking",[]): return {"reason":"%d %s" % [spell_id, name]}
 		elif name in rule.get("read",[]): values[name] = int(entry.bonus.Value)
+		# The spell's own original hit count (SpellAttackMultiple: 나이트메어
+		# #발동 4, 썬더 플릭 #발동 2, 디그니티 #공격 #단일 2 ...). Each hit is
+		# its own damage roll (approx_cast_child); it was dropped as ignored.
+		elif name == "SpellAttackMultiple": values[name] = int(entry.bonus.Value)
 		elif APPROX_EXTRA_EFFECTS and name == "HPRestorationPercent":
 			# Several level rows: the lowest (가장 보수적인 값).
 			values["HPRestorationPercent"] = mini(int(values.get("HPRestorationPercent", int(entry.bonus.Value))), int(entry.bonus.Value))
@@ -375,6 +382,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		if number < 0 or number > 100 or (number > 0 and sides < 1): return {"reason":"%d 주사위" % spell_id}
 		base.merge({"effect":"damage","base":int(values.get("SpellDamageBase",0)),"number":number,"sides":sides,
 			"attack_type":"melee" if int(values.get("SpellAttackType",0)) == 1 else ("ranged" if int(values.get("SpellAttackType",0)) == 2 else "magic")})
+		if int(values.get("SpellAttackMultiple",1)) > 1: base["hits"] = clampi(int(values.SpellAttackMultiple),1,MAX_SOURCE_HITS)
 		if buff_id > 0 and APPROX_EXTRA_EFFECTS and int(values.get("SpellBuffDuration",0)) <= 0:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
@@ -1247,6 +1255,77 @@ static func valid_component(profile: Variant) -> bool:
 		for entry: Variant in buff.bonuses:
 			if not valid_bonus(entry):return false
 	return true
+
+## Reference skills whose damage is the listed original effect spell (its
+## SpellAttackMultiple is the hit count): 썬더 플릭 → InvokeOption 19073
+## Attack_Spell 107273, 나이트메어 → SpellClassIDByUserSettingMode … 101811.
+const REFERENCE_SOURCE_EFFECTS := {"lmref_60123ce76d64b94a":107273, "lmref_ed5b82212a7ef89b":101811}
+## [from SpellClass ID] -> [{to, skill}]: original BuffBonus SpellTransformID
+## rows (BonusApplicationType 1 = SpellClass, MinSpellLevel 0) of every bound
+## skill's own buffs, e.g. 포우 슬레이어(임팩트) 122992 → 64163, 할파스 64163 →
+## 123142, 기가 드라이브 107273 → 107403. Built once per installed archive.
+var _source_transforms: Dictionary = {}
+var _source_transforms_generation: int = -1
+var _source_hits_memo: Dictionary = {}
+
+func source_transforms() -> Dictionary:
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation == _source_transforms_generation: return _source_transforms
+	_source_transforms = {}
+	_source_hits_memo = {}
+	_source_transforms_generation = generation
+	if SOURCE_ROWS.not_installed() or not bindings.get("skills") is Dictionary: return _source_transforms
+	for id: String in bindings.skills:
+		var spell: Dictionary = SOURCE_SPELLS.describe(int(bindings.skills[id].get("spell_id", -1)))
+		for entry: Dictionary in spell.get("bonuses", []):
+			if str(entry.type.get("Name", "")) != "BuffClassID" or int(entry.link.get("MinSpellLevel", 0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+			for buff_entry: Dictionary in SOURCE_BUFFS.describe(int(entry.bonus.Value)).get("bonuses", []):
+				if str(buff_entry.type.get("Name", "")) != "SpellTransformID" or int(buff_entry.link.get("MinSpellLevel", 0)) != 0: continue
+				if int(buff_entry.bonus.get("BonusApplicationTypeID", -1)) != 1 or not _source_integer(buff_entry.bonus.get("Value")): continue
+				var from: int = int(buff_entry.bonus.get("BonusApplicationTargetID", 0))
+				if not _source_transforms.has(from): _source_transforms[from] = []
+				_source_transforms[from].append({"to":int(buff_entry.bonus.Value), "skill":id})
+	return _source_transforms
+
+## The original SpellAttackMultiple of one SpellClass (1 when it declares none).
+func source_attack_multiple(spell_id: int) -> int:
+	source_transforms()
+	if _source_hits_memo.has(spell_id): return int(_source_hits_memo[spell_id])
+	var hits: int = 1
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if str(entry.type.get("Name", "")) != "SpellAttackMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		hits = clampi(int(entry.bonus.Value), 1, MAX_SOURCE_HITS)
+	_source_hits_memo[spell_id] = hits
+	return hits
+
+## Original SpellSplashMultiple of one SpellClass (BonusType 9803, described
+## "스플래시 공격 n번 발동 확률"): Value = chance (Percentage unit, UIUnit
+## denominator), BonusApplicationType 4 (Value) target = n attacks in total.
+## {} when the spell declares none.
+func source_splash_multiple(spell_id: int) -> Dictionary:
+	var denominator: float = float(recovery_rules.percent_denominator)
+	if denominator <= 0: return {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if str(entry.type.get("Name", "")) != "SpellSplashMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 4 or not _source_integer(entry.bonus.get("Value")): continue
+		var count: int = int(entry.bonus.get("BonusApplicationTargetID", 0))
+		if count < 2: continue
+		return {"chance":clampf(float(entry.bonus.Value) / (denominator * 100.0), 0.0, 1.0), "count":mini(count, MAX_SOURCE_HITS), "spell_id":spell_id}
+	return {}
+
+## The effect spell actually cast after the owned skills' SpellTransformID rows
+## (owned: Callable(skill_id) -> bool), followed until no owned row applies.
+func transformed_effect(spell_id: int, owned: Callable) -> int:
+	var transforms: Dictionary = source_transforms()
+	var current: int = spell_id
+	for _step: int in 8:
+		var next: int = current
+		for option: Dictionary in transforms.get(current, []):
+			if owned.call(str(option.skill)): next = int(option.to); break
+		if next == current: break
+		current = next
+	return current
 
 func evidence_for(id: String) -> Dictionary:
 	return profiles.get(id, {}).duplicate(true)

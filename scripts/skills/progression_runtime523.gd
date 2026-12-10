@@ -285,9 +285,20 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	var policy: RefCounted=source().progression_rules
 	skill.merge({"activation":"active","mode":"attack","shape":"single","targets":1,"hits":int(hits[0]),"attack_type":"ranged" if int(attack[0])==2 else "melee","element":"physical","mp":int(effect.row.MPCost),"hp":int(effect.row.HPCost),"items":{},"power":int(policy.value(id,"power")),"range":maxf(24,policy.value(id,"range")),"cast_time":clampf(policy.value(id,"cast_time"),.14,5),"cooldown":maxf(.1,policy.value(id,"cooldown")),"source523_repeated_attack":true,"execution_spell_id":int(effect.row.ID)},true)
 	if int(effect.row.SpellMaterialItemAmount)>0:return {}
+	# Owned skills that replace the repeated effect (original SpellTransformID:
+	# 포우 슬레이어(임팩트) 122992→64163, 할파스 64163→123142) set the hit count
+	# to the replacing effect's own SpellAttackMultiple (3 → 4 with 할파스).
+	var cast_effect: int=source().transformed_effect(int(effect.row.ID),_owns)
+	if cast_effect!=int(effect.row.ID):
+		skill.hits=source().source_attack_multiple(cast_effect)
+		skill["source_transformed_effect_id"]=cast_effect
 	skill.source523.target_kind=effect.target_kind.Name
-	if int(attack[0])==2:skill.items={"화살":int(hits[0])};skill.weapons=["활"]
+	if int(attack[0])==2:skill.items={"화살":int(skill.hits)};skill.weapons=["활"]
 	return _apply_reviewed_child_element_input(skill,record,detail,effect)
+
+func _owns(id: String) -> bool:
+	var record: Dictionary=service.catalog.record_for(id)
+	return not record.is_empty() and service.catalog.owned(record)
 
 func try_repeat(target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead:return false
