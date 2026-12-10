@@ -267,6 +267,12 @@ const CONSUMABLE_AUTO = preload("res://scripts/consumable_auto_policy.gd")
 const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
+const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
+## Main.tscn turns on the potion light. It used to be a world.gd subclass;
+## compiling any subclass of this script keeps a second ~270MB parse of the
+## whole world script cluster resident, so Main now uses world.gd directly.
+@export var potion_feedback_enabled: bool = false
+var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
@@ -1927,7 +1933,7 @@ func _index_item_weights(startup: bool = false) -> void:
 ## omitted heavy fields are fixed by the verified template content digest.
 ## Other index rebuilds still use the general live-record validation path.
 func _startup_weight_key(inputs: Array, rules: Dictionary) -> String:
-	if scene_file_path != "res://Main.tscn" or get_script().resource_path != "res://scripts/potion_feedback_world.gd": return ""
+	if scene_file_path != "res://Main.tscn" or get_script().resource_path != "res://scripts/world.gd": return ""
 	if not NATIVE_FIELDS._weight_store_exact: return ""
 	var archive: String = CURRENT523_DEFINITION_ROWS.verified_key()
 	var templates: String = PATCH523_EQUIPMENT.NATIVE_PROJECTION.template_content_key()
@@ -5697,7 +5703,7 @@ func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
 	if not observed is Dictionary or (observed as Dictionary).get(ENCHANT_SCROLL_LIST_SELECTION) != true: return false
 	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
 
-func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
+func _on_inventory_item_activated_core(item_name: String, observed: Variant = null) -> void:
 	call("_activate_inventory_impl",item_name,false,observed)
 
 ## Original items whose bag owner needs one physical stack (비법서,
@@ -6102,7 +6108,7 @@ func _format_seconds_short(seconds: float) -> String:
 		return "%d분 %d초" % [whole / 60, whole % 60]
 	return "%d초" % whole
 
-func _use_timed_item_buff(record: Dictionary) -> bool:
+func _use_timed_item_buff_core(record: Dictionary) -> bool:
 	if not _patch523_item_allowed(): return false
 	if protection523.legacy_group_blocked(record):
 		hud.show_message("Group604 가호 버프가 활성화되어 있습니다 · 비중첩")
@@ -8433,7 +8439,7 @@ func _begin_use_refusal(kind: String) -> String:
 func _end_use_refusal(previous: String) -> void:
 	if is_instance_valid(hud) and hud.has_method("end_use_refusal"): hud.end_use_refusal(previous)
 
-func _use_quick_item(item_name: String) -> void:
+func _use_quick_item_core(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
 	_use_quick_item_impl(item_name)
 	_end_use_refusal(scope)
@@ -8470,7 +8476,7 @@ func _use_quick_item_impl(item_name: String) -> void:
 		return
 	hud.show_message("사용할 수 없는 퀵 아이템입니다")
 
-func _use_healing_item(item_name: String, heal_amount: int) -> void:
+func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 	var buffs_before: int=player_npc_buff_signature()
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
@@ -16814,3 +16820,47 @@ func character_cursor_snapshot() -> Dictionary:
 
 func set_character_cursor_snapshot(value: Dictionary) -> void:
 	character_source_cursor=value.duplicate(true)
+
+func _show_potion_feedback(item_name: String, kind: String) -> void:
+	if not potion_feedback_enabled: return
+	if not POTION_LIGHT.allowed_for_actor(player):
+		if is_instance_valid(potion_feedback): potion_feedback.clear()
+		return
+	var channel: String = POTION_LIGHT.channel_for(item_name, kind)
+	if channel.is_empty() or not is_instance_valid(player): return
+	if not is_instance_valid(potion_feedback):
+		potion_feedback = POTION_LIGHT.new()
+		potion_feedback.name = "PotionFeedback"
+		player.add_child(potion_feedback)
+		potion_feedback.setup(self, player)
+	potion_feedback.play(channel)
+
+func _use_healing_item(item_name: String, heal_amount: int) -> void:
+	var before: int = int(inventory.get(item_name, 0))
+	var hp_before: int = hp
+	_use_healing_item_core(item_name, heal_amount)
+	if hp > hp_before and int(inventory.get(item_name, 0)) == before - 1:
+		_show_potion_feedback(item_name, "hp")
+
+func _use_timed_item_buff(record: Dictionary) -> bool:
+	var applied: bool = _use_timed_item_buff_core(record)
+	if applied: _show_potion_feedback(str(record.get("name", "")), "timed")
+	return applied
+
+func _instant_mana_feedback(item_name: String, before: int, mp_before: int) -> void:
+	if str(CONSUMABLE_RULES.definition(item_name).get("kind", "")) != "instant_mp": return
+	if mp > mp_before and int(inventory.get(item_name, 0)) == before - 1:
+		_show_potion_feedback(item_name, "instant_mp")
+
+func _use_quick_item(item_name: String) -> void:
+	var before: int = int(inventory.get(item_name, 0))
+	var mp_before: int = mp
+	_use_quick_item_core(item_name)
+	_instant_mana_feedback(item_name, before, mp_before)
+
+func _on_inventory_item_activated(item_name: String, observed: Variant = null) -> void:
+	var name_value: String = str(_parse_enhancement_target(item_name).get("name", item_name))
+	var before: int = int(inventory.get(name_value, 0))
+	var mp_before: int = mp
+	_on_inventory_item_activated_core(item_name, observed)
+	_instant_mana_feedback(name_value, before, mp_before)

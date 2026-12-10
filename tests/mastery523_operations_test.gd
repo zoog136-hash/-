@@ -2,6 +2,7 @@ extends SceneTree
 ## Actual private523 bytes + actual Main/UI/save/inventory. No fake wallet.
 const Core = preload("res://scripts/mastery/mastery523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const NATIVE = preload("res://tests/qa_native_grant.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -61,14 +62,22 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	world.field_population.set_process(false)
 	var runtime = world.weapon_mastery
+	# Without an explicit compiled pack, actual Main already compiled the
+	# mastery tables and operations directly from the verified original 523
+	# definitions (mastery_runtime.configure -> mastery523.load_original).
 	var path: String = OS.get_environment("TWILIGHT_MASTERY523_PACK")
-	check(not path.is_empty() and runtime.core.load_pack(path,FileAccess.get_sha256(path)),"actual source operation pack")
+	if path.is_empty(): check(runtime.enabled and runtime.core.source_mode == "original_tables" and not runtime.core.operations.is_empty(),"actual Main compiles mastery operations from the original 523 pack: "+str(runtime.core.source_status))
+	else: check(runtime.core.load_pack(path,FileAccess.get_sha256(path)),"actual source operation pack")
 	if runtime.core.operations.is_empty(): quit(1); return
 	runtime.enabled = true
 	var powder: String = str(runtime.core.operations.point_purchase.material.Name).trim_prefix("[재료] ")
 	var unit_cost: int = int(runtime.core.tables.MasteryPointPayment[0].Cost)
 	var point_amount: int = int(runtime.core.tables.MasteryPointPurchaseView[0].PointAmount)
-	world.inventory[powder] = unit_cost*7
+	if runtime.core.source_mode == "original_tables":
+		powder = NATIVE.grant(world,int(runtime.core.operations.point_purchase.material.ID),unit_cost*7)
+		check(not powder.is_empty(),"native powder stack granted: "+NATIVE.last_error)
+		if powder.is_empty(): quit(1); return
+	else: world.inventory[powder] = unit_cost*7
 	world.inventory[world.CURRENCY_DROP.DIAMOND] = 10000
 	world.gold = 10000000
 	check(world._save_game(true) == OK,"initial ordinary save")
@@ -139,10 +148,17 @@ func run() -> void:
 	world.equipment_collections.test_save_writer = func(p: String,d: Dictionary) -> Error:
 		var written: Error = preload("res://scripts/skills/save_writer.gd").write(p,d)
 		return ERR_CANT_CREATE if written == OK else written
-	var uncertain: Dictionary = runtime.execute("reset",1,0,0,runtime.state.duplicate(true))
-	check(not uncertain.ok and uncertain.get("committed",false),"post-write error is checked against actual durable outcome")
-	check(world.gold == gold_before-int(runtime.core.reset_quote(runtime.state,1).Cost) and runtime.transaction_blocked,"durable debit is published and immediate retry blocked")
-	check(not runtime.quote("reset",1).ok,"a committed-but-unacknowledged reset cannot be blindly retried")
+	# A write that lands but answers with an error: Main itself compares the
+	# written bytes with the whole intended state (world._save_game ->
+	# owner_boundary.committed, "저장 응답 오류 뒤 전체 영수증/상태 일치 확인")
+	# and reports the verified outcome, so the reset commits exactly once.
+	var expected_before: Dictionary = runtime.state.duplicate(true)
+	var reset_cost: int = int(runtime.core.reset_quote(expected_before,1).Cost)
+	var uncertain: Dictionary = runtime.execute("reset",1,0,0,expected_before)
+	var durable: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(uncertain.ok and durable is Dictionary and int(durable.get("gold",-1)) == world.gold and JSON.stringify(normalized(durable.get(Core.SAVE_KEY))) == JSON.stringify(normalized(runtime.state)),"post-write error is checked against actual durable outcome")
+	check(world.gold == gold_before-reset_cost and not runtime.transaction_blocked,"durable debit is published once")
+	check(not runtime.execute("reset",1,0,0,expected_before).ok and world.gold == gold_before-reset_cost,"a committed-but-unacknowledged reset cannot be blindly retried")
 	world.equipment_collections.test_save_writer = Callable()
 	world._load_game(true)
 	check(not runtime.transaction_blocked and not world.equipment_collections.save_blocked,"accepted reload reconciles the durable transaction and writer lease")
