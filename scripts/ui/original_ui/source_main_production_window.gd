@@ -659,10 +659,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec[P_ALL+"Nd_TabMenu/Btn_Event_On"]={"exclude":true}
 	spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_notice").bind("이 탭은 원본 규칙이 없어 열 수 없습니다")}
 	# 비법서 제작 (TWILIGHT 근사): the original has no GachaCraft entry here, so
-	# the 이벤트 tab opens the existing 비법서 제작 panel (renewal_crafting).
+	# the 이벤트 tab opens the 비법서 제작 window. Its label stays the original
+	# category name "이벤트" (총괄 결정 2026-12-10: 원본 분류명대로).
 	if world.has_method("patch523_gacha_craft_owned"):
 		spec[P_ALL+"Nd_TabMenu/Btn_Event_Off"]={"activate":Callable(self,"_open_gacha")}
-		spec[P_ALL+"Nd_TabMenu/Btn_Event_Off/Label"]={"role":"source_text","text":"비법서 제작"}
 	spec[P_ALL+"Production_Tab_Main"]={"exclude":true}
 	if _tab=="search" and _search_supported:spec.merge(_search_spec())
 	else:spec[P_ALL+"Nd_SearchBar"]={"exclude":true}
