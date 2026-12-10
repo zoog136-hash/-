@@ -277,7 +277,7 @@ const INDEX_CODE: Array[String] = [
 	"res://scripts/loot/current523_native_item_projection.gd", "res://scripts/loot/current523_native_fields.gd",
 	"res://scripts/loot/patch523_monster_drops.gd", "res://scripts/loot/current523_native_stack.gd",
 	"res://scripts/shop/source523_cash_packages.gd", "res://scripts/skills/player_skills523.gd",
-	"res://scripts/skills/elven_gravity523.gd",
+	"res://scripts/skills/elven_gravity523.gd", "res://scripts/skills/clan_book_spells523.gd",
 	"res://scripts/resources/current523_definition_rows.gd",
 ]
 var _index: Dictionary = {}
@@ -405,12 +405,13 @@ func _learn_into(learned: Dictionary, from: Dictionary, only: Array = []) -> Arr
 
 ## True when every skill bound to card `card_id`'s original spell is already
 ## learned in `learned` (an exported state): the card teaches nothing new.
-## False when the binding cannot tell (named local / 엘븐 그래비티 books).
+## False when the binding cannot tell (source-built 혈맹 상인 book spells /
+## 엘븐 그래비티 books, which no compiled binding names).
 var _spell_keys: Dictionary = {}
 var _spell_keys_source: Variant = null
 func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -> bool:
 	var spell: int = int(card(card_id).get("SpellClassID", 0))
-	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return false
+	if spell <= 0 or preload("res://scripts/skills/clan_book_spells523.gd").SPELLS.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return false
 	var source523: Variant = catalog.get("source523")
 	var bindings: Variant = source523.get("bindings") if source523 != null else null
 	if not bindings is Dictionary: return false
@@ -435,14 +436,15 @@ func _spell_skills_learned(card_id: int, catalog: Object, learned: Dictionary) -
 ## Necessary for learning card `card_id`'s skill as native class `class_id` at
 ## `level`: its spell has an ordinary (non-tutorial) SpellLearnLimit row of
 ## that class at or below `level`. True when the rows cannot tell (no spell,
-## no rows, the named local and 엘븐 그래비티 books whose host rules decide).
+## no rows, the source-built 혈맹 상인 book spells and 엘븐 그래비티 books whose
+## host rules decide).
 func may_learn_at(card_id: int, class_id: int, level: int) -> bool:
 	var entry: Variant = _index.get(card_id) if index_ready() else null
 	var limits: Variant = entry.levels if entry is Dictionary and entry.has("levels") else _learning_levels(int(card(card_id).get("SpellClassID", 0)))
 	return limits == null or (limits.has(class_id) and int(limits[class_id]) <= level)
 
 func _learning_levels(spell: int) -> Variant:
-	if spell <= 0 or SKILL_BOOK.NAMED_LOCAL.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return null
+	if spell <= 0 or preload("res://scripts/skills/clan_book_spells523.gd").SPELLS.has(spell) or spell == int(preload("res://scripts/skills/elven_gravity523.gd").SPELL): return null
 	var rows: Array = SOURCE.related("SpellLearnLimit", "SpellClassID", spell)
 	if rows.is_empty(): return null
 	var limits: Dictionary = {}

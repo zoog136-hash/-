@@ -1730,6 +1730,12 @@ func use_inventory_ticket(item_key: String, selection: Dictionary = {}, physical
 func try_use_inventory_ticket(item_key: String, physical_id: String = "") -> bool:
 	if not InventoryTickets.claims(world._find_catalog_item_record(item_key)):return false
 	var result: Dictionary=use_inventory_ticket(item_key,{},physical_id)
-	world.hud.show_message(str(result.get("message",result.get("reason","티켓 처리 결과 확인 필요"))))
+	var text: String=str(result.get("message",result.get("reason","티켓 처리 결과 확인 필요")))
+	# A ticket refused while a card result is still open ("카드 결과 연출 중 ·
+	# 티켓 보존") is shown over that window, not held like a grant line.
+	if not result.get("ok",false) and world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy() and world.hud.has_method("show_reveal_refusal"):
+		world.hud.show_reveal_refusal(text)
+	else:
+		world.hud.show_message(text)
 	return true
 

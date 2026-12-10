@@ -669,6 +669,7 @@ CHECKS = [
     ('einasad_untradable_drop_main_test', []),
     ('ground_neglect_lifetime_main_test', []),
     ('coin3252_drop_main_test', []),
+    ('reload_drop_map_id_main_test', []),
     ('gacha_craft_graph_cache_test', []),
     ('buff_forbidden_area_removed_main_test', []),
     ('trial_tower_area_switch_main_test', []),
@@ -845,6 +846,8 @@ CHECKS = [
     ('reference_sp2_native_build_test', []),
     ('inventory_maintenance_no_route_test', []),
     ('schedule_return_test', []),
+    ('schedule_option_tab_test', []),
+    ('schedule_option_tab_main_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1194,6 +1197,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Saves and reloads the game to place a drop in the reload gap.
+    'reload_drop_map_id_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
@@ -2429,6 +2434,7 @@ def main():
                       'einasad_untradable_drop_main_test':'EINASAD_UNTRADABLE_DROP_RESULT',
                       'ground_neglect_lifetime_main_test':'GROUND_NEGLECT_LIFETIME_RESULT',
                       'coin3252_drop_main_test':'COIN3252_DROP_RESULT',
+                      'reload_drop_map_id_main_test':'RELOAD_DROP_MAP_ID_RESULT',
                       'gacha_craft_graph_cache_test':'GACHA_CRAFT_GRAPH_CACHE_RESULT',
                       'buff_forbidden_area_removed_main_test':'BUFF_FORBIDDEN_AREA_REMOVED_RESULT',
                       'trial_tower_area_switch_main_test':'TRIAL_TOWER_AREA_SWITCH_RESULT',
@@ -2578,7 +2584,9 @@ def main():
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT',
                       'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
-                      'schedule_return_test':'SCHEDULE_RETURN_RESULT'}[name]
+                      'schedule_return_test':'SCHEDULE_RETURN_RESULT',
+                      'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
+                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':

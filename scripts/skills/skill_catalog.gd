@@ -127,6 +127,15 @@ func configure(owner: Node) -> void:
 		source_built_ids[str(gravity.id)] = true
 		by_id[gravity.id] = gravity
 		by_name[gravity.name] = gravity.id
+	# 혈맹 상인 books (글로잉 오라 1·2·3단계, 셋팅 업): their original spells,
+	# built from the original rows (clan_book_spells523, decision 2026-12-10).
+	for built: Dictionary in source523.clan_book_records():
+		records.append(built)
+		source_built_ids[str(built.id)] = true
+		by_id[str(built.id)] = built
+		# An existing name stays where it is: "셋팅 업" is the roster alias of
+		# the saved 세팅 업 identity (official_roster.json aliases).
+		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
@@ -293,7 +302,8 @@ static func effect_for(record: Dictionary) -> String:
 ## True when the row is bound to an original 523 SpellClass row
 ## (data/skills/player_skills523_bindings.json, identity by stable row id).
 ## Rows built from the original tables themselves (equipment spells, elven
-## gravity) carry their source spell and are not catalog rows.
+## gravity, the 혈맹 상인 book spells of clan_book_spells523) carry their
+## source spell and are not catalog rows.
 static var _original_bindings: Dictionary = {}
 ## Rows this catalog built directly from original 523 table rows.
 var source_built_ids: Dictionary = {}

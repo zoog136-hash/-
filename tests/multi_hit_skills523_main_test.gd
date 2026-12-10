@@ -403,6 +403,60 @@ func audit_target_counts() -> void:
 			await process_frame
 	metrics["target_counts"] = counts
 
+## Pack (follow-up): 디그니티 "더블 스탭" 2 hits (87338 SpellAttackMultiple 2;
+## area 87368 → 87758 unconditional chain), 다크 소울 plate 3 ticks (88862
+## SpellPlateInterval 1000 / Duration 2500), 데스 스턴(레퀴엠) 처형 63164.
+func audit_followup_rows() -> void:
+	var service = world.original_skills
+	check(service.local_runtime.dignity_hits(false) == 2 and service.local_runtime.dignity_hits(true) == 2, "디그니티 single/area land 2 hits per target (%d/%d)" % [service.local_runtime.dignity_hits(false), service.local_runtime.dignity_hits(true)])
+	var dark_soul: Dictionary = service.catalog.record_for("lm_82baa209008667a5")
+	if check(not dark_soul.is_empty(), "다크 소울 bound"):
+		var spec: Dictionary = service.stackable.spec_for(dark_soul)
+		metrics["dark_soul_plate"] = spec.get("effect", {})
+		check(int(spec.get("effect", {}).get("hits", 0)) == 3 and int(spec.get("effect", {}).get("targets", 0)) == 5, "다크 소울 #3회 타격 plate: 3 ticks on up to 5 NPCs")
+
+## Pack (follow-up, 사신): 데스 스턴(레퀴엠) stun 66264 casts 63164 when it ends.
+func audit_execution() -> void:
+	var service = world.original_skills
+	var catalog = service.catalog
+	var base_id: String = "lmref_0c9891499cb918c4"
+	for id: String in [base_id, "lmref_f698a44dbdcb1737"]: catalog.learned[id] = 1
+	catalog.revision += 1
+	var transform: Dictionary = catalog.approx_transform_for(base_id)
+	var nodes: Array = []
+	chain_nodes(transform.get("child", {}), nodes)
+	var rider: Dictionary = {}
+	for node: Dictionary in nodes: if node.has("on_expire"): rider = node
+	metrics["execution_transform"] = {"from":transform.get("from_spell"), "to":transform.get("to_spell"), "on_expire":rider.get("on_expire", {})}
+	if not check(not rider.is_empty(), "데스 스턴(레퀴엠) stun carries its original 처형 spell (%s)" % str(transform.keys())): return
+	var spec: Dictionary = rider.on_expire
+	check(int(spec.spell_id) == 63164 and is_equal_approx(float(spec.lost_hp_percent), 0.15) and int(spec.min) == 500 and int(spec.max) == 1500 and is_equal_approx(float(spec.hit_chance), 0.55),
+		"63164: 15%% of lost HP, 500..1500, 55%% hit (%s)" % str(spec))
+	var target: TwilightMonster = spawn(1000000, Vector2(40, 0))
+	target.hp = 1000000 - 5000
+	var queued: bool = false
+	for attempt: int in 40:
+		for node: Dictionary in nodes: service.approx_cast_child(base_id, node, target)
+		if not service.expire_spells.is_empty(): queued = true; break
+	if not check(queued and target.is_stunned(), "the stun lands and waits for its end"): target.queue_free(); return
+	var nodes_before: int = nodes()
+	await process_frame
+	check(service.expire_spells.size() == 1, "one bounded record while the stun lasts")
+	for seed_value: int in range(1, 400):
+		var probe := RandomNumberGenerator.new()
+		probe.seed = seed_value
+		if probe.randf() < 0.55:
+			world.rng.seed = seed_value
+			break
+	var lost: int = target.max_hp - target.hp
+	var expected: int = clampi(int(lost * 0.15), 500, 1500)
+	target.stun_remaining = 0.0
+	service._tick_expire_spells()
+	metrics["execution"] = {"lost_hp":lost, "expected":expected, "fired":service.last_expire_spell, "pending_after":service.expire_spells.size(), "nodes_delta":nodes() - nodes_before}
+	check(bool(service.last_expire_spell.get("hit", false)) and int(service.last_expire_spell.get("amount", 0)) == expected and service.expire_spells.is_empty(),
+		"처형 fires once when the stun ends: %s, expected %d" % [str(service.last_expire_spell), expected])
+	target.queue_free()
+
 func audit_source_rows() -> void:
 	for spell_id: int in SOURCE_MULTI:
 		check(source_hits(spell_id) == int(SOURCE_MULTI[spell_id]), "SpellClass %d SpellAttackMultiple %d" % [spell_id, int(SOURCE_MULTI[spell_id])])
@@ -449,7 +503,9 @@ func run() -> void:
 		audit_transforms()
 		await audit_repeat()
 		await audit_target_counts()
+		audit_followup_rows()
 		await audit_requiem()
+		await audit_execution()
 	world.queue_free()
 	for i: int in 2: await process_frame
 	restore_user("user://")

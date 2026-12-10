@@ -1,4 +1,7 @@
 extends VBoxContainer
+## Release (phone) builds show player wording only; the 523 rule ZIP installer
+## and TWILIGHT rule notes are developer builds only (2026-12-10 release scan).
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const Touch = preload("res://scripts/ui/inventory_settings_touch.gd")
@@ -65,9 +68,10 @@ func configure(controller: Node, operation: String) -> void:
 	scroll.add_child(body)
 	# Build in a temporary column, then mount it in the scroll container.
 	source_status = _label("")
-	var install: Button = _button("523 원본 규칙 ZIP 설치",_choose_file)
-	install.name = "Inventory523Install"
-	add_child(install)
+	if FLAGS.developer_ui():
+		var install: Button = _button("523 원본 규칙 ZIP 설치",_choose_file)
+		install.name = "Inventory523Install"
+		add_child(install)
 	source_only = CheckBox.new()
 	source_only.set_script(Touch)
 	source_only.text = "원본 ID·축복이 맞는 자동 대상만 처리"
@@ -91,7 +95,7 @@ func configure(controller: Node, operation: String) -> void:
 	list.custom_minimum_size.y = 150
 	list.item_selected.connect(_select)
 	add_child(list)
-	category_action = _button("TWILIGHT 자체 범주 · 현재 장비 ID 직접 선택",func() -> void:
+	category_action = _button("TWILIGHT 자체 범주 · 현재 장비 ID 직접 선택" if FLAGS.developer_ui() else "장비 범주 직접 선택",func() -> void:
 		if selected >= 0: hud.open_equipment_category_settings(int(source_rows[selected].ItemClassID)))
 	category_action.name = "InventoryEquipmentCategory"
 	category_action.hide()
@@ -120,8 +124,8 @@ func configure(controller: Node, operation: String) -> void:
 	add_child(fallback)
 	price_action = _button("원본 매입 목록 가격만 사용",_save_price)
 	add_child(price_action)
-	_label("가방 정비 → 기존 이동진 이용 (TWILIGHT 자체 동작)")
-	_label("현재 가방/창고 메뉴 거래를 사용합니다. 원본 M의 창고 NPC 좌표·스케줄 활성화를 추정하지 않습니다.")
+	_label("가방 정비 → 기존 이동진 이용 (TWILIGHT 자체 동작)" if FLAGS.developer_ui() else "가방 정비 → 이동진 이용")
+	if FLAGS.developer_ui(): _label("현재 가방/창고 메뉴 거래를 사용합니다. 원본 M의 창고 NPC 좌표·스케줄 활성화를 추정하지 않습니다.")
 	var settings: Dictionary = service.maintenance.settings()
 	store = CheckBox.new()
 	store.set_script(Touch)
@@ -222,6 +226,7 @@ func _report(result: Dictionary) -> void:
 	hud.show_message("설정 저장 완료" if result.get("ok",false) else str(result.get("reason","설정할 수 없습니다")))
 
 func _choose_file() -> void:
+	if not FLAGS.developer_ui(): return
 	file_dialog = FileDialog.new()
 	file_dialog.name = "Inventory523FileDialog"
 	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE

@@ -148,6 +148,42 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1
 	return true
 
+## 디그니티 "더블 스탭" hits per target from the installed original rows:
+## OFF (single) 87338 SpellAttackMultiple 2; ON (area) 87368 #1타 with its
+## unconditional NextSpellClassID 87758 #2타 (BonusApplicationType 0), i.e.
+## the damage rows of that chain. 1 without the pack (no evidence to read).
+const DIGNITY_SINGLE := 87338
+const DIGNITY_AREA := 87368
+var _dignity_hits: Dictionary = {}
+var _dignity_generation: int = -1
+
+func dignity_hits(area: bool) -> int:
+	var source523 = service.catalog.source523
+	var generation: int = source523.SOURCE_ROWS.cache_generation()
+	if source523.SOURCE_ROWS.not_installed(): return 1
+	if generation != _dignity_generation:
+		_dignity_generation = generation
+		_dignity_hits = {"single":source523.source_attack_multiple(DIGNITY_SINGLE), "area":_damage_chain(DIGNITY_AREA)}
+	return int(_dignity_hits.get("area" if area else "single", 1))
+
+## Damage rows reached from `spell_id` through unconditional NextSpellClassID.
+func _damage_chain(spell_id: int) -> int:
+	var count: int = 0
+	var current: int = spell_id
+	var seen: Dictionary = {}
+	while current > 0 and not seen.has(current) and seen.size() < 8:
+		seen[current] = true
+		var next: int = 0
+		var damage_row: bool = false
+		for entry: Dictionary in service.catalog.source523.SOURCE_SPELLS.describe(current).get("bonuses", []):
+			if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+			var name: String = str(entry.type.get("Name", ""))
+			if name in ["SpellDamageBase", "SpellDamageDiceNumber"]: damage_row = true
+			if name == "NextSpellClassID" and int(entry.bonus.get("BonusApplicationTypeID", -1)) == 0: next = int(entry.bonus.Value)
+		count += int(damage_row)
+		current = next
+	return maxi(1, count)
+
 ## These two rows are peers, not alternate art for the same event. The
 ## verified links bind the single-target and area procs to the learned root.
 func _dignity_hit_visual(row: Dictionary, area: bool) -> Dictionary:
@@ -191,9 +227,12 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 				var victims: Array[TwilightMonster] = service.targets(area,target)
 				var primary_dealt := 0
 				var dignity_visual: Dictionary = _dignity_hit_visual(row, area.shape == "area") if kind == "dignity" else {}
+				var strikes: int = dignity_hits(area.shape == "area") if kind == "dignity" else 1
 				for enemy: TwilightMonster in victims:
-					var dealt := damage(row,enemy,int(row.power),world.player.global_position,dignity_visual)
-					if enemy == target: primary_dealt = dealt
+					for _strike: int in strikes:
+						if not is_instance_valid(enemy) or enemy.dead: break
+						var dealt := damage(row,enemy,int(row.power),world.player.global_position,dignity_visual)
+						if enemy == target: primary_dealt += dealt
 				if kind=="bloody" and primary_dealt>0: service.heal(row,mini(primary_dealt,int(row.heal_on_hit)))
 			"prison":
 				if service.status.apply(row,target,world):

@@ -925,8 +925,14 @@ static func try_use(world, item_name: String) -> bool:
 			if spell_card > 0 and not skill_draw_allows_class(SOURCE.row("BuffCard",spell_card),class_id):
 				world.hud.show_message("현재 직업의 스킬 카드 뽑기팩을 사용하세요 · 아이템 보존")
 				return true
-		if skill_draw and world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy():
-			world.hud.show_message("먼저 스킬 카드 결과를 확인하세요")
+		# One draw result at a time (the inventory ticket owner refuses the
+		# same way): a pack used while the previous result is still open is
+		# kept, and the refusal is shown over the open window instead of
+		# being held like a grant line (2026-12-10: a second 스킬 카드 뽑기팩
+		# stayed in the bag with no message). A card pack opened then used to
+		# credit its cards with no result window at all.
+		if world.hud.has_method("is_card_reveal_busy") and world.hud.is_card_reveal_busy():
+			reveal_refusal(world, REVEAL_PENDING_SKILL if skill_draw else REVEAL_PENDING_CARD)
 			return true
 		var next_rng := RandomNumberGenerator.new()
 		next_rng.state = rng.state
@@ -946,6 +952,15 @@ static func try_use(world, item_name: String) -> bool:
 	if result.get("ok",false):rng.state=next_rng.state
 	world.hud.show_message(str(result.get("message", result.get("reason", ""))))
 	return true
+
+const REVEAL_PENDING_SKILL: String = "먼저 스킬 카드 결과를 확인하세요"
+const REVEAL_PENDING_CARD: String = "카드 결과 연출 중 · 아이템 보존"
+
+## A use refused because a card result is still open: logged and shown over
+## the open window (hud.show_reveal_refusal).
+static func reveal_refusal(world, text: String) -> void:
+	if world.hud.has_method("show_reveal_refusal"): world.hud.show_reveal_refusal(text)
+	else: world.hud.show_message(text)
 
 ## The original 선택 보상 window over this box's eligible rows
 ## (source523_cash_select); nothing is used until a row is confirmed.
@@ -1015,7 +1030,9 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 			var shared: Dictionary = shared_inventory_package(world,item_id) if entry.get("bless",1) == 1 and entry.get("enchant",0) == 0 else {}
 			target = {"kind":"native","name":shared.name,"record":shared} if not shared.is_empty() else resolve(world,item_id)
 		if target.is_empty():
-			failure = "원본 카드 정의 연결 실패"
+			# The drawn card's BuffCard row names no single catalog card (or the
+			# item no owner): the id stays in the reason for the pack run.
+			failure = "원본 카드 정의 연결 실패 (BuffCard %d)" % int(entry.card_id) if int(entry.get("card_id",0)) > 0 else "원본 카드 정의 연결 실패"
 			break
 		if item_id == ADVANCED_POWDER_ID and (target.kind != "native" or entry.get("bless", 1) != 1 or entry.get("enchant", 0) != 0):
 			failure = "상급 축복의 가루 원본 지급 조건을 확인할 수 없습니다"
