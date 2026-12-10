@@ -8,7 +8,14 @@ extends RefCounted
 ## rules, renewal_crafting.confirm_target → craft_requested).
 ## 메인 / 이벤트 / 한정 / 서버한정 list the registry recipes of the original
 ## recommendation list and MainCategoryID 31 / 41 / 51 (scripts/crafting/
-## craft_tabs523.gd); their category list is every TWILIGHT category.
+## craft_tabs523.gd).
+## Original categories (audit 2026-12-10 A1): 장비 / 기타 are ItemCraftView
+## MainCategoryID 1 (Equipment) / 21 (Other); the Nd_List category list is the
+## tab's ItemCraftSubCategory rows (SortOrder, DescID text); the selected one
+## lists its ItemCraftSub2Category groups (SortOrder) right below it. TWILIGHT
+## 근사: the client shows them in Nd_Button_List (ListView_Sort_Sub), whose
+## frame only its Btn_Sort_Sub_On clip reveals; here they share ListView_Sort.
+## A recipe without an ItemCraftView row keeps its TWILIGHT category (TABS).
 ## The native search/favorites tabs reuse this recipe list and its actions.
 ## (비법서 제작 opens from the bag: ComposeScene, not from this window.)
 ## Not connected: the class filter,
@@ -46,13 +53,24 @@ const REQUIRED: Array[String]=[ALL,TAB_LIST,ROW_ITEM,ROW_SORT,ROW_MATERIAL,MATER
 const P_ALL=""
 const P_LIST="Production_Tab_List/"
 const P_PROD="Production_Tab_List/Nd_Production/"
-## 장비 / 기타 tabs over the TWILIGHT recipe categories.
+## 장비 / 기타: TWILIGHT categories of recipes without an ItemCraftView row.
 const TABS: Dictionary={"equip":["무기","방어구","장신구"],"other":["물약","재료"]}
+## 장비 / 기타: ItemCraftMainCategory of original recipes.
+const TAB_MAIN_CATEGORY: Dictionary={"equip":1,"other":21}
+## Category keys of original recipes ("" = 전체; TWILIGHT ones are names).
+const SUB_PREFIX="sub:"
+const SUB_TABLE="ItemCraftSubCategory"
+const SUB2_TABLE="ItemCraftSub2Category"
 const LOOKUP_TABS={"favorites":"Btn_Bookmark","search":"Btn_Search"}
 const FAVORITES_KEY="craft_recipe_favorites"
 const SEARCH_KEYPAD="UI/Production/Production_Popup_Keypad.csb"
 ## Original-table tabs (craft_tabs523): tab -> its Nd_TabMenu button.
 const SOURCE_TABS: Dictionary={"main":"Btn_Main","event":"Btn_Event","limited":"Btn_LimitedAccount","server":"Btn_LimitedServer"}
+## The 대장간 제작 list: ItemCraftMainCategory 68 (Forge), opened from the
+## forge window's 제작 tab (its Forge_Panel_Item_Craft member is not in the
+## 523 pack). No Nd_TabMenu button is on while it is shown.
+const FORGE_TAB="forge"
+const FORGE_MAIN_CATEGORY: int=68
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
@@ -66,6 +84,12 @@ var _parent: WeakRef
 var _scene: Node2D
 var _tab: String="equip"
 var _category: String=""
+## Selected ItemCraftSub2Category of the selected sub category (0 = 전체).
+var _sub2: int=0
+## A focused recipe no original tab lists (ItemCraftView MainCategoryID 0 such
+## as the two ElixirCraft recipes): shown first in 기타 until the tab or
+## category changes, so 엘릭서 제조 and 획득처 → 제작 still open on it.
+var _pinned: String=""
 var _selected: String=""
 var _count: int=1
 var _ready_first: bool=true
@@ -227,7 +251,7 @@ var _refresh_keeps_order: bool=false
 
 func _kept_order(world: Node) -> Array[String]:
 	if not _refresh_keeps_order or not _ready_first or _item_ids.is_empty() or not is_open():return []
-	if last_result.get("tab")!=_tab or last_result.get("category")!=_category:return []
+	if last_result.get("tab")!=_tab or last_result.get("category")!=_category or last_result.get("sub2")!=_sub2:return []
 	var listed: Array[String]=_recipes(world,false)
 	if listed.size()!=_item_ids.size():return []
 	var shown: Dictionary={}
@@ -250,7 +274,7 @@ var _order_ids: Array[String]=[]
 func _order_inputs(world: Node) -> Array:
 	var preferences: Variant=world.get("ui_preferences")
 	var locks: Variant=preferences.get("item_locks",{}) if preferences is Dictionary else {}
-	return [_tab,_category,_query,_search_kind,_ready_first,_source_ids.hash(),
+	return [_tab,_category,_sub2,_query,_search_kind,_ready_first,_source_ids.hash(),
 		(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
 		(locks as Dictionary).hash() if locks is Dictionary else 0,_favorites(world).hash(),
 		(world.get("patch523_owned_material_choices") as Dictionary).hash() if world.get("patch523_owned_material_choices") is Dictionary else 0,
@@ -339,19 +363,36 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 			elif _matches_recipe(registry[id],id,needle,_search_kind):ids.append(id)
 		if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
 		return ids
-	if SOURCE_TABS.has(_tab):
+	var views: Dictionary=CraftTabs.view_categories(registry)
+	for id: String in _tab_pool(world,views):
+		if not _category.is_empty() and _category_key(registry,views,id)!=_category:continue
+		if _sub2>0 and (not views.has(id) or int(views[id][2])!=_sub2):continue
+		ids.append(id)
+	if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+	if not _pinned.is_empty() and registry.has(_pinned) and not ids.has(_pinned):ids.push_front(_pinned)
+	return ids
+
+## The recipes of an original-table or 장비 / 기타 tab before its category.
+func _tab_pool(world: Node, views: Dictionary) -> Array[String]:
+	var registry: Dictionary=world.crafting.recipes
+	var ids: Array[String]=[]
+	if SOURCE_TABS.has(_tab) or _tab==FORGE_TAB:
 		for id: String in _source_ids:
-			if registry.has(id) and (_category.is_empty() or str((registry[id] as Dictionary).get("category",""))==_category):ids.append(id)
-		if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+			if registry.has(id):ids.append(id)
 		return ids
+	var main: int=int(TAB_MAIN_CATEGORY.get(_tab,-1))
 	var allowed: Array=TABS.get(_tab,[])
 	for raw: Variant in registry.keys():
-		var category_name: String=str((registry[raw] as Dictionary).get("category",""))
-		if not allowed.has(category_name):continue
-		if not _category.is_empty() and category_name!=_category:continue
-		ids.append(str(raw))
-	if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+		var id: String=str(raw)
+		if views.has(id):
+			if int(views[id][0])==main:ids.append(id)
+		elif allowed.has(str((registry[raw] as Dictionary).get("category",""))):ids.append(id)
 	return ids
+
+## "sub:<SubCategoryID>" for an original recipe, else its TWILIGHT category.
+static func _category_key(registry: Dictionary, views: Dictionary, id: String) -> String:
+	if views.has(id):return SUB_PREFIX+str(int(views[id][1]))
+	return str((registry.get(id,{}) as Dictionary).get("category",""))
 
 static func _matches_recipe(recipe: Dictionary, id: String, needle: String, kind: String) -> bool:
 	if kind=="result":return _title(recipe,recipe.get("result",{}),id).to_lower().contains(needle) or str(recipe.get("name","")).to_lower().contains(needle)
@@ -532,7 +573,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		if _picture(next,out,"Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample",_record(world,str(product.get("item","")),str(product.get("source_id",""))),str(product.get("item",""))):pictures+=1
 	var list_started: int=FRAME_HITCH.detail_next("craft.window_root",started)
 	var lists: Array=[
-		_fill(next,out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads),
+		_fill_windowed(next,out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world),reads),
 		_fill_items(next,out,ids,reads),
 	]
 	if not _selected.is_empty():
@@ -568,7 +609,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	return _publish_stage(ids.size(),materials.size(),quote,pictures,reused)
 
 func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: int, reused: int) -> Dictionary:
-	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"category":_category,"recipes":recipes,"selected":_selected,"count":_count,
+	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"category":_category,"sub2":_sub2,"recipes":recipes,"selected":_selected,"count":_count,
 		"materials":materials,"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"pictures":pictures,"reused_rows":reused}
 	return last_result
 
@@ -576,7 +617,7 @@ func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: i
 ## definition changed. A count edit alone does not need another scene.
 func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) -> bool:
 	if not is_open() or _selected.is_empty() or last_result.get("selected")!=_selected or _shown_quantity.is_empty():return false
-	if last_result.get("tab")!=_tab or last_result.get("category")!=_category:return false
+	if last_result.get("tab")!=_tab or last_result.get("category")!=_category or last_result.get("sub2")!=_sub2:return false
 	if ids!=_item_ids or recipe!=_shown_recipe or not is_instance_valid(_item_content):return false
 	var row_height: float=_item_height()
 	var top: float=-row_height*float(ids.find(_selected))
@@ -745,14 +786,54 @@ func _quantity_spec(produced: int, most: int, can: bool) -> Dictionary:
 
 ## --- Rows -------------------------------------------------------------------
 
+## [[key, title]] of the tab's categories: 전체, its ItemCraftSubCategory
+## rows in SortOrder, then the TWILIGHT categories of recipes without a row.
+func _categories(world: Node) -> Array:
+	var registry: Dictionary=world.crafting.recipes
+	var views: Dictionary=CraftTabs.view_categories(registry)
+	var subs: Dictionary={}
+	var names: Dictionary={}
+	for id: String in _tab_pool(world,views):
+		if views.has(id):subs[int(views[id][1])]=true
+		else:names[str((registry[id] as Dictionary).get("category",""))]=true
+	var ordered: Array=[]
+	for sub: int in subs:
+		var entry: Array=CraftTabs.category_entry(SUB_TABLE,sub)
+		ordered.append([int(entry[0]),sub,str(entry[1]) if not str(entry[1]).is_empty() else "분류 %d" % sub])
+	ordered.sort_custom(func(a: Array, b: Array) -> bool: return a[0]<b[0] if a[0]!=b[0] else a[1]<b[1])
+	var out: Array=[["","전체"]]
+	for entry: Array in ordered:out.append([SUB_PREFIX+str(entry[1]),entry[2]])
+	var known: Array=[]
+	for tab_name: String in TABS:known.append_array(TABS[tab_name])
+	for name: String in known:
+		if names.has(name):out.append([name,name])
+	return out
+
+## [[Sub2CategoryID, title]] of the selected original sub category's recipes
+## in SortOrder ([] for one group or a TWILIGHT category).
+func _sub2_groups(world: Node) -> Array:
+	if not _category.begins_with(SUB_PREFIX):return []
+	var registry: Dictionary=world.crafting.recipes
+	var views: Dictionary=CraftTabs.view_categories(registry)
+	var sub: int=int(_category.trim_prefix(SUB_PREFIX))
+	var groups: Dictionary={}
+	for id: String in _tab_pool(world,views):
+		if views.has(id) and int(views[id][1])==sub and int(views[id][2])>0:groups[int(views[id][2])]=true
+	if groups.size()<2:return []
+	var ordered: Array=[]
+	for group: int in groups:
+		var entry: Array=CraftTabs.category_entry(SUB2_TABLE,group)
+		ordered.append([int(entry[0]),group,str(entry[1]) if not str(entry[1]).is_empty() else "분류 %d" % group])
+	ordered.sort_custom(func(a: Array, b: Array) -> bool: return a[0]<b[0] if a[0]!=b[0] else a[1]<b[1])
+	var out: Array=[]
+	for entry: Array in ordered:out.append([entry[1],entry[2]])
+	return out
+
 func _sort_rows(world: Node) -> Array:
 	var rows: Array=[]
-	var titles: Array=["전체"]
-	if SOURCE_TABS.has(_tab):
-		for name: String in TABS:titles.append_array(TABS[name])
-	else:titles.append_array(TABS.get(_tab,[]))
-	for title: String in titles:
-		var value: String="" if title=="전체" else title
+	for category: Array in _categories(world):
+		var value: String=str(category[0])
+		var title: String=str(category[1])
 		var chosen: bool=value==_category
 		var spec: Dictionary={"Panel":{"input":Callable(_scrolls.sort,"input")}}
 		for state: String in ["Btn_Normal","Btn_Pressed"]:
@@ -760,6 +841,16 @@ func _sort_rows(world: Node) -> Array:
 			spec[state]={"visible":shown,"exclude":not shown,"activate":Callable(self,"_set_category").bind(value)}
 			if shown:spec[state+"/Label"]={"role":"source_text","text":title}
 		rows.append({"member":ROW_SORT,"spec":spec})
+		if chosen:
+			# The selected category's Sub2 groups, right below it.
+			for group: Array in _sub2_groups(world):
+				var picked: bool=int(group[0])==_sub2
+				var sub: Dictionary={"Panel":{"input":Callable(_scrolls.sort,"input")}}
+				for state: String in ["Btn_Normal","Btn_Pressed"]:
+					var on: bool=(state=="Btn_Pressed")==picked
+					sub[state]={"visible":on,"exclude":not on,"activate":Callable(self,"_set_sub2").bind(int(group[0]))}
+					if on:sub[state+"/Label"]={"role":"source_text","text":"· "+str(group[1])}
+				rows.append({"member":ROW_SORT,"spec":sub})
 	return rows
 
 func _item_row(world: Node, id: String) -> Dictionary:
@@ -997,6 +1088,50 @@ func _fill(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: 
 	(_scrolls[scroll] as ListScroll).bind(content,size.y,height)
 	return {"ok":true,"pictures":pictures,"rows":rows.size()}
 
+## A list that mounts only the rows near its visible part, like the recipe
+## list: 기타 has 22 original categories, and a ListView_Sort holding more rows
+## than it shows turned every label of the window into white boxes (GL).
+var _windows: Dictionary={}
+
+func _fill_windowed(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: Array, reads: Dictionary={}) -> Dictionary:
+	var list: Dictionary=NamedTree.locate(root,out,suffix)
+	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
+	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
+	if not content is Node2D:return _fail("source_production_window_list_content_missing")
+	if rows.is_empty():
+		_windows[scroll]={"content":content,"size":Vector2.ZERO,"rows":rows,"height":1.0,"mounted":{}}
+		return {"ok":true,"pictures":0,"rows":0}
+	var size: Vector2=NamedTree.list_size(out,_pack,TAB_LIST,suffix.trim_prefix(P_LIST),reads)
+	var height: float=float(_tree.row_panel(str(rows[0].member),reads).size[1])
+	if height<=0.0:return _fail("source_production_window_row_geometry_missing")
+	_windows[scroll]={"content":content,"size":size,"rows":rows,"height":height,"mounted":{}}
+	var scroller: ListScroll=_scrolls[scroll]
+	scroller.bind(content,size.y,height*float(rows.size()))
+	scroller.on_move=Callable(self,"_sync_window").bind(scroll)
+	return _sync_window(scroll)
+
+func _sync_window(scroll: String) -> Dictionary:
+	var state: Variant=_windows.get(scroll)
+	if not state is Dictionary or not is_instance_valid(state.content):return {"ok":true,"pictures":0}
+	var top: float=-(_scrolls[scroll] as ListScroll).y
+	var rows: Array=state.rows
+	var first: int=maxi(0,floori(top/float(state.height))-ITEM_WINDOW_OVERSCAN)
+	var last: int=mini(rows.size(),ceili((top+(state.size as Vector2).y)/float(state.height))+ITEM_WINDOW_OVERSCAN)
+	var mounted: Dictionary=state.mounted
+	for index: Variant in mounted.keys():
+		if int(index)<first or int(index)>=last:
+			var old: Node2D=mounted[index]
+			mounted.erase(index)
+			if is_instance_valid(old):old.queue_free()
+	for index: int in range(first,last):
+		if mounted.has(index):continue
+		var row: Dictionary=rows[index]
+		var built: Dictionary=_tree.scene_of(row.member,row.spec,{},{})
+		if not built.get("ok",false):return built
+		_tree.add_row(state.content,row.member,built.scene,index,state.size,0.0)
+		mounted[index]=built.scene
+	return {"ok":true,"pictures":0,"rows":mounted.size()}
+
 ## The item record the existing image owner reads (patch523 rows by their
 ## ItemClass source_id, others by the TWILIGHT catalog record).
 func _record(world: Node, item_name: String, source_id: String, record: Dictionary={}) -> Dictionary:
@@ -1025,6 +1160,8 @@ func _set_tab(value: String) -> Dictionary:
 	_search_picker=false
 	_tab=value
 	_category=""
+	_sub2=0
+	_pinned=""
 	_selected=""
 	_count=1
 	_source_ids=source_tab_ids(_world.get_ref() if _world!=null else null,value)
@@ -1106,8 +1243,9 @@ func _toggle_favorite(id: String) -> Dictionary:
 
 ## The recipe ids of an original-table tab for this character now.
 static func source_tab_ids(world: Node, tab_name: String, reader: RefCounted=null) -> Array[String]:
-	if world==null or not SOURCE_TABS.has(tab_name):return []
+	if world==null or not (SOURCE_TABS.has(tab_name) or tab_name==FORGE_TAB):return []
 	var registry: Dictionary=world.crafting.recipes
+	if tab_name==FORGE_TAB:return CraftTabs.by_main_category(registry,FORGE_MAIN_CATEGORY,reader)
 	if tab_name=="event":return CraftTabs.by_main_category(registry,CraftTabs.EVENT,reader)
 	if tab_name=="limited":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_ACCOUNT,reader)
 	if tab_name=="server":return CraftTabs.by_main_category(registry,CraftTabs.LIMITED_SERVER,reader)
@@ -1116,6 +1254,18 @@ static func source_tab_ids(world: Node, tab_name: String, reader: RefCounted=nul
 func _set_category(value: String) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
 	_category=value
+	_sub2=0
+	_pinned=""
+	_selected=""
+	_count=1
+	(_scrolls.items as ListScroll).y=0.0
+	return _stage()
+
+## A Sub2 group of the selected category: lists it; its category row lists
+## the whole category again.
+func _set_sub2(value: int) -> Dictionary:
+	if _moved():return {"ok":true,"ignored_after_drag":true}
+	_sub2=value
 	_selected=""
 	_count=1
 	(_scrolls.items as ListScroll).y=0.0
@@ -1131,13 +1281,34 @@ func _select(id: String) -> Dictionary:
 		(_scrolls.materials as ListScroll).y=0.0
 	return _stage()
 
+## The forge window's 제작 tab: the 대장간 제작 list (MainCategoryID 68).
+func show_forge() -> Dictionary:
+	return _set_tab(FORGE_TAB)
+
 func select_recipe(id: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or not world.crafting.recipes.has(id):return _fail("source_production_window_recipe_missing")
-	var category_name: String=str(world.crafting.recipes[id].get("category",""))
-	for name: String in TABS:
-		if (TABS[name] as Array).has(category_name):_tab=name
+	var views: Dictionary=CraftTabs.view_categories(world.crafting.recipes)
+	_pinned=""
+	if views.has(id):
+		var main: int=int(views[id][0])
+		var source_tab: String={CraftTabs.EVENT:"event",CraftTabs.LIMITED_ACCOUNT:"limited",CraftTabs.LIMITED_SERVER:"server",FORGE_MAIN_CATEGORY:FORGE_TAB}.get(main,"")
+		var listed: bool=false
+		for name: String in TAB_MAIN_CATEGORY:
+			if main==int(TAB_MAIN_CATEGORY[name]):_tab=name;listed=true
+		if not listed and not source_tab.is_empty():
+			_tab=source_tab
+			_source_ids=source_tab_ids(world,_tab)
+			listed=_source_ids.has(id)
+		if not listed:
+			_tab="other"
+			_pinned=id
+	else:
+		var category_name: String=str(world.crafting.recipes[id].get("category",""))
+		for name: String in TABS:
+			if (TABS[name] as Array).has(category_name):_tab=name
 	_category=""
+	_sub2=0
 	_fresh_detail_choices(world,id)
 	_selected=id
 	_count=1

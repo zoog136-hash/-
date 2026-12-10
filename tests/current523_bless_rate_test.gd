@@ -48,7 +48,10 @@ func rules() -> void:
 	check(PROJECTION.source_bless_scroll(scroll([],1.0)).get("activation_status") == "blocked", "a scroll without an item target blocks")
 	check(PROJECTION.source_bless_scroll(scroll([],8.0,"ScrollEnchant")).is_empty(), "other scroll categories are not bless scrolls")
 	if SOURCE.not_installed():
-		check(BLESSING.source_rate("일반").is_empty() and BLESSING.success_basis("일반") == BLESSING.PLACEHOLDER_BASIS, "without the original the placeholder is labelled as such")
+		check(BLESSING.source_rate("일반").is_empty() and BLESSING.success_basis("일반") == BLESSING.NOT_INSTALLED_BASIS and BLESSING.success_chance("일반") == 0.0 and not BLESSING.roll_succeeds("일반", 0.0), "without the original nothing can be blessed (no placeholder rate)")
+	for kind: String in ["weapon","armor","accessory"]:
+		check(BLESSING.bonus_for("신화", kind, {}).is_empty() and BLESSING.effect_text("신화", kind, {}) == "", "a record without an original ItemBlessBonus gets no %s blessing bonus" % kind)
+	check(BLESSING.bonus_for("", "weapon", {"patch523_blessing_bonus":{"damage":2}}) == {"damage":2}, "the projected original ItemBlessBonus is the bonus")
 
 func table() -> void:
 	var rows: Dictionary = {}

@@ -269,5 +269,5 @@ func _show_skill_tab() -> void:
 		category.text=RELEASE_TEXT.line(category.text)
 		source.text=RELEASE_TEXT.body(source.text)
 		# The owner's detail text and button tooltips (스킬북 가격, 재료 가격).
-		RELEASE_TEXT.scrub(owner_view,false)
+		preload("res://scripts/ui/release_screen_scrub.gd").scrub(owner_view,false)
 	scroll.scroll_vertical=0

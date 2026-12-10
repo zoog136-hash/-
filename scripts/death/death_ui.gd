@@ -43,7 +43,7 @@ func configure(value) -> void:
 	var action := Button.new()
 	action.name = "Death523Restart"
 	action.custom_minimum_size.y = 54
-	action.text = "저장 재시도" if not service.pending.is_empty() else "현재 지역 시작 지점에서 부활"
+	action.text = "저장 재시도" if not service.pending.is_empty() else "마을에서 부활"
 	box.add_child(action)
 	action.pressed.connect(func() -> void:
 		if not service.pending.is_empty(): service.begin_death("사망 저장 재시도")

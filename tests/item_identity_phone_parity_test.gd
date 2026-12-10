@@ -60,9 +60,11 @@ func synthetic() -> void:
 
 func sources() -> void:
 	var hud: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	# The grant tools stay on the phone's playtest APK (user 2026-11-20 "검수용
-	# 아이템지급 버튼은 일단 살려"); only verification text is developer-only.
-	check(hud.contains("catalog_test_toggle.visible = category == \"아이템\" and catalog_grant_tools_visible()") and hud.contains("func catalog_grant_tools_visible() -> bool:\n\treturn playtest_tools_enabled()\n"), "the 검수용 지급 도구 button follows the playtest APK, not developer UI")
+	# The grant tools stayed on the phone's playtest APK (user 2026-11-20
+	# "검수용 아이템지급 버튼은 일단 살려") until the user's 2026-12-10 decision
+	# "검수 도구 다 빼. 세이브가 돌아오면 다 할 수 있다": they are developer-only
+	# now (release_playtest_grants_removed_main_test checks the phone build).
+	check(hud.contains("catalog_test_toggle.visible = category == \"아이템\" and catalog_grant_tools_visible()") and hud.contains("func catalog_grant_tools_visible() -> bool:\n\treturn developer_tools_visible()\n"), "the 검수용 지급 도구 button follows developer UI, not the playtest APK (user 2026-12-10)")
 	for gate: String in ["catalog_test_tools.visible = enabled and catalog_grant_tools_visible()", "if catalog_grant_tools_visible(): playtest_catalog_grant_requested.emit(grant_name,10)", "if not catalog_grant_tools_visible() or catalog_category != \"아이템\"", "if catalog_grant_tools_visible(): playtest_aden_grant_requested.emit()"]:
 		check(hud.contains(gate), "grant tool gate: " + gate)
 	check(hud.contains("if developer: catalog_detail.text += \"\\n\\n\" + UI.safe(preload(\"res://scripts/loot/patch523_monster_drops.gd\").source_text("), "drop-source lines are developer-only")

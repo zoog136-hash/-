@@ -40,7 +40,7 @@ def build(content, archive):
         projected = {}
         for item in [239, 282783, 295514, 126424]:
             infinite = any(r["ItemClassID"] == item and types[bonuses[r["BonusID"]]["BonusTypeID"]] == "InfiniteAmount" and bonuses[r["BonusID"]]["Value"] == 1 for r in memberships)
-            projected[str(item)] = {"name": descriptions[items[item]["DescID"]], "grade": grades[items[item]["GradeID"]], "aliases": ["귀환 주문서"] if item == 239 else [], "infinite": infinite}
+            projected[str(item)] = {"name": descriptions[items[item]["DescID"]], "grade": grades[items[item]["GradeID"]], "infinite": infinite}
     return {"schema": 1, "format": "compiled-selection-policy.v1", "source_snapshot": "patch523", "source_archive_sha256": SOURCE_SHA,
             "source_item_ids": sorted(source_ids), "target_item_id": 126424, "items": projected,
             "lands": {str(land): True for land in sorted(land_ids)}}

@@ -11,7 +11,20 @@ const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const ITEM_IMAGES = preload("res://scripts/ui/item_visual_resolver.gd")
 const TRANSFER = preload("res://scripts/loot/inventory_ground_transfer.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
-const LIFETIME: float = 600.0
+## How long a floor item lies before it disappears (seconds). The original
+## ConstantData row 53822 LandDropItemCheckNeglectTime = 1800 (a land drop
+## left alone that long is removed); lifetime() reads it from the installed
+## original table and this constant is that same value for a game without the
+## pack. Before 2026-12-10 floor items vanished after 600 s, the value of the
+## neighbouring row 53812 LandDropItemCheckPeriod = 600, which is the server's
+## sweep interval (how often neglected land drops are looked for), not the
+## lifetime. TWILIGHT checks every 0.5 s (tick), so an item goes at its
+## neglect time rather than at the next 600 s sweep after it.
+const LIFETIME: float = 1800.0
+const NEGLECT_CONSTANT_ID: int = 53822
+const NEGLECT_CONSTANT_NAME: String = "LandDropItemCheckNeglectTime"
+static var _lifetime_memo: float = 0.0
+static var _lifetime_identity: Dictionary = {}
 const MIN_VISIBLE_MS: int = 850
 const OCCUPANCY_CELL: float = 64.0
 const SEPARATION: float = 36.0
@@ -43,6 +56,19 @@ var source_ground_bindings: Dictionary = {}
 static func _native_stack_record(record: Dictionary) -> bool:
 	var physical: Variant=record.get("physical_item",{})
 	return physical is Dictionary and physical.get("data") is Dictionary and physical.data.has("source_native_stack_receipt")
+
+## Seconds a new floor item stays: the original LandDropItemCheckNeglectTime
+## when the original tables are installed, else LIFETIME (the same value).
+static func lifetime() -> float:
+	var source: Script = preload("res://scripts/resources/current523_definition_rows.gd")
+	if source.not_installed(): return LIFETIME
+	var identity: Dictionary = source.identity()
+	if _lifetime_memo > 0.0 and identity == _lifetime_identity: return _lifetime_memo
+	var row: Dictionary = source.row("ConstantData", NEGLECT_CONSTANT_ID)
+	var value: String = str(row.get("Value", ""))
+	_lifetime_memo = float(int(value)) if row.get("Name") == NEGLECT_CONSTANT_NAME and value.is_valid_int() and int(value) > 0 else LIFETIME
+	_lifetime_identity = identity.duplicate(true)
+	return _lifetime_memo
 
 func configure(owner_world: Node) -> void:
 	world = owner_world
@@ -117,7 +143,7 @@ func stage_spawn(item_name: String, origin: Vector2, quantity: int = 1, batch: S
 	started = FRAME_HITCH.now()
 	var now: float = Time.get_unix_time_from_system()
 	var record: Dictionary = {"id":new_id(), "item_name":item_name, "grade":str(item.get("grade", "일반")), "quantity":quantity,
-		"map_id":current_map, "position":[point.x, point.y], "created_at":now, "expires_at":now + LIFETIME, "state":"ground", "hunt_batch":batch}
+		"map_id":current_map, "position":[point.x, point.y], "created_at":now, "expires_at":now + lifetime(), "state":"ground", "hunt_batch":batch}
 	while records.has(str(record.id)):record.id=new_id()
 	# Whitelist transferable payload; never allow callers to override ownership IDs.
 	for key: String in ["physical_item","item_record","player_dropped"]:
@@ -400,7 +426,7 @@ func restore(saved: Variant) -> void:
 			var map_id: String = str(record.get("map_id", current_map))
 			var native_stack: bool=_native_stack_record(record)
 			if not (world.get("maps_by_id") as Dictionary).has(map_id) and not native_stack and not source_field_map(map_id): continue
-			var expires: float = float(record.get("expires_at", now + LIFETIME))
+			var expires: float = float(record.get("expires_at", now + lifetime()))
 			if expires <= now and not native_stack and is_finite(expires) and _recover_expired_player_drop(record, item_name): continue
 			if (expires <= now and not native_stack) or not is_finite(expires) or str(record.get("state", "ground")) != "ground": continue
 			var id: String = str(record.get("id", new_id()))

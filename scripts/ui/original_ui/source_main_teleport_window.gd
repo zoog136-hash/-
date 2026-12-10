@@ -108,7 +108,7 @@ static func destinations(world: Node) -> Array[Dictionary]:
 	var rows: Array[Dictionary]=[]
 	if source523(world):
 		for row: Dictionary in MAP_TELEPORT.destinations():
-			rows.append({"id":str(row.id),"name":str(row.name),"min_level":int(row.min_level),"price":int(row.price),"type_id":int(row.type_id),"currency_id":int(row.get("currency_id",MAP_TELEPORT.ADENA))})
+			rows.append({"id":str(row.id),"name":str(row.name),"min_level":int(row.min_level),"max_level":int(row.get("max_level",0)),"price":int(row.price),"type_id":int(row.type_id),"currency_id":int(row.get("currency_id",MAP_TELEPORT.ADENA))})
 		return rows
 	# Without the 523 Aden play mode no destination is offered (old maps are
 	# never listed: user rule 2026-12-08).
@@ -257,7 +257,8 @@ static func _gem(row: Dictionary) -> bool:
 
 func _row(world: Node, row: Dictionary) -> Dictionary:
 	var chosen: bool=str(row.id)==_selected
-	var locked: bool=int(world.get("level"))<int(row.min_level)
+	# MaxLevel (Prerequisite type 2): above it the destination is locked too.
+	var locked: bool=int(world.get("level"))<int(row.min_level) or (int(row.get("max_level",0))>0 and int(world.get("level"))>int(row.max_level))
 	var spec: Dictionary={"Panel":{"input":Callable(self,"_list_input")}}
 	for state: String in ["Btn_Normal","Btn_Pressed"]:
 		spec[state]={"visible":(state=="Btn_Pressed")==chosen,"activate":Callable(self,"_select").bind(str(row.id))}
@@ -269,7 +270,7 @@ func _row(world: Node, row: Dictionary) -> Dictionary:
 		for frame: String in ["Img_Base","Img_Dungeon","Img_Field","Img_Village"]:spec[state+"/Nd_Bg/"+frame]={"visible":frame==frame_name}
 	# The bookmark star is not packed (no bookmark rule here).
 	spec["Btn_CheckBox"]={"exclude":true}
-	spec["Label_Lv"]={"role":"source_text","text":"Lv.%d ~" % int(row.min_level)}
+	spec["Label_Lv"]={"role":"source_text","text":("Lv.%d ~ %d" % [int(row.min_level),int(row.max_level)]) if int(row.get("max_level",0))>0 else ("Lv.%d ~" % int(row.min_level))}
 	spec["Nd_Lock"]={"visible":locked}
 	var built: Dictionary=_tree.scene_of(ROW,spec,{})
 	if not built.get("ok",false):return built
