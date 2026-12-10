@@ -32,6 +32,14 @@ func _initialize() -> void:
 	ck(int(service.state.state.roster["live"].potions) == 7, "a live actor's potions are still exported")
 	ck(int(service.state.state.roster["gone"].potions) == 3, "the freed actor's saved potions are kept")
 	ck(service.source_body_count() == 0, "body count skips the freed actor")
+	# An actor whose foe was freed (killed and removed) while still referenced:
+	# foe_valid answers false instead of a SCRIPT ERROR on its typed parameter.
+	var foe: Node = SERVICE.AI_SCENE.instantiate()
+	live.set("foe", foe)
+	live.set("foe_kind", "monster")
+	foe.free()
+	for kind: String in ["monster", "ai", "player"]:
+		ck(not service.foe_valid(live, live.get("foe"), kind), "a freed %s foe is not a valid foe" % kind)
 	live.queue_free()
 	print("AI_USER_FREED_ACTOR_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)

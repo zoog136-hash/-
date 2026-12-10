@@ -364,8 +364,11 @@ func _player_available(actor: TwilightAiUser) -> bool:
 	return int(world.hp) > 0 and is_instance_valid(world.player) and not world.is_player_concealed() \
 		and not world.death_recovery.blocked() and pvp_allowed(actor.global_position, world.player.global_position)
 
-func foe_valid(actor: TwilightAiUser, foe: Node, kind: String) -> bool:
-	if not is_instance_valid(foe): return false
+## The foe is untyped: an actor's foe (or a stale raid boss) can be freed while
+## still referenced, and a typed Node parameter rejects a freed instance with
+## a SCRIPT ERROR before the is_instance_valid check below runs.
+func foe_valid(actor: TwilightAiUser, foe: Variant, kind: String) -> bool:
+	if not is_instance_valid(foe) or not foe is Node: return false
 	var leash: float = float(STATE.rule("combat","leash_radius",1400.0))
 	match kind:
 		"player":
