@@ -273,6 +273,28 @@ func windows() -> void:
 		hud.call(str(entry[1]))
 		await frames(4)
 		audit("window:" + str(entry[0]))
+	# 2026-12-10 (총괄): every other HUD screen that opens without a game
+	# object to act on, the 자동 정비 settings in both modes, the equipment
+	# category picker and the TWILIGHT 세부 설정 with every foldout open.
+	# Screens that act when opened (하딘 이동, 클래스 선택) or need an item,
+	# card or slot argument are not opened here.
+	var extra: Array = [["자동 정비 · 보관", "open_inventory_automation_settings", ["deposit"]], ["자동 정비 · 매입", "open_inventory_automation_settings", ["sell"]],
+		["장비 범주", "open_equipment_category_settings", []], ["세부 설정", "open_settings_info", [true, false]],
+		["쿠폰", "open_promo_code", []], ["동결 교환", "open_frozen_exchange", []], ["상점 NPC", "open_npc_shop", []], ["텔레포트", "open_npc_teleport", []],
+		["비법서 제작", "open_gacha_craft523", []], ["장비 정보", "open_patch523_equipment_info", []], ["매입", "open_item_sell", []],
+		["자동사냥", "open_macro_info", []], ["전투 기록", "open_combat_log", []], ["능력치 분배", "open_stat_distribution", []], ["AI 유저", "open_ai_users", []],
+		["혈맹 관리", "open_clan_manage523", []], ["혈맹", "open_clan523", []], ["에스카로스", "open_escaros523", []], ["혈맹 문장", "open_clan_emblem523", []],
+		["월드 지도", "open_world_map_from_minimap", []], ["장비 컬렉션(이전)", "open_legacy_equipment_collections", []], ["무기 숙련(원본)", "open_mastery_native", []],
+		["인형 탐험", "open_doll_explore", []], ["카드 제작", "open_native_card_craft", []], ["기억의 장소", "open_memory_places", []], ["카드 변경", "open_card_change", []],
+		["던전", "open_source_dungeons", []], ["조합", "open_combinations", []], ["반엘릭서", "open_half_elixir", []], ["작위", "open_titles523", []],
+		["개인 작위", "open_personal_title523", []], ["토템", "open_totems", []], ["몬스터 도감", "open_monsterbook523", []], ["보호", "open_protection523", []],
+		["제련", "open_refine523", []], ["대장간", "open_forge", []], ["축복 제련", "open_bless_refine523", []]]
+	for entry: Array in extra:
+		if not hud.has_method(str(entry[1])): continue
+		await close_all()
+		hud.callv(str(entry[1]), entry[2])
+		await frames(4)
+		audit("window:" + str(entry[0]))
 	for category: String in ["변신", "마법인형", "성물"]:
 		await close_all()
 		if hud.has_method("open_card_fusion"): hud.open_card_fusion(category)

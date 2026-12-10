@@ -28,8 +28,17 @@ const WATCH_NAME := "ReleaseScreenScrubWatch"
 const SELF_NOTE_WORDS: Array[String] = ["자체 밸런스", "자체 설정", "자체 규칙", "자체 판정", "자체 구현", "노드 복원"]
 
 ## One line as a release screen shows it, or "" when it is developer text.
+## A notice asking the player to install original data ("원본523 ZIP을 설치해
+## 주세요": the producer-held reason text of a missing pack) reads as a plain
+## notice; an installer button ("… ZIP 설치") is hidden by PATH_WORDS.
+const INSTALL_NOTICE := "ZIP을 설치"
+const UNAVAILABLE := "자료를 사용할 수 없습니다."
+
 static func line(text: String) -> String:
 	var value: String = RELEASE.line(text, false)
+	if value.contains(INSTALL_NOTICE): return UNAVAILABLE
+	# "자체값" (a TWILIGHT value the player typed) is the player's own input.
+	value = value.replace("자체값", "입력값")
 	for word: String in PATH_WORDS:
 		if value.contains(word): return ""
 	if value.contains("자체") or value.contains("노드 복원"):
