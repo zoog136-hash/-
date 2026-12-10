@@ -90,5 +90,25 @@ func run() -> void:
 	cards({"ranged_evasion_ignore:flat":5})
 	check(world._evasion_ignore("ranged")-world._evasion_ignore("melee")>=5 and world._ranged_accuracy_stat()==ranged_hit,"card collection evasion ignore reaches the avoidance step, not accuracy")
 	cards({});equipped([])
+	# Pack only: one learned original skill whose passive carries
+	# PierceMeleeEvasion raises world._evasion_ignore("melee"), not accuracy.
+	var catalog=skills.catalog;var pick: Dictionary={}
+	for key: String in catalog.source523.profiles:
+		var record: Dictionary=catalog.record_for(key)
+		var spec: Variant=record.get("source_approx523")
+		if not spec is Dictionary or not str(spec.get("rows",[])).contains("meleeEvasionIgnore"):continue
+		if not spec.get("weapons",[]).is_empty() or not spec.get("requires",[]).is_empty():continue
+		pick=record;break
+	if pick.is_empty():
+		print("IGNORE_SEMANTICS_SKILL_EVASION ",JSON.stringify({"skipped":"no learned original PierceMeleeEvasion passive in this run (no pack)"}))
+	else:
+		var saved: Array=[catalog.learned.duplicate(true),world.job_class,world.level]
+		world.job_class=str(pick["class"]);world.level=99;catalog.learned.clear();catalog.revision+=1
+		var before: int=world._evasion_ignore("melee");var hit_before: int=world._melee_accuracy_stat()
+		catalog.learned[str(pick.id)]=1;catalog.revision+=1
+		var after: int=world._evasion_ignore("melee");var hit_after: int=world._melee_accuracy_stat()
+		print("IGNORE_SEMANTICS_SKILL_EVASION ",JSON.stringify({"skill":str(pick.name),"id":str(pick.id),"class":str(pick["class"]),"evasion_ignore_melee":[before,after],"melee_accuracy":[hit_before,hit_after]}))
+		check(after>before and hit_after==hit_before,"learned original PierceMeleeEvasion passive raises the melee evasion ignore, not accuracy (%d -> %d)"%[before,after])
+		catalog.learned=saved[0];world.job_class=saved[1];world.level=saved[2];catalog.revision+=1
 	print("IGNORE_SEMANTICS_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
