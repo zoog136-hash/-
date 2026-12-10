@@ -25,6 +25,9 @@ var _pack: RefCounted
 var _tree: RefCounted
 var _parent: WeakRef
 var _member: String=""
+## Node path -> original text shown instead of the authored text (e.g. the
+## UIStaticTextData_Korean rows of the member's Text widgets).
+var _texts: Dictionary={}
 var _pages: Array[String]=[]
 var _page: int=0
 var _scene: Node2D
@@ -49,15 +52,17 @@ func page() -> int:
 func page_count() -> int:
 	return maxi(1,_pages.size())
 
-## Opens `member` under `parent` (the original windows' coordinates).
-func open(parent: Node, member: String) -> Dictionary:
+## Opens `member` under `parent` (the original windows' coordinates) on
+## page `page` (clamped), with `texts` (node path -> original text).
+func open(parent: Node, member: String, texts: Dictionary={}, page: int=0) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_help_box_host_unavailable")
 	if not available(member):return _fail("source_help_box_member_missing")
 	_parent=weakref(parent)
 	_member=member
 	var reads: Dictionary={}
 	_pages=_page_names(member,reads)
-	_page=0
+	_texts=texts.duplicate()
+	_page=clampi(page,0,page_count()-1)
 	return _stage(reads)
 
 func close() -> Dictionary:
@@ -120,6 +125,10 @@ func _stage(reads: Dictionary={}) -> Dictionary:
 	var spec: Dictionary={}
 	# Multi-line custom-size help texts wrap the way Cocos does (Label_Message).
 	for name: String in _wrapped_texts(_member,reads):spec[name]={"cocos_wrap":true}
+	for path: String in _texts:
+		var rule: Dictionary=spec.get(path,{})
+		rule.merge({"role":"source_text","text":str(_texts[path])},true)
+		spec[path]=rule
 	for index: int in range(_pages.size()):spec[_pages[index]]={"visible":index==_page}
 	spec["Btn_Left"]={"activate":Callable(self,"step").bind(-1)}
 	spec["Btn_Right"]={"activate":Callable(self,"step").bind(1)}

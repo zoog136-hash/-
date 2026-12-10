@@ -81,7 +81,7 @@ func _initialize() -> void:
 	check(into.find("if only.is_empty():") >= 0 and into.find("may_learn_at(card_id, int(native_class), int(world.level))") > into.find("if copies(card_id, from) < 1: continue")
 		and into.find("may_learn_at(") < into.find("var key: String = skill_key(card_id)"), "a level up checks the spell's learning rows before resolving the card's skill")
 	check(into.find("_spell_skills_learned(card_id, catalog, learned)") >= 0, "a card whose bound skills are all learned is not resolved")
-	check(card_source.find("SKILL_BOOK.NAMED_LOCAL.has(spell)") >= 0 and card_source.find("elven_gravity523.gd\").SPELL") >= 0, "named local and 엘븐 그래비티 books keep the full rule")
+	check(card_source.count("clan_book_spells523.gd\").SPELLS.has(spell)") == 2 and card_source.find("elven_gravity523.gd\").SPELL") >= 0, "source-built 혈맹 상인 book spells and 엘븐 그래비티 books keep the full rule")
 
 	var key_at: int = card_source.find("func _resolve_skill_key(")
 	check(card_source.find("var book: int = _book_item_for(card_id)", key_at) > key_at, "a card's skill resolves its own book, not the whole drawer index")

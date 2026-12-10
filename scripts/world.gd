@@ -5832,7 +5832,11 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		if native_stack.get("silent",false):return # The owner shows its own chooser or message.
 		# 선택 상자: the original selection window (patch523_reward_choice).
 		if native_stack.get("requires_original_selection",false) and consumable_service.open_owned_original_selection(item_name,native_stack):return
-		hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요"))))
+		var native_text: String = str(native_stack.get("message",native_stack.get("reason","원본 물리 수량 확인 필요")))
+		# A refusal while a card result is open ("카드 결과 연출 중 · 아이템
+		# 보존") is shown over it, not held like a grant line.
+		if not native_stack.get("ok",false) and hud.has_method("is_card_reveal_busy") and hud.is_card_reveal_busy(): hud.show_reveal_refusal(native_text)
+		else: hud.show_message(native_text)
 		if native_stack.get("ok",false):
 			if native_stack.get("effect_kind")=="buff":
 				if not native_stack.get("speed_only",false) or not _try_publish_speed_buff_hud(true):
@@ -14079,7 +14083,7 @@ func _ranged_accuracy_stat() -> int:
 	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
 
 func _magic_damage_stat() -> int:
-	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage"))
+	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage")) + int(original_skills.stat("magicDamage") if original_skills != null else 0)
 
 func _magic_accuracy_stat() -> int:
 	return (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
@@ -14167,6 +14171,9 @@ func _stun_accuracy_stat() -> int:
 	for record: Dictionary in _all_equipped_records():
 		total += _record_stun_accuracy(record)
 	total+=int(growth.guardian_combat.status_hit("stun"))
+	# Original BuffBonus HitSpecialResistance (Stun) of a learned passive, e.g.
+	# 글로잉 오라 3단계 (clan_book_spells523); percent points like the items.
+	total += int(original_skills.stat("stunAccuracy") if original_skills != null else 0)
 	return growth96.status_accuracy(clampi(total, 0, 100))
 
 func _stun_resistance_stat() -> int:

@@ -144,6 +144,19 @@ func run() -> void:
 	# dungeon windows and the fallback screen keep no TWILIGHT-only control or
 	# explanation in release; saved settings and runs are untouched.
 	await dungeon_view_release(hud)
+	# 자동 정비 (2026-12-10): no 523 rule ZIP installer, no TWILIGHT rule wording.
+	for mode: String in ["deposit", "sell"]:
+		hud.open_inventory_automation_settings(mode)
+		await frames(3)
+		var screen: Node = hud.workspace
+		check(named(screen, "Inventory523Install") == null, "자동 정비 %s: no 523 rule ZIP installer" % mode)
+		var category: Variant = named(screen, "InventoryEquipmentCategory")
+		check(category is Button and not str(category.text).contains("TWILIGHT") and not str(category.text).contains("자체"), "자동 정비 %s: the category button has player wording" % mode)
+		var words: Array[String] = []
+		for node: Node in screen.find_children("*", "Label", true, false):
+			if str(node.get("text")).contains("TWILIGHT") or str(node.get("text")).contains("추정"): words.append(str(node.get("text")).left(50))
+		check(words.is_empty(), "자동 정비 %s: no TWILIGHT rule notes %s" % [mode, str(words)])
+		if hud.has_method("_close_workspace"): hud._close_workspace()
 	# 메뉴 → 세이브 내보내기 stays for the player.
 	check(hud.has_method("export_save_copy"), "세이브 내보내기 stays")
 	var hud_source: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")

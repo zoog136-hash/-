@@ -17,6 +17,7 @@ const SOURCE_ELEMENT_CHANNELS = {"None":"physical","Fire":"fire","Water":"water"
 const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spell_input.gd")
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
+const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -56,6 +57,8 @@ var source_mode: String = ""
 var source_identity: Dictionary = {}
 var source_fallback_status: Dictionary = {}
 var _elven_gravity_profile: Dictionary = {}
+## SpellClass ID -> original profile of the source-built 혈맹 상인 book spells.
+var _clan_book_profiles: Dictionary = {}
 ## Materials whose original item is held (e.g. TestItem=true); never spent.
 var material_holds: Dictionary = {}
 var relic_source_input_status: Dictionary = {}
@@ -84,6 +87,44 @@ func elven_gravity_book(spec: Dictionary) -> Dictionary:
 			or spec.get("source_spell_class") != profile.row or spec.get("source_learn_limits") != [learn] \
 			or not spec.get("source_tutorial_learn_limits", []).is_empty(): return {}
 	return {"local_skill_id":ELVEN_GRAVITY.SKILL, "profile":profile, "held_source_passive":true}
+
+
+## 혈맹 상인 book spells (clan_book_spells523: 글로잉 오라 1·2·3단계, 셋팅 업),
+## built from their own original rows; like elven gravity this leaves the
+## pinned compiled spell-pack bindings intact. Rows are read once per configure.
+func clan_book_records() -> Array[Dictionary]:
+	_clan_book_profiles.clear()
+	var result: Array[Dictionary] = []
+	if SOURCE_ROWS.identity().get("source_sha256") != SOURCE_SHA: return result
+	var class_ids: Variant = bindings.get("class_ids", {})
+	if not class_ids is Dictionary or (class_ids as Dictionary).is_empty(): return result
+	for spell: int in CLAN_BOOK.SPELLS:
+		var profile: Dictionary = _source_profile(spell).get("profile", {})
+		var record: Dictionary = CLAN_BOOK.record(profile, class_ids)
+		if record.is_empty(): continue
+		# Only what the book match reads is kept (memory: the BuffBonus
+		# evidence lives on in the record's own rows).
+		_clan_book_profiles[spell] = {"row":profile.row, "row_json":profile.row_json, "learn_limits":profile.learn_limits}
+		result.append(record)
+	return result
+
+
+## The source-built skill an original book of one of those spells teaches: the
+## book's own SpellClass row, row SHA and joined learn limits must be the rows
+## the skill was built from.
+func source_built_book(spec: Dictionary) -> Dictionary:
+	var spell: int = int(spec.get("spell_class_id", -1)) if _source_integer(spec.get("spell_class_id")) else -1
+	if not _clan_book_profiles.has(spell): return {}
+	var profile: Dictionary = _clan_book_profiles[spell]
+	var learn: Array = []
+	for limit: Dictionary in profile.learn_limits:
+		var joined: Dictionary = limit.duplicate()
+		joined["class"] = SOURCE_ROWS.row("Class", int(limit.ClassID))
+		learn.append(joined)
+	if spec.get("source_spell_row_json") != profile.row_json or spec.get("source_spell_row_sha256") != str(profile.row_json).sha256_text() \
+			or spec.get("source_spell_class") != profile.row or spec.get("source_learn_limits") != learn \
+			or not spec.get("source_tutorial_learn_limits", []).is_empty(): return {}
+	return {"local_skill_id":CLAN_BOOK.skill_id(spell), "profile":profile, "held_source_passive":true}
 
 
 func set_progression_setting(id: String, key: String, value: float) -> bool:
@@ -183,26 +224,11 @@ func source_direct_passive(id: String, job: String) -> Dictionary:
 	return {"stats":stats,"minimum_level":minimum,"buff_id":int(buff.row.ID),"rows":rows,"ignored_pvp":ignored}
 
 ## Load-time projection on the shared catalog record (as prepare_estimate does).
-## TWILIGHT 근사 (user list 2026-12-01): existing skills with no compiled
-## binding whose original passive the 혈맹 상인 book teaches (patch523_skill_book
-## .NAMED_LOCAL). The original SpellClass/BuffBonus rows give the values
-## through the same source_approx523 reading (세팅 업 = 원본 셋팅 업 17694:
-## 레벨별 Max HP, 무게 보너스).
-const NAMED_SOURCE_PASSIVES: Dictionary = {"lm_bb72bb1d8a2a8d4d":17694}
-func _prepare_named_passive(record: Dictionary, spell_id: int) -> void:
-	var built: Dictionary = _source_profile(spell_id).get("profile", {})
-	if built.is_empty(): return
-	var approx := source_approx_passive("", str(record.get("class", "")), built)
-	if approx.has("reason"):
-		record["source_direct523_hold"] = ["근사 규칙: " + str(approx.reason)]
-		return
-	_open_approx_passive(record, approx)
-
+## The 혈맹 상인 셋팅 업 book no longer feeds the local 세팅 업 (the former
+## stand-in of #1119): it teaches the source-built original spell
+## 17694 (clan_book_spells523, decision 2026-12-10).
 func prepare_source_direct(record: Dictionary) -> void:
 	var id := str(record.get("id", ""))
-	if NAMED_SOURCE_PASSIVES.has(id) and not profiles.has(id):
-		_prepare_named_passive(record, int(NAMED_SOURCE_PASSIVES[id]))
-		return
 	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
 	var row: Dictionary = profiles[id].row
 	record["source523_cast_delay_ms"] = int(row.CastDelay)
@@ -396,7 +422,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
 			# lost the buff; it now follows the hit on the same target.
-			var rider: Dictionary = _approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored)
+			var rider: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored), buff_id)
 			if not rider.has("reason") and str(rider.get("effect","")) == "debuff":
 				if base.has("next"): rider["next"] = base.next
 				base["next"] = rider
@@ -414,7 +440,36 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			base.merge({"effect":"dash"})
 			return base
 	if buff_id <= 0: return {"reason":"%d 효과 없음" % spell_id}
-	return _approx_buff_child(spell_id, buff_id, values, base, ignored)
+	return _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, base, ignored), buff_id)
+
+## A target debuff whose original buff casts a spell when it runs out
+## (BuffBonus RemoveBuffAfterSpellClassID with RemoveBuffAfterActionByTimeout):
+## 데스 스턴(레퀴엠) 66264 → 63164 "처형". Only a lost-HP damage spell is read
+## (SpellDamagePercentByHP + SpellDamagePercentByHPType 4 "잃은 HP 비례",
+## SpellDamageMin/MaxByHP, FixedMagicDamage, SpellHitProbabilityBase/Max);
+## anything else is left out (the debuff itself is unchanged).
+func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
+	if child.has("reason") or str(child.get("effect","")) != "debuff": return child
+	var spell_id: int = 0
+	var timeout: bool = false
+	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses", []):
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0: continue
+		var name: String = str(entry.get("type",{}).get("Name",""))
+		if name == "RemoveBuffAfterSpellClassID" and _source_integer(entry.bonus.get("Value")): spell_id = int(entry.bonus.Value)
+		elif name == "RemoveBuffAfterActionByTimeout" and int(entry.bonus.get("Value",0)) == 1: timeout = true
+	if spell_id <= 0 or not timeout: return child
+	var values: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel",0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID",-1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
+	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0: return child
+	var denominator: float = float(recovery_rules.percent_denominator) * 100.0
+	if denominator <= 0: return child
+	child["on_expire"] = {"spell_id":spell_id, "lost_hp_percent":float(values.SpellDamagePercentByHP) / denominator,
+		"min":int(values.get("SpellDamageMinByHP",0)), "max":int(values.get("SpellDamageMaxByHP",0)),
+		"fixed_magic":int(values.get("FixedMagicDamage",0)) == 1,
+		"hit_chance":clampf(float(values.get("SpellHitProbabilityBase",int(denominator))) / denominator, 0.0, 1.0)}
+	return child
 
 ## The BuffClassID part of an approximated child spell: a self buff
 ## (SpellBuffDuration) or a target debuff / control status.

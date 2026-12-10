@@ -777,9 +777,23 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	spawn_summary.merge(_source_population.source_metrics(),true)
 	mark = FRAME_HITCH.detail_next("land.population", mark)
 	# Drops on a source field stay on that field's own map identity.
+	_adopt_host_floor(world,field)
 	world.ground_loot.activate(str(field.data.map_id))
 	world.loot_pickup.map_changed()
 	FRAME_HITCH.detail("land.ground_loot", mark)
+
+## Floor records placed on the 523 host Aden (HOST.MAP_ID) while no Land was
+## attached belong to Land 4: the host is the same original Land. A reload
+## (_load_game -> _set_map) activates the floor on the host id and this play
+## mode resumes only afterwards (deferred), so a drop made in between was kept
+## under the host id and never shown or collectable on the live field
+## (2026-12-10). Entering Land 4 moves them, with their host position
+## converted through the original source coordinates, onto this field's id.
+func _adopt_host_floor(world: Node, field: OriginalPlayableField) -> int:
+	var host_field: Variant = _prior_world.get("field")
+	if int(field.data.get("source_land_id",-1)) != HOST.ADEN_LAND or not HOST.is_host(host_field): return 0
+	var to_field := func(point: Vector2) -> Vector2: return field.coordinates.components_to_world(host_field.coordinates.source_components(point))
+	return world.ground_loot.rebind_map(HOST.MAP_ID,str(field.data.map_id),to_field)
 
 func set_npc_names_visible(enabled: bool) -> void:
 	if is_instance_valid(_renderer): _renderer.set_npc_names_visible(enabled)

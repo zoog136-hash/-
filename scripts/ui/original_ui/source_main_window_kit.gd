@@ -715,14 +715,15 @@ func _notify(result: Dictionary, success: String="") -> void:
 	else:_message(str(result.get("error",result.get("message","실패"))))
 
 ## Opens the window's original help popup (source_main_help_box);
-## {handled:false} when the UI pack lacks the help member.
-func _open_help(member: String) -> Dictionary:
+## {handled:false} when the UI pack lacks the help member. `texts` (node path
+## -> original text) and `page` are passed to the help box.
+func _open_help(member: String, texts: Dictionary={}, page: int=0) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	if _help_box==null:
 		_help_box=HelpBox.new()
 		_help_box.configure(_pack)
 	if not parent is Node or not _help_box.available(member):return {"ok":false,"handled":false,"code":"source_help_box_member_missing"}
-	return _help_box.open(parent,member)
+	return _help_box.open(parent,member,texts,page)
 
 func _ignore() -> Dictionary:
 	return {"ok":true}

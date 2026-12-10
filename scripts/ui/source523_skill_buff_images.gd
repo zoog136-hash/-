@@ -4,6 +4,7 @@ extends RefCounted
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE = preload("res://scripts/skills/player_skills523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
+const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
 static var _bindings: Dictionary = {}
 static var _bindings_sha256: String = ""
 
@@ -99,6 +100,10 @@ static func describe_skill(record: Dictionary, role: String = "IconID") -> Dicti
 	if not role in ["IconID","ActivateIconID"]: return _missing(info,"unsupported_skill_icon_role")
 	if host_id == ELVEN_GRAVITY.SKILL and record.get("source_bag_book", false) and record.get("source_spell_class_id") == ELVEN_GRAVITY.SPELL:
 		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", ELVEN_GRAVITY.SPELL), role)
+	# 혈맹 상인 book spells built from their original rows (clan_book_spells523).
+	var clan_spell: int = CLAN_BOOK.spell_of(host_id)
+	if clan_spell > 0 and record.get("source_bag_book", false) and int(record.get("source_spell_class_id", -1)) == clan_spell:
+		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", clan_spell), role)
 	var binding: Dictionary = _binding(host_id)
 	# An equipment skill (player_skills523 eqspell523_<SpellClass ID>) carries
 	# its original SpellClass row id: its picture is that row's IconID.
