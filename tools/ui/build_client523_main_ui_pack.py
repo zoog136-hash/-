@@ -74,7 +74,11 @@ NODE_SCOPES = [
 # Map_Tab_Teleport Payment/Icon 7356: the 지역 이동 fee is Adena, so the
 # teleport window (source_main_teleport_window) shows Atlas_Common's
 # Com_Icn_Adena there instead of the authored diamond.
-EXTERNAL_TEXTURE_NODES = {"UI/Map/Map_Tab_Area.csb": [44440], "UI/Map/Map_Tab_Teleport.csb": [7356], "UI/Clan/Clan_Slot_Join_Donate_Item.csb": [4788], "UI/Mastery/Mastery_List_Weapon.csb": [3640]}
+# Compose_Roulette Item_0..Item_5 Sp_IconSample (Icon_Dummy): the 비법서 제작
+# result roulette (source_main_gacha_craft_result_window) shows the listed and
+# crafted items' own icons there.
+EXTERNAL_TEXTURE_NODES = {"UI/Map/Map_Tab_Area.csb": [44440], "UI/Map/Map_Tab_Teleport.csb": [7356], "UI/Clan/Clan_Slot_Join_Donate_Item.csb": [4788], "UI/Mastery/Mastery_List_Weapon.csb": [3640],
+                          "UI/Compose/Compose_Roulette.csb": [11536, 9484, 7604, 5724, 3844, 1964]}
 # Plain original pictures the code loads by path from the pack (not named by a
 # scene): the clan emblem PNGs of AssetType 111 "Emblem" (Path UI/Emblem/),
 # shown by source_main_emblem_window through Emblem.EmblemLargeID/AssetView.
@@ -176,6 +180,15 @@ WHOLE_SCOPES = [
     # (Atlas_Hud frame absent from the 523 client) left out; 일괄 구매 is not
     # connected. Every other node of the 서버 / 월드 거래소 is kept.
     ("UI/Trade/Trade_All.csb", [1624]),
+    # 비법서 제작 (source_main_gacha_craft_window): Compose_Inventory's SlotSet
+    # 7656 names QuickSlotEdit_SlotSet, absent from the 523 client, and its
+    # ToolTip 300 is not connected; both left out. Its parents
+    # (Compose_Production, Compose_All, ComposeScene) are otherwise whole.
+    ("UI/Compose/Compose_Roulette.csb", []),
+    ("UI/Compose/Compose_Inventory.csb", [7656, 300]),
+    ("UI/Compose/Compose_Production.csb", []),
+    ("UI/Compose/Compose_All.csb", []),
+    ("UI/ComposeScene.csb", []),
 ]
 
 

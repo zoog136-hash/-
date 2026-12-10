@@ -1758,7 +1758,12 @@ func finish_crafting_transaction() -> void:
 ## selected original pack needs its own GachaCraft screen for this route.
 func open_gacha_craft523(book_id: int = 0, book_uid: String = "") -> bool:
 	if requires_original_inventory_ui():
-		original_main_ui_status["gacha_craft_window"]={"ok":false,"code":"source_gacha_craft_window_unavailable"}
+		# The original 비법서 제작 window (UI/ComposeScene.csb,
+		# source_main_gacha_craft_window) for the used bag stack.
+		if book_id > 0 and _open_original_feature("gacha_craft",[book_id,book_uid]):
+			if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_inventory"):original_main_ui_controller.close_inventory()
+			return true
+		if not original_main_ui_status.has("gacha_craft_window"):original_main_ui_status["gacha_craft_window"]={"ok":false,"code":"source_gacha_craft_window_unavailable"}
 		show_message("비법서 제작 원본 화면이 연결되지 않았습니다. 비법서는 그대로 보관됩니다.")
 		return false
 	_open_window("crafting","제작 장인","비법서 제작")

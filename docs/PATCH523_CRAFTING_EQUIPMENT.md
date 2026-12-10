@@ -712,7 +712,19 @@ Final local validation: error-free actual Main2274 checks, covering all22 source
 ## 비법서 제작 (GachaCraft) 실행 — TWILIGHT 근사 2026-11-16 (PR `feat/craft523-approx-rest`)
 
 `current523_gacha_craft_data.gd`는 참조 전용(`can_execute:false`) 그래프였다. 이제 `scripts/crafting/patch523_gacha_craft.gd`가
-원본 표로 비법서 제작을 견적 → 확인 → 실행한다(제작 창 `비법서 제작` 버튼).
+원본 표로 비법서 제작을 견적 → 확인 → 실행한다(아래 원본 창 연결).
+
+### 원본 창 연결 (2026-12-10, PR #1525, 총괄 결정)
+
+- 창: 원본 `UI/ComposeScene.csb`(Compose_All → Compose_Production · Compose_Inventory, Compose_Roulette, Compose_Slot,
+  Compose_Fullscreen, Fx_Compose_Fullscreen). 창 도움말(Compose_Popup_HelpBox)이 "비법서 제작 시스템 … 희귀 제작 비법서 …"로 이 창을 명시한다.
+- 진입: 가방에서 비법서 **사용**. 비법서는 ItemCategory 233 `ScrollGachaCraft`로 ScrollEnchant·ScrollSmelt(사용 시 각 창)와 같은
+  Scroll 계열이다. `IsActivatable=false`는 물약·주문서도 같은 값이라 '가방 사용 불가'를 뜻하지 않는다. 원본 MainMenuUIButtons(30개)·
+  DialogActionType·제작 창 탭 어디에도 이 창으로 가는 다른 경로는 없다.
+- **원본 리소스 부재로 대체**: 오른쪽 재료 칸(Compose_Inventory)의 원본 재료 그리드 장면(`QuickSlotEdit_SlotSet`)이 523 클라이언트에 없다.
+  그 칸을 탭하면 가방의 비법서 재료(Bonus 2312 × 2322)를 등록하는 것으로 대신한다. 원본 장면이 확인되면 그것으로 바꾼다.
+- `Fx_Compose_Spine`: 팩 어디에도 스파인 리소스가 없다. 원본에서도 숨겨진 빈 자리 노드라 화면에서 빠지는 것은 없다.
+- 제작 창 `이벤트` 탭: 원본 ItemCraftMainCategory 31 "Event"(ItemCraftView MainCategoryID 31, 523에 139행) 레시피 목록이다. 한정(41)·서버한정(51)과 같은 방식으로 보여 준다. 이전 TWILIGHT의 "비법서 제작" 이름 변경과 비법서 제작 연결은 원본 근거가 없어 되돌렸다. 비법서 제작 진입은 가방 사용 하나다.
 
 ### 원본 표 (523)
 

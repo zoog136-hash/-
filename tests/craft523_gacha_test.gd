@@ -199,6 +199,15 @@ func bag_books(world: Node) -> void:
 	for grant: Dictionary in grants:
 		var received := SUPPLY.commit(world,[grant],{"kind":"qa_gacha_bag"})
 		check(received,"grant book #"+str(grant.item_class_id)+": "+str(world.hud.message_label.text))
+	# The original route: using a ScrollGachaCraft 비법서 from the bag opens the
+	# original 비법서 제작 window (UI/ComposeScene.csb, Compose_Popup_HelpBox
+	# "희귀 제작 비법서 … 와 신비한 구슬을 소모하여 …") on that bag stack. A UI
+	# pack built before the window was connected lacks its members: the use is
+	# refused with the book kept (no TWILIGHT panel), and the rest is partial.
+	var ctl: Variant = world.hud.get("original_main_ui_controller")
+	var original_ui: bool = world.hud.requires_original_inventory_ui()
+	var window_ready: bool = original_ui and is_instance_valid(ctl) and ctl.feature_window_available("gacha_craft")
+	evidence["gacha_window"] = "original" if window_ready else ("members_missing" if original_ui else "no_original_ui")
 	for id: int in callers:
 		var books := GACHA.stacks_of(world,id)
 		if not check(not books.stacks.is_empty(),"owned book #"+str(id)): continue
@@ -207,12 +216,23 @@ func bag_books(world: Node) -> void:
 		var remaining := int(chosen.owned.remaining)
 		var gold_before: int = world.gold
 		world.hud.inventory_item_activated.emit(str(chosen.owned.record.name)+"@@@"+uid)
-		var panel: Control = world.hud.workspace.find_child("Patch523GachaCraft",true,false)
-		if not check(is_instance_valid(panel) and panel.is_visible_in_tree(),"bag opens book #"+str(id)): continue
-		var screen: Control = panel.get_parent()
-		check(screen.gacha_ids == [id] and screen.bag_book_uid == uid and screen.gacha_books.disabled,"confirmed screen pins this receipt #"+str(id))
-		check(int(STACK.proof(world,uid).remaining) == remaining and world.gold == gold_before,"opening spends nothing")
-		world.hud._close_workspace()
+		await process_frame
+		if window_ready:
+			var window: RefCounted = ctl.feature_window("gacha_craft")
+			if not check(window != null and window.is_open(),"bag opens book #"+str(id)): continue
+			check(int(window.book_id) == id and str(window.book_uid) == uid,"the original window pins this receipt #"+str(id))
+			check(int(STACK.proof(world,uid).remaining) == remaining and world.gold == gold_before,"opening spends nothing")
+			window.close()
+		elif not original_ui:
+			var panel: Control = world.hud.workspace.find_child("Patch523GachaCraft",true,false)
+			if not check(is_instance_valid(panel) and panel.is_visible_in_tree(),"bag opens book #"+str(id)): continue
+			var screen: Control = panel.get_parent()
+			check(screen.gacha_ids == [id] and screen.bag_book_uid == uid and screen.gacha_books.disabled,"confirmed screen pins this receipt #"+str(id))
+			check(int(STACK.proof(world,uid).remaining) == remaining and world.gold == gold_before,"opening spends nothing")
+			world.hud._close_workspace()
+		else:
+			check(world.hud.workspace.find_child("Patch523GachaCraft",true,false) == null and int(STACK.proof(world,uid).remaining) == remaining and world.gold == gold_before,
+				"without the window members the use is refused and keeps book #%d" % id)
 		await process_frame
 	evidence["bag_opened"] = callers.size()
 	var id: int = 754
@@ -231,27 +251,101 @@ func bag_books(world: Node) -> void:
 	world.gold = 100000000
 	var before: int = world.gold
 	world.hud.inventory_item_activated.emit(label+"@@@"+uid)
-	var panel: Control = world.hud.workspace.find_child("Patch523GachaCraft",true,false)
-	if not check(is_instance_valid(panel),"chosen original inventory input opens live book confirmation"): return
-	var screen: Control = panel.get_parent()
-	screen.gacha_action.pressed.emit()
-	var dialog: Control = world.hud.get_node_or_null("Root/TwilightConfirmation")
-	if not check(is_instance_valid(dialog),"craft press opens a quote"): return
-	world._set_item_locked(label+"@@@"+uid,true)
-	dialog.confirm_button.pressed.emit()
-	check(world.gold == before and int(STACK.proof(world,uid).remaining) == int(chosen.remaining) and int(STACK.proof(world,other).remaining) == other_count,"lock between quote and confirmation preserves both receipts")
-	world._set_item_locked(label+"@@@"+uid,false)
 	await process_frame
-	screen._refresh_gacha()
-	screen.gacha_action.pressed.emit()
-	dialog = world.hud.get_node_or_null("Root/TwilightConfirmation")
-	if not check(is_instance_valid(dialog),"renewed quote after unlock"): return
-	dialog.confirm_button.pressed.emit()
-	check(int(STACK.proof(world,uid).get("remaining",0)) == int(chosen.remaining)-1 and int(STACK.proof(world,other).remaining) == other_count and world.gold == before-int(spec.cost),"live confirmation spends the selected UID, material and original price")
+	if window_ready:
+		await original_window_craft(world,ctl,id,uid,other,other_count,chosen,label,before)
+	elif not original_ui:
+		var panel: Control = world.hud.workspace.find_child("Patch523GachaCraft",true,false)
+		if not check(is_instance_valid(panel),"chosen original inventory input opens live book confirmation"): return
+		var screen: Control = panel.get_parent()
+		screen.gacha_action.pressed.emit()
+		var dialog: Control = world.hud.get_node_or_null("Root/TwilightConfirmation")
+		if not check(is_instance_valid(dialog),"craft press opens a quote"): return
+		world._set_item_locked(label+"@@@"+uid,true)
+		dialog.confirm_button.pressed.emit()
+		check(world.gold == before and int(STACK.proof(world,uid).remaining) == int(chosen.remaining) and int(STACK.proof(world,other).remaining) == other_count,"lock between quote and confirmation preserves both receipts")
+		world._set_item_locked(label+"@@@"+uid,false)
+		await process_frame
+		screen._refresh_gacha()
+		screen.gacha_action.pressed.emit()
+		dialog = world.hud.get_node_or_null("Root/TwilightConfirmation")
+		if not check(is_instance_valid(dialog),"renewed quote after unlock"): return
+		dialog.confirm_button.pressed.emit()
+		check(int(STACK.proof(world,uid).get("remaining",0)) == int(chosen.remaining)-1 and int(STACK.proof(world,other).remaining) == other_count and world.gold == before-int(spec.cost),"live confirmation spends the selected UID, material and original price")
+	else:
+		return
 	var after: int = world.gold
 	check(not world.patch523_gacha_craft_execute(id,uid,int(chosen.remaining)).ok and world.gold == after,"stale confirmation cannot spend a second time")
 	world._load_game(true)
 	check(world.gold == after and int(STACK.proof(world,other).remaining) == other_count,"exact debit survives reload")
+
+## The original window's own buttons on the chosen receipt: register the
+## material (the five cells and their GroupSelectProbability), 변경 for
+## ChangeCost, a lock refused at 제 작, then 제 작 and the result screen.
+func original_window_craft(world: Node, ctl: Variant, id: int, uid: String, other: String, other_count: int, chosen: Dictionary, label: String, before: int) -> void:
+	var spec := GACHA.spec(id)
+	var window: RefCounted = ctl.feature_window("gacha_craft")
+	if not check(window != null and window.is_open() and str(window.book_uid) == uid,"chosen original inventory input opens live book confirmation"): return
+	check(not window.registered and window.listed.is_empty(),"the list waits for the material (help 3.)")
+	window._register_material()
+	# Five original groups (every GachaCraft has five); a group whose rows are
+	# all TestItem / dummy for this class (#754 group 41: five [럭키백] TestItem
+	# rows per class) has nothing drawable offline (table(), TWILIGHT 근사) and
+	# its cell stays empty.
+	var groups: Array = SOURCE.related("GachaCraftGroupProbability","GachaCraftID",int(spec.gacha_id))
+	var drawn: Dictionary = GACHA.table(int(spec.gacha_id),GACHA.class_of(world))
+	var drawable: Array = []
+	for entry: Dictionary in drawn.get("entries",[]):
+		if not drawable.has(int(entry.group_id)): drawable.append(int(entry.group_id))
+	var shown_percent: Array = []
+	var expected_percent: Array = []
+	for index: int in window.listed.size(): shown_percent.append(GACHA.group_percent_text(int(window.listed[index].group_weight)))
+	for group: Dictionary in groups:
+		if drawable.has(int(group.GachaCraftGroupID)): expected_percent.append(GACHA.group_percent_text(int(group.GroupSelectProbability)))
+	evidence["cells"] = window.listed.map(func(c: Dictionary) -> String: return "%s %s" % [c.name, GACHA.group_percent_text(int(c.group_weight))])
+	evidence["groups_without_drawable_rows_in_window"] = groups.size() - drawable.size()
+	check(window.registered and groups.size() == 5 and not drawable.is_empty() and window.listed.size() == drawable.size() and shown_percent == expected_percent,"one cell per original group with a drawable row, with its GroupSelectProbability: "+str(shown_percent))
+	var cell: Dictionary = _locate_text(window,"Compose_Slot_0/Label_Probability")
+	check(str(cell.get("text","")) == str(shown_percent[0]) if not shown_percent.is_empty() else false,"Compose_Slot_0 Label_Probability shows it: "+str(cell))
+	var help: Dictionary = window._toggle_help()
+	check(help.get("help",false) and window.help_is_open(),"? opens the window's own help (Compose_Popup_HelpBox)")
+	window._toggle_help()
+	check(not window.help_is_open(),"a second ? closes the help")
+	var gold_change: int = world.gold
+	var first: Array = window.listed.duplicate(true)
+	window._change()
+	check(world.gold == gold_change-int(spec.change_cost) and window.listed.size() == first.size() and int(spec.change_cost) == int(SOURCE.row("GachaCraft",int(spec.gacha_id)).ChangeCost),"변경 pays GachaCraft.ChangeCost %d and redraws the list" % int(spec.change_cost))
+	evidence["changed"] = first != window.listed
+	before = world.gold
+	world._set_item_locked(label+"@@@"+uid,true)
+	window._produce()
+	check(world.gold == before and int(STACK.proof(world,uid).remaining) == int(chosen.remaining) and int(STACK.proof(world,other).remaining) == other_count,"lock between quote and confirmation preserves both receipts")
+	world._set_item_locked(label+"@@@"+uid,false)
+	await process_frame
+	var shown: Array = window.listed.duplicate(true)
+	var done: Dictionary = window._produce()
+	check(done.get("ok",false),"renewed quote after unlock: "+str(done.get("reason","")))
+	check(int(STACK.proof(world,uid).get("remaining",0)) == int(chosen.remaining)-1 and int(STACK.proof(world,other).remaining) == other_count and world.gold == before-int(spec.cost),"live confirmation spends the selected UID, material and original price")
+	if done.get("ok",false):
+		check(int(done.slot) >= 0 and int(done.slot) < shown.size() and int(done.output.row_id) == int(shown[int(done.slot)].row_id),"the crafted item is the picked listed cell")
+		var result: RefCounted = window.result_window
+		check(result != null and result.is_open(),"the original result screen (Compose_Fullscreen) opens: "+str(window.result_problem))
+		if result != null and result.is_open():
+			var label_item: Dictionary = _locate_text(result,"Panel_Success/Label_Item")
+			check(str(label_item.get("text","")).contains(str(done.output.name)),"Label_Item names the crafted item: "+str(label_item))
+			evidence["result_pictures"] = int(result.pictures)
+			evidence["result_glass"] = result.glass
+			result._close_requested()
+	window.close()
+
+## The bound text of an open original window node (sprite_scene binding).
+func _locate_text(window: RefCounted, suffix: String) -> Dictionary:
+	var located: Dictionary = window._locate(window._scene,window._out,suffix)
+	if not located.get("ok",false): return {"missing":suffix}
+	var node: Variant = located.player.source_nodes.get(located.offset)
+	var text: String = ""
+	if node is Node and node.has_meta("source_text"): text = str(node.get_meta("source_text").original_options.get("text",""))
+	return {"text":text}
 
 func run() -> void:
 	synthetic()
@@ -261,5 +355,9 @@ func run() -> void:
 	elif not SOURCE.not_installed():
 		original_tables()
 		await actual_main()
+	# The installed UI pack predates the 비법서 제작 window: the bag use is
+	# refused with the book kept; the window part needs a rebuilt UI pack.
+	if evidence.get("gacha_window","") == "members_missing":
+		print("VALIDATION_SCOPE original 비법서 제작 window (UI/ComposeScene.csb) absent from the installed UI pack: bag use refused, book kept")
 	print("CRAFT523_GACHA_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not archive.is_empty() or not SOURCE.not_installed(), "original gacha tables and craft on actual Main")))
 	quit(0 if failures.is_empty() and checks >= 4 else 1)
