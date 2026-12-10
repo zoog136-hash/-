@@ -304,16 +304,43 @@ func run() -> void:
 		world.level = 84
 		catalog.learned[str(blow.id)] = 1; catalog.revision += 1
 		var list: Array = catalog.approx_invoke_list().filter(func(entry: Dictionary) -> bool: return str(entry.skill_id) == str(blow.id))
+		# 블로우 어택's invoke is Attack_DamageScaleAfterReduction: the game rolls it
+		# in after_reduction_multiplier() and applies it to the damage left after
+		# target reduction (world._deal_successful_player_hit), never in the
+		# pre-reduction outgoing_damage() stage.
 		var amplified: int = 0
+		var pre_reduction: int = 0
 		var context: Dictionary = world.original_skills.attack_context("melee", false, true)
 		for _i: int in 2000:
-			if world.original_skills.outgoing_damage(100, context) >= 250: amplified += 1
+			if world.original_skills.after_reduction_multiplier(context) >= 2.5: amplified += 1
+			if world.original_skills.outgoing_damage(100, context) >= 250: pre_reduction += 1
 		var spell_hits: int = 0
 		for _i: int in 500:
-			if world.original_skills.outgoing_damage(100, world.original_skills.attack_context("melee", true, true)) >= 250: spell_hits += 1
-		real["blow_attack"] = {"approx":blow.has("source_approx523"),"invokes":list,"amplified_of_2000":amplified,"spell_amplified_of_500":spell_hits}
+			if world.original_skills.after_reduction_multiplier(world.original_skills.attack_context("melee", true, true)) >= 2.5: spell_hits += 1
+		real["blow_attack"] = {"approx":blow.has("source_approx523"),"invokes":list,"amplified_of_2000":amplified,"pre_reduction_amplified_of_2000":pre_reduction,"spell_amplified_of_500":spell_hits}
 		check(list.size() == 1 and is_equal_approx(float(list[0].chance),0.15) and is_equal_approx(float(list[0].multiplier),3.0), "블로우 어택 Lv84 발동 15% x3: "+str(list))
-		check(amplified > 200 and amplified < 420, "블로우 어택 실제 일반 근접 2000회 중 약 15%% 증폭: %d" % amplified)
+		check(list.size() == 1 and SERVICE.invoke_after_reduction(list[0]), "블로우 어택 invoke is an AfterReduction type: "+str(list))
+		check(amplified > 200 and amplified < 420, "블로우 어택 실제 일반 근접 2000회 중 약 15%% 증폭 (after reduction): %d" % amplified)
+		check(pre_reduction == 0, "블로우 어택 never scales the pre-reduction stage: %d" % pre_reduction)
+		check(spell_hits == 0, "블로우 어택 (by_spell false) never scales a spell hit: %d" % spell_hits)
+		# Original SpellBonus calculation flags carried by player skills (#1545).
+		var flag_counts: Dictionary = {"magic_resistance":0,"damage_reduction":0,"reduction_percent":0}
+		for record: Variant in catalog.records:
+			if not record is Dictionary: continue
+			var resolved: Dictionary = catalog._resolved_reference(record)
+			var flags: Variant = resolved.get("source_spell_ignores", record.get("source_spell_ignores"))
+			if not flags is Dictionary: continue
+			for key: String in flag_counts:
+				if bool(flags.get(key, false)): flag_counts[key] += 1
+		real["source_spell_ignores"] = flag_counts
+		print("SKILL523_SPELL_IGNORE_FLAGS ", JSON.stringify(flag_counts))
+		# 룬 블로우 (InvokeOption 17002, Attack_DamageScaleAfterReduction): x3 after reduction.
+		var rune_id: String = "lm_3728e0e8b8a822aa"
+		var rune: Dictionary = catalog.record_for(rune_id)
+		var rune_resolved: Dictionary = catalog._resolved_reference(rune) if not rune.is_empty() else {}
+		real["rune_blow"] = {"found":not rune.is_empty(),"mode":str(rune_resolved.get("mode","")),"multiplier":rune_resolved.get("multiplier"),"proc_chance":rune_resolved.get("proc_chance"),"after_reduction":SERVICE.after_reduction_skill_ids().has(rune_id)}
+		print("SKILL523_RUNE_BLOW ", JSON.stringify(real.rune_blow))
+		check(not rune.is_empty() and str(rune_resolved.get("mode","")) == "amplify" and is_equal_approx(float(rune_resolved.get("multiplier",0)), 3.0) and SERVICE.after_reduction_skill_ids().has(rune_id), "룬 블로우 is an after-reduction x3 amplify: " + JSON.stringify(real.rune_blow))
 		world.equipped_items["weapon"] = saved_weapon
 		# 4b) Attack_Spell child spells (TWILIGHT 근사): one damage and one debuff
 		# passive without weapon/prerequisite conditions, on a real monster.
