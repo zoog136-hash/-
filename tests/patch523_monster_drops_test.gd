@@ -183,7 +183,8 @@ func unit_checks() -> void:
 			check(entry.quantity == 1 and entry.source_m_drop_proof.required_quest_id == 0, "host quantity and quest exclusion")
 	var legacy_potion: String = LOOT._pick_potion(["fixture2"], false, f.catalog, rng)
 	check(legacy_potion == "fixture2", "legacy configured unique potion cap removed")
-	check(DROPS.decode(PackedByteArray([1,2,3])).is_empty(), "untrusted data SHA rejected before decode")
+	var drop_methods: Array = (DROPS as Script).get_script_method_list().map(func(m: Dictionary) -> String: return str(m.name))
+	check(not drop_methods.has("decode") and not drop_methods.has("install_zip") and not drop_methods.has("installed_path") and drop_methods.has("data"), "the retired drop-ZIP decoder and installer stay removed")
 	check(not DROPS.equipment(item("3", "material")), "material slot cannot enter equipment rarity rolls")
 	var native_potion: Dictionary = item("523", "consumable")
 	native_potion["source_m_native_item"] = true
@@ -365,18 +366,12 @@ func world_checks() -> void:
 		monster.free()
 	else:
 		check(DROPS.candidates({"kind":DROPS.KIND,"source_npc_id":382}, world.loot_catalog).is_empty(), "missing pack fails closed")
-		check(DROPS.source_text({}).contains("미설치"), "missing data shown in catalog")
+		check(DROPS.source_text({}).contains("원본 정의 표를 읽지 못했습니다"), "missing original tables shown in catalog")
 		check(not FileAccess.file_exists(world.save_path()) or FileAccess.get_sha256(world.save_path()) == saved_sha, "missing optional pack never changes save bytes")
 	world.hud.open_settings_info(true)
 	await process_frame
-	check(world.hud.find_child("InstallPatch523DropPack", true, false) != null, "actual settings installer is reachable")
-	var ui_zip: String = OS.get_environment("TWILIGHT_PATCH523_DROP_UI_ZIP")
-	if not ui_zip.is_empty():
-		var settings: Node = world.hud.find_child("Patch523DropSettings", true, false)
-		check(settings != null, "actual installer widget exists")
-		if settings != null:
-			settings.call("_selected", ui_zip)
-			check(not DROPS.data().is_empty() and world.loot_catalog.patch523_by_name.has("헬바인의 비수 (각인) · 원본#126592"), "UI install refreshes actual live catalog without restart")
+	var settings: Node = world.hud.find_child("Patch523DropSettings", true, false)
+	check(settings != null and not settings.has_method("_selected"), "the drop settings widget stays, without the retired ZIP installer")
 	await capture("patch523-drop-install-settings")
 	world.queue_free()
 	await process_frame
@@ -527,16 +522,6 @@ func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id:
 
 func run() -> void:
 	unit_checks()
-	var install_path: String = OS.get_environment("TWILIGHT_PATCH523_DROP_ZIP")
-	if not install_path.is_empty():
-		check(DROPS.install_zip(install_path).get("ok", false), "real private ZIP installed with production validator")
-		check(FileAccess.get_sha256(DROPS.installed_path()) == DROPS.DATA_SHA, "installed real data SHA")
-		check(DROPS.install_zip(install_path).get("ok", false), "same version reinstall preserves installed data")
-		var invalid_path: String = "user://invalid-drop-pack.zip"
-		var invalid := FileAccess.open(invalid_path, FileAccess.WRITE)
-		invalid.store_buffer(PackedByteArray([1,2,3,4])); invalid.close()
-		check(not DROPS.install_zip(invalid_path).get("ok", true), "damaged ZIP installation rejected")
-		check(FileAccess.get_sha256(DROPS.installed_path()) == DROPS.DATA_SHA, "damaged update preserves installed original data")
 	await world_checks()
 	print("PATCH523_MONSTER_DROPS_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"original_data_loaded":not DROPS.data().is_empty()}))
 	quit(0 if failures.is_empty() else 1)

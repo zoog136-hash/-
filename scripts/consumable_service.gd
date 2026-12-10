@@ -10,6 +10,7 @@ const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ELIXIR_LIMIT: int = 10
 const STAT_CAP: int = 45
 
@@ -56,6 +57,8 @@ func _commit_return239_impl(item_name: String, quest_input: Dictionary, loading:
 		result["reason"]="소지량·잠금·생존·이동 상태 조건 미충족 · 주문서 보존";return result
 	var problem: String=preload("res://scripts/loot/patch523_item_use.gd").eligibility(world,record)
 	if not problem.is_empty():result["reason"]=problem;return result
+	var territory_refusal: String=ITEM_EFFECTS.return_refusal(world,stack.get("contract",{}))
+	if not territory_refusal.is_empty():result["reason"]=territory_refusal;return result
 	if world.has_method("current523_aden_source_active") and world.current523_aden_source_active():
 		# Existing exact ownership/debit preparation above remains the owner.
 		# The map adapter supplies only its destination and normal save boundary.
@@ -419,27 +422,16 @@ func _try_use_impl(item_name: String,selected_instance: String,loading: bool) ->
 			world.call("_use_timed_item_buff", record)
 		"instant_mp":
 			_use_instant_mp(item_name, spec)
-		"ain_charge", "ain_orb":
-			if kind == "ain_charge" and RULES.normalize_name(item_name) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
-				world._use_legacy_ain_charge(item_name)
-			elif bool(world.call("_apply_ain_consumable", item_name, spec)):
-				_consume(item_name)
 		"return":
 			if loading: await _use_return_impl(item_name,true)
 			else: _use_return(item_name)
 		"teleport":
 			if loading: await _use_random_teleport_impl(item_name,true)
 			else: _use_random_teleport(item_name)
-		"elixir":
-			_use_elixir(item_name, spec)
-		"half_elixir":
-			_use_half_elixir(item_name, spec)
 		"element":
 			_use_elemental_scroll(item_name, spec)
 		"equipment_bless":
 			_use_bless_scroll(item_name)
-		"element_change", "element_reset":
-			_use_element_management_scroll(item_name, spec)
 	return true
 
 func _message(value: String) -> void:
@@ -647,19 +639,6 @@ func _increase_stat(stat_name: String) -> void:
 		"WIS": world.set("wis_stat", int(world.get("wis_stat")) + 1)
 		"CHA": world.set("cha_stat", int(world.get("cha_stat")) + 1)
 
-func _use_elixir(item_name: String, spec: Dictionary) -> void:
-	if int(world.get("level")) < 50:
-		_message("엘릭서는 레벨 50 이상부터 사용합니다")
-		return
-	if elixirs_used >= ELIXIR_LIMIT:
-		_message("엘릭서는 최대 %d회까지 사용할 수 있습니다" % ELIXIR_LIMIT)
-		return
-	var stat_name: String = str(spec.get("stat", ""))
-	if stat_name != "":
-		apply_elixir(item_name, stat_name)
-	else:
-		_select_option(item_name, RULES.STAT_KEYS, "elixir", false)
-
 func open_owned_elixir(uid: String, owned: Dictionary) -> void:
 	if elixirs_used >= ELIXIR_LIMIT:
 		_message("엘릭서는 최대 %d회까지 사용할 수 있습니다" % ELIXIR_LIMIT)
@@ -715,40 +694,6 @@ func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, exp
 	world._update_hud()
 	_message("엘릭서 사용 · %s 영구 +1 (%d/%d)" % [stat_name, elixirs_used, ELIXIR_LIMIT])
 	return true
-
-func apply_elixir(item_name: String, stat_name: String) -> void:
-	var inv: Dictionary = world.get("inventory") as Dictionary
-	if int(inv.get(item_name, 0)) <= 0 or int(world.get("level")) < 50 or elixirs_used >= ELIXIR_LIMIT:
-		return
-	if not RULES.STAT_KEYS.has(stat_name):
-		return
-	var spec: Dictionary = RULES.definition(item_name)
-	if str(spec.get("kind", "")) != "elixir":
-		return
-	if str(spec.get("stat", "")) != "" and str(spec["stat"]) != stat_name:
-		return
-	if _stat_value(stat_name) >= STAT_CAP:
-		_message("%s은(는) %d 이상으로 상승할 수 없습니다" % [stat_name, STAT_CAP])
-		return
-	_increase_stat(stat_name)
-	elixirs_used += 1
-	_consume(item_name)
-	_message("엘릭서 사용 · %s 영구 +1 (%d/%d)" % [stat_name, elixirs_used, ELIXIR_LIMIT])
-
-func _use_half_elixir(item_name: String, spec: Dictionary) -> void:
-	if int(world.get("level")) < 50:
-		_message("하프 엘릭서는 레벨 50 이상부터 사용합니다")
-		return
-	if half_elixirs_used >= ELIXIR_LIMIT:
-		_message("하프 엘릭서 사용 한도에 도달했습니다")
-		return
-	var bonus_key: String = str(spec.get("bonus", ""))
-	if not permanent_damage_bonuses.has(bonus_key):
-		return
-	permanent_damage_bonuses[bonus_key] = int(permanent_damage_bonuses.get(bonus_key, 0)) + 1
-	half_elixirs_used += 1
-	_consume(item_name)
-	_message("%s 영구 대미지 +1 (%d/%d)" % [item_name, half_elixirs_used, ELIXIR_LIMIT])
 
 func _use_bless_scroll(scroll_name: String, selected_uid: String = "") -> void:
 	world.call("_sync_item_instances")
@@ -913,92 +858,6 @@ func _use_elemental_scroll(item_name: String, spec: Dictionary) -> void:
 		return
 	_select_option(item_name, candidates, "element", str(spec.get("element", "")) == "")
 
-func _use_element_management_scroll(item_name: String, spec: Dictionary) -> void:
-	world.call("_sync_item_instances")
-	var instances: Dictionary = world.get("item_instances") as Dictionary
-	var candidates: Array[String] = []
-	for key: Variant in instances.keys():
-		var id: String = str(key)
-		var entry: Dictionary = instances[key] as Dictionary
-		var name_value: String = str(entry.get("name", ""))
-		if int(entry.get("element_level", 0)) <= 0 or int((world.get("inventory") as Dictionary).get(name_value, 0)) <= 0:
-			continue
-		if str(world.call("_enhancement_kind_for_record", world.call("_find_catalog_item_record", name_value))) == "weapon":
-			candidates.append(name_value + "@@@" + id)
-	candidates.sort()
-	if candidates.is_empty():
-		_message("속성 강화된 무기가 없습니다")
-		return
-	var kind: String = str(spec.get("kind", ""))
-	_select_option(item_name, candidates, kind, kind == "element_change")
-
-func apply_element_management(scroll_name: String, weapon_reference: String, new_element: String = "") -> void:
-	var spec: Dictionary = RULES.definition(scroll_name)
-	var kind: String = str(spec.get("kind", ""))
-	if kind != "element_change" and kind != "element_reset":
-		return
-	var selection: Dictionary = world.call("_parse_enhancement_target", weapon_reference)
-	var item_id: String = str(selection.get("id", ""))
-	var item_name: String = str(selection.get("name", ""))
-	var inventory: Dictionary = world.get("inventory") as Dictionary
-	var instances: Dictionary = world.get("item_instances") as Dictionary
-	if not instances.has(item_id) or int(inventory.get(scroll_name, 0)) <= 0 or int(inventory.get(item_name, 0)) <= 0:
-		return
-	var item: Dictionary = instances[item_id] as Dictionary
-	if str(item.get("name", "")) != item_name or int(item.get("element_level", 0)) <= 0:
-		return
-	if item.get("equipment523", {}) is Dictionary and item.get("equipment523", {}).has("elemental_smith"):
-		_apply_processed_element_management(scroll_name,item_id,item_name,new_element,kind)
-		return
-	if kind == "element_change":
-		if not RULES.ELEMENT_NAMES.has(new_element) or new_element == str(item.get("element", "")):
-			_message("기존 속성과 다른 속성을 선택하세요")
-			return
-		item["element"] = new_element
-	else:
-		item["element"] = ""
-		item["element_level"] = 0
-	instances[item_id] = item
-	_consume(scroll_name)
-	_message("%s [%s] 속성 %s" % [item_name, item_id, "변경 완료" if kind == "element_change" else "초기화 완료"])
-
-func _apply_processed_element_management(scroll_name: String, item_id: String, item_name: String, new_element: String, kind: String) -> void:
-	if not world.item_instances[item_id].equipment523.elemental_smith is Dictionary:
-		_message("기존 속성 세공 기록을 해석할 수 없어 장비와 주문서를 보존합니다")
-		return
-	if kind == "element_change" and (not RULES.ELEMENT_NAMES.has(new_element) or new_element == str(world.item_instances[item_id].get("element", ""))):
-		_message("기존 속성과 다른 속성을 선택하세요")
-		return
-	if world.has_method("_item_locked") and (world.call("_item_locked",item_name,item_id) or world.call("_item_locked",scroll_name,"")):
-		_message("잠긴 장비와 주문서는 사용할 수 없습니다")
-		return
-	# This legacy chooser selects a named stack, not a physical source reward.
-	# Refuse ambiguous physical scrolls rather than lose their remaining quantity.
-	for physical: Dictionary in world.item_instances.values():
-		if str(physical.get("name", "")) == scroll_name:
-			_message("물리 개체로 보관한 주문서는 정확한 개체 선택 경로가 필요합니다")
-			return
-	var staged_items: Dictionary = world.item_instances.duplicate(true)
-	var staged_inventory: Dictionary = world.inventory.duplicate(true)
-	var changed: Dictionary = staged_items[item_id]
-	changed["equipment523_retired_elemental_smith"] = changed.equipment523.elemental_smith.duplicate(true)
-	changed.equipment523.erase("elemental_smith")
-	changed["element"] = new_element if kind == "element_change" else ""
-	if kind == "element_reset": changed["element_level"] = 0
-	staged_inventory[scroll_name] = int(staged_inventory[scroll_name]) - 1
-	if int(staged_inventory[scroll_name]) == 0: staged_inventory.erase(scroll_name)
-	var saved: Error = world.call("_save_game",true,{"inventory":staged_inventory,"item_instances":staged_items})
-	if saved != OK:
-		if world.has_method("_equipment523_commit") and world.equipment523._saved_candidate(world,{"inventory":staged_inventory,"item_instances":staged_items}):
-			world.equipment523.save_blocked = true
-			world.equipment523.problem = "속성 변경 저장 후보의 활성화가 불확실합니다. 정상 저장을 다시 불러오세요."
-		_message("속성 변경 저장 실패 · 주문서와 세공 효과를 보존했습니다")
-		return
-	world.item_instances = staged_items
-	world.inventory = staged_inventory
-	world.call("_update_hud")
-	_message("%s [%s] 속성 %s · 기존 속성 세공 효과 소실" % [item_name,item_id,"변경 완료" if kind == "element_change" else "초기화 완료"])
-
 func _select_option(item_name: String, candidates: Array[String], purpose: String, choose_element: bool, apply_choice: Callable = Callable()) -> void:
 	if candidates.is_empty():
 		return
@@ -1007,8 +866,6 @@ func _select_option(item_name: String, candidates: Array[String], purpose: Strin
 	dialog.ok_button_text = "확인"
 	dialog.cancel_button_text = "취소"
 	var guide: String = "대상을 고른 다음 확인하세요. 확인 전에는 아이템이 소모되지 않습니다."
-	if purpose in ["element_change", "element_reset"]:
-		guide += "\n속성 변경·초기화 시 기존 속성 세공 효과가 사라집니다."
 	var column: VBoxContainer = preload("res://scripts/ui/dialog_korean_texts.gd").content(dialog, guide)
 	var selector: OptionButton = OptionButton.new()
 	selector.custom_minimum_size = Vector2(330, 42)
@@ -1051,8 +908,6 @@ func _select_option(item_name: String, candidates: Array[String], purpose: Strin
 			var candidate: String = candidates[selector.selected]
 			if apply_choice.is_valid():
 				apply_choice.call(candidate)
-			elif purpose == "elixir":
-				apply_elixir(item_name, candidate)
 			elif purpose == "blessing":
 				apply_bless_scroll(item_name, candidate)
 			elif purpose == "element":
@@ -1061,11 +916,6 @@ func _select_option(item_name: String, candidates: Array[String], purpose: Strin
 				if choose_element and element_selector != null:
 					element_code = ["fire", "water", "earth", "wind"][element_selector.selected]
 				apply_element_scroll(item_name, candidate, element_code)
-			elif purpose in ["element_change", "element_reset"]:
-				var new_element: String = ""
-				if choose_element and element_selector != null:
-					new_element = ["fire", "water", "earth", "wind"][element_selector.selected]
-				apply_element_management(item_name, candidate, new_element)
 		dialog.queue_free()
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())
@@ -1145,6 +995,10 @@ func _try_use_regional_return_impl(item_name: String, loading: bool) -> bool:
 	var stack: Dictionary = REGIONAL_RETURN.stack_identity(item_name, record)
 	if stack.is_empty():
 		_message("귀환 주문서의 원본 ID·이름·Normal 스택 확인 실패 · 아이템 보존")
+		return true
+	var territory_refusal: String = ITEM_EFFECTS.return_refusal(world, stack.get("contract", {}))
+	if not territory_refusal.is_empty():
+		_message(territory_refusal)
 		return true
 	if stack.origin == "patch523_native_normal" and int(stack.item_class_id) == 239:
 		var outcome: Dictionary

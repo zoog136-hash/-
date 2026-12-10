@@ -1118,9 +1118,23 @@ func inventory_name_hint_context(reference: String) -> Dictionary:
 	if context.get("ok",false) and is_instance_valid(canvas):context["host"]=canvas
 	return context
 
+## The bag's information popup (ToolTipScene Inventory_ToolTip_Layout at
+## 1008,345) lies over the bag (FloatingUiScene Inventory_All_Layout at
+## 1015,345), its panel covering every slot. A touch on one of the popup's
+## own buttons stays the popup's; any other touch over a bag slot belongs to
+## that slot (user request #21, coordinator decision 2026-12-10: one tap
+## selects another slot). The tap then closes the popup
+## (close_item_tooltip_for_slot_tap).
 func inventory_hit_at(viewport_point: Vector2) -> Dictionary:
-	if item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point):return {}
+	if item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point) and _item_tooltip.button_at(viewport_point):return {}
 	return _inventory_view.hit_at(viewport_point) if inventory_is_open() and not inventory_search_is_open() else {}
+
+## A bag slot tap made while the popup lies over the bag closes the popup in
+## the same tap. True when a popup was open.
+func close_item_tooltip_for_slot_tap() -> bool:
+	if not item_tooltip_is_open():return false
+	close_item_tooltip()
+	return true
 
 func inventory_blocks_point(viewport_point: Vector2) -> bool:
 	return (item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point)) or (inventory_is_open() and (_inventory_view.blocks_point(viewport_point) or _inventory_view.search_blocks_point(viewport_point)))

@@ -74,14 +74,17 @@ func _initialize() -> void:
 	for record: Dictionary in RULES.records():
 		check(RULES.definition(record.name) == record, "unchanged definition " + str(record.name))
 	check(RULES.definition(" 드래곤의 루비 (각인) ") == RULES.definition("드래곤의 루비"), "name normalization")
-	var food: Dictionary = RULES.definition("힘센 한우 스테이크")
-	var expected: Dictionary = food.duplicate(true)
-	food.buff.melee_damage = -999
-	food.classes.clear()
-	check(RULES.definition("힘센 한우 스테이크") == expected, "nested caller mutations stay isolated")
+	# The TWILIGHT food records were removed (2026-12-10); a remaining record
+	# checks the same copy isolation.
+	var charge: Dictionary = RULES.definition("드래곤의 루비")
+	var expected: Dictionary = charge.duplicate(true)
+	charge.amount = -999
+	charge.erase("desc")
+	check(RULES.definition("드래곤의 루비") == expected, "caller mutations stay isolated")
 	for record: Dictionary in RULES.records():
 		record.clear()
-	check(RULES.definition("힘센 한우 스테이크") == expected, "public catalog mutations stay isolated")
+	check(RULES.definition("드래곤의 루비") == expected, "public catalog mutations stay isolated")
+	check(RULES.definition("힘센 한우 스테이크").is_empty(), "removed TWILIGHT food has no definition")
 	check(RULES.definition("존재하지 않는 소모품").is_empty(), "unknown item")
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--source-zip="):
