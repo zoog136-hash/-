@@ -76,7 +76,7 @@ func run() -> void:
 			await process_frame
 			await RenderingServer.frame_post_draw
 			var target: String = arg.trim_prefix("--capture=")
-			check(root.get_texture().get_image().save_png(target) == OK, "actual AUTO screen captured")
+			check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, target) == OK, "actual AUTO screen captured")
 	print("AUTO_HUNT523_MAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "actual523": actual}))
 	world.queue_free()
 	await process_frame

@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 ## All22 source rows/all9 bound identities; controlled QA ownership, actual Main.
 const NEW_KEYS={"PiercePVPDamageReduction":"source_pvp_flat_reduction_ignore","PVPSpellByLevelAdditionLevel":"source_pvp_status_success_level","PierceDamageReduction":"source_fear_flat_reduction_ignore"}
+func result_tag() -> String:
+ return "PATCH523_LOCAL_STATUS22_RESULT"
 func expected(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
  var result: Dictionary={};var groups: Dictionary={}
  for row: Dictionary in world.patch523_equipment.item_entry(id).enchant_effects:
@@ -107,16 +109,23 @@ func run() -> void:
      for scope: String in ["all_successful_hits","normal_only","spell_hits_only","disabled"]:
       policy.source_fear_flat_ignore_scope=scope
       var eligible: bool=feared and (scope=="all_successful_hits" or (scope=="normal_only" and not by_spell) or (scope=="spell_hits_only" and by_spell))
-      check(COMBAT.fear_flat_ignore(world,actor,by_spell)==(4 if eligible else 0),"actual Fear8 subject/scope selection")
-      var hp_damage: Array=[]
-      for enabled: bool in [false,true]:
-       policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection" if enabled else "disabled"
-       seed_integer(world,100000,false) # Isolate the existing independent10% final-blow roll.
-       actor.hp=actor.max_hp;world._deal_successful_player_hit(actor,100,false,"melee",true,by_spell);hp_damage.append(actor.max_hp-actor.hp)
-      var factor: float=1+clampf(float(world.equipment_effects.damage_amp_pct),0,300)/100
-      check(hp_damage[1]-hp_damage[0]==int(round((100+(4 if eligible else 0))*factor))-int(round(100*factor)),"actual target HP obeys Fear condition, not unconditional bonus")
+      check(COMBAT.fear_reduction_ignore(world,actor,by_spell)==(4 if eligible else 0),"actual Fear8 subject/scope selection")
+      # Fear8 is a flat reduction ignore at the reduction step (decision a-2,
+      # 2026-12-10): against a target with reduction R it takes back exactly
+      # min(4, R) when eligible (R never below 0), never adds damage, and
+      # nothing when not eligible; a target with reduction 0 takes the same hit.
+      for reduction: int in [10,0]:
+       world.original_skills.status.debuffs[actor.get_instance_id()]={"life_id":int(actor.get("life_id")),"remaining":600.0,"values":{"reduction":reduction}}
+       var hp_damage: Array=[]
+       for enabled: bool in [false,true]:
+        policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection" if enabled else "disabled"
+        seed_integer(world,100000,false) # Isolate the existing independent10% final-blow roll.
+        actor.hp=actor.max_hp;world._deal_successful_player_hit(actor,100,false,"melee",true,by_spell);hp_damage.append(actor.max_hp-actor.hp)
+       var gained: int=hp_damage[1]-hp_damage[0]
+       check(gained==(mini(4,reduction) if eligible else 0),"actual target HP obeys Fear condition as a reduction ignore (R %d gained %d), never extra damage" % [reduction,gained])
       policy.source_fear_flat_ignore_consumer="existing_flat_damage_projection"
  policy.source_fear_flat_ignore_scope="all_successful_hits";policy.source_fear_condition_subject="target_status";actor.fear_remaining=0;world.player.fear_remaining=0
+ world.original_skills.status.debuffs.erase(actor.get_instance_id())
  # Opaque stored data cannot authorize these new fields; source mismatch fails closed.
  wear(world,"183681",8,2)
  world.item_instances["90001"].record["source_pvp_status_success_level"]=99999

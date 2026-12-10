@@ -74,6 +74,39 @@ func settings_panel(hud: Node) -> Node:
 	await frames(2)
 	return panel
 
+## The dungeon fallback screen over every family, as release shows it.
+func dungeon_view_release(hud: Node) -> void:
+	var view = load("res://scripts/dungeons/source_dungeon_view.gd").new()
+	root.add_child(view)
+	view.configure(hud.get_parent(), 0, true)
+	await frames(2)
+	check(named(view, "DungeonLoadPack") == null, "던전: no dungeon data installer")
+	var seen: Array[String] = []
+	for index: int in view.FAMILIES.size():
+		if view.family.get_item_text(index).is_empty(): continue
+		view.family.select(index)
+		view._refresh()
+		await frames(1)
+		for node: Node in view.find_children("*", "", true, false):
+			var shown: String = ""
+			if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree(): continue
+			if node is Label or node is Button or node is RichTextLabel: shown = str(node.get("text"))
+			if shown.contains("TWILIGHT") or shown.contains("자체"): seen.append("%s:%s" % [view.family.get_item_text(index), shown.left(60)])
+	check(seen.is_empty(), "던전: no TWILIGHT 자체 control or text in release " + str(seen.slice(0, 6)))
+	check(not view.local_toggle.is_visible_in_tree() and not view.play_buttons.settings.visible, "던전: the 현재 지역 도전 switch and 자체 실행 설정 are hidden")
+	view.queue_free()
+	await frames(1)
+	# Developer builds keep them.
+	FLAGS.release_screens_preview = false
+	var dev = load("res://scripts/dungeons/source_dungeon_view.gd").new()
+	root.add_child(dev)
+	dev.configure(hud.get_parent(), 0, true)
+	await frames(2)
+	check(named(dev, "DungeonLoadPack") != null and dev.local_toggle.get_parent().visible and dev.play_buttons.settings.visible, "던전: developer builds keep the dungeon tools")
+	dev.queue_free()
+	await frames(1)
+	FLAGS.release_screens_preview = true
+
 func run() -> void:
 	snapshot_user("user://")
 	FLAGS.release_screens_preview = true
@@ -107,6 +140,10 @@ func run() -> void:
 		await frames(4)
 		check(named(root, "GuardianInstallOriginalMedia") == null, "수호성 shows no 원본 UI551 자료 설치 button")
 		if hud.has_method("_close_workspace"): hud._close_workspace()
+	# 던전 (SourceDungeonView, 총괄 option a): the hidden owner of the original
+	# dungeon windows and the fallback screen keep no TWILIGHT-only control or
+	# explanation in release; saved settings and runs are untouched.
+	await dungeon_view_release(hud)
 	# 메뉴 → 세이브 내보내기 stays for the player.
 	check(hud.has_method("export_save_copy"), "세이브 내보내기 stays")
 	var hud_source: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")

@@ -130,7 +130,7 @@ func run() -> void:
 				await process_frame
 				await RenderingServer.frame_post_draw
 				check(view.start_button.is_visible_in_tree() and view.start_button.get_global_rect().end.y <= root.size.y, "visible controls at " + str(size))
-				root.get_texture().get_image().save_png(capture+"-%dx%d.png" % [size.x, size.y])
+				preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture+"-%dx%d.png" % [size.x, size.y])
 	check(JSON.stringify([world.gold, world.inventory, world.item_instances, world.equipped_catalog, world.card_draw_fusion.export_state(), world.skill_awakening.export_state(), world.equipment_collections.export_state(), world.rng.state]) == before, "UI and requests preserve progression currencies cards and RNG")
 	check(FileAccess.get_sha256(path) == baseline, "original saved bytes unchanged")
 	if expected_source:
@@ -164,7 +164,7 @@ func run() -> void:
 			view._render()
 			await process_frame
 			await RenderingServer.frame_post_draw
-			root.get_texture().get_image().save_png(capture+"-started.png")
+			preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture+"-started.png")
 		check(not world.request_expedition_start(1, [identity]).ok and world.gold == 190000, "duplicate departure cannot debit twice")
 		# Deterministic test policy exercises completion; production defaults stay intact.
 		for event_type in world.expedition_local.state.jobs[0].sim.policy.normal_event_weights:
@@ -202,7 +202,7 @@ func run() -> void:
 			view._show_settlement()
 			await process_frame
 			await RenderingServer.frame_post_draw
-			root.get_texture().get_image().save_png(capture+"-completed.png")
+			preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture+"-completed.png")
 		var good_bytes := FileAccess.get_file_as_bytes(path)
 		var corrupt: Dictionary = JSON.parse_string(good_bytes.get_string_from_utf8())
 		corrupt.expedition523_local.jobs[0].remaining = -1

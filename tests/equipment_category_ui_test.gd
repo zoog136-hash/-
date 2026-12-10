@@ -46,7 +46,7 @@ func choose(option: OptionButton, index: int) -> void:
 func capture(name_: String) -> void:
 	await frames(8)
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+name_+".png") == OK,"capture "+name_)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+name_+".png") == OK,"capture "+name_)
 func live_snapshot() -> String: return JSON.stringify([world.inventory,world.item_instances,world.gold,world.inventory_automation.state])
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(folder)

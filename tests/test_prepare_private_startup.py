@@ -76,6 +76,12 @@ class PreparePrivateStartupTest(unittest.TestCase):
         ui = "d" * 64
         self.assertTrue({"original_ui_pack_" + "d" * 16, "original_ui_loading_" + "d" * 16}.issubset(prepare.preparation_scope(source, ui)))
         self.assertFalse(any(name.startswith("original_ui_") for name in prepare.preparation_scope(source)))
+        # The account lobby scope is required exactly when the UI pack carries
+        # the original character screens (ui51+); a ui50 selection builds a seed
+        # without it, as benchmark_full_startup.gd produces none there.
+        self.assertNotIn("original_ui_lobby_" + "d" * 16, prepare.preparation_scope(source, ui))
+        self.assertIn("original_ui_lobby_" + "d" * 16, prepare.preparation_scope(source, ui, ui_lobby=True))
+        self.assertNotIn("original_ui_lobby_" + "d" * 16, prepare.preparation_scope(source, None, ui_lobby=True))
         self.assertIn("card_collection523_projection", prepare.WORLD_HITS)
         with self.assertRaisesRegex(ValueError, "incomplete original startup"):
             builder.build_release(self.cache, self.output, "c" * 64, required=names)
@@ -86,6 +92,21 @@ class PreparePrivateStartupTest(unittest.TestCase):
         self.assertLess(summary["archive_bytes"], builder.BUILD_ARCHIVE_LIMIT)
         with zipfile.ZipFile(self.output / "twilight523-startup-01.zip") as shard:
             self.assertEqual(set(json.loads(shard.read(builder.INDEX))["files"]), names)
+
+    def test_lobby_scope_required_only_with_original_character_screens(self):
+        with TemporaryDirectory() as raw:
+            source = Path(raw)
+            (source / "ui").mkdir()
+            (source / "source523_pack.json").write_text(json.dumps({"maps": {}, "tiles": {}}))
+            # No UI selection at all.
+            self.assertFalse(prepare.ui_has_lobby_scenes(source))
+            (source / "source523_addons.json").write_text(json.dumps({"ui": {"manifest": "ui/original_ui.json", "manifest_sha256": "d" * 64, "root": "ui"}}))
+            # ui50: no CharacterSelectScene.
+            (source / "ui" / "original_ui.json").write_text(json.dumps({"scenes": {"UI/MainScene.csb": {}}}))
+            self.assertFalse(prepare.ui_has_lobby_scenes(source))
+            # ui51: the original character screens.
+            (source / "ui" / "original_ui.json").write_text(json.dumps({"scenes": {"UI/MainScene.csb": {}, prepare.LOBBY_SCENE: {}}}))
+            self.assertTrue(prepare.ui_has_lobby_scenes(source))
 
     def test_exact_pin_and_layered_producer_files_required(self):
         identity = {"scripts/example.gdc": (20, "hash"), "data/value.json": (10, "value")}

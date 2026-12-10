@@ -16,13 +16,122 @@ const ERRORS = preload("res://scripts/diag/error_logger.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
+class ExitList extends RefCounted:
+	var count: int
+	var items: Variant
+	func size() -> int: return count
+	func toArray() -> Variant: return items
+
+class ExitInfo extends RefCounted:
+	func getReason() -> int: return 5
+	func getTimestamp() -> int: return 1893553445500
+	func getPid() -> int: return 4242
+	func getProcessName() -> String: return "org.twilightoffline.playtest"
+	func getDescription() -> String: return "native crash"
+	func getPss() -> int: return 500
+	func getRss() -> int: return 1000
+	func getImportance() -> int: return 100
+	func getStatus() -> int: return 11
+
+func check_android_history() -> void:
+	var list := ExitList.new()
+	var info := ExitInfo.new()
+	list.count = 3
+	list.items = [info, info, info]
+	var rows := EXIT._rows_from_list(list, 3)
+	var observation := {
+		"android_exits":rows, "android_exits_status":EXIT.last_android_status,
+		"android_exits_counts":EXIT.last_android_counts.duplicate(),
+		"observer_session":"2030-01-02T030415Z-000000000000000000000002", "observed_unix_utc":1893553455,
+	}
+	var history := REPORT._recovery_history(observation)
+	ck(history.android_exits_status == "ok_3" and history.android_exits_counts == {"returned":3, "array_size":3, "converted":3, "reported":3}, "three OS entries become three exported rows")
+	ck(rows.size() == 3 and history.android_exits[0].reason_name == "crash_native" and history.android_exits[0].timestamp_ms == 1893553445500 and history.android_exits[0].pid == 4242 and history.android_exits[0].process_name == "org.twilightoffline.playtest", "OS identity, time and reason survive projection")
+	list.items = [info, null, info]
+	var partial := EXIT._rows_from_list(list, 3)
+	ck(EXIT.last_android_status == "partial" and partial.size() == 2 and EXIT.last_android_counts.converted == 2, "one missing wrapper is visible in the counts")
+	list.items = null
+	ck(EXIT._rows_from_list(list, 3).is_empty() and EXIT.last_android_status == "array_unavailable" and not EXIT.last_android_counts.has("array_size"), "failed array conversion is distinguishable from no OS history")
+	list.count = 0
+	list.items = []
+	ck(EXIT._rows_from_list(list, 3).is_empty() and EXIT.last_android_status == "ok_0", "empty OS history stays empty")
+
+	var dir := "user://android_exit_history_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var first := "2030-01-02T030405Z-000000000000000000000001"
+	var original := {"android_exits":[EXIT.exit_row(3, "", 1000, 0, 0, 100, 0)], "android_exits_status":"ok_1"}
+	var saved := REPORT.clean_snapshot({"session":first, "pid":4242, "capture":"checkpoint", "previous_exit":original})
+	ck(REPORT.write_private(dir, saved), "first process leaves a checkpoint")
+	var published: Array[Dictionary] = []
+	var publisher := func(_dir: String, report: Dictionary) -> bool:
+		published.append(report)
+		return false
+	REPORT.recover_reports(dir, observation.observer_session, publisher, observation)
+	var result: Dictionary = published[0] if published.size() == 1 else {}
+	var observed: Dictionary = result.get("recovery_exit_history", {})
+	ck(result.get("pid") == 4242 and result.previous_exit.android_exits[0].reason == 3 and observed.get("attribution") == "unverified"
+		and observed.get("observer_session") == observation.observer_session and observed.android_exits.size() == 3,
+		"recovery keeps A's startup history and records B's unattributed observations separately")
+	published.clear()
+	var later := observation.duplicate(true)
+	later.observer_session = "2030-01-02T030419Z-000000000000000000000003"
+	later.android_exits = []
+	REPORT.recover_reports(dir, later.observer_session, publisher, later)
+	ck(published.size() == 1 and published[0].recovery_exit_history.observer_session == observation.observer_session and published[0].recovery_exit_history.android_exits_counts.reported == 3, "a retry preserves B's original observation")
+	DirAccess.remove_absolute(dir.path_join(REPORT._file_name(first)))
+	DirAccess.remove_absolute(dir)
+
+func check_disk_boot_line() -> void:
+	var dir := "user://exit_tail_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	DirAccess.make_dir_recursive_absolute(dir)
+	var boot = EXIT.BOOT_LOG
+	var original_dir: String = boot._dir
+	boot.reset_for_test(dir)
+	boot.mark("test_memory", {"context":"x".repeat(320), "memavailable_kb":314159})
+	var raw := FileAccess.get_file_as_string(boot.log_path()).strip_edges()
+	boot.reset_for_test(dir)
+	boot.mark("next")
+	var tail := EXIT.previous_log_tail()
+	ck(raw.begins_with("run=") and not raw.left(EXIT.LINE_CHARS).contains("memavailable_kb=314159"), "real disk writer produces an unprefixed line exceeding the report cap")
+	ck(tail.size() == 1 and tail[0] == EXIT.ascii(EXIT.key_fields_first("BOOT_PROGRESS " + raw), EXIT.LINE_CHARS)
+		and "memavailable_kb=314159" in tail[0] and raw.get_slice(" ", 0) in tail[0], "rotated disk log keeps memory and the process run within the cap")
+	boot.reset_for_test(original_dir)
+	for name: String in [boot.FILE_NAME, boot.PREV_NAME]: DirAccess.remove_absolute(dir.path_join(name))
+	DirAccess.remove_absolute(dir)
+
 func ck(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok:
 		failures.append(label)
 		printerr("PERFORMANCE_REPORT_CRITICAL_EXIT_FAIL ", label)
 
+func check_recovered_critical(clean: Dictionary) -> void:
+	var saved := clean.duplicate(true)
+	saved.session = "2030-01-02T030400Z-000000000000000000000001"
+	saved.capture = "checkpoint"
+	var next := "2030-01-02T030401Z-000000000000000000000002"
+	var dir := "user://critical_recovery_test_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	ck(REPORT.write_private(dir, saved), "first run writes its projected critical flags")
+	var recovered: Array[Dictionary] = []
+	REPORT.recover_reports(dir, next, func(_directory: String, report: Dictionary) -> bool:
+		recovered.append(report)
+		return false)
+	var report: Dictionary = recovered[0] if recovered.size() == 1 else {}
+	var rows: Array = report.get("critical", {}).get("rows", [])
+	var row: Dictionary = rows[0] if rows.size() == 1 else {}
+	var sprites: Array = row.get("sprites", [])
+	var sprite: Dictionary = sprites[0] if sprites.size() == 1 else {}
+	ck(report.get("capture") == "recovered_checkpoint" and row.get("cooked") == 0 and row.get("render_scale") == 1,
+		"next run recovers the on-disk row and preserves both flag values")
+	var flags: Array = []
+	for key: String in ["z_rel", "top_level", "root_draws", "scaled_draws", "back_buffer", "region"]:
+		flags.append(sprite.get(key))
+	ck(flags == [1, 1, 0, 1, 0, 0], "next run preserves the six sprite flags: " + str(flags))
+	DirAccess.remove_absolute(dir.path_join(REPORT._file_name(saved.session)))
+	DirAccess.remove_absolute(dir)
+
 func _initialize() -> void:
+	check_disk_boot_line()
+	check_android_history()
 	REPORT.force = true
 	var row: Dictionary = {"sprite":13410, "consumer":"weapon_critical", "cooked":false, "verdict":"blank", "changed":12,
 		"control_changed":0, "area":7176, "first_drawn_frame":1, "render_scale":true, "renderer":"opengl3",
@@ -50,20 +159,21 @@ func _initialize() -> void:
 	var sprites: Array = rows[0].get("sprites", []) if not rows.is_empty() else []
 	ck(sprites.size() == 1 and sprites[0].get("material") == "canvas_blend_1" and sprites[0].get("texture") == "ImageTexture" and int(sprites[0].get("scaled_draws", 0)) == 1 and int(sprites[0].get("root_draws", 1)) == 0 and int(sprites[0].get("top_level", 0)) == 1, "sprite draw path exported: " + str(sprites))
 	ck(not JSON.stringify(clean).contains("·"), "no non-ASCII text in the report")
+	check_recovered_critical(clean)
 	# 2. Previous exit.
 	var exit_part: Dictionary = clean.get("previous_exit", {})
 	var exits: Array = exit_part.get("android_exits", [])
 	ck(exits.size() == 1 and exits[0].get("reason_name") == "low_memory" and int(exits[0].get("reason", 0)) == 3 and int(exits[0].get("rss_kb", 0)) == 1235000 and exits[0].get("importance_name") == "foreground", "android exit exported: " + str(exits))
 	ck(not exits.is_empty() and str(exits[0].get("description", "")).begins_with("low memory (lmkd) ") and not str(exits[0].get("description", "")).contains("상"), "exit description ASCII")
 	var tail: Array = exit_part.get("previous_log_tail", [])
-	ck(tail.size() == EXIT.TAIL_LINES and str(tail[-1]).contains("ev=touch at=??") and str(tail[-1]).length() == EXIT.LINE_CHARS, "previous log tail: last %d lines, ASCII, cut" % EXIT.TAIL_LINES)
+	ck(tail.size() == EXIT.TAIL_LINES and str(tail[-1]).contains("ev=touch ") and str(tail[-1]).contains("at=??") and str(tail[-1]).length() == EXIT.LINE_CHARS, "previous log tail: last %d lines, ASCII, cut" % EXIT.TAIL_LINES)
 	ck(str(tail[0]).contains("seq=9 "), "tail keeps the newest lines: " + str(tail[0]))
 	# A phone heartbeat line (523.1433): the process memory is written last,
 	# after ~20 engine counters, and the 220-character cut dropped it.
 	var phone: String = "BOOT_PROGRESS run=1796770386-12735 seq=6 t=2649 ev=cache stage=original_ui_loading_d8a5d843528c16ff result=miss reason=key_changed cur=- static_kb=69284 static_max_kb=101946 physical_kb=-1 free_kb=-1 available_kb=-1 stack_kb=8192 objects=1767 tex_kb=7203 buf_kb=6260 vid_kb=13463 vmhwm_kb=262144 vmrss_kb=250112 rssanon_kb=198000 memavailable_kb=1048576"
 	var kept: String = EXIT.ascii(EXIT.key_fields_first(phone), EXIT.LINE_CHARS)
 	ck(kept.begins_with("seq=6 t=2649 ev=cache stage=original_ui_loading_d8a5d843528c16ff cur=- vmhwm_kb=262144 vmrss_kb=250112 rssanon_kb=198000 memavailable_kb=1048576 "), "key fields and process memory come first: " + kept.left(160))
-	ck(not kept.contains("_kb=-1") and not kept.contains("BOOT_PROGRESS") and not kept.contains("run="), "-1 engine fields and the run prefix are left out")
+	ck(not kept.contains("_kb=-1") and not kept.contains("BOOT_PROGRESS") and kept.contains("run=1796770386-12735"), "memory and run identity fit without the stdout prefix or unavailable counters")
 	ck(kept.contains("reason=key_changed") and kept.contains("objects=1767"), "the other fields follow as written")
 	# 3. Off Android: no system list, no error, and the report says why.
 	ck(EXIT.android_exit_reasons() == [] and EXIT.last_android_status == "not_android", "no Android exit list off Android, status not_android")

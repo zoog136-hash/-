@@ -174,7 +174,7 @@ func run() -> void:
 		if not capture_dir.is_empty() and DisplayServer.get_name() != "headless":
 			DirAccess.make_dir_recursive_absolute(capture_dir)
 			await RenderingServer.frame_post_draw
-			check(root.get_texture().get_image().save_png(capture_dir + "/monsterbook-%dx%d.png" % [size.x,size.y]) == OK, "actual OpenGL screenshot")
+			check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture_dir + "/monsterbook-%dx%d.png" % [size.x,size.y]) == OK, "actual OpenGL screenshot")
 	var small_claim: Button = panel.find_child("MonsterBook_claim_16423", true, false)
 	panel.stage_scroll.ensure_control_visible(small_claim)
 	await process_frame
@@ -183,7 +183,7 @@ func run() -> void:
 	check(panel.stage_scroll.get_global_rect().intersects(small_claim.get_global_rect()), "small screen reward control reachable")
 	if not capture_dir.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
-		check(root.get_texture().get_image().save_png(capture_dir + "/monsterbook-960x540-rewards.png") == OK, "small-screen reward detail capture")
+		check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, capture_dir + "/monsterbook-960x540-rewards.png") == OK, "small-screen reward detail capture")
 	var malformed: Dictionary = saved.duplicate(true)
 	malformed.monsterbook523.books['6013'].epochs['explicit-test-day'].counts['16423'] = -1
 	check(Writer.write(path, malformed) == OK, "isolated malformed save setup")

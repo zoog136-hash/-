@@ -132,14 +132,18 @@ func configure(owner: Node) -> void:
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
 	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}
 	var prepared: Dictionary = {}
+	var taken: Dictionary = {}
 	source_direct_from = "off" if direct_key.is_empty() else ("baked" if not baked.is_empty() else "built")
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
 		var record_id: String = str(record.get("id", ""))
 		if not baked.is_empty() and baked.has(record_id):
-			# The same Dictionary stays registered in by_id/by_name.
+			# The same Dictionary stays registered in by_id/by_name. `baked` is
+			# this call's own bake decode, read nowhere else: its values are
+			# taken without another deep copy.
 			record.clear()
-			record.merge((baked[record_id] as Dictionary).duplicate(true))
+			record.merge(baked[record_id] as Dictionary if not taken.has(record_id) else (baked[record_id] as Dictionary).duplicate(true))
+			taken[record_id] = true # a repeated id gets its own copy
 		else:
 			source523.prepare_source_direct(record)
 			if baked.is_empty(): prepared[record_id] = record.duplicate(true)
@@ -168,6 +172,12 @@ func configure(owner: Node) -> void:
 		BAKE.write(SOURCE_DIRECT_BAKE, direct_key, {"count": records.size(), "records": prepared})
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
 	for record: Dictionary in source523.equipment_spell_records(source523.bindings.get("class_ids",{}).keys()):
+		record["effect"] = effect_for(record)
+		records.append(record)
+		by_id[str(record.id)] = record
+		by_name[str(record.name)] = str(record.id)
+	# Map skills (GivenSpellClassID): owned only inside a Land that gives them.
+	for record: Dictionary in source523.map_spell_records(source523.bindings.get("class_ids",{}).keys()):
 		record["effect"] = effect_for(record)
 		records.append(record)
 		by_id[str(record.id)] = record
@@ -258,7 +268,7 @@ func _ensure_combat_record_index() -> void:
 	for base: Dictionary in class_records():
 		if str(base.get("mode", "")) in COMBAT_PROC_MODES:
 			procs.append(base)
-		if base.has("equipment_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:
+		if base.has("equipment_spell523") or base.has("map_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:
 			possible.append(base)
 	_proc_records = procs
 	_possible_owned_records = possible
@@ -288,7 +298,7 @@ static var _original_bindings: Dictionary = {}
 ## Rows this catalog built directly from original 523 table rows.
 var source_built_ids: Dictionary = {}
 func original_spell_bound(record: Dictionary) -> bool:
-	if source_built_ids.has(str(record.get("id", ""))) or record.has("equipment_spell523"): return true
+	if source_built_ids.has(str(record.get("id", ""))) or record.has("equipment_spell523") or record.has("map_spell523"): return true
 	if _original_bindings.is_empty():
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json"))
 		_original_bindings = parsed.get("skills", {}) if parsed is Dictionary and parsed.get("skills") is Dictionary else {}
@@ -351,6 +361,7 @@ func permitted(record: Dictionary) -> bool:
 
 func owned(record: Dictionary) -> bool:
 	if record.has("equipment_spell523"): return permitted(record) and equipment_spells().has(int(record.equipment_spell523))
+	if record.has("map_spell523"): return permitted(record) and map_spells().has(int(record.map_spell523))
 	# Every condition below is a side-effect-free AND that ends on "learned";
 	# check that one first. Combat loops ask this for all ~480 records per hit
 	# and most are not learned (523 auto-hunt: ~950 calls per attack).
@@ -371,6 +382,10 @@ var _equip_spell_source: Dictionary = {}
 ## owned() asks this for every equipment-granted record: the worn item IDs are
 ## read each call (the slots can change at any time), but the spells are
 ## looked up per worn item and recomputed only when those IDs change.
+## The map skills the open 523 Land gives now (GivenSpellClassID values).
+func map_spells() -> Array:
+	return world.current523_land_rule("GivenSpellClassID") if world != null and world.has_method("current523_land_rule") else []
+
 func equipment_spells() -> Dictionary:
 	if world == null or source523.equip_spell_items.is_empty():
 		_equip_spells = {}

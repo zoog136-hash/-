@@ -1140,13 +1140,6 @@ var _resume_land: int=-1
 const RESUME_WAIVE := ["NoTeleportCome"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
-## A return (button, return scroll) leaves a NoTeleport Land (오만의 탑 floors:
-## 순간이동 is barred there, 귀환 is not) but not a CannotEscape Land
-## (LandAttribute 592: [투기장] 최후의 결전/해저 사원/용의 고원, [방어전] 요정
-## 숲 방어전, [서버이전] 메티스의 방) nor a NeverTeleport one (234; no 523
-## rows). Before, the departure waived all four.
-const RETURN_DEPARTURE_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome"]
-
 ## Names of the original LandAttribute declarations in force at a position
 ## of the open 523 field (territory-scoped rows included, Value 0 rows are
 ## inactive), before any route waive. Empty without an open source field.
@@ -1481,18 +1474,12 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	if settings.navigation_profile==OPTIONS.GENERIC:
 		var current_cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 		var departure: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),current_cell,_actor_state(world))
-		var allowed_departure: Array=RETURN_DEPARTURE_WAIVE + departure_waive
+		var allowed_departure: Array=TELEPORT_AREA_WAIVE + departure_waive
 		if departure.get("source_travel_holds") is Array:
 			var kept: Array=[]
 			for hold: Variant in departure.source_travel_holds:
 				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
-		# The in-Land re-check keeps this Land's arrival waive; CannotEscape and
-		# NeverTeleport are read from the raw declarations so no arrival route
-		# lets a return leave such a Land.
-		if not restart:
-			for name: String in ["CannotEscape","NeverTeleport"]:
-				if name in area_declarations(world.player.global_position) and not name in departure_waive:departure.source_travel_hold="native_definition_conditions_require_policy"
 		if not restart and not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
 			_source_travel_busy=false
@@ -1834,6 +1821,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
 	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
+	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
+	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
+		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")
 	_last_source_transition["ok"]=true
 	return true
 

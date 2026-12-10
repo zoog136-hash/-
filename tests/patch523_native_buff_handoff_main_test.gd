@@ -1,5 +1,7 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const SOURCE=preload("res://scripts/crafting/patch523_equipment_spells.gd")
+func result_tag() -> String:
+ return "PATCH523_NATIVE_BUFF_HANDOFF_RESULT"
 func wear(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
  var record: Dictionary=own(world,id,rank,bless);record["instance_id"]="90001";world.skill_cooldowns.clear()
  var limits: Dictionary=world.PATCH523_ITEM_USE.definition(record)
@@ -23,17 +25,17 @@ func run() -> void:
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
  world.level=100;world.active_skill_buffs={};world.original_skills.status.clear()
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.hp=actor.max_hp;actor.magic_resistance=0;actor.monster_level=100;actor.status_immunities=[];actor.global_position=world.player.global_position+Vector2(1,0)
  var options: Dictionary={}
  for o: Dictionary in world.patch523_equipment.data.enchantment.InvokeOption:options[str(int(o.ID))]=o
  var cases: Dictionary={};var profiles: Dictionary={}
- for id: String in world.patch523_equipment.data.equipment_runtime:
+ for id: String in runtime_ids(world.patch523_equipment):
   if not world.patch523_equipment.data.get("equipment_spell_item_constraints",{}).has(id):continue
   var c: Dictionary=world.patch523_equipment.data.equipment_spell_item_constraints[id];var expired: bool=false
   for deadline: Dictionary in c.delete_times:
    if Time.get_unix_time_from_system()>=float(deadline.local_unix)-540*60:expired=true
-  var runtime: Dictionary=world.patch523_equipment.data.equipment_runtime[id]
+  var runtime: Dictionary=world.patch523_equipment.equipment_runtime_of(id)
   for bless: String in runtime.invokes:
    for rank: String in runtime.invokes[bless]:
     for e: Dictionary in runtime.invokes[bless][rank]:

@@ -31,7 +31,7 @@ func screenshot(name: String) -> void:
 	view().scroll.scroll_vertical = 0
 	await frames()
 	await RenderingServer.frame_post_draw
-	var error: Error = root.get_texture().get_image().save_png(evidence_dir.path_join(name+".png"))
+	var error: Error = preload("res://scripts/ui/screen_capture.gd").save_screen(root, evidence_dir.path_join(name+".png"))
 	check(error==OK,"actual viewport capture "+name)
 
 func view() -> Control:

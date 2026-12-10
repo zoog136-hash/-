@@ -50,6 +50,11 @@ var class_buttons: Dictionary = {}
 var _touch_index: int = -1
 var _touch_last: Vector2
 var _loading_fx_scope: RefCounted
+## The original 523 lobby screen (original_lobby_skin.gd) and the original
+## UI pack it reads; tests may set the pack before _ready.
+var original_ui_pack: RefCounted
+var original_skin: Control
+var _panel_margin: MarginContainer
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -66,6 +71,7 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_top", 16)
 	margin.add_theme_constant_override("margin_bottom", 16)
 	add_child(margin)
+	_panel_margin = margin
 	resized.connect(_layout_panel.bind(margin))
 	_layout_panel(margin)
 	var panel: PanelContainer = STYLE.panel()
@@ -109,7 +115,25 @@ func _ready() -> void:
 	_roster_actions.name = "RosterActions"
 	_roster_actions.add_theme_constant_override("separation", 10)
 	column.add_child(_roster_actions)
+	_setup_original_screen()
 	_show_roster()
+
+## The original lobby screen when the original UI pack carries it; the
+## lobby's own screen otherwise.
+func _setup_original_screen() -> void:
+	var pack: RefCounted = original_ui_pack if original_ui_pack != null else preload("res://scripts/characters/original_lobby_pack.gd").open()
+	if pack == null: return
+	var skin: Control = preload("res://scripts/characters/original_lobby_skin.gd").new()
+	add_child(skin)
+	if skin.setup(self, pack): original_skin = skin
+	else: skin.queue_free()
+
+func _original_ready() -> bool:
+	return is_instance_valid(original_skin)
+
+## The original screen shows (true) or the lobby's own screen returns.
+func original_screen_changed(shown: bool) -> void:
+	if is_instance_valid(_panel_margin): _panel_margin.visible = not shown
 
 func _layout_panel(margin: MarginContainer) -> void:
 	var inset := maxi(12, roundi((size.x - PANEL_WIDTH) * 0.5))
@@ -143,6 +167,7 @@ func _roster_theme() -> Theme:
 	return value
 
 func _clear() -> void:
+	if _original_ready(): original_skin.release()
 	source_selection_revision += 1
 	if is_instance_valid(source_presentation): source_presentation.clear_selection()
 	source_presentation = null
@@ -174,6 +199,7 @@ func _button(text: String, action: Callable, identifier: String = "") -> ScrollB
 	return button
 
 func _show_roster(preferred_id: String = "") -> void:
+	if _original_ready() and original_skin.active(): original_skin.fall_back()
 	_clear()
 	selected_id = ""
 	snapshot = {}
@@ -240,6 +266,18 @@ func _show_roster(preferred_id: String = "") -> void:
 	if not str(catalog.problem).is_empty(): content.add_child(STYLE.label(str(catalog.problem),16,STYLE.MUTED))
 	if selected_row != null:
 		_reveal_selected_row(selected_row, selected_id)
+	# The original 캐릭터 선택 shows the plain roster; a character still
+	# missing its gender keeps the lobby's own screen (its choice buttons).
+	if _original_ready():
+		var pending_gender: bool = false
+		for entry: Dictionary in characters:
+			if int(entry.get("gender_id", 0)) == 0 and str(catalog.problem).is_empty(): pending_gender = true
+		if pending_gender: original_skin.fall_back()
+		else:
+			original_skin.show_roster()
+			# The original 캐릭터 선택 always has a slot selected (the first
+			# one when the account saved no selection).
+			if selected_id.is_empty() and not characters.is_empty(): _select(str(characters[0].get("id", "")))
 
 func _roster_ready() -> bool:
 	return _profile_problem.is_empty() and snapshot.get("ok", false) == true and not snapshot.get("legacy", false) and not snapshot.get("upgrade", false)
@@ -271,6 +309,7 @@ func _select(id: String) -> void:
 		if node is Button and node.name.begins_with("Character_"): node.button_pressed = node.name == "Character_"+id
 	var enter := _roster_actions.get_node_or_null("EnterCharacter") as Button
 	if enter != null: _update_entry(enter, entry)
+	if _original_ready() and original_skin.active(): original_skin.refresh()
 
 func _complete_gender(id: String, gender: int) -> void:
 	if busy or not _roster_ready(): return
@@ -351,6 +390,7 @@ func _show_creation() -> void:
 	status.text = "생성 가능한 직업 수와 계정의 13개 슬롯은 별개입니다." if FLAGS.developer_ui() else ""
 	_layout_creation_preview()
 	_refresh_create()
+	if _original_ready(): original_skin.show_creation()
 
 func _layout_creation_preview() -> void:
 	if not is_instance_valid(source_presentation) or scroll.size.y <= 0.0: return
@@ -360,7 +400,7 @@ func _layout_creation_preview() -> void:
 
 func _reveal_creation_preview(preview: Control, revision: int) -> void:
 	await get_tree().process_frame
-	if revision == source_selection_revision and is_instance_valid(preview) and preview.is_visible_in_tree():
+	if revision == source_selection_revision and is_instance_valid(preview) and preview.is_visible_in_tree() and scroll.is_ancestor_of(preview):
 		scroll.ensure_control_visible(preview)
 
 func _choose_class(id: int) -> void:
@@ -477,6 +517,7 @@ func _refresh_create() -> void:
 	var length: int = name_input.text.strip_edges().length()
 	create_button.disabled = length < 2 or length > 12 or catalog.profile(selected_class,selected_gender).is_empty()
 	create_button.text = "캐릭터 생성" if length >= 2 else "캐릭터 생성 · 이름을 입력하세요 (2~12자)"
+	if _original_ready() and original_skin.active(): original_skin.refresh()
 
 func _create() -> void:
 	if busy or not _roster_ready() or create_button == null or create_button.disabled: return
