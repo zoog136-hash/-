@@ -478,24 +478,25 @@ func engraved_count(engraved: String, bag: Dictionary = {}) -> int:
 	for key: String in engraved_keys(engraved, source): total += int(source.get(key,0))
 	return total
 
-## A bought NPC 상점 stack is a physical original stack (item_instances with
-## its receipt, 7b722cb2 2026-12-08): the bag count and its physical entries
-## leave and return together, or the game flags the bag as inconsistent and
-## stops every later purchase ("공동 저장 결과 확인 필요").
-func take_out(key: String) -> Dictionary:
-	var saved: Dictionary = {"count":world.inventory.get(key, 0), "instances":{}}
-	for id: Variant in world.item_instances.keys():
-		if str((world.item_instances[id] as Dictionary).get("name","")) == key:
-			saved.instances[id] = world.item_instances[id]
-			world.item_instances.erase(id)
-	world.inventory.erase(key)
-	world.mark_ownership_changed()
-	return saved
-
-func put_back(key: String, saved: Dictionary) -> void:
-	for id: Variant in saved.instances: world.item_instances[id] = saved.instances[id]
-	if int(saved.count) > 0: world.inventory[key] = saved.count
-	world.mark_ownership_changed()
+## A bought NPC 상점 stack is a physical original stack with a use ledger
+## (7b722cb2 2026-12-08). Removing it from the bag behind the game's back
+## leaves a ledger row with remaining quantity and no physical unit, and every
+## later save (the next purchase) is refused ("남은 원본 물리 개체가 없습니다").
+## The test therefore empties a stack through the game's own 휴지통 delete
+## (inventory_item_delete: one save carries the debit and the ledger row).
+func take_out(key: String) -> void:
+	var DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
+	for guard: int in 16:
+		if int(world.inventory.get(key, 0)) <= 0: break
+		var uid: String = ""
+		for id: Variant in world.item_instances:
+			if str((world.item_instances[id] as Dictionary).get("name","")) == key: uid = str(id); break
+		var reference: String = key + ("@@@" + uid if not uid.is_empty() else "")
+		var offered: Dictionary = DELETE.quote(world, reference)
+		if not offered.get("ok", false) or not DELETE.commit(world, offered, int(offered.maximum)).get("ok", false):
+			metrics["take_out_problem_" + key] = str(offered.get("message", offered))
+			break
+	if int(world.inventory.get(key, 0)) <= 0: world.inventory.erase(key)
 
 ## Only the wanted spelling of each material stays in the bag (the engraved
 ## stacks stay unless `engraved_too`).
@@ -614,10 +615,9 @@ func sweep(job: String) -> void:
 			if not str(row.material_quote).is_empty(): stats.material_refused.append(str(r.name)+":quote:"+str(row.material_quote))
 		# 2) the plain name stack (테스트 아이템 지급 / 이름 수량 형태) only.
 		if spent_ok:
-			var hidden: Dictionary = {}
 			for item: String in mats:
 				for alias: String in SOURCE.HOST_MATERIAL_ALIASES[item]:
-					for key: String in engraved_keys(alias): hidden[key] = take_out(key)
+					for key: String in engraved_keys(alias): take_out(key)
 				clear_material(skill,item,true)
 				await grant_plain(item, int(mats[item]))
 			before_bag = world.inventory.duplicate()
@@ -633,7 +633,6 @@ func sweep(job: String) -> void:
 			if plain_ok: stats.cast_plain += 1
 			else: stats.material_refused.append(str(r.name)+":plain:"+str(plain.msg))
 			for item: String in mats: take_out(item)
-			for key: String in hidden: put_back(key, hidden[key])
 		for item: String in mats: clear_material(skill,item)
 		metrics.skills.append(row)
 		if REPORTED.has(str(r.name)):
