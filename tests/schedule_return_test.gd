@@ -102,6 +102,11 @@ class Shop extends RefCounted:
 	var price: int = 10
 	var names: Dictionary = {40:"fixture potion",41:"fixture arrow",43:"fixture food"}
 	var bought: Array = []
+	# Sales are priced by the original BuyList only (audit #1539: MerchantGoods
+	# DialogActionTypeID 2 × ItemClass.Cost × Percentage); the fixture row
+	# keeps the earlier unit amount of HP 물약 (BASE.Host class 9001, 40).
+	var buy_list = preload("res://tests/buy_list_fixture523.gd").new({9001:40})
+	func buy_list_price(item_class_id: int, bless: int = 1) -> Dictionary: return buy_list.buy_list_price(item_class_id, bless)
 	func general_store_merchant(id: int) -> bool: return id == 77
 	func quote_merchant(id: int, quantity: int = 1, _internal: bool = false) -> Dictionary:
 		for row: Dictionary in catalog.goods:
@@ -124,7 +129,6 @@ class Shop extends RefCounted:
 class Host extends EXEC.Host:
 	var consumable_service = Scrolls.new()
 	var death_recovery = Death.new()
-	var source_shop = Shop.new()
 	var max_hp_value: int = 100
 	var town: Vector2 = Vector2(900,900)
 	var in_town: bool = false
@@ -148,6 +152,7 @@ class Host extends EXEC.Host:
 		super._init()
 		consumable_service.host = self
 		death_recovery.host = self
+		source_shop = Shop.new()
 		source_shop.host = self
 	func _effective_max_hp() -> int: return max_hp_value
 	func _carrying_capacity() -> int: return capacity
