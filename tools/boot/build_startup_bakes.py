@@ -34,6 +34,7 @@ MODELS = {
     "totem523_input",
     "skill_card523_index", "source523_shop_input", "source523_ticket_model", "source_dungeon_candidate", "trade523_market_index",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top", "world_initial_item_weights",
+    "skill_source_direct523",
 }
 REQUIRED = {
     "native_item_templates", "equipment_rules", "equipment_rules_catalog_records",

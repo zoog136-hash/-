@@ -38,6 +38,25 @@ var approx_transforms: Dictionary = {}
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
+## Each record as player_skills523.prepare_source_direct() leaves it (the
+## original 523 passive/approximation rules derived from the tables: ~0.58 s
+## for 480 skills on every start). A pure function of the verified original
+## and the code/data of this producer (current523_bake_producers.gd), stored
+## once per device and read back by ID. tests/skill_source_direct_bake_test.gd
+## compares the baked records with a fresh computation.
+const SOURCE_DIRECT_BAKE := "skill_source_direct523"
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+static var source_direct_bake_enabled: bool = true
+## How this start prepared the records: "baked", "built" or "off" (tests).
+var source_direct_from: String = ""
+
+func _source_direct_key() -> String:
+	if not source_direct_bake_enabled: return ""
+	var original: String = LEARNING_SOURCE.verified_key()
+	var code: String = BAKE.producer_code_key(SOURCE_DIRECT_BAKE)
+	if code.is_empty(): code = BAKE.global_code_key()
+	if original.is_empty() or code.is_empty(): return ""
+	return BAKE.key([SOURCE_DIRECT_BAKE, original, code, BAKE.engine_key(), str(LEARNING_SOURCE.approximate_test_items)])
 const COMBAT_PROC_MODES = ["proc", "mark", "toggle_proc", "stack_defense", "stack_attack"]
 var _combat_record_source: Array = []
 var _combat_record_count: int = -1
@@ -109,9 +128,21 @@ func configure(owner: Node) -> void:
 		by_id[gravity.id] = gravity
 		by_name[gravity.name] = gravity.id
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
+	var direct_key: String = _source_direct_key()
+	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
+	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}
+	var prepared: Dictionary = {}
+	source_direct_from = "off" if direct_key.is_empty() else ("baked" if not baked.is_empty() else "built")
 	for record: Dictionary in records:
 		source523.prepare_estimate(record)
-		source523.prepare_source_direct(record)
+		var record_id: String = str(record.get("id", ""))
+		if not baked.is_empty() and baked.has(record_id):
+			# The same Dictionary stays registered in by_id/by_name.
+			record.clear()
+			record.merge((baked[record_id] as Dictionary).duplicate(true))
+		else:
+			source523.prepare_source_direct(record)
+			if baked.is_empty(): prepared[record_id] = record.duplicate(true)
 		# TWILIGHT 근사: RequiredSpellClassID = prerequisite skill (learn guard).
 		var required: Array = record.get("source_approx523",{}).get("requires",[])
 		if not required.is_empty():
@@ -133,6 +164,8 @@ func configure(owner: Node) -> void:
 			for field: String in ["mp", "hp", "cooldown", "duration"]:
 				if record.has(field) and not (record[field] is int or record[field] is float): record[field] = 0
 		record["effect"] = effect_for(record)
+	if baked.is_empty() and not direct_key.is_empty() and prepared.size() == records.size():
+		BAKE.write(SOURCE_DIRECT_BAKE, direct_key, {"count": records.size(), "records": prepared})
 	# TWILIGHT 근사: skills given by worn equipment (EquipSpellClassID).
 	for record: Dictionary in source523.equipment_spell_records(source523.bindings.get("class_ids",{}).keys()):
 		record["effect"] = effect_for(record)
