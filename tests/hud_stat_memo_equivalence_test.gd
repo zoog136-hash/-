@@ -13,6 +13,7 @@ const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ##   godot --headless --path <repo> --script res://tests/hud_stat_memo_equivalence_test.gd
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 var checks: int = 0
 var steps: int = 0
 var failures: Array[String] = []
@@ -20,6 +21,8 @@ var failures: Array[String] = []
 var distinct: Dictionary = {}
 ## True once a card gave any non-zero catalog damage/accuracy value.
 var catalog_values_seen: bool = false
+## Which gear and critical values the run used (pack-run evidence).
+var evidence: Dictionary = {}
 
 func check(condition: bool, label: String) -> bool:
 	checks += 1
@@ -85,16 +88,34 @@ func _run() -> void:
 	world.set_process(false)
 	world.save_timer = -100000
 	_compare(world, "start")
-	# Wear one item per slot from the catalog (the first wearable of each slot).
+	# Wear one item per slot from the catalog. Like the cards below, prefer a
+	# wearable whose melee/ranged/magic additional damage differs, so a memo
+	# entry shared between kinds would show; else the first wearable of the
+	# slot. (Before 2026-12-09 this read game_db_v17's local gear, which
+	# carried per-kind damage; the gear is now the original 523 items.)
 	# No original pack (CI): the test fixture's gear
 	# (tests/support/original_item_fixture.gd).
 	ITEM_FIXTURE.install(world, ["sword", "helmet", "armor", "ring", "necklace", "belt", "earring"])
-	var worn_slots: Dictionary = {}
+	var first_by_slot: Dictionary = {}
+	var kind_by_slot: Dictionary = {}
 	for record: Variant in world.catalog_db.get("아이템", []):
-		if not record is Dictionary: continue
+		if not record is Dictionary or str(record.get("name", "")).is_empty(): continue
 		var slot: String = str(world._equipment_slot_base(record))
-		if slot.is_empty() or worn_slots.has(slot) or str(record.get("name", "")).is_empty(): continue
+		if slot.is_empty(): continue
+		if not first_by_slot.has(slot): first_by_slot[slot] = record
+		if kind_by_slot.has(slot): continue
+		var damage: Array = ["melee", "ranged", "magic"].map(func(kind: String) -> int: return ITEM_OPTIONS.additional_damage(record, kind))
+		if damage[0] != damage[1] or damage[1] != damage[2]: kind_by_slot[slot] = record
+	var worn_slots: Dictionary = {}
+	var worn_gear: Array = []
+	var slots: Array = kind_by_slot.keys()
+	for slot: Variant in first_by_slot:
+		if not slots.has(slot): slots.append(slot)
+	for slot: String in slots:
+		if worn_slots.size() >= 8: break
+		var record: Dictionary = kind_by_slot.get(slot, first_by_slot[slot])
 		worn_slots[slot] = true
+		worn_gear.append([slot, str(record.name), kind_by_slot.has(slot)])
 		world.inventory[str(record.name)] = int(world.inventory.get(str(record.name), 0)) + 1
 		world._sync_item_instances()
 		var reference: String = str(record.name)
@@ -105,7 +126,8 @@ func _run() -> void:
 				break
 		world._equip_reference_in_slot(reference, slot)
 		_compare(world, "wear %s (%s)" % [str(record.name), slot])
-		if worn_slots.size() >= 8: break
+	evidence["worn_gear"] = worn_gear
+	evidence["critical_after_gear"] = ["melee", "ranged", "magic"].map(func(kind: String) -> int: return world._player_critical_rate(kind))
 	# 변신, 마법인형 and 성물 cards (the catalog stat records).
 	# Prefer a card whose melee/ranged/magic values differ, so a memo entry
 	# shared between kinds would show.
@@ -151,6 +173,7 @@ func _run() -> void:
 		world.equipped_catalog.erase(category)
 		world._invalidate_equipment_static()
 		var before: Array = ["melee", "ranged", "magic"].map(func(kind: String) -> int: return world._player_critical_rate(kind))
+		evidence["critical_card"] = [str(critical_card[1].get("name", "")), critical_card[2], before]
 		world.card_draw_fusion.owned.get(category, {})[world.CARD_DRAW_FUSION.card_id(critical_card[1])] = true
 		world.equipped_catalog[category] = critical_card[1]
 		world._invalidate_equipment_static()
@@ -214,7 +237,7 @@ func _run() -> void:
 	_finish(world)
 
 func _finish(world: Node) -> void:
-	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "catalog_values_seen": catalog_values_seen, "failures": failures}))
+	print("HUD_STAT_MEMO_EQUIVALENCE_RESULT ", JSON.stringify({"checks": checks, "steps": steps, "distinct": distinct.keys(), "catalog_values_seen": catalog_values_seen, "evidence": evidence, "failures": failures}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

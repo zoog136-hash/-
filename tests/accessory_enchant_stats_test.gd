@@ -5,12 +5,17 @@ extends SceneTree
 # accessory scrolls (장신구 / 오림의 장신구 마법 주문서) must really raise the level.
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const LEVELS: Array[int] = [1, 3, 5, 8]
 
 var world: Node
 var checks: int = 0
 var failures: Array[String] = []
 var refused_by_source: Dictionary = {}
+## Per-path breakdowns printed for the first exact-delta mismatches (pack run
+## evidence: which path adds what; no check depends on them).
+var breakdowns: int = 0
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -79,6 +84,29 @@ func sheet() -> Dictionary:
 		"potion_heal_flat":int(world._source_hp_potion_parameters(100).heal_amount),
 		"potion_heal_pct":int(world._source_hp_potion_parameters(100).heal_amount), "capacity":int(world._carrying_capacity())}
 
+## Where a worn accessory's enchant value enters the sheet, path by path.
+func breakdown(slot: String, level_value: int, key: String, delta: int, expected: Dictionary) -> Dictionary:
+	var worn: Dictionary = world.equipped_items.get(slot, {})
+	var physical: Dictionary = world._physical_enhancement_record(worn)
+	var resolved: Dictionary = world._equipment_record_for_stats(slot, worn)
+	var bare: Dictionary = world._catalog_item_from_source_id(str(worn.get("sourceId", "")))
+	var kind: String = "melee" if key.begins_with("melee") else ("ranged" if key.begins_with("ranged") else ("magic" if key.begins_with("magic") else ""))
+	var out: Dictionary = {"slot":slot, "name":str(worn.get("name","")), "level":level_value, "key":key, "sheet_delta":delta,
+		"expected":expected.get(key), "stats":ENCHANT.stats("accessory", level_value, physical).get(key),
+		"extras":physical.get("enhancement_extra_options",{}).get(str(level_value),{}).get(key),
+		"enhancement_options_rank":physical.get("enhancement_options",{}).get(str(level_value),{}).get(key),
+		"record_field_bare":NATIVE_FIELDS.field_view(bare, key, null), "record_field_resolved":NATIVE_FIELDS.field_view(resolved, key, null),
+		"enchant_path":world._enhancement_float_for_slots(world.EQUIPMENT_SLOT_ORDER, key),
+		"equipment523_records":world._equipment523_bonus_records().map(func(r: Dictionary) -> Variant: return r.get(key, 0)).filter(func(v: Variant) -> bool: return float(v) != 0.0)}
+	if kind != "":
+		out["additional_damage_resolved"] = ITEM_OPTIONS.additional_damage(resolved, kind)
+		out["additional_damage_bare"] = ITEM_OPTIONS.additional_damage(bare, kind)
+		out["accuracy_resolved"] = ITEM_OPTIONS.accuracy(resolved, kind)
+		out["accuracy_bare"] = ITEM_OPTIONS.accuracy(bare, kind)
+		out["world_equipment_damage"] = world._equipment_additional_damage(kind)
+		out["world_equipment_accuracy"] = world._equipment_accuracy_bonus(kind)
+	return out
+
 func grant(item_name: String) -> String:
 	world.inventory[item_name] = int(world.inventory.get(item_name, 0)) + 1
 	world._sync_item_instances()
@@ -135,7 +163,9 @@ func exercise_all_accessories() -> void:
 					# Max HP/MP % options on the same item scale the flat bonus too.
 					check(delta >= int(expected[key]) and delta <= int(ceil(float(expected[key]) * 1.25)), "+%d %s %s: sheet delta %d expected %s" % [level_value, item_name, key, delta, str(expected[key])])
 				elif key in ["defense", "sp", "melee_damage", "ranged_damage", "melee_accuracy", "ranged_accuracy", "magic_accuracy", "mp_recovery", "xp_pct", "capacity"]:
-					check(delta == int(expected[key]), "+%d %s %s: sheet delta %d expected %s" % [level_value, item_name, key, delta, str(expected[key])])
+					if not check(delta == int(expected[key]), "+%d %s %s: sheet delta %d expected %s" % [level_value, item_name, key, delta, str(expected[key])]) and breakdowns < 12:
+						breakdowns += 1
+						print("ACCESSORY_ENCHANT_BREAKDOWN ", JSON.stringify(breakdown(slot, level_value, key, delta, expected)))
 				else:
 					check(delta > 0 or int(expected[key]) <= 0, "+%d %s %s applied (delta %d)" % [level_value, item_name, key, delta])
 			check(total >= previous_total, "+%d %s bonus does not shrink" % [level_value, item_name])

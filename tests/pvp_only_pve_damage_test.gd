@@ -1,6 +1,7 @@
 extends SceneTree
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
+const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## User decision 2026-12-07: original PvP numbers are PvP-only. They reach AI
 ## users (player combatants), never monsters. The published startup models keep
 ## the earlier PvP -> PvE projection in the equipment rules' bound input and the
@@ -10,6 +11,7 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 var checks: int = 0
 var failures: Array[String] = []
+var evidence: Dictionary = {}
 
 func check(value: bool, label: String) -> void:
 	checks += 1
@@ -23,7 +25,7 @@ func _initialize() -> void:
 func run() -> void:
 	horn_spec()
 	await main_world()
-	print("PVP_ONLY_PVE_DAMAGE_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
+	print("PVP_ONLY_PVE_DAMAGE_RESULT " + JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
 
 func horn_spec() -> void:
@@ -71,22 +73,38 @@ func main_world() -> void:
 	# Worn original gear with PvP rows: only the installed 523 pack has such
 	# gear (worn stat fields come from original records only).
 	if PRESENCE.definitions():
-		var helmet: Dictionary = {}
-		var shirt: Dictionary = {}
-		for entry: Variant in world.catalog_db.get("아이템", []):
-			if not entry is Dictionary or entry.get("source_m_native_item") != true: continue
-			if helmet.is_empty() and int(entry.get("pvp_damage_reduction", 0)) > 0 and int(entry.get("pve_damage_reduction", 0)) == 0: helmet = entry
-			elif shirt.is_empty() and int(entry.get("pvp_melee_damage", 0)) > 0 and int(entry.get("pve_melee_damage", 0)) == 0 and str(entry.get("slot", "")) != str(helmet.get("slot", "")): shirt = entry
-		check(not helmet.is_empty() and not shirt.is_empty(), "original gear with PvP-only reduction and PvP-only melee damage")
-		if not helmet.is_empty() and not shirt.is_empty():
-			world.equipped_items = {str(helmet.slot):{"name":str(helmet.name),"sourceId":str(helmet.sourceId),"slot":str(helmet.slot)},str(shirt.slot):{"name":str(shirt.name),"sourceId":str(shirt.sourceId),"slot":str(shirt.slot)}}
+		# Original ItemBonus PVPDamageReduction / PVPMeleeAdditionDamage project
+		# to pvp_damage_reduction / pvp_melee_damage on the 523 item record
+		# (current523_native_item_projection.FLAT). Wear one such item at a
+		# time: the PvP stat rises by exactly its PvP field, the PvE sums only
+		# by its own PvE fields.
+		for pair: Array in [["pvp_damage_reduction", "pve_damage_reduction"], ["pvp_melee_damage", "pve_melee_damage"]]:
+			var pvp_key: String = pair[0]
+			var item: Dictionary = {}
+			var holders: int = 0
+			for entry: Variant in world.catalog_db.get("아이템", []):
+				if not entry is Dictionary or entry.get("source_m_native_item") != true or str(entry.get("slot", "")) in ["", "material", "consumable", "currency"]: continue
+				if float(NATIVE_FIELDS.field_view(entry, pvp_key, 0)) > 0.0:
+					holders += 1
+					if item.is_empty(): item = entry
+			evidence[pvp_key + "_holders"] = holders
+			if item.is_empty():
+				print("VALIDATION_SCOPE no original 523 wearable carries %s (ItemBonus %s): worn-gear part has no original basis; checked above through an item buff" % [pvp_key, "PVPDamageReduction" if pvp_key == "pvp_damage_reduction" else "PVPMeleeAdditionDamage"])
+				continue
+			evidence[pvp_key + "_item"] = str(item.get("name", ""))
+			var slot: String = str(item.slot)
+			var pvp_before: float = world._pvp_stat(pvp_key)
+			var pve_before: float = world._equipment_inven_sum(pair[1])
+			var outgoing_before: int = world._pvp_outgoing_bonus("melee")
+			world.equipped_items = {slot:{"name":str(item.name),"sourceId":str(item.sourceId),"slot":slot}}
 			world._invalidate_equipment_static()
-			var reduction: int = int(helmet.get("pvp_damage_reduction", 0)) + int(shirt.get("pvp_damage_reduction", 0))
-			var melee: int = ITEM_OPTIONS.additional_damage(helmet, "melee") + ITEM_OPTIONS.additional_damage(shirt, "melee")
-			check(world._pve_damage_after_item_buffs(100) == pve_base, "worn PvP reduction never reduces monster damage")
-			check(world._pve_damage_after_item_buffs(100, 0.0, "", true) == maxi(1, pvp_base - reduction), "worn PvP reduction reduces AI user damage by %d" % reduction)
-			check(world._equipment_additional_damage("melee") == melee_base + melee, "worn PvP melee damage never adds to monster damage")
-			check(world._pvp_outgoing_bonus("melee") == int(helmet.get("pvp_melee_damage", 0)) + int(shirt.get("pvp_melee_damage", 0)), "worn PvP melee damage adds against AI users")
+			var pvp_value: int = int(NATIVE_FIELDS.field_view(item, pvp_key, 0))
+			if pvp_key == "pvp_damage_reduction":
+				check(int(world._pvp_stat(pvp_key) - pvp_before) == pvp_value, "worn %s: PvP reduction %d counts against AI users" % [str(item.name), pvp_value])
+				check(int(world._equipment_inven_sum(pair[1]) - pve_before) == int(NATIVE_FIELDS.field_view(item, pair[1], 0)), "worn %s: PvP reduction never adds to PvE reduction" % str(item.name))
+			else:
+				check(world._pvp_outgoing_bonus("melee") - outgoing_before == pvp_value, "worn %s: PvP melee damage %d adds against AI users" % [str(item.name), pvp_value])
+				check(world._equipment_additional_damage("melee") == melee_base + ITEM_OPTIONS.additional_damage(item, "melee"), "worn %s: PvP melee damage never adds to monster damage" % str(item.name))
 			world.equipped_items = {}
 			world._invalidate_equipment_static()
 	else:
