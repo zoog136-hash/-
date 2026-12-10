@@ -259,6 +259,10 @@ func quote(action: String, weapon: int, target: int = 0, prefix: int = 0, paymen
 		plan = core.plan_partial_repair(state,weapon,_receipt("quote"),{"CurrencyID":1,"Cost":int(balance_config.partial_repair_cost),"provenance":"CUSTOM_BEHAVIOR"})
 	elif action == "acquire":
 		plan = core.acquire_availability(state,weapon,prefix,acquisition_charge())
+	elif action == "change":
+		# 숙련도 교체 (MarketPurchase 95441): weapon -> target, options of
+		# levels 1..prefix carried; a quote never writes.
+		plan = core.plan_change(state,weapon,target,prefix,_receipt("quote"),str(balance_config.get("point_only_target_options","block_unverified")))
 	else: return Core.fail("unknown_action")
 	if not plan.ok: return plan
 	if action == "reset":
@@ -268,7 +272,12 @@ func quote(action: String, weapon: int, target: int = 0, prefix: int = 0, paymen
 	elif payment != "currency": return Core.fail("unknown_payment_method")
 	var wallet: Dictionary = _wallet(plan.charge)
 	if not wallet.ok: wallet["charge"] = plan.charge; return wallet
-	return {"ok":true,"charge":plan.charge.duplicate(true),"before":state.duplicate(true),"frozen_levels":plan.get("frozen",[]).duplicate()}
+	var quoted: Dictionary = {"ok":true,"charge":plan.charge.duplicate(true),"before":state.duplicate(true),"frozen_levels":plan.get("frozen",[]).duplicate()}
+	# A 숙련도 교체 into a mastery that owns options without carrying any shows
+	# its custom target policy before confirmation (balance provenance).
+	if action == "change":
+		quoted["target_policy"] = str(plan.after.receipts.get(str(plan.get("receipt_id","")),{}).get("custom_point_only_target_policy",""))
+	return quoted
 
 func execute(action: String, weapon: int, target: int, prefix: int, expected: Dictionary, payment: String = "currency") -> Dictionary:
 	if not _confirmation_matches(expected): return Core.fail("stale_or_invalid_plan")
@@ -278,6 +287,7 @@ func execute(action: String, weapon: int, target: int, prefix: int, expected: Di
 	var receipt: String = _receipt(action)
 	var plan: Dictionary
 	if action == "purchase": plan = core.plan_purchase(state,weapon,receipt,purchase_period())
+	elif action == "change": plan = core.plan_change(state,weapon,target,prefix,receipt,str(balance_config.get("point_only_target_options","block_unverified")))
 	elif action == "repair": plan = core.plan_partial_repair(state,weapon,receipt,{"CurrencyID":1,"Cost":int(balance_config.partial_repair_cost),"provenance":"CUSTOM_BEHAVIOR"})
 	elif action in ["reset","acquire"]:
 		var staged_rng := RandomNumberGenerator.new()
