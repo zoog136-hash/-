@@ -384,15 +384,21 @@ func continuation(world: TwilightWorld) -> void:
 	var potion: Dictionary = world._catalog_item_from_source_id("m523:item:233")
 	var potion_key: String = str(potion.get("name", ""))
 	evidence["hp_potion"] = potion_key
+	# A native use item is consumed only from a receipted supply stack (the
+	# path drops and boxes use), not from a bare inventory count.
+	var supply: Script = preload("res://scripts/loot/patch523_item_inventory.gd")
 	var potion_gain: Callable = func() -> int:
-		world.inventory[potion_key] = 3
+		var grant: Array = [{"item_class_id":233,"amount":1,"bless_raw":int(potion.get("source_bless_raw",1)),"enchant":0}]
+		if supply.stage(world,grant,{"kind":"twilight_test_supply"}).get("ok",false): supply.commit(world,grant,{"kind":"twilight_test_supply"})
 		world.hp = 1
 		world.item_use_cooldowns.clear()
+		var held_before: int = int(world.inventory.get(potion_key,0))
 		world._use_quick_item(potion_key)
-		return world.hp - 1
+		evidence["hp_potion_counts"] = evidence.get("hp_potion_counts",[]) + [[held_before, int(world.inventory.get(potion_key,0)), str(world.hud.get("last_message")) if world.hud.get("last_message") != null else ""]]
+		return world.hp - 1 if int(world.inventory.get(potion_key,0)) == held_before - 1 else -1
 	var rng_seed: int = world.rng.state
 	var with_seal: int = potion_gain.call()
-	var used_one: bool = int(world.inventory.get(potion_key,0)) == 2
+	var used_one: bool = with_seal >= 0
 	var cooldown_with_seal: float = float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,100.0))
 	world.equipped_items.erase("seal2")
 	world.rng.state = rng_seed
@@ -400,7 +406,7 @@ func continuation(world: TwilightWorld) -> void:
 	var cooldown_without_seal: float = float(world.item_use_cooldowns.get(world.HP_POTION_COOLDOWN_KEY,100.0))
 	world._equip_reference_in_slot(str(world.item_instances.get("8103",{}).get("name",recovery_key)) + "@@@8103","seal2")
 	evidence["hp_potion_gain"] = [with_seal, without_seal, cooldown_with_seal, cooldown_without_seal]
-	check(not potion_key.is_empty() and used_one and without_seal > 0 and with_seal - without_seal >= 20 and (without_seal < 5 or with_seal - without_seal > 20),"source potion flat/rate actually affect inventory/quick item healing")
+	check(not potion_key.is_empty() and used_one and without_seal > 0 and with_seal > 0 and with_seal - without_seal >= 20 and (without_seal < 5 or with_seal - without_seal > 20),"source potion flat/rate actually affect inventory/quick item healing")
 	check(cooldown_with_seal < cooldown_without_seal and is_equal_approx(cooldown_without_seal - cooldown_with_seal, world.HP_POTION_COOLDOWN_SECONDS * 0.06),"source potion cooldown reduces actual shared cooldown")
 	check(world._stun_resistance_stat()>=13,"source targeted stun resistance reaches existing combat consumer")
 	check(world._save_game(true)==OK,"continuation state saves normally")
