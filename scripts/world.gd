@@ -4437,8 +4437,6 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var level_before: int = level
 	_check_level_up()
 	phase = FRAME_HITCH.detail_next("kill.level", phase)
-	if player.auto_enabled:
-		_auto_recharge_ain()
 	if monster == selected_monster:
 		selected_monster = null
 	if monster == auto_target:
@@ -7343,7 +7341,6 @@ func _update_ain_hud() -> void:
 func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 	if not _patch523_item_allowed(): return false
 	var kind: String = str(spec.get("kind", ""))
-	var base_name: String = CONSUMABLE_RULES.normalize_name(item_name)
 	if kind == "ain_orb":
 		if not ain_service.start_dragon_orb():
 			hud.show_message("드래곤의 보호가 이미 적용 중입니다")
@@ -7351,63 +7348,14 @@ func _apply_ain_consumable(item_name: String, spec: Dictionary) -> bool:
 		hud.show_message("드래곤의 보호 · 30일 활성화")
 		_update_ain_hud()
 		return true
-	if kind != "ain_charge":
-		return false
-	if base_name == "드래곤의 성수" and level < 45:
-		hud.show_message("드래곤의 성수는 45레벨부터 사용 가능합니다")
-		return false
-	var charged: int = ain_service.charge(_legacy_ain_charge_amount(base_name))
-	if charged <= 0:
-		hud.show_message("아인하사드 축복이 최대치입니다")
-		return false
-	if base_name == "드래곤의 성수":
-		experience += EXP_PROGRESSION.HOLY_WATER_EXP
-		_check_level_up()
-	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
-	_update_ain_hud()
-	return true
-
-func _legacy_ain_charge_amount(item_name: String) -> int:
-	return _amount_with_ainhasad_charge_bonuses(AIN_SERVICE.charge_amount(item_name, level))
-
-## Old name-keyed charges share the original save boundary for a debit and
-## its effect. Only the existing legacy charge amounts are used here.
-func _use_legacy_ain_charge(item_name: String) -> void:
-	if _item_locked(item_name) or int(inventory.get(item_name, 0)) <= 0:
-		hud.show_message("아이템이 없거나 잠겨 있습니다")
-		return
-	var points: int = _legacy_ain_charge_amount(CONSUMABLE_RULES.normalize_name(item_name))
-	var charged: int = mini(points, ain_service.quest_reward_room())
-	if charged <= 0:
-		hud.show_message("충전할 아인하사드 축복이 없습니다 · 아이템 보존")
-		return
-	var stock: Dictionary = preload("res://scripts/loot/patch523_item_use.gd").debit(self, item_name)
-	var next_ain: Dictionary = ain_service.export_state()
-	next_ain.blessing = ain_service.blessing + charged
-	if _save_game(true, {"inventory":stock,"ainhasad_state":next_ain}) != OK:
-		hud.show_message("저장 실패 · 아이템과 기존 상태 보존")
-		return
-	inventory = stock
-	ain_service.blessing = int(next_ain.blessing)
-	deferred_save.cancel()
-	hud.show_message("%s 사용 · 축복 +%d" % [item_name, charged])
-	_update_ain_hud()
-	publish_hud(HUD_ITEMS, true)
+	# 2026-12-10: the TWILIGHT name-keyed 드래곤 charge records are removed
+	# (new app, no old-save migration); original EinasadRecharger rows charge
+	# through the native item path.
+	return false
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
 	var percent:float=growth.bonus("blessing_charge:percent")+card_collections.bonus("blessing_charge:percent")+_active_item_buff_total("source_manual_blessing_charge_pct")
 	return int(round(float(amount)*(1.0+percent/100.0)))
-
-func _auto_recharge_ain() -> void:
-	if not ain_service.auto_recharge or not _automatic_charge_ready() or _manual_item_input_pending():
-		return
-	for item_name: String in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
-		for inventory_name: String in [item_name, item_name + " (각인)"]:
-			if int(inventory.get(inventory_name, 0)) > 0 and not _item_locked(inventory_name):
-				var before: int = ain_service.blessing
-				consumable_service.call("try_use", inventory_name)
-				if ain_service.blessing > before: _remember_automatic_item_use(inventory_name, true)
-				return
 
 func _buy_shop_item(item_name: String, _ui_price: int) -> void:
 	if death_recovery.blocked(): return
@@ -11310,8 +11258,6 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		return {"kind":"hp"}
 	var local_spec: Dictionary = CONSUMABLE_RULES.definition(item)
 	if CONSUMABLE_AUTO.is_timed_buff(local_spec) or local_spec.get("kind") == "instant_mp": return local_spec
-	if local_spec.get("kind") == "ain_charge" and CONSUMABLE_RULES.normalize_name(item) in AIN_SERVICE.LEGACY_AUTO_CHARGE_ITEMS:
-		return local_spec
 	return {}
 
 func _on_quickslot_edit_requested(action: String, source_index: int, target: int) -> void:

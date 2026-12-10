@@ -468,7 +468,7 @@ func _build_ain_window() -> void:
 	section.text = "보유 충전 아이템  ·  누르면 사용"
 	section.add_theme_font_size_override("font_size", 13)
 	column.add_child(section)
-	for item_name: String in ["드래곤의 루비", "드래곤의 사파이어", "드래곤의 다이아몬드", "드래곤의 고급 다이아몬드", "드래곤의 성수", "드래곤의 용옥"]:
+	for item_name: String in ["드래곤의 용옥"]:
 		var item_button: Button = Button.new()
 		item_button.name = "Use_" + item_name
 		item_button.text = item_name

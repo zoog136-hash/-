@@ -51,26 +51,6 @@
    "origin": "enhancement scrolls: scripts/world.gd _merge_local_consumables_into_catalog enhancement_scrolls and scripts/consumable_rules.gd"
   },
   {
-   "name": "드래곤의 루비",
-   "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "드래곤의 사파이어",
-   "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "드래곤의 다이아몬드",
-   "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "드래곤의 고급 다이아몬드",
-   "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
-   "name": "드래곤의 성수",
-   "origin": "blessing charge and buff: scripts/consumable_rules.gd"
-  },
-  {
    "name": "드래곤의 용옥",
    "origin": "blessing charge and buff: scripts/consumable_rules.gd"
   },
