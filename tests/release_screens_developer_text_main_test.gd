@@ -273,6 +273,28 @@ func windows() -> void:
 		hud.call(str(entry[1]))
 		await frames(4)
 		audit("window:" + str(entry[0]))
+	# 2026-12-10 (총괄): every other HUD screen that opens without a game
+	# object to act on, the 자동 정비 settings in both modes, the equipment
+	# category picker and the TWILIGHT 세부 설정 with every foldout open.
+	# Screens that act when opened (하딘 이동, 클래스 선택) or need an item,
+	# card or slot argument are not opened here.
+	var extra: Array = [["자동 정비 · 보관", "open_inventory_automation_settings", ["deposit"]], ["자동 정비 · 매입", "open_inventory_automation_settings", ["sell"]],
+		["장비 범주", "open_equipment_category_settings", []], ["세부 설정", "open_settings_info", [true, false]],
+		["쿠폰", "open_promo_code", []], ["동결 교환", "open_frozen_exchange", []], ["상점 NPC", "open_npc_shop", []], ["텔레포트", "open_npc_teleport", []],
+		["비법서 제작", "open_gacha_craft523", []], ["장비 정보", "open_patch523_equipment_info", []], ["매입", "open_item_sell", []],
+		["자동사냥", "open_macro_info", []], ["전투 기록", "open_combat_log", []], ["능력치 분배", "open_stat_distribution", []], ["AI 유저", "open_ai_users", []],
+		["혈맹 관리", "open_clan_manage523", []], ["혈맹", "open_clan523", []], ["에스카로스", "open_escaros523", []], ["혈맹 문장", "open_clan_emblem523", []],
+		["월드 지도", "open_world_map_from_minimap", []], ["장비 컬렉션(이전)", "open_legacy_equipment_collections", []], ["무기 숙련(원본)", "open_mastery_native", []],
+		["인형 탐험", "open_doll_explore", []], ["카드 제작", "open_native_card_craft", []], ["기억의 장소", "open_memory_places", []], ["카드 변경", "open_card_change", []],
+		["던전", "open_source_dungeons", []], ["조합", "open_combinations", []], ["반엘릭서", "open_half_elixir", []], ["작위", "open_titles523", []],
+		["개인 작위", "open_personal_title523", []], ["토템", "open_totems", []], ["몬스터 도감", "open_monsterbook523", []], ["보호", "open_protection523", []],
+		["제련", "open_refine523", []], ["대장간", "open_forge", []], ["축복 제련", "open_bless_refine523", []]]
+	for entry: Array in extra:
+		if not hud.has_method(str(entry[1])): continue
+		await close_all()
+		hud.callv(str(entry[1]), entry[2])
+		await frames(4)
+		audit("window:" + str(entry[0]))
 	for category: String in ["변신", "마법인형", "성물"]:
 		await close_all()
 		if hud.has_method("open_card_fusion"): hud.open_card_fusion(category)
@@ -301,6 +323,13 @@ func rules() -> void:
 	check(R.line("스킬북 3000 아데나", false) == "스킬북 3000 아데나" and R.line("TWILIGHT 추가 비용 500 아데나", false) == "추가 비용 500 아데나", "plain costs stay")
 	check(R.line("TWILIGHT 추정 · 마법사", true) == "TWILIGHT 추정 · 마법사", "debug builds keep the verification text")
 	check(not R.needs_filter("0.9.1\nUI 팩 ui46") and not R.needs_filter("TWILIGHT\nUI 팩 ui46") and R.needs_filter("TWILIGHT 매물 3건") and R.needs_filter("동일 등급 추정가"), "original text nodes filter only provenance text (the version lines stay)")
+	# 설정 → 버전 정보 (2026-12-10): no bare game name, SHA or OK status line in release.
+	var OPTION := preload("res://scripts/ui/original_ui/source_main_option_window.gd")
+	var info: Dictionary = {"installed":true,"name":"ui51","sha8":"9056ebe9","outdated":false}
+	var shown: String = OPTION.version_text("", info, {"ok":true}, false)
+	check(shown == "UI 팩 ui51", "release 버전 정보 shows the pack name only: " + shown)
+	check(OPTION.version_text("1.2.3", info, {"ok":false}, false) == "버전 1.2.3\nUI 팩 ui51\n아이템 아이콘 리소스 없음(팩 재설치 필요)", "release 버전 정보 keeps the version and a missing-icons notice")
+	check(OPTION.version_text("", info, {"ok":true}, true).begins_with("TWILIGHT\nUI 팩 ui51 (9056ebe9)"), "developer 버전 정보 keeps the full lines")
 	FLAGS.release_screens_preview = true
 	check(T.shown_text("TWILIGHT 매물 3건 · 동일 등급 추정가") == "매물 3건" and T.shown_text("기란 마을") == "기란 마을", "an original text node draws the player's part only")
 	FLAGS.release_screens_preview = false
