@@ -19,6 +19,50 @@ func check(value: bool, label: String) -> void:
 		failures.append(label)
 		printerr("PVP_ONLY_PVE_DAMAGE_FAIL: " + label)
 
+## Original ItemEnchantBonus PVPDamageReduction / PVP*AdditionDamage rows of a
+## worn accessory's rank (patch523_enchantment_projection EXTRA -> pvp_*
+## rank extras, merged into the worn record): AI-user hits only, never PvE.
+func enchant_pvp_rows(world: TwilightWorld) -> void:
+	var found: Dictionary = {}
+	for entry: Variant in world.catalog_db.get("아이템", []):
+		if not entry is Dictionary or entry.get("source_m_native_item") != true or world._enhancement_kind_for_record(entry) != "accessory": continue
+		var prepared: Dictionary = world.PATCH523_ENHANCE.prepare(world.patch523_equipment, entry, 1)
+		for rank: Variant in prepared.get("enhancement_extra_options", {}):
+			var row: Dictionary = prepared.enhancement_extra_options[rank]
+			if float(row.get("pvp_damage_reduction", 0)) > 0.0 or float(row.get("pvp_melee_damage", 0)) > 0.0:
+				found = {"record":entry, "rank":int(str(rank)), "row":row}
+				break
+		if not found.is_empty(): break
+	if found.is_empty():
+		print("VALIDATION_SCOPE no original accessory has a PvP ItemEnchantBonus row (PVPDamageReduction / PVPMeleeAdditionDamage) in the compiled rules")
+		return
+	var record: Dictionary = found.record
+	var rank: int = found.rank
+	var row: Dictionary = found.row
+	evidence["enchant_pvp_item"] = [str(record.get("name", "")), rank, row]
+	var slot: String = str(world._equipment_slot_base(record))
+	slot = {"ring":"ring1", "earring":"earring1", "seal":"seal1"}.get(slot, slot)
+	var uid: String = "pvp_enchant_fixture"
+	var worn: Dictionary = record.duplicate(true)
+	worn["slot"] = slot
+	worn["instance_id"] = uid
+	world.item_instances[uid] = {"name":str(record.name), "record":record.duplicate(true), "sourceId":str(record.sourceId), "level":rank, "element":"", "element_level":0, "bless_state":"normal"}
+	var pvp_reduction_before: float = world._pvp_stat("pvp_damage_reduction")
+	var outgoing_before: int = world._pvp_outgoing_bonus("melee")
+	var pve_reduction_before: float = world._equipment_inven_sum("pve_damage_reduction")
+	var pve_melee_before: float = world._equipment_inven_sum("pve_melee_damage")
+	world.equipped_items = {slot:worn}
+	world._invalidate_equipment_static()
+	var pvp_reduction: int = int(row.get("pvp_damage_reduction", 0))
+	var pvp_melee: int = int(row.get("pvp_melee_damage", 0))
+	check(int(world._pvp_stat("pvp_damage_reduction") - pvp_reduction_before) >= pvp_reduction, "+%d %s: PvP enchant reduction %d counts against AI users" % [rank, str(record.name), pvp_reduction])
+	check(world._pvp_outgoing_bonus("melee") - outgoing_before >= pvp_melee, "+%d %s: PvP enchant melee damage %d adds against AI users" % [rank, str(record.name), pvp_melee])
+	check(int(world._equipment_inven_sum("pve_damage_reduction") - pve_reduction_before) == int(row.get("pve_damage_reduction", 0)) + int(NATIVE_FIELDS.field_view(record, "pve_damage_reduction", 0)), "+%d %s: PvP enchant reduction never adds to PvE reduction" % [rank, str(record.name)])
+	check(int(world._equipment_inven_sum("pve_melee_damage") - pve_melee_before) == int(row.get("pve_melee_damage", 0)) + int(NATIVE_FIELDS.field_view(record, "pve_melee_damage", 0)), "+%d %s: PvP enchant melee damage never adds to monster damage" % [rank, str(record.name)])
+	world.equipped_items = {}
+	world.item_instances.erase(uid)
+	world._invalidate_equipment_static()
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -113,6 +157,7 @@ func main_world() -> void:
 				check(world._equipment_additional_damage("melee") == melee_base + ITEM_OPTIONS.additional_damage(item, "melee"), "worn %s: PvP melee damage never adds to monster damage" % str(item.name))
 			world.equipped_items = {}
 			world._invalidate_equipment_static()
+		enchant_pvp_rows(world)
 	else:
 		print("VALIDATION_SCOPE no original 523 definitions: worn PvP-only gear needs the 523 pack's gear (checked above through an item buff)")
 	# A used clan horn buff (runtime PvP-only typed effects) reaches AI users only.

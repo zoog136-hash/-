@@ -17,12 +17,15 @@ const FIELDS := {
 	"EinasadSavingPercent":["ain_saving_pct","blessing_consumption_reduction_pct",10000],
 	"PotionConsumeDelayDecreasePercent":["potion_cooldown_pct","potionCooldownPct",10000],
 	"_stun":["stun_resistance","stun_resistance",10000]}
+## PvP enchant rows (PVPDamageReduction, PVP*AdditionDamage) keep pvp_* keys:
+## world._pvp_stat reads them for AI-user hits only, never in PvE (original
+## meaning, 2026-12-10).
 const EXTRA := {
 	"Strength":["strFlat",1],"Dexterity":["dexFlat",1],"Intelligence":["intFlat",1],
 	"RangeEvasion":["er",1],"MeleeEvasion":["dg",1],"RegenMP":["mpRecoveryTick",1],
 	"MagicDamage":["magicDamage",1],"AttackSpeedBonus":["attackSpeed",10000],
 	"MoveSpeedBonus":["speedBonusPct",10000],
-	"PVEDamageReduction":["pve_damage_reduction",1],"PVPDamageReduction":["pve_damage_reduction",1],
+	"PVEDamageReduction":["pve_damage_reduction",1],"PVPDamageReduction":["pvp_damage_reduction",1],
 	"PVEDamageReductionPercent":["pve_damage_reduction_pct",10000],
 	"MeleeCritical":["melee_crit",1],"RangeCritical":["ranged_crit",1],"MagicCritical":["magic_crit",1],
 	"PierceDamageReduction":["damage_reduction_ignore",1],
@@ -32,9 +35,9 @@ const EXTRA := {
 	"PiercePVPDamageReduction":["source_pvp_flat_reduction_ignore",1],
 	"PVPSpellByLevelAdditionLevel":["source_pvp_status_success_level",1],
 	"_fear_flat_ignore":["source_fear_flat_reduction_ignore",1],
-	"PVPMeleeAdditionDamage":["pve_melee_damage",1],"PVEMeleeAdditionDamage":["pve_melee_damage",1],
-	"PVPRangeAdditionDamage":["pve_ranged_damage",1],"PVERangeAdditionDamage":["pve_ranged_damage",1],
-	"PVPMagicAdditionDamage":["pve_magic_damage",1],"PVEMagicAdditionDamage":["pve_magic_damage",1],
+	"PVPMeleeAdditionDamage":["pvp_melee_damage",1],"PVEMeleeAdditionDamage":["pve_melee_damage",1],
+	"PVPRangeAdditionDamage":["pvp_ranged_damage",1],"PVERangeAdditionDamage":["pve_ranged_damage",1],
+	"PVPMagicAdditionDamage":["pvp_magic_damage",1],"PVEMagicAdditionDamage":["pve_magic_damage",1],
 	"PierceMeleeEvasion":["melee_evasion_ignore",1],"PierceRangeEvasion":["ranged_evasion_ignore",1],
 	"PierceDamageReductionPercent":["damage_amp_pct",10000],
 	"PVEPierceDamageReductionPercent":["damage_amp_pct",10000],
