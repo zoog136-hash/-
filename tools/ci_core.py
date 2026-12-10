@@ -262,6 +262,7 @@ CHECKS = [
     ('original_ui_trial_dungeon_window_test', []),
     ('original_ui_schedule_window_test', []),
     ('original_ui_attendance_window_main_test', []),
+    ('original_ui_post_window_main_test', []),
     ('original_ui_approx523_test', []),
     ('original_ui_forge_window_test', []),
     ('forge_name_scroll_reference_test', []),
@@ -1190,6 +1191,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 ISOLATED_CHECKS = frozenset({
     # Saves attendance claims, one of them dated the next 05:00 KST day.
     'original_ui_attendance_window_main_test',
+    # Saves mailbox claims into the bag.
+    'original_ui_post_window_main_test',
     # Writes the lobby scope into the bake cache.
     'original_lobby_scope_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
@@ -1640,6 +1643,26 @@ def verify_shard_results(checks, plan, directory: Path) -> dict:
             'failures': failures}
 
 
+def with_ui_pack_arg(user_args):
+    """Optional pack run only: the original-UI checks read their UI pack from
+    --pack=<ui folder> (the installed pack's ui/ with its receipt.json), not
+    --source523-pack=<root>. Given the root, also pass its ui/ so those checks
+    run their pack part instead of the no-pack contract. Without
+    --source523-pack (the required gate) nothing changes; an explicit --pack=
+    is kept as given."""
+    user_args = list(user_args)
+    if any(str(a).startswith('--pack=') for a in user_args):
+        return user_args
+    for value in list(user_args):
+        value = str(value)
+        if value.startswith('--source523-pack='):
+            ui = Path(value[len('--source523-pack='):]) / 'ui'
+            if (ui / 'receipt.json').is_file():
+                user_args.append('--pack=' + str(ui))
+                break
+    return user_args
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('.'))
@@ -1675,6 +1698,7 @@ def main():
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
+    args.user_arg = with_ui_pack_arg(args.user_arg)
     if args.check_timeout is not None:
         globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
     if args.stall_after_error:
@@ -1986,6 +2010,7 @@ def main():
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
                       'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
+                      'original_ui_post_window_main_test':'POST_WINDOW_RESULT',
                       'original_ui_approx523_test':'ORIGINAL_UI_APPROX523_RESULT',
                       'original_ui_forge_window_test':'ORIGINAL_UI_FORGE_WINDOW_RESULT',
                       'forge_name_scroll_reference_test':'FORGE_NAME_SCROLL_RESULT',
