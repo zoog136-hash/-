@@ -75,6 +75,14 @@ static func marked(record: Dictionary) -> bool:
 		if str(key).begins_with("source_m_"): return true
 	return false
 
+## `rows`: the ServerLimit rows of the pack's sets (pack_conditions).
+static func _local_server_set(rows: Array, set_id: int) -> bool:
+	if set_id == 0: return true
+	var local: Dictionary = preload("res://scripts/maps/current523_map_runtime_context.gd").OFFLINE_PROFILE
+	for row: Variant in rows:
+		if row is Dictionary and int(row.get("ServerLimitSetID", -1)) == set_id and str(row.get("ServiceRegionCode", "")) == str(local.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(local.WorldNo): return true
+	return false
+
 static func hold(reason: String) -> Dictionary:
 	return {"ok": false, "applied": true, "reason": reason, "record": {}}
 
@@ -181,11 +189,15 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	var state: String = LINKS.definition_state(view)
 	if state == "EXPLICIT_IS_SPAWN_0": return hold("patch523_is_spawn_0")
 	if state != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": return hold("patch523_conditional_or_unknown_is_spawn")
-	if not LINKS._integer(view.get("ServerLimitSetID")) or int(view.ServerLimitSetID) != 0: return hold("patch523_server_context_required")
+	# Same server and schedule rules as the field's spawn regions
+	# (current523_source_spawns): a server set that names the offline KR
+	# world 1 profile, and a pack held only by a weekly open window.
 	var conditions: Dictionary = catalog.pack_conditions(int(view.NpcSpawnPackID))
+	if not LINKS._integer(view.get("ServerLimitSetID")) or not _local_server_set(conditions.get("server_limits", []), int(view.ServerLimitSetID)): return hold("patch523_server_context_required")
+	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule(catalog, int(view.NpcSpawnPackID)).is_empty()
 	for key: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
-		if not conditions.get(key, []).is_empty(): return hold("patch523_schedule_context_required")
-	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id)
+		if not conditions.get(key, []).is_empty() and not (weekly and key == "NpcSpawnPackSchedulePeriod"): return hold("patch523_schedule_context_required")
+	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, [0, int(view.ServerLimitSetID)])
 	if not baseline.get("ok", false): return hold("authoritative_base508_context_required")
 	if baseline.land.ID != prior.land.ID or baseline.land.AssetPath != prior.land.AssetPath or baseline.territory_link.NpcSpawnPackID != relation.NpcSpawnPackID or baseline.territory_link.TerritoriesID != relation.TerritoriesID:
 		return hold("authoritative_source_context_mismatch")

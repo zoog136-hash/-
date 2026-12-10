@@ -127,7 +127,7 @@ static func is_legacy(world: Node, name_value: String) -> bool:
 	if name_value.contains("(기간)"):return false
 	if name_value == POWDER_SHOP_KEY or name_value.begins_with(POWDER_SHOP_KEY+" · 원본#"): return false
 	if name_value.begins_with("[원본") or name_value.begins_with("TWILIGHT · "): return false
-	if name_value in CURRENCY.CURRENCY_NAMES or CURRENCY.NAME_ALIASES.has(name_value) or CARD_PACKS.is_pack(name_value): return false
+	if name_value in CURRENCY.CURRENCY_NAMES or CURRENCY.NAME_ALIASES.has(name_value) or CARD_PACKS.is_retired(name_value): return false
 	var record: Dictionary = world._find_catalog_item_record(name_value)
 	# The original shop binding already carries an exact ID. A display-name
 	# migration could choose another same-name ItemClass or delete the stock

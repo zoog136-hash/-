@@ -68,6 +68,11 @@ func remember(label: String, revision: int) -> Dictionary:
 	if not allowed() or not world._is_walkable_world(world.player.global_position): return runtime.fail("현재 위치를 기억할 수 없습니다")
 	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)):
 		return runtime.fail("현재 위치를 기억할 수 없습니다")
+	# A 523 Land with LandAttribute NoBookmark (2; 1,023 rows) cannot be
+	# remembered (the 523 field's uses_original_gameplay_rules is false).
+	var controller: Variant = world.consumable_service._area_controller()
+	if controller != null and "NoBookmark" in controller.area_declarations(world.player.global_position):
+		return runtime.fail("이 지역은 기억할 수 없습니다")
 	var values: Array=marks()
 	if values.size()>=int(POLICY.bookmark_limit): return runtime.fail("기억 장소가 가득 찼습니다")
 	label=label.strip_edges().left(int(POLICY.name_limit))

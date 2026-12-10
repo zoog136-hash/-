@@ -129,6 +129,8 @@ var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
 var _source_bow_ammo_sprite: int = 0
 const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+const TENDENCY523 = preload("res://scripts/monsters/npc_tendency523.gd")
+const SOURCE_ROWS523 = preload("res://scripts/resources/current523_definition_rows.gd")
 var melee_accuracy: int = 12
 var ranged_accuracy: int = 12
 var magic_accuracy: int = 12
@@ -435,6 +437,11 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	special_attack.clear(); released_sequence = -1; committed_attack_type = "melee"
 	special_sequence = -1; special_cooldown = 3.; blink_cooldown = 0.; roam_clock = 0.
 	ai = (record.get("ai",{}) as Dictionary).duplicate(true)
+	# A 523 actor attacks first only when its original NpcClass.Tendency says
+	# so (npc_tendency523.gd); its record carries no "ai" (the default was
+	# aggressive for every class).
+	if source_m_npc_id >= 0 and not ai.has("aggressive"):
+		ai["aggressive"] = TENDENCY523.npc_aggressive(SOURCE_ROWS523.row("NpcClass", source_m_npc_id))
 	status_immunities = (record.get("status_immunities", []) as Array).duplicate()
 	show()
 	input_pickable = true
