@@ -1243,7 +1243,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 					slot.remaining = _spawn_retry_delay(slot)
 				elif is_instance_valid(slot.monster):slot.spawn_failures = 0
 				slot.search_failed = false
-		elif refresh and bool(slot.region.get("source_naturally_disappear",false)) and not monster.dead and SOURCE_SPAWNS.seconds_until_open(slot.region.source_open_windows, int(Time.get_unix_time_from_system())) != 0:
+		elif refresh and bool((slot.get("region",{}) as Dictionary).get("source_naturally_disappear",false)) and not monster.dead and SOURCE_SPAWNS.seconds_until_open(slot.region.source_open_windows, int(Time.get_unix_time_from_system())) != 0:
 			# NaturallyDisappear: the pack's actors leave when its window closes
 			# (no death: no reward, no boss timer); the slot waits for the next.
 			slot.monster = null
