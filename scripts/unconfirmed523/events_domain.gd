@@ -435,7 +435,8 @@ func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
 ## item_class_id, amount, summary, claimed, reason, request}}}],
 ## quests:{daily:[...], season:[...]} with {quest_id, title, detail,
 ## reward_exp, claimed, reason, request}}.
-func pass_rows(context: Dictionary, state: Dictionary) -> Dictionary:
+## include_quests=false leaves quests empty (a caller that shows them later).
+func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = true) -> Dictionary:
 	var error := validate_state(state)
 	if not error.is_empty():
 		return {"ok": false, "error": error}
@@ -467,7 +468,7 @@ func pass_rows(context: Dictionary, state: Dictionary) -> Dictionary:
 			tiers.append({"level_id": int(tier.ID), "level": int(tier.get("Level", 0)), "experience": int(tier.get("Experience", 0)), "rewards": rewards})
 		tiers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.level) < int(b.level))
 		var quests: Dictionary = {"season": [], "daily": []}
-		for list in [["season", int(pass_row.get("PassSystemQuestListID", 0))], ["daily", int(pass_row.get("PassSystemDailyQuestListID", 0))]]:
+		for list in ([["season", int(pass_row.get("PassSystemQuestListID", 0))], ["daily", int(pass_row.get("PassSystemDailyQuestListID", 0))]] if include_quests else []):
 			for quest_id in _quests.get(str(list[1]), []):
 				var quest := _row("QuestView", int(quest_id))
 				var experience := 0

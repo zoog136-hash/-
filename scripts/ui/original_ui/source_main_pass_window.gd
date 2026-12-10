@@ -11,8 +11,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (LV, gauge, the RewardID / PremiumRewardID original item pictures, lock
 ##   before purchase, Nd_Complete once received). Btn_Accept on a reached row
 ##   receives that reward; Btn_Accept 패스 보상 받기 receives every receivable
-##   one. Received tier rewards go to the 우편함 (runtime routes them as one
-##   mail per tier, user decision 2026-12-10).
+##   one, through the feature's own pass_claim (its current grant: no
+##   original text or table names a mailbox route for pass rewards, so the
+##   existing path is kept).
 ## - Btn_Buy_Common / Btn_BuyPremium: the feature's own purchase (its price,
 ##   period and order checks) after the HUD confirmation; disabled with the
 ##   feature's reason otherwise (Btn_Tooltip names it).
@@ -48,19 +49,67 @@ func _runtime() -> Object:
 	var owner: Object=world()
 	return owner.get("unconfirmed523") if owner!=null else null
 
-func _read() -> Dictionary:
+## quests=false: the passes without their missions (the opening frame; the
+## deferred mission tab reads them again with missions).
+func _read(quests: bool=true) -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null or not runtime.has_method("pass_rows"):return _fail("source_pass_window_runtime_unavailable")
-	var listed: Dictionary=runtime.pass_rows()
+	var listed: Dictionary=runtime.pass_rows(quests)
 	if not listed.get("ok",false):return {"ok":false,"handled":false,"code":"source_pass_window_rows_unavailable","error":str(listed.get("error",""))}
 	_passes=listed.get("passes",[])
 	selected=clampi(selected,0,maxi(0,_passes.size()-1))
 	return {"ok":true}
 
 func open(parent: Node) -> Dictionary:
-	var read: Dictionary=_read()
+	var read: Dictionary=_read(false)
 	if not read.get("ok",false):return read
-	return open_window(parent)
+	_defer_tab=true
+	if not is_open():_cache.remember(_pack)
+	var opened: Dictionary=open_window(parent)
+	_defer_tab=false
+	return opened
+
+## Closing returns what the window added to the shared UI caches.
+var _cache=preload("res://scripts/ui/original_ui/source_window_cache_floor.gd").new()
+var last_release: Dictionary={}
+func close() -> void:
+	var was_open: bool=is_open()
+	super.close()
+	if was_open:last_release=_cache.release(_pack)
+
+## The opening shows the frame, the pass tabs and the purchase buttons
+## first; the level list mounts on the next frame and the mission tab
+## (Pass_Tab_SeasonPass and its rows) on the one after, so the window
+## appears within the first-open budget. Later restages
+## (tab / pass / mission switches) build it at once.
+var _defer_tab: bool=false
+var _tab_generation: int=0
+
+## Runs `step` at the next frame's process (after the current one is drawn).
+static func _next_frame(step: Callable) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree==null:
+		step.call()
+		return
+	tree.process_frame.connect(step,CONNECT_ONE_SHOT)
+
+func _mount_levels_later(generation: int) -> void:
+	if generation!=_tab_generation or not is_open():return
+	var listed: Dictionary=_virtual_list(_scene,_out,"Nd_Pass/ListView",current().tiers,_row_geometry(LEVEL_ROW).size,_build_level)
+	if last_result.get("filled") is Dictionary:
+		last_result.filled["mounted"]=int(listed.get("mounted",0))
+		last_result.filled["pictures"]=pictures
+	if not listed.get("ok",false):
+		last_result["levels_problem"]=listed
+		return
+	_next_frame(Callable(self,"_mount_tab_later").bind(generation))
+
+func _mount_tab_later(generation: int) -> void:
+	if generation!=_tab_generation or not is_open():return
+	_read()
+	var mounted: Dictionary=_mount_tab(_scene,_out,current())
+	if last_result.get("filled") is Dictionary:last_result.filled["missions"]=int(mounted.get("missions",0))
+	if not mounted.get("ok",false):last_result["tab_problem"]=mounted
 
 func current() -> Dictionary:
 	return _passes[selected] if selected<_passes.size() else {}
@@ -82,10 +131,14 @@ static func quests_receivable(pass_entry: Dictionary, list: String) -> int:
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["FullFrameType_A/Img_bg1"]={"role":"consume"}
+	# Decorative emitters left out: no particle setup on open, no per-frame cost.
+	spec["FullFrameType_A/Fx_Img_BG_Particle"]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for name: String in ["Nd_Tab_Hold_Growth","Nd_Tab_Hold_Season","Nd_All_Pass","Bg_PassBlack","Shop_Popup_Info_Detail","Pass_Popup_Receive_All","Nd_Pass/Tutorial_Btn"]:spec[name]={"exclude":true}
 	var entry: Dictionary=current()
-	spec["Nd_Hold_Pass"]={"visible":entry.is_empty()}
+	# The empty-state notice (its art is a whole other atlas page) is built
+	# only when there is no pass to show.
+	spec["Nd_Hold_Pass"]=_shown(entry.is_empty())
 	if entry.is_empty():
 		spec["Nd_Pass"]={"exclude":true}
 		return spec
@@ -118,6 +171,10 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var placed: Dictionary=_fill_list(root,out,"Nd_Tab/ListView_Tab",tabs,NAN,true)
 	if not placed.get("ok",false):return placed
 	var entry: Dictionary=current()
+	_tab_generation+=1
+	if _defer_tab:
+		_next_frame(Callable(self,"_mount_levels_later").bind(_tab_generation))
+		return {"ok":true,"passes":_passes.size(),"pass_id":int(entry.id),"tiers":(entry.tiers as Array).size(),"mounted":0,"pictures":0,"missions":0,"mission_tab":mission_tab,"receivable":receivable(entry).size(),"deferred":true}
 	var listed: Dictionary=_virtual_list(root,out,"Nd_Pass/ListView",entry.tiers,_row_geometry(LEVEL_ROW).size,_build_level)
 	if not listed.get("ok",false):return listed
 	var tab: Dictionary=_mount_tab(root,out,entry)
@@ -141,27 +198,31 @@ func _build_level(tier: Dictionary, key: String) -> Dictionary:
 	var span: int=maxi(1,int(tier.experience)-before)
 	var percent: float=100.0 if reached else (100.0*clampf(float(int(entry.experience)-before)/float(span),0.0,1.0) if index==next else 0.0)
 	var group: String="Nd_Progress/" if reached else "Nd_Normal/"
-	var spec: Dictionary={"Panel_PassList/Nd_Normal":{"visible":not reached},"Panel_PassList/Nd_Progress":{"visible":reached},"Panel_PassList/Nd_Reward":{"exclude":true}}
+	# Only the shown state group is bound (each holds three slot projects).
+	var spec: Dictionary={"Panel_PassList/Nd_Normal":{"visible":true} if not reached else {"exclude":true},
+		"Panel_PassList/Nd_Progress":{"visible":true} if reached else {"exclude":true},"Panel_PassList/Nd_Reward":{"exclude":true}}
 	spec["Panel_PassList/"+group+"Nd_Gauge/Gauge"]={"role":"source_percent","percent":percent}
 	var claimed_all: bool=bool(tier.rewards[false].claimed) and (bool(tier.rewards[true].claimed) or int(tier.rewards[true].reward_id)<=0)
+	# Glows the level badge authors transparent or hidden at rest.
+	for glow: String in ["Fx_Glow","Fx_Glow_Square_2","Sp_Glow_Light"]:spec["Panel_PassList/"+group+"Pass_Slot_Level/Nd_Progress/"+glow]={"exclude":true}
 	for state: String in ["Nd_Off","Nd_Progress","Nd_Complete"]:
 		var shown: bool=(state=="Nd_Off" and not reached) or (state=="Nd_Progress" and reached and not claimed_all) or (state=="Nd_Complete" and reached and claimed_all)
-		spec["Panel_PassList/"+group+"Pass_Slot_Level/"+state]={"visible":shown}
-		spec["Panel_PassList/"+group+"Pass_Slot_Level/"+state+"/Label_Num"]={"role":"source_text","text":str(int(tier.level))}
+		spec["Panel_PassList/"+group+"Pass_Slot_Level/"+state]=_shown(shown)
+		if shown:spec["Panel_PassList/"+group+"Pass_Slot_Level/"+state+"/Label_Num"]={"role":"source_text","text":str(int(tier.level))}
 	for premium: bool in [false,true]:
 		var reward: Dictionary=tier.rewards[premium]
 		var slot: String="Panel_PassList/"+group+(("Nd_Premium/" if premium else "Nd_Common/") if reached else "")+("Premium_Slot/" if premium else "Common_Slot/")
 		var bought: bool=bool(entry.premium if premium else entry.base)
 		spec[slot+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		var amount: int=int(reward.amount)
-		spec[slot+"Text_Amount"]={"role":"source_text","text":_number(amount),"visible":amount>1}
-		spec[slot+"Nd_Disabled"]={"visible":not reached}
-		spec[slot+"Nd_Lock"]={"visible":not bought}
-		spec[slot+"Nd_Complete"]={"visible":bool(reward.claimed)}
+		spec[slot+"Text_Amount"]={"role":"source_text","text":_number(amount),"visible":true} if amount>1 else {"exclude":true}
+		spec[slot+"Nd_Disabled"]=_shown(not reached)
+		spec[slot+"Nd_Lock"]=_shown(not bought)
+		spec[slot+"Nd_Complete"]=_shown(bool(reward.claimed))
 		spec[slot+"Button_Tooltip"]={"activate":Callable(self,"_reward_info").bind(reward)}
 		if reached:
 			var ready: bool=not bool(reward.claimed) and str(reward.reason).is_empty()
-			spec["Panel_PassList/Nd_Progress/"+("Nd_Premium/" if premium else "Nd_Common/")+"Btn_Accept"]={"visible":ready,"activate":Callable(self,"_claim").bind(reward.request.duplicate(true))}
+			spec["Panel_PassList/Nd_Progress/"+("Nd_Premium/" if premium else "Nd_Common/")+"Btn_Accept"]={"visible":true,"activate":Callable(self,"_claim").bind(reward.request.duplicate(true))} if ready else {"exclude":true}
 	var row_out: Dictionary={}
 	var built: Dictionary=_scene_of(LEVEL_ROW,spec,row_out,key)
 	if not built.get("ok",false):return built
@@ -174,6 +235,11 @@ func _build_level(tier: Dictionary, key: String) -> Dictionary:
 		if located.get("ok",false) and _show_item_icon(located.player,located.offset,Choices.describe_choice_icon(item,str(tier.rewards[premium].summary))):drawn+=1
 	pictures+=drawn
 	return {"ok":true,"scene":built.scene,"origin":_row_geometry(LEVEL_ROW).origin,"pictures":drawn}
+
+## A row node that is not shown is left out of the bound scope (each one
+## is a subtree of sprites the renderer would otherwise build hidden).
+static func _shown(visible: bool) -> Dictionary:
+	return {"visible":true} if visible else {"exclude":true}
 
 ## Mounts the pass type's tab member into Nd_Pass_Tab (as the client adds it).
 func _mount_tab(root: Node2D, out: Dictionary, entry: Dictionary) -> Dictionary:
@@ -204,6 +270,7 @@ func _mount_tab(root: Node2D, out: Dictionary, entry: Dictionary) -> Dictionary:
 	spec[p+"Nd_MissionInfo/Panel_Mission/Nd_Complete"]={"visible":next>=tiers.size()}
 	spec[p+"Nd_TitleInfo/Label_Date_Bonus"]={"role":"source_text","text":_period(entry.season)}
 	if not str(entry.image_node).is_empty():spec[p+"Nd_TitleInfo/Nd_Img/"+str(entry.image_node)]={"visible":true}
+	for light: String in ["Fx_Particle_Light_1","Fx_Particle_Light_2","Fx_Particle_Light_3"]:spec[p+"Nd_TitleInfo/Nd_ImgBM/"+light]={"exclude":true}
 	var notice: String=str(entry.notice2 if not daily and not str(entry.notice2).is_empty() else entry.notice)
 	if not notice.is_empty():spec[p+"Label_Notice"]={"role":"source_text","text":notice}
 	var tab_out: Dictionary={}
@@ -224,6 +291,8 @@ func _build_mission(quest: Dictionary, key: String, daily: bool) -> Dictionary:
 	for name: String in ["Mission_Complete","Mission_Reward","Mission_Lock","Mission_Progress"]:
 		if name!=state:spec["Panel/"+name]={"exclude":true}
 	var p: String="Panel/"+state+"/"
+	# The unlock effect lines play only with Fx_Unlock (not at rest).
+	if state=="Mission_Progress":spec[p+"Nd_Effect"]={"exclude":true}
 	var title: String=str(quest.title) if not str(quest.title).is_empty() else ("[패스 미션]" if daily else "[시즌 미션]")
 	spec[p+"Label_Title"]={"role":"source_text","text":title}
 	spec[p+"Label_Mission"]={"role":"source_text","text":str(quest.detail)}
@@ -302,7 +371,7 @@ func _buy(premium: bool) -> Dictionary:
 
 func _claim(request: Dictionary) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	return _execute(request,"우편함으로 보냈습니다" if str(request.get("action",""))=="pass_claim" else "패스 경험치를 받았습니다")
+	return _execute(request,"보상을 받았습니다" if str(request.get("action",""))=="pass_claim" else "패스 경험치를 받았습니다")
 
 ## 패스 보상 받기: every receivable tier reward, one execute each (each saves);
 ## a refusal stops and shows the feature's reason.
@@ -317,7 +386,7 @@ func _receive_all() -> Dictionary:
 			_message(str(result.get("error","받을 수 없습니다")))
 			break
 		count+=1
-	if count>0:_message("패스 보상 %d개를 우편함으로 보냈습니다" % count)
+	if count>0:_message("패스 보상 %d개를 받았습니다" % count)
 	elif receivable(current()).is_empty():_message("획득 가능한 보상이 없습니다.")
 	if is_open():_stage()
 	return {"ok":count>0,"received":count}
