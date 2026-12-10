@@ -1687,7 +1687,7 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	var kind: String = attack_kind
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_amp:int=oracle.oracle_damage_percent(active_item_buffs,bool(target.get_meta("is_player_combatant",false))) if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+weapon_mastery.damage_amplification(kind,_mastery_actual_weapon_type())+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+card_collections.damage_amplification(kind)+monsterbook523_runtime.outgoing_percent(attack_kind)+oracle_amp, 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)

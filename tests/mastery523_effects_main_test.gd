@@ -165,7 +165,7 @@ func run() -> void:
 	check(melee_hit_base == expected_base,"actual hit preserves existing equipment amplification lifesteal and target modifier order")
 	# Percent ignore is taken off the target's percent reduction at the
 	# reduction step, never added as damage (user decision 2026-12-10).
-	check(runtime.reduction_ignore_percent("melee",1) == 1 and runtime.damage_amplification("melee",1) == 0.0 and melee_hit == expected_base and expected_with >= expected_base,"raw10000 is one percentage point of reduction ignore; a target without percent reduction takes no extra damage")
+	check(runtime.reduction_ignore_percent("melee",1) == 1 and not runtime.has_method("damage_amplification") and melee_hit == expected_base and expected_with >= expected_base,"raw10000 is one percentage point of reduction ignore; a target without percent reduction takes no extra damage")
 	world.original_skills.status.debuffs[mob.get_instance_id()] = {"life_id":int(mob.get("life_id")), "remaining":60.0, "values":{"source_melee_reduction_pct":30.0}}
 	var reduced_base: int = actual_damage(world,mob,"melee",false)
 	var reduced_with: int = actual_damage(world,mob,"melee",true)
@@ -188,9 +188,12 @@ func run() -> void:
 	before_spell = mob.hp
 	world.original_skills.deal_damage(magic_skill,mob)
 	check(before_spell-mob.hp == base_spell,"actual skill-service API forwards magic kind even when ambient feedback is melee")
-	runtime.balance_config.typed_percent_ignore = "display_only"
-	check(actual_damage(world,mob,"melee",true) == melee_hit_base and runtime.catalog_bonus("damage_reduction_ignore",1) == expected_flat,"display-only setting disables only inferred percentage damage")
-	runtime.balance_config.typed_percent_ignore = "reduction_step"
+	# Original meaning only (2026-12-10): a stale amplifier/display setting is
+	# dropped on load and changes nothing.
+	var stale: Dictionary = runtime.balance_config.duplicate(true)
+	stale["typed_percent_ignore"] = "style_amplifier"
+	runtime.configure_balance(stale)
+	check(runtime.balance_error == "" and not runtime.balance_config.has("typed_percent_ignore") and actual_damage(world,mob,"melee",true) == melee_hit and runtime.reduction_ignore_percent("melee",1) == 1,"a stale typed_percent_ignore setting loads safely and is ignored")
 	runtime.view.refresh()
 	var notes: Dictionary = {"pvp":false,"flat":false,"percent":false}
 	for label: Node in runtime.view.body.get_children():

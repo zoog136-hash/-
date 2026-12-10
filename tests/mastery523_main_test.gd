@@ -39,6 +39,14 @@ func run() -> void:
 	else:
 		check(not world.weapon_mastery.enabled,"default boot needs no private source pack")
 	var runtime = world.weapon_mastery
+	# Original meaning only (2026-12-10): the bundled config has no percent-ignore
+	# switch, and a stale one ("style_amplifier"/"display_only") loads safely and is dropped.
+	check(runtime.balance_error == "" and not runtime.balance_config.has("typed_percent_ignore") and not runtime.has_method("damage_amplification"),"mastery percent ignore has no amplifier mode or switch")
+	for stale_mode: String in ["style_amplifier","display_only","bogus"]:
+		var stale: Dictionary = runtime.balance_config.duplicate(true)
+		stale["typed_percent_ignore"] = stale_mode
+		runtime.configure_balance(stale)
+		check(runtime.balance_error == "" and not runtime.balance_config.has("typed_percent_ignore"),"stale typed_percent_ignore=%s is ignored on load" % stale_mode)
 	var path: String = OS.get_environment("TWILIGHT_MASTERY523_PACK")
 	check(runtime.core.configure(Fixtures.fixture()) if path.is_empty() else runtime.core.load_pack(path,FileAccess.get_sha256(path)),"configure selected test source")
 	runtime.enabled = true

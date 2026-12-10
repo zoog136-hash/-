@@ -221,6 +221,30 @@ def invoke_unsupported_violations(text, limit=None):
     return bad
 
 
+# Percent damage-reduction ignore keeps its original meaning only (user
+# decision 2026-12-10, final): it lowers the target's percent reduction at the
+# reduction step. The former damage-amplifier mode, its display-only switch and
+# the symbol's ignore-to-damage scale may not come back. Runtime may only drop
+# a stale "typed_percent_ignore" entry (.erase), never read it.
+PERCENT_IGNORE_SWITCH = re.compile(r"style_amplifier|typed_percent_ignore|ignore_percent_damage_scale|outgoing_percent_cap|weapon_mastery\.damage_amplification\(")
+PERCENT_IGNORE_FILES = ("scripts/", "data/config/", "data/growth/")
+
+
+def percent_ignore_switch_violations(name, text):
+    """No amplifier mode or switch for Ignore*DamageReductionPercent."""
+    if not name.startswith(PERCENT_IGNORE_FILES) or not name.endswith((".gd", ".json")):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith(("#", "##")) or not PERCENT_IGNORE_SWITCH.search(line):
+            continue
+        if name.endswith(".gd") and stripped == 'balance_config.erase("typed_percent_ignore")':
+            continue
+        bad.append("%s:%d percent damage-reduction ignore switch/amplifier %s (original meaning only, 2026-12-10)" % (name, number, PERCENT_IGNORE_SWITCH.search(line).group(0)))
+    return bad
+
+
 OLD_CATALOG_PATHS = ("data/catalog_v19.json", "data/game_db_v17.json",
                      "data/catalog_image_index_v19.json", "data/lineagem_verified_base_options.json")
 OLD_CATALOG_FILE = re.compile(r"data/(?:catalog_v19|game_db_v17|catalog_image_index_v19|lineagem_verified_base_options)\.json")
@@ -349,6 +373,10 @@ def main():
         if path.startswith(("scripts/", "tools/")) and path.endswith(PVP_TO_PVE_SUFFIXES):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
                 bad.extend(pvp_to_pve_violations(path, handle.read()))
+    for path in paths:
+        if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(percent_ignore_switch_violations(path, handle.read()))
     if INVOKE_UNSUPPORTED_PATH in paths:
         with open("%s/%s" % (root, INVOKE_UNSUPPORTED_PATH), encoding="utf-8") as handle:
             bad.extend(invoke_unsupported_violations(handle.read()))
