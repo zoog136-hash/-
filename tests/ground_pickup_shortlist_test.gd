@@ -40,6 +40,11 @@ func spawn(w: Node,id:String,point:Vector2,grade:String,batch:String,dropped:boo
 func run()->void:
 	var w: Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.player.set_physics_process(false)
 	ck(QA.enter_game(w),"real Main before fixture")
+	# With the original pack Main opens the 523 field deferred after entry;
+	# a fixture field swapped in first made that open fail (pack run
+	# 48417219584: "복귀할 지도와 캐릭터를 확인하지 못했습니다") and its population
+	# read the fixture. Let it finish before replacing the field.
+	await QA.wait_for_aden_source(self, w)
 	w.field_population.set_process(false);w.player.auto_enabled=false;w._clear_monsters();w._clear_drops()
 	w.field_map=null;w.astar=AStarGrid2D.new();w.astar.region=Rect2i(-40,-40,80,80);w.astar.update()
 	w.player.global_position=Vector2.ZERO

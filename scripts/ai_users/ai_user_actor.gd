@@ -311,9 +311,13 @@ func _physics_process(delta: float) -> void:
 		# pose (an attack swing would lift it).
 		if not overhead_head_measured and source_body != null and motion.state in ["idle", "walk", "run"]: _measure_overhead_head()
 		FRAME_HITCH.detail("ai.think", think_started)
+	# Thinking or acting can hand this user back to the service (leave,
+	# despawn): the rest of the step needs the scene tree (viewport rect).
+	if not is_inside_tree(): return
 	var act_started: int = FRAME_HITCH.now()
 	if not retreating: _act(delta)
 	act_started = FRAME_HITCH.detail_next("ai.act", act_started)
+	if not is_inside_tree(): return
 	var moved: Vector2 = (global_position - _prev_position) / maxf(delta, 0.001)
 	_prev_position = global_position
 	motion.advance(delta, moved)
