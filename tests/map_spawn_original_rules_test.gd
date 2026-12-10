@@ -143,8 +143,10 @@ func with_pack() -> void:
 	# Death restarts in the restart village with DeadRestartHP.
 	var service: RefCounted = world.death_recovery
 	var away: Vector2 = Vector2.INF
-	for mob: Node in world.monsters_root.get_children():
-		if mob is TwilightMonster and not world.field_map.is_safe((mob as TwilightMonster).global_position): away = (mob as TwilightMonster).global_position; break
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	for _attempt: int in 80:
+		var landing: Vector2 = world.field_map.random_landing(rng, world.player.global_position, 600.0, 4000.0)
+		if landing.is_finite() and not world.field_map.is_safe(landing): away = landing; break
 	if check(away.is_finite(), "a field point outside the villages"):
 		world.player.global_position = away
 		world.hp = 0
@@ -152,10 +154,10 @@ func with_pack() -> void:
 		service.begin_death("map_spawn_original_rules_test")
 		for _i: int in 30: await process_frame
 		var result: Dictionary = service.resurrect()
-		for _i: int in 30: await process_frame
+		# Read at once: village regeneration adds HP on later frames.
 		evidence["restart"] = {"result":result, "position":world.player.global_position, "hp":world.hp, "max":world._effective_max_hp()}
 		check(result.get("ok", false) and world.field_map.is_safe(world.player.global_position), "death restarts in a restart village: " + str(result))
-		check(absi(int(world.hp) - int(world._effective_max_hp() * 0.55)) <= 1, "restart HP is DeadRestartHP 55%%: %d / %d" % [int(world.hp), int(world._effective_max_hp())])
+		check(absi(int(evidence.restart.hp) - int(int(evidence.restart.max) * 0.55)) <= 1, "restart HP is DeadRestartHP 55%%: %d / %d" % [int(evidence.restart.hp), int(evidence.restart.max)])
 	world.queue_free()
 	await process_frame
 
