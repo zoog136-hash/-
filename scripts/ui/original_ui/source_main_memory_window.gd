@@ -12,8 +12,10 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 삭제 forgets the selected mark (growth.travel.forget, confirmed); 편집
 ##   opens the existing 기억 장소 page, which remembers the current position
 ##   under a typed name; the count shows n/limit.
+## - 이름 변경 opens that page on the selected mark with its name to edit
+##   (growth.travel.rename: the remember() name rule, validated save).
 ## Left empty (no TWILIGHT feature): 혈맹 기억장소 (tab and Btn_ClanMemory),
-## 이름 change, 공유, the slot extension row and random teleport row.
+## 공유, the slot extension row and random teleport row.
 const ROOT="UI/FloatingUi/Memory_All.csb"
 const ROW="UI/FloatingUi/Memory_List.csb"
 var source: Dictionary={}
@@ -149,5 +151,12 @@ func _edit() -> Dictionary:
 	return {"ok":true,"routed":"open_native"}
 
 func _rename() -> Dictionary:
-	_message("기억 장소 이름 변경은 지원하지 않습니다")
-	return {"ok":false}
+	var travel: Object=_travel()
+	if selected<0 or travel==null or selected>=(travel.marks() as Array).size():
+		_message("이름을 바꿀 기억 장소를 선택하세요")
+		return {"ok":false}
+	var request: Dictionary=source.duplicate(true)
+	request["rename_index"]=selected
+	close()
+	travel.open_native(request)
+	return {"ok":true,"routed":"open_native","rename_index":request.rename_index}
