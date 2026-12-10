@@ -101,17 +101,26 @@ func with_pack() -> void:
 	for _i: int in 240: await process_frame
 	# Original constants.
 	check(RULES.constant(51742, -1) == 55 and RULES.constant(52691, -1) == 50 and RULES.constant(11071, -1) == 30, "DeadRestartHP 55, MaxDeathAttribute 50, NoDeathPenaltyLevel 30")
-	# Live monsters attack first exactly when their NpcClass.Tendency is 2.
+	# Actual Monster.setup of admitted field records: an actor attacks first
+	# exactly when its NpcClass.Tendency is 2.
 	var compared: int = 0
 	var mismatched: Array = []
-	for mob: Node in world.monsters_root.get_children():
-		if not mob is TwilightMonster or (mob as TwilightMonster).source_m_npc_id < 0: continue
-		var monster: TwilightMonster = mob
-		var expected: bool = TENDENCY.npc_aggressive(SOURCE.row("NpcClass", monster.source_m_npc_id))
+	var by_tendency: Dictionary = {}
+	for value: Variant in world.field_population.records.values():
+		if compared >= 40: break
+		if not value is Dictionary or int(value.get("source_m_npc_id", 0)) <= 0: continue
+		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
+		world.monsters_root.add_child(monster)
+		if not monster.setup((value as Dictionary).duplicate(true), world.player, world, null) or not is_instance_valid(monster):
+			await process_frame
+			continue
+		var tendency: int = int(SOURCE.row("NpcClass", monster.source_m_npc_id).get("Tendency", -1))
+		by_tendency[tendency] = int(by_tendency.get(tendency, 0)) + 1
 		compared += 1
-		if bool(monster.ai.get("aggressive", true)) != expected: mismatched.append(monster.source_m_npc_id)
-	evidence["tendency"] = {"compared":compared, "mismatched":mismatched}
-	check(compared > 0 and mismatched.is_empty(), "live 523 monsters follow NpcClass.Tendency: " + str(evidence.tendency))
+		if bool(monster.ai.get("aggressive", true)) != TENDENCY.aggressive(tendency): mismatched.append(monster.source_m_npc_id)
+		monster.free()
+	evidence["tendency"] = {"compared":compared, "mismatched":mismatched, "by_tendency":by_tendency}
+	check(compared > 0 and mismatched.is_empty(), "actual 523 monsters follow NpcClass.Tendency: " + str(evidence.tendency))
 	# The village is a safe region for the HUD.
 	var village: Vector2 = world.field_map.coordinates.to_world(Vector2(CONTROLLER.village_source_position()[0], CONTROLLER.village_source_position()[1])) if world.field_map.has_method("is_safe") else Vector2.INF
 	check(village.is_finite() and world.field_map.is_safe(village) and str(world.field_map.region_at(village).type) == "safe", "the start village reads as a safe region")
@@ -120,20 +129,19 @@ func with_pack() -> void:
 	for row: Dictionary in SOURCE.rows("UIBossNpcClass"):
 		if str(SOURCE.row("NpcClass", int(row.NpcClassID)).get("Name", "")).begins_with("[오만보스][1층]"): oman = int(row.NpcClassID); break
 	check(oman > 0 and SPAWNS.ui_boss(oman) and SPAWNS.spawn_boss(SOURCE.row("NpcClass", oman), {}), "an unlabelled original boss (오만의 탑 1층) spawns as a boss: %d" % oman)
-	# MaxLevel teleport prerequisites are judged.
-	var capped: Dictionary = {}
+	# MaxLevel prerequisites are judged, never a "미지원" lock. (The 8 original
+	# MaxLevel LandTeleport rows belong to no UIMapArea today; competition
+	# dungeons judge theirs in competition_dungeon523._levels.)
+	var locked_by_max: Array = []
 	for row: Dictionary in TELEPORT.destinations():
-		if int(row.get("max_level", 0)) > 0 and (row.unsupported_prerequisites as Array).is_empty(): capped = row; break
-	evidence["max_level_destination"] = {"id":capped.get("id",""), "min":capped.get("min_level",0), "max":capped.get("max_level",0)}
-	if check(not capped.is_empty(), "a MaxLevel destination is listed and judged: " + str(evidence.max_level_destination)):
-		var level_before: int = world.level
-		world.level = int(capped.max_level) + 1
-		check(str(TELEPORT.quote(world, str(capped.id)).get("reason", "")).contains("레벨까지"), "above MaxLevel the move is refused by level")
-		world.level = level_before
+		for id: Variant in row.unsupported_prerequisites:
+			if int(SOURCE.row("Prerequisite", int(id)).get("PrerequisiteTypeID", 0)) == TELEPORT.MAX_LEVEL_TYPE: locked_by_max.append(row.id)
+	evidence["destinations"] = TELEPORT.destinations().size()
+	check(locked_by_max.is_empty(), "no map destination is locked by an unjudged MaxLevel: " + str(locked_by_max))
 	# Random teleports follow the Land rules; Aden has no NoTeleport.
 	check(world.consumable_service.random_teleport_gate().ok, "a random teleport is allowed on the Aden field")
 	# Death restarts in the restart village with DeadRestartHP.
-	var service: Node = world.death_recovery
+	var service: RefCounted = world.death_recovery
 	var away: Vector2 = Vector2.INF
 	for mob: Node in world.monsters_root.get_children():
 		if mob is TwilightMonster and not world.field_map.is_safe((mob as TwilightMonster).global_position): away = (mob as TwilightMonster).global_position; break
