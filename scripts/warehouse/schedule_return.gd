@@ -278,7 +278,15 @@ const LIMIT_FIELD: String = "CategorylimitTime"
 const LIMIT_UNITS: Dictionary = {"millisecond":0,"second":1,"minute":60,"hour":3600}
 ## A reviewed pin of the unit (a LIMIT_UNITS key) once a pack run shows it;
 ## "" = derive it from the original texts only (time_limits_from).
-const PINNED_LIMIT_UNIT: String = ""
+## Pinned "hour" from the 523 pack run of 2026-12-10 (#1658): the original
+## rows are Field 5, Hadin 12, Bookmark 5 (IsWorking false), others 0. The
+## hunt tab's own label SCHEDULE_TAP_HUNT\ND_HUNT\LABEL_TIME_NUM reads
+## "0 / 5 시간" (Field 5 = 5 hours) and the tooltip PANEL_1 says "아덴 필드와
+## 하딘의 텔레포트는 일일 이용 가능 시간이 제한되어 있으며, 05시에 초기화 됩니다."
+## No text states Hadin's 12 hours, so the every-value text match alone left
+## it open; the pack test checks that Field's limit under this pin equals a
+## stated original duration.
+const PINNED_LIMIT_UNIT: String = "hour"
 ## UIStaticTextData_Korean rows whose TextDesc starts with this are the
 ## schedule window's own texts (Schedule_All, its tabs, lists and tooltip).
 const SCHEDULE_TEXT_PREFIX: String = "SCHEDULE"

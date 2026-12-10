@@ -64,7 +64,7 @@ func unit_rule() -> void:
 	check(not SCHEDULE.time_limits_from(fixture_categories(),[],"week").ok,"unknown pin refused")
 	check(not SCHEDULE.time_limits_from([],texts,"").ok,"no category rows: unavailable")
 	check(not SCHEDULE.time_limits_from([{"ID":1,"CategorylimitTime":0}],texts,"").ok,"no positive limit: 미해석")
-	check(SCHEDULE.PINNED_LIMIT_UNIT == "","no unit pinned in code before a pack run shows it")
+	check(SCHEDULE.PINNED_LIMIT_UNIT == "hour","the unit pinned from the 523 pack run (hunt tab \"0 / 5 시간\" for Field 5)")
 	var rows: Array = SCHEDULE.schedule_texts_from([{"TextDesc":"Schedule_All\\Nd_Time\\Label","Text":"fixture"},{"TextDesc":"OTHER\\X","Text":"2시간"},{"TextDesc":"SCHEDULE_X","Text":""}])
 	check(rows == [["SCHEDULE_ALL\\ND_TIME\\LABEL","fixture"]],"only the schedule window's UI texts are read: "+str(rows))
 
@@ -269,5 +269,15 @@ func pack_section() -> void:
 	print("SCHEDULE_TIME_LIMIT_RESET_TEXT ",JSON.stringify(reset))
 	var limits: Dictionary = SCHEDULE.time_limits(reports)
 	print("SCHEDULE_TIME_LIMIT_UNIT ",JSON.stringify({"ok":limits.ok,"unit":limits.unit,"unit_source":limits.unit_source,"reason":limits.reason,"evidence":limits.evidence}))
+	# The pin must stay backed by the original hunt tab: Field's limit under
+	# the pinned unit is a duration an original schedule text states.
+	var stated: Dictionary = {}
+	for entry: Dictionary in limits.get("evidence",[]):
+		for value: int in entry.minutes: stated[value] = true
+	var field: Dictionary = {}
+	for row: Dictionary in limits.get("categories",{}).values():
+		if str(row.get("name","")) == "Field": field = row
+	check(limits.ok and limits.unit == SCHEDULE.PINNED_LIMIT_UNIT and not field.is_empty() and int(field.get("seconds",-1)) > 0 \
+			and stated.has(int(field.seconds)/60),"the pinned unit puts Field's original limit on a stated duration: "+JSON.stringify(field))
 	var definitions: Dictionary = SCHEDULE.read_definitions()
 	print("SCHEDULE_TIME_LIMIT_FEATURE ",JSON.stringify({"definitions_ok":definitions.get("ok",false),"time":SCHEDULE.feature(definitions,"time"),"limits":limits.categories.values()}))
