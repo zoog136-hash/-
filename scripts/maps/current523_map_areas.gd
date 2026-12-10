@@ -96,7 +96,7 @@ static func _area(area: Dictionary) -> Dictionary:
 	return {"area_id": area_id, "world_id": int(area.get("WorldID", 0)), "name": name, "source_name": source_name,
 		"type_id": type_id, "filter": filter_of(type_id), "level_label": level_label, "land_id": int(territory.LandID),
 		"territory_id": territory_id, "box": box, "destination_id": str(destination.get("id", "")),
-		"min_level": int(destination.get("min_level", 1)), "price": int(destination.get("price", 0)),
+		"min_level": int(destination.get("min_level", 1)), "max_level": int(destination.get("max_level", 0)), "price": int(destination.get("price", 0)),
 		"currency_id": int(destination.get("currency_id", MAP_TELEPORT.ADENA))}
 
 static func _desc(desc_id: int) -> String:

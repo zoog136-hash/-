@@ -11,9 +11,10 @@ extends RefCounted
 ## "[맵텔] [하딘]" rows of 하딘의 텔레포트, the Map_Tab_Teleport tab Hadin
 ## presents; user report 2026-11-20 "하딘의 텔레포트도 안되고"), no test tag.
 ## A Gem row is paid with the game's own 다이아 (no real payment).
-## Rows without a tariff (LandTeleportID 0) are not listed. Prerequisites: MinLevel (type 1) is
-## judged; a row with any other prerequisite type is listed but locked
-## ("원본 전제조건 미지원"), never waived.
+## Rows without a tariff (LandTeleportID 0) are not listed. Prerequisites:
+## MinLevel (type 1) and MaxLevel (type 2; 8 rows, e.g. Value 59/69/84/100)
+## are judged on the character level; a row with any other prerequisite type
+## is listed but locked ("원본 전제조건 미지원"), never waived.
 ## world.current523_map_teleport runs Land entry checks, prepares terrain and
 ## saves the currency debit with the successful arrival.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -28,6 +29,7 @@ const CURRENCY_NAMES: Dictionary = {ADENA: "아데나", GEM: DIAMOND}
 ## the client shows them on the same tab; no order field).
 const GEM_ORDER_OFFSET: int = 10
 const MIN_LEVEL_TYPE: int = 1
+const MAX_LEVEL_TYPE: int = 2
 ## UIMapAreaType: 3 Village, 4 Dungeon, 5 Field (8: 장소, no type row).
 const TYPE_ORDER: Dictionary = {3: 0, 5: 1, 8: 2, 4: 3}
 const TEST_TAGS: Array[String] = ["[테스트]", "테스트]", "[미사용]"]
@@ -77,11 +79,14 @@ static func _destination(area: Dictionary) -> Dictionary:
 	var bounds: Array = [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
 	if bounds[2] < bounds[0] or bounds[3] < bounds[1]: return {}
 	var min_level: int = 1
+	var max_level: int = 0
 	var unsupported: Array = []
 	for link: Dictionary in DEF.related("LandTeleportPrerequisite", "LandTeleportID", teleport_id):
 		var prerequisite: Dictionary = DEF.row("Prerequisite", int(link.get("PrerequisiteID", 0)))
 		if prerequisite.is_empty(): unsupported.append(int(link.get("PrerequisiteID", 0))); continue
 		if int(prerequisite.get("PrerequisiteTypeID", 0)) == MIN_LEVEL_TYPE: min_level = maxi(min_level, int(prerequisite.get("Value", 1)))
+		elif int(prerequisite.get("PrerequisiteTypeID", 0)) == MAX_LEVEL_TYPE and int(prerequisite.get("Value", 0)) >= 1:
+			max_level = int(prerequisite.Value) if max_level <= 0 else mini(max_level, int(prerequisite.Value))
 		else: unsupported.append(int(prerequisite.ID))
 	var name: String = ""
 	if int(area.get("DescID", 0)) > 0: name = str(DEF.row("DescData_Korean", int(area.DescID)).get("Description", "")).strip_edges()
@@ -90,7 +95,7 @@ static func _destination(area: Dictionary) -> Dictionary:
 	return {"id": ID_PREFIX + str(area_id), "area_id": area_id, "name": name, "source_name": source_name,
 		"land_id": land_id, "bounds": bounds, "territory_id": territory_id,
 		"land_teleport_id": teleport_id, "price": int(tariff.get("TeleportCost", 0)), "currency_id": currency, "currency_name": str(CURRENCY_NAMES[currency]),
-		"min_level": min_level, "unsupported_prerequisites": unsupported, "type_id": type_id,
+		"min_level": min_level, "max_level": max_level, "unsupported_prerequisites": unsupported, "type_id": type_id,
 		"world_id": int(area.get("WorldID", 0)), "order": int(TYPE_ORDER.get(type_id, 9)) + (GEM_ORDER_OFFSET if currency == GEM else 0)}
 
 static func _strip_tags(text: String) -> String:
@@ -117,6 +122,7 @@ static func quote(world: Node, id: String) -> Dictionary:
 	if row.is_empty(): return {"ok": false, "reason": "존재하지 않는 이동 목적지입니다"}
 	if not (row.unsupported_prerequisites as Array).is_empty(): return {"ok": false, "reason": "원본 전제조건 미지원 지역입니다", "row": row}
 	if int(world.get("level")) < int(row.min_level): return {"ok": false, "reason": "이 지역은 %d레벨부터 이동 가능합니다" % int(row.min_level), "row": row}
+	if int(row.get("max_level", 0)) > 0 and int(world.get("level")) > int(row.max_level): return {"ok": false, "reason": "이 지역은 %d레벨까지 이동 가능합니다" % int(row.max_level), "row": row}
 	var availability: String = ""
 	if world.has_method("source_travel_landing_readiness"):
 		var destinations: Array[Dictionary] = [{"land":int(row.land_id), "bounds":row.bounds}]
