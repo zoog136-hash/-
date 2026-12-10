@@ -108,6 +108,8 @@ func tick(delta: float) -> void:
 	progression.tick(delta)
 	public_combat.tick_link(delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
+	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
+		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
