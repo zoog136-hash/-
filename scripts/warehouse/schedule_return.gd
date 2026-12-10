@@ -43,7 +43,13 @@ const REPORTS: Array[String] = [RETURN_FULL,CANCEL_LACK_COST,CANCEL_OVER_WEIGHT,
 ## next). stocked: deposit/sale committed (re-entry next).
 const PHASES: Array[String] = ["idle","returned","stocked"]
 
-var host: Object
+## The host (inventory_maintenance) owns this machine, so the back
+## reference is weak: a strong one is a RefCounted cycle that leaks both
+## scripts at exit ("2 resources still in use").
+var _host_ref: WeakRef = null
+var host: Object:
+	get: return _host_ref.get_ref() if _host_ref != null else null
+	set(value): _host_ref = weakref(value) if value != null else null
 var paused: bool = false
 var status: String = ""
 var last_step: String = ""
