@@ -43,6 +43,21 @@ func run() -> void:
 	FORMULA.use_fixture({class_id:{"MagicResist":4.0,"BaseMagicResist":0.0}})
 	world._stat_memo.clear()
 	check(mr44-world._effective_mr()==7,"BaseMagicResist adds its flat class value to MR")
+	# Hit, damage and critical: one point per denominator levels, nothing else.
+	FORMULA.use_fixture({class_id:{"MeleeHit":3.0,"RangeHit":5.0,"MagicHit":7.0,"MeleeDamage":10.0,"RangeDamage":20.0,"MagicDamage":40.0,"MeleeCritical":10.0}})
+	var at: Callable=func(value: int) -> Dictionary:
+		world.level=value;world._stat_memo.clear()
+		return {"melee_hit":world._melee_accuracy_stat(),"ranged_hit":world._ranged_accuracy_stat(),"magic_hit":world._magic_accuracy_stat(),"melee_damage":world._melee_damage_stat(),"ranged_damage":world._ranged_damage_stat(),"magic_damage":world._magic_damage_stat(),"melee_crit":world._player_critical_rate("melee")}
+	var low: Dictionary=at.call(40)
+	var high: Dictionary=at.call(60)
+	check(high.melee_hit-low.melee_hit==7,"melee hit: floor(60/3)-floor(40/3) = 7 %s→%s"%[low.melee_hit,high.melee_hit])
+	check(high.ranged_hit-low.ranged_hit==4,"ranged hit: 12-8 = 4")
+	check(high.magic_hit-low.magic_hit==3,"magic hit: 8-5 = 3")
+	check(high.melee_damage-low.melee_damage==2 and high.ranged_damage-low.ranged_damage==1 and high.magic_damage-low.magic_damage==1,"damage terms 6-4, 3-2, 1-1 %s %s"%[low,high])
+	check(high.melee_crit-low.melee_crit==2,"melee critical: 6-4 = 2")
+	FORMULA.use_fixture({})
+	var none: Dictionary=at.call(60)
+	check(none.melee_hit==high.melee_hit-20 and none.melee_damage==high.melee_damage-6,"without class rows the level adds nothing to hit or damage")
 	world.level=level_before
 	FORMULA.reset_cache()
 	world._stat_memo.clear()
