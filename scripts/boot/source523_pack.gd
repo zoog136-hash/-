@@ -619,8 +619,8 @@ func _waiting_text() -> String:
 	if parts > 0:
 		if installed >= parts:
 			return "원본 리소스 팩 설치 기록: %d / %d 조각 완료." % [installed, parts]
-		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(twilight523-resources-*.zip)을 선택하세요." % [installed, parts]
-	return "게임을 시작하려면 원본 리소스 팩이 필요합니다.\ntwilight523-resources-*.zip 조각을 모두 선택하세요.\n(한 번에 여러 개, 또는 하나씩 선택할 수 있습니다)"
+		return "원본 리소스 팩 설치 중: %d / %d 조각 완료.\n남은 조각(%s)을 선택하세요." % [installed, parts, PART_FILES]
+	return "게임을 시작하려면 원본 리소스 팩이 필요합니다.\n%s 조각을 모두 선택하세요.\n(한 번에 여러 개, 또는 하나씩 선택할 수 있습니다)" % PART_FILES
 
 func _queue_parts(paths: PackedStringArray) -> void:
 	for path: String in paths: _queue.append(path)
@@ -650,6 +650,20 @@ func _fail_startup_pack(stage: String, reason: String, length: int, sha: String 
 	print("STARTUP_PACK_REJECT ", JSON.stringify({"apk":base_version,"active":active_version,
 		"source":source,"bytes":length,"hash_prefix":sha.left(12),"stage":stage,"reason":reason}))
 	_fail_part(str(descriptions.get(reason, "시작 데이터 팩을 설치할 수 없습니다.")) + "\n" + detail)
+
+## The game pack's part files (tools/pack/build_game_pack.py names them
+## twilight523-game-<pack>-<n>of<N>.zip).
+const PART_FILES := "twilight523-game-*.zip"
+
+## A member of the part being installed did not match its index: name the
+## part (n / N from its own index, and the picked file name) so the player
+## downloads that one ZIP again; parts already installed are kept.
+func _damaged_part_text(member: String, check: String) -> String:
+	var part: int = int(_index.get("part", 0))
+	var parts: int = int(_index.get("parts", 0))
+	var which: String = ("%d / %d 조각" % [part, parts]) if part > 0 and parts > 0 else "조각"
+	if not _copy_name.is_empty(): which += " (%s)" % _copy_name
+	return "%s의 파일이 손상되었습니다 (%s): %s\n이 ZIP 파일을 다시 받아 선택하세요. 이미 설치된 조각은 그대로 유지됩니다." % [which, check, member]
 
 func _fail_part(message: String) -> void:
 	_release_part()
@@ -824,7 +838,7 @@ func _process(_delta: float) -> void:
 			return
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(MOUNT + str(entry[0]))
 		if bytes.size() != int(entry[1]):
-			_fail_part("조각의 파일이 손상되었습니다: " + str(entry[0]))
+			_fail_part(_damaged_part_text(str(entry[0]), "크기"))
 			return
 		if game:
 			var digest := HashingContext.new()
@@ -832,7 +846,7 @@ func _process(_delta: float) -> void:
 			# Empty originals exist; update() refuses an empty buffer.
 			if not bytes.is_empty(): digest.update(bytes)
 			if digest.finish().hex_encode() != str(entry[2]):
-				_fail_part("조각의 파일이 손상되었습니다 (SHA-256): " + str(entry[0]))
+				_fail_part(_damaged_part_text(str(entry[0]), "SHA-256"))
 				return
 			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(("%s\t%d\t%s\n" % [entry[0], int(entry[1]), entry[2]]).to_utf8_buffer())
 		var target: String = root.path_join(entry[0])

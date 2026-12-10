@@ -132,6 +132,11 @@ func run() -> void:
 	var node: Node = new_node(target, tables)
 	await install(node, [BASE.path_join("in/g2bad.zip")])
 	check(node._state().get("done", []).is_empty() and node._status.text.contains("SHA-256"), "a member that differs from its SHA-256 row is refused")
+	# 2026-12-10 (a phone download damaged past 1 GiB): the message names the
+	# part to download again and the game pack's file names, not the old ones.
+	check(node._status.text.contains("2 / 2 조각") and node._status.text.contains("g2bad.zip") and node._status.text.contains("cooked/v2/actors/a.twca") \
+		and node._status.text.contains("다시 받아"), "a damaged member names its part and asks for that ZIP again")
+	check(node._status.text.contains("twilight523-game-*.zip") and not node._status.text.contains("twilight523-resources-"), "the waiting text names the game pack's part files")
 	# Both parts picked at once, in reverse order: one pick installs the pack.
 	await install(node, [BASE.path_join("in/g2.zip"), BASE.path_join("in/g1.zip")])
 	check(FileAccess.file_exists(target.path_join("source523_pack.json")), "both parts in one pick activate the pack")
