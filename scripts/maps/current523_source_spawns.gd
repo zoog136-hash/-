@@ -81,7 +81,6 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 ## Field bosses from the current original only: the NpcClass or Territory name
 ## carries the original "[필드보스" label. No old base508 catalog is consulted.
 static func _boss(npc: Dictionary, territory: Dictionary) -> bool:
-	if ui_boss(int(npc.get("ID", -1))): return true
 	for title: String in [str(npc.get("Name", "")), str(territory.get("Name", ""))]:
 		if title.contains("[필드보스") or title.contains("[필드 보스"): return true
 	return false
@@ -128,7 +127,7 @@ const STATIONARY_BOSSES: Dictionary = {
 
 ## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
 static func spawn_boss(npc: Dictionary, territory: Dictionary) -> bool:
-	return _boss(npc, territory) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+	return _boss(npc, territory) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
 
 ## The NpcClass whose drop rows a spawned boss rolls (its own id when no
 ## substitute is declared).
