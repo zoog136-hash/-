@@ -75,6 +75,7 @@ static func _labels() -> Dictionary:
 		"melee_critical_resistance":"근거리 치명타 저항(%)","ranged_critical_resistance":"원거리 치명타 저항(%)",
 		"melee_damage_reduction_pct":"근거리 대미지 감소(%)","ranged_damage_reduction_pct":"원거리 대미지 감소(%)","magic_damage_reduction_pct":"마법 대미지 감소(%)",
 		"damage_amp_pct":"대미지 증가(%)","adena_drop_pct":"아데나 드롭량(%)",
+		"reduction_ignore_pct":"대미지 감소 무시(%)","melee_reduction_ignore_pct":"근거리 대미지 감소 무시(%)","ranged_reduction_ignore_pct":"원거리 대미지 감소 무시(%)","magic_reduction_ignore_pct":"마법 대미지 감소 무시(%)","pve_damage_amp_pct":"PVE 대미지 증가(%)",
 		"mpRecoveryTick":"MP 회복","magicDamage":"마법 대미지","attackSpeed":"공격 속도(%)",
 		"speedBonusPct":"이동 속도(%)","pve_damage_reduction":"PVE 리덕션","pve_damage_reduction_pct":"PVE 리덕션(%)",
 		"source_pvp_flat_reduction_ignore":"PVP 리덕션 무시(싱글플레이어 추가 피해 해석)","source_pvp_status_success_level":"PVP 스킬 성공 레벨(가상 레벨 해석)","source_fear_flat_reduction_ignore":"공포8 조건 리덕션 무시(추가 피해 해석)",

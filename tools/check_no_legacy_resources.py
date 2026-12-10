@@ -226,8 +226,8 @@ def invoke_unsupported_violations(text, limit=None):
 # reduction step. The former damage-amplifier mode, its display-only switch and
 # the symbol's ignore-to-damage scale may not come back. Runtime may only drop
 # a stale "typed_percent_ignore" entry (.erase), never read it.
-PERCENT_IGNORE_SWITCH = re.compile(r"style_amplifier|typed_percent_ignore|ignore_percent_damage_scale|outgoing_percent_cap|weapon_mastery\.damage_amplification\(")
-PERCENT_IGNORE_FILES = ("scripts/", "data/config/", "data/growth/")
+PERCENT_IGNORE_SWITCH = re.compile(r"style_amplifier|typed_percent_ignore|ignore_percent_damage_scale|outgoing_percent_cap|weapon_mastery\.damage_amplification\(|ignore_percent_policy|existing_single_player_amplification|monsterbook523_runtime\.outgoing_percent\(")
+PERCENT_IGNORE_FILES = ("scripts/", "data/config/", "data/growth/", "data/monsterbook523_balance.json")
 
 
 def percent_ignore_switch_violations(name, text):
@@ -242,6 +242,26 @@ def percent_ignore_switch_violations(name, text):
         if name.endswith(".gd") and stripped == 'balance_config.erase("typed_percent_ignore")':
             continue
         bad.append("%s:%d percent damage-reduction ignore switch/amplifier %s (original meaning only, 2026-12-10)" % (name, number, PERCENT_IGNORE_SWITCH.search(line).group(0)))
+    return bad
+
+
+# No producer or runtime table may map an original Ignore*DamageReductionPercent
+# (equipment 지배의 룬, cards, card collections, monster book, enchant rows) to a
+# damage amplifier key: it is a reduction-step ignore only (2026-12-10).
+IGNORE_PERCENT_MAPPING = re.compile(r"""Ignore(?:Melee|Range|Magic)?DamageReductionPercent['"]\s*:\s*[(\[]?\s*['"]([A-Za-z_]+)['"]""")
+IGNORE_PERCENT_AMP = re.compile(r"amp|amplif")
+IGNORE_PERCENT_SELF = ("tools/check_no_legacy_resources.py",)
+
+
+def ignore_percent_amp_violations(name, text):
+    """Ignore*DamageReductionPercent never maps to an amplification key."""
+    if name in IGNORE_PERCENT_SELF or not name.startswith(("scripts/", "tools/")) or not name.endswith((".gd", ".py")):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for match in IGNORE_PERCENT_MAPPING.finditer(line):
+            if IGNORE_PERCENT_AMP.search(match.group(1)):
+                bad.append("%s:%d %s maps to damage amplifier %s (reduction-step ignore only, 2026-12-10)" % (name, number, match.group(0).split(":")[0].strip("'\" "), match.group(1)))
     return bad
 
 
@@ -372,7 +392,9 @@ def main():
                 bad.extend(retired_rules_file_violations(path, text))
         if path.startswith(("scripts/", "tools/")) and path.endswith(PVP_TO_PVE_SUFFIXES):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
-                bad.extend(pvp_to_pve_violations(path, handle.read()))
+                text = handle.read()
+                bad.extend(pvp_to_pve_violations(path, text))
+                bad.extend(ignore_percent_amp_violations(path, text))
     for path in paths:
         if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
