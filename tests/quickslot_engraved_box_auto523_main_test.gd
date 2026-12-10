@@ -17,6 +17,18 @@ extends "res://tests/quickslot_engraved_box523_main_test.gd"
 const PLAIN_BOXES := ["각인 장비 상자", "각인 장비 상자(기사)", "빛나는 각인 장비 상자", "상급 각인 장비 상자(기사)", "최상급 각인 장비 상자"]
 const REFUSAL := "자동사용을 지원하지 않는 항목입니다"
 const OLD_SAVE_BOXES := 2
+const MIGRATION = preload("res://scripts/loot/legacy_item_migration523.gd")
+
+## The 523 box a plain name is: the registered original item of exactly that
+## name, the smallest ItemClass when several share it (legacy_item_migration523,
+## user decision 2026-11-13). Since the legacy catalog was deleted (3f83d4ac,
+## items come from the 523 pack only) the live game makes no plain-name box:
+## a drop or grant is this item, and only a pre-November save holds the plain
+## balance, which its load folds into this item.
+func original_box(plain: String) -> String:
+	var ids: Array = MIGRATION.name_index(w).get(MIGRATION.normalize(plain), [])
+	if ids.is_empty(): return ""
+	return str(w._catalog_item_from_source_id("m523:item:%d" % int(ids[0])).get("name", ""))
 
 func plain_stack(name: String, amount: int) -> void:
 	# The bag shape of an existing save: a name balance, no physical unit.
@@ -56,6 +68,8 @@ func old_save_phase(names: Array) -> void:
 	for i: int in names.size():
 		w.quickslots[i] = {"kind":"item", "id":names[i], "auto":true}
 	w.ui_preferences.edited_quickslots[w.job_class] = true
+	# A save from before the 523 item model has no migration marker.
+	w.legacy_item_marker = {}
 	check(w._save_game(true) == OK, "existing save written with plain box balances and AUTO slots")
 	# Change the live state so only the reload can restore it.
 	for name: String in PLAIN_BOXES: w.inventory.erase(name)
@@ -72,7 +86,7 @@ func old_save_phase(names: Array) -> void:
 		var name: String = names[i]
 		var entry: Variant = w.quickslots[i]
 		var id: String = str((entry as Dictionary).get("id", "")) if entry is Dictionary else ""
-		var same_item: bool = id == name or id.begins_with(name + " · 원본#")
+		var same_item: bool = id == name or id == original_box(name)
 		var kept: bool = same_item and bool((entry as Dictionary).get("auto", false))
 		check(kept, "reload keeps the old AUTO slot of %s (%s)" % [name, str(entry)])
 		check(same_item and int(w.inventory.get(id, 0)) == 3 and (id == name or not w.inventory.has(name)), "reload restores the balance of %s as %s" % [name, id])
@@ -87,12 +101,20 @@ func old_save_phase(names: Array) -> void:
 		check(left < 3, "old-save AUTO slot opens %s (left %d)" % [name, left])
 	await clear_slot()
 
-func pull_phase(names: Array) -> void:
-	for name: String in names:
-		plain_stack(name, 3)
+func pull_phase(plain_names: Array) -> void:
+	for plain: String in plain_names:
+		var name: String = original_box(plain)
+		if not check(not name.is_empty(), "%s is a registered 523 box" % plain): continue
+		# A new box arrives as the 523 item with its physical receipt.
+		plain_stack(name, 0); w.inventory.erase(name)
+		w._grant_playtest_catalog_variant("m523:item:%d" % MIGRATION._id_suffix(name), 3)
 		w._update_hud(); hud.refresh_inventory(w.inventory)
 		await frames(3)
-		var reason: String = await via_detail(name)
+		var ref: String = ""
+		for entry: Dictionary in bag._inventory_entries():
+			if str(entry.get("reference", "")).get_slice("@@@", 0) == name: ref = str(entry.reference); break
+		if not check(int(w.inventory.get(name, 0)) == 3 and not ref.is_empty(), "%s: three granted units in the bag" % name): continue
+		var reason: String = await via_detail(ref)
 		if not check(reason.is_empty(), "%s registers from the bag detail: %s" % [name, reason]): continue
 		await close_bag()
 		hud.message_label.text = ""
