@@ -258,6 +258,7 @@ CHECKS = [
     ('original_ui_schedule_window_test', []),
     ('original_ui_attendance_window_main_test', []),
     ('original_ui_post_window_main_test', []),
+    ('original_ui_pass_window_main_test', []),
     ('original_ui_approx523_test', []),
     ('original_ui_forge_window_test', []),
     ('forge_name_scroll_reference_test', []),
@@ -1170,6 +1171,8 @@ ISOLATED_CHECKS = frozenset({
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
     'original_ui_post_window_main_test',
+    # Saves pass tier claims (sent to the mailbox).
+    'original_ui_pass_window_main_test',
     # Writes and reloads a save with wallet balances.
     'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
@@ -1958,6 +1961,7 @@ def main():
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
                       'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
                       'original_ui_post_window_main_test':'POST_WINDOW_RESULT',
+                      'original_ui_pass_window_main_test':'PASS_WINDOW_RESULT',
                       'original_ui_approx523_test':'ORIGINAL_UI_APPROX523_RESULT',
                       'original_ui_forge_window_test':'ORIGINAL_UI_FORGE_WINDOW_RESULT',
                       'forge_name_scroll_reference_test':'FORGE_NAME_SCROLL_RESULT',

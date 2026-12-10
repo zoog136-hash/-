@@ -98,7 +98,7 @@ func _pack_free() -> void:
 	check(str(spec.get(WINDOW.D+"Nd_Reward_Daily/Attendance_Slot/Text_Amount",{}).get("text",""))=="미해석","일일 출석 완료 보상 has no identified table row: 미해석")
 	world.queue_free()
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	check(hud_text.contains("\"source_dungeons\",\"attendance\",\"\",\"skill_card523\"") and hud_text.contains("\"attendance\": open_attendance()") and hud_text.contains("_open_original_feature(\"attendance\")"),
+	check(hud_text.contains("\"source_dungeons\",\"attendance\",") and hud_text.contains("\"attendance\": open_attendance()") and hud_text.contains("_open_original_feature(\"attendance\")"),
 		"the 출석체크 menu cell (MainMenuUIButtons 106: row 2, column 2) opens the original window")
 	var tiles: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_menu_tiles.gd")
 	check(tiles.contains("\"attendance\":\"UI/CsbFile/MainMenu/MainMenu_Attendance.csb\""),"the menu cell uses the original MainMenu_Attendance tile")

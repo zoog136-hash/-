@@ -306,6 +306,36 @@ func attendance_rows() -> Dictionary:
 	listed["revision"] = int(state.revision)
 	return listed
 
+## Splits a pass tier claim's rewards: bag kinds become one mail in `next`
+## (sender 패스, title "<pass name> N단계 [프리미엄] 보상"), the rest stay direct.
+func _mail_pass_rewards(request: Dictionary, rewards: Array, next: Dictionary) -> Dictionary:
+	var box: RefCounted = domains.mailbox
+	var mailed: Array = []
+	var direct: Array = []
+	for reward: Dictionary in rewards:
+		if str(reward.get("kind","")) in box.KINDS: mailed.append(reward)
+		else: direct.append(reward)
+	if mailed.is_empty(): return {"ok":true,"direct":direct,"mailed":[]}
+	var pass_row: Dictionary = source.row("PassSystem",int(request.get("pass_id",0)))
+	var tier: Dictionary = source.row("PassSystemLevel",int(request.get("level_id",0)))
+	var name: String = str(source.row("DescData_Korean",int(pass_row.get("DescID",0))).get("Description","패스"))
+	var title: String = "%s %d단계%s 보상" % [name,int(tier.get("Level",0))," 프리미엄" if bool(request.get("premium",false)) else ""]
+	var receipt: String = "pass:%d:%d:%s:r%d" % [int(request.get("pass_id",0)),int(request.get("level_id",0)),str(bool(request.get("premium",false))),int(next.revision)]
+	var deposited: Dictionary = box.deposit(next.domains.get("mailbox",box.initial_state()),"패스",title,mailed,receipt,now())
+	if not deposited.get("ok",false): return deposited
+	next.domains.mailbox = deposited.state
+	return {"ok":true,"direct":direct,"mailed":mailed}
+
+## The original 패스 window's read: events_domain.pass_rows with the full
+## context (quest completion, level, owned currencies for purchases).
+func pass_rows() -> Dictionary:
+	if not source.ready() or not _source_configured or not domains.has("events"): return _fail("원본523 팩을 먼저 설치하고 재시작하세요")
+	if not problem.is_empty(): return _fail(problem)
+	var listed: Dictionary = domains.events.pass_rows(context(),state.domains.get("events",{}))
+	if not listed.get("ok",false): return _fail(str(listed.get("error","패스 정보 확인 필요")))
+	listed["revision"] = int(state.revision)
+	return listed
+
 ## The original 우편 window's read: stored mails, newest first.
 func mailbox_rows() -> Dictionary:
 	if not domains.has("mailbox"): return _fail("우편함 연결 확인 필요")
@@ -333,6 +363,15 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 	var next: Dictionary = state.duplicate(true)
 	next.domains[key] = proposal.get("state",state.domains[key]).duplicate(true)
 	next.revision = int(next.revision)+1
+	# Pass tier rewards go to the 우편함 (user decision 2026-12-10); kinds a
+	# mail cannot hold (bonus, pass experience) still apply at once.
+	var rewards: Array = proposal.get("rewards",[])
+	var mailed: Array = []
+	if key == "events" and str(request.get("action","")) == "pass_claim" and domains.has("mailbox"):
+		var routed: Dictionary = _mail_pass_rewards(request,rewards,next)
+		if not routed.get("ok",false): busy = false; return routed
+		rewards = routed.direct
+		mailed = routed.mailed
 	var staged: Dictionary = _stage_world()
 	staged.ainhasad_state = proposal.get("ain",world.ain_service.export_state()).duplicate(true)
 	var failure: String = ""
@@ -340,7 +379,7 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 		failure = _cost(cost,staged,ctx)
 		if not failure.is_empty(): break
 	if failure.is_empty():
-		for reward: Dictionary in proposal.get("rewards",[]):
+		for reward: Dictionary in rewards:
 			failure = _reward(reward,staged,next,ctx)
 			if not failure.is_empty(): break
 	if failure.is_empty() and proposal.get("ain") is Dictionary and _integer(ctx.ain.get("blessing"),0) and _integer(proposal.ain.get("blessing"),0):
@@ -357,7 +396,8 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 	if not failure.is_empty(): busy = false; return _fail(failure)
 	staged[SAVE_KEY] = next
 	var claimed_challenge: int = int(state.domains.challenge.get("active",{}).get("challenge_id",request.get("challenge_id",0))) if key == "challenge" and str(request.get("op","")) == "challenge_claim" else 0
-	var published: Dictionary = _publish(staged,proposal.get("rewards",[]),proposal.get("assumptions",[]))
+	var published: Dictionary = _publish(staged,rewards,proposal.get("assumptions",[]))
+	if not mailed.is_empty() and bool(published.get("ok",false)): published["mailed"] = mailed.duplicate(true)
 	# The 523 루틴 ChallengeCompleteCount goal counts each saved challenge claim.
 	if claimed_challenge > 0 and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("challenge_complete",{"challenge_id":claimed_challenge,"amount":1})
 	return published
