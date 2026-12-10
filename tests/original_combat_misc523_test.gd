@@ -41,7 +41,7 @@ func static_rules() -> void:
 		check(BLESSING.bonus_for("신화", kind, {}).is_empty(), "no %s blessing bonus without the record's original ItemBlessBonus" % kind)
 	check(BLESSING.bonus_for("", "weapon", {"patch523_blessing_bonus":{"damage":2}}) == {"damage":2}, "the projected original ItemBlessBonus is the bonus")
 	# AC is signed: a positive original AC is worse armor than 0.
-	check(RESOLVE.physical_hit_chance(60, 40, 0) > RESOLVE.physical_hit_chance(60, 0, 0) and RESOLVE.physical_hit_chance(60, 0, 0) > RESOLVE.physical_hit_chance(60, -40, 0), "positive AC is easier to hit than 0, negative harder")
+	check(is_equal_approx(RESOLVE.physical_hit_chance(0, 10, 0), 0.82) and is_equal_approx(RESOLVE.physical_hit_chance(0, 0, 0), 0.75) and is_equal_approx(RESOLVE.physical_hit_chance(0, -10, 0), 0.68), "positive AC is easier to hit than 0, negative harder (0.82 / 0.75 / 0.68)")
 	check(PROJECTION.weapon_type_bonus_fields(0, 4).is_empty() and PROJECTION.weapon_type_bonus_fields(1, 0).is_empty(), "no weapon-type bonus without an item class and a weapon type")
 	if SOURCE.not_installed():
 		var rng := RandomNumberGenerator.new(); rng.seed = 7; var state: int = rng.state

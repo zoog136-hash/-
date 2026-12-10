@@ -33,7 +33,7 @@ func _run() -> void:
 				compared += 1
 	# Original AC is signed: lower is better armor, and a positive AC (an
 	# original NpcClass.AC above 0) is worse than none, so it is easier to hit.
-	_check(RESOLVE.physical_hit_chance(60,40,10) > RESOLVE.physical_hit_chance(60,0,10) and RESOLVE.physical_hit_chance(60,0,10) > RESOLVE.physical_hit_chance(60,-40,10),"positive AC is worse armor than 0, and negative AC better")
+	_check(RESOLVE.physical_hit_chance(0,10,0) > RESOLVE.physical_hit_chance(0,0,0) and RESOLVE.physical_hit_chance(0,0,0) > RESOLVE.physical_hit_chance(0,-10,0),"positive AC is worse armor than 0, and negative AC better")
 	var damage: int = RESOLVE.physical_after_flat_reduction(100,8,2)
 	_check(damage == 90,"incoming raw 100 with reduction 8+2 -> 90")
 	_check(RESOLVE.physical_hit_chance(100,-70,10) < RESOLVE.physical_hit_chance(100,-10,10),"AC affects hit chance, not damage")
