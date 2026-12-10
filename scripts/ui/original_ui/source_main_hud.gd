@@ -295,9 +295,17 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	# the player is told once to reinstall it.
 	var pack_info: Dictionary=PackVersion.describe(str(pack.get("manifest_sha256")),pack.get("manifest").get("scenes",{}) if pack.get("manifest") is Dictionary else null)
 	if pack_info.outdated and hud.is_inside_tree():
+		# The SceneTree timer outlives the HUD; hold it weakly so a HUD freed
+		# within 3 s is not captured ("Lambda capture at index 0 was freed").
+		var hud_ref: WeakRef=weakref(hud)
 		hud.get_tree().create_timer(3.0).timeout.connect(func() -> void:
-			if is_instance_valid(hud):PackVersion.warn_once(hud,pack_info))
+			var live: Variant=hud_ref.get_ref()
+			if live!=null and is_instance_valid(live):_warn_outdated_pack(live,pack_info))
 	return {"ok":true,"source_design_size":_design_size,"game_state_written":false,"complete_screen_contract":false}
+
+## The bound HUD asks once for a reinstall of an outdated UI pack.
+static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
+	PackVersion.warn_once(hud,pack_info)
 
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
@@ -1436,6 +1444,7 @@ const FEATURE_WINDOW_PATHS={
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
+	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
 	"mystery_card":"res://scripts/ui/original_ui/source_main_mystery_card_window.gd",
 	"guardian_find":"res://scripts/ui/original_ui/source_main_guardian_find_window.gd",
 	"buff_info":"res://scripts/ui/original_ui/source_main_buff_info_window.gd",

@@ -39,6 +39,15 @@ const HOST_MATERIAL_ALIASES := {
 	# record's own name (ItemClass 289412, the bound native material).
 	"에테르 결정체":["에테르 결정체 (각인)", "에테르 결정체 (각인) · 원본#289412"]}
 var profiles: Dictionary = {}
+## Equal sub-values of the adopted profiles (the same original buff, bonus and
+## row Dictionaries repeated across skills) are shared once after world entry
+## (performance, 2026-12-10: ~12.8 MB of 441 profiles). Content is unchanged;
+## profiles are read-only after adoption. It runs a few profiles per frame from
+## the skill tick instead of ~170 ms at once during boot.
+const SHARED_VALUES = preload("res://scripts/resources/shared_values.gd")
+const SHARE_BUDGET_USEC := 2000
+var _share_pending: PackedStringArray = PackedStringArray()
+var _share_pool: Dictionary = {}
 var bindings: Dictionary = {}
 var revision: int = 0
 var last_error: String = ""
@@ -1097,6 +1106,8 @@ func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bo
 	source_fallback_status = snapshot.status
 	material_holds = snapshot.status.material_holds.duplicate(true)
 	profiles = snapshot.profiles if owned else snapshot.profiles.duplicate(true)
+	_share_pending = PackedStringArray(profiles.keys())
+	_share_pool = {}
 	bindings = local.duplicate(true)
 	recovery_rules.configure_pack(snapshot.metadata)
 	# active_sha256 remains the compiled-pack fingerprint, never the archive SHA.
@@ -1107,6 +1118,23 @@ func _adopt_original_profiles(snapshot: Dictionary, local: Dictionary, owned: bo
 	# Optional PR269 reader only after this original-profile snapshot is adopted.
 	# Its callback status never replaces the active profile/compiled-pack identity.
 	relic_source_input_status = RELIC_SOURCE_INPUT.adopt(source_identity)
+
+## Shares equal sub-values of the next pending profiles within the frame
+## budget. Each profile Dictionary itself keeps its identity. True while
+## profiles remain.
+func share_profile_values_step(budget_usec: int = SHARE_BUDGET_USEC) -> bool:
+	if _share_pending.is_empty(): return false
+	var started: int = Time.get_ticks_usec()
+	while not _share_pending.is_empty() and Time.get_ticks_usec() - started < budget_usec:
+		var id: String = _share_pending[_share_pending.size() - 1]
+		_share_pending.resize(_share_pending.size() - 1)
+		var profile: Variant = profiles.get(id)
+		if not profile is Dictionary: continue
+		for key: Variant in (profile as Dictionary).keys():
+			var child: Variant = profile[key]
+			if child is Dictionary or child is Array: profile[key] = SHARED_VALUES.intern(child, _share_pool, 7)
+	if _share_pending.is_empty(): _share_pool = {}
+	return not _share_pending.is_empty()
 
 func reject(reason: String) -> bool:
 	last_error = reason
