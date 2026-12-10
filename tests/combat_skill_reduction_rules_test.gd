@@ -93,7 +93,7 @@ func run() -> void:
 	target.magic_resistance=0
 	status.debuffs[target.get_instance_id()]={"life_id":int(target.get("life_id")),"remaining":600.0,"sources":{},"values":{"reduction":40.0,"source_magic_reduction_pct":50.0}}
 	var reduced: int=service.target_damage(1000,target,"magic")
-	var no_percent: int=service.target_damage(1000,target,"magic",0.0,true)
+	var no_percent: int=service.target_damage(1000,target,"magic",0.0,0,true)
 	check(reduced<no_percent and no_percent<1000,"IgnoreCalculateReductionPercent skips only the percent stage (%d < %d < 1000)"%[reduced,no_percent])
 	var hp: int=target.hp
 	world._deal_successful_player_hit(target,100,false,"magic",true,true,{})
