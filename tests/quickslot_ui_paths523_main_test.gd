@@ -686,6 +686,11 @@ func run() -> void:
 		w.con_stat = 100000
 		await frames(20)
 		native = hud.has_method("requires_original_inventory_ui") and hud.requires_original_inventory_ui() and is_instance_valid(hud.get("original_main_ui_controller"))
+		if not native:
+			# Without the pack the catalog holds only the pinned non-original
+			# records, which are being removed (2026-12-10); the bag of many
+			# categories comes from the test-only fixture records instead.
+			ITEM_FIXTURE.install(w, ["potion", "mana_potion", "sword", "bow", "helmet", "armor", "ring", "necklace", "belt", "earring", "box", "seal"])
 		await fill_bag()
 		var refs: Array = await bag_refs()
 		evidence["bag_rows"] = refs.size()

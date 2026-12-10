@@ -2333,10 +2333,6 @@ func _merge_local_consumables_into_catalog() -> void:
 	# The original ItemClass rows (6401/6411/226992/1184/271248/227002 enchant,
 	# 3581/65291 bless) are the scrolls; an old enchant name balance still
 	# enchants through the original rule aliases in _source_enhancement_rule.
-	for regional_record: Dictionary in REGIONAL_RETURN.catalog_items():
-		if not seen_names.has(str(regional_record.name)):
-			catalog_items.append(regional_record)
-			seen_names[str(regional_record.name)] = true
 	for i: int in range(catalog_items.size() - 1, -1, -1):
 		var entry: Variant = catalog_items[i]
 		if entry is Dictionary and CONSUMABLE_RULES.is_removed_item(str((entry as Dictionary).get("name", ""))):
