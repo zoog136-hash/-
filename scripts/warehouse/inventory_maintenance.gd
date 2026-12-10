@@ -77,7 +77,7 @@ func mode_changed(enabled: bool) -> void:
 	# A death turns AUTO off too; that is the schedule's ReturnByDead /
 	# CancelByDead (schedule_after_death), not the player's CancelByUserInput.
 	if not enabled:
-		if int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
+		if not is_instance_valid(world) or int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
@@ -579,13 +579,16 @@ func schedule_buy(entry: Dictionary, quantity: int) -> Dictionary:
 	return {"ok":true,"quantity":amount}
 
 func schedule_hp_at_or_below(percent: int) -> bool:
+	if not is_instance_valid(world): return false
 	var maximum: int = int(world._effective_max_hp())
 	return maximum > 0 and int(world.hp) > 0 and int(world.hp)*100 <= maximum*percent
 
 func schedule_free_restore_remaining() -> int:
+	if not is_instance_valid(world) or world.get("death_recovery") == null: return 0
 	return int(world.death_recovery.free_remaining())
 
 func schedule_death_saved() -> bool:
+	if not is_instance_valid(world) or world.get("death_recovery") == null: return false
 	return world.death_recovery.pending.is_empty() and not str(world.death_recovery.state.dead_id).is_empty()
 
 ## The existing death recovery's resurrection (restart village on a 523 field).
