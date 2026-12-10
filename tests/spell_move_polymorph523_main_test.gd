@@ -16,9 +16,14 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void: call_deferred("run")
 
+## Original 523 only (#1513): with the pack every weapon in the catalogue is an
+## original native record (the old Inven catalog_v19 weapons this used to pick
+## are gone), so native records are accepted. The type is read the way the
+## runtime reads it (_normalized_weapon_type), not as raw text.
 func first_weapon(world: Node, type: String) -> Dictionary:
-	for item: Dictionary in world.catalog_db.get("아이템", []):
-		if item.get("type") == type and item.get("slot") == "weapon" and not item.get("source_m_native_item", false): return item
+	for item: Variant in world.catalog_db.get("아이템", []):
+		if not item is Dictionary or str(item.get("slot", "")) != "weapon" or bool(item.get("source_test_item", false)): continue
+		if world._normalized_weapon_type(str(item.get("type", ""))) == type: return item
 	return {}
 
 func run() -> void:
@@ -40,7 +45,8 @@ func run() -> void:
 	if not archive: ITEM_FIXTURE.install(world, ["sword", "bow"])
 	var sword: Dictionary = first_weapon(world, "한손검")
 	var bow: Dictionary = first_weapon(world, "활")
-	check(not sword.is_empty() and not bow.is_empty(), "catalog has a one-handed sword and a bow")
+	var weapons_found: bool = not sword.is_empty() and not bow.is_empty()
+	check(weapons_found, "catalog has a one-handed sword and a bow")
 	world.source_gender_id = 2
 	# Original Orc Archer transform record, as a loaded save would hold it.
 	var archer: Dictionary = {}
@@ -48,7 +54,10 @@ func run() -> void:
 		if value is Dictionary and int(value.get("source_card_id", -1)) == 66: archer = value; break
 	real["archive"] = archive
 	real["archer_found"] = not archer.is_empty()
-	if archive and not archer.is_empty():
+	# Without both weapons the check above already failed; reading sword.name
+	# on an empty record raised a SCRIPT ERROR that left run() hanging until
+	# the 900 s check timeout (pack run 48456399211).
+	if archive and not archer.is_empty() and weapons_found:
 		world.equipped_catalog["변신"] = archer.duplicate(true)
 		world._invalidate_equipment_static()
 		world._equip_or_acquire_item(sword)
@@ -79,7 +88,7 @@ func run() -> void:
 		real["attack_monster"] = near != null
 		check(near != null and not world.pending_attack.is_empty(), "sword attack works again without the transform")
 		world.pending_attack = {}
-	elif not archive:
+	elif not archive and weapons_found:
 		world._equip_or_acquire_item(sword)
 		check(str(world.equipped_items.get("weapon", {}).get("name", "")) == str(sword.name), "no archive: equipping is unchanged")
 	# Original SpellMove through the existing skill service.
@@ -116,6 +125,27 @@ func run() -> void:
 			resolved["cooldown"] = 0
 			resolved["runtime_blocked"] = false
 			resolved["hp"] = 0 # reference record has no HP cost value
+			# The original dash cost (its items, e.g. 명예 코인) is granted through the
+			# real receipted inventory path, never waived.
+			var cost_items: Dictionary = resolved.get("items", {})
+			var granted_costs: bool = true
+			for cost_name: String in cost_items:
+				# A coin wallet (명예 코인 = ItemClass 3631) is granted by its original
+				# class id; a name lookup can return a non-original same-name record.
+				var class_id: int = 0
+				var wallets: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").COIN_WALLETS
+				for wallet_id: int in wallets:
+					if str(wallets[wallet_id]) == cost_name: class_id = wallet_id
+				if class_id <= 0:
+					class_id = int(world._find_catalog_item_record(cost_name).get("source_item_class_id", 0))
+				real["dash_cost_class_id"] = class_id
+				var staged: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").stage(world, [{"item_class_id":class_id,"amount":int(cost_items[cost_name]),"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+				if class_id <= 0 or not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK:
+					real["dash_cost_error"] = str(staged.get("error", "no class id" if class_id <= 0 else "save"))
+					granted_costs = false; continue
+				world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
+			real["dash_cost_granted"] = granted_costs
+			check(granted_costs and str(skills.material_plan(resolved).get("reason", "")).is_empty(), "the original dash cost is granted through the receipted inventory")
 			var before: Vector2 = world.player.global_position
 			var mp_before: int = int(world.mp)
 			var started: bool = skills._cast_spell_move(resolved)
@@ -124,6 +154,8 @@ func run() -> void:
 				skills.spell_move.tick(1.0 / 60.0); guard += 1
 			var after: Vector2 = world.player.global_position
 			check(started and before.distance_to(after) > 3 * cell - 1 and after.distance_to(target.global_position) <= cell + 1.0, "flash dash moves the player next to the monster")
+			if not cost_items.is_empty():
+				check(not str(skills.material_plan(resolved).get("reason", "")).is_empty(), "the dash spent its original item cost")
 			real["dash_message"] = str(world.hud.message_label.text)
 			real["dash_reasons"] = {"cost":skills.cost_reason(resolved), "material":str(skills.material_plan(resolved).get("reason","")), "items":resolved.get("items",{}), "mp":resolved.get("mp")}
 			real["flash_dash"] = {"before":str(before), "target":str(target.global_position), "after":str(after), "moved_cells":before.distance_to(after) / cell,

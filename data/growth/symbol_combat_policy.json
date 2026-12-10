@@ -2,8 +2,6 @@
   "schema": 1,
   "estimates_enabled": true,
   "death_damage_per_point": 1.0,
-  "ignore_percent_damage_scale": 1.0,
-  "outgoing_percent_cap": 100.0,
   "damage_damp_window_ms": 1000,
   "rapid_fire_boss_kinds": ["volley"],
   "armor_break_boss_kinds": ["charge"],

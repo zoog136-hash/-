@@ -217,7 +217,7 @@ func _emblem() -> void:
 	var row: Dictionary = runtime.emblem(selected)
 	var p: Dictionary = runtime.progress(selected)
 	var policy: Dictionary=runtime.Combat.policy
-	_label("자체 전투 근사 %s · 죽음 1당 피해 %.1f / 감소무시 배율 %.1f / 연속피격 %dms" % ["켜짐" if runtime.Combat.estimates() else "꺼짐",float(policy.death_damage_per_point),float(policy.ignore_percent_damage_scale),int(policy.damage_damp_window_ms)]).name="GrowthLocalCombatPolicy"
+	_label("자체 전투 근사 %s · 죽음 1당 피해 %.1f / 감소무시: 대상 대미지 감소율에서 차감(0 미만 없음) / 연속피격 %dms" % ["켜짐" if runtime.Combat.estimates() else "꺼짐",float(policy.death_damage_per_point),int(policy.damage_damp_window_ms)]).name="GrowthLocalCombatPolicy"
 	_label("자체 근사: 보스 연사 방어 · 돌진을 아머 브레이크로 처리 · 광역의 피해감소 무시 %.1f%%" % float(policy.npc_ignore_percent_by_boss_kind.get("nova",0)))
 	if selected=="eva":
 		_button("기억 장소 · 순간이동 조종",func() -> void: runtime.travel.open()).name="GrowthRememberedLocations"

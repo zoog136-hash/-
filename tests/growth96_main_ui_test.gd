@@ -187,7 +187,9 @@ func run() -> void:
 	for kind: String in ["stun","silence","hold","fear"]: baseline_status[kind] = world.call("_"+kind+"_accuracy_stat")
 	for id: String in rt.source.cards: complete.registrations[id] = true
 	rt.restore(complete)
-	check(world.growth.combat.outgoing(100,"melee") == 115 and world.growth.bonus("melee_hit:flat") == 5 and world.growth.bonus("melee_critical_damage:flat") == 7,"all registered effect fixture reaches real combat consumers")
+	# Percent ignore reaches the reduction step, never outgoing damage (2026-12-10).
+	var melee_ignore: float = world.growth.bonus("local_ignore:percent") + world.growth.bonus("local_melee_ignore:percent")
+	check(world.growth.combat.outgoing(100,"melee") == int(round(100 + world.growth.bonus("local_death:flat"))) and is_equal_approx(world._damage_reduction_ignore_percent("melee"), melee_ignore + float(world.weapon_mastery.reduction_ignore_percent("melee", world._mastery_actual_weapon_type()))) and world.growth.bonus("melee_hit:flat") == 5 and world.growth.bonus("melee_critical_damage:flat") == 7,"all registered effect fixture reaches real combat consumers")
 	for kind: String in ["melee","ranged","magic"]:
 		check(int(world.call("_"+kind+"_accuracy_stat")) == int(baseline_stats[kind][0])+5,"real " + kind + " accuracy consumer adds5")
 		check(int(world.call("_"+kind+"_damage_stat")) == int(baseline_stats[kind][1])+5,"real " + kind + " offline damage consumer adds5")

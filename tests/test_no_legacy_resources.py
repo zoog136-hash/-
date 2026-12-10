@@ -183,6 +183,29 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/crafting/patch523_item_use.gd", line * 2)), 1)
 
 
+    def test_percent_ignore_switch(self):
+        rule = CHECK.percent_ignore_switch_violations
+        self.assertEqual(len(rule("scripts/mastery/mastery_runtime.gd", 'if balance_config.get("typed_percent_ignore") != "style_amplifier": return 0.0\n')), 1)
+        self.assertEqual(len(rule("data/config/mastery523_balance.json", '  "typed_percent_ignore": "style_amplifier",\n')), 1)
+        self.assertEqual(len(rule("data/growth/symbol_combat_policy.json", '  "ignore_percent_damage_scale": 1.0,\n')), 1)
+        self.assertEqual(len(rule("scripts/world.gd", 'var a = weapon_mastery.damage_amplification(kind, 1)\n')), 1)
+        self.assertEqual(rule("scripts/mastery/mastery_runtime.gd", '\tbalance_config.erase("typed_percent_ignore")\n'), [])
+        self.assertEqual(rule("scripts/mastery/mastery_runtime.gd", '## a stale "typed_percent_ignore" entry is dropped\n'), [])
+        self.assertEqual(rule("tests/mastery523_main_test.gd", 'stale["typed_percent_ignore"] = "style_amplifier"\n'), [])
+        self.assertEqual(len(rule("data/monsterbook523_balance.json", '  "ignore_percent_policy": "existing_single_player_amplification",\n')), 1)
+        self.assertEqual(len(rule("scripts/world.gd", 'x += monsterbook523_runtime.outgoing_percent(kind)\n')), 1)
+
+    def test_ignore_percent_amp_mapping(self):
+        rule = CHECK.ignore_percent_amp_violations
+        self.assertEqual(len(rule("scripts/cards/active_card_options523.gd", '\t"IgnoreDamageReductionPercent":"damage_amp_pct",\n')), 1)
+        self.assertEqual(len(rule("scripts/monsterbook/monsterbook523_runtime.gd", '{"IgnoreMeleeDamageReductionPercent":"melee_damage_amp_pct"}\n')), 1)
+        self.assertEqual(len(rule("scripts/cards/collection.gd", '"IgnoreMagicDamageReductionPercent":"pve_damage_amplification",\n')), 1)
+        self.assertEqual(len(rule("tools/equipment/build_five_systems.py", "    'IgnoreRangeDamageReductionPercent':('damage_amp_pct',3,10000),\n")), 1)
+        self.assertEqual(len(rule("scripts/loot/x.gd", '"IgnoreDamageReductionPercent":["damage_amp_pct","Percentage"],\n')), 1)
+        self.assertEqual(rule("scripts/loot/x.gd", '"IgnoreDamageReductionPercent":["reduction_ignore_pct","Percentage"],\n'), [])
+        self.assertEqual(rule("scripts/cards/c.gd", '"IgnoreDamageReductionPercent":"damage_reduction_ignore",\n'), [])
+        self.assertEqual(rule("tests/old_test.gd", '"IgnoreDamageReductionPercent":"damage_amp_pct",\n'), [])
+
     def test_invoke_unsupported_list(self):
         entry = {"item_class_id": 226328, "item": "분노의 룬", "enchant_level": 1, "bonus_row": 100,
                  "application": [10, 5], "probability": 300, "reason": "InvokeOptionType 7 not run"}

@@ -1413,6 +1413,10 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 	if kind in ["melee","ranged","magic"]:
 		var settings: Dictionary=world.PATCH523_ENHANCE.policy()
 		var percentage: float=clampf(status.modifier(target,"source_"+kind+"_reduction_pct"),float(settings.get("source_buff_reduction_min_pct",-300)),float(settings.get("source_buff_reduction_max_pct",90)))
+		# Original Ignore*DamageReductionPercent lowers only a positive percent
+		# reduction, never below 0 (2026-12-10); a negative one is left alone.
+		if percentage > 0.0 and world.has_method("_damage_reduction_ignore_percent"):
+			percentage = maxf(0.0, percentage - float(world._damage_reduction_ignore_percent(kind)))
 		result=maxi(1,int(round(result*(1-percentage/100.0))))
 	return result
 

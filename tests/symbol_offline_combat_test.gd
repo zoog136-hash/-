@@ -57,6 +57,22 @@ func own(rows: Dictionary) -> void:
 		next.emblems[id]={"stage":30,"attempts":10,"spent":0,"guaranteed":false,"absolute":0,"absolute_grades":grades}
 	check(rt.validate(next).is_empty(),"valid ownership "+str(rows));rt.restore(next);world._invalidate_equipment_static()
 	world.player.clear_status_effects()
+## The owned magic percent ignore (10) at the actual reduction step
+## (skill_service.target_damage): a target percent reduction of 30 acts as
+## 20, one of 5 is floored at 0, and nothing is added on a target without one.
+func reduction_step_ignore() -> void:
+	var status=world.original_skills.status
+	var id: int=attacker.get_instance_id()
+	check(is_equal_approx(world._damage_reduction_ignore_percent("magic"),10.0),"world sums the owned symbol percent ignore for magic")
+	status.debuffs.erase(id)
+	var plain: int=world.original_skills.target_damage(1000,attacker,"magic")
+	status.debuffs[id]={"life_id":int(attacker.get("life_id")),"remaining":60.0,"values":{"source_magic_reduction_pct":5.0}}
+	var low: int=world.original_skills.target_damage(1000,attacker,"magic")
+	status.debuffs[id]={"life_id":int(attacker.get("life_id")),"remaining":60.0,"values":{"source_magic_reduction_pct":30.0}}
+	var high: int=world.original_skills.target_damage(1000,attacker,"magic")
+	status.debuffs.erase(id)
+	check(low==plain,"percent ignore 10 floors a 5%% target reduction at 0 and never adds damage (%d/%d)"%[low,plain])
+	check(high==maxi(1,int(round(plain*0.8))),"percent ignore 10 turns a 30%% target reduction into 20%% (%d from %d)"%[high,plain])
 func incoming(kind: String,context: Dictionary={}) -> int:
 	world.hp=10000;rt.combat.last_hit_ms=-1
 	var field=world.field_map;world.field_map=null
@@ -143,9 +159,12 @@ func run() -> void:
 	check(rt.incoming_damage(1000,false,false,-1,-1,{"now_ms":1000})==900,"first hit has no estimated consecutive bonus")
 	check(rt.incoming_damage(1000,false,false,-1,-1,{"now_ms":1500})==810,"within configured window source damp9 applies once")
 	check(rt.incoming_damage(1000,false,false,-1,-1,{"now_ms":2501})==900,"consecutive bonus expires at exact configured boundary")
-	own({"einhasad":2});check(rt.combat.outgoing(1000,"magic")==1100,"source ignore total10 uses configured outgoing-percent proxy")
+	# Percent ignore is never damage (2026-12-10): it is taken off the target's
+	# percent reduction at the reduction step (world._damage_reduction_ignore_percent).
+	own({"einhasad":2});check(rt.combat.outgoing(1000,"magic")==1000 and is_equal_approx(rt.combat.reduction_ignore_percent("magic"),10.0),"source ignore total10 reaches the reduction step, not outgoing damage")
+	reduction_step_ignore()
 	own({"shilen":1})
-	for kind: String in ["melee","ranged","magic"]:check(rt.combat.outgoing(1000,kind)==1020,"source style-specific ignore2 remains separate "+kind)
+	for kind: String in ["melee","ranged","magic"]:check(rt.combat.outgoing(1000,kind)==1000 and is_equal_approx(rt.combat.reduction_ignore_percent(kind),2.0),"source style-specific ignore2 remains separate "+kind)
 	# Native veil uses raw InvokeOption15333's defensive flat300 and total7%.
 	var seed: int=0;var probe:=RandomNumberGenerator.new()
 	for candidate: int in range(10000):
@@ -165,7 +184,7 @@ func run() -> void:
 	check(not rt.execute("absolute","grankain",2,int(rt.state.revision)).ok and rt.state==state and world.inventory==inv and FileAccess.get_sha256(world.save_path())==file_sha,"estimated-tier save failure preserves currency, ownership, inventory and file")
 	world.equipment_collections.test_save_writer=Callable()
 	rt.Combat.policy.estimates_enabled=false;rt._rebuild()
-	check(not rt.quote("absolute","grankain",2).ok and rt.combat.outgoing(1000,"melee")==1000,"configured opt-out blocks new estimated acquisition and execution")
+	check(not rt.quote("absolute","grankain",2).ok and rt.combat.outgoing(1000,"melee")==1000 and rt.combat.reduction_ignore_percent("melee")==0.0,"configured opt-out blocks new estimated acquisition and execution")
 	check(rt.validate(state).is_empty(),"opt-out never invalidates or deletes existing ownership")
 	rt.Combat.policy.estimates_enabled=true;rt._rebuild()
 	world.hud.open_growth("emblems");await frames();await page_after_route();await tap(view().find_child("GrowthTab_grankain",true,false))

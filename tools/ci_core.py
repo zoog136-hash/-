@@ -433,6 +433,7 @@ CHECKS = [
     ('legacy_item_migration523_test', []),
     ('legacy_scroll_event_row_retarget_test', []),
     ('ai_user_freed_actor_test', []),
+    ('aden_village_safe_zone_main_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
@@ -458,6 +459,7 @@ CHECKS = [
     ('symbol_absolute_followup_test', []),
     ('symbol_travel_test', []),
     ('symbol_offline_combat_test', []),
+    ('percent_reduction_ignore_sources_test', []),
     ('symbol_history_test', []),
     ('halphas_star_enchant_test', []),
     ('halphas_star_enchant_transaction_test', []),
@@ -526,6 +528,7 @@ CHECKS = [
     ('defence_spell523_test', []),
     ('enchant_attack_spell523_test', []),
     ('enchant_aura523_test', []),
+    ('debuff_time_decrease523_test', []),
     ('items523_equipment_enchant_spell_test', []),
     ('items523_grade_presentation_test', []),
     ('ground523_original_sprites_test', []),
@@ -1314,6 +1317,11 @@ def unexpected_skips(skipped, allowed: dict) -> list:
     return sorted([str(name), str(reason)] for name, reason in skipped if name not in allowed)
 
 
+def check_log_name(name, user_args):
+    # Word characters only, so failure reports still parse the log name.
+    suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
+    return name + '__' + suffix if suffix else name
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1696,6 +1704,9 @@ def main():
         skipped_lock = Lock()
 
         def execute(name, user_args, project, isolate=None):
+            # A check listed twice with different arguments needs its own log:
+            # sharded lanes can run both variants at once in one directory.
+            log_name = check_log_name(name, user_args)
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
@@ -2112,6 +2123,7 @@ def main():
                       'legacy_item_migration523_test':'LEGACY_ITEM_MIGRATION523_RESULT',
                       'legacy_scroll_event_row_retarget_test':'LEGACY_SCROLL_RETARGET_RESULT',
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
+                      'aden_village_safe_zone_main_test':'ADEN_VILLAGE_SAFE_ZONE_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
@@ -2137,6 +2149,7 @@ def main():
                       'symbol_absolute_followup_test':'SYMBOL_ABSOLUTE_RESULT',
                       'symbol_travel_test':'SYMBOL_TRAVEL_RESULT',
                       'symbol_offline_combat_test':'SYMBOL_OFFLINE_RESULT',
+                      'percent_reduction_ignore_sources_test':'PERCENT_IGNORE_SOURCES_RESULT',
                       'symbol_history_test':'SYMBOL_HISTORY_RESULT',
                       'halphas_star_enchant_test':'HALPHAS_STAR_ENCHANT_RESULT',
                       'halphas_star_enchant_transaction_test':'HALPHAS_STAR_TRANSACTION_RESULT',
@@ -2203,6 +2216,7 @@ def main():
                       'tj_coupon_items523_test':'TJ_COUPON_ITEMS_RESULT',
                       'enchant_attack_spell523_test':'ENCHANT_ATTACK_SPELL523_RESULT',
                       'enchant_aura523_test':'ENCHANT_AURA523_RESULT',
+                      'debuff_time_decrease523_test':'DEBUFF_TIME_DECREASE523_RESULT',
                       'defence_spell523_test':'DEFENCE_SPELL523_RESULT',
                       'items523_equipment_enchant_spell_test':'ITEMS523_EQUIP_ENCHANT_SPELL_RESULT',
                       'items523_grade_presentation_test':'ITEMS523_GRADE_PRESENTATION_RESULT',
@@ -2457,7 +2471,7 @@ def main():
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
                       'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(name+'.txt'), env, marker,
+            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:

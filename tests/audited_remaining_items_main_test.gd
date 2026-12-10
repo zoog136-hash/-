@@ -5,7 +5,11 @@ const UNLOCK = preload("res://scripts/cards/native_doll_unlock_item.gd")
 const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
 const TRAVEL = preload("res://scripts/loot/source523_item_effects.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
-const IDS := [754, 98094, 122804, 137734, 138263, 142922, 145734, 155213, 155812, 160443, 207454, 225028, 241892]
+## The eight original craft book callers (craft523_gacha_test pins the same).
+## 137734 / 155213 / 207454 / 225028 / 241892 of the older thirteen are removed
+## by the 523 item removal (사용자 결정 2026-12-08, docs/ITEMS523_REMOVAL.md).
+const IDS := [754, 98094, 122804, 138263, 142922, 145734, 155812, 160443]
+const REMOVED_IDS := [137734, 155213, 207454, 225028, 241892]
 const BUFFS := {
 	196194: {"buff": 237, "duration": 600, "values": {"move_speed": 10, "attack_speed": 10, "cast_speed": 10}, "stage": 3},
 	295534: {"buff": 237, "duration": 600, "values": {"move_speed": 10, "attack_speed": 10, "cast_speed": 10}, "stage": 3},
@@ -74,7 +78,13 @@ func _animated_icon(slot_scene: Node, offset: int, id: int) -> bool:
 
 
 func _inspect_books() -> void:
-	check(GACHA.callers() == IDS, "thirteen exact original craft book callers")
+	check(GACHA.callers() == IDS and REMOVED_IDS.all(func(id: int) -> bool: return GACHA.spec(id).is_empty()), "the eight exact original craft book callers; the removed five stay out")
+	# #1525: using a book from the bag opens the original 비법서 제작 window
+	# (UI/ComposeScene.csb) on that stack when the UI pack carries it; a UI
+	# pack without its members refuses the use and keeps everything.
+	var ctl: Variant = hud.get("original_main_ui_controller")
+	var window_ready: bool = hud.requires_original_inventory_ui() and is_instance_valid(ctl) and ctl.feature_window_available("gacha_craft")
+	outcomes["gacha_window"] = "original" if window_ready else "members_missing"
 	var stock: Array = []
 	for id: int in IDS:
 		stock.append({"item_class_id": id, "amount": 1, "bless_raw": 1, "enchant": 0})
@@ -92,9 +102,16 @@ func _inspect_books() -> void:
 		var rule: Dictionary = GACHA.spec(id)
 		outcomes[id] = {"message": message, "source_view": status.get("code", ""), "owned": quantity(reference),
 			"gacha": rule.get("gacha_id"), "material": rule.get("material_id"), "cost": rule.get("cost")}
-		check(status.get("code") == "source_gacha_craft_window_unavailable" and message.contains("비법서"), "selected original pack refuses the unavailable craft view #%d" % id)
+		if window_ready:
+			var window: RefCounted = ctl.feature_window("gacha_craft")
+			check(window != null and window.is_open() and int(window.book_id) == id and str(window.book_uid) == reference.get_slice("@@@", 1),
+				"the bag use opens the original craft view on this exact book #%d" % id)
+			if window != null: window.close()
+		else:
+			# The HUD names the missing pack member since #1525.
+			check(status.get("code") in ["source_window_member_missing", "source_gacha_craft_window_unavailable"] and message.contains("비법서"), "selected original pack refuses the unavailable craft view #%d" % id)
 		check(quantity(reference) == 1 and world.gold == prior_gold and world.rng.state == prior_rng \
-			and FileAccess.get_sha256(world.save_path()) == prior_hash, "unavailable view preserves book, gold, RNG and durable state #%d" % id)
+			and FileAccess.get_sha256(world.save_path()) == prior_hash, "opening or refusing the view preserves book, gold, RNG and durable state #%d" % id)
 
 
 func _inspect_unlock() -> void:
