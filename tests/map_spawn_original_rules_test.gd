@@ -81,8 +81,8 @@ func synthetic() -> void:
 	var fake := FakeWorld.new()
 	fake.active_item_buffs = {"a":{"source_buff_class":{"ID":52084}}, "b":{"source_buff_class":{"ID":7}}, "c":{"group":"x"}}
 	check(CONTROLLER.remove_buffs_on_leave(fake, [52084]) == 1 and fake.active_item_buffs.keys() == ["b", "c"], "RemoveBuffOnLeave removes only that BuffClass")
-	# 귀환 no longer waives CannotEscape / NeverTeleport at departure.
-	check(not CONTROLLER.RETURN_DEPARTURE_WAIVE.has("CannotEscape") and not CONTROLLER.RETURN_DEPARTURE_WAIVE.has("NeverTeleport") and CONTROLLER.RETURN_DEPARTURE_WAIVE.has("NoTeleport"), "a return leaves NoTeleport Lands but not CannotEscape ones")
+	for declaration: String in ["NoTeleport", "NeverTeleport", "CannotEscape"]:
+		check(declaration in CONTROLLER.TELEPORT_AREA_WAIVE, "normal travel waives " + declaration)
 	# Death constants fall back to the local policy without original rows.
 	check(RULES.constant(-1, 77) == 77, "a missing ConstantData row keeps the fallback")
 
@@ -135,8 +135,9 @@ func with_pack() -> void:
 			if int(SOURCE.row("Prerequisite", int(id)).get("PrerequisiteTypeID", 0)) == TELEPORT.MAX_LEVEL_TYPE: locked_by_max.append(row.id)
 	evidence["destinations"] = TELEPORT.destinations().size()
 	check(locked_by_max.is_empty(), "no map destination is locked by an unjudged MaxLevel: " + str(locked_by_max))
-	# Random teleports follow the Land rules; Aden has no NoTeleport.
-	check(world.consumable_service.random_teleport_gate().ok, "a random teleport is allowed on the Aden field")
+	var forest := TELEPORT.destination("m523area:10042")
+	check(int(forest.get("land_teleport_id", 0)) == 15741 and forest.get("unsupported_prerequisites") == [],
+		"the hidden forest's bag pass does not lock map travel")
 	# Death restarts in the restart village with DeadRestartHP.
 	var service: RefCounted = world.death_recovery
 	var away: Vector2 = Vector2.INF
