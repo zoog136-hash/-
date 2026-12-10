@@ -559,6 +559,19 @@ class CoreShardTest(unittest.TestCase):
 
 
 class CorePackOptionsTest(unittest.TestCase):
+    def test_pack_run_also_passes_the_installed_ui_pack(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / 'source523'
+            (root / 'ui').mkdir(parents=True)
+            self.assertEqual(CORE.with_ui_pack_arg(['--source523-pack=' + str(root)]), ['--source523-pack=' + str(root)])
+            (root / 'ui' / 'receipt.json').write_text('{}')
+            self.assertEqual(CORE.with_ui_pack_arg(['--source523-pack=' + str(root)]),
+                             ['--source523-pack=' + str(root), '--pack=' + str(root / 'ui')])
+            self.assertEqual(CORE.with_ui_pack_arg(['--source523-pack=' + str(root), '--pack=/elsewhere']),
+                             ['--source523-pack=' + str(root), '--pack=/elsewhere'])
+        # The required gate passes no pack: nothing is added.
+        self.assertEqual(CORE.with_ui_pack_arg([]), [])
+
     def test_unexpected_skips_ignore_only_allowlisted_checks(self):
         skipped = [['a_test', 'no pack'], ['gl_test', 'needs GL']]
         self.assertEqual(CORE.unexpected_skips(skipped, {'gl_test': 'headless'}), [['a_test', 'no pack']])

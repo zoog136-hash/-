@@ -36,6 +36,11 @@ class FakeWorld extends Node:
 		return true
 	func edit(action: String, index: int, target: int) -> void:
 		edits.append([action,index,target])
+	# 출력 · NPC 이름 출력 hands its value to World.set_npc_names_visible
+	# (scripts/world.gd, 4dc450ab); without it the row refuses and keeps on.
+	var npc_names: Array[bool]=[]
+	func set_npc_names_visible(enabled: bool) -> void:
+		npc_names.append(enabled)
 
 class FakePlayer extends Node:
 	var max_hp: int=400
@@ -237,6 +242,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
 				check(after!=before,"touching "+button+" changes "+key+": "+before+" -> "+after)
+				if key==WINDOW.NPC_NAMES_KEY:
+					var applied: Array=host.world.npc_names
+					check(not applied.is_empty() and applied.back()==(after=="on"),"NPC 이름 출력 reaches World.set_npc_names_visible: "+str(applied))
 			"choice":
 				var before: String=window.row_value(key,found.get("default",""))
 				var names: Array=[]

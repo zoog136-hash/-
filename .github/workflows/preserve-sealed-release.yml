@@ -1,6 +1,7 @@
 name: Preserve a sealed playtest build
 
-# Copies the APKs and OTA of one finished main build into a fixed release
+# Copies the APKs and OTA of one finished main build (or a dispatched build of
+# a sealed claude/hotfix-523.<code>-<name> branch) into a fixed release
 # (for example sealed-523.1565), so the sealed build keeps a stable download
 # link after playtest-latest moves on. Nothing is rebuilt: the files are the
 # exact artifact bytes of the given run, and only a sealed build is accepted.
@@ -8,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'Run ID of a successful "TWILIGHT Android ARM64 APK Playtest" main build'
+        description: 'Run ID of a successful "TWILIGHT Android ARM64 APK Playtest" main push build or claude/hotfix-523.<code>-<name> dispatch'
         required: true
       tag:
         description: 'New release tag, sealed-523.<version code> (must not exist)'
@@ -41,16 +42,34 @@ jobs:
           info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
             --jq '[.name, .head_branch, .event, .status, .conclusion, .head_sha] | @tsv')
           IFS=$'\t' read -r name branch event status conclusion sha <<< "$info"
-          if [[ "$name" != "TWILIGHT Android ARM64 APK Playtest" || "$branch" != main || "$event" != push \
+          # Accepted sources: a main push build, or a manually dispatched build of
+          # a sealed hotfix branch (claude/hotfix-523.<code>-<name>, cut from an
+          # earlier sealed release). Nothing else, so a release can only come
+          # from main or from a branch named for that purpose.
+          source=""
+          if [[ "$branch" == main && "$event" == push ]]; then
+            source=main
+          elif [[ "$event" == workflow_dispatch && "$branch" =~ ^claude/hotfix-523\.[1-9][0-9]{0,7}-[a-z0-9]{1,16}$ ]]; then
+            source=hotfix
+          fi
+          if [[ "$name" != "TWILIGHT Android ARM64 APK Playtest" || -z "$source" \
                 || "$status" != completed || "$conclusion" != success ]]; then
-            echo "::error::run $RUN_ID is not a successful main push build of the playtest workflow ($name/$branch/$event/$status/$conclusion)"
+            echo "::error::run $RUN_ID is not a successful main push build or hotfix-branch dispatch of the playtest workflow ($name/$branch/$event/$status/$conclusion)"
             exit 1
+          fi
+          # A hotfix run must still be the tip of its branch: no later push may
+          # have replaced what was reviewed and sealed.
+          if [[ "$source" == hotfix ]]; then
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --jq .commit.sha)
+            [[ "$tip" == "$sha" ]] || { echo "::error::run $RUN_ID built $sha, but $branch is now at $tip"; exit 1; }
           fi
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::release $TAG already exists"
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
       - name: Download the build artifact
         uses: actions/download-artifact@v4
         with:
@@ -104,6 +123,8 @@ jobs:
           SHA: ${{ steps.run.outputs.sha }}
           TAG: ${{ inputs.tag }}
           RUN_ID: ${{ inputs.run_id }}
+          SOURCE: ${{ steps.run.outputs.source }}
+          BRANCH: ${{ steps.run.outputs.branch }}
         shell: bash
         run: |
           set -euo pipefail
@@ -112,7 +133,11 @@ jobs:
             echo "TWILIGHT ${version} 봉인(sealed) 빌드입니다. 이 릴리스의 파일은 바뀌지 않습니다."
             echo
             echo "- 커밋: ${SHA}"
-            echo "- 원본 빌드: main CI run ${RUN_ID} (playtest-latest에 게시된 것과 같은 바이트)"
+            if [[ "$SOURCE" == main ]]; then
+              echo "- 원본 빌드: main CI run ${RUN_ID} (playtest-latest에 게시된 것과 같은 바이트)"
+            else
+              echo "- 원본 빌드: 핫픽스 브랜치 ${BRANCH}의 수동 실행 run ${RUN_ID} (playtest-latest에는 게시되지 않음)"
+            fi
             echo "- SHA-256: SHA256SUMS.txt"
           } > notes.md
           files=(build/TWILIGHT.apk build/SHA256SUMS.txt build/update.json build/twilight-update-*.pck)

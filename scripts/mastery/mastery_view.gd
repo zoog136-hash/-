@@ -230,6 +230,7 @@ func refresh() -> void:
 		line("구매 %d회: %s %d" % [int(payment.Count),runtime.currency_name(int(payment.CurrencyID)),int(payment.Cost)])
 	var usage: Dictionary = runtime.core.purchase_usage(runtime.state,runtime.purchase_period())
 	line("오늘 구매 %d/5 · 총 구매 %d회" % [int(usage.count),int(runtime.state.get("purchase_count",0))])
-	line("자체 설정: 일반 명중당 %d점 · 일일 기준 UTC%+d %02d시 · 최초 옵션 비용 %d" % [int(runtime.balance_config.get("normal_hit_points",0)),int(runtime.balance_config.get("purchase_day_utc_offset_hours",9)),int(runtime.balance_config.get("purchase_day_reset_hour",5)),int(runtime.balance_config.get("acquire_cost",0))])
+	# TWILIGHT rule notes: developer builds only (2026-12-10 release scan).
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): line("자체 설정: 일반 명중당 %d점 · 일일 기준 UTC%+d %02d시 · 최초 옵션 비용 %d" % [int(runtime.balance_config.get("normal_hit_points",0)),int(runtime.balance_config.get("purchase_day_utc_offset_hours",9)),int(runtime.balance_config.get("purchase_day_reset_hour",5)),int(runtime.balance_config.get("acquire_cost",0))])
 	operation_button("MasteryPointPurchase","숙련치 구매","purchase",selected_weapon)
-	line("구매·수치·색상 가중치·재설정·교체 비용은 원본을 사용합니다. 색상 추첨 방식은 자체 설정이며 원작과의 동일성은 미확인입니다.")
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): line("구매·수치·색상 가중치·재설정·교체 비용은 원본을 사용합니다. 색상 추첨 방식은 자체 설정이며 원작과의 동일성은 미확인입니다.")
