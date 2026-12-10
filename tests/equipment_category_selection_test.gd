@@ -80,7 +80,9 @@ func run() -> void:
 	plan = service.preview(config)
 	# MerchantGoods BuyList rows are Enchant 0 (the original buys +0 only), so
 	# the +3 instance is refused instead of priced +10% per level.
-	check(not plan.ok and str(plan.get("reason","")).contains("+0"),"an enchanted exact instance is not bought: "+str(plan.get("reason","")))
+	check(not plan.ok,"an enchanted exact instance is not bought: "+str(plan.get("reason","")))
+	var enchanted: Dictionary = auto.sale_quote("고급 검",1,"b",host.inventory,host.item_instances,host.gold,false)
+	check(not enchanted.get("ok",true) and str(enchanted.get("reason","")).contains("+0"),"its sale quote names the +0 rule: "+str(enchanted.get("reason","")))
 	host.item_instances.b.level = 0
 	config.targets = [target(auto,"고급 검","b")]
 	plan = service.preview(config)
