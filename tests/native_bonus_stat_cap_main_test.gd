@@ -8,6 +8,12 @@ const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const STAT_VIEW = preload("res://scripts/ui/original_ui/source_main_character_view.gd")
+## UI/Elixir/Elixir_List_Stat.csb, its Btn_Up node offset and the Elixir_All
+## 스탯 결정 node offset (the offsets stat_points_original_route_test taps).
+const STAT_ROW := "UI/Elixir/Elixir_List_Stat.csb"
+const STAT_UP := 276
+const STAT_DECIDE := 3164
 
 var checks := 0
 var failures: Array[String] = []
@@ -184,11 +190,15 @@ func exercise() -> void:
 	hud.lineage_side_ui._show_stats_page()
 	hud.open_character()
 	await process_frame
-	var plus: Button = hud.lineage_side_ui.stats_page.find_child("STRPlus", true, false)
-	check(plus.is_visible_in_tree() and not plus.disabled, "real stat distribution is open and accepts the raised cap")
-	plus.pressed.emit()
-	plus.pressed.emit()
-	check(world.str_stat == 52 and world.stat_points == 1 and plus.disabled, "visible stat control spends two and then disables at the raised cap")
+	var controller: Object = hud.get("original_main_ui_controller")
+	if is_instance_valid(controller) and controller.character_is_open():
+		await original_stat_window(world, hud, controller)
+	else:
+		var plus: Button = hud.lineage_side_ui.stats_page.find_child("STRPlus", true, false)
+		check(plus.is_visible_in_tree() and not plus.disabled, "real stat distribution is open and accepts the raised cap")
+		plus.pressed.emit()
+		plus.pressed.emit()
+		check(world.str_stat == 52 and world.stat_points == 1 and plus.disabled, "visible stat control spends two and then disables at the raised cap")
 	hud.stat_increase_requested.emit("STR")
 	check(world.str_stat == 52 and world.stat_points == 1 and world._save_game(true) == OK, "direct repeated allocation at cap keeps earned point")
 	await exercise_growth_fruit(world)
@@ -210,6 +220,59 @@ func exercise() -> void:
 	world.queue_free()
 	await process_frame
 	completed = true
+
+
+## With the original UI the character window is CharacterInfo_StatInfo, whose
+## 능력치 엘릭서 button (source_main_character_view STAT_POINTS) opens the
+## original stat page (UI/Elixir/Elixir_All.csb, source_main_stat_window.gd);
+## the TWILIGHT stats tab with its STRPlus button stays hidden under it
+## (stat_points_original_route_test). The page reads the same world cap
+## (ConstantData MaxStatValue + bonus_stat_cap_extension): the STR row's
+## Btn_Up (first Elixir_List_Stat row, left list) stages two points to the
+## raised cap 52 and then hides; 스탯 결정 spends them through the same
+## stat_increase_requested signal.
+func original_stat_window(world: Node, hud: Node, controller: Object) -> void:
+	if not check(controller.feature_window_available("stat_points"), "the original stat page is installed with the original character window"): return
+	if not check(await tap_source("", STAT_VIEW.STAT_POINTS) and controller.feature_window_is_open("stat_points"), "real stat distribution is open (original 능력치 엘릭서 page)"): return
+	var window: RefCounted = controller.feature_window("stat_points")
+	check(window._row_spec("STR", window._values())["Panel_StatInfo/Btn_Up"].visible == true, "the STR Btn_Up accepts the raised cap")
+	await tap_source(STAT_ROW, STAT_UP)
+	await tap_source(STAT_ROW, STAT_UP)
+	check(window.staged == {"STR": 2} and world.str_stat == 50 and world.stat_points == 3, "two STR Btn_Up touches stage up to the raised cap, nothing spent yet: " + str(window.staged))
+	check(window._row_spec("STR", window._values())["Panel_StatInfo/Btn_Up"].visible == false, "the STR Btn_Up hides at the raised cap")
+	check(await tap_source("", STAT_DECIDE), "스탯 결정 appears with staged points")
+	check(world.str_stat == 52 and world.stat_points == 1, "visible stat control spends two at the raised cap")
+	check(window._step("STR", 1).get("code") == "cap" and world.str_stat == 52 and window.staged.is_empty(), "the original page refuses a third STR point at the raised cap")
+	hud.call("_close_workspace")
+	await frames(3)
+
+func frames(n: int) -> void:
+	for i: int in n: await process_frame
+
+func find_source(node: Node, scene: String, offset: int) -> Node:
+	if node.has_meta("original_ui_source"):
+		var meta: Dictionary = node.get_meta("original_ui_source")
+		if int(meta.get("node_offset", -1)) == offset and (scene.is_empty() or str(meta.get("scene", "")) == scene) and node is CanvasItem and (node as CanvasItem).is_visible_in_tree(): return node
+	for child: Node in node.get_children():
+		var found: Node = find_source(child, scene, offset)
+		if found != null: return found
+	return null
+
+func center_of(node: Node) -> Vector2:
+	var queue: Array[Node] = [node]
+	while not queue.is_empty():
+		var n: Node = queue.pop_front()
+		var area: Variant = n.get("_input_area")
+		if area is Control and is_instance_valid(area): return (area as Control).get_global_transform_with_canvas() * ((area as Control).size * 0.5)
+		queue.append_array(n.get_children())
+	return (node as CanvasItem).get_global_transform_with_canvas().origin
+
+func tap_source(scene: String, offset: int) -> bool:
+	var node: Node = find_source(root, scene, offset)
+	if node == null: return false
+	tap(center_of(node))
+	await frames(5)
+	return true
 
 
 func exercise_growth_fruit(world: Node) -> void:

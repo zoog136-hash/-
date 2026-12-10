@@ -14,9 +14,25 @@ extends "res://tests/native_complex_card_boxes_main_test.gd"
 ##    the original acquisition notice (UITextData_Korean 16771/16781), drawn
 ##    by the visible original system-message text.
 ## Needs:  -- --source523-pack=<dir>  [--shot=<dir>]  (SKIPPED without it)
-const SELECT_BOX := 361142
-const SELECT_NAME := "종합 최상급 카드 뽑기팩 선택 상자"
+## The reported box #361142 ("[BM][선택상자][260624] 종합 최상급 카드 뽑기팩
+## 선택 상자(기간) - 27/02/24 삭제" in the original ItemClass.Name) is a deleted
+## event item: removed_items523 (deleted_event group, 사용자 결정 2026-12-08,
+## docs/ITEMS523_REMOVAL.md) refuses every grant ("사용할 수 없는 물품입니다."),
+## so it can no longer be issued (CI run 48417219584: "issue exact physical
+## stack #361142"). #181083 "[BM][시즌패스][210331] 최상급 카드 뽑기팩 선택 상자"
+## is the same original kind and still in the game: ItemCategory 10381
+## (SelectReward), ItemBonus SelectRewardClassID -> Reward 147443 ->
+## SelectReward 1603 (SelectMaxCount 1) whose SelectRewardEntity rows give
+## 181043 "최상급 변신 뽑기팩(기간)" and 181063 "최상급 마법인형 뽑기팩(기간)",
+## the same "(기간)" pack names #361142 offered. Its DeleteTime bonus
+## (2021052605) has passed, so it opens under the game's default offline
+## rotation of ended dates (patch523_monster_drops.rotate_ended_dates = true).
+const SELECT_BOX := 181083
+const SELECT_NAME := "최상급 카드 뽑기팩 선택 상자"
 const CHOICE := "최상급 변신 뽑기팩"
+## Its row: SelectRewardEntity of SelectReward 1603 -> Reward RewardClassID
+## 181043 (IdentifiedDescID text "최상급 변신 뽑기팩(기간)").
+const CHOICE_ID := 181043
 ## 룸티스의 붉은빛 귀걸이 상자: a guaranteed bag (the earring and 8 scrolls).
 const NORMAL_BOX := 2351
 const NORMAL_REWARD := "룸티스의 붉은빛 귀걸이"
@@ -45,7 +61,7 @@ func run() -> void:
 			world._clear_drops()
 			world.level = 85
 			await process_frame
-			DROP.rotate_ended_dates = false
+			DROP.rotate_ended_dates = true
 			await _selection_case()
 			await _normal_case()
 		world.queue_free()
@@ -113,8 +129,8 @@ func _selection_case() -> void:
 	var model: RefCounted = _model()
 	var index: int = -1
 	for i: int in range(model._rows.size()):
-		if str(model._rows[i].get("name", "")) == CHOICE: index = i; break
-	if not ck(index >= 0, "the box offers %s" % CHOICE): return
+		if int(model._rows[i].get("item_class_id", 0)) == CHOICE_ID: index = i; break
+	if not ck(index >= 0, "the box offers %s: %s" % [CHOICE, str(model._rows.map(func(row: Dictionary) -> String: return str(row.get("name", ""))))]): return
 	# Whatever the bag touch left in the notice is gone before the row touch.
 	world.hud.show_message("")
 	await process_frame
