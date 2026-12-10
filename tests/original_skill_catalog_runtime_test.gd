@@ -9,6 +9,11 @@ func check(value: bool, message: String) -> void:
 		failures.append(message)
 		print("ORIGINAL CATALOG FAIL: ",message)
 
+func check_view(view: Variant) -> bool:
+	var ok: bool = view is Object and is_instance_valid(view)
+	check(ok, "legacy HUD skills_view exists (removed: the original 523 skill window replaced it)")
+	return ok
+
 func run() -> void:
 	var world: TwilightWorld = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
@@ -59,7 +64,7 @@ func run() -> void:
 		# retired_assets gate, so that file must never be usable.
 		if SKILL_IMAGES.selected():
 			var picture: Dictionary = SKILL_IMAGES.describe_skill(record)
-			check(bool(picture.get("ok", false)), "icon "+str(record.name)+": "+str(picture.get("reason","")))
+			check(str(picture.get("status","")) == "original_linked" or str(picture.get("source_status","")) == "verified_original_texture", "icon "+str(record.name)+": "+str(picture.get("reason","")))
 		check(not RETIRED.usable("res://assets/skills/audio/"+str(record.id)+".wav"), "retired sound is never loaded "+str(record.name))
 		if str(record.get("activation","")) == "passive":
 			check(not world._cast_job_skill(str(record.name)), "passive callable "+str(record.name))
@@ -78,7 +83,13 @@ func run() -> void:
 	check(float(catalog.resolve(focus).stats.get("atk",0)) == 0, "mental focus does not add attack")
 	world.hud.open_skills()
 	await process_frame
-	var view: Node = world.hud.skills_view
+	var view: Variant = world.hud.get("skills_view")
+	# The legacy HUD skill view this part measured is gone (the original 523
+	# skill window replaced it); report that instead of erroring to a timeout.
+	if not check_view(view):
+		world.queue_free(); await process_frame
+		print("ORIGINAL_SKILL_CATALOG_RUNTIME_RESULT ", JSON.stringify({"records":catalog.records.size(),"active":active_count,"failures":failures.size(),"first":failures.slice(0,20)}))
+		quit(1); return
 	check(is_instance_valid(view.learn_button) and is_instance_valid(view.preview_vfx), "learning and VFX preview mounted")
 	check(view.cards.item_count > 0, "original records displayed")
 	for extent: Vector2i in [Vector2i(1280,720),Vector2i(854,480)]:
