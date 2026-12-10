@@ -390,6 +390,33 @@ class MakeAddonPackTest(PackCase):
         out = json.loads((self.tmp / "new" / "addon_pack_report.json").read_text())
         self.assertEqual(out["startup"], [sha(index)])
 
+    def test_section_from_zip_moves_a_section_under_its_own_root(self):
+        _, parts = self.base()
+        manifest = b'{"schema":"twilight-original-ui-v1","entries":[]}'
+        csb = b"CSB" * 40
+        ui_addon = self.tmp / "ui-addon.zip"
+        entry = {"root": "ui", "manifest": "ui/original_ui.json", "manifest_sha256": sha(manifest),
+                 "settings_frames_sha256": "5" * 64}
+        index = {"schema": PART_SCHEMA, "pack_id": "6" * 64, "part": 1, "parts": 1, "addon": True,
+                 "members": [["ui/original_ui.json", len(manifest)], ["ui/originals/a.csb", len(csb)]]}
+        descriptor = {"schema": game.ADDON_SCHEMA, "cumulative_version": 523, "addon_id": "6" * 64, "sections": {"ui": entry}}
+        write_zip(ui_addon, {"source523/source523_part.json": json.dumps(index),
+                             "source523/source523_addon.json": json.dumps(descriptor),
+                             "source523/ui/original_ui.json": manifest, "source523/ui/originals/a.csb": csb,
+                             "source523/world_map/contract.json": b"{}"})
+        argv = self.addon_args("ui51", parts, "--section-from-zip", f"ui=ui51={ui_addon}")
+        self.assertEqual(addon.main(argv), 0)
+        (zip_path,) = (self.tmp / "ui51").glob("twilight523-addon-*.zip")
+        with zipfile.ZipFile(zip_path) as archive:
+            made = json.loads(archive.read("source523/source523_addon.json"))
+            self.assertEqual(archive.read("source523/ui51/originals/a.csb"), csb)
+            self.assertNotIn("source523/world_map/contract.json", archive.namelist())
+        self.assertEqual(made["sections"], {"ui": dict(entry, root="ui51", manifest="ui51/original_ui.json")})
+        self.assertEqual(sorted(r[0] for r in made["members"]), ["ui51/original_ui.json", "ui51/originals/a.csb"])
+        # A section the ZIP does not carry, or a nested root, is refused.
+        self.assertEqual(addon.main(self.addon_args("bad1", parts, "--section-from-zip", f"world_links=wl={ui_addon}")), 1)
+        self.assertEqual(addon.main(self.addon_args("bad2", parts, "--section-from-zip", f"ui=a/b={ui_addon}")), 1)
+
     def test_refuses_replacing_base_member_with_other_bytes(self):
         _, parts = self.base()
         other = self.tmp / "other.zip"

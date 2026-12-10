@@ -31,7 +31,7 @@ func configure(world: Node, slot: int, assign: Callable) -> void:
 	_assign = assign
 	var bar := HBoxContainer.new()
 	add_child(bar)
-	_search = LineEdit.new()
+	_search = preload("res://scripts/ui/native_touch_line_edit.gd").new() # a plain LineEdit never takes a tap on Android
 	_search.name = "QuickslotSearchQuery"
 	_search.placeholder_text = "아이템 이름 또는 번호"
 	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL

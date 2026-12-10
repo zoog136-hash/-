@@ -229,6 +229,11 @@ func main_world() -> void:
 	# 48417219584: "복귀할 지도와 캐릭터를 확인하지 못했습니다") and its population
 	# read the fixture. Let it finish before replacing the field.
 	await QA.wait_for_aden_source(self, world)
+	# The checks below drive the clan on a fixture field: close the 523 session
+	# that just opened, as ai_users_test does, so the fixture is the only field.
+	# Open, its village (a safe zone since 6fd700e2, #1527) held the raid start
+	# ("마을(안전 지역)에서는 시작할 수 없습니다").
+	if world.current523_aden_play_active: world.close_current523_aden_play(false)
 	var save_file: String = world.save_path()
 	var save_existed: bool = FileAccess.file_exists(save_file)
 	var save_bytes: PackedByteArray = FileAccess.get_file_as_bytes(save_file) if save_existed else PackedByteArray()

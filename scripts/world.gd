@@ -114,6 +114,7 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
 const BLOCK_FINAL = preload("res://scripts/combat/original_block_final_blow.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
@@ -4419,6 +4420,8 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.exp_reward+int(source_reward.get("experience",0)))
 	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
+	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
+	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
 	# the temporary factor over existing blessing and equipment multipliers.
 	var growth_drop_rate: float = 1.0
@@ -5737,8 +5740,18 @@ func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> 
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
 	if not source_random_teleport_scroll(record): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return true # Handled: refused, nothing spent.
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
+
+## Values of a Land-wide rule of the open 523 Land (controller
+## land_rule_values); [] off the 523 fields.
+func current523_land_rule(name: String) -> Array:
+	if not current523_aden_play_active or _current523_aden_play_controller == null: return []
+	return _current523_aden_play_controller.land_rule_values(name)
 
 func source_random_teleport_scroll(record: Dictionary) -> bool:
 	if record.is_empty(): return false
@@ -12534,13 +12547,17 @@ func _cast_job_teleport_skill(skill: Dictionary) -> bool:
 
 func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 	if patch523_npc_spells.blocks("CannotTeleport"): return false
+	var gate: Dictionary = consumable_service.random_teleport_gate()
+	if not gate.ok:
+		hud.show_message(str(gate.reason))
+		return false
 	if growth.travel.enabled():
 		growth.travel.open({"kind":"job","name":str(skill.name)})
 		return false
 	for _attempt: int in range(100):
 		var candidate: Vector2 = player.global_position + Vector2(rng.randf_range(-700.0, 700.0), rng.randf_range(-500.0, 500.0))
 		var safe_only: bool = bool(skill.get("safe_zone_only", false))
-		if _teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate):
+		if (_teleport_landing_clear(candidate) if safe_only else _is_walkable_world(candidate)) and consumable_service.landing_allowed(candidate):
 			if loading:
 				var task: Callable = func() -> Dictionary:
 					return {"ok":_commit_job_teleport(skill,candidate)}
@@ -14239,7 +14256,28 @@ func _player_critical_rate(attack_type: String) -> int:
 		base += _record_critical_bonus(record, attack_type)
 	base += _catalog_critical_bonus(attack_type)
 	if original_skills != null: base += int(original_skills.stat("meleeCrit" if attack_type == "melee" else "rangedCrit" if attack_type == "ranged" else "magicCrit"))
-	return clampi(base, 0, 50)
+	var cap: int = _class_bonus_cap("RangeCritical" if attack_type == "ranged" else "MagicCritical" if attack_type == "magic" else "MeleeCritical", CLASS_CAP_GAP_CRITICAL)
+	return maxi(0, base) if cap < 0 else clampi(base, 0, cap)
+
+## Original ClassID of the current class (0 when it is not an original class).
+func _original_class_id() -> int:
+	return BASE508.source_class_id(job_class)
+
+## The original classes 뇌신 (111) and 마검사 (142) have no
+## MaxBonusByCharacterClass rows; until the user decides their caps they keep
+## the clamp they had before the original caps were read (exposed gap, not an
+## original value).
+const CLASS_CAP_GAP_CRITICAL: int = 50
+
+## MaxBonusByCharacterClass cap of a BonusType for the current class (Character
+## application). -1 means no cap applies: the original definitions are not
+## installed, or the class has rows but none for this type. A class without any
+## cap row keeps `gap_value`.
+func _class_bonus_cap(bonus_type: String, gap_value: int) -> int:
+	var class_id: int = _original_class_id()
+	if not CLASS_CAPS.has_caps(class_id): return gap_value if CLASS_CAPS.installed() else -1
+	var value: float = CLASS_CAPS.cap(class_id, bonus_type)
+	return -1 if value < 0.0 else int(value)
 
 func _record_stun_accuracy(record: Dictionary) -> int:
 	return maxi(0, int(record.get(

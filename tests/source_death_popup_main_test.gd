@@ -91,6 +91,7 @@ func run() -> void:
 	world.item_instances["910001"]={"name":str(record.name),"record":record.duplicate(true),"level":0}
 	world.next_item_instance_id=910002
 	service.policy.item_loss_percent=100.0 # Explicit deterministic fixture.
+	service.item_loss_override=100.0 # Also over the original Experience.DropRate.
 	# A walkable foot where the death policy applies penalties (not exempt).
 	var danger: Vector2=Vector2.INF
 	var origin: Vector2=world.player.global_position
@@ -145,7 +146,10 @@ func run() -> void:
 	popup=controller.death_popup()
 	await tap(button_center(popup,"Btn_Restart_Center"))
 	evidence["restart"]={"at":restart_at,"action":popup.last_action,"blocked":service.blocked(),"equipped":world.equipped_items.size()}
-	check(not service.blocked() and world.hp>0 and world.player.global_position==spawn,"screen tap on 재시작 revives at the start point")
+	# On an open 523 field the original restarts in the Land's restart village
+	# (Locations [리스타트 좌표] + TerritoriesVillage); elsewhere at the start point.
+	var restarted_in_village: bool=bool(world.get("current523_aden_play_active")) and world.field_map.is_safe(world.player.global_position)
+	check(not service.blocked() and world.hp>0 and (world.player.global_position==spawn or restarted_in_village),"screen tap on 재시작 revives at the start point (523: restart village %s)" % restarted_in_village)
 	check(not controller.death_popup_is_open(),"popup closes after the revival")
 	# --- B: PvP death by an AI user with a death-stat reduction.
 	var reduced: bool=_death_stat_fixture(world,service)
