@@ -1070,15 +1070,24 @@ static func identity(physical: Dictionary) -> String:
 ## numbers inside arrays as floats ([2] -> [2.0], e.g. source_equip_group_ids),
 ## and a Godot Array compares 2.0 != 2, so a reloaded seal stopped matching
 ## its own catalog entry; array elements compare by numeric value, in order.
+## JSON restores every saved number as a float ([2] -> [2.0], {"melee": 2} ->
+## {"melee": 2.0}), and Godot compares 2.0 != 2 inside Arrays and Dictionaries,
+## so a reloaded seal stopped matching its own catalog entry and its compiled
+## enhancement tables (it could not be enhanced after any save/load). Numbers
+## compare by value at every depth; keys, sizes, strings and every other
+## value compare exactly.
 static func _saved_value_matches(saved: Variant, canonical: Variant) -> bool:
+	if typeof(saved) in [TYPE_INT,TYPE_FLOAT] and typeof(canonical) in [TYPE_INT,TYPE_FLOAT]:
+		return float(saved)==float(canonical)
 	if saved is Array and canonical is Array:
 		if saved.size()!=canonical.size(): return false
 		for index: int in saved.size():
-			var left: Variant=saved[index]
-			var right: Variant=canonical[index]
-			if typeof(left) in [TYPE_INT,TYPE_FLOAT] and typeof(right) in [TYPE_INT,TYPE_FLOAT]:
-				if float(left)!=float(right): return false
-			elif left!=right: return false
+			if not _saved_value_matches(saved[index],canonical[index]): return false
+		return true
+	if saved is Dictionary and canonical is Dictionary:
+		if saved.size()!=canonical.size(): return false
+		for key: Variant in canonical:
+			if not saved.has(key) or not _saved_value_matches(saved[key],canonical[key]): return false
 		return true
 	return saved==canonical
 
@@ -1209,12 +1218,12 @@ func _state_matches(physical: Dictionary, material: Dictionary, allow_smelt_loss
 			if pinned[key] != canonical.get("sourceOptions", []):
 				return false
 		elif key == "enhancement_options":
-			if pinned[key] != canonical.get(key, {}) and pinned[key] != supported_seal_options(str(material.source_id), int(material.bless_code)) and pinned[key] != ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{}):
+			if not _saved_value_matches(pinned[key],canonical.get(key, {})) and not _saved_value_matches(pinned[key],supported_seal_options(str(material.source_id), int(material.bless_code))) and not _saved_value_matches(pinned[key],ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{})):
 				return false
 		elif key in ["enhancement_extra_options","patch523_blessing_bonus","patch523_invoke_options"]:
-			if pinned[key]!=ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{}): return false
+			if not _saved_value_matches(pinned[key],ENHANCEMENT.prepare(self,canonical,int(material.bless_code)).get(key,{})): return false
 		elif key == "patch523_item_use":
-			if pinned[key]!=canonical.get(key,{}): return false
+			if not _saved_value_matches(pinned[key],canonical.get(key,{})): return false
 		elif key == "source_m_drop_proof":
 			if not _drop_proof_matches(pinned[key],str(material.source_id),int(material.bless_code)): return false
 		elif key == "source_m_item_id":

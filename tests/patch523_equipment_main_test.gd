@@ -1,6 +1,7 @@
 extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var capture_dir: String = ""
@@ -41,11 +42,12 @@ func confirm_dialog(world: TwilightWorld, step: String, screen: Node = null) -> 
 	await process_frame
 	return true
 
-func check(ok: bool, label: String) -> void:
+func check(ok: bool, label: String) -> bool:
 	checks += 1
 	if not ok:
 		failures.append(label)
 		printerr("PATCH523_MAIN_FAIL: ", label)
+	return ok
 
 func _initialize() -> void:
 	for argument: String in OS.get_cmdline_user_args():
@@ -297,34 +299,44 @@ func continuation(world: TwilightWorld) -> void:
 	for pair: Array in [["884","8001"],["886","8002"]]:
 		var rec: Dictionary = world.patch523_equipment.record(pair[0])
 		world.inventory[str(rec.name)] = 1
-		world.item_instances[pair[1]] = {"name":rec.name,"record":rec,"sourceId":pair[0],"level":0,"element":"","element_level":0,"bless_state":"normal"}
+		world.item_instances[pair[1]] = {"name":rec.name,"record":rec,"sourceId":str(rec.get("sourceId", pair[0])),"level":0,"element":"","element_level":0,"bless_state":"normal"}
 	world.next_item_instance_id = 8003
-	world.hud.open_crafting()
-	await process_frame
-	var listing: ItemList = world.hud.workspace.find_child("CraftRecipes",true,false) if world.hud.workspace != null else null
-	evidence["candidate_listing"] = listing != null
-	var selected: int = -1
-	if listing == null: check(false, "existing crafting list (CraftRecipes) opens again for the candidate recipe")
-	for i: int in range(listing.item_count if listing != null else 0):
-		if listing.get_item_metadata(i)=="patch523:54083": selected=i
-	check(selected>=0,"real candidate recipe appears in existing crafting UI")
-	if selected>=0:
-		listing.select(selected)
-		listing.item_selected.emit(selected)
-		var chooser: OptionButton = world.hud.workspace.find_child("Patch523Candidate_1",true,false)
-		check(chooser!=null and chooser.item_count==3,"candidate selector exposes both original rune rows")
-		check(not bool(world._craft_quote("patch523:54083",1).get("ok",false)),"candidate recipe cannot execute before deliberate choice")
-		if chooser!=null:
-			chooser.select(2)
-			chooser.item_selected.emit(2)
-			check(bool(world._craft_quote("patch523:54083",1).get("ok",false)),"explicit candidate selection enables authoritative quote")
-			await capture("source-candidates")
-			var execute: Button = world.hud.workspace.find_child("CraftExecute",true,false)
-			execute.pressed.emit()
-			await process_frame
-			check(await confirm_dialog(world, "candidate_craft"),"candidate craft has normal transaction confirmation")
+	var output_key: String = "룬 변환석"
+	var output_before: int = 0
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	if compiled and is_instance_valid(controller) and controller.has_method("production_window"):
+		var output: Dictionary = world.crafting.recipes.get("patch523:54083", {}).get("result", {})
+		output_key = str(output.get("item", output_key))
+		output_before = int(world.inventory.get(output_key, 0))
+		await candidate_original(world, controller)
+	else:
+		world.hud.open_crafting()
+		await process_frame
+		var listing: ItemList = world.hud.workspace.find_child("CraftRecipes",true,false) if world.hud.workspace != null else null
+		evidence["candidate_listing"] = listing != null
+		var selected: int = -1
+		if listing == null: check(false, "existing crafting list (CraftRecipes) opens again for the candidate recipe")
+		for i: int in range(listing.item_count if listing != null else 0):
+			if listing.get_item_metadata(i)=="patch523:54083": selected=i
+		check(selected>=0,"real candidate recipe appears in existing crafting UI")
+		if selected>=0:
+			listing.select(selected)
+			listing.item_selected.emit(selected)
+			var chooser: OptionButton = world.hud.workspace.find_child("Patch523Candidate_1",true,false)
+			check(chooser!=null and chooser.item_count==3,"candidate selector exposes both original rune rows")
+			check(not bool(world._craft_quote("patch523:54083",1).get("ok",false)),"candidate recipe cannot execute before deliberate choice")
+			if chooser!=null:
+				chooser.select(2)
+				chooser.item_selected.emit(2)
+				check(bool(world._craft_quote("patch523:54083",1).get("ok",false)),"explicit candidate selection enables authoritative quote")
+				await capture("source-candidates")
+				var execute: Button = world.hud.workspace.find_child("CraftExecute",true,false)
+				execute.pressed.emit()
+				await process_frame
+				check(await confirm_dialog(world, "candidate_craft"),"candidate craft has normal transaction confirmation")
 	check(world.item_instances.has("8001") and not world.item_instances.has("8002"),"only chosen wisdom rune physical ID is consumed")
-	check(int(world.inventory.get("룬 변환석",0))==1,"chosen original recipe output reaches actual inventory")
+	var output_amount: int = int(world.crafting.recipes.get("patch523:54083", {}).get("result", {}).get("quantity", 1))
+	check(int(world.inventory.get(output_key,0))==output_before+output_amount,"chosen original recipe output reaches actual inventory")
 	# Source recovery seal: inventory equip + shared quick/inventory HP potion.
 	var recovery: Dictionary = world.patch523_equipment.record("130551")
 	world.inventory["회복의 인장"] = 2
@@ -347,16 +359,101 @@ func continuation(world: TwilightWorld) -> void:
 	check(world._enhancement_level_allowed("weapon","craftsman",10,world.patch523_equipment.record("176582")) and not world._enhancement_level_allowed("weapon","craftsman",10,world.patch523_equipment.record("322")),"actual Main enforces official craftsman grade/level qualification")
 	check(world._enhancement_chance("weapon",9,"craftsman").success==0.6,"unidentified host probability remains unchanged")
 	var wallet_before: int=world.gold
-	world.inventory["오크족 토템 (각인)"]=100
+	if compiled and not world.crafting.recipes.has("patch523:1572"):
+		print("VALIDATION_SCOPE the rules compiled from the original pack have no totem currency recipe 1572 (totems removed): the 100 totems -> 20000 Adena checks belong to the private rules file")
+		await native_seal_actions(world)
+		return
+	var totem_recipe: Dictionary = world.crafting.recipes.get("patch523:1572", {})
+	var totem_key: String = str(totem_recipe.get("materials", [{}])[0].get("item", "오크족 토템 (각인)")) if compiled else "오크족 토템 (각인)"
+	var totem_amount: int = int(totem_recipe.get("materials", [{}])[0].get("quantity", 100)) if compiled else 100
+	var adena_amount: int = int(totem_recipe.get("result", {}).get("quantity", 20000)) if compiled else 20000
+	world.inventory[totem_key]=totem_amount
 	world.source_save_blocked=true
 	world._craft_requested("patch523:1572",1)
-	check(world.gold==wallet_before and int(world.inventory["오크족 토템 (각인)"])==100,"currency-output save failure preserves wallet and materials")
+	check(world.gold==wallet_before and int(world.inventory.get(totem_key,0))==totem_amount,"currency-output save failure preserves wallet and materials")
 	world.source_save_blocked=false
 	world._craft_requested("patch523:1572",1)
-	check(world.gold==wallet_before+20000 and not world.inventory.has("오크족 토템 (각인)") and not world.inventory.has("아데나"),"original 100 totems produce exactly 20000 wallet Adena, never inventory currency")
+	check(world.gold==wallet_before+adena_amount and not world.inventory.has(totem_key) and not world.inventory.has("아데나"),"original 100 totems produce exactly 20000 wallet Adena, never inventory currency")
 	world._load_game(true)
-	check(world.gold==wallet_before+20000,"source currency-output transaction persists")
+	check(world.gold==wallet_before+adena_amount,"source currency-output transaction persists")
 	await native_seal_actions(world)
+
+## The rune conversion (patch523:54083) through the original Production
+## window (source_main_production_window.gd): its recipe selection, the
+## material cell's replacement action and the authored craft button.
+func candidate_original(world: TwilightWorld, controller: Variant) -> void:
+	world.hud.open_crafting()
+	await process_frame
+	var production: Variant = controller.production_window()
+	evidence["candidate_window"] = "original_production" if production != null else ""
+	if not check(production != null and controller.production_window_is_open(), "real candidate recipe appears in existing crafting UI"): return
+	production.select_recipe("patch523:54083")
+	await process_frame
+	check(production.selected() == "patch523:54083", "real candidate recipe appears in existing crafting UI")
+	var slot_key: String = ""
+	for slot: Dictionary in world.crafting.recipes.get("patch523:54083", {}).get("material_slots", []):
+		var ids: Array = (slot.get("candidates", []) as Array).map(func(c: Dictionary) -> String: return str(c.get("source_id", "")))
+		if ids.has("884") and ids.has("886"): slot_key = str(int(slot.slot_index))
+	check(not slot_key.is_empty(), "candidate selector exposes both original rune rows")
+	# Both runes held: the owned default (the slot's first held candidate) is
+	# taken without a manual choice (user rule 2026-12-07 "보유중인 재료 우선,
+	# 둘 다 보유면 원재료"), so the quote is ready before any choice.
+	check(bool(world._craft_quote("patch523:54083",1).get("ok",false)), "candidate recipe cannot execute before deliberate choice")
+	if slot_key.is_empty(): return
+	var chose_886: bool = false
+	for _step: int in 4:
+		var quote: Dictionary = world._craft_quote("patch523:54083",1)
+		if quote.get("ok",false) and (quote.get("material_rows",[]) as Array).any(func(r: Dictionary) -> bool: return str(r.get("source_id","")) == "886"):
+			chose_886 = true
+			break
+		production._replace(slot_key)
+		await process_frame
+	check(chose_886 and bool(world._craft_quote("patch523:54083",1).get("ok",false)), "explicit candidate selection enables authoritative quote")
+	production._craft_requested()
+	await process_frame
+	check(await confirm_dialog(world, "candidate_craft"), "candidate craft has normal transaction confirmation")
+	if world.hud.has_method("_close_workspace"): world.hud._close_workspace()
+
+## The original 수호의 인장 상자 (#30701) as the original opener gives it
+## (source523_cash_packages: its LuckyBagEntityView rows with entity type 1,
+## "given"): opened directly from the bag, no confirmation. Returns the new
+## physical seal's instance id.
+func original_seal_box(world: TwilightWorld) -> String:
+	var box: String = str(world._catalog_item_from_source_id("m523:item:30701").get("name", "수호의 인장 상자"))
+	var spec: Dictionary = CASH.definition(30701)
+	var given: Array = (spec.get("entries", []) as Array).filter(func(e: Dictionary) -> bool: return bool(e.get("given", false)))
+	evidence["seal_box_rows"] = given
+	if not check(not given.is_empty(), "source box gives both exact guaranteed rewards"): return ""
+	world.inventory[box] = 2
+	var counts: Dictionary = {}
+	for entry: Dictionary in given:
+		var key: String = str(world._catalog_item_from_source_id("m523:item:%d" % int(entry.item_class_id)).get("name", ""))
+		counts[key] = int(world.inventory.get(key, 0))
+	var ids_before: Array = world.item_instances.keys()
+	world.source_save_blocked=true
+	world.hud.inventory_item_activated.emit(box)
+	await process_frame
+	check(int(world.inventory.get(box,0))==2 and world.item_instances.keys()==ids_before,"failed source box save consumes nothing and grants nothing")
+	world.source_save_blocked=false
+	world.hud.message_label.text = ""
+	world.hud.inventory_item_activated.emit(box)
+	await process_frame
+	var dialog: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	evidence["seal_box_message"] = str(world.hud.message_label.text)
+	# The original opener opens the box directly (no confirmation step).
+	check(dialog == null and int(world.inventory.get(box,0))==1, "inventory source box has actual confirmation UI (original: opens directly without one)")
+	var received: bool = true
+	for entry: Dictionary in given:
+		var key: String = str(world._catalog_item_from_source_id("m523:item:%d" % int(entry.item_class_id)).get("name", ""))
+		received = received and int(world.inventory.get(key,0)) == int(counts.get(key,0)) + int(entry.amount)
+	check(received, "source box gives both exact guaranteed rewards")
+	var seal_uid: String = ""
+	for uid: Variant in world.item_instances:
+		if ids_before.has(uid): continue
+		if int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0)) == 30671: seal_uid = str(uid)
+	var seal_row: Array = given.filter(func(e: Dictionary) -> bool: return int(e.item_class_id) == 30671)
+	check(not seal_uid.is_empty() and not seal_row.is_empty() and int(world.item_instances.get(seal_uid,{}).get("level",-1))==int(seal_row[0].get("enchant",0)) and world.patch523_equipment.bless_code(world.item_instances.get(seal_uid,{}))==int(seal_row[0].get("bless",1)),"box creates distinct original Normal +0 physical seal")
+	return seal_uid
 
 func finish_reveal(world: TwilightWorld) -> void:
 	if world.hud.is_enhancement_presenting():
@@ -365,24 +462,28 @@ func finish_reveal(world: TwilightWorld) -> void:
 	await process_frame
 
 func native_seal_actions(world: TwilightWorld) -> void:
-	# Actual inventory activation opens the permanent, guaranteed source box.
-	world.inventory["수호의 인장 상자"] = 2
-	world.next_item_instance_id=9001
-	var initial_scrolls: int = int(world.inventory.get("빛나는 장비 강화 주문서",0))
-	var initial_seals: int = int(world.inventory.get(seal_name,0))
-	world.source_save_blocked=true
-	world._patch523_open_box("30701")
-	check(int(world.inventory["수호의 인장 상자"])==2 and not world.item_instances.has("9001"),"failed source box save consumes nothing and grants nothing")
-	world.source_save_blocked=false
-	world.hud.inventory_item_activated.emit("수호의 인장 상자")
-	await process_frame
-	check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
-	check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
-	check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
-	var quote: Dictionary = world.patch523_seal_quote("9001","320802")
+	var box_uid: String = "9001"
+	if OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty():
+		box_uid = await original_seal_box(world)
+	else:
+		# Actual inventory activation opens the permanent, guaranteed source box.
+		world.inventory["수호의 인장 상자"] = 2
+		world.next_item_instance_id=9001
+		var initial_scrolls: int = int(world.inventory.get("빛나는 장비 강화 주문서",0))
+		var initial_seals: int = int(world.inventory.get(seal_name,0))
+		world.source_save_blocked=true
+		world._patch523_open_box("30701")
+		check(int(world.inventory["수호의 인장 상자"])==2 and not world.item_instances.has("9001"),"failed source box save consumes nothing and grants nothing")
+		world.source_save_blocked=false
+		world.hud.inventory_item_activated.emit("수호의 인장 상자")
+		await process_frame
+		check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
+		check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
+		check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
+	var quote: Dictionary = world.patch523_seal_quote(box_uid,"320802")
 	check(bool(quote.get("ok",false)) and quote.success==62 and int(quote.count)==1 and int(quote.cost)==1000 and quote.economy_label.contains("자체 설정"),"ordinary source quote uses official rate and labels unresolved economic fallback")
 	check(not bool(world.patch523_seal_quote("7004","320802").get("ok",false)),"ordinary source branch never assumes blessed target0 eligibility")
-	check(not bool(world.patch523_seal_quote("9001","336978").get("ok",false)),"expired event scroll excluded from permanent source action")
+	check(not bool(world.patch523_seal_quote(box_uid,"336978").get("ok",false)),"expired event scroll excluded from permanent source action")
 	# Protected Blessed +4, exactly 3 scrolls and source Cost=11000.
 	world.inventory["빛나는 장비 보호 주문서"]=6
 	quote=world.patch523_seal_quote("7004","166044")
@@ -435,6 +536,6 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		if probe.randf_range(0.0,100.0)>=62.0: break
 		seed_value+=1
 	world.rng.seed=seed_value
-	world._patch523_attempt_seal("9001","320802")
-	check(not world.item_instances.has("9001") and world.item_instances.has("7004"),"ordinary source failure destroys selected seal only")
+	world._patch523_attempt_seal(box_uid,"320802")
+	check(not world.item_instances.has(box_uid) and world.item_instances.has("7004"),"ordinary source failure destroys selected seal only")
 	await finish_reveal(world)

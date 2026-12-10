@@ -26,6 +26,22 @@ func fixture_view(craft: int) -> Dictionary:
 
 func _initialize() -> void:
 	var rules = RULES.new()
+	# A pinned seal's enhancement tables after a JSON save/load: every number
+	# comes back as a float. Equal numbers match at any depth; a different
+	# number, an extra or missing key, or a different string still fails.
+	var pinned_tables: Dictionary = {"3":{"melee_accuracy":5,"melee_damage":1,"xp_pct":5.0},"4":{"melee_accuracy":6,"ids":[2,3]}}
+	var reloaded: Variant = JSON.parse_string(JSON.stringify(pinned_tables))
+	check(RULES._saved_value_matches(reloaded,pinned_tables),"a pinned table matches its float-reloaded copy")
+	var other_number: Dictionary = (reloaded as Dictionary).duplicate(true)
+	other_number["3"]["melee_accuracy"] = 6.0
+	check(not RULES._saved_value_matches(other_number,pinned_tables),"a different number (5 vs 6) still fails")
+	var extra: Dictionary = (reloaded as Dictionary).duplicate(true)
+	extra["3"]["sp"] = 1.0
+	check(not RULES._saved_value_matches(extra,pinned_tables),"an extra key still fails")
+	var missing: Dictionary = (reloaded as Dictionary).duplicate(true)
+	(missing["4"] as Dictionary).erase("ids")
+	check(not RULES._saved_value_matches(missing,pinned_tables),"a missing key still fails")
+	check(not RULES._saved_value_matches({"a":"x"},{"a":"y"}) and not RULES._saved_value_matches([2.0,3.0],[2,4]),"different strings and array numbers still fail")
 	# Explicit synthetic transaction fixture, not a source-game rule or price.
 	var old: Dictionary = {"name":"fixture_old", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:101", "source_item_class_id":101, "source_display_name":"fixture_old", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}
 	var fresh: Dictionary = {"name":"fixture_new", "source":"lineagem_patch523", "source_m_native_item":true, "source_snapshot":"patch523", "sourceId":"m523:item:102", "source_item_class_id":102, "source_display_name":"fixture_new", "source_test_item":false, "source_class_ids":[0], "source_equip_slot_ids":[1], "slot":"earring", "weight":3}

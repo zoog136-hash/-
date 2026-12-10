@@ -2215,7 +2215,7 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 	var projected: int=0
 	# Original Pierce*DamageReduction is damage-reduction ignore, not damage
 	# (2026-12-10): skill_service.target_damage applies it to the target.
-	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage")) + int(_equipment_inven_sum(kind + "_reduction_ignore")) + int(growth.bonus(kind+"_reduction_ignore:flat"))
+	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -2223,17 +2223,27 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 		if entry is Dictionary and not (entry as Dictionary).is_empty():
 			var item: Dictionary = _equipment_record_for_stats(slot, entry as Dictionary)
 			result += ITEM_OPTIONS.additional_damage(item, kind)
-			var typed_ignore: int = int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
-			result += typed_ignore
-			if typed_ignore == 0:
-				for fragment: String in str(item.get("desc", "")).split("·"):
-					var segment: String = fragment.strip_edges()
-					if segment.begins_with("대미지 리덕션 무시"):
-						result += maxi(0, ITEM_OPTIONS._signed_integer(segment.substr("대미지 리덕션 무시".length())))
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
-		result += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
 	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
+
+## Damage-reduction ignore of an attack kind (original PierceDamageReduction,
+## Pierce{Melee,Range,Magic}DamageReduction and their growth/collection
+## counterparts): it lowers the hit target's flat damage reduction, never
+## below 0, and is never damage (user rule 2026-12-10 "everything as in the
+## original"). skill_service.target_damage applies it.
+func _damage_reduction_ignore(kind: String) -> int:
+	if kind not in ["melee", "ranged", "magic"]: return 0
+	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
+	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat")) + int(growth.catalog_bonus("damage_reduction_ignore"))
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var entry: Variant = equipped_items.get(slot, {})
+		if entry is Dictionary and not (entry as Dictionary).is_empty():
+			var item: Dictionary = _equipment_record_for_stats(slot, entry as Dictionary)
+			total += int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
+	for record: Dictionary in _equipment523_bonus_records():
+		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
+	return maxi(0, total)
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.

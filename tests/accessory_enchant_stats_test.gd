@@ -6,6 +6,7 @@ extends SceneTree
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const LEVELS: Array[int] = [1, 3, 5, 8]
@@ -17,6 +18,8 @@ var refused_by_source: Dictionary = {}
 ## Per-path breakdowns printed for the first exact-delta mismatches (pack run
 ## evidence: which path adds what; no check depends on them).
 var breakdowns: int = 0
+## Worn ranks whose item has no original ItemEnchantBonus row at that rank.
+var no_rows_ranks: int = 0
 ## Worn ranks with an original damage-reduction ignore that were checked.
 var ignore_checked: int = 0
 
@@ -132,6 +135,21 @@ const ATTRIBUTES: Array[String] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 func attribute_flat(values: Dictionary, attribute: String) -> float:
 	return float(values.get(attribute.to_lower() + "Flat", values.get(attribute.to_lower(), 0)))
 
+## The item's original ItemEnchantBonus rows at `level` (BlessCode 0/1),
+## read straight from the installed definitions through its enchant groups:
+## the basis an enchant bonus needs. Each row names its BonusType and unit.
+func original_enchant_rows(record: Dictionary, level: int) -> Array:
+	var out: Array = []
+	for group: Variant in NATIVE_FIELDS.field_view(record, "source_enchant_group_ids", []):
+		if int(group) <= 0: continue
+		for row: Dictionary in DEFINITIONS.related("ItemEnchantBonus", "ItemEnchantBonusGroupID", int(group)):
+			if int(row.get("EnchantLevel", -1)) != level or int(row.get("BlessCode", 0)) not in [0, 1]: continue
+			var bonus: Dictionary = DEFINITIONS.row("Bonus", int(row.get("BonusID", 0)))
+			var kind: Dictionary = DEFINITIONS.row("BonusType", int(bonus.get("BonusTypeID", 0)))
+			out.append({"bonus":int(row.get("BonusID", 0)), "type":str(kind.get("Name", "")), "unit":str(DEFINITIONS.row("Unit", int(kind.get("UnitID", 0))).get("Name", "")),
+				"value":bonus.get("Value"), "application":[bonus.get("BonusApplicationTypeID"), bonus.get("BonusApplicationTargetID")]})
+	return out
+
 func attribute_bonus() -> Dictionary:
 	world._invalidate_equipment_static()
 	var out: Dictionary = {}
@@ -144,11 +162,12 @@ func attribute_bonus() -> Dictionary:
 ## max(R - ignore, 0), and never more than the base when R < ignore.
 func reduction_ignore_checks(slot: String, level_value: int, item_name: String, values: Dictionary) -> void:
 	for kind: String in ["melee", "ranged", "magic"]:
-		var ignore: int = int(values.get("source_" + kind + "_flat_reduction_ignore", 0))
+		# Typed Pierce<Kind>DamageReduction plus the untyped PierceDamageReduction.
+		var ignore: int = int(values.get("source_" + kind + "_flat_reduction_ignore", 0)) + int(values.get("damage_reduction_ignore", 0))
 		if ignore <= 0: continue
 		ignore_checked += 1
 		world._invalidate_equipment_static()
-		check(PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(world, kind) == ignore, "+%d %s %s damage-reduction ignore is its original %d" % [level_value, item_name, kind, ignore])
+		check(world._damage_reduction_ignore(kind) == ignore, "+%d %s %s damage-reduction ignore is its original %d" % [level_value, item_name, kind, ignore])
 		# The damage stat itself is checked above: the sheet delta expectation
 		# (stat_values + attribute rules) has no ignore term.
 		var target: TwilightMonster = reduction_target()
@@ -237,7 +256,16 @@ func exercise_all_accessories() -> void:
 			var prepared: Dictionary = world._physical_enhancement_record(world.equipped_items[slot])
 			var values: Dictionary = ENCHANT.stat_values("accessory", level_value, prepared)
 			if level_value == 5 and values.is_empty(): broken_before += 1
-			check(not values.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name])
+			# An original item with no ItemEnchantBonus row of this rank has no
+			# enchant bonus to show (its original basis, listed in evidence).
+			var rows: Array = original_enchant_rows(prepared, level_value)
+			if rows.is_empty():
+				no_rows_ranks += 1
+				check(values.is_empty(), "+%d %s has no original enchant row and no enchant bonus" % [level_value, item_name])
+			else:
+				if not check(not values.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name]) and breakdowns < 12:
+					breakdowns += 1
+					print("ACCESSORY_ENCHANT_ROWS ", JSON.stringify({"item":item_name, "level":level_value, "groups":NATIVE_FIELDS.field_view(prepared, "source_enchant_group_ids", []), "rows":rows}))
 			var expected: Dictionary = {}
 			for key: String in values: expected[key] = float(values[key]) - float(values0.get(key, 0))
 			# Original attribute flats of the rank (strFlat, dexFlat, intFlat …)
@@ -279,10 +307,14 @@ func exercise_all_accessories() -> void:
 			check(total >= previous_total, "+%d %s bonus does not shrink" % [level_value, item_name])
 			previous_total = total
 			reduction_ignore_checks(slot, level_value, item_name, values)
-		check(previous_total > 0, "%s +8 changes the stat sheet" % item_name)
+		var rows8: Array = original_enchant_rows(world._physical_enhancement_record(world.equipped_items[slot]), 8)
+		if rows8.is_empty():
+			print("VALIDATION_SCOPE %s has no original ItemEnchantBonus row at +8 (enchant groups %s): no +8 bonus to show" % [item_name, str(NATIVE_FIELDS.field_view(world._physical_enhancement_record(world.equipped_items[slot]), "source_enchant_group_ids", []))])
+		else:
+			check(previous_total > 0, "%s +8 changes the stat sheet" % item_name)
 		# Tooltip/detail text shows the same applied bonus.
 		var summary_text: String = ENCHANT.summary("accessory", 8, world._physical_enhancement_record(world.equipped_items[slot]))
-		check(summary_text != "추가 강화 옵션 없음", "tooltip summary for +8 " + item_name)
+		if not rows8.is_empty(): check(summary_text != "추가 강화 옵션 없음", "tooltip summary for +8 " + item_name)
 		world._unequip_item_reference(item_name + "@@@" + uid)
 		check(worn_slot(uid).is_empty(), "unequipped " + item_name)
 		var after: Dictionary = sheet()
@@ -291,7 +323,7 @@ func exercise_all_accessories() -> void:
 		world.item_instances.erase(uid)
 	check(tested >= 100, "equipped and measured %d catalog accessories" % tested)
 	check(ignore_checked > 0, "an original accessory rank with damage-reduction ignore was checked (%d)" % ignore_checked)
-	print("ACCESSORY_ENCHANT_STATS_MEASURED ", tested, " of ", seen.size())
+	print("ACCESSORY_ENCHANT_STATS_MEASURED ", tested, " of ", seen.size(), " · ranks without an original enchant row ", no_rows_ranks)
 
 func exercise_scrolls() -> void:
 	world.enhancement_series_quiet = true

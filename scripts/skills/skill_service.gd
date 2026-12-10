@@ -1083,8 +1083,8 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	amount += world._weapon_item_buff_damage(source_kind)
 	if world.get("growth")!=null:
 		amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
-		amount+=int(world.growth.bonus(source_kind+"_reduction_ignore:flat"))
-		amount+=world.growth.catalog_bonus("damage_reduction_ignore")
+		# The growth reduction ignore is damage-reduction ignore, applied by
+		# target_damage (world._damage_reduction_ignore), never damage.
 	amount = int(amount * (1 + equipment_modifier(skill, "damage_percent") / 100.0))
 	amount = int(amount * (1 + equipment_modifier(skill, "level_bonus") * float(runtime_defaults.get("equipment_level_damage_percent", {}).get("value", 2)) / 100.0))
 	amount = int(amount * (1 + status.modifier(target, "taken") + (status.modifier(target,"magic_taken") if str(skill.get("attack_type", "")) == "magic" else 0)))
@@ -1401,7 +1401,7 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 	# Original Pierce*DamageReduction of this attack kind lowers each flat
 	# reduction of the target in order, never below 0; what is left reaches
 	# the target's own reduction (NPC DamageReduction / AI user reduction).
-	var ignore: int = world.PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(world,kind) if kind in ["melee","ranged","magic"] else 0
+	var ignore: int = world._damage_reduction_ignore(kind) if world.has_method("_damage_reduction_ignore") else 0
 	var status_reduction: float = status.effective_reduction(target,maxf(pierce, local_pierce))
 	var result: int=status.damage_after_reduction(amount,target,maxf(pierce, local_pierce),ignore)
 	ignore = maxi(0, ignore - int(ceil(maxf(0.0, status_reduction))))
