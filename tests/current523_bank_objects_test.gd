@@ -51,7 +51,16 @@ func _run() -> void:
 	var renderer: Node = world.get("field_renderer")
 	var objects: Node = renderer.get_node_or_null("Current523BankMapObjects") if renderer != null else null
 	check(objects != null, "the 523 renderer draws map objects from the bank: " + (str(renderer.get("map_objects_problem")) if renderer != null else "no renderer"))
+	# Records come with the first visible refresh and pictures after their
+	# SP2 inputs load in the background (1b906d1a2, 12d3f4433): wait for the
+	# drawing to settle (bounded), then judge it exactly as before.
 	var metrics: Dictionary = objects.call("metrics") if objects != null else {}
+	var settle_frames: int = 0
+	while objects != null and settle_frames < 900:
+		metrics = objects.call("metrics")
+		if int(metrics.get("raw_records", 0)) > 0 and int(metrics.get("drawn_records", 0)) >= int(metrics.get("raw_records", 0)) * 9 / 10: break
+		settle_frames += 1
+		await process_frame
 	check(int(metrics.get("raw_records", 0)) > 0, "visible chunks carry object records")
 	check(int(metrics.get("drawn_records", 0)) > 0, "objects are drawn")
 	check(int(metrics.get("drawn_records", 0)) >= int(metrics.get("raw_records", 0)) * 9 / 10, "at least 90% of visible object records resolve")
@@ -74,4 +83,4 @@ func _run() -> void:
 			for _frame: int in 5: await process_frame
 			root.get_viewport().get_texture().get_image().save_png(shot.get_basename() + "_without_objects.png")
 			(objects as CanvasItem).visible = true
-	_finish({"real_input_checked":true,"metrics":{"raw_records":metrics.get("raw_records"),"drawn_records":metrics.get("drawn_records"),"unresolved_source_ids":metrics.get("unresolved_source_ids"),"cached_sprites":metrics.get("cached_sprites"),"texture_bytes":metrics.get("texture_bytes")},"sprites_drawn":pictures})
+	_finish({"real_input_checked":true,"settle_frames":settle_frames,"metrics":{"raw_records":metrics.get("raw_records"),"drawn_records":metrics.get("drawn_records"),"unresolved_source_ids":metrics.get("unresolved_source_ids"),"cached_sprites":metrics.get("cached_sprites"),"texture_bytes":metrics.get("texture_bytes")},"sprites_drawn":pictures})
