@@ -41,7 +41,13 @@ func _ready() -> void:
 	if not resized.is_connected(_layout_preview): resized.connect(_layout_preview)
 	_layout_preview()
 
+## Set while the original lobby screen (original_lobby_skin.gd) lends this
+## presentation to its Nd_Char_Appear slot: moving it between parents keeps
+## the loaded class instead of clearing it.
+var keep_selection_on_reparent: bool = false
+
 func _exit_tree() -> void:
+	if keep_selection_on_reparent: return
 	_closing = true
 	clear_selection()
 
