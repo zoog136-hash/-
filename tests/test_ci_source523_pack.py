@@ -47,19 +47,21 @@ class Fixture:
             with zipfile.ZipFile(self.zips / f'twilight523-resources-{number}of{len(self.parts)}.zip', 'w') as z:
                 for name, data in files.items():
                     z.writestr(PACK.PREFIX + name, data)
-        amembers = [(n, len(b)) for n, b in self.addon.items()]
+        self.write_addon('twilight523-addon-ui.zip', self.addon)
+
+    def write_addon(self, file_name, members_bytes, section='ui'):
+        amembers = [(n, len(b)) for n, b in members_bytes.items()]
         addon = pin({'schema': PACK.ADDON_SCHEMA, 'cumulative_version': 523, 'members': len(amembers),
                      'bytes': sum(s for _, s in amembers), 'member_listing_sha256': PACK.listing_sha(amembers),
-                     'sections': {'ui': {'root': 'ui', 'manifest': 'ui/original_ui.json', 'manifest_sha256': 'c' * 64}}},
+                     'sections': {section: {'root': section, 'manifest': next(iter(members_bytes)), 'manifest_sha256': 'c' * 64}}},
                     'addon_id')
         aindex = {'schema': PACK.PART_SCHEMA, 'pack_id': addon['addon_id'], 'part': 1, 'parts': 1, 'addon': True,
                   'members': [[n, s] for n, s in amembers]}
-        with zipfile.ZipFile(self.zips / 'twilight523-addon-ui.zip', 'w') as z:
+        with zipfile.ZipFile(self.zips / file_name, 'w') as z:
             z.writestr(PACK.PREFIX + PACK.PART_INDEX, json.dumps(aindex))
             z.writestr(PACK.PREFIX + PACK.ADDON_DESCRIPTOR, json.dumps(addon))
-            for name, data in self.addon.items():
+            for name, data in members_bytes.items():
                 z.writestr(PACK.PREFIX + name, data)
-
 
 class Source523PackPrepareTest(unittest.TestCase):
     def test_extracts_complete_pack_and_merges_addons(self):
@@ -99,6 +101,59 @@ class Source523PackPrepareTest(unittest.TestCase):
             fixture.write()
             with self.assertRaises(PACK.PackError):
                 PACK.prepare(fixture.zips, Path(d) / 'pack')
+
+
+class Source523AddonListTest(unittest.TestCase):
+    # The release keeps two editions of the UI add-on (ui49 and ui50); only
+    # the listed one may be installed, and overlaps still fail closed.
+    def fixture(self, d):
+        fixture = Fixture(Path(d))
+        fixture.write()
+        fixture.write_addon('twilight523-addon-ui50.zip', {'ui/original_ui.json': b'{"ui":50}'})
+        fixture.write_addon('twilight523-addon-world-links.zip', {'links/world.json': b'[]'}, 'links')
+        return fixture
+
+    def test_installs_only_listed_addons(self):
+        with tempfile.TemporaryDirectory() as d:
+            fixture = self.fixture(d)
+            (fixture.zips / 'twilight523-addon-ui.zip').unlink()  # the workflow downloads only listed ones
+            out = Path(d) / 'pack'
+            report = PACK.prepare(fixture.zips, out, ['twilight523-addon-ui50.zip', 'twilight523-addon-world-links.zip'])
+            self.assertEqual(len(report['addons']), 2)
+            self.assertEqual((out / 'ui/original_ui.json').read_bytes(), b'{"ui":50}')
+
+    def test_rejects_unlisted_and_missing_addons(self):
+        with tempfile.TemporaryDirectory() as d:
+            fixture = self.fixture(d)
+            with self.assertRaisesRegex(PACK.PackError, r'twilight523-addon-ui\.zip: add-on not in'):
+                PACK.prepare(fixture.zips, Path(d) / 'pack', ['twilight523-addon-ui50.zip', 'twilight523-addon-world-links.zip'])
+        with tempfile.TemporaryDirectory() as d:
+            fixture = self.fixture(d)
+            with self.assertRaisesRegex(PACK.PackError, 'missing from the release: twilight523-addon-equipment-smelt.zip'):
+                PACK.prepare(fixture.zips, Path(d) / 'pack', ['twilight523-addon-ui.zip', 'twilight523-addon-ui50.zip',
+                             'twilight523-addon-world-links.zip', 'twilight523-addon-equipment-smelt.zip'])
+
+    def test_overlap_names_both_zips_but_no_member(self):
+        with tempfile.TemporaryDirectory() as d:
+            fixture = self.fixture(d)
+            with self.assertRaises(PACK.PackError) as caught:
+                PACK.prepare(fixture.zips, Path(d) / 'pack', ['twilight523-addon-ui.zip', 'twilight523-addon-ui50.zip',
+                             'twilight523-addon-world-links.zip'])
+            message = str(caught.exception)
+            self.assertEqual(message, 'twilight523-addon-ui50.zip: 1 of 1 files overlap files installed by twilight523-addon-ui.zip')
+            self.assertNotIn('original_ui', message)
+
+    def test_overlap_with_resource_pack_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            fixture = Fixture(Path(d))
+            fixture.write()
+            fixture.write_addon('twilight523-addon-world-links.zip', {'images/a.png': b'x'}, 'links')
+            with self.assertRaisesRegex(PACK.PackError, 'installed by the resource pack'):
+                PACK.prepare(fixture.zips, Path(d) / 'pack', ['twilight523-addon-ui.zip', 'twilight523-addon-world-links.zip'])
+
+    def test_committed_list_matches_game_pack_build(self):
+        self.assertEqual(PACK.load_addon_list(), ['twilight523-addon-ui50.zip', 'twilight523-addon-world-links.zip',
+                                                  'twilight523-addon-equipment-smelt.zip'])
 
 
 if __name__ == '__main__':
