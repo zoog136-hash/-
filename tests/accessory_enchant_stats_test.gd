@@ -150,6 +150,17 @@ func original_enchant_rows(record: Dictionary, level: int) -> Array:
 				"value":bonus.get("Value"), "application":[bonus.get("BonusApplicationTypeID"), bonus.get("BonusApplicationTargetID")]})
 	return out
 
+## world._effective_attribute's rule for one attribute without its other
+## sources: base + equipment bonus, plus the equipment percent on the policy's
+## basis (base_only: the base stat; otherwise the total), rounded as the
+## policy says.
+func effective_by_rule(base_stat: int, equipment_bonus: int, percent: float) -> int:
+	var settings: Dictionary = world.PATCH523_ENHANCE.policy()
+	var total: int = base_stat + equipment_bonus
+	var basis: int = base_stat if settings.get("attribute_percent_basis", "") == "base_only" else total
+	var increase: float = float(basis) * maxf(0.0, percent) / 100.0
+	return total + (int(round(increase)) if settings.get("attribute_percent_rounding", "") == "nearest" else int(floor(increase)))
+
 func attribute_bonus() -> Dictionary:
 	world._invalidate_equipment_static()
 	var out: Dictionary = {}
@@ -163,11 +174,23 @@ func attribute_bonus() -> Dictionary:
 func reduction_ignore_checks(slot: String, level_value: int, item_name: String, values: Dictionary) -> void:
 	for kind: String in ["melee", "ranged", "magic"]:
 		# Typed Pierce<Kind>DamageReduction plus the untyped PierceDamageReduction.
-		var ignore: int = int(values.get("source_" + kind + "_flat_reduction_ignore", 0)) + int(values.get("damage_reduction_ignore", 0))
-		if ignore <= 0: continue
+		var rank_ignore: int = int(values.get("source_" + kind + "_flat_reduction_ignore", 0)) + int(values.get("damage_reduction_ignore", 0))
+		if rank_ignore <= 0: continue
 		ignore_checked += 1
+		# The item's own original option (e.g. 야히의 반지's PierceDamageReduction)
+		# stays beside the rank's increment: measured at +0.
+		var worn: Dictionary = world.equipped_items.get(slot, {})
+		var uid: String = str(worn.get("instance_id", ""))
+		var kept: int = int(world.item_instances.get(uid, {}).get("level", level_value))
+		var own: int = 0
+		if world.item_instances.has(uid):
+			world.item_instances[uid]["level"] = 0
+			world._invalidate_equipment_static()
+			own = world._damage_reduction_ignore(kind)
+			world.item_instances[uid]["level"] = kept
 		world._invalidate_equipment_static()
-		check(world._damage_reduction_ignore(kind) == ignore, "+%d %s %s damage-reduction ignore is its original %d" % [level_value, item_name, kind, ignore])
+		var ignore: int = own + rank_ignore
+		check(world._damage_reduction_ignore(kind) == ignore, "+%d %s %s damage-reduction ignore is its own %d plus the original rank %d" % [level_value, item_name, kind, own, rank_ignore])
 		# The damage stat itself is checked above: the sheet delta expectation
 		# (stat_values + attribute rules) has no ignore term.
 		var target: TwilightMonster = reduction_target()
@@ -280,11 +303,38 @@ func exercise_all_accessories() -> void:
 			var attributes_now: Dictionary = attribute_bonus()
 			for attribute: String in ATTRIBUTES:
 				check(int(attributes_now[attribute]) - int(attributes0[attribute]) == int(flats.get(attribute, 0)), "+%d %s %s attribute bonus is its original flat %d" % [level_value, item_name, attribute, int(flats.get(attribute, 0))])
-			if not flats.is_empty():
+			# The rank's original <stat>Percent rows (extras strPercent …) act on
+			# the effective attribute as world._effective_attribute applies them
+			# (policy attribute_percent_basis / attribute_percent_rounding): the
+			# base attribute is raised by the effective change at +0.
+			var raises: Dictionary = {}
+			for attribute: String in ATTRIBUTES:
+				var lower: String = attribute.to_lower()
+				var pct0: float = float(values0.get(lower + "Percent", 0))
+				var pct_l: float = float(values.get(lower + "Percent", 0))
+				if not flats.has(attribute) and is_equal_approx(pct0, pct_l): continue
+				var base_stat: int = int(world.get(lower + "_stat"))
+				var eff0: int = effective_by_rule(base_stat, int(attributes0[attribute]), pct0)
+				var eff_l: int = effective_by_rule(base_stat, int(attributes_now[attribute]), pct_l)
+				# Percent counted once: the runtime's effective attribute moves by
+				# exactly the rule's change.
 				world.item_instances[uid]["level"] = 0
-				for attribute: String in flats: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) + int(flats[attribute]))
+				world._invalidate_equipment_static()
+				var runtime0: int = world._effective_attribute(attribute)
+				world.item_instances[uid]["level"] = level_value
+				world._invalidate_equipment_static()
+				check(world._effective_attribute(attribute) - runtime0 == eff_l - eff0, "+%d %s %s effective attribute moves by its original flat and percent once (%d)" % [level_value, item_name, attribute, eff_l - eff0])
+				var raise: int = eff_l - eff0
+				for candidate: int in range(eff_l - eff0, -1, -1):
+					if effective_by_rule(base_stat + candidate, int(attributes0[attribute]), pct0) - eff0 == eff_l - eff0:
+						raise = candidate
+						break
+				if raise != 0: raises[attribute] = raise
+			if not raises.is_empty():
+				world.item_instances[uid]["level"] = 0
+				for attribute: String in raises: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) + int(raises[attribute]))
 				var raised: Dictionary = sheet()
-				for attribute: String in flats: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) - int(flats[attribute]))
+				for attribute: String in raises: world.set(attribute.to_lower() + "_stat", int(world.get(attribute.to_lower() + "_stat")) - int(raises[attribute]))
 				world.item_instances[uid]["level"] = level_value
 				sheet()
 				for key: String in raised:

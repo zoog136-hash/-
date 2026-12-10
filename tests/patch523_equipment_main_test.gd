@@ -280,13 +280,18 @@ func continuation(world: TwilightWorld) -> void:
 		if probe.randf_range(0.0,100.0) < chance: break
 		seed_value += 1
 	world.rng.seed = seed_value
-	var rng_state: int = world.rng.state
-	var before: String = JSON.stringify([world.inventory,world.item_instances,world.equipped_items])
 	check(world._save_game(true)==OK,"source equipment pre-enhancement save")
 	var save_sha: String = FileAccess.get_sha256(world.save_path())
+	# Snapshot after that save: saving may normalise the fixture instances,
+	# and a failed attempt restores the state as it was when it started.
+	var rng_state: int = world.rng.state
+	var before_parts: Array = [JSON.stringify(world.inventory), JSON.stringify(world.item_instances), JSON.stringify(world.equipped_items)]
+	var before: String = JSON.stringify([world.inventory,world.item_instances,world.equipped_items])
 	world.source_save_blocked = true
 	if compiled: world._patch523_attempt_seal(target, "320802")
 	else: world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
+	var after_parts: Array = [JSON.stringify(world.inventory), JSON.stringify(world.item_instances), JSON.stringify(world.equipped_items)]
+	evidence["blocked_save_changed"] = {"inventory":before_parts[0] != after_parts[0], "item_instances":before_parts[1] != after_parts[1], "equipped_items":before_parts[2] != after_parts[2], "rng":world.rng.state != rng_state}
 	check(JSON.stringify([world.inventory,world.item_instances,world.equipped_items])==before and world.rng.state==rng_state,"failed enhancement save restores scroll, physical state, equipment and RNG")
 	check(FileAccess.get_sha256(world.save_path())==save_sha,"failed enhancement save preserves durable bytes")
 	world.source_save_blocked = false
@@ -422,24 +427,29 @@ func candidate_original(world: TwilightWorld, controller: Variant) -> void:
 	# 둘 다 보유면 원재료"), so the quote is ready before any choice.
 	check(bool(world._craft_quote("patch523:54083",1).get("ok",false)), "candidate recipe cannot execute before deliberate choice")
 	if slot_key.is_empty(): return
-	var chose_886: bool = false
-	for _step: int in 4:
-		var quote: Dictionary = world._craft_quote("patch523:54083",1)
-		if quote.get("ok",false) and (quote.get("material_rows",[]) as Array).any(func(r: Dictionary) -> bool: return str(r.get("source_id","")) == "886"):
-			chose_886 = true
-			break
-		production._replace(slot_key)
-		await process_frame
-		evidence["candidate_steps"] = (evidence.get("candidate_steps", []) as Array) + [{"choices":world.patch523_material_choices.get("patch523:54083", {}).duplicate(true), "quote":JSON.stringify(world._craft_quote("patch523:54083",1))}]
-	var final_quote: Dictionary = world._craft_quote("patch523:54083",1)
-	var slot_candidates: Array = []
+	# The quote names the chosen candidate by its stored choice (row id) and
+	# the physical IDs it would consume (material_rows stays empty for this
+	# recipe). Choose 체력의 룬 #884 (8001) first, then 지혜의 룬 #886 (8002),
+	# and check each explicit choice is honoured.
+	var row_of: Dictionary = {}
 	for slot: Dictionary in world.crafting.recipes.get("patch523:54083", {}).get("material_slots", []):
 		if str(int(slot.slot_index)) != slot_key: continue
 		for candidate: Dictionary in slot.get("candidates", []):
 			var key: String = str(candidate.get("inventory_key", candidate.get("item", "")))
-			slot_candidates.append({"source_id":str(candidate.get("source_id","")), "row_id":candidate.get("row_id"), "key":key, "held":int(world.inventory.get(key, 0))})
-	evidence["candidate_slot"] = slot_candidates
-	check(chose_886 and bool(final_quote.get("ok",false)), "explicit candidate selection enables authoritative quote: " + str(final_quote.get("reason", "")))
+			for id: String in ["884", "886"]:
+				if str(candidate.get("source_id", "")) == id or key.ends_with("#" + id): row_of[id] = int(candidate.get("row_id", 0))
+	evidence["candidate_rows"] = row_of
+	var honoured: Dictionary = {}
+	for pick: Array in [["884", "8001"], ["886", "8002"]]:
+		for _step: int in 4:
+			var stored: Variant = world.patch523_material_choices.get("patch523:54083", {}).get(slot_key, null)
+			if stored != null and int(stored) == int(row_of.get(pick[0], -1)): break
+			production._replace(slot_key)
+			await process_frame
+		var quote: Dictionary = world._craft_quote("patch523:54083",1)
+		evidence["candidate_" + str(pick[0])] = {"choices":world.patch523_material_choices.get("patch523:54083", {}).duplicate(true), "consumed":quote.get("consumed_ids", []), "ok":quote.get("ok", false), "reason":quote.get("reason", "")}
+		honoured[pick[0]] = bool(quote.get("ok", false)) and int(world.patch523_material_choices.get("patch523:54083", {}).get(slot_key, -1)) == int(row_of.get(pick[0], -2)) and (quote.get("consumed_ids", []) as Array).has(pick[1])
+	check(honoured.get("884", false) and honoured.get("886", false), "explicit candidate selection enables authoritative quote: " + JSON.stringify(honoured))
 	production._craft_requested()
 	await process_frame
 	check(await confirm_dialog(world, "candidate_craft"), "candidate craft has normal transaction confirmation")
@@ -493,6 +503,10 @@ func finish_reveal(world: TwilightWorld) -> void:
 	await process_frame
 
 func native_seal_actions(world: TwilightWorld) -> void:
+	# Scroll stacks under the rules book's record names (the keys the quote
+	# checks): original-named with the compiled rules.
+	var shine_key: String = str(world.patch523_equipment.record("320802").get("name", "빛나는 장비 강화 주문서"))
+	var protect_key: String = str(world.patch523_equipment.record("166044").get("name", "빛나는 장비 보호 주문서"))
 	var box_uid: String = "9001"
 	if OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES").is_empty():
 		box_uid = await original_seal_box(world)
@@ -500,7 +514,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		# Actual inventory activation opens the permanent, guaranteed source box.
 		world.inventory["수호의 인장 상자"] = 2
 		world.next_item_instance_id=9001
-		var initial_scrolls: int = int(world.inventory.get("빛나는 장비 강화 주문서",0))
+		var initial_scrolls: int = int(world.inventory.get(shine_key,0))
 		var initial_seals: int = int(world.inventory.get(seal_name,0))
 		world.source_save_blocked=true
 		world._patch523_open_box("30701")
@@ -509,15 +523,16 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		world.hud.inventory_item_activated.emit("수호의 인장 상자")
 		await process_frame
 		check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
-		check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get("빛나는 장비 강화 주문서",0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
+		check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get(shine_key,0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
 		check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
 	var quote: Dictionary = world.patch523_seal_quote(box_uid,"320802")
 	check(bool(quote.get("ok",false)) and quote.success==62 and int(quote.count)==1 and int(quote.cost)==1000 and quote.economy_label.contains("자체 설정"),"ordinary source quote uses official rate and labels unresolved economic fallback")
 	check(not bool(world.patch523_seal_quote("7004","320802").get("ok",false)),"ordinary source branch never assumes blessed target0 eligibility")
 	check(not bool(world.patch523_seal_quote(box_uid,"336978").get("ok",false)),"expired event scroll excluded from permanent source action")
 	# Protected Blessed +4, exactly 3 scrolls and source Cost=11000.
-	world.inventory["빛나는 장비 보호 주문서"]=6
+	world.inventory[protect_key]=6
 	quote=world.patch523_seal_quote("7004","166044")
+	evidence["protected_quote"] = quote.duplicate(true)
 	check(bool(quote.get("ok",false)) and quote.success==7.5 and int(quote.count)==3 and int(quote.cost)==11000 and quote.protected,"protected Blessed branch matches exact official chance and source consumption")
 	var probe := RandomNumberGenerator.new()
 	var seed_value: int=1
@@ -545,12 +560,12 @@ func native_seal_actions(world: TwilightWorld) -> void:
 	await process_frame
 	world.rng.seed=seed_value
 	check(await confirm_dialog(world, "native_enhancement"),"native source enhancement uses normal irreversible-action confirmation")
-	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and int(world.inventory["빛나는 장비 보호 주문서"])==3 and world.gold==before_gold-11000,"actual UI native attempt applies source +1, three scrolls and fee once")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and int(world.inventory[protect_key])==3 and world.gold==before_gold-11000,"actual UI native attempt applies source +1, three scrolls and fee once")
 	await finish_reveal(world)
 	world._load_game(true)
 	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and world.gold==before_gold-11000,"native enhancement durable state reloads")
 	# Failure retains protected equipment. Select deterministic failure, no reroll.
-	world.inventory["빛나는 장비 보호 주문서"]=10
+	world.inventory[protect_key]=10
 	seed_value=1
 	while true:
 		probe.seed=seed_value
@@ -558,7 +573,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		seed_value+=1
 	world.rng.seed=seed_value
 	world._patch523_attempt_seal("7004","166044")
-	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and not world.inventory.has("빛나는 장비 보호 주문서"),"failed +5 protected attempt consumes ten scrolls and preserves equipment")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==5 and not world.inventory.has(protect_key),"failed +5 protected attempt consumes ten scrolls and preserves equipment")
 	await finish_reveal(world)
 	# Ordinary failure destroys only the exact chosen physical ID.
 	seed_value=1
