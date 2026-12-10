@@ -4752,7 +4752,9 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	var view = _window_script("res://scripts/dungeons/source_dungeon_view.gd").new()
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
-	var fallback_family: int = 6 if tab=="world" else 0
+	# Family 0 is 시련의 탑, which is closed (trial_tower_closed.gd): the
+	# fallback list starts on 특수던전 (4) instead.
+	var fallback_family: int = 6 if tab=="world" else (4 if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED else 0)
 	view.prepare_native(get_parent(), fallback_family)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:

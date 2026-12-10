@@ -1,4 +1,5 @@
 extends SceneTree
+const CLOSED_TOWER = preload("res://scripts/dungeons/trial_tower_closed.gd")
 ## 던전 창 세부 데이터 API (world.dungeon_play.* → scripts/dungeons/dungeon_extras523.gd).
 ## With the original ZIP, in actual Main: tower buffs (원본 TrialTowerBuff), the 시련의 증표 payment,
 ## the speed mode, the local clear ranking, the shop route, Orim achievements and chapter story,
@@ -29,37 +30,44 @@ func runtime() -> void:
 	check(QA.enter_game(world), "actual Main map entry")
 	var play = world.dungeon_play
 	world.dungeon_extras523.import_state({})
-	var offers: Array = play.tower_buff_offers(1)
-	evidence["offers"] = offers
-	check(offers.size() == 3 and int(offers[0].cost.amount) == 3 and int(offers[2].cost.amount) == 10 and int(offers[0].effects.get("melee_damage",0)) == 3, "3 normal tower buffs from TrialTowerBuff: "+str(offers))
-	var token: int = token_item()
-	world.inventory = {}; world.item_instances = {}
-	var staged: Dictionary = SUPPLY.stage(world,[{"item_class_id":token,"amount":10,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
-	if check(token > 0 and staged.get("ok",false), "grant 10 시련의 증표 #%d: %s" % [token,str(staged.get("error",""))]):
-		world._save_game(true,staged.overrides)
-		world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
-		var bought: Dictionary = play.tower_buy_buff(int(offers[0].buff_id))
-		var left: int = 0
-		for value: Variant in world.inventory.values(): left += int(value)
-		evidence["buy"] = {"result":bought,"left":left,"melee":world._active_item_buff_total("melee_damage"),"offer":play.tower_buff_offers(1)[0]}
-		check(bought.get("ok",false) and left == 7 and world.dungeon_extras523.buff_value("melee_damage") == 3 and bool(play.tower_buff_offers(1)[0].active) and int(play.tower_buff_offers(1)[0].remaining_sec) > 350, "buy 1단계: 증표 10→7, 근거리 대미지 +3, 360초 "+str(evidence.buy))
-		check(not play.tower_buy_buff(int(offers[0].buff_id)).get("ok",true), "the same active buff is not bought twice")
-		world._load_game(true)
-		check(world.dungeon_extras523.buff_value("melee_damage") == 3, "reload keeps the buff")
-	var speed: Dictionary = play.tower_speed_mode()
-	var on: Dictionary = play.tower_set_speed_mode(true)
-	var speed_on: Dictionary = play.tower_speed_mode()
-	play.tower_set_speed_mode(false)
-	evidence["speed"] = {"before":speed,"set":on,"after":speed_on,"off":play.tower_speed_mode()}
-	check(bool(speed.available) and on.get("ok",false) and bool(speed_on.on) and is_equal_approx(float(speed_on.multiplier), 2.0) and not bool(play.tower_speed_mode().on), "speed mode on (×2) / off "+str(evidence.speed))
+	# 시련의 탑 is closed (사용자 결정 2026-12-10, trial_tower_closed.gd): its
+	# buffs, speed mode and shop answer closed; the checks below ran on the
+	# open tower.
+	if CLOSED_TOWER.CLOSED:
+		check(play.tower_buff_offers(1).is_empty() and not play.tower_buy_buff(1).get("ok",true) and not play.tower_set_speed_mode(true).get("ok",true) and play.dungeon_shop("tower").is_empty(), "the closed tower offers no buff, speed mode or shop")
+	else:
+		var offers: Array = play.tower_buff_offers(1)
+		evidence["offers"] = offers
+		check(offers.size() == 3 and int(offers[0].cost.amount) == 3 and int(offers[2].cost.amount) == 10 and int(offers[0].effects.get("melee_damage",0)) == 3, "3 normal tower buffs from TrialTowerBuff: "+str(offers))
+		var token: int = token_item()
+		world.inventory = {}; world.item_instances = {}
+		var staged: Dictionary = SUPPLY.stage(world,[{"item_class_id":token,"amount":10,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		if check(token > 0 and staged.get("ok",false), "grant 10 시련의 증표 #%d: %s" % [token,str(staged.get("error",""))]):
+			world._save_game(true,staged.overrides)
+			world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
+			var bought: Dictionary = play.tower_buy_buff(int(offers[0].buff_id))
+			var left: int = 0
+			for value: Variant in world.inventory.values(): left += int(value)
+			evidence["buy"] = {"result":bought,"left":left,"melee":world._active_item_buff_total("melee_damage"),"offer":play.tower_buff_offers(1)[0]}
+			check(bought.get("ok",false) and left == 7 and world.dungeon_extras523.buff_value("melee_damage") == 3 and bool(play.tower_buff_offers(1)[0].active) and int(play.tower_buff_offers(1)[0].remaining_sec) > 350, "buy 1단계: 증표 10→7, 근거리 대미지 +3, 360초 "+str(evidence.buy))
+			check(not play.tower_buy_buff(int(offers[0].buff_id)).get("ok",true), "the same active buff is not bought twice")
+			world._load_game(true)
+			check(world.dungeon_extras523.buff_value("melee_damage") == 3, "reload keeps the buff")
+		var speed: Dictionary = play.tower_speed_mode()
+		var on: Dictionary = play.tower_set_speed_mode(true)
+		var speed_on: Dictionary = play.tower_speed_mode()
+		play.tower_set_speed_mode(false)
+		evidence["speed"] = {"before":speed,"set":on,"after":speed_on,"off":play.tower_speed_mode()}
+		check(bool(speed.available) and on.get("ok",false) and bool(speed_on.on) and is_equal_approx(float(speed_on.multiplier), 2.0) and not bool(play.tower_speed_mode().on), "speed mode on (×2) / off "+str(evidence.speed))
 	world.dungeon_extras523._record_clear(4, false, 120)
 	world.dungeon_extras523._record_clear(4, false, 90)
 	var ranking: Dictionary = play.tower_ranking(1)
 	evidence["ranking"] = ranking
 	check(ranking.rows.size() == 2 and int(ranking.rows[0].clear_sec) == 90 and int(ranking.rows[0].rank) == 1 and int(ranking.mine.clear_sec) == 90, "local ranking floor 1 sorted by clear time "+str(ranking))
-	var shop: Dictionary = play.dungeon_shop("tower")
-	evidence["shop"] = {"tower":shop,"orim":play.dungeon_shop("orim")}
-	check(str(shop.get("open_method","")) == "open_shop" and world.hud.has_method("open_shop") and play.dungeon_shop("orim").is_empty(), "shop route "+str(evidence.shop))
+	if not CLOSED_TOWER.CLOSED:
+		var shop: Dictionary = play.dungeon_shop("tower")
+		evidence["shop"] = {"tower":shop,"orim":play.dungeon_shop("orim")}
+		check(str(shop.get("open_method","")) == "open_shop" and world.hud.has_method("open_shop") and play.dungeon_shop("orim").is_empty(), "shop route "+str(evidence.shop))
 	var achievements: Array = play.orim_achievements(1)
 	check(achievements.size() == 2 and not bool(achievements[0].can_claim) and not play.orim_claim_achievement(str(achievements[0].id)).get("ok",true), "Orim achievements before a clear")
 	world.dungeon_extras523.state.orim_clears["1:normal"] = {"at":1,"seconds":200}
