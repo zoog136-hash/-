@@ -4,6 +4,9 @@ const Progression = preload("res://scripts/experience_progression.gd")
 const KEY: String = "death_recovery523"
 var world
 var source = Source.new()
+## QA fixtures only: a fixed item-loss chance in percent (-1: the original
+## Experience.DropRate of the level, or the policy file without it).
+var item_loss_override: float = -1.0
 var state: Dictionary = fresh()
 var policy: Dictionary = {}
 var pending: Dictionary = {}
@@ -221,7 +224,10 @@ func death_stats() -> Dictionary:
 			var sid: String = str(physical.get("sourceId",record.get("sourceId","")))
 			if str(record.get("name","")) != item_name or not source.matches_item(record,sid) or bool(source.items[sid].TestItem): continue
 			value += int(source.item_death_stats.get(sid,0))
-	value = clampi(value,0,int(policy.get("death_stat_custom_cap",50)))
+	# ConstantData MaxDeathAttribute (52691, 50) caps the summed KarmaDeath
+	# (죽음) stat; single items grant up to 50 (ItemBonus KarmaDeath values 1-50),
+	# so MaxLifeDeathStatValue (52681, 15) is not this cap.
+	value = clampi(value,0,source.constant(52691,int(policy.get("death_stat_custom_cap",50))))
 	# Native equipment declares KarmaDeath, but no server reduction formula
 	# exists. These two coefficients and cap are explicitly local policy.
 	var maximum: float = float(policy.get("death_stat_maximum_reduction_percent",90.0))
@@ -231,7 +237,10 @@ func _select_loss(reduction: float = 0.0) -> Dictionary:
 	if not source.ready: return {}
 	var draw := RandomNumberGenerator.new()
 	draw.randomize()
-	if draw.randf()*100.0 >= float(policy.get("item_loss_percent",5.0))*(1.0-reduction/100.0): return {}
+	# Experience.DropRate of the level (0 up to 30, 5 from 31) is the chance.
+	var level_row: Dictionary = source.row(int(world.level))
+	var percent: float = item_loss_override if item_loss_override >= 0.0 else (float(level_row.DropRate) if level_row.has("DropRate") else float(policy.get("item_loss_percent",5.0)))
+	if draw.randf()*100.0 >= percent*(1.0-reduction/100.0): return {}
 	var candidates: Array = []
 	for id: String in world.item_instances:
 		var physical: Dictionary = world.item_instances[id]
@@ -488,7 +497,8 @@ func resurrect() -> Dictionary:
 	var entry: Dictionary = _staged_entry(next,str(next.dead_id))
 	entry.revived = true; entry.resurrected_at = now()
 	next.dead_id = ""; next.revision = int(next.revision)+1
-	var hp_ratio: float = 1.0 if bool(entry.get("full_revive",false)) else float(policy.get("restart_hp_fraction",0.5))
+	# ConstantData DeadRestartHP (51742, 55): the restart HP percent.
+	var hp_ratio: float = 1.0 if bool(entry.get("full_revive",false)) else clampf(float(source.constant(51742,int(round(float(policy.get("restart_hp_fraction",0.5))*100.0))))/100.0,0.01,1.0)
 	var fields: Dictionary = {"hp":maxi(1,int(world._effective_max_hp()*hp_ratio)),"mp":int(world._effective_max_mp()*float(policy.get("restart_mp_fraction",0.2))),KEY:next}
 	var before: Vector2 = world.player.global_position
 	world.player.global_position = destination

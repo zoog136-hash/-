@@ -12,6 +12,7 @@ extends RefCounted
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
+const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
 const CELLS_PER_ACTOR: int = 800
@@ -116,6 +117,58 @@ static func spawn_boss(npc: Dictionary, territory: Dictionary) -> bool:
 static func boss_drop_npc(npc_id: int) -> int:
 	return int(STATIONARY_BOSSES.get(npc_id, {}).get("drop_npc", npc_id))
 
+## Weekly open windows of a pack held only by NpcSpawnPackSchedulePeriod
+## (WeeklyOpenTimeGroupID → WeeklyOpenTimeGroupSet → WeeklyOpenTimeEntity, KR
+## rows): [[WeekTypeID, start minute, DurationMinutes], ...] and whether its
+## actors leave when the window closes (NaturallyDisappear). {} keeps the pack
+## held: group 0 (no open time: 454 packs, a trigger the tables do not
+## carry), DaynightSpawnPack and WorldBossRaidView packs, or no KR window.
+## WeekTypeID 1 is Sunday … 7 Saturday: the most common multi-day set is
+## (2,3,4,5,6), the weekdays (20 groups), and (1..7) the whole week.
+static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
+	var conditions: Dictionary = catalog.pack_conditions(pack_id)
+	if not (conditions.get("DaynightSpawnPack", []) as Array).is_empty() or not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
+	var periods: Array = conditions.get("NpcSpawnPackSchedulePeriod", [])
+	if periods.is_empty(): return {}
+	var disappear: bool = false
+	for row: Dictionary in periods:
+		if int(row.get("WeeklyOpenTimeGroupID", 0)) == 0: return {}
+		disappear = disappear or bool(row.get("NaturallyDisappear", false))
+	var windows: Array = []
+	for entity: Dictionary in conditions.get("weekly", {}).get("entities", []):
+		var day: int = int(entity.get("WeekTypeID", 0))
+		var duration: int = int(entity.get("DurationMinutes", 0))
+		if str(entity.get("ServiceRegionCode", "")) != "KR" or day < 1 or day > 7 or duration < 1: continue
+		windows.append([day, int(entity.get("Hours", 0)) * 60 + int(entity.get("Minutes", 0)), duration])
+	if windows.is_empty(): return {}
+	return {"windows": windows, "disappear": disappear}
+
+const WEEK_MINUTES: int = 7 * 1440
+## Minute of the KST week (Sunday 00:00 = 0) at a unix time.
+static func week_minute(unix_time: int) -> int:
+	var t: Dictionary = Time.get_datetime_dict_from_unix_time(unix_time + 9 * 3600)
+	return int(t.weekday) * 1440 + int(t.hour) * 60 + int(t.minute)
+
+## 0 while a window is open, else seconds until the next one opens (-1: never).
+static func seconds_until_open(windows: Array, unix_time: int) -> int:
+	var now: int = week_minute(unix_time)
+	var best: int = -1
+	for window: Array in windows:
+		var start: int = (int(window[0]) - 1) * 1440 + int(window[1])
+		var since: int = posmod(now - start, WEEK_MINUTES)
+		if since < int(window[2]): return 0
+		var wait: int = (WEEK_MINUTES - since) * 60 - (unix_time % 60)
+		if best < 0 or wait < best: best = wait
+	return best
+
+## A spawn view with ServerLimitSetID 0 belongs to every server; another set
+## spawns when its ServerLimit rows name the offline Korean world 1 profile
+## (current523_map_runtime_context.OFFLINE_PROFILE), the same server the town
+## NPCs (source523_town_npc_inputs.local_server_set) and the item paths
+## (current523_server_profile) resolve. Before, every such view was dropped.
+static func local_server_set(local_sets: Dictionary, set_id: int) -> bool:
+	return set_id == 0 or local_sets.has(set_id)
+
 static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
 	return "lineagem_base508:npc:%d:spawn:%d:territory:%d" % [npc_id, view_id, link_id]
@@ -131,6 +184,10 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		field.set_meta("current523_spawn_summary", summary)
 		return summary
 	var boss_seconds: float = boss_respawn_seconds(int(catalog.land.get("ID", -1)))
+	var server_sets: Dictionary = {}
+	for row: Dictionary in catalog.context_rows("ServerLimit"):
+		if str(row.get("ServiceRegionCode", "")) == str(MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(MAP_CONTEXT.OFFLINE_PROFILE.WorldNo):
+			server_sets[int(row.get("ServerLimitSetID", -1))] = true
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
 	var categories: Array = catalog.context_rows("NpcCategory")
 	var skipped: Dictionary = {}
@@ -141,7 +198,10 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
 		var reason: String = _excluded_territory(territory)
-		if reason.is_empty() and catalog.has_spawn_hold(pack_id): reason = "scheduled_pack"
+		var schedule: Dictionary = {}
+		if reason.is_empty() and catalog.has_spawn_hold(pack_id):
+			schedule = weekly_schedule(catalog, pack_id)
+			if schedule.is_empty(): reason = "scheduled_pack"
 		var box := Rect2i()
 		if reason.is_empty():
 			box = Rect2i(int(territory.StartX), int(territory.StartY), int(territory.EndX) - int(territory.StartX) + 1, int(territory.EndY) - int(territory.StartY) + 1)
@@ -154,7 +214,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 		if reason.is_empty():
 			for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
 				if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
-				if not LINKS._integer(view.get("ServerLimitSetID")) or int(view.ServerLimitSetID) != 0: continue
+				if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
 				if not _enemy(categories, catalog.npcs.get(int(view.NpcClassID), {})): continue
 				if SELECTION.bodiless_spawn_held(int(catalog.npcs.get(int(view.NpcClassID), {}).get("Sprite", -1))):
 					bodiless += 1
@@ -204,6 +264,10 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false
+			if not schedule.is_empty():
+				region.source_open_windows = schedule.windows.duplicate(true)
+				region.source_naturally_disappear = bool(schedule.disappear)
+				summary.scheduled = int(summary.get("scheduled", 0)) + 1
 			regions.append(region)
 			summary.regions += 1
 			summary.slots += int(region.max_count)
