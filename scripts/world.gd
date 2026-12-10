@@ -15681,6 +15681,7 @@ func install_source_dungeon_pack(path: String) -> Dictionary:
 	return result
 
 func source_dungeon_entries(kind: String, hard: bool = false) -> Array:
+	if kind == "tower" and preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return []
 	var competition: Script=load("res://scripts/dungeons/competition_dungeon523.gd")
 	if competition.FAMILY.has(kind): return competition.entries(int(competition.FAMILY[kind]))
 	return source_dungeons.entries(kind,hard)
@@ -15803,6 +15804,8 @@ func source_dungeon_context(land_id: int) -> Dictionary:
 
 
 func source_dungeon_host_context(stage_id: int) -> Dictionary:
+	# 시련의 탑 is closed (trial_tower_closed.gd): no host at all.
+	if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return {}
 	var local: Dictionary = LOCAL_TOWER.context(self,stage_id)
 	if not local.is_empty(): return local
 	# Source map owners provide this from their verified geometry/instance host.

@@ -3,6 +3,9 @@ signal changed
 ## Durable local execution. The map/clock owner must supply a verified523 host;
 ## a menu selection, Land number, JSON flag or test scene cannot authorize entry.
 const SOURCE_SHA := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
+const CLOSED = preload("res://scripts/dungeons/trial_tower_closed.gd")
+## The run a closed tower ended on load ({} when none): for the log and tests.
+var closed_on_load: Dictionary = {}
 var world: Node
 var rules: RefCounted
 var state: Dictionary = empty_state()
@@ -87,6 +90,12 @@ func restore(value: Variant) -> bool:
 	if save_blocked: return false
 	state = value.duplicate(true)
 	compact_history(state)
+	# 시련의 탑 is closed: a run saved while it was open ends here, with no
+	# reward and no charge (its entry was already paid when it began). The
+	# next save writes the empty run; the local settings keys are ignored.
+	if CLOSED.CLOSED and not (state.get("active", {}) as Dictionary).is_empty():
+		closed_on_load = (state.active as Dictionary).duplicate(true)
+		state.active = {}
 	# The local Tower of Trials host is on by default; older saves are switched on once.
 	if not state.get("local_default_on_v2", false):
 		var local: Dictionary = state.get("local_settings", {"enabled":true,"time_scale":1})
@@ -175,6 +184,7 @@ func context(stage_id: int) -> Dictionary:
 	return value
 
 func check(stage_id: int, immediate: bool = false) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reasons":[CLOSED.REASON],"host":{},"payment":{}}
 	var reasons: Array[String] = []
 	var stage: Dictionary = rules.stage("tower",stage_id)
 	if stage.is_empty(): return {"ok":false,"reasons":["시련의 탑 원본 자료가 없습니다."]}
@@ -218,6 +228,7 @@ func begin(stage_id: int) -> Dictionary:
 	return _commit(next,checked.payment)
 
 func configure_local(enabled: bool, time_scale: int) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reason":CLOSED.REASON}
 	if time_scale < 1 or time_scale > 10: return {"ok":false,"reason":"시간 배율은 1~10입니다."}
 	if not state.active.is_empty() and state.active.status in ["active","cleared"]: return {"ok":false,"reason":"현재 도전과 보상을 먼저 처리해 주세요."}
 	var next := state.duplicate(true)
@@ -225,6 +236,7 @@ func configure_local(enabled: bool, time_scale: int) -> Dictionary:
 	return _commit(next,{})
 
 func buy_attempt(stage_id: int) -> Dictionary:
+	if CLOSED.CLOSED: return {"ok":false,"reason":CLOSED.REASON}
 	var stage: Dictionary = rules.stage("tower",stage_id)
 	var host := context(stage_id)
 	if stage.is_empty() or host.is_empty() or int(world.level) < int(stage.stage.MinLevel): return {"ok":false,"reason":"입장 자격과 일일 주기 연결이 필요합니다."}

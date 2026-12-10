@@ -74,6 +74,7 @@ static func _currency_name(currency_id: int) -> String:
 	return str(SOURCE.row("Currency", currency_id).get("Name","#%d" % currency_id)).trim_prefix("[시련의탑] ")
 
 func tower_buff_offers(floor_index: int = 0) -> Array:
+	if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return []
 	var out: Array = []
 	if world == null or SOURCE.not_installed(): return out
 	var hard: bool = _tower_hard()
@@ -109,6 +110,7 @@ func _pay(currency_id: int, amount: int) -> Dictionary:
 	return out
 
 func tower_buy_buff(buff_id: int) -> Dictionary:
+	if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return {"ok":false,"reason":preload("res://scripts/dungeons/trial_tower_closed.gd").REASON}
 	if world == null or SOURCE.not_installed(): return {"ok":false,"reason":"원본 523 정의가 설치되지 않았습니다"}
 	var row: Dictionary = SOURCE.row("TrialTowerBuff", buff_id)
 	if row.is_empty(): return {"ok":false,"reason":"시련의 탑 버프 원본 없음"}
@@ -149,6 +151,7 @@ func tower_speed_mode() -> Dictionary:
 		"basis":"TWILIGHT 근사: 원본 표에 스피드 모드 없음 → 기존 로컬 탑 시간 배율 %d배" % SPEED_SCALE}
 
 func tower_set_speed_mode(on: bool) -> Dictionary:
+	if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return {"ok":false,"reason":preload("res://scripts/dungeons/trial_tower_closed.gd").REASON}
 	var runs: Variant = world.get("source_dungeon_runs") if world != null else null
 	if runs == null: return {"ok":false,"reason":"시련의 탑 소유자 없음"}
 	var settings: Dictionary = runs.state.get("local_settings",{})
@@ -204,6 +207,7 @@ func tower_ranking(floor_index: int, hard: bool = false) -> Dictionary:
 # --- 던전 상점 --------------------------------------------------------------------
 
 func dungeon_shop(kind: String) -> Dictionary:
+	if kind == "tower" and preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED: return {}
 	if kind == "tower":
 		for row: Dictionary in SOURCE.rows("MarketDisplayCategoryGroupEntity"):
 			if int(row.get("DisplayCurrencyId",0)) == 152:

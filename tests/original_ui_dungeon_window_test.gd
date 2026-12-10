@@ -34,7 +34,8 @@ func _run() -> void:
 	check(WINDOW.LAYOUT_POSITION==Vector2(600.0,-337.5),"the window sits at MissionScene's Mission_Dungeon_All_Layout")
 	var tabs: Array=[]
 	for pair: Array in WINDOW.TABS:tabs.append(pair[0])
-	check(tabs==["special","tower","orim","world","master"],"existing tabs plus world and master in their original relative order")
+	# 시련의 탑 is closed (사용자 결정 2026-12-10, trial_tower_closed.gd): its 시련 tab is not shown.
+	check(tabs==["special","orim","world","master"] and WINDOW.shown_tabs()==WINDOW.TABS,"the tabs in their original relative order without the closed 시련 tab")
 	var pack:=FakePack.new()
 	var host:=Node.new()
 	check(WINDOW.new().configure(pack,host).get("member")==WINDOW.ROOT,"the window fails closed without its CSBs")
