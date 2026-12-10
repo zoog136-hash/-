@@ -307,12 +307,21 @@ func world_checks() -> void:
 			world._clear_monsters()
 		if int(document.get("schema", 1)) == 2:
 			await native_item_world_checks(world, document)
-		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
-		world.monsters_root.add_child(monster)
-		var accepted: bool = monster.setup(record, world.player, world, null)
-		var hold: String = str(monster.get_meta("patch523_spawn_hold", "")) if is_instance_valid(monster) else "freed"
-		if is_instance_valid(monster): monster.global_position = world.player.global_position
-		check(accepted and DROPS.native(monster.loot_source_identity), "actual Monster.setup exact native identity (accepted %s, hold %s)" % [accepted, hold])
+		# Original spawn admission (patch523_spawn_policy.admit) takes only a
+		# full placement record (Land/Territory/SpawnView/TerritoryLink
+		# context); an NPC-ID-only record is held as partial_source_identity.
+		# The actual Monster checks use an admitted field record whose original
+		# drop rows resolve (boots 382 above stay the exact-ID item checks).
+		var spawned: Dictionary = await spawn_native_monster(world)
+		evidence["native_monster"] = spawned.get("evidence", {})
+		var monster: TwilightMonster = spawned.get("monster")
+		check(monster != null and DROPS.native(monster.loot_source_identity), "actual Monster.setup exact native identity: " + str(evidence.native_monster))
+		if monster == null:
+			world.queue_free()
+			await process_frame
+			return
+		var drop_npc: int = int(spawned.npc)
+		groups = spawned.groups
 		world._clear_drops(); before = world.inventory.duplicate(true)
 		# Find a successful deterministic seed with the unchanged production roll.
 		# A 20-kill sample can legitimately contain no rare equipment.
@@ -325,7 +334,7 @@ func world_checks() -> void:
 		world._roll_drop(monster)
 		check(not world.ground_loot.records.is_empty() and world.inventory == before, "actual Monster World roll only creates ground loot")
 		for floor_record: Dictionary in world.ground_loot.records.values():
-			check(floor_record.get("item_record", {}).get("source_m_drop_proof", {}).get("source_npc_id") == 382, "real kill roll keeps NPC-specific provenance")
+			check(floor_record.get("item_record", {}).get("source_m_drop_proof", {}).get("source_npc_id") == drop_npc, "real kill roll keeps NPC-specific provenance")
 		monster.died.connect(world._on_monster_died)
 		monster.take_damage(monster.hp+1)
 		var after_death_count: int = world.ground_loot.records.size()
@@ -431,6 +440,34 @@ func native_item_world_checks(world: TwilightWorld, document: Dictionary) -> voi
 			world._use_quick_item(native_name)
 			check(world.hp > hp_before and int(world.inventory.get(native_name, 0)) == native_before, "real source potion consumes one and heals through native dice adapter")
 	check(world._save_game(true) == OK, "new native currency and potion state save")
+
+## The first admitted field record (as field_population spawns it) whose
+## actual Monster.setup gives a native loot identity with resolved original
+## drop candidates.
+func spawn_native_monster(world: TwilightWorld) -> Dictionary:
+	var tried: int = 0
+	var holds: Dictionary = {}
+	for candidate: Variant in world.field_population.records.values():
+		if not candidate is Dictionary or int(candidate.get("source_m_npc_id", 0)) <= 0: continue
+		if tried >= 60: break
+		tried += 1
+		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
+		world.monsters_root.add_child(monster)
+		var accepted: bool = monster.setup((candidate as Dictionary).duplicate(true), world.player, world, null)
+		if not accepted or not is_instance_valid(monster):
+			var reason: String = str(monster.get_meta("patch523_spawn_hold", "")) if is_instance_valid(monster) else "freed"
+			holds[reason] = int(holds.get(reason, 0)) + 1
+			await process_frame
+			continue
+		var groups: Dictionary = DROPS.candidates(monster.loot_source_identity, world.loot_catalog) if DROPS.native(monster.loot_source_identity) else {}
+		if groups.is_empty():
+			holds["no_resolved_drop"] = int(holds.get("no_resolved_drop", 0)) + 1
+			monster.free()
+			continue
+		monster.global_position = world.player.global_position
+		var npc: int = int(monster.loot_source_identity.get("source_npc_id", -1))
+		return {"monster":monster, "groups":groups, "npc":npc, "evidence":{"npc":npc, "groups":groups.size(), "tried":tried, "holds":holds}}
+	return {"evidence":{"tried":tried, "holds":holds, "records":world.field_population.records.size()}}
 
 ## The drop document resolves NPC memberships lazily (one NPC per
 ## candidates() call; data().drops holds only NPCs already resolved), so the
