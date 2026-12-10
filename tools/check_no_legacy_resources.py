@@ -126,6 +126,27 @@ PVP_TO_PVE_SWITCH = re.compile(
 PVP_TO_PVE_MAPPING = re.compile(
     r"[\"'](?:Pierce|Ignore)?PVP\w*[\"']\s*:\s*[\[(]?\s*[\"'](?!pvp|source_pvp)([a-z_][\w:]*)[\"']")
 PVP_TO_PVE_SUFFIXES = (".gd", ".py")
+# Skill passive receivers (data/skills/*.json) are data, not code: a PvP row's
+# receiver stat must stay a PvP stat, and a typed or PvE-only percent
+# reduction must never land in the shared received-reduction bucket (it would
+# reduce every attack kind, or AI users' hits). 2026-12-10, combat audit B.
+SKILL_RECEIVER_FILES = "data/skills/"
+PVP_RECEIVER = re.compile(
+    r"[\"](?:Pierce|Ignore)?PVP\w*[\"]\s*:\s*\{[^{}]*?[\"]stat[\"]\s*:\s*[\"](?!pvp)([A-Za-z_][\w:]*)[\"]")
+TYPED_REDUCTION_RECEIVER = re.compile(
+    r"[\"]((?:Melee|Range|Magic|PVE)DamageReductionPercent)[\"]\s*:\s*\{[^{}]*?[\"]stat[\"]\s*:\s*[\"]receivedReductionPct[\"]")
+
+
+def skill_receiver_violations(name, text):
+    if not name.startswith(SKILL_RECEIVER_FILES) or not name.endswith(".json"):
+        return []
+    bad = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for mapped in PVP_RECEIVER.finditer(line):
+            bad.append("%s:%d PvP receiver mapped to non-PvP stat %s (PvP rows apply only against AI users)" % (name, number, mapped.group(1)))
+        for mapped in TYPED_REDUCTION_RECEIVER.finditer(line):
+            bad.append("%s:%d %s mapped to the shared receivedReductionPct (typed / PvE-only reductions apply only to their own hits)" % (name, number, mapped.group(1)))
+    return bad
 
 
 def pvp_to_pve_violations(name, text):
@@ -395,6 +416,10 @@ def main():
                 text = handle.read()
                 bad.extend(pvp_to_pve_violations(path, text))
                 bad.extend(ignore_percent_amp_violations(path, text))
+    for path in paths:
+        if path.startswith(SKILL_RECEIVER_FILES) and path.endswith(".json"):
+            with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:
+                bad.extend(skill_receiver_violations(path, handle.read()))
     for path in paths:
         if path.startswith(PERCENT_IGNORE_FILES) and path.endswith((".gd", ".json")):
             with open("%s/%s" % (root, path), encoding="utf-8", errors="replace") as handle:

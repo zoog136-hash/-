@@ -1282,10 +1282,40 @@ func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int
 	var child: Dictionary = original_damage_values(spell_id)
 	if child.is_empty(): return
 	record["power"] = int(child.get("base", 0))
-	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id}
+	record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":spell_id, "damage_spell_id":int(child.get("spell_id", spell_id))}
 	if child.has("via"): record.source_damage_dice["via"] = child.via
 	record.source523["combat_formula"] = "ORIGINAL_DAMAGE_BASE_DICE+EXISTING_TWILIGHT_STAGES"
 	record.source523.applied.append("damage_dice")
+
+## Original SpellBonus calculation flags of the player's own SpellClass
+## (level 0, bonus application 0/0, value 1), read from the bound spell and
+## the spell that holds its damage rows: IgnoreMagicResistance (MR does not
+## lower the hit), IgnoreDamageReductionCalculation (no target reduction
+## stage) and IgnoreCalculateReductionPercent (no percent reduction stage).
+## The same flags equipment / option spells already honour
+## (patch523_equipment_spells, native_option_combat, set_invoke).
+const ORIGINAL_IGNORE_FLAGS: Dictionary = {"IgnoreMagicResistance":"magic_resistance","IgnoreDamageReductionCalculation":"damage_reduction","IgnoreCalculateReductionPercent":"reduction_percent"}
+func _apply_original_ignore_flags(record: Dictionary, mode: String, spell_id: int) -> void:
+	if mode not in ORIGINAL_DAMAGE_MODES: return
+	var spells: Array[int] = [spell_id]
+	var dice: Variant = record.get("source_damage_dice")
+	if dice is Dictionary and int(dice.get("damage_spell_id", spell_id)) not in spells: spells.append(int(dice.damage_spell_id))
+	var flags: Dictionary = {}
+	for id: int in spells: flags.merge(original_ignore_flags(id))
+	if flags.is_empty(): return
+	flags["spell_ids"] = spells
+	record["source_spell_ignores"] = flags
+	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("ignore_flags")
+
+func original_ignore_flags(spell_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		var name: String = str(entry.type.get("Name", ""))
+		if not ORIGINAL_IGNORE_FLAGS.has(name) or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
+		if not _source_integer(entry.bonus.get("Value")) or int(entry.bonus.Value) != 1: continue
+		result[ORIGINAL_IGNORE_FLAGS[name]] = true
+	return result
 
 ## The spell's own level-0 SpellDamageBase / SpellDamageDice* rows (bonus
 ## application 0/0), whatever else the spell carries: 룬 스턴 95102 also names a
@@ -1327,7 +1357,7 @@ func original_damage_values(spell_id: int, depth: int = 2, top: bool = true) -> 
 	var number: int = int(values.get("SpellDamageDiceNumber", 0))
 	var sides: int = int(values.get("SpellDamageDiceSpotCount", 0))
 	if number < 0 or number > 100 or (number > 0 and sides < 1): return {}
-	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides}
+	return {"base":int(values.get("SpellDamageBase", 0)), "number":number, "sides":sides, "spell_id":spell_id}
 
 ## The original base + dice roll of a skill record (power alone otherwise).
 static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
@@ -1512,6 +1542,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
 	_apply_original_damage_dice(record, mode, int(row.ID))
+	_apply_original_ignore_flags(record, mode, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:

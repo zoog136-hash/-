@@ -61,7 +61,9 @@ func unit() -> void:
 	adapter.profiles = {"lmref_v":profile}
 	var opened: Dictionary = adapter.source_approx_passive("lmref_v","기사")
 	check(opened.get("requires",[]) == ["lm_base"] and int(opened.get("minimum_level",-1)) == 70, "prerequisite mapped to its bound record, learn level kept: "+str(opened))
-	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":11.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row as PvE (사용자 결정): "+str(ADAPTER.approx_values(opened,90,0)))
+	# Original PvP rows apply only against AI users (2026-12-10): the PvP row
+	# keeps its own pvpDamageReduction stat and never adds to the PvE one.
+	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":8.0,"pvpDamageReduction":3.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row kept PvP-only: "+str(ADAPTER.approx_values(opened,90,0)))
 	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("IgnoreCounterBarrierProbability"), "unreceived rows listed, not applied")
 	profile.bonuses.append(entry.call("CounterRevenge",1.0,"Value"))
 	check(adapter.source_approx_passive("lmref_v","기사").has("reason"), "unsupported spell bonus still holds")
