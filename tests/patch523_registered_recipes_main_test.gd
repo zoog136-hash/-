@@ -122,12 +122,6 @@ func run() -> void:
 		catalog_dialog.file_selected.emit(archive)
 		var catalog_status: Label=world.hud.workspace.find_child("Patch523CraftCatalogStatus",true,false)
 		check(catalog_status.text.contains("등록 완료"),"actual source catalog UI installs verified BIN for future sessions")
-		var fingerprint: LineEdit=world.hud.workspace.find_child("Patch523PackSHA",true,false)
-		var expected_sha: String=OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-		fingerprint.text=expected_sha
-		var rules_dialog: FileDialog=world.hud.workspace.find_child("Patch523PackFileDialog",true,false)
-		rules_dialog.file_selected.emit(OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES"))
-		check(world.PATCH523_STORE.active().get("sha256")==expected_sha,"actual source rules UI installs managed active version")
 		await capture("registered-source-installers")
 	table_checks(world)
 	setup(world,"patch523:13")
@@ -198,8 +192,6 @@ func run() -> void:
 	world.queue_free();await process_frame
 	if not archive.is_empty():
 		OS.unset_environment("TWILIGHT_PATCH523_CRAFT_CATALOG_BIN")
-		OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")
-		OS.unset_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
 		var restored: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
 		root.add_child(restored);restored.set_process(false);restored.save_timer=-100000.0
 		check(QA.enter_game(restored),"fresh actual Main enters from managed data without source environment arguments")

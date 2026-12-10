@@ -125,19 +125,32 @@ func run() -> void:
 	var expected_flat: int = 0
 	var expected_pvp: int = 0
 	for bonus: Dictionary in runtime.core.active_options(runtime.state,1):
-		if bonus.type_name in ["MeleeDamage","PVPMeleeAdditionDamage"]: expected_melee += int(bonus.Value)
+		# PvP rows are PvP-only (2026-12-10): never part of monster damage.
+		if bonus.type_name == "MeleeDamage": expected_melee += int(bonus.Value)
 		if bonus.type_name == "PVPMeleeAdditionDamage": expected_pvp += int(bonus.Value)
-		if bonus.type_name in ["PierceDamageReduction","PiercePVPDamageReduction"]: expected_flat += int(bonus.Value)
+		if bonus.type_name == "PierceDamageReduction": expected_flat += int(bonus.Value)
 	runtime.enabled = false
 	var melee_base: int = world._catalog_damage_bonus("melee")
 	var ranged_base: int = world._catalog_damage_bonus("ranged")
+	var pvp_base: int = world._pvp_outgoing_bonus("melee")
+	var ignore_base: Array = ["melee","ranged","magic"].map(func(kind: String) -> int: return world._damage_reduction_ignore(kind))
 	runtime.enabled = true
-	check(expected_pvp > 0 and world._catalog_damage_bonus("melee")-melee_base == expected_melee+expected_flat,"actual style damage API includes PvP->PvE and native flat damage once")
-	check(world._catalog_damage_bonus("ranged")-ranged_base == expected_flat and runtime.catalog_bonus("damage_reduction_ignore",1) == expected_flat,"actual generic reduction-ignore consumer includes both original flat types once without style leakage")
+	check(expected_pvp > 0 and world._catalog_damage_bonus("melee")-melee_base == expected_melee,"actual style damage API includes native melee damage once, never PvP rows or reduction ignore")
+	check(world._pvp_outgoing_bonus("melee")-pvp_base == expected_pvp,"original PvP melee rows apply only against AI users")
+	# PierceDamageReduction is damage-reduction ignore, never damage (2026-12-10):
+	# every kind's ignore rises by it, and a hit on a reduction-R target loses
+	# max(R - ignore, 0).
+	check(expected_flat > 0 and ["melee","ranged","magic"].map(func(kind: String) -> int: return world._damage_reduction_ignore(kind)) == [ignore_base[0]+expected_flat,ignore_base[1]+expected_flat,ignore_base[2]+expected_flat],"mastery PierceDamageReduction raises each kind's reduction ignore once")
+	check(world._catalog_damage_bonus("ranged")-ranged_base == 0 and runtime.catalog_bonus("damage_reduction_ignore",1) == expected_flat,"reduction ignore never reaches a damage sum; the catalog value is the original flat once")
 	var mob = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(mob)
 	mob.setup({"name":"숙련 피해 검증","hp":9999999,"ac":0},world.player,world,null)
 	mob.set_physics_process(false)
+	var ignore_now: int = world._damage_reduction_ignore("melee")
+	var reduction_r: int = ignore_now + 3
+	world.original_skills.status.debuffs[mob.get_instance_id()] = {"life_id":int(mob.get("life_id")), "remaining":60.0, "values":{"reduction":reduction_r}}
+	check(world.original_skills.target_damage(100,mob,"melee") == 100 - maxi(reduction_r - ignore_now, 0),"a hit on a reduction-%d target loses max(R - ignore %d, 0)" % [reduction_r, ignore_now])
+	world.original_skills.status.debuffs.erase(mob.get_instance_id())
 	world.active_skill_buffs.clear()
 	world._invalidate_equipment_static()
 	world._refresh_equipment_effects()
@@ -175,10 +188,10 @@ func run() -> void:
 	var notes: Dictionary = {"pvp":false,"flat":false,"percent":false}
 	for label: Node in runtime.view.body.get_children():
 		if not label is Label: continue
-		if label.text.contains("PvP→PvE"): notes.pvp = true
-		if label.text.contains("추가 피해 적용"): notes.flat = true
+		if label.text.contains("PvP 전용"): notes.pvp = true
+		if label.text.contains("대미지 감소 무시"): notes.flat = true
 		if label.text.contains("자체 적용"): notes.percent = true
-	check(notes.pvp and notes.flat and notes.percent,"actual UI distinguishes established PvE/flat adapters from custom percentage behavior")
+	check(notes.pvp and notes.flat and notes.percent,"actual UI marks PvP-only rows and reduction ignore apart from custom percentage behavior")
 	await capture(world,"combat-effects")
 	var saved: Dictionary = runtime.state.duplicate(true)
 	world._load_game(true)

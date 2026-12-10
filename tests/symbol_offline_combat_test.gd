@@ -103,18 +103,23 @@ func run() -> void:
 		check(world.inventory["축복의 열쇠"]==162,"five tiers consume exact838 keys "+id)
 		check(view().find_child("GrowthLocalCombatPolicy",true,false)!=null,"estimate policy shown in native UI")
 		view()._refresh();await frames();await capture("symbol523-"+id+"-offline-1280x720")
+	# Original PvP rows are PvP-only (user decision 2026-12-10): monster
+	# combat never reads them; world._pvp_stat reads them against AI users.
 	var before_damage: Dictionary={}
 	own({"maphr":1})
 	for kind: String in ["melee","ranged","magic"]:before_damage[kind]=incoming(kind)
+	var pvp_flat: float=world._pvp_stat("pvp_damage_reduction")
 	own({"maphr":2})
-	check(world._catalog_stat_sum("pve_damage_reduction")==5,"flat5 reaches existing PvE catalog consumer")
-	for kind: String in before_damage:check(incoming(kind)==before_damage[kind]-5,"converted flat5 applies exactly once "+kind)
+	check(world._catalog_stat_sum("pve_damage_reduction")==0 and is_equal_approx(world._pvp_stat("pvp_damage_reduction")-pvp_flat,5.0),"PvP flat5 is PvP-only, not a PvE catalog value")
+	for kind: String in before_damage:check(incoming(kind)==before_damage[kind],"PvP flat5 never reduces a monster hit "+kind)
 	own({"maphr":4})
 	for kind: String in before_damage:before_damage[kind]=incoming(kind)
-	own({"maphr":5});check(world._catalog_stat_sum("pve_damage_reduction_pct")==2,"source percent2 uses existing PvE percent consumer")
-	for kind: String in before_damage:check(incoming(kind)==int(round(before_damage[kind]*.98)),"percent applies once after existing flat reduction "+kind)
+	var pvp_percent: float=world._pvp_stat("pvp_damage_reduction_pct")
+	own({"maphr":5});check(world._catalog_stat_sum("pve_damage_reduction_pct")==0 and is_equal_approx(world._pvp_stat("pvp_damage_reduction_pct")-pvp_percent,2.0),"PvP percent2 is PvP-only, not a PvE percent")
+	for kind: String in before_damage:check(incoming(kind)==before_damage[kind],"PvP percent2 never reduces a monster hit "+kind)
 	own({"paagrio":0});var stats: Array=[world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]
-	own({"paagrio":1});check([world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]==[stats[0]+3,stats[1]+3,stats[2]+3],"source three PvP damage3 convert to three distinct PvE channels once")
+	var pvp_out: Array=["melee","ranged","magic"].map(func(kind: String) -> int: return world._pvp_outgoing_bonus(kind))
+	own({"paagrio":1});check([world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]==stats and ["melee","ranged","magic"].map(func(kind: String) -> int: return world._pvp_outgoing_bonus(kind))==[pvp_out[0]+3,pvp_out[1]+3,pvp_out[2]+3],"three PvP damage3 rows apply only against AI users")
 	stats=[world._melee_damage_stat(),world._ranged_damage_stat(),world._magic_damage_stat()]
 	var ignore_before: Array=["melee","ranged","magic"].map(func(kind: String) -> int: return world._damage_reduction_ignore(kind))
 	# Flat reduction ignore is damage-reduction ignore, never damage (user rule
@@ -124,9 +129,9 @@ func run() -> void:
 	var source_spell: Dictionary={"id":"offline_fixture","name":"검증","power":1000,"attack_type":"magic","element":"physical"}
 	attacker.hp=10000;attacker.dead=false;world.original_skills.deal_damage(source_spell,attacker)
 	# The ignore lowers a target reduction only; this target has none.
-	check(10000-attacker.hp==1003+(1 if world._has_hp_absorption() else 0),"actual fixed-power spell receives source PvE3 and typed flat-ignore5 once")
+	check(10000-attacker.hp==1000+(1 if world._has_hp_absorption() else 0),"actual fixed-power spell on a monster gets no PvP damage3 and no ignore-as-damage")
 	own({"shilen":4});var hit: Array=[world._melee_accuracy_stat(),world._ranged_accuracy_stat()]
-	own({"shilen":5});check(world._melee_accuracy_stat()==hit[0]+2 and world._ranged_accuracy_stat()==hit[1]+2,"evasion-ignore2 reuses existing separate accuracy consumers")
+	own({"shilen":5});check(world._melee_accuracy_stat()==hit[0] and world._ranged_accuracy_stat()==hit[1],"PvP evasion-ignore2 is PvP-only, not PvE accuracy")
 	own({"grankain":1});var ordinary: int=incoming("ranged",{"boss_kind":"volley"})
 	own({"grankain":2});check(incoming("ranged",{"boss_kind":"volley"})==int(round((ordinary/.9-5)*.9)),"real emitted boss volley context receives estimated rapid-fire flat5")
 	var before_charge: int=incoming("melee",{"boss_kind":"charge"})

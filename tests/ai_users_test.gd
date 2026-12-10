@@ -147,7 +147,9 @@ func pvp_only_numbers(world: Node, service) -> void:
 	check(is_equal_approx(world.monster_damage_multiplier(plain), 2.0) and is_equal_approx(world.monster_damage_multiplier(target), 1.0), "monster hits are doubled, AI user (PvP) hits are not")
 	plain.free()
 	var catalog: String = FileAccess.get_file_as_string("res://data/titles/local_policy523.json")
-	check(catalog.contains("\"pvp_bonus_in_pve\": false"), "title PvP bonuses stay PvP-only")
+	# The PvE switch is removed (original meaning, 2026-12-10): no policy can
+	# move title PvP numbers into monster combat.
+	check(not catalog.contains("pvp_bonus_in_pve"), "title PvP bonuses stay PvP-only (no PvE switch)")
 
 ## Budgeted original art: only the nearest few AI users may hold an original
 ## 523 body; without the installed bank every AI keeps the procedural figure.

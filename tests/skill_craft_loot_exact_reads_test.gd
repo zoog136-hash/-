@@ -25,35 +25,23 @@ func write(path: String,bytes: PackedByteArray) -> void:
 		file.close()
 
 func craft(path: String) -> void:
+	# The private rules-file loader (load_file) is retired (2026-12-10): rules
+	# are compiled from the original 523 definitions. The model gate the
+	# compiler uses (_accept/_valid_model) still pins the original definitions.
 	var rules:=Rules.new()
 	var parsed: Dictionary={"schema":Rules.SCHEMA,"snapshot":"patch523","source_archive_sha256":Rules.SOURCE_DEFINITIONS.SOURCE_SHA,
 		"recipes":{},"raw_recipes":{},"items":{},"bonuses":{},"bonus_types":{},"enchantment":{},"source_files":{},"label":"제작 가죽 신화"}
-	var text: String=JSON.stringify(parsed,"\t").replace("\n","\r\n")+"\r\n"
-	var bytes: PackedByteArray=text.to_utf8_buffer()
-	write(path,bytes)
-	var old_text: String=FileAccess.get_file_as_string(path)
-	var pin: String=FileAccess.get_sha256(path)
-	check(old_text==bytes.get_string_from_utf8() and pin==SHA.sha(bytes),"Korean JSON with CRLF has identical old read/text and raw pin")
-	check(rules.load_file(path,pin) and rules.data.label=="제작 가죽 신화" and rules.digest==pin,"production crafting loader accepts the pinned UTF-8")
-	write(path,text.replace("가죽","철").to_utf8_buffer())
-	check(not rules.load_file(path,pin) and "SHA" in rules.problem and rules.data.label=="제작 가죽 신화","changed bytes fail closed with live model unchanged")
-	var invalid: PackedByteArray="안녕하세요".to_utf8_buffer()
-	write(path,invalid)
-	check(not rules.load_file(path,SHA.sha(invalid)) and "JSON" in rules.problem and rules.digest==pin,"matching raw SHA does not bypass parser failure")
-	parsed.label="제작 가죽 일반"
-	parsed.source_archive_sha256="0".repeat(64)
-	bytes=JSON.stringify(parsed).to_utf8_buffer()
-	write(path,bytes)
-	check(not rules.load_file(path,SHA.sha(bytes)) and rules.data.label=="제작 가죽 신화","independent original definition pin is still mandatory")
-	parsed.source_archive_sha256=Rules.SOURCE_DEFINITIONS.SOURCE_SHA
-	parsed["catalog_sha256"]="0".repeat(64)
-	bytes=JSON.stringify(parsed).to_utf8_buffer()
-	write(path,bytes)
-	check(not rules.load_file(path,SHA.sha(bytes)) and rules.data.label=="제작 가죽 신화","a model bound to the old catalog identity is refused")
-	parsed.erase("catalog_sha256")
+	var pin: String=SHA.sha(JSON.stringify(parsed).to_utf8_buffer())
+	check(rules._accept(parsed.duplicate(true),pin) and rules.data.label=="제작 가죽 신화" and rules.digest==pin,"the compiled-model gate accepts a model pinned to the original definitions")
+	var foreign: Dictionary=parsed.duplicate(true)
+	foreign.label="제작 가죽 일반"
+	foreign.source_archive_sha256="0".repeat(64)
+	check(not rules._accept(foreign,"1".repeat(64)) and rules.data.label=="제작 가죽 신화","independent original definition pin is still mandatory")
+	var old_catalog: Dictionary=parsed.duplicate(true)
+	old_catalog["catalog_sha256"]="0".repeat(64)
+	check(not rules._accept(old_catalog,"2".repeat(64)) and rules.data.label=="제작 가죽 신화","a model bound to the old catalog identity is refused")
 	var blank:=PackedByteArray()
 	write(path,blank)
-	check(not rules.load_file(path,SHA.sha(blank)) and "JSON" in rules.problem and rules.digest==pin,"empty matching raw bytes still fail as JSON")
 	check(CraftCatalog.install_zip(path).is_empty() and "SHA" in CraftCatalog.problem,"unrecognized ZIP edition cannot reach installer")
 
 func skill(path: String) -> void:

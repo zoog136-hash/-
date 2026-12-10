@@ -10,6 +10,8 @@ const APPROX = preload("res://scripts/crafting/patch523_craft_approx.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const CONDITIONS = preload("res://scripts/crafting/patch523_craft_conditions.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
+const SERVER_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -135,8 +137,36 @@ func actual_main() -> void:
 		for kind: String in found: by_kind[kind] = int(by_kind.get(kind,0))+1
 	evidence["recipes"] = book.recipes.size(); evidence["approximated"] = approximated.size(); evidence["by_kind"] = by_kind; evidence["rejected"] = rejected
 	check(book.recipes.size() >= 1328, "the 1,328 original crafts stay admitted (%d)" % book.recipes.size())
-	for kind: String in ["server_set_without_rows","clan","owner_wallet","owner_supply","test_item_substitute","honing_epithet_ignored"]:
+	# The clan share (혈맹 몫 본인 지급, kept by 사용자 결정 2026-12-08) is still
+	# applied to every admitted craft that has one; the 523 item removal
+	# (사용자 결정 2026-12-08, docs/ITEMS523_REMOVAL.md, #1463) rejects a craft
+	# naming a removed item before any other rule. The 31 clan-share crafts
+	# admitted before it (CI 48077387875: by_kind clan 31) all name one now
+	# (e.g. #261698 needs "할파스의 전투 스톤 주머니 - 27/02/24 삭제"): on the
+	# real tables 31 of the 4,206 clan-share crafts are rejected for that.
+	# The admission reasons move to the cold record file once the model is
+	# resident (patch523_rules._release_cold).
+	var admission: Variant = book.data.get("recipe_admission",{})
+	if (admission as Dictionary).is_empty() and book._cold != null and book._cold_parts.has("recipe_admission"): admission = book._cold.read("recipe_admission")
+	check(admission is Dictionary and not (admission as Dictionary).is_empty(), "the rules model keeps a reason for every rejected original craft")
+	if not admission is Dictionary: admission = {}
+	var clan_ids: Variant = SOURCE.column("ItemCraftOutputView","ItemCraftID")
+	var clan_items: Variant = SOURCE.column("ItemCraftOutputView","ClanItemClassID")
+	var clan_amounts: Variant = SOURCE.column("ItemCraftOutputView","ClanAmount")
+	var clan_crafts: Dictionary = {}
+	for index: int in clan_ids.size():
+		if int(clan_items[index]) > 0 and int(clan_amounts[index]) > 0: clan_crafts[str(int(clan_ids[index]))] = true
+	var clan_admitted: int = 0; var clan_reasons: Dictionary = {}
+	for craft: String in clan_crafts:
+		if book.recipes.has("patch523:"+craft): clan_admitted += 1
+		else:
+			var why: String = str(admission.get(craft,{}).get("reason","?"))
+			clan_reasons[why] = int(clan_reasons.get(why,0))+1
+	evidence["clan_crafts"] = {"source":clan_crafts.size(),"admitted":clan_admitted,"rejected":clan_reasons}
+	for kind: String in ["server_set_without_rows","owner_wallet","owner_supply","test_item_substitute","honing_epithet_ignored"]:
 		check(by_kind.has(kind), "approximation kind admitted: "+kind)
+	check(clan_crafts.size() > 0 and int(by_kind.get("clan",0)) == clan_admitted and (clan_admitted > 0 or int(clan_reasons.get("twilight_retired_enhancement_item",0)) >= 31),
+		"approximation kind admitted: clan on every admitted clan-share craft (%d admitted, %s)" % [clan_admitted, str(clan_reasons)])
 	for kind: String in ["test_input_dropped","stack_state_normal","payback"]:
 		check(not by_kind.has(kind), "blocked weak-basis approximation is not admitted: "+kind)
 	# 사용자 결정 2026-12-08: only the kept diamond substitutes remain.
@@ -145,7 +175,31 @@ func actual_main() -> void:
 		if used is Dictionary:
 			for source_id: Variant in used:
 				check(APPROX.USER_KEPT_SUBSTITUTES.has(int(source_id)), "%s substitutes only a kept diamond item (%s)" % [id, str(source_id)])
-	check(int(rejected.get("other_server_only_set",0)) >= 131, "other-server-only crafts stay deleted")
+	# Other-server-only sets (사용자 결정 2026-11-16): computed from the
+	# original ItemCraftView / ServerLimit rows. Since the 523 item removal
+	# (#1463) a craft naming a removed item is counted under
+	# twilight_retired_enhancement_item first, so the per-reason count alone
+	# fell below 131 (real tables: 105 other_server_only_set + 26 removed-item
+	# rejections = the 131 such crafts). The rule itself: no craft of such a
+	# set is admitted, whichever check rejects it first.
+	var view_ids: Variant = SOURCE.column("ItemCraftView","ItemCraftID")
+	var view_sets: Variant = SOURCE.column("ItemCraftView","ServerLimitSetID")
+	var set_state: Dictionary = {}; var other_server: Dictionary = {}
+	for index: int in view_ids.size():
+		var set_id: int = int(view_sets[index])
+		if set_id <= 0: continue
+		if not set_state.has(set_id):
+			var limits: Array = SOURCE.related("ServerLimit","ServerLimitSetID",set_id)
+			set_state[set_id] = not limits.is_empty() and not SERVER_PROFILE.rows_allow(limits,str(SERVER_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode),int(SERVER_CONTEXT.OFFLINE_PROFILE.WorldNo))
+		if set_state[set_id]: other_server[str(int(view_ids[index]))] = true
+	var other_admitted: Array = []; var other_reasons: Dictionary = {}
+	for craft: String in other_server:
+		if book.recipes.has("patch523:"+craft): other_admitted.append(craft)
+		var why: String = str(admission.get(craft,{}).get("reason","?"))
+		other_reasons[why] = int(other_reasons.get(why,0))+1
+	evidence["other_server_only"] = {"source":other_server.size(),"reasons":other_reasons}
+	check(other_server.size() >= 131 and other_admitted.is_empty() and int(rejected.get("other_server_only_set",0)) > 0,
+		"other-server-only crafts stay deleted (%d from the original rows: %s, admitted %s)" % [other_server.size(), str(other_reasons), str(other_admitted.slice(0,5))])
 	# Every approximated craft executes twice in the real rules model (KR 1).
 	var home: Dictionary = {"ServiceRegionCode":"KR","WorldNo":1}
 	var executed: int = 0; var failed: Array = []

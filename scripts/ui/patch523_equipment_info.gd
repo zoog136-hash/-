@@ -11,12 +11,8 @@ var detail: RichTextLabel
 var ids: Array[String] = []
 var scroll_ids: Array[String] = []
 var source_action: Button
-var pack_sha: LineEdit
-var pack_dialog: FileDialog
-var pack_status: Label
 var catalog_dialog: FileDialog
 var catalog_status: Label
-const DEFAULT_SHA: String = "e362bbaf4e957863397808127485f3dbab47ce1c7010bb47766f381ae891b7d1"
 
 var bag_scroll_id: String = ""
 var bag_scroll_uid: String = ""
@@ -30,28 +26,6 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(UI.label("원본523 장비 강화 정보", 20, UI.GOLD))
 	add_child(UI.label("아이템·주문서 그룹별 원본 강화 확률과 적용 효과를 확인합니다.", 12, UI.MUTED))
-	var installation := HBoxContainer.new()
-	add_child(installation)
-	pack_sha = preload("res://scripts/ui/native_touch_line_edit.gd").new()
-	pack_sha.name = "Patch523PackSHA"
-	pack_sha.placeholder_text = "규칙 팩 SHA256"
-	pack_sha.text = str(world.patch523_equipment.digest) if not str(world.patch523_equipment.digest).is_empty() else DEFAULT_SHA
-	pack_sha.tooltip_text="현재 로드한 규칙의 SHA256입니다. 다른 팩으로 교체할 때는 새 파일의 SHA256을 입력하세요."
-	pack_sha.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	installation.add_child(pack_sha)
-	var install_button: Button = UI.button("규칙 팩 설치·교체", func() -> void: pack_dialog.popup_centered_ratio(.75))
-	install_button.name = "Patch523InstallPack"
-	installation.add_child(install_button)
-	pack_dialog = FileDialog.new()
-	pack_dialog.name = "Patch523PackFileDialog"
-	pack_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	pack_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	pack_dialog.filters = PackedStringArray(["*.json ; 원본523 장비·제작 규칙 팩"])
-	pack_dialog.file_selected.connect(_install_selected)
-	add_child(pack_dialog)
-	pack_status = UI.label("설치된 규칙은 사용자 폴더에 보관하고 다음 실행에 자동 복원합니다.", 11, UI.MUTED)
-	pack_status.name = "Patch523PackInstallStatus"
-	add_child(pack_status)
 	var catalog_install: Button=UI.button("제작 아이템 자료 ZIP 설치",func() -> void: catalog_dialog.popup_centered_ratio(.75))
 	catalog_install.name="Patch523InstallCraftCatalog"
 	# Legacy optional input (the catalog is built from the installed original
@@ -204,7 +178,7 @@ func _refresh() -> void:
 		var supported: Dictionary = {"MeleeHit":"melee_accuracy","RangeHit":"ranged_accuracy","MeleeDamage":"melee_damage","RangeDamage":"ranged_damage","DamageReduction":"reduction","HPPotionIncreaseStatic":"potion_heal_flat","HPPotionIncreasePercent":"potion_heal_pct","ExperienceAdditionPercent":"xp_pct","EinasadSavingPercent":"ain_saving_pct","PotionConsumeDelayDecreasePercent":"potion_cooldown_pct","SpecialResistance":"stun_resistance"}
 		var expected_options: Dictionary = book.supported_seal_options(str(source_id),2).get(str(level_value), {})
 		var actual_options: Dictionary = physical.get("record", {}).get("enhancement_options", {}).get(str(level_value), {})
-		labels.merge({"ArmorClass":"물리 방어력(AC)","WeaponDamageBonus":"추가 대미지","WeaponHitBonus":"무기 명중","HPPlus":"최대 HP","MPPlus":"최대 MP","CarryPlus":"무게 보너스","MagicResist":"MR","SpellPower":"SP","MeleeCritical":"근거리 치명타","RangeCritical":"원거리 치명타","MagicCritical":"마법 치명타","AttackSpeedBonus":"공격 속도","MoveSpeedBonus":"이동 속도","RegenMP":"MP 회복","PVEDamageReduction":"PVE 리덕션","PVPDamageReduction":"PVE 리덕션","PVEDamageReductionPercent":"PVE 리덕션 비율"})
+		labels.merge({"ArmorClass":"물리 방어력(AC)","WeaponDamageBonus":"추가 대미지","WeaponHitBonus":"무기 명중","HPPlus":"최대 HP","MPPlus":"최대 MP","CarryPlus":"무게 보너스","MagicResist":"MR","SpellPower":"SP","MeleeCritical":"근거리 치명타","RangeCritical":"원거리 치명타","MagicCritical":"마법 치명타","AttackSpeedBonus":"공격 속도","MoveSpeedBonus":"이동 속도","RegenMP":"MP 회복","PVEDamageReduction":"PVE 리덕션","PVPDamageReduction":"PVP 대미지 리덕션","PVEDamageReductionPercent":"PVE 리덕션 비율"})
 		labels.merge({"PierceDamageReductionPercent":"대미지 증가","PVEPierceDamageReductionPercent":"PVE 대미지 증가","DamageReductionPercent":"대미지 감소","IncreaseNpcItemDropAmount":"아데나 드롭량"})
 		labels.merge({"HPHealIncreasePercent":"회복 마법량","CastSpeedBonus":"시전 속도","MeleeCriticalResist":"근거리 치명타 저항","RangeCriticalResist":"원거리 치명타 저항","MeleeDamageReductionPercent":"근거리 대미지 감소","RangeDamageReductionPercent":"원거리 대미지 감소","MagicDamageReductionPercent":"마법 대미지 감소","PoisonDamageReductionPercent":"지속 대미지 감소"})
 		labels.merge({"StrengthScale":"STR 비율","DexterityScale":"DEX 비율","IntelligenceScale":"INT 비율"})
@@ -272,13 +246,6 @@ func _refresh() -> void:
 	text += effect_text
 	text += "\n[color=#b9a67e]현재 강화 화면은 원본 아이템·주문서 그룹을 우선 적용합니다. 비용값은 원본이며 통화·수량0·기본축복 선택·부작용 하락폭은 별도 게임 설정입니다. 표에 없는 기존 장비는 기존 규칙을 유지합니다.[/color]"
 	detail.text = text
-
-func _install_selected(path: String) -> void:
-	if not world.install_patch523_equipment_file(path, pack_sha.text.strip_edges().to_lower()):
-		pack_status.text = world.patch523_equipment.problem + " · 기존 설치·세이브 보존"
-		return
-	hud.show_message("원본523 규칙 팩 설치 완료")
-	hud.open_patch523_equipment_info()
 
 func _selected_scroll_uid(scroll_id: String) -> String:
 	return bag_scroll_uid if scroll_id==bag_scroll_id else ""

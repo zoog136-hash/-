@@ -17,7 +17,10 @@ const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
 const CASES = [
 	[233, "체력 회복제 (각인)", "consume"],
 	[859, "전투 강화의 주문서 (각인)", "consume"],
-	[371161, "지배석 특별 제작 상자", "consume"],
+	# #371161 지배석 특별 제작 상자 was removed by the user decision of
+	# 2026-12-08 (removed_items523, deleted event item: no catalog row, no
+	# grant). The same kind of 지배석 box that stays in the game:
+	[323843, "일반 지배석 상자 (각인)", "consume"],
 	[27, "일본도 (각인)", "equip"],
 	[2972, "마법 주문서 (디텍션) - 가방도 사용 불가", "same_message"],
 	[1185, "태고의 옥새 - 가방도 사용 불가", "same_message"],

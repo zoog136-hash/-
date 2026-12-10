@@ -101,7 +101,7 @@ func configure(owner_hud: Node) -> void:
 	group.item_selected.connect(func(index: int) -> void:
 		group.select(0 if str(runtime.state.policy.same_group) == "keep_stronger" else 1)
 		hud.confirm_action("가호 버프 교체","원본 Group604 비중첩을 유지합니다. 같은 그룹의 교체 순서는 TWILIGHT 설정이며, 새로 사용하면 명예 코인 10개와 해당 아이템의 1시간 재사용을 적용합니다.","저장",func(_count: int = 1) -> void:
-			show_result(runtime.set_policy(bool(runtime.state.policy.project_pvp_to_pve),"keep_stronger" if index == 0 else "replace"))
+			show_result(runtime.set_policy("keep_stronger" if index == 0 else "replace"))
 			group.select(0 if str(runtime.state.policy.same_group) == "keep_stronger" else 1)))
 	cards = VBoxContainer.new()
 	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -560,7 +560,6 @@ func accessors(rules: Variant) -> Dictionary:
 		if not canonical.is_empty():
 			entry["prepare:1"] = ENHANCEMENT.prepare(rules, canonical.duplicate(true), 1)
 			entry["prepare:2"] = ENHANCEMENT.prepare(rules, canonical.duplicate(true), 2)
-			entry["craftsman"] = rules.craftsman_weapon_rule(canonical)
 			entry["identity"] = rules.catalog_identity_matches(canonical, id)
 		entry["seal"] = rules.supported_seal_options(id, 2)
 		result[id] = entry

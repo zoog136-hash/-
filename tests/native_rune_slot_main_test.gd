@@ -9,6 +9,7 @@ const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const USE_TEXT = preload("res://scripts/ui/use_refusal_text.gd")
 const STRENGTH := 882
 const DEXTERITY := 883
 const RUNE_PAGE_PATH := "UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"
@@ -175,9 +176,13 @@ func exercise() -> void:
 	check(world.rune_slot2_unlocked and disk().get(SLOTS.RUNE_KEY) == true and remaining(pouches[0]) == 0 and remaining(pouches[1]) == 1, "successful unlock consumes only the selected pouch")
 	hash_before = FileAccess.get_sha256(world.save_path())
 	await bag_action(pouches[1], "사용")
-	check(hud.message_label.text.contains("이미") and remaining(pouches[1]) == 1 and FileAccess.get_sha256(world.save_path()) == hash_before, "duplicate original pouch keeps stock and disk")
+	# The refusal reason ("… 이미 열려 있습니다 · 룬 포켓 보존") is an owner's
+	# internal line; since the phone report 2026-11-30 (use_refusal_text.gd)
+	# the player sees the original UIErrorTextData_Korean 451 sentence.
+	var item_refusal: String = USE_TEXT.original(USE_TEXT.ITEM)
+	check(hud.message_label.text == item_refusal and remaining(pouches[1]) == 1 and FileAccess.get_sha256(world.save_path()) == hash_before, "duplicate original pouch keeps stock and disk: %s" % str([hud.message_label.text, remaining(pouches[1]), FileAccess.get_sha256(world.save_path()) == hash_before]))
 	await bag_action(seal, "사용")
-	check(hud.message_label.text.contains("13개") and remaining(seal) == 1 and FileAccess.get_sha256(world.save_path()) == hash_before, "fixed thirteen-slot policy preserves the original seal")
+	check(hud.message_label.text == item_refusal and remaining(seal) == 1 and FileAccess.get_sha256(world.save_path()) == hash_before, "fixed thirteen-slot policy preserves the original seal: %s" % str([hud.message_label.text, remaining(seal), FileAccess.get_sha256(world.save_path()) == hash_before]))
 	await bag_action(strength_refs[1], "장착")
 	check(worn("rune") == strength.get_slice("@@@", 1) and worn("rune2").is_empty() \
 		and hud.message_label.text.contains("장착 제한"), "source protects against equipping the same rune class in both slots")

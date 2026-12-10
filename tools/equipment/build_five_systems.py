@@ -34,9 +34,11 @@ FIELDS = {
     'MagicResist':('mr',1,1), 'SpellPower':('sp',1,1),
     'DamageReduction':('damage_reduction',1,1),
     'PVEDamageReduction':('pve_damage_reduction',1,1),
-    'PVPDamageReduction':('pve_damage_reduction',1,1),
-    'PVPDamageReductionPercent':('pve_damage_reduction_pct',3,10000),
-    'PVPPierceDamageReductionPercent':('damage_amp_pct',3,10000),
+    # Original PvP rows keep PvP-only keys (world._pvp_stat, AI users only;
+    # user decision 2026-12-10).
+    'PVPDamageReduction':('pvp_damage_reduction',1,1),
+    'PVPDamageReductionPercent':('pvp_damage_reduction_pct',3,10000),
+    'PVPPierceDamageReductionPercent':('pvp_reduction_ignore_pct',3,10000),
     'PVEDamageReductionPercent':('pve_damage_reduction_pct',3,10000),
     'PVEPierceDamageReductionPercent':('damage_amp_pct',3,10000),
     'HPPotionIncreaseStatic':('potionHealFlat',1,1),

@@ -434,10 +434,12 @@ func _real_main() -> void:
 		return
 	record["bless_state"]="normal"
 	if record.get("source_m_native_item",false):record["source_bless_raw"]=1
-	world.inventory[str(record.name)]=2
-	for id: String in ["90001","90002"]:
+	# Three copies: the safe zone is rolled through to reach a 강화 결과
+	# screen, and that roll may destroy its target; 다중 강화 still needs two.
+	world.inventory[str(record.name)]=3
+	for id: String in ["90001","90002","90003"]:
 		world.item_instances[id]={"name":record.name,"record":record.duplicate(true),"level":0,"element":"","element_level":0,"bless_state":"normal","source_bless_code":1}
-	world.next_item_instance_id=90003
+	world.next_item_instance_id=90004
 	var scroll: String="갑옷 마법 주문서 (각인)"
 	world.inventory[scroll]=20
 	world._sync_item_instances()
@@ -460,6 +462,26 @@ func _real_main() -> void:
 	if screen!=null:
 		# A UI pack with Enchant_Result: the 강화 결과 screen's two touches
 		# (enchant_awakening_tap_reveal_test covers its texts and clips).
+		# Every roll first plays Enchant_All's Fx_Enchant_Start streak and
+		# the screen follows it (68885310, client order); a guaranteed 안전
+		# 구간 success has no 강화 결과 screen at all (PATCH523_ENHANCE.
+		# safe_success, play_beam). Roll on until a roll leaves the safe zone.
+		var safe_rolls: int=0
+		while window._presentation.get("beam_only",false) and safe_rolls<12:
+			check(window._presentation.get("played",[])==["Fx_Enchant_Start"],"a safe success plays Fx_Enchant_Start and no result screen")
+			for i: int in range(300):
+				if not window.is_presenting():break
+				await process_frame
+			check(not window.is_presenting() and not screen.is_open(),"the safe success streak ends without a 강화 결과 screen")
+			safe_rolls+=1
+			await _touch(_point(window,"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
+			await _frames(6)
+		evidence["safe_rolls"]=safe_rolls
+		check(window.is_presenting() and window._presentation.get("beam",false) and window._presentation.get("played",[])==["Fx_Enchant_Start"] and not screen.is_open(),
+			"Fx_Enchant_Start plays before the 강화 결과 screen: "+str(window._presentation.get("played",[])))
+		for i: int in range(300):
+			if screen.is_open():break
+			await process_frame
 		check(screen.is_waiting() and window._presentation.get("played",[])==[preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd").ROOT],"the 강화 결과 screen opens on its touch prompt")
 		check(not is_instance_valid(hud.enhancement_reveal) and hud.find_child("EnhancementRevealLayer",true,false)==null,"no TWILIGHT result layer over the window")
 		await _frames(30)
@@ -511,7 +533,7 @@ func _real_main() -> void:
 	for slot: String in ["Slot_1","Slot_2"]:
 		await _touch(_point(window,"ScrollView_Item/Inventory_Slot_Set/Nd_Slot/%s/Btn" % slot))
 		await _frames(6)
-	var goal: int=maxi(int(world.item_instances["90001"].get("level",0)),0)+1
+	var goal: int=maxi(int(world.item_instances.get("90001",{}).get("level",0)),0)+1
 	await _touch(_point(window,"Nd_Progress/Nd_Btn_%02d/Btn_Off" % goal))
 	await _frames(6)
 	check(window.multi and window.picked().size()==2 and window.goal()==goal,"다중 강화 picks and goal by touch: %s %d" % [str(window.picked()),window.goal()])

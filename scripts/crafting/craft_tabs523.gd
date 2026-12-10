@@ -5,8 +5,8 @@ extends RefCounted
 ## their rules stay with their owners (patch523_rules_projection: other-server
 ## rows are already left out, count / period limits follow the user policy).
 ##
-## 한정 (LimitedAccount) and 서버한정 (LimitedServer) are ItemCraftView
-## MainCategoryID 41 / 51 (ItemCraftMainCategory). 메인 is the original
+## 이벤트 (Event), 한정 (LimitedAccount) and 서버한정 (LimitedServer) are
+## ItemCraftView MainCategoryID 31 / 41 / 51 (ItemCraftMainCategory). 메인 is the original
 ## recommendation list (ItemCraftRecommend, IsEnabled rows, Priority order):
 ##   Fixed (1)                - always;
 ##   CharacterClass (31)      - Param1 = the character's ClassID;
@@ -18,6 +18,7 @@ extends RefCounted
 const COMMON_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const BASE508 = preload("res://scripts/lineagem_base508.gd")
+const EVENT: int = 31
 const LIMITED_ACCOUNT: int = 41
 const LIMITED_SERVER: int = 51
 const FIXED: int = 1

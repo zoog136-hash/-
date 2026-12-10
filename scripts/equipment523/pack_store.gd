@@ -8,8 +8,8 @@ const POINTER: String = ROOT + "/active.json"
 ## items bound natively): source523_pack.gd points this at the installed
 ## folder. Accepted only with these exact bytes.
 const GAME_PACK_ENV: String = "TWILIGHT_EQUIPMENT523_PACK"
-const GAME_PACK_RULES_SHA256: String = "61e72fdc9773da20e4bad12546d365911409a0ea0830128b5dae43e386ce6545"
-const GAME_PACK_EFFECTS_SHA256: String = "38acfaa344b641a6ad0d3b798b3fce8412b4e18a56ac6b70aefeacdcfb8bca29"
+const GAME_PACK_RULES_SHA256: String = "a843415feec2d6280e51ddbe862a6e814b6465c9150c317aeb5d88356bd8ce1a"
+const GAME_PACK_EFFECTS_SHA256: String = "a0092a7f1796e6f1fe9a7111bef60ab4a48e89013a4336038417d85de678f291"
 const EFFECT_SCHEMA: String = "patch523-equipment-effects-v1"
 const EFFECT_TABLES: Array[String] = ["Bonus","BonusType","Unit","BonusApplicationType","BuffClass","BuffBonus","BuffGroup","BuffStack","BuffStackBonus","InvokeOption","InvokeOptionType","SpellClass","SpellBonus","SpellCastGroup","SpellGroup","IntervalBonusCategory","IntervalBonus","SpecialResistanceType","ElementalType","StatusEffectAttr","StatusEffectGroupLink","UniversalGroupSet","AttackType","TargettingType","TargetKind","TargetKindNode","DescData_Korean"]
 const ZERO_DEFINITIONS: Array[String] = ["Unit","BonusApplicationType","AttackType","ElementalType","TargetKind","InvokeOptionType","TargettingType","SpecialResistanceType"]

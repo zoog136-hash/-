@@ -1,5 +1,5 @@
 extends RefCounted
-## UNVERIFIED: in-memory input port of tools/equipment/build_patch523_rules.py.
+## UNVERIFIED: in-memory input port of the retired Python rules builder.
 ## Existing public policies only; no item registration, alias, grant, or save.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")

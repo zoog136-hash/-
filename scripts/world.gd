@@ -304,7 +304,6 @@ var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
-const PATCH523_STORE = preload("res://scripts/crafting/patch523_pack_store.gd")
 var patch523_material_choices: Dictionary = {}
 const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_inputs.gd")
 # Session-only physical selections. SlotIndex -> source row choices above
@@ -829,7 +828,6 @@ func _ready() -> void:
 	source_shop.configure(self)
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
-	_apply_pvp_only_catalog()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
 	_boot_step("world_quests")
 	if not quest_service.configure(item_db, monster_db):
@@ -1518,66 +1516,24 @@ const RETIRED_OPTION_FIELD := {
 	"indestructible": true, "weapon_damage_prevention": true,
 }
 
-## catalog_db["아이템"] entries whose single-player PvP -> PvE projection is
-## undone after the equipment rules are bound (see _apply_pvp_only_catalog).
-var _pvp_only_catalog_log: Array = []
-var _pvp_only_catalog_index: Dictionary = {}
-
 func _normalize_option_policies() -> void:
 	# Original PvP numerical bonuses stay PvP-only (user decision 2026-12-07,
-	# AI users): pvp_* keys are read by _pvp_stat against player combatants only.
-	# Deprecated durability and curse labels must never reach UI/character data.
-	# catalog_db["아이템"] is the registered input the equipment rules bind and
-	# identify (patch523_rules.load_original_bound). Its startup model is pinned
-	# to the published archive, which was compiled with the earlier PvP -> PvE
-	# projection, so those entries keep that projection until the rules are
-	# bound; _apply_pvp_only_catalog() then restores the PvP-only values in place.
-	_pvp_only_catalog_log = []
-	_pvp_only_catalog_index = {}
+	# AI users): pvp_* keys are read by _pvp_stat against player combatants only,
+	# and no entry is projected to PvE (the single-player PvP -> PvE rule is
+	# removed, 2026-12-10). Deprecated durability and curse labels must never
+	# reach UI/character data.
 	for source: Dictionary in [game_db, catalog_db]:
 		for category: String in ["아이템"]:
 			var raw_entries: Variant = source.get(category, [])
 			if not (raw_entries is Array):
 				continue
-			var bound_input: bool = is_same(source, catalog_db) and category == "아이템"
-			var entries: Array = raw_entries as Array
-			for index: int in entries.size():
-				if not (entries[index] is Dictionary):
-					continue
-				var entry: Dictionary = entries[index] as Dictionary
-				if bound_input and _has_pvp_option(entry):
-					var pvp_only: Dictionary = entry.duplicate(true)
-					_normalize_option_entry(pvp_only, false)
-					_normalize_option_entry(entry, true)
-					_pvp_only_catalog_index[index] = _pvp_only_catalog_log.size()
-					_pvp_only_catalog_log.append({"ref":entry, "projected":entry.duplicate(true), "pvp_only":pvp_only})
-				else:
-					_normalize_option_entry(entry, false)
+			for raw_entry: Variant in raw_entries as Array:
+				if raw_entry is Dictionary:
+					_normalize_option_entry(raw_entry as Dictionary)
 
-static func _has_pvp_option(entry: Dictionary) -> bool:
+func _normalize_option_entry(entry: Dictionary) -> void:
 	for key: Variant in entry.keys():
-		if str(key).begins_with("pvp_"):
-			return true
-	var description: String = str(entry.get("desc", ""))
-	if description.contains("PVP") or description.contains("PvP"):
-		return true
-	var options_value: Variant = entry.get("sourceOptions", null)
-	if options_value is Array:
-		for raw_option: Variant in options_value as Array:
-			if str(raw_option).contains("PVP") or str(raw_option).contains("PvP"):
-				return true
-	return false
-
-## `project_pvp`: the earlier single-player projection (pvp_* -> pve_*, PVP
-## text -> PVE), kept only for the bound equipment input until it is bound.
-func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
-	for key: Variant in entry.keys():
-		var label: String = str(key)
-		if project_pvp and label.begins_with("pvp_"):
-			var dest: String = "pve_" + label.substr(4)
-			entry[dest] = int(entry.get(dest, 0)) + int(entry.get(key, 0))
-			entry.erase(key)
-		elif RETIRED_OPTION_FIELD.has(label):
+		if RETIRED_OPTION_FIELD.has(str(key)):
 			entry.erase(key)
 	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
 		entry.erase("bless_state")
@@ -1587,10 +1543,9 @@ func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
 		var part: String = fragment.strip_edges()
 		if part.contains("손상") or part.contains("저주"):
 			continue
-		kept.append(part.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else part)
+		kept.append(part)
 	entry["desc"] = " · ".join(kept)
-	# Keep the encyclopedia detail lines aligned with the single-player
-	# policies, not just the summary description.
+	# Keep the encyclopedia detail lines aligned with the summary description.
 	var options_value: Variant = entry.get("sourceOptions", null)
 	if options_value is Array:
 		var normalized_options: Array = []
@@ -1598,31 +1553,8 @@ func _normalize_option_entry(entry: Dictionary, project_pvp: bool) -> void:
 			var option_text: String = str(raw_option).strip_edges()
 			if option_text.contains("손상") or option_text.contains("저주"):
 				continue
-			normalized_options.append(option_text.replace("PVP", "PVE").replace("PvP", "PvE") if project_pvp else option_text)
+			normalized_options.append(option_text)
 		entry["sourceOptions"] = normalized_options
-
-## After the equipment rules are bound: every logged catalog entry gets its
-## PvP-only values back, in place (indexes and holders keep the same record).
-## A field changed since normalization by another owner is left as it is.
-func _apply_pvp_only_catalog() -> void:
-	if _pvp_only_catalog_log.is_empty():
-		return
-	for change: Dictionary in _pvp_only_catalog_log:
-		var entry: Dictionary = change.ref
-		var projected: Dictionary = change.projected
-		var pvp_only: Dictionary = change.pvp_only
-		for key: Variant in projected:
-			if not pvp_only.has(key) and entry.has(key) and entry[key] == projected[key]:
-				entry.erase(key)
-		for key: Variant in pvp_only:
-			if not projected.has(key):
-				if not entry.has(key):
-					entry[key] = pvp_only[key]
-			elif entry.get(key) == projected[key] and pvp_only[key] != projected[key]:
-				entry[key] = pvp_only[key]
-	_pvp_only_catalog_log = []
-	_pvp_only_catalog_index = {}
-	_invalidate_equipment_static()
 
 ## Stat reads resolve the same worn 변신/인형/성물 record several times per
 ## publish (catalog damage, accuracy, critical and the record list). Within one
@@ -2235,7 +2167,10 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 func _damage_reduction_ignore(kind: String) -> int:
 	if kind not in ["melee", "ranged", "magic"]: return 0
 	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
-	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat")) + int(growth.catalog_bonus("damage_reduction_ignore"))
+	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat"))
+	# Catalog-wide holders (transformation/doll/relic records, card and equipment
+	# collections, growth, weapon mastery ...) through the shared catalog sum.
+	total += _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var entry: Variant = equipped_items.get(slot, {})
 		if entry is Dictionary and not (entry as Dictionary).is_empty():
@@ -6083,11 +6018,11 @@ func _timed_item_buff_from_record(record: Dictionary) -> Dictionary:
 		elif segment.begins_with("PVE 대미지 리덕션"):
 			buff["pve_damage_reduction"] = value
 		elif segment.begins_with("PVP 대미지 리덕션"):
-			buff["pve_damage_reduction"] = value
+			buff["pvp_damage_reduction"] = value
 		elif segment.begins_with("PVE 대미지 감소"):
 			buff["pve_damage_reduction_pct"] = value
 		elif segment.begins_with("PVP 대미지 감소"):
-			buff["pve_damage_reduction_pct"] = value
+			buff["pvp_damage_reduction_pct"] = value
 		elif segment.begins_with("대미지 리덕션"):
 			buff["damage_reduction"] = value
 		elif segment.begins_with("근거리 대미지"):
@@ -6805,9 +6740,6 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 func _enhancement_level_allowed(kind: String, mode: String, current_level: int, record: Dictionary = {}) -> bool:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return float(source_rule.get("success",0))>0
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty(): return current_level in original.levels
 	if mode == "craftsman":
 		if kind == "weapon":
 			return current_level == 9
@@ -6879,10 +6811,6 @@ func _safe_enhancement_level(kind: String, record: Dictionary = {}) -> int:
 func _enhancement_chance(kind: String, current_level: int, mode: String = "normal", record: Dictionary = {}) -> Dictionary:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
 	if not source_rule.is_empty(): return source_rule
-	if mode == "craftsman" and kind == "weapon":
-		var original: Dictionary = patch523_equipment.craftsman_weapon_rule(record)
-		if not original.is_empty():
-			return original if current_level in original.levels else {"success":0.0,"no_change":0.0,"destroy":0.0,"decrease":0.0}
 	if mode == "craftsman":
 		if kind == "weapon" and current_level == 9:
 			return {"success": 0.6, "no_change": 99.4, "destroy": 0.0, "decrease": 0.0}
@@ -7248,8 +7176,13 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 ## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
+## The roll results that are failures (유지 / 하락 / 소실 / 실패); a success
+## is not counted (the rule of the removed failure log, enhancement_fail_log523
+## RESULTS, kept when the TJ coupon system was removed on 2026-12-08).
+const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## A failed roll is saved at once (a series saves once at its end).
-func _note_enhancement_failure(_result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
+func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
+	if result not in ENHANCEMENT_FAILURE_RESULTS:return
 	enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
@@ -7770,19 +7703,10 @@ func _patch523_craft_index_item(result: Dictionary, source_id: String) -> void:
 	result[item_name] = bound
 
 func _load_patch523_equipment() -> void:
-	var path: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES")
-	var expected: String = OS.get_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-	# UNVERIFIED: even a SHA-only or explicitly empty environment selection is
-	# authoritative. Neither it nor a damaged install pointer is bypassed.
-	var explicit: bool = OS.has_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES") or OS.has_environment("TWILIGHT_PATCH523_EQUIPMENT_SHA256")
-	var installed: bool = FileAccess.file_exists(PATCH523_STORE.INDEX)
-	if not explicit and installed:
-		var saved: Dictionary = PATCH523_STORE.active()
-		path = str(saved.get("path", ""))
-		expected = str(saved.get("sha256", ""))
-	if explicit or installed:
-		if not _install_patch523_equipment(path, expected): push_warning(patch523_equipment.problem)
-		return
+	# The rules are compiled from the installed original 523 definitions only
+	# (2026-12-10). The private rules-file install (environment path, info
+	# screen file picker, user:// active pointer) is retired: a leftover
+	# pointer or installed rules folder is neither read nor deleted.
 	# The default compiler requires the owned definition ZIP. A genuine
 	# missing install can report that before hashing or projecting the catalog.
 	if patch523_equipment.data.is_empty() and CURRENT523_DEFINITION_ROWS.not_installed():
@@ -7815,19 +7739,6 @@ func install_patch523_craft_catalog_zip(path: String) -> bool:
 	if is_instance_valid(hud):
 		hud.set_catalog_data(catalog_db,catalog_image_index)
 		hud.refresh_inventory(inventory)
-	return true
-
-func install_patch523_equipment_file(path: String, expected: String) -> bool:
-	var installed: Dictionary = PATCH523_STORE.install(path, expected)
-	if installed.is_empty():
-		patch523_equipment.problem = PATCH523_STORE.problem
-		return false
-	return _install_patch523_equipment(str(installed.path), str(installed.sha256))
-
-func _install_patch523_equipment(path: String, expected: String) -> bool:
-	if not patch523_equipment.load_file(path, expected):
-		return false
-	_apply_loaded_patch523_equipment()
 	return true
 
 func _apply_loaded_patch523_equipment() -> void:
@@ -10416,6 +10327,11 @@ func _load_game(quiet: bool) -> void:
 	if inventory_value is Dictionary:
 		hud.reset_inventory_notice()
 		inventory = inventory_value as Dictionary
+		# JSON restores every count as a float; a stack no later step rewrites
+		# (e.g. a retired item kept in an old save) stayed 3.0 instead of 3.
+		for item_name: Variant in inventory:
+			var count: Variant = inventory[item_name]
+			if typeof(count) == TYPE_FLOAT and is_finite(count) and float(count) == floorf(count): inventory[item_name] = int(count)
 	_ensure_inventory_ammo_defaults()
 	consumable_service.call("prune_removed")
 	character_source_cursor = data.get("character_source_cursor",{}).duplicate(true) if data.get("character_source_cursor",{}) is Dictionary else {}
@@ -10859,7 +10775,11 @@ func _sanitize_quickslots_for_current_job() -> bool:
 			changed = true
 			continue
 		var skill_class: String = str(skill.get("class", "공용"))
-		if skill_class != "공용" and skill_class != job_class:
+		# Same class rule as registration (_quickslot_registration_error): a
+		# record whose classes list names this job (an equipment spell, class
+		# "장비"; a skill the original lets several classes learn) keeps its
+		# slot across a reload.
+		if skill_class != "공용" and skill_class != job_class and not (original_skills != null and original_skills.catalog.permitted(skill)):
 			quickslots[index] = {}
 			changed = true
 		elif skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
@@ -11172,6 +11092,10 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	# registrable by every class in its classes list, as its learning/cast are.
 	if str(skill.get("class","공용")) not in [job_class,"공용"] and not (original_skills!=null and original_skills.catalog.permitted(skill)): return "현재 직업의 스킬이 아닙니다"
 	if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
+	# An equipment spell (EquipSpellClassID) is owned only while its item is
+	# worn; the load-time slot migration (skill_catalog.migrate_slots) drops an
+	# unowned one, so registration refuses it the same way.
+	if skill.has("equipment_spell523") and original_skills != null and not original_skills.catalog.owned(skill): return "미습득 스킬입니다"
 	return ""
 
 ## The bag's own action for this owned reference ("사용"/"장착"/"해제"), or "".
@@ -14052,7 +13976,9 @@ func _catalog_damage_bonus_uncached(kind: String) -> int:
 	# Native secondary doll effects are counted once, separately from general attack.
 	var source_damage: int=monsterbook523_runtime.flat_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,"")) + option_awakening.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""))+halphas_star.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,"")) + weapon_mastery.catalog_bonus({"melee":"meleeDamage","ranged":"rangedDamage","magic":"magicDamage"}.get(kind,""), _mastery_actual_weapon_type())+int(combinations.amount({"melee":"MeleeDamage","ranged":"RangeDamage"}.get(kind,"")))
 	var half_kind: String = {"melee":"Melee", "ranged":"Range", "magic":"Magic"}.get(kind, "")
-	var total: int = (0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") + item_possession523.buff_value("magic_damage") if kind == "magic" else 0) + _catalog_stat_sum("damage_reduction_ignore") + _catalog_stat_sum("damageReductionIgnore") + _catalog_stat_sum(kind + "_reduction_ignore")
+	var total: int = (0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + source_damage + int(half_elixir.value(half_kind + "Damage")) + (clan523.buff_value("magic_damage") + item_possession523.buff_value("magic_damage") if kind == "magic" else 0)
+	# Reduction ignore (catalog, collections, growth, mastery) is never damage
+	# (2026-12-10): _damage_reduction_ignore applies it at the reduction step.
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
 		if value is Dictionary and not (value as Dictionary).is_empty():
@@ -14617,7 +14543,7 @@ func _pvp_stat(key: String) -> float:
 	for code: String in PVP_STAT_CODES.get(key, []):
 		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
 	match key:
-		"pvp_damage_reduction": total += titles.pvp_reduction()
+		"pvp_damage_reduction": total += titles.pvp_reduction() + (original_skills.stat("pvpDamageReduction") if original_skills != null else 0.0)
 		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
 	return total
 
@@ -14634,12 +14560,11 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
 	var protection: Dictionary=_patch523_protection_effects()
-	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
-	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
-	# longer read, so old saves holding true do not reach monster combat.
-	var projection: bool=attacker_is_pc
-	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if projection else 0
-	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
+	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
+	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
+	var pvp_hit: bool=attacker_is_pc
+	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if pvp_hit else 0
+	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if pvp_hit else 0.0
 	var reduced: int = maxi(1, raw_damage - protection_flat - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
@@ -16152,11 +16077,10 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
 	var protection: Dictionary=_patch523_protection_effects()
-	# 가호 PvP numbers are PvP-only (user decision 2026-12-07); the stored
-	# project_pvp_to_pve policy (protection523_runtime, review-pinned) is no
-	# longer read, so old saves holding true do not reach monster combat.
-	var projection: bool=attacker_is_pc
-	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if projection else 0.0
+	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
+	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
+	var pvp_hit: bool=attacker_is_pc
+	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if pvp_hit else 0.0
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_guard:int=oracle.oracle_damage_percent(active_item_buffs,attacker_is_pc,"source_manual_pve_guard_pct") if active_item_buffs.has(oracle.ORACLE_KEY) else 0
 	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)

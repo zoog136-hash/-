@@ -340,8 +340,8 @@ static func effect_text(runtime: Object, effects: Dictionary) -> String:
 	mapping.merge({"melee_hit:flat":"근거리 명중","ranged_hit:flat":"원거리 명중","magic_hit:flat":"마법 명중","melee_damage:flat":"근거리 대미지","ranged_damage:flat":"원거리 대미지","magic_damage:flat":"마법 대미지","str:flat":"STR","dex:flat":"DEX","con:flat":"CON","int:flat":"INT","wis:flat":"WIS","melee_critical_rate:percent":"근거리 치명타 %","ranged_critical_rate:percent":"원거리 치명타 %","melee_critical_damage:flat":"근거리 치명타 대미지","ranged_critical_damage:flat":"원거리 치명타 대미지","magic_critical_damage:flat":"마법 치명타 대미지","pve_damage_reduction:flat":"PvE 리덕션"})
 	mapping.merge({"magic_heal:percent":"회복 마법량 %","hp_drain:flat":"HP 흡수","life:flat":"생명","critical_reduction:flat":"치명타 리덕션","stunned_reduction:flat":"스턴 상태 리덕션","low_hp_reduction:percent":"HP 30% 이하 피해 감소 %","stun_hit:percent":"스턴 적중 %","stun_resistance:percent":"스턴 내성 %","fear_resistance:percent":"공포 내성 %","melee_critical_damage:flat":"근거리 치명타 대미지","ranged_critical_damage:flat":"원거리 치명타 대미지","magic_critical_damage:flat":"마법 치명타 대미지"})
 	mapping["teleport_control:flag"]="순간이동 조종"
-	mapping.merge({"pve_damage_reduction:flat":"PVE 리덕션","pve_damage_reduction:percent":"PVE 피해 감소 %","pve_melee_damage:flat":"PVE 근거리 대미지","pve_ranged_damage:flat":"PVE 원거리 대미지","pve_magic_damage:flat":"PVE 마법 대미지"})
-	mapping.merge({"veil_proc:percent":"실렌 장막 발동 %","melee_reduction_ignore:flat":"단독 근거리 리덕션 무시","ranged_reduction_ignore:flat":"단독 원거리 리덕션 무시","magic_reduction_ignore:flat":"단독 마법 리덕션 무시","pve_reduction_ignore:flat":"PVE 리덕션 무시","melee_evasion_ignore:flat":"단독 근거리 회피 무시","ranged_evasion_ignore:flat":"단독 원거리 회피 무시","local_death:flat":"자체 죽음","local_damage_damp:percent":"자체 연속피격 감소 %","local_ignore:percent":"자체 감소 무시 %","local_melee_ignore:percent":"자체 근거리 감소 무시 %","local_ranged_ignore:percent":"자체 원거리 감소 무시 %","local_magic_ignore:percent":"자체 마법 감소 무시 %","local_rapid_reduction:flat":"자체 보스 연사 리덕션","local_armorbreak_melee:percent":"자체 돌진 피해 감소 %","local_armorbreak_dark:percent":"자체 암흑 피해 감소 %","local_armorbreak_magic:percent":"자체 마법 피해 감소 %","local_reduction_efficiency:percent":"자체 감소 효율 %"})
+	mapping.merge({"pve_damage_reduction:flat":"PVE 리덕션","pve_damage_reduction:percent":"PVE 피해 감소 %","pve_melee_damage:flat":"PVE 근거리 대미지","pve_ranged_damage:flat":"PVE 원거리 대미지","pve_magic_damage:flat":"PVE 마법 대미지","pvp_damage_reduction:flat":"PVP 대미지 리덕션","pvp_damage_reduction:percent":"PVP 피해 감소 %","pvp_melee_damage:flat":"PVP 근거리 추가 대미지","pvp_ranged_damage:flat":"PVP 원거리 추가 대미지","pvp_magic_damage:flat":"PVP 마법 추가 대미지"})
+	mapping.merge({"veil_proc:percent":"실렌 장막 발동 %","melee_reduction_ignore:flat":"단독 근거리 리덕션 무시","ranged_reduction_ignore:flat":"단독 원거리 리덕션 무시","magic_reduction_ignore:flat":"단독 마법 리덕션 무시","pvp_reduction_ignore:flat":"PVP 대미지 리덕션 무시","pvp_reduction_ignore:percent":"PVP 대미지 감소 무시 %","pvp_melee_evasion_ignore:flat":"PVP 근거리 회피 무시","pvp_ranged_evasion_ignore:flat":"PVP 원거리 회피 무시","melee_evasion_ignore:flat":"단독 근거리 회피 무시","ranged_evasion_ignore:flat":"단독 원거리 회피 무시","local_death:flat":"자체 죽음","local_damage_damp:percent":"자체 연속피격 감소 %","local_ignore:percent":"자체 감소 무시 %","local_melee_ignore:percent":"자체 근거리 감소 무시 %","local_ranged_ignore:percent":"자체 원거리 감소 무시 %","local_magic_ignore:percent":"자체 마법 감소 무시 %","local_rapid_reduction:flat":"자체 보스 연사 리덕션","local_armorbreak_melee:percent":"자체 돌진 피해 감소 %","local_armorbreak_dark:percent":"자체 암흑 피해 감소 %","local_armorbreak_magic:percent":"자체 마법 피해 감소 %","local_reduction_efficiency:percent":"자체 감소 효율 %"})
 	var parts: Array[String] = []
 	for key: String in effects:
 		if key.begins_with("local_") and not runtime.Combat.estimates():continue
@@ -466,8 +466,8 @@ func _node_detail(row: Dictionary) -> void:
 		_label("능력치: "+_effect_text(runtime.guardian_source.effects(id,level)))
 		var detail: String = runtime.guardian_source.detail(id,level)
 		if not detail.is_empty(): _label(detail)
-		var compatibility: String=runtime.guardian_combat.pve_numeric_detail(id)
-		if not compatibility.is_empty():_label(compatibility).name="GuardianPveNumericCompatibility"
+		var pvp_only: String=runtime.guardian_combat.pvp_only_detail(id)
+		if not pvp_only.is_empty():_label(pvp_only).name="GuardianPvpOnlyDetail"
 		if int(row.max_level)>level:
 			_label("다음 강화: "+runtime.guardian_source.detail(id,level+1))
 	else:

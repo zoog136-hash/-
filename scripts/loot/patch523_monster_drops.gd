@@ -1247,6 +1247,14 @@ static func native_enchant_stats(item: Dictionary, level: int) -> Dictionary:
 	elif item.get("bless_state") in ["cursed","저주"]:bless=3
 	return CURRENT_DTO.enchant_stats(source,maxi(0,level),bless)
 
+## True when the native item's original enchant groups have any
+## ItemEnchantBonus row (CURRENT_DTO.has_enchant_rows on its source record).
+static func native_has_enchant_rows(item: Dictionary) -> bool:
+	if not item.get("source_m_native_item",false):return false
+	var source: Dictionary=definition_id(str(int(item.get("source_item_class_id",-1)))).get("native_record",{})
+	if source.is_empty() or not matches(item,expected_variant(source,item)):return false
+	return CURRENT_DTO.has_enchant_rows(source)
+
 static func migrate_legacy_record(saved: Dictionary) -> Dictionary:
 	if not data().get("full_item_catalog",false) or saved.get("source") != "inven": return {}
 	var id: String = str(saved.get("sourceId",""))
@@ -1587,7 +1595,9 @@ static func item_details(item: Dictionary) -> String:
 	for field: String in ["StoryDescID","UseDescID","ProductDescID"]:
 		var description: String = str(full_definition.get("source_descriptions",{}).get(field,{}).get("text","")).strip_edges()
 		if not description.is_empty(): lines.append("원본 설명 · "+description)
-	if item.has("source_enchant_group_ids"): lines.append("강화 단계 옵션은 원본 표 우선 · 원본에 없는 항목은 기존 게임 규칙 유지")
+	# What actually applies (original_enhancement.stats): the item's own
+	# original ItemEnchantBonus rows only; without any row, no enchant line.
+	if (item.has("source_enchant_group_ids") or equipment(item)) and CURRENT_DTO.has_enchant_rows(item): lines.append("강화 단계 옵션 · 원본 강화 표 기준")
 	if equipment(item):
 		for row: Dictionary in full_definition.get("item_bonus",[]):
 			if row.get("IsPossession") != false or int(row.bonus.BonusApplicationTypeID) != 0 or int(row.bonus.BonusApplicationTargetID) != 0: continue

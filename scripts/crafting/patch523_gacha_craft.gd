@@ -180,6 +180,114 @@ static func pick(drawn: Dictionary, roll: int, bound_roll: int) -> Dictionary:
 			return {"row_id":int(row.get("ID",0)),"group_id":int(entry.group_id),"item_class_id":item_id,"amount":int(row.ItemAmount),"enchant":int(row.get("ItemEnchant",0)),"bless_raw":bless,"bound":bound,"name":_name(item_id)}
 	return {}
 
+## ── The original 비법서 제작 window (UI/ComposeScene.csb, Compose_Production)
+## lists five Compose_Slot cells: every GachaCraft has exactly five
+## GachaCraftGroupProbability rows (523 tables, 28 of 28), one cell per group
+## with its Label_Probability ("00.00000%" = GroupSelectProbability /
+## SCALE). Its help (Compose_Popup_HelpBox) says the list is shown once the
+## material is registered and 변경 redraws it for 아데나 (GachaCraft.ChangeCost).
+## A cell holds one item of its group drawn by the group's row weights; 제 작
+## then picks one cell by GroupSelectProbability. Together this is the same
+## distribution as one draw over table() (group, then row).
+
+## Five candidates (table order): {group_id, group_weight, entry_start,
+## entry_weight, row_id, item_class_id, amount, enchant, bless_raw, name}.
+## `rng` draws one row inside each group.
+static func candidates(drawn: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var result: Array = []
+	if not drawn.get("ok",false): return result
+	var start: int = 0
+	var groups: Array = []; var by_group: Dictionary = {}
+	for entry: Dictionary in drawn.entries:
+		var group_id: int = int(entry.group_id)
+		if not by_group.has(group_id):
+			by_group[group_id] = {"group_id":group_id,"group_weight":int(entry.group_weight),"total":0,"entries":[]}
+			groups.append(by_group[group_id])
+		by_group[group_id].entries.append({"entry":entry,"start":start})
+		by_group[group_id].total = int(by_group[group_id].total) + int(entry.weight)
+		start += int(entry.weight)
+	for group: Dictionary in groups:
+		var roll: int = (((rng.randi() & 0x3FFFFFFF) << 32) | rng.randi()) % maxi(1,int(group.total))
+		var threshold: int = 0
+		for placed: Dictionary in group.entries:
+			threshold += int(placed.entry.weight)
+			if roll < threshold:
+				var row: Dictionary = placed.entry.row
+				var bless: int = int(row.get("ItemBlessCodeID",1))
+				result.append({"group_id":int(group.group_id),"group_weight":int(group.group_weight),"entry_start":int(placed.start),"entry_weight":int(placed.entry.weight),
+					"row_id":int(row.get("ID",0)),"item_class_id":int(row.ItemClassID),"amount":int(row.ItemAmount),"enchant":int(row.get("ItemEnchant",0)),
+					"bless_raw":bless if bless in [1,2,3] else 1,"name":_name(int(row.ItemClassID))})
+				break
+	return result
+
+## Compose_Slot Label_Probability: GroupSelectProbability on the authored
+## "00.00000%" pattern (SCALE 10,000,000 = 100.00000%).
+static func group_percent_text(group_weight: int) -> String:
+	return "%.5f%%" % (100.0 * float(group_weight) / float(SCALE))
+
+## The listed cell 제 작 gives: one cell by GroupSelectProbability (`roll` in
+## [0, sum of the listed group weights)).
+static func pick_candidate(listed: Array, roll: int) -> int:
+	var threshold: int = 0
+	for index: int in listed.size():
+		threshold += int(listed[index].group_weight)
+		if roll < threshold: return index
+	return -1
+
+static func candidate_roll_total(listed: Array) -> int:
+	var total: int = 0
+	for candidate: Dictionary in listed: total += int(candidate.group_weight)
+	return total
+
+## execute() roll that lands on the listed cell's own output row.
+static func candidate_execute_roll(candidate: Dictionary) -> int:
+	return int(candidate.get("entry_start",-1))
+
+## 변경: redraws the list for GachaCraft.ChangeCost 아데나 (one save).
+static func change_list(world: Node, item_class_id: int, book_uid: String = "") -> Dictionary:
+	var item: Dictionary = spec(item_class_id)
+	if item.is_empty(): return _fail("현재 사용할 수 있는 원본 비법서·재료 조합이 없습니다 · 비법서 보존","not_caller")
+	var drawn: Dictionary = table(int(item.gacha_id),class_of(world))
+	if not drawn.get("ok",false): return drawn
+	if not book_uid.is_empty() and stacks_of(world,item_class_id,book_uid).stacks.is_empty():
+		return _fail("선택한 비법서의 소유·수량·잠금 상태를 확인하세요","book")
+	var cost: int = int(item.change_cost)
+	if int(world.gold) < cost: return _fail("아데나가 부족합니다 (%d/%d)" % [int(world.gold),cost],"adena")
+	var rng := RandomNumberGenerator.new()
+	rng.state = world.rng.state
+	var listed: Array = candidates(drawn,rng)
+	var gold_before: int = int(world.gold)
+	var rng_before: int = world.rng.state
+	world.gold = gold_before - cost
+	world.rng.state = rng.state
+	if world._save_game(true) != OK:
+		world.gold = gold_before
+		world.rng.state = rng_before
+		return _fail("목록 변경 저장 실패 · 아데나 보존","save")
+	world._update_hud()
+	return {"ok":true,"candidates":listed,"cost":cost}
+
+## 제 작 on the listed cells: one cell by GroupSelectProbability, then
+## execute() on that cell's own output row (book, material, 아데나, grant and
+## RNG in execute's one save). {ok, output, slot, candidate, ...execute}.
+static func execute_listed(world: Node, item_class_id: int, listed: Array, book_uid: String = "", quoted_quantity: int = -1) -> Dictionary:
+	if listed.is_empty(): return _fail("제작 아이템 목록이 없습니다","list")
+	var total: int = candidate_roll_total(listed)
+	if total <= 0: return _fail("제작 아이템 목록의 확률이 없습니다","list")
+	var rng := RandomNumberGenerator.new()
+	rng.state = world.rng.state
+	var slot: int = pick_candidate(listed,rng.randi_range(0,total-1))
+	if slot < 0: return _fail("제작 아이템 목록 추첨 실패","list")
+	var before: int = world.rng.state
+	world.rng.state = rng.state
+	var done: Dictionary = execute(world,item_class_id,candidate_execute_roll(listed[slot]),-1,book_uid,quoted_quantity)
+	if not done.get("ok",false):
+		world.rng.state = before
+		return done
+	done["slot"] = slot
+	done["candidate"] = listed[slot]
+	return done
+
 static func class_of(world: Node) -> int:
 	return int(preload("res://scripts/lineagem_base508.gd").source_class_id(str(world.job_class)))
 

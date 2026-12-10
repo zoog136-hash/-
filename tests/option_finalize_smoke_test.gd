@@ -22,15 +22,9 @@ func _run() -> void:
 	assert_ok(int(ITEM_OPTIONS.weapon_size_adjustment({"slot":"weapon","stat":"54 / 35"}, false)) == 0, "small target gets unmodified small weapon base")
 	assert_ok(int(ENCHANT.stats("armor", 5, {"name":"마법 망토"}).get("mr", 0)) == 10, "magic cloak +5 MR+10")
 	assert_ok(int(ENCHANT.stats("armor", 6, {"name":"리치 로브"}).get("sp", 0)) == 4, "lich robe +6 SP+4")
-	assert_ok(int(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지"}).get("hp", 0)) == 50, "Doppel ring HP progression")
+	# Non-original (Inven/plaync) enchant tables removed 2026-12-10.
+	assert_ok(ENCHANT.stats("accessory", 5, {"name":"도펠겡어 보스의 오른쪽 반지"}).is_empty() and ENCHANT.stats("accessory", 8, {"name":"룸티스의 푸른빛 귀걸이"}).is_empty(), "no Inven/plaync enchant tables")
 	assert_ok(ENCHANT.stats("accessory", 5, {"name":"다른 반지", "slot":"ring"}).is_empty(), "Doppel bonuses must not leak to all rings")
-	assert_ok(int(ENCHANT.stats("accessory", 8, {"name":"룸티스의 푸른빛 귀걸이"}).get("potion_heal_flat", 0)) == 18, "blue earring +8 flat potion delta")
-	assert_ok(int(ENCHANT.stats("accessory", 8, {"name":"룸티스의 푸른빛 귀걸이"}).get("potion_heal_pct", 0)) == 23, "blue earring +8 potion rate delta")
-	assert_ok(int(ENCHANT.stats("accessory", 6, {"name":"룸티스의 검은빛 귀걸이"}).get("melee_damage", 0)) == 4, "black earring melee +4")
-	assert_ok(int(ENCHANT.stats("accessory", 5, {"name":"룸티스의 붉은빛 귀걸이"}).get("reduction", 0)) == 3, "red earring reduction +3")
-	assert_ok(int(ENCHANT.stats("accessory", 8, {"name":"룸티스의 보랏빛 귀걸이"}).get("mp", 0)) == 95, "purple earring MP delta")
-	assert_ok(int(ENCHANT.stats("accessory", 8, {"name":"룸티스의 보랏빛 귀걸이"}).get("sp", 0)) == 4, "purple earring SP")
-	assert_ok(int(ENCHANT.stats("accessory", 8, {"name":"룸티스의 보랏빛 귀걸이"}).get("mp_recovery", 0)) == 3, "purple earring MP recovery option")
 	assert_ok(str(RULES.definition("속성 변경 주문서").get("kind", "")) == "element_change", "change scroll recognized")
 	assert_ok(str(RULES.definition("속성 초기화 주문서").get("kind", "")) == "element_reset", "reset scroll recognized")
 	for i: int in range(5):
