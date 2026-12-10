@@ -79,6 +79,8 @@ static func reset_for_tests() -> void:
 	_feedback_root = ""
 	_feedback_paths.clear()
 	_counters.clear()
+	_required_reported.clear()
+	last_miss = ""
 	_bytes = 0
 	_root = ""
 	_root_known = false
@@ -92,8 +94,71 @@ static func stats() -> Dictionary:
 	return {"format":FORMAT.FORMAT,"root":root(),"entries":_cache.size(),"bytes":_page_bytes,"pages":_pages.size(),"index_bytes":_bytes,"budget_bytes":budget_bytes,"missing":_missing.size(),"counters":_counters.duplicate(),
 		"pinned_pages":_pinned.size(),"warm_queue":_warm_queue.size(),"warm_jobs":_warm_jobs.size()}
 
+## Phone game pack (2026-12-09 decision: the phone plays from a game pack
+## that carries the cooked actors and only the original SP2 the cooked pack
+## does not cover). On the phone the cooked pack is mandatory: the setting
+## cannot turn it off, and a request whose cooked bundle exists but holds no
+## entry for these exact inputs is reported (required_miss) and refused
+## instead of silently drawing from the original bank, whose members the game
+## pack no longer carries for cooked sprites. A sprite without any cooked
+## bundle keeps the original path. Desktop/CI keep the previous behaviour.
+static var phone_required: bool = OS.has_feature("android")
+## Why the last lookup_inputs() returned {}: "", "absent" (no bundle file:
+## the sprite is not cooked), "broken" (the bundle does not read),
+## "entry_absent" (bundle without these inputs), "off" (no cooked root).
+static var last_miss: String = ""
+## Receives each distinct required miss; push_error reaches the phone's error
+## record (scripts/boot/error_record.gd). Tests substitute a collector.
+static var required_miss_reporter: Callable = func(message: String) -> void: push_error(message)
+static var _required_reported: Dictionary = {}
+
+## True when the request just looked up must not fall back to the original
+## raw bank (phone game pack, the sprite's bundle lacks these inputs).
+static func raw_fallback_refused() -> bool:
+	return phone_required and last_miss in ["entry_absent", "broken"]
+
+static func _required_miss(inputs: Dictionary, reason: String) -> void:
+	_count("required_miss")
+	var key: String = "%s:%s:%d" % [reason, str(inputs.get("consumer", "")), int(inputs.get("sprite_id", -1))]
+	if _required_reported.has(key) or _required_reported.size() >= MISSING_MAX: return
+	_required_reported[key] = inputs.duplicate(true)
+	required_miss_reporter.call("cooked actor entry missing (phone game pack, no original fallback): " + key)
+
+## True when the installed cooked pack holds an entry for exactly these
+## inputs. A quiet probe (no counters, no required-miss report): a caller that
+## tries several candidate selections in order (town NPC idle actions) asks
+## first so the phone game pack never reports a candidate the sprite lacks.
+static func has_entry(inputs: Dictionary) -> bool:
+	if not cookable_consumer(str(inputs.get("consumer", ""))): return false
+	var folder: String = root()
+	if folder.is_empty(): return false
+	var path: String = folder.path_join(file_for(inputs))
+	var actor: Variant = _cache.get(path)
+	if not actor is CookedActor:
+		var live: WeakRef = _live_actors.get(path)
+		actor = live.get_ref() if live != null else null
+	if not actor is CookedActor:
+		if _missing.has(path): return false
+		var loaded: Dictionary = load_actor(path)
+		if not loaded.ok:
+			while _missing.size() >= MISSING_MAX: _missing.erase(_missing.keys()[0])
+			_missing[path] = loaded.error
+			return false
+		actor = loaded.actor
+		_live_actors[path] = weakref(actor)
+	var entry: Variant = actor.entries.get(entry_key(inputs))
+	return entry is Dictionary and entry.get("inputs") == inputs
+
+## Each distinct required miss of this process: "reason:consumer:sprite" ->
+## the requested inputs (bounded; tools/pack/usage_scenarios.gd compares them
+## with the bundle's entries).
+static func required_misses() -> Dictionary:
+	return _required_reported.duplicate(true)
+
 ## The user setting (default on). Off: every actor uses the original path.
+## Always on with the phone game pack (phone_required).
 static func setting_enabled() -> bool:
+	if phone_required: return true
 	var config := ConfigFile.new()
 	if config.load(SETTINGS) != OK: return true
 	return bool(config.get_value("cooked", "enabled", true))
@@ -200,9 +265,13 @@ static func admit_feedback_overlays(folder: String, supplement: String, names: A
 
 ## {actor, entry} cooked from exactly these inputs, or {} (original path).
 static func lookup_inputs(inputs: Dictionary) -> Dictionary:
+	last_miss = ""
 	if not cookable_consumer(str(inputs.get("consumer", ""))): return {}
 	var folder: String = root()
-	if folder.is_empty(): return {}
+	if folder.is_empty():
+		last_miss = "off"
+		if phone_required: _required_miss(inputs, "cooked_pack_not_installed")
+		return {}
 	var relative: String = file_for(inputs)
 	var path: String = folder.path_join(relative)
 	if folder == _feedback_root and inputs.get("consumer") == "overlay" and inputs.get("manifest_sha256") == PINS.SOURCE_BANK_MANIFEST_SHA256:
@@ -221,12 +290,16 @@ static func lookup_inputs(inputs: Dictionary) -> Dictionary:
 			_live_actors.erase(path)
 			if _missing.has(path):
 				_count("missing_memo")
+				last_miss = "absent" if str(_missing[path]) == "absent" else "broken"
 				return {}
 			var loaded: Dictionary = load_actor(path)
 			if not loaded.ok:
 				while _missing.size() >= MISSING_MAX: _missing.erase(_missing.keys()[0])
 				_missing[path] = loaded.error
 				_count("miss:" + str(loaded.error))
+				# A bundle that exists but does not read is broken, not absent.
+				last_miss = "absent" if str(loaded.error) == "absent" else "broken"
+				if phone_required and last_miss == "broken": _required_miss(inputs, "bundle_" + str(loaded.error))
 				return {}
 			actor = loaded.actor
 			_live_actors[path] = weakref(actor)
@@ -241,6 +314,8 @@ static func lookup_inputs(inputs: Dictionary) -> Dictionary:
 	var entry: Variant = actor.entries.get(entry_key(inputs))
 	if not entry is Dictionary or entry.get("inputs") != inputs:
 		_count("entry_absent")
+		last_miss = "entry_absent"
+		if phone_required: _required_miss(inputs, "entry_absent")
 		return {}
 	return {"actor":actor,"entry":entry}
 
