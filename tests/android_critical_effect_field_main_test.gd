@@ -88,17 +88,25 @@ func adopt_new() -> void:
 			row.offscreen = int(node.feedback_offscreen_frames)
 			row.shown = node.feedback_shown_frames.size())
 
-func crits_in(seconds: float, label: String, target_of: Callable = Callable()) -> Dictionary:
+## Samples hit feedback for `seconds`; with `min_events` it keeps sampling
+## until that many player hits were seen (at most `cap_seconds`): a cold
+## profile first loads the field's bodies (first hit 9-12 s in on a fresh
+## CI profile, at once on a warm one), so a fixed wall-clock window gave a
+## machine- and cache-dependent sample (2 vs 14 crits).
+func crits_in(seconds: float, label: String, target_of: Callable = Callable(), min_events: int = 0, cap_seconds: float = 0.0) -> Dictionary:
 	var started: int = Time.get_ticks_msec()
 	var last: Dictionary = world.last_monster_hit_feedback
-	var out: Dictionary = {"crits":0,"original":0,"boss":0}
-	while Time.get_ticks_msec() - started < int(seconds * 1000.0):
+	var out: Dictionary = {"crits":0,"original":0,"boss":0,"events":0}
+	var limit_ms: int = int(maxf(seconds, cap_seconds) * 1000.0)
+	while Time.get_ticks_msec() - started < limit_ms:
+		if Time.get_ticks_msec() - started >= int(seconds * 1000.0) and int(out.events) >= min_events: break
 		if target_of.is_valid():
 			var target: Variant = target_of.call()
 			if is_instance_valid(target) and not target.dead: world.selected_monster = target
 		await frame()
 		if not is_same(world.last_monster_hit_feedback, last):
 			last = world.last_monster_hit_feedback
+			out.events += 1
 			if bool(last.get("critical",false)):
 				out.crits += 1
 				if bool(last.get("critical_original",false)): out.original += 1
@@ -170,8 +178,8 @@ func _run() -> void:
 	if not world.player.auto_enabled: world.player.set_auto_enabled(true)
 	check(world.player.auto_enabled,"AUTO on through the HUD")
 	# 1. Auto-hunt melee criticals against field monsters, phone-slow frames.
-	var field: Dictionary = await crits_in(25.0,"auto-hunt melee (field)")
-	check(int(field.crits) >= 3,"auto-hunt lands criticals on field monsters: %d" % int(field.crits))
+	var field: Dictionary = await crits_in(25.0,"auto-hunt melee (field)",Callable(),30,120.0)
+	check(int(field.crits) >= 3,"auto-hunt lands criticals on field monsters: %d of %d hits" % [int(field.crits),int(field.events)])
 	check(int(field.original) == int(field.crits),"every auto-hunt critical reports its original effect drawn: %d/%d" % [int(field.original),int(field.crits)])
 	check(not world.death_recovery.blocked(),"the hunter is alive after the field hunt")
 	# 2. A boss of a boss region, next to the player.
