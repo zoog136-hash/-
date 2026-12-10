@@ -53,7 +53,7 @@ func run() -> void:
 	approx({},[before])
 	check(service.outgoing_damage(100,attack)==300 and is_equal_approx(service.after_reduction_multiplier(attack),1.0),"Attack_DamageScale stays before reduction")
 	# Full hit against a target with flat reduction 40.
-	status.debuffs[target.get_instance_id()]={"life_id":int(target.get("life_id")),"remaining":600.0,"values":{"reduction":40.0}}
+	status.debuffs[target.get_instance_id()]={"life_id":int(target.get("life_id")),"remaining":600.0,"sources":{},"values":{"reduction":40.0}}
 	approx({},[])
 	var plain: int=hit(target)
 	approx({},[after])
@@ -91,7 +91,7 @@ func run() -> void:
 	skill["source_spell_ignores"]={"magic_resistance":true}
 	check(service.hit_chance(skill,target)>resisted,"IgnoreMagicResistance: MR no longer lowers the hit (%.3f > %.3f)"%[service.hit_chance(skill,target),resisted])
 	target.magic_resistance=0
-	status.debuffs[target.get_instance_id()]={"life_id":int(target.get("life_id")),"remaining":600.0,"values":{"reduction":40.0,"source_magic_reduction_pct":50.0}}
+	status.debuffs[target.get_instance_id()]={"life_id":int(target.get("life_id")),"remaining":600.0,"sources":{},"values":{"reduction":40.0,"source_magic_reduction_pct":50.0}}
 	var reduced: int=service.target_damage(1000,target,"magic")
 	var no_percent: int=service.target_damage(1000,target,"magic",0.0,true)
 	check(reduced<no_percent and no_percent<1000,"IgnoreCalculateReductionPercent skips only the percent stage (%d < %d < 1000)"%[reduced,no_percent])
