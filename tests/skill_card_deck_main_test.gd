@@ -327,7 +327,10 @@ func quick_cast(skill_id: String) -> Dictionary:
 
 ## A skill with an original weapon rule gets a catalog weapon of that type.
 func equip_for(record: Dictionary) -> void:
-	for rec: Variant in w.item_db:
+	# Weapons come from the original 523 item registration (catalog_db 아이템)
+	# since #1513 removed the Inven catalog from item_db; item_db is kept
+	# for the pack-less fixture records.
+	for rec: Variant in w.item_db + w.catalog_db.get("아이템", []):
 		if not rec is Dictionary or str(rec.get("slot", "")) != "weapon" or str(rec.get("name", "")).is_empty(): continue
 		w.equipped_items["weapon"] = {"name":str(rec.name), "type":str(rec.get("type", "")), "slot":"weapon"}
 		w._invalidate_equipment_static()
