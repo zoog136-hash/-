@@ -311,6 +311,16 @@ func attendance_rows() -> Dictionary:
 	listed["revision"] = int(state.revision)
 	return listed
 
+## The original 패스 window's read: events_domain.pass_rows with the full
+## context (quest completion, level, owned currencies for purchases).
+func pass_rows(include_quests: bool = true) -> Dictionary:
+	if not source.ready() or not _source_configured or not domains.has("events"): return _fail("원본523 팩을 먼저 설치하고 재시작하세요")
+	if not problem.is_empty(): return _fail(problem)
+	var listed: Dictionary = domains.events.pass_rows(context(),state.domains.get("events",{}),include_quests)
+	if not listed.get("ok",false): return _fail(str(listed.get("error","패스 정보 확인 필요")))
+	listed["revision"] = int(state.revision)
+	return listed
+
 ## The original 우편 window's read: stored mails, newest first.
 func mailbox_rows() -> Dictionary:
 	if not domains.has("mailbox"): return _fail("우편함 연결 확인 필요")

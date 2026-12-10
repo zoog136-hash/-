@@ -31,9 +31,9 @@ func run() -> void:
 	check(["MP","14"] in rows and ["재사용","1.2초"] in rows and ["","기본 설명"] in rows,"the rows show selected skill values")
 	check(not detail.open(EmptyPack.new(),host,record,host,func()->void:pass).ok,"missing add-on retains fallback")
 	check(HUD.ORIGINAL_MENU_CELLS[12]=="memory_places","remembered places is original row 3 column 3")
-	# 출석체크 is connected (user decision 2026-12-10): original
-	# MainMenuUIButtons 106, row 2 column 2. 패스 stays out until its window.
-	check(HUD.ORIGINAL_MENU_CELLS[6]=="attendance" and not HUD.ORIGINAL_MENU_CELLS.has("pass"),"attendance is original row 2 column 2; no pass yet")
+	# 출석체크 and 패스 are connected (user decision 2026-12-10): original
+	# MainMenuUIButtons 106 / 116, row 2 columns 2 and 3.
+	check(HUD.ORIGINAL_MENU_CELLS[6]=="attendance" and HUD.ORIGINAL_MENU_CELLS[7]=="pass","attendance and pass are original row 2 columns 2 and 3")
 	check(TILES.member_of("memory_places")=="UI/CsbFile/MainMenu/MainMenu_Memory.csb","memory uses the actual asset cell")
 	var path: String=OS.get_environment("TWILIGHT_SOURCE_UI")
 	var sha: String=OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")

@@ -388,6 +388,9 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	# the slots' Sp_IconSample (a serialized sample, never the reward's art).
 	"UI/Attendance/Attendance_Slot.csb":[2972],
 	"UI/Attendance/Attendance_SlotBig.csb":[2524],
+	# Original pass tier reward pictures (source_main_pass_window).
+	"UI/Pass/Pass_Slot_Common.csb":[5724],
+	"UI/Pass/Pass_Slot_Premium.csb":[6728],
 }
 
 func _adopt(value: Dictionary, pack_root: String, expected_sha256: String) -> void:
