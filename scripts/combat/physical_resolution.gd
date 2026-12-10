@@ -3,7 +3,10 @@ extends RefCounted
 # This is NOT a wholesale replacement with L1J; the existing grade/gear/skill
 # balance remains unchanged. AC/MR participate in hit, not flat mitigation.
 static func physical_hit_chance(accuracy: int, target_ac: int, avoidance: int) -> float:
-	var base_percent: float = 75.0 + float(accuracy - absi(target_ac)) * 0.7
+	# Lower AC is better armor: AC -10 costs 10 accuracy and a positive AC
+	# (worse than none) gives that much accuracy back. absi() used to make a
+	# positive AC as hard to hit as the same negative AC.
+	var base_percent: float = 75.0 + float(accuracy + target_ac) * 0.7
 	var final_percent: float = base_percent - float(maxi(0,avoidance))
 	return clampf(final_percent / 100.0,0.05,0.95)
 

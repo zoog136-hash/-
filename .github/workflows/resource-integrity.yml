@@ -38,6 +38,8 @@ jobs:
             /data/growth/
             # ... and the monster book balance file (retired ignore_percent_policy).
             /data/monsterbook523_balance.json
+            # The blessing rule rejects placeholder success rates in this policy.
+            /data/crafting/patch523_enhancement_policy.json
             /scripts/
             /addons/
             /scenes/
