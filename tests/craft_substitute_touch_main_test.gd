@@ -320,6 +320,15 @@ func _try_alternative(id: String, base_inventory: Dictionary, base_instances: Di
 	if not staged.get("ok",false):return
 	w.inventory=staged.overrides.inventory;w.item_instances=staged.overrides.item_instances
 	w.patch523_material_choices.erase(id)
+	# "Held alone": an 아데나 (wallet) candidate of the same slot is held too
+	# while the fixture keeps 2,000,000,000 아데나 (patch523:122354 slot 3:
+	# 아데나 250,000,000 or 드래곤의 다이아몬드 ×1000), and the quote then rightly
+	# takes that earlier candidate. Keep the purse just below it.
+	var kept_gold: int=w.gold
+	for other_candidate: Dictionary in candidates:
+		if other_candidate!=material and other_candidate.get("wallet",false) and str(other_candidate.get("source_id",""))=="26":
+			w.gold=mini(w.gold,int(other_candidate.quantity)-1)
 	var quote: Dictionary=w._craft_quote(id,1)
+	w.gold=kept_gold
 	var choice: int=int(quote.get("material_choices",{}).get(str(int(slot.slot_index)),-1))
 	out.append({"recipe":id,"item":str(material.item),"ok":choice==int(material.row_id),"reason":str(quote.get("reason",""))})
