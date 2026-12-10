@@ -47,12 +47,12 @@ func run() -> void:
 	check(info != null, "the equipment information screen still opens")
 	if info != null:
 		check(info.find_child("Patch523InstallPack", true, false) == null and info.find_child("Patch523PackSHA", true, false) == null and info.find_child("Patch523PackFileDialog", true, false) == null, "the information screen has no rules-pack installer, hash field or file picker")
-		# The screen still builds its title and the craft catalog row; the
+		# The screen still builds its title and the craft catalog status row; the
 		# installer status line is gone with the installer.
 		var titled: bool = false
 		for label: Node in info.find_children("*", "Label", true, false):
 			if (label as Label).text == "원본523 장비 강화 정보": titled = true
-		check(titled and info.find_child("Patch523InstallCraftCatalog", true, false) != null and info.find_child("Patch523PackInstallStatus", true, false) == null, "the information screen keeps its title and craft catalog row without the installer status line")
+		check(titled and info.find_child("Patch523CraftCatalogStatus", true, false) != null and info.find_child("Patch523PackInstallStatus", true, false) == null, "the information screen keeps its title and craft catalog status row without the installer status line")
 	world.queue_free()
 	await process_frame
 	print("RETIRED_RULES_FILE_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))

@@ -9,8 +9,8 @@ extends SceneTree
 ##      unequips.
 ##  #21 the information popup opens only by a long press released in place,
 ##      and a tap on another slot then selects that slot (bag side). The
-##      original popup (ToolTipScene) lies over the bag, so the first tap
-##      there closes it and the next one selects the slot.
+##      original popup (ToolTipScene) lies over the bag; that one tap also
+##      closes it. A tap outside the bag and the popup just closes it.
 ## Materials show their name and no marker; a second tap does nothing; an
 ## expired marker re-arms instead of using. user:// is put back at the end.
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -227,21 +227,30 @@ func run() -> void:
 		# (Inventory_All_Layout, FloatingUi/Inventory_All.csb) at (1015, 345):
 		# the popup lies over the bag, and its panel (Inven_Base/Bg) covers
 		# every bag slot (CI run 48417219584: leather slot 1076,234 72x72 under
-		# the panel 880,68 390x533), so no other slot is reachable while it is
-		# open. A tap there first closes the popup lying over the bag without
-		# selecting anything under it; the bag's other slots then respond.
+		# the panel 880,68 390x533). User request #21 stands (coordinator
+		# decision 2026-12-10): a touch over a bag slot that is not on one of
+		# the popup's own buttons belongs to that slot, so ONE tap on another
+		# slot closes the popup and selects that slot (nothing is used).
 		var tip: Variant = controller.get("_item_tooltip")
 		var panel: Rect2 = tip._closer.panel_rect() if tip != null and is_instance_valid(tip.get("_closer")) else Rect2()
 		var view: RefCounted = controller._inventory_view
 		var leather_control: Control = view._hits[leather].control if view._hits.has(leather) else null
 		var covered_point: Vector2 = leather_control.get_global_transform_with_canvas()*(leather_control.size*0.5) if leather_control != null else Vector2.INF
 		evidence["popup_over_bag"] = {"panel":str(panel),"leather":str(covered_point)}
-		if check(panel.has_point(covered_point) and hud.original_inventory_hit_at(covered_point).is_empty(), "the original popup panel lies over the other slot (ToolTipScene / FloatingUiScene layout)"):
-			await tap(covered_point)
-			check(not controller.item_tooltip_is_open() and bag.selected_item == potion, "a tap where the popup lies over another slot closes the popup and selects nothing under it")
-			leather_point = await slot_point(hud,leather)
-			await tap(leather_point)
-			check(bag.selected_item == leather and not controller.item_tooltip_is_open(), "a tap on another slot selects it and closes the popup")
+		check(panel.has_point(covered_point), "the original popup panel lies over the other slot (ToolTipScene / FloatingUiScene layout)")
+		check(not tip.button_at(covered_point) and str(hud.original_inventory_hit_at(covered_point).get("reference","")) == leather, "a touch over the other slot, off the popup's buttons, reaches that slot")
+		await tap(covered_point)
+		check(bag.selected_item == leather and not controller.item_tooltip_is_open(), "a tap on another slot selects it and closes the popup")
+		check(activations.is_empty(), "that tap only selects: nothing is used")
+		# A tap outside both the bag and the popup just closes the popup.
+		point = await slot_point(hud,potion)
+		await long_press(point)
+		if check(controller.item_tooltip_is_open() and bag.selected_item == potion, "the long press opens the popup again"):
+			var outside: Vector2 = Vector2(panel.position.x - 480.0, panel.get_center().y)
+			check(not controller.inventory_blocks_point(outside) and not panel.has_point(outside), "the outside point is off the bag and the popup")
+			activations.clear()
+			await tap(outside)
+			check(not controller.item_tooltip_is_open() and activations.is_empty(), "a tap outside the bag and the popup just closes the popup")
 	hud.toggle_inventory()
 	await frames(6)
 	check(not controller.item_tooltip_is_open() and not bag.item_name_hint.visible, "closing the bag clears name and popup")

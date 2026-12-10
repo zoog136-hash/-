@@ -131,6 +131,59 @@ static func _teleport_from_definition(definition: Dictionary) -> Dictionary:
 static func location_teleport(record: Dictionary) -> Dictionary:
 	return _location_from_definition(_definition(record))
 
+## Village return scroll (귀환 주문서 #239, 유일한 #282783, 무한한 #295514,
+## 잊혀진 #126424), read from its own ItemBonus rows: TeleportTypeID 2 ("마을
+## 귀환"), ConsumeTerritoryClassID rows (ConsumeTerritoryTypeId 1 = "사용
+## 지역", 2 = "사용 불가 지역"), InfiniteAmount 1 (not consumed), lifetime and
+## ItemConsumeDelay. Any other row keeps the scroll. The destination is not in
+## these rows (current523_return_destination.gd).
+## {"kind":"return", "allowed_classes", "forbidden_classes", "infinite",
+## "consume_delay_ms"} or {}.
+static func return_contract(record: Dictionary) -> Dictionary:
+	var definition: Dictionary = _definition(record)
+	if definition.is_empty(): return {}
+	var kind: int = -1; var infinite: bool = false; var delay: int = 0
+	var allowed: Array[int] = []; var forbidden: Array[int] = []
+	for row: Dictionary in definition.get("item_bonus",[]):
+		var name: String = str(row.get("bonus_type",{}).get("Name",""))
+		if name in LIFETIME: continue
+		if not _direct(row): return {}
+		var value: int = int(row.bonus.Value)
+		match name:
+			"TeleportTypeID":
+				if kind!=-1: return {}
+				kind = value
+			"ConsumeTerritoryClassID":
+				var classes: Array[Dictionary] = SOURCE.rows_matching("ConsumeTerritoryClass","ID",{value:true})
+				if classes.size()!=1 or not _integer(classes[0].get("ConsumeTerritoryTypeId")): return {}
+				match int(classes[0].ConsumeTerritoryTypeId):
+					1: allowed.append(value)
+					2: forbidden.append(value)
+					_: return {}
+			"InfiniteAmount":
+				if infinite or value!=1: return {}
+				infinite = true
+			"ItemConsumeDelay": delay = value
+			_: return {}
+	if kind!=2 or delay<0: return {}
+	return {"kind":"return","teleport_type_id":kind,"allowed_classes":allowed,"forbidden_classes":forbidden,"infinite":infinite,"consume_delay_ms":delay}
+
+## "" when the return contract may be used where the player stands, else the
+## refusal. A type-1 class allows use only inside its areas; a type-2 class
+## forbids use inside them. A missing territory row refuses (scroll kept).
+static func return_refusal(world: Node, contract: Dictionary) -> String:
+	if contract.is_empty(): return "귀환 주문서의 원본 사용 규칙을 확인할 수 없습니다 · 주문서 보존"
+	var point: Vector2 = world.player.global_position
+	if not (contract.forbidden_classes as Array).is_empty():
+		var areas: Variant = consume_areas(contract.forbidden_classes)
+		if areas==null: return "귀환 주문서 사용 불가 지역을 확인할 수 없습니다 · 주문서 보존"
+		if _forbidden(world, areas, point): return "이 지역에서는 귀환 주문서를 사용할 수 없습니다."
+	if not (contract.allowed_classes as Array).is_empty():
+		var areas: Variant = consume_areas(contract.allowed_classes)
+		if areas==null: return "귀환 주문서 사용 지역을 확인할 수 없습니다 · 주문서 보존"
+		if not _inside(world, areas, point): return "이 주문서는 지정된 지역에서만 사용할 수 있습니다."
+	return ""
+
 static func _location_from_definition(definition: Dictionary) -> Dictionary:
 	if definition.is_empty(): return {}
 	if int(definition.original_item.ID)==SUMMIT_SCROLL: return _summit_location(definition)

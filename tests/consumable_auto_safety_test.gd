@@ -115,19 +115,19 @@ func _run() -> void:
 	world._use_quickslot_item("마녀의 마력 회복제")
 	_check(int(inv.get("마녀의 마력 회복제", 0)) == 2, "Manual use remains unchanged")
 
-	var jobs: Array[String] = ["기사", "군주", "요정", "마법사", "다크엘프", "총사", "투사", "암흑기사", "신성검사", "광전사", "사신", "뇌신", "마검사"]
-	for job: String in jobs:
-		var food: String = "영리한 칠면조 구이" if job == "마법사" else ("날쌘 연어 찜" if job in ["요정", "총사"] else "힘센 한우 스테이크")
-		world.job_class = job
+	# The TWILIGHT role foods (13-class table) were removed 2026-12-10; the
+	# original foods #855-857 use their own original food contract. A held
+	# stack of a removed name keeps its count and gives no buff.
+	for food: String in ["힘센 한우 스테이크", "날쌘 연어 찜", "영리한 칠면조 구이"]:
+		world.job_class = "기사"
 		world.active_item_buffs.clear()
 		world.item_use_cooldowns.clear()
 		inv[food] = 2
 		world._use_quickslot_item(food)
-		_check(int(inv.get(food, 0)) == 1, job + " can use role food")
-		_check(world.active_item_buffs.has(food), job + " receives real cooking buff")
 		world.quickslots = [{"kind":"item", "id":food, "auto":true}]
 		_tick(world)
-		_check(int(inv.get(food, 0)) == 1, job + " active food not automatically consumed twice")
+		_check(int(inv.get(food, 0)) == 2 and not world.active_item_buffs.has(food), food + " (removed TWILIGHT food) has no effect and keeps its count")
+		inv.erase(food)
 
 	world.job_class = "기사"
 	world.active_item_buffs.clear()

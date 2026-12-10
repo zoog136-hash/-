@@ -161,7 +161,10 @@ func runtime() -> void:
 	for level: int in expected_549:
 		var used: Dictionary = charges["549_lv%d" % level]
 		check(not used.has("missing") and used.claims=="ain" and used.after-used.before==int(round(expected_549[level]*bonus)) and used.count_after==2, "#549 at %d charges %d and uses one" % [level,expected_549[level]])
-		check(TwilightAinhasadService.charge_amount("드래곤의 다이아몬드",level)==expected_549[level], "name path charge_amount equals the original path at %d" % level)
+	# 2026-12-10 (new app, no old-save migration): the TWILIGHT name-keyed
+	# 드래곤 charge path is removed; #549 charges only through the original row.
+	var ain_methods: Array = (load("res://scripts/ainhasad_service.gd") as Script).get_script_method_list().map(func(m: Dictionary) -> String: return str(m.name))
+	check(not ain_methods.has("charge_amount"), "no name-keyed charge_amount path beside the original #549 charge")
 	check(RULES.charge_bonus_percent(12,100)==RULES.charge_bonus_percent(12,99) and RULES.charge_bonus_percent(12,84)==0, "group 12: 0 below 85, last row above 99")
 	var expected_344191: Dictionary = {60:725,84:1950,89:2450*5}
 	var e60: Dictionary = charges["344191_lv60"]

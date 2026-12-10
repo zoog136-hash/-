@@ -25,11 +25,11 @@ func run()->void:
 	if exact:
 		var c:Node=h.original_main_ui_controller
 		if is_instance_valid(c):
+			# The original HUD's own 가방 / 스킬 / 퀘스트 buttons open these; their
+			# TWILIGHT tiles left the original menu (user decision 2026-12-10).
 			for section:String in ["inventory","skills","quests"]:
-				var tile_owner:Node=h.menu_page.find_child("MenuTile_"+section,true,false)
-				var art:=tile_owner.get_node_or_null("SourceActionIcon") as TextureRect
 				var exact_art:Dictionary=c.menu_action_art(section)
-				ck(art!=null and art.texture!=null and art.texture==exact_art.get("texture") and art.material==exact_art.get("material"),"actual "+section+" menu art is same Texture2D/material as actionable original HUD control")
+				ck(h.menu_page.find_child("MenuTile_"+section,true,false)==null and exact_art.get("texture")!=null,"no "+section+" tile beside the original HUD's own "+section+" control")
 		if ck(is_instance_valid(c),"installed source UI bound") and ck(h.active_section=="doll_explore" and c.feature_window_is_open("doll_explore"),"menu opens source feature: "+str(h.original_main_ui_status.get("doll_explore_window",{}))):
 			var original:RefCounted=c.feature_window("doll_explore")
 			ck(original.get_script()==Explore and original._tab()=="explore" and original.deck==2 and original._spots().size()>0,"source explore tab, original deck-two spots")
