@@ -2,6 +2,7 @@ extends VBoxContainer
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const Touch = preload("res://scripts/ui/inventory_settings_touch.gd")
+const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
 var hud: Node
 var world: Node
 var service
@@ -22,6 +23,7 @@ var sell: CheckBox
 var timeout: SpinBox
 var portal_choice: OptionButton
 var automatic_status: Label
+var automatic_start: Button
 var resume_auto: CheckBox
 var maintenance_status: Label
 var file_dialog: FileDialog
@@ -142,7 +144,7 @@ func configure(controller: Node, operation: String) -> void:
 	resume_auto.text = "도착 정비 후 기존 AUTO 사냥 재개"
 	resume_auto.button_pressed = bool(settings.get("automatic",{}).get("resume_auto",false))
 	add_child(resume_auto)
-	var automatic_start: Button = _button("자동 정비 켜기 · 대상·비용 확인",_enable_automatic)
+	automatic_start = _button("자동 정비 켜기 · 대상·비용 확인",_enable_automatic)
 	automatic_start.name = "MaintenanceAutomaticEnable"
 	add_child(automatic_start)
 	var automatic_stop: Button = _button("자동 정비 끄기",func() -> void: _report(service.maintenance.disable_automatic()); _refresh_maintenance())
@@ -324,8 +326,15 @@ func _refresh_maintenance() -> void:
 	automatic_status.text = "자동 정비 %s · 게임 날짜 %d · 오늘 %s\n재접속 후 AUTO를 직접 켜야 합니다. 새 장비 ID는 추가하지 않습니다." % ["켜짐" if automatic.get("enabled",false) else "꺼짐",day,"실행 시작됨" if int(automatic.get("last_started_day",-1)) >= day else "미실행"]
 	maintenance_status.text = service.maintenance.status if service.maintenance.status != "" else ("예약됨 · 재확인 필요" if settings.armed else "정비 예약 없음")
 	if local_portals.is_empty(): maintenance_status.text += "\n현재 맵에 확인된 이동진이 없습니다. 원본 M 이동은 기존 이동 작업의 검증이 필요합니다."
+	# Automatic route availability uses the maintenance's own portal contract and
+	# walk checks. Manual registration and transactions stay available.
+	var route: bool = service.maintenance.route_available()
+	automatic_start.disabled = not route
+	automatic_start.tooltip_text = "" if route else MAINTENANCE.NO_ROUTE_MESSAGE
+	if not route: automatic_status.text += "\n자동 정비 사용 불가 · "+MAINTENANCE.NO_ROUTE_MESSAGE
 
 func _enable_automatic() -> void:
+	if not service.maintenance.route_available(): hud.show_message(MAINTENANCE.NO_ROUTE_MESSAGE); _refresh_maintenance(); return
 	if portal_choice.selected < 0 or portal_choice.selected >= local_portals.size(): hud.show_message("검증된 이동진을 선택해주세요"); return
 	var plan: Dictionary = service.maintenance.preview(store.button_pressed,sell.button_pressed)
 	if not plan.get("ok",false): _report(plan); return
