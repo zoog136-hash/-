@@ -22,6 +22,9 @@ var breakdowns: int = 0
 var no_rows_ranks: int = 0
 ## Worn ranks with an original damage-reduction ignore that were checked.
 var ignore_checked: int = 0
+## The last rank's expected sheet increments and the +0 sheet (keys).
+var last_expected: Dictionary = {}
+var base_sheet_keys: Dictionary = {}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -146,9 +149,28 @@ func original_enchant_rows(record: Dictionary, level: int) -> Array:
 			if int(row.get("EnchantLevel", -1)) != level or int(row.get("BlessCode", 0)) not in [0, 1]: continue
 			var bonus: Dictionary = DEFINITIONS.row("Bonus", int(row.get("BonusID", 0)))
 			var kind: Dictionary = DEFINITIONS.row("BonusType", int(bonus.get("BonusTypeID", 0)))
-			out.append({"bonus":int(row.get("BonusID", 0)), "type":str(kind.get("Name", "")), "unit":str(DEFINITIONS.row("Unit", int(kind.get("UnitID", 0))).get("Name", "")),
+			out.append({"row":int(row.get("ID", 0)), "bonus":int(row.get("BonusID", 0)), "type":str(kind.get("Name", "")), "unit":str(DEFINITIONS.row("Unit", int(kind.get("UnitID", 0))).get("Name", "")),
 				"value":bonus.get("Value"), "application":[bonus.get("BonusApplicationTypeID"), bonus.get("BonusApplicationTargetID")]})
 	return out
+
+## Rows applied as stats (every application type except InvokeOption, 10).
+func stat_rows(rows: Array) -> Array:
+	return rows.filter(func(r: Dictionary) -> bool: return not (r.type == "InvokeOption" and int(r.application[0]) == 10))
+
+## Original InvokeOption rows (application type 10): proc options, not stats.
+func invoke_rows(rows: Array) -> Array:
+	return rows.filter(func(r: Dictionary) -> bool: return r.type == "InvokeOption" and int(r.application[0]) == 10)
+
+## Each original InvokeOption row of the rank is registered on the prepared
+## record (patch523_invoke_options, read by PATCH523_EQUIPMENT_COMBAT) under
+## its row ID with the original Bonus value as its probability.
+func invoke_checks(prepared: Dictionary, level_value: int, item_name: String, rows: Array) -> void:
+	var registered: Array[Dictionary] = PATCH523_EQUIPMENT_COMBAT.level_effects(prepared, level_value)
+	for row: Dictionary in invoke_rows(rows):
+		var found: Array = registered.filter(func(e: Dictionary) -> bool: return int(e.get("row_id", 0)) == int(row.row))
+		if not check(found.size() == 1 and is_equal_approx(float(found[0].get("probability", -1)), float(row.value)),
+				"+%d %s original InvokeOption row %d registered with probability %s" % [level_value, item_name, int(row.row), str(row.value)]):
+			print("ACCESSORY_ENCHANT_INVOKE ", JSON.stringify({"item":item_name, "level":level_value, "row":row, "registered":registered}))
 
 ## world._effective_attribute's rule for one attribute without its other
 ## sources: base + equipment bonus, plus the equipment percent on the policy's
@@ -260,13 +282,21 @@ func exercise_all_accessories() -> void:
 		var slot: String = worn_slot(uid)
 		if slot.is_empty():
 			# Class/level-gated items: still verify the table itself is not empty.
+			# Judged against the item's own original rows at +5, as when worn.
+			world.item_instances[uid]["level"] = 5
 			var prepared_only: Dictionary = world._physical_enhancement_record({"instance_id":uid})
-			check(not ENCHANT.stat_values("accessory", 5, prepared_only).is_empty(), "+5 table not empty " + item_name)
+			var rows5: Array = original_enchant_rows(prepared_only, 5)
+			if stat_rows(rows5).is_empty():
+				check(ENCHANT.stat_values("accessory", 5, prepared_only).is_empty(), "+5 %s has no original stat enchant row and no enchant bonus" % item_name)
+			else:
+				check(not ENCHANT.stat_values("accessory", 5, prepared_only).is_empty(), "+5 table not empty " + item_name)
+			invoke_checks(prepared_only, 5, item_name, rows5)
 			world.inventory.erase(item_name); world.item_instances.erase(uid)
 			continue
 		tested += 1
 		world.item_instances[uid]["level"] = 0
 		var base: Dictionary = sheet()
+		base_sheet_keys = base
 		# Enchant values are increments over +0: the sheet delta is measured
 		# from the +0 sheet, so the expectation is stat_values(+L) - stat_values(+0)
 		# (a seal already carries its +0 row, original ItemEnchantBonus rank 0).
@@ -282,9 +312,12 @@ func exercise_all_accessories() -> void:
 			# An original item with no ItemEnchantBonus row of this rank has no
 			# enchant bonus to show (its original basis, listed in evidence).
 			var rows: Array = original_enchant_rows(prepared, level_value)
-			if rows.is_empty():
+			# InvokeOption rows are proc options (patch523_invoke_options), not
+			# stat bonuses: checked as registered, never on the stat sheet.
+			invoke_checks(prepared, level_value, item_name, rows)
+			if stat_rows(rows).is_empty():
 				no_rows_ranks += 1
-				check(values.is_empty(), "+%d %s has no original enchant row and no enchant bonus" % [level_value, item_name])
+				check(values.is_empty(), "+%d %s has no original stat enchant row and no enchant bonus" % [level_value, item_name])
 			else:
 				if not check(not values.is_empty(), "+%d %s has an enchant bonus" % [level_value, item_name]) and breakdowns < 12:
 					breakdowns += 1
@@ -341,6 +374,7 @@ func exercise_all_accessories() -> void:
 					if int(raised[key]) != int(base[key]) and key not in ["hp", "mp", "capacity", "potion_heal_flat", "potion_heal_pct"]:
 						expected[key] = float(expected.get(key, 0)) + float(int(raised[key]) - int(base[key]))
 			var total: int = 0
+			last_expected = expected
 			for key: String in expected:
 				if not now.has(key): continue
 				var delta: int = int(now[key]) - int(base[key])
@@ -357,11 +391,19 @@ func exercise_all_accessories() -> void:
 			check(total >= previous_total, "+%d %s bonus does not shrink" % [level_value, item_name])
 			previous_total = total
 			reduction_ignore_checks(slot, level_value, item_name, values)
-		var rows8: Array = original_enchant_rows(world._physical_enhancement_record(world.equipped_items[slot]), 8)
+		var rows8: Array = stat_rows(original_enchant_rows(world._physical_enhancement_record(world.equipped_items[slot]), 8))
+		# Sheet keys the +8 rows change (expected increment over +0 non-zero):
+		# the sheet must move. Stats the sheet does not show (resistances,
+		# PvP terms …) are covered by "+8 … has an enchant bonus" above.
+		var sheet_keys: Array = []
+		for key: String in last_expected:
+			if base_sheet_keys.has(key) and absf(float(last_expected[key])) >= 1.0: sheet_keys.append(key)
 		if rows8.is_empty():
-			print("VALIDATION_SCOPE %s has no original ItemEnchantBonus row at +8 (enchant groups %s): no +8 bonus to show" % [item_name, str(NATIVE_FIELDS.field_view(world._physical_enhancement_record(world.equipped_items[slot]), "source_enchant_group_ids", []))])
+			print("VALIDATION_SCOPE %s has no original stat ItemEnchantBonus row at +8 (enchant groups %s; InvokeOption rows are checked as registered): no +8 stat bonus to show" % [item_name, str(NATIVE_FIELDS.field_view(world._physical_enhancement_record(world.equipped_items[slot]), "source_enchant_group_ids", []))])
+		elif sheet_keys.is_empty():
+			print("ACCESSORY_ENCHANT_OFFSHEET ", JSON.stringify({"item":item_name, "rows":rows8, "values":ENCHANT.stat_values("accessory", 8, world._physical_enhancement_record(world.equipped_items[slot]))}))
 		else:
-			check(previous_total > 0, "%s +8 changes the stat sheet" % item_name)
+			check(previous_total > 0, "%s +8 changes the stat sheet (%s)" % [item_name, str(sheet_keys)])
 		# Tooltip/detail text shows the same applied bonus.
 		var summary_text: String = ENCHANT.summary("accessory", 8, world._physical_enhancement_record(world.equipped_items[slot]))
 		if not rows8.is_empty(): check(summary_text != "추가 강화 옵션 없음", "tooltip summary for +8 " + item_name)
@@ -417,16 +459,25 @@ func exercise_scrolls() -> void:
 		if not check(raised, "%s raised %s above +0" % [scroll, item_name]): continue
 		var level_value: int = int(world.item_instances[uid].level)
 		var now: Dictionary = sheet()
-		var expected: Dictionary = ENCHANT.stat_values("accessory", level_value, world._physical_enhancement_record(world.equipped_items[slot]))
-		var key: String = "mp" if expected.has("mp") else "hp"
-		check(int(now[key]) - int(base[key]) == int(expected[key]), "%s +%d via %s: %s %d -> %d (expected +%s)" % [item_name, level_value, scroll, key, int(base[key]), int(now[key]), str(expected[key])])
-		var lines: String = ENCHANT.summary("accessory", level_value, world._physical_enhancement_record(world.equipped_items[slot]))
-		check(lines.contains("Max HP") or lines.contains("Max MP"), "enchant summary lists the bonus: " + lines)
+		var reached: Dictionary = world._physical_enhancement_record(world.equipped_items[slot])
+		var expected: Dictionary = ENCHANT.stat_values("accessory", level_value, reached)
+		var reached_rows: Array = stat_rows(original_enchant_rows(reached, level_value))
+		if expected.is_empty():
+			# No original stat row at the reached rank: nothing to apply or show.
+			check(reached_rows.is_empty(), "%s +%d via %s: original stat rows %s give an enchant bonus" % [item_name, level_value, scroll, JSON.stringify(reached_rows)])
+		else:
+			var key: String = "mp" if expected.has("mp") else "hp"
+			if expected.has(key):
+				var expected0: Dictionary = ENCHANT.stat_values("accessory", 0, reached)
+				check(int(now[key]) - int(base[key]) == int(expected[key]) - int(expected0.get(key, 0)), "%s +%d via %s: %s %d -> %d (expected +%s over +0)" % [item_name, level_value, scroll, key, int(base[key]), int(now[key]), str(float(expected[key]) - float(expected0.get(key, 0)))])
+			var lines: String = ENCHANT.summary("accessory", level_value, reached)
+			check((lines.contains("Max HP") or lines.contains("Max MP")) if (expected.has("hp") or expected.has("mp")) else lines != "추가 강화 옵션 없음", "enchant summary lists the bonus: " + lines)
 		# The bag detail panel (fallback item tooltip) prints the same effect.
 		var bag: Variant = world.hud.get("lineage_inventory_ui") if is_instance_valid(world.hud) else null
 		if bag != null and is_instance_valid(bag) and bag.has_method("_refresh_detail") and bag.get("detail_text") != null:
 			bag._refresh_detail(item_name + "@@@" + uid)
-			check(str(bag.detail_text.text).contains("강화 효과"), "bag detail shows 강화 효과 for +%d %s: %s" % [level_value, item_name, str(bag.detail_text.text)])
+			# The detail shows the applied effect exactly when the rank has one.
+			check(str(bag.detail_text.text).contains("강화 효과") == not expected.is_empty(), "bag detail shows 강화 효과 for +%d %s (rank bonus %s): %s" % [level_value, item_name, str(not expected.is_empty()), str(bag.detail_text.text)])
 		world._unequip_item_reference(item_name + "@@@" + uid)
 	# Accessories the original definitions refuse for these scrolls must keep
 	# both the item and the scroll (no level change, no destruction).

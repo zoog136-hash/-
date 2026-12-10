@@ -366,13 +366,16 @@ func continuation(world: TwilightWorld) -> void:
 	check(int(world.inventory.get(output_key,0))==output_before+output_amount,"chosen original recipe output reaches actual inventory")
 	# Source recovery seal: inventory equip + shared quick/inventory HP potion.
 	var recovery: Dictionary = world.patch523_equipment.record("130551")
-	world.inventory["회복의 인장"] = 2
+	# Stocked under the rules book's record name (the key the recipe quote
+	# counts: "회복의 인장 · 원본#130551" with the compiled rules).
+	var recovery_key: String = str(recovery.get("name", "회복의 인장"))
+	world.inventory[recovery_key] = 2
 	for id: String in ["8101","8102"]:
-		world.item_instances[id] = {"name":"회복의 인장","record":recovery.duplicate(true),"sourceId":"130551","level":8,"element":"","element_level":0,"bless_state":"normal"}
+		world.item_instances[id] = {"name":recovery_key,"record":recovery.duplicate(true),"sourceId":"130551","level":8,"element":"","element_level":0,"bless_state":"normal"}
 	world.next_item_instance_id = 8103
 	world._craft_requested("patch523:77712",1)
 	check(world.item_instances.has("8103"),"recovery source recipe produces Blessed +8 physical item")
-	world._equip_reference_in_slot("회복의 인장@@@8103","seal2")
+	world._equip_reference_in_slot(str(world.item_instances.get("8103",{}).get("name",recovery_key)) + "@@@8103","seal2")
 	check(world._enhancement_stat_for_slots(["seal2"],"potion_cooldown_pct")==6,"recovery cooldown effect reaches shared item consumer")
 	world.inventory["HP 물약"] = 3
 	world.hp = 1
@@ -496,6 +499,18 @@ func original_seal_box(world: TwilightWorld) -> String:
 	check(not seal_uid.is_empty() and not seal_row.is_empty() and int(world.item_instances.get(seal_uid,{}).get("level",-1))==int(seal_row[0].get("enchant",0)) and world.patch523_equipment.bless_code(world.item_instances.get(seal_uid,{}))==int(seal_row[0].get("bless",1)),"box creates distinct original Normal +0 physical seal")
 	return seal_uid
 
+## A physical original scroll stack of `class_id` (Normal, at least one left)
+## proven by current523_native_stack, or "" when the bag has none.
+func scroll_stack(world: TwilightWorld, class_id: int) -> String:
+	var stock: GDScript = preload("res://scripts/loot/current523_native_stack.gd")
+	var found: String = ""
+	for uid: Variant in world.item_instances:
+		var owned: Dictionary = stock.proof(world, str(uid))
+		if owned.is_empty() or int(owned.record.get("source_item_class_id", 0)) != class_id: continue
+		if int(owned.receipt.get("bless_raw", 0)) != 1 or int(owned.get("remaining", 0)) < 1: continue
+		found = str(uid)
+	return found
+
 func finish_reveal(world: TwilightWorld) -> void:
 	if world.hud.is_enhancement_presenting():
 		world.hud.enhancement_reveal.skip_to_result()
@@ -525,7 +540,16 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		check(await confirm_dialog(world, "source_box"),"inventory source box has actual confirmation UI")
 		check(int(world.inventory["수호의 인장 상자"])==1 and int(world.inventory.get(seal_name,0))==initial_seals+1 and int(world.inventory.get(shine_key,0))==initial_scrolls+8,"source box gives both exact guaranteed rewards")
 		check(world.item_instances.has("9001") and int(world.item_instances["9001"].level)==0 and world.patch523_equipment.bless_code(world.item_instances["9001"])==1,"box creates distinct original Normal +0 physical seal")
-	var quote: Dictionary = world.patch523_seal_quote(box_uid,"320802")
+	# The original selection requirement: with several scroll stacks in the
+	# bag the action needs the chosen stack (the real UI passes its uid).
+	var shine_uid: String = scroll_stack(world, 320802)
+	evidence["shine_scroll_stack"] = shine_uid
+	if not shine_uid.is_empty():
+		var unselected: Dictionary = world.patch523_seal_quote(box_uid,"320802")
+		evidence["unselected_scroll_quote"] = unselected
+		check(not bool(unselected.get("ok",false)) and str(unselected.get("reason","")).contains("주문서 묶음을 선택"),"ordinary source quote without the chosen scroll stack asks for the stack")
+	var quote: Dictionary = world.patch523_seal_quote(box_uid,"320802",shine_uid)
+	evidence["ordinary_quote"] = quote.duplicate(true)
 	check(bool(quote.get("ok",false)) and quote.success==62 and int(quote.count)==1 and int(quote.cost)==1000 and quote.economy_label.contains("자체 설정"),"ordinary source quote uses official rate and labels unresolved economic fallback")
 	check(not bool(world.patch523_seal_quote("7004","320802").get("ok",false)),"ordinary source branch never assumes blessed target0 eligibility")
 	check(not bool(world.patch523_seal_quote(box_uid,"336978").get("ok",false)),"expired event scroll excluded from permanent source action")
@@ -582,6 +606,7 @@ func native_seal_actions(world: TwilightWorld) -> void:
 		if probe.randf_range(0.0,100.0)>=62.0: break
 		seed_value+=1
 	world.rng.seed=seed_value
-	world._patch523_attempt_seal(box_uid,"320802")
+	shine_uid = scroll_stack(world, 320802)
+	world._patch523_attempt_seal(box_uid,"320802",shine_uid)
 	check(not world.item_instances.has(box_uid) and world.item_instances.has("7004"),"ordinary source failure destroys selected seal only")
 	await finish_reveal(world)
