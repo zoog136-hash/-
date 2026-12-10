@@ -64,7 +64,7 @@ func swipe(control: Control) -> void:
 func capture(label: String) -> void:
 	await frames(8)
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(folder+"/"+label+".png") == OK,"capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, folder+"/"+label+".png") == OK,"capture "+label)
 func choose_sale(screen: Control, name: String) -> bool:
 	for index: int in range(screen.entries.size()):
 		if str(screen.entries[index].name) == name:

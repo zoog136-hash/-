@@ -46,7 +46,11 @@ func reset() -> void:
 		"grudges":{},"declared":{},"clan_grudges":{},
 		# 혈맹(clan523_society.gd): pending join requests id -> unix time, rejoin
 		# blocks id -> unix time, today's joins, allied AI clans clan -> time.
-		"requests":{},"left":{},"joins":{"day":-1,"count":0},"allies":{},"next_request_at":0}
+		"requests":{},"left":{},"joins":{"day":-1,"count":0},"allies":{},"next_request_at":0,
+		# PvP 도감 (original PVPBook 기록 tab): the player's kills of and deaths
+		# to AI users, newest last, at most BOOK_LIMIT (TWILIGHT storage bound;
+		# the original record count limit is not in the tables).
+		"pvp_book":[]}
 	purple.clear()
 
 func now() -> int:
@@ -88,6 +92,14 @@ func import_state(raw: Variant) -> void:
 	var joins: Variant = data.get("joins", {})
 	if joins is Dictionary: state.joins = {"day":int((joins as Dictionary).get("day",-1)),"count":maxi(0,int((joins as Dictionary).get("count",0)))}
 	state.next_request_at = maxi(0, int(data.get("next_request_at", 0)))
+	var book: Variant = data.get("pvp_book", [])
+	if book is Array:
+		for raw_entry: Variant in book:
+			if raw_entry is Dictionary and str((raw_entry as Dictionary).get("kind","")) in ["kill","death"] and not str((raw_entry as Dictionary).get("id","")).is_empty():
+				var entry: Dictionary = raw_entry
+				state.pvp_book.append({"at":maxi(0,int(entry.get("at",0))),"kind":str(entry.kind),"id":str(entry.id),"name":str(entry.get("name","")),
+					"class_id":str(entry.get("class_id","")),"level":clampi(int(entry.get("level",1)),1,99),"clan":str(entry.get("clan",""))})
+		while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
 	for key: Variant in state.requests.keys():
 		if not state.roster.has(key): state.requests.erase(key)
 	_prune_expired()
@@ -318,6 +330,8 @@ func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 		set_alignment(killer, mini(alignment(killer), 0) - penalty)
 		if killer == PLAYER: state.player.pk = int(state.player.pk) + 1
 		elif state.roster.has(killer): state.roster[killer].pk = int(state.roster[killer].pk) + 1
+	if killer == PLAYER and state.roster.has(victim): _book("kill", victim)
+	elif victim == PLAYER and state.roster.has(killer): _book("death", killer)
 	if killer == PLAYER: state.player.pvp_kills = int(state.player.pvp_kills) + 1
 	elif state.roster.has(killer): state.roster[killer].kills = int(state.roster[killer].kills) + 1
 	if victim == PLAYER: state.player.pvp_deaths = int(state.player.pvp_deaths) + 1
@@ -329,6 +343,38 @@ func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 		if not clan.is_empty():
 			state.clan_grudges[clan] = maxi(int(state.clan_grudges.get(clan, 0)), now() + int(rule("grudge","clan_kill_seconds",900.0)))
 	return {"innocent":was_innocent,"penalty":penalty}
+
+## PvP 도감 record of the player against AI user `id` (kind kill / death).
+const BOOK_LIMIT := 100
+func _book(kind: String, id: String) -> void:
+	var who: Dictionary = member(id)
+	state.pvp_book.append({"at":now(),"kind":kind,"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),
+		"level":int(who.get("level",1)),"clan":clan_of(id)})
+	while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
+
+## PvP 도감 기록, newest first.
+func pvp_records() -> Array:
+	var result: Array = (state.get("pvp_book", []) as Array).duplicate(true)
+	result.reverse()
+	return result
+
+## PvP 도감 복수 대상: AI users the player holds a grudge against (killed by
+## them, grudge.kill_seconds), soonest expiry last, with the latest death record.
+func revenge_targets() -> Array:
+	var result: Array = []
+	var t: int = now()
+	for key: String in state.grudges:
+		if not key.begins_with(PLAYER + ">") or int(state.grudges[key]) <= t: continue
+		var id: String = key.trim_prefix(PLAYER + ">")
+		if not state.roster.has(id): continue
+		var last: Dictionary = {}
+		for entry: Dictionary in state.pvp_book:
+			if str(entry.id) == id and str(entry.kind) == "death": last = entry
+		var who: Dictionary = member(id)
+		result.append({"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),"level":int(who.get("level",1)),
+			"clan":clan_of(id),"until":int(state.grudges[key]),"at":int(last.get("at",0))})
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.at) > int(b.at))
+	return result
 
 func declare_war(clan: String, enabled: bool) -> bool:
 	if clan_record(clan).is_empty(): return false

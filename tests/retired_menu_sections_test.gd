@@ -56,10 +56,13 @@ func check_live_menu(retired: Array) -> void:
 	if grid != null and grid.get_child_count() >= 35:
 		for id: String in retired:
 			check(grid.get_node_or_null("MenuTile_"+id)==null, "retired tile is not instantiated: "+id)
-		var gap: Control = grid.get_child(7) as Control
+		# Cell 7 (MainMenu_Pass) is a live tile since the 패스 window (user
+		# decision 2026-12-10); cell 11 (row 3 column 2, MainMenu_Friend) is
+		# still a reserved original cell without an owner here.
+		var gap: Control = grid.get_child(11) as Control
 		original_menu = hud.menu_original_shell.get("ok",false)
-		check(gap != null and str(gap.name)=="OriginalMenuSpace_7" and not gap is Button
-			and gap.mouse_filter==Control.MOUSE_FILTER_IGNORE and (gap.visible and gap.position.is_equal_approx(Vector2(140,67)) if original_menu else not gap.visible),
+		check(gap != null and str(gap.name)=="OriginalMenuSpace_11" and not gap is Button
+			and gap.mouse_filter==Control.MOUSE_FILTER_IGNORE and (gap.visible and gap.position.is_equal_approx(Vector2(70,134)) if original_menu else not gap.visible),
 			"the unavailable cell is non-interactive in the original tray and never occupies screen space in fallback")
 		var settings: Button = grid.get_node_or_null("MenuTile_settings") as Button
 		check(settings != null and settings.get_index()==28, "the neighboring live menu structure keeps settings at the original index")

@@ -230,6 +230,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(rule("data/monsterbook523_balance.json", '  "ignore_percent_policy": "existing_single_player_amplification",\n')), 1)
         self.assertEqual(len(rule("scripts/world.gd", 'x += monsterbook523_runtime.outgoing_percent(kind)\n')), 1)
 
+    def test_ignore_as_gain(self):
+        rule = CHECK.ignore_as_gain_violations
+        self.assertEqual(len(rule("scripts/world.gd", "\tnormal_damage+=PATCH523_EQUIPMENT_COMBAT.fear_flat_ignore(self,target,by_spell)\n")), 1)
+        self.assertEqual(len(rule("scripts/skills/skill_service.gd", '\tif world.job_class in ["x"]: amount += int(stat("referenceReductionIgnore"))\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("data/skills/source_approx523.json", '    "PierceRangeEvasion": {"stat": "rangedHit", "unit": "Value"},\n')), 1)
+        self.assertEqual(len(rule("scripts/cards/collection_runtime.gd", "\treturn world.card_collections.avoidance_after_pierce(a,k)\n")), 1)
+        self.assertEqual(len(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + int(_equipped_numeric_sum("melee_evasion_ignore")) + 10\n')), 1)
+        self.assertEqual(rule("data/skills/source_approx523.json", '    "PierceMeleeEvasion": {"stat": "meleeEvasionIgnore", "unit": "Value"},\n'), [])
+        self.assertEqual(rule("scripts/world.gd", 'func _melee_accuracy_stat() -> int:\n\treturn level + 10\n'), [])
+        self.assertEqual(rule("scripts/skills/skill_service.gd", '\tignore += maxi(0, int(stat("referenceReductionIgnore")))\n'), [])
+        self.assertEqual(rule("scripts/world.gd", "\t## old: fear_flat_ignore(world) was damage\n"), [])
+
     def test_ignore_percent_amp_mapping(self):
         rule = CHECK.ignore_percent_amp_violations
         self.assertEqual(len(rule("scripts/cards/active_card_options523.gd", '\t"IgnoreDamageReductionPercent":"damage_amp_pct",\n')), 1)
@@ -282,6 +295,19 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(len(CHECK.code_violations("scripts/world.gd", 'load("res://data/equipment/original_invoke_unsupported523.json")')), 1)
         self.assertEqual(CHECK.code_violations("tests/accessory_enchant_stats_test.gd", 'const P = "res://data/equipment/original_invoke_unsupported523.json"'), [])
 
+    def test_skill_receivers_keep_pvp_and_typed_reductions(self):
+        # data/skills receivers (combat audit B, 2026-12-10).
+        bad = CHECK.skill_receiver_violations
+        f = "data/skills/source_approx523.json"
+        self.assertEqual(len(bad(f, '    "PVPDamageReduction": {"stat": "pveDamageReduction", "unit": "Value", "scale": 1},')), 1)
+        self.assertEqual(len(bad(f, '    "MeleeDamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},')), 1)
+        self.assertEqual(len(bad(f, '    "PVEDamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},')), 1)
+        self.assertEqual(bad(f, '    "PVPDamageReduction": {"stat": "pvpDamageReduction", "unit": "Value", "scale": 1},'), [])
+        self.assertEqual(bad(f, '    "MeleeDamageReductionPercent": {"stat": "receivedMeleeReductionPct", "unit": "Percentage"},'), [])
+        self.assertEqual(bad(f, '    "DamageReductionPercent": {"stat": "receivedReductionPct", "unit": "Percentage"},'), [])
+        # Only data/skills JSON is scanned by this rule.
+        self.assertEqual(bad("data/cards/x.json", '"PVPDamageReduction": {"stat": "pveDamageReduction"}'), [])
+
     def test_pvp_rows_never_become_pve(self):
         # Original PvP rows apply only against AI users (2026-12-10).
         bad = CHECK.pvp_to_pve_violations
@@ -300,6 +326,21 @@ class NoLegacyResources(unittest.TestCase):
         self.assertEqual(bad("scripts/cards/r.gd", 'const F = {"PVPDamageReduction":"pvpDamageReduction"}'), [])
         self.assertEqual(bad("scripts/world.gd", "# reverting the old PvP -> PvE projection"), [])
         self.assertEqual(bad("tests/some_test.gd", '"PVPDamageReduction":["pve_damage_reduction",1]'), [])
+
+    def test_fishing_is_removed(self):
+        # 낚시 is not in TWILIGHT (user decision 2026-12-10).
+        bad = CHECK.fishing_violations
+        for path in ["docs/FISHING523.md", "scripts/fishing/fishing523_runtime.gd", "tools/import_fishing523.py", "tests/fishing523_source_test.gd"]:
+            self.assertEqual(len(bad(path)), 1, path)
+            self.assertEqual(CHECK.violations([path]), bad(path))
+        self.assertEqual(len(bad("scripts/ui/renewal_hud.gd", '\t"fishing": open_fishing()')), 1)
+        self.assertEqual(len(bad("tools/x.py", 'PACK = os.environ["TWILIGHT_FISHING523_PACK"]')), 1)
+        self.assertEqual(len(bad("docs/MENU.md", "user://private_content/fishing523.json 설치")), 1)
+        # Original data that names fishing is not the feature; tests may assert its removal.
+        self.assertEqual(bad("scripts/world.gd", '"fishing_rod":"낚싯대"'), [])
+        self.assertEqual(bad("scripts/unconfirmed523/events_domain.gd", 'return kind == "fishing_success"'), [])
+        self.assertEqual(bad("tests/unconfirmed523_host_test.gd", 'runtime.observe_staged_owner({"fishing523":{}})'), [])
+        self.assertEqual(bad("data/cards/patch523_collections.json"), [])
 
 if __name__ == "__main__":
     unittest.main()

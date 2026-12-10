@@ -12,11 +12,17 @@ const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
+## Every read of a scene record counts: scene() and scope_input() (the
+## node-scoped renderer and window kit read through scope_input since #1205,
+## e9f96358) both read the same "s:<member>" record.
 class CountedPack extends "res://scripts/ui/original_ui/source_pack.gd":
 	var scene_reads: Dictionary={}
 	func scene(member: String) -> Dictionary:
 		scene_reads[member]=int(scene_reads.get(member,0))+1
 		return super.scene(member)
+	func scope_input(member: String) -> Dictionary:
+		scene_reads[member]=int(scene_reads.get(member,0))+1
+		return super.scope_input(member)
 
 class FakeWorld extends Node:
 	var gold: int=1234567

@@ -1,11 +1,12 @@
 [gd_scene load_steps=5 format=3]
 
-[ext_resource type="Script" path="res://scripts/potion_feedback_world.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/world.gd" id="1_world"]
 [ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/ui/HUD.tscn" id="3_hud"]
 
 [node name="World" type="Node2D"]
 script = ExtResource("1_world")
+potion_feedback_enabled = true
 
 [node name="MapRoot" type="Node2D" parent="."]
 z_index = -10

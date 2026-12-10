@@ -19,6 +19,15 @@ class RestrictedField extends OriginalPlayableField:
 	func random_landing(_rng: RandomNumberGenerator, _start: Vector2, _min_distance: float=160.0, _max_distance: float=INF) -> Vector2:
 		return verified_landing
 
+## Only the departure has these declarations. A legal random landing still
+## has to come from the navigation field.
+class DepartureDeclarations extends RefCounted:
+	var source_owned := true
+	var settings := {"native_land_id":4}
+	var departure: Vector2
+	func area_declarations(position: Vector2) -> Array:
+		return ["NoTeleport", "NeverTeleport", "CannotEscape"] if position == departure else []
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -179,11 +188,19 @@ func _check_travel_in_original_restriction(world: TwilightWorld, record: Diction
 	field.coordinates.configure([origin.x,origin.y],[1,1])
 	world.field_map = field
 	world.player.global_position = field.coordinates.to_world(origin)
+	var controller_before: RefCounted = world._current523_aden_play_controller
+	var was_active := world.current523_aden_play_active
+	var declarations := DepartureDeclarations.new()
+	declarations.departure = world.player.global_position
+	world._current523_aden_play_controller = declarations
+	world.current523_aden_play_active = true
 	var rng: int = world.rng.state
 	var failed: Dictionary = EFFECTS.prepare(world,record,"teleport")
 	check(not failed.get("ok",false) and str(failed.get("reason","")).contains("이동 가능한 위치") and world.rng.state==rng,"the formerly restricted region still needs a verified landing")
 	field.verified_landing = world.player.global_position + Vector2(180,0)
 	var prepared: Dictionary = EFFECTS.prepare(world,record,"teleport")
 	check(prepared.get("ok",false) and prepared.get("destination") == field.verified_landing and world.rng.state==rng,"the original trial-dungeon restriction permits a verified landing without spending RNG in preview")
+	world._current523_aden_play_controller = controller_before
+	world.current523_aden_play_active = was_active
 	world.field_map = live_field
 	world.player.global_position = live_position

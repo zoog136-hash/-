@@ -148,7 +148,8 @@ func save_settings(next: Dictionary, preserve_maintenance: bool = false) -> Dict
 	sync_category_targets(next)
 	if not preserve_maintenance and next.has("maintenance"):
 		next.maintenance["armed"] = false
-		if next.maintenance.has("automatic"): next.maintenance.automatic["enabled"] = false
+	# The removed automatic portal policy's field is never written again.
+	if next.has("maintenance"): MAINTENANCE.strip_legacy(next.maintenance)
 	busy = true
 	var error: Error = world._save_game(true, {KEY:next})
 	busy = false

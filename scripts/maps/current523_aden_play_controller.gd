@@ -1140,13 +1140,6 @@ var _resume_land: int=-1
 const RESUME_WAIVE := ["NoTeleportCome"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
-## A return (button, return scroll) leaves a NoTeleport Land (오만의 탑 floors:
-## 순간이동 is barred there, 귀환 is not) but not a CannotEscape Land
-## (LandAttribute 592: [투기장] 최후의 결전/해저 사원/용의 고원, [방어전] 요정
-## 숲 방어전, [서버이전] 메티스의 방) nor a NeverTeleport one (234; no 523
-## rows). Before, the departure waived all four.
-const RETURN_DEPARTURE_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome"]
-
 ## Names of the original LandAttribute declarations in force at a position
 ## of the open 523 field (territory-scoped rows included, Value 0 rows are
 ## inactive), before any route waive. Empty without an open source field.
@@ -1462,6 +1455,23 @@ func return_to_aden_loading(save_changes: Dictionary, departure_waive: Array, it
 func restart_after_death() -> Dictionary:
 	return call("_return_to_aden_impl",{},[],false,0,true)
 
+## The movement state that refuses a return right now ("" = none): the same
+## states _return_to_aden_impl refuses with "현재 이동 상태에서는 귀환할 수
+## 없습니다.". All are transient (death aside): portal_cooldown is the 2 s
+## travel cooldown set on every map arrival. Callers that retry (the schedule
+## return route) wait on this; they never bypass it.
+func return_movement_block(world: Node = null) -> String:
+	if world == null: world = _world()
+	if not is_instance_valid(world): return "world"
+	if int(world.hp)<=0: return "dead"
+	if world.player.movement_locked: return "movement_locked"
+	if world.player.is_stunned(): return "stunned"
+	if world.player.is_held(): return "held"
+	if world.player.is_feared(): return "feared"
+	if not world.charge_skill.is_empty(): return "charge_skill"
+	if float(world.portal_cooldown)>0: return "portal_cooldown"
+	return ""
+
 func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, loading: bool, item_id: int, restart: bool=false) -> Dictionary:
 	problem="";_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	var world: Node=_world()
@@ -1474,25 +1484,19 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 	# it runs, and it is turned off on arrival in the village, like the 523 map
 	# teleport (current523_map_teleport turns auto hunting off on arrival).
 	if not restart and (int(world.hp)<=0 or world.player.movement_locked or world.player.is_stunned() or world.player.is_held() or world.player.is_feared() or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0):
-		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다."}
+		return {"ok":false,"saved":false,"reason":"현재 이동 상태에서는 귀환할 수 없습니다.","movement_block":return_movement_block(world)}
 	var destination: Dictionary = RETURN_DESTINATION.start_village()
 	_source_travel_busy=true
 	var completed: bool=false
 	if settings.navigation_profile==OPTIONS.GENERIC:
 		var current_cell: Vector2i=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 		var departure: Dictionary=_entry_context(int(settings.native_land_id),str(_source_field.get("source_asset")),current_cell,_actor_state(world))
-		var allowed_departure: Array=RETURN_DEPARTURE_WAIVE + departure_waive
+		var allowed_departure: Array=TELEPORT_AREA_WAIVE + departure_waive
 		if departure.get("source_travel_holds") is Array:
 			var kept: Array=[]
 			for hold: Variant in departure.source_travel_holds:
 				if not (hold is Dictionary and hold.get("reason")=="native_attribute_requires_policy" and str(hold.get("type",{}).get("Name","")) in allowed_departure):kept.append(hold)
 			if kept.is_empty():departure.source_travel_hold=""
-		# The in-Land re-check keeps this Land's arrival waive; CannotEscape and
-		# NeverTeleport are read from the raw declarations so no arrival route
-		# lets a return leave such a Land.
-		if not restart:
-			for name: String in ["CannotEscape","NeverTeleport"]:
-				if name in area_declarations(world.player.global_position) and not name in departure_waive:departure.source_travel_hold="native_definition_conditions_require_policy"
 		if not restart and not str(departure.get("source_travel_hold","missing")).is_empty():
 			problem="현재 원문 지역의 이동 제한으로 귀환을 보류합니다."
 			_source_travel_busy=false
@@ -1834,6 +1838,9 @@ func _commit_source_destination(world: Node,proposed: OriginalPlayableField,opti
 		problem=str(payment.get("reason","이동 저장 결과 미확정 · 정상 저장 불러오기 필요"));return false
 	if save_changes.has("gold"):world.call("_update_hud")
 	if remove_buffs_on_leave(world,leaving_buffs)>0 and world.has_method("_update_hud"):world.call("_update_hud")
+	# GivenSpellClassID: this Land gives map skills (skill_catalog.map_spells).
+	if not land_rule_values("GivenSpellClassID").is_empty() and is_instance_valid(world.get("hud")) and world.hud.has_method("show_message"):
+		world.hud.show_message("이 지역의 맵 스킬을 사용할 수 있습니다 · 스킬 창")
 	_last_source_transition["ok"]=true
 	return true
 

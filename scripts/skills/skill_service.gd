@@ -108,6 +108,8 @@ func tick(delta: float) -> void:
 	progression.tick(delta)
 	public_combat.tick_link(delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
+	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
+		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
@@ -425,9 +427,6 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	skill["cast_time"] = float(skill.get("cast_time", .42))
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill)
-	if mode=="teleport" and world.get("consumable_service")!=null and not world.consumable_service.random_teleport_gate().ok:
-		world.hud.show_message(str(world.consumable_service.random_teleport_gate().reason))
-		return false
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
 		world.growth.travel.open({"kind":"original","id":str(record.id)})
 		return false # Selection has not cast or spent anything yet.
@@ -955,6 +954,16 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	var area_started: int = FRAME_HITCH.now() if str(skill.get("shape", "single")) != "single" else 0
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	if area_cast: world._begin_area_hud_refresh()
+	if requiem_genocide_active(skill):
+		# 제노사이드 with 제노사이드(레퀴엠): NPC targets take the distributed
+		# bundle; player combatants keep the plain one-hit area (below).
+		var npcs: Array[TwilightMonster] = []
+		var players: Array[TwilightMonster] = []
+		for victim: TwilightMonster in victims:
+			if bool(victim.get_meta("is_player_combatant", false)): players.append(victim)
+			else: npcs.append(victim)
+		requiem_genocide_strikes(skill, npcs, area_cast)
+		victims = players
 	for target: TwilightMonster in victims:
 		if not is_instance_valid(target) or target.dead: continue
 		if str(skill.mode) == "turn_undead":
@@ -1013,7 +1022,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	if area_started != 0: FRAME_HITCH.detail("skill.area_apply", area_started)
 
 func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast: bool = false, count: int = 1) -> void:
-	var hits: int = clampi(int(skill.get("hits", 1)), 1, 4)
+	var hits: int = clampi(source_reference_hits(skill), 1, 4)
 	if skill.has("reference_extra_hit_chance") and world.rng.randf() < float(skill.reference_extra_hit_chance):
 		hits = mini(4, hits + 1)
 	var attack := skill
@@ -1023,6 +1032,85 @@ func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast
 	for _hit: int in hits:
 		if not is_instance_valid(target) or target.dead: break
 		deal_damage(attack, target, Vector2.INF, area_cast)
+
+## Hit count of a reference skill: its own "hits", or, for a reference skill
+## bound to an original effect spell (player_skills523 REFERENCE_SOURCE_EFFECTS)
+## with the archive installed, that spell's SpellAttackMultiple after the
+## caster's owned SpellTransformID rows (썬더 플릭 2, with 기가 드라이브 3).
+func source_reference_hits(skill: Dictionary) -> int:
+	var source523 = catalog.source523
+	var effect: int = int(source523.REFERENCE_SOURCE_EFFECTS.get(str(skill.get("id", "")), 0))
+	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return int(skill.get("hits", 1))
+	return source523.source_attack_multiple(source523.transformed_effect(effect, progression._owns))
+
+## 제노사이드(레퀴엠) (passive 92943, buff 77603 SpellTransformID 62624 → 92953).
+## Hits per bundle: 3 — basis "user confirmation 2026-12-10" (no 523 row holds
+## the number; the passive text pattern "피격 대상이 적을수록 대미지가 강해지는
+## 집중 타격 효과 (NPC 한정)" describes it). 92953 SpellSplashMultiple (BonusType
+## 9803 "스플래시 공격 n번 발동 확률", Value 100000 / UIUnit 10000×100 = 10 %,
+## BonusApplicationType 4 target n = 2) = "더블 슬래시": the bundle fires 2
+## times in total. Its HP recovery (NextSpellClassID 94073 RestorationID 133)
+## has no amount in the pack (미해석) and is not applied. The PC-only extra hit
+## (InvokeOption 16773 → 94313, TargetKind 52 PCButMe) is not applied (미해석).
+const REQUIEM_SKILL := "lmref_bd6c944f9db2b192"
+const GENOCIDE_SKILL := "lmref_e3a5b72d38720e91"
+const REQUIEM_HITS := 3
+const REQUIEM_EFFECT := 92953
+## Strikes of the last bundle(s), for tests: [[instance id, damage or -1 for a miss], ...].
+var requiem_last_strikes: Array = []
+var requiem_last_bundles: int = 0
+
+func requiem_genocide_active(skill: Dictionary) -> bool:
+	if str(skill.get("id", "")) != GENOCIDE_SKILL or str(skill.get("mode", "")) != "attack": return false
+	var requiem: Dictionary = catalog.record_for(REQUIEM_SKILL)
+	return not requiem.is_empty() and catalog.owned(requiem)
+
+## The "더블 슬래시" roll: {chance, count} from the installed 92953 row, {} without the pack.
+func requiem_double_slash() -> Dictionary:
+	var source523 = catalog.source523
+	if source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return {}
+	return source523.source_splash_multiple(REQUIEM_EFFECT)
+
+## REQUIEM_HITS hits per bundle over the NPC targets in range: one each on up
+## to 3 different targets (primary first), the rest going round again to the
+## targets present (1 target: 3 hits; 2 targets: 2 + 1). A target that dies
+## passes its remaining hits to the living ones; none alive ends the bundle.
+## Every hit rolls its own hit chance, damage, critical and reduction and
+## shows its own number (deal_damage).
+func requiem_genocide_strikes(skill: Dictionary, npcs: Array[TwilightMonster], area_cast: bool) -> void:
+	requiem_last_strikes = []
+	requiem_last_bundles = 0
+	var bundles: int = 1
+	var splash: Dictionary = requiem_double_slash()
+	if not splash.is_empty() and world.rng.randf() < float(splash.chance): bundles = int(splash.count)
+	var attack: Dictionary = skill.duplicate(false)
+	attack.erase("reference_extra_hit_chance")
+	attack.erase("reference_focus_damage")
+	var struck: Dictionary = {}
+	for _bundle: int in bundles:
+		var alive: Array = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+		if alive.is_empty(): break
+		requiem_last_bundles += 1
+		var order: Array = alive.slice(0, mini(REQUIEM_HITS, alive.size()))
+		var next: int = 0
+		for _hit: int in REQUIEM_HITS:
+			order = order.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+			if order.is_empty():
+				# Remaining hits move to any other living target in range.
+				order = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
+				if order.is_empty(): break
+			var target: TwilightMonster = order[next % order.size()]
+			next += 1
+			if world.rng.randf() >= hit_chance(attack, target):
+				target.show_miss()
+				requiem_last_strikes.append([target.get_instance_id(), -1])
+				continue
+			var before: int = target.hp
+			deal_damage(attack, target, Vector2.INF, area_cast)
+			requiem_last_strikes.append([target.get_instance_id(), before - target.hp])
+			struck[target] = true
+	for target: Variant in struck:
+		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
 
 static func presentation_id(skill: Dictionary) -> String:
 	return str(skill.get("visual_skill_id", skill.get("id", "")))
@@ -1059,9 +1147,17 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
 
+## The skill's own original SpellBonus calculation flags (player_skills523
+## ORIGINAL_IGNORE_FLAGS): magic_resistance, damage_reduction, reduction_percent.
+static func spell_ignores(skill: Dictionary, flag: String) -> bool:
+	var flags: Variant = skill.get("source_spell_ignores")
+	return flags is Dictionary and bool(flags.get(flag, false))
+
 func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if str(skill.get("attack_type", "")) == "magic":
-		return world._magic_hit_chance(world._magic_accuracy_stat() + int(stat("magicPenetration")), world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr")))))*world.halphas_star.combat.hit_factor(world.player)
+		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
+		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
+		return world._magic_hit_chance(world._magic_accuracy_stat() + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
 	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")))
 
@@ -1072,7 +1168,10 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
 	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.growth.guardian_combat.value("PVPPierceRangeEvasion" if attack_kind=="ranged" else "PVPPierceMeleeEvasion")
-	return world._physical_hit_chance(accuracy, target.hit_armor_class() + int(status.modifier(target, "ac")), world.card_collections.avoidance_after_pierce(int(avoidance),attack_kind))*world.halphas_star.combat.hit_factor(world.player)
+	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
+	# avoidance step, never below 0, and is never accuracy (decision a-2,
+	# 2026-12-10): a target with no evasion is hit exactly as before.
+	return world._physical_hit_chance(accuracy, target.hit_armor_class() + int(status.modifier(target, "ac")), world._avoidance_after_evasion_ignore(int(avoidance),attack_kind))*world.halphas_star.combat.hit_factor(world.player)
 
 func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 = Vector2.INF, area_cast: bool = false) -> void:
 	if target.dead: return
@@ -1097,6 +1196,10 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
 		var context: Dictionary = {"reference_armor_pierce":skill.reference_armor_pierce} if skill.has("reference_armor_pierce") else {}
+		# Original IgnoreDamageReductionCalculation / IgnoreCalculateReductionPercent
+		# of the skill's own SpellClass skip the target's reduction stage(s).
+		if spell_ignores(skill, "damage_reduction"): context["ignore_damage_reduction"] = true
+		if spell_ignores(skill, "reduction_percent"): context["ignore_reduction_percent"] = true
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
 	if local_effect and is_instance_valid(target):
@@ -1396,15 +1499,21 @@ func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster
 			distance = d
 	return result
 
-func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0) -> int:
+## skip_percent: the hitting spell's original IgnoreCalculateReductionPercent
+## (the percent reduction stage is skipped; flat reduction still applies).
+func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0, extra_flat_ignore: int=0, skip_percent: bool=false) -> int:
 	# One common successful-hit boundary covers normal attacks, skills and
 	# equipment procs. Instant death intentionally bypasses that boundary.
 	var pierce: float = world.totem_reduction_pierce() if world.has_method("totem_reduction_pierce") else 0.0
-	if world.job_class in ["광전사","뇌신","마검사"]: amount += int(stat("referenceReductionIgnore"))
 	# Original Pierce*DamageReduction of this attack kind lowers each flat
 	# reduction of the target in order, never below 0; what is left reaches
 	# the target's own reduction (NPC DamageReduction / AI user reduction).
+	# A learned skill's reduction ignore (배쉬, 발키리, 에테르 웨폰, 룬 마스터리:
+	# referenceReductionIgnore) and the hit's conditional flat ignore (fear,
+	# extra_flat_ignore) join it here: an ignore is never damage (decision a-2,
+	# 2026-12-10), so a target with no reduction takes nothing extra.
 	var ignore: int = world._damage_reduction_ignore(kind) if world.has_method("_damage_reduction_ignore") else 0
+	ignore += maxi(0, int(stat("referenceReductionIgnore"))) + maxi(0, extra_flat_ignore)
 	var status_reduction: float = status.effective_reduction(target,maxf(pierce, local_pierce))
 	var result: int=status.damage_after_reduction(amount,target,maxf(pierce, local_pierce),ignore)
 	ignore = maxi(0, ignore - int(ceil(maxf(0.0, status_reduction))))
@@ -1413,7 +1522,7 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 		result=maxi(1,result-world.PATCH523_EQUIPMENT_COMBAT.reduction_after_ignore(ranged_reduction,ignore))
 		if ranged_reduction > 0: ignore = maxi(0, ignore - ranged_reduction)
 	world.PATCH523_EQUIPMENT_COMBAT.carry_ignore(target, ignore)
-	if kind in ["melee","ranged","magic"]:
+	if kind in ["melee","ranged","magic"] and not skip_percent:
 		var settings: Dictionary=world.PATCH523_ENHANCE.policy()
 		var percentage: float=clampf(status.modifier(target,"source_"+kind+"_reduction_pct"),float(settings.get("source_buff_reduction_min_pct",-300)),float(settings.get("source_buff_reduction_max_pct",90)))
 		# Original Ignore*DamageReductionPercent lowers only a positive percent
@@ -1443,23 +1552,56 @@ func trigger_relic_miss(target: TwilightMonster, kind: String) -> void:
 			trigger("on_miss", target, {}, attack)
 			return
 
+## Original InvokeOptionType names whose damage scale applies to the hit
+## AFTER the target's reduction ("AfterReduction" in the type name, original
+## InvokeOptionType 4 / 18). Attack_DamageScale stays before reduction.
+const AFTER_REDUCTION_INVOKE_TYPES: Array[String] = ["Attack_DamageScaleAfterReduction","Attack_ConditionDamageScaleAfterReduction"]
+const RELIC_SPELL_INVOKE = preload("res://scripts/cards/relic_spell_invoke.gd")
+
+## Skill ids whose own "amplify" action is an original AfterReduction invoke
+## (룬 블로우: InvokeOption 17002 Attack_DamageScaleAfterReduction).
+static func after_reduction_skill_ids() -> Dictionary:
+	var result: Dictionary = {}
+	for spell: Variant in RELIC_SPELL_INVOKE.SPECS:
+		var spec: Dictionary = RELIC_SPELL_INVOKE.SPECS[spell]
+		if str(spec.get("type","")) in AFTER_REDUCTION_INVOKE_TYPES and str(spec.get("mode","")) == "amplify": result[str(spec.consumer)] = true
+	return result
+
+static func invoke_after_reduction(invoke: Dictionary) -> bool:
+	return str(invoke.get("option_type","")) in AFTER_REDUCTION_INVOKE_TYPES
+
+## The rolled damage scale of learned amplify passives and approximated
+## invoke options, split by the original stage: before (Attack_DamageScale)
+## or after (…AfterReduction) the target's reduction.
+func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
+	var multiplier := 1.0
+	var after_ids: Dictionary = after_reduction_skill_ids()
+	for record: Dictionary in catalog.possible_owned_records():
+		if not catalog.enabled(record): continue
+		var skill: Dictionary = catalog._resolved_reference(record)
+		if skill.mode != "amplify" or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
+		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
+		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
+	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
+	for invoke: Dictionary in catalog.approx_invoke_list():
+		if str(invoke.get("kind","")) != "amplify" or invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue
+		if world.rng.randf() < clampf(float(invoke.get("chance",0)), 0, 1): multiplier = maxf(multiplier, float(invoke.get("multiplier",1)))
+	return multiplier
+
 func outgoing_damage(amount: int, attack: Dictionary = {}) -> int:
 	if proc_depth > 0 or counter_depth > 0: return amount
 	var multiplier := 1.0
 	for buff: Dictionary in world.active_skill_buffs.values():
 		var stats: Dictionary = buff.get("skill_stats", {})
 		if world.rng.randf() < float(stats.get("doubleChance", 0)): multiplier = maxf(multiplier, float(stats.get("doubleMultiplier", 1)))
-	for record: Dictionary in catalog.possible_owned_records():
-		if not catalog.enabled(record): continue
-		var skill: Dictionary = catalog._resolved_reference(record)
-		if skill.mode != "amplify": continue
-		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
-		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
-	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
-	for invoke: Dictionary in catalog.approx_invoke_list():
-		if str(invoke.get("kind","")) != "amplify" or not approx_invoke_matches(invoke, attack): continue
-		if world.rng.randf() < clampf(float(invoke.get("chance",0)), 0, 1): multiplier = maxf(multiplier, float(invoke.get("multiplier",1)))
+	multiplier = maxf(multiplier, _amplify_multiplier(attack, false))
 	return maxi(0, int(amount * multiplier))
+
+## The …AfterReduction damage scale of this hit (1.0 when none fires). The
+## caller multiplies the damage left after target_damage.
+func after_reduction_multiplier(attack: Dictionary = {}) -> float:
+	if proc_depth > 0 or counter_depth > 0: return 1.0
+	return _amplify_multiplier(attack, true)
 
 ## TWILIGHT 근사: Attack_Spell invokes of learned approximated passives cast
 ## their child spell once per hit (each passive at most once per hit).
@@ -1506,11 +1648,16 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	match str(child.get("effect","")):
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
-			if not is_instance_valid(target) or target.dead: return
-			var power: int = int(child.get("base",0))
-			for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
-			deal_damage({"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}, target)
-			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+			# Original SpellAttackMultiple (player_skills523 child "hits"): each
+			# hit rolls its own dice and runs the whole deal_damage stage (hit
+			# check is the caller's, critical/element/reduction per hit, one
+			# number each). A target that dies mid-sequence takes no more hits.
+			for _hit: int in clampi(int(child.get("hits",1)),1,12):
+				if not is_instance_valid(target) or target.dead: return
+				var power: int = int(child.get("base",0))
+				for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
+				deal_damage({"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}, target)
+				event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"debuff":
 			var span: Array = child.get("duration",[0,0])
 			if not str(child.get("status","")).is_empty():
@@ -1641,6 +1788,19 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if kind in ["stun","hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0: return false
 	return true
 
+## Original percent damage reductions of approximated passives that apply to
+## this hit: the general DamageReductionPercent, the typed Melee/Range/Magic
+## one of this attack kind only, and PVEDamageReductionPercent only against a
+## monster. The combined 80% cap is the existing value; the original
+## MaxBonusByCharacterClass caps replace it in the class-formula work (combat
+## audit group C).
+const RECEIVED_TYPED_REDUCTION: Dictionary = {"melee":"receivedMeleeReductionPct","ranged":"receivedRangedReductionPct","magic":"receivedMagicReductionPct"}
+func received_reduction_percent(kind: String, from_player: bool) -> float:
+	var percent: float = catalog.stat("receivedReductionPct")
+	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
+	if not from_player: percent += catalog.stat("receivedPveReductionPct")
+	return clampf(percent, 0.0, 80.0)
+
 func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> int:
 	combat_elapsed = 0
 	summons.notify_threat(attacker)
@@ -1652,12 +1812,13 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 		return 0
 	var multiplier := 1.0
 	for buff: Dictionary in world.active_skill_buffs.values(): multiplier *= float(buff.get("skill_stats", {}).get("receivedMultiplier", 1))
-	# TWILIGHT 근사: original (PVE)DamageReductionPercent of approximated passives, capped at 80%.
-	multiplier *= 1.0 - clampf(catalog.stat("receivedReductionPct") / 100.0, 0.0, 0.8)
+	# An AI user (player combatant) attacks through this same entry point.
+	# PvE-only values never reduce its hit; its PvP values are read by
+	# world._pvp_stat (pvp_damage_reduction / pvp_damage_reduction_pct).
+	var from_player: bool = attacker != null and bool(attacker.get_meta("is_player_combatant", false))
+	multiplier *= 1.0 - received_reduction_percent(kind, from_player) / 100.0
 	var reduction := stat("damageReduction") + stat("receivedReduction")
-	# This entry point receives TwilightMonster attacks, so keep native PvE
-	# reduction separate from general/PvP stats.
-	reduction += stat("pveDamageReduction")
+	if not from_player: reduction += stat("pveDamageReduction")
 	# The relic / skill card PvP damage reduction increment (브레이브 아머,
 	# 썬더 프로텍션) is PvP-only (original meaning, 2026-12-10): world._pvp_stat
 	# reads it against AI users, never against monsters.

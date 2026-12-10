@@ -36,7 +36,7 @@ func confirm() -> void:
 func capture(label: String) -> void:
 	if evidence.is_empty() or DisplayServer.get_name()=="headless":return
 	await frames();await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png(evidence.path_join(label+".png"))==OK,"actual history UI capture "+label)
+	check(preload("res://scripts/ui/screen_capture.gd").save_screen(root, evidence.path_join(label+".png"))==OK,"actual history UI capture "+label)
 func act(action: String) -> Dictionary:return rt.execute(action,"eva",1,int(rt.state.revision))
 func run() -> void:
 	for arg: String in OS.get_cmdline_user_args():

@@ -62,7 +62,17 @@ const REQUIRED: Array[String]=[ROOT,TAB,TOWER,ORIM,SPECIAL,SPECIAL_ROW,TIME,TIME
 ## Mission_Dungeon_All_Layout in MissionScene (600, 337.5).
 const LAYOUT_POSITION=Vector2(600.0,-337.5)
 ## Tab order: UIDungeonCategory ViewOrder (특수 0, 시련 1), then 오림.
-const TABS: Array=[["special","특수 던전"],["tower","시련"],["orim","오림의 흔적"],["world","월드 던전"],["master","마스터 던전"]]
+const TABS_ALL: Array=[["special","특수 던전"],["tower","시련"],["orim","오림의 흔적"],["world","월드 던전"],["master","마스터 던전"]]
+## The 시련 tab holds only 시련의 탑 (its Mission_Dungeon_Trial list has that one
+## row; the 시련 던전 window is not wired here), and 시련의 탑 is closed
+## (trial_tower_closed.gd, 사용자 결정 2026-12-10): the tab is not shown.
+const CLOSED_TOWER=preload("res://scripts/dungeons/trial_tower_closed.gd")
+const TABS: Array=[["special","특수 던전"],["orim","오림의 흔적"],["world","월드 던전"],["master","마스터 던전"]]
+static func shown_tabs() -> Array:
+	var out: Array=[]
+	for t: Array in TABS_ALL:
+		if not (CLOSED_TOWER.CLOSED and t[0]=="tower"):out.append(t)
+	return out
 ## 시련 tab (user decision 2026-11-16): the original 시련 page
 ## Mission_Dungeon_Trial links to 시련의 탑. Without the list members the tab
 ## opens the TrialTower page directly.
@@ -210,7 +220,7 @@ func open(parent: Node, view: Object, initial_tab: String="special", focus: int=
 	if not is_instance_valid(parent) or not is_instance_valid(view) or not view.has_method("bind_native_family"):return _fail("source_dungeon_window_host_unavailable")
 	_parent=weakref(parent)
 	_view=weakref(view)
-	tab=initial_tab if initial_tab in FAMILY and initial_tab not in ["rechargers","tower_hard","orim_hard"] else "special"
+	tab=initial_tab if initial_tab in FAMILY and initial_tab not in ["rechargers","tower_hard","orim_hard"] and not (CLOSED_TOWER.CLOSED and initial_tab=="tower") else "special"
 	_focused_escaros=tab=="world" and focus==ESCAROS_ID
 	hard=false
 	index=0
@@ -623,10 +633,11 @@ func _fill_tabs(root: Node2D, out: Dictionary) -> Dictionary:
 	if not content is Node2D:return _fail("source_dungeon_window_tab_list_missing")
 	var reads: Dictionary={}
 	var size: Vector2=NamedTree.list_size(out,_pack,ROOT,"ListView_Button",reads)
-	for i: int in range(TABS.size()):
-		var id: String=str(TABS[i][0])
+	var tabs: Array=shown_tabs()
+	for i: int in range(tabs.size()):
+		var id: String=str(tabs[i][0])
 		var on: bool=id==tab
-		var caption: String=COMPETITION.title(id) if COMPETITION.FAMILY.has(id) else str(TABS[i][1])
+		var caption: String=COMPETITION.title(id) if COMPETITION.FAMILY.has(id) else str(tabs[i][1])
 		var built: Dictionary=_tree.scene_of(TAB,{
 			"Panel":{"input":Callable(self,"_ignore_input")},
 			"Panel/Btn_Normal":{"exclude":on,"visible":true,"activate":Callable(self,"_set_tab").bind(id)},
@@ -1181,6 +1192,7 @@ func _apply_picture(root: Node2D, out: Dictionary, suffix: String, info: Diction
 ## --- Actions -----------------------------------------------------------------
 
 func _set_tab(value: String) -> Dictionary:
+	if CLOSED_TOWER.CLOSED and value=="tower":return _fail("source_dungeon_window_trial_tower_closed")
 	_focused_escaros=false
 	tab=value
 	trial_list=true

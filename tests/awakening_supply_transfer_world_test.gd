@@ -94,6 +94,14 @@ func run() -> void:
 	var chosen: String="source:m508:98:20548"
 	world.card_draw_fusion.owned["성물"][chosen]=true
 	check(world.option_awakening.select_relic_subslot(chosen).ok and not world.option_awakening.relic_subslot_view().active,"new unlock and selection without a proven scroll grant no effects")
+	var scroll_stage: Dictionary=G.stage(world,[{"item_class_id":365758,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"})
+	var scroll_row: Dictionary=world._catalog_item_from_source_id("m523:item:365758")
+	var scroll_self: Dictionary=S.self_made_record(365758)
+	# Pack-only evidence: the supplier needs the catalog row m523:item:365758
+	# to be S.exact(); native_relic_reward_box.install registers its own
+	# record(365758) first at boot, which install_current_definitions replaces
+	# only through S.self_made_source_diff (printed here as the field diff).
+	print("SUPPLY_TRANSFER_SCROLL_STAGE ",JSON.stringify({"stage_ok":scroll_stage.get("ok",false),"stage_error":str(scroll_stage.get("error","")),"supply_record":not S.record(365758).is_empty(),"catalog_row":not scroll_row.is_empty(),"catalog_row_exact":S.exact(scroll_row,365758),"catalog_row_supply":scroll_row.get("source_current523_awakening_supply"),"catalog_row_native":scroll_row.get("source_m_native_item"),"catalog_row_archive":scroll_row.has("source_definition_archive"),"catalog_row_same_source_item":scroll_row.get("source_item")==S.record(365758).get("source_item"),"catalog_row_desc":str(scroll_row.get("desc","")),"preserved_self_made":world.catalog_db.get("_preserved_awakening_supply_definitions",{}).has("m523:item:365758"),"self_record":not scroll_self.is_empty(),"self_made_diff_vs_preserved":S.self_made_source_diff(world.catalog_db.get("_preserved_awakening_supply_definitions",{}).get("m523:item:365758",scroll_row),scroll_self,S.record(365758),365758).diff,"summon_spec":not S.RELIC_REWARD_BOX.record(365758).is_empty() and not preload("res://scripts/cards/native_secondary_summon_scroll.gd").spec(365758).is_empty()}))
 	check(G.commit(world,[{"item_class_id":365758,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"focused_scroll_input"}),"native unlimited scroll supplied")
 	var scroll_uid: String=uid_for(365758)
 	if scroll_uid.is_empty() or not world.item_instances.has(scroll_uid):check(false,"native unlimited scroll physical stack present");finish();return
@@ -103,6 +111,12 @@ func run() -> void:
 	check(world.option_awakening.relic_subslot_view().active and S.available(world,365758)==1,"existing manual quickslot activates source slot11 and retains scroll")
 	world.quickslots[0]={"kind":"item","id":scroll_name,"auto":true}
 	check(world._quickslot_auto_allowed(world.quickslots[0]),"existing quickslot auto setting is available")
+	# The manual quickslot use above set world._manual_item_use_frame to this
+	# frame, and _run_auto_item_quickslots refuses every poll while
+	# _manual_item_input_pending() (a touch gesture still finishing). Without
+	# a frame between them the three automatic polls below never reached the
+	# scroll: 21 and 22 passed without an attempt and 23 could not refresh.
+	await process_frame
 	var timer_key: String=world.option_awakening.RELIC_SUMMON_TIME
 	world.option_awakening.progress[timer_key].expires_utc=int(Time.get_unix_time_from_system())+20
 	var deadline: int=world.option_awakening.progress[timer_key].expires_utc
@@ -112,7 +126,13 @@ func run() -> void:
 	deadline=world.option_awakening.progress[timer_key].expires_utc
 	world.source_save_blocked=true;world.auto_item_clock=0;world._run_auto_item_quickslots(.2);world.source_save_blocked=false
 	check(world.option_awakening.progress[timer_key].expires_utc==deadline and S.available(world,365758)==1,"automatic refresh save failure preserves timer and unlimited scroll")
-	world.auto_item_clock=0;world._run_auto_item_quickslots(.2)
+	# Pack-only evidence for the refresh below: original spec(365758) values,
+	# the exact auto gates and the refresh outcome.
+	var refresh_spec: Dictionary=preload("res://scripts/cards/native_secondary_summon_scroll.gd").spec(365758)
+	var refresh_before: Dictionary={"now":Time.get_unix_time_from_system(),"expires_before":world.option_awakening.progress[timer_key].get("expires_utc"),"spec":refresh_spec,"auto_item_clock":world.auto_item_clock,"quickslot":world.quickslots[0],"quickslot_reference":world._quickslot_item_reference(world.quickslots[0]),"manual_input_pending":world._manual_item_input_pending(),"awakening_busy":world._option_awakening_busy(),"source_save_blocked":world.source_save_blocked,"runtime_save_blocked":world.option_awakening.save_blocked,"item_cooldown":world.item_use_cooldowns.get(scroll_name,0),"auto_ready":world.option_awakening.source_scroll_auto_ready(scroll_name,365758,world._parse_enhancement_target(world._quickslot_item_reference(world.quickslots[0])).id),"available_before":S.available(world,365758),"revision_before":world.option_awakening.progress.revision}
+	world.auto_item_clock=0;var refresh_returned: bool=world._run_auto_item_quickslots(.2)
+	refresh_before.merge({"returned":refresh_returned,"expires_after":world.option_awakening.progress[timer_key].get("expires_utc"),"available_after":S.available(world,365758),"revision_after":world.option_awakening.progress.revision,"timer_after":world.option_awakening.progress[timer_key]})
+	print("SUPPLY_TRANSFER_RELIC_REFRESH ",JSON.stringify(refresh_before))
 	check(int(world.option_awakening.progress[timer_key].expires_utc)>int(Time.get_unix_time_from_system())+1790 and S.available(world,365758)==1,"automatic refresh applies source1800seconds at source5second threshold without debit")
 	world.ui_preferences.item_locks[scroll_name]=true
 	check(not world.option_awakening.source_scroll_supported(scroll_name),"global scroll lock prevents manual and automatic source support")

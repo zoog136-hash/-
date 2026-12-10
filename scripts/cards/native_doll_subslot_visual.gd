@@ -58,7 +58,7 @@ func update_source(delta: float,world: Node,record: Dictionary) -> void:
 		if record.get("source_snapshot","")=="patch523":clear();status="patch523_original_pack_required";return
 		var source_binding: Dictionary
 		if category=="성물":source_binding=preload("res://scripts/cards/native_relic_subslot.gd").definition(Cards.card_id(record)).get("summon_binding",{})
-		else:source_binding=preload("res://data/cards/base508_option_extensions.json").data.subslot_npc_bindings.get(Cards.card_id(record),{})
+		else:source_binding=preload("res://scripts/cards/native_awakening_status.gd").sections().subslot_npc_bindings.get(Cards.card_id(record),{})
 		if not bool(source_binding.get("display_sprite_verified",false)) or int(source_binding.get("sprite_id",0))!=int(record.get("source_display_sprite_id",0)):
 			clear();status="source_npc_binding_unverified";return
 	var player: Node2D=world.player

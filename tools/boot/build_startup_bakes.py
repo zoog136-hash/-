@@ -22,7 +22,7 @@ BUILD_ARCHIVE_LIMIT = 100_000_000
 COMPACT_ENCODING = "godot-zstd.v1"
 COMPACT_MIN_BYTES = 1024 * 1024
 HEX = re.compile(r"[a-f0-9]{64}")
-NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading)_)[a-zA-Z_0-9]+")
+NAME = re.compile(r"(?:definitions_|disk_|current523_source_pack_|current523_tile_pack_|original_ui_(?:pack|loading|lobby)_)[a-zA-Z_0-9]+")
 MODELS = {
     "source523_town_npc_regions",
     "card_collection523_projection", "card_slot_relic523_records", "item_book523_collections", "content523_models", "equipment_rules",

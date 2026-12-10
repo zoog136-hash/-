@@ -142,6 +142,11 @@ func _run() -> void:
 			var scope: Script=load("res://scripts/ui/original_ui/source_loading_scope.gd")
 			var written: Dictionary=scope.rebuild_from(ui_pack) if ui_pack!=null else {"ok":false,"reason":"original_ui_not_bound"}
 			_check(bool(written.get("ok",false)) and scope.present(ui_sha),"prepared_loading_scope "+JSON.stringify(written))
+			# The account lobby's original screens read their own small scope.
+			var lobby_scope: Script=load("res://scripts/ui/original_ui/source_lobby_scope.gd")
+			if ui_pack!=null and ui_pack.manifest.get("scenes",{}).has("UI/CharacterSelectScene.csb"):
+				var lobby_written: Dictionary=lobby_scope.rebuild_from(ui_pack)
+				_check(bool(lobby_written.get("ok",false)) and lobby_scope.present(ui_sha),"prepared_lobby_scope "+JSON.stringify(lobby_written))
 	phases.first_character_save_setup_us=0
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_CONDITION")=="first":
 		var save_started: int=Time.get_ticks_usec()

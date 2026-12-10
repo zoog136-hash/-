@@ -46,6 +46,7 @@ CHECKS = [
     ('quest_reward_bag_stacks_test', []),
     ('inventory_acquisition_notice_identity_test', []),
     ('current523_definition_row_lookup_test', []),
+    ('original_storable_relic_unlock_gate_test', []),
     ('current523_npc_input_projection_test', []),
     ('current523_npc_catalog_publish_test', []),
     ('current523_npc_actor_projection_cache_test', []),
@@ -117,7 +118,10 @@ CHECKS = [
     ('map_entry_work_test', []),
     ('map_transition_entry_budget_test', []),
     ('field_population_scope_pin_test', []),
+    ('trial_tower_closed_main_test', []),
     ('map_spawn_original_rules_test', []),
+    ('original_skill_catalog_runtime_test', []),
+    ('map_skill_given_spell_test', []),
     ('boss_body_prewarm_test', []),
     ('boss_body_visual_test', []),
     ('stationary_boss_combat_test', []),
@@ -258,6 +262,10 @@ CHECKS = [
     ('original_ui_memory_window_test', []),
     ('original_ui_trial_dungeon_window_test', []),
     ('original_ui_schedule_window_test', []),
+    ('original_ui_attendance_window_main_test', []),
+    ('original_ui_post_window_main_test', []),
+    ('original_ui_pass_window_main_test', []),
+    ('original_ui_pvp_book_window_main_test', []),
     ('original_ui_approx523_test', []),
     ('original_ui_forge_window_test', []),
     ('forge_name_scroll_reference_test', []),
@@ -441,6 +449,7 @@ CHECKS = [
     ('legacy_scroll_event_row_retarget_test', []),
     ('ai_user_freed_actor_test', []),
     ('aden_village_safe_zone_main_test', []),
+    ('hunt_adena523_main_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
@@ -449,6 +458,7 @@ CHECKS = [
     ('retired_drop_store_main_test', []),
     ('unlinked_bless_stack_enchant_window_test', []),
     ('damage_reduction_ignore_test', []),
+    ('fear_reduction_ignore_test', []),
     ('original_card_sections_main_test', []),
     ('old_map_save_refusal_main_test', []),
     ('original_skill_damage523_test', []),
@@ -461,6 +471,8 @@ CHECKS = [
     ('lineagem_pack_settings_main_test', ['--settings-test-snapshot523', '--lineagem-original-preview=user://settings-test-523.json']),
     ('presentation_settings_test', []),
     ('settings_lazy_sections_test', []),
+    ('original_character_lobby_test', []),
+    ('original_lobby_scope_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('release_screen_scrub_test', []),
     ('settings_memo_cache_test', []),
@@ -471,6 +483,8 @@ CHECKS = [
     ('symbol_travel_test', []),
     ('symbol_offline_combat_test', []),
     ('percent_reduction_ignore_sources_test', []),
+    ('combat_skill_reduction_rules_test', []),
+    ('ignore_semantics_test', []),
     ('original_class_crit_cap523_test', []),
     ('symbol_history_test', []),
     ('halphas_star_enchant_test', []),
@@ -508,6 +522,7 @@ CHECKS = [
     ('quest_payload523_pin_test', []),
     ('quest_repeat_reset523_test', []),
     ('quest_window_chapters523_main_test', []),
+    ('screen_capture_opaque_test', []),
     ('cards_static_records_test', []),
     ('current523_bake_producer_key_test', []),
     ('native_item_templates_narrow_key_test', []),
@@ -602,6 +617,7 @@ CHECKS = [
     ('heart_seeker_original_flight_main_test', []),
     ('skill_reference_effect_source_first_test', []),
     ('linked_effect_rows523_main_test', []),
+    ('multi_hit_skills523_main_test', []),
     ('items523_bless_points_test', []),
     ('items523_storage_items_test', []),
     ('save_journal_trim_test', []),
@@ -686,6 +702,7 @@ CHECKS = [
     ('source_inventory_tap_action_test', []),
     ('source_inventory_controls_main_test', []),
     ('tower_clear_recovery_main_test', []),
+    ('release_playtest_grants_removed_main_test', []),
     ('source_bag_detail_entry_main_test', []),
     ('source_item_action_routes_main_test', []),
     ('source_inventory_header_refresh_test', []),
@@ -826,6 +843,8 @@ CHECKS = [
     ('reference_sp2_node_layout_test', []),
     ('source_effect_validation_once_test', []),
     ('reference_sp2_native_build_test', []),
+    ('inventory_maintenance_no_route_test', []),
+    ('schedule_return_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1175,6 +1194,14 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # Saves attendance claims, one of them dated the next 05:00 KST day.
+    'original_ui_attendance_window_main_test',
+    # Saves mailbox claims into the bag.
+    'original_ui_post_window_main_test',
+    # Saves pass tier claims.
+    'original_ui_pass_window_main_test',
+    # Writes the lobby scope into the bake cache.
+    'original_lobby_scope_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     # Writes and reloads a save with wallet balances.
@@ -1623,6 +1650,26 @@ def verify_shard_results(checks, plan, directory: Path) -> dict:
             'failures': failures}
 
 
+def with_ui_pack_arg(user_args):
+    """Optional pack run only: the original-UI checks read their UI pack from
+    --pack=<ui folder> (the installed pack's ui/ with its receipt.json), not
+    --source523-pack=<root>. Given the root, also pass its ui/ so those checks
+    run their pack part instead of the no-pack contract. Without
+    --source523-pack (the required gate) nothing changes; an explicit --pack=
+    is kept as given."""
+    user_args = list(user_args)
+    if any(str(a).startswith('--pack=') for a in user_args):
+        return user_args
+    for value in list(user_args):
+        value = str(value)
+        if value.startswith('--source523-pack='):
+            ui = Path(value[len('--source523-pack='):]) / 'ui'
+            if (ui / 'receipt.json').is_file():
+                user_args.append('--pack=' + str(ui))
+                break
+    return user_args
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path('.'))
@@ -1658,6 +1705,7 @@ def main():
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
+    args.user_arg = with_ui_pack_arg(args.user_arg)
     if args.check_timeout is not None:
         globals()['CHECK_TIMEOUT'] = max(1, int(args.check_timeout))
     if args.stall_after_error:
@@ -1755,6 +1803,7 @@ def main():
                       'quest_reward_bag_stacks_test':'QUEST_REWARD_BAG_STACKS_RESULT',
                       'inventory_acquisition_notice_identity_test':'INVENTORY_ACQUISITION_NOTICE_IDENTITY_RESULT',
                       'current523_definition_row_lookup_test':'CURRENT523_DEFINITION_ROW_LOOKUP_RESULT',
+                      'original_storable_relic_unlock_gate_test':'ORIGINAL_STORABLE_RELIC_UNLOCK_RESULT',
                       'current523_npc_input_projection_test':'NPC_INPUT_PROJECTION_RESULT',
                       'current523_npc_catalog_publish_test':'NPC_CATALOG_PUBLISH_RESULT',
                       'current523_npc_actor_projection_cache_test':'NPC_ACTOR_PROJECTION_CACHE_RESULT',
@@ -1802,7 +1851,10 @@ def main():
                       'map_entry_work_test':'MAP_ENTRY_WORK_RESULT',
                       'map_transition_entry_budget_test':'MAP_TRANSITION_ENTRY_BUDGET_RESULT',
                       'field_population_scope_pin_test':'FIELD_POPULATION_SCOPE_PIN_RESULT',
+                      'trial_tower_closed_main_test':'TRIAL_TOWER_CLOSED_RESULT',
                       'map_spawn_original_rules_test':'MAP_SPAWN_ORIGINAL_RULES_RESULT',
+                      'original_skill_catalog_runtime_test':'ORIGINAL_SKILL_CATALOG_RUNTIME_RESULT',
+                      'map_skill_given_spell_test':'MAP_SKILL_GIVEN_SPELL_RESULT',
                       'boss_body_prewarm_test':'BOSS_BODY_PREWARM_RESULT',
                       'boss_body_visual_test':'BOSS_BODY_VISUAL_RESULT',
                       'stationary_boss_combat_test':'STATIONARY_BOSS_RESULT',
@@ -1965,6 +2017,10 @@ def main():
                       'original_ui_memory_window_test':'ORIGINAL_UI_MEMORY_WINDOW_RESULT',
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
+                      'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
+                      'original_ui_post_window_main_test':'POST_WINDOW_RESULT',
+                      'original_ui_pass_window_main_test':'PASS_WINDOW_RESULT',
+                      'original_ui_pvp_book_window_main_test':'PVP_BOOK_WINDOW_RESULT',
                       'original_ui_approx523_test':'ORIGINAL_UI_APPROX523_RESULT',
                       'original_ui_forge_window_test':'ORIGINAL_UI_FORGE_WINDOW_RESULT',
                       'forge_name_scroll_reference_test':'FORGE_NAME_SCROLL_RESULT',
@@ -2154,6 +2210,7 @@ def main():
                       'legacy_scroll_event_row_retarget_test':'LEGACY_SCROLL_RETARGET_RESULT',
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
                       'aden_village_safe_zone_main_test':'ADEN_VILLAGE_SAFE_ZONE_RESULT',
+                      'hunt_adena523_main_test':'HUNT_ADENA523_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',
@@ -2162,6 +2219,7 @@ def main():
                       'retired_drop_store_main_test':'RETIRED_DROP_STORE_RESULT',
                       'unlinked_bless_stack_enchant_window_test':'UNLINKED_BLESS_STACK_ENCHANT_RESULT',
                       'damage_reduction_ignore_test':'DAMAGE_REDUCTION_IGNORE_RESULT',
+                      'fear_reduction_ignore_test':'FEAR_REDUCTION_IGNORE_RESULT',
                       'original_card_sections_main_test':'ORIGINAL_CARD_SECTIONS_RESULT',
                       'old_map_save_refusal_main_test':'OLD_MAP_SAVE_REFUSAL_RESULT',
                       'original_skill_damage523_test':'ORIGINAL_SKILL_DAMAGE523_RESULT',
@@ -2174,6 +2232,8 @@ def main():
                       'lineagem_pack_settings_main_test':'LINEAGEM_PACK_SETTINGS_RESULT',
                       'presentation_settings_test':'PRESENTATION_SETTINGS_RESULT',
                       'settings_lazy_sections_test':'SETTINGS_LAZY_SECTIONS_RESULT',
+                      'original_character_lobby_test':'ORIGINAL_CHARACTER_LOBBY_RESULT',
+                      'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
                       'settings_memo_cache_test':'SETTINGS_MEMO_CACHE_RESULT',
@@ -2184,6 +2244,8 @@ def main():
                       'symbol_travel_test':'SYMBOL_TRAVEL_RESULT',
                       'symbol_offline_combat_test':'SYMBOL_OFFLINE_RESULT',
                       'percent_reduction_ignore_sources_test':'PERCENT_IGNORE_SOURCES_RESULT',
+                      'combat_skill_reduction_rules_test':'COMBAT_SKILL_RULES_RESULT',
+                      'ignore_semantics_test':'IGNORE_SEMANTICS_RESULT',
                       'original_class_crit_cap523_test':'ORIGINAL_CLASS_CRIT_CAP_RESULT',
                       'symbol_history_test':'SYMBOL_HISTORY_RESULT',
                       'halphas_star_enchant_test':'HALPHAS_STAR_ENCHANT_RESULT',
@@ -2220,6 +2282,7 @@ def main():
                       'quest_payload523_pin_test':'QUEST_PAYLOAD523_PIN_RESULT',
                       'quest_repeat_reset523_test':'QUEST_REPEAT_RESET523_RESULT',
                       'quest_window_chapters523_main_test':'QUEST_WINDOW_CHAPTERS523_RESULT',
+                      'screen_capture_opaque_test':'SCREEN_CAPTURE_OPAQUE_RESULT',
                       'cards_static_records_test':'CARDS_STATIC_RECORDS_RESULT',
                       'current523_bake_producer_key_test':'CURRENT523_BAKE_PRODUCER_KEY_RESULT',
                       'native_item_templates_narrow_key_test':'NATIVE_TEMPLATES_NARROW_KEY_RESULT',
@@ -2314,6 +2377,7 @@ def main():
                       'heart_seeker_original_flight_main_test':'HEART_SEEKER_ORIGINAL_FLIGHT_RESULT',
                       'skill_reference_effect_source_first_test':'SKILL_REFERENCE_EFFECT_SOURCE_FIRST_RESULT',
                       'linked_effect_rows523_main_test':'LINKED_EFFECT_ROWS523_RESULT',
+                      'multi_hit_skills523_main_test':'MULTI_HIT_SKILLS523_RESULT',
                       'items523_bless_points_test':'ITEMS523_BLESS_POINTS_RESULT',
                       'items523_storage_items_test':'ITEMS523_STORAGE_ITEMS_RESULT',
                       'save_journal_trim_test':'SAVE_JOURNAL_TRIM_RESULT',
@@ -2395,6 +2459,7 @@ def main():
                       'source_inventory_selection_ack_test':'SOURCE_INVENTORY_SELECTION_ACK_RESULT',
                       'source_inventory_tap_action_test':'INVENTORY_TAP_ACTION_RESULT',
                       'source_inventory_controls_main_test':'SOURCE_INVENTORY_CONTROLS_RESULT',
+                      'release_playtest_grants_removed_main_test':'RELEASE_PLAYTEST_GRANTS_RESULT',
                       'tower_clear_recovery_main_test':'TOWER_CLEAR_MAIN_RESULT',
                       'source_bag_detail_entry_main_test':'SOURCE_BAG_DETAIL_ENTRY_RESULT',
                       'source_item_action_routes_main_test':'SOURCE_ITEM_ACTION_ROUTES_RESULT',
@@ -2511,7 +2576,9 @@ def main():
                       'sp2_background_reentry_test':'SP2_BACKGROUND_REENTRY_RESULT',
                       'minigame523_scope_test':'MINIGAME523_RESULT',
                       'content523_test':'CONTENT523_RESULT',
-                      'content523_approx_test':'CONTENT523_APPROX_RESULT'}[name]
+                      'content523_approx_test':'CONTENT523_APPROX_RESULT',
+                      'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
+                      'schedule_return_test':'SCHEDULE_RETURN_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':

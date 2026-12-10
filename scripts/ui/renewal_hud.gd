@@ -424,11 +424,10 @@ func developer_tools_visible() -> bool:
 	return playtest_tools_enabled() and preload("res://scripts/boot/build_flags.gd").developer_ui()
 
 ## The item catalog's grant tools (선택 아이템 지급, 주문서 ×10, 변신·인형·성물
-## 뽑기권, 아데나 1억) stay on the phone's playtest APK too (user 2026-11-20:
-## "검수용 아이템지급 버튼은 일단 살려"); only the verification text above is
-## limited to debug/dev-UI builds.
+## 뽑기권, 아데나 1억): developer builds only. User 2026-12-10 "검수 도구 다
+## 빼" replaces the 2026-11-20 decision that kept them on the playtest APK.
 func catalog_grant_tools_visible() -> bool:
-	return playtest_tools_enabled()
+	return developer_tools_visible()
 
 func _panel_style(alpha: float = .9, radius: int = 3, border: Color = UI.BRONZE) -> StyleBoxFlat:
 	var s := UI.box(Color(.035,.045,.055,alpha),border,7)
@@ -1471,6 +1470,10 @@ func _navigate(section: String) -> void:
 		"save": save_now()
 		"save_export": export_save_copy()
 		"auto": open_schedule()
+		"attendance": open_attendance()
+		"post": open_post()
+		"pass": open_pass()
+		"pvp_book": open_pvp_book()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
 		"enhance": _open_enhance_chooser()
@@ -1928,6 +1931,51 @@ func open_settings_info(expand_all: bool = false, original: bool = true) -> void
 
 ## The original 523 스케줄 window (source_main_schedule_window) over the
 ## existing 자동사냥 지역 feature; the TWILIGHT 자동사냥 panel when not handled.
+## The original 523 출석체크 window (source_main_attendance_window over the
+## existing attendance feature). Without the original UI pack or definition
+## pack it only says what is missing.
+func open_attendance() -> void:
+	_open_window("attendance","출석체크","")
+	if _open_original_feature("attendance"):return
+	var native: Dictionary=original_main_ui_status.get("attendance_window",{})
+	var reason: String=str(native.get("error",""))
+	var note := UI.label(preload("res://scripts/ui/source523_item_identity.gd").screen_text("출석체크는 원본 523 UI 팩(ui51 이상)과 원본 정의 ZIP이 필요합니다."+("\n"+reason if not reason.is_empty() else "")),14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
+## The original 523 우편 window (source_main_post_window over the offline
+## mailbox). Without the original UI pack it only says what is missing.
+func open_post() -> void:
+	_open_window("post","우편함","")
+	if _open_original_feature("post"):return
+	var native: Dictionary=original_main_ui_status.get("post_window",{})
+	var reason: String=str(native.get("error",""))
+	var note := UI.label(preload("res://scripts/ui/source523_item_identity.gd").screen_text("우편함은 원본 523 UI 팩(ui51 이상)과 원본 정의 ZIP이 필요합니다."+("\n"+reason if not reason.is_empty() else "")),14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
+## The original 523 패스 window (source_main_pass_window over the existing
+## pass feature). Without the original UI pack it only says what is missing.
+func open_pass() -> void:
+	_open_window("pass","패스","")
+	if _open_original_feature("pass"):return
+	var native: Dictionary=original_main_ui_status.get("pass_window",{})
+	var reason: String=str(native.get("error",""))
+	var note := UI.label(preload("res://scripts/ui/source523_item_identity.gd").screen_text("패스는 원본 523 UI 팩(ui51 이상)과 원본 정의 ZIP이 필요합니다."+("\n"+reason if not reason.is_empty() else "")),14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
+## The original 523 PvP 도감 window (source_main_pvp_book_window over the AI
+## users' PvP records). Without the original UI pack it only says so.
+func open_pvp_book() -> void:
+	_open_window("pvp_book","PvP 도감","")
+	if _open_original_feature("pvp_book"):return
+	var native: Dictionary=original_main_ui_status.get("pvp_book_window",{})
+	var reason: String=str(native.get("error",""))
+	var note := UI.label(preload("res://scripts/ui/source523_item_identity.gd").screen_text("PvP 도감은 원본 523 UI 팩(ui51 이상)이 필요합니다."+("\n"+reason if not reason.is_empty() else "")),14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
 	if _open_original_feature("schedule"):return
@@ -2192,9 +2240,9 @@ const MENU_VISIBLE_ROWS: int = 7
 ## Schedule_All, whose Options tab still opens the auto-combat options.
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
-	"source_dungeons","","","skill_card523","equipment_collections",
+	"source_dungeons","attendance","pass","skill_card523","equipment_collections",
 	"clan523","","memory_places","","",
-	"","refine523","","guardians","emblems",
+	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","","settings","restart",
 	"monsterbook523","","","","",
@@ -2211,6 +2259,12 @@ const MENU_EXTRA_GROUPS: Array = [
 	["캐릭터·성장",["character","inventory","skills","enhance","forge523","combinations","card_swap523","quick_change523","quick_summon523","death523"]],
 	["상점·생활",["shop","warehouse","bless_refine523","promo_code","class_select","save","save_export"]],
 ]
+
+## TWILIGHT-only tiles whose screen the original HUD already opens (user
+## decision 2026-12-10: "원본 HUD 버튼과 기능이 겹치는 것은 정리"): Hud_TopMenu
+## 가방 / 스킬 / 상점 / 퀘스트, the character portrait and the minimap's world
+## map. They leave the original full menu; the pack-free menu keeps them.
+const HUD_DUPLICATE_TILES: Array[String]=["inventory","skills","shop","quests","character","map"]
 
 ## Category of a menu section (the pack-free filter, and the extra groups).
 static func menu_category_of(section_id: String) -> String:
@@ -2339,7 +2393,7 @@ func _build_menu_page() -> void:
 	menu_tiles = tiles
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
-		["source_dungeons","던전"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
@@ -2352,7 +2406,7 @@ func _build_menu_page() -> void:
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
-		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()))
+		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and id in HUD_DUPLICATE_TILES))
 	menu_pairs = place_menu_pairs(menu_pairs)
 	menu_original_spaces.clear()
 	for index: int in menu_pairs.size():
@@ -3283,7 +3337,7 @@ func _new_card_reveal_stage() -> Control:
 	return stage
 
 func _preview_card_reveal_grades() -> void:
-	if not playtest_tools_enabled() or is_card_reveal_busy():
+	if not catalog_grant_tools_visible() or is_card_reveal_busy():
 		return
 	_new_card_reveal_stage().present_showcase()
 
@@ -4698,7 +4752,9 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 	var view = _window_script("res://scripts/dungeons/source_dungeon_view.gd").new()
 	view.name = "SourceDungeonView"
 	workspace.mount(view)
-	var fallback_family: int = 6 if tab=="world" else 0
+	# Family 0 is 시련의 탑, which is closed (trial_tower_closed.gd): the
+	# fallback list starts on 특수던전 (4) instead.
+	var fallback_family: int = 6 if tab=="world" else (4 if preload("res://scripts/dungeons/trial_tower_closed.gd").CLOSED else 0)
 	view.prepare_native(get_parent(), fallback_family)
 	# The dungeon model is released again when this window closes.
 	view.tree_exiting.connect(func() -> void:
@@ -5176,15 +5232,28 @@ func _bind_selected_original_main_ui_once() -> void:
 ## of play; nothing is written when the scope is already present.
 const LOADING_SCOPE_REBUILD_DELAY_SECONDS: float=15.0
 var loading_scope_rebuild: Dictionary={}
+## The account lobby's scope (source_lobby_scope.gd, the original 523
+## character screens) is written the same way, so the next start opens the
+## original lobby without the full bake.
+var lobby_scope_rebuild: Dictionary={}
 func _schedule_loading_scope_rebuild(pack: RefCounted) -> void:
 	var scope: Script=preload("res://scripts/ui/original_ui/source_loading_scope.gd")
-	if pack==null or scope.present(str(pack.get("manifest_sha256"))):return
+	var lobby: Script=preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
+	if pack==null:return
+	var sha: String=str(pack.get("manifest_sha256"))
+	var loading_missing: bool=not scope.present(sha)
+	var lobby_missing: bool=not lobby.present(sha) and pack.get("manifest") is Dictionary and pack.manifest.get("scenes",{}).has("UI/CharacterSelectScene.csb")
+	if not loading_missing and not lobby_missing:return
 	var weak: WeakRef=weakref(pack)
 	get_tree().create_timer(LOADING_SCOPE_REBUILD_DELAY_SECONDS).timeout.connect(func() -> void:
 		var held: Variant=weak.get_ref()
 		if held!=null and is_inside_tree():
-			loading_scope_rebuild=scope.rebuild_from(held)
-			preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild))
+			if loading_missing:
+				loading_scope_rebuild=scope.rebuild_from(held)
+				preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_loading_scope_rebuild",loading_scope_rebuild)
+			if lobby_missing:
+				lobby_scope_rebuild=lobby.rebuild_from(held)
+				preload("res://scripts/boot/boot_progress_log.gd").mark("original_ui_lobby_scope_rebuild",lobby_scope_rebuild))
 
 ## Why the original UI did not bind at all (empty once it did).
 var original_main_ui_bind_problem: Dictionary={"ok":false,"code":"source_ui_not_bound_yet"}
