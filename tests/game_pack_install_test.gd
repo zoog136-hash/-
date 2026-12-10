@@ -60,11 +60,12 @@ func write_part(path: String, pack_id: String, part: int, parts: int, files: Dic
 		packer.close_file()
 	packer.close()
 
-func write_addon(path: String, addon_id: String, requires: String, part: int, parts: int, files: Dictionary, all_files: Dictionary, startup: Array = []) -> void:
+func write_addon(path: String, addon_id: String, requires: String, part: int, parts: int, files: Dictionary, all_files: Dictionary, startup: Array = [], sections: Dictionary = {}) -> void:
 	var all_rows: Array = []
 	for name: String in all_files: all_rows.append([name, all_files[name].size(), sha(all_files[name])])
 	var descriptor: Dictionary = {"schema":PACK.ADDON_V2_SCHEMA,"cumulative_version":523,"addon_id":addon_id,"requires_pack_id":requires,
 		"members":all_rows,"parts":parts,"startup":startup}
+	if not sections.is_empty(): descriptor["sections"] = sections
 	var rows: Array = []
 	for name: String in files: rows.append([name, files[name].size(), sha(files[name])])
 	var packer := ZIPPacker.new()
@@ -216,6 +217,33 @@ func run() -> void:
 	check(recorded is Dictionary and recorded.get("startup") == [seed_index], "the complete add-on records its seed folder")
 	check(FileAccess.get_file_as_bytes(target.path_join("startup_bakes/" + seed_index + "/x.bin")) == PackedByteArray([1,1]), "add-on members land in the same root")
 	node.queue_free()
+
+	# A v2 add-on carrying a newer UI for the installed pack (ui51 over the
+	# pack's own ui50): recorded with the pack_id, it replaces the pack's
+	# section in the selections and in the startup seed key.
+	var ui_bytes: PackedByteArray = "{\"ui\":51}".to_utf8_buffer()
+	var ui_files: Dictionary = {"ui51/original_ui.json":ui_bytes}
+	var ui_section: Dictionary = {"root":"ui51","manifest":"ui51/original_ui.json","manifest_sha256":sha(ui_bytes),"pack_id":"77".repeat(32)}
+	write_addon(BASE.path_join("in/ui51.zip"), "6c".repeat(32), pack_id, 1, 1, ui_files, ui_files, [], {"ui":ui_section})
+	node = new_node(target, tables)
+	await install(node, [BASE.path_join("in/ui51.zip")])
+	node.queue_free()
+	var addons: Dictionary = PACK.read_addons(target)
+	var raw_addons: Variant = JSON.parse_string(FileAccess.get_file_as_string(target.path_join(PACK.ADDONS)))
+	check(addons.get("ui", {}).get("pack_id") == pack_id and raw_addons is Dictionary and raw_addons.get("startup") == [seed_index], "a v2 add-on section is recorded with the installed pack_id (not the one it declares)")
+	var own: Dictionary = {"pack_id":pack_id,"tables":{"sha256":"aa".repeat(32)},"ui":{"root":"ui","manifest":"ui/original_ui.json","manifest_sha256":"19".repeat(32)}}
+	check(PACK.section_of(own, addons, "ui").get("root") == "ui51", "the bound add-on UI replaces the pack's own UI")
+	check(PACK._startup_source_key(own, addons) != PACK._startup_source_key(own, {}), "the startup seed key follows the selected add-on UI")
+	var other_pack: Dictionary = own.duplicate(true)
+	other_pack["pack_id"] = "88".repeat(32)
+	check(PACK.section_of(other_pack, addons, "ui").get("root") == "ui", "an add-on recorded for another pack never replaces a pack's own section")
+	var unbound: Dictionary = {"ui":{"root":"ui49","manifest":"ui49/original_ui.json","manifest_sha256":"49".repeat(32)}}
+	check(PACK.section_of(own, unbound, "ui").get("root") == "ui", "an unbound (v1) add-on entry does not replace the pack's own section")
+	var bare: Dictionary = {"pack_id":pack_id,"tables":{"sha256":"aa".repeat(32)}}
+	check(PACK.section_of(bare, unbound, "ui").get("root") == "ui49", "an unbound add-on entry still fills a missing section")
+	var crafted: String = BASE.path_join("crafted")
+	DirAccess.make_dir_recursive_absolute(crafted)
+	check(PACK.record_addon_sections(crafted, {"ui":ui_section}) and not PACK.read_addons(crafted).get("ui", {}).has("pack_id"), "a declared pack_id is never recorded without the installer binding it")
 
 	# User data GC: only derived leftovers go.
 	write_file(target.path_join("incoming-7.zip"), PackedByteArray([1]))
