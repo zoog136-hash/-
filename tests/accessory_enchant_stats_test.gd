@@ -125,6 +125,13 @@ func breakdown(slot: String, level_value: int, key: String, delta: int, expected
 
 const ATTRIBUTES: Array[String] = ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 
+## A rank's original attribute row: the rank extras' <stat>Flat
+## (patch523_enchantment_projection EXTRA) or, for a row the rules table lacks
+## (Constitution, Wisdom, Charisma), the native ItemEnchantBonus key that
+## ENCHANT.stats merges (con, wis, cha …); one row is never both.
+func attribute_flat(values: Dictionary, attribute: String) -> float:
+	return float(values.get(attribute.to_lower() + "Flat", values.get(attribute.to_lower(), 0)))
+
 func attribute_bonus() -> Dictionary:
 	world._invalidate_equipment_static()
 	var out: Dictionary = {}
@@ -240,7 +247,7 @@ func exercise_all_accessories() -> void:
 			# measured by raising the base attribute by the same amount at +0.
 			var flats: Dictionary = {}
 			for attribute: String in ATTRIBUTES:
-				var change: int = int(round(float(values.get(attribute.to_lower() + "Flat", 0)) - float(values0.get(attribute.to_lower() + "Flat", 0))))
+				var change: int = int(round(attribute_flat(values, attribute) - attribute_flat(values0, attribute)))
 				if change != 0: flats[attribute] = change
 			var attributes_now: Dictionary = attribute_bonus()
 			for attribute: String in ATTRIBUTES:

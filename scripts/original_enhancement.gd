@@ -38,7 +38,19 @@ static func stats(kind: String, level: int, record: Dictionary = {}) -> Dictiona
 		var custom: Dictionary = custom_value as Dictionary
 		var entry_value: Variant = custom.get(str(clampi(rank, 0, 21)), {})
 		if entry_value is Dictionary:
-			return (entry_value as Dictionary).duplicate(true)
+			var table: Dictionary = (entry_value as Dictionary).duplicate(true)
+			# The rules table is built from patch523_enchantment_projection
+			# FIELDS/EXTRA, which have no Constitution/Wisdom/Charisma: an
+			# original item's ItemEnchantBonus rows the table lacks come from
+			# the original definitions, never overriding a key the table (or
+			# the rank extras, as <stat>Flat) already has.
+			if record.get("source_m_native_item",false):
+				var extras: Dictionary = record.get("enhancement_extra_options",{}).get(str(clampi(rank, 0, 21)),{})
+				var native: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
+				for key: String in native:
+					if table.has(key) or extras.has(key + "Flat"): continue
+					table[key] = native[key]
+			return table
 	if record.get("source_m_native_item",false):
 		var source: Dictionary = preload("res://scripts/loot/patch523_monster_drops.gd").native_enchant_stats(record,rank)
 		var fallback: Dictionary = record.duplicate(true)
@@ -94,7 +106,8 @@ static func _labels() -> Dictionary:
 		"ranged_accuracy":"원거리 명중", "magic_accuracy":"마법 명중",
 		"potion_heal_flat":"물약 회복량", "potion_heal_pct":"물약 회복률",
 		"mp_recovery":"MP 회복 옵션", "xp_pct":"경험치 획득량", "ain_saving_pct":"아인하사드 축복 소모량 감소",
-		"potion_cooldown_pct":"물약 재사용 대기 감소", "stun_resistance":"스턴 내성"}
+		"potion_cooldown_pct":"물약 재사용 대기 감소", "stun_resistance":"스턴 내성",
+		"str":"STR", "dex":"DEX", "con":"CON", "int":"INT", "wis":"WIS", "cha":"CHA"}
 	labels.merge({"strFlat":"STR","dexFlat":"DEX","intFlat":"INT","er":"ER","dg":"DG",
 		"strPercent":"STR(%)","dexPercent":"DEX(%)","intPercent":"INT(%)","conPercent":"CON(%)","wisPercent":"WIS(%)","chaPercent":"CHA(%)",
 		"source_elemental_flat_fire":"불 속성 추가 피해","source_elemental_flat_water":"물 속성 추가 피해","source_elemental_flat_wind":"바람 속성 추가 피해","source_elemental_flat_earth":"땅 속성 추가 피해",

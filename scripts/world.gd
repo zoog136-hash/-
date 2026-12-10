@@ -2128,7 +2128,27 @@ func _equipment_attribute_bonus_uncached(stat: String) -> int:
 			result += ITEM_OPTIONS.attribute(_equipment_record_for_stats(slot, entry as Dictionary), stat)
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.attribute(record, stat)
-	return result + _source_enchantment_extra([],stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+
+## A worn original item's ItemEnchantBonus attribute row (Strength, Dexterity,
+## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: an
+## accessory whose rank extras already carry the same row as `<stat>Flat`
+## (patch523_enchantment_projection EXTRA, merged into the worn record by
+## _source_native_accessory_extra_record and read by ITEM_OPTIONS.attribute)
+## is not added again from native_enchant_stats.
+func _native_attribute_enchant(stat: String) -> int:
+	var total: int = 0
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = equipped_items.get(slot,{})
+		if not worn.get("source_m_native_item",false): continue
+		var value: int = int(_native_enchantment_for_stats(slot, worn).get(stat, 0))
+		if value == 0: continue
+		var resolved: Dictionary = _equipment_record_for_stats(slot, worn)
+		if resolved.get("_patch523_effective_extras",false):
+			var rank: String = str(_item_instance_level(str(worn.get("instance_id","")), str(worn.get("name",""))))
+			if _physical_enhancement_record(worn).get("enhancement_extra_options",{}).get(rank,{}).has(stat+"Flat"): continue
+		total += value
+	return total
 
 func _effective_attribute(stat: String) -> int:
 	if _stat_memo_depth == 0: return _effective_attribute_uncached(stat)

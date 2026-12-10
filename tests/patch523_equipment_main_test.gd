@@ -9,6 +9,10 @@ var capture_dir: String = ""
 var seal_name: String = ""
 ## What each confirmation step found (pack-run evidence).
 var evidence: Dictionary = {}
+## The original seal's compiled per-rank rows at BlessCode 2 (Blessed):
+## patch523_enhancement.prepare -> equipment_runtime.options (original
+## ItemEnchantBonus rows) and supported_seal_options for 30671.
+var seal_rows: Dictionary = {}
 
 ## Confirms the transaction dialog the HUD opened: with the original UI pack it
 ## is the original review (source_main_awakening_review.gd, one confirm per
@@ -23,10 +27,12 @@ func confirm_dialog(world: TwilightWorld, step: String, screen: Node = null) -> 
 		report["quote"] = JSON.stringify(world._craft_quote(str(screen.get("current_id")), 1)) if screen.get("current_id") != null else ""
 	evidence[step] = report
 	if dialog == null or dialog.is_queued_for_deletion(): return false
-	if dialog.get("_pages") is Array and dialog.get("confirm_button") is Button:
-		for _page: Variant in dialog._pages:
+	# The original review's confirm is an authored input area (a Control) and
+	# its pages a PackedStringArray: accept page by page, as its button does.
+	if dialog.has_method("_accept") and dialog.get("_pages") is PackedStringArray:
+		for _page: String in dialog._pages:
 			if not is_instance_valid(dialog) or dialog.is_queued_for_deletion(): break
-			(dialog.confirm_button as Button).pressed.emit()
+			dialog._accept()
 			await process_frame
 		return true
 	var confirm: Button = dialog.find_child("ConfirmTransaction", true, false)
@@ -162,10 +168,16 @@ func run() -> void:
 	if actual_source and world.item_instances.has("7004"):
 		world._equip_reference_in_slot(seal_name + "@@@7004", "seal1")
 		check(world.equipped_items.get("seal1", {}).get("instance_id", "")=="7004", "source result equips through actual physical-ID path")
-		check(world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==4 and world._enhancement_stat_for_slots(["seal1"], "melee_damage")==1, "crafted Blessed +3 seal affects actual Main stat consumers")
+		var original_seal: Dictionary = world._catalog_item_from_source_id("m523:item:30671")
+		seal_rows = world.PATCH523_ENHANCE.prepare(world.patch523_equipment, original_seal, 2).get("enhancement_options", {})
+		var row3: Dictionary = seal_rows.get("3", {})
+		evidence["seal_rows"] = {"3":row3, "4":seal_rows.get("4", {})}
+		# Expected: the compiled original Blessed +3 row of #30671 (it replaces
+		# the private rules file's 4/1).
+		check(not row3.is_empty() and int(row3.get("melee_accuracy", 0)) > 0 and world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==int(row3.get("melee_accuracy", 0)) and world._enhancement_stat_for_slots(["seal1"], "melee_damage")==int(row3.get("melee_damage", 0)), "crafted Blessed +3 seal affects actual Main stat consumers")
 		check(world._save_game(true)==OK, "source enhancement increments persist after equip")
 		world._load_game(true)
-		check(world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==4, "source supported options survive Main save reload")
+		check(world._enhancement_stat_for_slots(["seal1"], "melee_accuracy")==int(seal_rows.get("3", {}).get("melee_accuracy", -1)), "source supported options survive Main save reload")
 	world.hud.open_patch523_equipment_info()
 	await process_frame
 	var information: Control = world.hud.workspace.find_child("Patch523EquipmentInfo",true,false)
@@ -186,7 +198,12 @@ func run() -> void:
 		await capture("source-enhancement-info")
 	world.hud._open_enhance_chooser()
 	await process_frame
-	check(world.hud.workspace.find_child("Patch523ForgeInfoButton",true,false)!=null,"existing forge links source information")
+	# The renewal forge's information link; the original UI forge has no such
+	# button (the information screen opens from the HUD, checked above).
+	if world.hud.has_method("requires_original_inventory_ui") and world.hud.requires_original_inventory_ui():
+		print("VALIDATION_SCOPE original UI forge: no Patch523ForgeInfoButton (renewal forge only); the information screen is reached from the HUD")
+	else:
+		check(world.hud.workspace.find_child("Patch523ForgeInfoButton",true,false)!=null,"existing forge links source information")
 	if actual_source: await continuation(world)
 	world.queue_free()
 	await process_frame
@@ -222,13 +239,28 @@ func continuation(world: TwilightWorld) -> void:
 		OS.set_environment("TWILIGHT_PATCH523_EQUIPMENT_RULES",source_path)
 	# Current host probability is unchanged; only exact physical record lookup
 	# and durable commit semantics are extended to source-crafted equipment.
-	var scroll: String = "장신구 마법 주문서 (각인)"
-	world.inventory[scroll] = 2
+	# With the rules Main compiled from the original pack the seal is raised by
+	# its original seal enhancement (shining scroll #320802,
+	# world.patch523_seal_quote / _patch523_attempt_seal); the private rules
+	# file used the accessory scroll path.
+	var compiled: bool = source_path.is_empty()
+	var scroll: String = "빛나는 장비 강화 주문서" if compiled else "장신구 마법 주문서 (각인)"
+	var quote: Dictionary = {}
+	if compiled:
+		world.inventory[scroll] = int(world.inventory.get(scroll, 0)) + 2
+		quote = world.patch523_seal_quote("7004", "320802")
+		evidence["seal_plus4_quote"] = quote.duplicate(true)
+		check(bool(quote.get("ok", false)), "original seal enhancement quote for the crafted Blessed +3 seal: " + str(quote.get("reason", "")))
+	else:
+		world.inventory[scroll] = 2
+	var scroll_before: int = int(world.inventory.get(scroll, 0))
+	var gold_before: int = world.gold
+	var chance: float = float(quote.get("success", 0.0)) if compiled else float(world._enhancement_chance("accessory",3,"normal").success)
 	var probe := RandomNumberGenerator.new()
 	var seed_value: int = 1
-	while true:
+	while chance > 0.0:
 		probe.seed = seed_value
-		if probe.randf_range(0.0,100.0) < float(world._enhancement_chance("accessory",3,"normal").success): break
+		if probe.randf_range(0.0,100.0) < chance: break
 		seed_value += 1
 	world.rng.seed = seed_value
 	var rng_state: int = world.rng.state
@@ -236,14 +268,25 @@ func continuation(world: TwilightWorld) -> void:
 	check(world._save_game(true)==OK,"source equipment pre-enhancement save")
 	var save_sha: String = FileAccess.get_sha256(world.save_path())
 	world.source_save_blocked = true
-	world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
+	if compiled: world._patch523_attempt_seal("7004", "320802")
+	else: world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
 	check(JSON.stringify([world.inventory,world.item_instances,world.equipped_items])==before and world.rng.state==rng_state,"failed enhancement save restores scroll, physical state, equipment and RNG")
 	check(FileAccess.get_sha256(world.save_path())==save_sha,"failed enhancement save preserves durable bytes")
 	world.source_save_blocked = false
-	world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
-	check(int(world.item_instances.get("7004",{}).get("level",-1))==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
-	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==5,"enhancing crafted seal selects exact next supported source row")
-	check(world._experience_multiplier()>=1.06 and world._blessing_consumption_reduction_percent()>=3.0,"source XP and Einasad saving reach existing host consumers")
+	if compiled:
+		world._patch523_attempt_seal("7004", "320802")
+		check(int(world.item_instances.get("7004",{}).get("level",-1))==4 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	else:
+		world.hud.enhancement_requested.emit(scroll,seal_name + "@@@7004")
+		check(int(world.item_instances.get("7004",{}).get("level",-1))==4 and int(world.inventory.get(scroll,0))==1,"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	var row4: Dictionary = seal_rows.get("4", {}) if compiled else {"melee_accuracy":5, "xp_pct":6.0, "ain_saving_pct":3.0}
+	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==int(row4.get("melee_accuracy", -1)),"enhancing crafted seal selects exact next supported source row")
+	# XP / Einasad saving of the +4 row (private file: 6% / 3%; compiled: the
+	# original Blessed +4 row of #30671).
+	if float(row4.get("xp_pct", 0)) > 0.0 or float(row4.get("ain_saving_pct", 0)) > 0.0:
+		check(world._experience_multiplier()>=1.0+float(row4.get("xp_pct", 0))/100.0-0.0001 and world._blessing_consumption_reduction_percent()>=float(row4.get("ain_saving_pct", 0))-0.0001,"source XP and Einasad saving reach existing host consumers")
+	else:
+		print("VALIDATION_SCOPE the original Blessed +4 row of #30671 has no XP / Einasad saving option: nothing for the host consumers to receive")
 	if world.hud.is_enhancement_presenting():
 		world.hud.enhancement_reveal.skip_to_result()
 		world.hud.enhancement_reveal.close_reveal()
@@ -258,9 +301,11 @@ func continuation(world: TwilightWorld) -> void:
 	world.next_item_instance_id = 8003
 	world.hud.open_crafting()
 	await process_frame
-	var listing: ItemList = world.hud.workspace.find_child("CraftRecipes",true,false)
+	var listing: ItemList = world.hud.workspace.find_child("CraftRecipes",true,false) if world.hud.workspace != null else null
+	evidence["candidate_listing"] = listing != null
 	var selected: int = -1
-	for i: int in range(listing.item_count):
+	if listing == null: check(false, "existing crafting list (CraftRecipes) opens again for the candidate recipe")
+	for i: int in range(listing.item_count if listing != null else 0):
 		if listing.get_item_metadata(i)=="patch523:54083": selected=i
 	check(selected>=0,"real candidate recipe appears in existing crafting UI")
 	if selected>=0:
