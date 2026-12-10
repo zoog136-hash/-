@@ -40,8 +40,20 @@ static func valid_outcome(value: Variant) -> bool:
 
 func load_original(binding_catalog_bytes: PackedByteArray = PackedByteArray()) -> bool:
 	if not data.is_empty(): return true # Preserve an already accepted live model.
+	# Recipes and seal rows bind to the registered catalog records: a compile
+	# with no registered catalog yields an almost empty model, which is
+	# refused rather than reported as a success (Main uses load_original_bound).
+	if binding_catalog_bytes.is_empty():
+		problem = "실제 등록된 제작 카탈로그 정체가 필요합니다"
+		return false
 	var projection = _new_projection()
-	return _load_candidate(projection,projection.build(binding_catalog_bytes),"") == COMPILED
+	if _load_candidate(projection,projection.build(binding_catalog_bytes),"") != COMPILED: return false
+	if recipes.is_empty():
+		problem = "원본523 제작 규칙이 비어 있습니다"
+		data = {}
+		recipes = {}
+		return false
+	return true
 
 ## load_original() with the registered catalog given as items + contract; the
 ## same bytes are identified without building the whole binding text.
