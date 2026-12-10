@@ -513,6 +513,16 @@ func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id:
 		var candidates: Dictionary = DROPS.candidates(identity, world.loot_catalog)
 		if candidates.has(item_id): return {item_id:candidates[item_id]}
 		if not candidates.is_empty(): group_lookup.bound_other += 1
+		if not group_lookup.has("binding"):
+			# The production binding passes' own reason for this item.
+			var original: Dictionary = DROPS._current_source_document(identity)
+			if not original.is_empty():
+				var admissions: Dictionary = {}
+				var host: Dictionary = DROPS._current_host_bindings(original, world.loot_catalog, admissions)
+				var bound: Dictionary = DROPS._current_native_bindings(host, world.loot_catalog, identity, admissions)
+				var native_record: Dictionary = DROPS.definition_id(item_id).get("native_record", {})
+				group_lookup["binding"] = {"npc":npc_id, "unresolved":str(bound.get("unresolved_item_ids", {}).get(item_id, "")), "host":str(bound.get("host_binding_problems", {}).get(item_id, "")),
+					"native_record":str(native_record.get("name", "")), "catalog_by_source":(world.loot_catalog.patch523_by_name as Dictionary).values().filter(func(v: Variant) -> bool: return v is Dictionary and str(v.get("sourceId", "")) == "m523:item:"+item_id).map(func(v: Dictionary) -> String: return str(v.get("name", "")))}
 	return {}
 
 func run() -> void:
