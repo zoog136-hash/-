@@ -12,12 +12,20 @@ extends SceneTree
 ## tables a plain balance of each is touched twice in the original bag of
 ## actual Main. user:// is restored.
 ## TJ 쿠폰 (ScrollBuffCardRetry/AwakenRetry) were physical owners here until the
-## coupon system was removed (사용자 결정 2026-12-08): a TJ coupon in the bag now
-## takes the ordinary "cannot use" path, is kept, and opens no TJ screen.
+## coupon system was removed (사용자 결정 2026-12-08). The coupons themselves
+## were then removed too (fa4d7b6e4, 사용자 결정 "쿠폰 자체를 삭제해",
+## docs/TJ_COUPON_REMOVAL.md): every original item with a PlayerValueReturn
+## bonus is in removed_items523 (tj_coupon group), so it has no catalog record,
+## new grants are refused, and a held coupon is deleted once on load
+## (tj_coupon_items523.gd, tests/tj_coupon_items523_test.gd). The earlier
+## "kept in the bag, ordinary cannot-use path" form can no longer be built.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
+const REMOVED = preload("res://scripts/loot/removed_items523.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 ## [id, kind, refusal of the old plain form]
 ## Former TJ coupon items (ScrollBuffCardRetry / AwakenRetry), now unusable.
 const REMOVED_TJ_COUPONS = [244582, 365384]
@@ -161,20 +169,15 @@ func runtime() -> void:
 	var removed: Dictionary = {}
 	for id: int in REMOVED_TJ_COUPONS:
 		reset()
+		# Removed coupons (fa4d7b6e4): no catalog record, no new grant, no TJ
+		# screen. Held ones are deleted on load (tj_coupon_items523_test).
 		var record: Dictionary = w._catalog_item_from_source_id("m523:item:" + str(id))
-		var name: String = str(record.get("name", ""))
-		if not check(not name.is_empty(), "#%d has a catalog record" % id): continue
-		w.inventory[name] = 2; w._sync_item_instances(); w._save_game(true)
-		if not check(await open_bag(), "#%d the original bag opens" % id): continue
-		hud.refresh_inventory(w.inventory); await frames(2)
-		var at: Vector2 = await slot_point(name)
-		if not check(at.is_finite(), "#%d has an original bag slot" % id): continue
-		await tap(at)
-		await tap(at)
-		await frames(4)
-		check(int(w.inventory.get(name, 0)) == 2, "#%d removed TJ coupon: the item is kept, not consumed" % id)
+		check(REMOVED.tj_coupon(id), "#%d is in the removed TJ coupon group (PlayerValueReturn)" % id)
+		check(record.is_empty(), "#%d removed TJ coupon has no catalog record (%s)" % [id, str(record.get("name", ""))])
+		var staged: Dictionary = INVENTORY.stage(w, [{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		check(not staged.get("ok", false) and str(staged.get("error", "")) == RETIRED.REASON, "#%d removed TJ coupon: a new grant is refused (%s)" % [id, str(staged.get("error", ""))])
 		check(str(hud.active_section) != "tj_coupons", "#%d removed TJ coupon: no TJ coupon screen opens" % id)
-		removed[str(id)] = {"message":str(hud.message_label.text).left(60),"section":str(hud.active_section)}
+		removed[str(id)] = {"catalog":not record.is_empty(),"grant":str(staged.get("error", "")).left(60)}
 	evidence["removed_tj_coupons"] = removed
 	reset()
 	w.queue_free()

@@ -7,8 +7,21 @@ extends "res://tests/native_complex_card_boxes_main_test.gd"
 ## on its own Nd_Amount/Label_Num node, so the window must show it once.
 ## Real Main with the original 523 pack, the real bag touch and a real row
 ## touch. Needs:  -- --source523-pack=<dir>  [--shot=<png>]
-const BOX_ID := 361142
-const BOX_NAME := "종합 최상급 카드 뽑기팩 선택 상자"
+## The reported box #361142 ("[BM][선택상자][260624] 종합 최상급 카드 뽑기팩
+## 선택 상자(기간) - 27/02/24 삭제" in the original ItemClass.Name) is a deleted
+## event item: removed_items523 (deleted_event group, 사용자 결정 2026-12-08,
+## docs/ITEMS523_REMOVAL.md) refuses every grant ("사용할 수 없는 물품입니다."),
+## so it can no longer be issued (CI run 48417219584: "issue exact physical
+## stack #361142"). #181083 "[BM][시즌패스][210331] 최상급 카드 뽑기팩 선택 상자"
+## is the same original kind and still in the game: ItemCategory 10381
+## (SelectReward), ItemBonus SelectRewardClassID -> Reward 147443 ->
+## SelectReward 1603 (SelectMaxCount 1) whose SelectRewardEntity rows give
+## 181043 "최상급 변신 뽑기팩(기간)" and 181063 "최상급 마법인형 뽑기팩(기간)",
+## the same "(기간)" pack names #361142 offered. Its DeleteTime bonus
+## (2021052605) has passed, so it opens under the game's default offline
+## rotation of ended dates (patch523_monster_drops.rotate_ended_dates = true).
+const BOX_ID := 181083
+const BOX_NAME := "최상급 카드 뽑기팩 선택 상자"
 const MARKER := "SELECTABLE_REWARD_SINGLE_NAME_RESULT"
 var shot: String = ""
 var shown: Dictionary = {}
@@ -50,14 +63,15 @@ func _drawn(node: Node, text: String, out: Array) -> void:
 func _case() -> void:
 	var record: Dictionary = world.source_item_definition(BOX_ID).get("native_record", {})
 	if not ck(str(record.get("name", "")).contains(BOX_NAME), "pack ItemClass #%d is %s: %s" % [BOX_ID, BOX_NAME, record.get("name", "")]): return
-	DROP.rotate_ended_dates = false
+	DROP.rotate_ended_dates = true
 	if not _issue(BOX_ID, 1): return
 	var dialog: Control = await _open(BOX_ID)
 	if dialog == null: return
 	var model: RefCounted = _model()
 	var index: int = -1
 	for i: int in range(model._rows.size()):
-		if str(model._rows[i].get("name", "")) == "최상급 변신 뽑기팩": index = i; break
+		# SelectReward 1603 row of 181043 "최상급 변신 뽑기팩(기간)".
+		if int(model._rows[i].get("item_class_id", 0)) == 181043: index = i; break
 	if index < 0: index = 0
 	if not _pick(int(model._rows[index].entity_id)): return
 	await process_frame
