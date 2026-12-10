@@ -23,14 +23,27 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "real Main entry")
+	await QA.wait_for_aden_source(self, world)
 	var runtime: RefCounted = world.monsterbook523_runtime
 	var seed: Dictionary = {"schema":1,"books":{"6013":{"sequence":7,"current_epoch":"paused-test","epochs":{"paused-test":{"counts":{"16423":999},"kill_count":999,"registered":[],"claimed":[],"effective_levels":[]}}}}}
 	check(runtime.catalog.import_state(seed), "existing ledger can still be loaded")
 	var before: Dictionary = runtime.catalog.export_state()
 	# Isolate the guard with a catalog that matches a real kill even without a private resource pack.
 	var original_tables: Dictionary = runtime.catalog._tables
-	runtime.catalog._tables = {"MonsterBook":[{"ID":6013,"NpcGroupID":10}],"NpcClassForNpcGroup":[{"NpcClassID":6681,"NpcGroupID":10}]}
-	check(runtime.catalog.target_books(6681).size() == 1, "fixture would dispatch a book credit")
+	# With the original pack spawn admission refuses a hand-made record that
+	# names an original NPC without its source identity (patch523_spawn_hold
+	# partial_source_identity): the kill uses an admitted roster record of the
+	# opened field instead, mapped to the same fixture book.
+	var record: Dictionary = {"name":"monsterbook-pause-check","source_m_npc_id":6681,"hp":1,"xp":10,"gold":0,"drop":[],"lv":1}
+	if world.current523_aden_source_active():
+		for candidate: Dictionary in world.field_population.records.values():
+			if int(candidate.get("source_m_npc_id", 0)) > 0 and int(candidate.get("xp", candidate.get("exp", 0))) >= 0:
+				record = candidate.duplicate(true)
+				record["hp"] = 1
+				break
+	var npc: int = int(record.source_m_npc_id)
+	runtime.catalog._tables = {"MonsterBook":[{"ID":6013,"NpcGroupID":10}],"NpcClassForNpcGroup":[{"NpcClassID":npc,"NpcGroupID":10}]}
+	check(runtime.catalog.target_books(npc).size() == 1, "fixture would dispatch a book credit")
 	runtime.credit_authority = func(_npc: int, _life: int, _actor: int, _state: Dictionary) -> Dictionary:
 		credits += 1
 		return {}
@@ -38,7 +51,8 @@ func run() -> void:
 	var level_before: int = int(world.level)
 	var actor: Node = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(actor)
-	actor.setup({"name":"monsterbook-pause-check","source_m_npc_id":6681,"hp":1,"xp":10,"gold":0,"drop":[],"lv":1},world.player,world,null)
+	actor.setup(record,world.player,world,null)
+	check(not actor.dead and not actor.has_meta("patch523_spawn_hold"), "the kill check's monster is admitted: " + str(actor.get_meta("patch523_spawn_hold", "")))
 	actor.set_physics_process(false)
 	actor.died.connect(world._on_monster_died)
 	actor.take_damage(int(actor.hp) + 1)

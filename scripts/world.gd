@@ -2444,6 +2444,7 @@ func _connect_signals() -> void:
 		if not source_directory.is_empty():
 			if source_directory.get_extension().to_lower()=="zip": source_optimization.load_zip(source_directory)
 			else: source_optimization.load_directory(source_directory)
+		else: _load_installed_source_optimization()
 		var effect_directory: String = str(saved_presentation.get_value("presentation_effect","path",""))
 		if not effect_directory.is_empty(): presentation_effect_pack.load_directory(effect_directory)
 		var effect_enabled: Variant = saved_presentation.get_value("presentation_effect","enabled",false)
@@ -7209,10 +7210,10 @@ var enhancement_series_last: Dictionary={}
 ## is not counted (the rule of the removed failure log, enhancement_fail_log523
 ## RESULTS, kept when the TJ coupon system was removed on 2026-12-08).
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
-## A failed roll is saved at once (a series saves once at its end).
+## Every roll requests the general save at once, a success included (a series
+## saves once at its end); only a failure adds to the failure count.
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
-	if result not in ENHANCEMENT_FAILURE_RESULTS:return
-	enhancement_failures += 1
+	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
 ## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
@@ -15397,6 +15398,15 @@ func set_region_presentation_settings(map_id: String, settings: Dictionary, enab
 	else: presentation_region_settings.erase(map_id)
 	_refresh_presentation_settings()
 
+## The game pack installs the original 523 tables ZIP, which is the only file
+## this setting accepts: use it when the player never picked one, so the
+## setting needs no separate selection. The path is not saved (archive_path()
+## contract); an explicit choice still wins.
+func _load_installed_source_optimization() -> void:
+	var installed: String = CURRENT523_DEFINITION_ROWS.archive_path()
+	if installed.is_empty(): return
+	source_optimization.load_zip(installed)
+
 func load_source_optimization(path: String, before_install: Callable = Callable()) -> Dictionary:
 	var candidate = SOURCE_OPTIMIZATION.new()
 	var result: Dictionary = candidate.load_zip(path) if path.get_extension().to_lower()=="zip" else candidate.load_directory(path)
@@ -16389,7 +16399,7 @@ func _aden_play_controller() -> RefCounted:
 		_current523_aden_play_controller.call("configure", self)
 	return _current523_aden_play_controller
 
-func open_current523_aden_play(raw_root: String, tile_root: String, options: Dictionary) -> bool:
+func open_current523_aden_play(raw_root: String, tile_root: String, options: Dictionary, report_failure: bool = true) -> bool:
 	var requested: Dictionary = options.duplicate(true)
 	requested.enabled = true
 	requested.raw_root = raw_root
@@ -16401,7 +16411,7 @@ func open_current523_aden_play(raw_root: String, tile_root: String, options: Dic
 	var opened: bool = bool(controller.call("open", requested))
 	current523_aden_play_active = bool(controller.get("active"))
 	current523_aden_play_problem = str(controller.get("problem"))
-	if not opened: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
+	if not opened and report_failure: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
 	var description: String = "S32 원문 지형·속성의 자체 해석으로 이동합니다. M 원작 판정은 미확정입니다." if options.get("navigation_profile") in [CURRENT523_ADEN_PLAY_OPTIONS.SOURCE,CURRENT523_ADEN_PLAY_OPTIONS.GENERIC] else "기존 TWILIGHT 통행을 사용하는 아덴 실험 플레이입니다."
 	if opened and not current523_aden_play_problem.is_empty(): description += " · 포탈 보류: "+current523_aden_play_problem
 	current523_aden_play_changed.emit(current523_aden_play_active, description if opened else current523_aden_play_problem)
@@ -16582,16 +16592,20 @@ func _restore_current523_aden_play() -> void:
 	var controller: RefCounted = _aden_play_controller()
 	var saved_spot: bool = options.get("source_position",[]) is Array and not (options.get("source_position",[]) as Array).is_empty()
 	controller.call("resume_saved_spot", int(options.get("native_land_id",-1)) if saved_spot else -1)
-	var opened: bool = open_current523_aden_play(options.raw_root, options.tile_root, options)
+	# A held saved spot reopens at the start village below; its first refusal
+	# is reported only when no open follows (CURRENT523_SESSION_OPEN_FAILED).
+	var opened: bool = open_current523_aden_play(options.raw_root, options.tile_root, options, false)
 	controller.call("resume_saved_spot", -1)
 	if not opened and host and saved_spot and str(controller.get("problem")).contains("조건 보류"):
 		# The saved spot cannot reopen under its Land's rules: rather than a
 		# world with no 523 play mode (and no monsters), start at the start
 		# village (Giran town, 사용자 결정 2026-11-17).
 		var held: String = str(controller.get("problem"))
+		print("CURRENT523_SAVED_SPOT_HELD ", JSON.stringify({"reason":held,"native_land_id":options.get("native_land_id",-1)}))
 		options.merge({"native_land_id":4,"source_position":CURRENT523_ADEN_PLAY.village_source_position()},true)
-		opened = open_current523_aden_play(options.raw_root, options.tile_root, options)
+		opened = open_current523_aden_play(options.raw_root, options.tile_root, options, false)
 		if opened: hud.append_log("저장 위치를 다시 열 수 없어 기란 마을에서 시작합니다 (" + held + ")")
+	if not opened: print("CURRENT523_SESSION_OPEN_FAILED ", JSON.stringify({"reason":current523_aden_play_problem}))
 	if not opened and field_population.get("field")==null and not host:
 		field_population.configure(self,field_map)
 

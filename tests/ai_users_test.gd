@@ -198,6 +198,10 @@ func name_cards(world: TwilightWorld, actors: Array) -> void:
 	if not is_instance_valid(card): return
 	check(card.text.ends_with(world.character_display_name) and not world.character_display_name.is_empty(), "the card shows the character name: " + card.text)
 	check(card.get_theme_font_size("font_size") == NAME_CARD.font_size() and card.get_theme_constant("outline_size") == NAME_CARD.outline_size() and card.get_theme_color("font_outline_color") == NAME_CARD.OUTLINE_COLOR, "the player's card uses the name card text")
+	# The original UI font can arrive after the card was made (with the pack);
+	# the next full HUD publish restyles the card (and the AI user service
+	# does each second in play). World processing is off in this test.
+	world._update_hud()
 	var font: FontFile = world.hud.original_world_name_font()
 	check(font == null or card.get_theme_font("font") == font, "the player's card uses the original world name font")
 	var ai: Label = (actors[0] as TwilightAiUser).name_label
@@ -216,6 +220,14 @@ func main_world() -> void:
 	world.set_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world), "actual Main class confirmation")
+	# With the original pack Main opens the 523 field deferred after entry;
+	# a fixture field swapped in first made that open fail (pack run
+	# 48417219584: "복귀할 지도와 캐릭터를 확인하지 못했습니다") and its population
+	# read the fixture. Let it finish before replacing the field.
+	await QA.wait_for_aden_source(self, world)
+	# These checks drive AI users on a fixture field: close the 523 session
+	# that just opened so the fixture is the only field.
+	if world.current523_aden_play_active: world.close_current523_aden_play(false)
 	# The PvP death below writes the death ledger through the real save. Leave
 	# no save behind for a later check that shares this profile.
 	var save_file: String = world.save_path()

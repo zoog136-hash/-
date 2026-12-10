@@ -366,13 +366,13 @@ func real_main(base: String) -> void:
 				pursuit.reset_direction()
 				if before_target == fixture and is_instance_valid(fixture) and stuck_before > 1.9: drops += 1
 			if p.path_index < p.click_path.size(): pursuit_frames += 1; spot_frames += 1
-			if world.auto_target == fixture and world._target_in_current_weapon_range(fixture) and bool(p.motion.active):
+			if world.auto_target == fixture and is_instance_valid(fixture) and world._target_in_current_weapon_range(fixture) and bool(p.motion.active):
 				arrived = true
 				break
 		p.set_auto_enabled(false)
 		p.clear_click_path()
 		if arrived: reached += 1
-		var entry: Dictionary = {"cell": [cell.x - origin_cell.x, cell.y - origin_cell.y], "arrived": arrived, "walk_frames": spot_frames, "reversals": pursuit.reversals - spot_reversals, "fixture_at": src.call(fixture.global_position)}
+		var entry: Dictionary = {"cell": [cell.x - origin_cell.x, cell.y - origin_cell.y], "arrived": arrived, "walk_frames": spot_frames, "reversals": pursuit.reversals - spot_reversals, "fixture_at": src.call(fixture.global_position) if is_instance_valid(fixture) else []}
 		if OS.get_cmdline_user_args().has("--trace") and (not arrived or int(entry.reversals) > 0):
 			entry["routes"] = routes
 			entry["trace"] = trace
