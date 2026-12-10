@@ -89,7 +89,8 @@ func companion_options() -> void:
 	evidence["reported_card_options"]={"papurion":doll_lines,"ainhasad_avatar":relic_lines}
 
 func full_deck_options() -> void:
-	var catalog: Dictionary = CATALOG.build().get("catalog",{})
+	var built: Dictionary = CATALOG.build()
+	var catalog: Dictionary = built.get("catalog",{})
 	var ids: Dictionary = {}
 	var totals: Dictionary = {}
 	for category: String in catalog:
@@ -102,7 +103,18 @@ func full_deck_options() -> void:
 		totals[category]={"cards":catalog[category].size(),"display_rows":displayed,"direct_stat_rows":compiled_rows}
 		check(displayed>200 and compiled_rows>150,"each playable deck compiles original display and gameplay options: "+category)
 	evidence["deck_base_option_coverage"]=totals
-	check(ids.size()==720,"all 720 base cards across the three pinned source decks resolve")
+	# The pinned BuffCard table has 720 rows in decks 1/2/98. Two of them are
+	# GradeID 0 ("None") unused/test relics, 20441 "[성물] 미사용" and 20498
+	# "[성물]성물 테스트"; since 26d7ca7ff (main decision 2026-12-09) the catalog
+	# excludes them like TestItem rows. Every other row must still resolve.
+	var deck_rows: int = 0
+	for raw: Dictionary in SOURCE.rows("BuffCard"):
+		if int(raw.get("BuffCardDeckID",0)) in [1,2,98]: deck_rows += 1
+	var grade_none: Array = []
+	for excluded: Dictionary in built.get("excluded_cards",[]):
+		if excluded.get("declaration",{}).get("reason")=="source_grade_none_unused_or_test": grade_none.append(int(excluded.source_card_id))
+	grade_none.sort()
+	check(deck_rows==720 and grade_none==[20441,20498] and ids.size()==718 and built.get("unavailable_cards",[]).is_empty(),"all 720 base cards across the three pinned source decks resolve, except the two original GradeID 0 unused/test relics")
 	check(float(ids.get(122,{}).get("attackSpeed",0.0))==13.0,"legendary transformation base attack speed is 130000 / 10000")
 	check(float(ids.get(4,{}).get("speedBonusPct",0.0))==11.0,"Black Wizard base movement modifier is 11 percentage points")
 	check(float(ids.get(25,{}).get("weightBonus",0.0))==200.0 and float(ids.get(51,{}).get("equipment523_regen_mp",0.0))==12.0,"doll weight and regeneration respect the source unit")
@@ -382,14 +394,32 @@ func primary_doll_recovery(world: Node,monster: TwilightMonster) -> void:
 	combat.configure(world.option_awakening)
 	var rng_before: int = world.rng.state
 	var original_context: Dictionary = world.card_collections.source_server_context()
-	world.card_collections.set_source_server_context({})
-	check(combat.incoming(monster,"melee",10).heal==0 and combat.weights.is_empty(),"Papurion retains its original server restriction")
-	var region: Dictionary = SOURCE.related("ServerLimit","ServerLimitSetID",int(doll.source_original_card.ServerLimitSetID))[0]
-	check(world.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":str(region.ServiceRegionCode),"WorldNo":int(region.WorldNo)}),"Papurion uses an explicitly eligible source region and world")
-	var ineligible: Dictionary = combat.incoming(monster,"melee",9)
-	check(ineligible.heal==0 and combat.weights.is_empty(),"Papurion skips damage below its source threshold")
-	var eligible: Dictionary = combat.incoming(monster,"melee",10)
-	check(combat.fired==[3323] and combat.weights==[30000] and int(eligible.heal)>=491 and int(eligible.heal)<=510,"Papurion keeps the 3% defense roll and heals the original 490 + 1d20")
+	# An owned, equipped doll's base options apply without its card server or
+	# period limit since #1189 (b1bd9b3e5, 2026-12-03, "보유 변신·인형의 기본
+	# 적용 ... 카드 서버·기간 제한 제거": native_option_combat.active() no longer
+	# asks native_material_available for the main doll). Papurion's
+	# ServerLimitSetID 772 is tried with an explicit original region/world it
+	# does not list and then one it lists: the source threshold, the 3% roll
+	# and the heal are the same on both.
+	var set_id: int = int(doll.source_original_card.ServerLimitSetID)
+	var allowed: Dictionary = {}
+	for row: Dictionary in SOURCE.related("ServerLimit","ServerLimitSetID",set_id): allowed["%s|%d" % [str(row.ServiceRegionCode),int(row.WorldNo)]] = true
+	var outside: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("ServerLimit"):
+		if int(row.get("WorldNo",0))>0 and not allowed.has("%s|%d" % [str(row.ServiceRegionCode),int(row.WorldNo)]):
+			outside = {"source_snapshot":"patch523","ServiceRegionCode":str(row.ServiceRegionCode),"WorldNo":int(row.WorldNo)}
+			break
+	var region: Dictionary = SOURCE.related("ServerLimit","ServerLimitSetID",set_id)[0]
+	var listed: Dictionary = {"source_snapshot":"base508","ServiceRegionCode":str(region.ServiceRegionCode),"WorldNo":int(region.WorldNo)}
+	for context: Dictionary in [outside,listed]:
+		var scope: String = "outside" if context==outside else "inside"
+		check(world.card_collections.set_source_server_context(context),"Papurion uses an explicit original region and world %s its server set" % scope)
+		combat.weights.clear()
+		world.skill_cooldowns.erase("native_option|"+identity+"|55653")
+		var ineligible: Dictionary = combat.incoming(monster,"melee",9)
+		check(ineligible.heal==0 and combat.weights.is_empty(),"Papurion skips damage below its source threshold (%s its server set)" % scope)
+		var eligible: Dictionary = combat.incoming(monster,"melee",10)
+		check(combat.fired==[3323] and combat.weights==[30000] and int(eligible.heal)>=491 and int(eligible.heal)<=510,"Papurion keeps the 3%% defense roll and heals the original 490 + 1d20 (%s its server set)" % scope)
 	world.skill_cooldowns.erase("native_option|"+identity+"|55653")
 	world.rng.state=rng_before
 	world.card_collections.set_source_server_context(original_context)
