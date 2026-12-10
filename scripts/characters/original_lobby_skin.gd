@@ -19,6 +19,11 @@ const DESIGN := Vector2(1200.0, 675.0)
 ## original layouts leave both areas empty).
 const NAME_RECT := Rect2(300.0, 592.0, 480.0, 52.0)
 const STATUS_RECT := Rect2(640.0, 20.0, 520.0, 40.0)
+## The class Spine body (the lobby's own presentation, already loaded for the
+## chosen class) sits in the original Nd_Char_Appear slot, so it draws over
+## the background and under every original text and button, as authored.
+## Design space, y down; the slot is the layout origin (Cocos y up).
+const CHARACTER_RECT := Rect2(380.0, 40.0, 440.0, 560.0)
 
 var lobby: Control
 var pack: RefCounted
@@ -75,13 +80,14 @@ func _fit() -> void:
 	_overlay.scale = Vector2(factor, factor)
 	for key: String in _lent:
 		var control: Control = _lent[key].control
-		if is_instance_valid(control) and control.get_parent() == _overlay:
+		if is_instance_valid(control) and control.get_parent() == _overlay and _lent[key].host == _overlay:
 			var rect: Rect2 = _lent[key].rect
 			control.position = rect.position
 			control.size = rect.size
 
 ## Shows the original 캐릭터 선택 for the lobby's roster.
 func show_roster() -> Dictionary:
+	_return_lent()
 	_create.close()
 	_select.characters = lobby.snapshot.get("characters", [])
 	_select.selected_id = lobby.selected_id
@@ -97,6 +103,7 @@ func show_roster() -> Dictionary:
 
 ## Shows the original 캐릭터 생성 for the lobby's creation state.
 func show_creation() -> Dictionary:
+	_return_lent()
 	_select.close()
 	_create.classes = lobby.catalog.classes
 	_sync_creation()
@@ -108,7 +115,9 @@ func show_creation() -> Dictionary:
 	_lend("name", lobby.name_input, NAME_RECT)
 	_lend("status", lobby.status, STATUS_RECT)
 	last_result = _create.open_window(_coordinates)
-	return _shown("creation", last_result)
+	var shown: Dictionary = _shown("creation", last_result)
+	if mode == "creation": _lend_character()
+	return shown
 
 ## Redraws the open screen after the lobby changed its state; nothing is
 ## rebuilt when what it shows did not change (typing a name).
@@ -121,7 +130,10 @@ func refresh() -> void:
 		var before: Array = [_create.selected_class, _create.selected_gender, _create.ready_to_create]
 		_sync_creation()
 		if before == [_create.selected_class, _create.selected_gender, _create.ready_to_create]: return
+		# The rebuilt window frees its old scene: take the character back first.
+		_return_key("character")
 		last_result = _create.refresh()
+		if last_result.get("ok", false): _lend_character()
 	else: return
 	if not last_result.get("ok", false): fall_back()
 
@@ -136,9 +148,9 @@ func _sync_creation() -> void:
 
 ## Hands everything back and leaves the lobby's own screen.
 func fall_back() -> void:
+	_return_lent()
 	_select.close()
 	_create.close()
-	_return_lent()
 	mode = ""
 	hide()
 	if lobby != null: lobby.original_screen_changed(false)
@@ -153,17 +165,43 @@ func _shown(next: String, result: Dictionary) -> Dictionary:
 	lobby.original_screen_changed(true)
 	return result
 
-func _lend(key: String, control: Control, rect: Rect2) -> void:
+func _lend(key: String, control: Control, rect: Rect2, host: Node = null) -> void:
 	if not is_instance_valid(control): return
-	_lent[key] = {"control": control, "parent": control.get_parent(), "index": control.get_index(), "rect": rect}
-	control.reparent(_overlay, false)
+	if host == null: host = _overlay
+	_lent[key] = {"control": control, "parent": control.get_parent(), "index": control.get_index(), "rect": rect, "host": host, "mouse": control.mouse_filter}
+	control.reparent(host, false)
+	if host != _overlay:
+		# Scene space: the slot's origin is the design bottom-left, y up.
+		control.position = Vector2(rect.position.x, -(DESIGN.y - rect.position.y))
+		control.size = rect.size
+		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+## Lends the lobby's class presentation to the original Nd_Char_Appear slot.
+func _lend_character() -> void:
+	var presentation: Variant = lobby.get("source_presentation")
+	if not presentation is Control or not is_instance_valid(presentation) or not _create.is_open(): return
+	var located: Dictionary = _create._locate(_create._scene, _create._out, "Nd_Char_Appear")
+	if not located.get("ok", false): return
+	var slot: Variant = located.player.source_nodes.get(located.offset)
+	if slot is Node2D:
+		presentation.set("keep_selection_on_reparent", true)
+		_lend("character", presentation, CHARACTER_RECT, slot)
+
+func _return_key(key: String) -> void:
+	if not _lent.has(key): return
+	var entry: Dictionary = _lent[key]
+	_lent.erase(key)
+	_give_back(entry)
+
+func _give_back(entry: Dictionary) -> void:
+	var control: Control = entry.control
+	var parent: Node = entry.parent
+	if not is_instance_valid(control) or not is_instance_valid(parent) or control.get_parent() != entry.host: return
+	control.reparent(parent, false)
+	control.mouse_filter = int(entry.get("mouse", control.mouse_filter))
+	if "keep_selection_on_reparent" in control: control.set("keep_selection_on_reparent", false)
+	parent.move_child(control, mini(int(entry.index), parent.get_child_count() - 1))
 
 func _return_lent() -> void:
-	for key: String in _lent:
-		var entry: Dictionary = _lent[key]
-		var control: Control = entry.control
-		var parent: Node = entry.parent
-		if not is_instance_valid(control) or not is_instance_valid(parent) or control.get_parent() != _overlay: continue
-		control.reparent(parent, false)
-		parent.move_child(control, mini(int(entry.index), parent.get_child_count() - 1))
+	for key: String in _lent: _give_back(_lent[key])
 	_lent.clear()

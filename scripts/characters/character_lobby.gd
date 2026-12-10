@@ -400,7 +400,7 @@ func _layout_creation_preview() -> void:
 
 func _reveal_creation_preview(preview: Control, revision: int) -> void:
 	await get_tree().process_frame
-	if revision == source_selection_revision and is_instance_valid(preview) and preview.is_visible_in_tree():
+	if revision == source_selection_revision and is_instance_valid(preview) and preview.is_visible_in_tree() and scroll.is_ancestor_of(preview):
 		scroll.ensure_control_visible(preview)
 
 func _choose_class(id: int) -> void:
