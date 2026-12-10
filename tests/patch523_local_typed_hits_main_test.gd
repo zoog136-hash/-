@@ -1,5 +1,7 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 ## Focused actual HP consumer proof after the separate complete102-state matrix.
+func result_tag() -> String:
+ return "PATCH523_LOCAL_TYPED_HITS_RESULT"
 func run() -> void:
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
@@ -7,22 +9,26 @@ func run() -> void:
  world.player.set_physics_process(false);world.field_population.configure(world,null);world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
  check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse full catalog installation without another download/install")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"타입 피해 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(32,0)
  world.active_skill_buffs={};world.original_skills.proc_depth=1;world.original_skills.status.clear()
  var policy: Dictionary=world.PATCH523_ENHANCE.policy()
  var typed_states: int=0
  for sample: Array in [["882","melee"],["883","ranged"],["885","magic"]]:
   var ranks: Dictionary={}
-  for row: Dictionary in world.patch523_equipment.data.items[sample[0]].enchant_effects:
-   var bonus: Dictionary=world.patch523_equipment.data.bonuses[str(int(row.BonusID))]
-   if int(bonus.BonusTypeID) in [3342,462,2102]:ranks[int(row.EnchantLevel)]=int(bonus.Value)
+  # Enchant rows and Bonus rows stay on the original reader (bounded rules
+  # model); read them through its accessors, as the runtime does.
+  for row: Dictionary in enchant_effects(world.patch523_equipment,sample[0]):
+   var bonus: Dictionary=world.patch523_equipment.bonus_row(str(int(row.BonusID)))
+   if int(bonus.get("BonusTypeID",0)) in [3342,462,2102]:ranks[int(row.EnchantLevel)]=int(bonus.Value)
+  result_counts["typed_rows_"+sample[1]]=ranks.size()
   for rank: int in ranks:
    for blessing: int in [1,2]:
     var worn: Dictionary=own(world,sample[0],rank,blessing);worn["instance_id"]="90001";world.equipped_items={"rune":worn};world._invalidate_equipment_static()
     check(COMBAT.typed_flat_ignore(world,sample[1])==ranks[rank],"all42 exact source derivation states remain eligible")
-    typed_states+=1
- check(typed_states==42,"entire21-row typed source family in both blessing states")
+    typed_states+=1;result_counts["typed_physical_states"]=typed_states
+ print("PATCH523_LOCAL_TYPED_HITS_STATES ",JSON.stringify({"typed_physical_states":typed_states}))
+ check(typed_states==42,"entire21-row typed source family in both blessing states ("+str(typed_states)+")")
  for sample: Array in [["882","melee"],["883","ranged"],["885","magic"]]:
   var record: Dictionary=own(world,sample[0],8,1);record["instance_id"]="90001";world.equipped_items={"rune":record};world._invalidate_equipment_static()
   var kind: String=sample[1];var amount: int=int(world._equipment_inven_sum("source_"+kind+"_flat_reduction_ignore"))

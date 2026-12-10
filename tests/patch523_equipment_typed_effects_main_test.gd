@@ -4,6 +4,8 @@ var rune_only: bool=false
 var install_from: String=""
 var catalog_zip: String=""
 
+func result_tag() -> String:
+ return "PATCH523_TYPED_MAIN_RESULT"
 func _initialize() -> void:
  for argument: String in OS.get_cmdline_user_args():
   if argument=="--rune-only":rune_only=true
@@ -20,7 +22,7 @@ func verify_actual_npc_hit(world: TwilightWorld,key: String) -> void:
  check(not world.field_map.is_safe(position),"actual traversable non-safe combat cell "+key)
  world.player.global_position=position
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.global_position=position+Vector2(24,0)
  actor.max_hp=1000000;actor.hp=actor.max_hp
  actor.melee_accuracy=100000;actor.ranged_accuracy=100000;actor.magic_accuracy=100000
@@ -69,8 +71,8 @@ func run() -> void:
   book=world.patch523_equipment
   await capture("source-v11-installation")
  var representatives: Dictionary={};var reads: int=0;var affected: int=0
- for id: String in book.data.equipment_runtime:
-  var runtime: Dictionary=book.data.equipment_runtime[id]
+ for id: String in runtime_ids(book):
+  var runtime: Dictionary=book.equipment_runtime_of(id)
   var used: bool=false
   for state: Dictionary in runtime.extra_options.values():
    for values: Dictionary in state.values():

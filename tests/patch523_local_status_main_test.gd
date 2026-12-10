@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 ## All22 source rows/all9 bound identities; controlled QA ownership, actual Main.
 const NEW_KEYS={"PiercePVPDamageReduction":"source_pvp_flat_reduction_ignore","PVPSpellByLevelAdditionLevel":"source_pvp_status_success_level","PierceDamageReduction":"source_fear_flat_reduction_ignore"}
+func result_tag() -> String:
+ return "PATCH523_LOCAL_STATUS22_RESULT"
 func expected(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
  var result: Dictionary={};var groups: Dictionary={}
  for row: Dictionary in world.patch523_equipment.item_entry(id).enchant_effects:

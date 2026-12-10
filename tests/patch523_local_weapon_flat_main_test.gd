@@ -1,5 +1,7 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 ## All36 newly connected source rows; controlled owned equipment and actor.
+func result_tag() -> String:
+ return "PATCH523_LOCAL36_MAIN_RESULT"
 func run() -> void:
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
@@ -9,7 +11,7 @@ func run() -> void:
  var book: RefCounted=world.patch523_equipment
  check(book.problem.is_empty() and book.recipes.size()==1045,"local delta preserves1045 source recipes")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.hp=actor.max_hp;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(32,0)
  var skills: Object=world.original_skills;world.active_skill_buffs={}
  var weapon_rows: Dictionary={};var flat_rows: Dictionary={};var states: int=0
@@ -22,9 +24,9 @@ func run() -> void:
     check(live.size()==1 and int(live[0].option.ID)==681,"exact source weapon/physical rank/bless qualifies "+id+str([rank,bless]))
     if live.size()!=1:continue
     var source: Dictionary={}
-    for row: Dictionary in book.data.items[id].enchant_effects:
-     if int(row.EnchantLevel)==rank and int(book.data.bonuses[str(int(row.BonusID))].BonusApplicationTargetID)==681:source=row;weapon_rows[str(int(row.ID))]=true;break
-    check(not source.is_empty() and int(live[0].probability)==int(book.data.bonuses[str(int(source.BonusID))].Value) and int(live[0].option.Param1)==2000000,"raw source chance and per-million scale retained")
+    for row: Dictionary in enchant_effects(book,id):
+     if int(row.EnchantLevel)==rank and int(book.bonus_row(str(int(row.BonusID))).BonusApplicationTargetID)==681:source=row;weapon_rows[str(int(row.ID))]=true;break
+    check(not source.is_empty() and int(live[0].probability)==int(book.bonus_row(str(int(source.BonusID))).Value) and int(live[0].option.Param1)==2000000,"raw source chance and per-million scale retained")
     var weight: int=int(live[0].probability)
     seed_integer(world,weight,true)
     check(COMBAT.weapon_scale(world,7,"melee",actor)==14 and COMBAT.weapon_fired.size()==1,"all source weapon states amplify only supplied weapon roll")
@@ -39,8 +41,8 @@ func run() -> void:
  var kinds: Dictionary={"882":"melee","883":"ranged","885":"magic"}
  for id: String in kinds:
   var by_rank: Dictionary={}
-  for row: Dictionary in book.data.items[id].enchant_effects:
-   var bonus: Dictionary=book.data.bonuses[str(int(row.BonusID))]
+  for row: Dictionary in enchant_effects(book,id):
+   var bonus: Dictionary=book.bonus_row(str(int(row.BonusID)))
    if int(bonus.BonusTypeID) not in [3342,462,2102]:continue
    flat_rows[str(int(row.ID))]=true;by_rank[int(row.EnchantLevel)]=bonus
   for rank: int in by_rank:

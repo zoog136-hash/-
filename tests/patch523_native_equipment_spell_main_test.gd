@@ -1,6 +1,8 @@
 extends "res://tests/patch523_equipment_invokes_main_test.gd"
 const SOURCE=preload("res://scripts/crafting/patch523_equipment_spells.gd")
 const CASES="/workspace/equipment523-logs/native-damage-all-row-cases_LOCAL_ONLY.json"
+func result_tag() -> String:
+ return "PATCH523_NATIVE_EQUIPMENT_RESULT"
 func wear(world: TwilightWorld,id: String,rank: int,bless: int) -> Dictionary:
  var record: Dictionary=own(world,id,rank,bless);record["instance_id"]="90001"
  world.skill_cooldowns.clear() # Each controlled physical-state case starts independently.
@@ -26,7 +28,7 @@ func run() -> void:
  world.level=100;world.active_skill_buffs={};world.original_skills.status.clear()
  check(world.patch523_craft_catalog_status.get("registered_count")==30398,"reuse exact full catalog without download/reinstall")
  var actor: TwilightMonster=world.MONSTER_SCENE.instantiate();world.add_child(actor)
- actor.setup(world.monster_db[0].duplicate(true),world.player,world,world._monster_texture(world.monster_db[0]))
+ check(setup_fixture_actor(world,actor,"장비 효과 검증"),"controlled actor setup")
  actor.set_process(false);actor.set_physics_process(false);actor.max_hp=1000000;actor.undead=false;actor.monster_type="일반";actor.global_position=world.player.global_position+Vector2(1,0)
  var cases: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(CASES));var native_rows: Dictionary={};var blocked_rows: Dictionary={};var counter_rows: Dictionary={};var executed: int=0;var zero: int=0
  print("NATIVE_EQUIPMENT_STAGE actual Main ready")
