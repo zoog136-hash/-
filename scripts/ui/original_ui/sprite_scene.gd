@@ -4,6 +4,7 @@ const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
 const SPRITE_BACK_BUFFER=preload("res://scripts/ui/original_ui/source_sprite_back_buffer.gd")
 const EASING=preload("res://scripts/ui/original_ui/source_easing.gd")
+const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const NODE_SCOPE=preload("res://scripts/ui/original_ui/source_node_scope.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const UNBOUND_DISPLAY := Color(-1,-1,-1,-1)
@@ -56,6 +57,7 @@ const MIN_INDEXED_KEYS: int=8
 var _audio_frame_offsets: Dictionary={}
 var _resolved_assets: Dictionary={}
 var _requested_source_nodes: Array[int]=[]
+var _stage_records: Variant=null
 var _deferred_projects: Dictionary={}
 ## Node-scoped projections of pack scenes by "pack id|member|offsets" ->
 ## [WeakRef(pack), pristine projected tree]. Every bag slot, quickslot and
@@ -100,10 +102,13 @@ func configure_project(pack: RefCounted, parent_member: String, project_offset: 
 		set_meta("original_parent_project",{"member":parent_member,"sha256":parent.get("_source_sha256",""),"offset":project_offset})
 	return result
 
-func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="") -> Dictionary:
+func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="", stage_records: Variant=null) -> Dictionary:
 	_requested_source_nodes=source_nodes_scope.duplicate()
 	_playback_clip=clip
-	return configure(pack,member,false,bindings)
+	_stage_records=stage_records
+	var result: Dictionary=configure(pack,member,false,bindings)
+	_stage_records=null
+	return result
 
 static func _node_at_offset(node: Dictionary, offset: int) -> Dictionary:
 	if int(node.get("_offset",-1))==offset:return node
@@ -139,7 +144,9 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			tree=(hit[1] as Dictionary).duplicate(true)
 	if tree.is_empty():
 		var owned_record: bool=false
-		if not _requested_source_nodes.is_empty() and pack.has_method("scope_input"):
+		if not _requested_source_nodes.is_empty() and _stage_records is Dictionary:
+			tree=StageReads.scene_record(pack,member,_stage_records)
+		elif not _requested_source_nodes.is_empty() and pack.has_method("scope_input"):
 			var input: Dictionary=pack.scope_input(member)
 			tree=input.tree
 			owned_record=bool(input.owned)
@@ -500,8 +507,10 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	# checks for both eager and deferred projects.
 	if project_binding.get("source_node_offsets") is Array:
 		nested._requested_source_nodes.assign(project_binding.source_node_offsets)
+	nested._stage_records=_stage_records
 	_nested_build_depth+=1
 	var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))
+	nested._stage_records=null
 	if not result.ok:
 		_nested_build_depth-=1
 		_build_error="project_scene_rejected:"+member+":"+str(result)
@@ -789,7 +798,7 @@ func _build(source: Dictionary) -> Node2D:
 		clipped_origin.position.y=float(widget.size[1])
 		clip.add_child(clipped_origin)
 		child_origin=clipped_origin
-	if source.classname in ["Panel","ListView","ScrollView","PageView"] and _needs_panel_background(options):
+	if source.classname in ["Panel","ListView","ScrollView","PageView"]:
 		var background=preload("res://scripts/ui/original_ui/source_panel.gd").new()
 		var configured: Dictionary=background.configure(source_pack,options,Vector2(widget.size[0],widget.size[1]))
 		if not configured.ok:
@@ -855,19 +864,6 @@ func _build(source: Dictionary) -> Node2D:
 			if not position_value.is_finite():_build_error="source_list_position_invalid";node.free();return null
 			child_origin.position=Vector2(position_value.x,-position_value.y)
 	return node
-
-## The authored layout's background opacity is constant, even while its
-## node animates. A fully transparent colour and no image have nothing to
-## draw. Its origin, clipping and input stay mounted.
-static func _needs_panel_background(options: Dictionary) -> bool:
-	var color_type: Variant=options.get("colorType")
-	var image: Variant=options.get("backGroundImageData")
-	if not image is Dictionary or image.get("path")!="":return true
-	if not (color_type is int or color_type is float):return true
-	if color_type==0:return false
-	var opacity: Variant=options.get("bgColorOpacity")
-	var color: Variant=options.get("bgColor")
-	return color_type!=1 or not (opacity is int or opacity is float) or opacity!=0 or not color is Array or color.size()!=4
 
 ## A list's input that scrolls (not a binder's inert _ignore_input).
 static func _list_drag_input(input: Variant) -> bool:

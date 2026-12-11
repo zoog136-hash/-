@@ -12,6 +12,13 @@ const REFUSED_RETRY: float = 1.0
 ## 454 ms once on the phone).
 const SCAN_PATH_BUDGET_USEC: int = 6000
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const ITEM_IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+## Exact lines 16771 and 16781 of UITextData_Korean in this verified archive.
+## Opening the whole table to display two messages delayed the first pickup.
+const PICKUP_TEXT_SOURCE := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832:25031173"
+const PICKUP_ONE := "%param%(을)(를) 획득하였습니다."
+const PICKUP_MANY := "%param% {0}개를 획득하였습니다."
 var world: Node
 var player: TwilightPlayer
 var manager: TwilightGroundLootManager
@@ -40,6 +47,13 @@ var selected_icon_scene: TextureRect
 var sweep: bool = false
 var sweep_picked: int = 0
 const SWEEP_LIMIT: int = 50
+
+static func acquire_text(name: String, quantity: int) -> String:
+	if DEFINITIONS.verified_key() != PICKUP_TEXT_SOURCE or DEFINITIONS.EXCLUDED_TABLES.has("UITextData_Korean"):
+		return ITEM_IDENTITY.acquire_text(name, quantity)
+	var plain: String = ITEM_IDENTITY.plain_text(name)
+	var template: String = PICKUP_ONE if quantity <= 1 else PICKUP_MANY
+	return ITEM_IDENTITY.particles(template.replace("%param%", plain).replace("{0}", str(quantity)), plain)
 
 func configure(owner_world: Node, service: TwilightGroundLootManager) -> void:
 	world = owner_world

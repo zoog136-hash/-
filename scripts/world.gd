@@ -4597,7 +4597,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if pending_ground_pickup == drop: pending_ground_pickup = null
 	# Original acquisition text (UITextData_Korean) with the original name.
 	var shown_name: String = preload("res://scripts/ui/source523_item_identity.gd").display_name(record.get("item_record",{}) if record.get("item_record") is Dictionary else {}, item_name)
-	var acquired_text: String = preload("res://scripts/ui/source523_item_identity.gd").acquire_text(shown_name, quantity)
+	var acquired_text: String = LOOT_PICKUP_CONTROLLER.acquire_text(shown_name, quantity)
 	_queue_event_ui(acquired_text, acquired_text)
 	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()

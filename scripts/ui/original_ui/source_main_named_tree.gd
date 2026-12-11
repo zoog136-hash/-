@@ -9,6 +9,7 @@ const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 var pack: RefCounted
 var member_scopes: Dictionary={}
+var _share_scene_records: bool=false
 ## Name paths that more than one node of a bound tree shares (sibling nodes
 ## of the same name): path -> [{member, chain, offset}] in tree order. `out`
 ## keeps the last one under the path (as before); locate_exact and
@@ -17,9 +18,10 @@ var duplicate_paths: Dictionary={}
 ## Buttons left inert (no spec activate): path -> callback name (may be "").
 var inert_buttons: Dictionary={}
 
-func _init(source_pack: RefCounted, scopes: Dictionary={}) -> void:
+func _init(source_pack: RefCounted, scopes: Dictionary={}, share_scene_records: bool=false) -> void:
 	pack=source_pack
 	member_scopes=scopes
+	_share_scene_records=share_scene_records
 
 func _ignore() -> Dictionary:
 	return {"ok":true}
@@ -41,7 +43,7 @@ func bind(member: String, key: String, chain: Array, spec: Dictionary, out: Dict
 	return _bind_indexed(member,key,chain,rules,out,reads)
 
 func _bind_indexed(member: String, key: String, chain: Array, rules: Dictionary, out: Dictionary, reads: Dictionary) -> Dictionary:
-	var tree: Dictionary=StageReads.node_tree(pack,member,reads)
+	var tree: Dictionary=StageReads.node_tree(pack,member,reads,_share_scene_records)
 	var scope: Array[int]=[]
 	var bindings: Dictionary={}
 	var external: Array=pack.manifest.get("externally_bound_texture_nodes",{}).get(member,[])
@@ -158,7 +160,7 @@ func ambiguous_suffixes(out: Dictionary, spec: Dictionary) -> Dictionary:
 func scene_of(member: String, spec: Dictionary, out: Dictionary, reads: Dictionary={}) -> Dictionary:
 	var bound: Dictionary=bind(member,"",[],spec,out,reads)
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(pack,member,bound.scope,bound.bindings)
+	var result: Dictionary=scene.configure_nodes(pack,member,bound.scope,bound.bindings,"",reads if _share_scene_records else null)
 	if not result.get("ok",false):
 		scene.free()
 		return result
