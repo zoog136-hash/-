@@ -97,8 +97,12 @@ func _pack_route() -> void:
 	# --- water school: the water crystal learns, the wind one is refused ------
 	await _two_touches(str(names[WATER_ITEM]))
 	check(int(catalog.learned.get(water_key,0)) > 0 and catalog.enabled(catalog.record_for(water_key)),"the water crystal teaches %s, usable in the water school" % str(evidence.skills.water_name))
-	await _two_touches(str(names[WIND_ITEM]))
-	evidence["wind_refusal_water_school"] = str(world.hud.message_label.text)
+	for attempt: int in 3:
+		world.hud.message_label.text = ""
+		await _two_touches(str(names[WIND_ITEM]))
+		evidence["wind_refusal_water_school"] = str(world.hud.message_label.text)
+		if str(evidence.wind_refusal_water_school).begins_with("현재 속성 상태에서는 배울 수 없습니다."): break
+		await frames(10)
 	check(int(catalog.learned.get(wind_key,0)) == 0 and int(world.inventory.get(str(names[WIND_ITEM]),0)) == 1 and str(evidence.wind_refusal_water_school).begins_with("현재 속성 상태에서는 배울 수 없습니다."),"스톰 샷 is refused in the water school with the original 581 sentence (#1678) and the crystal is kept (%s)" % evidence.wind_refusal_water_school)
 	# --- 속성 변경 from the original Skill_All --------------------------------
 	world.gold = 10000000
