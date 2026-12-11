@@ -19,6 +19,7 @@ const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scene
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+const OPTIONS=preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
 const MEMBER="UI/ToolTip/ToolTip_CommonType.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 ## Common_Slot: Btn, Sp_SlotBg, Sp_IconSample only.
@@ -355,7 +356,11 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		var tint: Color=color.color
 		title_spec["color"]=[int(round(tint.r*255.0)),int(round(tint.g*255.0)),int(round(tint.b*255.0))]
 	spec["Title/Label"]=title_spec
-	var values: Array=stat_rows(record)
+	# The original tooltip's option lines (UIBonusTypeView names, prefixes,
+	# units and order) when the definitions resolve them; the record's own
+	# values otherwise.
+	var values: Array=OPTIONS.rows(item_class_id)
+	if values.is_empty():values=stat_rows(record)
 	if values.is_empty():values=stat_rows(native_record(item_class_id))
 	var story: String=description(item_class_id) if item_class_id>0 else ""
 	var enhancements: Array = accessory_rows(actions.get("accessory_enhancement", {}))
