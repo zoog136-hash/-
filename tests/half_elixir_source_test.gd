@@ -4,7 +4,31 @@ const Source = preload("res://scripts/growth/half_elixir_source.gd")
 const Runtime = preload("res://scripts/growth/half_elixir_runtime.gd")
 const Definitions = preload("res://scripts/resources/current523_definition_rows.gd")
 var failures: Array = []
+
+func verify_span_reader() -> void:
+	# A multi-byte prefix makes character offsets wrong. Identical rows
+	# at distinct source spans must remain separate and in table order.
+	var first := '{"ID":9,"Description":"달💫"}'
+	var second := '{"ID":2,"Description":"별"}'
+	var prefix := '{"종류":"원본","rows":['
+	var joined := prefix + first + "," + second + "," + first + "]}"
+	var bytes := joined.to_utf8_buffer()
+	var left: int = prefix.to_utf8_buffer().size()
+	var middle: int = left + first.to_utf8_buffer().size()
+	var right: int = middle + 1 + second.to_utf8_buffer().size()
+	var layout := {"sha":joined.sha256_text(),"bytes":bytes.size(),"spans":[left,middle,middle+1,right,right+1,bytes.size()-2]}
+	var result: Array[Dictionary] = Source._decode_span_rows(bytes,layout)
+	if result.size() != 3 or result[0] != result[2] or result[0].Description != "달💫" or result[1].ID != 2:
+		failures.append("byte offsets, UTF-8, source order or duplicate rows changed")
+	var bad: Dictionary = layout.duplicate(true)
+	bad.spans[2] = middle - 1
+	if not Source._decode_span_rows(bytes,bad).is_empty(): failures.append("overlapping offsets were accepted")
+	var modified: PackedByteArray = bytes.duplicate()
+	modified[0] = 32
+	if not Source._decode_span_rows(modified,layout).is_empty(): failures.append("source bytes without the pinned SHA were accepted")
+
 func _initialize() -> void:
+	verify_span_reader()
 	var path: String = OS.get_environment("TWILIGHT_HALF_ELIXIR_SOURCE")
 	if path.is_empty(): printerr("A user-supplied 523 ZIP is required."); quit(2); return
 	var counted_before: Array = Definitions._tables.keys()
@@ -17,6 +41,11 @@ func _initialize() -> void:
 		for table: String in Source.COUNTED_TABLES:
 			if table in Source.SUPPLY_TABLES or table in counted_before: continue
 			if Definitions._tables.has(table): failures.append("count-only table loaded: " + table)
+		var fallback = Source.new()
+		if not fallback.load_definitions(false): failures.append("legacy verified subset failed: " + fallback.problem)
+		else:
+			for name: String in ["sha","rules","extensions","costs","pairs","memberships","constants","overrides","gates","items","charges","resets","currencies","audits"]:
+				if JSON.stringify(source.get(name),"",true,true) != JSON.stringify(fallback.get(name),"",true,true): failures.append("pinned slices and legacy projection differ: " + name)
 	var visited: Dictionary = {}
 	var profiles: Dictionary = {}
 	for pair: String in source.pairs:

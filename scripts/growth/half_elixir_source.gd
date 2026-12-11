@@ -72,13 +72,14 @@ const WHOLE_TABLES = ["HalfElixirBonus", "HalfElixirBonusExtend", "HalfElixirExt
 const COUNTED_TABLES = ["BuffClass", "BuffGroup", "ElixirCraft", "ElixirExtendCost", "ElixirStatExtend", "Grade", "ItemCraftInput", "ItemCraftOutputView", "ItemCraftView", "UIStaticTextData_Korean", "UITextData_Korean", "Unit", "UseDesc"]
 const SUPPLY_TABLES = ["ItemCraftInput", "ItemCraftOutputView", "ItemCraftView"]
 const CATEGORY_NAMES = ["HalfElixirRecharger", "HalfElixirInitializer"]
+const SOURCE_SPANS = preload("res://scripts/growth/half_elixir_spans523.gd")
 
 ## The same configure() input from the verified 523 definitions archive
 ## (current523_definition_rows), like monsterbook523's cold projection: the
 ## large tables (Bonus, ItemClass, ItemBonus, DescData_Korean) hold only the
 ## rows configure() reads, and counted tables are not materialised. The
 ## archive SHA is verified by the definitions reader as a whole.
-func load_definitions() -> bool:
+func load_definitions(use_spans: bool = true) -> bool:
 	var identity: Dictionary = DEFINITIONS.identity()
 	if identity.is_empty(): return fail(DEFINITIONS.problem())
 	var t: Dictionary = {}
@@ -100,6 +101,31 @@ func load_definitions() -> bool:
 	var item_ids: Dictionary = {}
 	for row: Dictionary in t.CurrencyUnitClass:
 		if int(row.UnitID) == 4: item_ids[int(row.ClassID)] = true
+	if use_spans and not _subset_stores_ready():
+		var subset: Dictionary = _source_subset()
+		if not subset.is_empty():
+			# The two original relation queries yield categories first, then
+			# the other currency items. Preserve that order and the game view
+			# of the exact ItemClass rows, not a different raw record policy.
+			var category_items: Array[Dictionary] = []
+			var categorized: Dictionary = {}
+			for row: Dictionary in subset.ItemClass:
+				if not categories.has(int(row.CategoryID)): continue
+				category_items.append(DEFINITIONS.approximated_item(row))
+				categorized[int(row.ID)] = true
+			for row: Dictionary in subset.ItemClass:
+				var id := int(row.ID)
+				if not item_ids.has(id) or categorized.has(id): continue
+				category_items.append(DEFINITIONS.approximated_item(row))
+				categorized[id] = true
+			subset.ItemClass = category_items
+			t.merge(subset)
+			t["_row_counts"] = counts
+			sha = str(identity.source_sha256)
+			if configure(t): return true
+			# A deliberately changed ruleset may need different source rows.
+			# If the bounded reader cannot satisfy it, use the normal one.
+			for table: String in subset: t.erase(table)
 	var items_rows: Array[Dictionary] = DEFINITIONS.rows_matching("ItemClass", "CategoryID", categories)
 	var seen: Dictionary = {}
 	for row: Dictionary in items_rows: seen[int(row.ID)] = true
@@ -125,6 +151,56 @@ func load_definitions() -> bool:
 	t["_row_counts"] = counts
 	sha = str(identity.source_sha256)
 	return configure(t)
+
+## Existing verified game stores can answer faster than inflating source
+## members. Only use the bounded source reader when at least one store would
+## otherwise be built on the current request.
+static func _subset_stores_ready() -> bool:
+	for table: String in SOURCE_SPANS.TABLES:
+		if not DEFINITIONS._tables.has(table) and not DEFINITIONS.stored_current(table): return false
+	return true
+
+## Read small, ordered original slices instead of converting seven full
+## tables. No cell bytes ship here. The source file and each selected
+## member must match their checked identities; failures take the full route.
+static func _source_subset() -> Dictionary:
+	var path: String = DEFINITIONS.archive_path()
+	var archive := ZIPReader.new()
+	if path.is_empty() or archive.open(path) != OK: return {}
+	var result: Dictionary = {}
+	for table: String in SOURCE_SPANS.TABLES:
+		var rows: Array[Dictionary] = _decode_span_rows(archive.read_file("content/"+table+".json"), SOURCE_SPANS.TABLES[table])
+		if rows.is_empty():
+			archive.close()
+			return {}
+		result[table] = rows
+	archive.close()
+	return result
+
+static func _decode_span_rows(bytes: PackedByteArray, layout: Dictionary) -> Array[Dictionary]:
+	if bytes.size() != int(layout.bytes): return []
+	var hash := HashingContext.new()
+	if hash.start(HashingContext.HASH_SHA256) != OK or hash.update(bytes) != OK or hash.finish().hex_encode() != layout.sha:
+		return []
+	var spans: Array = layout.spans
+	if spans.is_empty() or spans.size() % 2 != 0: return []
+	var joined: PackedByteArray = PackedByteArray([91]) # '['
+	var previous_end: int = 0
+	for at: int in range(0, spans.size(), 2):
+		var start: int = int(spans[at])
+		var end: int = int(spans[at+1])
+		if start < previous_end or end <= start or end > bytes.size(): return []
+		if at > 0: joined.append(44) # ','
+		joined.append_array(bytes.slice(start, end))
+		previous_end = end
+	joined.append(93) # ']'
+	var value: Variant = JSON.parse_string(joined.get_string_from_utf8())
+	if not value is Array or value.size() * 2 != spans.size(): return []
+	var result: Array[Dictionary] = []
+	for row: Variant in value:
+		if not row is Dictionary: return []
+		result.append(row)
+	return result
 
 func by_id(rows: Array) -> Dictionary:
 	var result: Dictionary = {}
@@ -178,10 +254,11 @@ func configure(t: Dictionary) -> bool:
 	var profiles: Dictionary = {}
 	for set_id: String in memberships:
 		for pair: String in memberships[set_id]:
+			if seen.has(pair): continue
+			seen[pair] = true
 			var selected := profile(pair)
 			if selected.size() != 37: continue
-			if seen.has(pair): continue
-			seen[pair] = true; pairs.append(pair)
+			pairs.append(pair)
 			var ids: Array = selected.keys(); ids.sort()
 			profiles[JSON.stringify(ids)] = true
 	for row: Dictionary in t.ConstantData: constants[str(row.Name)] = row
