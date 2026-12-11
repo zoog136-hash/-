@@ -12,35 +12,36 @@ extends RefCounted
 const COOKED_DIR := "cooked"
 ## Original pack the cooked pack was made from (informational: cooked actors
 ## are matched by content, the bank manifest SHA-256 below, so the same bank in
-## pack-b2162b06 (28 parts) or its repack pack-63fb1355 (8 parts) both work).
-const SOURCE_PACK_ID := "63fb13551f0335bcc83efcde79170ec0deebc850a3138fa3b90493af879a357c"
-const SOURCE_BANK_MANIFEST_SHA256 := "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
-## Release cooked-63fb1355-v2-r9 (zoog136-hash/Twm), cook run 48417414100 from
-## game code 1ea2286a (PR #1502), kinds npc,town,class,transform,effect,doll,relic,
-## lossless: 4,337 bundles / 9,919 entries, 4.05 GB. Over r8 it adds the bodies
-## without a walk action (109 non-boss sprites / NpcClass 267) and the Orim NPCs.
-## Of 9,922 cook jobs 3 are not cooked (npc 148, npc 3136, orim npc 79492:
-## original_sp2_layout_unsupported_by_decoder; the runtime cannot draw them from
-## the original either). r9 holds every bundle of the former r6 add-on addon1
-## (5ef7f8b5, 26/26 by name). The previous releases stay published.
+## any pack with bank 91a136fd works). pack-4d97efbf is the rebuild-bank run
+## 48789099869 (Twm, code 2d927b7d) bank with the six dummy-shadow transforms.
+const SOURCE_PACK_ID := "4d97efbffc17e02c227449181e6886f9493faa37cd137a6db4854d11d94577c7"
+const SOURCE_BANK_MANIFEST_SHA256 := "91a136fd3ba93e186006f5fb7976271a179189cd349e5438a823ac26fe6ad6d1"
+## Release cooked-4d97efbf-v2-r10 (zoog136-hash/Twm), cook run 48809560616 from
+## game code a88162df, kinds npc,town,class,transform,effect,doll,relic,
+## lossless: 4,356 bundles / 9,998 entries, 4.06 GB. Over r9 it is cooked from
+## the rebuilt bank 91a136fd (transforms 16975, 18672, 18674, 18676, 18678,
+## 18692 now carry their actions). 3 bundles / 4 npc entries are not cooked
+## (original_sp2_layout_unsupported_by_decoder, as npc 3136 in r9; the runtime
+## cannot draw them from the original either). It also holds the ten combat
+## feedback overlays byte-identical to the r10-feedback add-on (run 48809603751).
 ## Identity of the cooked pack (every part's source523_part.json pack_id).
-const COOKED_ID := "ca98677331b486611f8cdc356063523c93f4231555fa098287fe45c8aa6adac8"
+const COOKED_ID := "e69052649a4be0bdf5356c0d4976fb86e2387ee0f94ff97341f9f3874f2ce0d0"
 ## SHA-256 of each cooked ZIP part -> [part, parts, file name].
 const PARTS := {
-	"f564f822b26f13f22e20b42d75472f53cacf2d238b11e94f928d51a81ef2115b": [1, 3, "twilight523-cooked-1of3.zip"],
-	"199e8a292304fcfba2d0b0ab6ebc8245519ab70dbe469d1cc5915f5812cbcc85": [2, 3, "twilight523-cooked-2of3.zip"],
-	"931cdb6b6b5f358cd4dda660e4c59c2a646d423a9d212049b115812333b726d8": [3, 3, "twilight523-cooked-3of3.zip"],
+	"d191cbdbeb5ba3d30585e2bf088a4248ec79024bb8345d45d95b42dfd2ea8b6a": [1, 3, "twilight523-cooked-1of3.zip"],
+	"9e7e7748c4e4e9bb1fb6811aff6da84c4c5e3a8bb53395e2077920879e8e347a": [2, 3, "twilight523-cooked-2of3.zip"],
+	"7fd09446c7c0078ecdaf8c455a773cc0ab7b6360d0dfe8c885d5c96832a48dc1": [3, 3, "twilight523-cooked-3of3.zip"],
 }
 ## Cooked add-on packs carried by the game pack next to the main cooked pack
-## (same format and bank, no file name overlap). None with r9.
+## (same format and bank, no file name overlap). None with r10.
 ## Cooked id -> {SHA-256 of each part -> [part, parts, file]}.
 const ADDON_PACKS := {}
 ## Game pack seal (tools/pack/build_game_pack.py): the same cooked members,
 ## carried inside the game pack parts instead of the ZIPs above, are accepted
 ## only when the installer's digest over their verified rows (sorted
-## "path\0bytes\0sha256\n" of r9 and every ADDON_PACKS member: 4,339 members,
-## 4,050,929,024 bytes, computed from the pinned parts) equals this pin.
-const MEMBERS_DIGEST := "a458fc7bf9383155a43d6bf1c049308113118e4770249ec86f4092b2b531a487"
+## "path\0bytes\0sha256\n" of r10 and every ADDON_PACKS member: 4,358 members,
+## 4,059,357,997 bytes, computed from the pinned parts) equals this pin.
+const MEMBERS_DIGEST := "9f78e67ef9ae85c3c3620c0162a48f9d0f37a31b7de1339688e73bdd34884978"
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
 static var parts: Dictionary = PARTS

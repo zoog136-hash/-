@@ -331,6 +331,10 @@ def feedback_members(path, pins):
     with zipfile.ZipFile(path) as archive:
         index = _part_index(archive, path.name)
         require(index["pack_id"] == pins["feedback_pack_id"], "feedback pack id differs")
+        # An add-on cook of effect sprites also writes its partial
+        # effects/effect_index.bin; only the pinned overlay files are carried.
+        index = dict(index, members=[row for row in index["members"]
+                                     if not (isinstance(row, list) and row and row[0] == "cooked/v2/effects/effect_index.bin")])
         members = _zip_members(archive, path, index, "feedback", path.name,
                                rename=lambda name: folder + PurePosixPath(name).name)
     require(sorted(m.name[len(folder):] for m in members) == sorted(pins["feedback_files"]), "feedback file set differs")
