@@ -2,6 +2,10 @@ extends SceneTree
 const LOADER_PATH = "res://scripts/boot/loading_screen.gd"
 ## Feature windows whose first opening builds device bakes (Twm diag bag sweep).
 const PREPARED_WINDOWS: Array[String] = ["inventory","equipment_collections","card_collections","monsterbook523","map","skills","status_board","quests","crafting","growth96","titles","guardians"]
+## Original definition tables first read after boot by a feature, not by a
+## window opening above: half_elixir_source.gd (HalfElixir*, Elixir*,
+## ConstantDataByServer) and item_appellation523.gd (AppellationTitle).
+const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBonus", "HalfElixirBonusExtend", "HalfElixirExtendCost", "ConstantDataByServer", "ElixirExtendCost", "ElixirStatExtend"]
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
@@ -170,6 +174,15 @@ func _run() -> void:
 			rows.related(relation[0], relation[1], 0)
 			_check(rows._relations.has(relation[0] + ":" + relation[1]), "prepared_acquisition_index:" + relation[0] + "." + relation[1] + " " + str(rows.problem()))
 		phases.build_acquisition_indexes_us = Time.get_ticks_usec() - acquisition_begin
+		# Tables read only after a feature is first used (하프 엘릭서,
+		# 호칭 아이템) were converted on the phone's loading screen after every
+		# update (523.1690 diag: 7 missing bakes). Store them here so the seed
+		# ships them.
+		var seed_tables_begin: int = Time.get_ticks_usec()
+		for table: String in SEED_DEFINITION_TABLES:
+			rows.prepare_table(table)
+			_check(rows.stored_current(table), "prepared_seed_definition_table:" + table + " " + str(rows.problem()))
+		phases.build_seed_definition_tables_us = Time.get_ticks_usec() - seed_tables_begin
 	_write()
 
 func _probe_movement(world: Node) -> void:
