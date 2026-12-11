@@ -1,5 +1,5 @@
 extends RefCounted
-## The r6 combat feedback files: every weapon's critical effect except Axe,
+## The combat feedback files: every weapon's critical effect except Axe,
 ## DoubleSword and Claw, plus the shared original Critical the six incomplete
 ## weapon tracks use. They come inside the game pack
 ## (tools/pack/build_game_pack.py) at cooked-feedback/<ARCHIVE_SHA>/, the
@@ -9,21 +9,22 @@ const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 ## Identity of the published sidecar the files were taken from (Twm release
-## cooked-63fb1355-v2-r6-feedback); also the install folder name.
-const ARCHIVE_SHA := "f75831a6f14d092e87a92ab7142f9f5b29b5693319744b3475f143af601787b0"
-const PACK_ID := "5607705242e90d7550345505ca21211a7e2fc1b498ce5478671fdb6978acef64"
+## cooked-4d97efbf-v2-r10-feedback, cook run 48809603751 on bank 91a136fd; the
+## same ten files are byte-identical in cooked r10); also the install folder name.
+const ARCHIVE_SHA := "e045827c9a99ae6ebe1b138f30378b3b6044e3c7be16cfc55fc49e3813d9000a"
+const PACK_ID := "619455e640f45399a594ca95544e6b18a3cc8780a76a827e42a989cecbf6ac30"
 const DIR := "cooked-feedback"
 const FILES := {
-	"overlay_8132.twca": [14438, "792442e64bd3b47fd7eb2ca15bebc343786e0f37b0ae78d88c86d28351453e1a"],
-	"overlay_10770.twca": [1952, "20b56f0e0e84249b9924cd7062106120d144afea30308ba671e24be3ac01a352"],
-	"overlay_13409.twca": [116244, "741b56be93601e697725944c39288c88d934f32df29b828bb8eeb04304354f2c"],
-	"overlay_13410.twca": [127571, "09127ad2c78ff25ce7356189433f21c2be4cd7f7fd2886e7288a370a187a943e"],
-	"overlay_13411.twca": [95144, "a9fd64b662e07e165408fe8d34e57e895ebf810ab7d1aa028445cbcbbd982917"],
-	"overlay_16019.twca": [112225, "6a1711cd78d31cc48dfd6bd5f1ce7862d553fb3ca9c35d08d440feca8b5ecaa5"],
-	"overlay_16023.twca": [56599, "883eeb8dc4848d33dec5e2de8dcdebdc4357c4dfbe6e1d13617ca95021210703"],
-	"overlay_16404.twca": [239193, "4b2666dca985e89ab2e81929c4f3337e5057d0051b49edad42464d4c9a379253"],
-	"overlay_21831.twca": [79276, "51c62386b9e25df22e8383feb2d27ae4d70e294ccb0beca2311c0f4d6f277493"],
-	"overlay_24259.twca": [1271763, "334266aeb4330ddeefa9c38c6b962834c7950a85d35e22db7e639ff205decc90"],
+	"overlay_8132.twca": [11581, "38b187a4e5a03afaf4ef9c2ab99612177c3163a4f5bef13d1ec33466fa3b60ef"],
+	"overlay_10770.twca": [1724, "00e2864139e11e6286a05246f38ae9ed6f2d92b9ccd4fdb7478b77dec8c6d837"],
+	"overlay_13409.twca": [85661, "5ca527021e2ab0fb24f886286e20bbcc0641baaecd42ec3971660136d50a393c"],
+	"overlay_13410.twca": [98894, "52ed622f468cb6dbe4c96da22a6e8388856d3befc3f603c3b600ebe76453b75c"],
+	"overlay_13411.twca": [70154, "ebdbb912b7ec311956917e4bd50d57ba9636524a11fc984d68fc20643ff1a3f9"],
+	"overlay_16019.twca": [69297, "62654eea1405dcf706ca5dc371f1619901404f1fdc01861647d492ac17b6dcc9"],
+	"overlay_16023.twca": [36069, "933c83678ec2fd183ecf97caf5e9b5a6fb2e28f828c84fee63846206ae0459cb"],
+	"overlay_16404.twca": [146987, "00730b09c9932a829cbb8a8be61ad1edb2b8cc51f1db1738d3fe57c8d5f45121"],
+	"overlay_21831.twca": [59395, "0f5775ae753d9f57866fe66247a1b65b25173fefb99633025a80e3525d52b7b4"],
+	"overlay_24259.twca": [766800, "c2d059fdfe3b240effdef2c155300996a12c30b9ecf71c87c9009031ff205f59"],
 }
 
 static func folder(base: String) -> String:
