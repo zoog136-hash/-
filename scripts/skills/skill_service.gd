@@ -8,6 +8,7 @@ const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
+const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -1268,20 +1269,31 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	var single_contact: bool = not area_cast and skill.get("mode")=="attack" and str(skill.get("shape","single"))=="single" \
 		and not skill.has("status") and int(skill.get("hits",1))==1 and not skill.has("reference_extra_hit_chance")
 	var health_before: int = target.hp if local_effect or single_contact else 0
-	# Original base + dice when the bound SpellClass declares them (player_skills523).
-	var amount: int = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
-	var source_kind: String=str(skill.get("attack_type","melee"))
-	amount += world._weapon_item_buff_damage(source_kind)
-	if world.get("growth")!=null:
-		amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
-		# The growth reduction ignore is damage-reduction ignore, applied by
-		# target_damage (world._damage_reduction_ignore), never damage.
-	amount = int(amount * (1 + equipment_modifier(skill, "damage_percent") / 100.0))
-	amount = int(amount * (1 + equipment_modifier(skill, "level_bonus") * float(runtime_defaults.get("equipment_level_damage_percent", {}).get("value", 2)) / 100.0))
-	amount = int(amount * (1 + status.modifier(target, "taken") + (status.modifier(target,"magic_taken") if str(skill.get("attack_type", "")) == "magic" else 0)))
-	amount = world._elemental_damage_to_monster(maxi(1, amount), str(skill.get("element", "physical")), target)
-	var critical: bool = world.rng.randf() < world._critical_chance(world._player_critical_rate(str(skill.get("attack_type", "melee"))), target.critical_resistance)
-	if critical: amount = world._player_critical_damage(amount, str(skill.get("attack_type", "melee")))
+	var amount: int = 0
+	var critical: bool = false
+	if bool(skill.get("source523_weapon_attack", false)):
+		# The effect row has no SpellDamageBase/dice (트리플 애로우 120712 ranged,
+		# 포우 슬레이어 122992 melee; SpellAttackType): every hit is that weapon
+		# attack, rolled as a normal attack (weapon + ammo + damage stats + crit
+		# + element). The arrows were paid by spend().
+		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
+		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
+		amount = int(roll.damage); critical = bool(roll.critical)
+	else:
+		# Original base + dice when the bound SpellClass declares them (player_skills523).
+		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
+		var source_kind: String=str(skill.get("attack_type","melee"))
+		amount += world._weapon_item_buff_damage(source_kind)
+		if world.get("growth")!=null:
+			amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
+			# The growth reduction ignore is damage-reduction ignore, applied by
+			# target_damage (world._damage_reduction_ignore), never damage.
+		amount = int(amount * (1 + equipment_modifier(skill, "damage_percent") / 100.0))
+		amount = int(amount * (1 + equipment_modifier(skill, "level_bonus") * float(runtime_defaults.get("equipment_level_damage_percent", {}).get("value", 2)) / 100.0))
+		amount = int(amount * (1 + status.modifier(target, "taken") + (status.modifier(target,"magic_taken") if str(skill.get("attack_type", "")) == "magic" else 0)))
+		amount = world._elemental_damage_to_monster(maxi(1, amount), str(skill.get("element", "physical")), target)
+		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate(str(skill.get("attack_type", "melee"))), target.critical_resistance)
+		if critical: amount = world._player_critical_damage(amount, str(skill.get("attack_type", "melee")))
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
 		var context: Dictionary = {"reference_armor_pierce":skill.reference_armor_pierce} if skill.has("reference_armor_pierce") else {}

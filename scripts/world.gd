@@ -3580,7 +3580,8 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
 		return
 	if original_skills!=null and original_skills.progression.try_repeat(target):
-		auto_attack_timer=_normal_attack_interval()
+		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
+		auto_attack_timer=original_skills.progression.last_repeat_interval
 		selected_monster=target
 		return
 	var source_ammo: Dictionary=SOURCE_AMMO.selected(self,_weapon_ammo_family())
