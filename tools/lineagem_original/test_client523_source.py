@@ -106,6 +106,26 @@ class ClientSourceTest(unittest.TestCase):
         self.assertTrue(receipt['runtime_tables_zip_comparison']['equivalent'])
         self.assertEqual(cs.compare_tables_zip(other, {'content/NpcClass.json': npc})['different'], ['content/NpcClass.json'])
 
+    def test_tables_from_runtime_zip_without_password(self):
+        npc = json.dumps({'rows': [{'ID': 1, 'Sprite': 10}]}).encode()
+        pinned = self.tmp / 'pinned.zip'
+        pinned.write_bytes(zbytes({'content/NpcClass.json': npc, 'index.json': b'[]'}))
+        # The content DAT is never decoded: drop it from the client entirely.
+        self.info['files'] = [r for r in self.info['files'] if 'content' not in r['path']]
+        source = cs.ClientSource(self.info, self.parts, [self.patch])
+        try:
+            receipt, report = cs.write_outputs(source, self.tmp / 'out', None, tables_from_zip=pinned)
+            with self.assertRaises(cs.SourceError):
+                cs.write_outputs(source, self.tmp / 'out2', b'pw', tables_from_zip=pinned)
+        finally:
+            source.close()
+        self.assertTrue(receipt['complete'])
+        self.assertEqual(receipt['tables_source']['kind'], 'runtime_pinned_tables_zip')
+        self.assertFalse(receipt['tables_source']['identical_to_client_tables_verified'])
+        with zipfile.ZipFile(self.tmp / 'out' / 'tables' / 'current523_content_tables.zip') as archive:
+            self.assertEqual(archive.namelist(), ['content/NpcClass.json'])
+        self.assertEqual(report['table_references']['direct'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

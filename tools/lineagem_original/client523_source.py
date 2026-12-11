@@ -280,7 +280,24 @@ def compare_tables_zip(path: Path, tables: dict) -> dict:
             'equivalent': not differ and set(theirs) == set(tables)}
 
 
-def write_outputs(source, out: Path, password, extract_sp2=True, sprite_filter=None, verify_tables_zip=None):
+def runtime_tables(path: Path) -> dict:
+    """content/*.json of an existing runtime tables ZIP (e.g. the pinned d5192c3c ZIP).
+
+    Used instead of decoding the encrypted client content DATs when the content
+    password is unavailable. The tables are then the runtime's own pinned tables,
+    not proven identical to this client's; the receipt records that.
+    """
+    with zipfile.ZipFile(path) as archive:
+        tables = {n: archive.read(n) for n in archive.namelist() if re.match(r'^content/[A-Za-z0-9_]+\.json$', n)}
+    for body in tables.values():
+        json.loads(body.decode('utf-8-sig'))
+    if not tables:
+        raise SourceError('runtime tables ZIP has no content/*.json')
+    return tables
+
+
+def write_outputs(source, out: Path, password, extract_sp2=True, sprite_filter=None, verify_tables_zip=None,
+                  tables_from_zip=None):
     if out.exists() and any(out.iterdir()):
         raise SourceError(f'output directory must be new or empty: {out}')
     out.mkdir(parents=True, exist_ok=True)
@@ -299,7 +316,16 @@ def write_outputs(source, out: Path, password, extract_sp2=True, sprite_filter=N
         list_files[path] = data
         (out / 'spr' / PurePosixPath(path).name).write_bytes(data)
     # content tables
-    tables = content_tables(source, password, receipt)
+    if tables_from_zip is not None:
+        if password or verify_tables_zip is not None:
+            raise SourceError('tables_from_zip replaces decoding; do not combine it with a password or a comparison')
+        tables = runtime_tables(tables_from_zip)
+        receipt['tables_source'] = {'kind': 'runtime_pinned_tables_zip', 'sha256': sha256_file(tables_from_zip),
+                                    'client_content_dats_decoded': False,
+                                    'identical_to_client_tables_verified': False}
+    else:
+        tables = content_tables(source, password, receipt)
+        receipt['tables_source'] = {'kind': 'client_content_dats', 'client_content_dats_decoded': True}
     if verify_tables_zip is not None:
         receipt['runtime_tables_zip_comparison'] = compare_tables_zip(verify_tables_zip, tables)
     (out / 'tables').mkdir()
@@ -361,6 +387,9 @@ def main(argv=None):
                         help='new private directory outside the repository')
     parser.add_argument('--verify-tables-zip', type=Path,
                         help='existing runtime tables ZIP (e.g. the pinned d5192c3c ZIP) to compare table-by-table')
+    parser.add_argument('--tables-from-zip', type=Path,
+                        help='take content/*.json from this runtime tables ZIP instead of decoding the '
+                             'encrypted content DATs (no password); not verified against the client')
     parser.add_argument('--no-extract-sp2', action='store_true',
                         help='inventory and report only; do not write SP2 files')
     parser.add_argument('--sprite-id', type=int, action='append',
@@ -380,7 +409,7 @@ def main(argv=None):
     try:
         receipt, report = write_outputs(source, out, password, not args.no_extract_sp2,
                                         set(args.sprite_id) if args.sprite_id else None,
-                                        args.verify_tables_zip)
+                                        args.verify_tables_zip, args.tables_from_zip)
     finally:
         source.close()
     refs = report['table_references']
