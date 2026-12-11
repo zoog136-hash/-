@@ -208,10 +208,17 @@ static func complete(reservation: int, payload: Variant, payload_bytes: int, own
 	_count(kind, "created")
 	return payload
 
+## Low device memory (memory_pressure.gd) divides the idle budgets; live
+## leases are never affected. 1 = the full budgets above.
+static var idle_budget_divisor: int = 1
+
+static func idle_budget(kind: String) -> int:
+	return (IDLE_PARSED_BYTES if kind == "parsed" else IDLE_TEXTURE_BYTES) / maxi(1, idle_budget_divisor)
+
 ## Evicts idle (lease 0) entries, least recently used first, until idle bytes
 ## fit `budget` (default: the kind's const budget). Live entries are kept.
 static func trim_idle(kind: String, budget: int = -1) -> int:
-	var limit: int = budget if budget >= 0 else (IDLE_PARSED_BYTES if kind == "parsed" else IDLE_TEXTURE_BYTES)
+	var limit: int = budget if budget >= 0 else idle_budget(kind)
 	var remaining: int = _idle_bytes[kind]
 	if remaining <= limit: return 0
 	var entries: Dictionary = _entries[kind]

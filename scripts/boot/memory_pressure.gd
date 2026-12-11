@@ -11,6 +11,9 @@ const HIGH_KB: int = 800 * 1024
 const COOKED := "res://scripts/resources/cooked_actor_store.gd"
 const PAGES := "res://scripts/ui/original_ui/source_pack_page_cache.gd"
 const COMPOSITE := "res://scripts/resources/actor_frame_composite_cache.gd"
+## Idle SP2 parses and rendered frames (64 MB textures + 32 MB parses):
+## 523.1690 phone at memavailable 55 MB still kept them whole.
+const SP2_ASSETS := "res://scripts/resources/reference_sp2_asset_service.gd"
 
 static var low: bool = false
 static var changes: int = 0
@@ -48,6 +51,9 @@ static func _apply() -> void:
 	var composite: Script = load(COMPOSITE)
 	composite.set("budget_bytes", _budget(composite))
 	composite.call("trim", _budget(composite))
+	var sp2: Script = load(SP2_ASSETS)
+	sp2.set("idle_budget_divisor", 2 if low else 1)
+	for kind: String in ["parsed", "texture"]: sp2.call("trim_idle", kind)
 
 ## Tests only.
 static func reset() -> void:
