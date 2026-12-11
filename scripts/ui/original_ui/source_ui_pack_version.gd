@@ -7,11 +7,12 @@ extends RefCounted
 ## when it has every scene the expected add-on added; otherwise it is old.
 ## An old pack never blocks the game: the windows it lacks keep their
 ## TWILIGHT fallback; the player is told once to reinstall.
-const EXPECTED_NAME: String="ui51"
-const EXPECTED_SHA256: String="9056ebe9d8faf2c1a43d813fcdfb34c42eb5acfebf8c150dd50916db20babf2d"
+const EXPECTED_NAME: String="ui52"
+const EXPECTED_SHA256: String="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2"
 ## Every published build by SHA: an installed one is never "확인되지 않은 팩",
 ## and only an unknown SHA makes installed() read the whole manifest (66 MB).
 const KNOWN: Dictionary={
+	"5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2":"ui52",
 	"9056ebe9d8faf2c1a43d813fcdfb34c42eb5acfebf8c150dd50916db20babf2d":"ui51",
 	"19b95140a09833db1018b7d2a7ba1904ef931219ffd5ab68731265d9d1ddbbb6":"ui50",
 	"d8a5d843528c16ffa509914eec41aa108da7c935eef655b51e262c0ddec0314e":"ui49",
@@ -34,12 +35,12 @@ const KNOWN: Dictionary={
 	"e1e8295c1105e786706b7ce4ef6fa97ca253be985d5b73882e48c8f2428beb88":"ui32",
 	"d587efcb87cd7bcfa1b6a2bdd5fa31619595d4c7d450e5fc9d1c165d04417e10":"ui31",
 }
-## Scenes ui51 adds over ui50 (user decision 2026-12-10): the original
-## character select/create lobby, 우편, PvP 도감, 패스 and 출석 roots (their
-## rows, popups and menu buttons come with them; build_client523_main_ui_pack.py
-## UI51_ADDED, #1586). ui51 keeps every ui50 member. ui50 had added the
-## original 비법서 제작 window (UI/ComposeScene.csb, #1525) over ui49.
-const EXPECTED_SCENES: Array[String]=["UI/CharacterSelectScene.csb","UI/PostScene.csb","UI/PVPBookScene.csb","UI/Pass/Pass_All.csb","UI/AttendanceScene.csb"]
+## Scenes ui52 adds over ui51 (user decision 2026-12-11): the original skill
+## awakening candidate row (UI/Change/Change_Upgrade_Skill_List_Text.csb,
+## #1683) and the schedule tooltip (UI/Schedule/Schedule_Tooltip.csb, #1657).
+## ui52 keeps every ui51 member. ui51 had added the original character
+## select/create lobby, 우편, PvP 도감, 패스 and 출석 roots (#1586) over ui50.
+const EXPECTED_SCENES: Array[String]=["UI/Change/Change_Upgrade_Skill_List_Text.csb","UI/Schedule/Schedule_Tooltip.csb"]
 const WARNING: String="UI 리소스 팩이 오래됐습니다. twilight523-addon-ui.zip(최신)을 다시 설치하세요"
 static var _warned: bool=false
 

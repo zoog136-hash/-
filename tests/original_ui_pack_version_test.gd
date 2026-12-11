@@ -19,8 +19,13 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	var current: Dictionary=VERSION.describe(VERSION.EXPECTED_SHA256)
-	check(current.installed and current.name=="ui51" and current.sha8=="9056ebe9" and not current.outdated,"ui51 is current: "+str(current))
-	check(VERSION.label(current)=="UI 팩 ui51 (9056ebe9)","the readable label")
+	check(current.installed and current.name=="ui52" and current.sha8=="5cfa18bb" and not current.outdated,"ui52 is current: "+str(current))
+	check(VERSION.label(current)=="UI 팩 ui52 (5cfa18bb)","the readable label")
+	# 2026-12-11: ui52 adds the skill awakening candidate row (#1683) and the
+	# schedule tooltip (#1657), keeping every ui51 member. Published as
+	# twilight523-addon-ui52.zip.
+	var ui51: Dictionary=VERSION.describe("9056ebe9d8faf2c1a43d813fcdfb34c42eb5acfebf8c150dd50916db20babf2d")
+	check(ui51.name=="ui51" and ui51.outdated and VERSION.label(ui51)=="UI 팩 ui51 (9056ebe9) · 오래됨","ui51 is a known old build: "+str(ui51))
 	# 2026-12-10: ui51 adds the original lobby, 우편, PvP 도감, 패스 and 출석
 	# (#1586) and keeps every ui50 member. Published as twilight523-addon-ui51.zip.
 	var ui50: Dictionary=VERSION.describe("19b95140a09833db1018b7d2a7ba1904ef931219ffd5ab68731265d9d1ddbbb6")
@@ -54,7 +59,7 @@ func _initialize() -> void:
 	# on every loading screen. ui43 lacks the 마법인형 탐험 scenes (#811).
 	var ui43: Dictionary=VERSION.describe("7a2b59859b8c8abdead63e19fa4cd1c602c0324b7e0ca81d3e36e37186122371")
 	check(ui43.name=="ui43" and ui43.outdated and VERSION.label(ui43)=="UI 팩 ui43 (7a2b5985) · 오래됨","ui43 is a known old build: "+str(ui43))
-	check(VERSION.EXPECTED_SCENES==["UI/CharacterSelectScene.csb","UI/PostScene.csb","UI/PVPBookScene.csb","UI/Pass/Pass_All.csb","UI/AttendanceScene.csb"],"the scenes ui51 added")
+	check(VERSION.EXPECTED_SCENES==["UI/Change/Change_Upgrade_Skill_List_Text.csb","UI/Schedule/Schedule_Tooltip.csb"],"the scenes ui52 added")
 	check(VERSION.describe("335af82d2794bafa4a9273cb309cde3a59f06a764467e66b58e29321c98eebaa").outdated,"ui42 is old now")
 	var old: Dictionary=VERSION.describe("1137CCBCA08C61FB64607C01BB4CCD1B19D06DD58B34B95320B0AB74656B87EF")
 	check(old.name=="ui41" and old.outdated and VERSION.label(old)=="UI 팩 ui41 (1137ccbc) · 오래됨","ui41 is old (any case): "+str(old))
@@ -63,13 +68,13 @@ func _initialize() -> void:
 	for member: String in VERSION.EXPECTED_SCENES:scenes[member]={}
 	var newer: Dictionary=VERSION.describe("ab".repeat(32),scenes)
 	check(newer.name=="확인되지 않은 팩" and not newer.outdated,"an unknown pack with every expected scene is current")
-	scenes.erase("UI/PostScene.csb")
+	scenes.erase("UI/Schedule/Schedule_Tooltip.csb")
 	var lacking: Dictionary=VERSION.describe("ab".repeat(32),scenes)
-	check(lacking.outdated and lacking.missing_scenes==["UI/PostScene.csb"],"an unknown pack without an expected scene is old")
+	check(lacking.outdated and lacking.missing_scenes==["UI/Schedule/Schedule_Tooltip.csb"],"an unknown pack without an expected scene is old")
 	check(VERSION.describe("ab".repeat(32)).outdated,"an unknown pack whose scenes are unknown is old")
 	var none: Dictionary=VERSION.describe("")
 	check(not none.installed and not none.outdated and VERSION.label(none)=="UI 팩 설치 안 됨","no pack: nothing to warn")
-	check(VERSION.KNOWN.get(VERSION.EXPECTED_SHA256)==VERSION.EXPECTED_NAME and VERSION.KNOWN.size()==21,"the expected build is in the table")
+	check(VERSION.KNOWN.get(VERSION.EXPECTED_SHA256)==VERSION.EXPECTED_NAME and VERSION.KNOWN.size()==22,"the expected build is in the table")
 	var hud:=FakeHud.new()
 	check(not VERSION.warn_once(hud,current) and hud.messages.is_empty(),"a current pack says nothing")
 	check(VERSION.warn_once(hud,old) and hud.messages==[VERSION.WARNING],"an old pack asks for a reinstall")
