@@ -6,6 +6,7 @@ const CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const QUEST_GEAR=preload("res://scripts/quests/quest_equipment523.gd")
 const SOURCE_LEARNING=preload("res://scripts/quests/quest_reference_learning.gd")
 const REWARD_STACKS=preload("res://scripts/ui/quest_reward_bag_stacks.gd")
+const SYMBOL_UNITS = preload("res://scripts/ui/symbol_unit_bag_stacks.gd")
 const AWAKENING_BOOKS=preload("res://scripts/cards/source_awakening_items.gd")
 const BLESSED_ITEMS=preload("res://scripts/loot/patch523_monster_drops.gd")
 var _grouped_reward_amounts: Dictionary = {}
@@ -430,7 +431,8 @@ func _inventory_entries() -> Array[Dictionary]:
 				var data: Variant=physical.get("record")
 				if QUEST_ONLY_PRESENTATION.matches_reference(data if data is Dictionary else {},item_name):continue
 				var entry: Dictionary = {"name":item_name, "reference":item_name+"@@@"+id, "amount":_owned_slot_amount(physical)}
-				var grouped: Dictionary = REWARD_STACKS.grouped_row(entry,physical,locks,reward_caps,reward_bins)
+				var grouped: Dictionary = SYMBOL_UNITS.grouped_row(entry,physical,locks,reward_caps,reward_bins) if SYMBOL_UNITS.unit(entry,physical) \
+					else REWARD_STACKS.grouped_row(entry,physical,locks,reward_caps,reward_bins)
 				if grouped.is_empty(): entries.append(entry)
 				else:
 					_grouped_reward_amounts[grouped.reference] = grouped.amount
