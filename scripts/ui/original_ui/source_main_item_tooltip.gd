@@ -393,7 +393,8 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	reference=item_reference
 	_row_parts=[[_scene,_out]] if not rows.is_empty() else []
 	var extra: int=_add_rows(rows.slice(1))
-	var column: Dictionary=_align_value_column(rows) if detail else {}
+	# Both popups: CommonType's Text_Title is 92 wide, the bag detail's 60.
+	var column: Dictionary=_align_value_column(rows)
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
@@ -454,8 +455,8 @@ func _add_rows(rows: Array) -> int:
 		added+=1
 	return added
 
-## Panel_set's Text_Title is authored 60 wide (the sample "클래스") with
-## Text_Desc 3 px after it. Longer original stat names ("추가 대미지",
+## The bag detail's Panel_set Text_Title is authored 60 wide (the sample
+## "클래스") with Text_Desc 3 px after it (CommonType: 92 wide, 6.5 px). Longer original stat names ("추가 대미지",
 ## "대미지 리덕션", "원거리 명중") are wider at font_B 14 and drew over
 ## their values. The value column of the named rows moves right by the
 ## widest name's overflow, measured with the client's own Cocos metrics, so

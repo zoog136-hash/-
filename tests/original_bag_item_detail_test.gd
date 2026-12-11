@@ -188,6 +188,17 @@ func real_pack() -> void:
 		check(value.get_global_transform_with_canvas().origin.x >= right, "value starts after its name: " + name)
 		value_x.append(snappedf(value.get_global_transform_with_canvas().origin.x,0.01))
 	check(value_x.size() == named and value_x.all(func(x: float) -> bool: return x == value_x[0]), "all values share one column: " + str(value_x))
+	# The common popup (reward/other callers, Text_Title 92 wide) keeps its
+	# values clear of long names too.
+	var common: Dictionary = popup.open(parent,"m523:item:461","가이아의 격노",461,0,{"small_damage":6,"large_damage":7,"hit":22,"additionalDamage":33,"dexFlat":5,"damage_reduction":2},{"acquisition":action})
+	evidence["common_column"] = common.get("value_column",{})
+	check(common.get("member") == TOOLTIP.MEMBER and float(common.get("value_column",{}).get("title_width",0.0)) == 92.0, "the common popup measures its own 92 px name column: " + str(common.get("value_column",{})))
+	for index: int in popup._row_parts.size():
+		var title: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
+		var value: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
+		if title == null or value == null or str(common.rows[index][0]).is_empty(): continue
+		var right: float = title.get_global_transform_with_canvas().origin.x + popup.METRICS.width(title.original_font,str(common.rows[index][0]),int(title.original_options.fontSize))
+		check(value.get_global_transform_with_canvas().origin.x >= right, "common popup value starts after its name: " + str(common.rows[index][0]))
 	var equipment: Dictionary = popup.open(parent,"held@@@2","장검",702,0,{},{"enhance":action,"dissolve":action,"registration":action},null,true)
 	check(equipment.get("member")==TOOLTIP.DETAIL_MEMBER,"all three equipment actions use the original bag detail")
 	if equipment.get("member")==TOOLTIP.DETAIL_MEMBER:
