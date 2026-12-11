@@ -4,6 +4,7 @@ const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
 const SPRITE_BACK_BUFFER=preload("res://scripts/ui/original_ui/source_sprite_back_buffer.gd")
 const EASING=preload("res://scripts/ui/original_ui/source_easing.gd")
+const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const NODE_SCOPE=preload("res://scripts/ui/original_ui/source_node_scope.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const UNBOUND_DISPLAY := Color(-1,-1,-1,-1)
@@ -56,6 +57,7 @@ const MIN_INDEXED_KEYS: int=8
 var _audio_frame_offsets: Dictionary={}
 var _resolved_assets: Dictionary={}
 var _requested_source_nodes: Array[int]=[]
+var _stage_records: Variant=null
 var _deferred_projects: Dictionary={}
 ## Node-scoped projections of pack scenes by "pack id|member|offsets" ->
 ## [WeakRef(pack), pristine projected tree]. Every bag slot, quickslot and
@@ -100,10 +102,13 @@ func configure_project(pack: RefCounted, parent_member: String, project_offset: 
 		set_meta("original_parent_project",{"member":parent_member,"sha256":parent.get("_source_sha256",""),"offset":project_offset})
 	return result
 
-func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="") -> Dictionary:
+func configure_nodes(pack: RefCounted, member: String, source_nodes_scope: Array[int], bindings: Dictionary, clip: String="", stage_records: Variant=null) -> Dictionary:
 	_requested_source_nodes=source_nodes_scope.duplicate()
 	_playback_clip=clip
-	return configure(pack,member,false,bindings)
+	_stage_records=stage_records
+	var result: Dictionary=configure(pack,member,false,bindings)
+	_stage_records=null
+	return result
 
 static func _node_at_offset(node: Dictionary, offset: int) -> Dictionary:
 	if int(node.get("_offset",-1))==offset:return node
@@ -139,7 +144,9 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			tree=(hit[1] as Dictionary).duplicate(true)
 	if tree.is_empty():
 		var owned_record: bool=false
-		if not _requested_source_nodes.is_empty() and pack.has_method("scope_input"):
+		if not _requested_source_nodes.is_empty() and _stage_records is Dictionary:
+			tree=StageReads.scene_record(pack,member,_stage_records)
+		elif not _requested_source_nodes.is_empty() and pack.has_method("scope_input"):
 			var input: Dictionary=pack.scope_input(member)
 			tree=input.tree
 			owned_record=bool(input.owned)
@@ -500,8 +507,10 @@ func _build_project(source: Dictionary, placeholder: Node2D=null) -> Node2D:
 	# checks for both eager and deferred projects.
 	if project_binding.get("source_node_offsets") is Array:
 		nested._requested_source_nodes.assign(project_binding.source_node_offsets)
+	nested._stage_records=_stage_records
 	_nested_build_depth+=1
 	var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))
+	nested._stage_records=null
 	if not result.ok:
 		_nested_build_depth-=1
 		_build_error="project_scene_rejected:"+member+":"+str(result)

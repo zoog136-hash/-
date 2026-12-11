@@ -1,7 +1,6 @@
 extends SceneTree
-## loading_screen.gd repeats DEFINITIONS.tables_to_prepare() with one boot log
-## line per call (phone 523.1447 died in that frame without a later line) and
-## skips the check on the start after one that died inside it.
+## Loading emits a startup stage around the same definition checks and skips
+## them once if the previous run died inside that stage.
 const LOADER := preload("res://scripts/boot/loading_screen.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 var failures: Array[String] = []

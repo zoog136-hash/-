@@ -53,13 +53,13 @@ func export_state() -> Dictionary:
 	return staged.duplicate(true) if staged is Dictionary else on.duplicate(true)
 
 func restore(value: Variant) -> void:
-	on.clear();clocks.clear();staged=null
+	on.clear();clocks.clear();staged=null;attack_buff={}
 	if value is Dictionary:
 		for id: String in value:
 			if value[id] is bool:on[id]=value[id]
 
 func suspend() -> void:
-	clocks.clear()
+	clocks.clear();attack_buff={}
 	if is_instance_valid(light):light.hide()
 
 func tick(delta: float) -> void:
@@ -287,8 +287,7 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	if hits.size()!=1 or attack.size()!=1 or int(effect.row.TargettingTypeID)!=2 or int(effect.row.TargetAreaRadius)!=0 or not effect.costs.is_empty():return {}
 	if int(effect.row.SpellMaterialItemAmount)>0:return {}
 	var skill: Dictionary=service.catalog.resolve(record)
-	var policy: RefCounted=source().progression_rules
-	skill.merge({"activation":"active","mode":"attack","shape":"single","targets":1,"hits":int(hits[0]),"attack_type":"ranged" if int(attack[0])==2 else "melee","element":"physical","mp":int(effect.row.MPCost),"hp":int(effect.row.HPCost),"items":{},"range":maxf(24,policy.value(id,"range")),"source523_repeated_attack":true,"execution_spell_id":int(effect.row.ID)},true)
+	skill.merge({"activation":"active","mode":"attack","shape":"single","targets":1,"hits":int(hits[0]),"attack_type":"ranged" if int(attack[0])==2 else "melee","element":"physical","mp":int(effect.row.MPCost),"hp":int(effect.row.HPCost),"items":{},"source523_repeated_attack":true,"execution_spell_id":int(effect.row.ID)},true)
 	# Owned skills that replace the repeated effect (original SpellTransformID:
 	# 포우 슬레이어(임팩트) 122992→64163, 할파스 64163→123142) set the hit count
 	# to the replacing effect's own SpellAttackMultiple (3 → 4 with 할파스).
@@ -310,9 +309,112 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	# its SpellAttackType (1 melee, 2 ranged), rolled like a normal attack.
 	if _bonus_values(cast_bonuses,"SpellDamageBase").is_empty() and _bonus_values(cast_bonuses,"SpellDamageDiceNumber").is_empty():
 		skill["source523_weapon_attack"]=true
+	# Original range in cells, on the existing cell grid of normal attacks
+	# (world._weapon_cell_distance): IsAttackRange uses the worn weapon's
+	# WeaponType.AttackRange (포우 슬레이어 122992, "2칸 내" with a ChainSword),
+	# otherwise CastRange (트리플 애로우 120712: 10, "10칸 내").
+	var cells: int=int(service.world._current_attack_range_cells()) if bool(cast_row.get("IsAttackRange",false)) else int(cast_row.get("CastRange",0))
+	if cells<=0:return {}
+	skill["range_cells"]=cells
+	skill["range"]=float(cells*int(service.world.tile_size))
+	skill["source523_cast_buff"]=cast_buff(cast_row,cast_bonuses,skill)
 	skill.source523.target_kind=effect.target_kind.Name
 	if int(attack[0])==2:skill.items={"화살":int(skill.hits)};skill.weapons=["활"]
 	return _apply_reviewed_child_element_input(skill,record,detail,effect)
+
+## The buff the repeated effect casts on each cast (SpellBonus BuffClassID),
+## read from its BuffBonus rows:
+##   트리플 애로우 120712 → 53011 "트리플 공격력 상승": RangeDamage 1/2/3/4 at
+##     MinSpellLevel 1/2/3/4; the level is 350's (SpellLevelFrom 350), which
+##     this host takes from the existing spell-level projection (skill card
+##     stage + relic raise, relic_spell_levels.gd). At level 0 nothing applies.
+##   포우 슬레이어 122992 → 76538 "추가 대미지": InvokeOption 15618
+##     Attack_AdditionalDamage Param1 35 at 1000000 (100 %), WeaponGroup 203
+##     (ChainSword); (임팩트) 64163 → 76548, 할파스 123142 → 97422.
+## Both end after BuffRemoveAttackCount (4) attacks; a new cast replaces it
+## (same BuffGroup). {} when the effect casts no such buff.
+func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> Dictionary:
+	var buff_ids: Array=_bonus_values(cast_bonuses,"BuffClassID")
+	if buff_ids.size()!=1:return {}
+	var buff_id: int=int(buff_ids[0])
+	var level: int=int(skill.get("relic_spell_effect",{}).get("effective_level",0))
+	var range_damage: int=0
+	var range_level: int=-1
+	var additional: int=0
+	var chance: float=0.0
+	var weapon_types: Array=[]
+	var attacks: int=0
+	var denominator: float=float(source().recovery_rules.percent_denominator)
+	for link: Dictionary in SOURCE_ROWS.related("BuffBonus","BuffClassID",buff_id):
+		if int(link.get("CharacterLevel",0))!=0 or int(link.get("CharacterClass",0))!=0:continue
+		var bonus: Dictionary=SOURCE_ROWS.row("Bonus",int(link.BonusID))
+		var type: Dictionary=SOURCE_ROWS.row("BonusType",int(bonus.get("BonusTypeID",-1)))
+		var minimum: int=int(link.get("MinSpellLevel",0))
+		match str(type.get("Name","")):
+			"RangeDamage":
+				if int(bonus.BonusApplicationTypeID)==0 and minimum<=level and minimum>range_level:range_damage=int(bonus.Value);range_level=minimum
+			"BuffRemoveAttackCount":
+				if minimum==0:attacks=int(bonus.Value)
+			"InvokeOption":
+				if minimum!=0 or int(bonus.BonusApplicationTypeID)!=10 or denominator<=0:continue
+				var option: Dictionary=SOURCE_ROWS.row("InvokeOption",int(bonus.BonusApplicationTargetID))
+				if str(SOURCE_ROWS.row("InvokeOptionType",int(option.get("InvokeOptionTypeID",-1))).get("Name",""))!="Attack_AdditionalDamage" or int(option.get("Param2",0))!=0:continue
+				additional=int(option.Param1);chance=clampf(float(bonus.Value)/(denominator*100.0),0.0,1.0)
+				for group: Dictionary in SOURCE_ROWS.related("WeaponTypeForWeaponGroup","WeaponGroupID",int(option.get("WeaponGroupID",0))):weapon_types.append(int(group.WeaponTypeID))
+	if attacks<=0 or (range_damage<=0 and additional<=0):return {"buff_class_id":buff_id,"spell_level":level,"active":false}
+	return {"buff_class_id":buff_id,"spell_level":level,"active":true,"range_damage":range_damage,"additional":additional,"chance":chance,"weapon_types":weapon_types,"attacks":attacks}
+
+## The cast buff in force (one at a time, BuffGroup 5), with attacks left.
+var attack_buff: Dictionary={}
+
+## Damage the cast buff adds to one landed attack of `kind`, and one attack
+## counted (BuffRemoveAttackCount). TWILIGHT: a miss is not counted (the rows
+## do not say); the flat value is added before the target's reductions.
+func consume_attack_buff(kind: String) -> int:
+	if attack_buff.is_empty() or int(attack_buff.get("left",0))<=0:return 0
+	var world: Node=service.world
+	var amount: int=0
+	if kind=="ranged":amount+=int(attack_buff.get("range_damage",0))
+	if int(attack_buff.get("additional",0))>0 and kind=="melee":
+		var weapon: Dictionary=preload("res://scripts/loot/patch523_ammo.gd").weapon_type(world._equipped_weapon_record())
+		var allowed: Array=attack_buff.get("weapon_types",[])
+		if (allowed.is_empty() or allowed.has(int(weapon.get("ID",-1)))) and world.rng.randf()<float(attack_buff.get("chance",0.0)):amount+=int(attack_buff.additional)
+	attack_buff.left=int(attack_buff.left)-1
+	attack_buff.used=int(attack_buff.get("used",0))+1
+	if int(attack_buff.left)<=0:attack_buff={}
+	return amount
+
+## OverridePlanAttackRange of a repeat toggle that is ON (트리플 애로우 94182:
+## 10): the approach/target range while its effect can fire with the worn
+## weapon (effect WeaponType). 0 when none.
+var _plan_override_cache: Dictionary={}
+func plan_range_override() -> int:
+	if service==null or on.is_empty():return 0
+	for id: String in on:
+		if not bool(on[id]):continue
+		if not _plan_override_cache.has(id):_plan_override_cache[id]=_plan_override_for(id)
+		var entry: Dictionary=_plan_override_cache[id]
+		if int(entry.get("cells",0))<=0:continue
+		var record: Dictionary=service.catalog.record_for(id)
+		if record.is_empty() or not service.catalog.enabled(record):continue
+		var weapon: Dictionary=preload("res://scripts/loot/patch523_ammo.gd").weapon_type(service.world._equipped_weapon_record())
+		if int(entry.get("weapon_type",-1))>=0 and int(weapon.get("ID",-2))!=int(entry.weapon_type):continue
+		return int(entry.cells)
+	return 0
+
+func _plan_override_for(id: String) -> Dictionary:
+	var record: Dictionary=service.catalog.record_for(id)
+	var rule: Dictionary=source().progression_rules.rules.get(id,{})
+	if record.is_empty() or str(rule.get("kind",""))!="repeat":return {}
+	var detail:=spec(record)
+	if detail.is_empty():return {}
+	var on_node:=RULES.node_for(detail.graph,int(rule.on_id))
+	var effect:=RULES.node_for(detail.graph,int(rule.effect_id))
+	var bonuses: Array=[]
+	for buff: Dictionary in on_node.get("buffs",[]):bonuses.append_array(buff.get("bonuses",[]))
+	var cells: Array=_bonus_values(bonuses,"OverridePlanAttackRange")
+	var weapon: Array=_bonus_values(effect.get("bonuses",[]),"WeaponType")
+	return {"cells":int(cells[0]) if cells.size()==1 else 0,"weapon_type":int(weapon[0]) if weapon.size()==1 else -1}
 
 ## Plain bonus values of one SpellClass (both graph and SPELLS.describe entries).
 static func _bonus_values(bonuses: Array, name: String) -> Array:
@@ -377,7 +479,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var world: Node=service.world
 		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0:return false
 		if service.catalog.level_locked(record) or not ammo_problem(skill).is_empty() or not service.cost_reason(skill).is_empty():return false
-		if service.world.player.global_position.distance_to(target.global_position)>float(skill.range) or not service.world._has_line_of_sight_world(service.world.player.global_position,target.global_position):return false
+		if service.world._weapon_cell_distance(target)>int(skill.range_cells) or not service.world._has_line_of_sight_world(service.world.player.global_position,target.global_position):return false
 		if not service.catalog.SOURCE523.target_allowed(skill,target):return false
 		# Queue first; a refused motion never spends. Validation and payment are synchronous.
 		# A refused payment withdraws only this motion (not every combat action).
@@ -387,6 +489,11 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);return false
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
+		service.world.pending_attack["range_cells"]=int(skill.range_cells)
+		# The effect's buff is cast with it and counts the cast's own hits.
+		var buff: Dictionary=skill.get("source523_cast_buff",{})
+		if bool(buff.get("active",false)):
+			attack_buff=buff.duplicate(true);attack_buff["left"]=int(buff.attacks);attack_buff["skill_id"]=str(id)
 		# The skill and its cast group take the effect's CastDelay (120712:
 		# 80 ms, 122992: 2000 ms); the attack interval (world._attack reads
 		# last_repeat_interval) paces every repeat (repeat_cadence).

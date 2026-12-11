@@ -1293,7 +1293,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
 		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
-		amount = int(roll.damage); critical = bool(roll.critical)
+		amount = int(roll.damage) + progression.consume_attack_buff(weapon_kind); critical = bool(roll.critical)
 		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
 		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the
 		# row's base + dice. TWILIGHT 근사: the tables give the weapon flag and

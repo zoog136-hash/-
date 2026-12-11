@@ -9,6 +9,7 @@ const GACHA=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.
 const SLOT=preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const MAP=preload("res://scripts/ui/original_ui/source_main_map_bindings.gd")
 const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
+const READS=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 ## ui44: the release the --scope-sample closure was audited from.
 const PIN="5263d92594e8f44248ad799d6b56ba7816fc5f30bdc4ead0bafaf0bf2dd0b94c"
@@ -21,7 +22,10 @@ func ck(ok: bool,msg: String)->void:
 func _initialize()->void:run.call_deferred()
 class Record extends RefCounted:
 	var rows: Dictionary={}
-	func read(id: String)->Variant:return bytes_to_var(rows[id]) if rows.has(id) else null
+	var reads: int=0
+	func read(id: String)->Variant:
+		reads+=1
+		return bytes_to_var(rows[id]) if rows.has(id) else null
 func run()->void:
 	var raw: Dictionary={"nodeTree":{"_offset":1,"options":{"actionTag":1},"children":[{"_offset":2,"options":{"actionTag":2},"children":[]},{"_offset":3,"options":{"actionTag":3},"children":[]}]},"action":{"timeLines":[{"actionTag":2,"frames":[{"v":1}]},{"actionTag":3,"frames":[{"v":2}]}],"duration":3},"meta":{"custom":[1,2]}}
 	var p:=PACK.new();p.manifest={"scenes":{CASE:raw}}
@@ -50,6 +54,19 @@ func run()->void:
 		var denied: Dictionary=renderer.configure_nodes(guard,CASE,[3],{})
 		ck(denied=={"ok":false,"error":"source_node_outside_pack_scope","offset":3},"real renderer keeps partial admission on both sources")
 		renderer.free()
+		var stage_reads: Dictionary={}
+		var before_reads: int=p._records.reads if record_mode else 0
+		ck(READS.node_tree(p,CASE,stage_reads,true)==raw.nodeTree,"binder reads the complete original node tree")
+		var shared: Dictionary=READS.scene_record(p,CASE,stage_reads)
+		ck(not record_mode or p._records.reads==before_reads+1,"binder and renderer share one record deserialization")
+		var staged: Dictionary=SELECT.select(shared,ids)
+		staged.tree.nodeTree.children[0].options.actionTag=999
+		ck(var_to_bytes(shared)==before,"a stage projection cannot mutate the shared source")
+		var staged_renderer:=SCENE.new()
+		READS.node_tree(guard,CASE,stage_reads,true)
+		denied=staged_renderer.configure_nodes(guard,CASE,[3],{},"",stage_reads)
+		ck(denied=={"ok":false,"error":"source_node_outside_pack_scope","offset":3},"stage records remain separate per pack and retain the scope guard")
+		staged_renderer.free()
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--pack="):real(arg.trim_prefix("--pack="))
 		elif arg.begins_with("--scope-sample="):sample_pack(arg.trim_prefix("--scope-sample="))
