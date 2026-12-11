@@ -102,6 +102,33 @@ static func prepare_native_stack(world: Node, raw: Dictionary, archive: Dictiona
 		"consumed":[{"physical_id":uid, "item_class_id":int(raw.ID), "quantity":1, "origin":"current_original_native_quantity"}],
 		"use_authorized":false}
 
+## A typed awakening-supply item (native_awakening_supply: its registered
+## catalog row is SUPPLY.record, key "<name> · 원본#<id>") held as a plain
+## name balance with no physical form: the catalog grant without the full
+## drop catalog writes it that way (pack run 2026-12-11, 영웅 각성서 75194).
+## One unit leaves the name balance in the caller's save; the remainder stays
+## a name balance and nothing is granted or re-keyed.
+static func prepare_plain_supply_balance(world: Node, raw: Dictionary, archive: Dictionary, item_name: String) -> Dictionary:
+	if archive.is_empty() or archive != SOURCE.identity():return fail("각성 재료 정의 출처 불일치")
+	var issue: String = eligibility(world, raw)
+	if not issue.is_empty(): return fail(issue)
+	var id: int = int(raw.get("ID", 0))
+	var named: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
+	if id not in SUPPLY.IDS or not SUPPLY.exact(named, id) or SUPPLY.key(named) != item_name or named.get("source_item") != raw:
+		return fail("가방의 각성서를 확인하세요")
+	if world._item_locked(item_name):return fail("가방의 각성서를 확인하세요")
+	var held: Variant = world.inventory.get(item_name, 0)
+	var physical: int = 0
+	for entry: Variant in world.item_instances.values():
+		if entry is Dictionary and entry.get("name") == item_name:
+			physical += int(entry.get(SUPPLY.QUANTITY, 1)) if entry.has(SUPPLY.QUANTITY) else 1
+	if C.nonnegative(held) - physical < 1:return fail("가방의 각성서를 확인하세요")
+	var bag: Dictionary = world.inventory.duplicate(true)
+	if int(bag[item_name]) == 1: bag.erase(item_name)
+	else: bag[item_name] = int(bag[item_name]) - 1
+	return {"ok":true, "overrides":{"inventory":bag, "item_instances":world.item_instances.duplicate(true)}, "quest_step":{},
+		"consumed":[{"physical_id":"", "item_class_id":id, "quantity":1, "origin":"current_original_plain_supply_balance"}], "use_authorized":false}
+
 static func matches(world: Node,paid: Dictionary,payload: Dictionary) -> bool:
 	if not paid.get("ok",false) or not C.same(paid.get("overrides",{}).get("inventory"),payload.get("inventory")) or not C.same(paid.get("overrides",{}).get("item_instances"),payload.get("item_instances")):return false
 	if paid.overrides.has("consumable_state") and not C.same(paid.overrides.consumable_state, payload.get("consumable_state")):return false

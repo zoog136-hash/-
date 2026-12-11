@@ -4,8 +4,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## title, current awakened skill, the 각성서 slot (the existing book item's
 ## own icon), 각 성 (World.skill_awakening.request_operation, which keeps
 ## eligibility, book consumption, roll and save) and 돌아가기. The page's
-## 각성서 inventory (QuickSlotEdit_SlotSet) is absent from the 523 client and
-## is left out of the pack scope (build_client523_main_ui_pack WHOLE_SCOPES).
+## own 각성서 SlotSet (QuickSlotEdit_SlotSet) is absent from the 523 client and
+## is left out of the pack scope (build_client523_main_ui_pack WHOLE_SCOPES);
+## its ScrollView lists the books in Inventory_Slot_Set lines (below).
 ## 스킬 각성 경험치 (Nd_Awaken_Tab_2/Btn_Exp, Change_Awaken_SkillExp): the
 ## awakened skill's level and experience before / after one material
 ## (ProgressBar_Exp, Panel_Exp_Before / After), the material cards the
@@ -14,8 +15,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Btn_Next (Label_PageInfo, Nd_Notice names the card and its count),
 ## 자동 등록 picks the first, 등록 취소 clears, and the red button feeds it
 ## (World.skill_awakening.request_experience_feed after a confirmation, with
-## the rule's adena fee). Not connected: the candidate skill list
-## (Change_Upgrade_Skill_List names no row member), the material card
+## the rule's adena fee). Not connected: the material card
 ## pictures (ListView_Swipe names no row member), 옵션 각성 (its own window,
 ## source_main_option_awakening_window) and 발동 확률.
 ## 각성서 제작 / 각성서 조각 제작 (Nd_Inventory/Btn_Production_Book / _Piece,
@@ -23,6 +23,25 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 조각 recipe (ItemCraftView MainCategoryID 21 SubCategory 514: 희귀~유일
 ## 각성서 75184 / 75194 / 95624 / 118992 / 243043 and 각성서 조각 98454); the
 ## craft itself stays the 제작 window's.
+## 각성서 list and candidate skills (phone report 2026-12-11: both were
+## empty and 각 성 refused with an owner's internal reason):
+##  - Nd_Inventory/ScrollView: the bag's 각성서 (skill_awakening.held_books:
+##    every original book ItemClass the 523 tables tie to an awakening pool,
+##    in every bag form the paid transaction spends), four per
+##    Inventory_Slot_Set line at the original SlotSet's position (its
+##    QuickSlotEdit_SlotSet is absent from the 523 client: the storage /
+##    forge A안 lines). A touch on this card's book chooses the one 각 성
+##    spends (Sp_Select); another grade's book shows its item information.
+##  - Change_Upgrade_Skill_List/Nd_Skill/ListView ("다음 스킬 중 한 개가
+##    랜덤하게 각성 됩니다."): one Change_Upgrade_Skill_List_Text row
+##    (Panel_Skill / Label_Skill) per original candidate
+##    (BuffCardSkillAwakenSkillEnchantProb of the book's group -> SpellClass
+##    DescData name). The client names that row member beside the list
+##    (Change_Upgrade_Skill_List / _List_Text, 360 wide each); the binding
+##    code of the client was not read. Without that member in the UI pack the
+##    list stays empty and the result says so (candidate_rows_missing).
+##  - Refusals show player wording (use_refusal_text): a missing book reads
+##    the original "%param%(이)(가) 부족합니다." with the book's name.
 const ROOT="UI/Change/Change_Awaken_All.csb"
 const SKILL="UI/Change/Change_Awaken_Skill.csb"
 const SKILL_EXP="UI/Change/Change_Awaken_SkillExp.csb"
@@ -31,6 +50,20 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const OptionWindow=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
+const Books=preload("res://scripts/cards/skill_awakening_books.gd")
+const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
+const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
+const UseRefusal=preload("res://scripts/ui/use_refusal_text.gd")
+const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
+const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
+## Change_Awaken_Skill's ScrollView/SlotSet (offset 23400, left out of the
+## pack) sits at Cocos (164, 460) in the ScrollView's inner container.
+const BOOK_FIRST_LINE=Vector2(164.0,-460.0)
+const BOOK_SCROLL="Nd_Skill/Nd_Inventory/ScrollView"
+const CANDIDATE_ROW="UI/Change/Change_Upgrade_Skill_List_Text.csb"
+const CANDIDATE_LIST="Change_Upgrade_Skill_List/Nd_Skill/ListView"
+## Common_Slot nodes left out (badges and states no rule here sets).
+const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 ## The grade card the client puts in Nd_Skill/Nd_Card/Card (a
 ## Change_Card_A_Empty "+" placeholder, Nd_Card scale 0.8): the same prefab
 ## and picture slot the option awakening page mounts in its Nd_Card/Card.
@@ -47,6 +80,10 @@ var submitting: bool=false
 ## skill (스킬 각성) / exp (스킬 각성 경험치).
 var tab: String="skill"
 var material: String=""
+## The chosen 각성서 row (skill_awakening_books row key) and the listed rows.
+var book_key: String=""
+var _books: Array[Dictionary]=[]
+var _scroller=Storage.Scroller.new()
 const X="Change_Awaken_SkillExp/Nd_Content/"
 const XL=X+"Nd_Awaken_SkillExp/Nd_LevelUp/"
 const XC=X+"Nd_Awaken_SkillExp/Nd_List_Card/"
@@ -76,6 +113,8 @@ func open(parent: Node, category_name: String, card_identity: String) -> Diction
 	identity=card_identity
 	tab="skill"
 	material=""
+	book_key=""
+	_scroller=Storage.Scroller.new()
 	if not runtime.view(identity).get("ok",false):return _fail("source_card_awakening_view_unavailable")
 	return open_window(parent)
 
@@ -122,7 +161,18 @@ func _spec() -> Dictionary:
 	# showed the empty slot). Its "+" button goes when the card is mounted.
 	if not _target_card_member(snapshot.get("target_record",snapshot.get("card",{}))).is_empty():spec[P+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
 	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"각성서 1장 소모\n재각성 시 스킬 Lv.1 · 경험치 0"}
+	# 각성서 list: rows added in _fill (A안 Inventory_Slot_Set lines).
+	_books=runtime.held_books() if runtime.has_method("held_books") else []
+	var chosen: Dictionary=Books.choose(_books,int(required.get("item_class_id",0)),book_key)
+	book_key=str(chosen.get("key",""))
+	spec[BOOK_SCROLL]={"role":"source_scroll","input":Callable(_scroller,"input")}
 	return spec
+
+## The 각성서 row 각 성 spends ({} when the bag holds none).
+func chosen_book() -> Dictionary:
+	var runtime: Object=_runtime()
+	var required: Dictionary=runtime.view(identity).get("book_requirement",{}) if runtime!=null else {}
+	return Books.choose(_books,int(required.get("item_class_id",0)),book_key)
 
 ## The growth view of the card (levels, quote, materials).
 func growth() -> Dictionary:
@@ -283,8 +333,98 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var context: Dictionary={"member":SLOT,"node_offset":located.offset,"reference":name,"source_slot_contract":Scene.external_scene_slot_contract(_pack,SLOT,located.offset)}
 		picture=_show_picture(located.player,located.offset,InventoryImages.resolve_owned(owner,{"name":name,"reference":name,"record":record},context))
 	var card: Dictionary=_mount_target_card(root,out,snapshot.get("target_record",snapshot.get("card",{})))
+	var books: Dictionary=_fill_books(root,out,int(snapshot.get("book_requirement",{}).get("item_class_id",0)))
+	if not books.get("ok",false):return books
+	# An unavailable list leaves the rest of the page usable; the result names why.
+	var listed: Dictionary=_fill_candidates(root,out,snapshot.get("candidates",[]))
 	return {"ok":true,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size(),
+		"candidate_rows":int(listed.get("rows",0)),"candidate_rows_missing":str(listed.get("code",""))=="source_skill_awakening_candidate_row_missing","candidate_list_code":str(listed.get("code","")),"candidate_names":listed.get("names",[]),
+		"books_listed":int(books.get("rows",0)),"book_lines":int(books.get("lines",0)),"book_pictures":int(books.get("pictures",0)),"book_key":book_key,"books_mounted":bool(books.get("mounted",false)),
 		"target_card":bool(card.get("ok",false)),"target_picture":bool(card.get("picture",false))}
+
+## The bag's 각성서, four per Inventory_Slot_Set line in the ScrollView;
+## the chosen one is marked (Sp_Select), the count on each (Text_Amount).
+func _fill_books(root: Node2D, out: Dictionary, required: int) -> Dictionary:
+	var located: Dictionary=_locate(root,out,BOOK_SCROLL)
+	var scenes: Dictionary=_pack.manifest.get("scenes",{}) if _pack!=null else {}
+	if not located.get("ok",false) or not scenes.has(SET) or not scenes.has(SLOT):return {"ok":true,"rows":_books.size(),"lines":0,"pictures":0,"mounted":false}
+	var scroll: Variant=located.player.source_nodes.get(located.offset)
+	var content: Variant=(scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
+	if not content is Node2D:return {"ok":true,"rows":_books.size(),"lines":0,"pictures":0,"mounted":false,"code":"source_skill_awakening_book_content_missing"}
+	var lines: int=maxi(1,ceili(float(_books.size())/float(SET_SLOTS.size())))
+	var pictures: int=0
+	for line: int in range(lines):
+		var spec: Dictionary={"Nd_Slot/Fx_Slot_UnLock":{"exclude":true},"Nd_Slot_Extension":{"exclude":true},"Nd_Slot_Extension_Lock":{"exclude":true}}
+		for index: int in range(SET_SLOTS.size()):
+			var at: int=line*SET_SLOTS.size()+index
+			var row: Dictionary=_books[at] if at<_books.size() else {}
+			var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
+			spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+			for name: String in SLOT_EXCLUDED:spec[key+name]={"exclude":true}
+			spec[key+"Sp_Select"]={"visible":not row.is_empty() and str(row.key)==book_key}
+			spec[key+"Sp_Left_Bottom"]={"visible":not row.is_empty() and bool(row.get("locked",false))}
+			var text: String=_number(int(row.quantity)) if not row.is_empty() else ""
+			spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
+			spec[key+"Btn"]={"activate":Callable(self,"_book_pressed").bind(at,required)}
+		var row_out: Dictionary={}
+		var built: Dictionary=_scene_of(SET,spec,row_out)
+		if not built.get("ok",false):return built
+		built.scene.position=BOOK_FIRST_LINE+Vector2(0.0,Storage.ROW_PITCH*float(line))
+		(content as Node2D).add_child(built.scene)
+		for index: int in range(SET_SLOTS.size()):
+			var at: int=line*SET_SLOTS.size()+index
+			_forward_book_drag(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn")
+			if at>=_books.size():continue
+			var icon: Dictionary=_locate(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample")
+			var row: Dictionary=_books[at]
+			if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,SourceImages.describe_item_class(int(row.item_class_id),str(row.label))):pictures+=1
+	# The ScrollView's drag area sits under its content (slot taps first).
+	var area: Variant=scroll.get_meta("source_scroll").input_control() if scroll.has_meta("source_scroll") else null
+	if area is Control and area.get_parent()!=null:area.get_parent().move_child(area,0)
+	_scroller.bind(content,BOOK_FIRST_LINE.y,lines)
+	return {"ok":true,"rows":_books.size(),"lines":lines,"pictures":pictures,"mounted":true}
+
+func _forward_book_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
+	var located: Dictionary=_locate(root,out,suffix)
+	if not located.get("ok",false):return
+	var node: Variant=located.player.source_nodes.get(located.offset)
+	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
+	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
+	if area is Control and not area.gui_input.is_connected(_scroller.input):area.gui_input.connect(_scroller.input)
+
+## Rows of the candidate list: one Change_Upgrade_Skill_List_Text per
+## original candidate, its Label_Skill the skill's original name.
+static func candidate_rows(candidates: Array) -> Array:
+	var rows: Array=[]
+	for candidate: Variant in candidates:
+		if not candidate is Dictionary or str(candidate.get("name","")).is_empty():continue
+		rows.append({"member":CANDIDATE_ROW,"spec":{"Panel_Skill/Label_Skill":{"role":"source_text","text":str(candidate.name)}},"spell_id":int(candidate.get("spell_id",0))})
+	return rows
+
+func _fill_candidates(root: Node2D, out: Dictionary, candidates: Array) -> Dictionary:
+	var rows: Array=candidate_rows(candidates)
+	if _pack==null or not _pack.manifest.get("scenes",{}).has(CANDIDATE_ROW):
+		return {"ok":false,"code":"source_skill_awakening_candidate_row_missing","rows":0}
+	var placed: Dictionary=_fill_list(root,out,CANDIDATE_LIST,rows)
+	if not placed.get("ok",false):return placed
+	var names: Array=[]
+	for row: Dictionary in rows:names.append(str(row.spec["Panel_Skill/Label_Skill"].text))
+	return {"ok":true,"rows":int(placed.rows),"names":names}
+
+## A touch on a listed 각성서: this card's book is chosen for 각 성; another
+## grade's book shows its item information.
+func _book_pressed(index: int, required: int) -> Dictionary:
+	if _scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if index<0 or index>=_books.size():return {"ok":true,"empty_slot":true}
+	var row: Dictionary=_books[index]
+	if int(row.item_class_id)!=required:return _open_item_info(int(row.item_class_id))
+	if bool(row.get("locked",false)):
+		_message(UseRefusal.original(UseRefusal.ITEM))
+		return {"ok":false,"locked":true}
+	book_key=str(row.key)
+	_scroller.keep()
+	_stage()
+	return {"ok":true,"book_key":book_key}
 
 ## The installed grade prefab for the card, or "" (the placeholder stays).
 func _target_card_member(record: Dictionary) -> String:
@@ -318,7 +458,14 @@ func _review() -> Dictionary:
 	var snapshot: Dictionary = _runtime().view(identity)
 	var requirement: Dictionary = snapshot.get("book_requirement",{})
 	if requirement.is_empty() or not snapshot.get("can_awaken",false): return _fail("skill_awakening_target_unavailable")
-	var body: String = "%s\n%s × 1장 · %s 아데나" % [snapshot.card.name, snapshot.book.name, OptionWindow._number(int(requirement.fee))]
+	var held: Dictionary = chosen_book()
+	if held.is_empty():
+		_message(UseRefusal.material(Books.label(str(snapshot.book.get("name", "")))))
+		return {"ok":false, "code":"insufficient_book"}
+	if world().gold < int(requirement.fee):
+		_message(UseRefusal.original(UseRefusal.ADENA))
+		return {"ok":false, "code":"insufficient_gold"}
+	var body: String = "%s\n%s × 1장 · %s 아데나" % [snapshot.card.name, str(held.label), OptionWindow._number(int(requirement.fee))]
 	if int(snapshot.entry.spell_id) > 0: body += "\n현재 스킬을 교체하고 Lv.1 · 경험치 0부터 시작합니다."
 	var revision: int = _runtime().progress.revision
 	var scene_at_review: int = _scene.get_instance_id()
@@ -329,7 +476,7 @@ func _awaken(_count: int, target: String, revision: int, scene_at_review: int) -
 	if submitting or not is_open() or identity != target or _scene.get_instance_id() != scene_at_review: return _fail("skill_awakening_review_expired")
 	var runtime: Object=_runtime()
 	submitting = true
-	var result: Dictionary=runtime.request_operation(identity,{"expected_revision":revision})
+	var result: Dictionary=runtime.request_operation(identity,{"expected_revision":revision,"book_key":book_key})
 	submitting = false
 	if result.get("ok",false):
 		var snapshot: Dictionary = runtime.view(identity)
@@ -341,8 +488,14 @@ func _awaken(_count: int, target: String, revision: int, scene_at_review: int) -
 		if not owner.present_source_awakening_result(snapshot.target_record, outcome, owner._option_awakening_settings()):
 			_message("각성: " + str(outcome.skill_name))
 	else:
-		_message(str(result.get("error","각성할 수 없습니다")))
+		_message(refusal_text(str(result.get("error",""))))
 	return result
+
+## A refused 각 성 as the player reads it: the owners' internal reasons
+## become the original sentences (use_refusal_text); a missing book names it.
+static func refusal_text(reason: String) -> String:
+	if reason.strip_edges().is_empty():return UseRefusal.original(UseRefusal.ITEM)
+	return UseRefusal.item(reason)
 
 func _back() -> Dictionary:
 	return _route("open_catalog",[category])
