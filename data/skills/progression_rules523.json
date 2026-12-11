@@ -59,9 +59,7 @@
       "effect_id": 120712,
       "user_confirmed_repeat_interval_s": 0.5,
       "user_confirmed_repeat_interval_basis": "사용자 확인(원본 플레이 관찰) 2026-12-11 \"트리플 애로우 쿨타임은 0.5초\"; rows: no ApplyCastDelayToRepeatingSpell on 120712 (every attack while ON), IgnoreSpellAttackWeaponSpeed, CommonAttackSpeedRecoveryPercent 300000/10000 = 30 %; absolute attack time not in the tables",
-      "defaults": {
-        "range": 430
-      }
+      "defaults": {}
     },
     "lm_45d35daedfc527c9": {
       "spell_id": 29092,
@@ -73,9 +71,7 @@
       ],
       "on_id": 122982,
       "effect_id": 122992,
-      "defaults": {
-        "range": 96
-      }
+      "defaults": {}
     },
     "lm_b08f206fe97abc83": {
       "spell_id": 69581,
