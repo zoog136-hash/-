@@ -26,9 +26,11 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ##   오림 업적 (Nd_Achievement: Nd_New while one is claimable; a tap claims it
 ##   or names the progress) and the chapter story (Btn_Story_On / Off,
 ##   orim_chapter_story; a locked chapter says so).
-## Left empty (no picture or rule in the original data here): dungeon
-## thumbnails (SpecialDungeon.EntranceAssetID / Orim chapter and hero
-## art are not in the packs), the 시련의 탑
+## 특수 던전 cards show SpecialDungeon.EntranceAssetID (AssetView type 11,
+## Image/Mission/*.png in the 523 image pack), bound when the card scrolls
+## into view (user 2026-12-11: the cards were blank brown panels).
+## Left empty (no picture or rule in the original data here): Orim chapter
+## and hero art (not in the packs), the 시련의 탑
 ## help (Mission_Tooltip_TrialTower is the 2019 event text), the floor tower
 ## art (no original floor picture), the rank class / medal icons, the 오림
 ## shop, bookmarks, share and notices. The 오림의 흔적
@@ -884,7 +886,7 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 	var cost: String=number_text(int(entry.teleport.TeleportCost))+("" if adena else " "+str(entry.get("currency",{}).get("name","")))
 	var spec: Dictionary={
 		"Panel":{"input":Callable(_special,"input")},
-		"Panel/Img_Special":{"exclude":true},
+		"Panel/Img_Special":special_picture_spec(entry),
 		"Panel/Button":{"activate":Callable(self,"_special_pressed").bind(i)},
 		"Panel/Label_Dungeon":{"role":"source_text","text":special_name(entry)},
 		"Panel/Label_Charge":{"role":"source_text","text":cost},
@@ -900,9 +902,29 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 	var row_out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(SPECIAL_ROW,spec,row_out,reads)
 	if not built.get("ok",false):return built
+	built.scene.set_meta("special523_art_loaded",spec["Panel/Img_Special"].get("role")=="source_asset")
 	_add_column(content,SPECIAL_ROW,built.scene,i,size,SPECIAL_GAP,reads)
 	Storage_forward(built.scene,row_out,"Panel/Button",_special)
 	return built
+
+## The card's original entrance picture (SpecialDungeon.EntranceAssetID ->
+## one AssetView row -> AssetType 11 path, Image/Mission/*.png in the 523
+## image pack) bound at the authored Img_Special geometry, as the focused
+## Escaros card. Without a resolvable picture the slot stays out, so the
+## authored Mission_Dummy sample never shows.
+static func special_picture_spec(entry: Dictionary) -> Dictionary:
+	var source: Dictionary=entry.get("row",{})
+	var asset_id: int=int(source.get("EntranceAssetID",0)) if (source.get("EntranceAssetID") is int or source.get("EntranceAssetID") is float) else 0
+	if asset_id<=0:return {"exclude":true}
+	var views: Array[Dictionary]=Rows.related("AssetView","AssetId",asset_id)
+	if views.size()!=1:return {"exclude":true}
+	var type_id: int=int(views[0].get("AssetTypeId",-1))
+	var type: Dictionary=Rows.row("AssetType",type_id)
+	var file: String=str(views[0].get("FilePath",""))
+	if type_id!=11 or type.is_empty() or file.is_empty():return {"exclude":true}
+	var path: String=str(type.get("Path","")).path_join(file)
+	if not SourceImages.resolve_asset_value(asset_id,type_id,path).get("ok",false):return {"exclude":true}
+	return {"role":"source_asset","visible":true,"asset_ref":{"AssetView":views[0],"AssetType":type,"asset_id":asset_id,"declared_path":path}}
 
 ## Uses the installed source mission tab/card component, not mock-up artwork.
 ## The competition card slot only accepts the exact source role for this ID.

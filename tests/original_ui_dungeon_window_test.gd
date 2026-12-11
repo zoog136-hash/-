@@ -66,6 +66,14 @@ func _model() -> void:
 	check(WINDOW.special_name(entry)=="상아탑 4층 / 상아탑 5층" and WINDOW.special_name({})=="목적지 확인 필요","a special row names its destinations once")
 	check(WINDOW.special_level(entry)==50,"the entry level is the highest MinLevel")
 	check(WINDOW.special_groups(entry)==[7,9] and WINDOW.special_groups({}).is_empty(),"the time pools are the first destination's groups")
+	# 2026-12-11 (phone: blank brown 특수 던전 cards): a card binds its
+	# original entrance picture; without one the slot stays out (never the
+	# authored Mission_Dummy sample).
+	check(WINDOW.special_picture_spec({}).get("exclude",false) and WINDOW.special_picture_spec({"row":{"EntranceAssetID":0}}).get("exclude",false),"a special row without an entrance asset leaves Img_Special out")
+	var images: Script=load("res://scripts/ui/source523_image_assets.gd")
+	if not load("res://scripts/resources/current523_definition_rows.gd").not_installed() and images.selected():
+		var deserted: Dictionary=WINDOW.special_picture_spec({"row":{"EntranceAssetID":84071}})
+		check(deserted.get("role")=="source_asset" and str(deserted.get("asset_ref",{}).get("declared_path",""))=="Image/Mission/Special_DesertedLand.png","버림받은 자들의 땅 binds its original Image/Mission picture: "+str(deserted).left(200))
 	var rewards: Array=[{"type":"Item","row":{"Amount":3},"item":{"row":{"ID":41},"name":"주문서"}},{"type":"Exp","row":{"Amount":900},"item":null}]
 	rewards.append({"type":"Item","item":{"row":{"ID":122734},"name":"이전 보상"},"row":{"Amount":7}})
 	check(WINDOW.reward_slots(rewards)==[{"class_id":41,"name":"주문서","amount":3},{"class_id":0,"name":"경험치","amount":900}],"accessible reward rows become slots and still show experience")
@@ -130,6 +138,7 @@ func _sources() -> void:
 	check(text.contains("await run.call()\n\t\tif is_open(): refresh()") and text.contains("world.run_dungeon_loading(operation,_finish_entry)"),"entry confirms before starting its loading cover and closes the menu before revealing a successful arrival")
 	check(text.contains("hud.confirm_source_action(title,body,button,accept)"),"actions ask the HUD to open the original confirmation")
 	check(text.contains("\"Panel/Img_Special\":{\"visible\":false}"),"dungeon thumbnails without an original picture stay empty")
+	check(text.contains("\"Panel/Img_Special\":special_picture_spec(entry)"),"특수 던전 cards bind SpecialDungeon.EntranceAssetID")
 	check(not text.contains("Image.create") and not text.contains("draw_rect") and not text.contains("PartyDungeon_Btn"),"no picture is drawn and no party dungeon row is built")
 	var scene_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/sprite_scene.gd")
 	check(scene_text.contains("elif str(value.value).is_empty():") and scene_text.contains("key==\"HangulWordFind\"") and scene_text.contains("key==\"LineBreakSymbols\""),"an empty event key and the Text line-break hints need no owner")
