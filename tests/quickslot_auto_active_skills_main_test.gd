@@ -1,0 +1,110 @@
+extends SceneTree
+## Every learned active skill can be put on AUTO by pulling its quick slot
+## down (user 2026-12-11: "액티브스킬을 눌러서 사용가능하고 내려서 자동사용되도록해").
+## Locally designed attack/heal skills (파이어 볼, 콘 오브 콜드 ...) are cast by
+## the AUTO combat passes on a real field monster under the original
+## readiness (MP, cooldown, area target). An ON/OFF skill (트리플 애로우) is
+## switched by the pull with the same cast as a tap; its slot shows its real
+## state (no bow: stays OFF). Teleport/detect/stealth stay manual.
+##   godot --headless --path . --script res://tests/quickslot_auto_active_skills_main_test.gd -- --source523-pack=<root>
+const QA = preload("res://tests/qa_class_selection.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("QUICKSLOT_AUTO_ACTIVE_FAIL ", label)
+	return ok
+
+func _initialize() -> void: call_deferred("run")
+
+func run() -> void:
+	var ran: bool = not SOURCE.not_installed()
+	if ran: await _runtime()
+	print("QUICKSLOT_AUTO_ACTIVE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, ran, "AUTO pull of active skills on actual Main")))
+	quit(0 if failures.is_empty() else 1)
+
+func _learn(w: Node) -> void:
+	var catalog = w.original_skills.catalog
+	for record: Dictionary in catalog.class_records(): catalog.learned[str(record.id)] = maxi(1, int(catalog.learned.get(str(record.id), 0)))
+	catalog.revision += 1
+	w._rebuild_skill_record_index()
+
+func _field(w: Node) -> bool:
+	var by_rect: Dictionary = {}
+	for slot: Dictionary in w.field_population.slots:
+		var region: Dictionary = slot.region
+		if not region.get("source_rect") is Rect2i or str(region.get("mode","")) == "boss": continue
+		var rect: Rect2i = region.source_rect
+		if rect.get_area() > 6000: continue
+		by_rect[rect] = int(by_rect.get(rect,0)) + 1
+	var busiest: Rect2i
+	for rect: Rect2i in by_rect:
+		if int(by_rect[rect]) > int(by_rect.get(busiest,0)): busiest = rect
+	var cell: Vector2i = busiest.get_center() - w.field_map.coordinates.origin
+	for r: int in range(0, 12):
+		for dx: int in range(-r, r + 1):
+			for dy: int in [-r, r]:
+				var p: Vector2 = w.field_map.cell_to_world(cell + Vector2i(dx, dy))
+				if w.field_map.walkable(p) and w.field_map.point_clear(p, 4.0) and not w.field_map.is_safe(p):
+					w.player.global_position = p; w.player.clear_click_path(); w.combat_generation += 1
+					return true
+	return false
+
+func _runtime() -> void:
+	var w: Node = load("res://Main.tscn").instantiate()
+	root.add_child(w)
+	for i: int in 1500:
+		if bool(w.get("current523_aden_play_active")): break
+		await process_frame
+	w.level = 90
+	# ON/OFF skill: the pull switches it with the tap's cast; no bow keeps it OFF.
+	if check(QA.enter_game(w, "요정"), "요정 entry"):
+		for i: int in 10: await process_frame
+		_learn(w)
+		w._on_quickslot_assignment_requested(0, "skill", "트리플 애로우")
+		check(w._quickslot_registration_error("skill_auto", "트리플 애로우").is_empty(), "트리플 애로우 accepts AUTO registration")
+		check(w._quickslot_toggle_state(w._skill_record("트리플 애로우")) == 0, "트리플 애로우 starts OFF")
+		w._on_quickslot_edit_requested("auto_on", 0, -1)
+		for i: int in 10: await process_frame
+		check(w._quickslot_toggle_state(w._skill_record("트리플 애로우")) == 0 and w.quickslots[0].get("auto") == false and w.effective_quickslots()[0].get("auto") == false,
+			"without its weapon the pull keeps the original refusal and the slot shows OFF")
+		evidence["triple_arrow_message"] = w.hud.message_label.text
+		for name: String in ["텔레포트", "디텍션"]:
+			check(not w._quickslot_registration_error("skill", name).is_empty() or not w._quickslot_auto_allowed({"kind":"skill","id":name}), name + " stays manual")
+	# AUTO local attack skills cast on a real field monster.
+	if not check(QA.enter_game(w, "마법사"), "마법사 entry"): return
+	for i: int in 10: await process_frame
+	_learn(w)
+	w.mp = 9999; w.max_mp = 9999
+	for index: int in 2:
+		var name: String = ["파이어 볼", "콘 오브 콜드"][index]
+		w._on_quickslot_assignment_requested(index, "skill", name)
+		w._on_quickslot_edit_requested("auto_on", index, -1)
+		check(w.quickslots[index].get("auto") == true, name + " slot is on AUTO")
+	if not check(_field(w), "standing in a field territory"): return
+	var target: Node = null
+	for frame: int in 900:
+		for mob: Node in w.monsters_root.get_children():
+			if mob is TwilightMonster and not mob.dead and not mob.has_method("ai_user_id") and not str(mob.get_script().resource_path).contains("ai_user"): target = mob; break
+		if target != null: break
+		await process_frame
+	if not check(target != null, "a field monster"): return
+	var mp_before: int = w.mp
+	var casts: int = 0
+	for frame: int in 600:
+		if not is_instance_valid(target) or target.dead: break
+		if frame % 20 == 0: w.player.global_position = target.global_position + Vector2(24, 0)
+		if w.selected_monster != target: w._select_monster(target)
+		if w._run_auto_combat_quickslots() or w._run_auto_area_quickslots(): casts += 1
+		await process_frame
+	evidence["casts"] = casts
+	evidence["mp_used"] = mp_before - w.mp
+	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
+	w.queue_free()
+	await process_frame
