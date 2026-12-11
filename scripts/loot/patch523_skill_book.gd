@@ -1,5 +1,7 @@
 extends RefCounted
 ## Consumer contract only. PR245 owns the loaded source spell adapter and engine.
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const TEXT = preload("res://scripts/ui/use_refusal_text.gd")
 static func resolve(adapter: Object, spec: Dictionary) -> Dictionary:
 	if adapter == null: return {}
 	var profiles: Variant = adapter.get("profiles")
@@ -50,10 +52,54 @@ static func source_limit_problem(world: Node, spec: Dictionary) -> String:
 		if world.level >= int(row.get("CharacterMinLevel",0)): return ""
 	return "원본 스킬서 레벨·변신·선행 카드 학습 조건 미충족 또는 미지원"
 
+## Original 523 learn refusals (ErrorMessage, ProtocolID 210: ErrorCode 21 ->
+## UIErrorTextID 521, 26 -> 571, 27 -> 581), with the sentence kept for a
+## missing definition archive.
+const LEARN_CLASS := ["UIErrorTextData_Korean", 521, "배울 수 없는 스펠입니다. 이미 배웠거나 레벨 및 클래스 조건이 맞는지 확인해주세요."]
+const LEARN_LEVEL := ["UIErrorTextData_Korean", 571, "레벨이 부족하여 사용할 수 없습니다."]
+const LEARN_ATTRIBUTE := ["UIErrorTextData_Korean", 581, "현재 속성 상태에서는 배울 수 없습니다."]
+
+## The player sentence for a book source_limit_problem() refuses (phone report
+## 2026-12-11: a 정령의 수정 bought at the 거래소 "doesn't get learned"; the
+## screen showed only the generic "해당 아이템을 사용할 수 없습니다."). It is the
+## original refusal sentence with what the original rows ask for: the spell's
+## spirit school (SpellGroup DescID) against the character's current one, or
+## the SpellLearnLimit CharacterMinLevel against the current level. Empty when
+## the book is not refused, or for a refusal with no such reading (the
+## caller's own wording stays). The book itself is never spent here.
+static func player_refusal(world: Node, spec: Dictionary) -> String:
+	var problem: String = source_limit_problem(world,spec)
+	if problem.is_empty(): return ""
+	var spell: Dictionary = spec.get("source_spell_class",{}) if spec.get("source_spell_class") is Dictionary else {}
+	var spell_name: String = str(ROWS.row("DescData_Korean",int(spell.get("DescID",0))).get("Description","")).strip_edges()
+	var label: String = spell_name+": " if not spell_name.is_empty() else ""
+	var class_id: int = world.BASE508.source_class_id(world.job_class)
+	var ordinary: Array[Dictionary] = []
+	for row: Dictionary in spec.get("source_learn_limits",[]):
+		if int(row.get("ClassID",-1)) == class_id and not row.get("IsTutorialSpell",true): ordinary.append(row)
+	if ordinary.is_empty(): return TEXT.original(LEARN_CLASS)
+	if problem.begins_with("원본 스펠 그룹(계열) 조건 불일치"):
+		var groups: Object = world.get("spell_group_conversion")
+		var wanted: String = _group_name(int(groups.members[int(spec.spell_class_id)].get("SpellGroupID",-1)))
+		var current: String = _group_name(int(groups.current_group()))
+		if wanted.is_empty(): return TEXT.original(LEARN_ATTRIBUTE)
+		return "%s (%s%s 계열 정령 마법%s)" % [TEXT.original(LEARN_ATTRIBUTE),label,wanted," · 현재 "+current+" 계열" if not current.is_empty() else ""]
+	var needed: int = -1
+	for row: Dictionary in ordinary:
+		if int(row.get("CharacterPolymorphGradeID",0)) != 0 or not preload("res://scripts/cards/card_requirement523.gd").satisfied(world,int(row.get("LimitBuffCardID",0))): continue
+		if needed < 0 or int(row.get("CharacterMinLevel",0)) < needed: needed = int(row.get("CharacterMinLevel",0))
+	if needed > int(world.level): return "%s (%s습득 가능 레벨 %d · 현재 %d)" % [TEXT.original(LEARN_LEVEL),label,needed,int(world.level)]
+	return ""
+
+static func _group_name(group_id: int) -> String:
+	var group: Dictionary = ROWS.row("SpellGroup",group_id) if group_id > 0 else {}
+	return str(ROWS.row("DescData_Korean",int(group.get("DescID",0))).get("Description","")).strip_edges() if not group.is_empty() else ""
+
 static func use(world: Node, record: Dictionary, spec: Dictionary) -> bool:
 	var problem: String = source_limit_problem(world,spec)
 	if not problem.is_empty():
-		world.hud.show_message(problem+" · 스킬서 보존")
+		var shown: String = player_refusal(world,spec)
+		world.hud.show_message(shown if not shown.is_empty() else problem+" · 스킬서 보존")
 		return false
 	if world.original_skills == null: return false
 	var catalog: Object = world.original_skills.catalog
