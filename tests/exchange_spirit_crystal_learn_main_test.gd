@@ -162,9 +162,17 @@ static func _without_id(receipt: Dictionary) -> Dictionary:
 func _refused(item_id: int, name: String, want: String, when: String) -> void:
 	var catalog = world.original_skills.catalog
 	var learned: Dictionary = catalog.learned.duplicate(true)
-	world.hud.message_label.text = ""
-	var touched: bool = await _two_touches(name)
-	var shown: String = str(world.hud.message_label.text)
+	# A deferred notice of the HUD (e.g. the UI pack notice after a reload) can
+	# replace the line in the same frames: the touches are repeated (the
+	# crystal is kept by each refusal) until the line is the refusal, at most 3.
+	var touched: bool = false
+	var shown: String = ""
+	for attempt: int in 3:
+		world.hud.message_label.text = ""
+		touched = await _two_touches(name)
+		shown = str(world.hud.message_label.text)
+		if shown == want: break
+		await frames(10)
 	evidence["refusal_%d_%s" % [item_id,when]] = shown
 	check(touched,"%s: two touches on its bag slot (%s)" % [name,when])
 	check(shown == want,"%s is refused with the original reason (%s): want %s, shown %s" % [name,when,want,shown])
