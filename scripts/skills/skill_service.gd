@@ -336,7 +336,9 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif catalog.level_locked(skill): reason = "Lv.%d 필요" % catalog.minimum_level_for(skill)
 	elif not catalog.enabled(skill): reason = "속성 계열 또는 사용 무기 제한"
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
-	elif not world.pending_attack.is_empty(): reason = "시전 중"
+	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
+	# switching it OFF (can_disable above): an attack in flight does not refuse it.
+	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill): reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and (world.player.is_stunned() or world.player.is_feared() or world.player.silence_remaining > 0 or (world.player.source_523_spell_blocked and str(skill.get("attack_type","magic")) == "magic")): reason = "상태이상으로 사용 불가"
 	elif world.skill_global_cooldown > 0 or float(world.skill_cooldowns.get(str(skill.name), 0)) > 0: reason = "재사용 대기 중"
@@ -682,6 +684,16 @@ func _undo_dash(origin: Vector2, dash_end: Vector2) -> void:
 	world.player.global_position = origin
 	world.player.camera.reset_smoothing()
 
+## [hit number, hit count] of one flight of a multi-hit cast (launch_at_marker).
+const COMBAT_LOG_HIT: String = "combat_log_hit"
+
+## The existing combat-log wording of one multi-hit skill hit (world.gd job skills).
+func log_multi_hit(skill: Dictionary, target: TwilightMonster, amount: int, critical: bool, missed: bool = false) -> void:
+	var hit: Variant = skill.get(COMBAT_LOG_HIT)
+	if not hit is Array or hit.size() != 2 or world.get("hud") == null: return
+	if missed: world.hud.append_log("%s · %s %d/%d타 MISS" % [str(skill.get("name", "")), target.monster_name, int(hit[0]), int(hit[1])])
+	else: world.hud.append_log("%s · %s %d/%d타 %d 피해%s" % [str(skill.get("name", "")), target.monster_name, int(hit[0]), int(hit[1]), amount, " CRITICAL" if critical else ""])
+
 func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var target_life := int(action.get("original_target_life_id", target.life_id))
 	if target.life_id != target_life: return
@@ -703,7 +715,13 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		landed_skill["hits"] = 1
 	for hit: int in range(hits):
 		var shot_action := action.duplicate(false)
-		shot_action["callback"] = impact.bind(landed_skill, target, target_life)
+		# Each flight of a multi-hit cast writes its own combat-log line
+		# ("트리플 애로우 · 대상 2/3타 N 피해"), as the existing job-skill hits do.
+		var hit_skill: Dictionary = landed_skill
+		if hits > 1:
+			hit_skill = landed_skill.duplicate(false)
+			hit_skill[COMBAT_LOG_HIT] = [hit + 1, hits]
+		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
 		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
@@ -1003,6 +1021,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 		var hit := hit_chance(skill, target)
 		if world.rng.randf() >= hit:
 			target.show_miss()
+			log_multi_hit(skill, target, 0, false, true)
 			vfx.emit_skill(presentation_id(skill), "resist", target.combat_hit_position())
 			_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 			continue
@@ -1272,6 +1291,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 		if spell_ignores(skill, "reduction_percent"): context["ignore_reduction_percent"] = true
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
+	log_multi_hit(skill, target, maxi(1, amount), critical)
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
 		if target.dead: PUBLIC_COMBAT.reset_on_kill(self, skill)
