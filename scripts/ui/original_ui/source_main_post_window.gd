@@ -16,6 +16,7 @@ const ROOT="UI/PostScene.csb"
 const ROW="UI/Post/Post_List_Item.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
+const BUILD_FLAGS=preload("res://scripts/boot/build_flags.gd")
 const P="Post_All_Layout/"
 const T="Post_All_Layout/Tab_Post/"
 ## Common_Slot nodes left out (badges and states no rule here sets).
@@ -94,7 +95,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		rows.append({"member":ROW,"mail":mail,"spec":{
 			"Nd_Bg/Text_Post_Title":{"role":"source_text","text":str(mail.get("title",""))},
 			"Nd_Bg/Text_Post_From":{"role":"source_text","text":"From. "+str(mail.get("from",""))},
-			"Nd_Bg/Text_Post_Day":{"role":"source_text","text":"미해석"},
+			# No original validity rule here: developer builds mark it 미해석,
+			# release builds leave the line out.
+			"Nd_Bg/Text_Post_Day":{"role":"source_text","text":"미해석"} if BUILD_FLAGS.developer_ui() else {"exclude":true},
 			"Nd_Bg/Btn_Post_Direct":{"activate":Callable(self,"_claim").bind(int(mail.get("id",0)))},
 			"Nd_Bg/Btn_Post_Select":{"exclude":true}}})
 	var listed: Dictionary=_virtual_list(root,out,T+"Nd_List/ListView",rows,_row_geometry(ROW).size,_build_row)

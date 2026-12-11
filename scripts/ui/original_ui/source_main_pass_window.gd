@@ -32,6 +32,7 @@ const MISSION_ROW="UI/Pass/Pass_List_Mission_All.csb"
 const TABS={12:"UI/Pass/Pass_Tab_SeasonPass.csb",2:"UI/Pass/Pass_Tab_GrowthPass.csb"}
 const TAB_ROOT={12:"Nd_Tab_SeasonPass/",2:"Nd_Tab_GrowthPass/"}
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
+const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected","Sp_Select"]
 var selected: int=0
 var mission_tab: String="daily"
@@ -228,13 +229,26 @@ func _build_level(tier: Dictionary, key: String) -> Dictionary:
 	if not built.get("ok",false):return built
 	var drawn: int=0
 	for premium: bool in [false,true]:
-		var item: int=int(tier.rewards[premium].item_class_id)
-		if item<=0:continue
+		var picture: Dictionary=_reward_picture(tier.rewards[premium])
+		if picture.is_empty():continue
 		var suffix: String=group+(("Nd_Premium/" if premium else "Nd_Common/") if reached else "")+("Premium_Slot/" if premium else "Common_Slot/")+"Sp_IconSample"
 		var located: Dictionary=_locate(built.scene,row_out,suffix)
-		if located.get("ok",false) and _show_item_icon(located.player,located.offset,Choices.describe_choice_icon(item,str(tier.rewards[premium].summary))):drawn+=1
+		if located.get("ok",false) and _show_item_icon(located.player,located.offset,picture):drawn+=1
 	pictures+=drawn
 	return {"ok":true,"scene":built.scene,"origin":_row_geometry(LEVEL_ROW).origin,"pictures":drawn}
+
+## The original picture of a tier or mission reward: an item reward's item
+## picture, otherwise the reward's own icon (Reward.RewardIconID -> Icon ->
+## AssetView: the pass experience badge, the season pass buff); {} without one.
+static func _reward_picture(reward: Dictionary) -> Dictionary:
+	var item: int=int(reward.get("item_class_id",0))
+	if item>0:return Choices.describe_choice_icon(item,str(reward.get("summary","")))
+	return _asset_picture(int(reward.get("icon_asset_id",0)))
+
+static func _asset_picture(asset_id: int) -> Dictionary:
+	if asset_id<=0:return {}
+	var resolved: Dictionary=IMAGES.resolve_asset(asset_id)
+	return resolved if resolved.get("ok",false) and resolved.get("texture") is Texture2D else {}
 
 ## A row node that is not shown is left out of the bound scope (each one
 ## is a subtree of sprites the renderer would otherwise build hidden).
@@ -283,10 +297,12 @@ func _mount_tab(root: Node2D, out: Dictionary, entry: Dictionary) -> Dictionary:
 	return {"ok":true,"missions":quests.size()}
 
 func _build_mission(quest: Dictionary, key: String, daily: bool) -> Dictionary:
+	# Complete / receivable / in progress. Mission_Lock is the client's
+	# open-level lock ("오픈 레벨 : 30"); no pass mission here has an open
+	# level, so a goal the game does not count stays 진행 중 at its count.
 	var state: String="Mission_Progress"
 	if bool(quest.claimed):state="Mission_Complete"
 	elif str(quest.reason).is_empty():state="Mission_Reward"
-	elif not str(quest.eligible).is_empty():state="Mission_Lock"
 	var spec: Dictionary={}
 	for name: String in ["Mission_Complete","Mission_Reward","Mission_Lock","Mission_Progress"]:
 		if name!=state:spec["Panel/"+name]={"exclude":true}
@@ -295,20 +311,19 @@ func _build_mission(quest: Dictionary, key: String, daily: bool) -> Dictionary:
 	if state=="Mission_Progress":spec[p+"Nd_Effect"]={"exclude":true}
 	var title: String=str(quest.title) if not str(quest.title).is_empty() else ("[패스 미션]" if daily else "[시즌 미션]")
 	spec[p+"Label_Title"]={"role":"source_text","text":title}
-	spec[p+"Label_Mission"]={"role":"source_text","text":str(quest.detail)}
+	spec[p+"Label_Mission"]={"role":"source_text","text":str(quest.get("mission_text","")) if not str(quest.get("mission_text","")).is_empty() else str(quest.title)}
 	var slot: String=p+"Common_Slim_ItemSlot/"
 	for name: String in SLOT_EXCLUDED:spec[slot+name]={"exclude":true}
 	spec[slot+"Text_Amount"]={"role":"source_text","text":_number(int(quest.reward_exp)),"visible":int(quest.reward_exp)>0}
 	spec[slot+"Btn"]={"activate":Callable(self,"_message_tap").bind("패스 경험치 +%s" % _number(int(quest.reward_exp)))}
 	if state=="Mission_Reward":
 		spec[p+"Button"]={"activate":Callable(self,"_claim").bind(quest.request.duplicate(true))}
-	if state=="Mission_Lock":
-		# The 120-wide original line holds a short condition ("오픈 레벨 : 30");
-		# a goal this game does not connect has no original condition: 미해석.
-		var condition: String=str(quest.eligible)
-		spec[p+"Nd_Lock/Label_Condition"]={"role":"source_text","text":condition if condition.length()<=12 else "미해석"}
-	var built: Dictionary=_scene_of(MISSION_ROW,spec,{},key)
+	var row_out: Dictionary={}
+	var built: Dictionary=_scene_of(MISSION_ROW,spec,row_out,key)
 	if built.get("ok",false):
+		var located: Dictionary=_locate(built.scene,row_out,slot+"Sp_IconSample")
+		var picture: Dictionary=_asset_picture(int(quest.get("reward_icon_asset_id",0)))
+		if located.get("ok",false) and not picture.is_empty() and _show_item_icon(located.player,located.offset,picture):pictures+=1
 		built["origin"]=_row_geometry(MISSION_ROW).origin
 		# Mission_Complete / _Reward / _Lock are authored transparent; the
 		# row's timeline frame 0 holds every state opaque (the shown one is

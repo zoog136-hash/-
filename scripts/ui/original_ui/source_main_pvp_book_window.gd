@@ -159,5 +159,7 @@ func _filter(next: String) -> Dictionary:
 
 func _revenge_tap(entry: Dictionary) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	_message("%s 복수 · 원본 비용 젬 10 · 복수 순간이동 미해석" % str(entry.name))
+	# The revenge teleport has no feature here: release builds give the
+	# original generic notice, developer builds name the open point.
+	_message("%s 복수 · 원본 비용 젬 10 · 복수 순간이동 미해석" % str(entry.name) if preload("res://scripts/boot/build_flags.gd").developer_ui() else "지금은 이용할 수 없습니다.")
 	return {"ok":true,"moved":false}

@@ -96,6 +96,12 @@ func _pack_free() -> void:
 	check(spec.get(WINDOW.A+"Nd_Tab",{}).get("exclude",false) and spec.get(WINDOW.A+"Nd_Attendance/Attendance_Tab_Promotion",{}).get("exclude",false) and spec.get(WINDOW.D+"Nd_BonusInfo",{}).get("exclude",false),
 		"the promotion tabs and the weekly special purchase are left out")
 	check(str(spec.get(WINDOW.D+"Nd_Reward_Daily/Attendance_Slot/Text_Amount",{}).get("text",""))=="미해석","일일 출석 완료 보상 has no identified table row: 미해석")
+	# Release (phone) screens: the unresolved section is left out, no 미해석.
+	var flags=load("res://scripts/boot/build_flags.gd")
+	flags.release_screens_preview=true
+	var release: Dictionary=window._spec()
+	flags.release_screens_preview=false
+	check(release.get(WINDOW.D+"Nd_Reward_Daily",{}).get("exclude",false) and not str(release).contains("미해석"),"release screens leave 일일 출석 완료 보상 out and show no 미해석")
 	world.queue_free()
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("\"source_dungeons\",\"attendance\",") and hud_text.contains("\"attendance\": open_attendance()") and hud_text.contains("_open_original_feature(\"attendance\")"),

@@ -6,7 +6,11 @@ extends RefCounted
 static func parse(raw: PackedByteArray) -> Dictionary:
 	if raw.is_empty() or raw.size()>4194304:return _fail("source_bitmap_descriptor_size")
 	var text: String=raw.get_string_from_utf8()
-	if text.begins_with("\ufeff"):text=text.substr(1)
+	# A UTF-8 byte order mark, tested by code point: in an exported build the
+	# "\ufeff" string literal compiles to an empty string, so begins_with()
+	# was always true and the first letter was dropped ("info" -> "nfo"),
+	# which refused every original bitmap font (523.1683 출석체크 Text_day).
+	if not text.is_empty() and text.unicode_at(0)==0xFEFF:text=text.substr(1)
 	if text.begins_with("BMF") or text.strip_edges().begins_with("<"):return _fail("source_bitmap_descriptor_format_unsupported")
 	var info: Dictionary={}
 	var common: Dictionary={}

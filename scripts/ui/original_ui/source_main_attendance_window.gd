@@ -27,6 +27,7 @@ const SET_ROW="UI/Attendance/Attendance_SlotSet.csb"
 const STACK_ROW="UI/Attendance/Attendance_List_SlotBig.csb"
 const SLOT="UI/Attendance/Attendance_Slot.csb"
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
+const BUILD_FLAGS=preload("res://scripts/boot/build_flags.gd")
 const A="Attendance_All_Layout/"
 const D="Attendance_All_Layout/Nd_Attendance/Attendance_Tab_Daily/Nd_Daily/"
 ## AttendanceType.ID: Daily, Stack.
@@ -150,6 +151,12 @@ func _spec() -> Dictionary:
 	spec[D+"Nd_Slot/ListView_Bonus"]={"exclude":true}
 	spec[D+"Nd_Slot/ListView"]={"visible":true}
 	spec[D+"Nd_Reward/Label_Count/Text_StackDay"]={"role":"source_text","text":str(_daily_count())}
+	# 일일 출석 완료 보상 has no identified table row. Release builds leave
+	# the section out (no developer wording on player screens); developer
+	# builds show it marked 미해석 for verification.
+	if not BUILD_FLAGS.developer_ui():
+		spec[D+"Nd_Reward_Daily"]={"exclude":true}
+		return spec
 	var unresolved: String=D+"Nd_Reward_Daily/Attendance_Slot/"
 	spec[unresolved+"Sp_IconSample"]={"visible":false}
 	spec[unresolved+"Text_day"]={"visible":false}
