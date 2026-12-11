@@ -169,6 +169,16 @@ func enchant_limit() -> int:
 		if not native is Dictionary or not native.get("effects") is Array or native.effects.size()<=maximum: return -1
 	return maximum
 
+## The original SymbolEnchant.UIText of one stage (the Roman tier the symbol
+## UI shows: blank for 0~2, I for 3~5 ... X for 30). No row -> "".
+func stage_text(stage: int) -> String:
+	var rows: Variant = data.get("enchant_levels")
+	if not rows is Array: return ""
+	for raw: Variant in rows:
+		if raw is Dictionary and typeof(raw.get("Enchant")) in [TYPE_INT,TYPE_FLOAT] and int(raw.Enchant) == stage:
+			return str(raw.get("UIText","")).strip_edges()
+	return ""
+
 func absolute(id: String, grade: int) -> Dictionary:
 	return data.get("emblems",{}).get(id,{}).get("absolute",{}).get(str(grade),{})
 

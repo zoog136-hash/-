@@ -26,7 +26,6 @@ const ENHANCEMENT_PROMPT="SymbolEnhancementPrompt"
 ## growth emblem id -> original tab / page name.
 const GODS={"eva":"Eva","paagrio":"Paagrio","maphr":"Maphr","sayha":"Sayha","grankain":"Grankain","einhasad":"Einhasad","shilen":"Silen"}
 const PARTS: int=30
-const ROMAN: Array[String]=["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ","Ⅵ","Ⅶ","Ⅷ","Ⅸ","Ⅹ"]
 const ATTEMPT_LIMIT: int=20
 const OPTION_LIST="Symbol_Listview_Buff/Nd_Buff/ListView"
 const OPTION_OVERSCAN: int=1
@@ -177,7 +176,7 @@ func _spec() -> Dictionary:
 	if _pack!=null and _pack.manifest_sha256==PACK_VERSION.EXPECTED_SHA256:
 		var parts: String="Symbol_Tap_"+str(GODS[selected])+"/Nd_Symbol/Nd_Parts/Enchant_"
 		for index: int in range(1,PARTS+1):
-			spec[parts+str(index)]={"playback_clip":"On_Loop" if index<=stage else "Off","switch_playback_clip":true}
+			spec[parts+str(index)]={"playback_clip":part_clip(index,stage),"switch_playback_clip":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TopMenu/Nd_Point/Label"]={"role":"source_text","text":_number(int(runtime.state.get("points",0)))}
 	spec["Nd_Clear"]={"visible":stage>=runtime.symbol_stage_limit()}
@@ -230,7 +229,7 @@ func _start_parts(root: Node2D, out: Dictionary, stage: int) -> int:
 	# The page's enchant parts follow the original clips.
 	var god: String=GODS[selected]
 	for index: int in range(1,PARTS+1):
-		if _play(root,out,"Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [god,index],"On_Loop" if index<=stage else "Off",index<=stage)!=null:
+		if _play(root,out,"Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [god,index],part_clip(index,stage),index<=stage)!=null:
 			clips+=1
 	if stage>=3 and _play(root,out,GRADE_PART,_grade_clip(stage),false)!=null:clips+=1
 	return clips
@@ -321,7 +320,7 @@ func _update_progress_bindings() -> bool:
 	for index: int in range(mini(previous,stage)+1,maxi(previous,stage)+1):
 		var active: bool=index<=stage
 		var part: String="Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [GODS[selected],index]
-		if _play(_scene,_out,part,"On_Loop" if active else "Off",active)==null:return false
+		if _play(_scene,_out,part,part_clip(index,stage),active)==null:return false
 	if stage>=3 and mini(previous,30)/3!=mini(stage,30)/3:
 		if _play(_scene,_out,GRADE_PART,_grade_clip(stage),false)==null:return false
 	rendered["stage"]=stage
@@ -331,15 +330,21 @@ func _update_progress_bindings() -> bool:
 	_shown_options=rows
 	return true
 
-## Stage option rows (Ⅰ~Ⅹ by the option's stage) then 절대 옵션 I~V.
+## Stage option rows then 절대 옵션 I~V. The stage rows are the god's
+## original SymbolBonus rows in the original UI order: SymbolBonus.Enchant
+## (stage) ascending, then SymbolBonus.UIPriority within a stage, then the
+## table ID. The cache lists them by table ID, which interleaves the stage
+## groups (e.g. 아인하사드: ... 27, 30, 3, 6, 9, 12, 18 ...). Label_Num is the
+## original SymbolEnchant.UIText of that stage (blank for 1~2단계); a row is
+## lit (Nd_On) once the stage reaches its Enchant.
 func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 	var rows: Array=[]
 	var native: Dictionary=runtime.source523.data.get("emblems",{}).get(selected,{})
-	for detail: Dictionary in native.get("normal",[]):
+	for detail: Dictionary in stage_option_order(native.get("normal",[])):
 		var at: int=int(detail.row.Enchant)
 		var on: bool=stage>=at
 		var text: String="%d단계 %s" % [at,runtime.source523.option_text(detail)]
-		var numeral: String=ROMAN[clampi(at/3-1,0,ROMAN.size()-1)]
+		var numeral: String=runtime.source523.stage_text(at)
 		rows.append({"member":ROW,"spec":_row_spec(on,false,numeral,text,{})})
 	var limit: int=runtime.symbol_stage_limit()
 	var max_stage: bool=limit>0 and stage>=limit
@@ -359,6 +364,23 @@ func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 			for action: String in ["absolute_chance","absolute"]:actions[action]=runtime.quote(action,selected,grade)
 		rows.append({"member":ROW,"spec":_row_spec(opened,true,"","절대 %d · %s" % [grade,", ".join(parts)],actions,grade)})
 	return rows
+
+## SymbolBonus rows sorted by (Enchant, UIPriority, ID); every row kept once.
+static func stage_option_order(normal: Array) -> Array:
+	var ordered: Array=[]
+	for detail: Variant in normal:
+		if detail is Dictionary and detail.get("row") is Dictionary:ordered.append(detail)
+	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		for field: String in ["Enchant","UIPriority","ID"]:
+			var left: int=int(a.row.get(field,0))
+			var right: int=int(b.row.get(field,0))
+			if left!=right:return left<right
+		return false)
+	return ordered
+
+## Enchant_<n> of the selected page plays On_Loop for n <= stage, else Off.
+static func part_clip(index: int, stage: int) -> String:
+	return "On_Loop" if index<=stage else "Off"
 
 func _row_spec(on: bool, absolute: bool, numeral: String, text: String, actions: Dictionary, grade: int=0) -> Dictionary:
 	var spec: Dictionary={"Panel_List/Nd_Off":{"visible":not on and not absolute},"Panel_List/Nd_On":{"visible":on and not absolute},"Panel_List/Nd_On_MaxOption":{"visible":absolute}}
