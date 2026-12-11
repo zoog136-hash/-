@@ -79,15 +79,19 @@ const CATEGORY_NAMES = ["HalfElixirRecharger", "HalfElixirInitializer"]
 ## rows configure() reads, and counted tables are not materialised. The
 ## archive SHA is verified by the definitions reader as a whole.
 func load_definitions() -> bool:
-	var path: String = DEFINITIONS.archive_path()
-	if path.is_empty(): return fail(DEFINITIONS.problem())
+	var identity: Dictionary = DEFINITIONS.identity()
+	if identity.is_empty(): return fail(DEFINITIONS.problem())
 	var t: Dictionary = {}
 	var counts: Dictionary = {}
 	for table: String in WHOLE_TABLES:
 		t[table] = DEFINITIONS.rows(table)
 		if (t[table] as Array).is_empty(): return fail("필수 표가 없습니다: " + table)
 	for table: String in COUNTED_TABLES + ["Bonus", "ItemClass", "ItemBonus", "DescData_Korean"]:
-		counts[table] = DEFINITIONS.row_count(table)
+		# For count-only use, these counts belong to the same SHA-pinned
+		# archive as the rows. Do not open/build a device table store just
+		# to count it; only the selected rows below need to be read.
+		var indexed: int = int(DEFINITIONS.table_metadata(table).get("row_count", 0))
+		counts[table] = indexed if indexed > 0 else DEFINITIONS.row_count(table)
 		if int(counts[table]) <= 0: return fail("필수 표가 없습니다: " + table)
 	# ItemClass: every 하프 엘릭서 charger/initializer and every item unit of a currency.
 	var categories: Dictionary = {}
@@ -119,7 +123,7 @@ func load_definitions() -> bool:
 	for row: Dictionary in t.ItemClass: desc_ids[int(row.get("DescID", 0))] = true
 	t.DescData_Korean = DEFINITIONS.rows_matching("DescData_Korean", "ID", desc_ids)
 	t["_row_counts"] = counts
-	sha = FileAccess.get_sha256(path)
+	sha = str(identity.source_sha256)
 	return configure(t)
 
 func by_id(rows: Array) -> Dictionary:

@@ -429,18 +429,25 @@ static func _native_definition(item_id: int) -> Dictionary:
 				return {"native_record": baked}
 	return DROPS.definition_id(str(item_id))
 
-static func native_record(world, item_id: int) -> Dictionary:
+static func _native_variant(item_id: int) -> Dictionary:
 	var definition: Dictionary = _native_definition(item_id)
 	var base: Dictionary = definition.get("native_record", {})
 	if base.is_empty() or definition.get("excluded") == true: return {}
-	var record: Dictionary = DROPS.variant_item(base, 1)
-	if record.is_empty() or DROPS.equipment(record): return {}
+	return DROPS.variant_item(base, 1)
+
+static func _native_supply_matches(world, item_id: int, record: Dictionary) -> bool:
 	var supply: String = str(NATIVE_STACK.supply_profile(record).get("kind", ""))
 	# Advanced powder already has a shared physical owner for hunting, shop
 	# claims, refinement and titles. Other plain storage owners stay in use.
-	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return {}
-	if not DROPS.matches(world._catalog_item_from_source_id(str(record.get("sourceId", ""))), record): return {}
-	return record
+	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
+	return _native_variant_matches(world, record)
+
+static func _native_variant_matches(world, record: Dictionary) -> bool:
+	return DROPS.matches(world._catalog_item_from_source_id(str(record.get("sourceId", ""))), record)
+
+static func native_record(world, item_id: int) -> Dictionary:
+	var record: Dictionary = _native_variant(item_id)
+	return record if not record.is_empty() and not DROPS.equipment(record) and _native_supply_matches(world, item_id, record) else {}
 
 ## Use one owner for the same ItemClass after comparing both draw rules.
 static func shared_draw_pack(world: Node, item_id: int) -> Dictionary:
@@ -593,13 +600,8 @@ static func inven_twin_target(world, item_id: int, row: Dictionary) -> Dictionar
 ## Original native equipment (e.g. Halpas stones, slot relic_item) that the
 ## shared native supplier can issue as a physical equipment instance.
 static func native_equipment(world, item_id: int) -> Dictionary:
-	var definition: Dictionary = _native_definition(item_id)
-	var base: Dictionary = definition.get("native_record", {})
-	if base.is_empty() or definition.get("excluded") == true: return {}
-	var record: Dictionary = DROPS.variant_item(base, 1)
-	if record.is_empty() or not DROPS.equipment(record): return {}
-	if not DROPS.matches(world._catalog_item_from_source_id(str(record.get("sourceId", ""))), record): return {}
-	return record
+	var record: Dictionary = _native_variant(item_id)
+	return record if not record.is_empty() and DROPS.equipment(record) and _native_variant_matches(world, record) else {}
 
 ## The first catalog record that owns original item `item_id` (not a cash box
 ## or native record), as a scan of the whole catalog finds it. The owner
@@ -723,11 +725,14 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 		if not ticket.is_empty() and world.weapon_mastery.reset_ticket.exact(_find_record(world,str(ticket.name),str(ticket.sourceId),lookup)):
 			return {"kind":"mastery_ticket", "name":str(ticket.name), "record":ticket}
 	if allow_native:
-		var equipment: Dictionary = native_equipment(world, item_id)
-		if not equipment.is_empty(): return {"kind":"native_equipment", "name":str(equipment.name), "record":equipment}
-	if allow_native and mastery_spec(item_id).is_empty():
-		var native: Dictionary = native_record(world, item_id)
-		if not native.is_empty(): return {"kind":"native", "name":str(native.name), "record":native}
+		# The first branch is equipment-only and the second is supply-only.
+		# Both used to reopen the same template and project the same record.
+		var native: Dictionary = _native_variant(item_id)
+		if not native.is_empty():
+			if DROPS.equipment(native):
+				if _native_variant_matches(world, native): return {"kind":"native_equipment", "name":str(native.name), "record":native}
+			elif mastery_spec(item_id).is_empty() and _native_supply_matches(world, item_id, native):
+				return {"kind":"native", "name":str(native.name), "record":native}
 	# Original item without a TWILIGHT owner yet: kept as a plain inventory item.
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)

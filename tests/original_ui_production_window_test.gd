@@ -77,6 +77,7 @@ func _run() -> void:
 	content.free()
 	_confirmation()
 	_ready_rows()
+	_hidden_states()
 	_sources()
 	print("ORIGINAL_UI_PRODUCTION_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
@@ -123,6 +124,27 @@ func _ready_rows() -> void:
 	check(blocked.spec.Btn_Disabled.visible and not blocked.spec["Btn_Disabled/Nd_SoldOut"].visible and not blocked.spec.Label_Production.visible and not blocked.ok,"a recipe that cannot be made shows the original dim layer, not 품절")
 	check((blocked.spec.Btn_Disabled.activate as Callable).get_method()=="_select" and (blocked.spec.Btn_Disabled.activate as Callable).get_bound_arguments()==["r1"],"a dimmed row still selects its recipe")
 	game.free()
+
+func _hidden_states() -> void:
+	var window=WINDOW.new()
+	for name: String in ["sort","items","materials"]:window._scrolls[name]=WINDOW.ListScroll.new()
+	var world := PreviewHost.new()
+	window._selected="sample"
+	var rows: Array[String]=["sample"]
+	var spec: Dictionary=window._spec(world,rows,{},window._quantity_spec(1,20,false))
+	check(spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Normal"].exclude and not spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Enable"].exclude,
+		"the authored sort button mounts the shown child state only")
+	check(spec[WINDOW.P_PROD+"Btn_Probability"].exclude and not spec[WINDOW.P_PROD+"Btn_Production/Normal"].get("exclude",false),
+		"unused probability action omitted, but live quantity/commit state retained")
+	spec=window._spec(world,rows,{"outcomes":[]},{})
+	check(not spec[WINDOW.P_PROD+"Btn_Probability"].exclude and spec[WINDOW.P_PROD+"Btn_Probability"].visible,
+		"chance recipe keeps the original probability action")
+	var materials: Array[Dictionary]=[{"item":"sample","source_id":"1","available":2,"required":3}]
+	var listed: Array=window._material_set_rows(world,materials)
+	check(listed[0].spec["Production_List_Material_R"].exclude and listed[0].spec["Production_List_Material_L/Btn_Pressed"].exclude
+		and listed[0].spec["Production_List_Material_L/Btn_Normal"].activate.is_valid(),
+		"only the populated material side and its actual button are built")
+	world.free()
 
 func _sources() -> void:
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")

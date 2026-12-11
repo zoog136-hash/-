@@ -46,16 +46,18 @@ func source_for(value: Dictionary):
 	elif FileAccess.file_exists(path) or open_error != ERR_FILE_NOT_FOUND:
 		source_problem = "전용 하프 엘릭서 ZIP을 읽을 수 없습니다. 기존 진행을 비활성으로 보존합니다."
 		return null
-	else:
-		if sha != DEFINITIONS.SOURCE_SHA:
-			source_problem = "저장된 원본과 동일한 전용 ZIP이 없습니다. 다른 원문으로 재연결하지 않습니다."
-			return null
-		path = DEFINITIONS.archive_path()
-		if path.is_empty():
+	elif sha != DEFINITIONS.SOURCE_SHA:
+		source_problem = "저장된 원본과 동일한 전용 ZIP이 없습니다. 다른 원문으로 재연결하지 않습니다."
+		return null
+	var candidate = Source.new()
+	# A dedicated archive was checked above. For the current original,
+	# use the common reader's existing SHA verification rather than
+	# hashing its 25 MB file again in the save check.
+	var loaded: bool = candidate.load_definitions() if sha == DEFINITIONS.SOURCE_SHA and not DEFINITIONS.archive_path().is_empty() else (dedicated != null and candidate.load_zip_whole(path))
+	if not loaded:
+		if dedicated == null and candidate.problem.is_empty():
 			source_problem = DEFINITIONS.problem()
 			return null
-	var candidate = Source.new()
-	if not candidate.load_zip(path):
 		source_problem = candidate.problem
 		return null
 	if candidate.sha != sha:

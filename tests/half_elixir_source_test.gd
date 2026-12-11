@@ -2,12 +2,21 @@ extends SceneTree
 ## Full private source validation is opt-in and never embeds source rows.
 const Source = preload("res://scripts/growth/half_elixir_source.gd")
 const Runtime = preload("res://scripts/growth/half_elixir_runtime.gd")
+const Definitions = preload("res://scripts/resources/current523_definition_rows.gd")
 var failures: Array = []
 func _initialize() -> void:
 	var path: String = OS.get_environment("TWILIGHT_HALF_ELIXIR_SOURCE")
 	if path.is_empty(): printerr("A user-supplied 523 ZIP is required."); quit(2); return
+	var counted_before: Array = Definitions._tables.keys()
+	var uses_common: bool = FileAccess.get_sha256(path) == Definitions.SOURCE_SHA and not Definitions.archive_path().is_empty()
 	var source = Source.new()
 	if not source.load_zip(path): printerr(source.problem); quit(1); return
+	if uses_common:
+		# Audits may read the SHA-pinned source index, not add every count-only
+		# table to the runtime stores. Craft links do have a row consumer.
+		for table: String in Source.COUNTED_TABLES:
+			if table in Source.SUPPLY_TABLES or table in counted_before: continue
+			if Definitions._tables.has(table): failures.append("count-only table loaded: " + table)
 	var visited: Dictionary = {}
 	var profiles: Dictionary = {}
 	for pair: String in source.pairs:
@@ -33,7 +42,7 @@ func _initialize() -> void:
 	if profiles.size() != 4 or visited.size() != 138 or unreachable != 10: failures.append("source coverage mismatch")
 	# The bundled 523 archive goes through the cold row reader; it must build
 	# the same source as parsing every table whole.
-	if source.sha == preload("res://scripts/resources/current523_definition_rows.gd").SOURCE_SHA:
+	if source.sha == Definitions.SOURCE_SHA:
 		var whole = Source.new()
 		if not whole.load_zip_whole(path): failures.append("whole parse failed: " + whole.problem)
 		else:

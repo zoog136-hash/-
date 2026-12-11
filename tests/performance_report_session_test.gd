@@ -85,6 +85,10 @@ func _publish_policy() -> void:
 	check(not DOWNLOADS.publish("test.json", "{}"), "non-Android process never tries to use the public writer")
 
 func _spool_and_privacy() -> void:
+	var before: int = REPORT._over_50ms
+	for usec: int in [16000, 49999, 50000, 50001, 1000000]:
+		REPORT.observe_frame_elapsed(usec)
+	check(REPORT._over_50ms == before + 2, "a frame at exactly 50 ms is allowed; slower frames are counted")
 	check(REPORT.valid_session(ACTIVE) and not REPORT.valid_session(ACTIVE + "f")
 		and not REPORT.valid_session("../" + ACTIVE), "session naming bounds and disallows traversals")
 	var raw: Dictionary = {
@@ -92,7 +96,7 @@ func _spool_and_privacy() -> void:
 		"clock_sync":{"start":{"ticks_before_usec":100,"ticks_after_usec":110,"realtime_usec":1795500000000000,"extra":"secret_clock"},
 			"capture":{"ticks_before_usec":140,"ticks_after_usec":145,"realtime_usec":1795500000000040}},
 		"last_sample":{"fps":30, "vmrss_kb":789, "path":"/data/user/0/private", "tables":25},
-		"hitch_log":{"frames":32,"over_16ms":31,"over_16667us":29,"over_33ms":12,"at_least_4s":1,"build":{"version_name":"523.813","commit":"56f5843f","token":"secret_build"},
+		"hitch_log":{"frames":32,"over_16ms":31,"over_16667us":29,"over_33ms":12,"over_50ms":6,"at_least_4s":1,"build":{"version_name":"523.813","commit":"56f5843f","token":"secret_build"},
 			"worst":[{"ms":11076,"map":"aden_world","private":"/sdcard/secret",
 				"sections":[["other",11057],["/data/private",12]],
 				"details":[["save.write",193,3,76]], "diagnostics":{
@@ -103,7 +107,7 @@ func _spool_and_privacy() -> void:
 	check(not public_data.contains("secret") and not public_data.contains("/data")
 		and cleaned.last_sample == {"fps":30, "vmrss_kb":789, "tables":25}, "public projection excludes account, credentials, and private paths")
 	check(cleaned.hitch_log.over_16ms == 31 and cleaned.hitch_log.over_16667us == 29
-		and cleaned.hitch_log.over_33ms == 12 and cleaned.hitch_log.at_least_4s == 1,
+		and cleaned.hitch_log.over_33ms == 12 and cleaned.hitch_log.over_50ms == 6 and cleaned.hitch_log.at_least_4s == 1,
 		"public report retains only the exact numeric frame budget counters")
 	check(cleaned.hitch_log.worst[0].diagnostics.detail_spans[0][0] == "save.write"
 		and cleaned.hitch_log.worst[0].diagnostics.next_scene_dispatch.post_to_dispatch_usec == 11063000,

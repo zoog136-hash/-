@@ -9448,6 +9448,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if not owner_error.is_empty():
 		if not quiet:hud.show_message(owner_error)
 		return ERR_INVALID_DATA
+	# Keep the established tail marker for cross-version reports. The
+	# named spans below distinguish expensive owners within it.
+	var save_tail_usec: int = save_stage_usec
 	if quest_service.save_blocked:return ERR_UNAVAILABLE
 	# The owner boundary above already ran this validator for the normal service.
 	# Other providers must also satisfy the canonical save format.
@@ -9460,13 +9463,16 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)))
 		if not bool(current.ok) or current != movement_override: return ERR_UNAVAILABLE
 		if collection_override != AUTO_HUNTING_LOCAL.cost_override(self, current): return ERR_INVALID_PARAMETER
+	save_stage_usec = FRAME_HITCH.detail_next("save.check_policy_and_move", save_stage_usec)
 	if collection_override.has("weapon_mastery523") and (not weapon_mastery.enabled or not weapon_mastery.core.validate_state(collection_override.weapon_mastery523).is_empty()): return ERR_INVALID_DATA
 	if growth96.save_blocked: return ERR_FILE_CORRUPT
 	if collection_override.has("growth96") and not growth96.validate(collection_override.growth96).is_empty(): return ERR_INVALID_DATA
 	if combinations.save_blocked:return ERR_UNAVAILABLE
 	if collection_override.has("combination523") and not combinations.check_load(collection_override).is_empty():return ERR_INVALID_DATA
+	save_stage_usec = FRAME_HITCH.detail_next("save.check_progression", save_stage_usec)
 	var half_elixir_state: Variant = collection_override.get("half_elixir523", half_elixir.state)
 	if half_elixir.save_blocked or not ACCEPTED_SAVE_CHECKS.problem("half_elixir",[half_elixir_state],func() -> Variant: return half_elixir.validate(half_elixir_state)).is_empty(): return ERR_INVALID_DATA
+	save_stage_usec = FRAME_HITCH.detail_next("save.check_half_elixir", save_stage_usec)
 	if spell_group_conversion.save_blocked:
 		if not quiet:hud.show_message("계열 전환 저장 손상 · 기존 파일을 보존합니다. 정상 백업을 불러오세요.")
 		return ERR_FILE_CORRUPT
@@ -9474,7 +9480,8 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if source_item_save_blocked:
 		if not quiet: hud.show_message("전체 원본 아이템 팩 확인 필요 · 기존 저장 보존")
 		return ERR_UNAVAILABLE
-	FRAME_HITCH.detail("save.check", save_stage_usec)
+	FRAME_HITCH.detail("save.check_misc", save_stage_usec)
+	FRAME_HITCH.detail("save.check", save_tail_usec)
 	save_stage_usec = FRAME_HITCH.now()
 	var source_backup_error: Error = _prepare_patch523_item_save_backup()
 	if source_backup_error != OK:
