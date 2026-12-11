@@ -5,6 +5,7 @@ extends Control
 # Central card / surrounding seal / gold rays / embers are reference-informed;
 # all timing, geometry, palette and sounds are authored TWILIGHT choices.
 signal finished
+const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const BORDER = preload("res://scripts/ui/option_awakening_border.gd")
 const TOUCH_BUTTON = preload("res://scripts/ui/native_touch_button.gd")
@@ -146,6 +147,7 @@ func present(card: Dictionary, committed_result: Dictionary, settings: Dictionar
 	portrait.texture = texture
 	portrait.visible = texture != null
 	card_label.text = str(record.get("name", "카드"))
+	card_label.add_theme_color_override("font_color", GRADE.color(record, UI.TEXT))
 	grade_label.text = str(record.get("grade", ""))
 	grade_label.add_theme_color_override("font_color", UI.grade(grade_label.text))
 	context_label.text = category + " · 옵션 각성"

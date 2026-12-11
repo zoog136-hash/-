@@ -1318,6 +1318,19 @@ func set_bound_text(source_offset: int, value: String) -> Dictionary:
 	if not node.has_meta("source_text"):return {"ok":false,"error":"source_text_binding_missing"}
 	return node.get_meta("source_text").set_source_text(value)
 
+## Re-tints a bound source_text after build (the "color" binding is read
+## once, at build): `rgb` [r, g, b] 0-255 from an original table, or [] for
+## the node's authored colour. Its own alpha and the alpha cascade are kept.
+func set_bound_color(source_offset: int, rgb: Array) -> Dictionary:
+	var node: Node2D=source_nodes.get(source_offset)
+	if node==null or _bindings.get(source_offset,{}).get("role")!="source_text" or not node.has_meta("source_rgba"):return {"ok":false,"error":"source_text_binding_missing"}
+	var rgba: Array=node.get_meta("source_rgba")
+	if not node.has_meta("source_authored_rgb"):node.set_meta("source_authored_rgb",rgba.slice(0,3))
+	var target: Array=rgb if rgb.size()==3 else node.get_meta("source_authored_rgb")
+	node.set_meta("source_rgba",[int(target[0]),int(target[1]),int(target[2]),int(rgba[3])])
+	_sync_source_display(node,_display_above(node,_source_parent_display()),true)
+	return {"ok":true}
+
 func set_bound_percent(source_offset: int, value: float) -> Dictionary:
 	var node: Node2D=source_nodes.get(source_offset)
 	if node!=null and node.has_meta("source_slider") and _bindings.get(source_offset,{}).get("role")=="source_slider" and is_finite(value):

@@ -1,5 +1,6 @@
 extends HBoxContainer
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
+const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 ## Release and playtest builds: the rule/provenance wording of this panel is
 ## filtered after every update, not only when the window opens (2026-11-29).
 func _release_text() -> void:
@@ -236,6 +237,9 @@ func _select_spot() -> void:
 			continue
 		var index := card_picker.add_item(_card_label(card))
 		card_picker.set_item_metadata(index, card)
+		# BuffCard.GradeID -> Grade.ColorID -> ColorTable (the original name colour).
+		var tint: Dictionary = GRADE_COLORS.color_info({"source_grade_id":source.get("GradeID")})
+		if tint.get("ok", false): card_picker.set_item_custom_fg_color(index, tint.color)
 		_bind_card_image(index,card,source,int(spot.BuffCardDeckID))
 	group_picker.clear()
 	for group: Dictionary in catalogue.rows("MagicDollExpeditionGroup"):

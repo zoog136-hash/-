@@ -34,6 +34,7 @@ extends RefCounted
 ## server presentation features, so a tap says so.
 ## Not connected (no TWILIGHT feature): the keypad's result list and
 ## 사용 가능 기간 (no TWILIGHT card has a period; it stays hidden as authored).
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const CardPage=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
@@ -606,7 +607,7 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 	_extra_detail_bindings(scope,bindings,selected)
 	var info_scope: Array[int]=[int(info_nodes.name),int(info_nodes.grade),int(info_nodes.title),int(info_nodes.list)]
 	for offset: Variant in info_nodes.decor:info_scope.append(int(offset))
-	var info_bindings: Dictionary={int(info_nodes.name):{"role":"source_text","text":str(selected.get("name",""))},
+	var info_bindings: Dictionary={int(info_nodes.name):GradeFx.name_spec(selected,str(selected.get("name",""))),
 		int(info_nodes.grade):{"role":"source_text","text":str(selected.get("grade",""))},
 		int(info_nodes.title):{"role":"static_source_text"},
 		int(info_nodes.list):{"role":"source_list","row_offsets":[],"input":Callable(self,"_option_list_input")}}
@@ -665,6 +666,8 @@ func _show_selected() -> Dictionary:
 	var record: Dictionary=_record(_selected)
 	var nodes: Dictionary=INFO_DOLL if _category=="마법인형" else INFO_CARD
 	_info.set_bound_text(int(nodes.name),str(record.get("name","")))
+	# The card's original grade colour follows the selection (no restage).
+	_info.set_bound_color(int(nodes.name),GradeFx.name_rgb(record))
 	_info.set_bound_text(int(nodes.grade),str(record.get("grade","")))
 	# 변신 등록 and 도펠겡어 follow the selection without a restage.
 	var can_add: bool=not record.is_empty()

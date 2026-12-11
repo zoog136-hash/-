@@ -10,6 +10,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## original weights, with the extra cards of skill_card_extra523.gd).
 ## Mixed bags use the original Nd_Type02 fixed/random tabs. Other bags keep
 ## the single list. Both use the probabilities of the complete source pool.
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NATIVE_FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -159,7 +160,8 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var shown: Array=rows.filter(func(row: Dictionary) -> bool:return row.given==_given_tab) if _mixed else rows
 	for row: Dictionary in shown:
 		var spec: Dictionary={"Panel/Nd_Special":{"visible":false},
-			"Panel/Label_ItemName":{"role":"source_text","text":"%s ×%s" % [str(row.name),_number(int(row.amount))]},
+			# The item's (card's) original grade colour: ItemClass.GradeID.
+			"Panel/Label_ItemName":GradeFx.name_spec({"source_grade_id":IDENTITY.row(int(row.item_class_id)).get("GradeID")},"%s ×%s" % [str(row.name),_number(int(row.amount))]),
 			"Panel/Label_Probability":{"role":"source_text","text":percent_text(float(row.percent))},
 			"Panel/Label_ItemDsc":{"visible":false}}
 		spec["Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}

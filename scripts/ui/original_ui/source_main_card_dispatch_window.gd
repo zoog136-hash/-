@@ -28,6 +28,7 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## 아이템 (the run's loot as Common_Slot cells, a tap opens the item
 ## information) and 파견 로그 (Change_List_Explore_Log rows of the run's
 ## events, the last event for 변신 runs).
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const P="Change_DispatchView/Nd_Dispatch/"
 const SPOT_BUTTON="UI/Change/Change_Dispatch_Btn.csb"
 const CARD_STATE="UI/Change/Change_Card_A_Dispatch.csb"
@@ -480,7 +481,7 @@ func _info_spec(job: Dictionary) -> Dictionary:
 		var shown: bool=index<rows.size()
 		if index%2==0:spec["Nd_Info/Nd_Exp/ListView/"+("Panel" if index<2 else "Panel_0")]={"visible":shown}
 		spec[panel+"Img_Dot"+suffix]={"visible":shown}
-		spec[panel+"Label_Name"+suffix]={"role":"source_text","text":str(rows[index].name) if shown else "","visible":shown}
+		spec[panel+"Label_Name"+suffix]=GradeFx.name_spec(rows[index].get("record",{}) if shown else {},str(rows[index].name) if shown else "",shown)
 		spec[panel+"Label_Value"+suffix]={"role":"source_text","text":"%.4f%%" % float(rows[index].percent) if shown else "","visible":shown}
 	return spec
 
@@ -511,7 +512,7 @@ func exp_rows(job: Dictionary) -> Array:
 				var low: int=int(awakening.core.experiences.get("%d:%d" % [deck_id,level-1],{}).get("CumExp",0))
 				var high: int=int(awakening.core.experiences.get("%d:%d" % [deck_id,level],{}).get("CumExp",0))
 				if high>low:percent=100.0*float(gain)/float(high-low)
-		rows.append({"identity":identity,"name":str(lookup.get(identity,{}).get("record",{}).get("name",identity)),"gain":gain,"percent":percent})
+		rows.append({"identity":identity,"name":str(lookup.get(identity,{}).get("record",{}).get("name",identity)),"record":lookup.get(identity,{}).get("record",{}),"gain":gain,"percent":percent})
 	return rows
 
 ## The run's loot so far: [{class_id, amount, title}].

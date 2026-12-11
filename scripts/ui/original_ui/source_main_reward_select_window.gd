@@ -15,6 +15,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 직접입력 / 초기화: TWILIGHT opens one box at a time), the calculator and the
 ## LuckyBag layouts.
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const ROOT="UI/RewardSelectBoxScene.csb"
 const BOX="UI/CommonUi/Common_Reward_SelectBox.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
@@ -86,7 +88,8 @@ func _spec() -> Dictionary:
 	var owner: Object=dialog()
 	var hint: String=owner.selection_hint() if owner!=null and owner.has_method("selection_hint") else ""
 	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"선택한 보상" if hint.is_empty() else hint}
-	spec[P+"Nd_Amount/Label_Num"]={"role":"source_text","text":reward_name(_rows[chosen]) if chosen>=0 and chosen<_rows.size() else "받을 보상을 고르세요"}
+	var picked: bool=chosen>=0 and chosen<_rows.size()
+	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "받을 보상을 고르세요")
 	for fx: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[P+fx]={"exclude":true}
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
 	var title: String=str(box.get("name",""))
@@ -189,6 +192,7 @@ func _mark_in_place() -> bool:
 	if _count_label.get("ok",false):_count_label.player.set_bound_text(_count_label.offset,_count_text())
 	var ready: bool=_ready_to_claim()
 	var ok: bool=_labels[0][0].set_bound_text(_labels[0][1],reward_name(_rows[chosen])).get("ok",false)
+	_labels[0][0].set_bound_color(_labels[0][1],GradeFx.name_rgb(_grade_of(_rows[chosen])))
 	ok=ok and _labels[1][0].set_bound_displaystate(_labels[1][1],ready).get("ok",false)
 	ok=ok and _labels[2][0].set_bound_visible(_labels[2][1],ready).get("ok",false)
 	ok=ok and _labels[3][0].set_bound_visible(_labels[3][1],not ready).get("ok",false)
@@ -216,3 +220,7 @@ func _cancel() -> Dictionary:
 
 func _close_requested() -> Dictionary:
 	return _cancel()
+
+## The chosen reward's original grade (its ItemClass.GradeID) for its name colour.
+static func _grade_of(row: Dictionary) -> Dictionary:
+	return {"source_grade_id":IDENTITY.row(int(row.get("item_class_id",0))).get("GradeID")}

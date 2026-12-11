@@ -1,4 +1,6 @@
 extends Control
+const IDENTITY_ROWS = preload("res://scripts/ui/source523_item_identity.gd")
+const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
@@ -89,6 +91,9 @@ func _ready() -> void:
 		elif reward.get("enchant") != null and int(reward.enchant) > 0: level = " · +%d" % int(reward.enchant)
 		var choice_title: String = _choice_name(reward,item)
 		var index: int = choices.add_item("%s ×%d · %s%s" % [choice_title,int(reward.amount),blessing,level])
+		# The reward's original grade colour (ItemClass.GradeID -> ColorTable).
+		var tint: Dictionary = GRADE.color_info({"source_grade_id":IDENTITY_ROWS.row(id).get("GradeID")})
+		if tint.get("ok",false): choices.set_item_custom_fg_color(index, tint.color)
 		if use_source_images:
 			# This existing provider field is ItemClass.ID. Claim identity stays
 			# the separate source_entity_id stored below, never a numeric alias.

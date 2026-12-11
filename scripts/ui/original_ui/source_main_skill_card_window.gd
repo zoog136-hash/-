@@ -194,7 +194,7 @@ func _skill_spec(spec: Dictionary) -> void:
 func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 	var i: String=DETAIL
 	spec[SKILL_DETAIL]={"visible":not card.is_empty()}
-	spec[i+"Nd_Title/Label_Skill"]={"role":"source_text","text":str(card.get("name",""))}
+	spec[i+"Nd_Title/Label_Skill"]=GradeFx.name_spec(card,str(card.get("name","")))
 	spec[i+"Nd_Info/Label_Class_Value"]={"role":"source_text","text":grade_text(int(card.get("grade_id",0)))}
 	spec[i+"Nd_Info/ListView"]={"exclude":true}
 	spec[i+"Nd_Info"]={"visible":not _showing_stages}
@@ -293,7 +293,7 @@ func _enchant_spec() -> Dictionary:
 	spec[inv+"Btn_Cancel"]={"activate":Callable(self,"_clear_feed")}
 	spec[inv+"Nd_Notice"]={"visible":books.is_empty()}
 	var s: String="Nd_Skill/Nd_Skill/"
-	spec[s+"Label_Title"]={"role":"source_text","text":str(card.get("name",""))}
+	spec[s+"Label_Title"]=GradeFx.name_spec(card,str(card.get("name","")))
 	spec[s+"Btn_Probability"]={"activate":Callable(self,"_enchant_probability")}
 	spec[s+"Fx_CardSelect_Material"]={"exclude":true}
 	spec[s+"Nd_Enchant/Label_Skill_Percent"]={"role":"source_text","text":"성공 확률 "+percent_text(float(quote.get("probability_percent",0.0)))}
@@ -323,7 +323,7 @@ func _enchant_spec() -> Dictionary:
 	spec[s+"Btn_Production/Disabled"]={"visible":not can}
 	spec[s+"Btn_Production/Text_Price"]={"role":"source_text","text":_number(cost)}
 	spec[s+"Fx_Btn_Production"]={"exclude":true}
-	spec["Nd_Skill/Nd_Info/Nd_Title/Label"]={"role":"source_text","text":str(card.get("name",""))}
+	spec["Nd_Skill/Nd_Info/Nd_Title/Label"]=GradeFx.name_spec(card,str(card.get("name","")))
 	spec[ENCHANT_STAGES]={"row_offsets":[]}
 	spec[ENCHANT_STAGES+"/Panel_Info_Text"]={"exclude":true}
 	spec[s+"SkillCard_Slot_B"]={"visible":true}
@@ -528,7 +528,9 @@ func _fill_fusion_result(root: Node2D, out: Dictionary, filled: Dictionary) -> D
 	var caption: String=str(item.get("name","")) if success else "재료 %d장 소멸" % int(_fusion_result.consumed)
 	# The sealed result mounts the preview slots; the settled face uses only
 	# the committed spell and its grade.
-	var spec: Dictionary={"Text_Card_Name":{"role":"source_text","text":caption,"visible":_fusion_opened},
+	# A success names the card in its new grade's original colour; the
+	# consumed-materials caption keeps the authored colour.
+	var spec: Dictionary={"Text_Card_Name":GradeFx.name_spec({"grade_id":_fusion_result.get("target_grade_id")} if success else {},caption,_fusion_opened),
 		"Panel/Fx_Result_Loop_2":{"exclude":true},"Nd_Info":{"exclude":true},
 		"Fx_Glow/Fx_Greade":{"exclude":true},"Fx_Glow/Fx_Result_Start":{"exclude":true}}
 	if not _fusion_opened and success and not _fusion_candidates.is_empty() and _pack.manifest.get("scenes",{}).has(FUSION_REEL):

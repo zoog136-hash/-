@@ -1,4 +1,5 @@
 extends VBoxContainer
+const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SkillImages = preload("res://scripts/ui/source523_skill_buff_images.gd")
 var world: Node
@@ -33,7 +34,7 @@ func refresh() -> void:
 	line("재료 선택 · 중복 카드만 소비하며 최초 보유 카드는 남습니다.")
 	for item: Dictionary in state.materials:
 		var row:=HBoxContainer.new();add_child(row)
-		var label: Label=UI.label("%s · 중복 %d장" % [item.name,item.spare],14,UI.TEXT)
+		var label: Label=UI.label("%s · 중복 %d장" % [item.name,item.spare],14,GRADE.color(item.get("record",item),UI.TEXT))
 		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(label)
 		var amount:=SpinBox.new();amount.name="HalphasMaterial"+str(item.id).replace(":","_")
 		amount.min_value=0;amount.max_value=mini(needed,int(item.spare));amount.step=1

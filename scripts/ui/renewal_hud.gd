@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
@@ -4060,7 +4061,7 @@ func _on_catalog_item_selected(index: int) -> void:
 			var option: String = str(value).replace("PVP","PVE").replace("PvP","PvE")
 			if option.contains("손상") or option.contains("저주"): continue
 			option_lines.append("• "+UI.safe(option)+CARD_OPTION_VISIBILITY.suffix(catalog_category,option,option_record))
-	catalog_detail.text = "[font_size=18][b]%s[/b][/font_size]\n%s\n\n%s" % [UI.safe(item_name),UI.safe(selected_catalog_record.get("type","")),"\n".join(option_lines) if not option_lines.is_empty() else UI.safe(selected_catalog_record.get("desc",""))]
+	catalog_detail.text = "[font_size=18][b][color=#%s]%s[/color][/b][/font_size]\n%s\n\n%s" % [GRADE_COLORS.color(selected_catalog_record, UI.TEXT).to_html(false),UI.safe(item_name),UI.safe(selected_catalog_record.get("type","")),"\n".join(option_lines) if not option_lines.is_empty() else UI.safe(selected_catalog_record.get("desc",""))]
 	if catalog_category == "아이템":
 		UI.apply_item_visual(catalog_preview,selected_catalog_record,item_name,item_image_index.get("아이템",{}),"detail")
 	catalog_detail.text="[color=#%s]%s[/color]\n%s" % [UI.grade(grade_name).to_html(false),UI.safe(grade_name),catalog_detail.text]
