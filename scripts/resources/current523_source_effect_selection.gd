@@ -9,7 +9,11 @@ const GLOBALS = {"polymorph":"PolymorphEffectSpriteID"}
 ## level_up: SpecialSprite LevelUpEffect (8688) on the character when a level
 ## is reached (user report 2026-12-07: the original effect never played).
 const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"]}
-const FEEDBACK_BANK_SHA = "587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb"
+## Banks whose feedback/potion action-0 outcomes are verified. 91a136fd (rebuild
+## 2d927b7d) changes only layer-policy strings and additive native metadata in
+## these 20 sprites' action JSON; their frames and SP2 members are byte-identical
+## to 587b419b.
+const FEEDBACK_BANK_SHAS = ["587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb", "91a136fd3ba93e186006f5fb7976271a179189cd349e5438a823ac26fe6ad6d1"]
 # The published raw bank predates source_action_domains. Its action-outcomes
 # and family failures confirm exactly action 0 and a compiled track for these
 # feedback sprites. The renderer still validates the manifest, action JSON
@@ -215,7 +219,7 @@ static func _selected(supplied: Dictionary, sprite: int, action: Dictionary, con
 		"host_policy":"existing_source_event_anchor_and_facing_plus3_one_shot; native_trigger_and_composition_unverified"}
 
 static func _feedback_action(options: Dictionary, sprite: int) -> Dictionary:
-	if str(options.get("manifest_sha256", "")).to_lower() == FEEDBACK_BANK_SHA and (sprite in FEEDBACK_ACTION_ZERO or sprite in POTION_ACTION_ZERO):
+	if str(options.get("manifest_sha256", "")).to_lower() in FEEDBACK_BANK_SHAS and (sprite in FEEDBACK_ACTION_ZERO or sprite in POTION_ACTION_ZERO):
 		return {"ok":true,"action_id":0,"source_action_domain":{"source_snapshot":"patch523","source_actor_id":sprite,
 			"action_ids":[0],"action_domain_basis":"verified_original_action_outcomes_for_pinned_feedback_bank"}}
 	return _action(options,sprite)
