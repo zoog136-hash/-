@@ -46,6 +46,8 @@ const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scene
 const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const UI_ICONS=preload("res://scripts/ui/source523_original_ui_icons.gd")
+const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
+const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const ROOT="UI/Trade/Trade_All.csb"
 const TOP_ROW="UI/Trade/Trade_List_Button.csb"
 const SUB_ROW="UI/Trade/Trade_List_Button_List.csb"
@@ -639,6 +641,22 @@ func _slot_spec(prefix: String) -> Dictionary:
 func _fill_items(root: Node2D, out: Dictionary) -> Dictionary:
 	return _fill_market_list(root,out,SEARCH+"Tab_Search_Category/ListView",_view.get("items",[]),ITEM_ROW,_item_spec)
 
+## An item name in its original grade colour (Grade.ColorID -> ColorTable,
+## the row's GradeID or else its ItemClass.GradeID), the same rule as the bag
+## name and the item tooltip title (user 2026-12-11 "거래소 아이템명 등급에
+## 맞도록"). Without the grade or the colour the authored text colour stays.
+static func name_spec(row: Dictionary) -> Dictionary:
+	var spec: Dictionary={"role":"source_text","text":str(row.get("name",""))}
+	var grade_id: int=int(row.get("grade",0)) if (row.get("grade") is int or row.get("grade") is float) else 0
+	if grade_id<=0:
+		var source: Dictionary=IDENTITY.row(int(row.get("item_class_id",0)))
+		grade_id=int(source.get("GradeID",0)) if (source.get("GradeID") is int or source.get("GradeID") is float) else 0
+	var color: Dictionary=GRADE.color_info({"source_grade_id":grade_id}) if grade_id>0 else {}
+	if color.get("ok",false):
+		var tint: Color=color.color
+		spec["color"]=[int(round(tint.r*255.0)),int(round(tint.g*255.0)),int(round(tint.b*255.0))]
+	return spec
+
 func _item_spec(row: Dictionary) -> Dictionary:
 	var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
 	spec["Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(int(row.item_class_id))}
@@ -649,7 +667,7 @@ func _item_spec(row: Dictionary) -> Dictionary:
 	spec["Panel/Text_Volume"]={"role":"source_text","text":_unit(float(row.get("unit_price",row.min_price))) if count>0 else "-"}
 	spec["Panel/Text_Class"]={"visible":false}
 	spec["Panel/Text_Info"]={"role":"source_text","text":label}
-	spec["Panel/Text__ItemName"]={"role":"source_text","text":str(row.name)}
+	spec["Panel/Text__ItemName"]=name_spec(row)
 	return spec
 
 func _fill_results(root: Node2D, out: Dictionary) -> Dictionary:
@@ -669,7 +687,7 @@ func _result_spec(row: Dictionary) -> Dictionary:
 	spec["Panel/Nd_TextSet/Text_Info_Skill"]={"visible":false}
 	spec["Panel/Nd_TextSet/Nd_Set"]={"visible":false}
 	spec["Panel/Text_Info"]={"visible":false}
-	spec["Panel/Text__ItemName"]={"role":"source_text","text":str(row.name)}
+	spec["Panel/Text__ItemName"]=name_spec(row)
 	return spec
 
 ## Search summaries and individual listings are the large market lists.
@@ -789,7 +807,7 @@ func _fill_mine(root: Node2D, out: Dictionary) -> Dictionary:
 		var status: String=str(row.status)
 		var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
 		spec["Panel/Btn_CheckBox"]={"visible":false}
-		spec["Panel/Text__ItemName"]={"role":"source_text","text":str(row.name)}
+		spec["Panel/Text__ItemName"]=name_spec(row)
 		spec["Panel/Text_Volume_1"]={"role":"source_text","text":_money(int(row.price))}
 		spec["Panel/Text_Volume_2"]={"role":"source_text","text":_unit(float(row.price)/float(maxi(1,int(row.quantity))))}
 		spec["Panel/Text_Class"]={"visible":false}
@@ -816,7 +834,7 @@ func _fill_calc(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
 	for row: Dictionary in source:
 		var spec: Dictionary=_slot_spec("Common_Slim_ItemSlot/")
-		spec["Panel/Text__ItemName"]={"role":"source_text","text":str(row.name)}
+		spec["Panel/Text__ItemName"]=name_spec(row)
 		spec["Panel/Text_Class"]={"visible":false}
 		spec["Panel/Nd_TextSet/Text_Info"]={"role":"source_text","text":"수량 %s · 세금 %d%% (%s)" % [_money(int(row.quantity)),Market.TAX_PERCENT,APPROX]}
 		spec["Panel/Nd_TextSet/Text_Info_Skill"]={"visible":false}
@@ -864,7 +882,7 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	var row: Dictionary=quoted.get("row",market.listing(popup_key))
 	var item_class_id: int=int(row.get("item_class_id",0))
 	spec["Nd_Item/Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(item_class_id,true)}
-	spec["Nd_Item/Text__ItemName"]={"role":"source_text","text":str(row.get("name",""))}
+	spec["Nd_Item/Text__ItemName"]=name_spec(row)
 	spec["Nd_Item/Nd_TextSet/Text_Info"]={"role":"source_text","text":"%s개" % _money(int(row.get("bundle_size",0)))+(" · "+APPROX if bool(row.get("approx",false)) else "")}
 	spec["Nd_Buy_All/Text_Volume"]={"role":"source_text","text":_money(int(row.get("bundle_price",0)))}
 	spec["Nd_Buy/Text_Volume"]={"role":"source_text","text":_unit(float(row.get("unit_price",0.0)))}
