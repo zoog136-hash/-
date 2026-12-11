@@ -11027,7 +11027,6 @@ func _quickslot_registration_error(kind: String, id: String) -> String:
 	var source_status: Dictionary=original_skills.catalog.source_learning_status(skill)
 	if not source_status.is_empty():return str(source_status.message)
 	if _is_passive_skill(skill) and not (original_skills!=null and original_skills.stackable.handles(skill)): return "패시브는 직접 사용할 수 없습니다"
-	if kind=="skill_auto" and str(skill.get("mode",""))=="source_toggle":return "ON/OFF는 수동 전환하고 일반 공격에서 실행합니다"
 	if kind == "skill_auto" and not _quickslot_auto_allowed({"kind":"skill","id":id}): return "자동사용을 지원하지 않는 스킬입니다"
 	# A skill the original lets several classes learn (e.g. 요정 파이어 볼) is
 	# registrable by every class in its classes list, as its learning/cast are.
@@ -11101,7 +11100,9 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 	if entry.get("kind","") == "skill":
 		var skill: Dictionary=_skill_record(str(entry.get("skill_id",entry.get("id",""))))
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
-		if str(skill.get("mode",""))=="source_toggle":return false
+		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
+		# down switches it ON and keeps it ON; pulling again switches it OFF.
+		if _quickslot_toggle_state(skill) >= 0: return true
 		return _is_buff_skill(skill) or SKILL_RULES.can_auto_cast(skill)
 	if entry.get("kind") != "item": return false
 	var item: String = str(entry.get("id", ""))
@@ -11257,6 +11258,7 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 					hud.show_message(reason)
 					return
 				quickslots[source_index]["auto"] = action == "auto_on"
+				_sync_quickslot_toggle(entry, action == "auto_on")
 				ui_preferences.edited_quickslots[job_class] = true
 				auto_buff_check_timer = 0.0
 				auto_item_clock = 0.0
@@ -11550,6 +11552,28 @@ func _passive_skill_names_uncached() -> PackedStringArray:
 			if _is_passive_skill(skill) and _skill_owned_for_current_job(skill):
 				names.append(str(skill.get("name", "")))
 	return names
+
+## -1 for a skill without an ON/OFF state, else 0 (OFF) / 1 (ON).
+func _quickslot_toggle_state(skill: Dictionary) -> int:
+	if original_skills == null or skill.is_empty(): return -1
+	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
+	match str(resolved.get("mode","")):
+		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
+		"toggle_proc", "local_toggle": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+	return -1
+
+## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
+## same cast as a tap (costs and conditions unchanged), only when its state
+## differs from the requested one.
+func _sync_quickslot_toggle(entry: Dictionary, wanted_on: bool) -> void:
+	if entry.get("kind") != "skill": return
+	var skill_name: String = str(entry.get("skill_id", entry.get("id", "")))
+	var state: int = _quickslot_toggle_state(_skill_record(skill_name))
+	if state < 0 or (state == 1) == wanted_on: return
+	_cast_job_skill(skill_name, true)
+	# A refused switch (cost, condition) leaves the slot showing the real state.
+	var now: int = _quickslot_toggle_state(_skill_record(skill_name))
+	if now >= 0: entry["auto"] = now == 1
 
 func _is_buff_skill(skill: Dictionary) -> bool:
 	if _is_passive_skill(skill) or skill.get("runtime_blocked", false): return false
@@ -16133,7 +16157,14 @@ func effective_quickslots() -> Array:
 	var result: Array = []
 	var land: int = _regional_return_land()
 	for value: Variant in quickslots:
-		result.append(REGIONAL_RETURN.effective(value, land, get_regional_return_enabled(), inventory, _find_catalog_item_record) if value is Dictionary else {})
+		var shown: Dictionary = REGIONAL_RETURN.effective(value, land, get_regional_return_enabled(), inventory, _find_catalog_item_record) if value is Dictionary else {}
+		# An ON/OFF skill's AUTO icon is its real state (a tap switches it too).
+		if shown.get("kind") == "skill":
+			var state: int = _quickslot_toggle_state(_skill_record(str(shown.get("skill_id", shown.get("id", "")))))
+			if state >= 0 and bool(shown.get("auto", false)) != (state == 1):
+				shown = shown.duplicate()
+				shown["auto"] = state == 1
+		result.append(shown)
 	return result
 
 func _refresh_regional_return_slots() -> void:

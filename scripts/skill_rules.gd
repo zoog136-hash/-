@@ -62,7 +62,12 @@ static func can_auto_cast(skill: Dictionary) -> bool:
 			and not skill.get("reference_dash_only", false)
 	if bool(skill.get("local_design",false)):
 		if skill.has("estimated523"): return skill.get("mode", "") in ["attack","status","heal","buff","detect"]
-		return skill.get("mode", "") in ["local_heal","local_buff","summon"]
+		# Locally designed current skills (e.g. 파이어 볼, 콘 오브 콜드, 콜 라이트닝,
+		# 프로즌 클라우드, 선 버스트, 그레이터 힐) cast through the same auto
+		# combat/heal passes as the original ones: user 2026-12-11 "액티브스킬을
+		# 내려서 자동사용". Teleport/detect/stealth stay manual (original
+		# SpellClass.IsAuto false).
+		return skill.get("mode", "") in ["local_heal","local_buff","summon","attack","status","heal"]
 	if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029"]: return skill.get("mode", "") in ["attack", "status", "turn_undead", "heal", "buff", "counter", "cleanse", "convert", "summon"]
 	return effect_kind(skill) in ["damage", "turnUndead", "charge", "heal", "stun", "silence", "poison", "bleed", "hold", "fear"]
 
