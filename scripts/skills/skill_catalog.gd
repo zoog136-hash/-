@@ -443,6 +443,14 @@ func enabled(record: Dictionary) -> bool:
 	var required: Array = record.get("weapons", [])
 	return required.is_empty() or required.has(world._current_weapon_type())
 
+## A learned skill of another spirit school (the original
+## IsRequireSpellGroupMastery spell outside the current SpellGroup, or a 요정
+## school skill of another school): kept, but not usable until the school is
+## changed back (original UIErrorTextData 25078).
+func school_locked(record: Dictionary) -> bool:
+	if world.get("spell_group_conversion")!=null and not world.spell_group_conversion.allows(record):return true
+	return str(record.get("class", "")) == "요정" and str(record.get("school", "")) in ["water","earth","wind","fire"] and str(record.school) != str(schools.get("요정", "water"))
+
 func reason(record: Dictionary, buying: bool = false, supplied_book: String = "") -> String:
 	var source_status: Dictionary=source_learning_status(record,true)
 	if not source_status.is_empty():return str(source_status.message)

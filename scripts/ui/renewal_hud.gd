@@ -1423,6 +1423,15 @@ func complete_class_selection() -> void:
 const MONSTERBOOK_RUNTIME := preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
 const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_emblem523","아이템"]
 
+## The 요정's original Skill_All 속성 변경 (Btn_Property, user decision
+## 2026-12-11 "원본처럼"): the spell group conversion over the original
+## GameClassSpellGroup / GameClassSpellGroupCostView rows. Its 전체 메뉴 tile
+## stays retired (RETIRED_SECTIONS), so this is its only entry.
+func open_spell_group_conversion() -> void:
+	_open_window("spell_groups","속성 변경", "")
+	var view=load("res://scripts/ui/spell_group_conversion_view.gd").new()
+	view.configure(get_parent());workspace.mount(view)
+
 func _navigate(section: String) -> void:
 	if class_picker_initial:
 		return
@@ -1460,10 +1469,7 @@ func _navigate(section: String) -> void:
 		"inventory": inventory_pressed.emit()
 		"character": open_character()
 		"skills": open_skills()
-		"spell_groups":
-			_open_window("spell_groups","스킬 계열 전환", "")
-			var view=load("res://scripts/ui/spell_group_conversion_view.gd").new()
-			view.configure(get_parent());workspace.mount(view)
+		"spell_groups": open_spell_group_conversion()
 		"promo_code": open_promo_code()
 		"quests": open_quests()
 		"shop": open_shop()

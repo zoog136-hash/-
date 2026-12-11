@@ -43,6 +43,8 @@ const RANGE := [ERROR_TABLE, 1431, "사정거리가 부족합니다."]
 const TARGET := [ERROR_TABLE, 17541, "사용이 불가능한 대상입니다."]
 const SPELL := [ERROR_TABLE, 531, "시전 할 수 없는 스펠입니다."]
 const ITEM := [ERROR_TABLE, 451, "해당 아이템을 사용할 수 없습니다."]
+## ErrorMessage ProtocolID 154 ErrorCode 21: a learned skill of another spirit school.
+const ELEMENT := [ERROR_TABLE, 25078, "속성이 맞지않아 스킬을 사용할 수 없습니다."]
 
 ## Exact internal skill admission reasons (skill_service.ready / cost_reason).
 const SKILL_EXACT := {
@@ -50,7 +52,7 @@ const SKILL_EXACT := {
 	"상태이상으로 사용 불가": SPELL_STATE, "자체 동빙 또는 차징 중": SPELL_STATE,
 	"원본 이동 효과 진행 중": SPELL_STATE, "시전 중": SPELL_STATE, "사망 상태": SPELL_STATE,
 	"미습득 또는 직업 제한": SPELL, "패시브 기술": SPELL,
-	"속성 계열 또는 사용 무기 제한": EQUIPMENT,
+	"속성 계열 또는 사용 무기 제한": EQUIPMENT, "속성 계열 제한": ELEMENT,
 }
 ## Words that only an owner's internal reason uses (custody, proofs, save
 ## protection, provenance). A sentence with none of them is player text.

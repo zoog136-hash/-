@@ -28,7 +28,9 @@ func run() -> void:
 	await check_live_menu(retired)
 	check(hud.contains("\tif section in RETIRED_SECTIONS:\n\t\treturn"), "_navigate ignores a retired section")
 	var skill: Script = load("res://scripts/ui/original_ui/source_main_skill_window.gd")
-	check(skill.get_script_constant_map().get("GROUP_CONVERSION_SHOWN", true) == false, "original 속성 변경 / 디버프 buttons stay hidden")
+	# User decision 2026-12-11 ("원본처럼"): the 요정's original 속성 변경 is back;
+	# 디버프 (마법사) stays hidden and the 전체 메뉴 tile stays retired.
+	check(skill.get_script_constant_map().get("GROUP_CONVERSION_JOBS", []) == ["요정"], "original 속성 변경 for the 요정 only; 디버프 stays hidden")
 	check(not FileAccess.get_file_as_string("res://scripts/ui/renewal_skills.gd").contains("OpenSpellGroupConversion"), "the TWILIGHT skill browser has no 계열 전환 button")
 	check(load("res://scripts/ui/patch523_equipment_info.gd").get_script_constant_map().get("PROTECTION_ENTRY_SHOWN", true) == false, "no 가호 제작 entry")
 	check(FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_clan_window.gd").contains("spec[p+\"Nd_Symbol/Btn_Set\"]={\"visible\":false"), "원본 혈맹 정보 hides the mark set button")
