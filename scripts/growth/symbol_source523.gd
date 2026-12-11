@@ -218,7 +218,9 @@ func option_text(detail: Dictionary) -> String:
 	var pvp_only: bool=policy=="original_pvp_only"
 	if converted and not pvp_only: label=label.replace("PVP","PVE").replace("PvP","PvE")
 	if label.is_empty():label="아머 브레이크 피해 감소"
-	var note: String=" · 자체 근사 · 설정 가능" if estimated else " · 기존 단독플레이 처리" if converted else ""
+	# The configurable mark sits in parentheses so release screens drop it
+	# with the "자체 근사" part (release_text.gd PROVENANCE_PARENS / PART_WORDS).
+	var note: String=" · 자체 근사(설정 가능)" if estimated else " · 기존 단독플레이 처리" if converted else ""
 	if converted and str(detail.bonus_type.Name).contains("PVP") and not estimated:note=" · PvP 전용(AI 유저 대상)" if pvp_only else " · 원본 PVP → 단독플레이 PVE"
 	if estimated and not Combat.estimates():note+=" · 꺼짐"
 	if estimated and str(detail.bonus_type.Name).contains("ScaleForArmorBreak"):return label+" +%s%%" % str(detail.effects.values()[0])+note

@@ -340,8 +340,9 @@ func _update_progress_bindings() -> bool:
 ## UIPriority 0 rows (one per stage 1~30, e.g. 아인하사드의 축복 충전 보너스
 ## +3 each). No table or UI text available here says whether the client
 ## lists them one by one or as one summary row, so each stays its own row.
-## The "· 자체 근사 · 설정 가능" note of a TWILIGHT estimate is dropped on
-## release screens (release_text.gd PART_WORDS via source_text.shown_text).
+## The "· 자체 근사(설정 가능)" note of a TWILIGHT estimate is dropped on
+## release screens (source_text.shown_text -> release_text.gd parentheses
+## and "근사" part rules); developer builds keep it.
 func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 	var rows: Array=[]
 	var native: Dictionary=runtime.source523.data.get("emblems",{}).get(selected,{})
