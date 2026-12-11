@@ -14,6 +14,8 @@ var light: PointLight2D
 var fired: Dictionary={}
 ## Attack interval of the last repeat try_repeat registered (world._attack).
 var last_repeat_interval: float=0.0
+## Why the last try_repeat fell back to a normal attack ("" after a cast).
+var last_repeat_refusal: String=""
 
 func configure(owner: RefCounted) -> void:owner_ref=weakref(owner)
 
@@ -319,7 +321,10 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	skill["range"]=float(cells*int(service.world.tile_size))
 	skill["source523_cast_buff"]=cast_buff(cast_row,cast_bonuses,skill)
 	skill.source523.target_kind=effect.target_kind.Name
-	if int(attack[0])==2:skill.items={"화살":int(skill.hits)};skill.weapons=["활"]
+	# One arrow per hit from the arrows the bow is wearing, like a normal
+	# attack: a worn shop arrow (상급 오리하루콘 화살 (각인), 523.1710 device)
+	# is its own stack; native arrows keep the "화살" cost role.
+	if int(attack[0])==2:skill.items={_worn_arrow_key():int(skill.hits)};skill.weapons=["활"]
 	return _apply_reviewed_child_element_input(skill,record,detail,effect)
 
 ## The buff the repeated effect casts on each cast (SpellBonus BuffClassID),
@@ -416,6 +421,12 @@ func _plan_override_for(id: String) -> Dictionary:
 	var weapon: Array=_bonus_values(effect.get("bonuses",[]),"WeaponType")
 	return {"cells":int(cells[0]) if cells.size()==1 else 0,"weapon_type":int(weapon[0]) if weapon.size()==1 else -1}
 
+## The inventory key the repeat's arrows are paid from: the worn shop arrow
+## (source523_ammo.gd, family 화살), else the "화살" role.
+func _worn_arrow_key() -> String:
+	var worn: Dictionary=preload("res://scripts/shop/source523_ammo.gd").selected(service.world,"화살")
+	return str(worn.get("name","화살")) if not worn.is_empty() else "화살"
+
 ## Plain bonus values of one SpellClass (both graph and SPELLS.describe entries).
 static func _bonus_values(bonuses: Array, name: String) -> Array:
 	var result: Array=[]
@@ -477,16 +488,20 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var skill:=repeat_skill(record)
 		if skill.is_empty():continue
 		var world: Node=service.world
-		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0:return false
-		if service.catalog.level_locked(record) or not ammo_problem(skill).is_empty() or not service.cost_reason(skill).is_empty():return false
-		if service.world._weapon_cell_distance(target)>int(skill.range_cells) or not service.world._has_line_of_sight_world(service.world.player.global_position,target.global_position):return false
-		if not service.catalog.SOURCE523.target_allowed(skill,target):return false
+		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0:last_repeat_refusal="state";return false
+		if service.catalog.level_locked(record):last_repeat_refusal="level";return false
+		# The reason a repeat falls back to a normal attack (kept for diagnosis).
+		var cost: String=ammo_problem(skill)
+		if cost.is_empty():cost=service.cost_reason(skill)
+		if not cost.is_empty():last_repeat_refusal=cost;return false
+		if service.world._weapon_cell_distance(target)>int(skill.range_cells) or not service.world._has_line_of_sight_world(service.world.player.global_position,target.global_position):last_repeat_refusal="range";return false
+		if not service.catalog.SOURCE523.target_allowed(skill,target):last_repeat_refusal="target";return false
 		# Queue first; a refused motion never spends. Validation and payment are synchronous.
 		# A refused payment withdraws only this motion (not every combat action).
 		var kept: Dictionary=service.world._break_on_attack_buffs()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))
-		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);return false
+		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);last_repeat_refusal="spend";return false
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
 		service.world.pending_attack["range_cells"]=int(skill.range_cells)
@@ -499,6 +514,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		# last_repeat_interval) paces every repeat (repeat_cadence).
 		service.set_cooldown(skill, float(skill.source523_repeat_cadence.cast_delay_ms)/1000.0*service.world._skill_cooldown_factor())
 		last_repeat_interval=float(skill.cast_time)
+		last_repeat_refusal=""
 		service.world.skill_global_cooldown=.3
 		service.world._break_invisibility();service.vfx.begin_cast(str(id),service.world.player,target)
 		service.world._update_hud()
