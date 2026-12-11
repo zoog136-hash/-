@@ -91,7 +91,7 @@ func spec_for(id: String, profile: Dictionary, denominator: float) -> Dictionary
 			if repeated!=[float(rule.effect_id)] or hits.size()!=1:return {}
 			var paced: bool=RECOVERY.values(effect,"ApplyCastDelayToRepeatingSpell","TrueFalse")==[1.0]
 			var cadence: String=("원본 CastDelay %.1f초마다(ApplyCastDelayToRepeatingSpell), 그 사이 일반 공격" % (float(effect.row.CastDelay)/1000.0)) if paced else (("모든 공격 교체 · 간격 %.1f초(사용자 확인)" % float(rule.user_confirmed_repeat_interval_s)) if float(rule.get("user_confirmed_repeat_interval_s",0))>0 else "모든 공격 교체")
-			summary="ON/OFF → 일반 공격을 원본 효과%d의 %d연사로 교체 · %s · 회당 MP%d/HP%d(원본) · 타당 무기 공격 피해(원본 피해 행 없음) · 화살은 기존 게임 규칙 · 거리는 TWILIGHT 설정" % [int(rule.effect_id),int(hits[0]),cadence,int(effect.row.MPCost),int(effect.row.HPCost)]
+			summary="ON/OFF → 일반 공격을 원본 효과%d의 %d연사로 교체 · %s · 회당 MP%d/HP%d(원본) · 타당 무기 공격 피해(원본 피해 행 없음) · 화살은 기존 게임 규칙 · 거리는 원본 칸(CastRange / IsAttackRange)" % [int(rule.effect_id),int(hits[0]),cadence,int(effect.row.MPCost),int(effect.row.HPCost)]
 		elif kind=="aura":
 			var option:=option_for(graph,17541,"Aura_Spell")
 			if option.is_empty() or int(option.Param1)!=int(rule.effect_id):return {}

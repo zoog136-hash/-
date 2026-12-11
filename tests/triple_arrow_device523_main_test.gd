@@ -21,7 +21,11 @@ extends SceneTree
 ##     MP below 15 falls back to normal attacks; each arrow is a ranged weapon
 ##     attack (no SpellDamageBase), close to a normal hit; frame time and
 ##     memory are recorded; 포우 슬레이어 keeps its CastDelay 2.0 s
-##     (ApplyCastDelayToRepeatingSpell 1).
+##     (ApplyCastDelayToRepeatingSpell 1);
+##   - range (follow-up): CastRange 10 cells, OverridePlanAttackRange 10 while
+##     ON (11 cells: no cast), 포우 슬레이어 IsAttackRange = weapon range;
+##     cast buffs 53011 (RangeDamage by spell level, 0 at level 0) and 76538
+##     (+35 for 4 attacks, ChainSword).
 ## Without the pack only the first part runs (PRESENCE.partial). user:// is restored.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
@@ -189,6 +193,13 @@ func audit_log_lines() -> void:
 	metrics["pack_free_lines"] = lines
 	check(lines == ["검증 3연사 · 자이언트 크로커다일 2/3타 41 피해 CRITICAL", "검증 3연사 · 자이언트 크로커다일 3/3타 MISS"], "multi-hit flights log one line per hit, single-hit skills none")
 	target.queue_free()
+	# A cast buff (BuffRemoveAttackCount 4, RangeDamage 2) adds to 4 landed ranged attacks, then ends.
+	var progression = service.progression
+	progression.attack_buff = {"active":true, "range_damage":2, "additional":0, "chance":0.0, "weapon_types":[], "attacks":4, "left":4}
+	var added: Array = []
+	for i: int in 5: added.append(progression.consume_attack_buff("ranged"))
+	metrics["pack_free_attack_buff"] = added
+	check(added == [2, 2, 2, 2, 0] and progression.attack_buff.is_empty(), "a 4-attack cast buff adds to exactly 4 attacks (%s)" % str(added))
 
 func audit_device() -> void:
 	var catalog = world.original_skills.catalog
@@ -206,6 +217,7 @@ func audit_device() -> void:
 	world._equip_or_acquire_item(bow)
 	world.inventory["화살"] = 5000
 	world.mp = world._effective_max_mp()
+	metrics["attack_range_cells_toggle_off"] = world._current_attack_range_cells()
 	check(catalog.enabled(record) and progression.repeat_skill(record).get("hits", 0) == 3, "Lv.69 Elf with a bow owns the 3-hit repeat toggle")
 	world._on_quickslot_assignment_requested(0, "skill", TRIPLE)
 	if not shield.is_empty(): world._on_quickslot_assignment_requested(1, "skill_auto", str(shield.id))
@@ -249,6 +261,7 @@ func audit_device() -> void:
 	var on: Dictionary = await observe(target, 8.0)
 	metrics["auto_toggle_on"] = on
 	check_triple("untransformed", on)
+	await audit_range(target)
 	# (4) 신화 요정 through the production card selection.
 	var card: Dictionary = {}
 	for value: Variant in world.catalog_db.get("변신", []):
@@ -296,11 +309,60 @@ func audit_other_repeat() -> void:
 	check(int(skill.get("hits", 0)) == 3 and int(skill.get("hp", 0)) == 5 and int(skill.get("mp", -1)) == 0, "포우 슬레이어 keeps 3 hits and HPCost 5")
 	check(bool(cadence.get("apply_cast_delay", false)) and is_equal_approx(float(skill.get("cooldown", 0.0)), 2.0) and int(cadence.get("cast_delay_ms", 0)) == 2000, "포우 슬레이어 repeats every original CastDelay 2.0 s")
 	check(bool(skill.get("source523_weapon_attack", false)) and str(skill.get("attack_type", "")) == "melee", "포우 슬레이어 hits are melee weapon attacks (no SpellDamageBase)")
+	var foe_buff: Dictionary = skill.get("source523_cast_buff", {})
+	metrics["foe_slayer_range_and_buff"] = {"range_cells":skill.get("range_cells"), "attack_range_cells":world._current_attack_range_cells(), "cast_buff":foe_buff}
+	check(int(skill.get("range_cells", 0)) == world._current_attack_range_cells(), "포우 슬레이어 IsAttackRange uses the worn weapon's attack range")
+	check(bool(foe_buff.get("active", false)) and int(foe_buff.get("buff_class_id", 0)) == 76538 and int(foe_buff.get("additional", 0)) == 35 and is_equal_approx(float(foe_buff.get("chance", 0.0)), 1.0) and int(foe_buff.get("attacks", 0)) == 4 and foe_buff.get("weapon_types", []) == [11],
+		"포우 슬레이어 buff 76538: +35 (InvokeOption 15618, 100 %%, ChainSword) for 4 attacks (%s)" % str(foe_buff))
 	var triple: Dictionary = world.original_skills.progression.repeat_skill(record)
 	var own: Dictionary = triple.get("source523_repeat_cadence", {})
 	metrics["triple_arrow_cadence"] = own
 	check(not bool(own.get("apply_cast_delay", true)) and is_equal_approx(float(own.get("interval", 0.0)), 0.5) and int(own.get("cast_delay_ms", 0)) == 80 and is_equal_approx(float(own.get("recovery_percent", 0.0)), 30.0) and bool(own.get("ignore_weapon_speed", false)),
 		"트리플 애로우 cadence: every attack, 0.5 s (사용자 확인), CastDelay 80, recovery 30 %, weapon speed ignored")
+
+## Range (2026-12-11 "원본대로"): 120712 CastRange 10 cells ("10칸 내") on the
+## normal-attack cell grid, and the ON buff's OverridePlanAttackRange 10 as
+## the approach/target range while ON (a bow's WeaponType.AttackRange is 12).
+func audit_range(target: TwilightMonster) -> void:
+	var progression = world.original_skills.progression
+	var skill: Dictionary = progression.repeat_skill(record)
+	var cells_on: int = world._current_attack_range_cells()
+	var buff: Dictionary = skill.get("source523_cast_buff", {})
+	metrics["range"] = {"repeat_range_cells":skill.get("range_cells"), "attack_range_cells_on":cells_on, "attack_range_cells_off":metrics.get("attack_range_cells_toggle_off"), "cast_buff":buff}
+	check(int(skill.get("range_cells", 0)) == 10, "트리플 애로우 range is CastRange 10 cells (%s)" % str(skill.get("range_cells")))
+	check(cells_on == 10, "while ON the approach/target range is OverridePlanAttackRange 10 cells (%d)" % cells_on)
+	check(int(buff.get("buff_class_id", 0)) == 53011 and int(buff.get("spell_level", -1)) == 0 and not bool(buff.get("active", true)), "buff 53011 RangeDamage needs spell level >= 1; level 0 adds nothing (%s)" % str(buff))
+	await settle()
+	var home: Vector2 = target.global_position
+	# One direction with a clear line of sight to both 10 and 11 cells.
+	var placed: Dictionary = {}
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP, Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		placed.clear()
+		# Walk out along the direction on the map's own cell grid.
+		for step: int in range(1, 900):
+			var candidate: Vector2 = world.player.global_position + direction.normalized() * step * 4.0
+			target.global_position = candidate
+			var cells: int = world._weapon_cell_distance(target)
+			if cells > 11: break
+			if cells in [10, 11] and not placed.has(cells) and world._has_line_of_sight_world(world.player.global_position, candidate): placed[cells] = candidate
+		if placed.size() == 2: break
+	metrics["range_placement"] = {"found":placed.size(), "player":str(world.player.global_position)}
+	if not check(placed.has(11) and placed.has(10), "targets placed at 10 and 11 cells"):
+		target.global_position = home
+		return
+	for frame: int in 40: await physics_frame
+	world.mp = world._effective_max_mp()
+	target.global_position = placed[11]
+	var far_in_range: bool = world._target_in_current_weapon_range(target)
+	var far_cast: bool = progression.try_repeat(target)
+	target.global_position = placed[10]
+	var near_cast: bool = progression.try_repeat(target)
+	metrics["range"]["at_11_cells"] = {"in_range":far_in_range, "cast":far_cast}
+	metrics["range"]["at_10_cells"] = {"cast":near_cast, "pending_range_cells":world.pending_attack.get("range_cells", -1)}
+	check(not far_in_range and not far_cast, "11 cells: outside the ON range, no 트리플 애로우")
+	check(near_cast and int(world.pending_attack.get("range_cells", -1)) == 10, "10 cells: 트리플 애로우 fires")
+	await settle()
+	target.global_position = home
 
 ## Auto off until the attack and the flights in the air have landed.
 func settle() -> void:

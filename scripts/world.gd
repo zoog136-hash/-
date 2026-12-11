@@ -3628,6 +3628,8 @@ func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack
 	if attack_weapon_type == -1 or attack_weapon_type == actual_weapon: weapon_mastery.normal_hit(actual_weapon)
 	var roll: Dictionary = _normal_hit_damage_roll(target, attack_kind, source_ammo, native_ammo_bonus)
 	var damage: int = roll.damage
+	# A repeat effect's cast buff counts and boosts the attacks after it (BuffRemoveAttackCount).
+	if original_skills != null: damage += original_skills.progression.consume_attack_buff(attack_kind)
 	var critical: bool = roll.critical
 	var critical_chance: float = roll.chance
 	hit_stage = FRAME_HITCH.detail_next("hit.roll", hit_stage)
@@ -13783,6 +13785,10 @@ func _current_attack_range_cells() -> int:
 		bonus = int(original_skills.local_runtime.attack_range_bonus())
 		if job_class in ["암흑기사", "마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
 			bonus += int(original_skills.stat("referenceReach") / 30.0)
+	# An ON repeat toggle's OverridePlanAttackRange (트리플 애로우 94182: 10)
+	# is the attack/approach range while its effect fires with this weapon.
+	var plan_override: int = original_skills.progression.plan_range_override() if original_skills != null else 0
+	if plan_override > 0: return plan_override
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	if not native.is_empty(): return maxi(1,int(native.get("AttackRange",1))) + bonus
 	if weapon.has("attackRangeCells"):
@@ -15041,7 +15047,8 @@ func _release_player_attack_timed(id: int) -> void:
 		return
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
-	var in_range: bool = _target_in_current_weapon_range(target) if action.normal else player.global_position.distance_to(target.global_position) <= float(action.range)
+	# An original repeat (트리플 애로우 / 포우 슬레이어) keeps its range in cells.
+	var in_range: bool = _target_in_current_weapon_range(target) if action.normal else (_weapon_cell_distance(target) <= int(action.range_cells) if action.has("range_cells") else player.global_position.distance_to(target.global_position) <= float(action.range))
 	if not in_range or not _has_line_of_sight_world(player.global_position, target.global_position): return
 	player.face_target(target.global_position)
 	if action.kind == "magic" and combat_vfx != null:

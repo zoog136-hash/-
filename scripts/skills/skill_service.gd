@@ -1278,7 +1278,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
 		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
-		amount = int(roll.damage); critical = bool(roll.critical)
+		amount = int(roll.damage) + progression.consume_attack_buff(weapon_kind); critical = bool(roll.critical)
 	else:
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
