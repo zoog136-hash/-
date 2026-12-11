@@ -48,7 +48,9 @@ const NOTE_WORDS: Array[String] = ["추정", "근사", "정책", "우선하"]
 ## (damage, cost, cooldown) stays: "액티브 · 원본 523 수치 + TWILIGHT 근사 ·
 ## 피해 30+20d9" -> "액티브 · 피해 30+20d9". A provenance remark in
 ## parentheses goes too: "재사용 2.0초(TWILIGHT 설정)" -> "재사용 2.0초".
-const PART_WORDS: Array[String] = ["추정", "근사", "정책", "우선하", "산식", "원작 수치", "원작 확인"]
+## 2026-12-11 (문양 옵션 "· 자체 근사 · 설정 가능"): "설정 가능" says a
+## TWILIGHT estimate can be switched in settings; it is not original text.
+const PART_WORDS: Array[String] = ["추정", "근사", "정책", "우선하", "산식", "원작 수치", "원작 확인", "설정 가능"]
 ## A part that is only a provenance label: "원본 + TWILIGHT 설정", "TWILIGHT 설계".
 const PROVENANCE_PART := "^\\s*(원본\\s*(실행\\s*)?\\+\\s*)?TWILIGHT(\\s*(설정|설계|자체 설정|밸런스|확정 규칙))?\\s*$"
 const PROVENANCE_PARENS := "\\s*\\([^()]*(TWILIGHT|추정|근사|원작 확인|원본|설정)[^()]*\\)"

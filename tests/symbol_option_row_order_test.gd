@@ -15,10 +15,15 @@ extends SceneTree
 ##    the original SymbolBonus / SymbolEnchant rows of 아인하사드;
 ##  - -- --pack=<private original main UI pack dir>: Symbol_All mounted on the
 ##    아인하사드 page at stage 8, the rows as placed and the parts' clips.
+## Release view: an original text node draws source_text.shown_text(); with
+## build_flags.release_screens_preview on, no row may show the TWILIGHT note
+## "설정 가능" (or "근사"), while numerals, order and lit states stay.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_symbol_window.gd")
 const SOURCE523=preload("res://scripts/growth/symbol_source523.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const COMMON=preload("res://scripts/resources/current523_definition_rows.gd")
+const SOURCE_TEXT=preload("res://scripts/ui/original_ui/source_text.gd")
+const FLAGS=preload("res://scripts/boot/build_flags.gd")
 ## The numeral the old code derived (at/3-1 clamped) - only to show "before".
 const OLD_ROMAN: Array[String]=["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ","Ⅵ","Ⅶ","Ⅷ","Ⅸ","Ⅹ"]
 const TIERS: Array[String]=["I","II","III","IV","V","VI","VII","VIII","IX","X"]
@@ -153,7 +158,7 @@ func _run() -> void:
 	# 1) Synthetic rows (no pack).
 	var synthetic=SOURCE523.new()
 	var normal: Array=_synthetic_rows()
-	synthetic.data={"emblems":{"einhasad":{"normal":normal,"absolute":{}}},"enchant_levels":_synthetic_levels()}
+	synthetic.data={"emblems":{"einhasad":{"normal":normal,"absolute":{"2":{"options":[_detail(9000,30,0,"estimate: synthetic")]}}}},"enchant_levels":_synthetic_levels()}
 	var growth:=FakeGrowth.new(synthetic)
 	host.growth=growth
 	var before: Array[String]=[]
@@ -185,6 +190,8 @@ func _run() -> void:
 		if int(again[index].row.ID)!=int(WINDOW.stage_option_order(normal)[index].row.ID):same=false
 	check(same,"the order does not depend on the cache order")
 
+	_release_view("synthetic",window._option_rows(growth,8,[]),"12단계 합성")
+
 	# 2) The committed cache of the original rows (no pack needed).
 	var cached=SOURCE523.new()
 	var real: Array=cached.data.get("emblems",{}).get("einhasad",{}).get("normal",[])
@@ -199,6 +206,7 @@ func _run() -> void:
 	var new_sequence: PackedStringArray=[]
 	for row: Dictionary in real_shown:new_sequence.append("%s %s%s" % [row.num if not row.num.is_empty() else "-",row.text.get_slice(" ",0)," *" if row.on else ""])
 	print("EMBLEM_STAGE_LIST_AFTER einhasad stage=8 ",", ".join(new_sequence))
+	_release_view("cache einhasad",window._option_rows(real_growth,8,[]),"12단계 대미지 감소 무시")
 	for god: String in WINDOW.GODS:
 		window.selected=god
 		_verify("cache "+god,cached.data.get("emblems",{}).get(god,{}).get("normal",[]),window,real_growth,8)
@@ -218,6 +226,44 @@ func _run() -> void:
 		"original_rows_checked":not COMMON.identity().is_empty(),"ui_pack_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
+## Every Label_Buff / Label_Num text as the release (phone) build draws it.
+func _release_view(label: String, rows: Array, estimate_prefix: String) -> void:
+	var developer_note: bool=false
+	FLAGS.release_screens_preview=true
+	var leaked: Array=[]
+	var changed: Array=[]
+	var estimate_seen: bool=false
+	var absolute_notes: int=0
+	var absolute_clean: int=0
+	for row: Dictionary in rows:
+		var spec: Dictionary=row.spec
+		for state: String in ["Nd_Off","Nd_On","Nd_On_MaxOption"]:
+			var raw: String=str(spec["Panel_List/%s/Label_Buff" % state].text)
+			var shown: String=SOURCE_TEXT.shown_text(raw)
+			if shown.contains("설정 가능") or shown.contains("근사"):leaked.append(shown)
+			if raw.contains("설정 가능"):
+				developer_note=true
+				if state=="Nd_On_MaxOption" and spec["Panel_List/Nd_On_MaxOption"].visible:
+					absolute_notes+=1
+					if shown.begins_with("절대 ") and not shown.contains("자체") and shown.split(" · ").size()==2:absolute_clean+=1
+				if raw.begins_with(estimate_prefix) and not shown.is_empty() and shown.begins_with(estimate_prefix) and not shown.contains(" · "):estimate_seen=true
+			elif raw.find("근사")<0 and shown!=raw:changed.append([raw,shown])
+			if state!="Nd_On_MaxOption":
+				var num: String=str(spec["Panel_List/%s/Label_Num" % state].text)
+				if SOURCE_TEXT.shown_text(num)!=num:changed.append([num,SOURCE_TEXT.shown_text(num)])
+	FLAGS.release_screens_preview=false
+	check(developer_note,label+": the developer text still carries the 설정 가능 note (existing developer pattern)")
+	check(leaked.is_empty(),label+": release view shows no 설정 가능 / 근사: "+str(leaked.slice(0,3)))
+	check(estimate_seen,label+": release view keeps the estimate row's option and value, only the note is gone")
+	check(absolute_notes==absolute_clean and absolute_notes>0,
+		label+": 절대 (MaxOption) estimate rows keep '절대 N · option value' without 자체 근사 / 설정 가능: %d/%d" % [absolute_clean,absolute_notes])
+	check(changed.is_empty(),label+": release view leaves every other row text and numeral as is: "+str(changed.slice(0,3)))
+	var developer_shown: String=""
+	for row: Dictionary in rows:
+		var raw: String=str(row.spec["Panel_List/Nd_Off/Label_Buff"].text)
+		if raw.contains("설정 가능"):developer_shown=SOURCE_TEXT.shown_text(raw)
+	check(not FLAGS.developer_ui() or developer_shown.contains("설정 가능"),label+": developer builds keep the note")
+
 func _original_rows(cached) -> void:
 	var type_id: int=-1
 	for row: Dictionary in COMMON.rows("SymbolType"):
@@ -228,6 +274,15 @@ func _original_rows(cached) -> void:
 		if int(row.get("SymbolTypeID",-1))==type_id:
 			original.append(row)
 			print("EMBLEM_STAGE_LIST_ORIGINAL_ROW ID=%d Enchant=%d UIPriority=%d BonusID=%d" % [int(row.ID),int(row.Enchant),int(row.get("UIPriority",-1)),int(row.BonusID)])
+	var symbol_type: Dictionary=COMMON.row("SymbolType",type_id)
+	for field: String in ["DescID","ShortDescID"]:
+		var desc: Array[Dictionary]=COMMON.related("DescData_Korean","ID",int(symbol_type.get(field,0)))
+		print("EMBLEM_STAGE_LIST_ORIGINAL_DESC SymbolType.%s=%d text=%s" % [field,int(symbol_type.get(field,0)),JSON.stringify(desc[-1].get("Description","")) if not desc.is_empty() else "<none>"])
+	for row: Dictionary in original:
+		if int(row.get("UIPriority",-1))!=0:continue
+		var bonus: Dictionary=COMMON.row("Bonus",int(row.BonusID))
+		var kind: Dictionary=COMMON.row("BonusType",int(bonus.get("BonusTypeID",0)))
+		print("EMBLEM_STAGE_LIST_ORIGINAL_PRIORITY0 ID=%d Enchant=%d Value=%s BonusType=%s DescPriority=%s IsShowOnToolTip=%s" % [int(row.ID),int(row.Enchant),str(bonus.get("Value")),str(kind.get("Name")),str(kind.get("DescPriority")),str(kind.get("IsShowOnToolTip"))])
 	for row: Dictionary in COMMON.rows("SymbolEnchant"):
 		print("EMBLEM_STAGE_LIST_ORIGINAL_UITEXT Enchant=%d UIText=%s EnchantLevel=%d" % [int(row.Enchant),str(row.get("UIText","")).strip_edges(),int(row.get("EnchantLevel",-1))])
 	var cached_ids: Array=[]
@@ -273,8 +328,13 @@ func _mounted(pack_dir: String, cached) -> void:
 				var max_row: bool=spec.get("Panel_List/Nd_On_MaxOption",{}).get("visible",false)
 				var state: String="Nd_On_MaxOption" if max_row else ("Nd_On" if spec["Panel_List/Nd_On"].visible else "Nd_Off")
 				var label: Dictionary=window._locate(view.scene,view.out,"Panel_List/%s/Label_Buff" % state)
-				print("EMBLEM_STAGE_LIST_SHOWN index=%d y=%.1f state=%s num=%s text=%s located=%s" % [index,view.scene.position.y,state,
-					str(spec.get("Panel_List/%s/Label_Num" % state,{}).get("text","")),str(spec["Panel_List/%s/Label_Buff" % state].text),label.get("ok",false)])
+				var buff: String=str(spec["Panel_List/%s/Label_Buff" % state].text)
+				FLAGS.release_screens_preview=true
+				var release: String=SOURCE_TEXT.shown_text(buff)
+				FLAGS.release_screens_preview=false
+				check(not release.contains("설정 가능") and not release.contains("근사"),"pack row %d release text has no TWILIGHT note: %s" % [index,release])
+				print("EMBLEM_STAGE_LIST_SHOWN index=%d y=%.1f state=%s num=%s text=%s release=%s located=%s" % [index,view.scene.position.y,state,
+					str(spec.get("Panel_List/%s/Label_Num" % state,{}).get("text","")),buff,release,label.get("ok",false)])
 				printed[index]=true
 			if value<=float(window._scrolls[key].min):break
 			value=maxf(float(window._scrolls[key].min),value-step)
