@@ -160,7 +160,10 @@ static func tabs_for(job: String) -> Array[String]:
 	return names
 
 ## The 계열 전환 button the job shows: 속성 변경 (요정), 디버프 (마법사) or none.
-const GROUP_CONVERSION_SHOWN: bool=false
+## User decision 2026-12-11 ("원본처럼"): the original Skill_All 속성 변경
+## (Btn_Property) is back for the 요정, replacing the 2026-11-21 removal for
+## it. 디버프 (마법사) stays hidden (not asked).
+const GROUP_CONVERSION_JOBS: Array[String]=["요정"]
 
 static func group_button(job: String) -> String:
 	return {"요정":"Btn_Property","마법사":"Btn_MagicMaster"}.get(job,"")
@@ -195,9 +198,9 @@ func _stage() -> Dictionary:
 		"Menu_Button/Btn_MagicMaster":{"visible":false},
 	}
 	spec[scroll_name]={"visible":true,"role":"source_scroll","input":Callable(self,"_list_input")}
-	# 스킬 계열 전환 (a TWILIGHT screen) is off the player's screens (user list
-	# 2026-11-21 #1): the 속성 변경 / 디버프 buttons stay hidden.
-	var group: String=group_button(job) if GROUP_CONVERSION_SHOWN else ""
+	# The 전체 메뉴 tile stays retired (2026-11-21 #1, not an original menu);
+	# the 요정's original 속성 변경 opens the conversion (2026-12-11).
+	var group: String=group_button(job) if job in GROUP_CONVERSION_JOBS else ""
 	if not group.is_empty():
 		var ready: bool=_group_conversion_ready(hud)
 		spec["Menu_Button/"+group]={"visible":true,"activate":Callable(self,"_group_requested"),"displaystate":ready}
@@ -349,7 +352,10 @@ func _group_requested() -> Dictionary:
 		if hud.has_method("show_message"):hud.call("show_message",problem)
 		return {"ok":false,"handled":true,"code":"source_skill_window_group_conversion_unavailable","reason":problem}
 	close()
-	hud.call("_navigate","spell_groups")
+	# The retired menu section is not navigable; the original button has its
+	# own entry (renewal_hud.open_spell_group_conversion).
+	if hud.has_method("open_spell_group_conversion"):hud.call("open_spell_group_conversion")
+	else:hud.call("_navigate","spell_groups")
 	return {"ok":true,"routed":"spell_groups"}
 
 ## Rows from the first partly visible one to the last, plus ROW_MARGIN.
