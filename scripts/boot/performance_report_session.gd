@@ -25,6 +25,7 @@ const CRITICAL_ROWS: int = 4
 const CRITICAL_SPRITES: int = 4
 static var _latest_metrics: Dictionary = {}
 static var _latest_critical: Dictionary = {}
+static var _over_50ms: int = 0
 ## Why the previous run ended (previous_exit.gd), gathered once per process.
 static var _previous_exit: Dictionary = {}
 ## Test hook: sample on every platform.
@@ -36,6 +37,11 @@ var _start_clock: Dictionary = {}
 var _last_checkpoint_msec: int = -PAUSE_MIN_MSEC
 var _worker: Thread
 var _finished: bool = false
+
+## Use the hitch recorder's exact previous and current timestamps. The
+## report-only threshold does not affect that script or its bake keys.
+static func observe_frame_elapsed(usec: int) -> void:
+	if usec > 50000: _over_50ms += 1
 
 static func ensure(tree: SceneTree) -> void:
 	if not OS.has_feature("android") or tree == null: return
@@ -104,10 +110,12 @@ func _exit_tree() -> void:
 
 func _snapshot(state: String) -> Dictionary:
 	var captured: Dictionary = _sample_clock()
+	var hitch: Dictionary = HITCH.summary()
+	hitch["over_50ms"] = _over_50ms
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
 		"pid":OS.get_process_id(), "clock_sync":{"start":_start_clock,"capture":captured},
-		"hitch_log":HITCH.summary(), "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
+		"hitch_log":hitch, "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
 		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true)}
 
 static func _boot_summary() -> Dictionary:
@@ -257,7 +265,7 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 		for key: String in METRICS + MEMORY + ["at_usec"]:
 			if raw_sample.has(key): result.last_sample[key] = _number(raw_sample[key])
 	if not raw_log is Dictionary: return result
-	var log: Dictionary = _numbers(raw_log, ["schema", "frames", "hitches", "threshold_ms", "over_16ms", "over_16667us", "over_33ms", "at_least_4s"])
+	var log: Dictionary = _numbers(raw_log, ["schema", "frames", "hitches", "threshold_ms", "over_16ms", "over_16667us", "over_33ms", "over_50ms", "at_least_4s"])
 	log["build"] = _build(raw_log.get("build"))
 	var worst: Array = []
 	var entries: Variant = raw_log.get("worst", [])

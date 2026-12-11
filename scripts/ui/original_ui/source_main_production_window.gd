@@ -705,16 +705,20 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	# Tab_List: lists.
 	for name: String in ["Nd_Block","Btn_Back","Nd_List/Nd_Button_List","Nd_ItemList/Common_ButtonSet_Class"]:spec[P_LIST+name]={"exclude":true}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
-	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal"]={"visible":not _ready_first}
-	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable"]={"visible":_ready_first}
+	# Sort / selected recipe changes stage a new root; these branches are
+	# never revealed on the existing scene. Quantity controls below are
+	# intentionally kept because we change those in place.
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal"]={"visible":not _ready_first,"exclude":_ready_first}
+	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable"]={"visible":_ready_first,"exclude":not _ready_first}
 	# The caption names the order the button holds (its authored text is the
 	# class filter's 전체; the button is the 제작 가능 우선 toggle here).
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":"전체"}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable/Text_Class"]={"role":"source_text","text":"제작 가능"}
-	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"visible":ids.is_empty()}
+	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"visible":ids.is_empty(),"exclude":not ids.is_empty()}
 	spec[P_LIST+"Nd_List/ListView_Sort"]={"input":Callable(_scrolls.sort,"input")}
 	spec[P_LIST+"Nd_ItemList/ListView"]={"input":Callable(_scrolls.items,"input")}
-	spec[P_LIST+"Label_Notice"]={"visible":_selected.is_empty() and not ids.is_empty()}
+	var list_notice: bool=_selected.is_empty() and not ids.is_empty()
+	spec[P_LIST+"Label_Notice"]={"visible":list_notice,"exclude":not list_notice}
 	# Nd_Production: the selected recipe.
 	if _selected.is_empty():
 		spec[P_LIST+"Nd_Production"]={"exclude":true}
@@ -740,9 +744,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	spec["Slot_Gauge/Slot_Gauge/Production_List_Slot/Btn"]={"activate":Callable(self,"_product_info")}
 	var level: int=int(result.get("level",0))
 	spec[P_PROD+"ProgressBar/Label_Item_Name"]={"role":"source_text","text":("+%d " % level if level>0 else "")+str(result.get("item","")).get_slice(" · 원본#",0)}
-	spec[P_PROD+"Material/Label_Notice"]={"visible":recipe.has("outcomes")}
+	var outcomes: bool=recipe.has("outcomes")
+	spec[P_PROD+"Material/Label_Notice"]={"visible":outcomes,"exclude":not outcomes}
 	spec[P_PROD+"Material/ListView_Material"]={"input":Callable(_scrolls.materials,"input")}
-	spec[P_PROD+"Btn_Probability"]={"visible":recipe.has("outcomes"),"activate":Callable(self,"_probability")}
+	spec[P_PROD+"Btn_Probability"]={"visible":outcomes,"exclude":not outcomes,"activate":Callable(self,"_probability")}
 	spec[P_PROD+"Btn_Production/Normal/Sp_Block"]={"visible":false}
 	spec.merge(quantity)
 	return spec
@@ -976,10 +981,10 @@ func _material_set_rows(world: Node, materials: Array[Dictionary]) -> Array:
 			var key: String="Production_List_Material_"+("L" if side==0 else "R")+"/"
 			var at: int=start+side
 			if at>=materials.size():
-				spec[key.trim_suffix("/")]={"visible":false}
+				spec[key.trim_suffix("/")]={"visible":false,"exclude":true}
 				continue
 			var row: Dictionary=materials[at]
-			spec[key+"Btn_Pressed"]={"visible":false}
+			spec[key+"Btn_Pressed"]={"visible":false,"exclude":true}
 			spec[key+"Btn_Normal"]={"activate":Callable(self,"_material_info").bind(at)}
 			spec[key+"Btn_Normal/Label_Item_Name"]={"role":"source_text","text":str(row.item).get_slice(" · 원본#",0)}
 			var label: String=key+"Btn_Normal/Label_Item_Count"

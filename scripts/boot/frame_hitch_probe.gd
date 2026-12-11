@@ -79,7 +79,10 @@ func _on_post_draw() -> void:
 func _process(_delta: float) -> void:
 	var host: Node = get_parent()
 	var map_id: String = str(host.get("active_map_id")) if host != null else ""
+	var previous_frame_usec: int = FRAME_HITCH._last_frame
 	FRAME_HITCH.frame(map_id)
+	if previous_frame_usec > 0:
+		REPORT.observe_frame_elapsed(FRAME_HITCH._last_frame - previous_frame_usec)
 	var now: int = Time.get_ticks_msec()
 	if last_input_msec == 0: last_input_msec = now
 	var player: Variant = host.get("player") if host != null else null
