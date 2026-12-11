@@ -2,6 +2,7 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## Original, shared card option-awakening page. All prices, experience,
 ## cards, eligibility, RNG and persistence come from the existing World owner.
 ## Registered material is a UI-only selection; a separate review is mandatory.
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const ROOT="UI/Change/Change_Awaken_All.csb"
 const OPTION="UI/Change/Change_Awaken_Option.csb"
 const EMPTY="UI/Change/Change_Card_A_Empty.csb"
@@ -189,7 +190,7 @@ func _spec() -> Dictionary:
 		# 실패 이력 (TJ coupon records) was removed with the coupon system (2026-12-08).
 		"Nd_Fail_History":{"visible":false},
 		P+"Btn_HelpBox":{"activate":Callable(self,"_explain")},
-		LEVEL+"Label_Title":_text(str(_snapshot.target_record.get("name",""))),
+		LEVEL+"Label_Title":GradeFx.name_spec(_snapshot.target_record,str(_snapshot.target_record.get("name",""))),
 		LEVEL+"Panel_Exp_After/Label_Level":{"visible":false},
 		LEVEL+"Panel_Exp_After/Fx_Levelup":{"exclude":true},
 		LEVEL+"Nd_Exp_Retrieval/Label_Notice":{"visible":false},
@@ -335,7 +336,7 @@ func _fill_bonus_options(root: Node2D, out: Dictionary, lines: Array) -> Diction
 
 func _decorate_material(scene: Node2D, out: Dictionary, row: Dictionary) -> Dictionary:
 	var picture: bool=_card_picture(scene,out,row.record)
-	if not picture:_missing_portrait_name(scene,out,str(row.record.get("name","")))
+	if not picture:_missing_portrait_name(scene,out,str(row.record.get("name","")),GradeFx.name_rgb(row.record))
 	scene.set_meta("source_option_material",{"id":row.id,"selected":row.registered})
 	var count_out: Dictionary={}
 	var count: Dictionary=_scene_of(AMOUNT,_quantity_spec(int(row.amount)),count_out)
@@ -421,7 +422,7 @@ func _material_row(id: String, remove: bool) -> Dictionary:
 ## The original frame stays in place when a private portrait is unavailable.
 ## Show the exact card name within its slot; do not make anonymous duplicates
 ## selectable or substitute a different portrait.
-static func _missing_portrait_name(scene: Node2D, out: Dictionary, title: String) -> void:
+static func _missing_portrait_name(scene: Node2D, out: Dictionary, title: String, rgb: Array=[]) -> void:
 	var located: Dictionary=_locate(scene,out,"Panel_Root")
 	if not located.get("ok",false):return
 	var host: Node2D=located.player.source_nodes.get(located.offset)
@@ -436,6 +437,7 @@ static func _missing_portrait_name(scene: Node2D, out: Dictionary, title: String
 	name_view.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	name_view.clip_text=true
 	name_view.add_theme_font_size_override("font_size",13)
+	if rgb.size()==3:name_view.add_theme_color_override("font_color",Color8(int(rgb[0]),int(rgb[1]),int(rgb[2])))
 	name_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	origin.add_child(name_view)
 

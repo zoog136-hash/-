@@ -193,7 +193,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var entry: Dictionary=all[index]
 		var card: Dictionary=shown(entry)
 		rows.append({"member":SLOT,"entry":entry,"card":card,"spec":{
-			"Panel/Label_Card":{"role":"source_text","text":str(card.name)},
+			"Panel/Label_Card":GradeFx.name_spec(card,str(card.name)),
 			"Panel/Btn_Normal":{"activate":Callable(self,"_ignore")},
 			"Panel/Btn_Pressed":{"visible":false},
 			"Panel/Btn_Retry":{"activate":Callable(self,"_retry").bind(index)},
@@ -259,13 +259,13 @@ func _popup(root: Node2D) -> Dictionary:
 			spec["Nd_Confirm/Label_01"]={"role":"source_text","text":"남은 다시 뽑기 횟수 : %d회" % int(quote.get("remaining",0))}
 			spec["Nd_Confirm/Label_02_Num"]={"role":"source_text","text":_number(int(quote.get("cost",{}).get("amount",0)))}
 			spec["Nd_Confirm/Label_03_Num"]={"role":"source_text","text":_number(int(quote.get("diamonds",0)))}
-			spec["Nd_Confirm/Label_Card"]={"role":"source_text","text":str(card.name)}
+			spec["Nd_Confirm/Label_Card"]=GradeFx.name_spec(card,str(card.name))
 			spec["Nd_Confirm/Btn_Ok"]={"activate":Callable(self,"_swap")}
 			spec["Nd_Confirm/Btn_No"]={"activate":Callable(self,"_close_popup")}
 		"confirm":
 			spec["Btn_Close"]={"activate":Callable(self,"_close_popup")}
 			spec["Nd_Confirm/ListView"]={"exclude":true}
-			spec["Nd_Confirm/Label_Card"]={"role":"source_text","text":str(card.name)}
+			spec["Nd_Confirm/Label_Card"]=GradeFx.name_spec(card,str(card.name))
 			spec["Nd_Confirm/Btn_Ok"]={"activate":Callable(self,"_confirm_result")}
 			spec["Nd_Confirm/Btn_No"]={"activate":Callable(self,"_close_popup")}
 		"confirm_all":
@@ -306,7 +306,7 @@ func _popup(root: Node2D) -> Dictionary:
 		for index: int in range(rows.size()):_prefab_picture(listed.scenes[index],listed.outs[index],record(str(target.category),str(rows[index].candidate.identity)))
 		var names: Array=[]
 		for candidate: Dictionary in quote.get("pick_candidates",[]):
-			if str(candidate.identity)==pick:names.append({"member":PICK_ROW,"spec":{"Panel_List/Label_CardName":{"role":"source_text","text":str(candidate.get("name",""))}}})
+			if str(candidate.identity)==pick:names.append({"member":PICK_ROW,"spec":{"Panel_List/Label_CardName":GradeFx.name_spec(candidate.merged({"record":record(str(target.category),str(candidate.identity))}),str(candidate.get("name","")))}})
 		var chosen: Dictionary=_fill_list(built.scene,popup_out,"Nd_Popup_Daily/ListView_Select",names)
 		if not chosen.get("ok",false):return chosen
 		filled["candidates"]=rows.size()

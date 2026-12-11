@@ -101,7 +101,7 @@ func open(parent: Node, card: Dictionary, outcome: Dictionary, settings: Diction
 	return built
 
 func _spec() -> Dictionary:
-	var spec: Dictionary = {"Panel_Root/Btn_Plus":{"exclude":true}, "Nd_Card/Label_Skill":{"role":"source_text", "text":_target_name},
+	var spec: Dictionary = {"Panel_Root/Btn_Plus":{"exclude":true}, "Nd_Card/Label_Skill":GradeFx.name_spec(_card, _target_name),
 		"Nd_Skill/Nd_Card/Card":{"visible":false},
 		"ListView/Label_Option":{"role":"source_text", "text":""},
 		"Panel_Touch/Label":{"role":"static_source_text"}}

@@ -177,7 +177,9 @@ func configure(value: Dictionary, candidates: Array[Texture2D], category: String
 	grade_label = UI.label(grade+(" · 원화 없음" if art_missing else ""),16,UI.grade(grade))
 	grade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(grade_label)
-	grade_heading = UI.label(grade,28,PROFILES.color(grade))
+	# The grade name in its original ColorTable colour (the profile colour
+	# stays for the frame tint, rim and glow only).
+	grade_heading = UI.label(grade,28,UI.grade(grade))
 	grade_heading.name = "GradeHeading"
 	grade_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	grade_heading.visible = show_grade_heading

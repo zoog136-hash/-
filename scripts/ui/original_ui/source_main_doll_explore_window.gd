@@ -150,7 +150,7 @@ func _set_spec() -> Dictionary:
 	var entry: Dictionary=_party_entry()
 	var filled: bool=not entry.is_empty()
 	spec["Nd_Card/Label_Notice"]={"visible":not filled}
-	spec["Nd_Card/Text_Card_Name"]={"role":"source_text","text":str(entry.get("record",{}).get("name","")) if filled else "","visible":filled}
+	spec["Nd_Card/Text_Card_Name"]=GradeFx.name_spec(entry.get("record",{}),str(entry.get("record",{}).get("name","")) if filled else "",filled)
 	spec["Nd_Card/Nd_Text"]={"visible":filled}
 	if filled:
 		spec["Nd_Card/Nd_Text/Text_Class_Value"]={"role":"source_text","text":str(GRADE_NAMES.get(int(entry.source.get("GradeID",0)),""))}
@@ -231,7 +231,7 @@ func _info_spec(job: Dictionary) -> Dictionary:
 	var entry: Dictionary={}
 	for owned: Dictionary in _owned_cards():
 		if str(owned.card.identity)==str(job.get("identity","")):entry=owned
-	spec["Nd_Card/Text_Card_Name"]={"role":"source_text","text":str(entry.get("record",{}).get("name","")),"visible":not entry.is_empty()}
+	spec["Nd_Card/Text_Card_Name"]=GradeFx.name_spec(entry.get("record",{}),str(entry.get("record",{}).get("name","")),not entry.is_empty())
 	spec["Nd_Card/Nd_Death"]={"visible":dead}
 	var hp: int=int(sim.get("hp",0))
 	var max_hp: int=maxi(1,int(sim.get("max_hp",1)))

@@ -61,8 +61,11 @@ static func name_spec(card: Dictionary, text: String, visible: Variant=null) -> 
 
 ## [r, g, b] 0-255 of the card's original grade name colour, [] without one.
 static func name_rgb(card: Dictionary) -> Array:
-	var grade_id: Variant=card.get("source_grade_id",card.get("grade_id"))
-	var info: Dictionary=GRADE.color_info({"source_grade_id":grade_id,"grade":str(card.get("grade",""))})
+	# A shown entry {name, grade, record} carries the card's own row id in
+	# its record (card change); skill cards carry BuffCard.GradeID as grade_id.
+	var nested: Dictionary=card.get("record") if card.get("record") is Dictionary else {}
+	var grade_id: Variant=card.get("source_grade_id",card.get("grade_id",nested.get("source_grade_id")))
+	var info: Dictionary=GRADE.color_info({"source_grade_id":grade_id,"grade":str(card.get("grade",nested.get("grade","")))})
 	if not info.get("ok",false):return []
 	var tint: Color=info.color
 	return [int(round(tint.r*255.0)),int(round(tint.g*255.0)),int(round(tint.b*255.0))]
