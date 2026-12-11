@@ -317,6 +317,21 @@ func _real_main() -> void:
 			approx_id=int(row.item_class_id)
 			break
 	check(approx_id>0,"a real TWILIGHT weapon is offered locally")
+	# 2026-12-11 "거래소 아이템명 등급에 맞도록": every market name row uses the
+	# original grade colour (Grade.ColorID -> ColorTable), as the bag and tooltip.
+	var GRADE=load("res://scripts/loot/current523_item_grade.gd")
+	var colored: int=0
+	var white_only: bool=true
+	for row: Dictionary in market.search(1)+market.search(41):
+		var expected: Dictionary=GRADE.color_info({"source_grade_id":int(row.get("grade",0))})
+		var spec: Dictionary=window.name_spec(row)
+		if not expected.get("ok",false):continue
+		var tint: Color=expected.color
+		var rgb: Array=[int(round(tint.r*255.0)),int(round(tint.g*255.0)),int(round(tint.b*255.0))]
+		if spec.get("color")==rgb:colored+=1
+		if rgb!=[255,255,255]:white_only=false
+	check(colored>0 and colored==(market.search(1)+market.search(41)).filter(func(r: Dictionary) -> bool: return GRADE.color_info({"source_grade_id":int(r.get("grade",0))}).get("ok",false)).size(),"거래소 item names use their original grade colour (%d rows)" % colored)
+	check(not white_only,"the market lists some names that are not white")
 	world.inventory["다이아"]=int(world.inventory.get("다이아",0))+100000
 	world.gold=int(world.gold)+100000
 	var before: int=int(world.inventory["다이아"])
