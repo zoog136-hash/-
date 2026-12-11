@@ -2,6 +2,8 @@ extends RefCounted
 ## Existing skills only: persisted ON/OFF, explicit native execution and host timing.
 const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
+const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const SPELLS = preload("res://scripts/resources/current523_spell_data.gd")
 var owner_ref: WeakRef
 var service: RefCounted:
 	get:return owner_ref.get_ref() if owner_ref!=null else null
@@ -10,6 +12,8 @@ var staged: Variant=null
 var clocks: Dictionary={}
 var light: PointLight2D
 var fired: Dictionary={}
+## Attack interval of the last repeat try_repeat registered (world._attack).
+var last_repeat_interval: float=0.0
 
 func configure(owner: RefCounted) -> void:owner_ref=weakref(owner)
 
@@ -281,20 +285,82 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	var hits:=RECOVERY.values(effect,"SpellAttackMultiple","Value")
 	var attack:=RECOVERY.values(effect,"SpellAttackType","AttackTypeID")
 	if hits.size()!=1 or attack.size()!=1 or int(effect.row.TargettingTypeID)!=2 or int(effect.row.TargetAreaRadius)!=0 or not effect.costs.is_empty():return {}
+	if int(effect.row.SpellMaterialItemAmount)>0:return {}
 	var skill: Dictionary=service.catalog.resolve(record)
 	var policy: RefCounted=source().progression_rules
-	skill.merge({"activation":"active","mode":"attack","shape":"single","targets":1,"hits":int(hits[0]),"attack_type":"ranged" if int(attack[0])==2 else "melee","element":"physical","mp":int(effect.row.MPCost),"hp":int(effect.row.HPCost),"items":{},"power":int(policy.value(id,"power")),"range":maxf(24,policy.value(id,"range")),"cast_time":clampf(policy.value(id,"cast_time"),.14,5),"cooldown":maxf(.1,policy.value(id,"cooldown")),"source523_repeated_attack":true,"execution_spell_id":int(effect.row.ID)},true)
-	if int(effect.row.SpellMaterialItemAmount)>0:return {}
+	skill.merge({"activation":"active","mode":"attack","shape":"single","targets":1,"hits":int(hits[0]),"attack_type":"ranged" if int(attack[0])==2 else "melee","element":"physical","mp":int(effect.row.MPCost),"hp":int(effect.row.HPCost),"items":{},"range":maxf(24,policy.value(id,"range")),"source523_repeated_attack":true,"execution_spell_id":int(effect.row.ID)},true)
 	# Owned skills that replace the repeated effect (original SpellTransformID:
 	# 포우 슬레이어(임팩트) 122992→64163, 할파스 64163→123142) set the hit count
 	# to the replacing effect's own SpellAttackMultiple (3 → 4 with 할파스).
 	var cast_effect: int=source().transformed_effect(int(effect.row.ID),_owns)
+	var cast_row: Dictionary=effect.row
+	var cast_bonuses: Array=effect.get("bonuses",[])
 	if cast_effect!=int(effect.row.ID):
 		skill.hits=source().source_attack_multiple(cast_effect)
 		skill["source_transformed_effect_id"]=cast_effect
+		cast_row=SOURCE_ROWS.row("SpellClass",cast_effect)
+		cast_bonuses=SPELLS.describe(cast_effect).get("bonuses",[])
+		if cast_row.is_empty():return {}
+	# The repeated effect's SpellClass row sets the cadence (2026-12-11 "원본대로").
+	var cadence: Dictionary=repeat_cadence(id,detail,cast_row,cast_bonuses)
+	skill["cooldown"]=float(cadence.cooldown)
+	skill["cast_time"]=float(cadence.interval)
+	skill["source523_repeat_cadence"]=cadence
+	# No SpellDamageBase / dice on the effect: each hit is the weapon attack of
+	# its SpellAttackType (1 melee, 2 ranged), rolled like a normal attack.
+	if _bonus_values(cast_bonuses,"SpellDamageBase").is_empty() and _bonus_values(cast_bonuses,"SpellDamageDiceNumber").is_empty():
+		skill["source523_weapon_attack"]=true
 	skill.source523.target_kind=effect.target_kind.Name
 	if int(attack[0])==2:skill.items={"화살":int(skill.hits)};skill.weapons=["활"]
 	return _apply_reviewed_child_element_input(skill,record,detail,effect)
+
+## Plain bonus values of one SpellClass (both graph and SPELLS.describe entries).
+static func _bonus_values(bonuses: Array, name: String) -> Array:
+	var result: Array=[]
+	for entry: Dictionary in bonuses:
+		if str(entry.get("type",{}).get("Name",""))!=name:continue
+		if int(entry.get("link",{}).get("MinSpellLevel",0))!=0 or int(entry.bonus.get("BonusApplicationTypeID",0))!=0:continue
+		result.append(float(entry.bonus.Value))
+	return result
+
+## Original cadence of a repeat toggle (RepeatingSpellBehavior):
+## - ApplyCastDelayToRepeatingSpell 1 on the effect: its CastDelay (ms) gates
+##   each repeat (포우 슬레이어 122992 2000, (임팩트) 64163/123142 1500); the
+##   attacks between repeats stay normal attacks.
+## - Without it (트리플 애로우 120712 / 77761, CastDelay 80) every attack while
+##   ON is the effect. The ON buff's IgnoreSpellAttackWeaponSpeed drops the
+##   weapon's own speed and CommonAttackSpeedRecoveryPercent (Percentage,
+##   UIUnit 10000) shortens the attack recovery for that effect.
+## The absolute attack time is not in the tables (SPR action timing); the
+## rows-only figure uses the existing TWILIGHT normal-attack interval 0.72 s.
+## A rule's "user_confirmed_repeat_interval_s" replaces it (사용자 확인(원본
+## 플레이 관찰), 트리플 애로우 0.5 s, 2026-12-11).
+func repeat_cadence(id: String, detail: Dictionary, cast_row: Dictionary, cast_bonuses: Array) -> Dictionary:
+	var rule: Dictionary=source().progression_rules.rules.get(id,{})
+	var world: Node=service.world
+	var on:=RULES.node_for(detail.graph,int(rule.get("on_id",0)))
+	var buff_bonuses: Array=[]
+	for buff: Dictionary in on.get("buffs",[]):buff_bonuses.append_array(buff.get("bonuses",[]))
+	var ignore_weapon: bool=_bonus_values(buff_bonuses,"IgnoreSpellAttackWeaponSpeed")==[1.0]
+	var recovery: float=0.0
+	var denominator: float=float(source().recovery_rules.percent_denominator)
+	for entry: Dictionary in buff_bonuses:
+		if str(entry.type.Name)=="CommonAttackSpeedRecoveryPercent" and int(entry.bonus.BonusApplicationTypeID)==1 and int(entry.bonus.BonusApplicationTargetID)==int(cast_row.get("ID",-1)) and denominator>0:
+			recovery=float(entry.bonus.Value)/denominator
+	var speed: float=float(world._effective_attack_speed_bonus_percent())
+	if ignore_weapon:speed=maxf(0.0,speed-float(world._weapon_intrinsic_attack_speed_percent(world._equipped_weapon_record())))
+	var rows_interval: float=clampf(0.72/clampf(1.0+speed/100.0,0.5,4.0)*(1.0-clampf(recovery,0.0,90.0)/100.0),0.12,1.5)
+	var interval: float=rows_interval
+	var basis: String="원본 행"
+	if float(rule.get("user_confirmed_repeat_interval_s",0.0))>0.0:
+		interval=float(rule.user_confirmed_repeat_interval_s);basis="사용자 확인(원본 플레이 관찰)"
+	var applies_delay: bool=_bonus_values(cast_bonuses,"ApplyCastDelayToRepeatingSpell")==[1.0]
+	# Without ApplyCastDelayToRepeatingSpell the CastDelay only spaces the cast
+	# group; the attack interval paces the repeats.
+	var cooldown: float=float(cast_row.get("CastDelay",0))/1000.0 if applies_delay else interval
+	if applies_delay:interval=world._normal_attack_interval()
+	return {"interval":interval,"cooldown":cooldown,"rows_interval":rows_interval,"basis":basis,"apply_cast_delay":applies_delay,
+		"cast_delay_ms":int(cast_row.get("CastDelay",0)),"ignore_weapon_speed":ignore_weapon,"recovery_percent":recovery,"effect_id":int(cast_row.get("ID",-1))}
 
 func _owns(id: String) -> bool:
 	var record: Dictionary=service.catalog.record_for(id)
@@ -321,7 +387,11 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);return false
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
-		service.set_cooldown(skill, float(skill.cooldown)*service.world._skill_cooldown_factor())
+		# The skill and its cast group take the effect's CastDelay (120712:
+		# 80 ms, 122992: 2000 ms); the attack interval (world._attack reads
+		# last_repeat_interval) paces every repeat (repeat_cadence).
+		service.set_cooldown(skill, float(skill.source523_repeat_cadence.cast_delay_ms)/1000.0*service.world._skill_cooldown_factor())
+		last_repeat_interval=float(skill.cast_time)
 		service.world.skill_global_cooldown=.3
 		service.world._break_invisibility();service.vfx.begin_cast(str(id),service.world.player,target)
 		service.world._update_hud()

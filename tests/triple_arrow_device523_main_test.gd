@@ -14,7 +14,14 @@ extends SceneTree
 ##   - a tap while an attack is in flight switches it ON (was refused with
 ##     "마법을 사용할 수 없는 상태입니다.");
 ##   - switched ON, untransformed and in 신화 요정 (BuffCard 11152), every cast
-##     launches 3 flights and writes "n/3타" lines, one damage number per hit.
+##     launches 3 flights and writes "n/3타" lines, one damage number per hit;
+##   - cadence (2026-12-11 "원본대로" + "트리플 애로우 쿨타임은 0.5초"): 120712
+##     has no ApplyCastDelayToRepeatingSpell, so every attack while ON is the
+##     triple, every 0.5 s (사용자 확인(원본 플레이 관찰)); MPCost 15 per cast;
+##     MP below 15 falls back to normal attacks; each arrow is a ranged weapon
+##     attack (no SpellDamageBase), close to a normal hit; frame time and
+##     memory are recorded; 포우 슬레이어 keeps its CastDelay 2.0 s
+##     (ApplyCastDelayToRepeatingSpell 1).
 ## Without the pack only the first part runs (PRESENCE.partial). user:// is restored.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
@@ -31,6 +38,8 @@ var metrics: Dictionary = {}
 var user_files: Dictionary = {}
 var world: TwilightWorld
 var record: Dictionary = {}
+## Mean non-critical normal ranged hit per phase (toggle OFF windows).
+var normal_reference: Dictionary = {}
 
 func _initialize() -> void: run.call_deferred()
 
@@ -79,23 +88,49 @@ func spawn(hp: int, offset: Vector2) -> TwilightMonster:
 ## Auto combat for `seconds`, then auto off until the flights in the air land.
 func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 	var hits0: int = target.damage_hit_count
-	var log0: int = world.hud.log_history.size()
+	# The HUD keeps only the last 120 lines: collect each frame's new lines.
+	var lines: Array = []
+	world.hud.log_history.clear()
 	var serial: int = world.combat_vfx.emitted
 	var events0: int = int(world.original_skills.event_counts.get(TRIPLE, 0))
 	var numbers: Dictionary = {}
 	var on_frames: int = 0
 	var frames: int = int(seconds * 60)
+	var hp0: int = target.hp
+	var mp_spent: int = 0
+	var last_mp: int = world.mp
+	var frame_ms: Array = []
+	var nodes0: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var nodes_peak: int = nodes0
+	var memory0: int = OS.get_static_memory_usage()
 	world.player.set_auto_enabled(true)
 	for f: int in frames + 150:
 		if f == frames: world.player.set_auto_enabled(false)
 		await physics_frame
+		if f < frames:
+			frame_ms.append(float(Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0)
+			if world.mp < last_mp: mp_spent += last_mp - world.mp
+			last_mp = world.mp
+		lines.append_array(world.hud.log_history)
+		world.hud.log_history.clear()
+		nodes_peak = maxi(nodes_peak, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 		if world.original_skills.progression.is_on(record): on_frames += 1
 		for entry: Dictionary in world.combat_vfx.active:
 			if str(entry.get("kind", "")) == "number" and int(entry.get("serial", -1)) >= serial: numbers[int(entry.serial)] = true
 		if f > frames and world.pending_attack.is_empty() and world.combat_flights.flights.is_empty(): break
-	var lines: Array = world.hud.log_history.slice(log0)
+	var dealt: int = hp0 - target.hp
 	var name: String = str(record.get("name", "트리플 애로우"))
 	var normal: int = 0
+	var normal_damage: Array = []
+	var triple_damage: Array = []
+	var number := RegEx.create_from_string("(\\d+) (원거리 피해 · 사거리|피해$)")
+	for line: String in lines:
+		if line.contains("CRITICAL"): continue
+		var found := number.search(line)
+		if found == null: continue
+		if line.begins_with(name + " · "): triple_damage.append(int(found.get_string(1)))
+		elif line.contains(" 원거리 피해"): normal_damage.append(int(found.get_string(1)))
+	frame_ms.sort()
 	var per_hit: Dictionary = {}
 	var misses: int = 0
 	for line: String in lines:
@@ -105,7 +140,25 @@ func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 			if line.begins_with(name + " · ") and line.contains(" %d/3타 " % index): per_hit[index] = int(per_hit.get(index, 0)) + 1
 	return {"hits":target.damage_hit_count - hits0, "numbers":numbers.size(), "triple_damage_events":int(world.original_skills.event_counts.get(TRIPLE, 0)) - events0,
 		"normal_log_lines":normal, "triple_miss_lines":misses, "triple_log_lines_by_hit":per_hit, "casts":int(per_hit.get(1, 0)),
-		"on_frames":on_frames, "frames":frames, "log_sample":lines.slice(0, 8)}
+		"on_frames":on_frames, "frames":frames, "log_sample":lines.slice(0, 8),
+		"casts_per_8s":snappedf(float(per_hit.get(1, 0)) * 8.0 / seconds, 0.01), "damage_dealt":dealt, "dps":snappedf(float(dealt) / seconds, 0.1),
+		"mean_triple_hit":_mean(triple_damage), "mean_normal_hit":_mean(normal_damage), "triple_hits_non_crit":triple_damage.size(), "normal_hits_non_crit":normal_damage.size(),
+		"mp_spent":mp_spent, "frame_ms_avg":snappedf(_mean_f(frame_ms), 0.001), "frame_ms_p95":snappedf(float(frame_ms[int(frame_ms.size() * 0.95)]) if not frame_ms.is_empty() else 0.0, 0.001),
+		"frame_ms_max":snappedf(float(frame_ms.back()) if not frame_ms.is_empty() else 0.0, 0.001),
+		"nodes_before":nodes0, "nodes_peak":nodes_peak, "nodes_after":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		"static_memory_delta_bytes":OS.get_static_memory_usage() - memory0}
+
+static func _mean(values: Array) -> float:
+	if values.is_empty(): return 0.0
+	var total: int = 0
+	for value: int in values: total += value
+	return snappedf(float(total) / values.size(), 0.01)
+
+static func _mean_f(values: Array) -> float:
+	if values.is_empty(): return 0.0
+	var total: float = 0.0
+	for value: float in values: total += value
+	return total / values.size()
 
 ## A cast launches its 3 flights and every flight writes its own line.
 func check_triple(phase: String, shot: Dictionary) -> void:
@@ -115,6 +168,15 @@ func check_triple(phase: String, shot: Dictionary) -> void:
 	var lines: int = int(by_hit.get(1, 0)) + int(by_hit.get(2, 0)) + int(by_hit.get(3, 0))
 	check(int(shot.triple_damage_events) == lines - int(shot.triple_miss_lines), "%s: each triple damage event has its own line (%d events, %d lines, %d MISS)" % [phase, int(shot.triple_damage_events), lines, int(shot.triple_miss_lines)])
 	check(int(shot.numbers) >= int(shot.hits), "%s: one damage number per landed hit (%d numbers, %d hits)" % [phase, int(shot.numbers), int(shot.hits)])
+	# Cadence (2026-12-11): no ApplyCastDelayToRepeatingSpell on 120712, so every
+	# attack while ON is 트리플 애로우, every 0.5 s (사용자 확인(원본 플레이 관찰)).
+	check(int(shot.normal_log_lines) == 0, "%s: while ON every attack is 트리플 애로우 (%d normal attacks)" % [phase, int(shot.normal_log_lines)])
+	check(int(shot.casts) >= 14 and int(shot.casts) <= 17, "%s: 트리플 애로우 every 0.5 s while ON (%d casts in 8 s)" % [phase, int(shot.casts)])
+	check(absi(int(shot.mp_spent) - 15 * int(shot.casts)) <= 15, "%s: original MPCost 15 per cast (%d MP for %d casts)" % [phase, int(shot.mp_spent), int(shot.casts)])
+	# No SpellDamageBase on 120712 (SpellAttackType 2): each arrow is a ranged weapon attack.
+	var normal: float = float(normal_reference.get(phase, 0.0))
+	check(normal > 0.0 and absf(float(shot.mean_triple_hit) - normal) <= normal * 0.15, "%s: an arrow deals a normal ranged hit (arrow %.1f, normal %.1f)" % [phase, float(shot.mean_triple_hit), normal])
+	check(int(shot.nodes_after) - int(shot.nodes_before) <= 8 and int(shot.nodes_peak) - int(shot.nodes_before) <= 96, "%s: bounded nodes at the 0.5 s cadence (%d -> peak %d -> %d)" % [phase, int(shot.nodes_before), int(shot.nodes_peak), int(shot.nodes_after)])
 
 func audit_log_lines() -> void:
 	var service = world.original_skills
@@ -155,6 +217,7 @@ func audit_device() -> void:
 	metrics["auto_toggle_off_slot_auto_false"] = off
 	check(int(off.triple_damage_events) == 0 and int(off.casts) == 0 and int(off.normal_log_lines) == int(off.hits) and int(off.hits) > 0,
 		"toggle OFF: auto combat attacks normally, one '원거리 피해' line per hit (%d lines, %d hits)" % [int(off.normal_log_lines), int(off.hits)])
+	normal_reference["untransformed"] = float(off.mean_normal_hit)
 	# (2) auto=true does not switch a toggle either (auto_wants refuses toggles).
 	world._on_quickslot_assignment_requested(0, "skill_auto", TRIPLE)
 	var auto_slot: Dictionary = await observe(target, 4.0)
@@ -181,6 +244,7 @@ func audit_device() -> void:
 		world.hud.quickslot_pressed.emit(0)
 		for frame: int in 3: await process_frame
 	if not check(progression.is_on(record), "트리플 애로우 ON through the quickslot"): return
+	await settle()
 	world.mp = world._effective_max_mp()
 	var on: Dictionary = await observe(target, 8.0)
 	metrics["auto_toggle_on"] = on
@@ -195,11 +259,55 @@ func audit_device() -> void:
 	world.card_draw_fusion.owned["변신"] = owned
 	check(world._select_catalog_card("변신", card) and int(world.equipped_catalog.get("변신", {}).get("source_card_id", -1)) == MYTHIC_ELF_CARD, "신화 요정 transform selected")
 	check(str(world.equipped_items.get("weapon", {}).get("name", "")) == str(bow.name), "the bow stays worn in 신화 요정")
+	# Normal hits in 신화 요정 (toggle switched OFF and back ON through the quickslot).
+	await settle()
+	world.hud.quickslot_pressed.emit(0)
+	for frame: int in 3: await process_frame
+	check(not progression.is_on(record), "트리플 애로우 OFF through the quickslot")
+	var mythic_off: Dictionary = await observe(target, 4.0)
+	metrics["auto_toggle_off_mythic_elf"] = mythic_off
+	normal_reference["신화 요정"] = float(mythic_off.mean_normal_hit)
+	world.hud.quickslot_pressed.emit(0)
+	for frame: int in 3: await process_frame
+	check(progression.is_on(record), "트리플 애로우 ON again through the quickslot")
+	await settle()
 	world.mp = world._effective_max_mp()
 	var mythic: Dictionary = await observe(target, 8.0)
 	metrics["auto_toggle_on_mythic_elf"] = mythic
 	check_triple("신화 요정", mythic)
+	# MP below the original MPCost 15: no cast and no MP spent; the attack stays
+	# a normal attack (TWILIGHT; the original out-of-MP behaviour is not in the rows).
+	await settle()
+	world.mp = 10
+	var dry: Dictionary = await observe(target, 3.0)
+	metrics["auto_toggle_on_mp_10"] = dry
+	check(int(dry.casts) == 0 and int(dry.mp_spent) == 0 and int(dry.normal_log_lines) > 0, "MP 10 < 15: no 트리플 애로우 and no MP spent, normal attacks continue (%d casts, %d normal)" % [int(dry.casts), int(dry.normal_log_lines)])
 	target.queue_free()
+	audit_other_repeat()
+
+## 포우 슬레이어 (the other repeat toggle): 122992 has ApplyCastDelayToRepeatingSpell 1,
+## so its CastDelay 2000 ms paces the repeat and the attacks between stay normal.
+func audit_other_repeat() -> void:
+	var foe: Dictionary = world.original_skills.catalog.record_for("lm_45d35daedfc527c9")
+	if not check(not foe.is_empty(), "포우 슬레이어 record"): return
+	var skill: Dictionary = world.original_skills.progression.repeat_skill(foe)
+	var cadence: Dictionary = skill.get("source523_repeat_cadence", {})
+	metrics["foe_slayer_cadence"] = cadence
+	check(int(skill.get("hits", 0)) == 3 and int(skill.get("hp", 0)) == 5 and int(skill.get("mp", -1)) == 0, "포우 슬레이어 keeps 3 hits and HPCost 5")
+	check(bool(cadence.get("apply_cast_delay", false)) and is_equal_approx(float(skill.get("cooldown", 0.0)), 2.0) and int(cadence.get("cast_delay_ms", 0)) == 2000, "포우 슬레이어 repeats every original CastDelay 2.0 s")
+	check(bool(skill.get("source523_weapon_attack", false)) and str(skill.get("attack_type", "")) == "melee", "포우 슬레이어 hits are melee weapon attacks (no SpellDamageBase)")
+	var triple: Dictionary = world.original_skills.progression.repeat_skill(record)
+	var own: Dictionary = triple.get("source523_repeat_cadence", {})
+	metrics["triple_arrow_cadence"] = own
+	check(not bool(own.get("apply_cast_delay", true)) and is_equal_approx(float(own.get("interval", 0.0)), 0.5) and int(own.get("cast_delay_ms", 0)) == 80 and is_equal_approx(float(own.get("recovery_percent", 0.0)), 30.0) and bool(own.get("ignore_weapon_speed", false)),
+		"트리플 애로우 cadence: every attack, 0.5 s (사용자 확인), CastDelay 80, recovery 30 %, weapon speed ignored")
+
+## Auto off until the attack and the flights in the air have landed.
+func settle() -> void:
+	world.player.set_auto_enabled(false)
+	for frame: int in 180:
+		await physics_frame
+		if world.pending_attack.is_empty() and world.combat_flights.flights.is_empty(): break
 
 func run() -> void:
 	snapshot_user("user://")

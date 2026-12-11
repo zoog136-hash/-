@@ -209,7 +209,7 @@ func show_skill() -> void:
 			if str(skill.get("progression523",{}).get("kind",""))=="repeat":
 				var firing: Dictionary=world.original_skills.progression.repeat_skill(selected)
 				if not firing.is_empty():
-					rows=[["반복 발사 MP / HP","%d / %d" % [int(firing.mp),int(firing.hp)]],["발사 재료",SOURCE523.material_text(firing)],["발사 수 / 간격","%d회 / %.2f초(TWILIGHT)" % [int(firing.hits),float(firing.cooldown)*world._skill_cooldown_factor()]],["ON/OFF 전환 소모","0 / 0"]]
+					rows=[["반복 발사 MP / HP","%d / %d" % [int(firing.mp),int(firing.hp)]],["발사 재료",SOURCE523.material_text(firing)],["발사 수 / 간격","%d회 / %.2f초(%s)" % [int(firing.hits),float(firing.cooldown),"원본 CastDelay" if bool(firing.source523_repeat_cadence.apply_cast_delay) else str(firing.source523_repeat_cadence.basis)]],["ON/OFF 전환 소모","0 / 0"]]
 			if not str(skill.get("source523_block_reason", "")).is_empty():
 				rows[0] = ["523 원문 MP / HP","%d / %d" % [int(skill.source523.mp_cost_raw),int(skill.source523.hp_cost_raw)]]
 		if skill.get("reference_approx523", false):
