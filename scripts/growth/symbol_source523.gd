@@ -169,6 +169,16 @@ func enchant_limit() -> int:
 		if not native is Dictionary or not native.get("effects") is Array or native.effects.size()<=maximum: return -1
 	return maximum
 
+## The original SymbolEnchant.UIText of one stage (the Roman tier the symbol
+## UI shows: blank for 0~2, I for 3~5 ... X for 30). No row -> "".
+func stage_text(stage: int) -> String:
+	var rows: Variant = data.get("enchant_levels")
+	if not rows is Array: return ""
+	for raw: Variant in rows:
+		if raw is Dictionary and typeof(raw.get("Enchant")) in [TYPE_INT,TYPE_FLOAT] and int(raw.Enchant) == stage:
+			return str(raw.get("UIText","")).strip_edges()
+	return ""
+
 func absolute(id: String, grade: int) -> Dictionary:
 	return data.get("emblems",{}).get(id,{}).get("absolute",{}).get(str(grade),{})
 
@@ -208,7 +218,9 @@ func option_text(detail: Dictionary) -> String:
 	var pvp_only: bool=policy=="original_pvp_only"
 	if converted and not pvp_only: label=label.replace("PVP","PVE").replace("PvP","PvE")
 	if label.is_empty():label="아머 브레이크 피해 감소"
-	var note: String=" · 자체 근사 · 설정 가능" if estimated else " · 기존 단독플레이 처리" if converted else ""
+	# The configurable mark sits in parentheses so release screens drop it
+	# with the "자체 근사" part (release_text.gd PROVENANCE_PARENS / PART_WORDS).
+	var note: String=" · 자체 근사(설정 가능)" if estimated else " · 기존 단독플레이 처리" if converted else ""
 	if converted and str(detail.bonus_type.Name).contains("PVP") and not estimated:note=" · PvP 전용(AI 유저 대상)" if pvp_only else " · 원본 PVP → 단독플레이 PVE"
 	if estimated and not Combat.estimates():note+=" · 꺼짐"
 	if estimated and str(detail.bonus_type.Name).contains("ScaleForArmorBreak"):return label+" +%s%%" % str(detail.effects.values()[0])+note
