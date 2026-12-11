@@ -29,9 +29,11 @@ const SITES: Dictionary = {
 		"_info.set_bound_color(int(nodes.name),GradeFx.name_rgb(record))"],
 	"res://scripts/ui/original_ui/source_main_skill_card_window.gd": [
 		"spec[i+\"Nd_Title/Label_Skill\"]=GradeFx.name_spec(card,",
+		"spec[i+\"Nd_Info/Label_Class_Value\"]=GradeFx.name_spec(card,grade_text(",
 		"spec[s+\"Label_Title\"]=GradeFx.name_spec(card,",
 		"spec[\"Nd_Skill/Nd_Info/Nd_Title/Label\"]=GradeFx.name_spec(card,",
-		"\"Text_Card_Name\":GradeFx.name_spec({\"grade_id\":_fusion_result.get(\"target_grade_id\")} if success else {},caption,_fusion_opened)"],
+		"\"Text_Card_Name\":GradeFx.name_spec({\"grade_id\":_fusion_result.get(\"target_grade_id\")} if success else {},caption,_fusion_opened)",
+		"if binding.has(\"color\"):player.set_bound_color(offset,binding.color)"],
 	"res://scripts/ui/original_ui/source_main_awakening_result_window.gd": ["\"Nd_Card/Label_Skill\":GradeFx.name_spec(_card, _target_name)"],
 	"res://scripts/ui/original_ui/source_main_option_awakening_window.gd": [
 		"LEVEL+\"Label_Title\":GradeFx.name_spec(_snapshot.target_record,",

@@ -195,7 +195,9 @@ func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 	var i: String=DETAIL
 	spec[SKILL_DETAIL]={"visible":not card.is_empty()}
 	spec[i+"Nd_Title/Label_Skill"]=GradeFx.name_spec(card,str(card.get("name","")))
-	spec[i+"Nd_Info/Label_Class_Value"]={"role":"source_text","text":grade_text(int(card.get("grade_id",0)))}
+	# The grade word in the same original grade colour as the name (the
+	# authored red is the editor sample of one grade).
+	spec[i+"Nd_Info/Label_Class_Value"]=GradeFx.name_spec(card,grade_text(int(card.get("grade_id",0))))
 	spec[i+"Nd_Info/ListView"]={"exclude":true}
 	spec[i+"Nd_Info"]={"visible":not _showing_stages}
 	spec[i+"Nd_LvInfo"]={"visible":_showing_stages}
@@ -1150,6 +1152,11 @@ func _apply_content_bindings(spec: Dictionary) -> Dictionary:
 			if not binding.has(property):continue
 			var result: Dictionary=player.call("set_bound_"+property,offset,binding[property])
 			if not result.get("ok",false):return result
+		# A card name's grade colour follows the in-place update; a name that
+		# was tinted before and has no grade now returns to its authored colour.
+		var node: Variant=player.source_nodes.get(offset)
+		if binding.has("color"):player.set_bound_color(offset,binding.color)
+		elif binding.has("text") and node is Node and (node as Node).has_meta("source_authored_rgb"):player.set_bound_color(offset,[])
 	return {"ok":true}
 
 func _unregister(physical_id: String) -> Dictionary:
