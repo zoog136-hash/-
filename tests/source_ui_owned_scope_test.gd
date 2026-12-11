@@ -23,6 +23,16 @@ class Record extends RefCounted:
 	var rows: Dictionary={}
 	func read(id: String)->Variant:return bytes_to_var(rows[id]) if rows.has(id) else null
 func run()->void:
+	var background: Dictionary={"colorType":1,"bgColorOpacity":0,"bgColor":[255,20,40,60],"backGroundImageData":{"path":""}}
+	ck(not SCENE._needs_panel_background(background),"an authored zero-opacity colour does not allocate a background")
+	background.bgColorOpacity=1
+	ck(SCENE._needs_panel_background(background),"a visible authored colour keeps its renderer")
+	background.bgColorOpacity=0
+	background.backGroundImageData.path="UI/fixture/background.png"
+	ck(SCENE._needs_panel_background(background),"a transparent colour never drops the authored image")
+	background.backGroundImageData.path=""
+	background.colorType=2
+	ck(SCENE._needs_panel_background(background),"unsupported colour modes still go through normal validation")
 	var raw: Dictionary={"nodeTree":{"_offset":1,"options":{"actionTag":1},"children":[{"_offset":2,"options":{"actionTag":2},"children":[]},{"_offset":3,"options":{"actionTag":3},"children":[]}]},"action":{"timeLines":[{"actionTag":2,"frames":[{"v":1}]},{"actionTag":3,"frames":[{"v":2}]}],"duration":3},"meta":{"custom":[1,2]}}
 	var p:=PACK.new();p.manifest={"scenes":{CASE:raw}}
 	var ids: Array[int]=[2]

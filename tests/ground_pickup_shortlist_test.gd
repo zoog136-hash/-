@@ -21,6 +21,15 @@ class Reference extends TwilightLootPickupController:
 		ids.sort_custom(_original_before)
 		return ids.slice(0,limit)
 
+class SliceField extends Current523AdenSourceField:
+	var requests: Array[Array] = []
+	func line_clear(from: Vector2, to: Vector2) -> bool:
+		return from == to
+	func hunt_path_step(_from: Vector2, to: Vector2, work: Dictionary = {}) -> Dictionary:
+		requests.append([to, work.is_empty()])
+		if work.is_empty(): return {"pending":true, "work":{"fixture":true}}
+		return {"pending":false, "path":PackedVector2Array([to])}
+
 var failures:Array[String]=[]
 var checks:=0
 func ck(ok:bool,msg:String)->void:
@@ -37,6 +46,37 @@ func spawn(w: Node,id:String,point:Vector2,grade:String,batch:String,dropped:boo
 	var now:=Time.get_unix_time_from_system()
 	var view: Button=w.ground_loot._commit_spawn({"map_id":w.ground_loot.current_map,"id":id,"state":"ground","item_name":"HP 물약","position":[point.x,point.y],"grade":grade,"hunt_batch":batch,"quantity":1,"created_at":now,"expires_at":now+900,"player_dropped":dropped})
 	view.set("visible_since",Time.get_ticks_msec()-950)
+
+func check_auto_slices(w: Node) -> void:
+	w._clear_drops()
+	var field := SliceField.new()
+	w.field_map = field
+	w.player.global_position = Vector2.ZERO
+	w.player.clear_click_path()
+	w.player.movement_locked = false
+	w.player.auto_enabled = true
+	var loot: TwilightLootPickupController = w.loot_pickup
+	w.ground_loot.current_batch = "slice_fixture"
+	spawn(w,"sliced",Vector2(120,0),"일반","slice_fixture",false)
+	ck(w._run_auto_ground_pickup() and loot.target_id=="sliced" and w.player.click_path.is_empty(),"pending AUTO pickup keeps the target without walking or collecting")
+	w.ground_loot.records["sliced"].position = [160,0]
+	ck(loot.run_auto() and field.requests.back()==[Vector2(160,0),true],"moving the drop discards the pending route")
+	loot.tick(2.3)
+	ck(loot.run_auto() and w.player.click_path==PackedVector2Array([Vector2(160,0)]),"route budget wait is not stuck movement")
+	loot.cancel()
+	ck(loot.run_auto() and field.requests.back()==[Vector2(160,0),true],"cancelled routes do not reach the next request")
+	w.player.auto_enabled = false
+	loot.tick(0.0)
+	ck(loot.target_id.is_empty() and w.player.click_path.is_empty(),"turning AUTO off cancels the pending route")
+	w.player.auto_enabled = true
+	ck(loot.run_auto() and field.requests.back()==[Vector2(160,0),true],"turning AUTO back on starts with fresh work")
+	var count := int(w.inventory.get("HP 물약",0))
+	w.player.global_position = Vector2(160,0)
+	ck(loot.run_auto() and int(w.inventory.get("HP 물약",0))==count+1 and not w.ground_loot.views.has("sliced"),"AUTO arrival grants the item exactly once")
+	loot.cancel()
+	w.player.auto_enabled = false
+	w.field_map = null
+
 func run()->void:
 	var w: Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.player.set_physics_process(false)
 	ck(QA.enter_game(w),"real Main before fixture")
@@ -92,6 +132,8 @@ func run()->void:
 				owner.cancel()
 		for key:String in rs:rs[key]=stats(rs[key])
 		report[str(n)]=rs
-	w.loot_pickup=live;w.queue_free();await process_frame
+	w.loot_pickup=live
+	check_auto_slices(w)
+	w.queue_free();await process_frame
 	print("GROUND_PICKUP_SHORTLIST_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":report,"engine_cap":Engine.max_fps,"normal_cap":fps_cap}))
 	quit(0 if failures.is_empty() else 1)

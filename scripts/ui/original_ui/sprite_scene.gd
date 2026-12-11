@@ -789,7 +789,7 @@ func _build(source: Dictionary) -> Node2D:
 		clipped_origin.position.y=float(widget.size[1])
 		clip.add_child(clipped_origin)
 		child_origin=clipped_origin
-	if source.classname in ["Panel","ListView","ScrollView","PageView"]:
+	if source.classname in ["Panel","ListView","ScrollView","PageView"] and _needs_panel_background(options):
 		var background=preload("res://scripts/ui/original_ui/source_panel.gd").new()
 		var configured: Dictionary=background.configure(source_pack,options,Vector2(widget.size[0],widget.size[1]))
 		if not configured.ok:
@@ -855,6 +855,19 @@ func _build(source: Dictionary) -> Node2D:
 			if not position_value.is_finite():_build_error="source_list_position_invalid";node.free();return null
 			child_origin.position=Vector2(position_value.x,-position_value.y)
 	return node
+
+## The authored layout's background opacity is constant, even while its
+## node animates. A fully transparent colour and no image have nothing to
+## draw. Its origin, clipping and input stay mounted.
+static func _needs_panel_background(options: Dictionary) -> bool:
+	var color_type: Variant=options.get("colorType")
+	var image: Variant=options.get("backGroundImageData")
+	if not image is Dictionary or image.get("path")!="":return true
+	if not (color_type is int or color_type is float):return true
+	if color_type==0:return false
+	var opacity: Variant=options.get("bgColorOpacity")
+	var color: Variant=options.get("bgColor")
+	return color_type!=1 or not (opacity is int or opacity is float) or opacity!=0 or not color is Array or color.size()!=4
 
 ## A list's input that scrolls (not a binder's inert _ignore_input).
 static func _list_drag_input(input: Variant) -> bool:
