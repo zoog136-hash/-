@@ -420,6 +420,7 @@ func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
 			rows.append({"version_id": int(version.ID), "type_id": int(version.AttendanceTypeID), "version": int(version.get("Version", 0)), "key": key,
 				"index": index, "goal": int(reward.get("Goal", 0)), "reward_id": int(reward.RewardID), "reward_type": reward_type,
 				"item_class_id": int(source_reward.get("RewardClassID", 0)) if reward_type == 2 else 0, "amount": int(source_reward.get("Amount", 0)),
+				"icon_asset_id": _reward_icon_asset(source_reward) if reward_type != 2 else 0,
 				"summary": _reward_summary(int(reward.RewardID), context), "claimed": progress.claims.has(str(index)),
 				"reason": _attendance_reason(version, reward, context, state),
 				"request": {"action": "attendance_claim", "version_id": int(version.ID), "index": index}})
@@ -497,8 +498,20 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 
 ## The original picture of a reward: Reward.RewardIconID -> Icon.AssetID
 ## (an AssetView id), or 0 when the reward names no icon.
+## A reward without its own icon whose RewardType names a Currency row
+## shows that currency's original icon (original Currency row link: the
+## Einasad blessing, RewardType 5 "Einasad" -> Currency 174 "Einasad",
+## IconID 1859 -> Icon -> AssetView 3773 Item/BlessPoint.png). Any other
+## icon-less reward stays without a picture.
 func _reward_icon_asset(reward: Dictionary) -> int:
 	var icon_id := int(reward.get("RewardIconID", 0))
+	if icon_id <= 0:
+		var type_name := str(_row("RewardType", int(reward.get("RewardTypeID", 0))).get("Name", ""))
+		if not type_name.is_empty():
+			for currency in _rows("Currency"):
+				if str(currency.get("Name", "")) == type_name:
+					icon_id = int(currency.get("IconID", 0))
+					break
 	return int(_row("Icon", icon_id).get("AssetID", 0)) if icon_id > 0 else 0
 
 ## The original mission line: each goal's own text (Goal.DescID) with the

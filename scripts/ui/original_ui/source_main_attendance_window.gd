@@ -12,8 +12,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - Nd_Slot/ListView: AttendanceVersion 8 (Daily) as Attendance_SlotSet rows
 ##   of seven Attendance_Slot (Text_day, the reward's original item picture
 ##   and amount, Nd_Complete once received). Button_Tooltip opens the item
-##   information; an 아인하사드 reward names its amount (no item picture:
-##   it is not an ItemClass).
+##   information; an 아인하사드 reward names its amount and shows the
+##   Einasad currency icon (its reward row has no icon of its own).
 ## - Nd_Reward: AttendanceVersion 18 (Stack) as Attendance_List_SlotBig rows
 ##   (goal days, picture, amount, Nd_Complete); Text_StackDay is the daily
 ##   attendance count the existing feature keeps.
@@ -28,6 +28,7 @@ const STACK_ROW="UI/Attendance/Attendance_List_SlotBig.csb"
 const SLOT="UI/Attendance/Attendance_Slot.csb"
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
 const BUILD_FLAGS=preload("res://scripts/boot/build_flags.gd")
+const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
 const A="Attendance_All_Layout/"
 const D="Attendance_All_Layout/Nd_Attendance/Attendance_Tab_Daily/Nd_Daily/"
 ## AttendanceType.ID: Daily, Stack.
@@ -212,12 +213,20 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	return {"ok":true,"days":daily.size(),"day_rows":sets.size(),"goals":goals.size(),"pictures":pictures,"count":_daily_count(),
 		"claimed_days":daily.filter(func(entry: Dictionary) -> bool: return bool(entry.get("claimed",false))).size(),"received":received.duplicate()}
 
+## An item reward's item picture; otherwise the reward's original icon
+## (events_domain._reward_icon_asset: the 아인하사드 blessing shows the
+## Einasad currency icon).
 func _picture(scene: Node2D, out: Dictionary, suffix: String, entry: Dictionary) -> int:
 	var item: int=int(entry.get("item_class_id",0))
-	if item<=0:return 0
+	var info: Dictionary={}
+	if item>0:info=Choices.describe_choice_icon(item,str(entry.get("summary","")))
+	elif int(entry.get("icon_asset_id",0))>0:
+		var resolved: Dictionary=IMAGES.resolve_asset(int(entry.icon_asset_id))
+		if resolved.get("ok",false) and resolved.get("texture") is Texture2D:info=resolved
+	if info.is_empty():return 0
 	var located: Dictionary=_locate(scene,out,suffix)
 	if not located.get("ok",false):return 0
-	return 1 if _show_item_icon(located.player,located.offset,Choices.describe_choice_icon(item,str(entry.get("summary","")))) else 0
+	return 1 if _show_item_icon(located.player,located.offset,info) else 0
 
 ## --- Actions --------------------------------------------------------------------
 

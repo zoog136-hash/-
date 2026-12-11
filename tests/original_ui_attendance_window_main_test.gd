@@ -147,7 +147,11 @@ func _run() -> void:
 		if ran:
 			var filled: Dictionary=window.last_result.get("filled",{})
 			check(int(filled.get("days",0))==35 and int(filled.get("day_rows",0))==5 and int(filled.get("goals",0))==4,"35 days in five Attendance_SlotSet rows and four 누적 goals: "+str(filled))
-			check(int(filled.get("pictures",0))>=5,"item rewards show their original pictures: "+str(filled.get("pictures",0)))
+			# Every day and goal has a picture: items their own, 아인하사드
+			# days the Einasad currency icon (Item/BlessPoint.png).
+			check(int(filled.get("pictures",0))==39,"every reward shows a picture (35 days + 4 goals): "+str(filled.get("pictures",0)))
+			var blessing: Array=before.daily.filter(func(row: Dictionary) -> bool: return int(row.reward_type)==5)
+			check(not blessing.is_empty() and blessing.all(func(row: Dictionary) -> bool: return int(row.icon_asset_id)==3773),"아인하사드 days use the Einasad currency icon (AssetView 3773)")
 			var after: Dictionary=_attendance(runtime)
 			check(after.claimed==before.claimed+(1 if offered else 0),"opening receives today's daily reward once (%d -> %d)" % [before.claimed,after.claimed])
 			check(int(filled.get("count",-1))==int(after.listed.counts.get("8:39:KR",-2)),"Text_StackDay is the feature's daily count")
