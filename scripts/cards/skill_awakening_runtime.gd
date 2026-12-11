@@ -8,6 +8,7 @@ const Growth=preload("res://scripts/cards/skill_awakening_growth.gd")
 const CurrentMaterial=preload("res://scripts/cards/current523_owned_card_material.gd")
 const Supply=preload("res://scripts/cards/native_awakening_supply.gd")
 const DefinitionRows=preload("res://scripts/resources/current523_definition_rows.gd")
+const Books=preload("res://scripts/cards/skill_awakening_books.gd")
 const SAVE_KEY: String="card_skill_awakening"
 var core=Core.new()
 var world: Node
@@ -132,10 +133,48 @@ func on_hunt_experience(amount: int) -> Dictionary:
 	progress=prepared.state;_has_cache=false;world.set("equipment_records_dirty",true)
 	return prepared
 
+## The original 각성서 ItemClass IDs (one per deck / grade pool).
+func book_ids() -> Array[int]:
+	var ids: Array[int]=[]
+	for book: Dictionary in core.data.get("books",[]):
+		var id: int=int(book.get("item_row",{}).get("ID",0))
+		if id>0 and id not in ids:ids.append(id)
+	ids.sort()
+	return ids
+
+## The bag's 각성서 (skill_awakening_books.held): every book form the paid
+## transaction can spend, for the window's 각성서 list.
+func held_books() -> Array[Dictionary]:
+	if world==null or not problem.is_empty():return []
+	return Books.held(world,book_ids())
+
+## The bag row the operation spends for `identity`'s book and the debit that
+## spends one: a receipted original stack through its own ledger
+## (prepare_native_stack), any other selected object through
+## CurrentMaterial.prepare. A plain name balance first becomes one receipted
+## stack (adopt_plain_balance, the bag use's #950 rule; no item is granted).
+func _prepare_book_debit(book: Dictionary,requirement: Dictionary,selected_key: String) -> Dictionary:
+	var raw: Dictionary=book.get("item_row",{})
+	var archive: Dictionary=requirement.get("source_definition_archive",{})
+	var row: Dictionary=Books.choose(held_books(),int(requirement.item_class_id),selected_key)
+	if row.is_empty():
+		return Core.fail("insufficient_book","%s %d개 필요" % [Books.label(str(book.get("name",""))),Core.BOOK_QUANTITY])
+	var uid: String=str(row.id)
+	if Books.route(row)=="adopt_plain_balance":
+		var named: Dictionary=world._catalog_item_from_source_id("m523:item:%d" % int(requirement.item_class_id))
+		var adopted: Dictionary=CurrentMaterial.STACK.adopt_plain_balance(world,str(row.name),named) if named.get("name")==row.name else {}
+		if not adopted.get("ok",false):return CurrentMaterial.fail("가방의 각성서를 확인하세요")
+		uid=str(adopted.id)
+	var entry: Variant=world.item_instances.get(uid,{})
+	if entry is Dictionary and (entry as Dictionary).has(CurrentMaterial.STACK.RECEIPT):
+		return CurrentMaterial.prepare_native_stack(world,raw,archive,str(entry.get("name","")),uid)
+	return CurrentMaterial.prepare(world,raw,archive,book,uid)
+
 func _book_debit_error(debit: Dictionary,requirement: Dictionary) -> String:
 	if not debit.get("overrides") is Dictionary or not debit.overrides.get("inventory") is Dictionary or not debit.overrides.get("item_instances") is Dictionary:return "각성서 공급 거래 형식 오류"
 	for key: Variant in debit.overrides:
-		if key not in ["inventory","item_instances","quest_state"]:return "각성서 공급 범위 오류"
+		# consumable_state: a receipted stack's use ledger row (stage_debit).
+		if key not in ["inventory","item_instances","quest_state","consumable_state"]:return "각성서 공급 범위 오류"
 	if not debit.get("consumed") is Array or debit.consumed.is_empty():return "각성서 소비 증명 누락"
 	var total: int=0
 	for value: Variant in debit.consumed:
@@ -164,7 +203,7 @@ func request_operation(identity: String,materials: Dictionary={}) -> Dictionary:
 	if requirement.is_empty() or int(requirement.fee)<=0:return Core.fail("identity","각성 수수료 정책 연결 없음")
 	if int(world.gold)<int(requirement.fee):return Core.fail("insufficient_gold","아데나 부족")
 	var book: Dictionary=core.book_for(identity)
-	var debit: Dictionary=CurrentMaterial.prepare(world,book.get("item_row",{}),requirement.get("source_definition_archive",{}),book,str(materials.get("physical_id","")))
+	var debit: Dictionary=_prepare_book_debit(book,requirement,str(materials.get("book_key",materials.get("physical_id",""))))
 	if not bool(debit.get("ok",false)):return debit
 	var debit_error: String=_book_debit_error(debit,requirement)
 	if not debit_error.is_empty():return Core.fail("book_supply_contract",debit_error)
