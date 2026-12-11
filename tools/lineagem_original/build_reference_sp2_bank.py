@@ -499,7 +499,16 @@ def expanded_requests(seeds, declarations, metadata, failures, statistics):
                 statistics["unsupported_source_action_contracts"] += 1
                 failed(root, action_id, key, error)
                 continue
-            emitted = prepared[1] & metadata["targets"]
+            # A literal dummy layer (e.g. a "#n 1 dummy" shadow) is projected
+            # inactive by plan_action (_bind_native_actor); its file must not
+            # become a requested target, or the action is refused for a
+            # target its own contract never emits.
+            dummy = metadata.get("dummy_declarations") or {}
+            members = prepared[1]
+            if dummy and any(layer["kind"] != "body" and source_dummy_alias_path(layer["requested_sprite_id"], declarations, dummy) is not None
+                             for layer in prepared[2]["declarations"]):
+                members = _bind_native_actor(root, prepared[0], prepared[2], declarations, metadata["sources"], dummy)[1]
+            emitted = members & metadata["targets"]
             if not emitted:
                 statistics["source_actions_without_target_addresses"] += 1
                 continue
@@ -518,8 +527,8 @@ def expanded_requests(seeds, declarations, metadata, failures, statistics):
                            "source_evidence_keys": sorted(roots[root]), "source_address_contract": "existing_build_actor",
                            "source_explicit_fps": source["fps"],
                            "positive_explicit_source_fps": type(source["fps"]) is int and source["fps"] > 0,
-                           "required_member_identity_gaps": sorted(prepared[1] - metadata["identities"].keys()),
-                           "reader_required_members": sorted(prepared[1]),
+                           "required_member_identity_gaps": sorted(members - metadata["identities"].keys()),
+                           "reader_required_members": sorted(members),
                            "checked_before_fps_or_dependency_identity_rejection": True,
                            "native_dispatch_verified": False}}
             yield request, prepared
