@@ -401,6 +401,8 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			if next.has("reason"): return {"reason":"%d 후속 주문 %s" % [spell_id, str(next.reason)]}
 			values["_next"] = next
 		elif name in rule.get("blocking",[]): return {"reason":"%d %s" % [spell_id, name]}
+		elif name in WEAPON_DAMAGE_FLAGS:
+			if int(entry.bonus.Value) == 1: values["_weapon"] = true
 		elif name in rule.get("read",[]): values[name] = int(entry.bonus.Value)
 		# The spell's own original hit count (SpellAttackMultiple: 나이트메어
 		# #발동 4, 썬더 플릭 #발동 2, 디그니티 #공격 #단일 2 ...). Each hit is
@@ -449,6 +451,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		base.merge({"effect":"damage","base":int(values.get("SpellDamageBase",0)),"number":number,"sides":sides,
 			"attack_type":"melee" if int(values.get("SpellAttackType",0)) == 1 else ("ranged" if int(values.get("SpellAttackType",0)) == 2 else "magic")})
 		if int(values.get("SpellAttackMultiple",1)) > 1: base["hits"] = clampi(int(values.SpellAttackMultiple),1,MAX_SOURCE_HITS)
+		# Original SpellWeaponBasedDamage / UseAmmoDamage: the hit is a weapon
+		# attack plus the row's base + dice (skill_service.deal_damage).
+		if bool(values.get("_weapon", false)): base["weapon_based"] = true
 		var own_area: Dictionary = _pc_area(row)
 		if not own_area.is_empty(): base["pc_area"] = own_area
 		if buff_id > 0 and APPROX_EXTRA_EFFECTS and int(values.get("SpellBuffDuration",0)) <= 0:
@@ -1568,6 +1573,38 @@ func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 ## existing deal_damage pipeline (no original formula exists for them).
 ## Turn undead keeps its own kill rule (its original row is 9999 + 1000d1000).
 const ORIGINAL_DAMAGE_MODES: Array[String] = ["attack", "status"]
+## Level-0 SpellBonus flags that make a spell's hit a weapon attack.
+const WEAPON_DAMAGE_FLAGS: Array[String] = ["SpellWeaponBasedDamage", "UseAmmoDamage"]
+
+## Whether a SpellClass's own level-0 rows (application 0/0) name `names`
+## with value 1, and its SpellAttackType (0 when none).
+func spell_flag_values(spell_id: int) -> Dictionary:
+	var result: Dictionary = {"weapon":false, "attack_type":0, "hits":1}
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
+		if not _source_integer(entry.bonus.get("Value")): continue
+		var name: String = str(entry.type.get("Name", ""))
+		if name in WEAPON_DAMAGE_FLAGS and int(entry.bonus.Value) == 1: result.weapon = true
+		elif name == "SpellAttackType": result.attack_type = int(entry.bonus.Value)
+		elif name == "SpellAttackMultiple": result.hits = clampi(int(entry.bonus.Value), 1, MAX_SOURCE_HITS)
+	return result
+
+## Weapon attack of an attack/status record from its original rows (audit
+## 2026-12-11): the damage spell's SpellWeaponBasedDamage / UseAmmoDamage adds
+## the weapon attack to its base + dice; a spell with SpellAttackType 1/2 and
+## no damage rows at all is a plain weapon attack (as 트리플 애로우 #1680).
+func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: int) -> void:
+	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
+	var dice: Variant = record.get("source_damage_dice")
+	var damage_spell: int = int(dice.get("damage_spell_id", spell_id)) if dice is Dictionary else spell_id
+	var flags: Dictionary = spell_flag_values(damage_spell)
+	if dice is Dictionary and bool(flags.weapon):
+		record["source523_weapon_based"] = true
+	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
+		record["source523_weapon_attack"] = true
+		record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
+	else: return
+	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("weapon_attack")
 func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
 	if mode not in ORIGINAL_DAMAGE_MODES or record.has("approx_child"): return
 	var child: Dictionary = original_damage_values(spell_id)
@@ -1719,6 +1756,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	for prefix: String in bindings.get("reference_only_prefixes", []):
 		if id.begins_with(prefix) and estimate.is_empty():
 			_apply_reference_cast_delay(record, timing)
+			_apply_reference_row_values(record, row)
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a
 			# reference-only skill carries them too; its damage stays the
@@ -1838,6 +1876,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record["mana"] = int(mana[0])
 		record.source523.applied.append("mana")
 	_apply_original_damage_dice(record, mode, int(row.ID))
+	_apply_original_weapon_attack(record, mode, int(row.ID))
 	_apply_original_ignore_flags(record, mode, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
@@ -1855,6 +1894,41 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			break
 	record = _apply_numeric_distance_input(record,profile)
 	return _apply_original_element_input(record,profile)
+
+## Audit 2026-12-11 ("트리플 애로우 하나만 보지 말고 전체로"): a castable
+## public-profile / local-design attack or status record bound to an original
+## row keeps a TWILIGHT value only where the rows give none. Row values:
+## base + dice (and its SpellAttackMultiple) of the damage spell, CastRange ×
+## 32 and TargetAreaRadius × 48 (the same TWILIGHT scales as the native route,
+## current523_distance_input_policy.json), TargetLimitCount /
+## SampleTargetMaxCount of an area, the weapon attack. A record already run
+## by the row approximation (approx_child) or an estimate is left as it is.
+const REFERENCE_AREA_SHAPES: Array[String] = ["self_circle", "circle", "target_circle", "area"]
+func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
+	if str(record.get("activation", "")) != "active" or bool(record.get("runtime_blocked", false)) or record.has("estimated523") or record.has("approx_child"): return
+	var mode: String = str(record.get("mode", ""))
+	if mode not in ["attack", "status", "turn_undead"]: return
+	var applied: Array = []
+	if mode in ORIGINAL_DAMAGE_MODES and not bool(record.get("reference_debuff_only", false)):
+		var child: Dictionary = original_damage_values(int(row.ID))
+		if not child.is_empty():
+			record["power"] = int(child.get("base", 0))
+			record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":int(row.ID), "damage_spell_id":int(child.get("spell_id", row.ID))}
+			record["hits"] = int(spell_flag_values(int(child.get("spell_id", row.ID))).hits)
+			applied.append("damage_dice")
+		_apply_original_weapon_attack(record, mode, int(row.ID))
+	if int(row.get("TargettingTypeID", 0)) == 2 and _source_integer(row.get("CastRange")) and int(row.CastRange) > 0 \
+			and row.get("IsAttackRange") == false and int(row.get("MinCastRange", 0)) == 0:
+		record["range"] = float(row.CastRange) * 32.0
+		applied.append("range")
+	if str(record.get("shape", "single")) in REFERENCE_AREA_SHAPES and _source_integer(row.get("TargetAreaRadius")) and int(row.TargetAreaRadius) > 0:
+		record["radius"] = float(row.TargetAreaRadius) * 48.0
+		var limit: int = _sampled_target_count(row)
+		if int(row.get("TargetLimitCount", 0)) > 0 or limit != 8: record["targets"] = limit
+		applied.append("area")
+	if applied.is_empty() or not record.get("source523") is Dictionary: return
+	record.source523["reference_row_values"] = applied
+	if record.source523.get("applied") is Array: record.source523.applied.append_array(applied)
 
 ## User decision 2026-11-12 (CastDelay = the skill's own reuse delay) for the
 ## castable reference/local-design records bound to an original row. Those

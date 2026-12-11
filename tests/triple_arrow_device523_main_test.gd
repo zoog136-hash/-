@@ -191,7 +191,9 @@ func audit_log_lines() -> void:
 	service.log_multi_hit({"name":"검증 단타"}, target, 41, false)
 	var lines: Array = world.hud.log_history.slice(before)
 	metrics["pack_free_lines"] = lines
-	check(lines == ["검증 3연사 · 자이언트 크로커다일 2/3타 41 피해 CRITICAL", "검증 3연사 · 자이언트 크로커다일 3/3타 MISS"], "multi-hit flights log one line per hit, single-hit skills none")
+	# Since the common 523 skill fix every skill hit writes its line: a
+	# multi-hit flight keeps "n/m타", a single hit has none.
+	check(lines == ["검증 3연사 · 자이언트 크로커다일 2/3타 41 피해 CRITICAL", "검증 3연사 · 자이언트 크로커다일 3/3타 MISS", "검증 단타 · 자이언트 크로커다일 41 피해"], "multi-hit flights log one line per hit, a single hit logs one line without n/m타")
 	target.queue_free()
 	# A cast buff (BuffRemoveAttackCount 4, RangeDamage 2) adds to 4 landed ranged attacks, then ends.
 	var progression = service.progression
