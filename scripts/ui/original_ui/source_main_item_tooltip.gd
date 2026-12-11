@@ -18,6 +18,7 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const MEMBER="UI/ToolTip/ToolTip_CommonType.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 ## Common_Slot: Btn, Sp_SlotBg, Sp_IconSample only.
@@ -65,6 +66,8 @@ var _closer: Node
 var member: String=MEMBER
 var _detail_available: bool=false
 var _detail_probability_available: bool=false
+## Each shown Panel_set row of the bag detail: [row root, its bound names].
+var _row_parts: Array=[]
 
 ## The client's popup has no X: a tap outside its panel closes it. The tap
 ## is not consumed (the input is never marked handled), so the button, item or slot
@@ -145,6 +148,28 @@ static func description(item_class_id: int) -> String:
 		var text: String=str(IDENTITY.SOURCE.row("DescData_Korean",int(id)).get("Description","")).replace("\r\n","\n").replace("\r","\n").strip_edges()
 		if not text.is_empty() and not lines.has(text):lines.append(text)
 	return "\n".join(lines)
+
+## The bag detail's category line (ItemInfo/Text_1, authored sample
+## "무기 (활)"): ItemCategory.DescID, then the weapon's WeaponType.DescID
+## (the record's source_weapon_type_id) or the item's single
+## ItemEquipSlot -> EquipSlot.DescID when that names more than the category.
+## "" when the original rows do not resolve it.
+static func category_text(item_class_id: int, record: Dictionary={}) -> String:
+	var row: Dictionary=IDENTITY.row(item_class_id) if item_class_id>0 else {}
+	var category: String=_desc(IDENTITY.SOURCE.row("ItemCategory",int(row.get("CategoryID",0))).get("DescID")) if row.get("CategoryID") is float or row.get("CategoryID") is int else ""
+	if category.is_empty():return ""
+	var kind: String=""
+	var weapon_id: Variant=record.get("source_weapon_type_id")
+	if weapon_id==null:weapon_id=native_record(item_class_id).get("source_weapon_type_id")
+	if (weapon_id is int or weapon_id is float) and int(weapon_id)>0:kind=_desc(IDENTITY.SOURCE.row("WeaponType",int(weapon_id)).get("DescID"))
+	if kind.is_empty():
+		var slots: Array=IDENTITY.SOURCE.related("ItemEquipSlot","ItemClassID",item_class_id)
+		if slots.size()==1:kind=_desc(IDENTITY.SOURCE.row("EquipSlot",int(slots[0].get("EquipSlotID",0))).get("DescID"))
+	return category if kind.is_empty() or kind==category else "%s (%s)" % [category,kind]
+
+static func _desc(id: Variant) -> String:
+	if not (id is int or id is float) or int(id)<=1:return ""
+	return str(IDENTITY.SOURCE.row("DescData_Korean",int(id)).get("Description","")).strip_edges()
 
 ## Basic values of an equipment record (the game's own record fields, which
 ## come from the original ItemBonus rows): [[title, value], ...].
@@ -233,7 +258,10 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		spec["Icon_Set/Enchant_Off"]={"visible":true} if safe_level==0 else {"exclude":true}
 		if safe_level>0:spec["Icon_Set/Enchant_On/Text_Enchant"]={"role":"source_text","text":"+%d" % safe_level}
 	if not detail:spec["ItemInfo/Img_Title"]={"visible":false}
-	spec["ItemInfo/Text_1"]={"visible":false}
+	# The bag detail's top-left line is the original category (no icon node
+	# in ToolTip_HudType_Right); hidden only when the rows do not resolve it.
+	var category: String=category_text(item_class_id,record) if detail else ""
+	spec["ItemInfo/Text_1"]={"role":"source_text","text":category} if not category.is_empty() else {"visible":false}
 	spec["ItemInfo/Text_1_0"]={"visible":false}
 	if not detail:
 		# Nd_Btn's authored stack (Registration_On +88, ItemDrop_On +44):
@@ -358,7 +386,9 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	_scene=next
 	_out=out
 	reference=item_reference
+	_row_parts=[[_scene,_out]] if not rows.is_empty() else []
 	var extra: int=_add_rows(rows.slice(1))
+	var column: Dictionary=_align_value_column(rows) if detail else {}
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
@@ -366,7 +396,7 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		if located.get("ok",false):
 			picture=NativeIcons.show_item(located.player,located.offset,info,hud)
 	var closer: bool=_attach_outside_closer()
-	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture}
+	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture,"category":category,"value_column":column}
 	return last_result
 
 func _attach_outside_closer() -> bool:
@@ -414,9 +444,40 @@ func _add_rows(rows: Array) -> int:
 			break
 		var row: Node2D=built.scene
 		_scene.add_child(row)
+		_row_parts.append([row,out])
 		row.position=Vector2(0.0,(DETAIL_ROW_STEP if detail else ROW_STEP)*float(index+1))
 		added+=1
 	return added
+
+## Panel_set's Text_Title is authored 60 wide (the sample "클래스") with
+## Text_Desc 3 px after it. Longer original stat names ("추가 대미지",
+## "대미지 리덕션", "원거리 명중") are wider at font_B 14 and drew over
+## their values. The value column of the named rows moves right by the
+## widest name's overflow, measured with the client's own Cocos metrics, so
+## every value stays one aligned column after the authored gap. Description
+## rows (no name) keep the authored place.
+func _align_value_column(rows: Array) -> Dictionary:
+	var labels: Array=[]
+	var widest: float=0.0
+	var authored: float=-1.0
+	for index: int in mini(rows.size(),_row_parts.size()):
+		if str(rows[index][0]).is_empty():continue
+		var title: Node2D=_row_label(_row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
+		var value: Node2D=_row_label(_row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
+		if title==null or value==null:continue
+		if authored<0.0:authored=float(title.original_options.widgetOptions.size[0])
+		widest=maxf(widest,METRICS.width(title.original_font,str(rows[index][0]),int(title.original_options.fontSize)))
+		labels.append(value)
+	var shift: float=maxf(0.0,ceilf(widest-authored)) if authored>=0.0 else 0.0
+	for value: Node2D in labels:value.position.x+=shift
+	return {"title_width":authored,"widest":widest,"shift":shift,"rows":labels.size()}
+
+static func _row_label(part: Array, suffix: String) -> Node2D:
+	var located: Dictionary=NamedTree.locate(part[0],part[1],suffix)
+	if not located.get("ok",false):return null
+	var owner: Node=located.player.source_nodes.get(located.offset)
+	var label: Variant=owner.get_meta("source_text") if is_instance_valid(owner) and owner.has_meta("source_text") else null
+	return label as Node2D if label is Node2D and is_instance_valid(label) else null
 
 func _close_pressed() -> Dictionary:
 	close()
@@ -427,6 +488,7 @@ func close() -> void:
 	_scene=null
 	_closer=null
 	_out={}
+	_row_parts=[]
 	reference=""
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()

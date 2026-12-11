@@ -87,6 +87,14 @@ func capture_spec() -> void:
 	check(spec.get("Title/Label",{}).get("text") == "장검", "original Title/Label carries the name")
 	check(spec.get("ListView_BasicInfo/Panel_set/Text_Title",{}).get("text") == "대미지" and spec.get("ListView_BasicInfo/Panel_set/Text_Desc",{}).get("text") == "8 / 12", "first ListView_BasicInfo row carries the record values")
 	check(spec.get("ToolTip_Button/ItemDrop_On/Button",{}).get("activate") == action, "획득처 runs the bag's acquisition action")
+	# ItemInfo/Text_1 (authored sample "무기 (활)") is the category line: the
+	# original ItemCategory/WeaponType names when the definitions are present.
+	var category: String = TOOLTIP.category_text(702, {"source_weapon_type_id":1})
+	evidence["category"] = category
+	if category.is_empty():
+		check(spec.get("ItemInfo/Text_1",{}).get("visible",true) == false, "no original definitions: the category line stays hidden")
+	else:
+		check(category == "무기 (한손검)" and spec.get("ItemInfo/Text_1",{}).get("text") == TOOLTIP.category_text(702), "the category line carries the original category: " + category)
 	for group: String in ["Business","Warehouse","Probability","Detail"]:
 		check(spec.get("Icon_Set/"+group+"_On",{}).get("exclude",false) and not spec.has("Icon_Set/"+group+"_On/Btn_Icon"), "irrelevant icon button remains out: " + group)
 	var delete_face: Dictionary=spec.get("Icon_Set/Del_On/Btn_Icon",{})
@@ -146,6 +154,22 @@ func real_pack() -> void:
 	check(button != null and (button.get("_activation") as Callable).is_valid(), "Btn_Close is bound")
 	if button != null: (button.get("_activation") as Callable).call()
 	check(not popup.is_open(), "Btn_Close closes the bag tooltip")
+	# Long original stat names (font_B 14 wider than the authored 60 px
+	# Text_Title) no longer draw over their values (phone 2026-12-11).
+	var long: Dictionary = popup.open(parent,"held@@@4","가이아의 격노",461,0,{"small_damage":6,"large_damage":7,"hit":22,"additionalDamage":33,"dexFlat":5,"damage_reduction":2},{"acquisition":action},null,true)
+	var column: Dictionary = long.get("value_column",{})
+	evidence["value_column"] = column
+	check(long.get("member") == TOOLTIP.DETAIL_MEMBER and int(column.get("rows",0)) == 5 and float(column.get("shift",0.0)) >= float(column.get("widest",0.0)) - 60.0 and float(column.get("shift",0.0)) > 0.0, "the value column moves past the widest name: " + str(column))
+	var value_x: Array = []
+	for index: int in popup._row_parts.size():
+		var title: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
+		var value: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
+		if title == null or value == null: continue
+		var name: String = str(long.rows[index][0])
+		var right: float = title.get_global_transform_with_canvas().origin.x + popup.METRICS.width(title.original_font,name,int(title.original_options.fontSize))
+		check(value.get_global_transform_with_canvas().origin.x >= right, "value starts after its name: " + name)
+		value_x.append(snappedf(value.get_global_transform_with_canvas().origin.x,0.01))
+	check(value_x.size() == 5 and value_x.all(func(x: float) -> bool: return x == value_x[0]), "all values share one column: " + str(value_x))
 	var equipment: Dictionary = popup.open(parent,"held@@@2","장검",702,0,{},{"enhance":action,"dissolve":action,"registration":action},null,true)
 	check(equipment.get("member")==TOOLTIP.DETAIL_MEMBER,"all three equipment actions use the original bag detail")
 	if equipment.get("member")==TOOLTIP.DETAIL_MEMBER:
