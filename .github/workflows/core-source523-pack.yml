@@ -12,11 +12,15 @@ name: Core with original 523 pack (optional)
         description: Twm release tag of the original 523 pack
         default: pack-63fb1355
   # GitHub's scheduler is best effort: on 2026-12-08 the 17:37 run started
-  # 9 h late and on 2026-12-09 it never started. Two slots 12 h apart; the
-  # gate job below lets only the first one per day run the pack.
+  # 9 h late, on 2026-12-09 it never started, and on 2026-12-10/11 the 17:37
+  # and 05:41 slots were both dropped. Four slots 6 h apart; the gate job
+  # below lets only the first one per 20 h run the pack, so the pack still
+  # runs at most about once a day.
   schedule:
     - cron: '37 17 * * *'
+    - cron: '43 23 * * *'
     - cron: '41 5 * * *'
+    - cron: '47 11 * * *'
   pull_request:
     branches: [main]
     paths:
