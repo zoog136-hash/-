@@ -211,6 +211,11 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 	var regions: Array = []
 	var seen: Dictionary = {}
 	var boss_ids: Dictionary = {}
+	# Relations in one Land often share an authored spawn pack. View
+	# eligibility depends on the pack, NPC data and server selection only;
+	# clipping, weekly scheduling and spawn counts still belong to each area.
+	var eligible_by_pack: Dictionary = {}
+	var absent_body_by_sprite: Dictionary = {}
 	for relation: Dictionary in catalog.shard.spawn_relations:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
@@ -227,17 +232,25 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 				box = box.intersection(bounds)
 				if not box.has_area(): reason = "outside_field"
 		var views: Array = []
-		var bodiless: int = 0
 		if reason.is_empty():
-			for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
-				if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
-				if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
-				if not _enemy(categories, catalog.npcs.get(int(view.NpcClassID), {})): continue
-				if SELECTION.bodiless_spawn_held(int(catalog.npcs.get(int(view.NpcClassID), {}).get("Sprite", -1))):
-					bodiless += 1
-					continue
-				views.append(view)
-			if views.is_empty(): reason = "original_body_absent_in_bank" if bodiless > 0 else "no_enemy_view"
+			if not eligible_by_pack.has(pack_id):
+				var bodiless: bool = false
+				for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
+					if LINKS.definition_state(view) != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": continue
+					if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
+					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
+					if not _enemy(categories, npc): continue
+					var sprite: int = int(npc.get("Sprite", -1))
+					if not absent_body_by_sprite.has(sprite):
+						absent_body_by_sprite[sprite] = SELECTION.bodiless_spawn_held(sprite)
+					if absent_body_by_sprite[sprite]:
+						bodiless = true
+						continue
+					views.append(view)
+				eligible_by_pack[pack_id] = {"views":views, "empty_reason":"original_body_absent_in_bank" if bodiless else "no_enemy_view"}
+			var eligible: Dictionary = eligible_by_pack[pack_id]
+			views = eligible.views
+			if views.is_empty(): reason = str(eligible.empty_reason)
 		if not reason.is_empty():
 			skipped[reason] = int(skipped.get(reason, 0)) + 1
 			continue

@@ -12,6 +12,13 @@ const REFUSED_RETRY: float = 1.0
 ## 454 ms once on the phone).
 const SCAN_PATH_BUDGET_USEC: int = 6000
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const ITEM_IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+## Exact lines 16771 and 16781 of UITextData_Korean in this verified archive.
+## Opening the whole table to display two messages delayed the first pickup.
+const PICKUP_TEXT_SOURCE := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832:25031173"
+const PICKUP_ONE := "%param%(을)(를) 획득하였습니다."
+const PICKUP_MANY := "%param% {0}개를 획득하였습니다."
 var world: Node
 var player: TwilightPlayer
 var manager: TwilightGroundLootManager
@@ -27,6 +34,8 @@ var last_position: Vector2
 var seen_revision: int = -1
 var scan_count: int = 0
 var repath_count: int = 0
+var _auto_route_work: Dictionary = {}
+var _auto_route_goal: Vector2 = Vector2.INF
 var cleanup_time: float = 0.0
 var overlay: PanelContainer
 var info: Label
@@ -38,6 +47,13 @@ var selected_icon_scene: TextureRect
 var sweep: bool = false
 var sweep_picked: int = 0
 const SWEEP_LIMIT: int = 50
+
+static func acquire_text(name: String, quantity: int) -> String:
+	if DEFINITIONS.verified_key() != PICKUP_TEXT_SOURCE or DEFINITIONS.EXCLUDED_TABLES.has("UITextData_Korean"):
+		return ITEM_IDENTITY.acquire_text(name, quantity)
+	var plain: String = ITEM_IDENTITY.plain_text(name)
+	var template: String = PICKUP_ONE if quantity <= 1 else PICKUP_MANY
+	return ITEM_IDENTITY.particles(template.replace("%param%", plain).replace("{0}", str(quantity)), plain)
 
 func configure(owner_world: Node, service: TwilightGroundLootManager) -> void:
 	world = owner_world
@@ -167,6 +183,7 @@ func request_selected() -> void:
 		return
 	target_id = selected_id
 	mode = "manual"
+	_auto_route_work.clear()
 	stuck_time = 0.0
 	last_position = player.global_position
 	repath_time = 0.0
@@ -208,6 +225,7 @@ func cancel() -> void:
 	selected_id = ""
 	target_id = ""
 	mode = "idle"
+	_auto_route_work.clear()
 	world.set("pending_ground_pickup", null)
 	_clear_selected_item_image()
 	if is_instance_valid(overlay): overlay.hide()
@@ -228,10 +246,14 @@ func tick(delta: float) -> void:
 	repath_time = maxf(0, repath_time - delta)
 	if not selected_id.is_empty() and not manager.views.has(selected_id): cancel()
 	if mode == "auto" and not player.auto_enabled: cancel()
+	if not _auto_route_work.is_empty() and player.has_manual_movement():
+		_auto_route_work.clear()
 	if not target_id.is_empty():
 		if player.is_stunned() or player.is_feared() or player.is_held() or player.movement_locked:
 			stuck_time = 0.0
 			repath_time = 0.0
+		elif not _auto_route_work.is_empty() and player.click_path.is_empty():
+			stuck_time = 0.0
 		elif player.global_position.distance_squared_to(last_position) < 1.0: stuck_time += delta
 		else: stuck_time = 0.0
 		last_position = player.global_position
@@ -277,9 +299,24 @@ func _advance_target() -> bool:
 		_reject_target()
 		return false
 	if repath_time <= 0.0:
+		var path: PackedVector2Array
+		var field: Variant = world.get("field_map")
+		if mode == "auto" and field is Current523AdenSourceField:
+			if destination != _auto_route_goal: _auto_route_work.clear()
+			_auto_route_goal = destination
+			# The field revalidates the map, navigation epoch and start cell
+			# on each slice. A pending route is neither a refusal nor a walk.
+			var step: Dictionary = field.hunt_path_step(player.global_position, destination, _auto_route_work)
+			if step.get("pending", false):
+				_auto_route_work = step.work
+				return true
+			_auto_route_work = {}
+			path = step.path
+		else:
+			_auto_route_work.clear()
+			path = world.call("find_world_path", player.global_position, destination)
 		repath_time = 0.65
 		repath_count += 1
-		var path: PackedVector2Array = world.call("find_world_path", player.global_position, destination)
 		if path.is_empty() or path[path.size() - 1].distance_to(destination) > radius:
 			_reject_target()
 			return false
@@ -316,9 +353,13 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	return ids
 
 func run_auto() -> bool:
-	if not player.auto_enabled: return false
+	if not player.auto_enabled:
+		_auto_route_work.clear()
+		return false
 	if mode == "manual" or not selected_id.is_empty(): return true
-	if player.has_manual_movement(): return true
+	if player.has_manual_movement():
+		_auto_route_work.clear()
+		return true
 	if mode == "auto":
 		if _advance_target(): return true
 	if scan_time > 0 and seen_revision == manager.revision: return false

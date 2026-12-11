@@ -566,11 +566,9 @@ func _attach_original_loading_fx() -> void:
 	fx_loading_status["reused_loading_scope"] = scoped and selected.get("reused_loading_scope", false)
 	BOOT_LOG.mark("original_fx_loading", fx_loading_status)
 
-## DEFINITIONS.tables_to_prepare(), one flushed line per call: that file is a
-## sealed startup-model input, so the steps are repeated here unchanged. A
-## start after one that died inside this check skips it (the tables are then
-## converted when first read in play, as before this step existed), so a
-## device that crashes here still reaches the game.
+## Keep the definition reader, a sealed startup-model input, unchanged.
+## If the previous run died inside this check, let the game open and prepare
+## the tables on demand.
 func _tables_to_prepare() -> PackedStringArray:
 	var missing := PackedStringArray()
 	if _previous == "loading_tables_check":
@@ -585,8 +583,12 @@ func _tables_to_prepare() -> PackedStringArray:
 	BOOT_LOG.mark("loading_tables_used", {"used": used.size()})
 	for table: String in used:
 		if DEFINITIONS.PREPARE_ON_DEMAND_ONLY.has(table): continue
-		BOOT_LOG.mark("loading_table_check", {"table": table})
+		# A stage marker already identifies an interrupted scan. Keep the
+		# expensive memory snapshot and log flush for slow lookups only.
+		var table_started: int = Time.get_ticks_msec()
 		if not DEFINITIONS.stored_current(table): missing.append(table)
+		var elapsed: int = Time.get_ticks_msec() - table_started
+		if elapsed >= 50: BOOT_LOG.mark("loading_table_check", {"table": table, "ms": elapsed})
 	BOOT_LOG.end("loading_tables_check", started, {"tables": missing.size(), "open": true})
 	return missing
 

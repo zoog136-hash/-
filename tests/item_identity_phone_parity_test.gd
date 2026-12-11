@@ -17,6 +17,7 @@ const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const ICON_STATUS = preload("res://scripts/ui/item_icon_resource_status.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BAG = preload("res://scripts/ui/lineage_inventory_ui.gd")
+const PICKUP = preload("res://scripts/loot/loot_pickup_controller.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -93,6 +94,12 @@ func installed() -> void:
 	check(IDENTITY.original_name(305) == "마법 망토 (각인)", "original DescData name of #305")
 	var held: Dictionary = {"name":"[원본 보상] [방어구-망토] 마법 망토 (각인)","source_item_class_id":305,"source_display_name":"[방어구-망토] 마법 망토 (각인)"}
 	check(IDENTITY.display_name(held, "[원본 보상] [방어구-망토] 마법 망토 (각인)") == "마법 망토 (각인)", "a held reward shows its original name, not ItemClass.Name")
+	if SOURCE.verified_key() == PICKUP.PICKUP_TEXT_SOURCE:
+		SOURCE.release_caches()
+		var one: String = PICKUP.acquire_text("각인 장비 상자", 1)
+		var many: String = PICKUP.acquire_text("공성 포인트 · 원본#195371", 3)
+		check(not SOURCE._tables.has("UITextData_Korean"), "first verified floor notice leaves the full text table unopened")
+		check(one == IDENTITY.acquire_text("각인 장비 상자", 1) and many == IDENTITY.acquire_text("공성 포인트 · 원본#195371", 3), "both floor notices match the installed original text rows")
 	var text: String = IDENTITY.acquire_text("각인 장비 상자", 1)
 	evidence["acquire"] = [text, IDENTITY.acquire_text("공성 포인트 · 원본#195371", 3)]
 	check(text == "각인 장비 상자를 획득하였습니다.", "original UITextData 16771 acquisition text")

@@ -161,7 +161,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	discard_parked()
 	_pack=pack
 	_search_supported=pack.manifest.get("scenes",{}).has(SEARCH_KEYPAD)
-	_tree=NamedTree.new(pack,MEMBER_SCOPES)
+	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
 	for name: String in ["sort","items","materials"]:_scrolls[name]=ListScroll.new()
 	return {"ok":true,"configured":true}
