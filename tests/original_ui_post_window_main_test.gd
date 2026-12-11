@@ -52,6 +52,8 @@ func _pack_free() -> void:
 	tampered.mails[0].id=2
 	check(not box.validate_state(tampered).is_empty(),"duplicate mail numbers are refused")
 	check(RUNTIME.OPTIONAL_DOMAINS==["mailbox"] and RUNTIME.DOMAIN_PATHS.get("mailbox")=="mailbox_domain","the mailbox is an optional unconfirmed523 domain")
+	var post_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_post_window.gd")
+	check(post_text.contains("{\"role\":\"source_text\",\"text\":\"미해석\"} if BUILD_FLAGS.developer_ui() else {\"exclude\":true}"),"the validity line shows 미해석 only on developer builds")
 	var runtime=RUNTIME.new()
 	runtime.domains={"events":RefCounted.new(),"mailbox":box}
 	var old_save: Dictionary={"schema":1,"revision":3,"domains":{"events":{}},"event_counters":{},"bonus_rewards":[],"event_receipts":{}}

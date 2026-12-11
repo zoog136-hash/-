@@ -33,6 +33,7 @@ func _pack_free() -> void:
 	check(not runtime_text.contains("_mail_pass_rewards") and not runtime_text.contains("\"pass_claim\" and domains.has(\"mailbox\")"),"pass tier claims keep the existing grant (no mailbox route)")
 	var window_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_pass_window.gd")
 	check(window_text.contains("{\"visible\":true} if not reached else {\"exclude\":true}"),"a level row binds only its shown state group")
+	check(not window_text.contains("\"미해석\"") and not window_text.contains("Nd_Lock/Label_Condition"),"no 미해석 line on the pass window (missions are complete / receivable / in progress)")
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("\"source_dungeons\",\"attendance\",\"pass\",\"skill_card523\"") and hud_text.contains("\"pass\": open_pass()") and hud_text.contains("_open_original_feature(\"pass\")"),
 		"the 패스 menu cell (MainMenuUIButtons 116: row 2, column 3) opens the original window")
@@ -62,6 +63,15 @@ func _run() -> void:
 				var entry: Dictionary=window.current()
 				var bought: bool=bool(entry.base)
 				check(bought or WINDOW.receivable(entry).is_empty(),"nothing is receivable before the pass is bought (the feature's rule)")
+				# Original pictures of non-item rewards (Reward.RewardIconID ->
+				# Icon -> AssetView): the LV1 season pass buff, the mission
+				# pass experience badge; the mission line is the goal's own text.
+				check(not WINDOW._reward_picture(entry.tiers[0].rewards[false]).is_empty(),"the LV1 bonus reward shows its original icon")
+				for _wait: int in range(3):await process_frame
+				var quests: Array=window.current().quests.daily
+				check(not quests.is_empty() and quests.all(func(q: Dictionary) -> bool: return int(q.reward_icon_asset_id)>0 and str(q.mission_text).contains(" ( ") and not str(q.mission_text).contains("미연결")),
+					"each daily mission has the original exp badge and goal text: "+str(quests.map(func(q: Dictionary) -> String: return str(q.mission_text))).left(200))
+				check(not WINDOW._asset_picture(int(quests[0].reward_icon_asset_id)).is_empty() if not quests.is_empty() else false,"the pass experience badge picture resolves")
 				# Recorded progress: the base pass and enough experience for three tiers.
 				var events: Object=runtime.domains.events
 				var pass_id: int=int(entry.id)

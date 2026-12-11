@@ -463,6 +463,7 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 				var reward_type := int(reward.get("RewardTypeID", 0))
 				rewards[premium] = {"reward_id": reward_id, "reward_type": reward_type, "item_class_id": int(reward.get("RewardClassID", 0)) if reward_type == 2 else 0,
 					"amount": int(reward.get("Amount", 0)), "summary": _reward_summary(reward_id, context) if reward_id > 0 else "",
+					"icon_asset_id": _reward_icon_asset(reward),
 					"claimed": progress.claims.has(_tier_key(tier, premium)), "reason": _tier_reason(pass_row, tier, premium, context, state),
 					"request": {"action": "pass_claim", "pass_id": pass_id, "level_id": int(tier.ID), "premium": premium}}
 			tiers.append({"level_id": int(tier.ID), "level": int(tier.get("Level", 0)), "experience": int(tier.get("Experience", 0)), "rewards": rewards})
@@ -472,12 +473,15 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 			for quest_id in _quests.get(str(list[1]), []):
 				var quest := _row("QuestView", int(quest_id))
 				var experience := 0
+				var experience_icon := 0
 				for quest_reward_id in _quest_rewards.get(str(int(quest_id)), []):
 					var quest_reward := _row("Reward", int(quest_reward_id))
 					if int(quest_reward.get("RewardTypeID", 0)) == 172:
 						experience += int(quest_reward.get("Amount", 0))
+						if experience_icon == 0: experience_icon = _reward_icon_asset(quest_reward)
 				quests[list[0]].append({"quest_id": int(quest_id), "title": str(_row("DescData_Korean", int(quest.get("TitleDescID", 0))).get("Description", "")),
-					"detail": _pass_quest_detail(pass_row, quest, context, state), "reward_exp": experience,
+					"detail": _pass_quest_detail(pass_row, quest, context, state), "reward_exp": experience, "reward_icon_asset_id": experience_icon,
+					"mission_text": _pass_mission_text(pass_row, quest, context, state),
 					"claimed": state.get("quest_claims", {}).has(_quest_token(pass_row, quest, context)), "reason": _pass_quest_reason(pass_row, quest, context, state),
 					"eligible": _pass_quest_eligible(pass_row, quest, context),
 					"request": {"action": "pass_quest_claim", "pass_id": pass_id, "quest_id": int(quest_id)}})
@@ -490,6 +494,24 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 			"purchases": purchases, "tiers": tiers, "quests": quests})
 	passes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.priority) < int(b.priority) if int(a.priority) != int(b.priority) else int(a.id) < int(b.id))
 	return {"ok": true, "passes": passes}
+
+## The original picture of a reward: Reward.RewardIconID -> Icon.AssetID
+## (an AssetView id), or 0 when the reward names no icon.
+func _reward_icon_asset(reward: Dictionary) -> int:
+	var icon_id := int(reward.get("RewardIconID", 0))
+	return int(_row("Icon", icon_id).get("AssetID", 0)) if icon_id > 0 else 0
+
+## The original mission line: each goal's own text (Goal.DescID) with the
+## progress the feature counts, "<text> ( n/amount )" as the client lays it out.
+func _pass_mission_text(pass_row: Dictionary, quest: Dictionary, context: Dictionary, state: Dictionary) -> String:
+	var progress: Dictionary = state.get("quest_progress", {}).get(_quest_token(pass_row, quest, context), {})
+	var lines: Array[String] = []
+	for link in _quest_goal_links(str(int(quest.get("ID", 0)))):
+		var goal := _row("Goal", int(link.get("GoalID", 0)))
+		var text := str(_row("DescData_Korean", int(goal.get("DescID", 0))).get("Description", ""))
+		if text.is_empty(): continue
+		lines.append("%s ( %d/%d )" % [text, int(progress.get(str(int(goal.get("ID", 0))), 0)), int(goal.get("Amount", 0))])
+	return " · ".join(lines)
 
 func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dictionary:
 	var error := validate_state(state)
