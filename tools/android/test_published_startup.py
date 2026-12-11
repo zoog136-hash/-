@@ -229,6 +229,35 @@ class PublicationGuardTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, "both reviewed startup source selections"):
             self.verify_release()
 
+    def single_selection(self, bindings):
+        self.ticket["proof"]["sources"].pop("f" * 64)
+        if bindings is not None:
+            self.ticket["proof"][published.BINDINGS] = bindings
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+        self.write_release({**self.members, ota.PROOF: ota.encode(self.ticket["proof"])})
+
+    def test_one_selection_publishes_when_pack_and_addon_keys_are_equal(self):
+        self.single_selection({"pack": self.source, "pack_with_addons": self.source})
+        self.verify_release()
+        self.assertEqual(replay.ticket_from(self.root)["proof"][published.BINDINGS]["pack"], self.source)
+
+    def test_one_selection_is_refused_unless_its_binding_is_proved(self):
+        for bindings in (None, {"pack": self.source, "pack_with_addons": "f" * 64},
+                         {"pack": "f" * 64, "pack_with_addons": "f" * 64},
+                         {"pack": self.source, "pack_with_addons": self.source, "extra": self.source}):
+            with self.subTest(bindings=bindings):
+                self.setUp()
+                self.single_selection(bindings)
+                with self.assertRaisesRegex(ValueError, "both reviewed startup source selections"):
+                    self.verify_release()
+
+    def test_two_selections_do_not_take_a_binding(self):
+        self.ticket["proof"][published.BINDINGS] = {"pack": self.source, "pack_with_addons": self.source}
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+        self.write_release({**self.members, ota.PROOF: ota.encode(self.ticket["proof"])})
+        with self.assertRaisesRegex(ValueError, "both reviewed startup source selections"):
+            self.verify_release()
+
     def test_sealed_publication_requires_the_sealed_feed_marker(self):
         for marker in (False, None):
             with self.subTest(marker=marker):
@@ -430,3 +459,40 @@ class ReplayPublishedStartupTests(unittest.TestCase):
             with patch.object(replay, "source_tree", return_value="c" * 64):
                 self.assertEqual(replay.prepare(root, ticket), "published")
                 self.assertEqual(target.read_text(), "source metadata")
+
+
+class SelectionBindingTests(unittest.TestCase):
+    def setUp(self):
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.root = Path(workspace.name)
+        self.descriptor = {"pack_id": "1" * 64, "tables": {"sha256": "A" * 64},
+                           "bank": {"manifest_sha256": "2" * 64}, "ui": {"manifest_sha256": "3" * 64},
+                           "lobby": {"manifest_sha256": "4" * 64}}
+        (self.root / "source523_pack.json").write_text(json.dumps(self.descriptor))
+
+    def key(self, sections):
+        pins = {"tables": "a" * 64, **sections}
+        return ota.digest(json.dumps(pins, sort_keys=True, separators=(",", ":")).encode())
+
+    def test_key_matches_the_game_and_skips_presentation_sections(self):
+        expected = self.key({"bank": "2" * 64, "ui": "3" * 64})
+        self.assertEqual(published.selection_bindings(self.root), {"pack": expected, "pack_with_addons": expected})
+        self.assertEqual(published.proof_bindings({expected: self.root})["pack"], expected)
+        self.assertIsNone(published.proof_bindings({expected: self.root, "f" * 64: self.root}))
+
+    def test_an_addon_that_changes_a_section_needs_both_selections(self):
+        (self.root / "source523_addons.json").write_text(json.dumps(
+            {"ui": {"pack_id": "1" * 64, "manifest_sha256": "5" * 64}}))
+        bindings = published.selection_bindings(self.root)
+        self.assertEqual(bindings["pack_with_addons"], self.key({"bank": "2" * 64, "ui": "5" * 64}))
+        self.assertNotEqual(bindings["pack"], bindings["pack_with_addons"])
+        for source in bindings.values():
+            with self.assertRaisesRegex(ValueError, "give both selections"):
+                published.proof_bindings({source: self.root})
+
+    def test_an_addon_for_another_pack_does_not_change_the_key(self):
+        (self.root / "source523_addons.json").write_text(json.dumps(
+            {"ui": {"pack_id": "9" * 64, "manifest_sha256": "5" * 64}}))
+        bindings = published.selection_bindings(self.root)
+        self.assertEqual(bindings["pack"], bindings["pack_with_addons"])
