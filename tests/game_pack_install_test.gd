@@ -212,6 +212,60 @@ func run() -> void:
 	write_addon(BASE.path_join("in/a1.zip"), addon_id, pack_id, 1, 2, add_a, add_all, [seed_index])
 	write_addon(BASE.path_join("in/a2.zip"), addon_id, pack_id, 2, 2, add_b, add_all, [seed_index])
 	write_addon(BASE.path_join("in/aother.zip"), addon_id, "77".repeat(32), 1, 2, add_a, add_all, [seed_index])
+	# Device 2026-12-11 (523.1714/1719): the app closed during "설치한 원본
+	# 확인 중..." after every part was recorded. The pending descriptor stays,
+	# no pack is active, and a picked add-on was refused as "추가 리소스 정보가
+	# 다릅니다". Opening the installer resumes the check; an add-on picked
+	# meanwhile says why it waits instead.
+	PINS.members_digest = digest
+	var cut: String = BASE.path_join("root_cut")
+	node = new_node(cut, tables)
+	node._queue_parts(PackedStringArray([BASE.path_join("in/g1.zip"), BASE.path_join("in/g2.zip")]))
+	for frame: int in 600:
+		if not node._verify.is_empty(): break
+		await process_frame
+	check(not node._verify.is_empty(), "the cut install reaches the original check")
+	node.queue_free()
+	await process_frame
+	check(FileAccess.file_exists(cut.path_join("source523_pack.pending.json")) and not FileAccess.file_exists(cut.path_join("source523_pack.json")) \
+		and Array(JSON.parse_string(FileAccess.get_file_as_string(cut.path_join("installed_parts.json"))).get("done", [])).size() == 2, "a cut check leaves every part recorded, the descriptor pending and no active pack")
+	node = new_node(cut, tables)
+	check(node._interrupted_install(), "the cut install is recognised")
+	# Pick the add-on before the deferred resume runs (the device order).
+	node._queue_parts(PackedStringArray([BASE.path_join("in/a1.zip")]))
+	for frame: int in 600:
+		if not node._verify.is_empty() or not node.is_processing() and node._copy_source == null and not node._mounted: break
+		await process_frame
+	check(node._status.text.contains("설치 확인이 아직 끝나지 않아") and not node._status.text.contains("추가 리소스 정보가 다릅니다"), "an add-on picked during a cut install says it waits for the pack check: " + node._status.text)
+	check(not FileAccess.file_exists(cut.path_join("bank/extra.sp2")), "the waiting add-on installs nothing")
+	for frame: int in 600:
+		if node._verify.is_empty() and not node.is_processing(): break
+		await process_frame
+	check(FileAccess.file_exists(cut.path_join("source523_pack.json")) and not FileAccess.file_exists(cut.path_join("source523_pack.pending.json")) \
+		and node._status.text.contains("설치 완료"), "the resumed check activates the pack")
+	node.queue_free()
+	node = new_node(cut, tables)
+	await install(node, [BASE.path_join("in/a1.zip")])
+	check(FileAccess.file_exists(cut.path_join("bank/extra.sp2")), "after the resumed check the add-on installs")
+	node.queue_free()
+	# Opening the installer alone resumes a cut check too.
+	var cut2: String = BASE.path_join("root_cut2")
+	node = new_node(cut2, tables)
+	node._queue_parts(PackedStringArray([BASE.path_join("in/g1.zip"), BASE.path_join("in/g2.zip")]))
+	for frame: int in 600:
+		if not node._verify.is_empty(): break
+		await process_frame
+	node.queue_free()
+	await process_frame
+	node = new_node(cut2, tables)
+	for frame: int in 600:
+		if FileAccess.file_exists(cut2.path_join("source523_pack.json")) and node._verify.is_empty(): break
+		await process_frame
+	check(FileAccess.file_exists(cut2.path_join("source523_pack.json")) and node._status.text.contains("설치 완료"), "opening the installer resumes a cut check")
+	node.queue_free()
+	remove_tree(cut); remove_tree(cut2)
+	PINS.members_digest = PINS.MEMBERS_DIGEST
+
 	node = new_node(target, tables)
 	await install(node, [BASE.path_join("in/aother.zip")])
 	check(not FileAccess.file_exists(target.path_join("bank/extra.sp2")), "an add-on for another game pack installs nothing")

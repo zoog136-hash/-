@@ -570,6 +570,23 @@ func _show_installer() -> void:
 	_picker.file_selected.connect(func(path: String) -> void: _queue_parts(PackedStringArray([path])))
 	_layer.add_child(_picker)
 	_status.text = _waiting_text()
+	_resume_interrupted_install.call_deferred()
+
+## Device 2026-12-11 (523.1714/1719): every part recorded but the app closed
+## during "설치한 원본 확인 중..." leaves the pending descriptor and no active
+## one, and the check only ran again when a part was picked. Opening the
+## installer now resumes it; nothing is reinstalled.
+func _interrupted_install() -> bool:
+	var state: Dictionary = _state()
+	var parts: int = int(state.get("parts", 0))
+	return parts > 0 and state.get("done", []).size() >= parts and FileAccess.file_exists(root.path_join("source523_pack.pending.json")) \
+		and _installed_pack_id() != str(state.get("pack_id", ""))
+
+func _resume_interrupted_install() -> void:
+	if _layer == null or is_processing() or _mounted or _copy_source != null or not _queue.is_empty() or not _verify.is_empty() or not _interrupted_install(): return
+	_choose.disabled = true
+	_later.disabled = true
+	_finish_or_wait()
 
 ## Opens the installer from the settings screen so a newer add-on ZIP
 ## (for example a rebuilt twilight523-addon-ui.zip) can replace the installed
@@ -770,8 +787,14 @@ func _open_part(path: String) -> void:
 		return
 	if index.get("addon") == true:
 		# An add-on never touches the installed pack's parts or descriptor.
-		var addon: Dictionary = read_addon(addon_bytes, index, _installed_pack_id())
+		var installed_id: String = _installed_pack_id()
+		var addon: Dictionary = read_addon(addon_bytes, index, installed_id)
 		if addon.is_empty():
+			if installed_id.is_empty() and _interrupted_install():
+				_fail_part("")
+				_resume_interrupted_install()
+				_status.text = ADDON_WAITS_FOR_PACK + "\n" + _status.text
+				return
 			_fail_part("추가 리소스 정보가 다릅니다: " + _copy_name)
 			return
 		if addon.sections.has(SMELT.SECTION):
@@ -949,6 +972,9 @@ static func read_addon_v2(value: Dictionary, index: Dictionary, installed_pack_i
 	result["sections"] = sections
 	result["pinned"] = pinned
 	return result
+
+## Shown when an add-on is picked before the pack's own install check ended.
+const ADDON_WAITS_FOR_PACK: String = "원본 리소스 팩 설치 확인이 아직 끝나지 않아 추가 리소스를 설치하지 않았습니다.\n확인을 이어서 진행합니다. \"설치 완료\" 뒤 앱을 다시 실행하고 추가 리소스를 선택하세요."
 
 ## The installed pack's id ("" when none is active).
 func _installed_pack_id() -> String:
