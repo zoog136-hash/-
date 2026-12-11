@@ -313,6 +313,9 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
 	return true
 
+## Toggle modes that start no motion of their own (switching ON never waits for an attack).
+const TOGGLE_MODES: Array[String] = ["toggle_proc", "local_toggle"]
+
 func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true) -> bool:
 	var source_status: Dictionary=catalog.source_learning_status(skill)
 	if not source_status.is_empty():
@@ -339,7 +342,8 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
 	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
 	# switching it OFF (can_disable above): an attack in flight does not refuse it.
-	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill): reason = "시전 중"
+	# Every toggle (reference toggle_proc, local_toggle) likewise (audit 2026-12-11).
+	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill) and str(skill.get("mode", "")) not in TOGGLE_MODES: reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and (world.player.is_stunned() or world.player.is_feared() or world.player.silence_remaining > 0 or (world.player.source_523_spell_blocked and str(skill.get("attack_type","magic")) == "magic")): reason = "상태이상으로 사용 불가"
 	elif world.skill_global_cooldown > 0 or float(world.skill_cooldowns.get(str(skill.name), 0)) > 0: reason = "재사용 대기 중"
@@ -688,12 +692,21 @@ func _undo_dash(origin: Vector2, dash_end: Vector2) -> void:
 ## [hit number, hit count] of one flight of a multi-hit cast (launch_at_marker).
 const COMBAT_LOG_HIT: String = "combat_log_hit"
 
-## The existing combat-log wording of one multi-hit skill hit (world.gd job skills).
+## The combat-log line of one skill hit (world.gd job-skill wording). Every
+## skill hit writes one (audit 2026-12-11 "트리플 애로우 하나만 보지 말고 전체로":
+## only multi-hit flights did, #1674); a hit of a multi-hit flight also names
+## its number ("2/3타").
 func log_multi_hit(skill: Dictionary, target: TwilightMonster, amount: int, critical: bool, missed: bool = false) -> void:
+	if world.get("hud") == null or not is_instance_valid(target): return
 	var hit: Variant = skill.get(COMBAT_LOG_HIT)
-	if not hit is Array or hit.size() != 2 or world.get("hud") == null: return
-	if missed: world.hud.append_log("%s · %s %d/%d타 MISS" % [str(skill.get("name", "")), target.monster_name, int(hit[0]), int(hit[1])])
-	else: world.hud.append_log("%s · %s %d/%d타 %d 피해%s" % [str(skill.get("name", "")), target.monster_name, int(hit[0]), int(hit[1]), amount, " CRITICAL" if critical else ""])
+	var count: String = (" %d/%d타" % [int(hit[0]), int(hit[1])]) if hit is Array and hit.size() == 2 else ""
+	if missed: world.hud.append_log("%s · %s%s MISS" % [str(skill.get("name", "")), target.monster_name, count])
+	else: world.hud.append_log("%s · %s%s %d 피해%s" % [str(skill.get("name", "")), target.monster_name, count, amount, " CRITICAL" if critical else ""])
+
+## The combat-log line of a skill's status / debuff on a target (success or resist).
+func log_skill_effect(skill: Dictionary, target: TwilightMonster, applied: bool) -> void:
+	if world.get("hud") == null or not is_instance_valid(target): return
+	world.hud.append_log("%s · %s %s" % [str(skill.get("name", "")), target.monster_name, "적용" if applied else "저항"])
 
 func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var target_life := int(action.get("original_target_life_id", target.life_id))
@@ -994,7 +1007,9 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 		if str(skill.mode) == "status":
 			if skill.has("approx_extra_child") and is_instance_valid(target) and not target.dead: approx_cast_child(str(skill.id), skill.approx_extra_child, target)
 			if not is_instance_valid(target) or target.dead: continue
-			if status.apply(skill, target, world):
+			var status_applied: bool = status.apply(skill, target, world)
+			log_skill_effect(skill, target, status_applied)
+			if status_applied:
 				if local_effect: public_combat.status_applied(self, skill, target)
 				if not area_cast:
 					vfx.emit_skill(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
@@ -1271,7 +1286,7 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 	var health_before: int = target.hp if local_effect or single_contact else 0
 	var amount: int = 0
 	var critical: bool = false
-	if bool(skill.get("source523_weapon_attack", false)):
+	if bool(skill.get("source523_weapon_attack", false)) or bool(skill.get("source523_weapon_based", false)):
 		# The effect row has no SpellDamageBase/dice (트리플 애로우 120712 ranged,
 		# 포우 슬레이어 122992 melee; SpellAttackType): every hit is that weapon
 		# attack, rolled as a normal attack (weapon + ammo + damage stats + crit
@@ -1279,6 +1294,11 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
 		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
 		amount = int(roll.damage); critical = bool(roll.critical)
+		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
+		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the
+		# row's base + dice. TWILIGHT 근사: the tables give the weapon flag and
+		# the dice, not how the two combine; the sum is the reading used.
+		if bool(skill.get("source523_weapon_based", false)): amount += Catalog.SOURCE523.roll_power(skill, world.rng)
 	else:
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
@@ -1758,7 +1778,10 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				if not is_instance_valid(target) or target.dead: return
 				var power: int = int(child.get("base",0))
 				for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
-				deal_damage({"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}, target)
+				var hit_skill: Dictionary = {"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}
+				# Original SpellWeaponBasedDamage on the child: weapon attack + its dice.
+				if bool(child.get("weapon_based", false)): hit_skill["source523_weapon_based"] = true
+				deal_damage(hit_skill, target)
 				event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"debuff":
 			var span: Array = child.get("duration",[0,0])
@@ -1768,6 +1791,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				modifiers.merge(record.get("reference_status_debuff523",{}), false)
 				var applied: bool = is_instance_valid(target) and status.apply({"id":"approx523:"+owner,"status":str(child.status),"status_chance":clampf(float(child.get("hit_chance",1)),0,1),
 					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
+				if is_instance_valid(target): log_skill_effect({"name":name}, target, applied)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 					if child.has("on_expire") and str(child.status) == "stun" and expire_spells.size() < MAX_EXPIRE_SPELLS:
