@@ -73,7 +73,13 @@ static func line_of(bonus: Dictionary) -> Dictionary:
 	elif unit in ["Value","Percentage","ValuePercent","Weight"]:
 		var amount: float=float(bonus.Value)
 		if _whole(view.get("Denominator")) and int(view.Denominator)>0:amount/=float(view.Denominator)
+		var prefix: String=_desc(view.get("ValuePrefixDescID"))
+		# The prefix is the sign of a positive value ("+" bonus, "-" for AC);
+		# a negative value (무기 명중 -3) shows its own sign instead of "+-3".
+		if amount<0.0:
+			amount=-amount
+			prefix={"+":"-","-":"+"}.get(prefix,"-")
 		var number: String=str(int(amount)) if is_equal_approx(amount,roundf(amount)) else String.num(amount,2)
-		value=_desc(view.get("ValuePrefixDescID"))+number+_desc(view.get("UnitDescID"))
+		value=prefix+number+_desc(view.get("UnitDescID"))
 	else:return {}
 	return {"name":name,"value":value,"priority":int(view.get("DescPriority",0)) if _whole(view.get("DescPriority")) else 0}

@@ -100,6 +100,8 @@ func capture_spec() -> void:
 		check(gaia == [["작은 대상 대미지","6"],["큰 대상 대미지","7"],["무기 명중","+22"],["추가 대미지","+33"],["DEX","+5"],["대미지 리덕션","+2"],["무기 손상 방지",""],["양손 무기",""],["관통 효과",""],["원거리 대미지 리덕션 무시","+12"],["원거리 회피력 무시","+5"],["스턴 적중","+10%"]], "#461 original option lines and order: " + str(gaia))
 		# AC uses its "-" value prefix; resistance targets name the line.
 		check(OPTIONS.rows(531) == [["물리 방어력(AC)","-12"],["HP 회복(틱)","+4"],["대미지 리덕션","+5"],["독 내성","+100%"],["땅 속성 저항","+50%"]], "#531 armor lines: " + str(OPTIONS.rows(531)))
+		# A negative value keeps its own sign (#253 무기 명중 -3, not "+-3").
+		check(OPTIONS.rows(253).has(["무기 명중","-3"]) and OPTIONS.rows(590) == [["물리 방어력(AC)","-1"],["원거리 명중","+2"]], "negative value sign and 원거리 명중: " + str(OPTIONS.rows(253)))
 	check(spec.get("ListView_BasicInfo/Panel_set/Text_Title",{}).get("text") == first[0] and spec.get("ListView_BasicInfo/Panel_set/Text_Desc",{}).get("text") == first[1], "first ListView_BasicInfo row carries the item's values: " + str(first))
 	check(spec.get("ToolTip_Button/ItemDrop_On/Button",{}).get("activate") == action, "획득처 runs the bag's acquisition action")
 	# ItemInfo/Text_1 (authored sample "무기 (활)") is the category line: the
