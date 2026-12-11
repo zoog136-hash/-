@@ -141,5 +141,49 @@ class GeneratedHandoffTest(unittest.TestCase):
         self.assertNotIn(43, found)  # has an action: animated branch
 
 
+
+
+DUMMY_SHADOW_LIST = (b"#40 4 dwarf\r\n110.framerate(36)\r\n\t0.walk(1 2,0.0:2 0.1:2)\r\n\t101.shadow(41)\r\n"
+                     b"#41 1 dummy 102.type(0)\r\n")
+
+
+class DummyShadowTargetTest(unittest.TestCase):
+    """A literal dummy shadow is inactive: not a requested target, and the action compiles."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        src = self.tmp / "client"
+        (src / "spr").mkdir(parents=True)
+        (src / "spr/list_0.spr").write_bytes(DUMMY_SHADOW_LIST)
+        (src / "sp2/Sprite").mkdir(parents=True)
+        (src / "sp2/Sprite/40-0.sp2").write_bytes(b"\xfe\x01x")
+        (src / "sp2/Sprite/41-0.sp2").write_bytes(b"\xfe\x01y")
+        inventory = {"Sprite/40-0.sp2": {"bytes": 3, "crc32": "00000000", "container": "Client/Data/Sprite1.dat"},
+                     "Sprite/41-0.sp2": {"bytes": 3, "crc32": "00000000", "container": "Client/Data/Sprite1.dat"}}
+        (src / "client523_sp2_inventory.json").write_text(json.dumps(inventory))
+        (src / "tables").mkdir()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("content/PolymorphEntity.json", json.dumps({"rows": [{"ID": 1, "SpriteID": 40}]}))
+        (src / "tables/current523_content_tables.zip").write_bytes(buffer.getvalue())
+        (src / "client523_receipt.json").write_text(json.dumps({"complete": True}))
+        gen.generate(src, self.tmp / "meta")
+        self.metadata = bank.load_metadata(self.tmp / "meta")
+        self.metadata["dummy_declarations"] = bank.metadata_dummy_declarations(self.metadata)
+
+    def test_dummy_shadow_is_not_a_target_and_the_action_plans(self):
+        self.assertIn(41, self.metadata["dummy_declarations"])
+        planning = bank.metadata_declarations(self.metadata)
+        failures, stats = [], __import__("collections").Counter()
+        requests = [(r, p) for r, p in bank.expanded_requests([], planning, self.metadata, failures, stats) if r["actor_id"] == 40]
+        self.assertEqual(len(requests), 1, failures)
+        request, prepared = requests[0]
+        self.assertEqual(request["target_members"], ["Sprite/40-0.sp2"])
+        self.assertNotIn("Sprite/41-0.sp2", request["source_selection_evidence"]["reader_required_members"])
+        actor, members, proof = bank.plan_action(request, planning, self.metadata, prepared)
+        self.assertEqual(members, {"Sprite/40-0.sp2"})
+        self.assertEqual([row["target_sprite_id"] for row in proof["excluded_dummy_source_edges"]], [41])
+
+
 if __name__ == "__main__":
     unittest.main()
