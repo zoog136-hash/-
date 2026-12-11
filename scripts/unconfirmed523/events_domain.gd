@@ -498,11 +498,11 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 
 ## The original picture of a reward: Reward.RewardIconID -> Icon.AssetID
 ## (an AssetView id), or 0 when the reward names no icon.
-## A reward without its own icon whose RewardType names a Currency (the
-## Einasad blessing: RewardType 5 "Einasad" -> Currency 174 "Einasad",
-## IconID 1859 -> Item/BlessPoint.png) shows that currency's icon: the
-## similar original picture the user chose for icon-less rewards
-## (2026-12-11). Any other icon-less reward stays without a picture.
+## A reward without its own icon whose RewardType names a Currency row
+## shows that currency's original icon (original Currency row link: the
+## Einasad blessing, RewardType 5 "Einasad" -> Currency 174 "Einasad",
+## IconID 1859 -> Icon -> AssetView 3773 Item/BlessPoint.png). Any other
+## icon-less reward stays without a picture.
 func _reward_icon_asset(reward: Dictionary) -> int:
 	var icon_id := int(reward.get("RewardIconID", 0))
 	if icon_id <= 0:
