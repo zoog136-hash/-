@@ -3417,7 +3417,13 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	if current_class(world)<=0:return _failure("원문 스킬서의 실제 현재 직업 정체 연결 필요")
 	var book: Script=load("res://scripts/loot/patch523_skill_book.gd")
 	var issue: String=book.call("source_limit_problem",world,spec)
-	if not issue.is_empty():return _failure(issue+" · 현재 학습/실행 의존 미충족")
+	if not issue.is_empty():
+		# The original refusal and what the rows ask for (school / level), the
+		# book kept; the internal reason stays for logs and tests.
+		var shown: String=str(book.call("player_refusal",world,spec))
+		var refused: Dictionary=_failure(shown if not shown.is_empty() else issue+" · 현재 학습/실행 의존 미충족")
+		refused["source_limit_problem"]=issue
+		return refused
 	var catalog: Object=world.original_skills.catalog;var adapter: Object=book.call("_adapter",catalog)
 	if adapter==null or adapter.get_script()!=preload("res://scripts/skills/player_skills523.gd"):return _failure("현재 원문 스킬 프로필 소유자 미설치")
 	var evidence: Dictionary={}

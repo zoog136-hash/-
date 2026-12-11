@@ -190,6 +190,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	"shop_skill_book_contracts523": {
@@ -366,6 +367,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	"monsterbook523": {
@@ -548,6 +550,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	## quest_startup_rewards523 (2026-12-08; Main's script is world.gd since
@@ -740,6 +743,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	"world_initial_item_weights": {
@@ -940,6 +944,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	"card_collection523_projection": {
@@ -1399,6 +1404,7 @@ const PRODUCERS := {
 			"res://scripts/skills/spell_move523.gd",
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
+			"res://scripts/ui/use_refusal_text.gd",
 		],
 	},
 	"option_combat523": {
