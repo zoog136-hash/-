@@ -87,7 +87,7 @@ jobs:
             !/external_map_packs/
       - name: Download and verify the pack
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}  # Twm is private
         run: bash tools/pack/ci_fetch_pack.sh "$PACK_RELEASE" "$RUNNER_TEMP/source523"
       - name: Install pinned Godot and strace
         run: |
@@ -144,7 +144,7 @@ jobs:
             !/external_map_packs/
       - name: Download and verify the pack (and the cooked pack)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}  # Twm is private
         run: |
           bash tools/pack/ci_fetch_pack.sh "$PACK_RELEASE" "$RUNNER_TEMP/source523"
           if [ -n "$COOKED_RELEASE" ]; then bash tools/pack/ci_fetch_cooked.sh "$COOKED_RELEASE" "$RUNNER_TEMP/cooked"; fi

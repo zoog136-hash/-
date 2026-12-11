@@ -118,14 +118,17 @@ jobs:
       # repository, so every shard downloads (~45 s) and verifies it itself.
       - name: Download and verify the pack
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Twm is private: a fine-grained token with Twm Contents read-only,
+          # stored as the TWM_READ_TOKEN secret. GitHub masks it in the log.
+          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}
         shell: bash
         run: |
           set -euo pipefail
           zips="$RUNNER_TEMP/source523-zips"
           mkdir -p "$zips"
           gh api "repos/$PACK_REPO/releases/tags/$PACK_RELEASE" \
-            --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/release.txt"
+            --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/release.txt" \
+            || { echo "::error title=Pack release::cannot read $PACK_RELEASE of $PACK_REPO. Twm is private: add a TWM_READ_TOKEN repository secret (fine-grained token, Twm Contents read-only)"; exit 1; }
           # Resource parts plus only the add-ons in tools/ci_source523_addons.json
           # (the game pack build's list). The release also keeps older add-on
           # editions (ui49 beside ui50) that overlap by design.

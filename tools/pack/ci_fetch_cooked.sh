@@ -21,7 +21,8 @@ fetch_asset() {
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
 gh api "repos/$repo/releases/tags/$release" \
-  --jq '.assets[] | select(.name | test("^twilight523-cooked-[0-9]+of[0-9]+\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$work/assets.txt"
+  --jq '.assets[] | select(.name | test("^twilight523-cooked-[0-9]+of[0-9]+\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$work/assets.txt" \
+  || { echo "::error title=Pack release::cannot read release $release of $repo. Twm is private: add a TWM_READ_TOKEN repository secret (fine-grained token, Twm Contents read-only)" >&2; exit 1; }
 test -s "$work/assets.txt"
 while read -r id size name; do
   fetch_asset "$id" "$size" "$work/$name"
