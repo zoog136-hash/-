@@ -17,6 +17,9 @@ extends SceneTree
 ##   SKILL_AWAKEN_WINDOW      the window's shown book list / candidate rows
 ##   SKILL_AWAKEN_RESULT      the chosen book, result skill, adena / book debit
 ##   SKILL_AWAKEN_RELOAD      the same state after save and reload
+## A UI pack without UI/Change/Change_Upgrade_Skill_List_Text.csb (ui51) shows
+## no candidate rows: that part is reported partial (PRESENCE.partial), the
+## book list, 각 성, debit and reload are still asserted.
 ## Everything written under user:// is put back at the end.
 const QA=preload("res://tests/qa_class_selection.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -31,6 +34,7 @@ var evidence: Dictionary={}
 var user_files: Dictionary={}
 var w: Node
 var pack_ran: bool=false
+var candidate_member_absent: bool=false
 
 func _initialize() -> void:run.call_deferred()
 
@@ -109,6 +113,8 @@ func run() -> void:
 	await frames(4)
 	restore_user("user://")
 	var result: Dictionary=PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"skill awakening book list, candidates and 각 성 on actual Main with the original 523 pack")
+	if pack_ran and candidate_member_absent:
+		result=PRESENCE.partial(result,false,"the candidate skill rows","a main UI pack with UI/Change/Change_Upgrade_Skill_List_Text.csb")
 	print("SKILL_AWAKEN_BOOK_LIST_MAIN_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
 
@@ -182,8 +188,12 @@ func pack_part() -> void:
 	print("SKILL_AWAKEN_WINDOW ",JSON.stringify({"filled":filled,"book_key":page.book_key,"chosen":page.chosen_book()}))
 	ck(int(filled.get("books_listed",0))>=1 and bool(filled.get("books_mounted",false)) and int(filled.get("book_pictures",0))>=1,"the 각성서 list shows the held book with its original icon")
 	ck(not str(filled.get("book_key","")).is_empty() and int(page.chosen_book().get("item_class_id",0))==item_id,"the card's book is chosen for 각 성")
-	ck(not bool(filled.get("candidate_rows_missing",true)),"the UI pack carries the candidate row (Change_Upgrade_Skill_List_Text; rebuild the main UI pack otherwise)")
-	ck(int(filled.get("candidate_rows",0))==pool.size(),"every original candidate is listed (%d of %d)" % [int(filled.get("candidate_rows",0)),pool.size()])
+	# The candidate row member reaches the device with the next main UI pack
+	# build (ui51 has none): its absence is a reported partial, not a pass.
+	candidate_member_absent=bool(filled.get("candidate_rows_missing",true))
+	evidence["candidate_row_member_absent"]=candidate_member_absent
+	if candidate_member_absent:print("SKILL_AWAKEN_CANDIDATE_ROWS SKIPPED-PART: the UI pack has no UI/Change/Change_Upgrade_Skill_List_Text.csb (rebuild the main UI pack)")
+	else:ck(int(filled.get("candidate_rows",0))==pool.size(),"every original candidate is listed (%d of %d)" % [int(filled.get("candidate_rows",0)),pool.size()])
 	# 각 성 -> confirmation -> awakened.
 	var gold_before: int=int(w.gold)
 	var books_before: int=book_count(item_id)

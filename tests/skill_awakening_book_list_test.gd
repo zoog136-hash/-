@@ -44,6 +44,9 @@ class FakeWorld extends Node:
 
 func _initialize() -> void:run.call_deferred()
 
+static func definitions_installed() -> bool:
+	return not preload("res://scripts/resources/current523_definition_rows.gd").not_installed()
+
 func ck(ok: bool, label: String) -> bool:
 	checks+=1
 	if not ok:
@@ -98,12 +101,20 @@ func run() -> void:
 	ck(runtime._book_debit_error(stray,requirement)!="","any other override key is still refused")
 	var two: Dictionary=native_debit.duplicate(true);two.consumed[0].quantity=2
 	ck(runtime._book_debit_error(two,requirement)!="","two books for one awakening are still refused")
-	# Without the definitions nothing is listed or spent (no crash).
+	# With or without the installed definitions: the owner lists only original
+	# books (none without the definitions) and never throws.
 	runtime.world=w
-	ck(runtime.held_books().is_empty() or not runtime.problem.is_empty(),"held_books is safe without the original definitions")
+	var listed_books: Array=runtime.held_books()
+	var ids: Array=runtime.book_ids()
+	ck(listed_books.all(func(row: Dictionary) -> bool:return int(row.item_class_id) in ids) and (definitions_installed() or listed_books.is_empty()),"held_books lists only original 각성서 (none without the definitions)")
+	# A bag with no book: refused before any debit, whatever is installed.
+	runtime.world=empty
 	var refused: Dictionary=runtime._prepare_book_debit({"name":"희귀 각성서","item_row":{"ID":RARE}},{"item_class_id":RARE,"source_definition_archive":{}},"")
 	evidence["no_book_refusal"]=refused
-	ck(not refused.get("ok",true) and str(refused.get("code",""))=="insufficient_book","no listed book refuses before any debit")
+	ck(not refused.get("ok",true) and str(refused.get("code",""))=="insufficient_book" and not refused.has("overrides"),"no listed book refuses before any debit")
+	# The plain supply balance debit never runs without the exact definition.
+	var plain: Dictionary=preload("res://scripts/cards/current523_owned_card_material.gd").prepare_plain_supply_balance(w,{"ID":RARE},{},"희귀 각성서 · 원본#%d" % RARE)
+	ck(not plain.get("ok",true) and not plain.has("overrides"),"a name balance is not spent without the exact original definition")
 	# 3. Candidate rows.
 	var candidates: Array=[{"spell_id":101,"name":"파이어 볼트","selection_weight":40000},{"spell_id":102,"name":"아이스 스파이크","selection_weight":60000},{"spell_id":103,"name":""}]
 	var listed: Array=AwakenWindow.candidate_rows(candidates)

@@ -152,7 +152,9 @@ func held_books() -> Array[Dictionary]:
 ## spends one: a receipted original stack through its own ledger
 ## (prepare_native_stack), any other selected object through
 ## CurrentMaterial.prepare. A plain name balance first becomes one receipted
-## stack (adopt_plain_balance, the bag use's #950 rule; no item is granted).
+## stack (adopt_plain_balance, the bag use's #950 rule; no item is granted);
+## a typed awakening-supply book's name balance is spent as it is
+## (CurrentMaterial.prepare_plain_supply_balance).
 func _prepare_book_debit(book: Dictionary,requirement: Dictionary,selected_key: String) -> Dictionary:
 	var raw: Dictionary=book.get("item_row",{})
 	var archive: Dictionary=requirement.get("source_definition_archive",{})
@@ -162,6 +164,10 @@ func _prepare_book_debit(book: Dictionary,requirement: Dictionary,selected_key: 
 	var uid: String=str(row.id)
 	if Books.route(row)=="adopt_plain_balance":
 		var named: Dictionary=world._catalog_item_from_source_id("m523:item:%d" % int(requirement.item_class_id))
+		# A typed awakening-supply book (not a receipted native item) is spent
+		# from its name balance by its own supplier rule.
+		if named.get("source_m_native_item")!=true:
+			return CurrentMaterial.prepare_plain_supply_balance(world,raw,archive,str(row.name))
 		var adopted: Dictionary=CurrentMaterial.STACK.adopt_plain_balance(world,str(row.name),named) if named.get("name")==row.name else {}
 		if not adopted.get("ok",false):return CurrentMaterial.fail("가방의 각성서를 확인하세요")
 		uid=str(adopted.id)
