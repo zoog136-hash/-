@@ -15,6 +15,7 @@ const TOOLTIP = preload("res://scripts/ui/original_ui/source_main_item_tooltip.g
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
 const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const OPTIONS = preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -85,7 +86,23 @@ func capture_spec() -> void:
 	var spec: Dictionary = capture.spec
 	check(capture.member == TOOLTIP.DETAIL_MEMBER, "the selected bag item opens the original bag tooltip")
 	check(spec.get("Title/Label",{}).get("text") == "장검", "original Title/Label carries the name")
-	check(spec.get("ListView_BasicInfo/Panel_set/Text_Title",{}).get("text") == "대미지" and spec.get("ListView_BasicInfo/Panel_set/Text_Desc",{}).get("text") == "8 / 12", "first ListView_BasicInfo row carries the record values")
+	# With the original definitions the rows are the original tooltip option
+	# lines (UIBonusTypeView); without them, the record's own values.
+	var original_rows: Array = OPTIONS.rows(702)
+	var first: Array = original_rows[0] if not original_rows.is_empty() else ["대미지", "8 / 12"]
+	if not original_rows.is_empty():
+		check(original_rows == [["작은 대상 대미지","8"],["큰 대상 대미지","12"]], "장검 #702 original option lines: " + str(original_rows))
+		# 가이아의 격노 #461: every option its tooltip shows, in the original order
+		# (DescPriority 1..4, then ItemBonus order; WeaponType, enchant
+		# groups and ItemInvokeReplacementID have IsShowOnToolTip false).
+		var gaia: Array = OPTIONS.rows(461)
+		evidence["gaia_rows"] = gaia
+		check(gaia == [["작은 대상 대미지","6"],["큰 대상 대미지","7"],["무기 명중","+22"],["추가 대미지","+33"],["DEX","+5"],["대미지 리덕션","+2"],["무기 손상 방지",""],["양손 무기",""],["관통 효과",""],["원거리 대미지 리덕션 무시","+12"],["원거리 회피력 무시","+5"],["스턴 적중","+10%"]], "#461 original option lines and order: " + str(gaia))
+		# AC uses its "-" value prefix; resistance targets name the line.
+		check(OPTIONS.rows(531) == [["물리 방어력(AC)","-12"],["HP 회복(틱)","+4"],["대미지 리덕션","+5"],["독 내성","+100%"],["땅 속성 저항","+50%"]], "#531 armor lines: " + str(OPTIONS.rows(531)))
+		# A negative value keeps its own sign (#253 무기 명중 -3, not "+-3").
+		check(OPTIONS.rows(253).has(["무기 명중","-3"]) and OPTIONS.rows(590) == [["물리 방어력(AC)","-1"],["원거리 명중","+2"]], "negative value sign and 원거리 명중: " + str(OPTIONS.rows(253)))
+	check(spec.get("ListView_BasicInfo/Panel_set/Text_Title",{}).get("text") == first[0] and spec.get("ListView_BasicInfo/Panel_set/Text_Desc",{}).get("text") == first[1], "first ListView_BasicInfo row carries the item's values: " + str(first))
 	check(spec.get("ToolTip_Button/ItemDrop_On/Button",{}).get("activate") == action, "획득처 runs the bag's acquisition action")
 	# ItemInfo/Text_1 (authored sample "무기 (활)") is the category line: the
 	# original ItemCategory/WeaponType names when the definitions are present.
@@ -159,7 +176,8 @@ func real_pack() -> void:
 	var long: Dictionary = popup.open(parent,"held@@@4","가이아의 격노",461,0,{"small_damage":6,"large_damage":7,"hit":22,"additionalDamage":33,"dexFlat":5,"damage_reduction":2},{"acquisition":action},null,true)
 	var column: Dictionary = long.get("value_column",{})
 	evidence["value_column"] = column
-	check(long.get("member") == TOOLTIP.DETAIL_MEMBER and int(column.get("rows",0)) == 5 and float(column.get("shift",0.0)) >= float(column.get("widest",0.0)) - 60.0 and float(column.get("shift",0.0)) > 0.0, "the value column moves past the widest name: " + str(column))
+	var named: int = long.get("rows",[]).filter(func(row: Array) -> bool: return not str(row[0]).is_empty()).size()
+	check(long.get("member") == TOOLTIP.DETAIL_MEMBER and int(column.get("rows",0)) == named and named >= 5 and float(column.get("shift",0.0)) >= float(column.get("widest",0.0)) - 60.0 and float(column.get("shift",0.0)) > 0.0, "the value column moves past the widest name: " + str(column))
 	var value_x: Array = []
 	for index: int in popup._row_parts.size():
 		var title: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
@@ -169,7 +187,18 @@ func real_pack() -> void:
 		var right: float = title.get_global_transform_with_canvas().origin.x + popup.METRICS.width(title.original_font,name,int(title.original_options.fontSize))
 		check(value.get_global_transform_with_canvas().origin.x >= right, "value starts after its name: " + name)
 		value_x.append(snappedf(value.get_global_transform_with_canvas().origin.x,0.01))
-	check(value_x.size() == 5 and value_x.all(func(x: float) -> bool: return x == value_x[0]), "all values share one column: " + str(value_x))
+	check(value_x.size() == named and value_x.all(func(x: float) -> bool: return x == value_x[0]), "all values share one column: " + str(value_x))
+	# The common popup (reward/other callers, Text_Title 92 wide) keeps its
+	# values clear of long names too.
+	var common: Dictionary = popup.open(parent,"m523:item:461","가이아의 격노",461,0,{"small_damage":6,"large_damage":7,"hit":22,"additionalDamage":33,"dexFlat":5,"damage_reduction":2},{"acquisition":action})
+	evidence["common_column"] = common.get("value_column",{})
+	check(common.get("member") == TOOLTIP.MEMBER and float(common.get("value_column",{}).get("title_width",0.0)) == 92.0, "the common popup measures its own 92 px name column: " + str(common.get("value_column",{})))
+	for index: int in popup._row_parts.size():
+		var title: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Title")
+		var value: Node2D = popup._row_label(popup._row_parts[index],"ListView_BasicInfo/Panel_set/Text_Desc")
+		if title == null or value == null or str(common.rows[index][0]).is_empty(): continue
+		var right: float = title.get_global_transform_with_canvas().origin.x + popup.METRICS.width(title.original_font,str(common.rows[index][0]),int(title.original_options.fontSize))
+		check(value.get_global_transform_with_canvas().origin.x >= right, "common popup value starts after its name: " + str(common.rows[index][0]))
 	var equipment: Dictionary = popup.open(parent,"held@@@2","장검",702,0,{},{"enhance":action,"dissolve":action,"registration":action},null,true)
 	check(equipment.get("member")==TOOLTIP.DETAIL_MEMBER,"all three equipment actions use the original bag detail")
 	if equipment.get("member")==TOOLTIP.DETAIL_MEMBER:
