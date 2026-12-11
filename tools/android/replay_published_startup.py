@@ -151,13 +151,15 @@ def validate_ticket(ticket):
             or not isinstance(pin["release_tag"], str) or not published_startup.TAG.fullmatch(pin["release_tag"])):
         raise ValueError("invalid published archive receipt")
     indexes = approved_indexes(ota.encode(pin), pin["source"])
-    if (not isinstance(proof, dict) or set(proof) != {"schema", "pin_sha256", "engine", "build_sha256", "sources"}
+    proof_fields = {"schema", "pin_sha256", "engine", "build_sha256", "sources"}
+    if (not isinstance(proof, dict) or set(proof) - {published_startup.BINDINGS} != proof_fields
             or proof["schema"] != published_startup.SCHEMA or proof["pin_sha256"] != ota.digest(ota.encode(pin))
             or not ota.is_sha(proof["build_sha256"]) or not isinstance(proof["engine"], str)
             or not re.fullmatch(r"4\.7\.2[^|]+\|[a-f0-9]{40}", proof["engine"])
             or not isinstance(proof["sources"], dict) or not 1 <= len(proof["sources"]) <= 2
             or pin["source"] not in proof["sources"]):
         raise ValueError("invalid published cache proof")
+    published_startup.check_proof_selections(proof)
     for source, records in proof["sources"].items():
         if not ota.is_sha(source) or not isinstance(records, dict) or not records.keys() <= indexes:
             raise ValueError("invalid proof selection or archive")
@@ -325,8 +327,7 @@ def verify_publication(root, update, feed_path, commit, base_url, apks):
     if head != commit:
         raise ValueError("publication checkout does not match the workflow commit")
     ticket = ticket_from(root)
-    if len(ticket["proof"]["sources"]) != 2:
-        raise ValueError("public OTA requires both reviewed startup source selections")
+    published_startup.check_proof_selections(ticket["proof"])
     pack, pin, proof = reviewed_pack(root, update, ticket)
     build = ota.pack_build(pack)
     feed = json.loads(feed_path.read_bytes())

@@ -96,6 +96,66 @@ def verify_final(plain, final, pin, proof):
         raise ValueError("final PCK differs from the tested runtime or verified startup metadata")
 
 
+# Mirrors scripts/boot/source523_pack.gd _startup_source_key: presentation
+# sections (lobby, guardian523) are not part of the startup key.
+KEY_SECTIONS = ("bank", "images", "maps", "tiles", "ui", "ui_icons", "world_links", "world_map",
+                "equipment_smelt", "equipment523")
+BINDINGS = "selection_bindings"
+
+
+def section_of(descriptor, addons, section):
+    added = addons.get(section)
+    if isinstance(added, dict) and ota.is_sha(str(descriptor.get("pack_id", ""))) \
+            and str(added.get("pack_id", "")) == str(descriptor["pack_id"]):
+        return added
+    return descriptor.get(section, added)
+
+
+def startup_source_key(descriptor, addons):
+    pins = {"tables": str(descriptor["tables"]["sha256"]).lower()}
+    for section in KEY_SECTIONS:
+        selected = section_of(descriptor, addons, section)
+        if isinstance(selected, dict):
+            pins[section] = str(selected["manifest_sha256"]).lower()
+    return ota.digest(json.dumps(pins, sort_keys=True, separators=(",", ":")).encode())
+
+
+def selection_bindings(directory):
+    """The startup keys of a game pack alone and with its installed add-ons."""
+    descriptor = json.loads((directory / "source523_pack.json").read_text(encoding="utf-8"))
+    addons_path = directory / "source523_addons.json"
+    addons = json.loads(addons_path.read_text(encoding="utf-8")) if addons_path.is_file() else {}
+    if not isinstance(descriptor, dict) or not isinstance(addons, dict):
+        raise ValueError("invalid original selection descriptor")
+    return {"pack": startup_source_key(descriptor, {}), "pack_with_addons": startup_source_key(descriptor, addons)}
+
+
+def check_proof_selections(proof):
+    """A public proof covers two selections: the game pack alone and the pack
+    bound to its add-ons. One selection is enough only when both keys are the
+    same value, and the proof records that binding."""
+    sources, bindings = proof.get("sources"), proof.get(BINDINGS)
+    if isinstance(sources, dict) and len(sources) == 2 and bindings is None:
+        return
+    if (isinstance(sources, dict) and len(sources) == 1 and isinstance(bindings, dict)
+            and set(bindings) == {"pack", "pack_with_addons"} and ota.is_sha(bindings["pack"])
+            and bindings["pack"] == bindings["pack_with_addons"] and set(sources) == {bindings["pack"]}):
+        return
+    raise ValueError("public OTA requires both reviewed startup source selections "
+                     "(or one whose pack and pack-with-add-ons keys are equal)")
+
+
+def proof_bindings(selections):
+    """None for two selections; for one, the binding that lets it stand alone."""
+    if len(selections) != 1:
+        return None
+    (source, path), = selections.items()
+    bindings = selection_bindings(path)
+    if not bindings["pack"] == bindings["pack_with_addons"] == source:
+        raise ValueError("one --selection needs equal pack and pack-with-add-ons keys; give both selections")
+    return bindings
+
+
 def resolve_selections(values):
     selections = {}
     for item in values:
@@ -111,6 +171,7 @@ def resolve_selections(values):
 def export_published(args):
     root = args.root.resolve()
     selections = resolve_selections(args.selection)
+    bindings = proof_bindings(selections)
     inputs = [args.prepared_apk, args.android_shell, args.previous_feed, args.previous_pack,
               args.archive_dir, *selections.values()]
     if any(path.resolve().is_relative_to(root) for path in inputs):
@@ -165,8 +226,12 @@ def export_published(args):
                     proofs[source] = proved
                     measurements[source] = {"entries": sum(map(len, proved.values())),
                                             "first_move_without_seed_ms": first_move}
-            proof = ota.encode({"schema": SCHEMA, "pin_sha256": ota.digest(pin), "engine": engine,
-                                "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO]), "sources": proofs})
+            proof = {"schema": SCHEMA, "pin_sha256": ota.digest(pin), "engine": engine,
+                     "build_sha256": ota.digest(plain.metadata[ota.BUILD_INFO]), "sources": proofs}
+            if bindings:
+                proof[BINDINGS] = bindings
+            check_proof_selections(proof)
+            proof = ota.encode(proof)
             if len(proof) > ota.MAX_INDEX:
                 raise ValueError("published startup proof exceeds game bounds")
             embedded_pin = work / "receipt.json"

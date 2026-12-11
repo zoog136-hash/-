@@ -52,8 +52,9 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$GODOT" && -n "$SEED" && -n "$TAG" && -n "$OUT" && "$APK_CODE" =~ ^[0-9]+$ && "$CANDIDATE_CODE" =~ ^[0-9]+$ ]] || usage
 (( APK_CODE < CANDIDATE_CODE )) || { echo "--apk-code must be below --candidate-code" >&2; exit 2; }
-# A public OTA replays exactly two selections (replay_published_startup.py).
-[[ ${#SELECTIONS[@]} -eq 4 ]] || { echo "give exactly two --selection" >&2; exit 2; }
+# A public OTA replays two selections, or one when the game pack's startup key
+# is the same with and without its add-ons (published_startup.py checks it).
+[[ ${#SELECTIONS[@]} -eq 2 || ${#SELECTIONS[@]} -eq 4 ]] || { echo "give one or two --selection" >&2; exit 2; }
 [[ -n "${ANDROID_HOME:-}" && -n "${JAVA_HOME:-}" ]] || { echo "set ANDROID_HOME and JAVA_HOME" >&2; exit 2; }
 [[ -f "$SEED/source523_seed.json" && -d "$SEED/zips" ]] || { echo "--seed-dir needs source523_seed.json and zips/" >&2; exit 2; }
 APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
