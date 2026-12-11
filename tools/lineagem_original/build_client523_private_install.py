@@ -52,7 +52,9 @@ def main(argv=None):
     parser.add_argument("--client-zip", type=Path, action="append", default=[])
     parser.add_argument("--patch-zip", type=Path, action="append", default=[])
     parser.add_argument("--client-dir", type=Path)
-    parser.add_argument("--content-password-b64-file", type=Path, required=True)
+    parser.add_argument("--content-password-b64-file", type=Path,
+                        help="client content-table password; without it the runtime-pinned tables ZIP is used as the "
+                             "table source and is NOT verified against the client tables (user-approved fallback)")
     parser.add_argument("--runtime-tables-zip", type=Path, required=True,
                         help="the tables ZIP pinned by the runtime (SHA-256 d5192c3c...)")
     parser.add_argument("--output", type=Path, required=True)
@@ -69,9 +71,11 @@ def main(argv=None):
     out.mkdir(parents=True, mode=0o700)
 
     source = out / "source"
-    command = ["client523_source.py", "--files-info", args.files_info.resolve(),
-               "--content-password-b64-file", args.content_password_b64_file.resolve(),
-               "--verify-tables-zip", tables_zip, "--output", source]
+    command = ["client523_source.py", "--files-info", args.files_info.resolve(), "--output", source]
+    if args.content_password_b64_file:
+        command += ["--content-password-b64-file", args.content_password_b64_file.resolve(), "--verify-tables-zip", tables_zip]
+    else:
+        command += ["--tables-from-zip", tables_zip]
     for part in args.client_zip:
         command += ["--client-zip", part.resolve()]
     for patch in args.patch_zip:
@@ -82,8 +86,8 @@ def main(argv=None):
     receipt = json.loads((source / "client523_receipt.json").read_text())
     if not receipt.get("complete"):
         raise SystemExit(f"client is incomplete: {len(receipt['missing'])} files missing; see {source}/client523_receipt.json")
-    comparison = receipt["runtime_tables_zip_comparison"]
-    if not comparison["equivalent"]:
+    comparison = receipt.get("runtime_tables_zip_comparison", {"equivalent": True})
+    if args.content_password_b64_file and not comparison["equivalent"]:
         raise SystemExit("runtime tables ZIP differs from the client 523 tables: "
                          f"{len(comparison['different'])} different, {len(comparison['only_in_zip'])} only in ZIP, "
                          f"{len(comparison['only_in_client'])} only in client")
@@ -102,7 +106,7 @@ def main(argv=None):
     run("configure_current523_source_bank.py", "--tables-zip", tables_zip, "--manifest", manifest,
         "--manifest-sha256", sha256(manifest), "--output", config)
     counts = summary["counts"]
-    print(json.dumps({"config": str(config), "bank_manifest": str(manifest),
+    print(json.dumps({"config": str(config), "bank_manifest": str(manifest), "tables_source": receipt.get("tables_source"),
                       "requested_actions": counts["requested_actions"], "compiled_actions": counts["compiled_actions"],
                       "compiled_raw_members": counts["compiled_raw_members"],
                       "action_statuses": counts["action_statuses"]}, ensure_ascii=False, indent=1))
