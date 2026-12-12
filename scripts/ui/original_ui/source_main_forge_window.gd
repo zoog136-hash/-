@@ -268,6 +268,10 @@ func _clear() -> Dictionary:
 	return _stage()
 
 func _material_info(item_class_id: int) -> Dictionary:
+	# The cost row already shows owned / required. Use the same original
+	# detail and second-tap close route as other Common_Slot rewards.
+	var detail: Dictionary=_open_item_info(item_class_id)
+	if detail.get("handled",false) or detail.get("ignored_after_drag",false):return detail
 	_message("%s 보유 %s개" % [item_name(item_class_id),_number(owned(item_class_id))])
 	return {"ok":true}
 

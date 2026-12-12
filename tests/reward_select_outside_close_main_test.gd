@@ -7,7 +7,8 @@ extends SceneTree
 ## kept reward_choice_blocks_pointer() true, so pointer_transfer cancelled
 ## every gesture until a restart. Actual Main with the pack: the window
 ## closed from outside frees the dialog, the block clears, and a real touch
-## drag from the bag registers on a quick slot. Without the pack: skipped.
+## drag from the bag registers on a quick slot. Without the pack, exercise ownership and same-frame
+## reopen with the real window lifecycle and a layout-only fixture.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
@@ -114,11 +115,49 @@ func bag_point(world: Node, hud: Node, item: String) -> Vector2:
 	return Vector2.INF
 
 
+class ChoiceFixture extends "res://scripts/ui/original_ui/source_main_reward_select_window.gd":
+	func _stage() -> Dictionary:
+		if not is_instance_valid(_scene):
+			_scene=Node2D.new()
+			_parent.get_ref().add_child(_scene)
+		return {"ok":true,"handled":true}
+
+func _reopen() -> void:
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.save_timer=-100000
+	if not check(QA.enter_game(world),"Main reward chooser fixture"):return
+	await frames()
+	var hud: Node=world.hud
+	var window:=ChoiceFixture.new()
+	window._hud=weakref(hud)
+	var before: PackedByteArray=var_to_bytes([world.inventory,world.gold,world.quickslots])
+	for attempt: int in 2:
+		var dialog:=FakeDialog.new()
+		dialog.hide()
+		hud.add_child(dialog)
+		hud.set_meta("patch523_reward_choice",dialog)
+		check(window.open(hud,dialog).ok and hud.reward_choice_blocks_pointer(),"dialog owns pointer")
+		if attempt==0:
+			window.close()
+			check(not hud.reward_choice_blocks_pointer(),"external close releases the pointer immediately")
+	await frames(2)
+	check(window.is_open() and hud.reward_choice_blocks_pointer(),"the previous tree exit cannot close a new choice")
+	window.close()
+	await frames(2)
+	check(not window.is_open() and not hud.reward_choice_blocks_pointer(),"second external close clears the block")
+	check(before==var_to_bytes([world.inventory,world.gold,world.quickslots]),"no debit, reward or quickslot edit on close")
+	if hud.has_meta("patch523_reward_choice"):hud.remove_meta("patch523_reward_choice")
+	world.queue_free()
+	await frames(2)
+
 func run() -> void:
 	var ran: bool = false
 	for argument: String in OS.get_cmdline_user_args(): ran = ran or argument.begins_with("--source523-pack=")
 	if ran: await live()
-	print("REWARD_SELECT_POINTER_RESULT " + JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"evidence":evidence}, ran, "original 선택 보상 window closed from outside on actual Main")))
+	else: await _reopen()
+	print("REWARD_SELECT_POINTER_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, ran, "original 선택 보상 window closed from outside on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func live() -> void:
