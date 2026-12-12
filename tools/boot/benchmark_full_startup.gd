@@ -5,7 +5,17 @@ const PREPARED_WINDOWS: Array[String] = ["inventory","equipment_collections","ca
 ## Original definition tables first read after boot by a feature, not by a
 ## window opening above: half_elixir_source.gd (HalfElixir*, Elixir*,
 ## ConstantDataByServer) and item_appellation523.gd (AppellationTitle).
-const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBonus", "HalfElixirBonusExtend", "HalfElixirExtendCost", "ConstantDataByServer", "ElixirExtendCost", "ElixirStatExtend"]
+const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBonus", "HalfElixirBonusExtend", "HalfElixirExtendCost", "ConstantDataByServer", "ElixirExtendCost", "ElixirStatExtend",
+	# 1719 device report: converted after start (lobby, shop, craft, field
+	# population, combat feedback) instead of coming from the seed.
+	"UISpine", "SpecialSprite", "PolymorphSet", "PolymorphEntityWeaponLimit", "NpcRace", "NpcSpecialResistance",
+	"ItemInvokeReplacementEntityView", "ItemInvokeReplacementBonus", "ItemAdditionalWeaponTypeBonus", "BlessSuccessRate",
+	"UITextData_Korean", "SpellMoveEffect", "SkipDamageMotionSprite", "ItemDropEffectInvisible", "UIItemDropEffect",
+	"HideToolTipBonus", "UIBonusTypeView", "ConsumeTerritories"]
+## Relation indexes (definitions_index_<table>_<key>) the 1719 report found
+## built on the phone; tables under RELATION_SAVE_ROWS rows store none.
+const SEED_RELATIONS: Array = [["MerchantGoods", "ID"], ["ItemCraftInput", "ItemClassID"], ["NpcAttack", "ID"],
+	["NpcSpecialResistance", "ID"], ["NpcItemDropView", "NpcClassID"], ["ItemBookItem", "ItemClassID"]]
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
@@ -182,6 +192,9 @@ func _run() -> void:
 		for table: String in SEED_DEFINITION_TABLES:
 			rows.prepare_table(table)
 			_check(rows.stored_current(table), "prepared_seed_definition_table:" + table + " " + str(rows.problem()))
+		for relation: Array in SEED_RELATIONS:
+			rows.related(relation[0], relation[1], 0)
+			_check(rows._relations.has(relation[0] + ":" + relation[1]), "prepared_seed_relation:" + relation[0] + "." + relation[1] + " " + str(rows.problem()))
 		phases.build_seed_definition_tables_us = Time.get_ticks_usec() - seed_tables_begin
 	_write()
 
