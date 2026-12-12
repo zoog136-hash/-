@@ -365,6 +365,7 @@ CHECKS = [
     ('shop_draw_bonus_one_reveal_test', []),
     ('original_ui_box_probability_window_test', []),
     ('original_ui_trade_window_test', []),
+    ('feature_menu_touch523_test', []),
     ('original_commerce_subui_main_test', []),
     ('korean_amount_format_test', []),
     ('enchant_vaporize_powder_test', []),
@@ -1216,6 +1217,10 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
     for line in lines:
         if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'AUTO_ROUTE_BENCH ')):
             print(line, flush=True)
+    if marker == 'FEATURE_MENU_TOUCH_RESULT':
+        for line in lines:
+            if line.startswith('FEATURE_MENU_TOUCH_RESULT '):
+                print(line, flush=True)
     reason = skip_reason(lines, marker)
     return {'status': 'skipped' if reason else 'passed', 'reason': reason}
 
@@ -2159,6 +2164,7 @@ def main():
                       'shop_draw_bonus_one_reveal_test':'SHOP_DRAW_BONUS_RESULT',
                       'original_ui_box_probability_window_test':'ORIGINAL_UI_BOX_PROBABILITY_WINDOW_RESULT',
                       'original_ui_trade_window_test':'ORIGINAL_UI_TRADE_WINDOW_RESULT',
+                      'feature_menu_touch523_test':'FEATURE_MENU_TOUCH_RESULT',
                       'original_commerce_subui_main_test':'ORIGINAL_COMMERCE_SUBUI_RESULT',
                       'korean_amount_format_test':'KOREAN_AMOUNT_FORMAT_RESULT',
                       'enchant_vaporize_powder_test':'ENCHANT_VAPORIZE_POWDER_RESULT',
