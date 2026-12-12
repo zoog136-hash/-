@@ -8,6 +8,20 @@ func _initialize() -> void:call_deferred("run")
 func check(ok: bool,label: String) -> void:
 	checks+=1
 	if not ok:failures.append(label);printerr("COMBINATION_MAIN_FAIL ",label)
+func _dialog_touch(dialog: Control, accept: bool) -> void:
+	for page: int in range(16):
+		if not is_instance_valid(dialog) or dialog.is_queued_for_deletion():return
+		var button: Control=dialog.confirm_button if accept else dialog.cancel_button
+		var at: Vector2=button.get_global_transform_with_canvas()*(button.size*0.5)
+		for down: bool in [true,false]:
+			var event:=InputEventScreenTouch.new()
+			event.index=4
+			event.pressed=down
+			event.position=at
+			root.push_input(event,true)
+			await process_frame
+		if not accept:return
+
 func run() -> void:
 	var scene=load("res://Main.tscn")
 	var world=scene.instantiate();root.add_child(world);world.set_process(false)
@@ -84,7 +98,7 @@ func run() -> void:
 	await process_frame
 	var modal=world.hud.find_child("TwilightConfirmation",true,false)
 	check(modal!=null,"selection opens normal confirmation")
-	if modal!=null:modal.cancel_button.pressed.emit()
+	if modal!=null:await _dialog_touch(modal,false)
 	await process_frame
 	check(int(world.combinations.progress.selected_id)==0,"cancel preserves selection")
 	var disk: String=FileAccess.get_sha256(world.save_path())
@@ -94,7 +108,7 @@ func run() -> void:
 	world.equipment_collections.test_save_writer=Callable()
 	view.apply_button.pressed.emit();await process_frame
 	modal=world.hud.find_child("TwilightConfirmation",true,false)
-	if modal!=null:modal.confirm_button.pressed.emit();modal.confirm_button.pressed.emit()
+	if modal!=null:await _dialog_touch(modal,true)
 	await process_frame
 	check(int(world.combinations.progress.selected_id)==int(combo.id) and int(world.combinations.progress.revision)==1,"normal confirmation commits once")
 	check(world.gold==1000,"default policy does not charge or grant gold")
@@ -115,7 +129,7 @@ func run() -> void:
 		await process_frame
 		modal=world.hud.find_child("TwilightConfirmation",true,false)
 		check(modal!=null,"real touch opens release confirmation")
-		if modal!=null:modal.cancel_button.pressed.emit()
+		if modal!=null:await _dialog_touch(modal,false)
 		await process_frame
 		check(int(world.combinations.progress.selected_id)==int(combo.id),"touch cancellation keeps selected combination")
 	if DisplayServer.get_name()!="headless":
