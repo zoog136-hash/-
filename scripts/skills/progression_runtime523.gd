@@ -499,6 +499,13 @@ func try_repeat(target: TwilightMonster) -> bool:
 		# Queue first; a refused motion never spends. Validation and payment are synchronous.
 		# A refused payment withdraws only this motion (not every combat action).
 		var kept: Dictionary=service.world._break_on_attack_buffs()
+		# repeat_skill only gives a named arrow key to a verified shop
+		# stack. "화살" is also a native cost role, so keep its full path.
+		var ammo: String = str(world.equipped_ammo) if skill.attack_type == "ranged" else ""
+		var count: int = int(skill.items.get(ammo, 0))
+		var quantity: int = int(world.inventory.get(ammo, 0)) if count > 0 else 0
+		var counted: bool = count > 0 and quantity > count and ammo != "화살" and skill.items.size() == 1 \
+			and kept.is_empty() and not world.is_player_concealed()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))
 		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);last_repeat_refusal="spend";return false
@@ -517,6 +524,12 @@ func try_repeat(target: TwilightMonster) -> bool:
 		last_repeat_refusal=""
 		service.world.skill_global_cooldown=.3
 		service.world._break_invisibility();service.vfx.begin_cast(str(id),service.world.player,target)
+		# Only a partial debit of the same worn shop stack is count-only.
+		# The last arrow, physical receipts and changed gear keep the full path.
+		if counted and world.equipped_ammo == ammo and world.inventory.get(ammo,0) == quantity - count \
+				and world.hud.character_state.get("weapon_ammo","") == ammo:
+			world._sync_item_instances()
+			if world._try_publish_skill_material_hud(): return true
 		service.world._update_hud()
 		return true
 	return false

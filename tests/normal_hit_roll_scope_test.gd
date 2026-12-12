@@ -71,6 +71,31 @@ func check_equipment_scopes(w: TwilightWorld) -> void:
 	w._stat_memo_end()
 	ck(w._stat_memo.is_empty() and w._stat_memo_depth==0,"no resolved item or enhancement is retained between scopes")
 
+func check_skill_reads(w: TwilightWorld) -> void:
+	# Several projectiles or area victims may resolve inside one engine frame.
+	# Only one pure accuracy / pierce read may share its equipment view.
+	var weapon: Dictionary = w.equipped_items.weapon
+	var initial: int = w.rng.state
+	for kind: String in ["melee", "ranged", "magic"]:
+		var read := Callable(w, "_" + kind + "_accuracy_stat")
+		var hit := kind + "Hit"
+		var pierce := kind + "_reduction_ignore"
+		var prior: int = read.call()
+		var ignored := w._damage_reduction_ignore(kind)
+		weapon[hit] = 7
+		weapon[pierce] = 4
+		w._invalidate_equipment_static()
+		ck(read.call()==prior+7 and w._damage_reduction_ignore(kind)==ignored+4,kind+" sees changed stats on the next hit")
+		ck(w._stat_memo_depth==0 and w._stat_memo.is_empty(),kind+" cannot retain reads across victims")
+		w._stat_memo_begin()
+		ck(read.call()==prior+7 and w._damage_reduction_ignore(kind)==ignored+4 and w._stat_memo_depth==1,kind+" preserves outer scope")
+		w._stat_memo_end()
+		weapon.erase(hit)
+		weapon.erase(pierce)
+		w._invalidate_equipment_static()
+		ck(read.call()==prior and w._damage_reduction_ignore(kind)==ignored,kind+" sees removed modifiers in the same frame")
+	ck(w.rng.state==initial and w._stat_memo.is_empty() and w._stat_memo_depth==0,"stat reads do not roll or leak state")
+
 func check_mp_drain(w: TwilightWorld, target: TwilightMonster) -> void:
 	w.equipped_items["weapon"] = {"name":"MP drain fixture","slot":"weapon","type":"한손검","atk":10,"mpAbsorption":4}
 	w._invalidate_equipment_static()
@@ -183,6 +208,7 @@ func run()->void:
 		w._resolve_normal_attack(target,"melee",weapon_type)
 		ck(int(mastery.core.record(mastery.state,weapon_type).points)==points+3 and w._stat_memo_depth==0,"valid hit applies mastery before immutable roll (save_protected=%s owner=%s)" % [str(w.source_save_blocked),str(mastery.balance_error)])
 	check_equipment_scopes(w)
+	check_skill_reads(w)
 	check_mp_drain(w,target)
 	w.queue_free();await process_frame
 	print("NORMAL_HIT_SCOPE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))

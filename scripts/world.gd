@@ -2198,6 +2198,7 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 ## original"). skill_service.target_damage applies it.
 func _damage_reduction_ignore(kind: String) -> int:
 	if kind not in ["melee", "ranged", "magic"]: return 0
+	_stat_memo_begin()
 	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
 	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat"))
 	# Catalog-wide holders (transformation/doll/relic records, card and equipment
@@ -2210,6 +2211,7 @@ func _damage_reduction_ignore(kind: String) -> int:
 			total += int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
 	for record: Dictionary in _equipment523_bonus_records():
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
+	_stat_memo_end()
 	return maxi(0, total)
 
 ## Evasion ignore of an attack kind (original PierceMeleeEvasion /
@@ -13929,6 +13931,10 @@ func _consume_weapon_ammo() -> bool:
 	return true
 
 func _refresh_ammo_counters() -> void:
+	# Ordinary shots can alternate with skill casts. Keep the already
+	# displayed ammo key current without rebuilding the character sheet.
+	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
+	if not shown.is_empty(): hud.character_state["weapon_ammo_count"] = int(inventory.get(shown, 0))
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:
@@ -14153,20 +14159,31 @@ func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
 func _melee_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
+# Each accuracy read visits the same physical gear for attributes, enchant
+# and hit bonuses. End the scope before a roll, impact or another target.
 func _melee_accuracy_stat() -> int:
-	return int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _ranged_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
 
 func _ranged_accuracy_stat() -> int:
-	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _magic_damage_stat() -> int:
 	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage")) + int(original_skills.stat("magicDamage") if original_skills != null else 0)
 
 func _magic_accuracy_stat() -> int:
-	return (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _spell_power_stat() -> int:
 	var defaults: Dictionary = original_skills.runtime_defaults if original_skills != null else {}
