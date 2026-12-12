@@ -69,7 +69,11 @@ func run() -> void:
 		var row: Node2D=rows[0]
 		var stamp: Node2D=holders[0]
 		check(row.is_ancestor_of(stamp),"the stamp is inside the result row")
-		check(stamp.is_visible_in_tree(),"the stamp is shown")
+		# The source row starts hidden during its opening clip.
+		for i in 90:
+			if stamp.is_visible_in_tree():break
+			await process_frame
+		check(stamp.is_visible_in_tree(),"the stamp is shown during its source animation")
 		# Row-local position of the stamp origin, back in Cocos y-up space.
 		# Against the row's own Production_Slot (authored (38.80, 35.99)): the
 		# row node's origin is not the member origin.
@@ -81,19 +85,37 @@ func run() -> void:
 			var authored: Vector2=Vector2(delta.x,-delta.y)
 			evidence["stamp_from_slot"]=[snappedf(authored.x,0.01),snappedf(authored.y,0.01)]
 			check(authored.distance_to(FX_POINT-SLOT_POINT)<0.5,"the stamp sits at Fx_Point (418, 36) relative to Production_Slot (38.80, 35.99): %s" % str(authored))
-		var screen: Vector2=stamp.get_global_transform_with_canvas().origin
+		var screen: Vector2=(root.get_final_transform()*stamp.get_global_transform_with_canvas()).origin
 		var centre: Vector2=Vector2(root.size)/2.0
 		evidence["stamp_screen"]=[snappedf(screen.x,0.1),snappedf(screen.y,0.1)]
 		check(screen.distance_to(centre)>100.0,"the stamp is not at the window centre (stamp %s, centre %s)" % [str(screen),str(centre)])
 		if DisplayServer.get_name()!="headless":
 			# Mid-clip: the stamp drawn at Fx_Point, nothing of it at the centre.
-			await frames(20)
-			var shown: Image=await shot()
-			stamp.hide()
-			var hidden: Image=await shot()
-			stamp.show()
-			var at_point: float=absf(luminance_sum(shown,screen,40)-luminance_sum(hidden,screen,40))
-			var at_centre: float=absf(luminance_sum(shown,centre,40)-luminance_sum(hidden,centre,40))
+			var at_point:=0.0
+			var at_centre:=0.0
+			var shown: Image
+			# Pause only the rendered scene between captures. Otherwise the
+			# opening flash changes across the entire window. Letterbox
+			# margins are not part of the viewport texture.
+			var consumed:=0
+			for sample in [3,10,20,31,45,59,75]:
+				await frames(sample-consumed)
+				consumed=sample
+				var mode=window._scene.process_mode
+				window._scene.process_mode=Node.PROCESS_MODE_DISABLED
+				shown=await shot()
+				var centre_px:=Vector2(shown.get_size())*0.5
+				var raw: Vector2=stamp.get_global_transform_with_canvas().origin
+				var scale=Vector2(shown.get_size())/root.get_visible_rect().size
+				screen=raw*scale
+				var was=stamp.is_visible_in_tree()
+				stamp.hide()
+				var hidden:Image=await shot()
+				stamp.show()
+				window._scene.process_mode=mode
+				at_point=absf(luminance_sum(shown,screen,40)-luminance_sum(hidden,screen,40)) if was else 0.0
+				at_centre=absf(luminance_sum(shown,centre_px,40)-luminance_sum(hidden,centre_px,40))
+				if was and at_point>5: break
 			evidence["pixel_change_at_point"]=snappedf(at_point,0.01)
 			evidence["pixel_change_at_centre"]=snappedf(at_centre,0.01)
 			check(at_point>5.0,"the stamp draws pixels around Fx_Point (%f)" % at_point)

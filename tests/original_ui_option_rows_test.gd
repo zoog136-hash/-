@@ -77,7 +77,63 @@ func _host() -> Dictionary:
 	root.add_child(world)
 	return {"world":world,"hud":hud}
 
+class ReviewHud extends FakeHud:
+	var dialog: Control
+	func confirm_source_action(_title: String, _message_text: String, _action: String, apply: Callable, original_only: bool) -> Control:
+		if not original_only:return null
+		var review:=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd").new()
+		review._callback=apply
+		review._pages.append("fixture")
+		add_child(review)
+		dialog=review
+		return review
+
+func _touch_binding(action: Callable) -> void:
+	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
+	root.add_child(button)
+	button.bind_activation(action,Vector2(80,40),true)
+	var touch:=InputEventScreenTouch.new()
+	touch.index=3
+	touch.position=button._input_area.get_global_transform_with_canvas()*Vector2(40,20)
+	touch.pressed=true
+	check(button.handle_native_touch(touch,touch.position).handled,"press")
+	touch.pressed=false
+	check(button.handle_native_touch(touch,touch.position).activated,"release")
+	button.free()
+
+func _reset_review() -> void:
+	var host:=FakeWorld.new()
+	var hud:=ReviewHud.new()
+	root.add_child(host)
+	host.add_child(hud)
+	hud.quickslot_edit_requested.connect(host.edit)
+	var settings:=WINDOW.new()
+	settings._hud=weakref(hud)
+	settings._scene=Node2D.new()
+	hud.add_child(settings._scene)
+	var original: Array=host.quickslots.duplicate(true)
+	for key: String in WINDOW.RESET_ACTIONS:
+		var request: Callable=Callable(settings,"action").bind(key)
+		_touch_binding(request)
+		if not is_instance_valid(hud.dialog):
+			check(false,"review opened")
+			break
+		_touch_binding(Callable(hud.dialog,"_cancel"))
+		check(host.edits.is_empty(),"cancel "+key)
+		_touch_binding(request)
+		host.quickslots[1]={"kind":"item","id":"new"}
+		_touch_binding(Callable(hud.dialog,"_accept"))
+		check(host.edits.is_empty(),"stale slots preserved "+key)
+		host.quickslots=original.duplicate(true)
+		_touch_binding(request)
+		_touch_binding(Callable(hud.dialog,"_accept"))
+		var expected: Array={"clear":[["clear",0,-1],["clear",2,-1]],"auto_off":[["auto_off",0,-1]],"pages":[["page",0,0],["page",1,0]]}[WINDOW.RESET_ACTIONS[key]]
+		check(host.edits==expected,"accepted "+key)
+		host.edits.clear()
+	host.free()
+
 func _run() -> void:
+	_reset_review()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
 	Prefs.reload()
 	check(Prefs.active_fps()==60 and Prefs.search_radius_cells(10)==10 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")

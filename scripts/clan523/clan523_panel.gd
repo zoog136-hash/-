@@ -41,6 +41,10 @@ func _label(text: String, parent: Node, size: int = 14, color: Color = UI.TEXT) 
 func _button(text: String, node_name: String, parent: Node, callback: Callable, enabled: bool = true) -> Button:
 	var value: Button = UI.button(text,func() -> void:
 		if scroll_host == null or hud == null or not hud.workspace.was_scroll_dragged(scroll_host): callback.call(),Vector2(0,42))
+	if scroll_host!=null and hud!=null:
+		value.set_script(preload("res://scripts/growth/growth_touch_button.gd"))
+		value.scroll_host=hud.workspace
+		value.scroll_area=scroll_host
 	value.name = node_name
 	value.disabled = not enabled
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL

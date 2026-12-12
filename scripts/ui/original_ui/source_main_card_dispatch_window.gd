@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_change_page.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 변신 파견 window: Change_WinTotal with its
 ## Change_DispatchView page for the 변신 deck (MagicDollExpeditionSpot
 ## BuffCardDeckID 1). Every rule, cost, roll and save stays in the existing
@@ -232,7 +233,7 @@ func _batch_retry() -> Dictionary:
 	var runtime: Object=_runtime()
 	var verb: String=_verb()
 	var body: String="사망·완료 상태 %d곳을 정산한 뒤 같은 카드로 다시 %s합니다.\n입장 아데나 %s (선택 버프 별도) · 오늘 남은 %s 횟수 %d회\n사망한 %s은 중단 정산(추정 회수율)으로 수령합니다." % [jobs.size(),verb,_number(cost),verb,maxi(0,left),who]
-	hud().call("confirm_action","일괄 재"+verb,body,"일괄 재"+verb,func(_count: int=1) -> void:
+	FeatureReview.request(hud(),"일괄 재"+verb,body,"일괄 재"+verb,func(_count: int=1) -> void:
 		var report: Dictionary=_run_batch(runtime,jobs)
 		_message(str(report.message))
 		if is_open():_stage())
@@ -678,7 +679,7 @@ func _start() -> Dictionary:
 	var chosen: Array=buffs.duplicate()
 	var runtime: Object=_runtime()
 	var spot: Dictionary=_spot(spot_id)
-	hud().call("confirm_action","변신 파견","%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s\n원본 수치를 우선하며, 부족한 전투·이벤트 규칙은 TWILIGHT 추정 설정으로 진행합니다." % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],"파견 시작",func(_count: int=1) -> void:
+	FeatureReview.request(hud(),"변신 파견","%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s\n원본 수치를 우선하며, 부족한 전투·이벤트 규칙은 TWILIGHT 추정 설정으로 진행합니다." % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],"파견 시작",func(_count: int=1) -> void:
 		var result: Dictionary=runtime.start(spot_id,members,chosen)
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false):
@@ -709,7 +710,7 @@ func _job_action(action: String) -> Dictionary:
 			_message(str(view.get("error","정산을 확인할 수 없습니다")))
 			return view
 		body="%s 후 발견한 아이템·경험치의 %.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % [stop,float(view.job.sim.policy.abort_recovery_permyriad)/100.0]
-	hud().call("confirm_action",subject,body,{"claim":"확 인","revive":"부활","abort":stop}.get(action,action),func(_count: int=1) -> void:
+	FeatureReview.request(hud(),subject,body,{"claim":"확 인","revive":"부활","abort":stop}.get(action,action),func(_count: int=1) -> void:
 		var result: Dictionary=runtime.resurrect(id) if action=="revive" else runtime.claim(id,action=="abort")
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false) and action!="revive":popup=""

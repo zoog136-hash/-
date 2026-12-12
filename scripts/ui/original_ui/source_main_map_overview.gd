@@ -1,4 +1,5 @@
 extends RefCounted
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## Map_All's 월드맵 and 던전 tabs: the original Map_Tab_World / Map_Tab_Dungeon
 ## over the open map (in place of the area tab), with the original world
 ## picture (MapImg/WorldMap.png) and the original UIMapShortcut rows as its
@@ -259,7 +260,7 @@ func offer(area_id: int) -> Dictionary:
 	if not hud.has_method("confirm_action"):return _remember({"ok":false,"code":"source_map_overview_confirmation_missing"})
 	var destination: String=str(area.destination_id)
 	var text: String="%s(으)로 순간이동합니다.\n텔레포트 비용: %s" % [str(area.name),_number(int(area.price))]
-	hud.call("confirm_action","순간 이동",text,"이동",func(_count: int) -> void:_teleport(destination))
+	FeatureReview.request(hud,"순간 이동",text,"이동",func(_count: int) -> void:_teleport(destination))
 	return _remember({"ok":true,"offered":destination,"area":str(area.name),"price":int(area.price)})
 
 func _teleport(destination: String) -> void:

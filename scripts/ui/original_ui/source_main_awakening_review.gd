@@ -17,6 +17,17 @@ var _title_label: Node2D
 var _body_label: Node2D
 var _action_label: Node2D
 
+## Fixed-count original feature actions share the HUD's checked 523
+## Common_MessageBox and its modal guard. Never retry a refused request
+## via the legacy dialog, which could bypass an already open review.
+static func request(host: Object, title: String, body: String, action: String, accept: Callable) -> void:
+	if not is_instance_valid(host):return
+	if host.has_method("confirm_source_action"):
+		var release_text=preload("res://scripts/ui/release_text.gd")
+		host.call("confirm_source_action",release_text.line(title),release_text.body(body),action,accept)
+	elif host.has_method("confirm_action"):
+		host.call("confirm_action",title,body,action,accept)
+
 func configure(pack: RefCounted, design: Vector2, title: String, body: String, accept: Callable) -> bool:
 	if pack == null or minf(design.x,design.y) <= 0.0: return false
 	var kit := Kit.new()

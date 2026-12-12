@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 무기 숙련 window: Mastery_All (frame, title, close) with
 ## the weapon list (Mastery_List_Weapon rows: the weapon's own original icon
 ## through MasteryWeaponType.AssetID, the equipped mark, Lv n/max), the
@@ -274,7 +275,7 @@ func _ask(action: String, prefix: int, payment: String) -> Dictionary:
 	var title: String={"reset":"숙련 옵션 변경","acquire":"Lv.%d 숙련 옵션 획득" % prefix,"purchase":"숙련치 획득"}.get(action,action)
 	var price: String="%s %s" % [runtime.currency_name(int(charge.CurrencyID)),_number(int(charge.Cost))]
 	if action=="reset" and not (quote.get("frozen_levels",[]) as Array).is_empty():price+="\n일부만 보유한 레벨은 보존합니다"
-	owner.call("confirm_action",title,price,"실행",func(_count: int) -> void:
+	FeatureReview.request(owner,title,price,"실행",func(_count: int) -> void:
 		var result: Dictionary=runtime.execute(action,weapon,0,prefix,quote.before,payment)
 		_message(title+" 완료" if result.get("ok",false) else runtime.reason_text(str(result.get("reason","실패"))))
 		if is_open():_stage())
