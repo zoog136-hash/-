@@ -501,7 +501,8 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var kept: Dictionary=service.world._break_on_attack_buffs()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))
-		if not service.spend(skill):service.world._withdraw_player_attack(registered,kept);last_repeat_refusal="spend";return false
+		var payment: Dictionary={}
+		if not service.spend(skill,payment):service.world._withdraw_player_attack(registered,kept);last_repeat_refusal="spend";return false
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
 		service.world.pending_attack["range_cells"]=int(skill.range_cells)
@@ -516,10 +517,26 @@ func try_repeat(target: TwilightMonster) -> bool:
 		last_repeat_interval=float(skill.cast_time)
 		last_repeat_refusal=""
 		service.world.skill_global_cooldown=.3
-		service.world._break_invisibility();service.vfx.begin_cast(str(id),service.world.player,target)
-		service.world._update_hud()
+		var concealed: bool=world.is_player_concealed()
+		if concealed:world._break_invisibility()
+		service.vfx.begin_cast(str(id),world.player,target)
+		if not kept.is_empty() or concealed or not _publish_counted_arrows(world,skill,payment):
+			service.world._update_hud()
 		return true
 	return false
+
+## A partial debit of an already worn shop arrow affects MP, the stack and
+## weight. Keep the ordinary full publish on depletion, an equipment change,
+## a transition between weight bands or any other cost/buff owner.
+static func _publish_counted_arrows(world: Node,skill: Dictionary,payment: Dictionary) -> bool:
+	var spent: Dictionary=payment.get("counted_debits",{})
+	if spent.size()!=1 or skill.get("attack_type")!="ranged" or int(skill.get("hp",0))!=0:return false
+	var ammo: String=world.equipped_ammo
+	if ammo.is_empty() or not spent.has(ammo) or int(spent[ammo])<=0 or int(world.inventory.get(ammo,0))<=0:return false
+	var previous: Dictionary=world.hud.character_state
+	if previous.get("weapon_ammo")!=ammo or previous.get("equipped_ammo")!=ammo:return false
+	if preload("res://scripts/shop/source523_ammo.gd").selected(world,"화살").is_empty():return false
+	return world._try_publish_skill_material_hud()
 
 func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if not source_skill.is_empty() or not is_instance_valid(target) or target.dead:return
