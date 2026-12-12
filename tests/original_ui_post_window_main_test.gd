@@ -134,7 +134,7 @@ func _main_fixture() -> void:
 	var box:=MAILBOX.new()
 	runtime.domains={"mailbox":box}
 	var currency: Array=[{"kind":"currency","id":1,"amount":17}]
-	runtime.state.domains.mailbox=box.deposit(box.initial_state(),"fixture","a",currency,"a",1).state
+	runtime.state.domains["mailbox"]=box.deposit(box.initial_state(),"fixture","a",currency,"a",1).state
 	var view:=MailView.new()
 	view.fixture=runtime
 	view._hud=weakref(host.hud)
@@ -142,7 +142,7 @@ func _main_fixture() -> void:
 	host.add_child(view._scene)
 	check(view._read().ok and view._mails.size()==1,"one displayed mail")
 	var stale: Callable=view.claim_button()
-	runtime.state.domains.mailbox=box.deposit(runtime.state.domains.mailbox,"fixture","b",currency,"b",2).state
+	runtime.state.domains["mailbox"]=box.deposit(runtime.state.domains["mailbox"],"fixture","b",currency,"b",2).state
 	runtime.state.revision+=1
 	_fixture_touch(view,stale)
 	check(runtime.commits==0 and host.gold==before and view._mails.size()==2,"new delivery refreshes instead of receiving an unseen reward")
@@ -199,7 +199,7 @@ func _run() -> void:
 		var controller: Object=hud.original_main_ui_controller
 		var runtime: Object=world.unconfirmed523
 		if controller!=null or required:
-			runtime.state.domains.mailbox=runtime.domains.mailbox.initial_state()
+			runtime.state.domains["mailbox"]=runtime.domains.mailbox.initial_state()
 			hud.open_post()
 			for i: int in range(3):await process_frame
 			var window: Object=controller.feature_window("post") if controller!=null else null
@@ -208,9 +208,9 @@ func _run() -> void:
 			if ran:
 				check(int(window.last_result.get("filled",{}).get("mails",-1))==0,"an empty mailbox shows 받은 편지가 없습니다")
 				var box: Object=runtime.domains.mailbox
-				var mailed: Dictionary=box.deposit(runtime.state.domains.mailbox,"패스","보상 1",[{"kind":"item","id":ITEM,"amount":3}],"test:1",runtime.now())
+				var mailed: Dictionary=box.deposit(runtime.state.domains["mailbox"],"패스","보상 1",[{"kind":"item","id":ITEM,"amount":3}],"test:1",runtime.now())
 				mailed=box.deposit(mailed.state,"패스","보상 2",[{"kind":"item","id":ITEM,"amount":2},{"kind":"blessing","id":0,"amount":200}],"test:2",runtime.now())
-				runtime.state.domains.mailbox=mailed.state
+				runtime.state.domains["mailbox"]=mailed.state
 				window.close()
 				hud.open_post()
 				for i: int in range(3):await process_frame
