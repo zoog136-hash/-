@@ -13,8 +13,22 @@ class World extends Node:
 	var item_instances: Dictionary = {}
 	var equipped_items: Dictionary = {}
 	var invalidations: int = 0
-	func _effective_max_hp() -> int: return 100
+	var max_hp_reads: int = 0
+	func _effective_max_hp() -> int:
+		max_hp_reads += 1
+		return 100
 	func _invalidate_equipment_static() -> void: invalidations += 1
+
+class NativeProbe extends Service:
+	var reads: int = 0
+	func _native_identity(record: Dictionary) -> Dictionary:
+		reads += 1
+		if not record.get("valid",true): return {}
+		return {"source_id":record.source_item_class_id,"bless_code":1,"equipment":true}
+
+class Victim extends Node:
+	var dead: bool = false
+	var life_id: int = 1
 
 class InstalledStore extends Store:
 	var reject_install: bool = false
@@ -36,6 +50,8 @@ func _initialize() -> void:
 	_test_missing_definitions(world)
 	_test_rejection_and_authority(world)
 	_test_incoming_event(world)
+	_test_idle_sync(world)
+	_test_native_filter()
 	_test_restored_visuals(world)
 	world.free()
 	print("EQUIPMENT523_SET_LIFECYCLE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"SYNTHETIC_SERVICE_PENDING_HYDRATION_AND_VERIFIED_INSTALL_BOUNDARY"}))
@@ -66,6 +82,47 @@ func _saved() -> Dictionary:
 
 func _hits(service, world: Node) -> int:
 	return int(service.export_state(world).get("guard",{}).get("hits",0))
+
+func _test_native_filter() -> void:
+	var world := World.new()
+	var service := NativeProbe.new()
+	service.store.pack = _fixture()
+	service.store.pack.items["2"] = {"raw":{"ID":2,"TestItem":false}}
+	var record := {"name":"Synthetic guard","source_m_native_item":true,"source_item_class_id":2}
+	world.item_instances["native"] = {"name":"Synthetic guard","record":record,"level":4}
+	world.equipped_items["body"] = {"instance_id":"native"}
+	_check(service._equipped(world,{},true).is_empty() and service.reads == 0,"a native nonmember cannot contribute to a set")
+	var full: Array = service._equipped(world)
+	_check(full.size() == 1 and full[0].source_id == 2 and service.reads == 1,"ordinary processing still validates a nonmember exactly once")
+	record.source_item_class_id = 1
+	record.valid = false
+	_check(service._equipped(world,{},true).is_empty() and service.reads == 2,"a matching ID alone cannot admit an invalid variant")
+	record.valid = true
+	world.item_instances.native.blessed = true
+	var members: Array = service._equipped(world,{},true)
+	_check(members.size() == 1 and members[0].bless_code == 2 and members[0].level == 4 and service.reads == 3,"read current blessing and level from the same physical item")
+	world.inventory.clear()
+	_check(service._equipped(world,{},true).is_empty(),"lost ownership cannot reuse an earlier verdict")
+	world.inventory["Synthetic guard"] = 1
+	service.store.pack = _fixture()
+	service.store.pack.tables.ItemForItemSet.clear()
+	_check(service._equipped(world,{},true).is_empty(),"replacement pack has its own membership filter")
+	world.free()
+
+func _test_idle_sync(world: World) -> void:
+	var service = _service()
+	var reads: int = world.max_hp_reads
+	_check(service.locked_target(world) == null and service.set_effects.current.is_empty(),"empty target polling needs no set resolution")
+	var victim := Victim.new()
+	service.set_effects.locks["stale"] = {"target":weakref(victim),"life_id":1,"set_id":999,"bonus_id":999}
+	_check(service.locked_target(world) == null and service.set_effects.locks.is_empty(),"a live target without its exact set is detached before returning")
+	victim.free()
+	service.after_load(world,_saved())
+	service.tick(world,0.5)
+	service.locked_target(world)
+	_check(world.max_hp_reads == reads and _hits(service,world) == 59,"tick and target lock preserve the active guard without refreshing max HP")
+	service.incoming(world,"melee",false,true)
+	_check(world.max_hp_reads == reads+1 and _hits(service,world) == 58,"an actual hit reads live max HP and consumes one guard hit")
 
 func _test_restore(world: Node) -> void:
 	var service = _service()
