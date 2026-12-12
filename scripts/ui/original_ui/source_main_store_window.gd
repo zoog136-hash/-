@@ -68,7 +68,9 @@ var _bag: RefCounted=Storage.Scroller.new()
 ## first BAG_FIRST_LINES, then more as it scrolls): a full bag no longer builds
 ## every Inventory_Slot_Set line and icon when the store opens.
 const BAG_FIRST_LINES: int=8
-var _bag_lines_built: int=0
+var _shown_first: int=-1
+var _shown_end: int=-1
+var _bag_revision: int=-1
 ## Built bag lines kept across opens and refreshes: line index ->
 ## {scene, key, pictures}. 523.1380 상점 열기 store.bag_lines 2.0 s (다시
 ## 열기 0.5 s): every open built each Inventory_Slot_Set line and its four
@@ -77,7 +79,7 @@ var _bag_lines_built: int=0
 ## new window instead; any other line is built as before.
 var _line_pool: Dictionary={}
 ## Lines reused / built by the last stage (work counters).
-var line_stats: Dictionary={"reused":0,"built":0}
+var line_stats: Dictionary={"reused":0,"built":0,"lookups":0}
 var _goods_built: int=0
 var _goods_size: Vector2=Vector2.ZERO
 var _goods_owned: Dictionary={}
@@ -114,7 +116,9 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	npc_class=int(npc.get("source523_earth_object_class_id",0))
 	npc_name=str(npc.get("name",""))
 	_npc_buyback="buyback" in npc.get("source523_actions",[])
-	_tab="all"
+	# Store_Inventory shares the purchase screen. No category is selected
+	# until its authored Off button is tapped. Buyback-only opens directly.
+	_tab=""
 	_bag.y=null
 	_list.y=null
 	return _stage()
@@ -301,16 +305,9 @@ func _record(world: Object, row: Dictionary) -> Dictionary:
 	if record.is_empty():record=preload("res://scripts/loot/patch523_monster_drops.gd").bless_stack_record(name,func(base: String) -> Dictionary: return world.call("_find_catalog_item_record",base))
 	return record
 
-## --- Stage ------------------------------------------------------------------
-
-func _stage() -> Dictionary:
-	var parent: Object=_parent.get_ref() if _parent!=null else null
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
-	var world: Node=hud.get_parent()
-	var phase: int=Time.get_ticks_usec()
-	_goods=_merchant_goods(world)
-	phase=HITCH.detail_next("store.goods",phase)
+func _load_bag_rows(world: Node) -> void:
+	_bag_rows=[]
+	if _tab.is_empty():return
 	var instances: Dictionary=world.get("item_instances")
 	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
 	var classify: Callable=func(row: Dictionary) -> String:
@@ -321,6 +318,20 @@ func _stage() -> Dictionary:
 		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
 		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
 	_bag_rows=Storage.filter(eligible,_tab,classify)
+	_bag_revision=world.ownership_revision
+
+## --- Stage ------------------------------------------------------------------
+
+func _stage() -> Dictionary:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
+	var world: Node=hud.get_parent()
+	var phase: int=Time.get_ticks_usec()
+	_goods=_merchant_goods(world)
+	phase=HITCH.detail_next("store.goods",phase)
+	if _tab.is_empty() and _npc_buyback and _goods.is_empty():_tab="all"
+	_load_bag_rows(world)
 	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
@@ -329,7 +340,7 @@ func _stage() -> Dictionary:
 		var on: bool=_tab==tab_name
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(tab_name)}
-	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size())}
+	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size()) if not _tab.is_empty() else ""}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
 	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "구매 목록"}
@@ -347,10 +358,14 @@ func _stage() -> Dictionary:
 	phase=HITCH.detail_next("store.goods_rows",phase)
 	var bag_content: Variant=Storage.new()._scroll_content(next,out,P_BAG+"ScrollView") if listed.get("ok",false) else null
 	if listed.get("ok",false) and not bag_content is Node2D:listed=_fail("source_store_window_bag_rows_missing")
-	_bag_lines_built=0
-	line_stats={"reused":0,"built":0}
+	_shown_first=-1
+	_shown_end=-1
+	line_stats={"reused":0,"built":0,"lookups":0}
 	_bag_world=weakref(world)
-	var added: Dictionary=_add_bag_lines(world,bag_content,mini(BAG_FIRST_LINES,_bag_line_count())) if listed.get("ok",false) else listed
+	var added: Dictionary=listed
+	if listed.get("ok",false):
+		_bag.bind(bag_content,BAG_ROW_POSITION.y,_bag_line_count())
+		added=_ensure_bag_lines()
 	phase=HITCH.detail_next("store.bag_lines",phase)
 	if not added.get("ok",false):
 		next.free()
@@ -360,7 +375,7 @@ func _stage() -> Dictionary:
 	# Lines past the new grid are no longer shown; the rest leave the old
 	# window before it is freed.
 	for line: Variant in _line_pool.keys():
-		if int(line)>=_bag_line_count():_drop_line(int(line))
+		if not _tab.is_empty() and int(line)>=_bag_line_count():_drop_line(int(line))
 	_detach_lines(next)
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
@@ -369,8 +384,6 @@ func _stage() -> Dictionary:
 	_scene=next
 	_last_out=out
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
-	_bag.bind(bag_content,BAG_ROW_POSITION.y,_bag_line_count())
-	_ensure_bag_lines()
 	_ensure_goods_rows()
 	# Any scroll (drag, wheel, a restored or set position) reveals its rows.
 	var tree: SceneTree=next.get_tree()
@@ -444,43 +457,90 @@ func _reveal() -> void:
 		var tree: SceneTree=Engine.get_main_loop() as SceneTree
 		if tree!=null and tree.process_frame.is_connected(_reveal):tree.process_frame.disconnect(_reveal)
 		return
-	_ensure_bag_lines()
+	if not _tab.is_empty():
+		var owner: Node=_bag_world.get_ref() if _bag_world!=null else null
+		if owner!=null and owner.ownership_revision!=_bag_revision and not calculator.is_open():
+			_refresh_grid(owner)
+		else:_ensure_bag_lines()
 	_ensure_goods_rows()
 
+## Keep the original Store_All and its goods list mounted on tab changes.
+## Rebind only the visible bag lines. A touched row is quoted again on sale.
+func _refresh_grid(world: Node) -> Dictionary:
+	var started: int=HITCH.now()
+	_load_bag_rows(world)
+	started=HITCH.detail_next("store.bag_rows",started)
+	var label: Dictionary=NamedTree.locate(_scene,_last_out,P_BAG+"Nd_Number/Label_Count")
+	if label.get("ok",false):label.player.set_bound_text(label.offset,str(_bag_rows.size()))
+	for category: String in TAB_NODES:
+		for suffix: String in ["_Off","_On"]:
+			var found: Dictionary=NamedTree.locate(_scene,_last_out,P_BAG+"Tab/"+TAB_NODES[category]+suffix)
+			if found.get("ok",false):
+				var node: Variant=found.player.source_nodes.get(found.offset)
+				if node is CanvasItem:node.visible=(category==_tab)==(suffix=="_On")
+	_bag.keep()
+	for line: int in _line_pool.keys():
+		if line>=_bag_line_count():_drop_line(line)
+	_bag.content.position.y=_bag.top
+	_bag.bind(_bag.content,BAG_ROW_POSITION.y,_bag_line_count())
+	_shown_first=-1
+	_shown_end=-1
+	line_stats={"reused":0,"built":0,"lookups":0}
+	var result: Dictionary=_ensure_bag_lines()
+	# A visible line with the same key stays mounted in place. Remove only
+	# stale offscreen lines, so a later scroll cannot expose old bindings.
+	for line: int in _line_pool.keys():
+		if line>=_shown_first and line<_shown_end:continue
+		var old: Node=_line_pool[line].scene
+		if is_instance_valid(old) and old.get_parent()==_bag.content:_bag.content.remove_child(old)
+	HITCH.detail("store.bag_lines",started)
+	last_result["tab"]=_tab
+	last_result["bag_rows"]=_bag_rows.size()
+	return result.merged({"handled":true,"tab":_tab})
+
 func _bag_line_count() -> int:
-	return maxi(1,ceili(float(_bag_rows.size())/float(SET_SLOTS.size())))
+	return ceili(float(_bag_rows.size())/float(SET_SLOTS.size()))
 
 ## Drag/wheel on the bag grid, then build the lines it reveals.
 func _bag_input(event: InputEvent) -> void:
 	_bag.input(event)
 	_ensure_bag_lines()
 
-## Builds the bag lines down to just below the visible scroll position.
+## Build only the viewport, including a partial line at either edge. A
+## restored/deep scroll must not build every line above it.
 func _ensure_bag_lines() -> Dictionary:
+	if _tab.is_empty():return {"ok":true,"pictures":0}
 	var content: Variant=_bag.content
 	if not content is Node2D or not is_instance_valid(content):return {"ok":true,"pictures":0}
 	var scrolled: float=maxf(0.0,_bag.top-(content as Node2D).position.y)
-	var wanted: int=mini(_bag_line_count(),BAG_FIRST_LINES+ceili(scrolled/Storage.ROW_PITCH))
-	if wanted<=_bag_lines_built:return {"ok":true,"pictures":0}
+	var first: int=maxi(0,floori(scrolled/Storage.ROW_PITCH)-1)
+	var end: int=mini(_bag_line_count(),BAG_FIRST_LINES+ceili(scrolled/Storage.ROW_PITCH))
+	if first==_shown_first and end==_shown_end:return {"ok":true,"pictures":0}
 	var world: Object=_bag_world.get_ref() if _bag_world!=null else null
 	if world==null:return {"ok":true,"pictures":0}
-	return _add_bag_lines(world,content,wanted)
+	var result: Dictionary=_add_bag_lines(world,content,first,end)
+	if result.get("ok",false):
+		_shown_first=first
+		_shown_end=end
+	return result
 
-## Adds the bag lines from the last built one up to `lines`.
-func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
+func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> Dictionary:
 	var pictures: int=0
-	var first: int=_bag_lines_built
-	_bag_lines_built=maxi(_bag_lines_built,lines)
 	var reads: Dictionary={}
 	for line: int in range(first,lines):
+		if line>=_shown_first and line<_shown_end:continue
+		# A scroll back into a line still attached to this exact revision.
+		var mounted: Variant=_line_pool.get(line,{}).get("scene")
+		if _shown_first>=0 and is_instance_valid(mounted) and mounted.get_parent()==content:continue
 		var records: Array=_line_records(world,line)
 		var shows: int=_line_key(line,records)
 		var kept: Dictionary=_line_pool.get(line,{})
 		if not kept.is_empty() and int(kept.key)==shows and is_instance_valid(kept.scene) and not (kept.scene as Node).is_queued_for_deletion():
 			var reused: Node2D=kept.scene
-			if reused.get_parent()!=null:reused.get_parent().remove_child(reused)
-			reused.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
-			content.add_child(reused)
+			if reused.get_parent()!=content:
+				if reused.get_parent()!=null:reused.get_parent().remove_child(reused)
+				reused.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
+				content.add_child(reused)
 			pictures+=int(kept.pictures)
 			line_stats.reused+=1
 			continue
@@ -519,6 +579,7 @@ func _line_records(world: Object, line: int) -> Array:
 	var records: Array=[]
 	for index: int in range(SET_SLOTS.size()):
 		var at: int=line*SET_SLOTS.size()+index
+		if at<_bag_rows.size():line_stats.lookups+=1
 		records.append(_record(world,_bag_rows[at]) if at<_bag_rows.size() else {})
 	return records
 
@@ -550,9 +611,11 @@ func _drop_line(line: int) -> void:
 	var kept: Dictionary=_line_pool.get(line,{})
 	_line_pool.erase(line)
 	if kept.is_empty() or not is_instance_valid(kept.scene):return
-	var scene: Node=kept.scene
+	var scene: Node2D=kept.scene
 	if scene.get_parent()==null:scene.free()
-	else:scene.queue_free()
+	else:
+		scene.hide()
+		scene.queue_free()
 
 ## Frees every kept line (pack reconfigured or the store released).
 func discard_lines() -> void:
@@ -598,6 +661,9 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	if hud==null or parent==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
+	if world.ownership_revision!=_bag_revision:
+		_refresh_grid(world)
+		return {"ok":true,"stock_changed":true}
 	var row: Dictionary=_bag_rows[at]
 	var name: String=str(row.get("name",""))
 	var id: String=str(row.get("instance_id",""))
@@ -637,7 +703,8 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 	else:world.call("_sell_shop_item",name,amount,id)
 	var paid: int=int(world.get("gold"))-gold_before
 	last_sale={"ok":paid>0 and int(world.get("inventory").get(name,0))==count_before-amount,"name":name,"quantity":amount,"payment":paid}
-	refresh()
+	if _goods.is_empty() and is_open():_refresh_grid(world)
+	else:refresh()
 	return last_sale
 
 ## A product row -> the original merchant quote, the original quantity keypad
@@ -713,10 +780,11 @@ static func forward_drag(root: Node2D, out: Dictionary, suffix: String, input: C
 
 func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
+	if not TAB_NODES.has(tab_name):return _fail("source_store_unknown_tab")
+	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
 	_tab=tab_name
-	_bag.y=null
-	_list.keep()
-	return _stage()
+	_bag.content.position.y=_bag.top
+	return _refresh_grid(_bag_world.get_ref())
 
 func _close_requested() -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
