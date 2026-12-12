@@ -1,9 +1,10 @@
 extends RefCounted
-## Read-only original default MD/AC values. World owns every calculation.
-## No attack/defense mode selection, fallback value or button action is inferred.
+## Read-only attack and AC. The active pack admits MD and AC, so reuse
+## the existing text field with an RD prefix and suppress the melee icon.
 const MEMBER="UI/Main/Hud_CharInfo.csb"
 const SHA256="9532ebdf565004332c1a566ee9f7fbf839aaa580b2db3600a187633820c7d805"
 const SOURCE_OFFSETS: Array[int]=[18508,18556,15324,15372]
+const MD_ICON=18508
 const MD_TEXT=18556
 const AC_TEXT=15372
 const ATTACK_BUTTON=16680
@@ -13,9 +14,11 @@ static func snapshot(hud: Object) -> Dictionary:
 	if not is_instance_valid(hud):return _fail("source_primary_stats_existing_hud_required")
 	var state: Variant=hud.get("character_state")
 	if not state is Dictionary:return _fail("source_primary_stats_owner_state_missing")
-	for key: String in ["melee_damage","ac"]:
+	var ranged: bool=state.get("weapon_attack_kind")=="ranged"
+	var damage_key: String="ranged_damage" if ranged else "melee_damage"
+	for key: String in [damage_key,"ac"]:
 		if typeof(state.get(key))!=TYPE_INT:return {"ok":false,"code":"source_primary_stats_actual_integer_required","field":key,"presentation_requires_hide":true}
-	return {"ok":true,"melee_damage":state.melee_damage,"ac":state.ac}
+	return {"ok":true,"ranged":ranged,"attack_text":("RD " if ranged else "")+str(state[damage_key]),"ac":state.ac}
 
 static func build(pack: RefCounted, hud: Object) -> Dictionary:
 	var source: Dictionary=_active_source(pack)
@@ -23,14 +26,15 @@ static func build(pack: RefCounted, hud: Object) -> Dictionary:
 	var values: Dictionary=snapshot(hud)
 	if not values.get("ok",false):return values
 	var bindings: Dictionary={
-		MD_TEXT:{"role":"source_text","text":str(values.melee_damage)},
+		MD_ICON:{"visible":not values.ranged},
+		MD_TEXT:{"role":"source_text","text":values.attack_text},
 		AC_TEXT:{"role":"source_text","text":str(values.ac)},
 		ATTACK_BUTTON:{"role":"button","displaystate":false,"activate":Callable()},
 		DEFENSE_BUTTON:{"role":"button","displaystate":false,"activate":Callable()}
 	}
 	# The four actual default-visible source nodes and their existing button
 	# ancestors only. RD/SP/MR/DR/PDR remain outside this explicit scope.
-	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":SOURCE_OFFSETS.duplicate(),"bindings":bindings,"values":values,"value_basis":"existing hud.character_state.melee_damage/ac integers","partial_source_scene":true,"complete_screen_contract":false,"read_only":true,"button_actions_connected":false,"unconnected_controls":[{"offset":ATTACK_BUTTON,"field":"original_attack_button_action_and_mode_selection"},{"offset":DEFENSE_BUTTON,"field":"original_defense_button_action_and_mode_selection"}],"unresolved_fields":["original_RD_SP_MR_DR_PDR_selection_contracts"]}
+	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":SOURCE_OFFSETS.duplicate(),"bindings":bindings,"values":values,"value_basis":"weapon_attack_kind and corresponding damage/ac integers","partial_source_scene":true,"complete_screen_contract":false,"read_only":true,"button_actions_connected":false,"unconnected_controls":[{"offset":ATTACK_BUTTON,"field":"original_attack_button_action_and_mode_selection"},{"offset":DEFENSE_BUTTON,"field":"original_defense_button_action_and_mode_selection"}],"unresolved_fields":["original_RD_SP_MR_DR_PDR_selection_contracts"]}
 
 ## The complete admitted scope was already checked by build and mount.
 ## Touch only changed bindings on that mounted scene, without reading the tree.
@@ -39,8 +43,11 @@ static func refresh(scene: Node2D, values: Dictionary, previous: Dictionary) -> 
 	var pack: Variant=scene.get("source_pack")
 	if not pack is RefCounted:return _fail("source_primary_stats_original_pack_required")
 	if pack.manifest.get("files",{}).get(MEMBER,{}).get("sha256","")!=SHA256:return _fail("source_primary_stats_original_identity_mismatch")
-	if previous.get("melee_damage")!=values.melee_damage:
-		var result: Dictionary=scene.set_bound_text(MD_TEXT,str(values.melee_damage))
+	if previous.get("ranged")!=values.ranged:
+		var icon: Dictionary=scene.set_bound_visible(MD_ICON,not values.ranged)
+		if not icon.get("ok",false):return icon
+	if previous.get("attack_text")!=values.attack_text:
+		var result: Dictionary=scene.set_bound_text(MD_TEXT,values.attack_text)
 		if not result.get("ok",false):return result
 	if previous.get("ac")!=values.ac:
 		var result: Dictionary=scene.set_bound_text(AC_TEXT,str(values.ac))

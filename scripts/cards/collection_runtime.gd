@@ -379,6 +379,29 @@ func displayed_effects(row: Dictionary, maximum_preview: bool=false) -> Array:
 		else:effects.append_array(NativeRules.interval_effects(effect,int(world.hp),int(world._effective_max_hp()),bool(policy_values.hp_ratio_round_up)))
 	return effects
 
+## Only the newly reconciled rows. Keep the original projected descriptions
+## (including target and UI units), after the live policy / HP filters.
+func completion_notices(identities: Array[String]) -> Array[Dictionary]:
+	var notices: Array[Dictionary]=[]
+	var pending: Dictionary={}
+	for identity: String in identities:
+		if _completed.has(identity):pending[identity]=true
+	if pending.is_empty():return notices
+	for row: Dictionary in core.definitions:
+		var identity: String=str(row.id)
+		if not pending.erase(identity):continue
+		var lines: PackedStringArray=[]
+		for effect: Dictionary in displayed_effects(row):
+			var amount: float=float(effect.value)
+			if amount==0.0 or not effect.get("native_supported",true):continue
+			var label: String=str(effect.get("label","")).strip_edges()
+			if label.is_empty():
+				label=str(effect.key)+" "+("+" if amount>0 else "")+str(amount)+("%" if effect.unit=="percent" else "")
+			lines.append(label)
+		notices.append({"id":identity,"name":str(row.get("name",identity)),"lines":lines})
+		if pending.is_empty():break
+	return notices
+
 func incoming_damage(amount: int, kind: String, critical: bool=false,context: Dictionary={}) -> int:
 	# Local pipeline policy: source flat reductions, then source percent; retain
 	# the existing minimum1 and90% cap. Other status ticks never use poison data.

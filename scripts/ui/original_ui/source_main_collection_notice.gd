@@ -12,10 +12,11 @@ static func mount(pack: RefCounted, parent: Node, title: String, effects: String
 	if pack == null or not is_instance_valid(parent) or title.is_empty() \
 			or pack.manifest.get("files",{}).get(MEMBER,{}).get("sha256","") != SHA:
 		return {"ok":false,"code":"source_collection_notice_unavailable"}
+	var lines: PackedStringArray = effects.split("\n",false,1)
 	var bindings: Dictionary = {
 		TEXT+"1":{"role":"source_text","text":title},
-		TEXT+"2":{"role":"source_text","text":effects,"visible":not effects.is_empty()},
-		TEXT+"3":{"role":"source_text","text":"","visible":false},
+		TEXT+"2":{"role":"source_text","text":lines[0] if not lines.is_empty() else "","visible":not lines.is_empty()},
+		TEXT+"3":{"role":"source_text","text":lines[1] if lines.size()>1 else "","visible":lines.size()>1},
 	}
 	var output: Dictionary = {}
 	var built: Dictionary = TREE.new(pack).scene_of(MEMBER, bindings, output)

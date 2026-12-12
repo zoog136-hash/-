@@ -352,6 +352,22 @@ func effect_totals() -> Dictionary:
 		for link: Dictionary in state.legacy_links.get(cid, {}).values(): suppressed[str(link.get("legacy_collection_id", ""))] = true
 	return {"totals":totals,"suppressed_legacy":suppressed}
 
+## Use the committed net change. Replacing a linked guide reward can
+## suppress all or part of a bonus, and the shown AC uses the opposite sign.
+static func completion_lines(effects: Array, before: Dictionary, after: Dictionary) -> PackedStringArray:
+	var lines: PackedStringArray=[]
+	var seen: Dictionary={}
+	for effect: Dictionary in effects:
+		var key: String=stat_key(effect)
+		if key.is_empty() or seen.has(key):continue
+		seen[key]=true
+		var delta: float=float(after.get(key,0.0))-float(before.get(key,0.0))
+		if is_zero_approx(delta):continue
+		var label: String=str(effect.get("display","")).rsplit(" ",true,1)[0]
+		var number: String=str(int(delta)) if delta == floorf(delta) else str(delta)
+		lines.append(label+" "+("+" if delta>0 else "")+number+("%" if key.ends_with(":percent") else ""))
+	return lines
+
 ## Lets World's collection stats (equipment_collection_runtime) recount.
 func _refresh_stats() -> void:
 	if world == null: return
@@ -675,6 +691,8 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 	world.inventory = overrides.inventory
 	world.item_instances = overrides.item_instances
 	if overrides.has("consumable_state"): world.consumable_service.import_state(overrides.consumable_state)
+	var stats: Variant = world.get("equipment_collections") if filled else null
+	var before: Dictionary = stats.totals.duplicate() if stats != null and stats.get("totals") is Dictionary else {}
 	state = next
 	_bag_valid = false
 	busy = false
@@ -684,7 +702,9 @@ func execute(cid: String, card_id: String, expected_revision: int, focus: Dictio
 		var step: String = "" if filled and int(started.get("progress", 0)) == 0 else " (%d/%d)" % [mini(progress, int(option.amount)), int(option.amount)]
 		if world.hud.has_method("append_log"): world.hud.append_log("아이템 컬렉션 %s · %s · %s%s" % ["등록" if filled else "일부 등록", str(source.collection(cid).name), str(offer.label), step])
 		if filled and world.hud.has_method("note_item_collection_registration"):
-			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),complete(cid))
+			var done: bool = complete(cid)
+			var lines: PackedStringArray = completion_lines(source.effects_of(cid),before,stats.totals) if done and stats != null and stats.get("totals") is Dictionary else PackedStringArray()
+			world.hud.note_item_collection_registration(cid,str(source.collection(cid).name),done,lines)
 	if world.has_method("_update_hud"): world._update_hud()
 	if not filled:
 		return {"ok":true,"completed":false,"partial":true,"progress":progress,"required":int(option.amount),

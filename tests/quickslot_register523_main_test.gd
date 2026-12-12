@@ -129,8 +129,163 @@ func bag_point(world: Node, hud: Node, item: String) -> Vector2:
 				await process_frame
 				middle = center(button)
 				if hud.pointer_transfer.inside(button,middle): return middle
+				# The headless fallback can clip the center of a large cell.
+				# Still exercise a touch on its visible portion.
+				for y: int in range(4,int(size.y),8):
+					for x: int in range(4,int(size.x),8):
+						var sample := Vector2(x,y)
+						if hud.pointer_transfer.inside(button,sample) and hud.pointer_transfer._source_at(sample).get("id") == id:return sample
 		evidence["bag_slots"] = [bag.slot_buttons.size(), str(bag.slot_buttons.keys().slice(0,6)), bag.is_visible_in_tree(), bag.inventory_panel.visible]
 	return Vector2.INF
+
+## The no-pack runner can lay the TWILIGHT grid outside the headless
+## viewport. Use the visible row if possible, otherwise position that real
+## bag cell within the test viewport. Keep the button, hit testing, item
+## identity, Main event dispatch and registration handlers intact.
+func visible_bag_point(world: Node,hud: Node,item: String) -> Vector2:
+	var start: Vector2 = await bag_point(world,hud,item)
+	if start.is_finite() or hud.original_inventory_is_open():return start
+	var bag: Control = hud.lineage_inventory_ui
+	hud.refresh_inventory(world.inventory)
+	bag.clear_inventory_search()
+	bag.repaint_restored_inventory_view()
+	await frames(3)
+	var refs: Array = bag.sorted_references.duplicate()
+	evidence["inventory_layout"] = [str(bag.get_global_rect()),bag.is_visible_in_tree(),bag.inventory_panel.visible,refs.size(),bag.slot_buttons.size()]
+	for ref: String in refs:
+		if bag._base_item_name(ref)!=item:continue
+		if not refs.is_empty() and ref!=refs[0]:bag.move_inventory_before(ref,refs[0])
+		break
+	bag.grid_scroll.scroll_vertical = 0
+	await frames(4)
+	start = await bag_point(world,hud,item)
+	if start.is_finite():return start
+	for ref: String in bag.slot_buttons:
+		if bag._base_item_name(ref)!=item:continue
+		var button: Control = bag.slot_buttons[ref]
+		evidence["fallback_cell_fixture"] = str(button.get_global_rect())
+		# A non-container host sizes the actual Button to its authored
+		# minimum without changing the bag's model or its slot map.
+		var host := Control.new()
+		host.name = "BagCellViewport"
+		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.get_node("Root").add_child(host)
+		host.position = Vector2(450,200)
+		host.size = Vector2(76,76)
+		button.reparent(host,false)
+		button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await frames(2)
+		var at: Vector2 = center(button)
+		if hud.pointer_transfer._source_at(at).get("id")==ref:return at
+	return Vector2.INF
+
+## Exercise the live Main service -> HUD -> original scene player update
+## without a graphics pack. Only node metadata is supplied by the fixture.
+## current523_main_ui_test checks the actual art when installed.
+const BLESSING = preload("res://scripts/ui/original_ui/source_main_blessing_bindings.gd")
+const PLAYER = preload("res://scripts/ui/original_ui/sprite_scene.gd")
+class Readout extends Node2D:
+	var current_state: String = "normal"
+	var shown: String = ""
+	func set_source_text(value: String) -> Dictionary:
+		shown = value
+		return {"ok":true}
+
+func blessing_updates(world: Node,hud: Node) -> void:
+	var pack = preload("res://tests/original_ui_blessing_tooltip_test.gd").FakePack.new()
+	var service: Object = world.ain_service
+	var old: Array = [service.blessing,service.dragon_orb_expires_at,service.source_jade_level_override]
+	service.source_jade_level_override = 1
+	for entry: int in 2:
+		world._update_ain_hud()
+		var contract: Dictionary = BLESSING.build(pack,hud)
+		if not check(contract.get("ok",false) and contract.icons.size()==5,"Main blessing entry "+str(entry)):break
+		var wallet = PLAYER.new()
+		var parent = PLAYER.new()
+		var slot = PLAYER.new()
+		hud.get_node("Root").add_child(wallet)
+		wallet.add_child(parent)
+		parent.add_child(slot)
+		wallet._bindings = contract.bindings
+		wallet.source_nodes[BLESSING.PROJECT] = parent
+		parent.set_meta("source_project_player",parent)
+		parent._bindings = contract.bindings[BLESSING.PROJECT].bindings
+		parent.source_nodes[BLESSING.SLOT_PROJECT] = slot
+		slot.set_meta("source_project_player",slot)
+		slot._bindings = parent._bindings[BLESSING.SLOT_PROJECT].bindings
+		var button := Readout.new()
+		parent.add_child(button)
+		parent.source_nodes[BLESSING.BUTTON] = button
+		button.current_state = "disabled" if contract.state.disabled else "normal"
+		button.set_meta("source_button",button)
+		var count := Readout.new()
+		slot.add_child(count)
+		slot.source_nodes[BLESSING.AMOUNT] = count
+		count.set_meta("source_text",count)
+		for offset: int in contract.icons.values():
+			var icon := Node2D.new()
+			slot.add_child(icon)
+			slot.source_nodes[offset] = icon
+		var previous: int = -1
+		for sample: Array in [[201,false],[0,false],[0,true],[1,false],[201,false]]:
+			service.blessing = sample[0]
+			service.dragon_orb_expires_at = int(Time.get_unix_time_from_system())+600 if sample[1] else 0
+			world._update_ain_hud()
+			var state: Dictionary = BLESSING.source_state(hud)
+			var result: Dictionary = BLESSING.refresh(wallet,state,false,contract.icons,previous)
+			check(result.get("ok",false) and state.stage==service.stage() and count.shown==str(sample[0]),"live amount and owner stage")
+			for index: int in contract.icons:
+				check(slot.source_nodes[contract.icons[index]].is_visible_in_tree()==(service.stage()==index),"one active stage after a live update")
+			previous = state.stage
+		wallet.free()
+	service.blessing = old[0]
+	service.dragon_orb_expires_at = old[1]
+	service.source_jade_level_override = old[2]
+	world._update_ain_hud()
+
+func attack_readout(world: Node,hud: Node) -> void:
+	var stats = preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
+	var equipment: Dictionary = world.equipped_items.duplicate(true)
+	for kind: String in ["한손검","활","활","한손검"]:
+		world.equipped_items["weapon"] = {"type":kind}
+		world._invalidate_equipment_static()
+		var values: Dictionary = world._character_stats_snapshot()
+		var ranged: bool = kind == "활"
+		check(values.weapon_attack_kind == ("ranged" if ranged else "melee"),"attack kind follows "+kind)
+		values.melee_damage = 41
+		values.ranged_damage = 0 if ranged and not evidence.has("rd_zero") else 73
+		if ranged:evidence["rd_zero"] = true
+		hud.set_character_state(values)
+		var model: Dictionary = stats.snapshot(hud)
+		var expected: String = "RD "+str(values.ranged_damage) if ranged else "41"
+		check(model.get("attack_text") == expected and model.get("ac") == values.ac,"primary damage follows switch "+expected)
+		check(hud.v20_stat_text.text.begins_with(("원거리 "+str(values.ranged_damage)) if ranged else "근거리 41"),"fallback stat follows switch "+expected)
+	world.equipped_items = equipment
+	world._invalidate_equipment_static()
+	hud.set_character_state(world._character_stats_snapshot())
+
+func completion_banner(world: Node,hud: Node) -> void:
+	# Exercise the actual Main HUD from the same completion entry point
+	# as World, with an isolated in-memory collection model.
+	var original: Object = world.card_collections
+	var runtime = preload("res://scripts/cards/collection_runtime.gd").new()
+	runtime.world = world
+	runtime.core.definitions.assign([
+		{"id":"a","name":"첫 번째","effects":[{"key":"max_hp","value":30,"label":"최대 HP +30"},{"key":"attack_speed","value":1.5,"label":"공격 속도 +1.5%"},{"key":"mr","value":1,"label":"MR +1"}]},
+		{"id":"b","name":"두 번째","effects":[{"key":"dex","value":1,"label":"DEX +1"}]}])
+	runtime._completed={"a":true,"b":true}
+	world.card_collections = runtime
+	var ids: Array[String]=["a","a","b"]
+	hud.note_card_collection_completion(ids)
+	world.card_collections = original
+	var queue: Array=hud._collection_notices
+	check(queue.size()==3 and queue[0].effects=="최대 HP +30\n공격 속도 +1.5%" and queue[1].effects=="MR +1" and queue[2].effects=="DEX +1","Main shows actual effects, spills to another page, then the next completion")
+	await frames(2)
+	check(queue.size()==2,"the first banner leaves both later notices queued")
+	if not is_instance_valid(hud.original_main_ui_controller):
+		check("최대 HP +30" in hud.message_label.text and "공격 속도 +1.5%" in hud.message_label.text,"fallback HUD shows the actual gains")
+	hud.reset_inventory_notice()
+	check(queue.is_empty() and not hud._collection_notice_active,"returning to character selection clears pending notices")
 
 func run() -> void:
 	snapshot_user("user://")
@@ -140,6 +295,8 @@ func run() -> void:
 	world._clear_monsters()
 	await frames(30)
 	var hud: Node = world.hud
+	attack_readout(world,hud)
+	blessing_updates(world,hud)
 	evidence["original_quickslots"] = slot_control(hud,0) != hud.v20_quickslot_buttons[0]
 	# 1. bag -> quick slot (hold, drag, release over the slot)
 	var item: String = registrable_item(world)
@@ -149,22 +306,28 @@ func run() -> void:
 		hud.toggle_inventory()
 		await frames(30)
 		evidence["bag"] = "original" if hud.original_inventory_is_open() else "twilight"
-		var start: Vector2 = await bag_point(world,hud,item)
-		if not start.is_finite() and evidence.bag == "twilight":
-			# Without the original pack the headless TWILIGHT bag lays its slot
-			# outside the 1280x720 view (1520 px cell): register through the
-			# same assignment signal the drop emits and test the rest.
-			evidence["bag_drag"] = "skipped_twilight_slot_offscreen"
-			hud.quickslot_assignment_requested.emit(hud.quickslot_index(target),"item",item)
-			await frames(4)
-			check(str(world.quickslots[hud.quickslot_index(target)].get("id","")) == item, "the assignment signal registers the item")
-		elif check(start.is_finite(), "the item has a slot in the open %s bag" % evidence.bag):
+		var start: Vector2 = await visible_bag_point(world,hud,item)
+		if check(start.is_finite(), "the item has a slot in the open %s bag %s" % [evidence.bag,str(evidence)]):
 			var to: Vector2 = center(slot_control(hud,target))
 			var count: int = int(world.inventory.get(item,0))
 			await gesture(start,to,L.TOUCH_HOLD_SECONDS+0.2)
 			var entry: Dictionary = world.quickslots[hud.quickslot_index(target)]
 			check(str(entry.get("kind","")) == "item" and str(entry.get("id","")) == item, "dragging onto the quick slot registers it (%s)" % JSON.stringify(entry))
 			check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(), "registration is not a floor drop")
+			evidence["bag_drag"] = [str(start),str(to)]
+			var repeat: Vector2 = await visible_bag_point(world,hud,item)
+			if check(repeat.is_finite(),"bag stays open for re-registration"):
+				var assigned: Array=[]
+				hud.quickslot_assignment_requested.connect(func(index: int,kind: String,reference: String) -> void: assigned.append([index,kind,reference]),CONNECT_ONE_SHOT)
+				touch(repeat,true)
+				touch(to,false)
+				await frames(4)
+				check(assigned.size()==1 and assigned[0][0]==hud.quickslot_index(target) and assigned[0][1]=="item","release-only bag drop re-registers without tapping")
+				check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(),"re-register never uses or discards")
+		var fixture: Node = hud.get_node_or_null("Root/BagCellViewport")
+		if fixture != null:
+			for button: Node in fixture.get_children():button.reparent(hud.lineage_inventory_ui.item_grid,false)
+			fixture.queue_free()
 		hud.toggle_inventory()
 		await frames(10)
 	# 2. AUTO by a short drag down / up on the slot
@@ -291,6 +454,7 @@ func run() -> void:
 			check(str(entry.get("kind",""))=="skill" and str(entry.get("skill_id",entry.get("id","")))==held_id,"dropping it on the quick slot registers the exact skill (%s)" % JSON.stringify(entry))
 			world.quickslots[hud.quickslot_index(visible)] = {}
 		if controller.has_method("close_skill_window"): controller.close_skill_window()
+	await completion_banner(world,hud)
 	finish(world)
 
 func finish(world: Node) -> void:

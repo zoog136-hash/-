@@ -208,8 +208,13 @@ func _input(event: InputEvent) -> void:
 					# A fast vertical swipe stays owned by its starting inventory,
 					# even when a compact header lets the finger cross its boundary.
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "drag"
+				elif source.from == "skill":
+					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 else "drag"
 				elif source.from != "quick": mode = "scroll"
-				elif absf(distance.x) > absf(distance.y)*1.5: mode = "page"
+				elif absf(distance.x) > absf(distance.y)*1.5:
+					# A filled slot can be dragged directly to another slot.
+					# Keep a page swipe available when released off the row.
+					mode = "page" if source.entry.is_empty() else "slide"
 				else:
 					mode = "drag"
 					quick_pull_armed = true
@@ -230,7 +235,7 @@ func _input(event: InputEvent) -> void:
 			elif source.from == "skill" and is_instance_valid(hud.skills_view): bar = hud.skills_view.cards.get_v_scroll_bar()
 			elif source.from == "warehouse" and is_instance_valid(hud.transaction_view): bar = hud.transaction_view.listing.get_v_scroll_bar()
 			if bar != null: bar.value -= (position-previous).y
-		elif mode == "drag" and not (source.from == "quick" and _quick_pull(position-origin)): _show_drag()
+		elif mode in ["drag","slide"] and not (source.from == "quick" and _quick_pull(position-origin)): _show_drag()
 		elif mode == "page":
 			hint.text = "다음 페이지" if distance.x < 0 else "이전 페이지"
 			hint.position = origin-Vector2(40,65)
@@ -238,7 +243,19 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif release:
 		position = event.position
-		if event is InputEventScreenTouch: _quick_pull_at_touch_end(position)
+		if event is InputEventScreenTouch:
+			_quick_pull_at_touch_end(position)
+			# Android may coalesce all motion into the release. Only an
+			# explicit slot destination may start a drop here. A captured
+			# scroll, pull, cancel or empty page swipe keeps its owner.
+			if mode in ["pending","slide"] and position.distance_to(origin) > L.TOUCH_SCROLL_DISTANCE:
+				var destination: int = _quickslot_target(position)
+				if destination >= 0 and not source.entry.is_empty() and source.from in ["quick","inventory","skill"] and destination != int(source.get("slot",-1)):
+					mode = "drag"
+				elif mode == "slide":
+					mode = "page"
+				elif mode == "pending":
+					mode = "cancel"
 		var stationary_skill_hold: bool = skill_window and mode in ["pending", "drag"] \
 			and not skill_hold_moved and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE \
 			and Time.get_ticks_msec() - pressed_at >= L.TOUCH_HOLD_SECONDS * 1000.0
@@ -432,6 +449,18 @@ func _show_drag() -> void:
 func _registration_reference() -> String:
 	return str(source.id) if source.from=="inventory" else str(source.entry.id)
 
+func _quickslot_target(at: Vector2) -> int:
+	if hud.has_method("original_source_pointer_capture_blocked") and hud.original_source_pointer_capture_blocked(at): return -1
+	for i: int in range(hud.v20_quickslot_buttons.size()):
+		var control: Control = _quickslot_control(i)
+		if not inside(control,at): continue
+		if control != hud.v20_quickslot_buttons[i] and hud.has_method("original_quickslot_hit_at"):
+			# Native hit testing checks page clipping and the entry that was
+			# actually shown. Never write through a stale page to a new one.
+			return int(hud.original_quickslot_hit_at(at).get("slot",-2))
+		return hud.quickslot_index(i)
+	return -1
+
 func _drop() -> void:
 	var world: Node = hud.get_parent()
 	if _native_inventory_move():
@@ -447,7 +476,10 @@ func _drop() -> void:
 		if not _native_skill_gesture_is_live() or not hud.original_skill_window_hit_at(position).is_empty():return
 		var exact: Dictionary=world._skill_record(str(source.id))
 		if exact.is_empty() or str(exact.get("id",exact.get("name","")))!=str(source.id):return
-	if source.from == "quick" and world.quickslots[int(source.slot)] != source.entry: return
+	if source.from == "quick":
+		var slot: int = int(source.slot)
+		if slot < 0 or slot >= world.quickslots.size() or slot != hud.quickslot_index(int(source.visible)) or world.quickslots[slot] != source.entry: return
+	if source.from == "inventory" and source.get("source_native",false) and _native_inventory_multi(): return
 	if source.from == "quick" and inside(remove_target,position):
 		hud.quickslot_edit_requested.emit("clear",int(source.slot),-1)
 		return
@@ -464,12 +496,12 @@ func _drop() -> void:
 	# Source chrome owns its pixels/hit region. Never assign an underlying
 	# quickslot or drop an item into the world through the original window.
 	if hud.has_method("original_source_pointer_capture_blocked") and hud.original_source_pointer_capture_blocked(position):return
-	for i: int in range(hud.v20_quickslot_buttons.size()):
-		if not inside(_quickslot_control(i),position): continue
-		var target: int = hud.quickslot_index(i)
+	var destination: int = _quickslot_target(position)
+	if destination == -2: return # a stale native slot also blocks floor drops
+	if destination >= 0:
 		if source.from == "quick":
-			if target != int(source.slot): hud.quickslot_edit_requested.emit("swap",int(source.slot),target)
-		else: hud.quickslot_assignment_requested.emit(target,str(source.entry.kind),_registration_reference())
+			if destination != int(source.slot): hud.quickslot_edit_requested.emit("swap",int(source.slot),destination)
+		elif not source.entry.is_empty(): hud.quickslot_assignment_requested.emit(destination,str(source.entry.kind),_registration_reference())
 		return
 	if source.from == "inventory":
 		var bag: Control = hud.lineage_inventory_ui

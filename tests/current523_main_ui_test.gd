@@ -193,6 +193,22 @@ func _run() -> void:
 			mounted[component] = "ok" if value is Dictionary and value.get("ok", false) else (_reason(value) if value is Dictionary and not value.is_empty() else "not_attempted")
 		for component: String in REQUIRED:
 			check(mounted.get(component) == "ok", "the original %s component mounts: %s" % [component, mounted.get(component)])
+	if is_instance_valid(controller) and mounted.get("blessing") == "ok":
+		var original_state: Dictionary = hud.v20_ain_state.duplicate(true)
+		for stage: int in [0,1,2,0]:
+			hud.v20_ain_state.stage = stage
+			hud.v20_ain_state.blessing = 0 if stage<2 else 201
+			controller._refresh_blessing(hud)
+			check(controller.source_blessing_status().get("icon_stage_connected",false),"current original stage sprite is connected")
+			if not is_instance_valid(controller._blessing_scene):break
+			var slot: Dictionary = controller._blessing_scene.project_player([BLESSING.PROJECT,BLESSING.SLOT_PROJECT])
+			check(slot.get("ok",false),"original blessing slot is mounted")
+			if not slot.get("ok",false):break
+			for index: int in controller._blessing_icons:
+				var icon: Node2D = slot.player.source_nodes[controller._blessing_icons[index]]
+				check(icon.is_visible_in_tree()==(stage==index),"only stage %d is actually visible on the original HUD" % stage)
+		hud.v20_ain_state = original_state
+		controller._refresh_blessing(hud)
 	# 복구 알림 (Hud_DeathPenalty) beside the top menu: hidden without a loss,
 	# shown for an unclaimed one (an in-memory record, never saved).
 	var injected: Dictionary = {}
