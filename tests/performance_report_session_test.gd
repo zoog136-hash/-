@@ -106,6 +106,17 @@ func _spool_and_privacy() -> void:
 	var public_data: String = JSON.stringify(cleaned)
 	check(not public_data.contains("secret") and not public_data.contains("/data")
 		and cleaned.last_sample == {"fps":30, "vmrss_kb":789, "tables":25}, "public projection excludes account, credentials, and private paths")
+	var topped: Dictionary = REPORT.clean_snapshot({"session":PREV, "capture":"checkpoint", "last_sample":{"fps":5, "r_blocks":32, "r_chunk_rects":677,
+		"cpu_top":"world:52,auto_hunt:41,/data/secret:9", "detail_top":"monster.ai:24*203,map.pending_bake:8*60,bad*:1*2"}})
+	check(topped.last_sample.get("cpu_top") == [["world",52],["auto_hunt",41]] and topped.last_sample.get("detail_top") == [["monster.ai",24,203],["map.pending_bake",8,60]]
+		and topped.last_sample.get("r_blocks") == 32 and topped.last_sample.get("r_chunk_rects") == 677 and not JSON.stringify(topped).contains("secret"),
+		"the busiest heartbeat sections, details and map renderer counts survive the public projection (523.1728 recovered report had none)")
+	var forced: bool = REPORT.force
+	REPORT.force = true
+	REPORT.sample({"fps":5, "cpu_top":"world:52", "detail_top":"monster.ai:24*203", "r_blocks":32}, "vmrss_kb=1")
+	REPORT.force = forced
+	check(REPORT._latest_metrics.get("cpu_top") == "world:52" and REPORT._latest_metrics.get("detail_top") == "monster.ai:24*203" and REPORT._latest_metrics.get("r_blocks") == 32,
+		"the heartbeat sample keeps the top rows for the next checkpoint")
 	check(cleaned.hitch_log.over_16ms == 31 and cleaned.hitch_log.over_16667us == 29
 		and cleaned.hitch_log.over_33ms == 12 and cleaned.hitch_log.over_50ms == 6 and cleaned.hitch_log.at_least_4s == 1,
 		"public report retains only the exact numeric frame budget counters")
