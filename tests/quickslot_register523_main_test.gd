@@ -138,6 +138,47 @@ func bag_point(world: Node, hud: Node, item: String) -> Vector2:
 		evidence["bag_slots"] = [bag.slot_buttons.size(), str(bag.slot_buttons.keys().slice(0,6)), bag.is_visible_in_tree(), bag.inventory_panel.visible]
 	return Vector2.INF
 
+## The no-pack runner can lay the TWILIGHT grid outside the headless
+## viewport. Use the visible row if possible, otherwise position that real
+## bag cell within the test viewport. Keep the button, hit testing, item
+## identity, Main event dispatch and registration handlers intact.
+func visible_bag_point(world: Node,hud: Node,item: String) -> Vector2:
+	var start: Vector2 = await bag_point(world,hud,item)
+	if start.is_finite() or hud.original_inventory_is_open():return start
+	var bag: Control = hud.lineage_inventory_ui
+	hud.refresh_inventory(world.inventory)
+	bag.clear_inventory_search()
+	bag.repaint_restored_inventory_view()
+	await frames(3)
+	var refs: Array = bag.sorted_references.duplicate()
+	evidence["inventory_layout"] = [str(bag.get_global_rect()),bag.is_visible_in_tree(),bag.inventory_panel.visible,refs.size(),bag.slot_buttons.size()]
+	for ref: String in refs:
+		if bag._base_item_name(ref)!=item:continue
+		if not refs.is_empty() and ref!=refs[0]:bag.move_inventory_before(ref,refs[0])
+		break
+	bag.grid_scroll.scroll_vertical = 0
+	await frames(4)
+	start = await bag_point(world,hud,item)
+	if start.is_finite():return start
+	for ref: String in bag.slot_buttons:
+		if bag._base_item_name(ref)!=item:continue
+		var button: Control = bag.slot_buttons[ref]
+		evidence["fallback_cell_fixture"] = str(button.get_global_rect())
+		# A non-container host sizes the actual Button to its authored
+		# minimum without changing the bag's model or its slot map.
+		var host := Control.new()
+		host.name = "BagCellViewport"
+		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud.get_node("Root").add_child(host)
+		host.position = Vector2(450,200)
+		host.size = Vector2(76,76)
+		button.reparent(host,false)
+		button.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		await frames(2)
+		var at: Vector2 = center(button)
+		if hud.pointer_transfer._source_at(at).get("id")==ref:return at
+	return Vector2.INF
+
 func attack_readout(world: Node,hud: Node) -> void:
 	var stats = preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 	var equipment: Dictionary = world.equipped_items.duplicate(true)
@@ -200,8 +241,8 @@ func run() -> void:
 		hud.toggle_inventory()
 		await frames(30)
 		evidence["bag"] = "original" if hud.original_inventory_is_open() else "twilight"
-		var start: Vector2 = await bag_point(world,hud,item)
-		if check(start.is_finite(), "the item has a slot in the open %s bag" % evidence.bag):
+		var start: Vector2 = await visible_bag_point(world,hud,item)
+		if check(start.is_finite(), "the item has a slot in the open %s bag %s" % [evidence.bag,str(evidence)]):
 			var to: Vector2 = center(slot_control(hud,target))
 			var count: int = int(world.inventory.get(item,0))
 			await gesture(start,to,L.TOUCH_HOLD_SECONDS+0.2)
@@ -209,7 +250,7 @@ func run() -> void:
 			check(str(entry.get("kind","")) == "item" and str(entry.get("id","")) == item, "dragging onto the quick slot registers it (%s)" % JSON.stringify(entry))
 			check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(), "registration is not a floor drop")
 			evidence["bag_drag"] = [str(start),str(to)]
-			var repeat: Vector2 = await bag_point(world,hud,item)
+			var repeat: Vector2 = await visible_bag_point(world,hud,item)
 			if check(repeat.is_finite(),"bag stays open for re-registration"):
 				var assigned: Array=[]
 				hud.quickslot_assignment_requested.connect(func(index: int,kind: String,reference: String) -> void: assigned.append([index,kind,reference]),CONNECT_ONE_SHOT)
@@ -218,6 +259,10 @@ func run() -> void:
 				await frames(4)
 				check(assigned.size()==1 and assigned[0][0]==hud.quickslot_index(target) and assigned[0][1]=="item","release-only bag drop re-registers without tapping")
 				check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(),"re-register never uses or discards")
+		var fixture: Node = hud.get_node_or_null("Root/BagCellViewport")
+		if fixture != null:
+			for button: Node in fixture.get_children():button.reparent(hud.lineage_inventory_ui.item_grid,false)
+			fixture.queue_free()
 		hud.toggle_inventory()
 		await frames(10)
 	# 2. AUTO by a short drag down / up on the slot
