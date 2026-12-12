@@ -1017,8 +1017,8 @@ func open_owned_original_selection(item_name: String,pending: Dictionary) -> boo
 	world.hud.add_child(dialog)
 	return true
 
-func claim_owned_original_selection(original_item: Dictionary,ownership: Dictionary,selection: Variant) -> Dictionary:
-	var result: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").claim_original_selection(world,original_item,ownership,selection)
-	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==1:
+func claim_owned_original_selection(original_item: Dictionary,ownership: Dictionary,selection: Variant,prior: Array=[]) -> Dictionary:
+	var result: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").claim_original_selection(world,original_item,ownership,selection,prior)
+	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==prior.size()+1:
 		world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
 	return result

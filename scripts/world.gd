@@ -2549,7 +2549,7 @@ func _connect_signals() -> void:
 		hud.connect("npc_dialogue_action_requested", _npc_dialogue_action)
 	if hud.has_signal("ain_item_requested"):
 		hud.connect("ain_item_requested", _on_ain_item_requested)
-	hud.inventory_item_activated.connect(_activate_inventory_input)
+	hud.inventory_item_activated.connect(_activate_bag_input)
 	if hud.has_signal("blessing_target_requested"):
 		hud.connect("blessing_target_requested", _on_blessing_target_requested)
 	hud.enhancement_requested.connect(_attempt_enhancement)
@@ -5707,6 +5707,10 @@ func _item_requests_map_loading(reference: String) -> bool:
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
 
 
+## Only the bag asks for quantity. Quickslots (including AUTO) keep using one.
+func _activate_bag_input(reference: String) -> void:
+	_activate_inventory_input(reference,false,{"ask_box_count":true})
+
 func _activate_inventory_input(reference: String, automatic: bool = false, observed: Variant = null) -> void:
 	if MAP_LOADING.busy(self): return
 	if not automatic:
@@ -5882,6 +5886,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
+	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
+		native_stack = stack_owner.try_use(self,item_name,selected_id,false,observed)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
