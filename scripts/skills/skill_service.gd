@@ -569,7 +569,15 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	cooldown *= clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
 	set_cooldown(skill, cooldown)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
-	var concealed_before: bool = area and world.is_player_concealed()
+	# A plain single-target cast pays only vitals. The damage and status
+	# callbacks still publish their own changes at impact.
+	var direct: bool = mode == "attack" and registers and not area and not local_effect \
+		and str(skill.get("shape","single")) == "single" and not dash_end.is_finite() \
+		and skill.get("items",{}).is_empty() and skill.get("source_next523",{}).is_empty() \
+		and kept_buffs.is_empty() and world.has_method("_try_publish_skill_material_hud")
+	var concealed_before: bool = (area or direct) and world.is_player_concealed()
+	direct = direct and not concealed_before
+	var paid_revision: int = world.ownership_revision if direct else -1
 	world._break_invisibility()
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
@@ -652,16 +660,19 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
-	var stacks_before: int = hash(stacks) if light_area_hud else 0
-	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud else 0
-	var npc_buffs_before: int = world.player_npc_buff_signature() if light_area_hud and native_material_only else 0
+	var stacks_before: int = hash(stacks) if light_area_hud or direct else 0
+	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
+	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials
 	# without refolding the bag or refreshing unrelated card ownership.
-	if light_area_hud and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
-		if not native_material_only:
+	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
+		if direct:
+			if paid_revision != world.ownership_revision or npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
+				world._update_hud()
+		elif not native_material_only:
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
 			world._update_hud()

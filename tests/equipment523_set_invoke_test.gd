@@ -4,6 +4,14 @@ var failed: int = 0
 var checks: int = 0
 
 class TestWorld extends Node:
+	var hp := 100
+	var inventory := {"Fixture":1}
+	var equipped_items: Dictionary = {}
+	var item_instances: Dictionary = {}
+	var lock_queries := 0
+	func _item_locked(_label: String, _id: String) -> bool:
+		lock_queries += 1
+		return false
 	var rng := RandomNumberGenerator.new()
 	var skill_cooldowns: Dictionary = {}
 	var option_awakening: Variant = null
@@ -83,6 +91,39 @@ func _initialize() -> void:
 	var fired: Array = SUBJECT.on_hit(pack,world,[target],{},victim,"melee",true,false)
 	check(fired.size() == 1 and victim.hp == 929,"actual invoke consumes fixed70+1d1 damage once")
 	check(SUBJECT.on_hit(pack,world,[target],{},victim,"melee",true,true).is_empty(),"normal-attack invoke cannot fire from a spell")
+	# Production service, including membership and real physical ownership.
+	var service := preload("res://scripts/equipment523/service.gd").new()
+	var rules := pack.duplicate(true)
+	rules.items["91"] = {"names":["Fixture"],"raw":{"ID":91,"TestItem":false}}
+	rules.tables.ItemForItemSet = []
+	rules.equipment523_effect_audit = {"fixture":true}
+	service.store.pack = rules
+	world.equipped_items = {"weapon":{"instance_id":"one"},"duplicate":{"instance_id":"one"}}
+	var record := {"sourceId":"m523:item:91","name":"Fixture","source_item_class_id":91}
+	world.item_instances = {"one":{"name":"Fixture","record":record,"equipment523":target.state.duplicate(true)}}
+	world.skill_cooldowns.clear()
+	var baseline_state := world.rng.state
+	var original: Array = service._equipped(world)
+	var original_hit := SUBJECT.on_hit(rules,world,original,{},victim,"melee",true,false)
+	var expected_rng := world.rng.state
+	check(original_hit.size()==1 and world.lock_queries==1 and original[0].invoke_slots.size()==1,"full menu still exposes slot choices")
+	world.skill_cooldowns.clear()
+	world.rng.state = baseline_state
+	var prior := victim.hp
+	var result_hit: Array = service.on_hit(world,victim)
+	check(original_hit==result_hit and world.rng.state==expected_rng and victim.hp==prior-71,"non-set replacement fires once in the same RNG order")
+	check(world.lock_queries==1,"hit does not construct menu controls or query the item lock")
+	var snap: Array = service._equipped(world,{},false,true)
+	world.item_instances.one.equipment523.invoke_replacement.slots["3"].group_id = 999
+	check(snap.size()==1 and SUBJECT.effects(rules,snap[0]).size()==1 and not snap[0].has("record"),"invoke state isolated across reentry")
+	check(service.on_hit(world,victim).is_empty(),"forged group rejected on the next hit")
+	world.item_instances.one.equipment523 = target.state.duplicate(true)
+	world.inventory.clear()
+	check(service.on_hit(world,victim).is_empty(),"an unowned instance cannot fire")
+	world.inventory["Fixture"] = 1
+	world.item_instances.one.equipment523 = {}
+	check(service._equipped(world,{},false,true).is_empty() and service.on_hit(world,victim).is_empty(),"no selection requires no invoke view")
+	check(world.rng.state==expected_rng and victim.hp==prior-71,"rejections preserve RNG and damage")
 	pack.tables.InvokeOption[0].InvokeOptionTypeID = 38
 	check(not SUBJECT.spell_contract(pack,pack.tables.InvokeOption[0]).ok,"aura source invoke is not executed as an attack")
 	victim.free()

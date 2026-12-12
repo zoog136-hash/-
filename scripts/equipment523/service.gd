@@ -787,9 +787,13 @@ func _native_smith_records(world: Node) -> Array[Dictionary]:
 func on_hit(world: Node, target: Node, attack_kind: String = "melee", main_target: bool = true, by_spell: bool = false, available_hp: int = -1, available_mp: int = -1) -> Array:
 	if store.pack.is_empty() or save_blocked: return []
 	_sync_sets(world)
-	var targets: Array = _equipped(world)
-	var result: Array = SetInvoke.on_hit(store.pack,world,targets,policy,target,attack_kind,main_target,by_spell)
-	result.append_array(set_effects.on_hit(world,store.pack,targets,policy,target,attack_kind,main_target,by_spell,available_hp,available_mp))
+	# Snapshot both owners before an invoke can land another hit. The set
+	# resolver sees the same membership as sync, so a nonmember never evicts
+	# the active set signature. Replacement invokes need no menu options.
+	var members := _equipped(world,{},true)
+	var invokes := _equipped(world,{},false,true)
+	var result: Array = SetInvoke.on_hit(store.pack,world,invokes,policy,target,attack_kind,main_target,by_spell)
+	result.append_array(set_effects.on_hit(world,store.pack,members,policy,target,attack_kind,main_target,by_spell,available_hp,available_mp))
 	return result
 
 func _source(record: Dictionary) -> int:
@@ -848,7 +852,12 @@ func _bless_code(record: Dictionary, physical: Dictionary = {}) -> int:
 	if physical.has("blessed") or physical.has("bless_state") or record.has("blessed") or record.has("bless_state") or name.begins_with("축복받은 "): bless = 2 if blessed else 1
 	return bless
 
-func _info(world: Node, id: String, physical: Dictionary, fallback: Dictionary = {}, scoped_rules:Dictionary={}, set_member_only: bool=false) -> Dictionary:
+func _info(world: Node, id: String, physical: Dictionary, fallback: Dictionary = {}, scoped_rules:Dictionary={}, set_member_only: bool=false, invoke_only: bool=false) -> Dictionary:
+	if invoke_only:
+		var saved: Variant = physical.get("equipment523")
+		if not saved is Dictionary: return {}
+		var selected: Variant = saved.get("invoke_replacement")
+		if not selected is Dictionary or selected.is_empty(): return {}
 	var name: String = str(physical.get("name",""))
 	var record: Variant = physical.get("record",{})
 	if not record is Dictionary: return {}
@@ -887,8 +896,10 @@ func _info(world: Node, id: String, physical: Dictionary, fallback: Dictionary =
 		if NATIVE_SMELT.known(source) and NATIVE_SMELT.kind(record).is_empty():return {}
 	# The set resolver consumes only these fields. _equipped has already
 	# checked the worn ID. Keep the ownership checks above for both views.
-	if set_member_only:
-		return {"source_id":source,"instance_id":id,"level":int(physical.get("level",0)),"bless_code":bless,"equipped":true}
+	if set_member_only or invoke_only:
+		var combat := {"source_id":source,"instance_id":id,"level":int(physical.get("level",0)),"bless_code":bless,"equipped":true}
+		if invoke_only: combat["state"] = {"invoke_replacement":state.invoke_replacement.duplicate(true)}
+		return combat
 	var worn: bool = false
 	for equipped: Variant in world.equipped_items.values():
 		if equipped is Dictionary and str(equipped.get("instance_id","")) == id: worn = true
@@ -952,7 +963,7 @@ func _set_sources() -> Dictionary:
 		indexes[KEY] = sources
 	return indexes[KEY]
 
-func _equipped(world: Node, scoped_rules:Dictionary={}, set_members_only: bool=false) -> Array:
+func _equipped(world: Node, scoped_rules:Dictionary={}, set_members_only: bool=false, invokes_only: bool=false) -> Array:
 	var out: Array = []
 	var visited: Dictionary = {}
 	for worn: Variant in world.equipped_items.values():
@@ -960,7 +971,7 @@ func _equipped(world: Node, scoped_rules:Dictionary={}, set_members_only: bool=f
 		var id: String = str(worn.get("instance_id",""))
 		if id.is_empty() or visited.has(id) or not world.item_instances.get(id) is Dictionary: continue
 		visited[id] = true
-		var info: Dictionary = _info(world,id,world.item_instances[id],worn,scoped_rules,set_members_only)
+		var info: Dictionary = _info(world,id,world.item_instances[id],worn,scoped_rules,set_members_only,invokes_only)
 		if not info.is_empty(): out.append(info)
 	return out
 

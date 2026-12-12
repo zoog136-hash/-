@@ -127,6 +127,25 @@ func run() -> void:
 	check(conversion.source_id(record) == 0 and conversion.source_reads == valid_reads + 4, "unavailable row is not verified")
 	conversion.source_row = source_row
 	check(conversion.source_id(record) == 77 and conversion.source_reads == valid_reads + 5, "newly readable row has no stale rejection")
+	# A non-mastered binding cannot change allows(), even if the original
+	# row fails verification. Identity consumers still require the full row.
+	conversion._bound_memo.clear()
+	conversion.members.clear()
+	var reads_before := conversion.source_reads
+	check(conversion.allows(record) and conversion.source_reads==reads_before,"unrelated group does not read the source graph")
+	check(conversion.source_id(record)==77 and conversion.source_reads==reads_before+1,"identity still validates the full binding")
+	conversion.members[77] = source_row.duplicate(true)
+	conversion.state.classes["요정"].group = 4
+	check(not conversion.allows(record),"newly constrained membership applies immediately")
+	conversion.members[77].IsRequireSpellGroupMastery = false
+	check(conversion.allows(record) and conversion.source_id(record)==0,"membership mismatch cannot produce an unverified identity")
+	conversion.members[77].IsRequireSpellGroupMastery = true
+	check(not conversion.allows(record),"an in-place mastery change is observed")
+	profile.target_kind.ID = 2
+	check(conversion.source_id(record)==0 and conversion.allows(record)==conversion.allows({"spell_class_id":0}),"invalid gated payload retains the previous unknown-ID policy")
+	profile.target_kind.ID = 1
+	check(not conversion.allows(record),"restored profile applies selected group again")
+	check(not conversion.allows({"source_spell_class_id":77}) and conversion.allows({"spell_class_id":78}),"explicit IDs keep their own restrictions")
 	host.queue_free()
 	print("SPELL_GROUP_BOUND_MEMO_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

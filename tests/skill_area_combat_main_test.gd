@@ -216,8 +216,13 @@ func run() -> void:
 	check(not world._cast_job_skill(str(single.id)) and world.mp == before_mp, "out-of-range single-target skill still refuses")
 	primary.global_position = origin + Vector2(0, unit)
 	world.selected_monster = primary
+	world._update_hud()
+	world._refresh_equipment_effects()
+	var before_single: int = int(world.hud_publish_counts.stat_snapshots)
 	check(world._cast_job_skill(str(single.id)) and world.pending_attack.has("target") and not world.pending_attack.has("area_skill"),
 		"single-target quickslot retains the original tracked motion")
+	check(world.hud.character_state.mp == world.mp and int(world.hud_publish_counts.stat_snapshots) == before_single,
+		"single MP-only cast publishes vitals without rebuilding equipment")
 	var proof: Dictionary = {"hits":[primary.damage_hit_count,second.damage_hit_count,blocked.damage_hit_count,far.damage_hit_count],
 		"hp":[primary.hp,second.hp,blocked.hp,far.hp],"rng_state":str(world.rng.state),"mp":world.mp,
 		"area_effects":marker_effects.size(),"hunt_searches":world.auto_target_path_checks - path_checks}
@@ -228,8 +233,11 @@ func run() -> void:
 	check(not world._run_auto_combat_quickslots() and world.mp == auto_mp and world.pending_attack.is_empty(),
 		"targeted original AUTO does not cast or pay while its separate charge is in progress")
 	world.halphas_star.combat.charge.clear()
+	world.stat_hud_refresh_pending = true
 	check(world._run_auto_combat_quickslots() and world.pending_attack.has("target") and world.mp == auto_mp - int(service.catalog.resolve(single).mp),
 		"targeted original AUTO keeps its single cast, selected target and exact MP debit")
+	check(not world.stat_hud_refresh_pending and int(world.hud_publish_counts.stat_snapshots) > before_single and world.hud.character_state.mp == world.mp,
+		"pending stat changes force a full update on the next targeted AUTO cast")
 	clear_cooldown(world)
 	check_lethal_impact(world, base, origin, unit)
 	check_material_hud(world)
@@ -287,6 +295,17 @@ func check_material_hud(world: TwilightWorld) -> void:
 	check(state.attack == previous.attack and state.ac == previous.ac and state.max_mp == previous.max_mp
 		and int(world.hud_publish_counts.stat_snapshots) == snapshots and int(world.hud_publish_counts.full) == full,
 		"a material-only debit does not recompute or replace unrelated stats")
+	# The ordinary shot between two spell casts must not leave the sheet
+	# showing the previous count just because neither spell rebuilt it.
+	state.weapon_ammo = "fixture-arrow"
+	state.weapon_ammo_count = 3
+	world.inventory["fixture-arrow"] = 2
+	world._refresh_ammo_counters()
+	check(world.hud.character_state.weapon_ammo_count == 2 and int(world.hud_publish_counts.stat_snapshots) == snapshots,
+		"ordinary shots update the displayed stack without a full stat publish")
+	world.inventory.erase("fixture-arrow")
+	world._refresh_ammo_counters()
+	check(world.hud.character_state.weapon_ammo_count == 0, "an exhausted stack clears the shown count")
 	world.stat_hud_refresh_pending = true
 	check(not world._try_publish_skill_material_hud(), "a pending stats change still requires the full publish")
 	world.stat_hud_refresh_pending = false
