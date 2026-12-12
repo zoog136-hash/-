@@ -25,6 +25,11 @@ const INSTALLED_ROOTS: Array[String] = ["user://patch523-world-links", "res://pr
 ## installs or selects a definition pack during one spawn.
 static var _settings_scope: int = 0
 static var _settings_memo: Dictionary = {}
+# One immutable pack join for the current synchronous spawn. The hold check,
+# population and actor each still validate their own input and server limits.
+static var _conditions_owner: RefCounted
+static var _conditions_pack: int = -1
+static var _conditions: Dictionary = {}
 ## Number of uncached settings() evaluations (tests read it).
 static var settings_reads: int = 0
 
@@ -33,7 +38,19 @@ static func begin_settings_scope() -> void:
 
 static func end_settings_scope() -> void:
 	_settings_scope = maxi(0, _settings_scope - 1)
-	if _settings_scope == 0: _settings_memo.clear()
+	if _settings_scope == 0:
+		_settings_memo.clear()
+		_conditions_owner = null
+		_conditions_pack = -1
+		_conditions = {}
+
+static func _pack_conditions(catalog: RefCounted, pack_id: int) -> Dictionary:
+	if _settings_scope == 0: return catalog.pack_conditions(pack_id)
+	if _conditions_owner != catalog or _conditions_pack != pack_id:
+		_conditions = catalog.pack_conditions(pack_id)
+		_conditions_owner = catalog
+		_conditions_pack = pack_id
+	return _conditions
 
 static func settings() -> Dictionary:
 	if _settings_scope > 0 and not _settings_memo.is_empty(): return _settings_memo.duplicate()
@@ -192,9 +209,9 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	# Same server and schedule rules as the field's spawn regions
 	# (current523_source_spawns): a server set that names the offline KR
 	# world 1 profile, and a pack held only by a weekly open window.
-	var conditions: Dictionary = catalog.pack_conditions(int(view.NpcSpawnPackID))
+	var conditions: Dictionary = _pack_conditions(catalog, int(view.NpcSpawnPackID)) if explicit_catalog == null else catalog.pack_conditions(int(view.NpcSpawnPackID))
 	if not LINKS._integer(view.get("ServerLimitSetID")) or not _local_server_set(conditions.get("server_limits", []), int(view.ServerLimitSetID)): return hold("patch523_server_context_required")
-	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule(catalog, int(view.NpcSpawnPackID)).is_empty()
+	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule_from_conditions(conditions).is_empty()
 	for key: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
 		if not conditions.get(key, []).is_empty() and not (weekly and key == "NpcSpawnPackSchedulePeriod"): return hold("patch523_schedule_context_required")
 	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, [0, int(view.ServerLimitSetID)])
