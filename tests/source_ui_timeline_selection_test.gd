@@ -145,6 +145,72 @@ func ordered_configuration(counted: Script) -> void:
 	check(unordered_result.get("ok",false) and unordered.get("_indexed_keyframes").keys()==[1],"only the ordered track is indexed")
 	unordered.free()
 
+## Exercise the visible looping _process path at 60 Hz. The same configured
+## players run both ways. Clearing the index reproduces the old <8 key scan.
+func short_loops(counted: Script) -> void:
+	var players: Array[Node2D]=[]
+	var indexes: Array[Dictionary]=[]
+	var source:=Pack.new()
+	var keys_per_frame: int=0
+	for i: int in 28:
+		var times: Array=[]
+		for k: int in (1+i%7):times.append((k+1)*3)
+		var tree: Dictionary=action(times,true)
+		tree["animationList"]=[{"name":"pulse","startIndex":0,"endIndex":24}]
+		var widget: Dictionary={"name":"Loop","actionTag":10,"rotationSkew":[0,0],"zOrder":0,"visible":true,"alpha":255,"position":[0,0],"scale":[1,1],"anchorPoint":[0,0],"color":[255,255,255,255],"size":[0,0]}
+		tree["nodeTree"]={"classname":"Node","_offset":10,"options":widget,"children":[]}
+		source.tree=tree
+		var p: Node2D=counted.new()
+		root.add_child(p)
+		var configured: Dictionary=p.configure(source,"short",true)
+		check(configured.get("ok",false) and p.get("_indexed_keyframes").size()==2,"short position/event tracks indexed")
+		if not configured.get("ok",false):
+			p.free()
+			continue
+		players.append(p)
+		indexes.append(p.get("_indexed_keyframes"))
+		keys_per_frame+=times.size()*2
+	var reference: Array=[]
+	for indexed: bool in [false,true]:
+		for i: int in players.size():
+			var p: Node2D=players[i]
+			p.set("_indexed_keyframes",indexes[i] if indexed else {})
+			check(p.play("pulse",true).ok,"loop begins")
+			p.set("_test_decodes",0)
+		var samples: Array=[]
+		for tick: int in 50:
+			for p: Node2D in players:
+				p.call("_process",1.0/60.0)
+				samples.append([p.source_nodes[10].position,p.get("_entered_frames").duplicate(),p.get("_frame")])
+		if indexed:check(samples==reference,"positions and events across two wraps")
+		else:reference=samples
+		var decoded: int=0
+		for p: Node2D in players:decoded+=int(p.get("_test_decodes"))
+		check(decoded==(0 if indexed else keys_per_frame*50),"short loop decode count")
+	# Measure the production script without the counter, setup or assertions.
+	for i: int in players.size():
+		players[i].free()
+		var p:=SCENE.new()
+		root.add_child(p)
+		var times: Array=[]
+		for k: int in (1+i%7):times.append((k+1)*3)
+		source.tree.action=action(times,true).action
+		check(p.configure(source,"short",true).ok,"timing scene configured")
+		players[i]=p
+		indexes[i]=p.get("_indexed_keyframes")
+	for indexed: bool in [false,true,true,false]:
+		for i: int in players.size():
+			players[i].set("_indexed_keyframes",indexes[i] if indexed else {})
+			players[i].play("pulse",true)
+		var elapsed: Array[int]=[]
+		for tick: int in 264:
+			var start: int=Time.get_ticks_usec()
+			for p: Node2D in players:p.call("_process",1.0/60.0)
+			if tick>=24:elapsed.append(Time.get_ticks_usec()-start)
+		elapsed.sort()
+		print("UI_LOOP_BENCH ",JSON.stringify({"indexed":indexed,"players":players.size(),"ticks":elapsed.size(),"p50_us":elapsed[119],"p95_us":elapsed[227],"max_us":elapsed.back()}))
+	for p: Node2D in players:p.free()
+
 func held_texture() -> void:
 	var p: Node2D=player(SCENE)
 	var target: Node2D=p.get_node("Target")
@@ -235,6 +301,7 @@ func run() -> void:
 	compare(players,{},1)
 	for p: Node2D in players:p.free()
 	ordered_configuration(counted)
+	short_loops(counted)
 	held_texture()
 	tint_playback()
 	failures_unchanged()

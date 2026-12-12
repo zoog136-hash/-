@@ -50,10 +50,9 @@ var _clip_entry_textures: Dictionary={}
 var _bindings: Dictionary={}
 var excluded_audio_events: Array[Dictionary]=[]
 var _entered_frames: Dictionary={}
-## Read-only frame references from a configured scene. Short or unordered
-## tracks use the live scan; larger ordered tracks can seek by index.
+## Keep references to the validated frames, including short HUD loops.
+## Unordered tracks and unconfigured trees retain the live scan.
 var _indexed_keyframes: Dictionary={}
-const MIN_INDEXED_KEYS: int=8
 var _audio_frame_offsets: Dictionary={}
 var _resolved_assets: Dictionary={}
 var _requested_source_nodes: Array[int]=[]
@@ -190,13 +189,22 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	var problems: Array[String]=[]
 	_validate(tree.get("nodeTree",{}),problems)
 	var action: Dictionary=tree.get("action",{}) if tree.get("action") is Dictionary else {}
-	for timeline: Dictionary in action.get("timeLines",[]):
+	var timelines: Array=action.get("timeLines",[])
+	var validated_tracks: Dictionary={}
+	for track_index: int in timelines.size():
+		var timeline: Dictionary=timelines[track_index]
+		var ordered: Array=[]
+		var previous: float=-INF
 		if timeline.get("property")=="FileData" and _external_texture_tags.has(int(timeline.get("actionTag",0))):problems.append("external_texture_timeline_requires_owner_contract")
 		if timeline.get("property") not in ["FileData","VisibleForFrame","Position","Scale","RotationSkew","Alpha","CColor","BlendFunc","AnchorPoint","FrameEvent","ActionValue"]:
 			problems.append("unsupported_timeline:"+str(timeline.get("property")))
 		for frame: Dictionary in timeline.get("frames",[]):
 			var value: Dictionary=_frame_value(frame)
 			if value.is_empty(): problems.append("unsupported_frame_union")
+			var at: float=float(value.get("frameIndex",NAN))
+			if is_finite(at) and at>=previous:
+				ordered.append(value)
+			previous=at
 			if timeline.get("property")=="ActionValue":
 				if value.get("_type")!="InnerActionFrame" or int(value.get("innerActionType",-1)) not in [0,1,2]:problems.append("unsupported_inner_action")
 			if timeline.get("property")=="FrameEvent":
@@ -224,36 +232,29 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 				if not EASING.accepts(easing): problems.append("unsupported_easing")
 			if timeline.get("property")=="FileData" and value.get("_type")!="TextureFrame": problems.append("texture_track_type")
 			if timeline.get("property")=="VisibleForFrame" and value.get("_type")!="BoolFrame": problems.append("visibility_track_type")
+		if not ordered.is_empty() and ordered.size()==timeline.frames.size():
+			validated_tracks[track_index]=ordered
 	if not problems.is_empty():
 		source_pack=null
 		source_member=""
 		return {"ok":false,"error":"unsupported_source_scene","details":problems}
 	source_tree=tree
-	# Validate the texture dependencies of every playable frame before mounting.
-	var timelines: Array=action.get("timeLines",[])
+	_indexed_keyframes=validated_tracks
+	# Only FileData can contain TextureFrame after validation above.
 	for track_index: int in timelines.size():
 		var timeline: Dictionary=timelines[track_index]
+		if timeline.property!="FileData":continue
 		var frames: Array=timeline.get("frames",[])
-		var scoped_texture_track: bool=not _playback_clip.is_empty() and timeline.property=="FileData"
+		var scoped_texture_track: bool=not _playback_clip.is_empty()
 		var entry_key: int=_texture_key_at(frames,_clip_start) if scoped_texture_track else -1
 		if entry_key>=0:
 			_clip_entry_textures[int(timeline.actionTag)]=_frame_value(frames[entry_key]).textureFile
-		var ordered: Variant=[] if frames.size()>=MIN_INDEXED_KEYS else null
-		var previous: float=-INF
+		var keys: Array=validated_tracks.get(track_index,[])
 		for frame_index: int in frames.size():
-			var value: Dictionary=_frame_value(frames[frame_index])
-			if value.get("_type")=="TextureFrame":
-				var required: bool=not scoped_texture_track or _in_texture_span(frame_index,entry_key,value.frameIndex,_clip_start,_clip_end)
-				if required and source_pack.texture(value.textureFile,true)==null:
-					source_tree={}; return {"ok":false,"error":"source_texture_missing"}
-			if ordered!=null:
-				var at: float=float(value.get("frameIndex",NAN))
-				if not is_finite(at) or at<previous:
-					ordered=null
-				else:
-					(ordered as Array).append(value)
-					previous=at
-		if ordered!=null:_indexed_keyframes[track_index]=ordered
+			var value: Dictionary=keys[frame_index] if not keys.is_empty() else _frame_value(frames[frame_index])
+			var required: bool=not scoped_texture_track or _in_texture_span(frame_index,entry_key,value.frameIndex,_clip_start,_clip_end)
+			if required and source_pack.texture(value.textureFile,true)==null:
+				source_tree={}; return {"ok":false,"error":"source_texture_missing"}
 	var root_node: Node2D=_build(tree.nodeTree)
 	if root_node==null:
 		_clear(); return {"ok":false,"error":_build_error if not _build_error.is_empty() else "source_texture_or_identity_missing"}
