@@ -349,12 +349,19 @@ func _confirm(expected: bool, amount: int = 0) -> bool:
 	await frames(2)
 	var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
 	if not is_instance_valid(dialog):return not expected
-	if dialog.quantity!=null:dialog.quantity.value=amount if amount>0 else dialog.quantity.max_value
-	if amount>0 and dialog.quantity!=null:
-		# Edit without Enter. The native confirmation must commit the input.
-		dialog.quantity.value=1
-		dialog.quantity.get_line_edit().grab_focus()
-		dialog.quantity.get_line_edit().text=str(amount)
+	if dialog.quantity!=null and amount<=0:
+		dialog.quantity.value=dialog.quantity.max_value
+		await frames(2)
+	elif dialog.quantity!=null:
+		# Start at the displayed default, let the editor enter focus and then
+		# type. Do not queue a second programmatic value update over the edit.
+		var edit: LineEdit=dialog.quantity.get_line_edit()
+		edit.grab_focus()
+		await frames(2)
+		edit.clear()
+		edit.insert_text_at_caret(str(amount))
+		await frames(2)
+		if not check(edit.text==str(amount),"quantity shown before touch: "+edit.text):return false
 	await tap(center(dialog.confirm_button))
 	return expected and not is_instance_valid(dialog)
 

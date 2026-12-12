@@ -73,7 +73,12 @@ func _accept() -> void:
 	committed = true
 	confirm_button.disabled = true
 	# A screen touch need not move keyboard focus out of the editor.
-	if quantity != null: quantity.apply()
+	if quantity != null and quantity.get_line_edit().has_focus():
+		var typed: String=quantity.get_line_edit().text.strip_edges()
+		if typed.is_valid_int():
+			quantity.value=clampi(int(typed),int(quantity.min_value),int(quantity.max_value))
+		else:
+			quantity.apply()
 	var count: int = int(quantity.value) if quantity != null else 1
 	# Hide before the callback can replace the originating shop/warehouse view.
 	hide()
