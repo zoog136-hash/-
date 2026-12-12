@@ -142,8 +142,8 @@ func listing_validation() -> void:
 	check(shop.merchant_listing(ids)==expected,"next refresh reads repaired state")
 	host.free()
 
-## Synthetic data only. Use the real quote, reset calendar, shelf and keypad
-## entry point without loading a pack or committing a purchase.
+## Exercise the real quote, keypad, purchase, grant and reload with synthetic
+## rows, an in-memory save and no original resource dependency.
 class GoodsCatalog:
 	extends ShelfCatalog
 	var loaded_sha256: String="c".repeat(64)
@@ -170,10 +170,11 @@ class GoodsRuntime:
 	extends FixtureRuntime
 	var capacity: int=15
 	var use_native: bool=false
+	var physical: bool=false
 	var lookups: Array[int]=[]
 	func _native_supply_binding(_item_class_id: int,bless: int) -> Dictionary:
 		lookups.append(bless)
-		return {"name":"book-%d" % bless,"record":{},"native_supply":true}
+		return {"name":"book-%d" % bless,"record":{},"native_supply":true,"native_equipment":physical}
 	func merchant_price(_id: int) -> Dictionary:
 		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
 	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
@@ -274,6 +275,10 @@ func merchant_quantity() -> void:
 	check(shop.state.npc_reset_rule_hashes["merchant:901"]=="d".repeat(64) and shop.quote_merchant(7,1001).ok,"reload preserves old history without blocking new purchases")
 	check(not shop.quote_merchant(7,0).ok and not shop.quote_merchant(7,-1).ok and not shop.quote_merchant(7,RUNTIME.LIMIT).ok,"invalid counts and unsafe products stay refused")
 	check(not shop.buy_merchant(7,8999,RUNTIME.Delivery.BAG).ok and host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"overweight grant never debits the buyer")
+	var boxed: Dictionary=shop.buy_merchant(7,1001,RUNTIME.Delivery.BOX)
+	check(boxed.ok and host.gold==79980 and host.inventory["책 · 원본#177192"]==3008,"paid box keeps its 1001 bundles pending")
+	shop.accept_load(JSON.parse_string(host.saved_json))
+	check(boxed.ok and shop.claim(boxed.order_id).ok and host.inventory["책 · 원본#177192"]==6011 and not shop.claim(boxed.order_id).ok,"large order reloads and delivers once")
 	goods.row.LimitCount=0
 	goods.row.LimitServerCount=0
 	shop.use_native=true
@@ -281,6 +286,10 @@ func merchant_quantity() -> void:
 	host.inventory["book-2"]=6
 	var normal: Dictionary=shop.quote_merchant(7)
 	check(normal.ok and normal.owned_count==8 and normal.goods[0].bless_raw==1 and shop.lookups==[1],"one normal lookup, same supplier token")
+	shop.physical=true
+	var overweight: Dictionary=shop.buy_merchant(7,7000,RUNTIME.Delivery.BAG)
+	check(not overweight.ok and str(overweight.reason).contains("무게") and host.gold==79980 and not shop._busy,"overweight equipment rejected before allocation")
+	shop.physical=false
 	shop.lookups.clear()
 	goods.row.ItemBlessCodeID=2
 	var blessed: Dictionary=shop.quote_merchant(7)

@@ -26,6 +26,8 @@ const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
 const SAVE_KEY: String = "source_shop"
 const LIMIT: int = 9007199254740991
+# Existing per-instance allocation guard in _grant. Stacks use one balance.
+const BOUND_EQUIPMENT_GRANT_LIMIT: int = 1000
 ## 859 (전투 강화의 주문서), 2501 (마녀의 마력 회복제), 549, 6411, 3581 and 65291 are no
 ## longer bound to TWILIGHT name records (removed 2026-12-10); their goods go
 ## through the 523 supplier and use the original item's own owner.
@@ -1344,6 +1346,11 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		@warning_ignore("integer_division")
 		max_quantity=mini(max_quantity,(stack_limit-stocked)/int(row.Amount))
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
+		# Do not charge for a box that _grant could never unpack.
+		if not token.get("native_supply",false):
+			if int(count.value)>BOUND_EQUIPMENT_GRANT_LIMIT:return fail("한 번에 수령할 장비가 너무 많습니다")
+			@warning_ignore("integer_division")
+			max_quantity=mini(max_quantity,BOUND_EQUIPMENT_GRANT_LIMIT/int(row.Amount))
 		var record: Dictionary=target.binding.get("record",{})
 		if local_context.is_empty() or not npc_definitions.supports_normal_equipment(int(row.MerchantsID),int(row.get("ItemBlessCodeID",0))) or record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "):return fail("NPC 장비 축복·강화 지급 조건 미확정")
 	# Period/deleted goods are read from original data only, never from the
@@ -1362,6 +1369,7 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	# Display only. Neither value is saved with the order or trusted at checkout.
 	quoted["max_quantity"]=max_quantity
 	quoted["owned_count"]=stocked
+	if target.binding.get("native_equipment",false):quoted["physical_equipment"]=true
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
 	if target.binding.get("record",{}).has("source523_shop_use_origin"):quoted["use_origin"]=str(target.binding.record.source523_shop_use_origin)
@@ -1379,6 +1387,22 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 	if not started.ok:return started
 	prepared=quote_merchant(id,quantity,true)
 	if not prepared.ok:_busy=false;return prepared
+	var grant: Dictionary=prepared.goods[0]
+	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
+		# The direct bag path stages before charging. Refuse an impossible
+		# equipment load before allocating thousands of individual records.
+		if delivery==Delivery.BAG and prepared.get("physical_equipment",false):
+			var weight: int=int(world.item_weight_index.get(str(prepared.name),3))
+			@warning_ignore("integer_division")
+			if weight>0 and int(grant.amount)>int(world._carrying_capacity())/weight:
+				_busy=false
+				return fail("무게 한도 초과 · 구매하지 않았습니다")
+		elif delivery!=Delivery.BAG:
+			# Deferred delivery must pass the same supplier's quantity checks.
+			var check: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").quote_grant(world,{"item_class_id":grant.class_id,"amount":grant.amount,"bless_raw":grant.bless_raw,"enchant":0})
+			if not check.ok:
+				_busy=false
+				return fail(str(check.get("error","원본 지급 실패"))+" · 구매하지 않았습니다")
 	return _purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
 
 ## --- Selling to a merchant (original BuyList) -------------------------------
@@ -1658,7 +1682,7 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			if stack_limit>0 and int(inventory.get(name,0))>stack_limit-amount:return fail("원본 단일 스택 수량 한도 초과 · 보관함 주문 유지")
 			inventory[name] = int(inventory.get(name, 0)) + amount
 			if not world._enhancement_kind_for_record(record).is_empty():
-				if amount > 1000: return fail("한 번에 수령할 장비가 너무 많습니다")
+				if amount > BOUND_EQUIPMENT_GRANT_LIMIT: return fail("한 번에 수령할 장비가 너무 많습니다")
 				for unused: int in range(amount):
 					while instances.has(str(next_id)): next_id += 1
 					if next_id >= LIMIT: return fail("장비 개체 번호 범위 초과")
