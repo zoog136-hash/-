@@ -667,7 +667,8 @@ func _buy_requested(index: int) -> Dictionary:
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
 
-## The one-purchase quote already checked the current counter and stack.
+## NPC quotes carry the available stack space in bundles. Market purchases
+## keep their own 1000-order limit in this shared helper.
 static func affordable(quote: Dictionary, world: Object) -> int:
 	var payment: Dictionary=quote.get("payment",{}) if quote.get("payment") is Dictionary else {}
 	var unit: int=int(payment.get("amount",0))
@@ -675,7 +676,7 @@ static func affordable(quote: Dictionary, world: Object) -> int:
 	var binding: Dictionary=quote.get("payment_binding",{}) if quote.get("payment_binding") is Dictionary else {}
 	var balance: int=int(world.get("gold")) if binding.get("gold",false) else int(world.get("inventory").get(str(binding.get("name","")),0))
 	@warning_ignore("integer_division")
-	return clampi(balance/unit,0,clampi(int(quote.get("max_quantity",1000)),0,1000))
+	return clampi(balance/unit,0,int(quote.get("max_quantity",1000)))
 
 ## Pays `amount` of merchant row `id` and puts the goods into the bag.
 func purchase(amount: int, id: int) -> Dictionary:

@@ -146,6 +146,8 @@ func listing_validation() -> void:
 ## entry point without loading a pack or committing a purchase.
 class GoodsCatalog:
 	extends ShelfCatalog
+	var loaded_sha256: String="c".repeat(64)
+	var model_input_identity: Dictionary={}
 	var row: Dictionary={"MerchantsID":10,"MerchantGoodGUID":901,"ItemClassID":177192,
 		"DialogActionTypeID":1,"ItemBlessCodeID":1,"AvailableSiegeTime":true,
 		"LimitNotInSiegeTime":false,"LimitMinLevel":0,"LimitMaxLevel":0,
@@ -183,7 +185,21 @@ class Buyer:
 	extends NoShopHost
 	var level: int=50
 	var source_shop: RefCounted
+	var pending_map_save_record: Dictionary={}
+	var item_weight_index: Dictionary={}
+	var next_item_instance_id: int=1
+	var saved_json: String=""
+	func _save_game(_force: bool,overrides: Dictionary={}) -> Error:
+		saved_json=JSON.stringify(overrides)
+		return OK
+	func _update_hud() -> void:pass
+	func _carrying_capacity() -> int:return 50000
 	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
+
+class BuyerHud:
+	extends Node
+	func show_message(_message: String) -> void:pass
+	func refresh_inventory(_inventory: Dictionary) -> void:pass
 
 class KeypadScene:
 	extends RefCounted
@@ -198,7 +214,7 @@ class Keypad:
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
 	root.add_child(host)
-	var hud:=Node.new()
+	var hud:=BuyerHud.new()
 	host.add_child(hud)
 	var shop:=GoodsRuntime.new()
 	var goods:=GoodsCatalog.new()
@@ -221,13 +237,13 @@ func merchant_quantity() -> void:
 	var ids: Array[int]=[7]
 	var listing: Dictionary=shop.merchant_listing(ids)
 	check(listing[7].get("owned_count",-1)==5,"stock uses the issued key, not a matching display title")
-	check(window._buy_requested(0).get("maximum",0)==2 and keypad.press_max().value==2,"server stock 5 less 3 purchases by GUID")
+	check(window._buy_requested(0).get("maximum",0)==3 and keypad.press_max().value==3,"old stock and purchase history do not restrict available space")
 	keypad.cancel()
 	var quote: Dictionary=shop.quote_merchant(7,2)
-	check(quote.ok and quote.goods[0].amount==6 and quote.payment.amount==20 and not shop.quote_merchant(7,3).ok,"purchase count and bundle size stay separate")
+	check(quote.ok and quote.goods[0].amount==6 and quote.payment.amount==20 and shop.quote_merchant(7,3).ok,"purchase count and bundle size stay separate")
 	check(saved==var_to_bytes([shop.state,host.inventory,host.gold,goods.row]),"display leaves original rows, save and bag unchanged")
 	shop.clock+=1
-	check(window._buy_requested(0).get("maximum",0)==3 and shop.quote_merchant(7,3).ok and not shop.quote_merchant(7,4).ok,"05:00 KST reset, floor((15-5)/3) complete bundles")
+	check(window._buy_requested(0).get("maximum",0)==3 and shop.quote_merchant(7,3).ok and not shop.quote_merchant(7,4).ok,"same three complete bundles across the former 05:00 KST reset")
 	keypad.cancel()
 	host.gold=19
 	check(window._buy_requested(0).get("maximum",0)==1,"balance still caps quantity")
@@ -241,13 +257,25 @@ func merchant_quantity() -> void:
 	goods.row.LimitCountPerAccount=true
 	goods.row.LimitCount=4
 	shop.merchant_prices["7"]={"refresh_unit":111}
-	check(window._buy_requested(0).get("maximum",0)==1 and not shop.quote_merchant(7,2).ok,"explicit lifetime policy keeps the earlier three purchases")
+	check(window._buy_requested(0).get("maximum",0)==20 and shop.quote_merchant(7,20).ok,"neither account nor server caps a funded purchase")
 	keypad.cancel()
+	host.gold=100000
+	shop.state["npc_reset_rule_hashes"]={"merchant:901":"d".repeat(64)}
+	check(window._buy_requested(0).get("maximum",0)==10000 and keypad.press_max().value==10000,"Max exceeds the former 1000 cutoff")
+	for digit: int in [1,0,0,1]:keypad.press_digit(digit)
+	check(keypad.select().get("selected",0)==1001 and window.last_purchase.get("delivered",false),"keypad confirmation pays and delivers 1001 bundles")
+	check(host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"one debit and one stack grant")
+	var restored: Dictionary=JSON.parse_string(host.saved_json)
+	check(shop.check_load(restored).is_empty() and restored.source_shop.orders["1"].quantity==1001,"large NPC order survives JSON save validation")
+	var invalid: Dictionary=restored.duplicate(true)
+	invalid.source_shop.orders["1"].kind="market"
+	check(not shop.check_load(invalid).is_empty(),"market orders retain their own batch limit")
+	shop.accept_load(restored)
+	check(shop.state.npc_reset_rule_hashes["merchant:901"]=="d".repeat(64) and shop.quote_merchant(7,1001).ok,"reload preserves old history without blocking new purchases")
+	check(not shop.quote_merchant(7,0).ok and not shop.quote_merchant(7,-1).ok and not shop.quote_merchant(7,RUNTIME.LIMIT).ok,"invalid counts and unsafe products stay refused")
+	check(not shop.buy_merchant(7,8999,RUNTIME.Delivery.BAG).ok and host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"overweight grant never debits the buyer")
 	goods.row.LimitCount=0
 	goods.row.LimitServerCount=0
-	host.gold=100000
-	check(window._buy_requested(0).get("maximum",0)==1000,"unlimited stock keeps the existing keypad ceiling")
-	keypad.cancel()
 	shop.use_native=true
 	host.inventory["book-1"]=8
 	host.inventory["book-2"]=6

@@ -137,6 +137,7 @@ func _build_entries(show_list: bool = true) -> void:
 	entries.clear()
 	all_definitions.visible = mode.selected == 0
 	quantity.visible = mode.selected in [0,1]
+	quantity.max_value = ShopCatalog.MAX_EXACT_INTEGER if mode.selected == 1 else 1000
 	reward_step.visible = mode.selected == 3
 	if mode.selected == 4:
 		if runtime != null:
@@ -377,7 +378,7 @@ func _refresh_action() -> void:
 				var provenance: String="TWILIGHT 자체 가격 · 오프라인 가정" if quote.has("rule_origin") else ("TWILIGHT 자체 가격" if str(quote.price_origin).contains("TWILIGHT") else "가격 출처: 상세 내용")
 				availability_label.text="%d회 · %s %s\n%s" % [int(quantity.value),KR_AMOUNT.full(int(quote.payment.amount)),_value_name(int(quote.payment.unit_id),int(quote.payment.class_id)),provenance]
 			else:availability_label.text=str(quote.reason)
-			purchase.tooltip_text=str(quote.get("quota_text",availability_label.text))
+			purchase.tooltip_text=availability_label.text
 		2: purchase.text = "재화 원천 안내"
 		3:
 			var view: Dictionary = runtime.cumulative_quote(selected_id, reward_step.selected)
@@ -517,15 +518,14 @@ func _merchant_detail(id: int) -> Array[String]:
 	var goods: Dictionary = offer.goods
 	var result: Array[String] = [_item_name(int(goods.ItemClassID)), "", "NPC 상점 번호: %d · 판매행 #%d" % [int(goods.MerchantsID), id],
 		"1회 상품 수량: %d · 강화: +%d" % [int(goods.Amount), int(goods.Enchant)],
-		"", "구매 횟수 한도: %d · 계정 기준: %s" % [int(goods.LimitCount), str(goods.LimitCountPerAccount)],
-		"서버 한도: %d · 갱신 유형: %d" % [int(goods.LimitServerCount), int(goods.LimitCountRefreshTypeID)],
+		"", "NPC 구매 횟수 제한 없음",
 		"레벨: %d ~ %d" % [int(goods.LimitMinLevel), int(goods.LimitMaxLevel)],
 		"혈맹 레벨 (원문 조건별): %d / %d" % [int(goods.ClanLevelMin), int(goods.LimitMinClanLevel)],
 		"공성 이용 / 공성 중 제한: %s / %s" % [str(goods.AvailableSiegeTime), str(goods.LimitNotInSiegeTime)],
 		"가입 후 일수 (원문 조건별): %d / %d" % [int(goods.DaysAfterClanJoin), int(goods.LimitDaysAfterClanJoin)],
 		"카드 조건: %d · 반복구매 카드 조건: %d" % [int(goods.LimitBuffCardID), int(goods.LimitRepeatedBuyCardID)],
 		"판매 시각: %d ~ %d · 시간: %d ~ %d" % [int(goods.LimitStartTime), int(goods.LimitEndTime), int(goods.LimitStartHour), int(goods.LimitEndHour)],
-		"\n수량·구매횟수·조건을 개별 보존합니다."]
+		"\n상품별 묶음 수량과 구매 자격은 유지됩니다."]
 	if runtime!=null:
 		var price: Dictionary=runtime.merchant_price(id)
 		if price.ok:
@@ -535,7 +535,6 @@ func _merchant_detail(id: int) -> Array[String]:
 		var quote: Dictionary=runtime.quote_merchant(id,int(quantity.value))
 		if quote.has("rule_origin"):result.insert(5,str(quote.npc_label)+"\n"+str(quote.rule_origin)+"\n")
 		if quote.has("use_origin"):result.append(str(quote.use_origin))
-		if quote.has("quota_text"):result.append(str(quote.quota_text))
 		result.append("\n"+("구매 가능 · 보관함 지급" if quote.ok else str(quote.reason)))
 	return result
 

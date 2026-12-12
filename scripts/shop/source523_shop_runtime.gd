@@ -132,7 +132,10 @@ static func validate(value: Variant) -> String:
 		if not order is Dictionary or order.get("status") not in ["pending","claimed"]: return "상점 주문 상태 오류"
 		for key: String in ["offer_id","quantity","paid_at","claimed_at"]:
 			if not integer(order.get(key)): return "상점 주문 수치 오류"
-		if int(order.quantity) < 1 or int(order.quantity) > 1000 or order.get("kind") not in ["market","merchant"]: return "상점 주문 종류 오류"
+		if int(order.quantity) < 1 or order.get("kind") not in ["market","merchant"]: return "상점 주문 종류 오류"
+		# NPC quantities are bounded by exact integer validation above. Only
+		# MarketPurchase has a separate batch limit.
+		if order.kind=="market" and int(order.quantity)>1000:return "상점 주문 종류 오류"
 		for key: String in ["npc_rules_sha256","npc_pack_sha256","npc_reset_identity"]:
 			if order.has(key) and (not order[key] is String or order[key].length()!=64 or not order[key].is_valid_hex_number(false)):return "NPC 주문 출처 해시 오류"
 		if not order.get("pack_sha256") is String or order.pack_sha256.length() != 64 or not order.pack_sha256.is_valid_hex_number(false): return "상점 주문 원본 해시 오류"
@@ -631,7 +634,6 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 	return ""
 
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
-	var result: Dictionary={"ok":true}
 	for row: Dictionary in rows:
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
@@ -651,11 +653,9 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			for purchase: Dictionary in state.purchases.get(counter_key if not counter_key.is_empty() else str(id), []):
 				if _period(unit, int(purchase.at), reset, offset) == bucket: count += int(purchase.quantity)
 			if count + quantity > int(row.Value): return fail("계정 구매 한도를 초과합니다")
-			if not counter_key.is_empty():
-				result["remaining"]=mini(int(result.get("remaining",row.Value)),int(row.Value)-count)
 		else:
 			return fail("미해석 구매 제한 · 유형 %d" % int(row.MarketRestrictionTypeId))
-	return result
+	return {"ok":true}
 
 func _token(unit: int, id: int, amount: int) -> Dictionary:
 	return {"unit_id":unit,"class_id":id,"amount":amount}
@@ -1239,16 +1239,12 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var price: Dictionary=merchant_price(id)
 	if not price.ok:return price
 	var profile: Dictionary=merchant_prices.get(str(id),{})
-	if quantity<1 or quantity>1000:return fail("구매 수량 오류")
+	if quantity<1 or quantity>LIMIT:return fail("구매 수량 오류")
 	for key: String in ["Enchant","ElementalEnchant"]:
 		if int(row.get(key,0))!=0:return fail("NPC의 서버·카드·장비 조건 미해석")
-	# LimitServerCount: the whole server's stock per refresh. Offline TWILIGHT
-	# is one player on one server (TWILIGHT 근사), so the stock caps this
-	# save's own counter on the same refresh; the original personal LimitCount
-	# (1 on every such row, stock 5 or 10) stays the smaller limit.
-	if int(row.get("LimitServerCount",0))>0:
-		row=row.duplicate()
-		row.LimitCount=int(row.LimitServerCount) if int(row.LimitCount)<=0 else mini(int(row.LimitCount),int(row.LimitServerCount))
+	# User decision 2026-12-12: NPC purchases have no per-order, personal,
+	# account or server quota. Preserve the source row and saved history.
+	# Card ownership, skill eligibility and the remaining sale rules still apply.
 	# TWILIGHT 근사: LimitBuffCardID = that card owned (card_requirement523).
 	var card_rule = preload("res://scripts/cards/card_requirement523.gd")
 	if int(row.get("LimitBuffCardID",0))!=0 and not card_rule.satisfied(world,int(row.LimitBuffCardID)):return fail("원본 조건: %s 카드 보유 필요" % card_rule.label(int(row.LimitBuffCardID)))
@@ -1294,20 +1290,6 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		var saved_rule: String=str(state.get("npc_rule_hashes",{}).get(str(int(row.MerchantsID)),""))
 		if not saved_rule.is_empty() and saved_rule!=str(local_context.rules_sha256):return fail("NPC 자체 규칙 변경 감지 · 기존 규칙으로 확인 필요")
 	if int(world.level)<int(row.LimitMinLevel) or (int(row.LimitMaxLevel)>0 and int(world.level)>int(row.LimitMaxLevel)):return fail("NPC 구매 레벨 조건 미충족")
-	# The keypad counts purchases, while MaxStackAmount counts individual items.
-	var max_quantity: int=1000
-	var quota: Dictionary={}
-	if int(row.LimitCount)>0:
-		var counter_key: String="merchant:"+str(row.get("MerchantGoodGUID",id))
-		if row.LimitCountPerAccount and integer(profile.get("refresh_unit")):
-			var limit: Dictionary=_restrictions(id,[{"MarketRestrictionTypeId":3,"ValueUnitId":1,"Value":int(row.LimitCount),"DurationUnitId":int(profile.refresh_unit),"DurationValue":1}],quantity,counter_key)
-			if not limit.ok:return limit
-			max_quantity=mini(max_quantity,int(limit.remaining))
-		elif not local_context.is_empty():
-			quota=npc_resets.allowance(row,state.purchases.get(counter_key,[]),quantity,_now(),str(state.get("npc_reset_rule_hashes",{}).get(counter_key,"")))
-			if not quota.ok:return quota
-			max_quantity=mini(max_quantity,int(quota.remaining))
-		else:return fail("NPC 구매 한도 범위·갱신 정책 필요")
 	var total: Dictionary=Catalog._checked_product([price.amount,quantity])
 	var count: Dictionary=Catalog._checked_product([row.Amount,quantity])
 	if not total.ok or not count.ok or int(total.value)<1 or int(count.value)<1:return fail("NPC 금액·상품 수량 범위 오류")
@@ -1351,6 +1333,9 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	if not old_restoration_name.is_empty():
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
 		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
+	# The keypad counts whole bundles. The supplier checks item units.
+	@warning_ignore("integer_division")
+	var max_quantity: int=LIMIT/int(row.Amount)
 	if stack_limit>0:
 		if stocked>stack_limit-int(count.value):
 			var full: Dictionary=fail("원본 단일 스택 수량 한도 초과")
@@ -1380,7 +1365,6 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
 	if target.binding.get("record",{}).has("source523_shop_use_origin"):quoted["use_origin"]=str(target.binding.record.source523_shop_use_origin)
-	if not quota.is_empty():quoted.merge({"quota_text":quota.quota_text,"remaining":quota.remaining,"next_reset_at":quota.next_reset_at,"npc_reset_identity":quota.reset_identity})
 	if not local_context.is_empty():quoted.merge({"npc_label":local_context.label,"rule_origin":local_context.origin,"npc_merchant_id":int(row.MerchantsID),"npc_rules_sha256":local_context.rules_sha256,"npc_pack_sha256":local_context.npc_pack_sha256})
 	if not local_context.is_empty() and not npc_definitions.input_identity.is_empty():
 		var npc_input_error: String=npc_input_identity_problem(npc_definitions.input_identity,str(local_context.npc_pack_sha256),str(catalog.loaded_sha256))
