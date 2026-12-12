@@ -129,6 +129,12 @@ func bag_point(world: Node, hud: Node, item: String) -> Vector2:
 				await process_frame
 				middle = center(button)
 				if hud.pointer_transfer.inside(button,middle): return middle
+				# The headless fallback can clip the center of a large cell.
+				# Still exercise a touch on its visible portion.
+				for y: int in range(4,int(size.y),8):
+					for x: int in range(4,int(size.x),8):
+						var sample := Vector2(x,y)
+						if hud.pointer_transfer.inside(button,sample) and hud.pointer_transfer._source_at(sample).get("id") == id:return sample
 		evidence["bag_slots"] = [bag.slot_buttons.size(), str(bag.slot_buttons.keys().slice(0,6)), bag.is_visible_in_tree(), bag.inventory_panel.visible]
 	return Vector2.INF
 
@@ -153,6 +159,29 @@ func attack_readout(world: Node,hud: Node) -> void:
 	world._invalidate_equipment_static()
 	hud.set_character_state(world._character_stats_snapshot())
 
+func completion_banner(world: Node,hud: Node) -> void:
+	# Exercise the actual Main HUD from the same completion entry point
+	# as World, with an isolated in-memory collection model.
+	var original: Object = world.card_collections
+	var runtime = preload("res://scripts/cards/collection_runtime.gd").new()
+	runtime.world = world
+	runtime.core.definitions.assign([
+		{"id":"a","name":"첫 번째","effects":[{"key":"max_hp","value":30,"label":"최대 HP +30"},{"key":"attack_speed","value":1.5,"label":"공격 속도 +1.5%"},{"key":"mr","value":1,"label":"MR +1"}]},
+		{"id":"b","name":"두 번째","effects":[{"key":"dex","value":1,"label":"DEX +1"}]}])
+	runtime._completed={"a":true,"b":true}
+	world.card_collections = runtime
+	var ids: Array[String]=["a","a","b"]
+	hud.note_card_collection_completion(ids)
+	world.card_collections = original
+	var queue: Array=hud._collection_notices
+	check(queue.size()==3 and queue[0].effects=="최대 HP +30\n공격 속도 +1.5%" and queue[1].effects=="MR +1" and queue[2].effects=="DEX +1","Main shows actual effects, spills to another page, then the next completion")
+	await frames(2)
+	check(queue.size()==2,"the first banner leaves both later notices queued")
+	if not is_instance_valid(hud.original_main_ui_controller):
+		check("최대 HP +30" in hud.message_label.text and "공격 속도 +1.5%" in hud.message_label.text,"fallback HUD shows the actual gains")
+	hud.reset_inventory_notice()
+	check(queue.is_empty() and not hud._collection_notice_active,"returning to character selection clears pending notices")
+
 func run() -> void:
 	snapshot_user("user://")
 	var world: Node = load("res://Main.tscn").instantiate()
@@ -172,21 +201,23 @@ func run() -> void:
 		await frames(30)
 		evidence["bag"] = "original" if hud.original_inventory_is_open() else "twilight"
 		var start: Vector2 = await bag_point(world,hud,item)
-		if not start.is_finite() and evidence.bag == "twilight":
-			# Without the original pack the headless TWILIGHT bag lays its slot
-			# outside the 1280x720 view (1520 px cell): register through the
-			# same assignment signal the drop emits and test the rest.
-			evidence["bag_drag"] = "skipped_twilight_slot_offscreen"
-			hud.quickslot_assignment_requested.emit(hud.quickslot_index(target),"item",item)
-			await frames(4)
-			check(str(world.quickslots[hud.quickslot_index(target)].get("id","")) == item, "the assignment signal registers the item")
-		elif check(start.is_finite(), "the item has a slot in the open %s bag" % evidence.bag):
+		if check(start.is_finite(), "the item has a slot in the open %s bag" % evidence.bag):
 			var to: Vector2 = center(slot_control(hud,target))
 			var count: int = int(world.inventory.get(item,0))
 			await gesture(start,to,L.TOUCH_HOLD_SECONDS+0.2)
 			var entry: Dictionary = world.quickslots[hud.quickslot_index(target)]
 			check(str(entry.get("kind","")) == "item" and str(entry.get("id","")) == item, "dragging onto the quick slot registers it (%s)" % JSON.stringify(entry))
 			check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(), "registration is not a floor drop")
+			evidence["bag_drag"] = [str(start),str(to)]
+			var repeat: Vector2 = await bag_point(world,hud,item)
+			if check(repeat.is_finite(),"bag stays open for re-registration"):
+				var assigned: Array=[]
+				hud.quickslot_assignment_requested.connect(func(index: int,kind: String,reference: String) -> void: assigned.append([index,kind,reference]),CONNECT_ONE_SHOT)
+				touch(repeat,true)
+				touch(to,false)
+				await frames(4)
+				check(assigned.size()==1 and assigned[0][0]==hud.quickslot_index(target) and assigned[0][1]=="item","release-only bag drop re-registers without tapping")
+				check(int(world.inventory.get(item,0)) == count and not hud.original_drop_confirm_is_open(),"re-register never uses or discards")
 		hud.toggle_inventory()
 		await frames(10)
 	# 2. AUTO by a short drag down / up on the slot
@@ -313,6 +344,7 @@ func run() -> void:
 			check(str(entry.get("kind",""))=="skill" and str(entry.get("skill_id",entry.get("id","")))==held_id,"dropping it on the quick slot registers the exact skill (%s)" % JSON.stringify(entry))
 			world.quickslots[hud.quickslot_index(visible)] = {}
 		if controller.has_method("close_skill_window"): controller.close_skill_window()
+	await completion_banner(world,hud)
 	finish(world)
 
 func finish(world: Node) -> void:

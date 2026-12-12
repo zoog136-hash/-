@@ -454,10 +454,10 @@ func _quickslot_target(at: Vector2) -> int:
 	for i: int in range(hud.v20_quickslot_buttons.size()):
 		var control: Control = _quickslot_control(i)
 		if not inside(control,at): continue
-		if control != hud.v20_quickslot_buttons[i]:
+		if control != hud.v20_quickslot_buttons[i] and hud.has_method("original_quickslot_hit_at"):
 			# Native hit testing checks page clipping and the entry that was
 			# actually shown. Never write through a stale page to a new one.
-			return int(hud.original_quickslot_hit_at(at).get("slot",-1))
+			return int(hud.original_quickslot_hit_at(at).get("slot",-2))
 		return hud.quickslot_index(i)
 	return -1
 
@@ -476,7 +476,10 @@ func _drop() -> void:
 		if not _native_skill_gesture_is_live() or not hud.original_skill_window_hit_at(position).is_empty():return
 		var exact: Dictionary=world._skill_record(str(source.id))
 		if exact.is_empty() or str(exact.get("id",exact.get("name","")))!=str(source.id):return
-	if source.from == "quick" and world.quickslots[int(source.slot)] != source.entry: return
+	if source.from == "quick":
+		var slot: int = int(source.slot)
+		if slot < 0 or slot >= world.quickslots.size() or slot != hud.quickslot_index(int(source.visible)) or world.quickslots[slot] != source.entry: return
+	if source.from == "inventory" and source.get("source_native",false) and _native_inventory_multi(): return
 	if source.from == "quick" and inside(remove_target,position):
 		hud.quickslot_edit_requested.emit("clear",int(source.slot),-1)
 		return
@@ -494,6 +497,7 @@ func _drop() -> void:
 	# quickslot or drop an item into the world through the original window.
 	if hud.has_method("original_source_pointer_capture_blocked") and hud.original_source_pointer_capture_blocked(position):return
 	var destination: int = _quickslot_target(position)
+	if destination == -2: return # a stale native slot also blocks floor drops
 	if destination >= 0:
 		if source.from == "quick":
 			if destination != int(source.slot): hud.quickslot_edit_requested.emit("swap",int(source.slot),destination)

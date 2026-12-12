@@ -56,33 +56,21 @@ static func buff_text(seconds: int) -> String:
 
 ## Resolve only the numbered stages of the pinned original slot. Do this
 ## once per mount. Older partial packs may contain only the frame + count.
-static func _numbered_sprites(node: Dictionary, groups: Dictionary, allowed: Variant) -> void:
+static func _read_icons(node: Dictionary, icons: Dictionary, allowed: Variant) -> void:
 	var offset: int=int(node.get("_offset",-1))
 	if node.get("classname") in ["Sprite","ImageView"] and offset>=0 and (not allowed is Array or allowed.has(offset)):
 		var options: Dictionary=node.get("options",{})
 		var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
-		var path: String=str(options.get("fileNameData",{}).get("path","")).get_file().get_basename()
-		for name: String in [str(widget.get("name","")),path]:
-			var suffix: String=name.right(1)
-			if not suffix.is_valid_int() or int(suffix)>4:continue
-			var prefix: String=name.left(-1).to_lower()
-			if "caution" in prefix or "glow" in prefix or "infinity" in prefix:continue
-			if not groups.has(prefix):groups[prefix]={}
-			var family: Dictionary=groups[prefix]
-			var stage: int=int(suffix)
-			family[stage]=offset if family.get(stage,offset)==offset else -1
-	for child: Dictionary in node.get("children",[]):_numbered_sprites(child,groups,allowed)
+		var name: String=str(widget.get("name",""))
+		for stage: int in 5:
+			if name=="Sp_Icon_"+str(stage):icons[stage]=offset
+	for child: Dictionary in node.get("children",[]):_read_icons(child,icons,allowed)
 
 static func stage_icons(pack: RefCounted) -> Dictionary:
 	if not pack.has_method("scene") or pack.manifest.get("files",{}).get(SLOT,{}).get("sha256")!=SLOT_SHA:return {}
-	var groups: Dictionary={}
-	_numbered_sprites(pack.scene(SLOT).get("nodeTree",{}),groups,pack.manifest.get("node_scopes",{}).get(SLOT))
 	var icons: Dictionary={}
-	for family: Dictionary in groups.values():
-		if family.size()!=5 or family.values().has(-1):continue
-		if not icons.is_empty() and icons!=family:return {}
-		icons=family
-	return icons
+	_read_icons(pack.scene(SLOT).get("nodeTree",{}),icons,pack.manifest.get("node_scopes",{}).get(SLOT))
+	return icons if icons.size()==5 else {}
 
 static func build(pack: RefCounted, hud: Object, with_icons: bool=true) -> Dictionary:
 	for spec: Array in [[WALLET,WALLET_SHA,[PROJECT]],[MEMBER,SHA256,[BUTTON,SLOT_PROJECT]],[SLOT,SLOT_SHA,[3496,AMOUNT]]]:
@@ -97,7 +85,7 @@ static func build(pack: RefCounted, hud: Object, with_icons: bool=true) -> Dicti
 	# The lambda below holds `input`; a Callable(input, ...) would not.
 	var scope: Array[int]=[BUTTON,SLOT_PROJECT]
 	var bindings: Dictionary={BUTTON:{"role":"button","activate":func() -> Dictionary: return input.activate(),"displaystate":not state.disabled},SLOT_PROJECT:{"role":"project","source_node_offsets":[3496,AMOUNT],"bindings":{AMOUNT:{"role":"source_text","text":str(state.amount)}}}}
-	var icons: Dictionary=stage_icons(pack) if with_icons and state.stage>=0 else {}
+	var icons: Dictionary=stage_icons(pack) if with_icons else {}
 	for stage: int in icons:
 		var offset: int=icons[stage]
 		bindings[SLOT_PROJECT].source_node_offsets.append(offset)

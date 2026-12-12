@@ -41,6 +41,9 @@ class Legacy extends RefCounted:
 
 class FakeHud extends Node:
 	var logs: Array = []
+	var notices: Array = []
+	func note_item_collection_registration(cid: String,_title: String,completed: bool,lines: PackedStringArray) -> void:
+		notices.append([cid,completed,lines])
 	func append_log(text: String) -> void: logs.append(text)
 	func refresh_inventory(_items: Dictionary) -> void: pass
 
@@ -193,7 +196,9 @@ func _runtime() -> void:
 	host.fail_save = false
 	var stale: Dictionary = book.execute("100", "1001", int(offer.revision) + 5)
 	check(not stale.ok and stale.code == "stale", "a stale quote is refused")
+	check(host.hud.notices.is_empty(),"neither failed save nor stale registration emits a completion")
 	var done: Dictionary = book.execute("100", "1001", int(offer.revision))
+	check(host.hud.notices==[["100",false,PackedStringArray()]],"incomplete registration has no stat line")
 	check(done.ok and not done.completed and not host.item_instances.has("9") and not host.inventory.has("장비#501"), "registering consumes the bag item")
 	var saved: Dictionary = host.saves[-1]
 	check(saved.has(Runtime.SAVE_KEY) and saved.has("inventory") and saved.has("item_instances") and not saved.item_instances.has("9"), "bag and registration are one save")
@@ -370,6 +375,7 @@ func _effects() -> void:
 	var offer: Dictionary = book.quote("100", "1002")
 	var done: Dictionary = book.execute("100", "1002", int(offer.revision))
 	check(done.completed and host.invalidated > 0, "completing the original collection refreshes the stats")
+	check(host.hud.notices==[["100",true,PackedStringArray(["최대 HP +30","경험치 추가 +1.5%"])]],"one completion, both committed effects in original units: "+str(host.hud.notices))
 	check(legacy.suppressed_by_item_book == {"eqc_a":true} and is_equal_approx(float(legacy.totals.get("max_mp:flat", -1)), 0.0), "the linked legacy collection stops counting")
 	check(is_equal_approx(float(legacy.totals.get("max_hp:flat", 0)), 30.0) and is_equal_approx(float(legacy.totals.get("experience_bonus:percent", 0)), 1.5), "the original effects count once: " + str(legacy.totals))
 	check(Runtime.stat_key({"type":"ElementalResistance","application_type":3,"application_target":1}) == "fire_resistance:percent" and Runtime.stat_key({"type":"PVPDamageReduction","application_type":0,"application_target":0}).is_empty(), "targeted and unsupported bonus types")
