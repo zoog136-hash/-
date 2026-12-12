@@ -11,7 +11,10 @@ extends RefCounted
 ## Re-reviewed 2026-12-10 at blob 34e0c11: only the project_pvp_to_pve policy
 ## switch is removed (가호 PvP numbers are PvP-only, AI users); records_for(),
 ## binding_cache, binding_catalog_size and every transaction are unchanged.
-const REVIEWED_OWNER_BLOB="34e0c11936cd837655d447f0cb3dad9115afb7e4"
+## Re-reviewed 2026-12-12 at blob e0898ec: effects() shares the earned-title
+## maximum with NPC damage reads. records_for(), binding_cache, physical
+## ownership checks, binding_catalog_size and transactions did not change.
+const REVIEWED_OWNER_BLOB="e0898ec8c7233666ae1dec3cd62b5f9311719ebf"
 const IDS=[200723,245718,297828,328254,346911,371108,75764,123373]
 static var views: Dictionary={}
 

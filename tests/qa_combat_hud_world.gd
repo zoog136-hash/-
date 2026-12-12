@@ -31,13 +31,13 @@ func _character_stats_snapshot() -> Dictionary:
 	character_snapshots += 1
 	return super._character_stats_snapshot()
 
-func _effective_max_hp(base_override: int = -1) -> int:
+func _effective_max_hp(base_override: int = -1, item_buff_override: Variant = null) -> int:
 	max_hp_queries += 1
-	return super._effective_max_hp(base_override)
+	return super._effective_max_hp(base_override, item_buff_override)
 
-func _effective_max_mp() -> int:
+func _effective_max_mp(item_buff_override: Variant = null) -> int:
 	max_mp_queries += 1
-	return super._effective_max_mp()
+	return super._effective_max_mp(item_buff_override)
 
-func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee") -> bool:
-	return true if force_monster_hits else super._roll_monster_hit(attacker, attack_type)
+func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee", chance: Variant = null) -> bool:
+	return true if force_monster_hits else super._roll_monster_hit(attacker, attack_type, chance)
