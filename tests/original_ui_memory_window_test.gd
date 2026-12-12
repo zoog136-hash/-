@@ -89,6 +89,13 @@ func _run() -> void:
 	check(travel.calls[-1]==["open_native","scroll"],"편집 opens the existing 기억 장소 page with the same source")
 	# 이름 변경 (audit 2026-12-10 A14): the selected mark on that page.
 	window.selected=-1
+	for selection: int in [-1, 0, travel.list.size()]:
+		window.selected=selection
+		var spec: Dictionary=window._spec()
+		for button: String in ["Btn_Edit","Btn_Delete"]:
+			check(spec[button+"/Normal"].visible==(selection==0) and spec[button+"/Disabled"].visible!=(selection==0),
+				"the authored "+button+" face follows a valid selection")
+	window.selected=-1
 	check(not window._rename().get("ok",true),"이름 변경 needs a selection")
 	window.selected=0
 	check(window._rename().get("rename_index",-1)==0 and travel.calls[-1]==["open_native","scroll",0],"이름 변경 opens the existing page on the selected mark: "+str(travel.calls[-1]))
