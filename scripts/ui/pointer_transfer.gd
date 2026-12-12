@@ -28,9 +28,6 @@ const DOUBLE_TAP_MS: int = 360
 # Preserve the original stationary hold-to-register. Tiny drift is tolerated;
 # a slow, already moving finger belongs to the list rather than this timer.
 const SKILL_HOLD_STILL_PX: float=3.0
-## A quick slot moved before the hold time: a pull, not a held drag (held
-## drags still move/remove slots and decide AUTO on release).
-var quick_pull_armed: bool = false
 var skill_hold_moved: bool = false
 
 func reset_tap_history() -> void:
@@ -214,7 +211,6 @@ func _input(event: InputEvent) -> void:
 					mode = "page" if source.entry.is_empty() else "slide"
 				elif elapsed < L.DETAIL_HOLD_SECONDS:
 					mode = "pull"
-					quick_pull_armed = true
 				else:
 					mode = "cancel"
 			elif pointer >= 0 and elapsed < L.DETAIL_HOLD_SECONDS:
@@ -283,15 +279,14 @@ func _quick_pull_at_touch_end(at: Vector2) -> void:
 	if source.get("from") != "quick" or mode not in ["pending", "pull"]: return
 	# A short swipe can arrive as a press and an end position on Android.
 	# A stationary hold still belongs to the slot transfer gesture.
-	if mode == "pending" and Time.get_ticks_msec() - pressed_at < L.DETAIL_HOLD_SECONDS * 1000.0:
-		quick_pull_armed = true
+	if mode == "pending" and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0:return
 	_quick_pull(at - origin)
 
 ## A short vertical pull on a filled quick slot: down switches AUTO (on, or
 ## off again when it is on), up switches it off. Committed during the move so
 ## the release (or a cancel at the screen edge) cannot lose it.
 func _quick_pull(delta: Vector2) -> bool:
-	if not quick_pull_armed or source.entry.is_empty() or absf(delta.x) >= L.QUICK_SIZE*.5 or absf(delta.y) < L.AUTO_PULL_DISTANCE or absf(delta.y) <= absf(delta.x): return false
+	if source.entry.is_empty() or absf(delta.x) >= L.QUICK_SIZE*.5 or absf(delta.y) < L.AUTO_PULL_DISTANCE or absf(delta.y) <= absf(delta.x): return false
 	var world: Node = hud.get_parent()
 	var slot: int = int(source.slot)
 	if slot >= 0 and slot < world.quickslots.size() and world.quickslots[slot] == source.entry:
@@ -535,7 +530,6 @@ func _finish_gesture() -> void:
 	pointer = -2
 	source.clear()
 	mode = ""
-	quick_pull_armed = false
 	skill_hold_moved = false
 	suppress_click = false
 	if is_instance_valid(preview): preview.hide()

@@ -247,6 +247,24 @@ func blessing_updates(world: Node,hud: Node) -> void:
 
 func attack_readout(world: Node,hud: Node) -> void:
 	var stats = preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
+	# Keep the actual parent/child relationship even in CI without UI52.
+	var fixture = PLAYER.new()
+	hud.get_node("Root").add_child(fixture)
+	fixture.source_member = stats.MEMBER
+	fixture.source_pack = preload("res://tests/original_ui_blessing_tooltip_test.gd").FakePack.new()
+	fixture.source_pack.manifest.files[stats.MEMBER] = {"sha256":stats.SHA256}
+	var container := Node2D.new()
+	fixture.add_child(container)
+	var artwork := Sprite2D.new()
+	container.add_child(artwork)
+	container.set_meta("source_sprite",artwork)
+	var text := Readout.new()
+	container.add_child(text)
+	text.set_meta("source_text",text)
+	fixture.source_nodes[stats.MD_ICON] = container
+	fixture.source_nodes[stats.MD_TEXT] = text
+	fixture._bindings = {stats.MD_ICON:{"visible":true},stats.MD_TEXT:{"role":"source_text"}}
+	var previous: Dictionary = {"ac":0}
 	var equipment: Dictionary = world.equipped_items.duplicate(true)
 	for kind: String in ["한손검","활","활","한손검"]:
 		world.equipped_items["weapon"] = {"type":kind}
@@ -261,6 +279,9 @@ func attack_readout(world: Node,hud: Node) -> void:
 		var model: Dictionary = stats.snapshot(hud)
 		var expected: String = "RD "+str(values.ranged_damage) if ranged else "41"
 		check(model.get("attack_text") == expected and model.get("ac") == values.ac,"primary damage follows switch "+expected)
+		previous.ac = values.ac
+		check(stats.refresh(fixture,model,previous).get("ok",false) and text.is_visible_in_tree() and text.shown==expected and artwork.visible!=ranged,"nested attack text stays visible "+expected)
+		previous = model
 		if is_instance_valid(hud.original_main_ui_controller):
 			var scene: Node = hud.original_main_ui_controller._primary_stats_scene
 			if check(is_instance_valid(scene),"original attack readout mounted"):
@@ -269,6 +290,7 @@ func attack_readout(world: Node,hud: Node) -> void:
 				check(label.is_visible_in_tree() and label.original_options.text == expected,"actual visible original damage "+expected)
 				check(icon.is_visible_in_tree() == (not ranged),"only melee artwork toggles "+expected)
 		check(hud.v20_stat_text.text.begins_with(("원거리 "+str(values.ranged_damage)) if ranged else "근거리 41"),"fallback stat follows switch "+expected)
+	fixture.free()
 	world.equipped_items = equipment
 	world._invalidate_equipment_static()
 	hud.set_character_state(world._character_stats_snapshot())
