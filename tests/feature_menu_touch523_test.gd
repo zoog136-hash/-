@@ -31,7 +31,15 @@ func _round_trip(hud: Node, section: String) -> String:
 	hud.menu_scroll_view.ensure_control_visible(tile)
 	for frame: int in 2:await process_frame
 	if not await _tap(tile):return "outside"
+	# Header controls are reparented on the first visit to character info.
+	for frame: int in 4:await process_frame
 	var opened: String=hud.active_section
+	if section=="weapon_mastery" and opened.is_empty():
+		var panel: Control=hud.get_parent().weapon_mastery.view
+		if not is_instance_valid(panel) or not panel.is_visible_in_tree():return "not_open"
+		if not await _tap(panel.find_child("MasteryClose",true,false)):return "no_close/"+section
+		if panel.is_visible_in_tree():return "remains/"+section
+		return "closed/"+section
 	if opened=="menu" or opened.is_empty():return "not_open"
 	if not hud.workspace.visible:return "separate/"+opened
 	if not await _tap(hud.workspace._close_button):return "no_close/"+opened
@@ -65,6 +73,9 @@ func _run() -> void:
 			hud._close_workspace()
 			await process_frame
 		rows[section]=runs[0] if runs[0]==runs[1] else ",".join(runs)
+		if not is_instance_valid(hud.original_main_ui_controller):
+			var target: String="bless_refine523" if section in ["forge523","refine523"] else section
+			if rows[section]!="closed/"+target:failures.append(section+" "+rows[section])
 		if before!=var_to_bytes([world.inventory,world.gold,world.quickslots]):failures.append(section+" ownership")
 	var after: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
 	if after!=stored:failures.append("save changed")
