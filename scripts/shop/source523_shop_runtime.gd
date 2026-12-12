@@ -764,13 +764,17 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 
 ## "… 뽑기 11회" lists one pool product of Amount 10: the client's 11th card
 ## has no product row (TWILIGHT 근사: one more draw from the same original
-## pool and weights, so the count matches the offer's own name).
+## pool and weights, so the count matches the offer's own name). It is the
+## draw's bonus card ("bonus": true), as a 10-card 뽑기팩's 11th from the bag:
+## the result window deals it into BM_Gacha's bonus cell Card_10 beside the
+## ten, in one reveal (user 523.1719: the shop's 11th came on a second page,
+## "10개 돌리고 닫고 1개 더").
 static func _named_bonus_draw(name: String, draws: Array, quantity: int) -> void:
 	var found: RegExMatch = RegEx.create_from_string("(\\d+)회").search(name)
 	if found == null or draws.size() != 1: return
 	var named: int = int(found.get_string(1)) * quantity
 	if named - int(draws[0].count) != quantity: return
-	draws.append({"product_id":int(draws[0].product_id),"pool_id":int(draws[0].pool_id),"count":quantity,"twilight_named_bonus":true})
+	draws.append({"product_id":int(draws[0].product_id),"pool_id":int(draws[0].pool_id),"count":quantity,"twilight_named_bonus":true,"bonus":true})
 
 ## Whether this game's server may list market offer `id`: a converted cash
 ## offer always; another offer when its original server sets name the offline
