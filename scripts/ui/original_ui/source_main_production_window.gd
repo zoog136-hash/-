@@ -1590,7 +1590,9 @@ func _end_progress() -> void:
 	for pair: Array in ended.get("shown",[]):
 		if is_instance_valid(pair[0]):(pair[0] as Node2D).visible=bool(pair[1])
 	if bool(ended.get("deferred",false)) and is_open():refresh()
-	var entry: Dictionary=ended.get("entry",{})
+	_present_saved_result(ended.get("entry",{}))
+
+func _present_saved_result(entry: Dictionary) -> void:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if entry.is_empty() or world==null or hud==null:return
@@ -1611,8 +1613,13 @@ static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
 
 func _close_requested() -> Dictionary:
+	# Closing the workspace also dismisses feature windows. Only an explicit
+	# close during the clip carries its already-committed result across that step.
+	var entry: Dictionary=_progress.get("entry",{})
+	_progress.erase("entry")
 	close()
 	closed.emit()
+	if not entry.is_empty():_present_saved_result(entry)
 	return {"ok":true,"closed":true}
 
 ## The product name (the recipe's "원본523 · " prefix and the source id

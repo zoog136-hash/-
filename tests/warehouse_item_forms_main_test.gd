@@ -122,13 +122,25 @@ func _open_by_npc() -> bool:
 	hud._close_workspace()
 	await frames(2)
 	var npc: Dictionary={}
+	var best:=INF
+	var place: Vector2
 	for spawn: Dictionary in world.field_map.data.get("npc_spawn",[]):
-		if "warehouse" in spawn.get("source523_actions",[]):npc=spawn;break
+		if not "warehouse" in spawn.get("source523_actions",[]):continue
+		var where=COORD.array_vector(spawn.position)
+		var dist=where.distance_to(world.player.global_position)
+		if dist>=best:continue
+		var available=world.field_map.nearest_clear_point(where+Vector2(40,0),4,func(p):return world.field_renderer.actor_point_ok(p) and where.distance_to(p)<100)
+		if not available.get("ok",false):continue
+		npc=spawn
+		best=dist
+		place=available.position
 	if not check(not npc.is_empty(),"a town 창고지기 is placed"):return false
 	metrics["npc"]=str(npc.get("name",""))
 	var at: Vector2=COORD.array_vector(npc.position)
-	world.player.global_position=at+Vector2(40,0)
+	world.player.global_position=place
 	world.player.clear_click_path()
+	world.player.camera.reset_smoothing()
+	world.player.camera.force_update_scroll()
 	var point: Vector2=Vector2.INF
 	for wait: int in 90:
 		await process_frame
@@ -250,7 +262,7 @@ func _touch_route() -> void:
 		var physical: bool=not ids.is_empty() and not receipt
 		items[label]={"name":name,"physical":physical,"receipt":receipt,"bag":_count("bag",name)}
 		check(_count("bag",name)>=3 or (receipt and _count("bag",name)>=1),label+" was handed out "+name+" "+str(_count("bag",name)))
-	var scroll: String=_bag_key("무기 마법 주문서 (각인)")
+	var scroll: String=str(world._catalog_item_from_source_id("m523:item:6401").get("name",""))
 	var scroll_ids: Array=_ids("bag",scroll)
 	var scroll_receipt: bool=not scroll_ids.is_empty() and world.item_instances[scroll_ids[0]].has(preload("res://scripts/loot/current523_native_stack.gd").RECEIPT)
 	items["각인 주문서 ×10"]={"name":scroll,"physical":false,"receipt":scroll_receipt,"bag":_count("bag",scroll)}
