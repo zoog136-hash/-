@@ -54,9 +54,34 @@ func rolls() -> void:
 	ck(BATCH.limit(9,{"approx_reusable":true},1)==1 and BATCH.limit(9,{"source_complex_card_reward":true},1)==1,"reusable and grouped cards keep their original rule")
 
 func key(popup: RefCounted, label: String) -> void:
-	var button: Control=native_btn(popup,label)
+	var found: Dictionary=POPUP.NamedTree.locate(popup._scene,popup._out,label)
+	var base: Variant=found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
+	var button: Control=base.get_meta("source_button")._input_area if is_instance_valid(base) and base.has_meta("source_button") else null
 	if ck(is_instance_valid(button),"original quantity button "+label):tap(point(button))
 	await process_frame
+
+func selection_quantity() -> void:
+	if not _issue(SELECT_BOX,2):return
+	var before: String=_save_hash()
+	for cancel: bool in [true,false]:
+		await _bag_action(SELECT_BOX)
+		var popup: RefCounted=_controller().drop_confirm_popup()
+		if not ck(popup!=null and popup.is_open(),"selection quantity keypad"):return
+		await key(popup,"Btn_No_2")
+		await key(popup,"Btn_Select")
+		for i: int in 2:
+			var chooser: RefCounted=_model()
+			if not ck(chooser!=null and chooser.is_open() and chooser._rows.size()>=2,"a new chooser for each box"):return
+			if i==1:
+				ck(_amount(SELECT_BOX)==2 and before==_save_hash(),"first pick is provisional")
+				if cancel:
+					await _press("Btn_Cancel")
+					ck(_amount(SELECT_BOX)==2 and before==_save_hash(),"cancel discards both picks")
+					break
+			if not await _pick(int(chooser._rows[i].entity_id)):return
+			await _press("Btn_OK")
+			for frame: int in 4:await process_frame
+	ck(_amount(SELECT_BOX)==0 and _amount(181043)==1 and _amount(181063)==1,"two distinct intentional choices")
 
 func installed() -> void:
 	world.field_population.set_process(false)
@@ -64,6 +89,7 @@ func installed() -> void:
 	world._clear_monsters()
 	world.level=85
 	DROP.rotate_ended_dates=true
+	await selection_quantity()
 	if not _issue(NORMAL_BOX,3):return
 	var before: String=_save_hash()
 	await _bag_action(NORMAL_BOX)

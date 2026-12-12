@@ -247,12 +247,8 @@ func _commit_choice(selection: Variant) -> bool:
 			# A fresh chooser per box. Closing any chooser discards all picks.
 			var next: Dictionary=pending.duplicate(true)
 			next["chosen"]=prior+[selection]
-			var owner: Node=world
-			var item_name: String=str(record.name)
-			var resume: Callable=func() -> void:
-				if is_instance_valid(owner) and owner.is_inside_tree():
-					owner.consumable_service.open_owned_original_selection(item_name,next)
-			tree_exited.connect(func() -> void: resume.call_deferred(),CONNECT_ONE_SHOT)
+			var resume:=Callable(world.consumable_service,"open_owned_original_selection").bind(str(record.name),next)
+			tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 			queue_free()
 			return true
 		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),selection,prior)

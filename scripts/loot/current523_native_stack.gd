@@ -2644,6 +2644,7 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 	if not prior.is_empty():
 		if prior.size()+1>BOX_QUANTITY.limit(int(owned.remaining),spec,1) or request.has("quest_reward_receipt"):return _failure("선택 수량이 변경되었습니다")
 		var combined: Array=[]
+		var indices: Dictionary={}
 		var ids: Array=prior.duplicate()
 		ids.append(choices[0].source_entity_id)
 		var plans: Dictionary={}
@@ -2655,7 +2656,7 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 				var part: Dictionary=_plan_selection(world,spec,fresh[0])
 				if not part.get("ok",false):return part
 				plans[choice_id]=part.rewards
-			if not BOX_QUANTITY.append_rewards(combined,plans[choice_id]):return _failure("원문 보상 수량 확인 필요")
+			if not BOX_QUANTITY.append_rewards(combined,plans[choice_id],indices):return _failure("원문 보상 수량 확인 필요")
 		var candidate:=RandomNumberGenerator.new()
 		candidate.seed=world.rng.seed
 		candidate.state=world.rng.state
