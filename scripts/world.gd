@@ -3865,7 +3865,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if cast:
 		player.clear_click_path()
 		return
-	if _target_in_current_weapon_range(auto_target) and can_see:
+	if can_see and _target_in_current_weapon_range(auto_target):
 		player.clear_click_path()
 		if auto_attack_timer <= 0.0:
 			_attack(automatic)
@@ -13799,16 +13799,16 @@ func _attack_kind_for_weapon(weapon: Dictionary, native: Dictionary) -> String:
 	return _weapon_attack_kind_from_type(_normalized_weapon_type(str(weapon.get("type",""))))
 
 func _current_attack_range_cells() -> int:
+	# An ON repeat toggle's OverridePlanAttackRange (트리플 애로우 94182: 10)
+	# is the attack/approach range while its effect fires with this weapon.
+	var plan_override: int = original_skills.progression.plan_range_override() if original_skills != null else 0
+	if plan_override > 0: return plan_override
 	var weapon: Dictionary = _equipped_weapon_record()
 	var bonus: int = 0
 	if original_skills != null:
 		bonus = int(original_skills.local_runtime.attack_range_bonus())
 		if job_class in ["암흑기사", "마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
 			bonus += int(original_skills.stat("referenceReach") / 30.0)
-	# An ON repeat toggle's OverridePlanAttackRange (트리플 애로우 94182: 10)
-	# is the attack/approach range while its effect fires with this weapon.
-	var plan_override: int = original_skills.progression.plan_range_override() if original_skills != null else 0
-	if plan_override > 0: return plan_override
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	if not native.is_empty(): return maxi(1,int(native.get("AttackRange",1))) + bonus
 	if weapon.has("attackRangeCells"):
