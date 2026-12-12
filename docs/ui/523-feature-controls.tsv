@@ -1,0 +1,579 @@
+screen_id	group	source	control_id	control_pattern	callback_or_construction	source_lines
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.001	Nd_TopMenu/Btn_Close	_close_requested	338
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.002		_set_tab	342
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.003		_bag_input	344
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.004	ListView	_list_input	348
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.005		_list_input	433
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.006	Panel/Btn_Calculator	_buy_requested	440
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.007		_buy_requested	441
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.008		_bag_tapped	560
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.009		sell	682
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.010		purchase	736
+W01	NPC 상점·매입	scripts/ui/original_ui/source_main_store_window.gd	W01.011		input	785
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.001	Nd_Keypad/Btn_No_%d	press_digit	87
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.002	Nd_Keypad/Btn_Back	press_back	88
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.003	Nd_Keypad/Btn_Max	press_max	89
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.004	Btn_Minus	step	90
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.005	Btn_Plus	step	91
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.006	Btn_Cancel	cancel	92
+W02	NPC 상점·매입	scripts/ui/original_ui/source_main_calculator.gd	W02.007	Btn_Select	select	93
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.001		_open_source523	51
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.002		inline-configure-L62	62
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.003		inline-configure-L68	68
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.004		_select	85
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.005		_on_listing_input	86
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.006		inline-configure-L109	109
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.007		inline-configure-L118	118
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.008		_buy	122
+W03	NPC 상점·매입	scripts/ui/renewal_shop.gd	W03.009		inline-configure-L131	131
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.001		inline-configure-L34	34
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.002		inline-configure-L40	40
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.003		_select	47
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.004		inline-configure-L57	57
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.005		inline-configure-L59	59
+W04	NPC 상점·매입	scripts/ui/renewal_sell.gd	W04.006		_sell	63
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.001		_close_requested	274,576
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.002		_shop_requested	274,274,577,577
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.003		_storage_requested	274,274,578,578,585,586
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.004		_list_input	276,582
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.005		select_tab	394,395
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.006		input	448
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.007		_buy	465
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.008		claim	469
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.009		action	470
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.010		purchase	511
+W05	상점	scripts/ui/original_ui/source_main_shop_window.gd	W05.011		claim_all	584
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.001		inline-configure-L47	47
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.002		inline-configure-L61	61
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.003		inline-configure-L67	67
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.004		inline-configure-L71	71
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.005		_select	80
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.006		inline-configure-L97	97
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.007		inline-configure-L104	104
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.008		_act	114
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.009		inline-configure-L123	123
+W06	상점	scripts/ui/source523_shop_panel.gd	W06.010		inline-configure-L129	129
+W07	상점	scripts/ui/original_ui/source_main_currency_window.gd	W07.001	Btn_Close	_close_requested	49
+W07	상점	scripts/ui/original_ui/source_main_currency_window.gd	W07.002		_open_item_info	63
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.001	Btn_Close	_close_requested	296
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.002		_set_tab	308
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.003	Nd_SearchBar/Btn_Reset_All	_reset_search	328
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.004	Nd_SearchBar/Btn_Search	_open_keypad	329
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.005	Btn_Reset	_refresh_pressed	350,373
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.006	Btn_Back	_back_to_items	351
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.007	Nd_TitleBar/Btn_Sort_Off_%d	_sort_pressed	354
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.008	Nd_TitleBar/Btn_Sort_Up_%d	_sort_pressed	355
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.009	Nd_TitleBar/Btn_Sort_Down_%d	_sort_pressed	356
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.010	Btn_Collection	_collection_pressed	358
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.011	Btn_Production	_production_pressed	362
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.012	Nd_TotalAmount/Btn_Return_All	_take_back_all	397
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.013	Btn_Cancel	_take_back_all	401
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.014	Nd_Calculate/Btn_Calculate_All	_settle	418
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.015	Nd_Input_Bar/Btn_Search	_apply_query	440
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.016	Nd_Input_Bar/Btn_Close	_close_popup	441
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.017	Nd_Input_Bar/Nd_TextField/Btn_Cancel	_clear_query	442
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.018	Btn_Normal	_open_filter	451
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.019	Btn_Pressed	_open_filter	452
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.020	Btn_Reset	_filter_reset	470
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.021	Btn_Yes	_filter_apply	471
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.022	Btn_Cancel	_close_popup	472,878
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.023	Btn_All_On	_filter_toggle	476
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.024	Btn_All_Off	_filter_toggle	477
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.025		_filter_toggle	481,482
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.026	Slider_Left	_filter_slider	491
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.027	Slider_Right	_filter_slider	492
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.028	Btn_All_On	_filter_element	499
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.029	Btn_All_Off	_filter_element	500
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.030		_filter_element	503,504
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.031		_filter_slider	508
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.032	Btn_Sort	_toggle_class	548
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.033	Btn_Close	_toggle_class	557
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.034	Btn_All_On	_choose_class	559
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.035	Btn_All_Off	_choose_class	560
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.036	Btn_%s_On	_choose_class	563
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.037	Btn_%s_Off	_choose_class	564
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.038	Panel/Btn_Normal	_top_pressed	619
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.039	Panel/Btn_Pressed	_top_pressed	620
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.040	Panel/Btn_Normal	_category_pressed	627
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.041	Panel/Btn_Pressed	_category_pressed	628
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.042		_item_details	662,678,775,884
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.043	Panel/Btn_SellList	_item_pressed	663
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.044	Panel/Btn_Normal	_listing_pressed	679
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.045	Panel/Button_Set/Btn_Cancel	_take_back	821
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.046	Panel/Button_Set/Btn_Return	_take_back	822
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.047	Btn_Yes	_buy_confirmed	893
+W08	거래소	scripts/ui/original_ui/source_main_trade_window.gd	W08.048		inline-_search_editor-L909	909
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.001	Nd_TopMenu/Btn_Close	_close_requested	202
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.002	Btn_Sell_On	_batch_requested	203
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.003	Btn_Confirm_On	_batch_requested	204
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.004		_set_tab	211
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.005		inline-_stage-L213	213
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.006		_slot_pressed	298
+W09	창고	scripts/ui/original_ui/source_main_storage_window.gd	W09.007		scroller	344
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.001	Btn_Max	_set_count	86
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.002	Btn_Back	_back	87
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.003	Btn_Minus	_step	88
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.004	Btn_Plus	_step	89
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.005	Btn_Cancel	_close_requested	90,109
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.006	Btn_Select	_keypad_done	91
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.007	Btn_No_%d	_digit	93
+W10	창고	scripts/ui/original_ui/source_main_drop_popup.gd	W10.008	Btn_Yes	_confirm	110
+W11	창고	scripts/ui/renewal_warehouse.gd	W11.001		inline-configure-L34	34
+W11	창고	scripts/ui/renewal_warehouse.gd	W11.002		inline-configure-L44	44
+W11	창고	scripts/ui/renewal_warehouse.gd	W11.003		_transfer	48
+W11	창고	scripts/ui/renewal_warehouse.gd	W11.004		_selected	55
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.001	Nd_TopMenu/Btn_Close	_close_requested	687
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.002		_set_tab	691,694,699
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.003	Nd_ItemList/Btn_Sort	_toggle_ready_first	707
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.004	Nd_List/ListView_Sort	inline-_spec-L718	718
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.005	Nd_ItemList/ListView	inline-_spec-L719	719
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.006	Btn_Collection	_collection_pressed	733
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.007	Fx_Slot_Gauge/Btn_Tooltip	_product_info	743
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.008		_product_info	744
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.009	Material/ListView_Material	inline-_spec-L749	749
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.010	Btn_Probability	_probability	750
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.011	Btn_Search	open_search	759
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.012	Btn_Reset_All	_clear_search	761
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.013	Btn_Select/Btn_Material	_toggle_search_kind	764
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.014	Btn_Select/Btn_Result	_toggle_search_kind	765
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.015	Btn_All_On	_set_search_kind	767
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.016	Btn_All_Off	_set_search_kind	768
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.017	Btn_Premium_On	_set_search_kind	769
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.018	Btn_Premium_Off	_set_search_kind	770
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.019	ProgressBar/Btn_Arrow_Top	_add_count	776
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.020	ProgressBar/Btn_Arrow_Bottom	_add_count	777
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.021	Nd_Count/Btn_Count_01	_reset_count	779
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.022		_add_count	784
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.023	Btn_Production	_craft_requested	787
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.024		inline-_sort_rows-L843	843
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.025		_set_category	846
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.026		inline-_sort_rows-L853	853
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.027		_set_sub2	856
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.028		inline-_item_row-L866	866
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.029		_select	871,886
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.030	Btn_Disabled	_select	877
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.031	Btn_Normal	_toggle_favorite	889
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.032	Btn_Enable	_toggle_favorite	890
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.033		inline-_material_set_rows-L977	977
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.034	Btn_Normal	_material_info	988
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.035	Btn_Normal/Btn_Replace	_replace	993
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.036	Btn_Normal/Production_Slot/Btn	_material_info	997
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.037		_sync_window	1115
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.038		_keyboard_query	1198
+W12	제작·조합	scripts/ui/original_ui/source_main_production_window.gd	W12.039		_craft_confirmed	1482
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.001		hud	48
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.002		inline-configure-L58	58
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.003		inline-configure-L61	61
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.004		inline-configure-L70	70
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.005		inline-configure-L77	77
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.006		inline-configure-L83	83
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.007		inline-configure-L98	98
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.008		inline-configure-L156	156
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.009		_craft	188
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.010		inline-_build_gacha-L235	235
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.011		inline-_build_gacha-L237	237
+W13	제작·조합	scripts/ui/renewal_crafting.gd	W13.012		inline-_build_materials-L562	562
+W14	제작·조합	scripts/ui/original_ui/source_main_craft_result_window.gd	W14.001	Btn_Ok	_close_requested	64
+W14	제작·조합	scripts/ui/original_ui/source_main_craft_result_window.gd	W14.002		_open_item_info	81
+W15	제작·조합	scripts/combinations/view.gd	W15.001		callback	23
+W15	제작·조합	scripts/combinations/view.gd	W15.002		_select	37
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.001	Nd_TopMenu/Btn_Close	_close_requested	107
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.002	Nd_Help/Btn_Help	_help	109
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.003	Nd_Btn_Sharpen/Btn_Sharpen	_hone	112
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.004	Nd_Notice/Btn_Probability	_probability	115
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.005	Nd_Tab/Btn_Craft_Off	_craft_missing	120
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.006		_clear	130
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.007		inline-_spec-L137	137
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.008		_set_bag_tab	141
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.009		_material_info	182
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.010		_pressed	212
+W16	제작·조합	scripts/ui/original_ui/source_main_forge_window.gd	W16.011		_scroller	237
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.001		inline-_build-L128	128
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.002		inline-_build-L142	142
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.003		inline-_build-L150	150
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.004		_select	172
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.005		_execute	229
+W17	제작·조합	scripts/ui/renewal_forge.gd	W17.006		inline-_build-L233	233
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.001	Btn_Disabled	_notice	388
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.002	Btn_%s_Off	_toggle_grade	389
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.003	Btn_%s_On	_toggle_grade	390
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.004	Tab/Nd_Single/Btn_Single_Off	_set_multi	534
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.005	Tab/Nd_Multi/Btn_Multi_Off	_set_multi	536
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.006		_set_tab	550,551,1088
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.007		inline-_spec-L557	557
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.008	Btn_Probability	_probability	567
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.009	Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant	_enchant_requested	569
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.010	Enchant_Inventory_Layout/Nd_Inven/Btn_Close	_close_requested	575
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.011	Nd_Tab/Nd_Equipment/Btn_All_Off	_set_tab	581
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.012	Nd_Tab/Nd_Equipment/Btn_Equip_Off	_set_tab	583
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.013		inline-_spec-L585	585
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.014	Btn_Probability_Bless	_probability	602
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.015		_grace_odds	679
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.016	Btn_Probability	_grace_odds	688
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.017	Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant	_grace_requested	707
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.018		_choose_property	787
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.019		_execute_property	798
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.020		_smelt_execute	843,872
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.021		_slot_pressed	939
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.022		scroller	1002
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.023	Btn_Reset	_reset_multi	1081
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.024	Btn_On	_set_goal	1093
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.025	Btn_Off	_set_goal	1094
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.026	Btn_Enchant	_open_select_mode	1125
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.027	Btn_Equip	_pick_same	1129
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.028	/Nd_List/Btn_All_On	_toggle_level	1137
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.029	/Nd_List/Btn_All_Off	_toggle_level	1138
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.030	/Nd_List/Btn_%d_On	_toggle_level	1141
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.031	/Nd_List/Btn_%d_Off	_toggle_level	1142
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.032	/Menu_Button/Btn_OK	_pick_levels	1143
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.033	Nd_Btn_Auto/Btn_On	_set_auto	1194
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.034	Nd_Btn_Auto/Btn_Off	_set_auto	1195
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.035	Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant	_auto_requested	1201
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.036		_multi_requested	1216
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.037	Btn_Cancel	_confirm_cancel	1226
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.038	Btn_Yes	_confirm_yes	1227
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.039		_finish_blessing	1333
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.040		_single_rows	1367
+W18	강화·제련	scripts/ui/original_ui/source_main_enchant_window.gd	W18.041		inline-_block-L1637	1637
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.001	Nd_TopMenu/Btn_Close	_close_requested	264
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.002	Btn_Help	_help	265
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.003	Nd_ButtonSet/Btn_Min	_set_mode	270
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.004	Nd_ButtonSet/Btn_Max	_set_mode	271
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.005	Nd_ButtonSet/Btn_100	_amount_step	272
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.006	Nd_ButtonSet/Btn_1000	_amount_step	273
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.007	Nd_ButtonSet/Btn_Input	_amount_input	274
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.008	Btn_Alchemy	_refine_requested	276
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.009		_clear_target	303
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.010		_powder_info	304
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.011		_special_info	305
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.012	Btn_Material	_preview_requested	306
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.013		_scroll_input	314,375
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.014		_set_tab	318
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.015		_slot_pressed	335
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.016		inline-percent_of-L462	462
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.017		inline-_amount_input-L499	499
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.018	Btn_Confirm	dismiss_preview	573
+W19	강화·제련	scripts/ui/original_ui/source_main_refine_window.gd	W19.019	Btn_Confirm	_confirm_outcome	666
+W20	강화·제련	scripts/ui/original_ui/source_main_enchant_result_window.gd	W20.001		_touch	102
+W21	강화·제련	scripts/ui/original_ui/source_main_enhance_action.gd	W21.001		_activate	32
+W22	강화·제련	scripts/ui/original_ui/source_main_dissolve_popup.gd	W22.001	Btn_Cancel	_close_requested	54
+W22	강화·제련	scripts/ui/original_ui/source_main_dissolve_popup.gd	W22.002	Btn_Yes	_confirm	55
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.001		_ignore	160
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.002		_ignore_input	167,169
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.003		_select_tab	269,270
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.004	Nd_TabMenu/Btn_Disassemble_Off	_dismantle	272
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.005	Nd_TopMenu/Btn_Close	_close_requested	275
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.006	Btn_HelpBox	_open_help	276
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.007		_stone_tapped	295,296
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.008	Nd_Probability/Btn_Probability	_power_probability	302
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.009		_fusion_remove	419
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.010	Btn_Probability	_fusion_probability	426
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.011	/Btn_Off	_toggle_grade	430
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.012	/Btn_On	_toggle_grade	431
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.013	Nd_Btn_Fusion/Btn_Fusion	_merge	436
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.014		_result_info	448
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.015	Nd_Btn_Ok/Btn_Ok	_clear_result	452
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.016	Btn_Registration	_bulk_register	455
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.017	Btn_Cancelation	_clear_fusion	460
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.018		_select_inventory_tab	470,471
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.019		inline-_fusion_spec-L472	472
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.020		_inventory_pressed	510
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.021		_inventory_scroller	534
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.022	Nd_List_Quest/Btn_Refresh	_reroll	683
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.023	Nd_List_Quest/Btn_Quest	_accept	688
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.024		_reward_info	703
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.025	Panel/Btn_Normal	_select_tower	750,750
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.026	Panel/Btn_Select	_select_floor	755
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.027	Panel/Nd_CheckBox	_select_quest	767
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.028	Nd/Btn_Left	_help_step	839,839
+W23	강화·제련	scripts/ui/original_ui/source_main_domination_stone_window.gd	W23.029		activate	866
+W24	강화·제련	scripts/ui/original_ui/source_main_totem_window.gd	W24.001	Nd_TopMenu/Btn_Close	_close_requested	36
+W24	강화·제련	scripts/ui/original_ui/source_main_totem_window.gd	W24.002	Btn_HelpBox	_help	37
+W24	강화·제련	scripts/ui/original_ui/source_main_totem_window.gd	W24.003	Nd_Btn/Btn_Collection_Effect	_toggle	40
+W24	강화·제련	scripts/ui/original_ui/source_main_totem_window.gd	W24.004	Nd_Btn/Btn_Resonance_Effect	_toggle	41
+W24	강화·제련	scripts/ui/original_ui/source_main_totem_window.gd	W24.005	Panel/Btn_Totem	_totem_pressed	68
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.001	ListView_Tab/Btn_	_select	171
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.002	Nd_TopMenu/Btn_Close	_close_requested	180
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.003		_ask_selected	200
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.004	Nd_Button/Btn_Probability	_probability	209
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.005	Btn_HelpBox	_help	211
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.006	Btn_Shop	_ask	212
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.007		_option_row_input	272
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.008	Panel_List/Btn_Open	_ask_selected	399
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.009	Panel_List/Btn_Open_Key	_ask_selected	402
+W25	문양·수호성	scripts/ui/original_ui/source_main_symbol_window.gd	W25.010		_reveal_input	466
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.001	ListView_Tab/Btn_	_select	190
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.002	Nd_TopMenu/Btn_Close	_close_requested	193
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.003		_graph_input	200
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.004	Nd_Button/Btn_Reset	_reset	207
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.005		_slot_pressed	371
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.006	/Btn_Close	_close_info	565
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.007		_ignore_input	567
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.008	Nd_SkillInfo/Btn_No	_close_info	568
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.009		inline-_popup_spec_rows-L573	573
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.010	Nd_SkillInfo/Btn_Ok	_info_ok	579
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.011	Nd_On/Btn_Active_On	_ignore	588
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.012	Nd_On/Btn_Active_Off	_represent	589
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.013	Nd_Off/Btn_Inactive_On	_ignore	590
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.014	Nd_Off/Btn_Inactive_Off	_ignore	591
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.015		inline-_info_ok-L758	758
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.016		inline-_info_ok-L767	767
+W26	문양·수호성	scripts/ui/original_ui/source_main_guardian_window.gd	W26.017		inline-_info_ok-L772	772
+W27	문양·수호성	scripts/ui/original_ui/source_main_guardian_find_window.gd	W27.001	Btn_Cancle	_back	103
+W27	문양·수호성	scripts/ui/original_ui/source_main_guardian_find_window.gd	W27.002		_pick	191
+W27	문양·수호성	scripts/ui/original_ui/source_main_guardian_find_window.gd	W27.003		_drag_card	203
+W27	문양·수호성	scripts/ui/original_ui/source_main_guardian_find_window.gd	W27.004		_touch_close	215
+W28	문양·수호성	scripts/ui/original_ui/source_main_guardian_enchant_window.gd	W28.001	Nd_Enchant/Btn_Cancle	_back	71
+W28	문양·수호성	scripts/ui/original_ui/source_main_guardian_enchant_window.gd	W28.002	Nd_Enchant/Btn_Enchant	_begin	80
+W28	문양·수호성	scripts/ui/original_ui/source_main_guardian_enchant_window.gd	W28.003	Nd_Enchant/Btn_Probability	_probability	85
+W28	문양·수호성	scripts/ui/original_ui/source_main_guardian_enchant_window.gd	W28.004		_commit	137
+W28	문양·수호성	scripts/ui/original_ui/source_main_guardian_enchant_window.gd	W28.005		_close_result	149
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.001	Nd_TopMenu/Btn_Close	_close_requested	103
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.002	Nd_SkillFull_Option/Btn_HelpBox	_help	119
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.003	Nd_SkillFull_Option/Btn_Back	_help	120
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.004		_ask	138
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.005	Panel/Btn_Normal	_select	156
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.006	Panel/Btn_Pressed	_select	157
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.007	Nd_Lock_Btn0%d/Btn_Lock	_lock	229
+W29	숙련·작위	scripts/ui/original_ui/source_main_mastery_window.gd	W29.008	Nd_Lock_Btn0%d/Btn_UnLock	_lock	230
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.001	Nd_TopMenu/Btn_Close	_close_requested	47
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.002	Btn_Help	_help	48
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.003	Btn_Close	_close_popup	63
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.004	Nd_Common/Btn_Quest	_start_trial	65
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.005	Nd_Common/Btn_Challenge	_review	66
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.006	Nd_Donation/Btn_Donation	_review	67
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.007	Panel/Btn_Sub	_stage_pressed	82
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.008	Nd_CheckBox/Btn_Pressed	_select_quest	133
+W30	숙련·작위	scripts/ui/original_ui/source_main_title_window.gd	W30.009	Nd_CheckBox/Btn_Normal	_select_quest	134
+W31	숙련·작위	scripts/mastery/mastery_view.gd	W31.001		inline-operation_button-L130	130
+W31	숙련·작위	scripts/mastery/mastery_view.gd	W31.002		hide	151
+W31	숙련·작위	scripts/mastery/mastery_view.gd	W31.003		inline-refresh-L169	169
+W31	숙련·작위	scripts/mastery/mastery_view.gd	W31.004		inline-refresh-L208	208
+W31	숙련·작위	scripts/mastery/mastery_view.gd	W31.005		inline-refresh-L222	222
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.001	Nd_TopMenu/Btn_Close	_close_requested	81
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.002	Nd_TabMenu/Btn_Hunt_Off	_tab	83
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.003	Nd_TabMenu/Btn_Option_Off	_options	85
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.004	ListView_Button/	_category	92,93
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.005	Btn_Play/Btn_Disabled	_start	97
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.006	Btn_Play/Btn_Start	_start	98
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.007	Btn_Play/Btn_Stop	_stop	99
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.008	Panel_Normal/Btn_Select	_select	116
+W32	스케줄	scripts/ui/original_ui/source_main_schedule_window.gd	W32.009	Btn_Help	_option_help	232
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.001	Nd_TopMenu/Btn_Close	_close_requested	308
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.002		_tab_requested	312,313
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.003	/Btn_Close	_help_closed	320
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.004	Nd_Popup/Btn_Confirm	_help_closed	321
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.005	Btn_Normal	choose	345
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.006	Btn_Disabled	choose	346
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.007	Btn_	choose	351,352
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.008		choose	355,356
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.009	Btn_	_choice_pressed	360
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.010	Btn_	_popup_choose	367,368
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.011		action	374
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.012	Content_1/UIScale/Btn_Block	_scale_blocked	436
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.013	/Btn_Sound	choose	443
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.014	LeftContents/Btn_Withdrawal	_details_requested	453
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.015	RightContents/Coupon/Btn_Confirm	_coupon_requested	461
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.016	RightContents/Google/Btn_Google	_say	464
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.017	RightContents/Contact/Btn_Select	_lobby_requested	465
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.018	RightContents/Btn_Credit	_say	469
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.019	Btn_Normal	_hunt_page_requested	503
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.020	Btn_Pressed	_hunt_page_requested	504
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.021		_list_input	557
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.022		_volume_area_input	810
+W33	설정	scripts/ui/original_ui/source_main_option_window.gd	W33.023		_coupon_requested	832
+W34	설정	scripts/ui/renewal_settings.gd	W34.001		inline-configure-L66	66
+W34	설정	scripts/ui/renewal_settings.gd	W34.002		inline-configure-L73	73
+W34	설정	scripts/ui/renewal_settings.gd	W34.003		inline-configure-L81	81
+W34	설정	scripts/ui/renewal_settings.gd	W34.004		_volume_changed	99
+W34	설정	scripts/ui/renewal_settings.gd	W34.005		_mute_changed	104
+W34	설정	scripts/ui/renewal_settings.gd	W34.006		inline-configure-L120	120
+W34	설정	scripts/ui/renewal_settings.gd	W34.007		inline-configure-L128	128
+W34	설정	scripts/ui/renewal_settings.gd	W34.008		inline-configure-L150	150
+W34	설정	scripts/ui/renewal_settings.gd	W34.009		inline-configure-L157	157
+W34	설정	scripts/ui/renewal_settings.gd	W34.010		_region_override_changed	164
+W34	설정	scripts/ui/renewal_settings.gd	W34.011		inline-configure-L176	176
+W34	설정	scripts/ui/renewal_settings.gd	W34.012		inline-configure-L183	183
+W34	설정	scripts/ui/renewal_settings.gd	W34.013		inline-configure-L190	190
+W34	설정	scripts/ui/renewal_settings.gd	W34.014		_map_visual_mode_changed	207
+W34	설정	scripts/ui/renewal_settings.gd	W34.015		inline-configure-L245	245
+W34	설정	scripts/ui/renewal_settings.gd	W34.016		_confirm_load	246
+W34	설정	scripts/ui/renewal_settings.gd	W34.017		inline-configure-L250	250
+W34	설정	scripts/ui/renewal_settings.gd	W34.018		inline-configure-L251	251
+W34	설정	scripts/ui/renewal_settings.gd	W34.019		inline-_add_ai_user_toggles-L271	271
+W34	설정	scripts/ui/renewal_settings.gd	W34.020		inline-_add_ai_user_toggles-L274	274
+W34	설정	scripts/ui/renewal_settings.gd	W34.021		inline-_lazy_section-L294	294
+W34	설정	scripts/ui/renewal_settings.gd	W34.022		inline-_add_camera_distance-L350	350
+W34	설정	scripts/ui/renewal_settings.gd	W34.023		inline-_add_camera_distance-L355	355
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.001		local-_ready-L94	94
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.002		inline-_button-L197	197
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.003		local-_show_roster-L214	214
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.004		local-_show_roster-L220	220
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.005		local-_show_roster-L225	225
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.006		local-_show_roster-L229	229
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.007		local-_show_roster-L243	243
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.008		local-_show_roster-L254	254
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.009		local-_show_roster-L255	255
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.010		local-_show_roster-L261	261
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.011		inline-_show_creation-L352	352
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.012		local-_show_creation-L358	358
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.013		local-_show_creation-L387	387
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.014		local-_show_creation-L389	389
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.015		local-_choose_class-L425	425
+W35	캐릭터 시작·캐릭터	scripts/characters/character_lobby.gd	W35.016		local-_source_controls-L495	495
+W36	캐릭터 시작·캐릭터	scripts/characters/lobby_source_presentation.gd	W36.000		presentation	
+W37	캐릭터 시작·캐릭터	scripts/ui/renewal_class_select.gd	W37.001		inline-configure-L67	67
+W37	캐릭터 시작·캐릭터	scripts/ui/renewal_class_select.gd	W37.002		inline-configure-L104	104
+W37	캐릭터 시작·캐릭터	scripts/ui/renewal_class_select.gd	W37.003		_confirm	118
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.001		_close_requested	156,326,601
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.002		_page_input	156
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.003		_equipment_tab_requested	164
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.004		_stats_tab_requested	164
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.005		_equipment_set_requested	235
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.006		_detail_requested	313
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.007		_stat_points_requested	317
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.008		_stats_requested	333
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.009		_equipment_requested	333
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.010		_stat_tapped	383,384
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.011		_stat_detail_closed	395
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.012		_nickname_requested	528
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.013		_nickname_list_requested	599
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.014		_personal_requested	600
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.015		pair	606
+W38	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_character_view.gd	W38.016		_nick_row_tapped	638
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.001	Btn_Close	_close_requested	210
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.002	Btn_BookMarkOn	toggle_filter	211
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.003	Btn_BookMarkOff	toggle_filter	212
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.004		inline-_stage-L219	219
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.005		inline-_stage-L220	220
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.006		inline-_fill-L261	261
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.007	Panel_List/Btn_AllCheckBox/Btn_Normal	set_marked	268
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.008	Panel_List/Btn_AllCheckBox/Btn_Enable	set_marked	269
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.009		inline-_fill-L290	290
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.010	Panel_Text/Btn_CheckBox/Btn_Normal	set_marked	296
+W39	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_detail_window.gd	W39.011	Panel_Text/Btn_CheckBox/Btn_Enable	set_marked	297
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.001	Nd_TopMenu/Btn_Close	_close_requested	85
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.002	Btn_Help	_help	86
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.003	Nd_Tab/Btn_ElixirProduction_Off	_production_requested	90
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.004	Nd_StatInfo/Btn_Stat_Reset	_reset	102
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.005	Nd_StatInfo/Btn_Stat_Decision	_decide	105
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.006	Panel/Btn_Normal	_ignore	113
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.007	Panel/Btn_Normal	_route	114
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.008	Panel_StatInfo/Btn_Up	_step	133
+W40	캐릭터 시작·캐릭터	scripts/ui/original_ui/source_main_stat_window.gd	W40.009	Panel_StatInfo/Btn_Down	_step	134
+W41	캐릭터 시작·캐릭터	scripts/characters/lobby_pack_install_dialog.gd	W41.001		inline-_ready-L34	34
+W41	캐릭터 시작·캐릭터	scripts/characters/lobby_pack_install_dialog.gd	W41.002		_close_requested	39
+W42	우편·보상	scripts/ui/original_ui/source_main_post_window.gd	W42.001	Nd_TopMenu/Btn_Close	_close_requested	71
+W42	우편·보상	scripts/ui/original_ui/source_main_post_window.gd	W42.002	Nd_List/Btn_Confirm	_claim_all	81
+W42	우편·보상	scripts/ui/original_ui/source_main_post_window.gd	W42.003	Nd_Bg/Btn_Post_Direct	_claim	101
+W42	우편·보상	scripts/ui/original_ui/source_main_post_window.gd	W42.004		_reward_info	122
+W43	우편·보상	scripts/ui/original_ui/source_main_attendance_window.gd	W43.001	Btn_Close	_close_requested	149
+W43	우편·보상	scripts/ui/original_ui/source_main_attendance_window.gd	W43.002	Button_Tooltip	_message_tap	166
+W43	우편·보상	scripts/ui/original_ui/source_main_attendance_window.gd	W43.003	Button_Tooltip	_tooltip	193,208
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.001		_mount_tab_later	106
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.002	Nd_TopMenu/Btn_Close	_close_requested	137
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.003		_buy	149
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.004	/Btn_Tooltip	_purchase_info	152
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.005	Nd_Pass/Btn_Accept	_receive_all	154
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.006	Panel_Pass/Btn_On	_select	170,170
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.007		_mount_levels_later	177
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.008	Button_Tooltip	_reward_info	223
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.009	Btn_Accept	_claim	226
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.010	Nd_TabMenu/Btn_Pass_Off	_mission_tab	270
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.011	Nd_TabMenu/Btn_Season_Off	_mission_tab	272
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.012		_message_tap	318
+W44	우편·보상	scripts/ui/original_ui/source_main_pass_window.gd	W44.013		_claim	320
+W45	우편·보상	scripts/ui/original_ui/source_main_reward_select_window.gd	W45.001		_open_item_info	101
+W45	우편·보상	scripts/ui/original_ui/source_main_reward_select_window.gd	W45.002	Btn_OK	_confirm	103
+W45	우편·보상	scripts/ui/original_ui/source_main_reward_select_window.gd	W45.003	Btn_Cancel	_cancel	107
+W45	우편·보상	scripts/ui/original_ui/source_main_reward_select_window.gd	W45.004		_choose	134
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.001	Nd_TopMenu/Btn_Close	_close_requested	94
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.002	Btn_Help	_help	96
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.003	Nd_ElixirInfo/Btn_Elixir_Extand	_extend	119
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.004	Nd_ElixirInfo/Btn_Elixir_Reset	_reset	123
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.005		_charge	128
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.006	Panel/Btn_Normal	_route	147
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.007	Panel/Btn_Normal	_ignore	148
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.008	Panel_ElixirInfo/Btn_Up	_invest	170
+W46	우편·보상	scripts/ui/original_ui/source_main_half_elixir_window.gd	W46.009		_production_requested	242
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.001		callback	28
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.002		inline-refresh-L78	78
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.003		inline-refresh-L91	91
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.004		inline-refresh-L96	96
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.005		inline-refresh-L103	103
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.006		inline-refresh-L109	109
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.007		inline-refresh-L121	121
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.008		submit	132
+W47	우편·보상	scripts/growth/half_elixir_view.gd	W47.009		inline-quote-L134	134
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.001	Btn_Close	_close_requested	121
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.002	Tab/Btn_ExpRecovery_On	_select_tab	122
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.003	Tab/Btn_ExpRecovery_Off	_select_tab	123
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.004	Tab/Btn_ItemRecovery_On	_select_tab	124
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.005	Tab/Btn_ItemRecovery_Off	_select_tab	125
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.006	ListView	_list_input	131
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.007	Nd_MoneyGemChange/Btn_MoneyGem	_toggle_currency	133
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.008	Btn_Recovery_Free	_recover	149
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.009	Btn_Recovery	_recover	150,163
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.010	Btn_Rescue	_recover	157
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.011	Btn_Recovery_All	_recover_all	164
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.012	Btn_Normal	_list_input	196
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.013	Btn_Normal	_ignore	196
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.014		_lock_input	202
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.015		_list_input	230
+W48	우편·보상	scripts/ui/original_ui/source_main_death_window.gd	W48.016		_row_pressed	233,249
+W49	우편·보상	scripts/death/recovery_ui.gd	W49.001		inline-button-L30	30
+W49	우편·보상	scripts/death/recovery_ui.gd	W49.002		inline-refresh-L70	70
+W49	우편·보상	scripts/death/recovery_ui.gd	W49.003		inline-refresh-L74	74
+W49	우편·보상	scripts/death/recovery_ui.gd	W49.004		inline-refresh-L93	93
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.001	Nd_TopMenu/Btn_Close	_close_requested	201
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.002	Btn_Foundation	_create_requested	222
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.003	Nd_Symbol/Btn_Set	_emblem_requested	237
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.004	Btn_Clan_Set	_manage	244
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.005	Btn_Clan_Alliance	_manage	245
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.006	Btn_Clan_Benefit	_benefit_requested	258
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.007	Btn_Donate	_open_donate	259
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.008	Btn_Close	_close_donate	269
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.009	ListView	_ignore_input	280
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.010	Nd_Reward/ListView	inline-_donate_spec-L281	281
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.011		action	302
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.012	Panel/Btn_Donate	_donate_requested	374
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.013	Panel/Btn_Accept	_weekly_requested	404
+W50	혈맹·기타	scripts/ui/original_ui/source_main_clan_window.gd	W50.014		inline-_editor-L469	469
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.001		inline-_button-L49	49
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.002	ClanOverview	local-_tabs-L92	92
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.003		local-_tabs-L96	96
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.004		local-_members-L186	186
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.005	ClanExpel_	local-_members-L187	187
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.006	ClanAccept_	local-_applications-L199	199
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.007	ClanReject_	local-_applications-L200	200
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.008	ClanWithdraw_	local-_diplomacy-L215	215
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.009	ClanBreak_	local-_diplomacy-L217	217
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.010	ClanEnemy_	local-_diplomacy-L219	219
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.011	ClanAlly_	local-_diplomacy-L220	220
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.012	ClanRaidAbandon	local-_raids-L234	234
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.013		local-_raids-L249	249
+W51	혈맹·기타	scripts/clan523/clan523_manage_panel.gd	W51.014		local-_raids-L250	250
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.001		inline-_button-L42	42
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.002		local-refresh-L86	86
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.003		local-refresh-L94	94
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.004		local-refresh-L104	104
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.005		local-refresh-L108	108
+W52	혈맹·기타	scripts/clan523/clan523_panel.gd	W52.006	Clan523Merchant	local-refresh-L109	109
+W53	혈맹·기타	scripts/ai_users/ai_user_panel.gd	W53.001		inline-_button-L34	34
+W53	혈맹·기타	scripts/ai_users/ai_user_panel.gd	W53.002		local-refresh-L61	61
+W53	혈맹·기타	scripts/ai_users/ai_user_panel.gd	W53.003	AiClanWar_	local-refresh-L74	74
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.001		inline-_button-L38	38
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.002		local-_escaros-L77	77
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.003		local-_escaros-L82	82
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.004		local-_escaros-L91	91
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.005		local-_elf-L105	105
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.006		local-_elf-L109	109
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.007		local-_elf-L113	113
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.008	TerritoryQuest523Complete	local-_quests-L122	122
+W54	혈맹·기타	scripts/content523/content523_panel.gd	W54.009		local-_quests-L130	130
+W55	공용 확인	scripts/ui/original_ui/source_main_awakening_review.gd	W55.001	Btn_Cancel	_cancel	27
+W55	공용 확인	scripts/ui/original_ui/source_main_awakening_review.gd	W55.002	Btn_Cancel	_accept	27
+W55	공용 확인	scripts/ui/original_ui/source_main_awakening_review.gd	W55.003	Btn_Yes	local-configure-L32	32
+W55	공용 확인	scripts/ui/original_ui/source_main_awakening_review.gd	W55.004	Btn_Cancel	local-configure-L33	33
+W56	공용 확인	scripts/ui/renewal_confirmation.gd	W56.001		dismiss	54
+W56	공용 확인	scripts/ui/renewal_confirmation.gd	W56.002		_accept	58
