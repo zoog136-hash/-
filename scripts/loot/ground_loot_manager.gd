@@ -3,6 +3,7 @@ class_name TwilightGroundLootManager
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 
+const CURRENCY = preload("res://scripts/loot/currency_drops.gd")
 const LOOT = preload("res://scripts/loot/ground_loot.gd")
 const GRADES = preload("res://scripts/catalog_grade_policy.gd")
 const GROUND_SOURCE = preload("res://scripts/resources/current523_source_ground_selection.gd")
@@ -177,11 +178,12 @@ func _create_view(record: Dictionary) -> Button:
 	var item_data: Dictionary = floor_presentation_item(record)
 	var visual_slot: String = "scroll" if bool(item_data.get("crafting_scroll",false)) else ("material" if bool(item_data.get("crafting_material",false)) else str(item_data.get("slot","")))
 	var started: int = FRAME_HITCH.now()
-	var ground_request: Dictionary = _source_ground_request(item_data,str(record["id"]))
+	var diamond: bool = CURRENCY.hunt_diamond(record)
+	var ground_request: Dictionary = {} if diamond else _source_ground_request(item_data,str(record["id"]))
 	FRAME_HITCH.detail("drop.visual_request", started)
 	var icon: Texture2D = null
 	var images: Dictionary = world.catalog_image_index.get("아이템",{})
-	if ground_request.is_empty():
+	if not diamond and ground_request.is_empty():
 		started = FRAME_HITCH.now()
 		icon = ITEM_IMAGES.texture(item_data,item_name,images,true)
 		FRAME_HITCH.detail("drop.view_icon", started)
@@ -193,6 +195,10 @@ func _create_view(record: Dictionary) -> Button:
 	var hud: Variant = world.get("hud")
 	if is_instance_valid(hud) and hud.has_method("original_item_name_font"):
 		name_font = hud.original_item_name_font()
+	if diamond:
+		var controller: Variant = hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+		var art: Texture2D = controller.wallet_diamond_texture() if is_instance_valid(controller) and controller.has_method("wallet_diamond_texture") else null
+		inventory_icon = func() -> Dictionary: return {"route":"source523_images","texture":art}
 	started = FRAME_HITCH.now()
 	view.configure(record, icon, visual_slot, ground_request, inventory_icon, name_font)
 	started = FRAME_HITCH.detail_next("drop.view_configure", started)
@@ -448,6 +454,8 @@ func restore(saved: Variant) -> void:
 			if not entry is Dictionary: continue
 			var record: Dictionary = (entry as Dictionary).duplicate(true)
 			var item_name: String = str(record.get("item_name", ""))
+			if record.get("item_record") is Dictionary and record.item_record.get("hunt_reward",false):
+				if not CURRENCY.hunt_diamond(record) or str(record.get("id","")).is_empty(): continue
 			var point: Variant = record.get("position", [])
 			var item: Dictionary = floor_item_record(record)
 			if item.is_empty() or not point is Array or point.size() < 2: continue

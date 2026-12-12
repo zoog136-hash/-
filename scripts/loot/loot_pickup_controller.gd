@@ -132,6 +132,9 @@ func _show_selected_item_image(record: Dictionary,item: Dictionary) -> void:
 	_clear_selected_item_image()
 	# This is the selected item's UI icon on the existing pickup button. The
 	# floor visual still requires its own source-declared ground asset role.
+	if preload("res://scripts/loot/currency_drops.gd").hunt_diamond(record):
+		pickup_button.icon = manager.views[selected_id].fallback_icon
+		return
 	if not IMAGES.handles_item(item): return
 	var image_info: Dictionary = IMAGES.describe_item(item, str(record.get("item_name", "")))
 	pickup_button.icon = image_info.get("texture") as Texture2D
