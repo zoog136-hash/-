@@ -137,7 +137,7 @@ def main():
                     command = ["xvfb-run", "-a", binary, "--rendering-method", "gl_compatibility"]
                 # Both tests compare authored frames. A software renderer can
                 # otherwise finish the clip before the reference capture.
-                command.extend(["--fixed-fps", "60"])
+                command.extend(["--fixed-fps", "60", "--audio-driver", "Dummy"])
             command += ["--path", str(project), "--script", "res://tests/" + name + ".gd",
                         "--", *flags[name], *user, *extra.get(name, [])]
             log = work / (name + ".txt")
