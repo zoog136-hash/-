@@ -519,6 +519,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			var blocked: String=guardian_source.availability(node(id))
 			if not blocked.is_empty():return fail(blocked)
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
+			if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():return fail("이 지역에서는 스킬을 사용할 수 없습니다")
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()

@@ -408,6 +408,7 @@ var auto_search_generation: int = -1
 var _auto_source_search_key: String = ""
 var _auto_source_search_frame: int = -1
 var _auto_source_search_work: Dictionary = {}
+var _auto_pursuit_work: Dictionary = {}
 var manual_route_pending_target: Vector2 = Vector2.INF
 ## The town NPC (id) a tap from a distance walks to; its window opens on
 ## arrival (_tick_town_npc_visit). Any other tap or route change clears it.
@@ -3570,14 +3571,22 @@ func _skill_target(max_distance: float) -> TwilightMonster:
 		return null
 	return _nearest_visible_monster(max_distance)
 
+## Match the field's live village boundaries and the attack button's
+## closed source target set. No inference from map name, raw bits or NPCs.
+func _skill_zone_blocked(announce: bool = false) -> bool:
+	if not _source_combat_targets_hidden() and (field_map == null or not is_instance_valid(player) or not field_map.is_safe(player.global_position)):
+		return false
+	if announce: hud.show_message("이 지역에서는 스킬을 사용할 수 없습니다")
+	return true
+
 func _cast_bleed_from_hud() -> void:
-	if death_recovery.blocked(): return
+	if death_recovery.blocked() or _skill_zone_blocked(true): return
 	# Backward-compatible signal used by older HUD revisions.
 	_cast_bleed_skill(_skill_target(90.0))
 
 func _cast_combat_skill_from_hud(skill_id: String) -> void:
 	if death_recovery.blocked(): return
-	if skill_id != "attack" and patch523_npc_spells.blocks("CannotCastSkill"): return
+	if skill_id != "attack" and (_skill_zone_blocked(true) or patch523_npc_spells.blocks("CannotCastSkill")): return
 	match skill_id:
 		"attack":
 			_attack()
@@ -3826,6 +3835,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if player.has_manual_movement():
 		_cancel_auto_roam()
 		_stable_auto_route.clear()
+		_auto_pursuit_work = {}
 		_clear_auto_target_search()
 		auto_stuck_time = 0.0
 		return
@@ -3959,7 +3969,22 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		# Drop old A* corners only once a straight walk is clear.
 		var path: PackedVector2Array = acquired_path
 		if path.is_empty() or direct_walk:
-			path = _auto_pursuit_path(auto_target, direct_walk)
+			# Acquisition and pursuit share one source navigation slice per
+			# frame. A pending route is neither a failed target nor a new walk.
+			if automatic and not direct_walk and field_map is Current523AdenSourceField \
+				and _static_auto_route_epoch() != 0 and field_map.policy.get("attribute_rule") == Current523AdenSourceField.CLIENT_RULE:
+				if Engine.get_process_frames() == _auto_source_search_frame:
+					auto_repath_timer = 0.0
+					return
+				_auto_source_search_frame = Engine.get_process_frames()
+				path = _auto_pursuit_path(auto_target, false, true)
+				if not _auto_pursuit_work.is_empty():
+					auto_repath_timer = 0.0
+					FRAME_HITCH.detail("auto.path", auto_stage)
+					return
+			else:
+				_auto_pursuit_work = {}
+				path = _auto_pursuit_path(auto_target, direct_walk)
 		auto_stage = FRAME_HITCH.detail_next("auto.path", auto_stage)
 		if path.is_empty():
 			if locked != null:
@@ -4068,6 +4093,7 @@ func _refresh_auto_hunt_target(now: int) -> PackedVector2Array:
 			_auto_target_refresh_ms = now + AUTO_TARGET_REFRESH_MS
 	auto_target = current
 	if auto_target != previous:
+		_auto_pursuit_work = {}
 		_stable_auto_route.clear()
 		auto_repath_timer = 0.0
 		auto_stuck_time = 0.0
@@ -4105,7 +4131,7 @@ func _can_keep_stable_auto_route(target: TwilightMonster) -> bool:
 	_stable_auto_route["index"]=player.path_index
 	return true
 
-func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool) -> PackedVector2Array:
+func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool = false) -> PackedVector2Array:
 	if not is_instance_valid(target) or target.dead:
 		return PackedVector2Array()
 	if direct_walk:
@@ -4119,26 +4145,44 @@ func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool) -> PackedVec
 	# ~120 ms per second of auto-hunt (523.704: auto.path 117 ms/s).
 	var field: Object = field_map
 	var bounded: bool = field != null and "path_search_limit_override" in field
+	var previous: int = int(field.get("path_search_limit_override")) if bounded else -1
 	if bounded: field.set("path_search_limit_override", AUTO_PURSUIT_SEARCH_NODES)
-	var result: PackedVector2Array = _auto_pursuit_search(target)
-	if bounded: field.set("path_search_limit_override", -1)
+	var result: PackedVector2Array = _auto_pursuit_search(target, sliced)
+	if bounded: field.set("path_search_limit_override", previous)
 	return result
 
 const AUTO_PURSUIT_SEARCH_NODES: int = 2048
 
-func _auto_pursuit_search(target: TwilightMonster) -> PackedVector2Array:
+func _pursuit_route(start: Vector2, target: TwilightMonster, sliced: bool) -> PackedVector2Array:
+	if not sliced: return find_world_path(start, target.global_position)
+	# The field validates start/goal cells, reader epoch and search cap.
+	# Additionally reject a pending route from another actor or combat.
+	if not _auto_pursuit_work.is_empty() and (_auto_pursuit_work.actor != target.get_instance_id() \
+		or _auto_pursuit_work.life != target.life_id or _auto_pursuit_work.combat != combat_generation):
+		_auto_pursuit_work = {}
+	var step: Dictionary = field_map.hunt_path_step(start, target.global_position, _auto_pursuit_work)
+	if step.pending:
+		_auto_pursuit_work = step.work
+		_auto_pursuit_work.actor = target.get_instance_id()
+		_auto_pursuit_work.life = target.life_id
+		_auto_pursuit_work.combat = combat_generation
+		return PackedVector2Array()
+	_auto_pursuit_work = {}
+	return step.path
+
+func _auto_pursuit_search(target: TwilightMonster, sliced: bool = false) -> PackedVector2Array:
 	if auto_stuck_time <= 0.0 and player.path_index < player.click_path.size() and not player.manual_navigation:
 		var via: Vector2 = player.click_path[player.path_index]
 		if via.is_finite() and via.distance_to(target.global_position) > 1.0 and _is_walkable_world(via) \
 			and (field_map == null or (field_map.line_clear(player.global_position, via) and player.can_resume_pursuit(via))):
-			var rest: PackedVector2Array = find_world_path(via, target.global_position)
+			var rest: PackedVector2Array = _pursuit_route(via, target, sliced)
 			if not rest.is_empty():
 				if rest[0].distance_to(via) > 0.5: rest.insert(0, via)
 				return rest
 			# The player is walking to `via`: a target not reachable from it is
 			# not reachable from the player either. One search, not two.
 			return rest
-	return find_world_path(player.global_position, target.global_position)
+	return _pursuit_route(player.global_position, target, sliced)
 
 func _nearest_monster(max_distance: float) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
@@ -8441,7 +8485,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	elif direction == "withdraw":
 		result = staged_warehouse.retrieve(
 			item_name,quantity,instance_id,staged_inventory,staged_instances,is_equipment,
-			_inventory_total_weight(),_carrying_capacity(),maxi(0,int(item_weight_index.get(item_name,3)))
+			_inventory_weight_units(), _carrying_capacity() * carried_weight.scale, carried_weight.unit(item_name, item_weight_index)
 		)
 	else:
 		hud.show_message("잘못된 창고 요청입니다")
@@ -8706,6 +8750,7 @@ func _on_auto_toggled(enabled: bool) -> void:
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
+	_auto_pursuit_work = {}
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0
@@ -12071,7 +12116,7 @@ func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bo
 	if skill.is_empty():
 		hud.show_message("스킬 정보를 찾을 수 없습니다")
 		return false
-	if not _skill_ready(skill, true):
+	if _skill_zone_blocked(manual) or not _skill_ready(skill, true):
 		return false
 	var effect: String = SKILL_RULES.effect_kind(skill)
 	var success: bool = false

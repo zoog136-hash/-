@@ -336,6 +336,8 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	skill = catalog._resolved_reference(skill)
 	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
 		return catalog.enabled(skill) and world.hp > 0
+	# The three disable paths above only turn an existing toggle off.
+	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked(announce): return false
 	var reason := ""
 	if world.halphas_star.combat.frozen(world.player) or not world.halphas_star.combat.charge.is_empty():reason="자체 동빙 또는 차징 중"
 	elif spell_move.busy(): reason = "원본 이동 효과 진행 중"

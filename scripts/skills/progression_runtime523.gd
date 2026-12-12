@@ -489,6 +489,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if skill.is_empty():continue
 		var world: Node=service.world
 		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0:last_repeat_refusal="state";return false
+		if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():last_repeat_refusal="zone";return false
 		if service.catalog.level_locked(record):last_repeat_refusal="level";return false
 		# The reason a repeat falls back to a normal attack (kept for diagnosis).
 		var cost: String=ammo_problem(skill)

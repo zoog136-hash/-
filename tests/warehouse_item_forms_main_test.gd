@@ -61,6 +61,10 @@ func _rules() -> void:
 	storage.instances={}
 	check(not storage.retrieve("검",1,"9",{},{},true,0,1000,1).get("ok",false),"a named ID that is not stored is still refused")
 	check(not storage.retrieve("검",2,"",{},{},true,0,1000,1).get("ok",false),"never more than the stored units")
+	storage.stacks={"물약":2}
+	check(not storage.retrieve("물약",1,"",{},{},false,9223372036854775807,702,3).ok,"a saturated weight must not wrap into a successful transfer")
+	check(not storage.retrieve("물약",2,"",{},{},false,1,1404,702).ok and storage.stacks["물약"]==2,"ordinary items cannot exceed capacity even by one unit")
+	check(storage.retrieve("물약",2,"",{},{},false,0,1404,702).ok,"two whole-point items fit exactly")
 	storage.stacks={"물약":WAREHOUSE.MAX_STORED}
 	var bag: Dictionary={"물약":1}
 	check(not storage.store("물약",1,"",bag,{},{},false).get("ok",false) and bag["물약"]==1 and storage.stacks["물약"]==WAREHOUSE.MAX_STORED,"cannot write an amount the warehouse would drop on load")
@@ -341,11 +345,11 @@ func _touch_route() -> void:
 
 ## --- No pack (CI): the TWILIGHT warehouse confirmation ------------------------
 
-func _confirm(expected: bool) -> bool:
+func _confirm(expected: bool, amount: int = 0) -> bool:
 	await frames(2)
 	var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
 	if not is_instance_valid(dialog):return not expected
-	if dialog.quantity!=null:dialog.quantity.value=dialog.quantity.max_value
+	if dialog.quantity!=null:dialog.quantity.value=amount if amount>0 else dialog.quantity.max_value
 	dialog.confirm_button.pressed.emit()
 	await frames(2)
 	return expected
@@ -390,3 +394,40 @@ func _fallback_route() -> void:
 	screen.request_withdraw(plain)
 	await _confirm(true)
 	check(_count("store",plain)==0 and _count("bag",plain)==bag,"the name-only stack is found")
+	await _ammo_weight_boundary(plain)
+
+## One isolated Main/profile. Only the no-pack catalog and quantities are
+## fixtures. Use the shop ammo slot, live weight owner and transfer dialog.
+func _ammo_weight_boundary(plain: String) -> void:
+	var key: String="[테스트] 각인 화살"
+	var rec: Dictionary={"name":key,"type":"탄약","slot":"ammo","sourceId":"fixture:arrow","source":"test_fixture","source_test_fixture":true,"source_item_class_id":337,"source_weight_raw":1,"weight":1,"storable":true,"droppable":false}
+	world.catalog_db["아이템"].append(rec)
+	world._index_catalog_item_sources()
+	world._index_item_weights()
+	var limit: int=world._carrying_capacity()
+	world.item_weight_index[plain]=1
+	var room: int=limit-world._inventory_total_weight()
+	if not check(room>1 and world.carried_weight.unit(key,world.item_weight_index)==3,"ammo projection and free capacity"):return
+	world.inventory[plain]+=room-1
+	world.inventory[key]=232
+	world.warehouse.stacks[key]=3
+	world.mark_ownership_changed()
+	var free: int=limit*int(world.carried_weight.scale)-world._inventory_weight_units()
+	if not check(free==6 and world._save_game(true)==OK,"exactly two arrows of free capacity"):return
+	world.hud.open_warehouse()
+	await frames(2)
+	var screen: Object=world.hud.get("transaction_view")
+	screen.request_withdraw(key)
+	check(await _confirm(true) and _count("bag",key)==232 and _count("store",key)==3,"one excess arrow must preserve the whole request")
+	screen.request_withdraw(key)
+	if not check(await _confirm(true,2),"confirm two arrows through warehouse quantity dialog"):return
+	var moved: int=_count("bag",key)-232
+	var status: String=str(world.hud.message_label.text)
+	if not check(moved==2 and _count("store",key)==1,"warehouse exact fit failed: free=%d arrow=%d requested=2 moved=%d left=%d status=%s" % [free,world.carried_weight.unit(key,world.item_weight_index),moved,_count("store",key),status]):return
+	screen.request_withdraw(key)
+	check(await _confirm(true),"confirm last arrow")
+	check(_count("bag",key)==234 and _count("store",key)==1,"full bag refuses the last stored arrow")
+	world._load_game(true)
+	await frames(2)
+	check(_count("bag",key)==234 and _count("store",key)==1,"one committed withdrawal survives reload")
+	metrics["ammo"]={"free_units":free,"one_unit":3,"accepted":moved,"bag":_count("bag",key),"warehouse":_count("store",key)}

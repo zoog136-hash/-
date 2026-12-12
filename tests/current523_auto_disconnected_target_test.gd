@@ -205,14 +205,49 @@ func main_routes() -> void:
 				world.player.path_index += 1
 				steps += 1
 		check(reached and steps > 0, "AUTO reaches and attacks the correct target, gap=%d" % gap)
+		check(field.searches == 1, "pursuit and the next target share the closed-room proof, gap=%d" % gap)
 		report.append({"gap":gap,"ticks":ticks,"searches":field.searches,"legs":steps,"attack":reached})
 		world.auto_target = null
 		world.selected_monster = null
 		for actor in targets: actor.free()
 	times.sort()
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"cases":report,"samples":times.size(),"max_us":times[-1],"p95_us":times[ceili(times.size()*0.95)-1],"over16":times.filter(func(v):return v>16000).size()}))
+	await interrupt_pursuit(world,field)
 	world.field_map = null
 	field.close()
 	world.queue_free()
 	await process_frame
 	if saved_profile.moved(aside): check(saved_profile.restore(aside), "restore map selection")
+
+func interrupt_pursuit(world: TwilightWorld, field: Rooms) -> void:
+	field.populate()
+	world.player.clear_click_path()
+	world.player.global_position = field.cell_to_world(Vector2i(62,28))
+	world.auto_repath_timer = 0.0
+	world.auto_target_next_search_ms = 0
+	world._auto_target_refresh_ms = Time.get_ticks_msec() + 30000
+	world.auto_target_failed_paths.clear()
+	world._clear_auto_target_search()
+	var actors: Array[TwilightMonster] = []
+	for x: int in [64,59,56]:
+		var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
+		world.monsters_root.add_child(actor)
+		actor.set_physics_process(false)
+		actor.global_position = field.cell_to_world(Vector2i(x,28))
+		actors.append(actor)
+	world.auto_target = actors[0]
+	await process_frame
+	world._run_auto_hunt()
+	check(not world._auto_pursuit_work.is_empty() and world.auto_target_failed_paths.is_empty(), "pending pursuit is not a failed target")
+	actors[0].dead = true
+	await process_frame
+	world._run_auto_hunt()
+	check(world.auto_target == actors[1] and world._auto_pursuit_work.is_empty(), "target change drops old frontier and follows live actor")
+	world.auto_stuck_time = 2.1
+	world.auto_repath_timer = 0.0
+	await process_frame
+	world._run_auto_hunt()
+	check(world.auto_target == null and world.player.click_path.is_empty(), "stalled route is released")
+	await process_frame
+	world._run_auto_hunt()
+	check(world.auto_target == actors[2], "stalled actor cannot block the next reachable target")
