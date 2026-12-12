@@ -3835,7 +3835,6 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if player.has_manual_movement():
 		_cancel_auto_roam()
 		_stable_auto_route.clear()
-		_auto_pursuit_work = {}
 		_clear_auto_target_search()
 		auto_stuck_time = 0.0
 		return
@@ -4288,6 +4287,9 @@ func _clear_auto_source_search() -> void:
 	_auto_source_search_work = {}
 
 func _clear_auto_target_search() -> void:
+	# A pending navigator holds the field reader. Also release it on travel,
+	# movement takeover and AUTO cancellation, even if pursuit never resumes.
+	_auto_pursuit_work = {}
 	auto_search_candidates.clear()
 	auto_search_index = 0
 	_clear_auto_source_search()
@@ -8750,7 +8752,6 @@ func _on_auto_toggled(enabled: bool) -> void:
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
-	_auto_pursuit_work = {}
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0

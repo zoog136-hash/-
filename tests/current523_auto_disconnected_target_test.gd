@@ -251,3 +251,13 @@ func interrupt_pursuit(world: TwilightWorld, field: Rooms) -> void:
 	await process_frame
 	world._run_auto_hunt()
 	check(world.auto_target == actors[2], "stalled actor cannot block the next reachable target")
+	world.player.clear_click_path()
+	actors[0].dead = false
+	world.auto_target = actors[0]
+	world.auto_repath_timer = 0.0
+	world._auto_target_refresh_ms = Time.get_ticks_msec() + 30000
+	await process_frame
+	world._run_auto_hunt()
+	check(not world._auto_pursuit_work.is_empty(), "another pursuit starts with a fresh frontier")
+	world.player.set_auto_enabled(false)
+	check(world._auto_pursuit_work.is_empty(), "stopping AUTO releases the pending field reader")
