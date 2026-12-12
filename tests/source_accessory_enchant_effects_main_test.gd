@@ -96,6 +96,7 @@ func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expec
 		check(baked.invokes["1"]["5"].all(func(effect: Dictionary) -> bool: return effect.row_id != 23652),
 			"only selected physical rank recovery adds the omitted effect")
 		check_proc()
+		check(rank_projection_matches(world, slot), "verified equipped proc stays exact across rank, blessing and receipt edits")
 	if not check(world._save_game(true) == OK, "worn rank saved #%d" % id): return
 	world._load_game(true)
 	await process_frame
@@ -103,6 +104,40 @@ func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expec
 		"reload recomputes the same rank bonus without duplication #%d" % id)
 	if await use_equipment(ref,"해제"):
 		check(not world._is_instance_equipped(uid) and value.call() == before, "actual unequip removes only that item's effects #%d" % id)
+
+# Use a disposable receipt for each mutation. No yield or transaction while
+# the fixture is installed. Exercise both orders of the two read-only paths.
+static func rank_projection_matches(w: TwilightWorld, slot: String) -> bool:
+	var worn: Dictionary = w.equipped_items[slot]
+	var uid: String = worn.instance_id
+	var original: Dictionary = w.item_instances[uid]
+	var state_before := w.rng.state
+	w._all_equipped_records()
+	var base := w._equipment_record_for_stats(slot, worn)
+	var first := w._physical_enhancement_record(worn)
+	var ok := is_same(w._worn_stat_rows.get(slot, {}).get("prepared"), first) and first == w._prepare_physical_enhancement(worn)
+	for physical_first in [true, false]:
+		w._stat_memo_begin()
+		if physical_first: ok = ok and is_same(first, w._physical_enhancement_record(worn))
+		ok = ok and is_same(base, w._equipment_record_for_stats(slot, worn))
+		ok = ok and is_same(first, w._physical_enhancement_record(worn))
+		w._stat_memo_end()
+	for change: String in ["level", "bless", "record"]:
+		var edited := original.duplicate(true)
+		match change:
+			"level": edited.level = (int(original.get("level", 0)) + 1) % 21
+			"bless": edited.source_bless_code = -1
+			"record": edited.record["qa_rank_marker"] = true
+		w.item_instances[uid] = edited
+		var live := w._physical_enhancement_record(worn)
+		ok = ok and not is_same(first, live) and live == w._prepare_physical_enhancement(worn)
+		w._equipment_record_for_stats(slot, worn)
+		ok = ok and w._physical_enhancement_record(worn) == w._prepare_physical_enhancement(worn)
+		w.item_instances[uid] = original
+		w._equipment_record_for_stats(slot, worn)
+		first = w._physical_enhancement_record(worn)
+		ok = ok and first == w._prepare_physical_enhancement(worn)
+	return ok and state_before == w.rng.state
 
 func locate(reference_value: String) -> Control:
 	if not hud.original_inventory_is_open():

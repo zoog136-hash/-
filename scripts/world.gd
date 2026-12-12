@@ -575,10 +575,14 @@ var equipment_effects_dirty: bool = true
 var equipment_effects: Dictionary = {}
 var equipment_effect_rebuilds: int = 0
 var _worn_stat_rows: Dictionary = {}
+var _worn_slot_by_uid: Dictionary = {}
 var equipment_records_dirty: bool = true:
 	set(value):
 		equipment_records_dirty = value
-		if value: _worn_stat_rows.clear()
+		if value:
+			_worn_stat_rows.clear()
+			_worn_slot_by_uid.clear()
+			_weapon_memo_frame = -1
 var equipment_records_cache: Array[Dictionary] = []
 var equipment523_records_cache: Array[Dictionary] = []
 var equipment_record_rebuilds: int = 0
@@ -1404,7 +1408,7 @@ func _source_enhancement_extra_record(base: Dictionary,saved: Dictionary) -> Dic
 	output["_patch523_effective_extras"]=true
 	return output
 
-## Keep just the source projection for each equipped slot. Recheck the
+## Keep the source and exact-rank projections for each equipped slot. Recheck the
 ## physical receipt and exact inputs, including in-place rank/option edits.
 ## Derived stats, buffs, procs and targets never live in this cache.
 func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
@@ -1438,6 +1442,8 @@ func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 		return row.value
 	var value := _source_catalog_record("아이템", worn)
 	if value.is_empty() or is_same(value, worn): return value
+	if not row.is_empty(): _worn_slot_by_uid.erase(row.uid)
+	_worn_slot_by_uid[uid] = slot
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest,
 		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
 		"record":record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value}
@@ -13652,15 +13658,53 @@ func _equipment_enchantment_for_stats(slot: String, worn: Dictionary) -> Diction
 func _physical_enhancement_record(worn: Dictionary) -> Dictionary:
 	# Extra options, enchantment totals and typed pierce can all request
 	# the same physical rank inside a single stat calculation.
-	if _stat_memo_depth == 0: return _prepare_physical_enhancement(worn)
-	var uid: String = str(worn.get("instance_id",""))
+	var uid: String = str(worn.get("instance_id", ""))
 	if uid.is_empty(): return _prepare_physical_enhancement(worn)
+	if _stat_memo_depth == 0: return _worn_enhancement(uid, worn)
 	var key: String = "physical_enchant:" + uid
 	var cached: Variant = _stat_memo.get(key)
 	if cached is Array and is_same(cached[0], worn): return cached[1]
-	var prepared := _prepare_physical_enhancement(worn)
+	var prepared := _worn_enhancement(uid, worn)
 	_stat_memo[key] = [worn, prepared]
 	return prepared
+
+## Reuse the pure enhancement projection of the exact equipped receipt.
+## Only a slot already resolved for stats can retain one prepared rank.
+## Proc selection, actual rolls and temporary bonuses stay with each hit.
+func _worn_enhancement(uid: String, worn: Dictionary) -> Dictionary:
+	var slot: String = _worn_slot_by_uid.get(uid, "")
+	if slot.is_empty() or not is_same(equipped_items.get(slot), worn):
+		return _prepare_physical_enhancement(worn)
+	var row: Dictionary = _worn_stat_rows[slot]
+	if row.uid != uid or row.current is not String or row.digest.is_empty() or row.bless not in [1, 2]:
+		return _prepare_physical_enhancement(worn)
+	# One exact snapshot check per immutable stat read, whichever projection
+	# is requested first. Outside the scope always check live input.
+	var key := "equip_slot:" + slot
+	var physical: Dictionary = item_instances.get(uid, {})
+	if physical.is_empty(): return _prepare_physical_enhancement(worn)
+	if _stat_memo_depth == 0 or not is_same(_stat_memo.get(key), row.value):
+		if row.rank != int(physical.get("level", 0)) or physical.get("name") != worn.get("name") \
+				or row.digest != patch523_equipment.digest or row.bless != patch523_equipment.bless_code(physical) \
+				or row.current != CURRENT523_DEFINITION_ROWS.verified_key() or row.generation != CURRENT523_DEFINITION_ROWS.cache_generation() \
+				or row.record != physical.get("record") or row.worn != worn:
+			return _prepare_physical_enhancement(worn)
+		if _stat_memo_depth > 0: _stat_memo[key] = row.value
+	if not row.has("prepared"):
+		var record: Dictionary = physical.record
+		var prepared := _prepare_physical_enhancement(worn)
+		var source_id := PATCH523_ENHANCE.item_id(record)
+		if source_id.is_empty(): return prepared
+		# A missing rule or failed materialization can recover on a later read.
+		if patch523_equipment.has_equipment_runtime(source_id):
+			var basis: Dictionary = prepared.get("patch523_effect_basis", {})
+			if not patch523_equipment.catalog_identity_matches(record, source_id) or patch523_equipment.equipment_runtime_of(source_id).is_empty() \
+					or basis.get("selection") != "source_exact_level" or basis.get("sha256") != row.digest \
+					or basis.get("bless_code") != row.bless or PATCH523_ENHANCE.policy().is_empty() \
+					or basis.get("policy_sha256") != PATCH523_ENHANCE._policy_digest:
+				return prepared
+		row.prepared = row.record if is_same(prepared, record) else prepared.duplicate(true)
+	return row.prepared
 
 func _prepare_physical_enhancement(worn: Dictionary) -> Dictionary:
 	var physical: Dictionary=item_instances.get(str(worn.get("instance_id","")),{})
@@ -13776,7 +13820,7 @@ func _equipped_weapon_record() -> Dictionary:
 	var fingerprint: int = hash(value)
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
 		return _weapon_memo
-	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
+	_weapon_memo = _worn_stat_row("weapon", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
