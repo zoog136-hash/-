@@ -25,10 +25,10 @@ FLOATING = re.compile(
 )
 TOP = re.compile("Map|ToolTip|FloatingUi|QuickSlot|Main|HUD|Mission|MysteryCard|Change|SkillCard|ItemBook")
 OWNERS = re.compile(
-    "source_main_(awakening|buff_info|card_|character_|change_|dungeon_|doll_|"
-    "fusion_|holy_|hud|inventory_|item_book|item_tooltip|map_|memory_|menu_|"
+    "source_main_(acquisition|auto_message|awakening|blessing|boss_|box_probability|buff_info|card_|character_|change_|collection_|combat_|dissolve_|dungeon_|doll_|"
+    "fusion_|holy_|hud|inventory_|item_book|item_tooltip|joystick|level_up|map_|memory_|menu_|"
     "mystery_card|option_awakening|orim_|primary_stats|quick|skill_|stat_|"
-    "status_board|trial_dungeon|world_map)"
+    "status_board|system_message|target_bindings|teleport|trial_dungeon|vitals|wallet|world_map)"
 )
 WIDGETS = {"Button", "CheckBox", "ListView", "ScrollView", "PageView", "TextField", "Slider"}
 
