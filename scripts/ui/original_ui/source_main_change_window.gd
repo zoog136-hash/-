@@ -1,7 +1,8 @@
 extends RefCounted
 ## The original 523 polymorph window: Change_WinTotal (full frame, tabs,
-## title, close) with its Change_DetailView page. Every owned card of the
-## category is one original Change_Card_A_<grade> card laid out three per row
+## title, close) with its Change_DetailView page. Every card of the category
+## (owned cards in their own colours, unowned ones in the client's gray UI
+## shader, user 523.1719) is one original Change_Card_A_<grade> card laid out three per row
 ## the way Change_Card_Set places them, in the page's card ListView. Each card
 ## shows its original card picture (BuffCard DisplayBaseAssetID through
 ## SourceCardPresentation); the detail side shows the selected card's
@@ -40,6 +41,7 @@ const CardPage=preload("res://scripts/ui/original_ui/source_main_change_page.gd"
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
+const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 const ROOT="UI/Change/Change_WinTotal.csb"
 const DETAIL="UI/Change/Change_DetailView.csb"
 const INFO="UI/Change/Change_Upgrade_Info_Swap.csb"
@@ -153,7 +155,9 @@ const OPTION_HEIGHT: float=18.0
 const GRADE_MEMBERS=CardPage.GRADE_MEMBERS
 const CARD_NODES=CardPage.CARD_NODES
 const AwakenMark=preload("res://scripts/ui/original_ui/source_main_card_awaken_mark.gd")
-const MAX_CARDS: int=150
+## The list is virtual (only rows in view are built), so every catalog card
+## of a category fits.
+const MAX_CARDS: int=4096
 ## Change_DetailView Nd_Mileage: node, title, 도움말 (+ its icon) and per
 ## gauge [node, background, bar, count, slash, limit].
 const MILEAGE=40096
@@ -287,6 +291,39 @@ func _owned_cards() -> Array[Dictionary]:
 		for record: Dictionary in by_grade.get(grade,[]):result.append(record)
 	return result
 
+## Cards the list shows: every catalog card of the category, highest grade
+## first, the owned ones first within a grade (catalog order otherwise), as
+## the client lists its whole deck with the unowned cards grayed (user
+## 523.1719: "희귀 (2/150)" listed only the 2 owned cards). A 변신 주문서
+## (scroll mode) still lists only owned cards.
+func _listed_cards(owned: Array[Dictionary]) -> Array[Dictionary]:
+	if _scroll_mode:return owned
+	var result: Array[Dictionary]=[]
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null:return owned
+	var by_grade: Dictionary={}
+	for record: Dictionary in owned:
+		var grade: String=str(record.get("grade",""))
+		if not by_grade.has(grade):by_grade[grade]=[]
+		by_grade[grade].append(record)
+	var marked: Dictionary=hud.get("card_collection_state").get("owned",{}).get(_category,{})
+	for raw: Variant in hud.get("catalog_data").get(_category,[]):
+		if not raw is Dictionary or marked.get(Cards.card_id(raw),false)==true:continue
+		var grade: String=str(raw.get("grade",""))
+		if not GRADE_MEMBERS.has(grade):continue
+		if not by_grade.has(grade):by_grade[grade]=[]
+		by_grade[grade].append(raw)
+	var grades: Array[String]=Cards.GRADES.duplicate()
+	grades.reverse()
+	for grade: String in grades:
+		for record: Dictionary in by_grade.get(grade,[]):result.append(record)
+	return result
+
+## True when the category's card `id` is owned.
+func _is_owned(id: String) -> bool:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	return hud!=null and hud.get("card_collection_state").get("owned",{}).get(_category,{}).get(id,false)==true
+
 ## The card's original BuffCard.AttackTypeID (0 when the record has none).
 static func attack_type(record: Dictionary) -> int:
 	var original: Variant=record.get("source_original_card")
@@ -297,7 +334,7 @@ func _matches(record: Dictionary) -> bool:
 	if _type!=0 and attack_type(record)!=_type:return false
 	return _query.is_empty() or str(record.get("name","")).containsn(_query)
 
-## Owned cards shown in the list: grade, type and query filters (at most MAX_CARDS).
+## Listed cards shown: grade, type and query filters (at most MAX_CARDS).
 func _filtered(owned: Array[Dictionary]) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	for record: Dictionary in owned:
@@ -367,7 +404,7 @@ func _stage() -> Dictionary:
 	var previous_cards: Array[Dictionary]=_cards
 	var previous_selection: String=_selected
 	var owned: Array[Dictionary]=_owned_cards()
-	_cards=_filtered(owned)
+	_cards=_filtered(_listed_cards(owned))
 	var equipped: String=_equipped_id()
 	if _record(_selected).is_empty():
 		_selected=equipped if not _record(equipped).is_empty() else (Cards.card_id(_cards[0]) if not _cards.is_empty() else "")
@@ -641,9 +678,24 @@ func _card(record: Dictionary) -> Dictionary:
 	if owner.get("ok",false):
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(int(nodes.sample),owner)
 		picture=uploaded.get("ok",false) and scene.set_bound_visible(int(nodes.sample),true).get("ok",false)
+	var owned: bool=_is_owned(id)
+	var grayed: int=0 if owned else _gray(scene)
 	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason","")),
-		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked})
+		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked,"owned":owned,"grayed":grayed})
 	return {"ok":true,"scene":scene,"picture":picture}
+
+## An unowned card: every picture of its prefab in the client's gray UI
+## shader (source_material ccShader_UI_Gray). Returns the sprites grayed.
+static func _gray(scene: Node) -> int:
+	var count: int=0
+	for node: Node in scene.find_children("*","Sprite2D",true,false):
+		var sprite: Sprite2D=node as Sprite2D
+		if sprite.texture==null:continue
+		var material: ShaderMaterial=SourceMaterial.original_default(sprite.texture,true)
+		if material==null:continue
+		sprite.material=material
+		count+=1
+	return count
 
 ## The existing option awakening owner's saved state for a card of this window.
 func _awakened(id: String) -> bool:
