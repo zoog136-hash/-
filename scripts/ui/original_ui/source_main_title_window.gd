@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 작위 window: Title_All (frame, title, close, help) with
 ## the stage list (Title_List_Badge per SubTitle stage: name, its effect
 ## lines, achieved or locked), the 누적 작위 혜택 list (Title_List_Benefit)
@@ -202,7 +203,7 @@ func _review(route: String) -> Dictionary:
 		_message(str(reviewed.get("message","")))
 		return reviewed
 	var owner: Object=hud()
-	owner.call("confirm_action","작위 승급 심사",str(reviewed.message),"심사",func(_count: int) -> void:
+	FeatureReview.request(owner,"작위 승급 심사",str(reviewed.message),"심사",func(_count: int) -> void:
 		var result: Dictionary=runtime.attempt(route,revision)
 		_message(str(result.get("message","")))
 		if is_open():_stage())
