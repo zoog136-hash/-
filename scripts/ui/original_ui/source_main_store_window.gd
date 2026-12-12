@@ -343,7 +343,7 @@ func _stage() -> Dictionary:
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size()) if not _tab.is_empty() else ""}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
-	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "그림 수량 · 계산기 무게"}
+	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "그림 수량 · 계산기 무게%"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
 	spec[P_GOODS+"ListView"]={"input":Callable(self,"_list_input")}
 	var out: Dictionary={}
@@ -735,7 +735,7 @@ func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits) if parent!=null else _fail("source_store_window_host_unavailable")
 	if opened.get("handled",false):
-		if by_weight and int(limits.get("gross",0))>0:calculator.use_weight()
+		if by_weight and int(limits.get("gross",0))>0:calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"))
 		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
@@ -752,11 +752,15 @@ static func affordable(quote: Dictionary, world: Object) -> int:
 	return clampi(balance/unit,0,int(quote.get("max_quantity",1000)))
 
 ## Pays `amount` of merchant row `id` and puts the goods into the bag.
-func purchase(amount: int, id: int) -> Dictionary:
+func _percent_purchase(amount: int, target: int, preview: Dictionary, id: int) -> Dictionary:
+	return purchase(amount,id,target,preview)
+
+func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
-	var result: Dictionary=world.get("source_shop").call("buy_merchant",id,amount,Runtime.Delivery.BAG)
+	var runtime: Object=world.get("source_shop")
+	var result: Dictionary=runtime.call("buy_merchant_at_weight",id,amount,target,preview) if target!=0 else runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG)
 	last_purchase=result
 	hud.show_message(str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
