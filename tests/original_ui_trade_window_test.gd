@@ -103,8 +103,76 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+class LiveMarket extends FakeMarket:
+	var price: int=120
+	var lookups: int=0
+	var funded: bool=true
+	func listing(key: String) -> Dictionary:
+		lookups+=1
+		var row: Dictionary=super.listing(key)
+		row.bundle_price=price
+		return row
+	func quote_buy(key: String) -> Dictionary:
+		if not funded:return {"ok":false,"reason":"unfunded"}
+		return super.quote_buy(key)
+
+class PurchaseView extends "res://scripts/ui/original_ui/source_main_trade_window.gd":
+	var controls: Dictionary
+	func _stage() -> Dictionary:
+		if popup=="buy":return _mount_popup(_scene)
+		return {"ok":true}
+	func _scene_of(_member: String,spec: Dictionary,_bindings: Dictionary,_key: String="") -> Dictionary:
+		controls=spec
+		return {"ok":true,"scene":Node2D.new()}
+	func _class_picture(_node: Node2D,_bindings: Dictionary,_suffix: String,_id: int) -> bool:return false
+
+func _touch_binding(action: Callable) -> void:
+	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
+	root.add_child(button)
+	button.bind_activation(action,Vector2(80,40),true)
+	var touch:=InputEventScreenTouch.new()
+	touch.index=3
+	touch.position=button._input_area.get_global_transform_with_canvas()*Vector2(40,20)
+	touch.pressed=true
+	check(button.handle_native_touch(touch,touch.position).handled,"press")
+	touch.pressed=false
+	check(button.handle_native_touch(touch,touch.position).activated,"release")
+	button.free()
+
+func _offer_touches() -> void:
+	var window:=PurchaseView.new()
+	var live:=LiveMarket.new()
+	window.market=live
+	window._scene=Node2D.new()
+	root.add_child(window._scene)
+	var first: Callable=Callable(window,"_listing_pressed").bind("approx:40001:0")
+	_touch_binding(first)
+	check(live.lookups==1,"display reuses the quoted row")
+	var stale: Callable=window.controls.Btn_Yes.activate
+	_touch_binding(window.controls.Btn_Cancel.activate)
+	_touch_binding(stale)
+	check(live.bought.is_empty(),"cancel invalidates confirm")
+	_touch_binding(first)
+	_touch_binding(stale)
+	check(live.bought.is_empty() and window.popup=="buy","release from a cancelled review cannot spend on a new one")
+	live.price+=1
+	_touch_binding(window.controls.Btn_Yes.activate)
+	check(live.bought.is_empty() and window.popup.is_empty(),"changed price requires review")
+	live.funded=false
+	_touch_binding(first)
+	live.funded=true
+	_touch_binding(window.controls.Btn_Yes.activate)
+	check(live.bought.is_empty(),"disabled preview cannot be purchased after a top-up")
+	_touch_binding(first)
+	var pay: Callable=window.controls.Btn_Yes.activate
+	_touch_binding(pay)
+	_touch_binding(pay)
+	check(live.bought==["approx:40001:0"] and window.popup_key.is_empty(),"one confirmed order, then duplicate ignored")
+	window._scene.free()
+
 func _run() -> void:
 	_rules()
+	_offer_touches()
 	var pack_dir: String=""
 	var main: bool=false
 	var targeted: bool=false
