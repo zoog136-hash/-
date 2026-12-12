@@ -22,8 +22,8 @@ func exercise(hud: Node, category: String) -> void:
 			await press_source(picker._scene,"_save")
 			# Btn_Close spans the background. The list covers its center.
 			var area=picker._scene.source_nodes[15468].get_meta("source_button")._input_area
-			var point=area.get_global_transform_with_canvas()*(area.size*Vector2(0.13,0.23))
-			if not check(root.get_visible_rect().has_point(point),"inside close area "+str(point)):return
+			var point=Vector2(70.0,200.0)
+			if not check(Rect2(Vector2.ZERO,area.size).has_point(area.get_global_transform_with_canvas().affine_inverse()*point),"inside close area "+str(point)):return
 			await tap(point)
 			check(not picker.is_open() and view.is_open() and view.effect_keys.is_empty() and view._filtered_rows.size()==before,"discard")
 		else:
