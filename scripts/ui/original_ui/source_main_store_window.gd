@@ -479,7 +479,6 @@ func _refresh_grid(world: Node) -> Dictionary:
 				var node: Variant=found.player.source_nodes.get(found.offset)
 				if node is CanvasItem:node.visible=(category==_tab)==(suffix=="_On")
 	_bag.keep()
-	_detach_lines()
 	for line: int in _line_pool.keys():
 		if line>=_bag_line_count():_drop_line(line)
 	_bag.content.position.y=_bag.top
@@ -488,6 +487,12 @@ func _refresh_grid(world: Node) -> Dictionary:
 	_shown_end=-1
 	line_stats={"reused":0,"built":0,"lookups":0}
 	var result: Dictionary=_ensure_bag_lines()
+	# A visible line with the same key stays mounted in place. Remove only
+	# stale offscreen lines, so a later scroll cannot expose old bindings.
+	for line: int in _line_pool.keys():
+		if line>=_shown_first and line<_shown_end:continue
+		var old: Node=_line_pool[line].scene
+		if is_instance_valid(old) and old.get_parent()==_bag.content:_bag.content.remove_child(old)
 	HITCH.detail("store.bag_lines",started)
 	last_result["tab"]=_tab
 	last_result["bag_rows"]=_bag_rows.size()
@@ -526,15 +531,16 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 		if line>=_shown_first and line<_shown_end:continue
 		# A scroll back into a line still attached to this exact revision.
 		var mounted: Variant=_line_pool.get(line,{}).get("scene")
-		if is_instance_valid(mounted) and mounted.get_parent()==content:continue
+		if _shown_first>=0 and is_instance_valid(mounted) and mounted.get_parent()==content:continue
 		var records: Array=_line_records(world,line)
 		var shows: int=_line_key(line,records)
 		var kept: Dictionary=_line_pool.get(line,{})
 		if not kept.is_empty() and int(kept.key)==shows and is_instance_valid(kept.scene) and not (kept.scene as Node).is_queued_for_deletion():
 			var reused: Node2D=kept.scene
-			if reused.get_parent()!=null:reused.get_parent().remove_child(reused)
-			reused.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
-			content.add_child(reused)
+			if reused.get_parent()!=content:
+				if reused.get_parent()!=null:reused.get_parent().remove_child(reused)
+				reused.position=BAG_ROW_POSITION+Vector2(0.0,Storage.ROW_PITCH*float(line))
+				content.add_child(reused)
 			pictures+=int(kept.pictures)
 			line_stats.reused+=1
 			continue
@@ -605,9 +611,11 @@ func _drop_line(line: int) -> void:
 	var kept: Dictionary=_line_pool.get(line,{})
 	_line_pool.erase(line)
 	if kept.is_empty() or not is_instance_valid(kept.scene):return
-	var scene: Node=kept.scene
+	var scene: Node2D=kept.scene
 	if scene.get_parent()==null:scene.free()
-	else:scene.queue_free()
+	else:
+		scene.hide()
+		scene.queue_free()
 
 ## Frees every kept line (pack reconfigured or the store released).
 func discard_lines() -> void:
@@ -695,7 +703,8 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 	else:world.call("_sell_shop_item",name,amount,id)
 	var paid: int=int(world.get("gold"))-gold_before
 	last_sale={"ok":paid>0 and int(world.get("inventory").get(name,0))==count_before-amount,"name":name,"quantity":amount,"payment":paid}
-	refresh()
+	if _goods.is_empty() and is_open():_refresh_grid(world)
+	else:refresh()
 	return last_sale
 
 ## A product row -> the original merchant quote, the original quantity keypad

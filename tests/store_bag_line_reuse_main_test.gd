@@ -170,10 +170,14 @@ func compare_staging() -> void:
 			await process_frame
 	store.open(world.hud,"")
 	scenes.activate.call()
+	var unchanged: Node=store._line_pool[1].scene
+	var exits: Array=[]
+	unchanged.tree_exiting.connect(func() -> void: exits.append(1))
 	world.inventory["store-test-000"]=11
 	world.mark_ownership_changed()
 	store._reveal()
 	check(store.line_stats.built==1 and store.line_stats.reused==7 and store.bag_rows()[0].count==11,"changed stock rebuilds one visible line")
+	check(exits.is_empty() and unchanged==store._line_pool[1].scene,"unaffected lines stay mounted")
 	store._bag.content.position.y=store._bag.top-30*76
 	store._reveal()
 	check(store.line_stats.lookups<=32+9*4 and store._line_pool.has(30) and not store._line_pool.has(16),"deep jump skips the middle")
