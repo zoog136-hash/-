@@ -77,7 +77,11 @@ func review_text() -> String:
 	var dialog: Variant=review()
 	var text: PackedStringArray=[]
 	if is_instance_valid(dialog):
-		for label: Label in dialog.find_children("*","Label",true,false):text.append(label.text)
+		if dialog.get_script()==preload("res://scripts/ui/original_ui/source_main_awakening_review.gd"):
+			text.append(dialog._title_label.original_options.text)
+			text.append(dialog._body_label.original_options.text)
+		else:
+			for label: Label in dialog.find_children("*","Label",true,false):text.append(label.text)
 	return "\n".join(text)
 
 func marker_positions(window: RefCounted) -> Dictionary:

@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 스킬카드 window over the existing skill card deck 41
 ## feature (#556: world.skill_card523_deck / _materials / _merge_quote /
 ## _merge_execute / _levelup_quote / _levelup_execute,
@@ -1369,7 +1370,7 @@ func _levelup() -> Dictionary:
 	var body: String="%s Lv.%d · 경험치 %d → %d / %d\n%s · 아데나 %s" % [str(quote.name),int(quote.level),int(quote.exp),int(quote.exp_after_feed),int(quote.required_exp),
 		"강화 시도 (성공 확률 %s)" % percent_text(float(quote.probability_percent)) if bool(quote.get("attempt",false)) else "카드 먹이기만", _number(int(quote.cost.amount))]
 	if int(quote.get("wasted_exp",0))>0:body+="\n넘치는 경험치 %d는 사라집니다" % int(quote.wasted_exp)
-	owner.call("confirm_action","스킬 강화",body,"강화",func(_count: int) -> void:
+	FeatureReview.request(owner,"스킬 강화",body,"강화",func(_count: int) -> void:
 		var result: Variant=_call("skill_card523_levelup_execute",[token])
 		var done: Dictionary=result if result is Dictionary else {}
 		_message(str(done.get("message",done.get("reason",""))))

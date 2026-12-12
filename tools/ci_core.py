@@ -263,6 +263,7 @@ CHECKS = [
     ('card_gacha_pack_flip_test', []),
     ('original_ui_skill_card_window_test', []),
     ('original_ui_memory_window_test', []),
+    ('ui_route_nodes523_test', []),
     ('original_ui_trial_dungeon_window_test', []),
     ('original_ui_schedule_window_test', []),
     ('original_ui_attendance_window_main_test', []),
@@ -365,6 +366,7 @@ CHECKS = [
     ('shop_draw_bonus_one_reveal_test', []),
     ('original_ui_box_probability_window_test', []),
     ('original_ui_trade_window_test', []),
+    ('feature_menu_touch523_test', []),
     ('original_commerce_subui_main_test', []),
     ('korean_amount_format_test', []),
     ('enchant_vaporize_powder_test', []),
@@ -1214,8 +1216,12 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
         raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
     # Report timings separately from pass/fail. Hosted runner speed varies.
     for line in lines:
-        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'AUTO_ROUTE_BENCH ')):
+        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'AUTO_ROUTE_BENCH ', 'UI_ROUTE_NODES ')):
             print(line, flush=True)
+    if marker == 'FEATURE_MENU_TOUCH_RESULT':
+        for line in lines:
+            if line.startswith('FEATURE_MENU_TOUCH_RESULT '):
+                print(line, flush=True)
     reason = skip_reason(lines, marker)
     return {'status': 'skipped' if reason else 'passed', 'reason': reason}
 
@@ -2051,6 +2057,7 @@ def main():
                       'card_gacha_pack_flip_test':'CARD_GACHA_FLIP_RESULT',
                       'original_ui_skill_card_window_test':'ORIGINAL_UI_SKILL_CARD_WINDOW_RESULT',
                       'original_ui_memory_window_test':'ORIGINAL_UI_MEMORY_WINDOW_RESULT',
+                      'ui_route_nodes523_test':'UI_ROUTE_RESULT',
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
                       'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
@@ -2159,6 +2166,7 @@ def main():
                       'shop_draw_bonus_one_reveal_test':'SHOP_DRAW_BONUS_RESULT',
                       'original_ui_box_probability_window_test':'ORIGINAL_UI_BOX_PROBABILITY_WINDOW_RESULT',
                       'original_ui_trade_window_test':'ORIGINAL_UI_TRADE_WINDOW_RESULT',
+                      'feature_menu_touch523_test':'FEATURE_MENU_TOUCH_RESULT',
                       'original_commerce_subui_main_test':'ORIGINAL_COMMERCE_SUBUI_RESULT',
                       'korean_amount_format_test':'KOREAN_AMOUNT_FORMAT_RESULT',
                       'enchant_vaporize_powder_test':'ENCHANT_VAPORIZE_POWDER_RESULT',

@@ -47,11 +47,17 @@ class FakeWorld extends Node:
 class FakeHud extends Node:
 	var messages: Array[String]=[]
 	var confirmations: Array=[]
+	var blocked: bool=false
+	var legacy_calls: int=0
+	func confirm_source_action(title: String, body: String, action: String, callback: Callable) -> Control:
+		if blocked:return null
+		confirmations.append([title,body,action])
+		callback.call(1)
+		return null
 	func show_message(text: String) -> void:
 		messages.append(text)
 	func confirm_action(title: String, body: String, action: String, callback: Callable, _maximum: int=0) -> Control:
-		confirmations.append([title,body,action])
-		callback.call(1)
+		legacy_calls+=1
 		return null
 
 func check(ok: bool, label: String) -> void:
@@ -83,7 +89,12 @@ func _run() -> void:
 	window.selected=-1
 	check(not window._forget().get("ok",true),"삭제 needs a selection")
 	window.selected=1
+	host.hud.blocked=true
 	window._forget()
+	check(travel.list.size()==2 and host.hud.legacy_calls==0,"refused original review cannot fall through to deletion")
+	host.hud.blocked=false
+	window._forget()
+	check(host.hud.legacy_calls==0 and host.hud.confirmations.size()==2,"move and delete use only the source review")
 	check(travel.calls[-1]==["forget",1,4] and travel.list.size()==1 and window.selected==-1,"삭제 forgets the selected mark through the confirmation")
 	window._edit()
 	check(travel.calls[-1]==["open_native","scroll"],"편집 opens the existing 기억 장소 page with the same source")

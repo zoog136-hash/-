@@ -159,6 +159,19 @@ func weight_main() -> void:
 		world.gold=0
 		keypad.select()
 		check(not window.last_purchase.get("ok",true) and world.gold==0 and not world.inventory.has("책 · 원본#177192"),"Main rechecks balance on confirmation")
+	world.gold=10000
+	fixture.capacity=0
+	touch_source(world,Callable(window,"_buy_requested").bind(0,true))
+	if check(keypad.is_open(),"Main calculator touch"):
+		touch_source(world,keypad._tree.spec["Nd_Keypad/Btn_Max"].activate)
+		touch_source(world,keypad._tree.spec["Nd_Keypad/Btn_Max"].activate)
+		if check(keypad.target_permille==829 and keypad.selected_lots()>0,"Main second preset"):
+			touch_source(world,keypad._tree.spec.Btn_Select.activate)
+			if check(keypad._tree.spec.has("Btn_Yes"),"Main preview"):
+				world.gold=0
+				touch_source(world,keypad._tree.spec.Btn_Yes.activate)
+				check(not window.last_purchase.ok and world.gold==0 and not world.inventory.has("책 · 원본#177192"),"Main stale preview refused before debit")
+	keypad.close()
 	world.source_shop=original_shop
 	world.gold=previous_gold
 	bag.character_state=owned
@@ -266,8 +279,9 @@ class GoodsRuntime:
 	func _native_supply_binding(_item_class_id: int,bless: int) -> Dictionary:
 		lookups.append(bless)
 		return {"name":"book-%d" % bless,"record":{},"native_supply":true,"native_equipment":physical}
+	var unit_price: int=10
 	func merchant_price(_id: int) -> Dictionary:
-		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
+		return {"ok":true,"amount":unit_price,"unit_id":4,"class_id":26,"origin":"test"}
 	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
 		if not giving:return {"ok":true,"binding":{"gold":true}}
 		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
@@ -299,13 +313,101 @@ class BuyerHud:
 
 class KeypadScene:
 	extends RefCounted
+	var spec: Dictionary
 	func scene_of(_member: String,_spec: Dictionary,_out: Dictionary) -> Dictionary:
+		spec=_spec
 		return {"ok":true,"scene":Node2D.new()}
 
 class Keypad:
 	extends "res://scripts/ui/original_ui/source_main_calculator.gd"
 	# Only the CSB and its text nodes are absent in the synthetic run.
 	func _show() -> Dictionary:return {"ok":true,"value":value}
+
+# Dispatch actual press/release through the original button class. The
+# synthetic member supplies only the button rectangle and scene bindings.
+func touch_source(parent: Node, action: Callable) -> void:
+	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
+	parent.add_child(button)
+	button.bind_activation(action,Vector2(60,40),true)
+	var event:=InputEventScreenTouch.new()
+	event.position=button._input_area.get_global_transform_with_canvas()*Vector2(30,20)
+	event.index=1
+	event.pressed=true
+	check(button.handle_native_touch(event,event.position).handled,"press captured")
+	event.pressed=false
+	check(button.handle_native_touch(event,event.position).activated,"release activated")
+	button.free()
+
+func percent_purchase() -> void:
+	var host:=Buyer.new()
+	root.add_child(host)
+	var hud:=BuyerHud.new()
+	host.add_child(hud)
+	var shop:=GoodsRuntime.new()
+	shop.world=host
+	host.source_shop=shop
+	shop.catalog=GoodsCatalog.new()
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	shop.capacity=0
+	var item: String="책 · 원본#177192"
+	host.gold=100000
+	host.capacity_points=1000
+	host.item_weight_index={"extra":4}
+	host.inventory={"책":100,item:5,"extra":1}
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	var tree:=KeypadScene.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=tree
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var limits: Dictionary=shop.bag_limits(shop.quote_merchant(7))
+	check(RUNTIME.weight_lots(limits,499)==20 and RUNTIME.weight_lots(limits,829)==56,"319 + 20x9 exactly 499, 319 + 56x9 = 823")
+	limits.current+=1
+	check(RUNTIME.weight_lots(limits,499)==19,"one scaled unit above threshold")
+	limits.net=0
+	check(RUNTIME.weight_lots(limits,829)==0,"no positive net weight")
+	host.item_weight_index[item]=0
+	window._buy_requested(0,true)
+	check(not keypad.by_weight and keypad.press_max().value==10000,"weightless goods retain funded count MAX")
+	keypad.cancel()
+	host.item_weight_index.erase(item)
+	for change: String in ["cancel","capacity","price","balance","stock","confirm"]:
+		touch_source(host,Callable(window,"_buy_requested").bind(0,true))
+		if not check(keypad.is_open() and keypad.volume_text().contains("49.9"),"percentage hint"):break
+		touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+		check(keypad.target_permille==499 and keypad.selected_lots()==20,"first preset selects complete lots")
+		if change=="cancel":
+			touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+			check(keypad.target_permille==829 and keypad.selected_lots()==56,"second preset")
+		touch_source(host,tree.spec.Btn_Select.activate)
+		if not check(tree.spec.has("Btn_Yes") and host.saved_json.is_empty(),"review without payment"):break
+		if change=="cancel":
+			touch_source(host,tree.spec.Btn_Cancel.activate)
+			check(host.gold==100000 and not keypad.is_open(),"cancel preserves balance")
+			continue
+		check(tree.spec.Text_Message.text.contains("49.9%") and tree.spec.Text_Message.text.contains("200 아데나") and tree.spec["Nd_Result/Nd_Slot/Label_Item"].text.contains("20묶음 (60개)"),"final weight, bill, lots and pieces")
+		if change=="capacity":host.capacity_points=999
+		if change=="price":shop.unit_price=11
+		if change=="balance":host.gold+=1
+		if change=="stock":host.inventory[item]+=1
+		var accept: Callable=tree.spec.Btn_Yes.activate
+		touch_source(host,accept)
+		if change=="confirm":
+			check(window.last_purchase.get("delivered",false) and host.gold==99800 and host.inventory[item]==65,"paid once")
+			check(not accept.call().ok and host.gold==99800 and host.inventory[item]==65,"duplicate release rejected")
+			var restored: Dictionary=JSON.parse_string(host.saved_json)
+			check(shop.check_load(restored).is_empty() and restored.source_shop.orders["1"].quantity==20,"percentage purchase reloads")
+		else:
+			check(not window.last_purchase.ok and host.saved_json.is_empty() and host.gold==100000+int(change=="balance") and host.inventory[item]==5+int(change=="stock"),"changed "+change+" invalidates preview")
+			host.capacity_points=1000
+			shop.unit_price=10
+			host.gold=100000
+			host.inventory[item]=5
+	host.free()
 
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
@@ -412,6 +514,7 @@ func merchant_quantity() -> void:
 func synthetic() -> void:
 	listing_validation()
 	merchant_quantity()
+	percent_purchase()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
 	rt.dates = {

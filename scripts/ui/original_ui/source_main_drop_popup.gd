@@ -93,22 +93,25 @@ func _open_keypad() -> Dictionary:
 	for digit: int in range(10): spec["Btn_No_%d" % digit]={"activate":Callable(self,"_digit").bind(digit)}
 	return _show(KEYPAD,spec,"keypad")
 
-func _open_box() -> Dictionary:
-	var question: String="선택한 아이템 %d개를 영구 삭제하시겠습니까?" % _count if _operation=="delete" else (QUESTIONS[_operation] % [_item_name,_count])
-	var spec: Dictionary={
+static func confirmation_spec(question: String, description: String, cancel_action: Callable, accept_action: Callable) -> Dictionary:
+	return {
 		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
 		"Text_Message":{"role":"source_text","text":question},
 		"Text_Info":{"visible":false},
 		"Nd_Result/Label_Notice":{"visible":false},
 		"Nd_Result/Nd_Slot/Label_Title":{"visible":false},
-		"Nd_Result/Nd_Slot/Label_Item":{"role":"source_text","text":"%s %d" % [_item_name,_count]},
+		"Nd_Result/Nd_Slot/Label_Item":{"role":"source_text","text":description},
 		"Nd_Result/Nd_Slot/Panel_R":{"visible":false},
 		"Nd_Result/Nd_Slot/Panel_L":{"visible":false},
 		"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Nd_Result/Nd_Slot/Common_Slot/Text_Amount":{"visible":false},
-		"Btn_Cancel":{"activate":Callable(self,"_close_requested")},
-		"Btn_Yes":{"activate":Callable(self,"_confirm")},
+		"Btn_Cancel":{"activate":cancel_action},
+		"Btn_Yes":{"activate":accept_action},
 	}
+
+func _open_box() -> Dictionary:
+	var question: String="선택한 아이템 %d개를 영구 삭제하시겠습니까?" % _count if _operation=="delete" else (QUESTIONS[_operation] % [_item_name,_count])
+	var spec: Dictionary=confirmation_spec(question,"%s %d" % [_item_name,_count],Callable(self,"_close_requested"),Callable(self,"_confirm"))
 	var shown: Dictionary=_show(BOX,spec,"confirm")
 	if not shown.get("ok",false) or (_item_class_id <= 0 and _storage_record.is_empty()):return shown
 	var located: Dictionary=NamedTree.locate(_scene,_out,"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample")

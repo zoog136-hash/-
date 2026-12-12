@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 나의 기억장소 window: Memory_All (frame, title, close) over
 ## the existing remembered locations (growth.travel: 에바 III 순간이동 조종,
 ## marks / quote / travel / forget). Opened where the game opens its 기억 장소
@@ -118,7 +119,7 @@ func _move(i: int) -> Dictionary:
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_memory_window_confirmation_unavailable")
 	var request: Dictionary=source.duplicate(true)
 	var from: String=origin
-	owner.call("confirm_action","기억 장소",str(offer.message),"이동",func(_count: int) -> void:
+	FeatureReview.request(owner,"기억 장소",str(offer.message),"이동",func(_count: int) -> void:
 		var done: Dictionary=travel.travel(i,request,from,revision)
 		_message(str(done.get("message","")))
 		if done.get("ok",false):_close_requested()
@@ -135,7 +136,7 @@ func _forget() -> Dictionary:
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_memory_window_confirmation_unavailable")
 	var index: int=selected
 	var revision: int=_revision()
-	owner.call("confirm_action","기억 장소 삭제",str(marks[index].get("name","")),"삭제",func(_count: int) -> void:
+	FeatureReview.request(owner,"기억 장소 삭제",str(marks[index].get("name","")),"삭제",func(_count: int) -> void:
 		var done: Dictionary=travel.forget(index,revision)
 		_message(str(done.get("message","")))
 		if done.get("ok",false):selected=-1

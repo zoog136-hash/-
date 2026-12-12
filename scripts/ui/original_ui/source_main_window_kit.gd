@@ -77,6 +77,7 @@ func close() -> void:
 	_scene=null
 	_scrolls.clear()
 	_dragging=""
+	_moved=0.0
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -662,7 +663,7 @@ func _list_input(event: InputEvent, key: String) -> void:
 	if event is InputEventScreenTouch and view.has("mounted") and view.has("build") and is_instance_valid(view.content):
 		# A virtual list (_virtual_list) keeps the touched row mounted until
 		# the finger lifts; a window's own row list (trade market) is not one.
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			var local: Vector2=view.content.get_global_transform_with_canvas().affine_inverse()*event.position
 			view.held_line=floori((local.y+float(view.size.y))/float(view.pitch))
 		else:
@@ -670,10 +671,14 @@ func _list_input(event: InputEvent, key: String) -> void:
 			view.prune=true
 			_mount_list_rows(key,view,view.value)
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
-		if event.pressed:
+		if event.pressed and not (event is InputEventScreenTouch and event.canceled):
 			_dragging=key
 			_moved=0.0
-		elif _dragging==key:_dragging=""
+		elif _dragging==key:
+			# The native router disarms dragged rows before forwarding the
+			# release. Never carry this gesture into a separate tab or action.
+			_dragging=""
+			_moved=0.0
 		return
 	var delta: float=0.0
 	var along_x: bool=_scrolls.has(key) and _scrolls[key].get("axis","y")=="x"
@@ -686,7 +691,7 @@ func _list_input(event: InputEvent, key: String) -> void:
 	if not is_instance_valid(content):return
 	var scale_y: float=absf(content.get_global_transform_with_canvas().get_scale().x if along_x else content.get_global_transform_with_canvas().get_scale().y)
 	if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
-	_moved+=delta
+	if not event is InputEventMouseButton:_moved+=delta
 	_scroll_to(key,float(_scrolls[key].value)+delta)
 
 ## Common item picture and information routes for original feature windows.

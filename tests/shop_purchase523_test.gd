@@ -392,7 +392,14 @@ func npc_store(world: Node, ctl: Object) -> void:
 		await tap(button_point(calculator_button))
 		if not check(window.calculator.is_open() and window.calculator.by_weight and window.calculator.value==0,"calculator tap opens weight mode without ordering"):return
 		await tap(keypad_point(window.calculator,"Btn_Max"))
-		check(window.calculator.selected_lots()>0,"maximum weight resolves whole lots")
+		if unit_quote.ok and world.source_shop.bag_limits(unit_quote).net>0:
+			check(window.calculator.target_permille==499,"MAX first target")
+			await tap(keypad_point(window.calculator,"Btn_Max"))
+			check(window.calculator.target_permille==829,"MAX second target")
+			if window.calculator.selected_lots()>0:
+				await tap(keypad_point(window.calculator,"Btn_Select"))
+				if not check(keypad_point(window.calculator,"Btn_Yes").is_finite() and world.gold==before_payment,"original purchase preview before debit"):return
+		else:check(window.calculator.selected_lots()>0,"maximum weight resolves whole lots")
 		await tap(keypad_point(window.calculator,"Btn_Cancel"))
 		check(not window.calculator.is_open() and world.gold==before_payment,"weight cancellation leaves payment untouched")
 	var slot_root: Node = _slot_root(row_scene)

@@ -149,6 +149,7 @@ func coupon_editor() -> Control:
 	return _coupon_field.input_control() if is_instance_valid(_coupon_field) else null
 
 func close() -> void:
+	_pending_reset=""
 	if is_instance_valid(_coupon_field):
 		_coupon_field.release_editor()
 	_coupon_field = null
@@ -700,17 +701,38 @@ func _hunt_page_requested(page: String) -> Dictionary:
 
 ## 퀵 슬롯 초기화 (every slot), 개별 초기화 (every slot's 자동 사용) and 커스텀
 ## 슬롯 초기화 (the slot pages) through the existing quickslot edits. The
-## first tap asks; a second within CONFIRM_MSEC runs it.
+## original dialog reviews the exact slot state. Older standalone hosts
+## without a dialog retain their timed two-tap confirmation.
 func _quickslot_reset(kind: String) -> Dictionary:
 	var owner: Object=hud()
 	var host: Object=world()
 	if owner==null or not owner.has_signal("quickslot_edit_requested") or host==null:return _say("지금은 퀵 슬롯을 초기화할 수 없습니다")
+	if owner.has_method("confirm_source_action"):
+		var message: String={"clear":"퀵 슬롯에 등록된 모든 항목을 해제하시겠습니까?","auto_off":"모든 퀵 슬롯의 자동 사용을 해제하시겠습니까?","pages":"퀵 슬롯 페이지를 첫 페이지로 되돌리시겠습니까?"}[kind]
+		if not is_open():return _say("설정을 다시 열어 주세요")
+		var apply: Callable=Callable(self,"_confirmed_reset").bind(kind,_scene.get_instance_id(),host.quickslots.duplicate(true))
+		var dialog: Variant=owner.call("confirm_source_action","퀵 슬롯 초기화",message,"초기화",apply,true)
+		return {"ok":is_instance_valid(dialog),"handled":true,"review":kind}
 	var now: int=Time.get_ticks_msec()
 	if _pending_reset!=kind or now-_pending_reset_at>CONFIRM_MSEC:
 		_pending_reset=kind
 		_pending_reset_at=now
 		return _say({"clear":"한 번 더 누르면 퀵 슬롯에 등록된 모든 항목이 해제됩니다","auto_off":"한 번 더 누르면 모든 퀵 슬롯의 자동 사용이 해제됩니다","pages":"한 번 더 누르면 퀵 슬롯 페이지가 첫 페이지로 돌아갑니다"}[kind])
 	_pending_reset=""
+	return _reset_slots(kind)
+
+func _confirmed_reset(_count: int, kind: String, scene_id: int, shown: Array) -> void:
+	if not is_open() or _scene.get_instance_id()!=scene_id:return
+	var host: Object=world()
+	if host==null or host.get("quickslots")!=shown:
+		_say("퀵 슬롯 구성이 바뀌었습니다. 다시 확인하세요")
+		return
+	_reset_slots(kind)
+
+func _reset_slots(kind: String) -> Dictionary:
+	var owner: Object=hud()
+	var host: Object=world()
+	if owner==null or host==null:return _say("설정을 다시 열어 주세요")
 	var slots: Variant=host.get("quickslots")
 	var count: int=(slots as Array).size() if slots is Array else 0
 	match kind:
@@ -846,6 +868,7 @@ func _restore_coupon_editor(_failure: Dictionary, field: Node2D) -> void:
 func _tab_requested(name: String) -> Dictionary:
 	if name==tab:return {"ok":true,"same":true}
 	if name not in CONNECTED:return {"ok":true,"handled":false,"inert_tab":name}
+	_pending_reset=""
 	tab=name
 	_popup=""
 	_help=""

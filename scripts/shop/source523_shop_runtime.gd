@@ -1411,7 +1411,9 @@ func bag_limits(quote: Dictionary) -> Dictionary:
 	if (units>0 and bundle>Carry.MAX_UNITS/units) or (credit>0 and cost>Carry.MAX_UNITS/credit):return fail("무게 범위 초과")
 	var gross: int=units*bundle
 	var net: int=gross-credit*cost
-	var free: int=int(world._carrying_capacity())*int(policy.scale)-int(policy.total(world.inventory,world.item_weight_index))
+	var capacity: int=int(world._carrying_capacity())*int(policy.scale)
+	var current: int=policy.total(world.inventory,world.item_weight_index)
+	var free: int=capacity-current
 	if net>0:
 		@warning_ignore("integer_division")
 		limit=mini(limit,maxi(0,free)/net)
@@ -1424,9 +1426,30 @@ func bag_limits(quote: Dictionary) -> Dictionary:
 				limit=mini(limit,slots/bundle)
 			elif slots==0 and int(world.inventory.get(str(quote.name),0))<=0:limit=0
 			if limit<1:return fail("가방 공간 부족")
-	return {"ok":true,"maximum":limit,"bundle":bundle,"gross":gross,"scale":policy.scale}
+	return {"ok":true,"maximum":limit,"bundle":bundle,"gross":gross,"scale":policy.scale,
+		"current":current,"capacity":capacity,"net":net,"cost":cost,"balance":balance,
+		"currency":"아데나" if cash else currency,"currency_id":quote.payment.class_id,
+		"name":quote.name,"class_id":quote.goods[0].class_id,"bless":quote.goods[0].get("bless_raw",0),
+		"owned":quote.get("owned_count",0)}
+
+## MAX targets the final carried weight. Use fixed point throughout and
+## include the weight released when paying with an inventory currency.
+static func weight_lots(limits: Dictionary, target: int) -> int:
+	if target not in [499,829] or int(limits.get("net",0))<=0:return 0
+	var capacity: int=int(limits.capacity)
+	@warning_ignore("integer_division")
+	var budget: int=(capacity/1000)*target+(capacity%1000)*target/1000
+	@warning_ignore("integer_division")
+	return mini(int(limits.maximum),maxi(0,budget-int(limits.current))/int(limits.net))
+
+func buy_merchant_at_weight(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
+	if target not in [499,829]:return fail("무게 비율을 다시 선택하세요")
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
 
 func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary:
+	return _checkout_merchant(id,quantity,delivery,0,{})
+
+func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary) -> Dictionary:
 	var prepared: Dictionary=quote_merchant(id,quantity)
 	if not prepared.ok:return prepared
 	var started: Dictionary=_start()
@@ -1438,6 +1461,9 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
 			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
+		if target!=0 and (limits!=preview or quantity!=weight_lots(limits,target)):
+			_busy=false
+			return fail("구매 조건이 바뀌었습니다. 무게 비율을 다시 선택하세요")
 	var grant: Dictionary=prepared.goods[0]
 	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
 		if delivery!=Delivery.BAG:
