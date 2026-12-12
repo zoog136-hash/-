@@ -41,7 +41,9 @@ func drag(at: Vector2, relative: Vector2) -> void:
 
 func gesture(from: Vector2, to: Vector2, hold: float, steps: int = 8) -> void:
 	touch(from,true)
-	if hold > 0.0: await create_timer(hold).timeout
+	if hold > 0.0:
+		var start := Time.get_ticks_msec()
+		while Time.get_ticks_msec()-start < hold*1000.0: await process_frame
 	else: await process_frame
 	for step: int in range(1,steps+1):
 		drag(from.lerp(to,float(step)/steps),(to-from)/steps)
@@ -259,6 +261,13 @@ func attack_readout(world: Node,hud: Node) -> void:
 		var model: Dictionary = stats.snapshot(hud)
 		var expected: String = "RD "+str(values.ranged_damage) if ranged else "41"
 		check(model.get("attack_text") == expected and model.get("ac") == values.ac,"primary damage follows switch "+expected)
+		if is_instance_valid(hud.original_main_ui_controller):
+			var scene: Node = hud.original_main_ui_controller._primary_stats_scene
+			if check(is_instance_valid(scene),"original attack readout mounted"):
+				var label: Node = scene.source_nodes[stats.MD_TEXT].get_meta("source_text")
+				var icon: Sprite2D = scene.source_nodes[stats.MD_ICON].get_meta("source_sprite")
+				check(label.is_visible_in_tree() and label.original_options.text == expected,"actual visible original damage "+expected)
+				check(icon.is_visible_in_tree() == (not ranged),"only melee artwork toggles "+expected)
 		check(hud.v20_stat_text.text.begins_with(("원거리 "+str(values.ranged_damage)) if ranged else "근거리 41"),"fallback stat follows switch "+expected)
 	world.equipped_items = equipment
 	world._invalidate_equipment_static()
@@ -310,6 +319,17 @@ func run() -> void:
 		if check(start.is_finite(), "the item has a slot in the open %s bag %s" % [evidence.bag,str(evidence)]):
 			var to: Vector2 = center(slot_control(hud,target))
 			var count: int = int(world.inventory.get(item,0))
+			var before: Array = world.quickslots.duplicate(true)
+			touch(start,true)
+			touch(to,false)
+			check(world.quickslots == before, "coalesced fast release cannot bind")
+			touch(start,true)
+			drag(start + Vector2(-25,0),Vector2(-25,0))
+			hud.pointer_transfer.pressed_at -= 2100
+			await frames(2)
+			check(not hud.pointer_transfer.preview.visible, "moving early then waiting cannot pick up a bag item")
+			touch(to,false)
+			check(world.quickslots == before and int(world.inventory.get(item,0)) == count, "early motion cannot register or use the bag item")
 			await gesture(start,to,L.TOUCH_HOLD_SECONDS+0.2)
 			var entry: Dictionary = world.quickslots[hud.quickslot_index(target)]
 			check(str(entry.get("kind","")) == "item" and str(entry.get("id","")) == item, "dragging onto the quick slot registers it (%s)" % JSON.stringify(entry))
@@ -320,6 +340,7 @@ func run() -> void:
 				var assigned: Array=[]
 				hud.quickslot_assignment_requested.connect(func(index: int,kind: String,reference: String) -> void: assigned.append([index,kind,reference]),CONNECT_ONE_SHOT)
 				touch(repeat,true)
+				hud.pointer_transfer.pressed_at -= 2000
 				touch(to,false)
 				await frames(4)
 				check(assigned.size()==1 and assigned[0][0]==hud.quickslot_index(target) and assigned[0][1]=="item","release-only bag drop re-registers without tapping")
@@ -426,7 +447,7 @@ func run() -> void:
 			if window.original_detail_available() or "--require-original-skill-detail" in OS.get_cmdline_user_args():
 				var before_mp: int = world.mp
 				touch(held,true)
-				await create_timer(L.TOUCH_HOLD_SECONDS+0.15).timeout
+				await create_timer(L.DETAIL_HOLD_SECONDS+0.15).timeout
 				touch(held,false)
 				await frames(6)
 				check(window.detail_is_open() and controller.modal_owns_pointer(), "a stationary hold opens the original skill tooltip")
@@ -443,7 +464,7 @@ func run() -> void:
 			await process_frame
 			check(hud.pointer_transfer.source.get("id")==held_id and hud.pointer_transfer.mode=="pending","the first press captures the same original skill ID")
 			evidence["captured_source_id"] = str(hud.pointer_transfer.source.get("id",""))
-			await create_timer(L.TOUCH_HOLD_SECONDS+0.15).timeout
+			await create_timer(L.DETAIL_HOLD_SECONDS+0.15).timeout
 			check(str(hud.pointer_transfer.mode) == "drag", "holding the skill slot starts a quick slot drag")
 			for step: int in range(1,9):
 				drag(held.lerp(to,step/8.0),(to-held)/8.0)

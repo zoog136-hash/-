@@ -26,7 +26,7 @@ static func build(pack: RefCounted, hud: Object) -> Dictionary:
 	var values: Dictionary=snapshot(hud)
 	if not values.get("ok",false):return values
 	var bindings: Dictionary={
-		MD_ICON:{"visible":not values.ranged},
+		MD_ICON:{"visible":true},
 		MD_TEXT:{"role":"source_text","text":values.attack_text},
 		AC_TEXT:{"role":"source_text","text":str(values.ac)},
 		ATTACK_BUTTON:{"role":"button","displaystate":false,"activate":Callable()},
@@ -36,6 +36,17 @@ static func build(pack: RefCounted, hud: Object) -> Dictionary:
 	# ancestors only. RD/SP/MR/DR/PDR remain outside this explicit scope.
 	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":SOURCE_OFFSETS.duplicate(),"bindings":bindings,"values":values,"value_basis":"weapon_attack_kind and corresponding damage/ac integers","partial_source_scene":true,"complete_screen_contract":false,"read_only":true,"button_actions_connected":false,"unconnected_controls":[{"offset":ATTACK_BUTTON,"field":"original_attack_button_action_and_mode_selection"},{"offset":DEFENSE_BUTTON,"field":"original_defense_button_action_and_mode_selection"}],"unresolved_fields":["original_RD_SP_MR_DR_PDR_selection_contracts"]}
 
+## Text_MD lives below Sp_Icon_MD. Hiding the container also hides the
+## ranged number. Only the artwork is mode-specific, both share the layout.
+static func set_attack_icon(scene: Node2D, ranged: bool) -> Dictionary:
+	var container: Node = scene.source_nodes.get(MD_ICON)
+	if not is_instance_valid(container) or not container.has_meta("source_sprite"):
+		return _fail("source_primary_stats_melee_sprite_required")
+	var pixels: Sprite2D = container.get_meta("source_sprite")
+	if not is_instance_valid(pixels):return _fail("source_primary_stats_melee_sprite_required")
+	pixels.visible = not ranged
+	return {"ok":true}
+
 ## The complete admitted scope was already checked by build and mount.
 ## Touch only changed bindings on that mounted scene, without reading the tree.
 static func refresh(scene: Node2D, values: Dictionary, previous: Dictionary) -> Dictionary:
@@ -44,7 +55,7 @@ static func refresh(scene: Node2D, values: Dictionary, previous: Dictionary) -> 
 	if not pack is RefCounted:return _fail("source_primary_stats_original_pack_required")
 	if pack.manifest.get("files",{}).get(MEMBER,{}).get("sha256","")!=SHA256:return _fail("source_primary_stats_original_identity_mismatch")
 	if previous.get("ranged")!=values.ranged:
-		var icon: Dictionary=scene.set_bound_visible(MD_ICON,not values.ranged)
+		var icon: Dictionary=set_attack_icon(scene,values.ranged)
 		if not icon.get("ok",false):return icon
 	if previous.get("attack_text")!=values.attack_text:
 		var result: Dictionary=scene.set_bound_text(MD_TEXT,values.attack_text)
