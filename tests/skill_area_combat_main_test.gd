@@ -375,6 +375,8 @@ func check_recovery(world: TwilightWorld, service: QuoteProbe) -> void:
 	service.catalog.revision += 1
 	check(not service.auto_wants(remedy) and not service.cast(remedy, false) and world.mp == 100,
 		"a cleanse-only skill does not spend MP just because HP is low")
+	check(not service.cast(remedy, true) and world.mp == 100 and not world.skill_cooldowns.has(remedy.name),
+		"manual use with nothing to cleanse also preserves MP and cooldown")
 	world.hp = world._effective_max_hp()
 	world.player.apply_poison(5.0, 70)
 	world.player.apply_bleed(5.0, 60)
