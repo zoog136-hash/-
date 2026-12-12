@@ -186,6 +186,7 @@ func _lend_character() -> void:
 	if slot is Node2D:
 		presentation.set("keep_selection_on_reparent", true)
 		_lend("character", presentation, CHARACTER_RECT, slot)
+		if presentation.has_method("set_layer_z_lift"): presentation.call("set_layer_z_lift", false)
 
 func _return_key(key: String) -> void:
 	if not _lent.has(key): return
@@ -200,6 +201,7 @@ func _give_back(entry: Dictionary) -> void:
 	control.reparent(parent, false)
 	control.mouse_filter = int(entry.get("mouse", control.mouse_filter))
 	if "keep_selection_on_reparent" in control: control.set("keep_selection_on_reparent", false)
+	if control.has_method("set_layer_z_lift"): control.call("set_layer_z_lift", true)
 	parent.move_child(control, mini(int(entry.index), parent.get_child_count() - 1))
 
 func _return_lent() -> void:
