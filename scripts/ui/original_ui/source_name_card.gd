@@ -47,6 +47,7 @@ static func text_lift() -> float:
 ## font is available; Godot's default font otherwise).
 static func style(label: Label, font: FontFile, color: Color) -> void:
 	if font != null: label.add_theme_font_override("font", font)
+	if not label.is_in_group(GROUP): label.add_to_group(GROUP)
 	label.add_theme_font_size_override("font_size", font_size())
 	label.add_theme_constant_override("outline_size", outline_size())
 	label.add_theme_color_override("font_outline_color", OUTLINE_COLOR)
@@ -57,6 +58,27 @@ static func style(label: Label, font: FontFile, color: Color) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+## Every card styled here. A card styled before the original UI pack had
+## mounted (its font_B not yet readable: the boot, a town or field built
+## first) fell back to the theme font (NotoSansKR wght 500), whose glyphs and
+## line box differ: on a device above 720 px high it drew the name off its
+## stack (user 523.1728 "이름표 위치"). The HUD gives every such card the
+## original font once the pack mounts (refont).
+const GROUP := "source_name_cards"
+
+## Gives `font` to every card in `tree` still drawn with the fallback font.
+## Returns how many cards changed.
+static func refont(tree: SceneTree, font: FontFile) -> int:
+	if tree == null or font == null: return 0
+	var changed: int = 0
+	for node: Node in tree.get_nodes_in_group(GROUP):
+		var label: Label = node as Label
+		if label == null or not is_instance_valid(label): continue
+		if label.has_theme_font_override("font") and label.get_theme_font("font") == font: continue
+		label.add_theme_font_override("font", font)
+		changed += 1
+	return changed
 
 ## Places `label` so its text's bottom centre is `text_lift()` above
 ## `card_anchor` (the name card node, local to the label's parent).

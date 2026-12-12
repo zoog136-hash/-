@@ -5355,6 +5355,9 @@ func bind_original_main_ui(source_pack: RefCounted) -> Dictionary:
 	if world != null and is_instance_valid(world.monsters_root):
 		for monster: Node in world.monsters_root.get_children():
 			if monster is TwilightMonster: monster.apply_original_name_font()
+	# Name cards built before the pack mounted (player, NPCs, floor items)
+	# take the original font now instead of keeping the fallback.
+	preload("res://scripts/ui/original_ui/source_name_card.gd").refont(get_tree(), original_world_name_font())
 	_refresh_menu_action_art()
 	candidate.inventory_return_to_current_requested.connect(_restore_current_inventory_view)
 	candidate.inventory_closed.connect(_original_inventory_closed)
