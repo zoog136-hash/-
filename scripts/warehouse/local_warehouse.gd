@@ -84,7 +84,10 @@ func retrieve(item_name: String, quantity: int, specific_id: String, inventory: 
 		return fail("찾는 수량이 유효하지 않습니다")
 	if int(stacks.get(item_name,0)) < quantity:
 		return fail("창고에 아이템이 부족합니다")
-	if unit_weight < 0 or carried_weight < 0 or carrying_capacity < 0 or carried_weight + unit_weight * quantity > carrying_capacity:
+	# The carried total saturates at INT64_MAX. Compare against remaining
+	# space so adding another stack cannot wrap an overweight bag.
+	@warning_ignore("integer_division")
+	if unit_weight < 0 or carried_weight < 0 or carried_weight > carrying_capacity or unit_weight > (carrying_capacity - carried_weight) / quantity:
 		return fail("소지 무게 한도를 초과합니다")
 	var move_ids: Array[String] = []
 	var name_only: int = 0
