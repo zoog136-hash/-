@@ -256,6 +256,7 @@ func _merchant_goods(world: Object) -> Array:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
 	var stock: Dictionary=world.get("inventory")
 	var rows: Array=[]
+	var ids: Array[int]=[]
 	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
 	# decoded on every store open). The sort below fixes the shown order.
 	for id: int in wanted:
@@ -266,13 +267,20 @@ func _merchant_goods(world: Object) -> Array:
 		var item: Dictionary=catalog.record("ItemClass",class_id)
 		if not runtime.merchant_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
-		var quote: Dictionary=runtime.call("quote_merchant",int(row.ID),1)
-		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",int(row.ID)))
+		ids.append(id)
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"price":int(price.amount),"currency":currency_name(catalog,int(price.unit_id),int(price.class_id)),"ok":bool(quote.get("ok",false)),"reason":str(quote.get("reason","")),"priority":int(row.get("DisplayPriority",0))}
+			"priority":int(row.get("DisplayPriority",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
 		rows.append(entry)
+	var quotes: Dictionary=runtime.call("merchant_listing",ids)
+	for entry: Dictionary in rows:
+		var quote: Dictionary=quotes[entry.id]
+		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
+		entry["price"]=int(price.amount)
+		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
+		entry["ok"]=quote.ok
+		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
 	return rows
 
