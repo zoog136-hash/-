@@ -104,6 +104,9 @@ var undead: bool = false
 var element_resistance: Dictionary = {}
 var attack_element: String = "physical"
 var damage_hit_count: int = 0
+## Final hit value, including overkill. Both monsters and AI players reach
+## _show_damage_number after their own reductions, even with numbers hidden.
+var last_damage_amount: int = 0
 var monster_level: int = 1
 var defense_value: int = 0
 var _guardian_base_armor_class: int = -10
@@ -244,6 +247,7 @@ func retire_for_pool() -> void:
 	path = PackedVector2Array()
 	path_index = 0
 	damage_hit_count = 0
+	last_damage_amount = 0
 	special_attack.clear()
 	source_option_debuffs.clear()
 	_source_option_move_multiplier=1.0
@@ -418,6 +422,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	motion_connected = false
 	dead = false
 	damage_hit_count = 0
+	last_damage_amount = 0
 	attack_cooldown = 0.
 	repath_cooldown = float(get_instance_id()%11)*.025
 	path_stuck_elapsed = 0.0
@@ -1462,6 +1467,7 @@ func show_miss() -> void:
 	tween.tween_callback(label.queue_free)
 
 func _show_damage_number(amount: int, critical: bool = false, final_blow: bool = false) -> void:
+	last_damage_amount = amount
 	if is_instance_valid(world_controller) and world_controller.has_method("show_combat_number"):
 		var point: Vector2 = combat_caption_position()
 		var text: String = ("CRIT " if critical else "") + str(amount)

@@ -103,6 +103,8 @@ static func readout(record: Dictionary,skill: Dictionary) -> Array:
 	var description: String=str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n")
 	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
 	description=preload("res://scripts/ui/release_text.gd").body(description)
+	var damage: String = preload("res://scripts/skills/player_skills523.gd").damage_summary(skill)
+	if not passive and not damage.is_empty(): description = damage + "\n" + description
 	for paragraph: String in description.split("\n",false):
 		while not paragraph.is_empty() and rows.size()<MAX_ROWS:
 			var width: int=mini(15,paragraph.length())

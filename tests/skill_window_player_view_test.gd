@@ -356,8 +356,12 @@ func press_use(panel: Control, record: Dictionary) -> Dictionary:
 	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
 	world.selected_monster = target
 	if str(resolved.get("mode","")) == "convert": world.mp = 0
-	# 큐어 포이즌 refuses with "중독 상태가 아닙니다" (a valid reason): give it a poison to cure.
-	if str(resolved.get("mode","")) == "cleanse": world.player.apply_poison(30.0, 1)
+	# Both 큐어 포이즌 and the heal-mode 리무브 커스 require a poison
+	# to remove. Exercise the actual button and verify its effect below.
+	var poison_cure: bool = resolved.get("mode") == "cleanse" or (resolved.get("mode") == "heal" and resolved.get("statuses", []).has("poison"))
+	if poison_cure:
+		world.player.apply_poison(30.0, 1)
+		check(world.player.is_poisoned(), "%s starts with active poison" % str(record.name))
 	world.hp = int(world._effective_max_hp() * 0.5)
 	var stat_keys: Array = resolved.get("stats",{}).keys()
 	var stats_before: Array = stat_keys.map(func(k: Variant) -> float: return service.stat(str(k)))
@@ -367,6 +371,9 @@ func press_use(panel: Control, record: Dictionary) -> Dictionary:
 	world.hud.message_label.text = ""
 	panel.use_button.pressed.emit()
 	await frames(2)
+	if poison_cure:
+		check(not world.player.is_poisoned() and world.player.poison_tick_damage == 0,
+			"%s removes poison and its tick damage through the skill window" % str(record.name))
 	var started: bool = not world.pending_attack.is_empty()
 	if started:
 		var id: int = int(world.pending_attack.get("id",-1))

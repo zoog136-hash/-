@@ -211,8 +211,19 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 	set_modifiers(target, "status:" + str(skill.get("id", kind)), duration, skill.get("debuff", {}))
 	return true
 
+## Read the same player timers that cleanse can clear. Separate NPC spell
+## restrictions must not repeatedly consume an AUTO slot's MP.
+const CLEANSE_TIMERS := ["stun", "hold", "fear", "silence", "poison", "bleed"]
+
+static func needs_cleanse(player: TwilightPlayer, kinds: Array) -> bool:
+	for kind: String in kinds:
+		if kind in CLEANSE_TIMERS and float(player.get(kind + "_remaining")) > 0.0: return true
+	return false
+
 static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 	for kind: String in kinds:
-		if kind in ["stun","hold","fear","silence","poison","bleed","dark","ice"]:
-			player.set(kind + "_remaining", 0.0)
+		# A later, weaker poison or bleed must not inherit the old tick damage.
+		if kind == "poison": player.clear_poison()
+		elif kind == "bleed": player.clear_bleed()
+		elif kind in CLEANSE_TIMERS: player.set(kind + "_remaining", 0.0)
 
