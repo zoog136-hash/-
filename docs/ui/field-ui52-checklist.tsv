@@ -1,0 +1,48 @@
+id	screen	action	expected	test	status
+F01	미니맵	기억 장소 누르기·밖으로 끌기·버튼 놓기	한 번 열림·이동 없음	original_ui_minimap_memory_main_test	pass
+F02	기억 장소	다른 행 선택과 닫기	선택 행과 이름 버튼 그림 변경·저장 불변	original_ui_minimap_memory_main_test	pass
+F03	기억 장소	선택 후 이름 입력·변경	실제 저장 목록 이름 변경	Memory_All probe	pass
+F04	기억 장소	삭제 취소·확정	취소 1개 유지·확정 0개	Memory_All probe on 1738	pass
+F05	월드맵	즐겨찾기 추가·해제·스크롤·재열기	지역 ID별 필터와 저장	original_ui_map_favorites_main_test	pass
+F06	하딘	지도 탭·목적지 선택·뒤로	기존 지도 복귀·지갑 보존	field_ui52_main_test	pass
+F07	하딘	유료 확정·착지·저장 실패 후 재시도	거래 한 번과 정확한 맵 복귀	hadin_transition_main_audit	pass
+F08	던전	특수·오림·월드·마스터 전환	각 원본 페이지 및 활성 탭 일치	field_ui52_main_test	pass
+F09	오림	영웅 선택과 해제·이야기 열기와 닫기	선택과 이야기 상태 원복	field_ui52_main_test	pass
+F10	특수 던전	충전창 열기와 닫기·입장 요청 거부	시간창 상태와 정확한 사유·보유액 유지	field_ui52_main_test	pass
+F11	특수 던전	입장 확정·귀환	입장료·지형·출구 확인	field_special_ui52_main_audit	pass
+F12	상단 메뉴	원본 메뉴 경유 11개 경로와 복귀	해당 섹션과 실제 닫힘	field_ui52_main_test	pass
+F13	빠른 변신	편집·등급·빠른 목록·닫기	세 모드 전환과 종료	field_ui52_main_test	pass
+F14	빠른 소환	목록·빠른 목록·닫기	두 탭 전환과 종료	field_ui52_main_test	pass
+F15	가방	동일 이름 장비 이동	실물 ID 기준 위치 일치	source_bag_detail_entry_main_test	pass
+F16	장비 상세	강화와 주문서 선택	원본 대상 선택·미확정 차감 없음	source_bag_detail_entry_main_test	pass
+F17	장비 상세	용해 취소·상태 변경·확정	낡은 견적 거절·선택한 한 개만 차감·가루 수량 일치	source_bag_detail_entry_main_test	pass
+F18	장비 상세	컬렉션 등록 취소·확정	선택 UID만 소모·등록과 저장	source_bag_detail_entry_main_test	pass
+F19	가방과 퀵슬롯	2초 전 이동 취소·길게 눌러 등록과 위치 변경	조기 동작 방지·정확한 아이템 등록	quickslot_register523_main_test	pass
+F20	퀵슬롯	아래·위 이동과 페이지 좌우 전환	AUTO 표식·원래 페이지 복귀	quickslot_register523_main_test	pass
+F21	퀵슬롯	HP 조건 물약 사용	100개에서 99개로 1회 소모	quickslot_register523_main_test	pass
+F22	퀵슬롯	마을에서 공격 스킬 터치	지역 안내 우선·MP 보존	quickslot_register523_main_test + village probe	pass
+F23	퀵슬롯	필드에서 대상 없이 공격 스킬 터치	대상 없음·MP 보존	field_ui52_main_test	pass
+F24	스킬	목록 스크롤·짧은 선택·미학습 터치	슬롯 변경과 시전 방지	source_skill_scroll_drag_main_test	pass
+F25	스킬	아이콘 길게 누르기·상세 닫기	상세 원복·MP와 등록 유지	quickslot_register523_main_test	pass
+F26	스킬	드래그 등록·취소·창 닫기·재로드	등록한 스킬 ID 복원	source_skill_scroll_drag_main_test	pass
+F27	변신	카드 등록·해제·정보 전환	빠른 변신 목록·버튼·정보 일치	original_ui_change_dispatch_complete_main_test	pass
+F28	인형	소환 등록	등록한 카드 ID 보존	original_ui_change_dispatch_complete_main_test	pass
+F29	변신 파견과 인형 탐험	기록·보상 상세 터치	경험치·수량과 원본 툴팁	original_ui_change_dispatch_complete_main_test	pass
+F30	성물	제단 탭·장소 선택	제단별 수집 창과 오늘 횟수	original_ui_change_dispatch_complete_main_test	pass
+F31	인형 탐험	부적격 지역·자동 편성·시작	유효한 지역·인형만 1회 차감	original_ui_doll_explore_settlement_main_test	pass
+F32	인형 탐험	부활 저장 실패·재시도·완료	실패 시 잔액 유지·보상 한 번	original_ui_doll_explore_settlement_main_test	pass
+F33	인형 각성	보관함 인출과 각성서 사용·재로드	책과 비용 1회 소모 및 복원	original_ui_doll_explore_settlement_main_test	pass
+F34	합성 결과	카드 교체·컬렉션 완성 바로가기	대응하는 원본 창으로 전환	original_ui_change_dispatch_complete_main_test	pass
+F35	변신 컬렉션	키패드 검색·지우기·취소·적용·초기화	검색어와 결과 행·상세 상태 복귀	source_card_keypad_main_test	pass
+F36	인형 컬렉션	키패드 검색·지우기·취소·적용·초기화	검색어와 결과 행·상세 상태 복귀	source_card_keypad_main_test	pass
+F37	성물 컬렉션	키패드 검색·지우기·취소·적용·초기화	검색어와 결과 행·상세 상태 복귀	source_card_keypad_main_test	pass
+F38	컬렉션	화면 밖 행·검색 후 닫기	노출된 행만 읽음·편집기 해제	source_card_collection_notice_rows_test	pass
+F39	컬렉션	효과별 다중 선택·검토 후 적용	원본 효과 창을 통한 직접 선택	source_card_effects_main_test (#1749)	pass
+F40	미니맵	NPC 즉시 이동	목록·요금·조건·거래 검증	NpcNavigationView	needs-rules
+F41	변신 합성	등록·해제·자동 등록·수량·취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F42	인형 합성	등록·해제·자동 등록·단일 취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F43	성물 합성	등록·해제·자동 등록·단일 취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F44	스킬 카드	가방 사용 신호·개별 확인·모두 확인·닫기	이중 사용 거절·10장 카드 ID 및 장부 일치·학습 재적용 없음	source_card_workflows_main_test	pass
+F45	변신 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 변신 초상화	source_card_workflows_main_test	pass
+F46	인형 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 인형 초상화	source_card_workflows_main_test	pass
+F47	성물 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 성물 초상화	source_card_workflows_main_test	pass

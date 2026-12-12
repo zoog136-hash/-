@@ -30,6 +30,16 @@ func run() -> void:
 
 func _exercise_world_map_tab() -> void:
 	var initial: Array = _wallet_and_land()
+	# A cold Main may still be filling the source camera. Establish a
+	# visible departure before measuring what a refused trip retains.
+	# Do not add any wait to the assertions after the transaction.
+	var initial_view: Node = world.field_renderer
+	var deadline: int = Time.get_ticks_msec()+20000
+	while is_instance_valid(initial_view) and Time.get_ticks_msec()<deadline:
+		var status: Dictionary = initial_view.arrival_readiness()
+		if status.get("ready",false) or status.get("failed",false): break
+		await process_frame
+	if not check(is_instance_valid(initial_view) and initial_view==world.field_renderer and initial_view.is_visible_in_tree() and initial_view.arrival_readiness().get("ready",false),"source ground initially visible"): return
 	var minimap: Control = world.field_minimap
 	await tap(minimap.get_global_transform_with_canvas() * world.field_minimap.area.get_center())
 	var map: Node = ui.get("_world_map")
