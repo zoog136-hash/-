@@ -6,8 +6,8 @@ extends SceneTree
 ##  - siege-time rows sell (no siege offline);
 ##  - ServerLimitSetID 0 is no limit; other servers' BM offers are not listed;
 ##  - market-only original draw pools are read whole on demand;
-##  - NPC limits reset at 05:00 KST and an older calendar does not lock;
-##  - LimitServerCount caps this save's own counter;
+##  - NPC purchase quantity limits are waived by user decision;
+##  - the older reset calendar remains readable for compatibility;
 ##  - original BM boxes of game-currency offers are bound;
 ##  - original 523 items pay (receipt debit) and are issued (523 supplier),
 ##    equipment included;
@@ -120,7 +120,8 @@ func synthetic() -> void:
 	check(shop_rt.siege_running() == false and runtime_text.contains("if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true)"), "siege-time rows sell (no siege offline)")
 	check(runtime_text.contains("if int(set) == 0: continue"), "ServerLimitSetID 0 is no server limit")
 	check(SHOP_WINDOW.new().has_method("served_entries") and shop_rt.has_method("served_here"), "other servers' BM offers are not listed")
-	check(runtime_text.contains("row.LimitCount=int(row.LimitServerCount) if int(row.LimitCount)<=0 else mini(int(row.LimitCount),int(row.LimitServerCount))"), "LimitServerCount caps the save's own counter")
+	var quote_source: String=runtime_text.get_slice("func _quote_merchant_ready(",1).get_slice("\nfunc ",0)
+	check(not quote_source.is_empty() and not quote_source.contains("npc_resets.allowance(") and not quote_source.contains("row.LimitServerCount"), "NPC stock and reset quotas no longer block purchases")
 	check(shop_rt.has_method("native_debit") and runtime_text.contains("native[\"native_debit\"] = true") and runtime_text.contains("\"native_equipment\":true"), "original 523 items pay by receipt and are issued, equipment included")
 	check(runtime_text.contains("not SkillBooks.registered(world,str(book.name),str(book.skill_id))"), "a merchant-10 book without a local skill sells as the native book")
 	check(FileAccess.get_file_as_string("res://scripts/shop/source523_cash_packages.gd").contains("static func displayed_purchases(catalog)") and FileAccess.get_file_as_string("res://scripts/shop/source523_cash_packages.gd").contains("for purchase_id: int in displayed_purchases(catalog):"), "game-currency BM boxes are bound")
@@ -130,7 +131,7 @@ func synthetic() -> void:
 	check(tickets.pool_entries(5).size() == 1, "a ticket-model pool is used as is")
 	tickets.market_pools["77"] = [{"card_id": 2, "weight": 1000000, "grade_id": 1}]
 	check(tickets.pool_entries(77).size() == 1 and not tickets.document.pools.has("77"), "a market-only pool is kept out of the ticket document")
-	# NPC reset: KST 05:00, an older calendar counts again instead of locking.
+	# The legacy calendar can still interpret a saved history. It no longer gates NPC trades.
 	var resets = RESETS.new()
 	check(int(resets.rules.offset_minutes) == 540, "NPC limits use the KST calendar")
 	var at: int = int(Time.get_unix_time_from_datetime_string("2026-11-21T20:00:00"))  # 05:00 KST on the 22nd
@@ -138,7 +139,7 @@ func synthetic() -> void:
 	var row: Dictionary = {"LimitCountRefreshTypeID": 1, "LimitCountPerAccount": false, "LimitCount": 1}
 	var allowed: Dictionary = resets.allowance(row, [], 1, at, "b".repeat(64))
 	check(allowed.get("ok", false) and allowed.get("migrated_rule", false), "a counter saved under the old calendar does not lock the row")
-	check(not resets.allowance(row, [{"at": at + 10, "quantity": 1}], 1, at + 20, "").get("ok", true), "the original daily count (1) still applies")
+	check(not resets.allowance(row, [{"at": at + 10, "quantity": 1}], 1, at + 20, "").get("ok", true), "the compatibility reader still recognizes the original daily count")
 
 ## --- Real pack, actual Main ----------------------------------------------------
 
@@ -298,7 +299,7 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 			if not price.get("ok", false): classify(label, "refused", str(price.get("reason", ""))); continue
 			var binding: Dictionary = payer(runtime, int(price.unit_id), int(price.class_id))
 			if binding.is_empty(): classify(label, "refused" if source_test_currency(runtime, int(price.unit_id), int(price.class_id)) else "currency", "결제 재화가 원본 시험·더미 품목" if source_test_currency(runtime, int(price.unit_id), int(price.class_id)) else "결제 재화 연결 없음"); continue
-			var count: int = 1 if int(row.get("LimitCount", 0)) == 1 or int(row.get("LimitServerCount", 0)) > 0 else 2
+			var count: int = 2
 			fund(world, binding, int(price.amount) * count + 7)
 			var paid_before: int = wallet(world, binding)
 			var bag_before: Dictionary = world.inventory.duplicate(true)
@@ -307,6 +308,7 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 			if not window.calculator.is_open():
 				classify(label, "refused" if asked.has("refused") else "no_keypad", str(asked.get("refused", "")))
 				continue
+			count=mini(count,window.calculator.maximum)
 			window.calculator.press_digit(count)
 			window.calculator.select()
 			var bought: Dictionary = window.get("last_purchase")

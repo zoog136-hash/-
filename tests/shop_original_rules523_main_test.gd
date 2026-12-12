@@ -142,8 +142,163 @@ func listing_validation() -> void:
 	check(shop.merchant_listing(ids)==expected,"next refresh reads repaired state")
 	host.free()
 
+## Exercise the real quote, keypad, purchase, grant and reload with synthetic
+## rows, an in-memory save and no original resource dependency.
+class GoodsCatalog:
+	extends ShelfCatalog
+	var loaded_sha256: String="c".repeat(64)
+	var model_input_identity: Dictionary={}
+	var row: Dictionary={"MerchantsID":10,"MerchantGoodGUID":901,"ItemClassID":177192,
+		"DialogActionTypeID":1,"ItemBlessCodeID":1,"AvailableSiegeTime":true,
+		"LimitNotInSiegeTime":false,"LimitMinLevel":0,"LimitMaxLevel":0,
+		"LimitCount":9,"LimitServerCount":5,"LimitCountPerAccount":false,
+		"LimitCountRefreshTypeID":1,"Amount":3}
+	func merchant_offer(_id: int) -> Dictionary:return {"goods":row,"item":{}}
+	func item_identity(_id: int) -> Dictionary:return {}
+	func record(_table: String,id: int) -> Dictionary:return {"ID":id,"Name":"Book","TestItem":false}
+
+class GoodsDefinitions:
+	extends RefCounted
+	var loaded_sha256: String=""
+	var input_identity: Dictionary={}
+	var source_semantics: Dictionary={}
+	var rules: Dictionary={"zero_hours_are_open":true,"zero_dates_are_open":true}
+	func context(_merchant: int,_id: int,_host: Object) -> Dictionary:
+		return {"ok":true,"rules_sha256":"a".repeat(64),"label":"test","origin":"test","npc_pack_sha256":"b".repeat(64)}
+
+class GoodsRuntime:
+	extends FixtureRuntime
+	var capacity: int=15
+	var use_native: bool=false
+	var physical: bool=false
+	var lookups: Array[int]=[]
+	func _native_supply_binding(_item_class_id: int,bless: int) -> Dictionary:
+		lookups.append(bless)
+		return {"name":"book-%d" % bless,"record":{},"native_supply":true,"native_equipment":physical}
+	func merchant_price(_id: int) -> Dictionary:
+		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
+	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
+		if not giving:return {"ok":true,"binding":{"gold":true}}
+		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
+		return {"ok":true,"binding":{"name":"책 · 원본#177192","record":{"source_max_stack":capacity}}}
+
+class Buyer:
+	extends NoShopHost
+	var level: int=50
+	var source_shop: RefCounted
+	var pending_map_save_record: Dictionary={}
+	var item_weight_index: Dictionary={}
+	var next_item_instance_id: int=1
+	var saved_json: String=""
+	func _save_game(_force: bool,overrides: Dictionary={}) -> Error:
+		saved_json=JSON.stringify(overrides)
+		return OK
+	func _update_hud() -> void:pass
+	func _carrying_capacity() -> int:return 50000
+	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
+
+class BuyerHud:
+	extends Node
+	func show_message(_message: String) -> void:pass
+	func refresh_inventory(_inventory: Dictionary) -> void:pass
+
+class KeypadScene:
+	extends RefCounted
+	func scene_of(_member: String,_spec: Dictionary,_out: Dictionary) -> Dictionary:
+		return {"ok":true,"scene":Node2D.new()}
+
+class Keypad:
+	extends "res://scripts/ui/original_ui/source_main_calculator.gd"
+	# Only the CSB and its text nodes are absent in the synthetic run.
+	func _show() -> Dictionary:return {"ok":true,"value":value}
+
+func merchant_quantity() -> void:
+	var host:=Buyer.new()
+	root.add_child(host)
+	var hud:=BuyerHud.new()
+	host.add_child(hud)
+	var shop:=GoodsRuntime.new()
+	var goods:=GoodsCatalog.new()
+	shop.world=host
+	host.source_shop=shop
+	shop.catalog=goods
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	shop.state.purchases["merchant:901"]=[{"at":shop.clock,"quantity":3}]
+	host.inventory={"책":100,"책 · 원본#177192":5}
+	var saved: PackedByteArray=var_to_bytes([shop.state,host.inventory,host.gold,goods.row])
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=KeypadScene.new()
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var ids: Array[int]=[7]
+	var listing: Dictionary=shop.merchant_listing(ids)
+	check(listing[7].get("owned_count",-1)==5,"stock uses the issued key, not a matching display title")
+	check(window._buy_requested(0).get("maximum",0)==3 and keypad.press_max().value==3,"old stock and purchase history do not restrict available space")
+	keypad.cancel()
+	var quote: Dictionary=shop.quote_merchant(7,2)
+	check(quote.ok and quote.goods[0].amount==6 and quote.payment.amount==20 and shop.quote_merchant(7,3).ok,"purchase count and bundle size stay separate")
+	check(saved==var_to_bytes([shop.state,host.inventory,host.gold,goods.row]),"display leaves original rows, save and bag unchanged")
+	shop.clock+=1
+	check(window._buy_requested(0).get("maximum",0)==3 and shop.quote_merchant(7,3).ok and not shop.quote_merchant(7,4).ok,"same three complete bundles across the former 05:00 KST reset")
+	keypad.cancel()
+	host.gold=19
+	check(window._buy_requested(0).get("maximum",0)==1,"balance still caps quantity")
+	keypad.cancel()
+	host.gold=200
+	host.inventory["책 · 원본#177192"]=13
+	var full: Dictionary=shop.merchant_listing(ids)[7]
+	check(not full.ok and full.get("owned_count",-1)==13 and not shop.buy_merchant(7,1).ok,"stack too full after selection, checkout still blocked")
+	host.inventory["책 · 원본#177192"]=5
+	shop.capacity=0
+	goods.row.LimitCountPerAccount=true
+	goods.row.LimitCount=4
+	shop.merchant_prices["7"]={"refresh_unit":111}
+	check(window._buy_requested(0).get("maximum",0)==20 and shop.quote_merchant(7,20).ok,"neither account nor server caps a funded purchase")
+	keypad.cancel()
+	host.gold=100000
+	shop.state["npc_reset_rule_hashes"]={"merchant:901":"d".repeat(64)}
+	check(window._buy_requested(0).get("maximum",0)==10000 and keypad.press_max().value==10000,"Max exceeds the former 1000 cutoff")
+	for digit: int in [1,0,0,1]:keypad.press_digit(digit)
+	check(keypad.select().get("selected",0)==1001 and window.last_purchase.get("delivered",false),"keypad confirmation pays and delivers 1001 bundles")
+	check(host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"one debit and one stack grant")
+	var restored: Dictionary=JSON.parse_string(host.saved_json)
+	check(shop.check_load(restored).is_empty() and restored.source_shop.orders["1"].quantity==1001,"large NPC order survives JSON save validation")
+	var invalid: Dictionary=restored.duplicate(true)
+	invalid.source_shop.orders["1"].kind="market"
+	check(not shop.check_load(invalid).is_empty(),"market orders retain their own batch limit")
+	shop.accept_load(restored)
+	check(shop.state.npc_reset_rule_hashes["merchant:901"]=="d".repeat(64) and shop.quote_merchant(7,1001).ok,"reload preserves old history without blocking new purchases")
+	check(not shop.quote_merchant(7,0).ok and not shop.quote_merchant(7,-1).ok and not shop.quote_merchant(7,RUNTIME.LIMIT).ok,"invalid counts and unsafe products stay refused")
+	check(not shop.buy_merchant(7,8999,RUNTIME.Delivery.BAG).ok and host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"overweight grant never debits the buyer")
+	var boxed: Dictionary=shop.buy_merchant(7,1001,RUNTIME.Delivery.BOX)
+	check(boxed.ok and host.gold==79980 and host.inventory["책 · 원본#177192"]==3008,"paid box keeps its 1001 bundles pending")
+	shop.accept_load(JSON.parse_string(host.saved_json))
+	check(boxed.ok and shop.claim(boxed.order_id).ok and host.inventory["책 · 원본#177192"]==6011 and not shop.claim(boxed.order_id).ok,"large order reloads and delivers once")
+	goods.row.LimitCount=0
+	goods.row.LimitServerCount=0
+	shop.use_native=true
+	host.inventory["book-1"]=8
+	host.inventory["book-2"]=6
+	var normal: Dictionary=shop.quote_merchant(7)
+	check(normal.ok and normal.owned_count==8 and normal.goods[0].bless_raw==1 and shop.lookups==[1],"one normal lookup, same supplier token")
+	shop.physical=true
+	var overweight: Dictionary=shop.buy_merchant(7,7000,RUNTIME.Delivery.BAG)
+	check(not overweight.ok and str(overweight.reason).contains("무게") and host.gold==79980 and not shop._busy,"overweight equipment rejected before allocation")
+	shop.physical=false
+	shop.lookups.clear()
+	goods.row.ItemBlessCodeID=2
+	var blessed: Dictionary=shop.quote_merchant(7)
+	check(blessed.ok and blessed.owned_count==6 and blessed.goods[0].bless_raw==2 and shop.lookups==[1,2],"a fresh quote resolves the actual blessed stack separately")
+	host.free()
+
 func synthetic() -> void:
 	listing_validation()
+	merchant_quantity()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
 	rt.dates = {
@@ -160,6 +315,11 @@ func synthetic() -> void:
 	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":99}) == RUNTIME.TIME_UNRESOLVED, "an unresolved DateTimes_Korean ID keeps the old refusal")
 	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":12,"LimitStartHour":5}) == RUNTIME.TIME_UNRESOLVED, "LimitStartHour stays unresolved")
 	check(rt.merchant_time_refusal({"LimitEndHour":3}) == RUNTIME.TIME_UNRESOLVED, "LimitEndHour stays unresolved")
+	var boundary: int=int(Time.get_unix_time_from_datetime_string("2030-01-01T20:00:00"))
+	check(rt.merchant_time_refusal({"LimitEndTime":21},boundary)==ENDED+"2030-01-02)" and rt.merchant_time_refusal({"LimitEndTime":21},boundary-1)==RUNTIME.TIME_UNRESOLVED,"Korean end date changes the refusal at 05:00 KST")
+	check(rt.merchant_time_refusal({"LimitStartTime":21},boundary-1)==NOT_STARTED+"2030-01-02)" and rt.merchant_time_refusal({"LimitStartTime":21},boundary)==RUNTIME.TIME_UNRESOLVED,"start boundary never opens a timed sale")
+	rt.calendar_offset_minutes=0
+	check(rt.merchant_time_refusal({"LimitStartTime":21},boundary)==NOT_STARTED+"2030-01-02)","explicit calendar override stays effective")
 	# ItemBlessCode semantics (ID -> Name): only Normal/Blessed/Cursed issue.
 	rt.npc_definitions.source_semantics = {"item_bless_codes":{"0":"Invalid","1":"Normal","2":"Blessed","3":"Cursed","14":"Lost"}}
 	check(rt.bless_code_issuable(1) and rt.bless_code_issuable(2) and rt.bless_code_issuable(3), "Normal, Blessed and Cursed rows issue")

@@ -37,7 +37,8 @@ func is_open() -> bool:
 func open(parent: Node, limit: int, accept: Callable, z: int=190) -> Dictionary:
 	if _pack==null or not is_instance_valid(parent):return _fail("source_calculator_host_unavailable")
 	close()
-	maximum=clampi(limit,1,1000)
+	# NPC, market and sale callers supply their own validated limits.
+	maximum=maxi(1,limit)
 	value=1
 	_fresh=true
 	var spec: Dictionary={}
