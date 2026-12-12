@@ -16,6 +16,20 @@ func _run() -> void:
 	root.add_child(actor)
 	await process_frame
 	actor.set_physics_process(false)
+	# Code-only CI has no class sheet. Supply its timing layout without any
+	# textures, so the strike/frame assertions also exercise that environment.
+	var sheet: SpriteFrames = actor.class_sprite.sprite_frames
+	if sheet == null or not sheet.has_animation("attack") or sheet.get_frame_count("attack") == 0:
+		sheet = SpriteFrames.new()
+		sheet.set_meta("twilight_generated_sheet", true)
+		for key in ["walk_down","walk_up","walk_left","walk_right","attack"]:
+			sheet.add_animation(key)
+			for index in 5: sheet.add_frame(key, null)
+		actor.class_sprite.sprite_frames = sheet
+		actor.motion.profile = actor.motion.profile.duplicate()
+		actor.motion.profile.layout = "class5"
+		actor.motion.profile.frames_path = ""
+		actor.motion.profile.animation_names = {}
 	actor.attack_strike.connect(func(id: int) -> void: strikes.append(id))
 	var foot: Vector2 = actor.position
 	var shape: Transform2D = actor.get_node("CollisionShape2D").transform
@@ -51,6 +65,20 @@ func _run() -> void:
 	actor.motion.advance(0.8, Vector2.ZERO)
 	strikes.clear()
 	actor.start_combat_attack(Vector2.LEFT, 0.7, "bow")
+	actor.motion.advance(0.1, Vector2.ZERO)
+	actor.motion.apply(actor.class_sprite, Vector2.ONE)
+	check(actor.class_sprite.animation != &"attack", "legacy bow presented a swing")
+	var partial := SpriteFrames.new()
+	for key in ["attack", "idle"]:
+		partial.add_animation(key)
+		partial.add_frame(key, null)
+	actor.motion._resolve_frames(partial)
+	check(actor.motion._resolved_key == "idle", "absent ranged track borrowed the swing")
+	var complete := partial.duplicate() as SpriteFrames
+	complete.add_animation("ranged_attack")
+	complete.add_frame("ranged_attack", null)
+	actor.motion._resolve_frames(complete)
+	check(actor.motion._resolved_key == "ranged_attack", "available ranged track not selected")
 	actor.cancel_attack()
 	actor.motion.advance(1.0, Vector2.ZERO)
 	check(strikes.is_empty(), "cancelled swing fired")

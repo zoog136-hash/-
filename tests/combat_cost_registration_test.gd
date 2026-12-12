@@ -126,6 +126,40 @@ func run() -> void:
 	world._attack()
 	check(int(world.inventory.get("화살", 0)) == 9 and not world.pending_attack.is_empty() and bool(world.pending_attack.get("normal", false)), "C01 a registered attack pays one arrow: %s" % str(world.inventory.get("화살")))
 	report["c01"] = {"after_refusal":10, "after_attack":int(world.inventory.get("화살", 0))}
+	check(world.pending_attack.kind == "ranged" and world.player.motion.attack_style == "bow", "adjacent shot uses ranged damage and motion")
+	idle(world)
+	var before_shot := state(world)
+	for skill_id in ["stun", "bleed"]:
+		world._cast_combat_skill_from_hud(skill_id)
+		check(world.pending_attack.is_empty() and not world.player.motion.active and state(world) == before_shot, "ranged weapon refuses HUD melee without cost: " + skill_id)
+	check(not world._cast_job_status_skill({"effect":"stun","attack_style":"ranged","mp":5,"range":90.0}), "ranged hint cannot disguise a legacy melee callback")
+	check(not world._cast_stun_skill(target, 10, 5, 1.0, "쇼크 스턴"), "cannot register adjacent stun with a bow")
+	check(not world._queue_player_area_attack({"attack_type":"melee"}) and state(world) == before_shot, "no melee area on bow")
+	world.inventory["화살"] = 0
+	for auto in [false, true]:
+		idle(world)
+		world._attack(auto)
+		check(world.pending_attack.is_empty() and not world.player.motion.active, "empty quiver cannot become a melee attack")
+	world.inventory["화살"] = 9
+	idle(world)
+	for family: String in ["활", "건틀렛", "라이플", "핸드캐넌", "바주카"]:
+		check(world._attack_kind_for_weapon({"type":family, "attackKind":"melee"}, {}) == "ranged", "stale hint cannot override " + family)
+	var bow: Dictionary = world.equipped_items.weapon
+	for id: int in [3,10,34,54,74]:
+		world.equipped_items.weapon = {"source_weapon_type_id":id, "attackKind":"melee"}
+		world._invalidate_equipment_static()
+		check(world._current_attack_kind() == "ranged" and world._melee_blocked_by_weapon("melee"), "source family blocks melee: %d" % id)
+		check(world._weapon_ammo_family() == {3:"화살",10:"스팅",34:"총알",54:"총알",74:"총알"}[id], "legacy receipt retains ammo requirement: %d" % id)
+	world.equipped_items.weapon = {"name":"combat_fixture_sword","type":"한손검","attackKind":"melee"}
+	world._invalidate_equipment_static()
+	world._attack()
+	check(world.pending_attack.get("kind") == "melee", "melee restored on weapon change")
+	var strike := int(world.pending_attack.get("id",-1))
+	var previous_hp := int(target.hp)
+	world.equipped_items.weapon = bow
+	world._invalidate_equipment_static()
+	world._release_player_attack(strike)
+	check(target.hp == previous_hp and world.pending_attack.is_empty(), "switching to bow before marker cancels old melee")
 	idle(world)
 	world.equipped_items.erase("weapon")
 	world._invalidate_equipment_static()
