@@ -1,5 +1,5 @@
 extends RefCounted
-## The original 523 혈맹 window (Clan_All) over the local one-person clan
+## The original 523 혈맹 window (Clan_All) over the local clan
 ## (world.clan523, scripts/clan523): without a clan the 창설 tab
 ## (Clan_Tab_Foundation: 혈맹명, 혈맹 창설), with a clan the 혈맹 정보 tab
 ## (Clan_Tab_Join_Info: 이름, 군주, 인원, 레벨, 경험치 게이지, 혜택, 문장, 기부)
@@ -7,8 +7,8 @@ extends RefCounted
 ## their rewards, 소지 아데나·다이아, 주간 기부 보상 with 받기).
 ## Every rule, quote, debit, grant and save stays in scripts/clan523.
 ## Left inert or hidden (online only or no rule, docs/clan523_missing_rules.md):
-## 추천 혈맹 / 신청 / 혈맹원 / 랭킹 / 경매 / 대여 / 퀘스트 / 병기 / 컬렉션 / 분배 tabs,
-## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 레이드 · 공지 · 출석, 적대 / 동맹,
+## 추천 혈맹 / 랭킹 / 경매 / 대여 / 퀘스트 / 병기 / 컬렉션 / 분배 tabs,
+## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지 · 출석,
 ## 기억 / 채팅 / 알림 / 관계 요청 / 가입 설정 / 해산 / 보스 알림 / 연합 / 개인 퀘스트,
 ## the donation ranking, event notices and remaining-time texts.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -29,7 +29,7 @@ const LAYOUT_POSITION=Vector2(600.0,-337.5)
 const OTHER: Array[String]=["Clan_Tab_Auction","Clan_Tab_Foundation_Message","Clan_Tab_List","Clan_Tab_Request_List","Clan_Tab_Join_Request","Clan_Tab_Join_Rank","Clan_Tab_Join_Member","Clan_Tab_Join_Weapon","Clan_Tab_Distribution","Clan_Tab_Rental","Clan_Tab_Rental_Withdraw","Clan_Tab_Quest","Clan_Tab_Collection",
 	"Clan_Popup_Symbol","Clan_Popup_Join_Appoint","Clan_Popup_Join","Clan_Popup_Join_Reward","Clan_Popup_Chat","Clan_Popup_Join_Report","Clan_Popup_Rank_Score","Clan_Popup_Memory","Clan_Popup_Relation_Request","Clan_Popup_Relation_Share","Nd_SiegePoint"]
 const TAB_PANELS: Array[String]=["Panel_List","Panel_Request","Panel_Request_Join","Panel_Foundation","Panel_Distribution","Panel_ClanInfo","Panel_Party","Panel_Rank","Panel_Auction","Panel_Rental","Panel_Quest","Panel_Weapon","Panel_Collection"]
-const INFO_OFFLINE: Array[String]=["Nd_Relation","Nd_Attendance","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Set","Btn_Clan_Out","Btn_Clan_BossAlarm","Btn_Clan_Alliance","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
+const INFO_OFFLINE: Array[String]=["Nd_Relation","Nd_Attendance","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Out","Btn_Clan_BossAlarm","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
 ## Clan_List_Join_Donate_* reward lines by the reward they show.
 const REWARD_NODES: Dictionary={"ClanExperience":"Nd_Exp","Einasad":"Nd_BlessPoint","명예 코인":"Nd_Coin","기사단의 증표":"Nd_PledgeCoin","기사단의 기부 증서":"Nd_PledgeScroll"}
 ## Clan_Slot_Join_Donate_Point clips "Off" (0-3) and "Complete" (135-138).
@@ -238,8 +238,17 @@ func _info_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary:
 	var info: String=p+"Nd_Info/Nd_Info/"
 	spec[info+"Text_Name_1"]={"role":"source_text","text":str(snap.get("name",""))}
 	spec[info+"Text_Leader_1"]={"role":"source_text","text":_leader(world)}
-	spec[info+"Text_Member_1"]={"role":"source_text","text":"1"}
+	var service: Object=world.get("ai_users")
+	var count: int=service.society().member_count() if service!=null else 1
+	spec[info+"Text_Member_1"]={"role":"source_text","text":str(count)}
+	spec[p+"Btn_Clan_Set"]={"visible":true,"activate":_manage.bind("all")}
+	spec[p+"Btn_Clan_Alliance"]={"visible":true,"activate":_manage.bind("diplomacy")}
 	for name: String in ["Text_Rank_0","Text_Rank_1","Text_Agit_0","Text_Agit_1","Text_Agit_1_0","Text_Raid_0","Text_Raid_1","Text_Raid_Time","Text_Raid_Title","Text_Raid_Distribution"]:spec[info+name]={"visible":false}
+	if service!=null and not service.raid.active().is_empty():
+		var raid: Dictionary=preload("res://scripts/clan523/clan523_raid.gd").raid_row(int(service.raid.active().get("id",0)))
+		if not raid.is_empty():
+			spec[info+"Text_Raid_0"]={"visible":true,"role":"source_text","text":"혈맹 레이드"}
+			spec[info+"Text_Raid_1"]={"visible":true,"role":"source_text","text":str(raid.name)}
 	var level: int=int(snap.get("level",0))
 	var experience: int=int(snap.get("experience",0))
 	var need: int=int(snap.get("next_experience",-1))
@@ -274,7 +283,34 @@ func _donate_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary
 
 ## --- Lists ------------------------------------------------------------------
 
-## The one tab of the clan state (창설 or 혈맹 정보), as a Clan_All_Tap_Btn.
+## Read the button names from each installed Clan_All_Tap_Btn panel.
+## Older packs without a matching pair retain the management button.
+static func management_tab(panel: Dictionary, section: String, action: Callable, pending: bool) -> Dictionary:
+	var name: String=str(panel.get("options",{}).get("widgetOptions",{}).get("name",""))
+	var buttons: Array[String]=[]
+	for child: Dictionary in panel.get("children",[]):
+		if child.get("classname")!="Button":continue
+		buttons.append(str(child.get("options",{}).get("widgetOptions",{}).get("name","")))
+	for off: String in buttons:
+		if not off.ends_with("_Off"):continue
+		var on: String=off.trim_suffix("_Off")+"_On"
+		if not buttons.has(on):continue
+		var spec: Dictionary={name:{"visible":true}}
+		for other: String in TAB_PANELS:
+			if other!=name:spec[other]={"exclude":true}
+		spec[name+"/"+on]={"visible":false}
+		spec[name+"/"+off]={"visible":true,"displaystate":true,"activate":action.bind(section)}
+		spec[name+"/Sp_New"]={"visible":pending}
+		return spec
+	return {}
+
+func _manage(section: String) -> Dictionary:
+	if _donate_open:return {"ok":true,"ignored_under_popup":true}
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_clan_manage523"):return _fail("source_clan_window_host_unavailable")
+	close()
+	hud.call("open_clan_manage523",section)
+	return {"ok":true,"section":section}
 func _fill_tab(root: Node2D, out: Dictionary, joined: bool) -> Dictionary:
 	var suffix: String="Nd_TabMenu_Join/ListView" if joined else "Nd_TabMenu/ListView"
 	var content: Variant=_list_content(root,out,suffix)
@@ -289,7 +325,25 @@ func _fill_tab(root: Node2D, out: Dictionary, joined: bool) -> Dictionary:
 	spec[shown+"/Sp_New"]={"visible":false}
 	var built: Dictionary=_tree.scene_of(TAB_BUTTON,spec,{})
 	if not built.get("ok",false):return built
-	_add_column(content,TAB_BUTTON,built.scene,0,NamedTree.list_size(out,_pack,ALL,suffix),0.0,shown)
+	var size: Vector2=NamedTree.list_size(out,_pack,ALL,suffix)
+	_add_column(content,TAB_BUTTON,built.scene,0,size,0.0,shown)
+	if joined:
+		var world: Node=_world.get_ref()
+		var service: Object=world.get("ai_users")
+		var pending: bool=service!=null and not service.state.state.requests.is_empty()
+		var index: int=1
+		var panels: Array=_pack.scene(TAB_BUTTON).get("nodeTree",{}).get("children",[])
+		for name: String in ["Panel_Party","Panel_Request_Join"]:
+			for panel: Dictionary in panels:
+				if panel.get("options",{}).get("widgetOptions",{}).get("name")!=name:continue
+				var section: String="members" if name=="Panel_Party" else "requests"
+				var tab: Dictionary=management_tab(panel,section,_manage,pending and section=="requests")
+				if tab.is_empty():continue
+				var extra: Dictionary=_tree.scene_of(TAB_BUTTON,tab,{})
+				if not extra.get("ok",false):continue
+				_add_column(content,TAB_BUTTON,extra.scene,index,size,0.0,name)
+				index+=1
+				break
 	return {"ok":true}
 
 func _fill_donate(root: Node2D, out: Dictionary, world: Node, data: Dictionary) -> Dictionary:
@@ -333,13 +387,13 @@ func _fill_donate(root: Node2D, out: Dictionary, world: Node, data: Dictionary) 
 	var weekly: Variant=_list_content(root,out,"Clan_Popup_Join_Donate/Nd_Reward/ListView")
 	if not weekly is Node2D:return _fail("source_clan_window_weekly_list_missing")
 	var weekly_size: Vector2=NamedTree.list_size(out,_pack,DONATE,"Clan_Popup_Join_Donate/Nd_Reward/ListView")
-	var points: int=int((runtime.view_state() as Dictionary).get("week_points",0))
-	var previous: int=0
+	var state: Dictionary=runtime.view_state()
+	var points: int=int(state.get("week_points",0))
 	var weekly_rows: Array[Node2D]=[]
 	for index: int in range(data.weekly.size()):
 		var row: Dictionary=data.weekly[index]
 		var quote: Dictionary=runtime.weekly_quote(world,int(row.id))
-		var claimed: bool=(runtime.view_state() as Dictionary).get("weekly_claimed",[]).has(int(row.id))
+		var claimed: bool=state.get("weekly_claimed",[]).has(int(row.id))
 		var reached: bool=points>=int(row.points)
 		var spec: Dictionary={}
 		spec["Panel/Nd_Gauge_Up"]={"visible":index>0}
@@ -348,7 +402,7 @@ func _fill_donate(root: Node2D, out: Dictionary, world: Node, data: Dictionary) 
 		var next_points: int=int(data.weekly[index+1].points) if index<data.weekly.size()-1 else int(row.points)
 		spec["Panel/Nd_Gauge_Down/Gauge"]={"role":"source_percent","percent":clampf(100.0*float(points-int(row.points))/float(maxi(1,next_points-int(row.points))),0.0,100.0)}
 		spec["Panel/Btn_Accept"]={"activate":Callable(self,"_weekly_requested").bind(int(row.id)),"displaystate":quote.get("ok",false)}
-		spec["Panel/Sp_Icn_Accept"]={"visible":not quote.get("ok",false)}
+		spec["Panel/Sp_Icn_Accept"]={"visible":claimed}
 		spec["Panel/Clan_Slot_Item/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec["Panel/Clan_Slot_Item/Text_Amount"]={"role":"source_text","text":_number(int(row.amount)),"visible":int(row.amount)>1}
 		spec["Panel/Clan_Slot_Item/Nd_Disabled"]={"visible":not reached}
@@ -363,7 +417,6 @@ func _fill_donate(root: Node2D, out: Dictionary, world: Node, data: Dictionary) 
 		weekly_rows.append(built.scene)
 		if str(row.kind)=="Item" and int(row.class_id)>0:_picture(built.scene,row_out,"Clan_Slot_Item/Sp_IconSample",int(row.class_id),str(row.name))
 		_point_state(built.scene,row_out,reached)
-		previous=int(row.points)
 	_weekly.bind(weekly,weekly_rows,float(_tree.row_panel(WEEKLY_ROW).size[1]),weekly_size.y)
 	return {"ok":true}
 
@@ -475,18 +528,9 @@ func _weekly_requested(row_id: int) -> Dictionary:
 	if world==null:return _fail("source_clan_window_host_unavailable")
 	return _notify(world.clan523.claim_weekly(world,row_id))
 
-## 혈맹 혜택: the level benefits of the existing tables, as a message.
+## Keep the full level list readable until the player closes it.
 func _benefit_requested() -> Dictionary:
-	var data: Dictionary=Clan.definition()
-	var world: Node=_world.get_ref() if _world!=null else null
-	if not data.get("ok",false) or world==null:return _fail("source_clan_window_definition_unavailable")
-	var level: int=int(world.clan523.level())
-	var lines: PackedStringArray=[]
-	for at: int in range(1,int(data.max_level)+1):
-		lines.append("%sLv.%d %s" % ["▶ " if at==level else "",at,str(data.benefits.get(at,{}).get("text","")).replace("\n"," ")])
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if hud!=null and hud.has_method("show_message"):hud.call("show_message"," / ".join(lines))
-	return {"ok":true,"lines":lines.size()}
+	return _manage("benefits")
 
 func _emblem_requested() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null

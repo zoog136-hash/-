@@ -102,6 +102,10 @@ var service: Object:
 	get: return _owner.get_ref() if _owner != null else null
 var boss: TwilightMonster = null
 var _clock: float = 0.0
+# A failed save must not turn a completed fight into a fresh boss or a timeout.
+# Match the actual run object, never a time/id pair shared by another save.
+var _retry_run: Dictionary={}
+var _retry_result: Dictionary={}
 
 func _init(owner_service: Object = null) -> void:
 	_owner = weakref(owner_service) if owner_service != null else null
@@ -154,6 +158,9 @@ static func key_count(w: Node, item_class_id: int) -> int:
 	return total
 
 func quote(raid_id: int) -> Dictionary:
+	return _quote(raid_id,{})
+
+func _quote(raid_id: int, counts: Dictionary) -> Dictionary:
 	var data: Dictionary = definition()
 	if not data.get("ok", false): return {"ok":false,"reason":str(data.get("problem",""))}
 	var c: Object = clan()
@@ -166,7 +173,9 @@ func quote(raid_id: int) -> Dictionary:
 	var w: Node = world()
 	if w == null or not service.hunting_field(): return {"ok":false,"reason":"사냥터에서만 시작할 수 있습니다"}
 	if w.field_map.is_safe(w.player.global_position): return {"ok":false,"reason":"마을(안전 지역)에서는 시작할 수 없습니다"}
-	var have: int = key_count(w, int(raid.cost_item))
+	var cost_id: int=int(raid.cost_item)
+	if not counts.has(cost_id):counts[cost_id]=key_count(w,cost_id)
+	var have: int=int(counts[cost_id])
 	if have < int(raid.cost): return {"ok":false,"reason":"%s %d개 필요 · 보유 %d" % [str(raid.cost_name), int(raid.cost), have]}
 	return {"ok":true,"raid":raid,"have":have}
 
@@ -255,18 +264,61 @@ func _boss_died(monster: TwilightMonster) -> void:
 	if now() > int(run.deadline): _finish(false, "제한 시간 초과"); return
 	_finish(true, "")
 
-func _finish(cleared: bool, why: String) -> Dictionary:
+# Re-read the original rank-one row on every claim. A changed reward never
+# substitutes for a pending one, and no grant payload is read from the save.
+static func _top(raid: Dictionary) -> Dictionary:
+	var top: Dictionary={}
+	for row: Dictionary in raid.get("rewards",[]):
+		if int(row.rank)!=1:continue
+		if not top.is_empty():return {}
+		top=row
+	if top.get("kind")!="Item" or int(top.get("reward_id",0))<1 or int(top.get("class_id",0))<1 or int(top.get("amount",0))<1 or int(top.get("bless",0)) not in [1,2,3]:return {}
+	return top
+
+static func reward_key(raid: Dictionary) -> String:
+	var top: Dictionary=_top(raid)
+	if top.is_empty():return ""
+	return "%d/%d/%d/%d/%d" % [int(raid.id),int(top.reward_id),int(top.class_id),int(top.amount),int(top.bless)]
+
+func _stage_reward(raid_id: int, top: Dictionary) -> Dictionary:
+	var w: Node=world()
+	var base: Dictionary={"gold":int(w.gold),"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true)}
+	return Clan._stage_item(w,base,int(top.class_id),int(top.amount),int(top.bless),{"kind":"clan523_raid","raid_id":raid_id,"reward_id":int(top.reward_id)})
+
+func claim_reward(raid_id: int) -> Dictionary:
+	var c: Object=clan()
+	var w: Node=world()
+	var raid: Dictionary=raid_row(raid_id)
+	var key: String=reward_key(raid)
+	if c==null or w==null or key.is_empty() or not c.has_clan() or not Clan.validate(c.state).is_empty():
+		return {"ok":false,"reason":"혈맹 레이드 보상 정보 확인 필요"}
+	var count: int=int(record().get("pending_rewards",{}).get(key,0))
+	if count<1:return {"ok":false,"reason":"대기 중인 보상이 없습니다"}
+	var top: Dictionary=_top(raid)
+	var staged: Dictionary=_stage_reward(raid_id,top)
+	if not staged.get("ok",false):return {"ok":false,"reason":str(staged.get("error","보상 지급 대기"))}
+	var next: Dictionary=c.export_state()
+	var pending: Dictionary=next.raid.pending_rewards
+	if count==1:pending.erase(key)
+	else:pending[key]=count-1
+	if pending.is_empty():next.raid.erase("pending_rewards")
+	var result: Dictionary=c._commit(w,next,staged.overrides,"혈맹 레이드 보상 · %s %d" % [str(top.name),int(top.amount)])
+	if result.ok and w.hud!=null and w.hud.has_method("refresh_inventory"):w.hud.refresh_inventory(w.inventory)
+	return result
+
+func _finish(cleared: bool, why: String, completed_at: int = -1) -> Dictionary:
 	var run: Dictionary = active()
 	var raid: Dictionary = raid_row(int(run.get("id",0)))
 	var c: Object = clan()
 	var w: Node = world()
-	if c == null or w == null or run.is_empty(): return {"ok":false}
+	if c == null or w == null or run.is_empty() or (cleared and raid.is_empty()): return {"ok":false}
+	if completed_at<0:completed_at=now()
 	var next_record: Dictionary = record().duplicate(true)
 	next_record.erase("active")
 	var message: String
 	var overrides: Dictionary = {}
 	if cleared:
-		var seconds: int = maxi(0, now() - int(run.started))
+		var seconds: int = maxi(0, completed_at - int(run.started))
 		var clears: Dictionary = next_record.get("clears", {})
 		clears[str(int(raid.id))] = int(clears.get(str(int(raid.id)), 0)) + 1
 		next_record.clears = clears
@@ -274,22 +326,31 @@ func _finish(cleared: bool, why: String) -> Dictionary:
 		if not best.has(str(int(raid.id))) or seconds < int(best[str(int(raid.id))]): best[str(int(raid.id))] = seconds
 		next_record.best = best
 		message = "혈맹 레이드 '%s' 성공 · %s" % [str(raid.get("name","")), _clock_text(seconds)]
-		var top: Dictionary = raid.get("rewards", [{}])[0] if not raid.get("rewards", []).is_empty() else {}
-		if str(top.get("kind","")) == "Item":
-			var base: Dictionary = {"gold":int(w.gold),"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true)}
-			var staged: Dictionary = Clan._stage_item(w, base, int(top.class_id), int(top.amount), int(top.bless), {"kind":"clan523_raid","raid_id":int(raid.id),"reward_id":int(top.reward_id)})
+		var top: Dictionary = _top(raid)
+		if not top.is_empty():
+			var staged: Dictionary = _stage_reward(int(raid.id),top)
 			if staged.get("ok", false):
 				overrides = staged.overrides
 				message += " · 1위 보상 %s %d" % [str(top.name), int(top.amount)]
-			else: message += " · 보상 %s 지급 불가 (%s)" % [str(top.name), str(staged.get("error",""))]
+			else:
+				var pending: Dictionary=next_record.get("pending_rewards",{})
+				var key: String=reward_key(raid)
+				pending[key]=int(pending.get(key,0))+1
+				next_record.pending_rewards=pending
+				message += " · %s 수령 대기 · 혈맹 레이드에서 다시 받기" % str(top.name)
 	else:
 		message = "혈맹 레이드 '%s' 실패 · %s" % [str(raid.get("name","")), why]
 	var previous: Dictionary = c.state.duplicate(true)
 	c.state["raid"] = next_record
 	if w._save_game(true, overrides) != OK:
 		c.state = previous
-		if w.hud != null: w.hud.show_message("혈맹 레이드 결과 저장 실패 · 다시 시도합니다")
+		_retry_run=active()
+		if _retry_result.is_empty() and w.hud != null:w.hud.show_message("혈맹 레이드 결과 저장 실패 · 다시 시도합니다")
+		_retry_result={"cleared":cleared,"why":why,"at":completed_at}
 		return {"ok":false}
+	_retry_run={}
+	_retry_result={}
+	if overrides.has("gold"): w.gold = int(overrides.gold)
 	if overrides.has("inventory"): w.inventory = overrides.inventory
 	if overrides.has("item_instances"): w.item_instances = overrides.item_instances
 	if overrides.has("inventory") and w.hud != null and w.hud.has_method("refresh_inventory"): w.hud.refresh_inventory(w.inventory)
@@ -302,6 +363,7 @@ static func _clock_text(seconds: int) -> String:
 
 ## Gives up the running raid (keys are not returned, as in the original).
 func abandon() -> Dictionary:
+	if not _retry_result.is_empty() and is_same(_retry_run,active()):return {"ok":false,"reason":"레이드 결과 저장 중"}
 	if active().is_empty(): return {"ok":false,"reason":"진행 중인 레이드가 없습니다"}
 	_remove_boss()
 	return _finish(false, "포기")
@@ -316,6 +378,12 @@ func tick(delta: float) -> void:
 	if _clock > 0.0: return
 	_clock = 1.0
 	var run: Dictionary = active()
+	if not _retry_result.is_empty():
+		if is_same(run,_retry_run):
+			_finish(bool(_retry_result.cleared),str(_retry_result.why),int(_retry_result.at))
+			return
+		_retry_result={}
+		_retry_run={}
 	if run.is_empty():
 		if is_instance_valid(boss) and not boss.dead: _remove_boss()
 		return
@@ -330,18 +398,28 @@ func tick(delta: float) -> void:
 		if w != null and not w.field_map.is_safe(w.player.global_position) and spawn_boss():
 			service.call_raid_helpers(int(definition().party) - 1, boss.global_position)
 
+## The one-second status update reads no item receipts or offer lists.
+func status() -> Dictionary:
+	var run: Dictionary=active()
+	var row: Dictionary=raid_row(int(run.get("id",0))) if not run.is_empty() else {}
+	return {"active":run,"name":str(row.get("name","")),
+		"remaining":maxi(0,int(run.get("deadline",0))-now()) if not run.is_empty() else 0,
+		"boss_hp":boss.hp if boss_alive() else 0,"boss_max":boss.max_hp if boss_alive() else 0}
+
 func snapshot() -> Dictionary:
 	var data: Dictionary = definition()
 	var rows: Array = []
 	var w: Node = world()
 	var c: Object = clan()
+	var counts: Dictionary={}
 	for raid: Dictionary in data.get("raids", []):
-		var q: Dictionary = quote(int(raid.id)) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
+		var cost_id: int=int(raid.cost_item)
+		if not counts.has(cost_id):counts[cost_id]=key_count(w,cost_id) if w!=null else 0
+		var q: Dictionary = _quote(int(raid.id),counts) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
 		rows.append({"id":int(raid.id),"name":str(raid.name),"grade":str(raid.grade),"min_level":int(raid.min_level),"cost":int(raid.cost),
-			"cost_name":str(raid.cost_name),"have":key_count(w, int(raid.cost_item)) if w != null else 0,"time_limit":int(raid.get("time_limit",0)),
+			"cost_name":str(raid.cost_name),"have":int(counts[cost_id]),"pending":int(record().get("pending_rewards",{}).get(reward_key(raid),0)),"time_limit":int(raid.get("time_limit",0)),
 			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
 			"clears":int(record().get("clears",{}).get(str(int(raid.id)),0)),"best":int(record().get("best",{}).get(str(int(raid.id)),-1))})
-	var run: Dictionary = active()
-	return {"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows,"active":run,
-		"remaining":maxi(0, int(run.get("deadline",0)) - now()) if not run.is_empty() else 0,
-		"boss_hp":boss.hp if boss_alive() else 0,"boss_max":boss.max_hp if boss_alive() else 0}
+	var result: Dictionary=status()
+	result.merge({"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows})
+	return result

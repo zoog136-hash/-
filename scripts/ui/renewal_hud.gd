@@ -2621,7 +2621,7 @@ func open_ai_users() -> void:
 ## 혈맹원 · 가입 신청 · 직위 · 적대 · 동맹 · 혈맹 레이드 (clan523_society /
 ## clan523_raid). The original Clan_Tab_Join_Member/Request/Rank CSBs are not
 ## connected, so this window uses plain controls like the AI user window.
-func open_clan_manage523() -> void:
+func open_clan_manage523(section: String = "all") -> void:
 	_open_window("clan_manage523","혈맹 관리","혈맹원 · 가입 신청 · 외교 · 혈맹 레이드")
 	var scroll := ScrollContainer.new()
 	scroll.name = "ClanManageScroll"
@@ -2629,10 +2629,10 @@ func open_clan_manage523() -> void:
 	workspace.mount(scroll)
 	var view := preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	scroll.add_child(view)
-	view.configure(self, scroll)
+	view.configure(self, scroll, section)
 
 func open_clan523() -> void:
-	_open_window("clan523","혈맹","원본 523 혈맹 표 · 로컬 1인 혈맹")
+	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())
 		original_main_ui_status["clan_window"] = native
