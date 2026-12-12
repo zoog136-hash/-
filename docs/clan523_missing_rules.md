@@ -1,14 +1,14 @@
 # 523 혈맹 — 로컬 1인 혈맹으로 연결한 것과 표에 없는 규칙
 
 사용자 결정(2026-11-11): 원본 표 자료가 충분한 것만 구현하고, 표에 없는 세부 규칙은 지어내지 않고 여기에 남긴다.
-TWILIGHT는 오프라인 1인 게임이라 다른 플레이어가 필요한 혈맹 기능(가입·혈맹원·전쟁·동맹·순위 등)은 범위 밖이다.
+이 문서 앞부분은 최초 조사 기록이다. 현재 TWILIGHT는 AI 유저로 혈맹원·가입·외교·레이드를 지원하며 이후 사용자 결정은 6~7장을 따른다.
 기준: 원본 정의 ZIP `tables/source.zip`(기존 로더 `current523_definition_rows`), 실제 팩 `smoke523/root_ui`로 확인.
 
 ## 1. 연결한 것 (`scripts/clan523/clan523.gd`, 저장 키 `clan523`)
 
 | 원본 표 | 쓰는 값 | 게임 |
 | --- | --- | --- |
-| ClanCreateGameClass (1행) | GameClassID 8 = 군주 | **군주만 혈맹 창설** (다른 직업은 원본상 다른 군주 혈맹에 가입 = 온라인) |
+| ClanCreateGameClass (1행) | GameClassID 8 = 군주 | 원본은 군주만 창설. 사용자 결정(2026-11-21)으로 TWILIGHT는 모든 직업이 창설 가능 |
 | ClanPolicies CreateLevelCondition / CreateCommission | 30레벨 / 아데나 100,000 (Unit 4, ItemClassID 26) | 창설 조건·수수료 |
 | ClanMemberRankType Owner | DescID → "군주" | 창설자 직위 |
 | ClanExperience (20행) | 레벨 L의 CumulativeExperience = L을 마치는 누적 경험치 (20레벨 999,999,999,999,999 = 상한) | 혈맹 레벨 1~20, 새 혈맹은 1레벨 |
@@ -127,7 +127,7 @@ LimitBuffCardID 23, 기존 스킬 연결 없음 4, 스킬 실행 보류 3, 직�
 레이드 혈맹원 분배(MemberShareList, MemberShareTaxPercent), 혈맹 퀘스트(ClanQuest 5행 전부 IsTest=1), 경매·분배(Auction*, ClanItemDistribute*), 혈맹 아지트, 공성 상인(123),
 서버 이전, 혈맹 컬렉션(ClanCollectionMaterial 5행, 컬렉션 본체 표 없음).
 
-## 5. 원본 UI
+## 5. 초기 원본 UI 팩 조사 (현재 연결은 7장)
 
 원본 클라이언트에는 `UI/Clan/` CSB가 많지만(Clan_All, Clan_Popup_Benefit, Clan_List_Join_Donate_A/B/C …), 523 UI 추가 팩
 (`main_pack5`, manifest e25584b0…)에는 문장 팝업 5개(Clan_Popup_Symbol, Clan_Tab_Mark, Clan_Tab_Mark_Request,
@@ -161,3 +161,11 @@ TWILIGHT 해석·근사:
    ClanPartyMaxSize-1(14)명까지 합류한다. 보스 HP는 혈맹 50명 기준이라 AI 혈맹원 1타 = 최대 HP / 900 (TWILIGHT 값).
 5. 순위는 서버의 혈맹끼리 매기는 것인데 로컬 혈맹은 하나뿐이라, 제한 시간 안에 처치하면 1위 보상을 받는다. 실패·포기 시 열쇠는 돌아오지 않는다.
    보스는 저장하지 않는다: 지도 이동·재시작 뒤에는 남은 시간 동안 HP가 가득 찬 채 다시 나타난다.
+
+## 7. 혈맹 정보에서 관리·혜택으로 이동, 보상 복구 (2026-12-12)
+
+- 혈맹 정보는 창설자와 실제 가입한 혈맹원을 합산한다. 대기 신청자는 제외한다. 설치된 Clan_All_Tap_Btn의 Panel_Party와 Panel_Request_Join에서 버튼 쌍을 확인한 경우 혈맹원과 신청 목록으로 연결한다. 혈맹 설정·외교 버튼과 전체 메뉴의 혈맹 관리 경로도 쓸 수 있다.
+- 관리는 TWILIGHT 화면이다. 혈맹원·가입 신청·외교·레이드·혜택을 따로 볼 수 있다. 혜택은 UIClanBenefit과 적용 중인 ClanReward 효과를 레벨별로 표시한다. 원본 온라인 서버, 채팅, 경매, 랭킹이나 새 CSB를 추가하지 않는다.
+- 기부 결과는 ClanExperience 마지막 누적치와 WeeklyMaxDonatePoint까지 실제로 더한 양을 표시한다. 기존 일일 한도·사냥 배율·직업 창설 예외·혈맹 상인 제한 면제는 유지한다.
+- 새 레이드 성공 시 ClanRaidRankReward의 정확한 1위 아이템을 기존 공급자가 받지 못하면 혈맹 저장의 raid.pending_rewards에 대기 횟수를 기록한다. 키는 레이드/Reward/아이템/수량/축복 순이다. 원본 행과 다시 일치할 때 한 건씩 재시도하며 수령과 차감을 함께 저장한다. 이전 성공 이력으로 미지급을 추측해 소급 지급하지 않는다.
+- 레이드 결과 저장에 실패하면 동일 플레이 중 같은 레이드에 한해 기존 종료 시각으로 재시도한다. 저장 전 앱이 종료되면 기존 저장분만 남는다. 보스·도우미·레이드 위치·열쇠와 시간 제한·기존 오프라인 순위 규칙은 6장과 같다.

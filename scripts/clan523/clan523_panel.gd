@@ -88,6 +88,10 @@ func refresh() -> void:
 		var next_text: String = " / 다음 레벨 %d" % int(snap.next_experience) if int(snap.next_experience) > 0 else " (최고 레벨)"
 		status.text = "%s · 혈맹 레벨 %d · %s" % [str(snap.name),int(snap.level),str(data.owner_rank)]
 		_label("혈맹 경험치 %d%s" % [int(snap.experience),next_text],body)
+		var service: Object=host.get("ai_users")
+		if service!=null:
+			var society: RefCounted=service.society()
+			_button("혈맹원 %d명 · 가입 신청 %d건 · 외교 · 레이드" % [society.member_count(),society.requests().size()],"Clan523Manage",body,func() -> void: hud.open_clan_manage523())
 		_label("현재 혈맹 버프: %s · %s" % [str(snap.buff.get("name","")),_effects_text(snap.buff)],body,13,UI.MUTED)
 		_label("사냥: 몬스터 처치 경험치의 %d%% × 원본 사냥 배율 %d → 혈맹 경험치 (사용자 결정 2026-11-12)" % [Clan.HUNT_SHARE_PERCENT,int(data.policies.HuntingExpRatio.value)],body,13,UI.MUTED)
 		_label("혈맹 기부 (오늘 %d/%d회)" % [_count(snap.state),int(data.policies.MaxDonateCount.value)],body,15,UI.GOLD)
@@ -118,7 +122,6 @@ func refresh() -> void:
 			row.add_child(icon)
 		var text: String = "Lv.%d %s · %s" % [level,str(benefit.get("text","")),_effects_text(data.buffs.get(level,{}))]
 		_label(text,row,13,UI.TEXT if level == int(snap.level) else UI.MUTED)
-	_label("혈맹원·가입·전쟁·동맹·레이드·순위·혈맹 퀘스트는 온라인 전용입니다. 표에 없는 규칙은 docs/clan523_missing_rules.md",body,12,UI.MUTED)
 
 func _count(view: Dictionary) -> int:
 	var total: int = 0

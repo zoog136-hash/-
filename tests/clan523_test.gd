@@ -141,12 +141,19 @@ func flow(data: Dictionary) -> void:
 	check(not clan.donate_quote(world,2).ok,"DailyMaxDonatePoint 200 refuses a third 90-point adena donation")
 	var gem: Dictionary = clan.donate(world,12)
 	check(gem.ok and int(world.inventory["다이아"])==900 and int(clan.state.week_points)==250 and str(gem.withheld).contains("아인하사드"),"Gem donation, weekly points capped at WeeklyMaxDonatePoint, Einasad withheld")
+	check(gem.points_added==70 and gem.experience_added==150,"donation reports the actual credit at the weekly cap")
 	check(not clan.donate_quote(world,12).ok,"MaxDonateCount 3 per day")
 	clan.now_override += 86400
 	check(clan.donate_quote(world,12).ok,"the next game day allows donations again")
 	var weekly: Dictionary = clan.weekly_quote(world,9)
 	check(weekly.ok,"100-point weekly row reachable: "+str(weekly))
 	check(not clan.claim_weekly(world,9).ok and clan.state.weekly_claimed.is_empty(),"weekly item without a game owner is refused, not marked claimed")
+	var capped:=CLAN.new()
+	capped.import_state(clan.export_state())
+	capped.now_override=clan.now_override
+	capped.state.experience=999998
+	var at_cap: Dictionary=capped.donate(world,12)
+	check(at_cap.ok and at_cap.experience_added==1 and capped.state.experience==999999,"donation stops at the final ClanExperience value")
 	# MerchantGoods clan columns
 	check(clan.merchant_gate({"ClanLevelMin":2.0,"LimitMinClanLevel":2.0}).ok,"clan level 2 opens a level-2 row")
 	check(not clan.merchant_gate({"ClanLevelMin":0.0,"LimitMinClanLevel":4.0}).ok,"the higher of ClanLevelMin/LimitMinClanLevel applies")

@@ -242,6 +242,21 @@ static func validate(value: Variant) -> String:
 	if not value.get("weekly_claimed") is Array: return "혈맹 저장 값 오류: weekly_claimed"
 	for id: Variant in value.weekly_claimed:
 		if not _integer(id): return "혈맹 저장 값 오류: weekly_claimed"
+	var raid: Variant=value.get("raid",{})
+	if raid is Dictionary and raid.has("pending_rewards"):
+		if not raid.pending_rewards is Dictionary or not raid.get("clears") is Dictionary:return "혈맹 레이드 보상 기록 오류"
+		var totals: Dictionary={}
+		for key: Variant in raid.pending_rewards:
+			if not key is String:return "혈맹 레이드 보상 키 오류"
+			var fields: PackedStringArray=key.split("/")
+			if fields.size()!=5:return "혈맹 레이드 보상 키 오류"
+			for field: String in fields:
+				if not field.is_valid_int() or int(field)<1 or str(int(field))!=field:return "혈맹 레이드 보상 키 오류"
+			var pending: Variant=raid.pending_rewards[key]
+			var clears: Variant=raid.clears.get(fields[0],0)
+			if not _integer(pending) or int(pending)<1 or not _integer(clears):return "혈맹 레이드 미수령 횟수 오류"
+			totals[fields[0]]=int(totals.get(fields[0],0))+int(pending)
+			if totals[fields[0]]>int(clears):return "혈맹 레이드 미수령 횟수 오류"
 	return ""
 
 func export_state() -> Dictionary:
@@ -427,13 +442,17 @@ func donate(world: Object, donate_id: int) -> Dictionary:
 			overrides = staged.overrides; granted.append("%s %d" % [str(reward.name),int(reward.amount)])
 		else: withheld.append("%s %d (%s)" % [str(reward.name),int(reward.amount),str(staged.get("error",""))])
 	var next: Dictionary = _rolled(state,now())
-	next.experience = int(next.experience)+int(quote.experience)
+	# Use the same final ClanExperience threshold as hunting. Never reduce
+	# an older save whose stored experience already exceeds that threshold.
+	var gained: int=mini(int(quote.experience),maxi(0,int(data.levels[-1].cumulative)-int(next.experience)))
+	next.experience = int(next.experience)+gained
 	next.donations[str(donate_id)] = int(next.donations.get(str(donate_id),0))+1
 	next.day_points[str(donate_id)] = int(next.day_points.get(str(donate_id),0))+int(quote.points)
 	var weekly_cap: int = int(data.policies.WeeklyMaxDonatePoint.value)
-	next.week_points = mini(weekly_cap,int(next.week_points)+int(quote.points))
+	var credited: int=mini(int(quote.points),maxi(0,weekly_cap-int(next.week_points)))
+	next.week_points = int(next.week_points)+credited
 	var before: int = level()
-	var message: String = "%s 기부 · 혈맹 경험치 +%d · 기부 포인트 +%d" % [str(quote.entry.name),int(quote.experience),int(quote.points)]
+	var message: String = "%s 기부 · 혈맹 경험치 +%d · 기부 포인트 +%d" % [str(quote.entry.name),gained,credited]
 	if not granted.is_empty(): message += " · 획득 "+", ".join(granted)
 	if not withheld.is_empty(): message += " · 미지급 "+", ".join(withheld)
 	if ain_added>0:
@@ -443,7 +462,10 @@ func donate(world: Object, donate_id: int) -> Dictionary:
 	var result: Dictionary = _commit(world,next,overrides,message)
 	if result.ok and ain_added>0: ain.set("blessing",int(overrides.ainhasad_state.blessing))
 	if result.ok and int(result.level)>before: result.reason = str(result.reason)+" · 혈맹 레벨 %d" % int(result.level)
-	result["granted"] = granted; result["withheld"] = withheld
+	result["granted"] = granted if result.ok else []
+	result["withheld"] = withheld
+	result["experience_added"] = gained if result.ok else 0
+	result["points_added"] = credited if result.ok else 0
 	return result
 
 ## Stages one original item into the overrides through the shared 523 item
@@ -485,7 +507,7 @@ func on_hunt_experience(gained: int) -> int:
 	var share: Dictionary = hunt_share(gained,int(data.policies.HuntingExpRatio.value),int(state.get("hunt_carry",0)))
 	var cap: int = int(data.levels[-1].cumulative)
 	var before: int = int(state.experience)
-	state.experience = mini(cap,before+int(share.experience))
+	state.experience = before+mini(maxi(0,cap-before),int(share.experience))
 	state.hunt_carry = int(share.carry)
 	return int(state.experience)-before
 

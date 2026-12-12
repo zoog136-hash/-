@@ -93,10 +93,13 @@ func run() -> void:
 	membership()
 	diplomacy()
 	raid_rules(src)
+	raid_recovery(src)
 	if not SOURCE.identity().is_empty():
 		original_tables()
 		await main_world()
-	else: print("CLAN523_SOCIETY_NOTE original ZIP not installed: real-table checks skipped")
+	else:
+		await synthetic_world(src)
+		print("CLAN523_SOCIETY_NOTE synthetic Main route tested, original ZIP not installed")
 	SOCIETY.reset_cache()
 	RAID.reset_cache()
 	print("CLAN523_SOCIETY_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, not SOURCE.identity().is_empty(), "original clan tables and Main world")))
@@ -193,6 +196,122 @@ func raid_rules(src: Rows) -> void:
 	check(raid.rewards.size() == 1 and str(raid.rewards[0].name) == "[엠블럼] 지옥의 정복자" and int(raid.rewards[0].rank) == 1, "rank rewards up to ClanRaidRankMax")
 	var legacy: Dictionary = data.raids[0] if int(data.raids[0].id) == 151 else data.raids[1]
 	check(not str(legacy.held).is_empty(), "a ServerLimitset raid stays closed")
+
+class RewardHost extends Node:
+	var clan523=CLAN.new()
+	var inventory: Dictionary={}
+	var item_instances: Dictionary={}
+	var gold: int=100
+	var hud: Node=null
+	var save_error: int=OK
+	func _save_game(_quiet: bool,_overrides: Dictionary={}) -> int:return save_error
+
+class RewardOwner extends RefCounted:
+	var world: Node
+	var state=STATE.new()
+	func _note(_kind: String,_message_text: String) -> void:pass
+	func _message(_text: String) -> void:pass
+	func hunting_field() -> bool:return false
+
+class RetryRaid:
+	extends "res://scripts/clan523/clan523_raid.gd"
+	var available: bool=false
+	func _stage_reward(_id: int,top: Dictionary) -> Dictionary:
+		if not available:return {"ok":false,"error":"fixture blocked"}
+		var bag: Dictionary=world().inventory.duplicate()
+		bag["reward"]=int(bag.get("reward",0))+int(top.amount)
+		return {"ok":true,"overrides":{"inventory":bag}}
+
+func raid_recovery(src: Rows) -> void:
+	RAID.use_definition(RAID.build(src))
+	var host:=RewardHost.new()
+	var owner:=RewardOwner.new()
+	owner.world=host
+	owner.state.now_override=110
+	var raid:=RetryRaid.new(owner)
+	var clan=host.clan523
+	clan.import_state({"schema":1,"name":"황혼","created_at":1,"experience":1,"day":1,"week":1,"donations":{},"day_points":{},"week_points":0,"weekly_claimed":[],"raid":{"active":{"id":1,"started":100,"deadline":120}}})
+	host.save_error=ERR_CANT_CREATE
+	check(not raid._finish(true,"").ok and not raid.abandon().ok,"failed result save cannot be replaced by abandon")
+	owner.state.now_override=130
+	host.save_error=OK
+	raid.tick(1.0)
+	var key: String=RAID.reward_key(RAID.raid_row(1))
+	check(raid.active().is_empty() and raid.record().get("best",{}).get("1")==10 and raid.record().get("pending_rewards",{}).get(key)==1,"retry after deadline keeps the original clear and pending reward")
+	var saved: Dictionary=JSON.parse_string(JSON.stringify(clan.export_state()))
+	clan.import_state(saved)
+	check(not raid.claim_reward(1).ok and host.inventory.is_empty(),"reload keeps the unpaid reward while unavailable")
+	var malformed: Dictionary=saved.duplicate(true)
+	malformed.raid.pending_rewards[key]=2
+	check(not CLAN.validate(malformed).is_empty(),"cannot owe more rewards than clears")
+	raid.available=true
+	var top: Dictionary=RAID.raid_row(1).rewards[0]
+	top.amount=2
+	check(not raid.claim_reward(1).ok,"a changed source reward cannot replace a saved one")
+	top.amount=1
+	host.save_error=ERR_CANT_CREATE
+	check(not raid.claim_reward(1).ok and host.inventory.is_empty() and raid.record().pending_rewards.has(key),"failed claim save rolls back the grant and count")
+	host.save_error=OK
+	check(raid.claim_reward(1).ok and host.inventory.get("reward")==1 and not raid.claim_reward(1).ok,"claim succeeds exactly once")
+	clan.state.raid.active={"id":1,"started":130,"deadline":180}
+	host.save_error=ERR_CANT_CREATE
+	raid._finish(true,"")
+	var other: Dictionary=clan.export_state()
+	other.name="다른 혈맹"
+	clan.import_state(other)
+	host.save_error=OK
+	raid.tick(1.0)
+	check(not raid.active().is_empty() and host.inventory.get("reward")==1,"retry cannot cross a save switch with matching timestamps")
+	host.free()
+	RAID.reset_cache()
+
+func synthetic_world(src: Rows) -> void:
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.save_timer=-100000
+	check(QA.enter_game(world),"actual Main entry for the clan menu with fixture rows")
+	CLAN.use_definition({"ok":true,"levels":[{"level":1,"cumulative":4000}],"max_level":1,"buffs":{},"benefits":{1:{"text":"혜택"}}})
+	RAID.use_definition(RAID.build(src))
+	world.clan523.import_state({"schema":1,"name":"황혼","created_at":1,"experience":1,"day":1,"week":1,"donations":{},"day_points":{},"week_points":0,"weekly_claimed":[]})
+	var service=world.ai_users
+	service.state.reset()
+	_member(service.state,"a",45)
+	check(service.society().add_request("a"),"pending application in Main")
+	var window=preload("res://scripts/ui/original_ui/source_main_clan_window.gd").new()
+	window._hud=weakref(world.hud)
+	window._world=weakref(world)
+	var spec: Dictionary=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
+	var panel_name: String="Clan_Tab_Join_Info/"
+	check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="1","founder counts once")
+	var panel: Dictionary={"options":{"widgetOptions":{"name":"Panel_Request_Join"}},"children":[]}
+	for variant_name: String in ["On","Off"]:
+		panel.children.append({"classname":"Button","options":{"widgetOptions":{"name":"Btn_Request_"+variant_name}}})
+	var tab: Dictionary=window.management_tab(panel,"requests",window._manage,true)
+	check(tab["Panel_Request_Join/Sp_New"].visible,"pending tab badge")
+	tab["Panel_Request_Join/Btn_Request_Off"].activate.call()
+	await process_frame
+	var body: Node=world.hud.workspace.find_child("ClanManagePanel",true,false)
+	if check(body!=null,"the authored request action opens management"):
+		var accept: Button=body.find_child("ClanAccept_a",true,false)
+		if check(accept!=null and not accept.disabled,"join request on the correct tab"):accept.pressed.emit()
+		await process_frame
+		spec=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
+		check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="2","accepted member appears on the original information page")
+		body.find_child("ClanSection_members",true,false).pressed.emit()
+		await process_frame
+		var rank: Button=body.find_child("ClanRank_a",true,false)
+		if check(rank!=null,"member tab exposes the rank action"):rank.pressed.emit()
+		check(int(service.state.member("a").get("rank",0))==2,"promote from the clan menu")
+		body.find_child("ClanSection_diplomacy",true,false).pressed.emit()
+		check(body.find_child("ClanEnemy_wind",true,false)!=null,"diplomacy actions")
+		body.find_child("ClanSection_raids",true,false).pressed.emit()
+		check(body.find_child("ClanRaidStart_1",true,false)!=null,"raid requirements and actions")
+		body.find_child("ClanSection_benefits",true,false).pressed.emit()
+		check(body.find_child("ClanBenefit_1",true,false)!=null,"scrollable level benefits")
+	world.queue_free()
+	await process_frame
+	CLAN.reset_cache()
 
 func original_tables() -> void:
 	SOCIETY.reset_cache()

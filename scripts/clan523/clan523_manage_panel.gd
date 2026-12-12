@@ -11,8 +11,14 @@ var scroll_host: ScrollContainer
 var body: VBoxContainer
 var last_result: Dictionary = {}
 var _timer: Timer
+var _section: String="all"
+var _active_raid: int=0
+var _requests: int=0
+const SECTIONS={"all":"전체","members":"혈맹원","requests":"가입 신청","diplomacy":"외교","raids":"레이드","benefits":"혜택"}
+const CLAN=preload("res://scripts/clan523/clan523.gd")
 
-func configure(owner: Node, host: ScrollContainer = null) -> void:
+func configure(owner: Node, host: ScrollContainer = null, section: String = "all") -> void:
+	_section=section if SECTIONS.has(section) else "all"
 	hud = owner
 	scroll_host = host
 	name = "ClanManagePanel"
@@ -69,20 +75,63 @@ func _raid_abandon() -> void:
 	last_result = service().raid.abandon()
 	refresh()
 
-## Only the raid timer line changes every second.
+func _section_requested(section: String) -> void:
+	_section=section
+	last_result={}
+	refresh()
+	if is_instance_valid(scroll_host):scroll_host.scroll_vertical=0
+
+func _claim(raid_id: int) -> void:
+	last_result=service().raid.claim_reward(raid_id)
+	refresh()
+
+func _tabs() -> void:
+	var tabs:=HFlowContainer.new()
+	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	body.add_child(tabs)
+	_button("혈맹 정보","ClanOverview",tabs,func() -> void: hud.call("_navigate","clan523"))
+	for section: String in SECTIONS:
+		var title: String=SECTIONS[section]
+		if section=="requests" and _requests>0:title+=" (%d)" % _requests
+		_button(title,"ClanSection_"+section,tabs,_section_requested.bind(section),_section!=section)
+
+func _benefits() -> void:
+	var data: Dictionary=CLAN.definition()
+	if not data.get("ok",false):
+		_label(str(data.get("problem","혈맹 혜택 정보 없음")),body)
+		return
+	var level: int=int(hud.get_parent().clan523.level())
+	for at: int in range(1,int(data.max_level)+1):
+		var line: String=str(data.benefits.get(at,{}).get("text","")).strip_edges()
+		var effects: Dictionary=data.buffs.get(at,{}).get("effects",{})
+		var values: PackedStringArray=[]
+		for key: String in effects:
+			values.append("%s %+d%s" % [str(CLAN.LABELS.get(key,key)).trim_suffix(" %"),int(effects[key]),"%" if key=="xp" else ""])
+		var label: Label=_label("%sLv.%d  %s" % ["현재  " if at==level else "",at,line],body,15,UI.GOLD if at==level else UI.TEXT)
+		label.name="ClanBenefit_%d" % at
+		if not values.is_empty():_label(" · ".join(values),body,13,UI.MUTED)
+
+## Rebuild only on a roster or raid transition, never for each timer tick.
 func _tick() -> void:
 	var owner_service: Object = service()
 	if owner_service == null or not is_visible_in_tree(): return
+	if _requests!=owner_service.state.state.requests.size():
+		refresh()
+		return
+	if _section not in ["all","raids"]:return
 	var status: Label = body.find_child("ClanRaidStatus", true, false)
-	if status != null: status.text = _raid_status_text(owner_service.raid.snapshot())
+	if status==null:return
+	var snap: Dictionary=owner_service.raid.status()
+	if _active_raid!=int(snap.active.get("id",0)):
+		refresh()
+		return
+	var text: String=_raid_status_text(snap)
+	if text!=status.text:status.text=text
 
 func _raid_status_text(snap: Dictionary) -> String:
 	if snap.active.is_empty(): return "진행 중인 레이드 없음"
-	var raid: Dictionary = {}
-	for row: Dictionary in snap.raids:
-		if int(row.id) == int(snap.active.get("id",0)): raid = row
 	var hp: String = "보스 HP %d / %d" % [int(snap.boss_hp), int(snap.boss_max)] if int(snap.boss_max) > 0 else "보스 소환 대기 (사냥터에서 다시 나타납니다)"
-	return "진행 중: %s · 남은 시간 %d분 %02d초 · %s" % [str(raid.get("name","")), int(snap.remaining) / 60, int(snap.remaining) % 60, hp]
+	return "진행 중: %s · 남은 시간 %d분 %02d초 · %s" % [str(snap.get("name","")), int(snap.remaining) / 60, int(snap.remaining) % 60, hp]
 
 func refresh() -> void:
 	for child: Node in body.get_children():
@@ -93,6 +142,11 @@ func refresh() -> void:
 		_label("혈맹 기능을 불러오지 못했습니다", body, 14, UI.GOLD)
 		return
 	var society: RefCounted = owner_service.society()
+	_requests=owner_service.state.state.requests.size()
+	_tabs()
+	if _section=="benefits":
+		_benefits()
+		return
 	var snap: Dictionary = society.snapshot()
 	if not snap.ok:
 		_label("원본 혈맹 표를 읽지 못했습니다: " + str(snap.problem), body, 14, UI.GOLD)
@@ -103,6 +157,12 @@ func refresh() -> void:
 		return
 	if not last_result.is_empty():
 		_label(str(last_result.get("reason","")), body, 13, UI.TEXT if last_result.get("ok", false) else Color(1.0, 0.6, 0.5))
+	if _section in ["all","members"]:_members(snap)
+	if _section in ["all","requests"]:_applications(snap)
+	if _section in ["all","diplomacy"]:_diplomacy(owner_service,society)
+	if _section in ["all","raids"]:_raids(owner_service)
+
+func _members(snap: Dictionary) -> void:
 	var policies: Dictionary = snap.policies
 	_label("혈맹원 %d / %d명 (군주 포함) · 오늘 가입 %d / %d명" % [int(snap.member_count), int(policies.MaxMemberCount),
 		int(snap.today_joins), int(policies.MaxTodayJoinMemberCount)], body, 15, UI.GOLD)
@@ -126,6 +186,9 @@ func refresh() -> void:
 			_button("→ " + str(next_rank.name), "ClanRank_" + id, line, func() -> void: _act("rank", id, rank_id))
 		_button("추방", "ClanExpel_" + id, line, func() -> void: _act("expel", id))
 	if snap.members.is_empty(): _label("아직 혈맹원이 없습니다. AI 유저들이 가입을 신청합니다.", body, 13, UI.MUTED)
+
+func _applications(snap: Dictionary) -> void:
+	var policies: Dictionary=snap.policies
 	_label("가입 신청 %d / %d건 (가입 %d레벨 이상 · 추방 후 재가입 %d분)" % [snap.requests.size(), int(policies.MaxEnterMemberCount),
 		int(policies.JoinLevelCondition), int(policies.RejoinDuration)], body, 15, UI.GOLD)
 	for row: Dictionary in snap.requests:
@@ -136,8 +199,6 @@ func refresh() -> void:
 		_button("수락", "ClanAccept_" + id, line, func() -> void: _act("accept", id), problem.is_empty())
 		_button("거절", "ClanReject_" + id, line, func() -> void: _act("reject", id))
 	if snap.requests.is_empty(): _label("대기 중인 가입 신청이 없습니다", body, 13, UI.MUTED)
-	_diplomacy(owner_service, society)
-	_raids(owner_service)
 
 func _diplomacy(owner_service: Object, society: RefCounted) -> void:
 	var policies: Dictionary = SOCIETY.rules().get("policies", {})
@@ -164,6 +225,7 @@ func _raids(owner_service: Object) -> void:
 	if not snap.ok:
 		_label("원본 레이드 표를 읽지 못했습니다: " + str(snap.problem), body, 13, UI.MUTED)
 		return
+	_active_raid=int(snap.active.get("id",0))
 	var status: Label = _label(_raid_status_text(snap), body, 14, UI.TEXT)
 	status.name = "ClanRaidStatus"
 	if not snap.active.is_empty():
@@ -174,7 +236,8 @@ func _raids(owner_service: Object) -> void:
 	for row: Dictionary in snap.raids:
 		var line: HBoxContainer = _line()
 		var reward: String = ""
-		if not row.rewards.is_empty(): reward = " · 보상 " + str(row.rewards[0].get("name",""))
+		var top: Dictionary=RAID._top(row)
+		if not top.is_empty():reward=" · 보상 %s ×%d" % [str(top.name),int(top.amount)]
 		var record_text: String = " · 성공 %d회 (최고 %d분 %02d초)" % [int(row.clears), int(row.best) / 60, int(row.best) % 60] if int(row.best) >= 0 else ""
 		var info: String = "%s [%s] · 혈맹 Lv.%d · %s %d개 (보유 %d) · %d분 · HP %d%s%s" % [str(row.name), str(row.grade), int(row.min_level), str(row.cost_name),
 			int(row.cost), int(row.have), int(row.time_limit) / 60, int(row.boss_hp), reward, record_text]
@@ -182,4 +245,6 @@ func _raids(owner_service: Object) -> void:
 		elif not bool(row.ready): info += " · " + str(row.reason)
 		_label(info, line, 13, UI.TEXT if bool(row.ready) else UI.MUTED)
 		var raid_id: int = int(row.id)
+		if int(row.pending)>0:
+			_button("받기 (%d)" % int(row.pending),"ClanRaidClaim_%d" % raid_id,line,_claim.bind(raid_id))
 		_button("시작", "ClanRaidStart_%d" % raid_id, line, func() -> void: _raid_start(raid_id), bool(row.ready))
