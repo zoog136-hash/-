@@ -10,9 +10,8 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## runtime (first acquisition, no card consumed); nothing is registered here.
 ## 검색: the original ItemBook_Popup_Keypad from Change_CollectionView.
 ## The previous inline editor is kept for packs without the keypad.
-## 효과 (Btn_Sort2): each tap selects the next
-## effect the listed collections give (TWILIGHT 근사 of the ItemBook_Tab_Filter
-## popup, not mounted), back to 모든 효과. 초기화 clears both.
+## 효과 opens the shared 523 filter at its Change_CollectionView anchor.
+## Older packs keep the single-effect cycle. 초기화 clears both filters.
 ## 즐겨찾기 (Icn_BookMark): a tap marks or unmarks the collection (saved per
 ## category in world.ui_preferences.card_collection_bookmarks523); marked
 ## collections are listed first. The 현황 circles (Graph_Register /
@@ -36,7 +35,14 @@ var grade: String="전체"
 var state: int=0
 var showing_status: bool=false
 var query: String=""
-var effect_key: String=""
+const EffectPicker=preload("res://scripts/ui/original_ui/source_card_effect_picker.gd")
+var _picker: RefCounted
+var effect_keys: Array[String]=[]
+var effect_key: String:
+	get:return "" if effect_keys.is_empty() else effect_keys[0]
+	set(value):
+		effect_keys.clear()
+		if not value.is_empty():effect_keys.append(value)
 const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
 var _keypad: RefCounted
 var _search_editor: LineEdit
@@ -79,7 +85,7 @@ func _filtered() -> Array:
 		if state==1 and (done or int(row.get("met_count",0))==0):continue
 		if state==2 and done:continue
 		if state==3 and not done:continue
-		if not effect_key.is_empty() and not _has_effect(row,effect_key):continue
+		if not effect_key.is_empty() and not _has_effect(row,effect_keys):continue
 		if not query.is_empty() and not _matches(row,query):continue
 		result.append(row)
 	# 즐겨찾기 first, each group in its own order.
@@ -127,7 +133,7 @@ func _spec() -> Dictionary:
 	spec[P+"Nd_Collection/Text_Message"]={"visible":_filtered_rows.is_empty()}
 	spec[P+"Btn_Sort"]={"activate":Callable(self,"_cycle_state")}
 	spec[P+"Btn_Sort/Text_Sort"]={"role":"source_text","text":STATES[state]}
-	var effect_title: String=_effect_title(effect_key)
+	var effect_title: String=_effect_title(effect_key) if effect_keys.size()<=1 else "효과 %d개" % effect_keys.size()
 	spec[P+"Btn_Sort2"]={"activate":Callable(self,"_effect_filter")}
 	spec[P+"Btn_Sort2/Normal"]={"visible":effect_key.is_empty()}
 	spec[P+"Btn_Sort2/Enable"]={"visible":not effect_key.is_empty()}
@@ -493,6 +499,8 @@ func set_query(value: String) -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"query":query}
 
 func close() -> void:
+	if _picker!=null:_picker.close()
+	_picker=null
 	_close_keypad()
 	var owner: Object=hud()
 	if owner!=null and owner.has_method("acknowledge_collection_row"):
@@ -504,14 +512,31 @@ func close() -> void:
 	_search_editor=null
 	super.close()
 
-## 효과: the next effect the listed collections give, then 모든 효과.
+func _apply_effects(selected: Array[String]) -> Dictionary:
+	if not is_open():return _fail("source_collection_closed")
+	effect_keys.assign(selected)
+	_reset_collection_scroll()
+	return _stage()
+
+## A label for each distinct displayed effect, only when opening the picker.
+## Use the same target-specific identity as the existing collection results.
 func _effect_filter() -> Dictionary:
-	var choices: Array[String]=effect_choices()
+	var labels: Dictionary=_effect_labels()
+	var choices: Array[String]=[]
+	choices.assign(labels.keys())
 	if choices.is_empty():
 		effect_key=""
 		_reset_collection_scroll()
 		_message("효과로 고를 컬렉션이 없습니다")
 		return _stage() if is_open() else {"ok":true}
+	if is_open() and EffectPicker.supports(_pack):
+		if _picker!=null and _picker.is_open():return {"ok":true}
+		var page: Dictionary=_locate(_scene,_out,P+"Btn_Sort2")
+		if not page.get("ok",false):return page
+		_picker=EffectPicker.new()
+		var ready: Dictionary=_picker.configure(_pack,hud())
+		if not ready.get("ok",false):return ready
+		return _picker.open(page.player,category,labels,effect_keys,_apply_effects)
 	var at: int=choices.find(effect_key)
 	effect_key=choices[at+1] if at+1<choices.size() else ""
 	_reset_collection_scroll()
@@ -520,19 +545,24 @@ func _effect_filter() -> Dictionary:
 
 ## Effect identities of the listed collections, in first-seen order.
 func effect_choices() -> Array[String]:
-	var found: Array[String]=[]
+	var result: Array[String]=[]
+	result.assign(_effect_labels().keys())
+	return result
+
+func _effect_labels() -> Dictionary:
+	var found: Dictionary={}
 	var runtime: Object=_runtime()
 	for row: Dictionary in _rows:
 		for effect: Variant in (runtime.displayed_effects(row,true) if runtime!=null else row.get("effects",[])):
 			if not effect is Dictionary:continue
 			var key: String=SourceUI.effect_identity(effect)
-			if not found.has(key):found.append(key)
+			if not found.has(key):found[key]=SourceUI.effect_title(effect)
 	return found
 
-func _has_effect(row: Dictionary, key: String) -> bool:
+func _has_effect(row: Dictionary, keys: Array[String]) -> bool:
 	var runtime: Object=_runtime()
 	for effect: Variant in (runtime.displayed_effects(row,true) if runtime!=null else row.get("effects",[])):
-		if effect is Dictionary and SourceUI.effect_identity(effect)==key:return true
+		if effect is Dictionary and SourceUI.effect_identity(effect) in keys:return true
 	return false
 
 func _effect_title(key: String) -> String:
