@@ -5,7 +5,7 @@ F03	기억 장소	선택 후 이름 입력·변경	실제 저장 목록 이름 �
 F04	기억 장소	삭제 취소·확정	취소 1개 유지·확정 0개	Memory_All probe on 1738	pass
 F05	월드맵	즐겨찾기 추가·해제·스크롤·재열기	지역 ID별 필터와 저장	original_ui_map_favorites_main_test	pass
 F06	하딘	지도 탭·목적지 선택·뒤로	기존 지도 복귀·지갑 보존	field_ui52_main_test	pass
-F07	하딘	유료 확정·착지·저장 실패 후 재시도	거래 한 번과 정확한 맵 복귀	hadin_transition_main_audit	check-frame
+F07	하딘	유료 확정·착지·저장 실패 후 재시도	거래 한 번과 정확한 맵 복귀	hadin_transition_main_audit	pass
 F08	던전	특수·오림·월드·마스터 전환	각 원본 페이지 및 활성 탭 일치	field_ui52_main_test	pass
 F09	오림	영웅 선택과 해제·이야기 열기와 닫기	선택과 이야기 상태 원복	field_ui52_main_test	pass
 F10	특수 던전	충전창 열기와 닫기·입장 요청 거부	시간창 상태와 정확한 사유·보유액 유지	field_ui52_main_test	pass
