@@ -212,6 +212,7 @@ func main_routes() -> void:
 		for actor in targets: actor.free()
 	times.sort()
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"cases":report,"samples":times.size(),"max_us":times[-1],"p95_us":times[ceili(times.size()*0.95)-1],"over16":times.filter(func(v):return v>16000).size()}))
+	await moving_corner(world, field)
 	await interrupt_pursuit(world,field)
 	world.field_map = null
 	field.close()
@@ -261,3 +262,60 @@ func interrupt_pursuit(world: TwilightWorld, field: Rooms) -> void:
 	check(not world._auto_pursuit_work.is_empty(), "another pursuit starts with a fresh frontier")
 	world.player.set_auto_enabled(false)
 	check(world._auto_pursuit_work.is_empty(), "stopping AUTO releases the pending field reader")
+
+## Same living actor changes cells during pursuit, behind a long wall with a
+## real passage. Keep the route legs and attack marker under Main's control.
+func moving_corner(world: TwilightWorld, field: Rooms) -> void:
+	field.populate(46)
+	world.player.global_position = field.cell_to_world(Vector2i(62,11))
+	world.player.clear_click_path()
+	world._clear_auto_target_search()
+	world.auto_target_failed_paths.clear()
+	world.auto_repath_timer = 0.0
+	world.auto_attack_timer = 0.0
+	world._auto_target_refresh_ms = Time.get_ticks_msec() + 30000
+	world.rng.seed = 5231752
+	var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(actor)
+	actor.setup({"name":"moving corner","hp":90000,"lv":1,"mr":0,"ac":0},world.player,world,null)
+	actor.set_physics_process(false)
+	world.auto_target = actor
+	var initial_hp: int = actor.hp
+	var ticks: Array[int] = []
+	var pending := 0
+	var legs := 0
+	var first_leg := 0
+	var first_hit := 0
+	var stops := 0
+	for i: int in range(96):
+		await process_frame
+		if i < 8:
+			actor.global_position = field.cell_to_world(Vector2i(64,11 + i % 2))
+		var start := Time.get_ticks_usec()
+		world._run_auto_hunt()
+		ticks.append(Time.get_ticks_usec() - start)
+		if i == 7: stops = field.searches
+		if not world._auto_pursuit_work.is_empty(): pending += 1
+		check(world.auto_target == actor and world.auto_target_failed_paths.is_empty(), "no false failure or dropped actor during interrupted pursuit")
+		if not world.pending_attack.is_empty():
+			check(world.pending_attack.normal and world.pending_attack.target.get_ref() == actor, "marker belongs to the moving actor")
+			world._release_player_attack(int(world.pending_attack.id))
+			world.player.cancel_attack()
+			if actor.hp < initial_hp:
+				first_hit = i + 1
+				break
+			world.auto_attack_timer = 0.0 # A miss may retry without measuring attack cadence.
+		if world.player.path_index < world.player.click_path.size():
+			var point: Vector2 = world.player.click_path[world.player.path_index]
+			check(field.line_clear(world.player.global_position,point), "moving target never permits a wall crossing")
+			if first_leg == 0: first_leg = i + 1
+			world.player.global_position = point
+			world.player.path_index += 1
+			legs += 1
+	check(pending > 0 and legs > 0 and first_hit > 0, "split pursuit reaches the same moving actor and deals damage")
+	check(stops == 1 and field.searches == 1, "seven adjacent moves of the same actor do not restart the pursuit")
+	ticks.sort()
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"moving_frontier":true,"changes":7,"searches_by_stop":stops,"searches":field.searches,"pending":pending,"first_leg":first_leg,"legs":legs,"hit_tick":first_hit,"max_us":ticks[-1],"p95_us":ticks[ceili(ticks.size()*0.95)-1],"over16":ticks.filter(func(v):return v>16000).size()}))
+	world.auto_target = null
+	world.selected_monster = null
+	actor.free()
