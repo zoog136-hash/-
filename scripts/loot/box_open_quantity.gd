@@ -256,6 +256,12 @@ static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -
 
 # A batch has one debit, one supplier proposal, one RNG snapshot and one
 # protected write. Single, timed, reusable and quest boxes never enter here.
+# Check the final bag once. Applying the old integer index to a delta would
+# round ammunition per unit and count the consumed boxes at a different scale.
+static func fits_rewards(world: Node, bag: Dictionary) -> bool:
+	var policy=world.carried_weight
+	return int(policy.total(bag,world.item_weight_index))<=int(world._carrying_capacity())*int(policy.scale)
+
 static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,openings: int) -> Dictionary:
 	if openings<2 or openings>limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1))):
 		return _failure("일괄 개봉 조건이 변경되었습니다")
@@ -311,11 +317,7 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
-	var weight: int=world._inventory_total_weight();var keys: Dictionary={}
-	for key: String in world.inventory:keys[key]=true
-	for key: String in payload.inventory:keys[key]=true
-	for key: String in keys:weight+=(int(payload.inventory.get(key,0))-int(world.inventory.get(key,0)))*maxi(0,int(world.item_weight_index.get(key,3)))
-	if weight>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과 · 상자와 전체 결과 보존")
+	if not fits_rewards(world,payload.inventory):return _failure("기존 소지 무게 한도 초과 · 상자와 전체 결과 보존")
 	var state: Dictionary=paid.overrides.consumable_state if paid.overrides.has("consumable_state") else world.consumable_service.export_state()
 	# One opening id for this result (visual commit key); the result itself is
 	# the granted items, not a kept journal row.

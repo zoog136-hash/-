@@ -36,6 +36,7 @@ var schedule_buy: CheckBox
 var schedule_buy_first: CheckBox
 var schedule_buy_choice: OptionButton
 var schedule_buy_count: SpinBox
+var schedule_buy_preview: Label
 var schedule_buy_status: Label
 var schedule_buy_candidates: Array = []
 var file_dialog: FileDialog
@@ -190,6 +191,10 @@ func configure(controller: Node, operation: String) -> void:
 	schedule_buy_count.step = 1
 	schedule_buy_count.prefix = "유지할 개수 "
 	add_child(schedule_buy_count)
+	schedule_buy_preview=_label("")
+	schedule_buy_preview.name="ScheduleBuyPreview"
+	schedule_buy_choice.item_selected.connect(func(_index:int) -> void: _buy_preview())
+	schedule_buy_count.value_changed.connect(func(_value:float) -> void: _buy_preview())
 	var buy_register: Button = _button("자동 구매 등록",_register_buy)
 	buy_register.name = "ScheduleBuyRegister"
 	add_child(buy_register)
@@ -393,7 +398,7 @@ func _refresh_maintenance() -> void:
 	var definitions: Dictionary = available.get("definitions",{})
 	var lines: Array[String] = []
 	for entry: Dictionary in schedule.buy_list: lines.append("%s · 유지 %d · 보유 %d" % [str(entry.key),int(entry.count),service.maintenance.schedule_owned(str(entry.key))])
-	schedule_buy_status.text = "자동 구매 등록 %d/%d\n%s" % [schedule.buy_list.size(),int(definitions.get("auto_buy_max",0)),"\n".join(lines)]
+	schedule_buy_status.text = "자동 구매 등록 %d/%d · 목표에 모자란 만큼 묶음 구매\n%s" % [schedule.buy_list.size(),int(definitions.get("auto_buy_max",0)),"\n".join(lines)]
 	# Each option is usable only while its original report rows exist and no
 	# run is in progress.
 	var idle: bool = schedule.phase == "idle"
@@ -436,14 +441,26 @@ func _schedule_option(key: String, value: Variant) -> void:
 func _load_buy_candidates() -> void:
 	schedule_buy_candidates = service.maintenance.schedule_buy_candidates()
 	schedule_buy_choice.clear()
-	for entry: Dictionary in schedule_buy_candidates: schedule_buy_choice.add_item(str(entry.key))
+	for entry: Dictionary in schedule_buy_candidates: schedule_buy_choice.add_item("%s · 한 묶음 %d개" % [str(entry.key),int(entry.get("bundle",1))])
 	if schedule_buy_candidates.is_empty(): hud.show_message("자동 구매할 수 있는 잡화상 상품이 없습니다")
+
+	_buy_preview()
+
+func _buy_preview() -> void:
+	var at: int=schedule_buy_choice.selected
+	if at<0 or at>=schedule_buy_candidates.size():
+		schedule_buy_preview.text=""
+		return
+	var entry: Dictionary=schedule_buy_candidates[at]
+	var held: int=service.maintenance.schedule_owned(str(entry.key))
+	var lots: int=preload("res://scripts/warehouse/inventory_maintenance.gd").lots_for_target(int(schedule_buy_count.value)-held,int(entry.bundle))
+	schedule_buy_preview.text="보유 %d개 · 현재 부족분 %d묶음(%d개) · 구매 후 %d개" % [held,lots,lots*int(entry.bundle),held+lots*int(entry.bundle)]
 
 func _register_buy() -> void:
 	if schedule_buy_choice.selected < 0 or schedule_buy_choice.selected >= schedule_buy_candidates.size():
 		hud.show_message("잡화상 상품을 선택해주세요")
 		return
-	_report(service.maintenance.schedule_register_buy(int(schedule_buy_candidates[schedule_buy_choice.selected].item_class_id),int(schedule_buy_count.value)))
+	_report(service.maintenance.schedule_register_buy(int(schedule_buy_candidates[schedule_buy_choice.selected].item_class_id),int(schedule_buy_count.value),schedule_buy_candidates[schedule_buy_choice.selected]))
 	_refresh_maintenance()
 
 func _arm() -> void:

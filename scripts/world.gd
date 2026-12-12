@@ -435,6 +435,7 @@ var monster_db: Array = []
 var monster_size_index: Dictionary = {}
 var item_db: Array = []
 var item_weight_index: Dictionary = {}
+var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
 var skills_db: Array = []
 var skill_record_index: Dictionary = {}
 var indexed_skills_db: Array = []
@@ -1552,6 +1553,7 @@ func _index_catalog_item_sources() -> void:
 	_craft_index_warm={}
 	catalog_item_by_source_id.clear()
 	catalog_item_variant_count.clear()
+	carried_weight.reset(_item_weight_rules().source_weight_policy)
 	_quickslot_catalog_revision = -1
 	_quickslot_catalog_stock.clear()
 	for value: Variant in catalog_db.get("아이템", []) as Array:
@@ -1560,6 +1562,8 @@ func _index_catalog_item_sources() -> void:
 		var record: Dictionary = value as Dictionary
 		var source_id: String = str(record.get("sourceId", ""))
 		var item_name: String = str(record.get("name", ""))
+		if SOURCE_AMMO.FAMILIES.has(int(record.get("source_item_class_id",0))) or record.get("source_category_name","") in ["Arrow","Bullet","Sting"]:
+			carried_weight.register(record)
 		if source_id != "" and not catalog_item_by_source_id.has(source_id):
 			catalog_item_by_source_id[source_id] = record
 		if item_name != "":
@@ -2048,24 +2052,26 @@ func _index_item_weights_appended(catalog_size: int, item_db_size: int) -> void:
 			var entry: Variant = pair[0][position]
 			if entry is Dictionary and item_weight_index.has(str(entry.get("name", ""))): _index_item_weights(); return
 			if not _weight_index_entry(entry, rules, added): return
+			if entry is Dictionary: carried_weight.register(entry)
 	patch523_craft_item_cache={}
 	_craft_index_warm={}
 	item_weight_index.merge(added, true)
 
 func _inventory_total_weight() -> int:
-	if _stat_memo_depth == 0: return _inventory_total_weight_uncached()
-	var memo_key: String = "weight"
-	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _inventory_total_weight_uncached()
-	return _stat_memo[memo_key]
+	return carried_weight.points(_inventory_weight_units())
+
+func _inventory_weight_units() -> int:
+	if _stat_memo_depth == 0: return carried_weight.total(inventory,item_weight_index)
+	if not _stat_memo.has("weight"): _stat_memo["weight"] = carried_weight.total(inventory,item_weight_index)
+	return _stat_memo["weight"]
 
 func _inventory_total_weight_uncached() -> int:
-	var total: int = 0
-	for name_value: Variant in inventory.keys():
-		# Held source rewards are provenance stacks until their item adapter is
-		# available; legacy default weight must not turn them into carried gear.
-		if str(name_value).begins_with("[원본 보상] "): continue
-		total += maxi(0, int(inventory.get(name_value, 0))) * maxi(0, int(item_weight_index.get(str(name_value), 0 if str(name_value) == "아데나" else 3)))
-	return total
+	return carried_weight.points(carried_weight.total(inventory,item_weight_index))
+
+func _merchant_free_slots() -> int:
+	var bag: Variant = hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	if not is_instance_valid(bag) or not bag.has_method("_slot_capacity"):return -1
+	return maxi(0,int(bag._slot_capacity())-inventory_automation.maintenance.schedule_occupied_slots(true))
 
 func _carrying_capacity() -> int:
 	if _stat_memo_depth == 0: return _carrying_capacity_uncached()
@@ -2084,7 +2090,7 @@ func _inventory_encumbrance_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _inventory_encumbrance_multiplier_uncached() -> float:
-	return ITEM_OPTIONS.encumbrance_multiplier(_inventory_total_weight(), _carrying_capacity())
+	return ITEM_OPTIONS.encumbrance_multiplier(_inventory_weight_units(), _carrying_capacity()*carried_weight.scale)
 
 # Blessing is attached to one item_instances ID, not to a shared item name.
 # Only the exact equipped physical item contributes its blessing; never patch
@@ -4762,9 +4768,11 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
 	_stat_memo_begin()
 	var weight: int = _inventory_total_weight()
+	var weight_units: int = _inventory_weight_units()
+	var carried_points: float = float(weight_units) / carried_weight.scale
 	var capacity: int = _carrying_capacity()
 	_stat_memo_end()
-	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight, capacity)
+	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight_units, capacity*carried_weight.scale)
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
 	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
@@ -4776,9 +4784,11 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var bag: Variant = hud.get("lineage_inventory_ui")
 	var counted_name: String = ""
 	if state is Dictionary:
-		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carrying_capacity":capacity,
+		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
 			"max_weight":capacity, "encumbrance_multiplier":encumbrance,
 			"item_instances":item_instances}
+		var ammo_key: String=str(state.get("weapon_ammo",""))
+		if not ammo_key.is_empty():updates["weapon_ammo_count"]=int(inventory.get(ammo_key,0))
 		var partial: bool = refresh_bag and is_instance_valid(bag) and bag.has_method("publish_counted_debit") \
 			and _counted_bag_debit.get("after", -1) == ownership_revision and _counted_bag_debit.get("after_sync") == _instance_sync_key \
 			and bag.publish_counted_debit(state, updates, inventory, _counted_bag_debit)
@@ -8820,9 +8830,10 @@ func _try_publish_skill_material_hud() -> bool:
 	if int(combinations.progress.get("selected_id", 0)) > 0: return false
 	var previous: Dictionary = hud.character_state
 	if not previous.has("carrying_capacity") or not previous.has("max_hp") or not previous.has("max_mp"): return false
-	var weight: int = _inventory_total_weight()
+	var exact: int = _inventory_weight_units()
+	var weight: int = carried_weight.points(exact)
 	var capacity: int = int(previous.carrying_capacity)
-	if ITEM_OPTIONS.encumbrance_multiplier(weight, capacity) != _speed_encumbrance: return false
+	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
 	# Grail possession and timed rewards can affect stats independently of a
 	# skill buff. Retain their existing rebuild and fall back if its totals move.
 	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
@@ -8832,7 +8843,7 @@ func _try_publish_skill_material_hud() -> bool:
 	if old_bonuses != unconfirmed523.totals: return false
 
 	var state: Dictionary = previous.duplicate()
-	state.merge({"hp":hp, "mp":mp, "inventory_weight":weight, "current_weight":weight, "item_instances":item_instances}, true)
+	state.merge({"hp":hp, "mp":mp, "inventory_weight":weight, "current_weight":weight, "carried_points":float(exact)/carried_weight.scale, "item_instances":item_instances}, true)
 	var ammo: String = str(previous.get("weapon_ammo", ""))
 	if not ammo.is_empty(): state["weapon_ammo_count"] = int(inventory.get(ammo, 0))
 	hud_publish_counts.items += 1
@@ -8881,7 +8892,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	}
 	if debited:
 		var weight: int = _inventory_total_weight()
-		updates.merge({"inventory_weight":weight, "current_weight":weight,
+		updates.merge({"inventory_weight":weight, "current_weight":weight,"carried_points":float(_inventory_weight_units())/carried_weight.scale,
 			"encumbrance_multiplier":_inventory_encumbrance_multiplier(), "item_instances":item_instances})
 		if not bag.publish_counted_debit(state, updates, inventory, change):
 			_stat_memo_end()
@@ -14044,7 +14055,19 @@ func _refresh_ammo_counters() -> void:
 	# Ordinary shots can alternate with skill casts. Keep the already
 	# displayed ammo key current without rebuilding the character sheet.
 	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
-	if not shown.is_empty(): hud.character_state["weapon_ammo_count"] = int(inventory.get(shown, 0))
+	if not shown.is_empty():
+		var now: int=int(inventory.get(shown,0))
+		var spent: int=int(hud.character_state.get("weapon_ammo_count",now))-now
+		hud.character_state["weapon_ammo_count"]=now
+		if spent>0 and hud.character_state.has("carried_points"):
+			# The counter and the sheet were published together. Subtract the
+			# actual debit (including multi-shot), without a bag scan per shot.
+			var units: int=maxi(0,roundi(float(hud.character_state.carried_points)*carried_weight.scale)-spent*carried_weight.unit(shown,item_weight_index))
+			hud.character_state["carried_points"]=float(units)/carried_weight.scale
+			hud.character_state["current_weight"]=carried_weight.points(units)
+			hud.character_state["inventory_weight"]=hud.character_state.current_weight
+			var bag: Variant=hud.get("lineage_inventory_ui")
+			if is_instance_valid(bag) and bag.has_method("_refresh_weight"):bag._refresh_weight()
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:
@@ -14788,6 +14811,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"inventory_weight": _inventory_total_weight(),
 		"carrying_capacity": _carrying_capacity(),
 		"current_weight": _inventory_total_weight(),
+		"carried_points": float(_inventory_weight_units()) / carried_weight.scale,
 		"max_weight": _carrying_capacity(),
 		"encumbrance_multiplier": _inventory_encumbrance_multiplier(),
 		"melee_damage": _melee_damage_stat(),

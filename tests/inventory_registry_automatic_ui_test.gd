@@ -467,7 +467,7 @@ func phase2_loops(definitions: Dictionary, scroll_key: String) -> void:
 	var held: int = int(world.inventory.get(str(chosen.key),0))
 	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"buy_fixture","item":chosen,"held":held,"physical":physical_units(str(chosen.key))}))
 	if held > 0: check(delete_through_owner(str(chosen.key)),"registered item emptied through the existing delete owner")
-	var registered: Dictionary = m.schedule_register_buy(int(chosen.item_class_id),2)
+	var registered: Dictionary = m.schedule_register_buy(int(chosen.item_class_id),2,chosen)
 	check(registered.get("ok",false),"auto-buy registration of "+str(chosen.key))
 	check(m.schedule_set_options({"buy":true}).get("ok",false),"자동 구매 on")
 	var gold_before: int = world.gold
@@ -485,7 +485,8 @@ func phase2_loops(definitions: Dictionary, scroll_key: String) -> void:
 	schedule = m.schedule_settings()
 	var owned: int = int(world.inventory.get(str(chosen.key),0))
 	print("SCHEDULE_LOOP_STEP ",JSON.stringify({"step":"buy_done","item":chosen,"owned":owned,"gold_spent":gold_before-world.gold,"phase":schedule.phase,"report":schedule.report,"status":m.schedule_machine.status}))
-	check(owned == 2 and world.gold < gold_before,"BuyMerchant: the registered count bought through the existing merchant purchase")
+	var bundle: int=int(chosen.get("bundle",1))
+	check(owned>=2 and owned<2+bundle and owned%bundle==0 and world.gold < gold_before,"BuyMerchant buys the fewest whole lots covering the target")
 	check(schedule.phase == "idle" and world.player.auto_enabled,"buy then re-entry and AUTO")
 	world.player.set_auto_enabled(false)
 	check(m.schedule_set_options({"buy":false}).get("ok",false) and m.schedule_unregister_buy(int(chosen.item_class_id)).get("ok",false),"auto-buy off and unregistered")

@@ -74,10 +74,101 @@ func run() -> void:
 		pack_mode = PRESENCE.definitions() and runtime != null and runtime.catalog != null and runtime.catalog.available() and runtime.npc_definitions.problem.is_empty()
 		evidence["pack_mode"] = pack_mode
 		if pack_mode: pack_route(runtime)
+		weight_main()
 	print("SHOP_ORIGINAL_RULES523_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, pack_mode, "523 MerchantGoods rows on actual Main")))
 	world.queue_free()
 	await frames(2)
 	quit(0 if failures.is_empty() else 1)
+
+func weight_main() -> void:
+	var old: Dictionary=world.inventory
+	var previous: String=world.equipped_ammo
+	var index: Dictionary=world.item_weight_index
+	var saved_index: Dictionary=index.duplicate()
+	var builds: int=world.item_weight_index_builds
+	var key: String="fixture arrow · 원본#337"
+	var bullet: String="fixture bullet · 원본#75174"
+	var old_policy: RefCounted=world.carried_weight
+	world.carried_weight=preload("res://scripts/loot/carried_weight523.gd").new()
+	world.carried_weight.reset(world._item_weight_rules().source_weight_policy)
+	world.carried_weight.register({"name":key,"source_item_class_id":337,"source_weight":1})
+	world.carried_weight.register({"name":bullet,"source_item_class_id":75174,"source_weight_raw":351})
+	world.carried_weight.register({"name":"odd","source_item_class_id":477,"source_m_native_item":true,"source_weight":117})
+	world.carried_weight.register({"name":"empty","source_item_class_id":478,"source_weight":0})
+	world.carried_weight.register({"name":"cached","source_item_class_id":389})
+	index["cached"]=1
+	check(world.carried_weight.unit("cached",index)*2==world.carried_weight.scale and world.carried_weight.unit("odd · 축복",index)*2==world.carried_weight.scale,"one point halved in both cached and source variants")
+	check(world.carried_weight.unit("empty",index)==0 and world.carried_weight.total({"odd":3,"odd · 저주":3},index)==3*world.carried_weight.scale,"zero and two odd lots are exact")
+	var box=preload("res://scripts/loot/box_open_quantity.gd")
+	var half_units: int=2*int(world._carrying_capacity())
+	check(half_units>0 and box.fits_rewards(world,{"odd":half_units}),"box reward fits exactly at two arrows per point")
+	check(not box.fits_rewards(world,{"odd":half_units+1}),"one extra half-point stops the entire box grant")
+	index[key]=1
+	index[bullet]=3
+	index["fixture regular"]=7
+	world.inventory={key:1,bullet:1,"fixture regular":1}
+	var units: int=world._inventory_weight_units()
+	var scale: int=world.carried_weight.scale
+	check(units==7*scale+352*3 and world._inventory_total_weight()==9,"one odd raw unit + legacy bullet + unchanged regular")
+	world.equipped_ammo=key
+	check(world._inventory_weight_units()==units,"equipping does not remove ammunition weight")
+	world.inventory[key]=23400
+	var bag: Object=world.hud.lineage_inventory_ui
+	var owned: Dictionary=bag.character_state
+	var before: String=bag.capacity_label.text
+	var dr: Dictionary=JSON.parse_string(JSON.stringify(world.inventory))
+	world.inventory=dr
+	check(world._inventory_weight_units()==100*scale+7*scale+351*3 and world._inventory_total_weight()==109,"large ammo stack rounds only after aggregation across JSON restore")
+	bag.character_state={"carried_points":float(world._inventory_weight_units())/scale,"current_weight":109,"max_weight":200}
+	bag.capacity_label.text="3 / 312"
+	bag._refresh_weight()
+	check(bag.weight_readout.text.contains("108.5") and bag.capacity_label.text=="54% · 3 / 312","Main bag fractional points, percentage and slot count")
+	check(world.item_weight_index_builds==builds and index[key]==1 and index[bullet]==3,"integer startup index retained")
+	var auto=world.inventory_automation.maintenance
+	var occupied: int=auto.schedule_occupied_slots()
+	var old_revision: int=auto._bag_revision
+	for tick: int in range(60):
+		if auto.schedule_occupied_slots()!=occupied:check(false,"idle schedule slot reuse")
+	check(auto._bag_revision==old_revision and auto._bag_weight==world._inventory_weight_units(),"unchanged AUTO observation retained")
+	world.inventory[key]-=1
+	world.mark_ownership_changed()
+	auto.schedule_occupied_slots()
+	check(auto._bag_revision>old_revision and auto._bag_weight==world._inventory_weight_units(),"same-size debit invalidates AUTO observation")
+	var original_shop: RefCounted=world.source_shop
+	var previous_gold: int=world.gold
+	var fixture:=GoodsRuntime.new()
+	fixture.world=world
+	fixture.catalog=GoodsCatalog.new()
+	fixture.npc_definitions=GoodsDefinitions.new()
+	fixture.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	world.gold=10000
+	world.source_shop=fixture
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=KeypadScene.new()
+	window.calculator=keypad
+	window._hud=weakref(world.hud)
+	window._parent=weakref(world)
+	window._goods=[{"id":7}]
+	var opened: Dictionary=window._buy_requested(0,true)
+	check(opened.get("by_weight",false) and keypad.is_open(),"Main NPC weight keypad opens on fixture row")
+	if keypad.is_open():
+		keypad.press_digit(9)
+		check(keypad.selected_lots()==1,"weight 9 buys one three-item bundle")
+		world.gold=0
+		keypad.select()
+		check(not window.last_purchase.get("ok",true) and world.gold==0 and not world.inventory.has("책 · 원본#177192"),"Main rechecks balance on confirmation")
+	world.source_shop=original_shop
+	world.gold=previous_gold
+	bag.character_state=owned
+	bag.capacity_label.text=before
+	bag._refresh_weight()
+	world.inventory=old
+	world.carried_weight=old_policy
+	world.equipped_ammo=previous
+	index.clear()
+	index.merge(saved_index)
 
 ## --- Rule pieces (no pack) -----------------------------------------------------
 
@@ -194,7 +285,11 @@ class Buyer:
 		saved_json=JSON.stringify(overrides)
 		return OK
 	func _update_hud() -> void:pass
-	func _carrying_capacity() -> int:return 50000
+	var capacity_points: int=50000
+	var free_slots: int=312
+	var carried_weight=preload("res://scripts/loot/carried_weight523.gd").new()
+	func _merchant_free_slots() -> int:return free_slots
+	func _carrying_capacity() -> int:return capacity_points
 	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
 
 class BuyerHud:
@@ -262,7 +357,19 @@ func merchant_quantity() -> void:
 	keypad.cancel()
 	host.gold=100000
 	shop.state["npc_reset_rule_hashes"]={"merchant:901":"d".repeat(64)}
-	check(window._buy_requested(0).get("maximum",0)==10000 and keypad.press_max().value==10000,"Max exceeds the former 1000 cutoff")
+	# 105 owned × 3 points; three items per lot at 3 points each.
+	host.capacity_points=334
+	check(window._buy_requested(0,true).get("maximum",0)==2,"free weight limits complete bundles")
+	check(keypad.by_weight and keypad.maximum==18 and keypad.value==0,"row calculator opens weight input")
+	keypad.press_digit(8)
+	check(keypad.selected_lots()==0 and keypad.select().get("refused","")=="count_zero","no partial lot")
+	keypad.press_max()
+	check(keypad.selected_lots()==2 and keypad.volume_text().contains("6개"),"weight to lots to units")
+	host.capacity_points=323
+	keypad.select()
+	check(not window.last_purchase.ok and host.gold==100000 and host.inventory["책 · 원본#177192"]==5,"capacity changed after input")
+	host.capacity_points=50000
+	check(window._buy_requested(0).get("maximum",0)==5520 and keypad.press_max().value==5520,"weight and funds above former 1000 cutoff")
 	for digit: int in [1,0,0,1]:keypad.press_digit(digit)
 	check(keypad.select().get("selected",0)==1001 and window.last_purchase.get("delivered",false),"keypad confirmation pays and delivers 1001 bundles")
 	check(host.gold==89990 and host.inventory["책 · 원본#177192"]==3008,"one debit and one stack grant")
@@ -287,6 +394,12 @@ func merchant_quantity() -> void:
 	var normal: Dictionary=shop.quote_merchant(7)
 	check(normal.ok and normal.owned_count==8 and normal.goods[0].bless_raw==1 and shop.lookups==[1],"one normal lookup, same supplier token")
 	shop.physical=true
+	host.free_slots=5
+	check(window._buy_requested(0).get("maximum",0)==1,"physical equipment uses a slot per unit")
+	host.free_slots=2
+	keypad.select()
+	check(not window.last_purchase.ok and host.gold==79980,"changed slots block equipment before charge")
+	host.free_slots=312
 	var overweight: Dictionary=shop.buy_merchant(7,7000,RUNTIME.Delivery.BAG)
 	check(not overweight.ok and str(overweight.reason).contains("무게") and host.gold==79980 and not shop._busy,"overweight equipment rejected before allocation")
 	shop.physical=false

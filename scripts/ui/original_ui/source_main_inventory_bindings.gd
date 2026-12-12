@@ -108,12 +108,11 @@ func snapshot(include_rows: bool=true) -> Dictionary:
 		model["gold_text"]=inventory_ui.call("_format_number",int(state.gold))
 	var capacity: Variant=inventory_ui.get("capacity_label")
 	if is_instance_valid(capacity) and capacity is Label:
-		# Original Nd_Number/Text_Number is the 120/120 count, not a weight
-		# label. Renewal's existing formatter prefixes its label with weight
-		# percentage; keep only that same owner's final count/capacity part.
+		# Keep the slot count intact behind the existing formatted HUD
+		# percentage. Old partial owners may only supply a slot count.
 		var count: String=capacity.text.get_slice(" · ",capacity.text.get_slice_count(" · ")-1)
 		var fields: PackedStringArray=count.split("/")
-		if fields.size()==2 and fields[0].strip_edges().is_valid_int() and fields[1].strip_edges().is_valid_int():model["capacity_text"]=count
+		if fields.size()==2 and fields[0].strip_edges().is_valid_int() and fields[1].strip_edges().is_valid_int():model["capacity_text"]=capacity.text if state is Dictionary and state.has("carried_points") else count
 	return model
 
 func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=true) -> Dictionary:

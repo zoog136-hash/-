@@ -135,7 +135,10 @@ func weight_penalty() -> Dictionary:
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
 	var state: Variant=bag.get("character_state") if is_instance_valid(bag) else null
 	if not state is Dictionary:return {"shown":false}
-	return penalty_for(int(state.get("current_weight",0)),int(state.get("max_weight",state.get("carrying_capacity",0))))
+	var capacity: int=int(state.get("max_weight",state.get("carrying_capacity",0)))
+	if state.has("carried_points"):
+		return penalty_for(roundi(float(state.carried_points)*1000000),capacity*1000000)
+	return penalty_for(int(state.get("current_weight",0)),capacity)
 
 func _penalty_input(event: InputEvent) -> void:
 	var released: bool=(event is InputEventScreenTouch or event is InputEventMouseButton) and not event.pressed
