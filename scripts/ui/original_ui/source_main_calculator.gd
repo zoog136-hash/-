@@ -7,7 +7,7 @@ extends RefCounted
 ## unconnected original node keeps its authored look, the two popup effect
 ## projects (Fx_Popup_*) stay out.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
-const Popup=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
+const PurchaseBox=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const Shop=preload("res://scripts/shop/source523_shop_runtime.gd")
 const ROOT="UI/CommonUi/Common_Calculator.csb"
 ## Centre of the 1200x675 design (the other original popups' layout point).
@@ -78,7 +78,7 @@ func volume_text() -> String:
 func configure(pack: RefCounted) -> Dictionary:
 	if pack==null or not pack.manifest.get("scenes",{}).has(ROOT):return {"ok":false,"handled":false,"code":"source_calculator_member_missing","member":ROOT}
 	_pack=pack
-	_tree=NamedTree.new(pack,Popup.MEMBER_SCOPES)
+	_tree=NamedTree.new(pack,PurchaseBox.MEMBER_SCOPES)
 	return {"ok":true,"configured":true}
 
 func is_open() -> bool:
@@ -184,9 +184,9 @@ func _review(count: int) -> Dictionary:
 	var question: String="구매 후 무게 %s%% · %d %s" % [percent,count*int(_purchase.cost),str(_purchase.currency).get_slice(" · 원본#",0)]
 	var item: String="%s %d묶음 (%d개)" % [str(_purchase.name).get_slice(" · 원본#",0),count,count*int(_purchase.bundle)]
 	var commit: Callable=Callable(self,"_confirm_percent").bind(_serial,count,target_permille,_purchase.duplicate())
-	var spec: Dictionary=Popup.confirmation_spec(question,item,Callable(self,"cancel"),commit)
+	var spec: Dictionary=PurchaseBox.confirmation_spec(question,item,Callable(self,"cancel"),commit)
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(Popup.BOX,spec,out)
+	var built: Dictionary=_tree.scene_of(PurchaseBox.BOX,spec,out)
 	if not built.get("ok",false):
 		_set_text("Label_Volume","확인창 없음 · 취소")
 		return built
@@ -200,7 +200,7 @@ func _review(count: int) -> Dictionary:
 	previous.get_parent().add_child(_scene)
 	previous.queue_free()
 	if _picture.is_valid():_picture.call(_scene,out,"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample",int(_purchase.class_id))
-	last_result={"ok":true,"handled":true,"member":Popup.BOX,"review":count}
+	last_result={"ok":true,"handled":true,"member":PurchaseBox.BOX,"review":count}
 	return last_result
 
 func _confirm_percent(serial: int, count: int, target: int, preview: Dictionary) -> Dictionary:
