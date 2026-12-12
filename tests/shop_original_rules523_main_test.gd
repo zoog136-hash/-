@@ -142,8 +142,100 @@ func listing_validation() -> void:
 	check(shop.merchant_listing(ids)==expected,"next refresh reads repaired state")
 	host.free()
 
+## Synthetic data only. Use the real quote, reset calendar, shelf and keypad
+## entry point without loading a pack or committing a purchase.
+class GoodsCatalog:
+	extends ShelfCatalog
+	var row: Dictionary={"MerchantsID":10,"MerchantGoodGUID":901,"ItemClassID":177192,
+		"DialogActionTypeID":1,"ItemBlessCodeID":1,"AvailableSiegeTime":true,
+		"LimitNotInSiegeTime":false,"LimitMinLevel":0,"LimitMaxLevel":0,
+		"LimitCount":9,"LimitServerCount":5,"LimitCountPerAccount":false,
+		"LimitCountRefreshTypeID":1,"Amount":3}
+	func merchant_offer(_id: int) -> Dictionary:return {"goods":row,"item":{}}
+	func item_identity(_id: int) -> Dictionary:return {}
+
+class GoodsDefinitions:
+	extends RefCounted
+	var loaded_sha256: String=""
+	var input_identity: Dictionary={}
+	var source_semantics: Dictionary={}
+	var rules: Dictionary={"zero_hours_are_open":true,"zero_dates_are_open":true}
+	func context(_merchant: int,_id: int,_host: Object) -> Dictionary:
+		return {"ok":true,"rules_sha256":"a".repeat(64),"label":"test","origin":"test","npc_pack_sha256":"b".repeat(64)}
+
+class GoodsRuntime:
+	extends FixtureRuntime
+	var capacity: int=15
+	func merchant_price(_id: int) -> Dictionary:
+		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
+	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
+		if not giving:return {"ok":true,"binding":{"gold":true}}
+		return {"ok":true,"binding":{"name":"책 · 원본#177192","record":{"source_max_stack":capacity}}}
+
+class Buyer:
+	extends NoShopHost
+	var level: int=50
+	var source_shop: RefCounted
+	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
+
+class Keypad:
+	extends RefCounted
+	var maximum: int=0
+	func is_open() -> bool:return false
+	func open(_parent: Object,limit: int,_action: Callable) -> Dictionary:
+		maximum=limit
+		return {"handled":true}
+
+func merchant_quantity() -> void:
+	var host:=Buyer.new()
+	var hud:=Node.new()
+	host.add_child(hud)
+	var shop:=GoodsRuntime.new()
+	var goods:=GoodsCatalog.new()
+	shop.world=host
+	host.source_shop=shop
+	shop.catalog=goods
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	shop.state.purchases["merchant:901"]=[{"at":shop.clock,"quantity":3}]
+	host.inventory={"책":100,"책 · 원본#177192":5}
+	var saved: PackedByteArray=var_to_bytes([shop.state,host.inventory,host.gold,goods.row])
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var ids: Array[int]=[7]
+	var listing: Dictionary=shop.merchant_listing(ids)
+	check(listing[7].get("owned_count",-1)==5,"stock uses the issued key, not a matching display title")
+	check(window._buy_requested(0).get("maximum",0)==2 and keypad.maximum==2,"server stock 5 less 3 purchases by GUID")
+	var quote: Dictionary=shop.quote_merchant(7,2)
+	check(quote.ok and quote.goods[0].amount==6 and quote.payment.amount==20 and not shop.quote_merchant(7,3).ok,"purchase count and bundle size stay separate")
+	check(saved==var_to_bytes([shop.state,host.inventory,host.gold,goods.row]),"display leaves original rows, save and bag unchanged")
+	shop.clock+=1
+	check(window._buy_requested(0).get("maximum",0)==3 and shop.quote_merchant(7,3).ok and not shop.quote_merchant(7,4).ok,"05:00 KST reset, floor((15-5)/3) complete bundles")
+	host.gold=19
+	check(window._buy_requested(0).get("maximum",0)==1,"balance still caps quantity")
+	host.gold=200
+	host.inventory["책 · 원본#177192"]=13
+	var full: Dictionary=shop.merchant_listing(ids)[7]
+	check(not full.ok and full.get("owned_count",-1)==13 and not shop.buy_merchant(7,1).ok,"stack too full after selection, checkout still blocked")
+	host.inventory["책 · 원본#177192"]=5
+	shop.capacity=0
+	goods.row.LimitCountPerAccount=true
+	goods.row.LimitCount=4
+	shop.merchant_prices["7"]={"refresh_unit":111}
+	check(window._buy_requested(0).get("maximum",0)==1 and not shop.quote_merchant(7,2).ok,"explicit lifetime policy keeps the earlier three purchases")
+	goods.row.LimitCount=0
+	goods.row.LimitServerCount=0
+	host.gold=100000
+	check(window._buy_requested(0).get("maximum",0)==1000,"unlimited stock keeps the existing keypad ceiling")
+	host.free()
+
 func synthetic() -> void:
 	listing_validation()
+	merchant_quantity()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
 	rt.dates = {
@@ -160,6 +252,11 @@ func synthetic() -> void:
 	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":99}) == RUNTIME.TIME_UNRESOLVED, "an unresolved DateTimes_Korean ID keeps the old refusal")
 	check(rt.merchant_time_refusal({"LimitStartTime":11,"LimitEndTime":12,"LimitStartHour":5}) == RUNTIME.TIME_UNRESOLVED, "LimitStartHour stays unresolved")
 	check(rt.merchant_time_refusal({"LimitEndHour":3}) == RUNTIME.TIME_UNRESOLVED, "LimitEndHour stays unresolved")
+	var boundary: int=int(Time.get_unix_time_from_datetime_string("2030-01-01T20:00:00"))
+	check(rt.merchant_time_refusal({"LimitEndTime":21},boundary)==ENDED+"2030-01-02)" and rt.merchant_time_refusal({"LimitEndTime":21},boundary-1)==RUNTIME.TIME_UNRESOLVED,"Korean end date changes the refusal at 05:00 KST")
+	check(rt.merchant_time_refusal({"LimitStartTime":21},boundary-1)==NOT_STARTED+"2030-01-02)" and rt.merchant_time_refusal({"LimitStartTime":21},boundary)==RUNTIME.TIME_UNRESOLVED,"start boundary never opens a timed sale")
+	rt.calendar_offset_minutes=0
+	check(rt.merchant_time_refusal({"LimitStartTime":21},boundary)==NOT_STARTED+"2030-01-02)","explicit calendar override stays effective")
 	# ItemBlessCode semantics (ID -> Name): only Normal/Blessed/Cursed issue.
 	rt.npc_definitions.source_semantics = {"item_bless_codes":{"0":"Invalid","1":"Normal","2":"Blessed","3":"Cursed","14":"Lost"}}
 	check(rt.bless_code_issuable(1) and rt.bless_code_issuable(2) and rt.bless_code_issuable(3), "Normal, Blessed and Cursed rows issue")

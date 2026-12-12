@@ -631,6 +631,7 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 	return ""
 
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
+	var result: Dictionary={"ok":true}
 	for row: Dictionary in rows:
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
@@ -650,9 +651,11 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			for purchase: Dictionary in state.purchases.get(counter_key if not counter_key.is_empty() else str(id), []):
 				if _period(unit, int(purchase.at), reset, offset) == bucket: count += int(purchase.quantity)
 			if count + quantity > int(row.Value): return fail("계정 구매 한도를 초과합니다")
+			if not counter_key.is_empty():
+				result["remaining"]=mini(int(result.get("remaining",row.Value)),int(row.Value)-count)
 		else:
 			return fail("미해석 구매 제한 · 유형 %d" % int(row.MarketRestrictionTypeId))
-	return {"ok":true}
+	return result
 
 func _token(unit: int, id: int, amount: int) -> Dictionary:
 	return {"unit_id":unit,"class_id":id,"amount":amount}
@@ -1190,6 +1193,9 @@ func merchant_time_refusal(row: Dictionary, now: int = -1) -> String:
 	var end: Dictionary = _limit_date(end_id)
 	if (start_id!=0 and start.is_empty()) or (end_id!=0 and end.is_empty()):return TIME_UNRESOLVED
 	var clock: int = _now() if now < 0 else now
+	# DateTimes_Korean uses the same wall clock as _window. This only
+	# selects a refusal message, never authorizes a time-limited sale.
+	if calendar_offset_minutes != null:clock+=int(calendar_offset_minutes)*60
 	if not end.is_empty() and clock>=_date(end):return "판매 기간이 종료된 상품입니다 (종료 %s)" % _day_text(end)
 	if not start.is_empty() and clock<_date(start):return "판매 시작 전 상품입니다 (시작 %s)" % _day_text(start)
 	return TIME_UNRESOLVED
@@ -1217,6 +1223,7 @@ func merchant_listing(ids: Array[int]) -> Dictionary:
 		var ready: Dictionary=_check_action_clock() if state_check.ok else state_check
 		var quote: Dictionary=_quote_merchant_ready(id,1) if ready.ok else ready
 		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
+		if quote.has("owned_count"):rows[id]["owned_count"]=quote.owned_count
 	return rows
 
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
@@ -1287,15 +1294,19 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		var saved_rule: String=str(state.get("npc_rule_hashes",{}).get(str(int(row.MerchantsID)),""))
 		if not saved_rule.is_empty() and saved_rule!=str(local_context.rules_sha256):return fail("NPC 자체 규칙 변경 감지 · 기존 규칙으로 확인 필요")
 	if int(world.level)<int(row.LimitMinLevel) or (int(row.LimitMaxLevel)>0 and int(world.level)>int(row.LimitMaxLevel)):return fail("NPC 구매 레벨 조건 미충족")
+	# The keypad counts purchases, while MaxStackAmount counts individual items.
+	var max_quantity: int=1000
 	var quota: Dictionary={}
 	if int(row.LimitCount)>0:
 		var counter_key: String="merchant:"+str(row.get("MerchantGoodGUID",id))
 		if row.LimitCountPerAccount and integer(profile.get("refresh_unit")):
 			var limit: Dictionary=_restrictions(id,[{"MarketRestrictionTypeId":3,"ValueUnitId":1,"Value":int(row.LimitCount),"DurationUnitId":int(profile.refresh_unit),"DurationValue":1}],quantity,counter_key)
 			if not limit.ok:return limit
+			max_quantity=mini(max_quantity,int(limit.remaining))
 		elif not local_context.is_empty():
 			quota=npc_resets.allowance(row,state.purchases.get(counter_key,[]),quantity,_now(),str(state.get("npc_reset_rule_hashes",{}).get(counter_key,"")))
 			if not quota.ok:return quota
+			max_quantity=mini(max_quantity,int(quota.remaining))
 		else:return fail("NPC 구매 한도 범위·갱신 정책 필요")
 	var total: Dictionary=Catalog._checked_product([price.amount,quantity])
 	var count: Dictionary=Catalog._checked_product([row.Amount,quantity])
@@ -1337,7 +1348,13 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	if not old_restoration_name.is_empty():
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
 		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
-	if stack_limit>0 and stocked>stack_limit-int(count.value):return fail("원본 단일 스택 수량 한도 초과")
+	if stack_limit>0:
+		if stocked>stack_limit-int(count.value):
+			var full: Dictionary=fail("원본 단일 스택 수량 한도 초과")
+			full["owned_count"]=stocked
+			return full
+		@warning_ignore("integer_division")
+		max_quantity=mini(max_quantity,(stack_limit-stocked)/int(row.Amount))
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
 		var record: Dictionary=target.binding.get("record",{})
 		if local_context.is_empty() or not npc_definitions.supports_normal_equipment(int(row.MerchantsID),int(row.get("ItemBlessCodeID",0))) or record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "):return fail("NPC 장비 축복·강화 지급 조건 미확정")
@@ -1354,6 +1371,9 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var identity: Dictionary=_source_item_identity(int(row.ItemClassID))
 	if identity.get("excluded")==true and not clan_box:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
+	# Display only. Neither value is saved with the order or trusted at checkout.
+	quoted["max_quantity"]=max_quantity
+	quoted["owned_count"]=stocked
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
 	if target.binding.get("record",{}).has("source523_shop_use_origin"):quoted["use_origin"]=str(target.binding.record.source523_shop_use_origin)

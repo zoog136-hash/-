@@ -269,7 +269,7 @@ func _merchant_goods(world: Object) -> Array:
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		ids.append(id)
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"priority":int(row.get("DisplayPriority",0))}
+			"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
 		rows.append(entry)
@@ -279,6 +279,8 @@ func _merchant_goods(world: Object) -> Array:
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
 		entry["price"]=int(price.amount)
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
+		# The quote resolves the actual inventory key, including bless variants.
+		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
@@ -425,7 +427,7 @@ func _ensure_goods_rows() -> Dictionary:
 			"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
 			"Panel/Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
 			"Panel/Slot/Sp_Select":{"visible":false},
-			"Panel/Slot/Text_Amount":{"visible":false},
+			"Panel/Slot/Text_Amount":{"role":"source_text","text":price_text(int(entry.bundle)),"visible":int(entry.bundle)>1},
 		},row_out)
 		if not row_built.get("ok",false):return row_built
 		for suffix: String in ["Panel/Btn_Calculator","Panel/Slot/Btn"]:forward_drag(row_built.scene,row_out,suffix,Callable(self,"_list_input"))
@@ -664,7 +666,7 @@ func _buy_requested(index: int) -> Dictionary:
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
 
-## The largest count the balance pays for (1..1000).
+## The one-purchase quote already checked the current counter and stack.
 static func affordable(quote: Dictionary, world: Object) -> int:
 	var payment: Dictionary=quote.get("payment",{}) if quote.get("payment") is Dictionary else {}
 	var unit: int=int(payment.get("amount",0))
@@ -672,7 +674,7 @@ static func affordable(quote: Dictionary, world: Object) -> int:
 	var binding: Dictionary=quote.get("payment_binding",{}) if quote.get("payment_binding") is Dictionary else {}
 	var balance: int=int(world.get("gold")) if binding.get("gold",false) else int(world.get("inventory").get(str(binding.get("name","")),0))
 	@warning_ignore("integer_division")
-	return clampi(balance/unit,0,1000)
+	return clampi(balance/unit,0,clampi(int(quote.get("max_quantity",1000)),0,1000))
 
 ## Pays `amount` of merchant row `id` and puts the goods into the bag.
 func purchase(amount: int, id: int) -> Dictionary:
