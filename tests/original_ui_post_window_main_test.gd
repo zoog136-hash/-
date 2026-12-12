@@ -104,7 +104,7 @@ func _stock(world: Node) -> int:
 		if RUNTIME.native_id(record)==ITEM:total+=int(world.inventory[name])
 	return total
 
-func _fixture_touch(view: MailView, callback: Callable) -> void:
+func _fixture_touch(view: MailView, callback: Callable) -> Dictionary:
 	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
 	view._scene.add_child(button)
 	button.bind_activation(callback,Vector2(64,32),true)
@@ -114,8 +114,10 @@ func _fixture_touch(view: MailView, callback: Callable) -> void:
 	touch.pressed=true
 	check(button.handle_native_touch(touch,touch.position).handled,"mail button press")
 	touch.pressed=false
-	check(button.handle_native_touch(touch,touch.position).activated,"mail button release")
+	var result: Dictionary=button.handle_native_touch(touch,touch.position)
+	check(result.activated,"mail button release")
 	button.free()
+	return result.get("result",{})
 
 func _main_fixture() -> void:
 	var host: Node=load("res://Main.tscn").instantiate()
@@ -150,8 +152,8 @@ func _main_fixture() -> void:
 	_fixture_touch(view,view.claim_button())
 	check(runtime.commits==0,"drag cannot claim")
 	view._moved=0.0
-	_fixture_touch(view,view.claim_button())
-	check(runtime.commits==1 and host.gold==before+34 and view._mails.is_empty(),"fresh touch grants both once")
+	var result: Dictionary=_fixture_touch(view,view.claim_button())
+	check(result.get("ok",false) and runtime.commits==1 and host.gold==before+34 and view._mails.is_empty(),"fresh touch grants both once %s (commits %d, gold change %d, mails %d, version %d)" % [str(result),runtime.commits,host.gold-before,view._mails.size(),view._revision])
 	if not runtime.saved.is_empty():
 		runtime.state=JSON.parse_string(runtime.saved)
 		check(runtime.validate(runtime.state).is_empty() and view._read().ok and view._mails.is_empty(),"no mail after receipt reload")
