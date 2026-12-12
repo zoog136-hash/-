@@ -136,6 +136,7 @@ func real_main() -> void:
 	window.refresh()
 	for frame: int in 3: await process_frame
 	var index: int = -1
+	if window._tab.is_empty():check(window._set_tab("all").get("ok",false),"open original bag category for sale")
 	var rows: Array = window.bag_rows()
 	for at: int in rows.size():
 		if str(rows[at].name) == name and int(rows[at].count) >= 2:
