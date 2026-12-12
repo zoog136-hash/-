@@ -15,6 +15,10 @@ var checks: int=0
 var failures: Array[String]=[]
 var fired: int=0
 
+class Schedule extends "res://scripts/ui/original_ui/source_main_schedule_window.gd":
+	func _stage() -> Dictionary:
+		return {"ok":true}
+
 func check(ok: bool, label: String) -> void:
 	checks+=1
 	if not ok:
@@ -47,7 +51,7 @@ func _run() -> void:
 		return {"ok":true},Vector2(50,50),true)
 	button.current_state="normal"
 	row.set_meta("source_button",button)
-	var window=KIT.new()
+	var window=Schedule.new()
 	window._scrolls["Rows"]={"content":content,"min":-500.0,"value":0.0}
 	window._forward_row_drags(row,"Rows")
 	check(button.has_meta(ROUTER.DRAG_META),"a row button hands its drag to the list")
@@ -56,6 +60,17 @@ func _run() -> void:
 	for i: int in 6:router.route(_event("drag",Vector2(25,-25-10*(i+1)),Vector2(0,-10)),Vector2(25,-25-10*(i+1)),[button])
 	router.route(_event("release",Vector2(25,-85)),Vector2(25,-85),[button])
 	check(float(window._scrolls["Rows"].value)<-30.0 and fired==0,"a drag that starts on the button scrolls the list and does not tap: "+str(window._scrolls["Rows"].value))
+	# No intervening row press. The separate schedule tab uses _dragged()
+	# and previously ignored every such tap.
+	var options=BUTTON.new()
+	holder.add_child(options)
+	options.position=Vector2(100,0)
+	options.bind_activation(Callable(window,"_tab").bind("option"),Vector2(50,50),true)
+	options.current_state="normal"
+	var tap: Vector2=(options.get("_input_area") as Control).get_global_rect().get_center()
+	router.route(_event("press",tap),tap,[options])
+	router.route(_event("release",tap),tap,[options])
+	check(window.tab=="option","the next independent tab tap changes schedule after a drag")
 	# The row moved with the list: tap it where it is now.
 	var at: Vector2=(button.get("_input_area") as Control).get_global_rect().get_center()
 	router.route(_event("press",at),at,[button])
@@ -80,6 +95,21 @@ func _run() -> void:
 	check(float(window._scrolls["Outer"].value)<-30.0 and float(window._scrolls["Inner"].value)==0.0,"a vertical drag on an inner card scrolls the outer list")
 	window._nested_list_input(_event("drag",Vector2.ZERO,Vector2(-40,0)),"Inner","Outer")
 	check(float(window._scrolls["Inner"].value)<-30.0,"a horizontal drag scrolls the inner card list")
+	check(window._dragged(),"row action stays guarded during the gesture")
+	var canceled:=_event("release",Vector2.ZERO) as InputEventScreenTouch
+	canceled.canceled=true
+	window._nested_list_input(canceled,"Inner","Outer")
+	check(not window._dragged(),"canceled nested gesture ends the guard")
+	var wheel:=InputEventMouseButton.new()
+	wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed=true
+	var before: float=window._scrolls["Rows"].value
+	window._list_input(wheel,"Rows")
+	check(window._scrolls["Rows"].value<before and not window._dragged(),"wheel scroll does not poison later taps")
+	window._list_input(_event("press",Vector2.ZERO),"Rows")
+	window._list_input(_event("drag",Vector2.ZERO,Vector2(0,-40)),"Rows")
+	window.close()
+	check(not window._dragged(),"closing mid drag resets the guard")
 	holder.free()
 	print("ORIGINAL_UI_LIST_ROW_DRAG_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
