@@ -186,6 +186,17 @@ func visible_bag_point(world: Node,hud: Node,item: String) -> Vector2:
 ## current523_main_ui_test checks the actual art when installed.
 const BLESSING = preload("res://scripts/ui/original_ui/source_main_blessing_bindings.gd")
 const PLAYER = preload("res://scripts/ui/original_ui/sprite_scene.gd")
+# No image is generated. Empty texture handles test identity and the
+# partial-pack branch; the installed pack below checks the real frame.
+class StatPack extends RefCounted:
+	var manifest: Dictionary = {"files":{}}
+	var frame: Texture2D
+	var requests: int = 0
+	func texture(ref: Dictionary, cocos: bool) -> Texture2D:
+		requests += 1
+		if cocos and ref.get("path")=="Hud_Cha_Icn_RD.png" and ref.get("plistFile")=="UI_Resource/Atlas_Hud.plist":return frame
+		return null
+
 class Readout extends Node2D:
 	var current_state: String = "normal"
 	var shown: String = ""
@@ -251,11 +262,17 @@ func attack_readout(world: Node,hud: Node) -> void:
 	var fixture = PLAYER.new()
 	hud.get_node("Root").add_child(fixture)
 	fixture.source_member = stats.MEMBER
-	fixture.source_pack = preload("res://tests/original_ui_blessing_tooltip_test.gd").FakePack.new()
+	var pack := StatPack.new()
+	var melee := PlaceholderTexture2D.new()
+	var bow := PlaceholderTexture2D.new()
+	bow.size = Vector2(38,38)
+	pack.frame = bow
+	fixture.source_pack = pack
 	fixture.source_pack.manifest.files[stats.MEMBER] = {"sha256":stats.SHA256}
 	var container := Node2D.new()
 	fixture.add_child(container)
 	var artwork := Sprite2D.new()
+	artwork.texture = melee
 	container.add_child(artwork)
 	container.set_meta("source_sprite",artwork)
 	var text := Readout.new()
@@ -277,19 +294,40 @@ func attack_readout(world: Node,hud: Node) -> void:
 		if ranged:evidence["rd_zero"] = true
 		hud.set_character_state(values)
 		var model: Dictionary = stats.snapshot(hud)
-		var expected: String = "RD "+str(values.ranged_damage) if ranged else "41"
+		var expected: String = str(values.ranged_damage) if ranged else "41"
 		check(model.get("attack_text") == expected and model.get("ac") == values.ac,"primary damage follows switch "+expected)
 		previous.ac = values.ac
-		check(stats.refresh(fixture,model,previous).get("ok",false) and text.is_visible_in_tree() and text.shown==expected and artwork.visible!=ranged,"nested attack text stays visible "+expected)
+		check(stats.refresh(fixture,model,previous).get("ok",false) and text.is_visible_in_tree() and text.shown==expected and artwork.visible and artwork.texture==(bow if ranged else melee),"nested attack text stays visible "+expected)
 		previous = model
 		if is_instance_valid(hud.original_main_ui_controller):
 			var scene: Node = hud.original_main_ui_controller._primary_stats_scene
 			if check(is_instance_valid(scene),"original attack readout mounted"):
-				var label: Node = scene.source_nodes[stats.MD_TEXT].get_meta("source_text")
-				var icon: Sprite2D = scene.source_nodes[stats.MD_ICON].get_meta("source_sprite")
+				var use_rd: bool = ranged and scene.source_nodes.has(stats.RD_ICON)
+				var label: Node = scene.source_nodes[stats.RD_TEXT if use_rd else stats.MD_TEXT].get_meta("source_text")
+				var icon: Sprite2D = scene.source_nodes[stats.RD_ICON if use_rd else stats.MD_ICON].get_meta("source_sprite")
 				check(label.is_visible_in_tree() and label.original_options.text == expected,"actual visible original damage "+expected)
-				check(icon.is_visible_in_tree() == (not ranged),"only melee artwork toggles "+expected)
+				var frame: Texture2D = scene.source_pack.texture(stats.RD_FRAME if ranged else {"path":"Hud_Cha_Icn_MD.png","plistFile":"UI_Resource/Atlas_Hud.plist","resourceType":1},true)
+				check(icon.is_visible_in_tree() and icon.texture==frame,"original attack artwork follows weapon "+expected)
 		check(hud.v20_stat_text.text.begins_with(("원거리 "+str(values.ranged_damage)) if ranged else "근거리 41"),"fallback stat follows switch "+expected)
+	check(pack.requests==1,"same-mode number updates do not request another frame")
+	pack.frame = null
+	check(stats.set_attack_icon(fixture,true).get("ok",false) and not artwork.visible and text.is_visible_in_tree(),"missing RD frame keeps number without melee art")
+	check(stats.set_attack_icon(fixture,false).get("ok",false) and artwork.visible and artwork.texture==melee,"original melee frame restored")
+	# A newly built scope has separate RD and MD parents. Equal numeric
+	# damage must still update the newly visible text on a weapon switch.
+	var pair := Node2D.new()
+	fixture.add_child(pair)
+	var rd := Readout.new()
+	pair.add_child(rd)
+	rd.set_meta("source_text",rd)
+	fixture.source_nodes[stats.RD_ICON] = pair
+	fixture.source_nodes[stats.RD_TEXT] = rd
+	fixture._bindings[stats.RD_ICON] = {"visible":false}
+	fixture._bindings[stats.RD_TEXT] = {"role":"source_text"}
+	for ranged: bool in [true,false]:
+		var next := {"ac":previous.ac,"ranged":ranged,"attack_text":previous.attack_text}
+		check(stats.refresh(fixture,next,previous).get("ok",false) and rd.shown==previous.attack_text and rd.is_visible_in_tree()==ranged and text.is_visible_in_tree()!=ranged,"switch exact source branch with equal damage")
+		previous = next
 	fixture.free()
 	world.equipped_items = equipment
 	world._invalidate_equipment_static()
