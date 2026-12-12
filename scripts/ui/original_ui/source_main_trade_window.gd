@@ -96,6 +96,8 @@ var result_item: int=0
 var result_bless: int=1
 var popup: String=""
 var popup_key: String=""
+var _buy_serial: int=0
+var _displayed_offer: Array=[]
 var _editor: LineEdit
 var _field: Variant
 var _view: Dictionary={}
@@ -133,6 +135,8 @@ func open(parent: Node, first_tab: String="search", focus_item_class_id: int=0) 
 	return open_window(parent)
 
 func close() -> void:
+	popup=""
+	_end_purchase()
 	_release_editor()
 	_close_item_details()
 	super.close()
@@ -879,7 +883,11 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	spec["Nd_Item/Nd_TextSet/Text_Info_Skill"]={"visible":false}
 	spec["Nd_Item/Nd_TextSet/Nd_Set"]={"visible":false}
 	var quoted: Dictionary=market.quote_buy(popup_key)
-	var row: Dictionary=quoted.get("row",market.listing(popup_key))
+	# Dictionary.get evaluates its default eagerly. A successful quote
+	# already owns this row and must not enumerate listings again.
+	var row: Dictionary=quoted.row if quoted.has("row") else market.listing(popup_key)
+	_displayed_offer=_offer_terms(row) if quoted.get("ok",false) else []
+	_buy_serial+=1
 	var item_class_id: int=int(row.get("item_class_id",0))
 	spec["Nd_Item/Common_Slim_ItemSlot/Btn"]={"activate":Callable(self,"_item_details").bind(item_class_id,true)}
 	spec["Nd_Item/Text__ItemName"]=name_spec(row)
@@ -890,7 +898,7 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	var reference: float=float(row.get("unit_price",0.0)) if int(row.get("bless_raw",1))>1 else market.reference_unit_price(item_class_id)
 	spec["Nd_Notice"]={"visible":float(row.get("unit_price",0.0))>reference*1.2}
 	spec["Text_Message"]={"role":"source_text","text":"구매 하시겠습니까?" if quoted.get("ok",false) else str(quoted.get("reason",""))}
-	spec["Btn_Yes"]={"activate":Callable(self,"_buy_confirmed"),"displaystate":quoted.get("ok",false)}
+	spec["Btn_Yes"]={"activate":Callable(self,"_buy_confirmed").bind(_buy_serial),"displaystate":quoted.get("ok",false)}
 	var out: Dictionary={}
 	var built: Dictionary=_scene_of(BUY_POPUP,spec,out)
 	if not built.get("ok",false):return built
@@ -993,6 +1001,7 @@ func _clear_query() -> Dictionary:
 	return {"ok":true}
 
 func _close_popup() -> Dictionary:
+	_end_purchase()
 	_release_editor()
 	popup=""
 	return _stage()
@@ -1004,12 +1013,32 @@ func _listing_pressed(key: String) -> Dictionary:
 	popup_key=key
 	return _stage()
 
-func _buy_confirmed() -> Dictionary:
+static func _offer_terms(row: Dictionary) -> Array:
+	return [str(row.get("key","")),int(row.get("item_class_id",0)),int(row.get("bless_raw",1)),
+		int(row.get("enchant",0)),int(row.get("bundle_size",0)),int(row.get("bundle_price",0))]
+
+func _end_purchase() -> void:
+	_buy_serial+=1
+	_displayed_offer=[]
+	popup_key=""
+
+func _buy_confirmed(serial: int=-1) -> Dictionary:
+	if not is_open() or popup!="buy" or popup_key.is_empty() or (serial>=0 and serial!=_buy_serial):
+		return {"ok":false,"reason":"구매창이 닫혔습니다"}
 	var phase: int=FRAME_HITCH.now()
-	var result: Dictionary=market.buy(popup_key)
+	var selected: String=popup_key
+	var expected: Array=_displayed_offer
+	_end_purchase()
+	popup=""
+	# The market still checks ownership, supply, stock day, balance and
+	# save state. Do not turn a disabled or stale quote into a new order.
+	var result: Dictionary
+	if expected.is_empty() or _offer_terms(market.listing(selected))!=expected:
+		result={"ok":false,"reason":"매물 정보를 다시 확인하세요"}
+	else:
+		result=market.buy(selected)
 	phase=FRAME_HITCH.detail_next("trade.buy",phase)
 	_message(str(result.get("message",result.get("reason",""))))
-	popup=""
 	if result.get("ok",false) and _current_listings().is_empty():result_item=0
 	phase=FRAME_HITCH.detail_next("trade.listings",phase)
 	_stage()
