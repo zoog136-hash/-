@@ -1174,15 +1174,13 @@ static func _open_solvent(world: Node, reference: String) -> Dictionary:
 
 ## Standalone callers publish speed immediately. The inventory activation
 ## owner publishes all committed buff stats once for either dispatch route.
-const BOX_QUANTITY=preload("res://scripts/loot/box_open_quantity.gd")
-
-static func try_use(world: Node,item_name: String,selected: String="",update_buff_speed_now: bool=true,bag_input: Dictionary={}) -> Dictionary:
-	return (load("res://scripts/loot/current523_native_stack.gd") as Script).call("_try_use_impl",world,item_name,selected,false,update_buff_speed_now,bag_input)
+static func try_use(world: Node,item_name: String,selected: String="",update_buff_speed_now: bool=true) -> Dictionary:
+	return (load("res://scripts/loot/current523_native_stack.gd") as Script).call("_try_use_impl",world,item_name,selected,false,update_buff_speed_now)
 
 static func try_use_loading(world: Node,item_name: String,selected: String,update_buff_speed_now: bool=true) -> Dictionary:
 	return await _try_use_impl(world,item_name,selected,true,update_buff_speed_now)
 
-static func _try_use_impl(world: Node,item_name: String,selected: String,loading: bool,update_buff_speed_now: bool,bag_input: Dictionary={}) -> Dictionary:
+static func _try_use_impl(world: Node,item_name: String,selected: String,loading: bool,update_buff_speed_now: bool) -> Dictionary:
 	var owner_started: int=FRAME_HITCH.now()
 	var named: Dictionary=world._find_catalog_item_record(item_name)
 	if RETIRED_ITEMS.retired_reference(item_name) or RETIRED_ITEMS.record(named) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(named,item_name):return _failure(RETIRED_ITEMS.REASON)
@@ -1250,8 +1248,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if not catalog_bag and uid.is_empty() and selected.is_empty():
 		var adopted: Dictionary=adopt_plain_balance(world,item_name,named)
 		if adopted.get("ok",false):
-			if loading:return await _try_use_impl(world,item_name,str(adopted.id),loading,update_buff_speed_now,bag_input)
-			return (load("res://scripts/loot/current523_native_stack.gd") as Script).call("_try_use_impl",world,item_name,str(adopted.id),false,update_buff_speed_now,bag_input)
+			if loading:return await _try_use_impl(world,item_name,str(adopted.id),loading,update_buff_speed_now)
+			return (load("res://scripts/loot/current523_native_stack.gd") as Script).call("_try_use_impl",world,item_name,str(adopted.id),false,update_buff_speed_now)
 	if catalog_bag:
 		if has_physical or world._item_locked(item_name) or not CATALOG_STACK.holds_plain(world,item_name):
 			return _failure("선택한 기존 상자 수량 또는 잠금 상태를 확인하세요")
@@ -1319,20 +1317,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if effect.kind=="bless":
 		world.consumable_service.call("_use_bless_scroll",item_name,uid)
 		return {"handled":true,"ok":false,"silent":true}
-	if effect.kind in ["selection","bag"]:
-		var openings: int=1
-		if not bag_input.is_empty():
-			var offer: Dictionary=BOX_QUANTITY.quote(world,uid,owned,spec)
-			if bag_input.has("box_quote"):
-				openings=int(bag_input.get("box_count",0))
-				if offer!=bag_input.box_quote or openings<1 or openings>offer.maximum:
-					return _failure("상자 수량 또는 선택한 묶음이 변경되었습니다 · 다시 선택하세요")
-			elif offer.maximum>1 and bag_input.get("ask_box_count",false):return BOX_QUANTITY.prompt(world,offer)
-		if effect.kind=="selection":
-			var pending: Dictionary=selection_pending(world,uid,owned,record,spec)
-			if openings>1 and pending.get("requires_original_selection",false):pending["openings"]=openings
-			return pending
-		return use_bag(world,uid,owned,record,spec,openings)
+	if effect.kind=="selection":return selection_pending(world,uid,owned,record,spec)
+	if effect.kind=="bag":return use_bag(world,uid,owned,record,spec)
 	var prepared: Dictionary={}
 	if effect.kind in ["teleport","ain","teleport_location"]:
 		prepared=EFFECTS.prepare(world,record,str(effect.kind))
@@ -2516,7 +2502,7 @@ static func current_class(world: Node) -> int:
 		if entry.get("name")==world.job_class and raw is Dictionary and integer(raw.get("ID")) and raw.get("CanCreateClient")==true and SOURCE.row("Class",int(raw.ID))==raw:matches.append(int(raw.ID))
 	return int(matches[0]) if matches.size()==1 else 0
 
-static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,openings: int=1) -> Dictionary:
+static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary) -> Dictionary:
 	var described: bool = spec.get("kind") == "source_event_box"
 	var weighted: bool = spec.get("kind") in ["source_weighted_bag","mixed_rewards_bag"]
 	if spec.get("activation_status")!="unrestricted" or (not described and not weighted and spec.get("kind")!="guaranteed_bag"):return _failure("원본 상자 실행 정의 연결 필요")
@@ -2557,7 +2543,7 @@ static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary
 		if not ready.get("ok",false):return _failure(str(ready.get("error","전체 원본 보상 공급자 연결 대기")))
 	FRAME_HITCH.detail("item.box_reward_preflight",quote_started)
 	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
-	var selected: Dictionary=BOX_QUANTITY.roll(spec,class_id,candidate_rng,clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10),openings)
+	var selected: Dictionary=executor.call("select_rewards",spec,class_id,candidate_rng,clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10))
 	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	var origin: Dictionary
 	var evidence: Dictionary
@@ -2567,7 +2553,7 @@ static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary
 	else:
 		origin = {"kind":"current_original_native_bag","lucky_bag_class_id":spec.lucky_bag_class_id,"draw_count_origin":spec.get("draw_count_origin","all_source_IsGiven")}
 		evidence = {"original_lucky_bag_class":spec.original_lucky_bag_class.duplicate(true),"class_id":class_id,"draw_count_origin":spec.get("draw_count_origin","all_source_IsGiven")}
-	return commit_owned_rewards(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,evidence,openings)
+	return commit_owned_rewards(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,evidence)
 
 # Source UI receives this immutable proposal; it never creates a dialog or
 # consumes an input. Confirmation re-reads source/ownership rather than trusting it.
@@ -2614,7 +2600,7 @@ static func quote_original_selection(world: Node,original_item: Dictionary,reque
 	if definition.get("original_item")!=original_item or NATIVE_FIELDS.full(definition.get("native_record",{})).get("source_use_spec",{}).get("kind") not in ["source_selectable_reward","source_selectable_bag"]:return _failure("원문 선택 보상 정의가 아닙니다")
 	return use_owned_original(world,original_item,request)
 
-static func claim_original_selection(world: Node,original_item: Dictionary,request: Dictionary,selection: Variant, prior: Array=[]) -> Dictionary:
+static func claim_original_selection(world: Node,original_item: Dictionary,request: Dictionary,selection: Variant) -> Dictionary:
 	# Validate selection kind BEFORE calling the use entrypoint: a non-selection
 	# item must never be consumed by a request aimed at a different UI action.
 	var entity_ids: Array=selection if selection is Array else [selection]
@@ -2641,54 +2627,28 @@ static func claim_original_selection(world: Node,original_item: Dictionary,reque
 	var executor: Script=load("res://scripts/loot/patch523_item_use.gd")
 	var record: Dictionary=executor.call("action_record",world,owned.record)
 	var spec: Dictionary=NATIVE_FIELDS.full(record).get("source_use_spec",{})
-	if not prior.is_empty():
-		if prior.size()+1>BOX_QUANTITY.limit(int(owned.remaining),spec,1) or request.has("quest_reward_receipt"):return _failure("선택 수량이 변경되었습니다")
-		var combined: Array=[]
-		var indices: Dictionary={}
-		var ids: Array=prior.duplicate()
-		ids.append(choices[0].source_entity_id)
-		var plans: Dictionary={}
-		for choice_id: Variant in ids:
-			if not integer(choice_id) or int(choice_id)<=0:return _failure("선택 행 확인 필요")
-			if not plans.has(choice_id):
-				var fresh: Array=_match_original_choices(pending,{int(choice_id):true})
-				if fresh.size()!=1:return _failure("원문 선택 행 불일치")
-				var part: Dictionary=_plan_selection(world,spec,fresh[0])
-				if not part.get("ok",false):return part
-				plans[choice_id]=part.rewards
-			if not BOX_QUANTITY.append_rewards(combined,plans[choice_id],indices):return _failure("원문 보상 수량 확인 필요")
-		var candidate:=RandomNumberGenerator.new()
-		candidate.seed=world.rng.seed
-		candidate.state=world.rng.state
-		return commit_owned_rewards(world,uid,owned,record,spec,combined,candidate,
-			{"kind":"current_original_selected_boxes","selection_entity_ids":ids},{},ids.size())
 	if spec.get("source_complex_card_reward",false):return _claim_complex_card_box(world,uid,owned,record,spec,choices)
-	var plan: Dictionary=_plan_selection(world,spec,choices[0])
-	if not plan.get("ok",false):return plan
-	var candidate_rng:=RandomNumberGenerator.new()
-	candidate_rng.seed=world.rng.seed
-	candidate_rng.state=world.rng.state
-	return commit_owned_rewards(world,uid,owned,record,spec,plan.rewards,candidate_rng,plan.origin,{})
-
-static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -> Dictionary:
+	var selected: Dictionary=choices[0]
 	var entity_id: int=int(selected.source_entity_id)
 	if selected.has("exact_choice_card"):
-		return {"ok":true,"rewards":[selected],"origin":{"kind":"current_original_selected_card","reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":entity_id}}
+		var rng_snapshot:=RandomNumberGenerator.new()
+		rng_snapshot.seed=world.rng.seed;rng_snapshot.state=world.rng.state
+		return commit_owned_rewards(world,uid,owned,record,spec,[selected],rng_snapshot,
+			{"kind":"current_original_selected_card","reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":entity_id},{})
 	var output: Dictionary=D.definition_id(str(PERIOD.canonical(int(selected.get("item_class_id",0)))))
 	var item: Dictionary=D.variant_item(output.get("native_record",{}),int(selected.get("bless_raw",0)))
 	if item.is_empty() or output.get("original_item",{}).get("TestItem")!=false or output.get("excluded",false) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():return _failure("선택한 원문 보상 공급 정체·조건 연결 대기")
 	var deadline: String=D.deadline_problem(item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 	if not deadline.is_empty():return _failure(deadline)
-	if spec.get("kind")=="source_selectable_bag":
-		if not integer(selected.get("enchant")) or not integer(selected.get("amount")) or int(selected.amount)<1:return _failure("선택한 원본 상자 행의 수량·강화 값 확인 필요")
-		return {"ok":true,"rewards":[selected],"origin":{"kind":"current_original_selected_bag_reward","lucky_bag_class_id":spec.lucky_bag_class_id,"selection_entity_id":entity_id,"select_count_origin":spec.get("select_count_origin","")}}
+	if spec.get("kind")=="source_selectable_bag":return claim_bag_selection(world,uid,owned,record,spec,selected,entity_id)
 	var local_initial: bool=selected.get("enchant")==null and D.equipment(item)
 	if local_initial and not world.ui_preferences.get("patch523_select_reward_initial_zero_enabled",true):return _failure("선택 장비 초기 +0 자체 규칙 사용 안함 · 상자 보존")
 	selected["original_initial_enchant"]=selected.get("enchant")
 	selected["initial_enchant_origin"]="twilight_configured_default_zero" if local_initial else "not_equipment_initial_enchant"
 	selected["enchant"]=0 # Original Reward has no initial enchant field; policy is explicit above.
-
+	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
 	var origin: Dictionary={"kind":"current_original_selected_reward","reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":entity_id,"initial_enchant_origin":selected.initial_enchant_origin,"original_initial_enchant":selected.original_initial_enchant}
+	var evidence: Dictionary={"original_reward":spec.original_reward.duplicate(true),"original_select_reward":spec.original_select_reward.duplicate(true),"class_id":current_class(world),"selection_entity_id":entity_id,"initial_enchant_origin":selected.initial_enchant_origin,"original_initial_enchant":selected.original_initial_enchant}
 	var rewards: Array=[selected]
 	if spec.get("source_complex_reward",false):
 		origin["kind"]="current_original_complex_selected_reward"
@@ -2704,7 +2664,7 @@ static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -
 		guaranteed["initial_enchant_origin"]="not_equipment_initial_enchant"
 		guaranteed["enchant"]=0
 		rewards.push_front(guaranteed)
-	return {"ok":true,"rewards":rewards,"origin":origin}
+	return commit_owned_rewards(world,uid,owned,record,spec,rewards,candidate_rng,origin,evidence)
 
 ## Re-prove every requested ID against the fresh proposal's authoritative
 ## lanes. A duplicate row, wrong lane or stale/partial choice cannot pay.
@@ -2748,16 +2708,20 @@ static func _claim_complex_card_box(world: Node,uid: String,owned: Dictionary,re
 		"select_reward_id":spec.select_reward_id,"selection_entity_ids":choices.map(func(value: Dictionary) -> int: return int(value.source_entity_id))}
 	return commit_owned_rewards(world,uid,owned,record,spec,rewards,candidate_rng,origin,{})
 
+## The chosen LuckyBagEntityView row is granted as the table states it:
+## item, amount, ItemBlessCodeID and ItemEnchant (no local initial-level rule).
+static func claim_bag_selection(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,selected: Dictionary,entity_id: int) -> Dictionary:
+	if not integer(selected.get("enchant")) or not integer(selected.get("amount")) or int(selected.amount)<1:return _failure("선택한 원본 상자 행의 수량·강화 값 확인 필요")
+	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
+	var origin: Dictionary={"kind":"current_original_selected_bag_reward","lucky_bag_class_id":spec.lucky_bag_class_id,"selection_entity_id":entity_id,"select_count_origin":spec.get("select_count_origin","")}
+	var evidence: Dictionary={"original_lucky_bag_class":spec.original_lucky_bag_class.duplicate(true),"class_id":current_class(world),"selection_entity_id":entity_id,"select_count_origin":spec.get("select_count_origin","")}
+	return commit_owned_rewards(world,uid,owned,record,spec,[selected],candidate_rng,origin,evidence)
 
-static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,_evidence: Dictionary,openings: int=1) -> Dictionary:
-	if openings<1 or openings>int(owned.remaining):return _failure("개봉 수량을 확인하세요")
-	if openings>1:
-		if owned.get("ownership_kind")=="quest" or openings>BOX_QUANTITY.limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1))):return _failure("일괄 개봉 조건이 변경되었습니다")
-		origin=origin.merged({"openings":openings})
+static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,_evidence: Dictionary) -> Dictionary:
 	for reward: Dictionary in rewards:
 		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	var phase: int=FRAME_HITCH.now()
-	var request: Dictionary={"physical_id":uid,"quantity":openings,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-openings,"source_native_stack_receipt":owned.receipt.duplicate(true)}
+	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var is_quest: bool=owned.get("ownership_kind")=="quest"
 	var paid: Dictionary={}
 	if owned.get("ownership_kind") == "catalog":
@@ -2767,8 +2731,8 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 			return _failure("기존 상자의 원본 식별·수량이 바뀌었습니다")
 		var balance: Dictionary = world.inventory.duplicate()
 		if not spec.get("approx_reusable",false):
-			if int(balance[key]) == openings: balance.erase(key)
-			else: balance[key] = int(balance[key])-openings
+			if int(balance[key]) == 1: balance.erase(key)
+			else: balance[key] = int(balance[key])-1
 		paid = {"ok":true,"overrides":{"inventory":balance,"item_instances":world.item_instances}}
 	elif is_quest:
 		request.erase("source_native_stack_receipt");request["quest_reward_receipt"]=owned.receipt.duplicate(true)
@@ -2854,7 +2818,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	var sprite: int=int(spec.get("consume_effect_sprite_id",0))
 	if sprite>0:world.option_awakening.combat.emit_sprite(sprite,world.player)
 	var kept: bool=bool(spec.get("approx_reusable",false)) and not is_quest
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else openings,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-openings,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if kept else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if kept else int(owned.remaining)-1,"source_bag_receipt_id":receipt_id,"rewards":rewards,"cards":card_outcomes,"message":acquired_message(rewards,"원본 선택 보상을 지급했습니다" if spec.kind in ["source_selectable_reward","source_selectable_bag"] else "원본 상자 보상을 지급했습니다")}
 	if spec.kind == "source_event_box":
 		result.message = "발록 이벤트 상자 보상을 지급했습니다 · TWILIGHT 추정"
 		if not spec.omitted_quest_ids.is_empty(): result.message += " · 종료된 퀘스트 이용권 제외"

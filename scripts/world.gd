@@ -5887,7 +5887,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var native_stack: Dictionary
 	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
-		native_stack = stack_owner.try_use(self,item_name,selected_id,false,observed)
+		native_stack = preload("res://scripts/loot/box_open_quantity.gd").activate(self,item_name,selected_id,selected_source,observed)
+		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):

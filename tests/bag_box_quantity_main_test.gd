@@ -3,6 +3,21 @@ const BATCH = preload("res://scripts/loot/box_open_quantity.gd")
 const POPUP = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const USE_RULE = preload("res://scripts/loot/patch523_item_use.gd")
 
+const TOP_MENU = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
+var completed_choices := false
+var completed_normal := false
+
+# An interrupted GDScript method can return to its caller without failing the
+# process. Capture the error and also require both end-of-flow checkpoints.
+class ScriptErrors extends Logger:
+	var guard := Mutex.new()
+	var errors: Array[String] = []
+	func _log_error(fn: String, file: String, line: int, code: String, reason: String, _editor: bool, kind: int, _traces: Array[ScriptBacktrace]) -> void:
+		if kind != ERROR_TYPE_SCRIPT:return
+		guard.lock()
+		errors.append("%s:%d %s: %s" % [file,line,fn,reason if not reason.is_empty() else code])
+		guard.unlock()
+
 # No substitute art. With no pack exercise the real keypad bindings against
 # a blank host, then compare Main's reward selector with repeated single rolls.
 class Controls extends RefCounted:
@@ -60,8 +75,27 @@ func key(popup: RefCounted, label: String) -> void:
 	if ck(is_instance_valid(button),"original quantity button "+label):tap(point(button))
 	await process_frame
 
+func open_bag_button() -> bool:
+	if world.hud.original_inventory_is_open():return true
+	var scene: Variant=_controller()._menu_scene
+	if not ck(is_instance_valid(scene),"real top menu mounted"):return false
+	var node: Variant=scene.source_nodes.get(TOP_MENU.INVENTORY)
+	if not ck(is_instance_valid(node) and node.has_meta("source_button"),"inventory button bound"):return false
+	var button: Control=node.get_meta("source_button")._input_area
+	if not ck(is_instance_valid(button) and button.is_visible_in_tree(),"inventory touch enabled"):return false
+	tap(point(button))
+	await process_frame
+	return ck(world.hud.original_inventory_is_open(),"HUD inventory button opens bag")
+
+func reload_inventory() -> void:
+	var previous: Dictionary=world.inventory
+	var saved: String=_save_hash()
+	world._load_game(true)
+	ck(not saved.is_empty() and not is_same(previous,world.inventory) and not world.source_save_blocked,"save actually replaced inventory on load")
+
 func selection_quantity() -> void:
 	if not _issue(SELECT_BOX,2):return
+	if not await open_bag_button():return
 	var before: String=_save_hash()
 	for cancel: bool in [true,false]:
 		await _bag_action(SELECT_BOX)
@@ -76,12 +110,15 @@ func selection_quantity() -> void:
 				ck(_amount(SELECT_BOX)==2 and before==_save_hash(),"first pick is provisional")
 				if cancel:
 					await _press("Btn_Cancel")
-					ck(_amount(SELECT_BOX)==2 and before==_save_hash(),"cancel discards both picks")
+					ck(_amount(SELECT_BOX)==2 and _amount(181043)==0 and _amount(181063)==0 and before==_save_hash(),"cancel discards both picks")
 					break
 			if not await _pick(int(chooser._rows[i].entity_id)):return
 			await _press("Btn_OK")
 			for frame: int in 4:await process_frame
 	ck(_amount(SELECT_BOX)==0 and _amount(181043)==1 and _amount(181063)==1,"two distinct intentional choices")
+	reload_inventory()
+	ck(_amount(SELECT_BOX)==0 and _amount(181043)==1 and _amount(181063)==1,"both chosen rewards survive reload")
+	completed_choices=true
 
 func installed() -> void:
 	world.field_population.set_process(false)
@@ -97,23 +134,49 @@ func installed() -> void:
 	if not ck(popup!=null and popup.is_open() and popup.count()==1,"real bag opens quantity"):return
 	await key(popup,"Btn_No_9")
 	ck(popup.count()==3,"typed upper bound")
+	await key(popup,"Btn_Minus")
+	ck(popup.count()==2,"decrement")
+	await key(popup,"Btn_Plus")
+	ck(popup.count()==3,"increment")
+	await key(popup,"Btn_Minus")
+	await key(popup,"Btn_Max")
+	ck(popup.count()==3,"maximum button")
 	await key(popup,"Btn_Cancel")
 	ck(_amount(NORMAL_BOX)==3 and before==_save_hash(),"cancel leaves selected stack and save untouched")
 	await _bag_action(NORMAL_BOX)
 	var held: Dictionary=_proof(NORMAL_BOX)
 	var reference: String=held.name+"@@@"+held.uid
-	world.ui_preferences.get_or_add("item_locks",{})[reference]=true
+	world._set_item_locked(reference,true)
 	await key(popup,"Btn_Select")
 	ck(_amount(NORMAL_BOX)==3 and before==_save_hash(),"locked between prompt and confirm")
-	world.ui_preferences.item_locks.erase(reference)
+	world._set_item_locked(reference,false)
 	await _bag_action(NORMAL_BOX)
+	var earrings: int=_amount(629)
+	var scrolls: int=_amount(320802)
+	await key(popup,"Btn_No_2")
+	ck(popup.count()==2,"typed exact quantity")
+	var rng_before: int=world.rng.state
+	world.equipment_collections.test_save_writer=save_denied
+	await key(popup,"Btn_Select")
+	world.equipment_collections.test_save_writer=Callable()
+	ck(not denied.is_empty() and _save_hash()==before and _proof(NORMAL_BOX)==held,"refused write keeps exact box stack and file")
+	ck(_amount(629)==earrings and _amount(320802)==scrolls and world.rng.state==rng_before,"no provisional reward or random advance on failure")
+	reload_inventory()
+	await process_frame
+	await _bag_action(NORMAL_BOX)
+	if not ck(popup.is_open(),"retry after reloading last committed save"):return
 	await key(popup,"Btn_No_2")
 	await key(popup,"Btn_Select")
 	ck(_amount(NORMAL_BOX)==1 and before!=_save_hash(),"two of three opened")
-	world._load_game(true)
+	ck(_amount(629)==earrings+2 and _amount(320802)==scrolls+16,"two complete reward sets")
+	reload_inventory()
 	ck(_amount(NORMAL_BOX)==1,"one remains after actual reload")
+	ck(_amount(629)==earrings+2 and _amount(320802)==scrolls+16,"normal rewards survive reload")
+	completed_normal=true
 
 func run() -> void:
+	var logger:=ScriptErrors.new()
+	OS.add_logger(logger)
 	var mounted: bool=SRC.identity().get("source_sha256")==SRC.SOURCE_SHA and IMG.selection_status().get("ready",false)
 	if ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated profile"):
 		root.size=Vector2i(2048,919)
@@ -124,8 +187,17 @@ func run() -> void:
 		if ck(QA.enter_game(world),"real Main entry"):
 			keypad()
 			rolls()
-			if mounted:await installed()
+			if mounted:
+				# Main finishes binding the original HUD on a deferred frame.
+				for frame in 120:
+					if _controller()!=null and world.loading_readiness().get("ready",false):break
+					await process_frame
+				if ck(_controller()!=null and world.loading_readiness().get("ready",false),"original HUD ready"):
+					await installed()
+				ck(completed_choices and completed_normal,"both installed bag paths completed")
 		world.queue_free()
 		await process_frame
+	OS.remove_logger(logger)
+	for err in logger.errors:ck(false,err)
 	print("BAG_BOX_QUANTITY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},mounted,"installed original bag and quantity touch")))
 	quit(0 if failures.is_empty() else 1)
