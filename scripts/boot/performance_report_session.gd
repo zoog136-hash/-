@@ -15,7 +15,14 @@ const MAX_REPORT_BYTES: int = 65536
 const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb"]
 const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "nodes", "resources", "objects", "tables", "actors",
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
-	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max"]
+	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max",
+	"field_chunks", "r_raw_chunks", "r_frame_atlases", "r_frame_commands", "r_static_tails", "r_chunk_rects", "r_blocks"]
+## The heartbeat's busiest sections ("name:ms_per_s") and details
+## ("name:ms_per_s*calls_per_s"): 523.1728's recovered report kept neither,
+## so a 74% over-33 ms run could not be attributed (phone 2026-12-12).
+## Exported as [name, ms per second(, calls per second)] rows.
+const TOPS := ["cpu_top", "detail_top"]
+const TOP_ROWS: int = 8
 
 ## Critical-effect counters of the world heartbeat (world.critical_fields):
 ## the export kept only METRICS, so 523.1380's report carried none of them
@@ -66,6 +73,8 @@ static func sample(fields: Dictionary, memory: String) -> void:
 	for key: String in METRICS:
 		var value: Variant = fields.get(key)
 		if value is int or value is float: result[key] = value
+	for key: String in TOPS:
+		if fields.get(key) is String and not (fields[key] as String).is_empty(): result[key] = (fields[key] as String).left(1024)
 	for item: String in memory.split(" ", false):
 		var pair: PackedStringArray = item.split("=", false, 1)
 		if pair.size() == 2 and pair[0] in MEMORY and pair[1].is_valid_int():
@@ -264,6 +273,9 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if raw_sample is Dictionary:
 		for key: String in METRICS + MEMORY + ["at_usec"]:
 			if raw_sample.has(key): result.last_sample[key] = _number(raw_sample[key])
+		for key: String in TOPS:
+			var rows: Array = top_rows(raw_sample.get(key))
+			if not rows.is_empty(): result.last_sample[key] = rows
 	if not raw_log is Dictionary: return result
 	var log: Dictionary = _numbers(raw_log, ["schema", "frames", "hitches", "threshold_ms", "over_16ms", "over_16667us", "over_33ms", "over_50ms", "at_least_4s"])
 	log["build"] = _build(raw_log.get("build"))
@@ -497,6 +509,24 @@ static func _previous(value: Variant) -> Dictionary:
 	out["errors"] = errors
 	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
 	return out
+
+## "a:3,b.c:2*40" -> [["a",3],["b.c",2,40]]; rows whose name or numbers
+## do not pass the allowlist are dropped.
+static func top_rows(value: Variant) -> Array:
+	var rows: Array = []
+	if not value is String: return rows
+	for item: String in (value as String).split(",", false):
+		if rows.size() >= TOP_ROWS: break
+		var pair: PackedStringArray = item.rsplit(":", false, 1)
+		if pair.size() != 2 or _label(pair[0]).is_empty(): continue
+		var numbers: PackedStringArray = pair[1].split("*", false)
+		if numbers.is_empty() or numbers.size() > 2: continue
+		var row: Array = [pair[0]]
+		for number: String in numbers:
+			if not number.is_valid_int(): row = []; break
+			row.append(int(number))
+		if not row.is_empty(): rows.append(row)
+	return rows
 
 static func _label(value: Variant) -> String:
 	if not value is String or value.length() > 48: return ""

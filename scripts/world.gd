@@ -3805,6 +3805,10 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# Stage times for the phone record (523.681: auto_hunt 196 ms/s, no split).
 	var auto_stage: int = FRAME_HITCH.now()
 	if inventory_automation.maintenance.try_automatic():
+		# A schedule return (town trip, sell, deposit, buy) runs here and used
+		# to leave no detail: 523.1728 auto_hunt 2529 ms with only
+		# hud.publish_stats 53 ms recorded.
+		FRAME_HITCH.detail("auto.schedule_return", auto_stage)
 		_cancel_auto_roam()
 		return
 	auto_stage = FRAME_HITCH.detail_next("auto.maintenance", auto_stage)
@@ -3860,6 +3864,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		player.clear_click_path()
 		if auto_attack_timer <= 0.0:
 			_attack(automatic)
+			FRAME_HITCH.detail("auto.attack", auto_stage)
 		return
 	if player.is_held():
 		player.clear_click_path()
