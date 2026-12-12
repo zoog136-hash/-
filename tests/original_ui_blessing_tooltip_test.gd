@@ -14,6 +14,12 @@ class FakePack extends RefCounted:
 		BLESSING.MEMBER:{"sha256":BLESSING.SHA256},
 		BLESSING.SLOT:{"sha256":BLESSING.SLOT_SHA}},"node_scopes":{}}
 
+	func scene(_member: String) -> Dictionary:
+		var nodes: Array=[]
+		for stage: int in 5:
+			nodes.append({"_offset":100+stage,"classname":"Sprite","options":{"nodeOptions":{"name":"Sp_Icon_"+str(stage)}}})
+		return {"nodeTree":{"children":nodes}}
+
 class FakeHud extends Node:
 	var v20_ain_state: Dictionary = {}
 	var v20_leaf_button: Button
@@ -51,6 +57,18 @@ func _initialize() -> void:
 	if idle.get("ok", false):
 		var rows: Dictionary = idle.bindings[BLESSING.PROJECT].bindings
 		check(rows[BLESSING.BUFF_ON].visible == false and rows[BLESSING.BUFF_OFF].visible == true, "no 용옥 shows the off row")
+	var pack := FakePack.new()
+	for stage: int in [2,0,1,3,4,2]:
+		hud.v20_ain_state.stage = stage
+		hud.v20_ain_state.blessing = 0 if stage<=1 else 1200
+		var contract: Dictionary = BLESSING.build(pack,hud)
+		var slot: Dictionary = contract.bindings[BLESSING.PROJECT].bindings[BLESSING.SLOT_PROJECT]
+		check(contract.icons.size()==5 and slot.bindings[BLESSING.AMOUNT].text==str(hud.v20_ain_state.blessing),"count and five authored stages on mount")
+		for index: int in 5:
+			check(slot.bindings.get(100+index,{}).get("visible")== (stage==index),"only the owner stage is visible, including orb at zero")
+	pack.manifest.node_scopes[BLESSING.SLOT]=[3496,BLESSING.AMOUNT]
+	var partial: Dictionary = BLESSING.build(pack,hud)
+	check(partial.ok and partial.icons.is_empty(),"older count-only scopes stay valid")
 	hud.queue_free()
 	print("ORIGINAL_UI_BLESSING_TOOLTIP_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

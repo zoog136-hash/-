@@ -1065,7 +1065,8 @@ func _register_card(collection_id: String, card_id: String, item_class_id: int, 
 	focus["offer"]=offer.duplicate(true)
 	var review: Control=hud().confirm_item_collection_registration("컬렉션 등록",str(offer.get("message","")),func(_count: int=1) -> void:
 		var result: Dictionary=book.execute(collection_id,card_id,revision,focus)
-		_message(str(result.get("message","")))
+		# A filled slot already emitted its decorated notice via the HUD.
+		if not result.get("ok",false) or result.get("partial",false):_message(str(result.get("message","")))
 		if result.get("ok",false):_choosing_replacement=false
 		if is_open():_stage())
 	if review==null:

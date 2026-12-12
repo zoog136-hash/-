@@ -78,6 +78,16 @@ func _run() -> void:
 		if step%5==4:_same(runtime,_full(owned),"after %d acquisitions" % (step+1))
 	check(runtime.incremental_count==25 and runtime.rebuild_count==runtime.incremental_count+1,"acquisitions re-derive only the touched collections: "+str([runtime.incremental_count,runtime.rebuild_count]))
 	check(not runtime.totals.is_empty(),"completed collections add their effects")
+	var completed: Array[String]=runtime.reconcile()
+	check(completed.size()>1 and runtime.reconcile().is_empty(),"only first reconciliation announces a batch")
+	if completed.size()>1:
+		var ids: Array[String]=[completed[0],completed[0],completed[1],"unearned"]
+		var notices: Array=runtime.completion_notices(ids)
+		check(notices.size()==2 and notices[0].lines.size()==2 and notices[1].lines.size()==2,"once per earned identity, all effects")
+	var book = preload("res://scripts/collections/item_book523_runtime.gd")
+	var effects: Array=[{"type":"ArmorClass","display":"물리 방어력 +1"},{"type":"AttackSpeedBonus","display":"공격 속도 +1.5%"},{"type":"AttackSpeedBonus","display":"공격 속도 +1%"},{"type":"HPPlus","display":"최대 HP +10"},{"type":"unknown","display":"미지원 +10"}]
+	var lines: PackedStringArray=book.completion_lines(effects,{"max_hp:flat":10,"ac:flat":-2},{"max_hp:flat":10,"ac:flat":-3,"attack_speed:percent":2.5})
+	check(lines==PackedStringArray(["물리 방어력 -1","공격 속도 +2.5%"]),"display the net applied stats once, excluding replaced and unsupported rewards")
 	# Losing a card (a reload of an older ledger) is the same change backwards.
 	owned["변신"].erase(owned["변신"].keys()[0])
 	runtime.invalidate();runtime._ensure()

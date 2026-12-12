@@ -111,6 +111,7 @@ var _wallet_result: Dictionary={}
 var _wallet_mount_attempted: bool=false
 var _blessing_scene: Node2D
 var _blessing_result: Dictionary={}
+var _blessing_icons: Dictionary={}
 var _blessing_model: Dictionary={}
 var _blessing_mount_attempted: bool=false
 var _blessing_info_in_scope: bool=false
@@ -962,11 +963,12 @@ func refresh_system_message() -> Dictionary:
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return _system_message_result.duplicate(true)
 
-func show_collection_notice(title: String, effects: String = "") -> bool:
+func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
 	if not result.get("ok",false): return false
 	clear_collection_notice()
 	_collection_notice = result.scene
+	if finished.is_valid():_collection_notice.tree_exited.connect(finished,CONNECT_ONE_SHOT)
 	return true
 
 func clear_collection_notice() -> void:
@@ -2347,7 +2349,8 @@ func _refresh_blessing(hud: Node) -> void:
 		return
 	if is_instance_valid(_blessing_scene):
 		if state==_blessing_model:return
-		var result: Dictionary=Blessing.refresh(_blessing_scene,state,_blessing_info_in_scope)
+		var result: Dictionary=Blessing.refresh(_blessing_scene,state,_blessing_info_in_scope,_blessing_icons,_blessing_model.get("stage",-1))
+		result["icon_stage_connected"]=_blessing_icons.has(state.stage)
 		_blessing_result=result
 		if result.get("ok",false):_blessing_model=state;return
 		_blessing_scene.hide();_blessing_scene.queue_free();_blessing_scene=null
@@ -2362,12 +2365,19 @@ func _refresh_blessing(hud: Node) -> void:
 	var scope: Array[int]=[]
 	scope.assign(contract.source_node_offsets)
 	var result: Dictionary=scene.configure_project(_pack,HEADER,1540,contract.bindings,scope)
+	if not result.get("ok",false) and not contract.icons.is_empty():
+		# Keep count and input even on a pack with incomplete art.
+		scene.free()
+		scene=Scene.new()
+		contract=Blessing.build(_pack,hud,false)
+		result=scene.configure_project(_pack,HEADER,1540,contract.bindings,scope)
 	if not result.get("ok",false):scene.free();_blessing_result=result;return
+	_blessing_icons=contract.icons
 	_coordinates.add_child(scene)
 	_blessing_scene=scene
 	_blessing_model=state
 	_blessing_info_in_scope=contract.info_in_scope
-	_blessing_result={"ok":true,"amount_connected":true,"information_entry_connected":true,"rate_fields_connected":_blessing_info_in_scope,"source_parent":HEADER,"source_project":1540,"partial_source_scene":true,"complete_screen_contract":false,"icon_stage_connected":false,"game_state_written":false}
+	_blessing_result={"ok":true,"amount_connected":true,"information_entry_connected":true,"rate_fields_connected":_blessing_info_in_scope,"source_parent":HEADER,"source_project":1540,"partial_source_scene":true,"complete_screen_contract":false,"icon_stage_connected":_blessing_icons.has(state.stage),"game_state_written":false}
 	sync_legacy_visibility()
 
 func _capture_existing_controls(hud: Node) -> void:

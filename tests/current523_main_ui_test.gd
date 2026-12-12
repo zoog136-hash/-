@@ -193,6 +193,8 @@ func _run() -> void:
 			mounted[component] = "ok" if value is Dictionary and value.get("ok", false) else (_reason(value) if value is Dictionary and not value.is_empty() else "not_attempted")
 		for component: String in REQUIRED:
 			check(mounted.get(component) == "ok", "the original %s component mounts: %s" % [component, mounted.get(component)])
+	if is_instance_valid(controller) and mounted.get("blessing") == "ok":
+		check(controller.source_blessing_status().get("icon_stage_connected",false),"current original stage sprite is connected")
 	# 복구 알림 (Hud_DeathPenalty) beside the top menu: hidden without a loss,
 	# shown for an unclaimed one (an in-memory record, never saved).
 	var injected: Dictionary = {}

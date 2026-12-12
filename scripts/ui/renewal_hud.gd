@@ -1844,6 +1844,8 @@ func reset_inventory_notice() -> void:
 	_fresh_collection_rows.card.clear()
 	_fresh_collection_rows.item.clear()
 	_collection_notice_generation += 1
+	_collection_notices.clear()
+	_collection_notice_active = false
 	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.clear_collection_notice()
 
 func open_patch523_equipment_info(scroll_id: String = "", scroll_uid: String = "") -> void:
@@ -4548,31 +4550,41 @@ func collection_row_unseen(kind: String, identity: String) -> bool:
 func acknowledge_collection_row(kind: String, identity: String) -> void:
 	_fresh_collection_rows[kind].erase(identity)
 
-func note_item_collection_registration(identity: String, title: String, completed: bool) -> void:
+var _collection_notices: Array[Dictionary] = []
+var _collection_notice_active: bool = false
+
+func note_item_collection_registration(identity: String, title: String, completed: bool, lines: PackedStringArray = []) -> void:
 	_fresh_collection_rows.item[identity] = true
-	_show_collection_notice(("컬렉션 완성 · " if completed else "등록 완료 · ") + title)
+	_queue_collection_notice(("컬렉션 완성 · " if completed else "등록 완료 · ") + title, lines if completed else PackedStringArray())
 
 func note_card_collection_completion(identities: Array[String]) -> void:
-	for identity: String in identities: _fresh_collection_rows.card[identity] = true
 	var runtime: Object = get_parent().get("card_collections")
-	var first: String = identities[0]
-	for row: Dictionary in runtime.core.definitions:
-		if str(row.id) != first: continue
-		var title: String = "컬렉션 완성 · " + str(row.name)
-		if identities.size() > 1: title += " 외 %d개" % (identities.size()-1)
-		_show_card_collection_notice.call_deferred(title,_collection_notice_generation)
-		return
+	for notice: Dictionary in runtime.completion_notices(identities):
+		_fresh_collection_rows.card[notice.id] = true
+		_queue_collection_notice("컬렉션 완성 · " + str(notice.name),notice.lines)
 
-func _show_card_collection_notice(title: String, generation: int) -> void:
+## Change_Collection has two effect lines. Finish each original clip before
+## the next page, including several completions from a single card reveal.
+func _queue_collection_notice(title: String, lines: PackedStringArray) -> void:
+	for i: int in range(0,maxi(1,lines.size()),2):
+		_collection_notices.append({"title":title,"effects":"\n".join(lines.slice(i,i+2))})
+	if _collection_notice_active: return
+	_collection_notice_active = true
+	_next_collection_notice.call_deferred(_collection_notice_generation)
+
+func _next_collection_notice(generation: int) -> void:
 	if generation != _collection_notice_generation: return
+	if _collection_notices.is_empty():
+		_collection_notice_active = false
+		return
+	var resume: Callable = _next_collection_notice.bind(generation).call_deferred
 	if is_card_reveal_busy():
-		card_reveal_stage.tree_exited.connect(_show_card_collection_notice.bind(title,generation).call_deferred,CONNECT_ONE_SHOT)
-	else:
-		_show_collection_notice(title)
-
-func _show_collection_notice(title: String) -> void:
-	if is_instance_valid(original_main_ui_controller):
-		original_main_ui_controller.show_collection_notice(title)
+		card_reveal_stage.tree_exited.connect(resume,CONNECT_ONE_SHOT)
+		return
+	var notice: Dictionary = _collection_notices.pop_front()
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.show_collection_notice(notice.title,notice.effects,resume): return
+	show_message(notice.title + (" · " + notice.effects.replace("\n"," · ") if not notice.effects.is_empty() else ""))
+	get_tree().create_timer(2.0).timeout.connect(resume,CONNECT_ONE_SHOT)
 
 func refresh_normal_card_collections() -> void:
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("refresh_feature_window"):original_main_ui_controller.refresh_feature_window("card_collection")

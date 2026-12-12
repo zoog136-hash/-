@@ -935,9 +935,11 @@ func set_character_state(value: Dictionary) -> void:
 		v20_status_name.text = "황혼의 %s" % str(value.get("job_class", "기사"))
 	if v20_stat_text != null:
 		var stat_points_value: int = maxi(0, int(value.get("stat_points", 0)))
-		v20_stat_text.text = "⚔ %d   ◎ %d   AC %d   MR %d%s" % [
-			int(value.get("melee_damage", value.get("attack", 0))),
-			int(value.get("melee_accuracy", 0)),
+		var ranged: bool = value.get("weapon_attack_kind") == "ranged"
+		v20_stat_text.text = "%s %d   ◎ %d   AC %d   MR %d%s" % [
+			"원거리" if ranged else "근거리",
+			int(value.get("ranged_damage", 0) if ranged else value.get("melee_damage", value.get("attack", 0))),
+			int(value.get("ranged_accuracy" if ranged else "melee_accuracy", 0)),
 			int(value.get("ac", -int(value.get("defense", 0)))),
 			int(value.get("mr", 0)),
 			("   SP %d" % stat_points_value) if stat_points_value > 0 else ""

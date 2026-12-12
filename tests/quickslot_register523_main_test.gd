@@ -132,6 +132,27 @@ func bag_point(world: Node, hud: Node, item: String) -> Vector2:
 		evidence["bag_slots"] = [bag.slot_buttons.size(), str(bag.slot_buttons.keys().slice(0,6)), bag.is_visible_in_tree(), bag.inventory_panel.visible]
 	return Vector2.INF
 
+func attack_readout(world: Node,hud: Node) -> void:
+	var stats = preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
+	var equipment: Dictionary = world.equipped_items.duplicate(true)
+	for kind: String in ["한손검","활","활","한손검"]:
+		world.equipped_items["weapon"] = {"type":kind}
+		world._invalidate_equipment_static()
+		var values: Dictionary = world._character_stats_snapshot()
+		var ranged: bool = kind == "활"
+		check(values.weapon_attack_kind == ("ranged" if ranged else "melee"),"attack kind follows "+kind)
+		values.melee_damage = 41
+		values.ranged_damage = 0 if ranged and not evidence.has("rd_zero") else 73
+		if ranged:evidence["rd_zero"] = true
+		hud.set_character_state(values)
+		var model: Dictionary = stats.snapshot(hud)
+		var expected: String = "RD "+str(values.ranged_damage) if ranged else "41"
+		check(model.get("attack_text") == expected and model.get("ac") == values.ac,"primary damage follows switch "+expected)
+		check(hud.v20_stat_text.text.begins_with(("원거리 "+str(values.ranged_damage)) if ranged else "근거리 41"),"fallback stat follows switch "+expected)
+	world.equipped_items = equipment
+	world._invalidate_equipment_static()
+	hud.set_character_state(world._character_stats_snapshot())
+
 func run() -> void:
 	snapshot_user("user://")
 	var world: Node = load("res://Main.tscn").instantiate()
@@ -140,6 +161,7 @@ func run() -> void:
 	world._clear_monsters()
 	await frames(30)
 	var hud: Node = world.hud
+	attack_readout(world,hud)
 	evidence["original_quickslots"] = slot_control(hud,0) != hud.v20_quickslot_buttons[0]
 	# 1. bag -> quick slot (hold, drag, release over the slot)
 	var item: String = registrable_item(world)

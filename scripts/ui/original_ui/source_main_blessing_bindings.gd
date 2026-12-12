@@ -1,6 +1,6 @@
 extends RefCounted
 ## Actual existing Ainhasad owner -> original count and information entry.
-## Icon stages, infinity, caution and recharge rules are not inferred.
+## Stage comes from AinhasadService, including its orb override.
 const WALLET="UI/Main/Hud_PayLayout.csb"
 const WALLET_SHA="74289dc69d7c3a53d9f48206f16d8ff0b9b30ce13b8b69153165663d844f61bf"
 const MEMBER="UI/Main/Hud_BlessPoint.csb"
@@ -45,7 +45,7 @@ static func source_state(hud: Object) -> Dictionary:
 		var orb: int=maxi(0,int(state.get("dragon_orb_remaining",0))) if typeof(state.get("dragon_orb_remaining")) in [TYPE_INT,TYPE_FLOAT] else 0
 		info["buff_on"]=orb>0
 		info["buff_text"]=buff_text(orb)
-	return {"ok":true,"amount":state.blessing,"disabled":button.disabled,"info":info,"info_visible":panel.visible and not info.is_empty()}
+	return {"ok":true,"amount":state.blessing,"stage":int(state.get("stage",-1)),"disabled":button.disabled,"info":info,"info_visible":panel.visible and not info.is_empty()}
 
 ## "드래곤의 보호 버프 적용 중 (20일)" as the client's row reads; under a day
 ## in hours.
@@ -54,7 +54,37 @@ static func buff_text(seconds: int) -> String:
 	var days: int=int(seconds/86400)
 	return "드래곤의 보호 버프 적용 중 (%s)" % ("%d일" % days if days>0 else "%d시간" % maxi(1,int(seconds/3600)))
 
-static func build(pack: RefCounted, hud: Object) -> Dictionary:
+## Resolve only the numbered stages of the pinned original slot. Do this
+## once per mount. Older partial packs may contain only the frame + count.
+static func _numbered_sprites(node: Dictionary, groups: Dictionary, allowed: Variant) -> void:
+	var offset: int=int(node.get("_offset",-1))
+	if node.get("classname") in ["Sprite","ImageView"] and offset>=0 and (not allowed is Array or allowed.has(offset)):
+		var options: Dictionary=node.get("options",{})
+		var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
+		var path: String=str(options.get("fileNameData",{}).get("path","")).get_file().get_basename()
+		for name: String in [str(widget.get("name","")),path]:
+			var suffix: String=name.right(1)
+			if not suffix.is_valid_int() or int(suffix)>4:continue
+			var prefix: String=name.left(-1).to_lower()
+			if "caution" in prefix or "glow" in prefix or "infinity" in prefix:continue
+			if not groups.has(prefix):groups[prefix]={}
+			var family: Dictionary=groups[prefix]
+			var stage: int=int(suffix)
+			family[stage]=offset if family.get(stage,offset)==offset else -1
+	for child: Dictionary in node.get("children",[]):_numbered_sprites(child,groups,allowed)
+
+static func stage_icons(pack: RefCounted) -> Dictionary:
+	if not pack.has_method("scene") or pack.manifest.get("files",{}).get(SLOT,{}).get("sha256")!=SLOT_SHA:return {}
+	var groups: Dictionary={}
+	_numbered_sprites(pack.scene(SLOT).get("nodeTree",{}),groups,pack.manifest.get("node_scopes",{}).get(SLOT))
+	var icons: Dictionary={}
+	for family: Dictionary in groups.values():
+		if family.size()!=5 or family.values().has(-1):continue
+		if not icons.is_empty() and icons!=family:return {}
+		icons=family
+	return icons
+
+static func build(pack: RefCounted, hud: Object, with_icons: bool=true) -> Dictionary:
 	for spec: Array in [[WALLET,WALLET_SHA,[PROJECT]],[MEMBER,SHA256,[BUTTON,SLOT_PROJECT]],[SLOT,SLOT_SHA,[3496,AMOUNT]]]:
 		if pack==null or pack.manifest.get("files",{}).get(spec[0],{}).get("sha256")!=spec[1]:return {"ok":false,"code":"source_blessing_original_identity_unavailable","member":spec[0]}
 		var allowed: Variant=pack.manifest.get("node_scopes",{}).get(spec[0])
@@ -67,6 +97,11 @@ static func build(pack: RefCounted, hud: Object) -> Dictionary:
 	# The lambda below holds `input`; a Callable(input, ...) would not.
 	var scope: Array[int]=[BUTTON,SLOT_PROJECT]
 	var bindings: Dictionary={BUTTON:{"role":"button","activate":func() -> Dictionary: return input.activate(),"displaystate":not state.disabled},SLOT_PROJECT:{"role":"project","source_node_offsets":[3496,AMOUNT],"bindings":{AMOUNT:{"role":"source_text","text":str(state.amount)}}}}
+	var icons: Dictionary=stage_icons(pack) if with_icons and state.stage>=0 else {}
+	for stage: int in icons:
+		var offset: int=icons[stage]
+		bindings[SLOT_PROJECT].source_node_offsets.append(offset)
+		bindings[SLOT_PROJECT].bindings[offset]={"visible":stage==state.stage}
 	var info_in_scope: bool=true
 	var allowed: Variant=pack.manifest.get("node_scopes",{}).get(MEMBER)
 	if allowed is Array:
@@ -86,15 +121,19 @@ static func build(pack: RefCounted, hud: Object) -> Dictionary:
 			scope.append_array(BUFF)
 			bindings[BUFF_ON]={"role":"source_text","text":str(state.info.buff_text),"visible":bool(state.info.buff_on)}
 			bindings[BUFF_OFF]={"role":"source_text","text":str(state.info.buff_text),"visible":not bool(state.info.buff_on)}
-	return {"ok":true,"state":state,"info_in_scope":info_in_scope,"source_node_offsets":[PROJECT],"bindings":{PROJECT:{"role":"project","source_node_offsets":scope,"bindings":bindings}},"partial_source_scene":true,"complete_screen_contract":false}
+	return {"ok":true,"state":state,"icons":icons,"info_in_scope":info_in_scope,"source_node_offsets":[PROJECT],"bindings":{PROJECT:{"role":"project","source_node_offsets":scope,"bindings":bindings}},"partial_source_scene":true,"complete_screen_contract":false}
 
-static func refresh(scene: Node2D, state: Dictionary, info_in_scope: bool) -> Dictionary:
+static func refresh(scene: Node2D, state: Dictionary, info_in_scope: bool, icons: Dictionary={}, previous_stage: int=-1) -> Dictionary:
 	var slot: Dictionary=scene.project_player([PROJECT,SLOT_PROJECT])
 	var parent: Dictionary=scene.project_player([PROJECT])
 	if not slot.get("ok",false):return slot
 	if not parent.get("ok",false):return parent
 	var result: Dictionary=slot.player.set_bound_text(AMOUNT,str(state.amount))
 	if not result.get("ok",false):return result
+	if previous_stage!=state.stage:
+		for stage: int in icons:
+			result=slot.player.set_bound_visible(icons[stage],stage==state.stage)
+			if not result.get("ok",false):return result
 	var node: Variant=parent.player.source_nodes.get(BUTTON)
 	var button: Variant=(node.get_meta("source_button") if node.has_meta("source_button") else null) if is_instance_valid(node) else null
 	if not is_instance_valid(button):return {"ok":false,"code":"source_blessing_original_button_unavailable"}
