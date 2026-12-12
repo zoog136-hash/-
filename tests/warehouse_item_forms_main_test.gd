@@ -350,9 +350,13 @@ func _confirm(expected: bool, amount: int = 0) -> bool:
 	var dialog: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
 	if not is_instance_valid(dialog):return not expected
 	if dialog.quantity!=null:dialog.quantity.value=amount if amount>0 else dialog.quantity.max_value
-	dialog.confirm_button.pressed.emit()
-	await frames(2)
-	return expected
+	if amount>0 and dialog.quantity!=null:
+		# Edit without Enter. The native confirmation must commit the input.
+		dialog.quantity.value=1
+		dialog.quantity.get_line_edit().grab_focus()
+		dialog.quantity.get_line_edit().text=str(amount)
+	await tap(center(dialog.confirm_button))
+	return expected and not is_instance_valid(dialog)
 
 func _fallback_route() -> void:
 	var hud: Node=world.hud
@@ -375,6 +379,15 @@ func _fallback_route() -> void:
 	var screen: Object=hud.get("transaction_view")
 	if not check(is_instance_valid(screen) and screen.has_method("request_drop"),"warehouse screen opens"):return
 	var bag: int=_count("bag",plain)
+	screen.request_drop(plain)
+	await frames(3)
+	var prompt: Node=hud.get_node_or_null("Root/TwilightConfirmation")
+	if not check(is_instance_valid(prompt),"stack quantity dialog"):return
+	var point: Vector2=center(prompt.confirm_button)
+	await gesture(point,point+Vector2(0,-45),0)
+	if not check(is_instance_valid(prompt) and _count("bag",plain)==bag,"a drag never approves a transfer"):return
+	await tap(center(prompt.cancel_button))
+	if not check(not is_instance_valid(prompt) and _count("bag",plain)==bag and _count("store",plain)==0,"tap cancel keeps both locations unchanged"):return
 	screen.request_drop(plain)
 	check(await _confirm(true) and _count("store",plain)==3 and _count("bag",plain)==bag-3,"a name-only row (no @@@ in its reference) is deposited")
 	world.warehouse.stacks[gear]=1

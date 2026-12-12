@@ -52,10 +52,12 @@ func configure(title: String, description: String, action: String, accept: Calla
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(row)
 	cancel_button = UI.button("취소",dismiss,Vector2(130,42))
+	cancel_button.set_script(preload("res://scripts/ui/native_touch_button.gd"))
 	cancel_button.name = "CancelTransaction"
 	cancel_button.theme_type_variation = UI.CANCEL_BUTTON
 	row.add_child(cancel_button)
 	confirm_button = UI.button(action,_accept,Vector2(130,42))
+	confirm_button.set_script(preload("res://scripts/ui/native_touch_button.gd"))
 	confirm_button.name = "ConfirmTransaction"
 	row.add_child(confirm_button)
 	get_viewport().size_changed.connect(_fit)
@@ -70,6 +72,8 @@ func _accept() -> void:
 	if committed: return
 	committed = true
 	confirm_button.disabled = true
+	# A screen touch need not move keyboard focus out of the editor.
+	if quantity != null: quantity.apply()
 	var count: int = int(quantity.value) if quantity != null else 1
 	# Hide before the callback can replace the originating shop/warehouse view.
 	hide()
@@ -79,8 +83,10 @@ func _accept() -> void:
 	if callback.is_valid(): callback.call(count)
 
 func dismiss() -> void:
+	if committed: return
 	committed = true
 	hide()
+	name = "CancelledConfirmation"
 	if is_instance_valid(previous_focus) and previous_focus.is_visible_in_tree(): previous_focus.grab_focus()
 	queue_free()
 
