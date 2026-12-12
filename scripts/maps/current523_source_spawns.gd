@@ -143,7 +143,10 @@ static func boss_drop_npc(npc_id: int) -> int:
 ## WeekTypeID 1 is Sunday … 7 Saturday: the most common multi-day set is
 ## (2,3,4,5,6), the weekdays (20 groups), and (1..7) the whole week.
 static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
-	var conditions: Dictionary = catalog.pack_conditions(pack_id)
+	return weekly_schedule_from_conditions(catalog.pack_conditions(pack_id))
+
+## Admission already resolved this pack's conditions for its server gate.
+static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionary:
 	if not (conditions.get("DaynightSpawnPack", []) as Array).is_empty() or not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
 	var periods: Array = conditions.get("NpcSpawnPackSchedulePeriod", [])
 	if periods.is_empty(): return {}

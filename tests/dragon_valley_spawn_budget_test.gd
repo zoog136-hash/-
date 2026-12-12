@@ -84,6 +84,36 @@ func settings_scope() -> void:
 	check(POLICY._settings_scope == 0 and POLICY._settings_memo.is_empty(), "no scope is left open after the spawns")
 	population.free()
 
+class ConditionsProbe extends RefCounted:
+	var reads := 0
+	var disappear := false
+	func pack_conditions(id: int) -> Dictionary:
+		reads += 1
+		return {"pack":id, "NpcSpawnPackSchedulePeriod":[{"WeeklyOpenTimeGroupID":7, "NaturallyDisappear":disappear}],
+			"weekly":{"entities":[{"WeekTypeID":2, "Hours":3, "Minutes":5, "DurationMinutes":10, "ServiceRegionCode":"KR"}]}}
+
+func repeated_conditions() -> void:
+	const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
+	var first := ConditionsProbe.new()
+	var second := ConditionsProbe.new()
+	POLICY.begin_settings_scope()
+	var joined: Dictionary = POLICY._pack_conditions(first, 7)
+	for attempt in 5:
+		check(POLICY._pack_conditions(first, 7) == joined, "one pack under the same spawn scope")
+	var weekly := SPAWNS.weekly_schedule_from_conditions(joined)
+	check(first.reads == 1 and weekly == {"windows":[[2,185,10]], "disappear":false}, "weekly and server checks share one join")
+	check(POLICY._pack_conditions(first, 8).pack == 8 and first.reads == 2, "different pack")
+	check(POLICY._pack_conditions(second, 8).pack == 8 and second.reads == 1, "different catalog")
+	POLICY.end_settings_scope()
+	second.disappear = true
+	POLICY.begin_settings_scope()
+	var refreshed: Dictionary = POLICY._pack_conditions(second, 8)
+	POLICY.end_settings_scope()
+	check(second.reads == 2 and SPAWNS.weekly_schedule_from_conditions(refreshed).disappear, "next spawn reads current conditions")
+	refreshed.DaynightSpawnPack = [{}]
+	check(SPAWNS.weekly_schedule_from_conditions(refreshed).is_empty(), "mixed restrictions stay held")
+	check(POLICY._conditions_owner == null and POLICY._conditions.is_empty(), "scope releases catalog and conditions")
+
 func row_index() -> void:
 	# Shaped like the Aden shard: 3,105 views, one repeated ID, float IDs from
 	# JSON, a row without an ID.
@@ -181,6 +211,7 @@ func runtime() -> void:
 
 func _run() -> void:
 	settings_scope()
+	repeated_conditions()
 	row_index()
 	await runtime()
 	print("DRAGON_VALLEY_SPAWN_BUDGET_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("runtime","")).ends_with("skipped"), "crossroads arrival on actual Main")))
