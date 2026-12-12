@@ -180,12 +180,39 @@ func _fixture(count: int=8, acknowledge: bool=true) -> Dictionary:
 func _run() -> void:
 	HITCH.reset_for_test("user://inventory_header_test")
 	_real_owner_headers()
+	_exact_weight()
 	_header_work()
 	_structure_and_capture()
 	_fallbacks()
 	check(HITCH._details.has("ui.inventory_chrome"),"header path has separate inclusive diagnostic")
 	print("SOURCE_INVENTORY_HEADER_REFRESH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
 	quit(0 if failures.is_empty() else 1)
+
+func _exact_weight() -> void:
+	for columns: int in [4,8]:
+		var f: Dictionary=_fixture(7)
+		f.bag.item_grid.columns=columns
+		var state: Dictionary=f.bag.character_state
+		state.current_weight=109
+		state.carried_points=108.5
+		state.max_weight=200
+		# The native list writes only the count when it finishes preparing rows.
+		f.bag.capacity_label.text="7 / 312"
+		f.controller._process_step(0.0)
+		var scene: Node2D=f.view._scene
+		var reads: int=f.bag.entry_calls
+		# Changing to eight columns legitimately rebuilt the four-column fixture.
+		var stages: int=f.view.stages
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 %.1f%%   7/312" % 54.25,"native footer shows exact weight beside original count")
+		state.carried_points=108.8
+		f.controller._process_step(0.0)
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 54.4%   7/312","fractional change with same rounded inventory weight")
+		state.max_weight=100
+		f.bag.capacity_label.text="33% · 7 / 312"
+		f.controller._process_step(0.0)
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 108.8%   7/312","capacity change ignores stale percentage without clamping")
+		check(f.view.stages==stages and f.bag.entry_calls==reads,"weight changes do not rebuild bag rows")
+		f.host.free()
 
 func _header_work() -> void:
 	for columns: int in [4,8]:
