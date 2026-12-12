@@ -129,6 +129,7 @@ class ListScroll extends RefCounted:
 	var drag: bool=false
 	var moved: float=0.0
 	var on_move: Callable
+	var on_press: Callable
 
 	func bind(list_content: Node2D, list_height: float, rows_height: float) -> void:
 		content=list_content
@@ -139,8 +140,9 @@ class ListScroll extends RefCounted:
 	func input(event: InputEvent) -> void:
 		if not is_instance_valid(content):return
 		if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
-			drag=event.pressed
-			if event.pressed:moved=0.0
+			drag=event.pressed and not (event is InputEventScreenTouch and event.canceled)
+			moved=0.0
+			if drag and on_press.is_valid():on_press.call()
 			return
 		var delta: float=0.0
 		if event is InputEventScreenDrag:delta=event.relative.y
@@ -150,7 +152,7 @@ class ListScroll extends RefCounted:
 		if delta==0.0:return
 		var scale_y: float=absf(content.get_global_transform_with_canvas().get_scale().y)
 		if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
-		moved+=absf(delta)
+		if not event is InputEventMouseButton:moved+=absf(delta)
 		y=clampf(content.position.y+delta,minimum,0.0)
 		content.position.y=y
 		if on_move.is_valid():on_move.call()
@@ -163,7 +165,10 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_search_supported=pack.manifest.get("scenes",{}).has(SEARCH_KEYPAD)
 	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
-	for name: String in ["sort","items","materials"]:_scrolls[name]=ListScroll.new()
+	for name: String in ["sort","items","materials"]:
+		var list:=ListScroll.new()
+		list.on_press=_begin_list_press.bind(name)
+		_scrolls[name]=list
 	return {"ok":true,"configured":true}
 
 func is_open() -> bool:
@@ -1153,6 +1158,15 @@ func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary,
 	return NativeIcons.show_item(located.player,located.offset,info,_hud.get_ref())
 
 ## --- Actions -----------------------------------------------------------------
+
+# A virtual recipe row can leave the tree mid-drag, before the router
+# forwards its release. A new list capture supersedes that gesture.
+func _begin_list_press(key: String) -> void:
+	for name: String in _scrolls:
+		if name==key:continue
+		var other: ListScroll=_scrolls[name]
+		other.drag=false
+		other.moved=0.0
 
 func _moved() -> bool:
 	for scroll: ListScroll in _scrolls.values():
