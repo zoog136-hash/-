@@ -112,15 +112,17 @@ func _half_elixir(world: TwilightWorld, hud: Node) -> void:
 	await frames()
 	var modal: Control = hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(controller.feature_window_is_open(feature) and is_instance_valid(modal),"using the legacy bag stack opens its original elixir window and confirmation"): return
-	modal.cancel_button.pressed.emit()
+	if not check(modal.get_script()==preload("res://scripts/ui/original_ui/source_main_awakening_review.gd") and modal._scene.source_member=="UI/CommonUi/Common_MessageBox.csb","original 523 confirmation member"):return
+	await tap(center(modal.cancel_button))
 	await frames(2)
 	check(FileAccess.get_sha256(world.save_path()) == saved and int(world.inventory[name_value]) == 1,"bag cancellation preserves the exact elixir stock and save")
 	hud.inventory_item_activated.emit(name_value)
 	await frames()
 	modal = hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(modal),"the same held item can be selected again"): return
-	modal.confirm_button.pressed.emit()
-	modal.confirm_button.pressed.emit()
+	for page: int in range(12):
+		if not is_instance_valid(modal) or modal.is_queued_for_deletion():break
+		await tap(center(modal.confirm_button))
 	await frames()
 	check(int(runtime.state.points) == points + int(item.amount) and int(world.inventory.get(name_value,0)) == 0,"source-directed confirmation applies and consumes exactly once")
 	hud._close_workspace()

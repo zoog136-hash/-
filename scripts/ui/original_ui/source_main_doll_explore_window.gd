@@ -308,7 +308,7 @@ func _start() -> Dictionary:
 	var chosen: Array=buffs.duplicate()
 	var runtime: Object=_runtime()
 	var spot: Dictionary=_spot(spot_id)
-	hud().call("confirm_action",_title(),"%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],_verb()+" 시작",func(_count: int=1) -> void:
+	FeatureReview.request(hud(),_title(),"%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],_verb()+" 시작",func(_count: int=1) -> void:
 		var result: Dictionary=runtime.start(spot_id,members,chosen)
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false):

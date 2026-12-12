@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 대장간 window (ForgeScene / Forge_All) over the existing
 ## 대장간 연마 feature (#579, scripts/honing/honing523_service.gd: original
 ## ItemHoning* tables + TWILIGHT 근사). Rules, costs, rolls and saves stay in
@@ -309,7 +310,7 @@ func _hone() -> Dictionary:
 	var names: PackedStringArray=[]
 	for cost: Dictionary in offer.rule.costs:names.append("%s %d" % [item_name(int(cost.item_class_id)),int(cost.amount)])
 	var uid: String=selected
-	owner.call("confirm_action","대장간 연마","%s\n재료: %s\n성공 확률 %s · 실패하면 재료만 사라집니다" % [str(_current().get("label","")),", ".join(names),str(offer.get("percent",""))],"연마",func(_count: int=1) -> void:
+	FeatureReview.request(owner,"대장간 연마","%s\n재료: %s\n성공 확률 %s · 실패하면 재료만 사라집니다" % [str(_current().get("label","")),", ".join(names),str(offer.get("percent",""))],"연마",func(_count: int=1) -> void:
 		var result: Dictionary=attempt(uid)
 		var text: String=str(result.get("detail",result.get("reason","")))
 		_message(text)
