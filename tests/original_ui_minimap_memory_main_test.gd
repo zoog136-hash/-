@@ -55,6 +55,14 @@ func mouse_twin(point: Vector2) -> void:
 		mouse.position = root.get_final_transform()*point
 		root.push_input(mouse,false)
 
+func check_rename_face(window: RefCounted, selected: bool) -> void:
+	for face: String in ["Normal","Disabled"]:
+		var location: Dictionary = window._locate(window._scene,window._out,"Btn_Edit/"+face)
+		if not ck(location.get("ok",false),"original rename face "+face): continue
+		var node: Node2D = location.player.source_nodes.get(location.offset)
+		ck(is_instance_valid(node) and node.is_visible_in_tree() == (selected == (face == "Normal")),
+			"rename "+face+" visibility with selection "+str(selected))
+
 func memory_once(button: Node, window_size: Vector2i) -> void:
 	root.size = window_size
 	await frames()
@@ -81,11 +89,13 @@ func memory_once(button: Node, window_size: Vector2i) -> void:
 	ck(calls.size()==count+1 and not source.world_map_is_open() and world.player.click_path.is_empty(), "duplicate pointer and minimap walking do not fire")
 	var window: RefCounted = source.feature_window("memory_places")
 	ck(window._scene.source_member == MEMORY.ROOT and window.source.is_empty() and window.selected == -1, "opens the existing browse mode")
+	check_rename_face(window,false)
 	var rows: Array[Node] = []
 	original_buttons(window._scene,MEMORY.ROW,-1,rows)
 	if ck(rows.size()==2,"the two isolated bookmarked rows have actual input"):
 		await tap_physical(rows.back()._input_area)
 		ck(window.selected==1 and window.last_result.filled.selected==1,"an actual row touch updates its selected face")
+		check_rename_face(window,true)
 	var close: Dictionary = window._locate(window._scene,window._out,"Btn_Close")
 	if ck(close.get("ok",false),"authored Memory_All close exists"):
 		await tap_physical(area(close.player,close.offset))
