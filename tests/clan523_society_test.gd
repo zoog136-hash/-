@@ -265,7 +265,24 @@ func raid_recovery(src: Rows) -> void:
 	host.free()
 	RAID.reset_cache()
 
+func _clan_tap(panel: Node, target: String, cancel: bool=false) -> void:
+	for frame: int in 3:await process_frame
+	var button: Button=panel.find_child(target,true,false)
+	if not check(button!=null and button.is_visible_in_tree() and not button.disabled,"available "+target):return
+	panel.scroll_host.ensure_control_visible(button)
+	await process_frame
+	var point: Vector2=button.get_global_transform_with_canvas()*(button.size*0.5)
+	for down: bool in [true,false]:
+		var touch:=InputEventScreenTouch.new()
+		touch.index=6
+		touch.position=point
+		touch.pressed=down
+		touch.canceled=cancel and not down
+		root.push_input(touch,true)
+		await process_frame
+
 func synthetic_world(src: Rows) -> void:
+	root.size=Vector2i(1280,720)
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -294,21 +311,29 @@ func synthetic_world(src: Rows) -> void:
 	var body: Node=world.hud.workspace.find_child("ClanManagePanel",true,false)
 	if check(body!=null,"the authored request action opens management"):
 		var accept: Button=body.find_child("ClanAccept_a",true,false)
-		if check(accept!=null and not accept.disabled,"join request on the correct tab"):accept.pressed.emit()
+		if check(accept!=null and not accept.disabled,"join request on the correct tab"):
+			await _clan_tap(body,"ClanAccept_a",true)
+			check(service.state.state.requests.size()==1,"cancelled join press keeps pending request")
+			await _clan_tap(body,"ClanAccept_a")
 		await process_frame
 		spec=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
 		check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="2","accepted member appears on the original information page")
-		body.find_child("ClanSection_members",true,false).pressed.emit()
+		await _clan_tap(body,"ClanSection_members")
 		await process_frame
 		var rank: Button=body.find_child("ClanRank_a",true,false)
-		if check(rank!=null,"member tab exposes the rank action"):rank.pressed.emit()
+		if check(rank!=null,"member tab exposes the rank action"):await _clan_tap(body,"ClanRank_a")
 		check(int(service.state.member("a").get("rank",0))==2,"promote from the clan menu")
-		body.find_child("ClanSection_diplomacy",true,false).pressed.emit()
+		await _clan_tap(body,"ClanSection_diplomacy")
 		check(body.find_child("ClanEnemy_wind",true,false)!=null,"diplomacy actions")
-		body.find_child("ClanSection_raids",true,false).pressed.emit()
+		await _clan_tap(body,"ClanSection_raids")
 		check(body.find_child("ClanRaidStart_1",true,false)!=null,"raid requirements and actions")
-		body.find_child("ClanSection_benefits",true,false).pressed.emit()
+		await _clan_tap(body,"ClanSection_benefits")
 		check(body.find_child("ClanBenefit_1",true,false)!=null,"scrollable level benefits")
+		world.hud._close_workspace()
+		await process_frame
+		world.hud.open_clan_manage523("members")
+		await process_frame
+		check(int(service.state.member("a").get("rank",0))==2 and world.hud.workspace.find_child("ClanExpel_a",true,false)!=null,"reopen preserves the same member and promotion")
 	world.queue_free()
 	await process_frame
 	CLAN.reset_cache()
