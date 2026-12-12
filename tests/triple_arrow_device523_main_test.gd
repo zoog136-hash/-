@@ -373,6 +373,53 @@ func settle() -> void:
 		await physics_frame
 		if world.pending_attack.is_empty() and world.combat_flights.flights.is_empty(): break
 
+class ArrowDisplay extends Node:
+	var equipped_ammo: String
+	var inventory: Dictionary = {}
+	var hud := {"character_state":{}}
+	var record: Dictionary
+	var calls := 0
+	var allowed := true
+	func _find_catalog_item_record(key: String) -> Dictionary:
+		return record if key == equipped_ammo else {}
+	func _try_publish_skill_material_hud() -> bool:
+		calls += 1
+		return allowed
+
+func audit_arrow_display() -> void:
+	const AMMO = preload("res://scripts/shop/source523_ammo.gd")
+	const REPEAT = preload("res://scripts/skills/progression_runtime523.gd")
+	var display := ArrowDisplay.new()
+	var spec: Dictionary = AMMO._items().get("337", {})
+	var key: String = spec.get("name", "fixture")
+	display.equipped_ammo = key
+	display.inventory[key] = 7
+	display.record = {"source_item_class_id":337, "name":key, "slot":"ammo", "source":"twilight-shop523-ammo", "source_bless_raw":1}
+	display.hud.character_state = {"weapon_ammo":key, "equipped_ammo":key}
+	var ranged := {"attack_type":"ranged", "hp":0}
+	var payment := {"counted_debits":{key:3}}
+	for bad: Dictionary in [{}, {"native_material_only":true}, {"counted_debits":{key:0}}, {"counted_debits":{key:3,"other":1}}, {"counted_debits":{"other":3}}]:
+		check(not REPEAT._publish_counted_arrows(display,ranged,bad), "only a single ordinary arrow debit can use partial publication")
+	for skill: Dictionary in [{"attack_type":"melee"}, {"attack_type":"ranged","hp":1}]:
+		check(not REPEAT._publish_counted_arrows(display,skill,payment), "other skills keep full publish")
+	for field: String in ["equipped_ammo","weapon_ammo"]:
+		display.hud.character_state[field] = "other"
+		check(not REPEAT._publish_counted_arrows(display,ranged,payment), "a changed ammo binding rebuilds the HUD")
+		display.hud.character_state[field] = key
+	display.inventory[key] = 0
+	check(not REPEAT._publish_counted_arrows(display,ranged,payment), "last arrow rebuilds the HUD")
+	display.inventory[key] = 7
+	display.record.source = "other"
+	check(not REPEAT._publish_counted_arrows(display,ranged,payment) and display.calls == 0, "same-name foreign arrows excluded")
+	display.record.source = "twilight-shop523-ammo"
+	if spec.is_empty():
+		check(not REPEAT._publish_counted_arrows(display,ranged,payment), "missing source does not allow the shortcut")
+	else:
+		check(REPEAT._publish_counted_arrows(display,ranged,payment) and display.calls == 1, "verified worn stack reuses material HUD once")
+		display.allowed = false
+		check(not REPEAT._publish_counted_arrows(display,ranged,payment) and display.calls == 2, "live stat/weight guard can veto publication")
+	display.free()
+
 func run() -> void:
 	snapshot_user("user://")
 	var base: String = ""
@@ -382,6 +429,7 @@ func run() -> void:
 		var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 		PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base)))
 		HOST.refresh()
+	audit_arrow_display()
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.save_timer = -100000.0

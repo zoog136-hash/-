@@ -50,10 +50,10 @@ var _clip_entry_textures: Dictionary={}
 var _bindings: Dictionary={}
 var excluded_audio_events: Array[Dictionary]=[]
 var _entered_frames: Dictionary={}
-## Read-only frame references from a configured scene. Short or unordered
-## tracks use the live scan; larger ordered tracks can seek by index.
+## Keep the frame references decoded during validation, including the short
+## tracks that make up most of the animated field HUD. An unordered track
+## or a scene supplied directly by a tool still uses the live scan.
 var _indexed_keyframes: Dictionary={}
-const MIN_INDEXED_KEYS: int=8
 var _audio_frame_offsets: Dictionary={}
 var _resolved_assets: Dictionary={}
 var _requested_source_nodes: Array[int]=[]
@@ -238,7 +238,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		var entry_key: int=_texture_key_at(frames,_clip_start) if scoped_texture_track else -1
 		if entry_key>=0:
 			_clip_entry_textures[int(timeline.actionTag)]=_frame_value(frames[entry_key]).textureFile
-		var ordered: Variant=[] if frames.size()>=MIN_INDEXED_KEYS else null
+		var ordered: Variant=null if frames.is_empty() else []
 		var previous: float=-INF
 		for frame_index: int in frames.size():
 			var value: Dictionary=_frame_value(frames[frame_index])
@@ -1107,9 +1107,16 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 				if texture==null: _playing=false; return
 				_presented_file_frames[tag]=[reference,texture.get_instance_id()]
 			if sprite.texture!=texture:
+				var owned_frame: bool=presented!=null and sprite.texture!=null and sprite.texture.get_instance_id()==int(presented[1])
 				sprite.texture=texture
 				sprite.material=BLEND.material(texture,str(target.get_meta("source_blend")))
-				force_display=true
+				# An authored texture change replaces this sprite's material only.
+				# Reapply its last cascade here. A changed parent or tint still
+				# reaches it below, as do callbacks and explicit seeks.
+				if not force_display and owned_frame and target.has_meta("source_display_color"):
+					MATERIAL.bind_display(sprite,target.get_meta("source_display_color"))
+				else:
+					force_display=true
 			sprite.position.y=-texture.get_height()
 			var anchor: Array=target.get_meta("source_anchor")
 			var origin: Node2D=target.get_meta("source_origin")

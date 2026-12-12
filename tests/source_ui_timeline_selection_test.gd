@@ -144,6 +144,22 @@ func ordered_configuration(counted: Script) -> void:
 	var unordered_result: Dictionary=unordered.configure(source,"unordered",true)
 	check(unordered_result.get("ok",false) and unordered.get("_indexed_keyframes").keys()==[1],"only the ordered track is indexed")
 	unordered.free()
+	for times_short: Array in [[3],[1,1],[1,3,3,6,9]]:
+		var short_tree:=action(times_short,true)
+		short_tree.nodeTree=tree.nodeTree.duplicate(true)
+		source.tree=short_tree
+		var short_scene: Node2D=counted.new()
+		var reference: Node2D=counted.new()
+		check(short_scene.configure(source,"short",true).get("ok",false) and reference.configure(source,"reference",true).get("ok",false),"short ordered scene configures")
+		reference.set("_indexed_keyframes",{})
+		short_scene.set("_test_decodes",0)
+		for at: float in [-1.0,0.5,1.0,2.25,3.0,7.5,9.0,4.75,0.0]:
+			short_scene.seek_frame(at)
+			reference.seek_frame(at)
+			check(short_scene.source_nodes[10].position==reference.source_nodes[10].position and short_scene.get("_entered_frames")==reference.get("_entered_frames"),"short position and event boundary matches scan")
+		check(short_scene.get("_test_decodes")==0,"configured short keys need no repeat union scan")
+		short_scene.free()
+		reference.free()
 
 func held_texture() -> void:
 	var p: Node2D=player(SCENE)
@@ -156,6 +172,11 @@ func held_texture() -> void:
 	target.set_meta("source_anchor",[0.25,0.5])
 	target.set_meta("source_origin",origin)
 	target.set_meta("source_blend","1:771")
+	target.set_meta("source_rgba",[255,255,255,127])
+	var unrelated:=DisplayProbe.new()
+	unrelated.set_meta("source_rgba",[255,255,255,255])
+	unrelated.set_meta("source_panel",unrelated)
+	p.add_child(unrelated)
 	var pack:=TexturePack.new()
 	var a: Texture2D=ImageTexture.create_from_image(Image.create(8,4,false,Image.FORMAT_RGBA8))
 	var b: Texture2D=ImageTexture.create_from_image(Image.create(12,6,false,Image.FORMAT_RGBA8))
@@ -169,11 +190,15 @@ func held_texture() -> void:
 	for frame: int in 10:p.seek_frame(frame)
 	check(pack.calls==1 and sprite.texture==a and sprite.position.y==-4 and origin.position==Vector2(-2,2),
 		"a held image uses one lookup and the authored anchor")
+	var previous:int=unrelated.colors.size()
 	p.call("_seek_frame",10.0,false)
+	check(unrelated.colors.size()==previous,"a texture key does not rebind unrelated controls")
+	check(SCENE.MATERIAL._bound_to(sprite.material,Color8(255,255,255,127)),"new texture inherits the held alpha")
 	check(pack.calls==2 and sprite.texture==b and sprite.position.y==-6 and origin.position==Vector2(-3,3),
 		"the next authored image still binds with its own geometry")
 	sprite.texture=a
-	p.seek_frame(11)
+	p.call("_seek_frame",11.0,false)
+	check(unrelated.colors.size()==previous+1,"external sprite replacement retains the full display repair")
 	check(pack.calls==3 and sprite.texture==b,"a replaced sprite texture is rebound even within the same source key")
 	p.seek_frame(0)
 	check(pack.calls==4 and sprite.texture==a,"a backwards seek binds the original earlier texture")
