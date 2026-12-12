@@ -9,6 +9,11 @@ class QuoteProbe extends TwilightOriginalSkillService:
 	var quotes := 0
 	var refuse := false
 	var chance := 1.0
+	var roll_depths: Array[int] = []
+
+	func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionary:
+		roll_depths.append(world._stat_memo_depth)
+		return super._roll_skill_damage(skill, target)
 
 	func material_plan(skill: Dictionary) -> Dictionary:
 		quotes += 1
@@ -27,6 +32,22 @@ class QuoteProbe extends TwilightOriginalSkillService:
 		return super.source_reference_hits(skill)
 
 class CombatWorld extends "res://scripts/potion_feedback_world.gd":
+	var accuracy_reads := 0
+	var chance_reads := 0
+	var protection_inventory_reads := 0
+
+	func _monster_accuracy_for_attack_type(attacker: TwilightMonster, kind: String) -> int:
+		accuracy_reads += 1
+		return super._monster_accuracy_for_attack_type(attacker, kind)
+
+	func _monster_chance_for_accuracy(attacker: TwilightMonster, kind: String, accuracy: int) -> float:
+		chance_reads += 1
+		return super._monster_chance_for_accuracy(attacker, kind, accuracy)
+
+	func _patch523_protection_effects() -> Dictionary:
+		protection_inventory_reads += 1
+		return super._patch523_protection_effects()
+
 	func _load_data() -> void:
 		original_skills = QuoteProbe.new()
 		original_skills.configure(self)
@@ -243,6 +264,7 @@ func run() -> void:
 	check_material_hud(world)
 	check_bound_hits(world, service, origin, unit)
 	check_recovery(world, service)
+	check_incoming(world, origin)
 	world.queue_free()
 	await process_frame
 	finish(proof)
@@ -330,13 +352,17 @@ func check_bound_hits(world: TwilightWorld, service: QuoteProbe, origin: Vector2
 	target.status_immunities = []
 	target.stun_resistance = 0
 	service.chance = 0.0
+	var rolls_before := service.roll_depths.size()
 	service.impact(hit, target, target.life_id)
+	check(service.roll_depths.size() == rolls_before and world._stat_memo_depth == 0, "miss skips damage rolls and closes stat reads")
 	check(target.damage_hit_count == 1 and not target.is_stunned(), "a missed hit cannot apply control")
 	service.chance = 1.0
 	service.impact(hit, target, target.life_id + 1)
 	check(target.damage_hit_count == 1 and not target.is_stunned(), "stale actor lives are rejected before damage and control")
 	service.impact(hit, target, target.life_id)
 	check(target.damage_hit_count == 2 and target.is_stunned(), "the same contact deals damage and applies control")
+	check(service.roll_depths.size() == rolls_before + 1 and service.roll_depths.back() == 1 and world._stat_memo_depth == 0,
+		"successful contact shares the accuracy read only through the damage roll")
 	target.stun_remaining = 0.0
 	var pure := hit.duplicate()
 	pure.erase("source_damage_dice")
@@ -412,3 +438,75 @@ func finish(proof: Dictionary) -> void:
 	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")
 	print("SKILL_AREA_COMBAT_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"fixture":proof}))
 	quit(0 if failures.is_empty() else 1)
+
+func check_incoming(world: CombatWorld, origin: Vector2) -> void:
+	world._clear_monsters()
+	world.player.global_position = origin
+	world.max_hp = 20000
+	world.hp = world._effective_max_hp()
+	world._update_hud()
+	var attacker := spawn(world, origin + Vector2(16, 0))
+	attacker.attack_power = 23
+	attacker.melee_accuracy = 160
+	attacker.ranged_accuracy = 160
+	attacker.magic_accuracy = 160
+	attacker.player_hit.connect(world._on_player_hit)
+	world.rng.seed = 631745
+	for channel: String in ["melee", "ranged", "magic"]:
+		var before_roll := world.rng.state
+		var chance := world._monster_hit_chance(attacker, channel)
+		var hit := world._roll_monster_hit(attacker, channel)
+		var after_roll := world.rng.state
+		world.rng.state = before_roll
+		check(world._roll_monster_hit(attacker, channel, chance) == hit and world.rng.state == after_roll,
+			"standalone and precomputed chances use identical RNG for " + channel)
+	world.accuracy_reads = 0
+	world.chance_reads = 0
+	world.protection_inventory_reads = 0
+	var snapshots := int(world.hud_publish_counts.stat_snapshots)
+	var damaged := 0
+	world.active_skill_buffs["contact counter"] = {"remaining":1.0, "counter_chance":1.0, "counter_multiplier":0.5}
+	var hp_before := attacker.hp
+	for i in 96:
+		var last_hp := world.hp
+		var channel: String = ["melee", "ranged", "magic"][i % 3]
+		attacker._resolve_attack(attacker.motion.sequence, channel, attacker.life_id)
+		if world.hp < last_hp: damaged += 1
+		check(world.hp == world.hud.character_state.hp and world._stat_memo_depth == 0, "each contact publishes live HP and ends its read")
+	check(damaged > 0 and damaged < 96 and world.hp > 0, "live incoming rolls cover damage and missed or blocked hits")
+	check(attacker.hp < hp_before, "the melee counter still resolves during the incoming hit")
+	check(world.accuracy_reads == 96 and world.chance_reads == 96, "one accuracy and chance calculation per strike")
+	check(world.protection_inventory_reads == 0, "NPC hits skip PC-only protection inventory")
+	var before_dot := world.hp
+	world._on_player_poison_tick(3)
+	world._on_player_bleed_tick(2)
+	check(world.hp < before_dot and world.hud.character_state.hp == world.hp, "damage over time updates HP without waiting for another hit")
+	check(world.hud_publish_counts.stat_snapshots == snapshots, "vitals-only contacts do not rebuild the stat sheet")
+	# A real stat-changing proc must still publish the new limit immediately.
+	var limit := world._effective_max_hp()
+	world.skills_db.append({"name":"contact proc","class":"공용","activation":"passive",
+		"trigger":"on_damaged","proc_effect":"hpBuff","proc_chance":1.0,"hpFlat":55,"duration":1.0,"cooldown":2.0})
+	world._try_trigger_passives("on_damaged", attacker)
+	check(world.hud.hp_bar.max_value == limit + 55 and world.stat_hud_refresh_pending, "proc changes the limit immediately")
+	world._tick_skill_buffs(1.1)
+	check(world.hud.hp_bar.max_value == limit and world._effective_max_hp() == limit, "expiry restores the live limit")
+	# Release an already scheduled summon hit at the same actor, then try
+	# again with a stale life. No player weapon proc or repeated payment.
+	var summons := world.original_skills.summons
+	summons.actor = TwilightSkillSummonActor.new()
+	world.add_child(summons.actor)
+	summons.actor.global_position = origin
+	summons.remaining = 1.0
+	summons.skill = {"id":"contact summon","name":"contact summon","summon_power":30,
+		"summon_sp_scale":0.5,"summon_accuracy":100,"summon_attack_range":96.0,"summon_recovery_time":0.1}
+	var hits := attacker.damage_hit_count
+	var mana := world.mp
+	for i in 8:
+		summons.pending_hit = {"generation":world.combat_generation,"target":weakref(attacker),"life":attacker.life_id}
+		summons.release_hit()
+	check(attacker.damage_hit_count > hits and world.mp == mana and world._stat_memo_depth == 0, "summon contacts use live power without extra cost")
+	hits = attacker.damage_hit_count
+	summons.pending_hit = {"generation":world.combat_generation,"target":weakref(attacker),"life":attacker.life_id + 1}
+	summons.release_hit()
+	check(attacker.damage_hit_count == hits, "stale summon release discarded")
+	summons.clear()

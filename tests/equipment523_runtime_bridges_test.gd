@@ -54,8 +54,8 @@ class IncomingSpy extends "res://scripts/equipment523/service.gd":
 class MissWorld extends TwilightWorld:
 	var rolled_kind: String = ""
 	func _monster_accuracy_for_attack_type(_actor: TwilightMonster, _kind: String) -> int: return 50
-	func _monster_hit_chance(_actor: TwilightMonster, _kind: String = "melee") -> float: return 0.5
-	func _roll_monster_hit(_actor: TwilightMonster, kind: String = "melee") -> bool:
+	func _monster_chance_for_accuracy(_actor: TwilightMonster, _kind: String, _accuracy: int) -> float: return 0.5
+	func _roll_monster_hit(_actor: TwilightMonster, kind: String = "melee", _chance: Variant = null) -> bool:
 		rolled_kind = kind
 		return false
 	func _effective_mr() -> int: return 0

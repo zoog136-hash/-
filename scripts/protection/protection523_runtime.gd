@@ -317,6 +317,16 @@ func craft_recipe(recipe_id: int) -> Dictionary:
 		if int(source.get("supply_recipes",{}).get(str(item_id),{}).get("recipe",{}).get("ItemCraftID",0)) == recipe_id: return craft_supply(item_id)
 	return fail("가호 획득 소유자의 제작식이 아닙니다")
 
+## NPC damage needs only earned titles. Possession/activation require
+## inventory and clock checks, but only affect hits from a PC combatant.
+func title_reduction() -> int:
+	if source.is_empty() or save_blocked or state.titles.is_empty(): return 0
+	var highest := 0
+	for item_id: int in Source.IDS:
+		var d: Dictionary = source.definitions[str(item_id)]
+		if has_id(state.titles, int(d.title.ID)): highest = maxi(highest, int(d.title_flat))
+	return highest
+
 func effects() -> Dictionary:
 	var out := {"possession_flat":0,"possession_percent_raw":0,"active_flat":0,"title_flat":0,"active_id":0,"remaining":0}
 	if source.is_empty() or save_blocked: return out
@@ -331,7 +341,7 @@ func effects() -> Dictionary:
 			else:
 				out.possession_flat = maxi(int(out.possession_flat),int(d.possession_flat))
 				out.possession_percent_raw = maxi(int(out.possession_percent_raw),int(d.possession_percent_raw))
-		if has_id(state.titles,int(d.title.ID)): out.title_flat = maxi(int(out.title_flat),int(d.title_flat))
+	out.title_flat = title_reduction()
 	if not state.active.is_empty() and int(state.active.until) > now():
 		var id := int(state.active.item_id)
 		out.active_id = id
