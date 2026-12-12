@@ -49,7 +49,15 @@ const SHARED_VALUES = preload("res://scripts/resources/shared_values.gd")
 const SHARE_BUDGET_USEC := 2000
 var _share_pending: PackedStringArray = PackedStringArray()
 var _share_pool: Dictionary = {}
-var bindings: Dictionary = {}
+var bindings: Dictionary = {}:
+	set(value):
+		bindings = value
+		_binding_order.clear()
+		for id: String in value.get("skills", {}):
+			_binding_order[id] = _binding_order.size()
+		_source_transforms_generation = -1
+		_transform_candidates = null
+		_spell_records.clear()
 var revision: int = 0
 var last_error: String = ""
 var active_sha256: String = ""
@@ -1434,26 +1442,52 @@ static func valid_component(profile: Variant) -> bool:
 ## SpellAttackMultiple is the hit count): 썬더 플릭 → InvokeOption 19073
 ## Attack_Spell 107273, 나이트메어 → SpellClassIDByUserSettingMode … 101811.
 const REFERENCE_SOURCE_EFFECTS := {"lmref_60123ce76d64b94a":107273, "lmref_ed5b82212a7ef89b":101811}
-## [from SpellClass ID] -> [{to, skill}]: original BuffBonus SpellTransformID
-## rows (BonusApplicationType 1 = SpellClass, MinSpellLevel 0) of every bound
-## skill's own buffs, e.g. 포우 슬레이어(임팩트) 122992 → 64163, 할파스 64163 →
-## 123142, 기가 드라이브 107273 → 107403. Built once per installed archive.
+## SpellTransformID precedence is binding order, not the order in which the
+## character learned or equipped skills. Record it once with the bindings.
+var _binding_order: Dictionary = {}
 var _source_transforms: Dictionary = {}
 var _source_transforms_generation: int = -1
+var _transform_candidates: Variant = null
 var _source_hits_memo: Dictionary = {}
+var _hits_generation: int = -1
 
-func source_transforms() -> Dictionary:
+## Gameplay supplies the catalog's stable possible-owned list. It includes
+## equipment and Land skills even when currently inactive. Ownership is
+## checked live at every edge, including upgrades of an upgraded effect.
+## null is the unfiltered query for callers without a character catalog.
+func source_transforms(candidates: Variant = null) -> Dictionary:
 	var generation: int = SOURCE_ROWS.cache_generation()
-	if generation == _source_transforms_generation: return _source_transforms
+	if generation == _source_transforms_generation and is_same(candidates, _transform_candidates): return _source_transforms
 	_source_transforms = {}
-	_source_hits_memo = {}
 	_source_transforms_generation = generation
+	_transform_candidates = candidates
 	if SOURCE_ROWS.not_installed() or not bindings.get("skills") is Dictionary: return _source_transforms
-	for id: String in bindings.skills:
-		var spell: Dictionary = SOURCE_SPELLS.describe(int(bindings.skills[id].get("spell_id", -1)))
+	var ids: Array = []
+	if candidates == null:
+		ids = bindings.skills.keys()
+	else:
+		for record: Dictionary in candidates:
+			var id: String = str(record.get("id", ""))
+			if bindings.skills.has(id): ids.append(id)
+		ids.sort_custom(func(a: String, b: String) -> bool: return _binding_order[a] < _binding_order[b])
+	# _source_profile already captured these exact SpellBonus and BuffBonus
+	# edges. Compiled, missing or mismatched profiles use the original reader.
+	var resident: bool = source_mode == "original_bound_profiles" and source_identity == SOURCE_ROWS.identity()
+	for id: String in ids:
+		var spell_id: int = int(bindings.skills[id].get("spell_id", -1))
+		var profile: Dictionary = profiles.get(id, {}) if resident else {}
+		if int(profile.get("row", {}).get("ID", -1)) != spell_id: profile = {}
+		var spell: Dictionary = profile if not profile.is_empty() else SOURCE_SPELLS.describe(spell_id)
 		for entry: Dictionary in spell.get("bonuses", []):
 			if str(entry.type.get("Name", "")) != "BuffClassID" or int(entry.link.get("MinSpellLevel", 0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
-			for buff_entry: Dictionary in SOURCE_BUFFS.describe(int(entry.bonus.Value)).get("bonuses", []):
+			var buff_id: int = int(entry.bonus.Value)
+			var buff: Dictionary = {}
+			for candidate: Dictionary in profile.get("buffs", []):
+				if int(candidate.row.ID) == buff_id:
+					buff = candidate
+					break
+			if buff.is_empty(): buff = SOURCE_BUFFS.describe(buff_id)
+			for buff_entry: Dictionary in buff.get("bonuses", []):
 				if str(buff_entry.type.get("Name", "")) != "SpellTransformID" or int(buff_entry.link.get("MinSpellLevel", 0)) != 0: continue
 				if int(buff_entry.bonus.get("BonusApplicationTypeID", -1)) != 1 or not _source_integer(buff_entry.bonus.get("Value")): continue
 				var from: int = int(buff_entry.bonus.get("BonusApplicationTargetID", 0))
@@ -1463,7 +1497,11 @@ func source_transforms() -> Dictionary:
 
 ## The original SpellAttackMultiple of one SpellClass (1 when it declares none).
 func source_attack_multiple(spell_id: int) -> int:
-	source_transforms()
+	# A hit count depends on one spell, never on the transformation graph.
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if _hits_generation != generation:
+		_source_hits_memo.clear()
+		_hits_generation = generation
 	if _source_hits_memo.has(spell_id): return int(_source_hits_memo[spell_id])
 	var hits: int = 1
 	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
@@ -1490,8 +1528,8 @@ func source_splash_multiple(spell_id: int) -> Dictionary:
 
 ## The effect spell actually cast after the owned skills' SpellTransformID rows
 ## (owned: Callable(skill_id) -> bool), followed until no owned row applies.
-func transformed_effect(spell_id: int, owned: Callable) -> int:
-	var transforms: Dictionary = source_transforms()
+func transformed_effect(spell_id: int, owned: Callable, candidates: Variant = null) -> int:
+	var transforms: Dictionary = source_transforms(candidates)
 	var current: int = spell_id
 	for _step: int in 8:
 		var next: int = current
