@@ -26,6 +26,8 @@ const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
 const SAVE_KEY: String = "source_shop"
 const LIMIT: int = 9007199254740991
+# Existing per-instance allocation guard in _grant. Stacks use one balance.
+const BOUND_EQUIPMENT_GRANT_LIMIT: int = 1000
 ## 859 (전투 강화의 주문서), 2501 (마녀의 마력 회복제), 549, 6411, 3581 and 65291 are no
 ## longer bound to TWILIGHT name records (removed 2026-12-10); their goods go
 ## through the 523 supplier and use the original item's own owner.
@@ -132,7 +134,10 @@ static func validate(value: Variant) -> String:
 		if not order is Dictionary or order.get("status") not in ["pending","claimed"]: return "상점 주문 상태 오류"
 		for key: String in ["offer_id","quantity","paid_at","claimed_at"]:
 			if not integer(order.get(key)): return "상점 주문 수치 오류"
-		if int(order.quantity) < 1 or int(order.quantity) > 1000 or order.get("kind") not in ["market","merchant"]: return "상점 주문 종류 오류"
+		if int(order.quantity) < 1 or order.get("kind") not in ["market","merchant"]: return "상점 주문 종류 오류"
+		# NPC quantities are bounded by exact integer validation above. Only
+		# MarketPurchase has a separate batch limit.
+		if order.kind=="market" and int(order.quantity)>1000:return "상점 주문 종류 오류"
 		for key: String in ["npc_rules_sha256","npc_pack_sha256","npc_reset_identity"]:
 			if order.has(key) and (not order[key] is String or order[key].length()!=64 or not order[key].is_valid_hex_number(false)):return "NPC 주문 출처 해시 오류"
 		if not order.get("pack_sha256") is String or order.pack_sha256.length() != 64 or not order.pack_sha256.is_valid_hex_number(false): return "상점 주문 원본 해시 오류"
@@ -561,6 +566,10 @@ static func fail(message: String) -> Dictionary:
 	return {"ok":false,"reason":message,"can_purchase":false}
 
 func _ready_for_action(internal: bool = false) -> Dictionary:
+	var ready: Dictionary=_check_action_state(internal)
+	return _check_action_clock() if ready.ok else ready
+
+func _check_action_state(internal: bool) -> Dictionary:
 	if _busy and not internal: return fail("이전 상점 거래 처리 중입니다")
 	if not str(world.get("patch523_owner_state_problem")).is_empty():return fail("공동 저장 결과 확인 필요 · 정상 저장을 다시 불러오세요")
 	if not integer(world.gold): return fail("현재 재화 저장 수치가 유효하지 않습니다")
@@ -570,6 +579,9 @@ func _ready_for_action(internal: bool = false) -> Dictionary:
 	if save_blocked or not validate(state).is_empty(): return fail("상점 저장 보호 중 · 정상 저장을 다시 불러오세요")
 	if not str(state.get("policy_sha256", "")).is_empty() and str(state.policy_sha256)!=policy_sha256: return fail("구매·초기화 정책이 변경됐습니다 · 기존 정책으로 확인 필요")
 	if catalog == null or not catalog.available(): return fail("검증된 원본 상점 팩이 필요합니다")
+	return {"ok":true}
+
+func _check_action_clock() -> Dictionary:
 	if _now() < int(state.clock_highwater): return fail("시계 역행 감지 · 마지막 거래 시각 이후에 다시 시도하세요")
 	return {"ok":true}
 
@@ -1183,6 +1195,9 @@ func merchant_time_refusal(row: Dictionary, now: int = -1) -> String:
 	var end: Dictionary = _limit_date(end_id)
 	if (start_id!=0 and start.is_empty()) or (end_id!=0 and end.is_empty()):return TIME_UNRESOLVED
 	var clock: int = _now() if now < 0 else now
+	# DateTimes_Korean uses the same wall clock as _window. This only
+	# selects a refusal message, never authorizes a time-limited sale.
+	if calendar_offset_minutes != null:clock+=int(calendar_offset_minutes)*60
 	if not end.is_empty() and clock>=_date(end):return "판매 기간이 종료된 상품입니다 (종료 %s)" % _day_text(end)
 	if not start.is_empty() and clock<_date(start):return "판매 시작 전 상품입니다 (시작 %s)" % _day_text(start)
 	return TIME_UNRESOLVED
@@ -1198,9 +1213,26 @@ func _limit_date(id: int) -> Dictionary:
 static func _day_text(date: Dictionary) -> String:
 	return "%04d-%02d-%02d" % [int(date.Year),int(date.Month),int(date.Day)]
 
+## One synchronous, read-only shelf build. Check the inventory and the entire
+## order history once, then recheck the clock and all offer rules per row.
+## Keep only display fields. Selection and both transaction quotes independently
+## revalidate the current state, even if the shelf is still on screen.
+func merchant_listing(ids: Array[int]) -> Dictionary:
+	var rows: Dictionary={}
+	if ids.is_empty():return rows
+	var state_check: Dictionary=_check_action_state(false)
+	for id: int in ids:
+		var ready: Dictionary=_check_action_clock() if state_check.ok else state_check
+		var quote: Dictionary=_quote_merchant_ready(id,1) if ready.ok else ready
+		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
+		if quote.has("owned_count"):rows[id]["owned_count"]=quote.owned_count
+	return rows
+
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
-	if not ready.ok:return ready
+	return _quote_merchant_ready(id,quantity) if ready.ok else ready
+
+func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var offer: Dictionary=catalog.merchant_offer(id)
 	var row: Dictionary = offer.get("goods", {})
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
@@ -1209,16 +1241,12 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	var price: Dictionary=merchant_price(id)
 	if not price.ok:return price
 	var profile: Dictionary=merchant_prices.get(str(id),{})
-	if quantity<1 or quantity>1000:return fail("구매 수량 오류")
+	if quantity<1 or quantity>LIMIT:return fail("구매 수량 오류")
 	for key: String in ["Enchant","ElementalEnchant"]:
 		if int(row.get(key,0))!=0:return fail("NPC의 서버·카드·장비 조건 미해석")
-	# LimitServerCount: the whole server's stock per refresh. Offline TWILIGHT
-	# is one player on one server (TWILIGHT 근사), so the stock caps this
-	# save's own counter on the same refresh; the original personal LimitCount
-	# (1 on every such row, stock 5 or 10) stays the smaller limit.
-	if int(row.get("LimitServerCount",0))>0:
-		row=row.duplicate()
-		row.LimitCount=int(row.LimitServerCount) if int(row.LimitCount)<=0 else mini(int(row.LimitCount),int(row.LimitServerCount))
+	# User decision 2026-12-12: NPC purchases have no per-order, personal,
+	# account or server quota. Preserve the source row and saved history.
+	# Card ownership, skill eligibility and the remaining sale rules still apply.
 	# TWILIGHT 근사: LimitBuffCardID = that card owned (card_requirement523).
 	var card_rule = preload("res://scripts/cards/card_requirement523.gd")
 	if int(row.get("LimitBuffCardID",0))!=0 and not card_rule.satisfied(world,int(row.LimitBuffCardID)):return fail("원본 조건: %s 카드 보유 필요" % card_rule.label(int(row.LimitBuffCardID)))
@@ -1264,16 +1292,6 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 		var saved_rule: String=str(state.get("npc_rule_hashes",{}).get(str(int(row.MerchantsID)),""))
 		if not saved_rule.is_empty() and saved_rule!=str(local_context.rules_sha256):return fail("NPC 자체 규칙 변경 감지 · 기존 규칙으로 확인 필요")
 	if int(world.level)<int(row.LimitMinLevel) or (int(row.LimitMaxLevel)>0 and int(world.level)>int(row.LimitMaxLevel)):return fail("NPC 구매 레벨 조건 미충족")
-	var quota: Dictionary={}
-	if int(row.LimitCount)>0:
-		var counter_key: String="merchant:"+str(row.get("MerchantGoodGUID",id))
-		if row.LimitCountPerAccount and integer(profile.get("refresh_unit")):
-			var limit: Dictionary=_restrictions(id,[{"MarketRestrictionTypeId":3,"ValueUnitId":1,"Value":int(row.LimitCount),"DurationUnitId":int(profile.refresh_unit),"DurationValue":1}],quantity,counter_key)
-			if not limit.ok:return limit
-		elif not local_context.is_empty():
-			quota=npc_resets.allowance(row,state.purchases.get(counter_key,[]),quantity,_now(),str(state.get("npc_reset_rule_hashes",{}).get(counter_key,"")))
-			if not quota.ok:return quota
-		else:return fail("NPC 구매 한도 범위·갱신 정책 필요")
 	var total: Dictionary=Catalog._checked_product([price.amount,quantity])
 	var count: Dictionary=Catalog._checked_product([row.Amount,quantity])
 	if not total.ok or not count.ok or int(total.value)<1 or int(count.value)<1:return fail("NPC 금액·상품 수량 범위 오류")
@@ -1302,7 +1320,10 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 		# An original 523 item the game owns as a physical stack (e.g. the
 		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
 		# is issued by the shared 523 supplier at claim time, with its receipt.
-		var native: Dictionary=_native_supply_binding(int(row.ItemClassID),row_bless)
+		# _resolve already obtained the normal supplier binding for this item.
+		# Reuse it only inside this quote. A different bless needs its own key.
+		var resolved_normal: bool=row_bless==1 and target.ok and target.binding.get("native_supply",false)
+		var native: Dictionary=target.binding if resolved_normal else _native_supply_binding(int(row.ItemClassID),row_bless)
 		if native.is_empty():return target if not target.ok and row_bless==1 else fail("원본 상품 축복 상태 확인 필요")
 		token["native_supply"]=true;token["bless_raw"]=row_bless
 		target={"ok":true,"binding":native}
@@ -1314,8 +1335,22 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	if not old_restoration_name.is_empty():
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
 		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
-	if stack_limit>0 and stocked>stack_limit-int(count.value):return fail("원본 단일 스택 수량 한도 초과")
+	# The keypad counts whole bundles. The supplier checks item units.
+	@warning_ignore("integer_division")
+	var max_quantity: int=LIMIT/int(row.Amount)
+	if stack_limit>0:
+		if stocked>stack_limit-int(count.value):
+			var full: Dictionary=fail("원본 단일 스택 수량 한도 초과")
+			full["owned_count"]=stocked
+			return full
+		@warning_ignore("integer_division")
+		max_quantity=mini(max_quantity,(stack_limit-stocked)/int(row.Amount))
 	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
+		# Do not charge for a box that _grant could never unpack.
+		if not token.get("native_supply",false):
+			if int(count.value)>BOUND_EQUIPMENT_GRANT_LIMIT:return fail("한 번에 수령할 장비가 너무 많습니다")
+			@warning_ignore("integer_division")
+			max_quantity=mini(max_quantity,BOUND_EQUIPMENT_GRANT_LIMIT/int(row.Amount))
 		var record: Dictionary=target.binding.get("record",{})
 		if local_context.is_empty() or not npc_definitions.supports_normal_equipment(int(row.MerchantsID),int(row.get("ItemBlessCodeID",0))) or record.get("blessed",false) or str(record.get("bless_state","")).to_lower() in ["blessed","cursed","축복","저주"] or str(record.get("name","")).begins_with("축복받은 "):return fail("NPC 장비 축복·강화 지급 조건 미확정")
 	# Period/deleted goods are read from original data only, never from the
@@ -1331,10 +1366,13 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	var identity: Dictionary=_source_item_identity(int(row.ItemClassID))
 	if identity.get("excluded")==true and not clan_box:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
+	# Display only. Neither value is saved with the order or trusted at checkout.
+	quoted["max_quantity"]=max_quantity
+	quoted["owned_count"]=stocked
+	if target.binding.get("native_equipment",false):quoted["physical_equipment"]=true
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
 	if target.binding.get("record",{}).has("source523_shop_use_origin"):quoted["use_origin"]=str(target.binding.record.source523_shop_use_origin)
-	if not quota.is_empty():quoted.merge({"quota_text":quota.quota_text,"remaining":quota.remaining,"next_reset_at":quota.next_reset_at,"npc_reset_identity":quota.reset_identity})
 	if not local_context.is_empty():quoted.merge({"npc_label":local_context.label,"rule_origin":local_context.origin,"npc_merchant_id":int(row.MerchantsID),"npc_rules_sha256":local_context.rules_sha256,"npc_pack_sha256":local_context.npc_pack_sha256})
 	if not local_context.is_empty() and not npc_definitions.input_identity.is_empty():
 		var npc_input_error: String=npc_input_identity_problem(npc_definitions.input_identity,str(local_context.npc_pack_sha256),str(catalog.loaded_sha256))
@@ -1349,6 +1387,22 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 	if not started.ok:return started
 	prepared=quote_merchant(id,quantity,true)
 	if not prepared.ok:_busy=false;return prepared
+	var grant: Dictionary=prepared.goods[0]
+	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
+		# The direct bag path stages before charging. Refuse an impossible
+		# equipment load before allocating thousands of individual records.
+		if delivery==Delivery.BAG and prepared.get("physical_equipment",false):
+			var weight: int=int(world.item_weight_index.get(str(prepared.name),3))
+			@warning_ignore("integer_division")
+			if weight>0 and int(grant.amount)>int(world._carrying_capacity())/weight:
+				_busy=false
+				return fail("무게 한도 초과 · 구매하지 않았습니다")
+		elif delivery!=Delivery.BAG:
+			# Deferred delivery must pass the same supplier's quantity checks.
+			var check: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").quote_grant(world,{"item_class_id":grant.class_id,"amount":grant.amount,"bless_raw":grant.bless_raw,"enchant":0})
+			if not check.ok:
+				_busy=false
+				return fail(str(check.get("error","원본 지급 실패"))+" · 구매하지 않았습니다")
 	return _purchase(prepared,"merchant","merchant:"+str(catalog.merchant_offer(id).goods.get("MerchantGoodGUID",id)),delivery)
 
 ## --- Selling to a merchant (original BuyList) -------------------------------
@@ -1628,7 +1682,7 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 			if stack_limit>0 and int(inventory.get(name,0))>stack_limit-amount:return fail("원본 단일 스택 수량 한도 초과 · 보관함 주문 유지")
 			inventory[name] = int(inventory.get(name, 0)) + amount
 			if not world._enhancement_kind_for_record(record).is_empty():
-				if amount > 1000: return fail("한 번에 수령할 장비가 너무 많습니다")
+				if amount > BOUND_EQUIPMENT_GRANT_LIMIT: return fail("한 번에 수령할 장비가 너무 많습니다")
 				for unused: int in range(amount):
 					while instances.has(str(next_id)): next_id += 1
 					if next_id >= LIMIT: return fail("장비 개체 번호 범위 초과")

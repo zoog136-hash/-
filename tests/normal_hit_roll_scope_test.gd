@@ -35,6 +35,40 @@ func reference(w:Node,target:TwilightMonster,kind:String,native:int)->Dictionary
 	damage=w._elemental_damage_to_monster(damage,element,target)
 	damage+=int(w.consumable_service.call("weapon_element_bonus",w._equipped_weapon_record(),target))
 	return {"damage":damage,"critical":critical,"chance":chance}
+func check_worn_rows(w: TwilightWorld) -> void:
+	var sid := "m523:item:987654321"
+	var uid := "stat-row-test"
+	var original: Dictionary = {"name":"test row", "source_snapshot":"patch523",
+		"sourceId":sid, "source_item_class_id":987654321, "source_m_native_item":true, "source_display_name":"test row",
+		"source_bless_raw":1, "slot":"weapon", "scope_value":3}
+	var worn := original.duplicate(true)
+	worn.instance_id = uid
+	w.catalog_item_by_source_id[sid] = original
+	w.item_instances[uid] = {"name":worn.name, "record":original.duplicate(true), "level":2}
+	w.equipped_items.weapon = worn
+	w._invalidate_equipment_static()
+	w._all_equipped_records()
+	var first := w._equipment_record_for_stats("weapon", worn)
+	ck(is_same(first, w._equipment_record_for_stats("weapon", worn)), "unchanged physical slot reuses its source projection")
+	original.scope_value = 8
+	var second := w._equipment_record_for_stats("weapon", worn)
+	ck(second.get("scope_value") == 8 and not is_same(first, second), "same-ID source edit invalidates projection")
+	w.item_instances[uid].level = 4
+	var raised := w._equipment_record_for_stats("weapon", worn)
+	ck(not is_same(second, raised), "physical rank change invalidates projection before another hit")
+	w.item_instances[uid].record.source_bless_raw = 2
+	var changed := w._equipment_record_for_stats("weapon", worn)
+	ck(not is_same(raised, changed), "physical receipt edited in place")
+	worn.bless_state = "blessed"
+	ck(w._equipment_record_for_stats("weapon", worn).get("bless_state") == "blessed", "in-place worn variant change")
+	var variant := w._equipment_record_for_stats("weapon", worn)
+	w.item_instances.erase(uid)
+	ck(not is_same(variant, w._equipment_record_for_stats("weapon", worn)), "missing physical record takes the live path")
+	w.catalog_item_by_source_id.erase(sid)
+	w.equipped_items.weapon = {}
+	w._invalidate_equipment_static()
+	ck(w._worn_stat_rows.is_empty(), "static invalidation releases resolved input snapshots")
+
 func check_equipment_scopes(w: TwilightWorld) -> void:
 	var slots: Array[String] = ["weapon"]
 	var same_name := "same-name physical weapon"
@@ -70,6 +104,31 @@ func check_equipment_scopes(w: TwilightWorld) -> void:
 	ck(w._enhancement_weapon_stat("damage")==9,"a level change on the same physical item is visible in the next scope")
 	w._stat_memo_end()
 	ck(w._stat_memo.is_empty() and w._stat_memo_depth==0,"no resolved item or enhancement is retained between scopes")
+
+func check_skill_reads(w: TwilightWorld) -> void:
+	# Several projectiles or area victims may resolve inside one engine frame.
+	# Only one pure accuracy / pierce read may share its equipment view.
+	var weapon: Dictionary = w.equipped_items.weapon
+	var initial: int = w.rng.state
+	for kind: String in ["melee", "ranged", "magic"]:
+		var read := Callable(w, "_" + kind + "_accuracy_stat")
+		var hit := kind + "Hit"
+		var pierce := kind + "_reduction_ignore"
+		var prior: int = read.call()
+		var ignored := w._damage_reduction_ignore(kind)
+		weapon[hit] = 7
+		weapon[pierce] = 4
+		w._invalidate_equipment_static()
+		ck(read.call()==prior+7 and w._damage_reduction_ignore(kind)==ignored+4,kind+" sees changed stats on the next hit")
+		ck(w._stat_memo_depth==0 and w._stat_memo.is_empty(),kind+" cannot retain reads across victims")
+		w._stat_memo_begin()
+		ck(read.call()==prior+7 and w._damage_reduction_ignore(kind)==ignored+4 and w._stat_memo_depth==1,kind+" preserves outer scope")
+		w._stat_memo_end()
+		weapon.erase(hit)
+		weapon.erase(pierce)
+		w._invalidate_equipment_static()
+		ck(read.call()==prior and w._damage_reduction_ignore(kind)==ignored,kind+" sees removed modifiers in the same frame")
+	ck(w.rng.state==initial and w._stat_memo.is_empty() and w._stat_memo_depth==0,"stat reads do not roll or leak state")
 
 func check_mp_drain(w: TwilightWorld, target: TwilightMonster) -> void:
 	w.equipped_items["weapon"] = {"name":"MP drain fixture","slot":"weapon","type":"한손검","atk":10,"mpAbsorption":4}
@@ -182,7 +241,9 @@ func run()->void:
 		w.rng.seed=seed_hit
 		w._resolve_normal_attack(target,"melee",weapon_type)
 		ck(int(mastery.core.record(mastery.state,weapon_type).points)==points+3 and w._stat_memo_depth==0,"valid hit applies mastery before immutable roll (save_protected=%s owner=%s)" % [str(w.source_save_blocked),str(mastery.balance_error)])
+	check_worn_rows(w)
 	check_equipment_scopes(w)
+	check_skill_reads(w)
 	check_mp_drain(w,target)
 	w.queue_free();await process_frame
 	print("NORMAL_HIT_SCOPE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))

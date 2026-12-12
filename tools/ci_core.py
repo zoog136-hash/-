@@ -1210,6 +1210,10 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
         for line in (errors or lines[-12:])[:12]:
             print('::error title=Core runtime::' + line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
         raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
+    # Report timings separately from pass/fail. Hosted runner speed varies.
+    for line in lines:
+        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ')):
+            print(line, flush=True)
     reason = skip_reason(lines, marker)
     return {'status': 'skipped' if reason else 'passed', 'reason': reason}
 

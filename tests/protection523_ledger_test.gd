@@ -194,6 +194,7 @@ func run_material_contract() -> void:
 	check((FileAccess.get_sha256("user://material-contract.json") if FileAccess.file_exists("user://material-contract.json") else "") == before_disk,"failed writer preserves exact prior file")
 	host.fail_save = false
 	check(service.craft_recipe(132033).ok,"delegated body and Appellation owner succeeds with exact pending scroll")
+	check(service.title_reduction() == int(service.source.definitions["200723"].title_flat) and service.title_reduction() == service.effects().title_flat, "NPC reduction uses the earned title without possession bonuses")
 	check(int(host.inventory.get(key,0)) == 1 and not host.item_instances.has("81") and host.item_instances["83"] == before_instances["83"] and host.item_instances["82"] == before_instances["82"],"partial consumption preserves remaining reward ID and unrelated physical ownership")
 	check(host.quest_service.claimed == before_claimed,"consumer never changes upstream completion/gates")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://material-contract.json"))
@@ -287,6 +288,7 @@ func run() -> void:
 	invalid.cooldowns["371108"] = "3600"
 	check(not Runtime.validate(invalid).is_empty(),"malformed cooldown rejected without conversion")
 	check(not service.load_state({"protection523":invalid}) and service.save_blocked,"damaged own save blocks before effects")
+	check(service.title_reduction() == 0, "blocked protection does not retain a title reduction")
 	check(world._save_game(true) != OK and FileAccess.get_sha256(world.save_path()) == before,"blocked own save preserves durable bytes")
 	check(service.load_state({"protection523":old_state}),"valid own state can restore after rejection")
 	service.state = invalid

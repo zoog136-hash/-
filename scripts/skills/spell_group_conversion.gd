@@ -176,10 +176,13 @@ func current_group()->int:
    if ELEMENTS.get(str(groups[id].Name),'')==school:return id
  return 0
 func source_id(record:Dictionary)->int:
+ return _resolve_source_id(record,false)
+
+func _resolve_source_id(record:Dictionary,mastery_only:bool)->int:
  # Exact adapter only. Hashed historical IDs and names never become source IDs.
  var explicit:Dictionary=_explicit_source_claim(record)
  if explicit.present:return _source_id_value(explicit.value)
- return _accepted_bound_source_id(record)
+ return _accepted_bound_source_id(record,mastery_only)
 
 static func _source_id_value(value:Variant)->int:
  return int(value) if (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and float(value)>0 and float(value)<=1000000000 else 0
@@ -200,7 +203,7 @@ static func _explicit_source_claim(record:Dictionary)->Dictionary:
  if value==null and verified and identity.get('domain')=='SpellClass.ID':value=identity.get('value')
  return {'present':record.has('source_spell_class_id') or record.has('spell_class_id') or verified,'value':value}
 
-func _accepted_bound_source_id(record:Dictionary)->int:
+func _accepted_bound_source_id(record:Dictionary,mastery_only:bool)->int:
  # This is the already accepted public canonical binding, not name matching,
  # hash decoding, skill registration, ownership or a new group choice.
  if not is_instance_valid(world):return 0
@@ -229,6 +232,10 @@ func _accepted_bound_source_id(record:Dictionary)->int:
  if not bound_sha is String or bound_sha.length()!=64 or not bound_sha.is_valid_hex_number(false):return 0
  var id:int=_source_id_value(binding.get('spell_id'))
  if id==0 or _source_id_value(profile.row.get('ID'))!=id:return 0
+ # For allows() the only possible answers from this binding are id or 0.
+ # If neither can impose mastery, avoid validating the whole execution
+ # graph. Never return a candidate ID without the complete source checks.
+ if mastery_only and not members.has(0) and (not members.has(id) or (members[id] is Dictionary and not bool(members[id].get('IsRequireSpellGroupMastery',true)))):return 0
  if source_input_identity.get('kind')!='twilight.spell-group.current523.input.v1' or source_input_identity.get('source_snapshot')!='patch523' or source_input_identity.get('archive_sha256')!=SOURCE_SHA or source_input_identity.get('source_sha256')!=SOURCE_SHA:return 0
  var original:Dictionary=_memoized_spell_row(canonical_id,adapter,binding,profile.get('row_json'),id)
  if original.is_empty() or original!=profile.row:return 0
@@ -277,7 +284,7 @@ func owns_source(id:int)->bool:
   if source_id(record)==id and world.original_skills.catalog.owned(record):return true
  return false
 func allows(record:Dictionary)->bool:
- var id:int=source_id(record)
+ var id:int=_resolve_source_id(record,true)
  if not members.has(id) or not bool(members[id].IsRequireSpellGroupMastery):return true
  return int(members[id].SpellGroupID)==current_group()
 func candidates()->Array:

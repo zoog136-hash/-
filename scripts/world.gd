@@ -574,7 +574,11 @@ var source_item_catalog_history: Array=[]
 var equipment_effects_dirty: bool = true
 var equipment_effects: Dictionary = {}
 var equipment_effect_rebuilds: int = 0
-var equipment_records_dirty: bool = true
+var _worn_stat_rows: Dictionary = {}
+var equipment_records_dirty: bool = true:
+	set(value):
+		equipment_records_dirty = value
+		if value: _worn_stat_rows.clear()
 var equipment_records_cache: Array[Dictionary] = []
 var equipment523_records_cache: Array[Dictionary] = []
 var equipment_record_rebuilds: int = 0
@@ -1400,13 +1404,49 @@ func _source_enhancement_extra_record(base: Dictionary,saved: Dictionary) -> Dic
 	output["_patch523_effective_extras"]=true
 	return output
 
-## Read-only stat paths ask several questions about the same physical slot.
-## Resolve its exact item and enhancement data once inside the existing
-## stat scope. The next operation starts with the live equipment.
+## Keep just the source projection for each equipped slot. Recheck the
+## physical receipt and exact inputs, including in-place rank/option edits.
+## Derived stats, buffs, procs and targets never live in this cache.
+func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
+	var uid: String = str(worn.get("instance_id", ""))
+	if equipment_records_dirty or uid.is_empty() or not worn.get("source_m_native_item", false):
+		return _source_catalog_record("아이템", worn)
+	var owned: Dictionary = item_instances.get(uid, {})
+	var record: Dictionary = owned.get("record", {})
+	# Native M523 rows are resolved by BASE508.canonical from the verified
+	# definition archive, not the world catalog. The inherited item path
+	# (no supplier tag) instead reads the registered catalog row.
+	var current: Variant
+	match worn.get("source", ""):
+		"lineagem_patch523":
+			if worn.get("source_legacy_catalog_alias", false) or worn.get("source_legacy_stack_variant", false):
+				return _source_catalog_record("아이템", worn)
+			current = CURRENT523_DEFINITION_ROWS.verified_key()
+		"":
+			current = _catalog_item_from_source_id(str(worn.get("sourceId", "")))
+		_:
+			return _source_catalog_record("아이템", worn)
+	if record.is_empty() or current.is_empty() or owned.get("name") != worn.get("name"):
+		return _source_catalog_record("아이템", worn)
+	var rank: int = int(owned.get("level", 0))
+	var bless: int = patch523_equipment.bless_code(owned)
+	var row: Dictionary = _worn_stat_rows.get(slot, {})
+	if not row.is_empty() and row.uid == uid and row.rank == rank and row.bless == bless \
+			and row.generation == CURRENT523_DEFINITION_ROWS.cache_generation() and row.digest == patch523_equipment.digest \
+			and row.worn == worn \
+			and row.record == record and row.current == current:
+		return row.value
+	var value := _source_catalog_record("아이템", worn)
+	if value.is_empty() or is_same(value, worn): return value
+	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest,
+		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
+		"record":record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value}
+	return value
+
 func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
-	if _stat_memo_depth == 0: return _source_catalog_record("아이템", worn)
+	if _stat_memo_depth == 0: return _worn_stat_row(slot, worn)
 	var key: String = "equip_slot:" + slot
-	if not _stat_memo.has(key): _stat_memo[key] = _source_catalog_record("아이템", worn)
+	if not _stat_memo.has(key): _stat_memo[key] = _worn_stat_row(slot, worn)
 	return _stat_memo[key]
 
 func _equipment_inven_sum(key: String) -> float:
@@ -2198,6 +2238,7 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 ## original"). skill_service.target_damage applies it.
 func _damage_reduction_ignore(kind: String) -> int:
 	if kind not in ["melee", "ranged", "magic"]: return 0
+	_stat_memo_begin()
 	var total: int = PATCH523_EQUIPMENT_COMBAT.typed_flat_ignore(self, kind) + int(_equipment_inven_sum(kind + "_reduction_ignore"))
 	if growth != null: total += int(growth.bonus(kind + "_reduction_ignore:flat"))
 	# Catalog-wide holders (transformation/doll/relic records, card and equipment
@@ -2210,6 +2251,7 @@ func _damage_reduction_ignore(kind: String) -> int:
 			total += int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
 	for record: Dictionary in _equipment523_bonus_records():
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
+	_stat_memo_end()
 	return maxi(0, total)
 
 ## Evasion ignore of an attack kind (original PierceMeleeEvasion /
@@ -4982,7 +5024,9 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 	var normalized_type: String = attack_type
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
-	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
+	return _monster_chance_for_accuracy(attacker, normalized_type, _monster_accuracy_for_attack_type(attacker, normalized_type))
+
+func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: String, accuracy: int) -> float:
 	var chance: float
 	if normalized_type == "magic":
 		chance = _magic_hit_chance(accuracy, _effective_mr())*halphas_star.combat.hit_factor(attacker)
@@ -5018,8 +5062,8 @@ func monster_hit_multiplier(attacker: TwilightMonster) -> float:
 	if attacker == null: return 1.0
 	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
 
-func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee") -> bool:
-	return rng.randf() < _monster_hit_chance(attacker, attack_type)
+func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee", chance: Variant = null) -> bool:
+	return rng.randf() < (_monster_hit_chance(attacker, attack_type) if chance == null else float(chance))
 
 func _respawn_player(message_text: String) -> void:
 	unconfirmed523.record_event("player_death",{"event_id":"death:%d"%Time.get_ticks_usec()})
@@ -5126,9 +5170,9 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
 	var accuracy: int = _monster_accuracy_for_attack_type(attacker, normalized_type)
 	_ph = FRAME_HITCH.detail_next("pchit.acc_accuracy", _ph)
-	var hit_chance: float = _monster_hit_chance(attacker, normalized_type)
+	var hit_chance: float = _monster_chance_for_accuracy(attacker, normalized_type, accuracy)
 	_ph = FRAME_HITCH.detail_next("pchit.acc_hit_chance", _ph)
-	if not _roll_monster_hit(attacker, normalized_type):
+	if not _roll_monster_hit(attacker, normalized_type, hit_chance):
 		# A source defense option may observe a failed attack (Param4). The
 		# service owns that trigger; this remains a MISS with no guard hit spent.
 		equipment523.incoming(self,guard_attack,source_spell,attacker_is_pc,false)
@@ -5181,7 +5225,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var contextual_damage: int=maxi(1,damage_value+int(original_skills.status.modifier(attacker,"source_"+normalized_type+"_damage") if original_skills!=null else 0)+growth.guardian_combat.npc_damage_delta(attacker,normalized_type))
 	var incoming_damage: int = _critical_damage(contextual_damage) if critical else contextual_damage
 	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
-	var reduced: int = maxi(1, incoming_damage - int(_patch523_protection_effects().get("title_flat",0))) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
+	var reduced: int = maxi(1, incoming_damage - _protection_title_reduction()) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
 	# Original equipment RangeDamageReduction (Value, shown as is): flat, ranged
 	# hits only, in the same flat stage as the damage reduction stat.
 	if normalized_type == "ranged": reduced = maxi(1, reduced - int(_equipment_original_defense_sum("ranged_damage_reduction")))
@@ -13606,6 +13650,19 @@ func _equipment_enchantment_for_stats(slot: String, worn: Dictionary) -> Diction
 	return stats
 
 func _physical_enhancement_record(worn: Dictionary) -> Dictionary:
+	# Extra options, enchantment totals and typed pierce can all request
+	# the same physical rank inside a single stat calculation.
+	if _stat_memo_depth == 0: return _prepare_physical_enhancement(worn)
+	var uid: String = str(worn.get("instance_id",""))
+	if uid.is_empty(): return _prepare_physical_enhancement(worn)
+	var key: String = "physical_enchant:" + uid
+	var cached: Variant = _stat_memo.get(key)
+	if cached is Array and is_same(cached[0], worn): return cached[1]
+	var prepared := _prepare_physical_enhancement(worn)
+	_stat_memo[key] = [worn, prepared]
+	return prepared
+
+func _prepare_physical_enhancement(worn: Dictionary) -> Dictionary:
 	var physical: Dictionary=item_instances.get(str(worn.get("instance_id","")),{})
 	var record: Dictionary=physical.get("record",worn)
 	var blessing: int=patch523_equipment.bless_code(physical) if not physical.is_empty() else (2 if EQUIPMENT_BLESSING.is_blessed({},record) else 1)
@@ -13929,6 +13986,10 @@ func _consume_weapon_ammo() -> bool:
 	return true
 
 func _refresh_ammo_counters() -> void:
+	# Ordinary shots can alternate with skill casts. Keep the already
+	# displayed ammo key current without rebuilding the character sheet.
+	var shown: String = str(hud.character_state.get("weapon_ammo", ""))
+	if not shown.is_empty(): hud.character_state["weapon_ammo_count"] = int(inventory.get(shown, 0))
 	if hud.has_method("set_quick_items"):
 		hud.call("set_quick_items", inventory)
 	if hud.inventory_panel.visible:
@@ -14153,20 +14214,31 @@ func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
 func _melee_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
+# Each accuracy read visits the same physical gear for attributes, enchant
+# and hit bonuses. End the scope before a roll, impact or another target.
 func _melee_accuracy_stat() -> int:
-	return int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = int(patch523_npc_spells.modifier("MeleeHit")) + int(original_skills.stat("meleeHit") if original_skills != null else 0) + level + _effective_attribute("STR") + _active_skill_buff_total("strFlat") + 10 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "melee_accuracy") + _equipment_accuracy_bonus("melee") + _catalog_accuracy_bonus("melee") + _active_item_buff_total("melee_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _ranged_damage_stat() -> int:
 	return _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
 
 func _ranged_accuracy_stat() -> int:
-	return int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _magic_damage_stat() -> int:
 	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage")) + int(original_skills.stat("magicDamage") if original_skills != null else 0)
 
 func _magic_accuracy_stat() -> int:
-	return (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	_stat_memo_begin()
+	var accuracy: int = (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	_stat_memo_end()
+	return accuracy
 
 func _spell_power_stat() -> int:
 	var defaults: Dictionary = original_skills.runtime_defaults if original_skills != null else {}
@@ -14564,6 +14636,11 @@ func _record_damage_reduction(record: Dictionary) -> int:
 		return maxi(0, int(record.get("리덕션", 0)))
 	return CATALOG_EFFECTS.flat_reduction(record)
 
+func _protection_title_reduction() -> int:
+	if protection523 != null and protection523.has_method("title_reduction"):
+		return protection523.title_reduction()
+	return int(_patch523_protection_effects().get("title_flat", 0))
+
 func _patch523_protection_effects() -> Dictionary:
 	if protection523==null or not protection523.has_method("effects"):return {}
 	# effects() walks the inventory (~270 us on PC) and one player hit read it
@@ -14587,7 +14664,7 @@ func _damage_reduction_stat_uncached() -> int:
 	total += monsterbook523_runtime.flat_bonus("DamageReduction")
 	total += _active_item_buff_total("damage_reduction")
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "reduction")
-	total += int(_patch523_protection_effects().get("title_flat",0))
+	total += _protection_title_reduction()
 	return maxi(0, total + (0 if TOTEMS_REMOVED523 else totem_combat.barrier_flat()))
 
 ## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
@@ -14622,12 +14699,11 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 	return maxi(1,int(round(float(raw_damage)*(1.0-percent/100.0))))
 
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
-	var protection: Dictionary=_patch523_protection_effects()
+	var protection: Dictionary = _patch523_protection_effects() if attacker_is_pc else {}
 	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
 	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
 	var pvp_hit: bool=attacker_is_pc
 	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if pvp_hit else 0
-	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if pvp_hit else 0.0
 	var reduced: int = maxi(1, raw_damage - protection_flat - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
@@ -16152,7 +16228,7 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
-	var protection: Dictionary=_patch523_protection_effects()
+	var protection: Dictionary = _patch523_protection_effects() if attacker_is_pc else {}
 	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
 	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
 	var pvp_hit: bool=attacker_is_pc

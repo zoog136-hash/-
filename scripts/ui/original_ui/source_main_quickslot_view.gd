@@ -61,7 +61,7 @@ func refresh() -> Dictionary:
 	for row: Dictionary in model.rows:
 		var hit: Dictionary=_hits.get(int(row.visible_index),{})
 		if hit.is_empty():return _decline(_fail("source_quickslot_registered_slot_unavailable"))
-		var result: Dictionary=_bindings.refresh_slot(hit.native_slot_scene,row)
+		var result: Dictionary=_bindings._refresh_snapshot_row(hit.native_slot_scene,row)
 		if not result.get("ok",false):return _decline(result)
 		apply_bless_fx(hit.native_slot_scene,row.entry)
 	return {"ok":true,"handled":true,"partial_source_scene":true,"complete_screen_contract":false}

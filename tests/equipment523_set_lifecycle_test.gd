@@ -52,6 +52,7 @@ func _initialize() -> void:
 	_test_incoming_event(world)
 	_test_idle_sync(world)
 	_test_native_filter()
+	_test_hit_membership()
 	_test_restored_visuals(world)
 	world.free()
 	print("EQUIPMENT523_SET_LIFECYCLE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"SYNTHETIC_SERVICE_PENDING_HYDRATION_AND_VERIFIED_INSTALL_BOUNDARY"}))
@@ -107,6 +108,34 @@ func _test_native_filter() -> void:
 	service.store.pack = _fixture()
 	service.store.pack.tables.ItemForItemSet.clear()
 	_check(service._equipped(world,{},true).is_empty(),"replacement pack has its own membership filter")
+	world.free()
+
+func _test_hit_membership() -> void:
+	var world := World.new()
+	var service := NativeProbe.new()
+	service.store.pack = _fixture()
+	service.store.pack.items["2"] = {"raw":{"ID":2,"TestItem":false}}
+	var victim := Victim.new()
+	for id: int in [1,2]:
+		var label := "worn-" + str(id)
+		world.inventory[label] = 1
+		var record := {"name":label,"source_m_native_item":true,"source_item_class_id":id}
+		world.item_instances[label] = {"name":label,"record":record,"level":2}
+		world.equipped_items[label] = {"instance_id":label}
+	service._sync_sets(world)
+	var cached: Dictionary = service.store.pack._equipment523_set_cache
+	_check(cached.value.set_ids == [1],"real membership acquired before attack")
+	service.reads = 0
+	service.on_hit(world,victim)
+	_check(is_same(cached,service.store.pack._equipment523_set_cache),"ordinary attack cannot evict the current set with unrelated worn items")
+	_check(service.reads == 2,"only the member is verified at sync and again after the event boundary")
+	world.item_instances["worn-2"].equipment523 = {"invoke_replacement":{"schema":"forged"}}
+	world.item_instances["worn-2"].record.valid = false
+	_check(service._equipped(world,{},false,true).is_empty(),"an invoke-only nonmember still needs exact native identity")
+	world.inventory.erase("worn-1")
+	service.on_hit(world,victim)
+	_check(service.store.pack._equipment523_set_cache.value.set_ids.is_empty(),"next hit sees lost ownership despite unchanged slots")
+	victim.free()
 	world.free()
 
 func _test_idle_sync(world: World) -> void:
