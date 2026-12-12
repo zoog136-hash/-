@@ -21,7 +21,9 @@ const P="Post_All_Layout/"
 const T="Post_All_Layout/Tab_Post/"
 ## Common_Slot nodes left out (badges and states no rule here sets).
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected","Sp_Select"]
+const Images=preload("res://scripts/ui/source523_image_assets.gd")
 var _mails: Array=[]
+var _revision: int=-1
 ## Pictures drawn by the last build (tests).
 var pictures: int=0
 
@@ -45,6 +47,7 @@ func _read() -> Dictionary:
 	var listed: Dictionary=runtime.mailbox_rows()
 	if not listed.get("ok",false):return {"ok":false,"handled":false,"code":"source_post_window_rows_unavailable","error":str(listed.get("error",""))}
 	_mails=listed.get("mails",[])
+	_revision=int(listed.get("revision",-1))
 	return {"ok":true}
 
 func open(parent: Node) -> Dictionary:
@@ -78,7 +81,7 @@ func _spec() -> Dictionary:
 	spec[P+"Tab_Send"]={"exclude":true}
 	spec[T+"Nd_Read"]={"exclude":true}
 	var any: bool=not _mails.is_empty()
-	spec[T+"Nd_List/Btn_Confirm"]={"activate":Callable(self,"_claim_all"),"displaystate":any}
+	spec[T+"Nd_List/Btn_Confirm"]={"activate":Callable(self,"_claim_all").bind(_revision),"displaystate":any}
 	spec[T+"Nd_List/Btn_Confirm/Normal"]={"visible":any}
 	spec[T+"Nd_List/Btn_Confirm/Disabled"]={"visible":not any}
 	spec[T+"Nd_List/Nd_Notice"]={"visible":not any}
@@ -98,7 +101,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			# No original validity rule here: developer builds mark it 미해석,
 			# release builds leave the line out.
 			"Nd_Bg/Text_Post_Day":{"role":"source_text","text":"미해석"} if BUILD_FLAGS.developer_ui() else {"exclude":true},
-			"Nd_Bg/Btn_Post_Direct":{"activate":Callable(self,"_claim").bind(int(mail.get("id",0)))},
+			"Nd_Bg/Btn_Post_Direct":{"activate":Callable(self,"_claim").bind(int(mail.get("id",0)),_revision)},
 			"Nd_Bg/Btn_Post_Select":{"exclude":true}}})
 	var listed: Dictionary=_virtual_list(root,out,T+"Nd_List/ListView",rows,_row_geometry(ROW).size,_build_row)
 	if not listed.get("ok",false):return listed
@@ -128,11 +131,38 @@ func _build_row(row: Dictionary, key: String) -> Dictionary:
 		return placed
 	for index: int in range(slots.size()):
 		var reward: Dictionary=rewards[index]
-		if str(reward.get("kind",""))!="item" or int(reward.get("id",0))<=0:continue
 		var located: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_IconSample")
-		if located.get("ok",false) and _show_item_icon(located.player,located.offset,Choices.describe_choice_icon(int(reward.id),"")):drawn+=1
+		if not located.get("ok",false):continue
+		var info: Dictionary={}
+		if str(reward.get("kind",""))=="item" and int(reward.get("id",0))>0:
+			info=Choices.describe_choice_icon(int(reward.id),"")
+		else:
+			var asset: int=reward_asset(_runtime().source,reward)
+			if asset>0:info=Images.resolve_asset(asset)
+		if not info.is_empty() and _show_item_icon(located.player,located.offset,info):drawn+=1
 	pictures+=drawn
 	return {"ok":true,"scene":scene,"origin":_row_geometry(ROW).origin,"slots":slots.size(),"pictures":drawn}
+
+## Only mounted slots ask for an icon. Use the installed Reward, Currency
+## and Icon tables, never a path or asset ID from a saved message. As in
+## attendance, Einasad uses Currency 174 only when its identity matches.
+static func reward_asset(source: Object, reward: Dictionary) -> int:
+	var kind: String=str(reward.get("kind",""))
+	var expected: int=int({"experience":1,"blessing":5,"currency":6}.get(kind,0))
+	if expected==0 or source==null or not source.has_method("row"):return 0
+	var icon: int=0
+	var original: int=int(reward.get("source_reward_id",0))
+	if original>0:
+		var record: Dictionary=source.row("Reward",original)
+		if int(record.get("RewardTypeID",0))==expected:
+			icon=int(record.get("RewardIconID",0))
+	if icon<=0 and kind!="experience":
+		var currency: int=174 if kind=="blessing" else int(reward.get("id",0))
+		if currency<=0:return 0
+		var record: Dictionary=source.row("Currency",currency)
+		if kind=="blessing" and str(record.get("Name",""))!="Einasad":return 0
+		icon=int(record.get("IconID",0))
+	return int(source.row("Icon",icon).get("AssetID",0)) if icon>0 else 0
 
 ## --- Actions --------------------------------------------------------------------
 
@@ -149,24 +179,29 @@ func _reward_info(reward: Dictionary) -> Dictionary:
 	_message(reward_label(reward))
 	return {"ok":true,"named":true}
 
-func _claim(mail_id: int) -> Dictionary:
+func _claim(mail_id: int, shown_revision: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	return _execute({"action":"mail_claim","mail_id":mail_id},"우편을 받았습니다")
+	return _execute({"action":"mail_claim","mail_id":mail_id},"우편을 받았습니다",shown_revision)
 
-func _claim_all() -> Dictionary:
+func _claim_all(shown_revision: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	if _mails.is_empty():
 		_message("받은 편지가 없습니다.")
 		return {"ok":false}
-	return _execute({"action":"mail_claim_all"},"우편을 모두 받았습니다")
+	return _execute({"action":"mail_claim_all"},"우편을 모두 받았습니다",shown_revision)
 
 ## The runtime repeats every check, applies the rewards to the bag, removes
 ## the mail(s) and saves; the window then shows the stored mails again.
-func _execute(request: Dictionary, success: String) -> Dictionary:
+func _execute(request: Dictionary, success: String, shown_revision: int) -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return _fail("source_post_window_runtime_unavailable")
-	var result: Dictionary=runtime.execute("mailbox",request,int(runtime.state.get("revision",-1)),str(runtime.fingerprint()))
+	if not is_open() or shown_revision<0 or shown_revision!=_revision:return _fail("source_post_expired")
+	# execute compares the displayed revision before touching the bag. A new
+	# delivery must be shown first, especially for the all-mail operation.
+	var result: Dictionary=runtime.execute("mailbox",request,shown_revision,str(runtime.fingerprint()))
 	_notify(result,success)
-	_read()
-	if is_open():_stage()
+	var refreshed: Dictionary=_read()
+	if not refreshed.get("ok",false):
+		close()
+	elif is_open():_stage()
 	return result
