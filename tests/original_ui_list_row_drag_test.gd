@@ -19,6 +19,10 @@ class Schedule extends "res://scripts/ui/original_ui/source_main_schedule_window
 	func _stage() -> Dictionary:
 		return {"ok":true}
 
+class Production extends "res://scripts/ui/original_ui/source_main_production_window.gd":
+	func _stage(_quantity_only: bool=false) -> Dictionary:
+		return {"ok":true}
+
 func check(ok: bool, label: String) -> void:
 	checks+=1
 	if not ok:
@@ -110,9 +114,42 @@ func _run() -> void:
 	window._list_input(_event("drag",Vector2.ZERO,Vector2(0,-40)),"Rows")
 	window.close()
 	check(not window._dragged(),"closing mid drag resets the guard")
+	_production(holder)
 	holder.free()
 	print("ORIGINAL_UI_LIST_ROW_DRAG_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
+
+func _production(holder: Node2D) -> void:
+	var window:=Production.new()
+	for key: String in ["sort","items","materials"]:
+		var content:=Node2D.new()
+		holder.add_child(content)
+		var scroll:=preload("res://scripts/ui/original_ui/source_main_production_window.gd").ListScroll.new()
+		scroll.bind(content,100,500)
+		scroll.on_press=window._begin_list_press.bind(key)
+		window._scrolls[key]=scroll
+	var items=window._scrolls.items
+	var categories=window._scrolls["sort"]
+	items.input(_event("press",Vector2.ZERO))
+	items.input(_event("drag",Vector2.ZERO,Vector2(0,-60)))
+	check(items.y < -30 and window._select("test").get("ignored_after_drag",false),"recipe drag does not select")
+	items.input(_event("release",Vector2.ZERO))
+	var sort_button=BUTTON.new()
+	holder.add_child(sort_button)
+	sort_button.bind_activation(Callable(window,"_toggle_ready_first"),Vector2(50,50),true)
+	sort_button.current_state="normal"
+	var point: Vector2=(sort_button.get("_input_area") as Control).get_global_rect().get_center()
+	var router=ROUTER.new()
+	router.route(_event("press",point),point,[sort_button])
+	router.route(_event("release",point),point,[sort_button])
+	check(not window._ready_first,"the sort button toggles after scrolling recipes")
+	items.input(_event("press",Vector2.ZERO))
+	items.input(_event("drag",Vector2.ZERO,Vector2(0,-60)))
+	# A virtualized item row left the tree and never forwarded its release.
+	categories.input(_event("press",Vector2.ZERO))
+	window._set_category("재료")
+	categories.input(_event("release",Vector2.ZERO))
+	check(window._category=="재료" and not items.drag,"new category capture releases obsolete recipe drag")
 
 var scrolled: float=0.0
 var pressed_list: int=0
