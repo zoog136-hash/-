@@ -213,9 +213,7 @@ func _confirm() -> Dictionary:
 
 ## 취소: the box stays; the dialog and this window close.
 func _cancel() -> Dictionary:
-	var owner: Object=dialog()
 	close()
-	if owner is Node and is_instance_valid(owner):(owner as Node).queue_free()
 	return {"ok":true,"cancelled":true}
 
 func _close_requested() -> Dictionary:
@@ -229,6 +227,10 @@ func _close_requested() -> Dictionary:
 ## (reward_choice_blocks_pointer, user 523.1719 "퀵슬롯 드래그 전부 막힘").
 func close() -> void:
 	var owner: Object=dialog()
+	# queue_free defers tree_exiting until end of frame. That old signal
+	# must not dismiss a new choice opened on this same window instance.
+	if is_instance_valid(owner) and owner is Node and owner.tree_exiting.is_connected(close):
+		owner.tree_exiting.disconnect(close)
 	_dialog=null
 	super.close()
 	if owner is Node and is_instance_valid(owner) and not (owner as Node).is_queued_for_deletion():(owner as Node).queue_free()

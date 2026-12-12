@@ -176,7 +176,7 @@ LAYOUT_ONLY = {"UI/MainScene.csb", "UI/HUDScene.csb", "UI/MissionScene.csb", "UI
 # Hud_CharInfo: vitals (CHAR_NODE_OFFSETS, POISON_BAR, CLASS_PROJECT) + primary stats.
 NODE_SCOPES = [
     ("UI/ToolTipScene.csb", [1012]),
-    ("UI/Main/Hud_CharInfo.csb", [46576, 40620, 37172, 35464, 35528, 20552, 20060, 39796, 34940, 18508, 18556, 15324, 15372]),
+    ("UI/Main/Hud_CharInfo.csb", [46576, 40620, 37172, 35464, 35528, 20552, 20060, 39796, 34940, 18508, 18556, 17828, 17876, 15324, 15372]),
     # World map (source_main_map_bindings.build_map_scene): MapScene. The
     # area tab itself is a whole scope (WHOLE_SCOPES).
     ("UI/MapScene.csb", [132]),

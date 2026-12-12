@@ -1,4 +1,5 @@
 extends RefCounted
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 사망 복구 window: DeathPenalty_All (frame, 경험치 복구 /
 ## 아이템 복구 tabs, close) with DeathPenalty_Tab_ExpRecovery and
 ## DeathPenalty_Tab_ItemRecovery. Every unclaimed loss of the tab is one
@@ -296,7 +297,7 @@ func _recover(mode: String) -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		hud.call("confirm_action","사망 복구 확인","#%s %s을 복구합니다.\n소모: %s" % [str(request.id),"경험치" if _tab=="exp" else "원래 장비",currency_text],"복구",apply)
+		FeatureReview.request(hud,"사망 복구 확인","#%s %s을 복구합니다.\n소모: %s" % [str(request.id),"경험치" if _tab=="exp" else "원래 장비",currency_text],"복구",apply)
 		return {"ok":true,"confirmation":true,"request":request}
 	apply.call(0)
 	return last_action
@@ -325,7 +326,7 @@ func _recover_all() -> Dictionary:
 		_message("아이템 %d / %d개 복구 · 저장했습니다" % [done,requests.size()])
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		hud.call("confirm_action","사망 복구 확인","아이템 %d개를 모두 복구합니다.\n소모: %s %s" % [requests.size(),_number(total),"아데나" if _currency=="adena" else "다이아"],"복구",apply)
+		FeatureReview.request(hud,"사망 복구 확인","아이템 %d개를 모두 복구합니다.\n소모: %s %s" % [requests.size(),_number(total),"아데나" if _currency=="adena" else "다이아"],"복구",apply)
 		return {"ok":true,"confirmation":true,"requests":requests.size()}
 	apply.call(0)
 	return last_action
@@ -347,7 +348,7 @@ func _expand_slot() -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		hud.call("confirm_action","복구 슬롯 확장 확인","%s 복구 슬롯을 %d칸 확장합니다.\n소모: 다이아 %d개" % ["경험치" if _tab=="exp" else "아이템",int(request.amount),int(request.cost)],"확장",apply)
+		FeatureReview.request(hud,"복구 슬롯 확장 확인","%s 복구 슬롯을 %d칸 확장합니다.\n소모: 다이아 %d개" % ["경험치" if _tab=="exp" else "아이템",int(request.amount),int(request.cost)],"확장",apply)
 		return {"ok":true,"confirmation":true}
 	apply.call(0)
 	return last_action

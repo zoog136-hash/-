@@ -392,9 +392,11 @@ func _input(event: InputEvent) -> void:
 	var crafting_search: bool=production_search or (_workspace_controls!=null and _workspace_controls.search_is_open())
 	var item_book: RefCounted=feature_window("item_book")
 	var item_book_search: bool=item_book!=null and item_book.search_is_open()
-	if inventory_search_is_open() or crafting_search or item_book_search:
+	var collection: RefCounted=feature_window("card_collection")
+	var collection_search: bool=collection!=null and collection.search_is_open()
+	if inventory_search_is_open() or crafting_search or item_book_search or collection_search:
 		for property: String in ["detail_window","companion_window","workspace"]:
-			if (crafting_search or item_book_search) and property=="workspace":continue
+			if (crafting_search or item_book_search or collection_search) and property=="workspace":continue
 			var overlay: Variant=hud.get(property)
 			if overlay is Control and overlay.is_visible_in_tree() and Rect2(Vector2.ZERO,overlay.size).has_point(overlay.get_global_transform_with_canvas().affine_inverse()*event.position):
 				_cancel_native_buttons()
@@ -403,6 +405,7 @@ func _input(event: InputEvent) -> void:
 		if production_search:search_owner=_production_window
 		elif crafting_search:search_owner=_workspace_controls
 		elif item_book_search:search_owner=item_book
+		elif collection_search:search_owner=collection
 		var search: Dictionary=search_owner.search_presentation()
 		var editor: Variant=search.get("editor")
 		var blocked: bool=not editor is Control or hud.get("class_picker_initial")==true or hud.call("blocks_keyboard_input_except_source_editor",editor)
@@ -1200,7 +1203,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 	var search: Variant=bag.get("search_line")
 	var grid: Variant=bag.get("item_grid")
 	var state: Variant=bag.get("character_state")
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,state.get("current_weight") if include_header and state is Dictionary else null,state.get("max_weight") if include_header and state is Dictionary else null,state.get("carrying_capacity") if include_header and state is Dictionary else null,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,state.get("carried_points",state.get("current_weight")) if include_header and state is Dictionary else null,state.get("max_weight") if include_header and state is Dictionary else null,state.get("carrying_capacity") if include_header and state is Dictionary else null,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted

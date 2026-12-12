@@ -7,6 +7,8 @@ const CLOSE=31020
 const TABS={"전체":[41748,40288],"장비":[38868,37448],"소모품":[36028,34608],"기타":[33196,31784]}
 const GOLD_TEXT=13424
 const CAPACITY_TEXT=12476
+const FooterText=preload("res://scripts/ui/original_ui/source_text.gd")
+const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const EXTENSION_BUTTON=21648
 const SEARCH_BUTTON=44780
 const CLEAR_SEARCH_BUTTON=47700
@@ -108,11 +110,18 @@ func snapshot(include_rows: bool=true) -> Dictionary:
 		model["gold_text"]=inventory_ui.call("_format_number",int(state.gold))
 	var capacity: Variant=inventory_ui.get("capacity_label")
 	if is_instance_valid(capacity) and capacity is Label:
-		# Keep the slot count intact behind the existing formatted HUD
-		# percentage. Old partial owners may only supply a slot count.
+		# Inventory_All Text_Number is an auto-sized, right-anchored slot count.
+		# Row preparation can overwrite the legacy percentage at any time.
+		# Keep the count on that anchor and derive weight from the live owner.
 		var count: String=capacity.text.get_slice(" · ",capacity.text.get_slice_count(" · ")-1)
 		var fields: PackedStringArray=count.split("/")
-		if fields.size()==2 and fields[0].strip_edges().is_valid_int() and fields[1].strip_edges().is_valid_int():model["capacity_text"]=capacity.text if state is Dictionary and state.has("carried_points") else count
+		if fields.size()==2 and fields[0].strip_edges().is_valid_int() and fields[1].strip_edges().is_valid_int():
+			model["capacity_text"]=count
+			if state is Dictionary and state.has("carried_points"):
+				var limit: float=float(state.get("max_weight",state.get("carrying_capacity",0)))
+				if limit>0:
+					var percent: float=100.0*float(state.carried_points)/limit
+					model["capacity_text"]="무게 %.1f%%   %s/%s" % [percent,fields[0].strip_edges(),fields[1].strip_edges()]
 	return model
 
 func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=true) -> Dictionary:
@@ -246,7 +255,30 @@ func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=tr
 func bind_presented(scene: Node2D) -> Dictionary:
 	if not is_instance_valid(scene) or str(scene.get("source_member"))!=MEMBER:return _fail("source_main_inventory_scene_mismatch")
 	_scene=weakref(scene)
+	_fit_footer(scene)
 	return {"ok":true}
+
+## Text_Volume is a fixed-width box; its empty space is not ink. Fit only
+## when the actual gold and weight/count strings would meet. Keep the
+## authored left/right anchors and leave the original size at normal values.
+static func _fit_footer(scene: Node2D) -> void:
+	var left: Node=scene.source_nodes.get(GOLD_TEXT)
+	var right: Node=scene.source_nodes.get(CAPACITY_TEXT)
+	if left==null or right==null:return
+	var gold:=left.get_meta("source_text") as FooterText
+	var count:=right.get_meta("source_text") as FooterText
+	if gold==null or count==null:return
+	var a: String=gold.original_options.text
+	var b: String=count.original_options.text
+	if count.get_meta("footer_values",[])==[a,b]:return
+	count.set_meta("footer_values",[a,b])
+	var edge: float=count.original_size.x
+	var span: float=gold.get_parent().to_local(count.get_parent().to_global(Vector2(edge,0))).x
+	var width: float=Metrics.width(gold.original_font,a,int(gold.original_options.fontSize))+count.source_block().size.x
+	var factor: float=minf(1.0,(span-8.0)/width) if span>8.0 and width>0.0 else 1.0
+	gold.scale.x=factor
+	count.scale.x=factor
+	count.position.x=edge*(1.0-factor)
 
 func _search_requested() -> Dictionary:
 	search_requested.emit()
@@ -289,6 +321,7 @@ func _refresh_model(scene: Node2D, model: Dictionary) -> Dictionary:
 		if model.has(entry[1]):
 			var result: Dictionary=scene.set_bound_text(int(entry[0]),model[entry[1]])
 			if not result.get("ok",false):return result
+	_fit_footer(scene)
 	return {"ok":true,"model":model,"partial_source_scene":true,"complete_screen_contract":false}
 
 static func _selected_is_locked(bag: Object, reference: String) -> bool:

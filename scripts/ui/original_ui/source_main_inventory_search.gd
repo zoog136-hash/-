@@ -15,6 +15,11 @@ const ITEM_BOOK_SHA="2d772b4cfcd15ad8358c67e1b301f426015602cfc52c72835d210d33ef2
 const ITEM_BOOK_KEYPAD="UI/ItemBook/ItemBook_Popup_Keypad.csb"
 const ITEM_BOOK_KEYPAD_PROJECT=2060
 const ITEM_BOOK_KEYPAD_ROOT=172
+const CARD_COLLECTION="UI/Change/Change_CollectionView.csb"
+const CARD_COLLECTION_SHA="934944d9ac2cd629755c2966912205b1f25bbb01b28a48b7456bc35a0dcd642c"
+const COLLECTION_PROJECT=308
+var _keypad_parent: String=ITEM_BOOK
+var _keypad_offset: int=ITEM_BOOK_KEYPAD_PROJECT
 const SHARED_CRAFT_KEYPAD_SHA="e4203840af58b4feebc832c4059c1a819f5348085ee3f5b6ecf5a3eb05f82aa8"
 var _pack: RefCounted
 var _bag: WeakRef
@@ -70,13 +75,31 @@ static func supports_item_book(pack: RefCounted) -> bool:
 		and files.get(ITEM_BOOK_KEYPAD,{}).get("sha256")==SHARED_CRAFT_KEYPAD_SHA \
 		and pack.manifest.get("scenes",{}).has(ITEM_BOOK_KEYPAD)
 
+static func supports_collection(pack: RefCounted) -> bool:
+	if pack==null:return false
+	var files: Dictionary=pack.manifest.get("files",{})
+	return files.get(CARD_COLLECTION,{}).get("sha256")==CARD_COLLECTION_SHA \
+		and files.get(ITEM_BOOK_KEYPAD,{}).get("sha256")==SHARED_CRAFT_KEYPAD_SHA \
+		and pack.manifest.get("scenes",{}).has(ITEM_BOOK_KEYPAD) \
+		and pack.manifest.get("scenes",{}).has(CARD_COLLECTION)
+
+func configure_collection(pack: RefCounted, owner: RefCounted, editor: LineEdit) -> Dictionary:
+	if not supports_collection(pack):return _fail("source_collection_keypad_unavailable")
+	return _configure_keypad(pack,owner,editor,CARD_COLLECTION,COLLECTION_PROJECT)
+
 func configure_item_book(pack: RefCounted, owner: RefCounted, editor: LineEdit) -> Dictionary:
-	if not supports_item_book(pack) or owner==null or not owner.has_method("apply_search_query") or not is_instance_valid(editor):
+	if not supports_item_book(pack):return _fail("source_item_book_keypad_unavailable")
+	return _configure_keypad(pack,owner,editor,ITEM_BOOK,ITEM_BOOK_KEYPAD_PROJECT)
+
+func _configure_keypad(pack: RefCounted, owner: RefCounted, editor: LineEdit, parent_member: String, offset: int) -> Dictionary:
+	if owner==null or not owner.has_method("apply_search_query") or not is_instance_valid(editor):
 		return _fail("source_item_book_keypad_unavailable")
 	_pack=pack
 	_bag=weakref(owner)
 	_production_editor=weakref(editor)
 	_item_book=true
+	_keypad_parent=parent_member
+	_keypad_offset=offset
 	_member=ITEM_BOOK_KEYPAD
 	_member_sha=SHARED_CRAFT_KEYPAD_SHA
 	return {"ok":true}
@@ -98,7 +121,7 @@ func open(parent: Node) -> Dictionary:
 		scope.append_array([364,412])
 		bindings[364]={"role":"button","activate":Callable(self,"_clear_query_editor")}
 		bindings[ITEM_BOOK_KEYPAD_ROOT]={"visible":true}
-		result=next.configure_project(_pack,ITEM_BOOK,ITEM_BOOK_KEYPAD_PROJECT,bindings,scope)
+		result=next.configure_project(_pack,_keypad_parent,_keypad_offset,bindings,scope)
 	elif _crafting:
 		var scope: Array[int]=SOURCE_OFFSETS.duplicate()
 		if _production_editor!=null:
@@ -136,7 +159,7 @@ func open(parent: Node) -> Dictionary:
 	field.unsupported_input.connect(_unsupported_input)
 	parent.tree_exiting.connect(close,CONNECT_ONE_SHOT)
 	_parent=weakref(parent)
-	last_result={"ok":true,"handled":true,"member":_member,"sha256":_member_sha,"source_project":ITEM_BOOK_KEYPAD_PROJECT if _item_book else project_path[-1],"source_field":FIELD,"same_existing_editor":true,"owner_live_filter_preserved":_production_editor==null,"source_result_rows_connected":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
+	last_result={"ok":true,"handled":true,"member":_member,"sha256":_member_sha,"source_project":_keypad_offset if _item_book else project_path[-1],"source_field":FIELD,"same_existing_editor":true,"owner_live_filter_preserved":_production_editor==null,"source_result_rows_connected":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return last_result.duplicate(true)
 
 func apply_query() -> Dictionary:

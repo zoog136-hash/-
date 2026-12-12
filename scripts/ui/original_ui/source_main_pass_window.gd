@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 패스 window (Pass_All with Pass_Tab_SeasonPass /
 ## Pass_Tab_GrowthPass in Nd_Pass_Tab) over the existing pass feature
 ## (world.unconfirmed523, domain "events": pass_rows / execute pass_purchase,
@@ -381,7 +382,7 @@ func _buy(premium: bool) -> Dictionary:
 	var owner: Object=hud()
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_pass_window_confirmation_unavailable")
 	var request: Dictionary=purchase.request.duplicate(true)
-	owner.call("confirm_action","패스","%s\n가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_number(int(purchase.price.get("amount",0)))],"구매",func(_count: int) -> void: _execute(request,"구매했습니다"))
+	FeatureReview.request(owner,"패스","%s\n가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_number(int(purchase.price.get("amount",0)))],"구매",func(_count: int) -> void: _execute(request,"구매했습니다"))
 	return {"ok":true,"quoted":"pass_purchase"}
 
 func _claim(request: Dictionary) -> Dictionary:

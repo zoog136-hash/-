@@ -79,13 +79,16 @@ func _confirm(id: int) -> void:
 	var quote: Dictionary=runtime.quote(id)
 	if not quote.ok:status.text=str(quote.error);return
 	var label: String="조합 해제" if id==0 else str(runtime.rows[id].name)
-	var dialog: Control=hud.confirm_action(label,"선택 비용 "+UI.number_text(int(quote.fee))+" 아데나\n카드와 장비는 소모하지 않습니다. 기존 조합 효과는 교체됩니다.","해제" if id==0 else "적용",func(_count: int) -> void:
+	var dialog: Control=hud.confirm_source_action(label,"선택 비용 "+UI.number_text(int(quote.fee))+" 아데나\n카드와 장비는 소모하지 않습니다. 기존 조합 효과는 교체됩니다.","해제" if id==0 else "적용",func(_count: int) -> void:
 		var result: Dictionary=runtime.request_selection(id,int(quote.revision),str(Time.get_ticks_usec())+":"+str(int(quote.revision)),quote.signature)
 		if not is_instance_valid(self):return
 		refresh();status.text="조합 선택을 저장했습니다." if result.ok else str(result.error)
 		if hud.has_method("show_message"):hud.show_message(status.text))
-	for button: Button in [dialog.confirm_button,dialog.cancel_button]:
-		button.set_script(preload("res://scripts/ui/native_touch_button.gd"))
+	if dialog==null:return
+	# The source box owns its two input rectangles. Only legacy Buttons
+	# need a native touch adapter in installations without an original UI.
+	for button: Control in [dialog.confirm_button,dialog.cancel_button]:
+		if button is Button:button.set_script(preload("res://scripts/ui/native_touch_button.gd"))
 func _choose_source() -> void:
 	var chooser:=FileDialog.new();chooser.name="CombinationSourceChooser";chooser.file_mode=FileDialog.FILE_MODE_OPEN_FILE
 	chooser.access=FileDialog.ACCESS_FILESYSTEM;chooser.filters=PackedStringArray(["*.zip ; 최신523 Content 원본"])

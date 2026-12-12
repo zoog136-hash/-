@@ -558,6 +558,46 @@ class CoreShardTest(unittest.TestCase):
         self.assertTrue(all(isolate == (name == 'b') for name, isolate in calls))
 
 
+class FeaturePackReplayTest(unittest.TestCase):
+    def test_feature_cases_are_real_checks_with_their_own_markers(self):
+        path = Path(__file__).parents[1]
+        spec = importlib.util.spec_from_file_location("check_feature_ui523", path / "tools/check_feature_ui523.py")
+        runner = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"ci_core": CORE}):
+            spec.loader.exec_module(runner)
+        self.assertEqual(len(runner.CASES), 21)
+        for name, (marker, needed, outcome) in runner.CASES.items():
+            self.assertIn(name, dict(CORE.CHECKS))
+            self.assertIn(marker, (path / "tests" / (name + ".gd")).read_text(encoding="utf-8"))
+            self.assertTrue(needed and outcome)
+        listing = io.StringIO()
+        with mock.patch.object(sys, "argv", ["runner", "--list"]), contextlib.redirect_stdout(listing):
+            self.assertEqual(runner.main(), 0)
+        self.assertEqual(len(listing.getvalue().splitlines()), 21)
+
+    def test_replay_rejects_a_skipped_transaction_and_uses_private_profiles(self):
+        path = Path(__file__).parents[1]
+        spec = importlib.util.spec_from_file_location("check_feature_ui523", path / "tools/check_feature_ui523.py")
+        runner = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"ci_core": CORE}):
+            spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ui").mkdir()
+            (root / "ui/receipt.json").write_text("{}")
+            args = ["runner", "--godot", sys.executable, "--pack", directory, "--map-pack", directory,
+                    "--only", "original_ui_trade_window_test"]
+            with mock.patch.object(sys, "platform", "linux"), mock.patch.object(sys, "argv", args), \
+                    mock.patch.object(CORE, "stage"), mock.patch.object(CORE, "run"), \
+                    mock.patch.object(CORE, "CHECK_TIMEOUT"), mock.patch.object(CORE, "STALL_AFTER_ERROR"), \
+                    mock.patch.object(CORE, "run_check", return_value={"status": "skipped"}) as execute:
+                self.assertEqual(runner.main(), 1)
+                self.assertTrue(execute.call_args.kwargs["isolate_profile"])
+                command = execute.call_args.args[1]
+                for arg in ["--main", "--pack=" + str(root.resolve() / "ui"), "--source523-pack=" + str(root.resolve())]:
+                    self.assertIn(arg, command)
+
+
 class CorePackOptionsTest(unittest.TestCase):
     def test_pack_run_also_passes_the_installed_ui_pack(self):
         with tempfile.TemporaryDirectory() as temporary:

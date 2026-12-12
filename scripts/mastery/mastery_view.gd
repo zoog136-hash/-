@@ -146,7 +146,10 @@ func refresh() -> void:
 	for child: Node in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
-	var close := Button.new()
+	var close := preload("res://scripts/ui/native_touch_button.gd").new()
+	close.name = "MasteryClose"
+	close.theme_type_variation = preload("res://scripts/ui/renewal_theme.gd").CANCEL_BUTTON
+	close.custom_minimum_size.y = 40
 	close.text = "무기 숙련 · 닫기"
 	close.pressed.connect(hide)
 	body.add_child(close)

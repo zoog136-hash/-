@@ -116,13 +116,16 @@ func run() -> void:
 		check("제작 중..." in texts,"Label_Loading reads the authored 제작 중...")
 		if DisplayServer.get_name()!="headless":
 			await frames(60)
+			var mode=w._scene.process_mode
+			w._scene.process_mode=Node.PROCESS_MODE_DISABLED
 			await RenderingServer.frame_post_draw
 			var shown: Image=root.get_texture().get_image()
-			var centre: Vector2=bar.get_global_transform_with_canvas().origin
+			var centre: Vector2=bar.get_global_transform_with_canvas().origin*Vector2(shown.get_size())/root.get_visible_rect().size
 			bar.hide()
 			await RenderingServer.frame_post_draw
 			var hidden: Image=root.get_texture().get_image()
 			bar.show()
+			w._scene.process_mode=mode
 			var change: float=0.0
 			for y: int in range(maxi(0,int(centre.y)-10),mini(shown.get_height(),int(centre.y)+10)):
 				for x: int in range(maxi(0,int(centre.x)-110),mini(shown.get_width(),int(centre.x)+110)):
@@ -172,10 +175,30 @@ func run() -> void:
 	check(w.progress_active(),"another craft starts the bar")
 	# The window's own 닫기 (Btn_Close) path.
 	var log_now: int=(world.crafting_log as Array).size()
-	w._close_requested()
+	var disk:=FileAccess.get_sha256(world.save_path())
+	var touched:=false
+	for n in w._scene.find_children("*","Node2D",true,false):
+		if not n.has_meta("source_button"):continue
+		var b=n.get_meta("source_button")
+		if b._activation.get_method()!="_close_requested" or not b._input_available():continue
+		var area=b._input_area
+		var point: Vector2=area.get_global_transform_with_canvas()*(area.size/2.0)
+		if not b._hit_viewport(point):continue
+		for pressed:bool in [true,false]:
+			var e=InputEventScreenTouch.new()
+			e.index=0
+			e.pressed=pressed
+			e.position=point
+			root.push_input(e,true)
+			await process_frame
+		touched=true
+		break
+	check(touched,"real production close button")
 	await frames(3)
 	evidence["close_mid_bar"]={"active":w.progress_active(),"result_open":result_open(),"production_open":w.is_open()}
 	check(not w.progress_active(),"closing the window mid-bar ends the presentation")
+	check(not w.is_open() and result_open(),"saved outcome still visible after closing the production sheet")
+	check(not disk.is_empty() and disk==FileAccess.get_sha256(world.save_path()),"no rewrite on mid-animation close")
 	check((world.crafting_log as Array).size()==log_now,"closing mid-bar changes nothing saved (the craft was already committed)")
 	controller.close_feature_windows("")
 	await finish(true)
