@@ -4703,8 +4703,10 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	started = FRAME_HITCH.detail_next("loot.hud_sync",started)
 	combinations.invalidate();combinations.reconcile()
 	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
+	_stat_memo_begin()
 	var weight: int = _inventory_total_weight()
 	var capacity: int = _carrying_capacity()
+	_stat_memo_end()
 	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight, capacity)
 	# Carried weight feeds the encumbrance movement multiplier; the bag changes
 	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
@@ -8577,10 +8579,13 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	# source dice consumer without replacing the NPC healing adjustment/event.
 	# The cooldown takes the worn enchant potion_cooldown_pct like the host
 	# path (_use_quick_item), e.g. a +8 회복의 인장's original 6%.
+	_stat_memo_begin()
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
 	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
-	return {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct"),0.0,90.0)/100.0)}
+	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct"),0.0,90.0)/100.0)}
+	_stat_memo_end()
+	return parameters
 
 func _source_hp_potion_committed(amount: int) -> void:
 	if amount>0:patch523_npc_spells.extensions.on_player_event("healed")
@@ -11341,10 +11346,10 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			active_source_items[int(effect.get("source_item_class_id",0))] = true
 	# Candidate collection does not consume items or change buffs. Reuse these
 	# expensive derived stats for this poll; the next poll reads fresh values.
-	var maximum_hp: int = -1
+	var maximum_hp: int = _auto_potion_limit(settings)
 	var maximum_mp: int = -1
 	var sources: Array = [catalog_db.get("아이템", []), item_db]
-	for value: Variant in _auto_item_entries(settings):
+	for value: Variant in _auto_item_entries(settings, maximum_hp):
 		if not value is Dictionary:
 			continue
 		var entry: Dictionary = value as Dictionary
@@ -11459,9 +11464,14 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 ## used (phone 523.1316: HP 891/12306 during auto-hunt, 1392 potions held).
 ## The same per-item checks below (cooldown, lock, eligibility, threshold)
 ## apply; it is looked up only while HP is below the threshold.
-func _auto_item_entries(settings: Dictionary) -> Array:
-	if not bool(settings.get("hp_enabled", true)) or float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0: return quickslots
-	if not CONSUMABLE_AUTO.below_threshold(hp, _effective_max_hp(), int(settings.get("hp_percent", 70))): return quickslots
+func _auto_potion_limit(settings: Dictionary) -> int:
+	if not bool(settings.get("hp_enabled", true)) or float(item_use_cooldowns.get(HP_POTION_COOLDOWN_KEY, 0.0)) > 0.0: return -1
+	return _effective_max_hp()
+
+func _auto_item_entries(settings: Dictionary, maximum_hp: int = 0) -> Array:
+	# Only share the poll's read. The actual transaction rechecks live HP.
+	if maximum_hp == 0: maximum_hp = _auto_potion_limit(settings)
+	if maximum_hp < 0 or not CONSUMABLE_AUTO.below_threshold(hp, maximum_hp, int(settings.get("hp_percent", 70))): return quickslots
 	var potion: String = hud_potion_name()
 	if potion.is_empty(): return quickslots
 	var entries: Array = quickslots.duplicate()

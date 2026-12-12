@@ -1141,29 +1141,60 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	document["native_item_ids"]=admitted.duplicate();document["current_registration_pending"]=pending.duplicate();document["current_native_registered_count"]=admitted.size()
 	return {"ok":true,"registered_count":admitted.size(),"pending":pending,"source_definition_archive":identity,"ownership_changed":false,"executed_gameplay":false}
 
+## Runtime-only numeric rows. Never cache a physical record, its provenance,
+## a character total, or a mutable dictionary returned to a caller.
+const ENCHANT_CACHE_LIMIT := 256
+static var _enchant_generation: int = -1
+static var _enchant_stats: Dictionary = {}
+
 # Existing equipment stat consumer, evaluated from the same current original
 # ItemEnchantBonus/Bonus/BonusType/Unit rows as the public compiler. Saved item
 # identity and enhancement level remain with the existing physical owner.
 static func enchant_stats(item: Dictionary,level: int,bless: int) -> Dictionary:
-	item=FIELDS.full(item)
-	var id: Variant=item.get("source_item_class_id")
-	if not integer(id) or int(id)<=0 or level<0 or bless not in [1,2,3] or item.get("source_projection")!="current523_original_typed_game_dto_v1" or item.get("source_definition_archive")!=SOURCE.identity() or item.get("source_original_item")!=SOURCE.row("ItemClass",int(id)):return {}
+	var id: Variant = item.get("source_item_class_id")
+	if not integer(id) or int(id) <= 0 or level < 0 or bless not in [1,2,3]: return {}
+	if item.get("source_projection") != "current523_original_typed_game_dto_v1": return {}
+	var identity: Dictionary = SOURCE.identity()
+	if identity.is_empty() or item.get("source_definition_archive") != identity: return {}
+	var original: Dictionary = SOURCE.row("ItemClass", int(id))
+	if original.is_empty() or FIELDS.field_view(item,"source_original_item") != original: return {}
+	# Keep order and duplicates. A different instance of the same class can
+	# supply a different list. Do not retain a reference to that list.
+	var groups: Array[int] = []
+	for group: Variant in item.get("source_enchant_group_ids", []):
+		if integer(group) and int(group) > 0: groups.append(int(group))
+	if groups.is_empty(): return {}
+	var generation: int = SOURCE.cache_generation()
+	if _enchant_generation != generation:
+		_enchant_stats.clear()
+		_enchant_generation = generation
+	var key: Array = [int(id), level, bless, groups]
+	if _enchant_stats.has(key): return _enchant_stats[key].duplicate()
+	var complete: bool = true
 	var names: Dictionary={"WeaponHitBonus":"accuracy","WeaponDamageBonus":"damage","ArmorClass":"defense","ArmorClassBonus":"defense","HPPlus":"hp","MPPlus":"mp","MagicResist":"mr","SpellPower":"sp","DamageReduction":"reduction","MeleeDamage":"melee_damage","RangeDamage":"ranged_damage","MeleeHit":"melee_accuracy","RangeHit":"ranged_accuracy","MagicHit":"magic_accuracy","Strength":"str","Dexterity":"dex","Constitution":"con","Intelligence":"int","Wisdom":"wis","Charisma":"cha","HPPotionIncreaseStatic":"potion_heal_flat"}
 	var result: Dictionary={}
-	for group: Variant in item.get("source_enchant_group_ids",[]):
-		if not integer(group) or int(group)<=0:continue
-		for row: Dictionary in SOURCE.related("ItemEnchantBonus","ItemEnchantBonusGroupID",int(group)):
+	for group: int in groups:
+		var rows: Array[Dictionary] = SOURCE.related("ItemEnchantBonus","ItemEnchantBonusGroupID",group)
+		if rows.is_empty(): complete = false
+		for row: Dictionary in rows:
 			if not SOURCE.declared_exclusion("ItemEnchantBonus",row).is_empty() or row.get("EnchantLevel")!=level or whole(row.get("BlessCode")) not in [0,bless]:continue
 			if not integer(row.get("BonusID")):continue
 			var bonus: Dictionary=SOURCE.row("Bonus",int(row.BonusID))
+			if bonus.is_empty(): complete = false
 			if not SOURCE.declared_exclusion("Bonus",bonus).is_empty() or bonus.get("BonusApplicationTypeID")!=0 or bonus.get("BonusApplicationTargetID")!=0 or not integer(bonus.get("BonusTypeID")) or not integer(bonus.get("Value")):continue
 			var kind: Dictionary=SOURCE.row("BonusType",int(bonus.BonusTypeID))
+			if kind.is_empty(): complete = false
 			if not integer(kind.get("UnitID")):continue
 			var unit: Dictionary=SOURCE.row("Unit",int(kind.UnitID))
+			if unit.is_empty(): complete = false
 			var stat: String=str(names.get(str(kind.get("Name","")),"")) if unit.get("Name")=="Value" else ""
 			var divisor: int=1
 			if kind.get("Name")=="HPPotionIncreasePercent" and unit.get("Name")=="Percentage":stat="potion_heal_pct";divisor=10000
 			if not stat.is_empty():result[stat]=float(result.get(stat,0.0))+float(bonus.Value)/divisor
+	# A missing table or join must be retried by the next read.
+	if complete and generation == SOURCE.cache_generation():
+		if _enchant_stats.size() >= ENCHANT_CACHE_LIMIT: _enchant_stats.clear()
+		_enchant_stats[key] = result.duplicate()
 	return result
 
 ## True when the item's original enchant groups hold any ItemEnchantBonus
