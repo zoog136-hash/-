@@ -99,6 +99,10 @@ func weight_main() -> void:
 	index["cached"]=1
 	check(world.carried_weight.unit("cached",index)*2==world.carried_weight.scale and world.carried_weight.unit("odd · 축복",index)*2==world.carried_weight.scale,"one point halved in both cached and source variants")
 	check(world.carried_weight.unit("empty",index)==0 and world.carried_weight.total({"odd":3,"odd · 저주":3},index)==3*world.carried_weight.scale,"zero and two odd lots are exact")
+	var box=preload("res://scripts/loot/box_open_quantity.gd")
+	var half_units: int=2*int(world._carrying_capacity())
+	check(half_units>0 and box.fits_rewards(world,{"odd":half_units}),"box reward fits exactly at two arrows per point")
+	check(not box.fits_rewards(world,{"odd":half_units+1}),"one extra half-point stops the entire box grant")
 	index[key]=1
 	index[bullet]=3
 	index["fixture regular"]=7
