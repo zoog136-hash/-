@@ -10,7 +10,7 @@
 Requires the same prepared core source-map directory as ci_core.py and an
 extracted --source523-pack root with ui/receipt.json. No network installs,
 no changes to the pack. Use a clean checkout and the pinned Godot 4.7.2.
-The progression pixel check uses the local display or xvfb-run. The helper
+Both crafting pixel checks use the local display or xvfb-run. The helper
 never treats a skipped pack or missing GL comparison as completion.
 """
 from __future__ import annotations
@@ -52,7 +52,7 @@ CASES = {
     "clan523_society_test": ("CLAN523_SOCIETY_RESULT", "ClanMemberRank·혈맹 레이드 정의", "신청 승인·승급·외교·레이드 입장과 열쇠 차감"),
     "schedule_option_tab_main_test": ("SCHEDULE_OPTION_TAB_MAIN_RESULT", "Schedule_Tap_Option", "옵션 변경 및 저장 반영 확인"),
 }
-GL_CASE = "craft_progress_presentation_main_test"
+GL_CASES = {"craft_progress_presentation_main_test", "craft_result_stamp_position_main_test"}
 
 
 def scan(root):
@@ -130,11 +130,14 @@ def main():
         for name in selected:
             marker, needed, action = CASES[name]
             command = [binary, "--headless"]
-            if name == GL_CASE:
+            if name in GL_CASES:
                 if env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
                     command = [binary, "--rendering-method", "gl_compatibility"]
                 elif shutil.which("xvfb-run"):
                     command = ["xvfb-run", "-a", binary, "--rendering-method", "gl_compatibility"]
+                # Both tests compare authored frames. A software renderer can
+                # otherwise finish the clip before the reference capture.
+                command.extend(["--fixed-fps", "60"])
             command += ["--path", str(project), "--script", "res://tests/" + name + ".gd",
                         "--", *flags[name], *user, *extra.get(name, [])]
             log = work / (name + ".txt")
