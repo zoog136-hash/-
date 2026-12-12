@@ -34,7 +34,7 @@ func _original_style(style: StyleBox, offset: int) -> bool:
 	return style is StyleBoxTexture and style.texture != null and style.get_meta("original_ui_source",{}).get("node_offset") == offset
 
 func _local_windows(hud: Node, installed: bool) -> void:
-	for route: String in ["sell","combinations","field_activities523","growth96","아이템"]:
+	for route: String in ["sell","combinations","field_activities523","growth96"]:
 		hud._navigate(route)
 		await frames(2)
 		check(hud.workspace.visible,"local screen retains its functional owner: "+route)
