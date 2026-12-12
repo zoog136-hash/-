@@ -95,7 +95,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_store_window_member_missing","member":member}
 	_pack=pack
-	_tree=NamedTree.new(pack,MEMBER_SCOPES)
+	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
 	discard_lines()
 	calculator.configure(pack)
@@ -277,13 +277,17 @@ func _merchant_goods(world: Object) -> Array:
 	return rows
 
 func _record(world: Object, row: Dictionary) -> Dictionary:
+	var id: String=str(row.get("instance_id",""))
+	if not id.is_empty():
+		var instances: Variant=world.get("item_instances")
+		var held: Variant=instances.get(id) if instances is Dictionary else null
+		# The original grid already uses the physical record in preference
+		# to a name match. Avoid resolving the name and then discarding it.
+		if held is Dictionary and held.get("record") is Dictionary:return held.record
 	var name: String=str(row.get("name",""))
 	var record: Dictionary=world.call("_find_catalog_item_record",name)
 	# A blessed/cursed stack is not a catalog row; its picture is its base row's.
 	if record.is_empty():record=preload("res://scripts/loot/patch523_monster_drops.gd").bless_stack_record(name,func(base: String) -> Dictionary: return world.call("_find_catalog_item_record",base))
-	var id: String=str(row.get("instance_id",""))
-	var instances: Variant=world.get("item_instances")
-	if not id.is_empty() and instances is Dictionary and instances.has(id) and instances[id] is Dictionary:record=instances[id].get("record",record)
 	return record
 
 ## --- Stage ------------------------------------------------------------------
@@ -456,6 +460,7 @@ func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
 	var pictures: int=0
 	var first: int=_bag_lines_built
 	_bag_lines_built=maxi(_bag_lines_built,lines)
+	var reads: Dictionary={}
 	for line: int in range(first,lines):
 		var records: Array=_line_records(world,line)
 		var shows: int=_line_key(line,records)
@@ -482,7 +487,7 @@ func _add_bag_lines(world: Object, content: Node2D, lines: int) -> Dictionary:
 			spec[key+"Sp_Select"]={"visible":false}
 			spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
 			spec[key+"Btn"]={"activate":Callable(self,"_bag_tapped").bind(at)}
-		var built: Dictionary=_tree.scene_of(SET,spec,row_out)
+		var built: Dictionary=_tree.scene_of(SET,spec,row_out,reads)
 		if not built.get("ok",false):return built
 		var scene: Node2D=built.scene
 		for index: int in range(SET_SLOTS.size()):forward_drag(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",Callable(self,"_bag_input"))

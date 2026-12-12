@@ -270,7 +270,12 @@ func _sync_sets(world: Node, incoming_context: Dictionary = {}) -> Dictionary:
 	if not _hydrate_set_state():
 		_emit_set_visuals(world)
 		return {}
-	var maximum: int = int(world.call("_effective_max_hp")) if world.has_method("_effective_max_hp") else 0
+	# The guard can test the HP percentage only on an incoming event. The
+	# ordinary tick and target-lock checks still sync membership and clocks,
+	# but do not need to recalculate every equipment and buff contribution.
+	var maximum: int = 0
+	if bool(incoming_context.get("incoming_event",false)) and world.has_method("_effective_max_hp"):
+		maximum = int(world.call("_effective_max_hp"))
 	var hp_value: Variant = world.get("hp")
 	var health: int = int(hp_value) if hp_value != null else 0
 	var zone_allowed: bool = bool(world.call("_equipment523_set_zone_allowed")) if world.has_method("_equipment523_set_zone_allowed") else false
@@ -288,6 +293,11 @@ func incoming(world: Node, attack_kind: String, by_spell: bool = false, attacker
 	return prevented
 
 func locked_target(world: Node) -> Node:
+	# Only on_hit can create a lock. A poll in the common empty state
+	# need not repeat the tick's ownership walk. Revalidate a live lock
+	# even within the same frame (equipment or victim life may change).
+	if set_effects.locks.is_empty() and set_effects.guard.is_empty() and set_effects.markers.is_empty() and _saved_set_state.is_empty():
+		return null
 	_sync_sets(world)
 	return set_effects.locked_target() if not store.pack.is_empty() and not save_blocked else null
 
@@ -850,8 +860,15 @@ func _info(world: Node, id: String, physical: Dictionary, fallback: Dictionary =
 	var compact:bool=not scoped_rules.is_empty() and (store.pack.is_empty() or smith_scope)
 	var rules:Dictionary=scoped_rules if compact else store.pack
 	var original: Dictionary=NATIVE_SMITH.original_record(record) if smith_scope else record
-	var native:Dictionary=NativeCatalog.resolve(rules,original) if compact else {}
-	var source:int=int(native.get("source_id",0)) if compact else _source(record)
+	var is_native: bool = bool(record.get("source_m_native_item",false))
+	if set_member_only and not compact and is_native and not _set_sources().has(NativeCatalog.whole(record.get("source_item_class_id"))):
+		return {}
+	# Keep the verified identity local to this call. Source and blessing used
+	# to independently validate the same native record against the same owner.
+	var native: Dictionary = {}
+	if compact: native = NativeCatalog.resolve(rules,original)
+	elif is_native: native = _native_identity(record)
+	var source: int = int(native.get("source_id",0)) if compact or is_native else _source(record)
 	if not preload("res://scripts/quests/source_dummy523.gd").item_id_evidence(source).is_empty():return {}
 	if source <= 0 or bool(Common.item(rules,source).get("raw",{}).get("TestItem",false)): return {}
 	var quantity: int = _quantity(physical)
@@ -860,7 +877,7 @@ func _info(world: Node, id: String, physical: Dictionary, fallback: Dictionary =
 	if not state is Dictionary: return {}
 	# Main's ordinary blessing action updates host flags. A historical raw source
 	# code must not hide that action or keep a removed host blessing active.
-	var bless:int=NativeCatalog.processing_bless(record,physical,native) if compact else _bless_code(record,physical)
+	var bless: int = NativeCatalog.processing_bless(record,physical,native) if compact or is_native else _bless_code(record,physical)
 	if bless not in [1,2]: return {}
 	if physical.has("quest_reward_receipt") and int(physical.quest_reward_receipt.bless_code_id) != bless: return {}
 	var native_stack: bool = physical.has(NATIVE_STACK.RECEIPT) and (NATIVE_SMELT.known(source) or not NATIVE_SMITH.input(record).is_empty())
@@ -919,6 +936,21 @@ func _quantity(physical: Dictionary) -> int:
 func _positive_integer(value: Variant) -> int:
 	if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or value < 1 or value > 9007199254740991: return 0
 	return int(value)
+
+# The immutable rules pack owns this negative filter. Replacing or merging
+# the pack drops its indexes. A native identity can only resolve to its own
+# ItemClassID. Even a matching ID must still pass the full _info checks.
+func _set_sources() -> Dictionary:
+	var pack: Dictionary = store.pack
+	if not pack.has("_indexes"): pack["_indexes"] = {}
+	var indexes: Dictionary = pack["_indexes"]
+	const KEY := "ItemForItemSet.by_source"
+	if not indexes.has(KEY):
+		var sources: Dictionary = {}
+		for member: Dictionary in Common.rows(pack,"ItemForItemSet"):
+			sources[int(member.get("ItemClassID",0))] = true
+		indexes[KEY] = sources
+	return indexes[KEY]
 
 func _equipped(world: Node, scoped_rules:Dictionary={}, set_members_only: bool=false) -> Array:
 	var out: Array = []

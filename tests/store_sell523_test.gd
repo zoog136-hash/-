@@ -163,10 +163,20 @@ func real_main() -> void:
 	var point: Vector2 = PURCHASE.button_point(slot)
 	evidence["slot_point"] = str(point)
 	if check(point.is_finite(), "the grid slot is a routed button"):
+		var reference: String = name + ("@@@" + str(rows[index].instance_id) if not str(rows[index].instance_id).is_empty() else "")
+		world._set_item_locked(reference,true)
+		await _tap(point)
+		check(not window.calculator.is_open() and world.gold==wallet and world.inventory==stock,"the locked slot touch opens no keypad and pays nothing")
+		world._set_item_locked(reference,false)
 		await _tap(point)
 		for frame: int in 2: await process_frame
 	if not window.calculator.is_open(): window.call("_bag_tapped", index)
 	if not check(window.calculator.is_open(), "the slot opens the original keypad"): world.queue_free(); return
+	window.calculator.press_digit(2)
+	window.calculator.cancel()
+	check(not window.calculator.is_open() and world.gold==wallet and world.inventory==stock,"cancelling a quantity leaves stock and gold unchanged")
+	if point.is_finite():await _tap(point)
+	if not check(window.calculator.is_open(), "the original slot can open the keypad again after cancellation"): world.queue_free();return
 	var gold_before: int = int(world.gold)
 	var count_before: int = int(world.inventory.get(name, 0))
 	window.calculator.press_digit(2)
