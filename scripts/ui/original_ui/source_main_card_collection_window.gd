@@ -8,10 +8,9 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## Change_List_Collection_Text (현재 | 최대), and 컬렉션 현황 shows the
 ## acquisition and completion counts. Completion stays automatic in the
 ## runtime (first acquisition, no card consumed); nothing is registered here.
-## 검색 (Nd_SearchBar/Btn_Search): the phone keyboard on a native touch
-## LineEdit (TWILIGHT 근사 of the client's ItemBook_Popup_Keypad, which is not
-## mounted); the query filters by collection or member card name and shows
-## in the bar's original Text. 효과 (Btn_Sort2): each tap selects the next
+## 검색: the original ItemBook_Popup_Keypad from Change_CollectionView.
+## The previous inline editor is kept for packs without the keypad.
+## 효과 (Btn_Sort2): each tap selects the next
 ## effect the listed collections give (TWILIGHT 근사 of the ItemBook_Tab_Filter
 ## popup, not mounted), back to 모든 효과. 초기화 clears both.
 ## 즐겨찾기 (Icn_BookMark): a tap marks or unmarks the collection (saved per
@@ -38,6 +37,8 @@ var state: int=0
 var showing_status: bool=false
 var query: String=""
 var effect_key: String=""
+const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
+var _keypad: RefCounted
 var _search_editor: LineEdit
 var _rows: Array=[]
 var _filtered_rows: Array=[]
@@ -428,11 +429,39 @@ func _reset() -> Dictionary:
 	if owner!=null and owner.get("normal_card_collection_focus")!=null:owner.set("normal_card_collection_focus","")
 	return _stage()
 
-## 검색: the phone keyboard edits `query` (the list follows each change).
+func search_is_open() -> bool:
+	return _keypad!=null and _keypad.is_open()
+
+func search_presentation() -> Dictionary:
+	return _keypad.presentation() if search_is_open() else {}
+
+func focus_search_at(point: Vector2) -> bool:
+	return search_is_open() and _keypad.focus_input_at(point)
+
+func _close_keypad() -> void:
+	if _keypad!=null:_keypad.close()
+	_keypad=null
+
+func _submit_query(_value: String) -> void:
+	if search_is_open():_keypad.apply_query()
+
+func apply_search_query(value: String) -> Dictionary:
+	if not is_open() or not search_is_open():return _fail("source_collection_search_closed")
+	_close_keypad()
+	return set_query(value)
+
+## Commit once, on 검색 or the keyboard submit. Cancel discards draft text.
 func _search() -> Dictionary:
+	if search_is_open():return {"ok":true}
 	var editor: LineEdit=_editor()
 	if editor==null:return _fail("source_collection_search_host_unavailable")
 	editor.text=query
+	if Search.supports_collection(_pack):
+		_keypad=Search.new()
+		var configured: Dictionary=_keypad.configure_collection(_pack,self,editor)
+		var opened: Dictionary=_keypad.open(_parent.get_ref()) if configured.get("ok",false) else configured
+		if not opened.get("ok",false):_close_keypad()
+		return opened
 	editor.grab_focus()
 	editor.edit()
 	return {"ok":true,"editing":true}
@@ -444,12 +473,16 @@ func _editor() -> LineEdit:
 	var editor: LineEdit=preload("res://scripts/ui/native_touch_line_edit.gd").new()
 	editor.name="CollectionSearchInput"
 	editor.max_length=24
-	# The original bar draws the text; the editor only takes the keyboard.
-	editor.self_modulate=Color(1,1,1,0)
-	editor.size=Vector2(1,1)
-	editor.position=Vector2(-8,-8)
-	editor.text_changed.connect(set_query)
-	editor.text_submitted.connect(func(_text: String) -> void: editor.release_focus())
+	if Search.supports_collection(_pack):
+		editor.hide()
+		editor.text_submitted.connect(_submit_query)
+	else:
+		# The original bar draws the text; the editor only takes the keyboard.
+		editor.self_modulate=Color(1,1,1,0)
+		editor.size=Vector2(1,1)
+		editor.position=Vector2(-8,-8)
+		editor.text_changed.connect(set_query)
+		editor.text_submitted.connect(func(_text: String) -> void: editor.release_focus())
 	(parent as Node).add_child(editor)
 	_search_editor=editor
 	return editor
@@ -460,6 +493,7 @@ func set_query(value: String) -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"query":query}
 
 func close() -> void:
+	_close_keypad()
 	var owner: Object=hud()
 	if owner!=null and owner.has_method("acknowledge_collection_row"):
 		for identity: String in _seen_new_rows: owner.acknowledge_collection_row("card",identity)
