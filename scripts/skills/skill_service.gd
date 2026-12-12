@@ -311,6 +311,10 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	world.hp -= int(skill.get("hp", 0))
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
+	# Only this branch paid ordinary inventory counts. Never report a native
+	# or quest debit as a shop arrow, even if its display name matches.
+	if changed is Dictionary and skill.get("source523_repeated_attack",false):
+		changed["counted_debits"] = plan.spent
 	return true
 
 ## Toggle modes that start no motion of their own (switching ON never waits for an attack).
