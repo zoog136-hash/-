@@ -38,7 +38,9 @@ func drag(at: Vector2, relative: Vector2) -> void:
 ## Press, move by `delta` in `steps` frames, then release (or cancel).
 func pull(from: Vector2, delta: Vector2, hold: float = 0.0, canceled: bool = false, steps: int = 4) -> void:
 	touch(from,true)
-	if hold > 0.0: await create_timer(hold).timeout
+	if hold > 0.0:
+		var start := Time.get_ticks_msec()
+		while Time.get_ticks_msec()-start < hold*1000.0: await process_frame
 	else: await process_frame
 	for step: int in range(1,steps+1):
 		drag(from+delta*float(step)/steps,delta/steps); await process_frame
@@ -132,18 +134,33 @@ func run() -> void:
 	var end: Vector2 = target_button.get_global_transform_with_canvas()*(target_button.size*0.5)
 	var before: Array = world.quickslots.duplicate(true)
 	var initial_pages: Array = world._quickslot_pages().duplicate()
+	check(L.TOUCH_HOLD_SECONDS == 2.0,"pickup requires two seconds")
+	var pressed: Array = []
+	hud.quickslot_pressed.connect(func(index: int) -> void: pressed.append(index))
 	await pull(point,end-point)
-	check(world.quickslots[target] == before[slot] and world.quickslots[slot] == before[target] and world._quickslot_pages() == initial_pages,"direct touch drop swaps without paging")
-	touch(end,true)
-	touch(point,false)
+	check(world.quickslots == before and world._quickslot_pages() == initial_pages,"quick slide to adjacent slot cannot swap or page")
+	touch(point,true)
+	touch(end,false)
+	check(world.quickslots == before, "coalesced quick slide cannot transfer")
+	touch(point,true)
+	hud.pointer_transfer.pressed_at = Time.get_ticks_msec() - 1900
+	hud.pointer_transfer._process(0.0)
+	check(not hud.pointer_transfer.preview.visible, "still no pickup at 1.9 s")
+	drag(end,end-point)
+	hud.pointer_transfer.pressed_at -= 300
+	await frames(2)
+	check(not hud.pointer_transfer.preview.visible, "an early slide cannot arm pickup later")
+	touch(end,false)
+	check(world.quickslots == before and pressed.is_empty(), "a paused slide cannot transfer, activate or toggle")
+	touch(point,true)
+	hud.pointer_transfer.pressed_at -= 2000
+	touch(end,false)
 	await frames(6)
-	check(world.quickslots == before and world._quickslot_pages() == initial_pages,"coalesced release restores the original slots")
+	check(world.quickslots[target] == before[slot] and world.quickslots[slot] == before[target] and world._quickslot_pages() == initial_pages,"held coalesced release moves the slot without paging")
+	await pull(end,point-end,L.TOUCH_HOLD_SECONDS+0.1)
+	check(world.quickslots == before,"held touch transfers back")
 	await pull(point,end-point,0.0,true)
 	check(world.quickslots == before,"a canceled slot drag never commits")
-	await pull(point,end-point,L.TOUCH_HOLD_SECONDS+0.1)
-	check(world.quickslots[target] == before[slot],"held drag still transfers")
-	await pull(end,point-end)
-	check(world.quickslots == before,"repeat touch transfer back")
 	evidence["transfer"] = [visible,other,str(point),str(end)]
 	var down := Vector2(2,L.AUTO_PULL_DISTANCE+2)
 	await pull(point,down)
@@ -157,8 +174,6 @@ func run() -> void:
 	await pull(point,Vector2(0,-(L.AUTO_PULL_DISTANCE+2)))
 	check(not auto(world,slot), "a slight pull up turns AUTO off")
 	# A tap still uses the slot.
-	var pressed: Array = []
-	hud.quickslot_pressed.connect(func(index: int) -> void: pressed.append(index))
 	touch(point,true); await process_frame
 	touch(point,false); await frames(6)
 	evidence["tap"] = [str(pressed),slot,auto(world,slot),hud.pointer_transfer.pointer,hud.pointer_transfer.mode]

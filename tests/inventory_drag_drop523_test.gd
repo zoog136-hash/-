@@ -213,7 +213,8 @@ func run() -> void:
 		if check(field_point.is_finite(), "an open field point beside the bag"):
 			var moved_before: Vector2 = world.player.global_position
 			touch(world,0,start,true)
-			await create_timer(0.6).timeout
+			var held := Time.get_ticks_msec()
+			while Time.get_ticks_msec()-held < 2050: await process_frame
 			var steps: int = 8
 			for step: int in range(1,steps+1):
 				drag(0,start.lerp(field_point,float(step)/steps),(field_point-start)/steps)

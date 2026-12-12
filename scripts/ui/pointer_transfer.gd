@@ -28,9 +28,6 @@ const DOUBLE_TAP_MS: int = 360
 # Preserve the original stationary hold-to-register. Tiny drift is tolerated;
 # a slow, already moving finger belongs to the list rather than this timer.
 const SKILL_HOLD_STILL_PX: float=3.0
-## A quick slot moved before the hold time: a pull, not a held drag (held
-## drags still move/remove slots and decide AUTO on release).
-var quick_pull_armed: bool = false
 var skill_hold_moved: bool = false
 
 func reset_tap_history() -> void:
@@ -197,30 +194,28 @@ func _input(event: InputEvent) -> void:
 		if skill_window and distance.length() > L.TOUCH_SCROLL_DISTANCE: skill_hold_moved = true
 		if mode == "pending" and distance.length() > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE):
 			if skill_window:
-				var stationary_hold: bool=elapsed>=L.TOUCH_HOLD_SECONDS and previous.distance_to(origin)<=SKILL_HOLD_STILL_PX
+				var stationary_hold: bool=elapsed>=L.DETAIL_HOLD_SECONDS and previous.distance_to(origin)<=SKILL_HOLD_STILL_PX
 				# Once a vertical swipe wins, leaving the view or reaching a
 				# quick slot must never turn it into an assignment or a tap.
 				var vertical: bool=absf(distance.y)>absf(distance.x)*1.25
 				mode="drag" if not source.entry.is_empty() and (stationary_hold or not vertical) else "scroll"
 				if mode=="scroll":scroll_delta=distance.y
-			elif pointer >= 0 and elapsed < L.TOUCH_HOLD_SECONDS:
-				if source.from == "inventory":
-					# A fast vertical swipe stays owned by its starting inventory,
-					# even when a compact header lets the finger cross its boundary.
-					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "drag"
-				elif source.from == "skill":
-					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 else "drag"
-				elif source.from != "quick": mode = "scroll"
-				elif absf(distance.x) > absf(distance.y)*1.5:
-					# A filled slot can be dragged directly to another slot.
-					# Keep a page swipe available when released off the row.
-					mode = "page" if source.entry.is_empty() else "slide"
-				else:
+			elif source.from in ["inventory","quick"]:
+				# Classify once. A swipe that began before pickup never becomes
+				# a transfer, even after a pause or a return to the origin.
+				if elapsed >= L.TOUCH_HOLD_SECONDS:
 					mode = "drag"
-					quick_pull_armed = true
+				elif source.from == "inventory":
+					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
+				elif absf(distance.x) > absf(distance.y)*1.5:
+					mode = "page" if source.entry.is_empty() else "slide"
+				elif elapsed < L.DETAIL_HOLD_SECONDS:
+					mode = "pull"
+				else:
+					mode = "cancel"
+			elif pointer >= 0 and elapsed < L.DETAIL_HOLD_SECONDS:
+				mode = "drag" if source.from == "skill" and absf(distance.y) <= absf(distance.x)*1.25 else "scroll"
 			else: mode = "drag"
-		# Captured scrolling never turns into an item drop at the window edge.
-		# Deliberate hold/horizontal drags retain the existing transfer path.
 		if mode != "pending": reset_tap_history()
 		if mode == "scroll" and skill_window:
 			hud.original_skill_window_gesture_scroll(int(source.skill_window_epoch),scroll_delta)
@@ -235,7 +230,8 @@ func _input(event: InputEvent) -> void:
 			elif source.from == "skill" and is_instance_valid(hud.skills_view): bar = hud.skills_view.cards.get_v_scroll_bar()
 			elif source.from == "warehouse" and is_instance_valid(hud.transaction_view): bar = hud.transaction_view.listing.get_v_scroll_bar()
 			if bar != null: bar.value -= (position-previous).y
-		elif mode in ["drag","slide"] and not (source.from == "quick" and _quick_pull(position-origin)): _show_drag()
+		elif mode == "pull": _quick_pull(distance)
+		elif mode == "drag": _show_drag()
 		elif mode == "page":
 			hint.text = "다음 페이지" if distance.x < 0 else "이전 페이지"
 			hint.position = origin-Vector2(40,65)
@@ -243,25 +239,28 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif release:
 		position = event.position
-		if event is InputEventScreenTouch:
-			_quick_pull_at_touch_end(position)
-			# Android may coalesce all motion into the release. Only an
-			# explicit slot destination may start a drop here. A captured
-			# scroll, pull, cancel or empty page swipe keeps its owner.
-			if mode in ["pending","slide"] and position.distance_to(origin) > L.TOUCH_SCROLL_DISTANCE:
-				var destination: int = _quickslot_target(position)
-				if destination >= 0 and not source.entry.is_empty() and source.from in ["quick","inventory","skill"] and destination != int(source.get("slot",-1)):
-					mode = "drag"
-				elif mode == "slide":
-					mode = "page"
-				elif mode == "pending":
-					mode = "cancel"
+		var held_ms: int = Time.get_ticks_msec() - pressed_at
+		var moved: bool = position.distance_to(origin) > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE)
+		if source.from in ["quick","inventory"]:
+			# Some devices deliver only the endpoint. A missed process tick
+			# must neither bypass the hold nor consume a stationary hold.
+			if mode == "pending" and held_ms >= L.TOUCH_HOLD_SECONDS * 1000.0:
+				mode = "drag"
+			if mode in ["pending","pull"]: _quick_pull_at_touch_end(position)
+			if mode == "slide":
+				mode = "page" if _quickslot_target(position) == -1 else "cancel"
+			if mode == "pending" and moved: mode = "cancel"
+			if mode == "pending" and pointer >= 0 and held_ms >= L.DETAIL_HOLD_SECONDS * 1000.0:
+				mode = "detail" if source.from == "inventory" else "cancel"
+		elif event is InputEventScreenTouch and mode == "pending" and moved:
+			var destination: int = _quickslot_target(position)
+			mode = "drag" if source.from == "skill" and destination >= 0 and not source.entry.is_empty() else "cancel"
 		var stationary_skill_hold: bool = skill_window and mode in ["pending", "drag"] \
 			and not skill_hold_moved and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE \
-			and Time.get_ticks_msec() - pressed_at >= L.TOUCH_HOLD_SECONDS * 1000.0
+			and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0
 		if stationary_skill_hold: _tap(true)
 		elif mode == "pending": _tap()
-		elif mode == "drag" and source.from == "inventory" and pointer >= 0 and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE*2.0 and hud.lineage_inventory_ui.has_method("open_item_info") and not _native_inventory_move():
+		elif mode in ["detail","drag"] and source.from == "inventory" and pointer >= 0 and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE*2.0 and hud.lineage_inventory_ui.has_method("open_item_info") and not _native_inventory_move():
 			# A long press released where it started: the item information
 			# popup (the original detail gesture; a single tap never opens it).
 			hud.lineage_inventory_ui.open_item_info(str(source.id))
@@ -277,18 +276,17 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _quick_pull_at_touch_end(at: Vector2) -> void:
-	if source.get("from") != "quick" or mode not in ["pending", "drag"]: return
+	if source.get("from") != "quick" or mode not in ["pending", "pull"]: return
 	# A short swipe can arrive as a press and an end position on Android.
 	# A stationary hold still belongs to the slot transfer gesture.
-	if mode == "pending" and Time.get_ticks_msec() - pressed_at < L.TOUCH_HOLD_SECONDS * 1000.0:
-		quick_pull_armed = true
+	if mode == "pending" and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0:return
 	_quick_pull(at - origin)
 
 ## A short vertical pull on a filled quick slot: down switches AUTO (on, or
 ## off again when it is on), up switches it off. Committed during the move so
 ## the release (or a cancel at the screen edge) cannot lose it.
 func _quick_pull(delta: Vector2) -> bool:
-	if not quick_pull_armed or source.entry.is_empty() or absf(delta.x) >= L.QUICK_SIZE*.5 or absf(delta.y) < L.AUTO_PULL_DISTANCE or absf(delta.y) <= absf(delta.x): return false
+	if source.entry.is_empty() or absf(delta.x) >= L.QUICK_SIZE*.5 or absf(delta.y) < L.AUTO_PULL_DISTANCE or absf(delta.y) <= absf(delta.x): return false
 	var world: Node = hud.get_parent()
 	var slot: int = int(source.slot)
 	if slot >= 0 and slot < world.quickslots.size() and world.quickslots[slot] == source.entry:
@@ -325,8 +323,10 @@ func _process(_delta: float) -> void:
 	if source.from == "warehouse" and (not hud.workspace.visible or hud.active_section != "warehouse" or not is_instance_valid(hud.transaction_view) or hud.transaction_view.mode.selected != 1):
 		cancel()
 		return
-	if mode=="pending" and elapsed>=L.TOUCH_HOLD_SECONDS:
-		if native_skill:
+	if mode=="pending" and elapsed>=L.DETAIL_HOLD_SECONDS:
+		if source.from in ["inventory","quick"]:
+			if elapsed < L.TOUCH_HOLD_SECONDS:return
+		elif native_skill:
 			if source.entry.is_empty() or position.distance_to(origin)>SKILL_HOLD_STILL_PX:return
 		elif pointer<0:return
 		mode="drag"
@@ -530,7 +530,6 @@ func _finish_gesture() -> void:
 	pointer = -2
 	source.clear()
 	mode = ""
-	quick_pull_armed = false
 	skill_hold_moved = false
 	suppress_click = false
 	if is_instance_valid(preview): preview.hide()
