@@ -22,6 +22,43 @@ var maximum: int=1
 ## The next digit replaces the shown count (the count shown on open is a hint).
 var _fresh: bool=true
 var last_result: Dictionary={}
+var _purchase: Dictionary={}
+var by_weight: bool=false
+var _count_max: int=1
+
+# The NPC row's calculator button opens weight mode. The product picture
+# opens count mode. Label_Volume is text only; do not assume touchEnabled.
+func use_weight() -> Dictionary:
+	if not is_open() or int(_purchase.get("gross",0))<=0:return {"ok":false}
+	by_weight=true
+	maximum=_weight_ceiling(_count_max)
+	# A single weight point can buy many arrows. Require explicit input.
+	value=0
+	_fresh=true
+	return _show()
+
+func _weight_ceiling(count: int) -> int:
+	var gross: int=int(_purchase.gross)
+	@warning_ignore("integer_division")
+	if count>9223372036854775807/gross:return 9007199254740991
+	var units: int=gross*count
+	var scale: int=int(_purchase.scale)
+	@warning_ignore("integer_division")
+	return units/scale+int(units%scale!=0)
+
+func selected_lots() -> int:
+	if not by_weight:return value
+	@warning_ignore("integer_division")
+	return mini(_count_max,value*int(_purchase.scale)/int(_purchase.gross))
+
+func volume_text() -> String:
+	if _purchase.is_empty():return str(value)
+	var count: int=selected_lots()
+	var total: int=count*int(_purchase.bundle)
+	var weight: String=String.num(float(count)*float(_purchase.gross)/float(_purchase.scale),3)
+	var quantity: String="%d묶음(%d개)" % [count,total] if int(_purchase.bundle)>1 else "%d개" % total
+	if by_weight:return "무게 ≤%d · %s" % [value,quantity]
+	return "수량 %s · 무게 %s" % [quantity,weight]
 
 func configure(pack: RefCounted) -> Dictionary:
 	if pack==null or not pack.manifest.get("scenes",{}).has(ROOT):return {"ok":false,"handled":false,"code":"source_calculator_member_missing","member":ROOT}
@@ -34,16 +71,19 @@ func is_open() -> bool:
 
 ## Opens the keypad over `parent` with the count 1..`limit`; `accept` gets the
 ## chosen count on 확 인.
-func open(parent: Node, limit: int, accept: Callable, z: int=190) -> Dictionary:
+func open(parent: Node, limit: int, accept: Callable, z: int=190, purchase: Dictionary={}) -> Dictionary:
 	if _pack==null or not is_instance_valid(parent):return _fail("source_calculator_host_unavailable")
 	close()
 	# NPC, market and sale callers supply their own validated limits.
 	maximum=maxi(1,limit)
+	_count_max=maximum
+	_purchase=purchase
+	by_weight=false
 	value=1
 	_fresh=true
 	var spec: Dictionary={}
 	for name: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[name]={"exclude":true}
-	spec["Label_Volume"]={"role":"source_text","text":str(value)}
+	spec["Label_Volume"]={"role":"source_text","text":volume_text()}
 	for digit: int in range(DIGITS):spec["Nd_Keypad/Btn_No_%d" % digit]={"activate":Callable(self,"press_digit").bind(digit)}
 	spec["Nd_Keypad/Btn_Back"]={"activate":Callable(self,"press_back")}
 	spec["Nd_Keypad/Btn_Max"]={"activate":Callable(self,"press_max")}
@@ -99,9 +139,9 @@ func step(delta: int) -> Dictionary:
 	return _show()
 
 func select() -> Dictionary:
-	if value<1:return {"ok":true,"refused":"count_zero"}
+	if selected_lots()<1:return {"ok":true,"refused":"count_zero"}
 	if not is_open():return _fail("source_calculator_closed")
-	var count: int=value
+	var count: int=selected_lots()
 	var accept: Callable=_accept
 	close()
 	closed.emit()
@@ -115,9 +155,9 @@ func cancel() -> Dictionary:
 
 func _show() -> Dictionary:
 	if not is_open():return _fail("source_calculator_closed")
-	var shown: Dictionary=_set_text("Label_Volume",str(value))
-	_set_visible("Btn_Select/Normal",value>=1)
-	_set_visible("Btn_Select/Disabled",value<1)
+	var shown: Dictionary=_set_text("Label_Volume",volume_text())
+	_set_visible("Btn_Select/Normal",selected_lots()>=1)
+	_set_visible("Btn_Select/Disabled",selected_lots()<1)
 	return {"ok":shown.get("ok",false),"value":value}
 
 func _set_text(suffix: String, text: String) -> Dictionary:

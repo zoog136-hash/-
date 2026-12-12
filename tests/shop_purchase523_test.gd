@@ -242,6 +242,14 @@ static func _owner_of(node: Node, found: Array) -> Variant:
 		if hit != null: return hit
 	return null
 
+static func _calculator_button(row: Node) -> Node:
+	if row.has_meta("source_slot_routed"):return null
+	if row.has_meta("source_button") and row.get_meta("source_button").call("_input_available"):return row
+	for child: Node in row.get_children():
+		var button: Node=_calculator_button(child)
+		if button!=null:return button
+	return null
+
 ## The keypad button named `name` of an open keypad.
 static func keypad_point(keypad: RefCounted, suffix: String) -> Vector2:
 	var located: Dictionary = preload("res://scripts/ui/original_ui/source_main_named_tree.gd").locate(keypad.get("_scene"), keypad.get("_out"), suffix)
@@ -376,6 +384,17 @@ func npc_store(world: Node, ctl: Object) -> void:
 	for frame: int in 3: await process_frame
 	content = list.content
 	var row_scene: Node = content.get_child(index)
+	var calculator_button: Node=_calculator_button(row_scene)
+	var unit_quote: Dictionary=world.source_shop.quote_merchant(int(goods[index].id),1)
+	if unit_quote.get("ok",false) and world.source_shop.bag_limits(unit_quote).get("gross",0)>0:
+		if not check(calculator_button!=null,"row contains its original calculator button"):return
+		var before_payment: int=world.gold
+		await tap(button_point(calculator_button))
+		if not check(window.calculator.is_open() and window.calculator.by_weight and window.calculator.value==0,"calculator tap opens weight mode without ordering"):return
+		await tap(keypad_point(window.calculator,"Btn_Max"))
+		check(window.calculator.selected_lots()>0,"maximum weight resolves whole lots")
+		await tap(keypad_point(window.calculator,"Btn_Cancel"))
+		check(not window.calculator.is_open() and world.gold==before_payment,"weight cancellation leaves payment untouched")
 	var slot_root: Node = _slot_root(row_scene)
 	var tapped: Variant = routable_button(slot_root) if slot_root != null else null
 	check(tapped != null, "the row's product picture slot (Common_Slot) is handed to the router")
@@ -387,6 +406,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 		evidence["store_direct"] = window.call("_buy_requested", index)
 		evidence["store_keypad"] = window.calculator.last_result
 	if not window.calculator.is_open(): return
+	check(not window.calculator.by_weight,"product picture still opens quantity mode")
 	var gold_before: int = int(world.gold)
 	var bag_before: Dictionary = world.inventory.duplicate(true)
 	var name: String = str(goods[index].name)

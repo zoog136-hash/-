@@ -103,14 +103,14 @@ func automatic_enabled() -> bool:
 
 ## Hunting-frame consumer: only the original schedule route is automatic.
 func try_automatic() -> bool:
-	var schedule: Dictionary = schedule_settings()
-	if not schedule.enabled: return false
-	if schedule.phase != "idle": return not schedule_machine.paused
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	if not schedule.get("enabled",false): return false
+	if schedule.get("phase","idle") != "idle": return not schedule_machine.paused
 	if schedule_machine.paused or reconnect_wait or owner.busy or not world.player.auto_enabled: return false
 	if Time.get_ticks_msec() < next_automatic_check_ms: return false
 	next_automatic_check_ms = Time.get_ticks_msec()+500
 	if world.player.has_manual_movement() or world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held(): return false
-	return schedule_machine.try_return(schedule)
+	return schedule_machine.try_return(schedule_settings())
 
 func fresh() -> Dictionary:
 	return {"armed":false,"deposit":true,"sell":true,"map_id":"","portal_id":"","revision":0,"rules_sha":"","run_id":0,"completed_run_id":0,"armed_unix":0,"completed_unix":0,"timeout_seconds":120}
@@ -133,6 +133,7 @@ func on_restore() -> void:
 		status = "저장된 정비는 재시작 후 다시 확인해야 합니다"
 
 func reset_session() -> void:
+	_bag_revision=-1
 	_stop_walk()
 	deadline_ms = 0
 	paused = false
@@ -333,7 +334,7 @@ func schedule_settings() -> Dictionary:
 	return result
 
 func schedule_enabled() -> bool:
-	return bool(schedule_settings().enabled)
+	return bool(owner.state.get("maintenance",{}).get("schedule",{}).get("enabled",false))
 
 ## Whether the schedule route can be enabled now (original tables + level).
 func schedule_availability() -> Dictionary:
@@ -370,13 +371,13 @@ func disable_schedule() -> Dictionary:
 	return saved
 
 func _schedule_tick() -> void:
-	var schedule: Dictionary = schedule_settings()
-	if not schedule.enabled or schedule.phase == "idle" or schedule_machine.paused or owner.busy: return
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	if not schedule.get("enabled",false) or schedule.get("phase","idle") == "idle" or schedule_machine.paused or owner.busy: return
 	if Time.get_ticks_msec() < next_schedule_step_ms: return
 	# The "dead" phase is the resurrection itself (ReturnByDead).
 	if schedule.phase != "dead" and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
 	next_schedule_step_ms = Time.get_ticks_msec()+300
-	schedule_machine.advance(schedule)
+	schedule_machine.advance(schedule_settings())
 
 func schedule_definitions() -> Dictionary:
 	if schedule_definitions_override is Dictionary: return schedule_definitions_override
@@ -392,14 +393,38 @@ func schedule_level() -> int:
 ## TWILIGHT approximation of the original over-weight stop: the carried weight
 ## reaches the carrying capacity (where the existing encumbrance starts). The
 ## original threshold is not in the tables read here.
+var _bag_revision: int=-1
+var _bag_counts: Vector2i=Vector2i.ZERO
+var _bag_weight: int=0
+var _bag_slots: int=0
+
+# AUTO polls can reuse the previous observation until the bag changes.
+# Checkout and grant validation still read live inventory independently.
+func _observe_bag() -> void:
+	var revision: Variant=world.get("ownership_revision")
+	var counts:=Vector2i(world.inventory.size(),world.item_instances.size())
+	if revision is int and revision==_bag_revision and counts==_bag_counts:return
+	_bag_revision=int(revision) if revision is int else -1
+	_bag_counts=counts
+	_bag_weight=world._inventory_weight_units()
+	_bag_slots=_occupied_slots()
+
 func schedule_overweight() -> bool:
 	var capacity: int = int(world._carrying_capacity())
-	return capacity > 0 and int(world._inventory_total_weight()) >= capacity
+	if capacity<=0:return false
+	if not world.has_method("_inventory_weight_units"):return int(world._inventory_total_weight())>=capacity
+	_observe_bag()
+	return _bag_weight>=capacity*int(world.carried_weight.scale)
 
 ## Occupied bag slots as the existing inventory readout counts them: one per
 ## stack name, one per physical item of a name with physical items. TWILIGHT
 ## approximation: reward rows the readout groups are counted one per item.
-func schedule_occupied_slots() -> int:
+func schedule_occupied_slots(live: bool=false) -> int:
+	if live or not world.has_method("_inventory_weight_units"):return _occupied_slots()
+	_observe_bag()
+	return _bag_slots
+
+func _occupied_slots() -> int:
 	var physical: Dictionary = {}
 	for id: Variant in world.item_instances:
 		var entry: Variant = world.item_instances[id]
@@ -518,46 +543,59 @@ func schedule_stock_targets() -> Dictionary:
 ## the shop runtime classifies as a 잡화상인, lowest offer ID that the existing
 ## quote accepts now. TWILIGHT 근사: no NPC walk (the town steps already run
 ## without NPC positions), and the first quoting offer is used.
-func schedule_buy_offer(item_class_id: int) -> Dictionary:
+func _general_offers(item_filter: int=0) -> Dictionary:
 	var shop = world.get("source_shop")
-	if shop == null or shop.get("catalog") == null or not shop.catalog.available(): return _fail("원본 상점 자료 없음")
-	var ids: Array = []
+	var grouped: Dictionary={}
+	if shop == null or shop.get("catalog") == null or not shop.catalog.available():return grouped
+	var general: Dictionary={}
 	for row: Dictionary in shop.catalog.rows("MerchantGoods"):
-		if int(row.get("ItemClassID",0)) != item_class_id or int(row.get("DialogActionTypeID",0)) != 1: continue
-		if not shop.general_store_merchant(int(row.get("MerchantsID",0))): continue
-		ids.append(int(row.ID))
+		var item: int=int(row.get("ItemClassID",0))
+		if (item_filter>0 and item!=item_filter) or int(row.get("DialogActionTypeID",0))!=1:continue
+		var merchant: int=int(row.get("MerchantsID",0))
+		if not general.has(merchant):general[merchant]=shop.general_store_merchant(merchant)
+		if not general[merchant]:continue
+		if not grouped.has(item):grouped[item]=[]
+		grouped[item].append(int(row.ID))
+	return grouped
+
+func _preferred_offer(ids: Array) -> Dictionary:
+	var shop = world.get("source_shop")
 	ids.sort()
 	var last: String = "잡화상인이 파는 원본 상품이 아닙니다"
 	for id: int in ids:
 		var quoted: Dictionary = shop.quote_merchant(id,1)
-		if quoted.get("ok",false): return {"ok":true,"offer_id":id,"key":str(quoted.name)}
+		if quoted.get("ok",false):
+			return {"ok":true,"offer_id":id,"key":str(quoted.name),"bundle":int(quoted.goods[0].amount)}
 		last = str(quoted.get("reason",last))
 	return _fail(last)
 
-## Every item a 잡화상인 sells that the existing quote accepts now:
-## [{item_class_id, offer_id, key}] (for the registration list).
+func schedule_buy_offer(item_class_id: int) -> Dictionary:
+	return _preferred_offer(_general_offers(item_class_id).get(item_class_id,[]))
+
+## Group once when opening registration. AUTO only looks up saved offer IDs.
 func schedule_buy_candidates() -> Array:
-	var shop = world.get("source_shop")
 	var result: Array = []
-	if shop == null or shop.get("catalog") == null or not shop.catalog.available(): return result
-	var seen: Dictionary = {}
-	for row: Dictionary in shop.catalog.rows("MerchantGoods"):
-		var item: int = int(row.get("ItemClassID",0))
-		if seen.has(item) or int(row.get("DialogActionTypeID",0)) != 1 or not shop.general_store_merchant(int(row.get("MerchantsID",0))): continue
-		seen[item] = true
-		var offer: Dictionary = schedule_buy_offer(item)
-		if offer.ok: result.append({"item_class_id":item,"offer_id":int(offer.offer_id),"key":str(offer.key)})
+	var grouped: Dictionary=_general_offers()
+	for item: int in grouped:
+		var offer: Dictionary=_preferred_offer(grouped[item])
+		if offer.ok:result.append({"item_class_id":item,"offer_id":int(offer.offer_id),"key":str(offer.key),"bundle":int(offer.bundle)})
 	return result
 
 ## Registers (or updates) the auto-buy count of an item; at most the original
 ## AutoBuyMaxCount registrations.
-func schedule_register_buy(item_class_id: int, count: int) -> Dictionary:
+func schedule_register_buy(item_class_id: int, count: int, selected: Dictionary={}) -> Dictionary:
 	var definitions: Dictionary = schedule_definitions()
 	if not SCHEDULE.feature(definitions,"buy"): return _fail("원본 자동 구매 자료 없음")
 	var schedule: Dictionary = schedule_settings()
 	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 등록을 바꿀 수 없습니다")
 	if count < 1: return _fail("구매 개수는 1 이상이어야 합니다")
-	var offer: Dictionary = schedule_buy_offer(item_class_id)
+	var offer: Dictionary
+	if selected.is_empty():
+		offer=schedule_buy_offer(item_class_id)
+	else:
+		if int(selected.get("item_class_id",0))!=item_class_id:return _fail("등록 상품 불일치")
+		offer=_registered_offer(selected)
+		if offer.ok and int(offer.bundle)!=int(selected.get("bundle",0)):return _fail("상품 수량 변경 · 목록을 다시 열어주세요")
 	if not offer.ok: return offer
 	var list: Array = schedule.buy_list.duplicate(true)
 	var entry: Dictionary = {"item_class_id":item_class_id,"offer_id":int(offer.offer_id),"key":str(offer.key),"count":count}
@@ -580,25 +618,48 @@ func schedule_unregister_buy(item_class_id: int) -> Dictionary:
 func schedule_owned(key: String) -> int:
 	return int(world.inventory.get(key,0))
 
+func _registered_offer(entry: Dictionary) -> Dictionary:
+	var shop = world.get("source_shop")
+	if shop == null:return _fail("원본 상점 자료 없음")
+	var id: int=int(entry.offer_id)
+	var quoted: Dictionary=shop.quote_merchant(id,1)
+	if not quoted.get("ok",false):
+		var reason: String=str(quoted.get("reason",""))
+		return {"ok":false,"reason":reason,"lack_cost":reason==SHOP_LACK_COST}
+	var row: Dictionary=quoted.get("source_reference",{}).get("goods",{})
+	if int(row.get("ID",0))!=id or int(row.get("ItemClassID",0))!=int(entry.item_class_id) or int(row.get("DialogActionTypeID",0))!=1 or not shop.general_store_merchant(int(row.get("MerchantsID",0))) or str(quoted.name)!=str(entry.key):
+		return _fail("등록한 상품이 바뀌었습니다. 다시 등록해 주세요")
+	var bundle: int=int(quoted.goods[0].amount)
+	if bundle<1:return _fail("묶음 수량 오류")
+	return {"ok":true,"key":str(quoted.name),"offer_id":id,"bundle":bundle}
+
+static func lots_for_target(missing: int,bundle: int) -> int:
+	if bundle<1 or missing<1:return 0
+	@warning_ignore("integer_division")
+	return 1+(missing-1)/bundle
+
 ## The existing NPC merchant purchase (bag delivery, one save) of `quantity`
 ## of a registered entry. The offer must still sell the registered stack.
 func schedule_buy(entry: Dictionary, quantity: int) -> Dictionary:
 	var shop = world.get("source_shop")
 	if shop == null: return _fail("원본 상점 자료 없음")
-	var offer: Dictionary = schedule_buy_offer(int(entry.item_class_id))
-	if not offer.ok: return {"ok":false,"reason":str(offer.reason),"lack_cost":str(offer.reason) == SHOP_LACK_COST}
-	if str(offer.key) != str(entry.key): return _fail("등록한 상품이 바뀌었습니다. 다시 등록해 주세요")
-	var amount: int = mini(quantity,1000)
-	var quoted: Dictionary = shop.quote_merchant(int(offer.offer_id),amount)
-	if not quoted.get("ok",false):
-		var reason: String = str(quoted.get("reason",""))
-		return {"ok":false,"reason":reason,"lack_cost":reason == SHOP_LACK_COST}
+	if internal_mode_change:return _fail("구매 진행 중")
+	var missing: int=mini(quantity,int(entry.count)-schedule_owned(str(entry.key)))
+	if missing<=0:return {"ok":true,"quantity":0}
+	var offer: Dictionary=_registered_offer(entry)
+	if not offer.ok:return offer
+	var id: int=offer.offer_id
+	var bundle: int=offer.bundle
+	var lots: int=lots_for_target(missing,bundle)
+	# Requote and validate payment, weight and space atomically in buy_merchant.
 	internal_mode_change = true
-	var bought: Dictionary = shop.buy_merchant(int(offer.offer_id),amount,SHOP.Delivery.BAG)
+	var bought: Dictionary = shop.buy_merchant(id,lots,SHOP.Delivery.BAG)
 	internal_mode_change = false
-	if not bought.get("ok",false): return {"ok":false,"reason":str(bought.get("reason","구매 실패"))}
+	if not bought.get("ok",false):
+		var reason: String=str(bought.get("reason","구매 실패"))
+		return {"ok":false,"reason":reason,"lack_cost":reason==SHOP_LACK_COST}
 	if world.get("hud") != null: world.hud.append_log(str(bought.get("reason","")))
-	return {"ok":true,"quantity":amount}
+	return {"ok":true,"quantity":lots*bundle,"lots":lots}
 
 func schedule_hp_at_or_below(percent: int) -> bool:
 	if not is_instance_valid(world): return false
@@ -697,9 +758,9 @@ func schedule_hunt_started(id: int) -> void:
 ## existing clock counts for that category. A clock moved backwards adds
 ## nothing and never resets the day.
 func _time_tick() -> void:
-	var schedule: Dictionary = schedule_settings()
-	var category: int = int(schedule.hunt_category)
-	var counting: bool = bool(schedule.enabled) and schedule.phase == "idle" and category > 0 and not schedule_machine.paused \
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	var category: int = int(schedule.get("hunt_category",0))
+	var counting: bool = bool(schedule.get("enabled",false)) and schedule.get("phase","idle") == "idle" and category > 0 and not schedule_machine.paused \
 		and owner != null and not owner.busy and is_instance_valid(world) and is_instance_valid(world.get("player")) and bool(world.player.auto_enabled) and int(world.hp) > 0
 	if not counting:
 		_time_last_unix = 0
@@ -712,7 +773,7 @@ func _time_tick() -> void:
 	if elapsed < 1: return
 	_time_last_unix = now
 	if elapsed > TIME_GAP_SECONDS: return
-	_schedule_in_memory(SCHEDULE.add_time(schedule,category,schedule_day(),elapsed))
+	_schedule_in_memory(SCHEDULE.add_time(schedule_settings(),category,schedule_day(),elapsed))
 
 ## Writes the schedule state into the held settings without a save of its
 ## own; every later game save (world save, schedule_save) carries it.

@@ -184,7 +184,7 @@ func _ready() -> void:
 	detail_stack.add_child(probability_button)
 	weight_readout = UI.label("",11,UI.MUTED)
 	layout.add_child(weight_readout)
-	weight_readout.hide()
+	weight_readout.show()
 	weight_gauge = ProgressBar.new()
 	weight_gauge.name = "InventoryWeight"
 	weight_gauge.show_percentage = false
@@ -808,6 +808,7 @@ func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Di
 	inventory[name_value] = count
 	_observed_physical_amounts[reference] = amount
 	state.merge(updates, true)
+	_refresh_weight()
 	inventory_fingerprint = -1 # Next ordinary publish must check the full layout.
 	_published_ownership_revision = change.after
 	_published_instance_sync_key = change.after_sync
@@ -1269,7 +1270,8 @@ func sort_inventory_source(field: String, descending: bool) -> bool:
 				if (units is int or units is float) and is_finite(float(units)) and units>=0:
 					# Sort the weight of each displayed slot, including the
 					# current amount of a merged stack or a separate receipt.
-					key=float(units)*_bag_display_amount(reference)
+					var half: bool=preload("res://scripts/loot/carried_weight523.gd").is_ammunition(record)
+					key=float(units)*_bag_display_amount(reference)*(0.5 if half else 1.0)
 		var group: Vector2i=_catalog_sort_key(record,reference,priorities)
 		groups[reference]=group
 		if field=="category":key=group
@@ -1420,10 +1422,10 @@ func _store_sorted_order(entries: Array[Dictionary], mode: int) -> void:
 
 func _refresh_weight() -> void:
 	if weight_readout != null:
-		var current_weight: float = float(character_state.get("current_weight", 0))
+		var current_weight: float = float(character_state.get("carried_points",character_state.get("current_weight", 0)))
 		var max_weight: float = float(character_state.get("max_weight", character_state.get("carrying_capacity", 0)))
 		var ratio: float = 100*current_weight/maxf(1,max_weight)
-		weight_readout.text = "무게  %.0f / %.0f  (%.1f%%)" % [current_weight,max_weight,ratio]
+		weight_readout.text = "무게  %s / %.0f  (%.1f%%)" % [String.num(current_weight,3),max_weight,ratio]
 		weight_gauge.value = minf(100,ratio)
 		weight_gauge.tooltip_text = weight_readout.text
 		capacity_label.text = "%d%% · %s" % [roundi(ratio),capacity_label.text.get_slice(" · ",capacity_label.text.get_slice_count(" · ")-1)]

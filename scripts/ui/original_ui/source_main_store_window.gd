@@ -343,7 +343,7 @@ func _stage() -> Dictionary:
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size()) if not _tab.is_empty() else ""}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
-	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "구매 목록"}
+	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "그림 수량 · 계산기 무게"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
 	spec[P_GOODS+"ListView"]={"input":Callable(self,"_list_input")}
 	var out: Dictionary={}
@@ -437,7 +437,7 @@ func _ensure_goods_rows() -> Dictionary:
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
 			"Panel/Nd_Lock":{"exclude":true},
-			"Panel/Btn_Calculator":{"activate":Callable(self,"_buy_requested").bind(index)},
+			"Panel/Btn_Calculator":{"activate":Callable(self,"_buy_requested").bind(index,true)},
 			"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
 			"Panel/Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
 			"Panel/Slot/Sp_Select":{"visible":false},
@@ -445,7 +445,7 @@ func _ensure_goods_rows() -> Dictionary:
 		},row_out)
 		if not row_built.get("ok",false):return row_built
 		for suffix: String in ["Panel/Btn_Calculator","Panel/Slot/Btn"]:forward_drag(row_built.scene,row_out,suffix,Callable(self,"_list_input"))
-		# The product picture is no bag item: its tap buys like Btn_Calculator.
+		# The slot buys by quantity. Its calculator buys by weight.
 		_route_slots(row_built.scene)
 		_tree.add_row(content,ROW,row_built.scene,index,_goods_size,ROW_GAP)
 		if _class_picture(row_built.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id)):pictures+=1
@@ -711,7 +711,7 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 ## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
 ## and the goods go into the bag in one save (an original NPC 상점 purchase
 ## goes straight into the bag; it is refused when the bag cannot take it).
-func _buy_requested(index: int) -> Dictionary:
+func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if _list.moved>12.0:return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=_goods.size():return {"ok":true,"empty":true}
@@ -724,13 +724,19 @@ func _buy_requested(index: int) -> Dictionary:
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","구매할 수 없는 상품입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
-	var limit: int=affordable(quote,world)
+	var limits: Dictionary=runtime.call("bag_limits",quote) if runtime.has_method("bag_limits") else {}
+	if not limits.is_empty() and not limits.ok:
+		hud.show_message(str(limits.reason))
+		return {"ok":true,"refused":str(limits.reason)}
+	var limit: int=int(limits.get("maximum",affordable(quote,world)))
 	if limit<1:
 		hud.show_message("NPC 구매 재화 부족")
 		return {"ok":true,"refused":"NPC 구매 재화 부족"}
 	var parent: Object=_parent.get_ref() if _parent!=null else null
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id)) if parent!=null else _fail("source_store_window_host_unavailable")
-	if opened.get("handled",false):return {"ok":true,"requested":id,"calculator":true,"maximum":limit}
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits) if parent!=null else _fail("source_store_window_host_unavailable")
+	if opened.get("handled",false):
+		if by_weight and int(limits.get("gross",0))>0:calculator.use_weight()
+		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
 

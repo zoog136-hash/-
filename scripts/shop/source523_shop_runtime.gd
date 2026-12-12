@@ -240,7 +240,10 @@ func bind_source(source, during_boot: bool = false) -> void:
 	_bindings.merge(books)
 	if during_boot: BOOT_LOG.end("shop_skill_bind", books_started, {"rows":books.size()})
 	_bindings.merge(preload("res://scripts/shop/source523_wisdom.gd").install(world,catalog))
-	_bindings.merge(preload("res://scripts/shop/source523_ammo.gd").install(world,catalog))
+	var ammo: Dictionary=preload("res://scripts/shop/source523_ammo.gd").install(world,catalog)
+	_bindings.merge(ammo)
+	if world.get("carried_weight")!=null:
+		for binding: Dictionary in ammo.values():world.carried_weight.register(binding.record)
 	_bindings.merge(Restoration.install(world,catalog))
 	var boxes_started: int = BOOT_LOG.begin("shop_cash_bind") if during_boot else 0
 	var boxes: Dictionary = CashPackages.install(world,catalog)
@@ -1330,7 +1333,7 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	if native_repeat:
 		var repeat: Dictionary=SkillBooks.native_repeat_qualification(world,row,target.binding.get("record",{}))
 		if not repeat.ok:return fail(str(repeat.reason))
-	var stack_limit: int=int(target.binding.get("record",{}).get("source_max_stack",0))
+	var stack_limit: int=int(target.binding.get("stack_limit",target.binding.get("record",{}).get("source_max_stack",0)))
 	var stocked: int = int(world.inventory.get(str(target.binding.get("name","")),0))
 	if not old_restoration_name.is_empty():
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
@@ -1345,7 +1348,8 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 			return full
 		@warning_ignore("integer_division")
 		max_quantity=mini(max_quantity,(stack_limit-stocked)/int(row.Amount))
-	if not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty():
+	var equipment: bool=not world._enhancement_kind_for_record(target.binding.get("record",{})).is_empty()
+	if equipment:
 		# Do not charge for a box that _grant could never unpack.
 		if not token.get("native_supply",false):
 			if int(count.value)>BOUND_EQUIPMENT_GRANT_LIMIT:return fail("한 번에 수령할 장비가 너무 많습니다")
@@ -1369,7 +1373,7 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	# Display only. Neither value is saved with the order or trusted at checkout.
 	quoted["max_quantity"]=max_quantity
 	quoted["owned_count"]=stocked
-	if target.binding.get("native_equipment",false):quoted["physical_equipment"]=true
+	if target.binding.get("native_equipment",false) or equipment:quoted["physical_equipment"]=true
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
 	if target.binding.get("record",{}).has("source523_shop_use_origin"):quoted["use_origin"]=str(target.binding.record.source523_shop_use_origin)
@@ -1380,6 +1384,48 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		quoted["source_npc_input_identity"]=npc_definitions.input_identity.duplicate(true)
 	return quoted
 
+const Carry=preload("res://scripts/loot/carried_weight523.gd")
+
+func _carry():
+	var policy: Variant=world.get("carried_weight")
+	return policy if policy!=null else Carry.new()
+
+## Only at keypad open and checkout. Listing every offer must never weigh the
+## bag once per row. Quantities in a quote/order are whole MerchantGoods lots.
+func bag_limits(quote: Dictionary) -> Dictionary:
+	var policy = _carry()
+	var lots: int=int(quote.quantity)
+	var pay: Dictionary=quote.payment_binding
+	var currency: String=str(pay.get("name",""))
+	var cash: bool=pay.get("gold",false)
+	var balance: int=int(world.gold) if cash else int(world.inventory.get(currency,0))
+	@warning_ignore("integer_division")
+	var cost: int=int(quote.payment.amount)/lots
+	@warning_ignore("integer_division")
+	var bundle: int=int(quote.goods[0].amount)/lots
+	@warning_ignore("integer_division")
+	var limit: int=mini(int(quote.max_quantity),balance/cost)
+	var units: int=policy.unit(str(quote.name),world.item_weight_index)
+	var credit: int=0 if cash else policy.unit(currency,world.item_weight_index)
+	@warning_ignore("integer_division")
+	if (units>0 and bundle>Carry.MAX_UNITS/units) or (credit>0 and cost>Carry.MAX_UNITS/credit):return fail("무게 범위 초과")
+	var gross: int=units*bundle
+	var net: int=gross-credit*cost
+	var free: int=int(world._carrying_capacity())*int(policy.scale)-int(policy.total(world.inventory,world.item_weight_index))
+	if net>0:
+		@warning_ignore("integer_division")
+		limit=mini(limit,maxi(0,free)/net)
+	if limit<1 or (net<=0 and free<net):return fail("무게 한도 초과 · 구매하지 않았습니다")
+	if world.has_method("_merchant_free_slots"):
+		var slots: int=world._merchant_free_slots()
+		if slots>=0:
+			if quote.get("physical_equipment",false):
+				@warning_ignore("integer_division")
+				limit=mini(limit,slots/bundle)
+			elif slots==0 and int(world.inventory.get(str(quote.name),0))<=0:limit=0
+			if limit<1:return fail("가방 공간 부족")
+	return {"ok":true,"maximum":limit,"bundle":bundle,"gross":gross,"scale":policy.scale}
+
 func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary:
 	var prepared: Dictionary=quote_merchant(id,quantity)
 	if not prepared.ok:return prepared
@@ -1387,17 +1433,14 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 	if not started.ok:return started
 	prepared=quote_merchant(id,quantity,true)
 	if not prepared.ok:_busy=false;return prepared
+	if delivery==Delivery.BAG:
+		var limits: Dictionary=bag_limits(prepared)
+		if not limits.ok or quantity>int(limits.maximum):
+			_busy=false
+			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
 	var grant: Dictionary=prepared.goods[0]
 	if grant.get("native_supply",false) and int(grant.amount)>BOUND_EQUIPMENT_GRANT_LIMIT:
-		# The direct bag path stages before charging. Refuse an impossible
-		# equipment load before allocating thousands of individual records.
-		if delivery==Delivery.BAG and prepared.get("physical_equipment",false):
-			var weight: int=int(world.item_weight_index.get(str(prepared.name),3))
-			@warning_ignore("integer_division")
-			if weight>0 and int(grant.amount)>int(world._carrying_capacity())/weight:
-				_busy=false
-				return fail("무게 한도 초과 · 구매하지 않았습니다")
-		elif delivery!=Delivery.BAG:
+		if delivery!=Delivery.BAG:
 			# Deferred delivery must pass the same supplier's quantity checks.
 			var check: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").quote_grant(world,{"item_class_id":grant.class_id,"amount":grant.amount,"bless_raw":grant.bless_raw,"enchant":0})
 			if not check.ok:
@@ -1580,7 +1623,7 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	# instances by the same 523 supplier; other items need a stack owner.
 	if D.equipment(record):return {"name":str(record.name),"record":record,"native_supply":true,"native_equipment":true}
 	if preload("res://scripts/loot/current523_native_stack.gd").supply_profile(record).is_empty():return {}
-	return {"name":str(record.name),"record":record,"native_supply":true}
+	return {"name":str(record.name),"record":record,"native_supply":true,"stack_limit":int(summary.original_item.get("MaxStackAmount",record.get("source_max_stack",0)))}
 
 ## The 523 supplier binding of a bound bare-name record that is exactly the
 ## ItemClass `item_class_id` (exact523_grant_key), or {}. A skill-book
@@ -1688,14 +1731,9 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 					if next_id >= LIMIT: return fail("장비 개체 번호 범위 초과")
 					instances[str(next_id)] = {"name":name,"level":0,"element":"","element_level":0,"record":record.duplicate(true),"sourceId":str(record.get("sourceId", ""))}
 					next_id += 1
-	var weight: int = 0
-	for name: String in inventory:
-		var amount: int = int(inventory[name])
-		var unit_weight: int = maxi(0, int(world.item_weight_index.get(name, 3)))
-		if unit_weight > 0 and amount > LIMIT / unit_weight: return fail("무게 범위 초과")
-		if weight > LIMIT - amount * unit_weight: return fail("무게 범위 초과")
-		weight += amount * unit_weight
-	if weight > int(world._carrying_capacity()): return fail("무게 한도 초과 · 보관함 주문은 유지됩니다")
+	var policy = _carry()
+	var weight: int=policy.total(inventory,world.item_weight_index)
+	if weight>int(world._carrying_capacity())*int(policy.scale):return fail("무게 한도 초과 · 보관함 주문은 유지됩니다")
 	return {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_id}
 
 func claim(order_id: String) -> Dictionary:

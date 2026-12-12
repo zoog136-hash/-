@@ -95,11 +95,15 @@ class Catalog extends RefCounted:
 		{"ID":520,"ItemClassID":42,"DialogActionTypeID":2,"MerchantsID":77},
 		{"ID":530,"ItemClassID":43,"DialogActionTypeID":1,"MerchantsID":77}]
 	func available() -> bool: return true
-	func rows(table: String) -> Array: return goods if table == "MerchantGoods" else []
+	var scans: int=0
+	func rows(table: String) -> Array:
+		scans+=1
+		return goods if table == "MerchantGoods" else []
 class Shop extends RefCounted:
 	var host
 	var catalog = Catalog.new()
 	var price: int = 10
+	var bundle: int = 1
 	var names: Dictionary = {40:"fixture potion",41:"fixture arrow",43:"fixture food"}
 	var bought: Array = []
 	# Sales are priced by the original BuyList only (audit #1539: MerchantGoods
@@ -113,13 +117,13 @@ class Shop extends RefCounted:
 			if int(row.ID) != id: continue
 			if int(row.DialogActionTypeID) != 1: return {"ok":false,"reason":"NPC 원본 판매 동작 조건 미충족"}
 			if host.gold < price*quantity: return {"ok":false,"reason":"NPC 구매 재화 부족"}
-			return {"ok":true,"name":names[int(row.ItemClassID)],"offer_id":id,"quantity":quantity}
+			return {"ok":true,"name":names[int(row.ItemClassID)],"offer_id":id,"quantity":quantity,"goods":[{"amount":bundle*quantity}],"source_reference":{"goods":row}}
 		return {"ok":false,"reason":"fixture no offer"}
 	func buy_merchant(id: int, quantity: int = 1, _delivery: int = 0) -> Dictionary:
 		var quoted: Dictionary = quote_merchant(id,quantity)
 		if not quoted.ok: return quoted
 		var inventory: Dictionary = host.inventory.duplicate(true)
-		inventory[quoted.name] = int(inventory.get(quoted.name,0))+quantity
+		inventory[quoted.name] = int(inventory.get(quoted.name,0))+quantity*bundle
 		if host._save_game(true,{"inventory":inventory,"gold":host.gold-price*quantity}) != OK: return {"ok":false,"reason":"fixture save"}
 		host.inventory = inventory
 		host.gold -= price*quantity
@@ -244,6 +248,7 @@ func run() -> void:
 	auto_buy()
 	lack_items_direct_bag_edit()
 	buy_first_and_options()
+	bundle_purchase()
 	phase2_save_compatibility()
 	option_labels()
 	print("SCHEDULE_RETURN: %d checks, %d failures" % [checks,failures.size()])
@@ -633,6 +638,30 @@ func lack_items_direct_bag_edit() -> void:
 	host.free()
 
 ## 스케줄 시작 전 부족한 소모품 구매 먼저 시작, and option changes during a run.
+func bundle_purchase() -> void:
+	var made: Array=setup()
+	var host=made[0]
+	var m=made[2]
+	host.gold=50000
+	var shop=host.source_shop
+	shop.bundle=3
+	var candidates: Array=m.schedule_buy_candidates()
+	check(candidates.size()==3 and shop.catalog.scans==1,"one grouped read of all MerchantGoods")
+	var selection: Dictionary=candidates[1]
+	check(m.enable_schedule(true,true).ok and m.schedule_register_buy(41,3002,selection).ok and shop.catalog.scans==1,"register selected offer without another table read")
+	check(m.schedule_set_options({"buy":true,"buy_first":true}).ok,"enable start trigger")
+	host.inventory["fixture arrow"]=1
+	var reads: int=shop.catalog.scans
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	check(shop.bought==[[510,1001]] and host.gold==39990 and host.inventory["fixture arrow"]==3004,"3001 missing -> 1001 three-item lots")
+	host.player.set_auto_enabled(false);m.mode_changed(false)
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	check(shop.catalog.scans==reads and shop.bought.size()==1 and host.gold==39990,"no repeated charge or catalog scan")
+	host.inventory["fixture arrow"]=1
+	shop.catalog.goods[3].MerchantsID=88
+	check(not m.schedule_buy(m.schedule_settings().buy_list[0],3001).ok and host.gold==39990,"changed merchant refused")
+	host.free()
+
 func buy_first_and_options() -> void:
 	var made: Array = setup();var host = made[0];var auto = made[1];var m = made[2]
 	check(m.enable_schedule(true,true).ok and m.schedule_register_buy(41,3).ok,"enabled with one registration")
