@@ -158,6 +158,14 @@ func configure(key: String, manifest_path: String, context: Dictionary = {}) -> 
 	if not selected.ok:
 		source_selection_status = selected
 		return false
+	var shot: Dictionary = CURRENT523_BANK.ranged_selection(selected)
+	if not shot.is_empty():
+		var cooked := COOKED_STORE.available()
+		if cooked and COOKED_STORE.has_entry(COOKED_STORE.selection_inputs(shot, playback_mode_override)):
+			selected = shot
+		elif not COOKED_STORE.phone_required and (not cooked or not COOKED_STORE.has_entry(COOKED_STORE.selection_inputs(selected, playback_mode_override))):
+			if REFERENCE_BANK.declared_action(selected.manifest_path, selected.manifest_sha256, selected.sprite_id, shot.role_actions.attack) == 1:
+				selected = shot
 	var configured: bool = _configure_selected_roles(selected,"idle")
 	# Role installation clears the preview, including its request context.
 	# Restore the caller's context on both success and missing-body outcomes.
