@@ -89,8 +89,9 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 	var heal_amount: int = int(skill.get("reference_self_heal",0))
 	if heal_amount > 0: service.heal(skill, heal_amount)
 
+## Contact has already run once, through deal_damage or the pure status path.
+## Only effects conditional on landing the status belong here.
 func status_applied(service, skill: Dictionary, target: TwilightMonster) -> void:
-	contact(service, skill, target, 0)
 	var fraction: float = float(skill.get("reference_damage_link", 0))
 	if fraction > 0:
 		damage_link = {"target":weakref(target),"life_id":target.life_id,"fraction":fraction,

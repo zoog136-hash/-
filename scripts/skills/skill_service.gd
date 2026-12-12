@@ -481,6 +481,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if mode == "turn_undead" and not area and turn_undead_chance(skill, target) <= 0:
 		world.hud.show_message("턴 언데드 대상이 아니거나 즉사 면역입니다")
 		return false
+	if mode == "heal" and _cleanse_only(skill) and not Status.needs_cleanse(world.player, skill.statuses):
+		if manual: world.hud.show_message("해제할 상태이상이 없습니다")
+		return false
 	if mode == "heal" and world.hp >= world._effective_max_hp() and not bool(skill.get("overflow_shield", false)) and skill.get("statuses", []).is_empty() \
 		and (not local_effect or (skill.get("stats", {}).is_empty() and int(skill.get("mana", 0)) == 0)):
 		# A pressed skill that has nothing to do now says why (no silent slot).
@@ -712,7 +715,9 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var target_life := int(action.get("original_target_life_id", target.life_id))
 	if target.life_id != target_life: return
 	var skill: Dictionary = action.original_skill
-	var hits := clampi(int(skill.get("hits", 1)), 1, 12)
+	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
+	var hits: int = source_reference_hits(skill) if local_effect else int(skill.get("hits", 1))
+	hits = clampi(hits, 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
 	var kind := str(action.kind) if str(action.kind) in ["magic","ranged"] else "timed"
 	var origin: Vector2=world.player.combat_projectile_origin()
 	var heart: Dictionary=_heart_seeker_source_projectile(skill) if kind!="timed" and skill.get("id")==HEART_SEEKER else {}
@@ -724,9 +729,12 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
-	if hits > 1 and PUBLIC_COMBAT.uses_local_effect(skill):
+	if hits > 1 and local_effect:
+		# The marker already split this cast into one flight per original hit.
+		# Re-reading SpellAttackMultiple in each callback made four hits sixteen.
 		landed_skill = skill.duplicate(false)
 		landed_skill["hits"] = 1
+		landed_skill["reference_hits_split"] = true
 	for hit: int in range(hits):
 		var shot_action := action.duplicate(false)
 		# Each flight of a multi-hit cast writes its own combat-log line
@@ -960,7 +968,7 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 			continue
 		if first_only:
 			if not monster.permits_auto_selection() \
-				or (skill.get("mode") == "status" and not status.can_affect(skill, monster)) \
+				or (skill.get("mode") == "status" and not _has_status_damage(skill) and not status.can_affect(skill, monster)) \
 				or (skill.get("mode") == "turn_undead" and turn_undead_chance(skill, monster) <= 0.0):
 				can_remember = false
 				continue
@@ -974,6 +982,13 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	# A miss earned while actors are temporarily ineligible cannot be reused.
 	if can_remember and result.is_empty(): _auto_area_targets.remember_geometry_miss(geometry)
 	return result
+
+## A host status row can also carry an original direct hit. A replacement
+## child owns its own damage, and an unbound status has no implicit attack.
+static func _has_status_damage(skill: Dictionary) -> bool:
+	if skill.has("approx_extra_child") or skill.get("reference_debuff_only", false): return false
+	var dice: Variant = skill.get("source_damage_dice")
+	return dice is Dictionary and (int(skill.get("power", 0)) > 0 or int(dice.get("number", 0)) > 0)
 
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
@@ -1004,13 +1019,15 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 		if str(skill.mode) == "turn_undead":
 			resolve_turn_undead(skill, target)
 			continue
-		if str(skill.mode) == "status":
+		if str(skill.mode) == "status" and not _has_status_damage(skill):
 			if skill.has("approx_extra_child") and is_instance_valid(target) and not target.dead: approx_cast_child(str(skill.id), skill.approx_extra_child, target)
 			if not is_instance_valid(target) or target.dead: continue
 			var status_applied: bool = status.apply(skill, target, world)
 			log_skill_effect(skill, target, status_applied)
 			if status_applied:
-				if local_effect: public_combat.status_applied(self, skill, target)
+				if local_effect:
+					public_combat.contact(self, skill, target, 0)
+					public_combat.status_applied(self, skill, target)
 				if not area_cast:
 					vfx.emit_skill(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 					_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
@@ -1045,10 +1062,16 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 			public_combat.contact(self, skill, target, 0)
 			_emit_verified_source_effect(skill, "success", target.combat_hit_position())
 			continue
-		if local_effect: _reference_hit_series(skill, target, area_cast, victims.size())
-		else: deal_damage(skill, target, Vector2.INF, area_cast)
-		if not target.dead and skill.has("status"):
-			if status.apply(skill, target, world):
+		if local_effect or (area_cast and int(skill.get("hits", 1)) > 1):
+			_reference_hit_series(skill, target, area_cast, victims.size())
+		else:
+			deal_damage(skill, target, Vector2.INF, area_cast)
+		if not is_instance_valid(target) or target.dead: continue
+		if skill.has("status"):
+			# Resistance only rejects the rider. A miss never reaches this stage.
+			var applied: bool = status.apply(skill, target, world)
+			log_skill_effect(skill, target, applied)
+			if applied:
 				if local_effect: public_combat.status_applied(self, skill, target)
 				vfx.maintain_status(presentation_id(skill), target, str(skill.status))
 				_emit_verified_source_effect(skill, "success", target.combat_hit_position())
@@ -1064,7 +1087,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	if area_started != 0: FRAME_HITCH.detail("skill.area_apply", area_started)
 
 func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast: bool = false, count: int = 1) -> void:
-	var hits: int = clampi(source_reference_hits(skill), 1, 4)
+	var hits: int = 1 if skill.get("reference_hits_split", false) else clampi(source_reference_hits(skill), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
 	if skill.has("reference_extra_hit_chance") and world.rng.randf() < float(skill.reference_extra_hit_chance):
 		hits = mini(4, hits + 1)
 	var attack := skill
@@ -1895,6 +1918,14 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 static func roll_counter(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
 
+## 리무브 커스 is registered in the heal pass but restores no HP. Skills
+## with a shield, buff, mana or real healing still have their own purpose.
+static func _cleanse_only(skill: Dictionary) -> bool:
+	return not skill.get("statuses", []).is_empty() and int(skill.get("heal", 0)) == 0 \
+		and float(skill.get("heal_percent", 0.0)) == 0.0 and not skill.has("heal_dice") \
+		and skill.get("stats", {}).is_empty() and int(skill.get("mana", 0)) == 0 \
+		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
+
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	skill = catalog._resolved_reference(skill)
@@ -1904,13 +1935,16 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return local_runtime.auto_wants(skill)
 	match str(skill.mode):
 		"turn_undead": return turn_undead_chance(skill, target) > 0
-		"heal": return float(world.hp) / float(world._effective_max_hp()) <= float(skill.get("auto_hp_threshold", .65))
+		"heal":
+			if Status.needs_cleanse(world.player, skill.get("statuses", [])): return true
+			return not _cleanse_only(skill) and float(world.hp) / float(world._effective_max_hp()) <= float(skill.get("auto_hp_threshold", .65))
 		"convert": return float(world.mp) / float(world._effective_max_mp()) <= .35 and float(world.hp) / float(world._effective_max_hp()) > .55
 		"cleanse": return world.player.is_poisoned()
 		"detect": return not estimated_nodes.hidden_targets(skill).is_empty()
 		"buff", "counter": return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
+			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
 			var kind := str(skill.get("status", ""))
 			if kind in ["stun","hold","fear","silence","poison","bleed","slow"] and float(target.get(kind + "_remaining")) > 0: return false

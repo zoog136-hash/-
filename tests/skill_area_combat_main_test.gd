@@ -8,6 +8,7 @@ const PROFILE := preload("res://tests/pack_profile.gd")
 class QuoteProbe extends TwilightOriginalSkillService:
 	var quotes := 0
 	var refuse := false
+	var chance := 1.0
 
 	func material_plan(skill: Dictionary) -> Dictionary:
 		quotes += 1
@@ -18,7 +19,12 @@ class QuoteProbe extends TwilightOriginalSkillService:
 	# the original 523 pack Meteor Strike reads the original hit chance (0.95)
 	# and the seeded roll misses the second actor, so a hit is fixed here.
 	func hit_chance(_skill: Dictionary, _target: TwilightMonster) -> float:
-		return 1.0
+		return chance
+
+	func source_reference_hits(skill: Dictionary) -> int:
+		# Re-reading an effect's original count used to multiply every flight.
+		if skill.get("id") == "four_flights": return 4
+		return super.source_reference_hits(skill)
 
 class CombatWorld extends "res://scripts/potion_feedback_world.gd":
 	func _load_data() -> void:
@@ -227,6 +233,8 @@ func run() -> void:
 	clear_cooldown(world)
 	check_lethal_impact(world, base, origin, unit)
 	check_material_hud(world)
+	check_bound_hits(world, service, origin, unit)
+	check_recovery(world, service)
 	world.queue_free()
 	await process_frame
 	finish(proof)
@@ -288,6 +296,81 @@ func check_material_hud(world: TwilightWorld) -> void:
 	world._speed_encumbrance = settled_speed
 	world.combinations.progress.selected_id = 1
 	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
+
+func check_bound_hits(world: TwilightWorld, service: QuoteProbe, origin: Vector2, unit: float) -> void:
+	clear_cooldown(world)
+	world._clear_monsters()
+	world.selected_monster = null
+	var target: TwilightMonster = spawn(world, origin + Vector2(0, unit))
+	var hit := {"id":"control_hit", "name":"control hit", "mode":"status", "shape":"single",
+		"attack_type":"melee", "power":124, "source_damage_dice":{"number":3,"sides":10},
+		"status":"stun", "status_chance":1.0, "duration":2.0}
+	target.status_immunities = ["stun"]
+	service.impact(hit, target, target.life_id)
+	check(target.damage_hit_count == 1 and not target.is_stunned(), "stun immunity only blocks the status on a damage spell")
+	target.status_immunities = []
+	target.stun_resistance = 0
+	service.chance = 0.0
+	service.impact(hit, target, target.life_id)
+	check(target.damage_hit_count == 1 and not target.is_stunned(), "a missed hit cannot apply control")
+	service.chance = 1.0
+	service.impact(hit, target, target.life_id + 1)
+	check(target.damage_hit_count == 1 and not target.is_stunned(), "stale actor lives are rejected before damage and control")
+	service.impact(hit, target, target.life_id)
+	check(target.damage_hit_count == 2 and target.is_stunned(), "the same contact deals damage and applies control")
+	target.stun_remaining = 0.0
+	var pure := hit.duplicate()
+	pure.erase("source_damage_dice")
+	service.impact(pure, target)
+	check(target.damage_hit_count == 2 and target.is_stunned(), "a status with only a host power field never deals a default hit")
+	var replaced := hit.duplicate()
+	replaced["approx_extra_child"] = {"effect":"damage", "base":30}
+	service.impact(replaced, target)
+	check(target.damage_hit_count == 3, "a transformed damage child replaces the base hit exactly once")
+	var combo := hit.duplicate()
+	combo["reference_approx523"] = true
+	combo["reference_mana_gain"] = 7
+	world.mp = 0
+	target.mp = 30
+	service.impact(combo, target)
+	check(target.mp == 23 and world.mp == 7, "applying the status does not run the hit's MP drain a second time")
+	var volley := {"id":"four_flights", "name":"volley", "mode":"attack", "shape":"single",
+		"attack_type":"melee", "reference_approx523":true, "power":12, "hits":4}
+	var before: int = target.damage_hit_count
+	service.launch_at_marker({"kind":"melee", "generation":world.combat_generation, "target":weakref(target),
+		"target_life_id":target.life_id, "original_skill":volley, "original_target_life_id":target.life_id}, target)
+	check(world.combat_flights.flights.size() == 4, "four timed hits are scheduled")
+	world.combat_flights._physics_process(0.5)
+	check(target.damage_hit_count == before + 4 and world.combat_flights.flights.is_empty(), "four flights land four hits in total")
+	var second: TwilightMonster = spawn(world, origin + Vector2(-unit, unit))
+	var area := {"id":"area_combo", "name":"area combo", "mode":"attack", "shape":"self_circle",
+		"attack_type":"magic", "power":12, "radius":unit * 2, "targets":2, "hits":3}
+	before = target.damage_hit_count
+	second.hp = 1
+	service.impact(area, null, -1, Vector2.ZERO, true)
+	check(target.damage_hit_count == before + 3 and second.damage_hit_count == 1, "area hits stop separately at each target's death")
+
+func check_recovery(world: TwilightWorld, service: QuoteProbe) -> void:
+	clear_cooldown(world)
+	world.mp = 100
+	world.hp = 1
+	var remedy := {"id":"remedy_probe", "name":"remedy", "mode":"heal", "activation":"active",
+		"class":world.job_class, "statuses":["poison","bleed"], "heal":0, "mp":20, "items":{}, "cooldown":1.0}
+	service.catalog.learned[remedy.id] = 1
+	service.catalog.revision += 1
+	check(not service.auto_wants(remedy) and not service.cast(remedy, false) and world.mp == 100,
+		"a cleanse-only skill does not spend MP just because HP is low")
+	world.hp = world._effective_max_hp()
+	world.player.apply_poison(5.0, 70)
+	world.player.apply_bleed(5.0, 60)
+	check(service.auto_wants(remedy) and service.cast(remedy, false) and world.mp == 80,
+		"AUTO cleanses a listed condition even at full HP and pays once")
+	check(not world.player.is_poisoned() and not world.player.is_bleeding(), "both listed effects are removed")
+	world.player.apply_poison(5.0, 3)
+	world.player.apply_bleed(5.0, 2)
+	check(world.player.poison_tick_damage == 3 and world.player.bleed_tick_damage == 2,
+		"new damage-over-time effects do not inherit pre-cleanse damage")
+	world.player.clear_status_effects()
 
 func finish(proof: Dictionary) -> void:
 	if PROFILE.moved(aside): check(PROFILE.restore(aside), "pack-written map selection restored byte-identical")

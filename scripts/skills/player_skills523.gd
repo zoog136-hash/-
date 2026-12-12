@@ -1598,6 +1598,12 @@ func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: i
 	var dice: Variant = record.get("source_damage_dice")
 	var damage_spell: int = int(dice.get("damage_spell_id", spell_id)) if dice is Dictionary else spell_id
 	var flags: Dictionary = spell_flag_values(damage_spell)
+	if dice is Dictionary:
+		if mode == "status" and str(record.get("attack_type", "none")) == "none":
+			# Same hit channels as approx_child_spell. The host status records
+			# used "none" while only their control effect was connected.
+			record["attack_type"] = {1:"melee", 2:"ranged"}.get(int(flags.attack_type), "magic")
+		if int(flags.hits) > 1: record["hits"] = int(flags.hits)
 	if dice is Dictionary and bool(flags.weapon):
 		record["source523_weapon_based"] = true
 	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
@@ -1904,9 +1910,35 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 ## SampleTargetMaxCount of an area, the weapon attack. A record already run
 ## by the row approximation (approx_child) or an estimate is left as it is.
 const REFERENCE_AREA_SHAPES: Array[String] = ["self_circle", "circle", "target_circle", "area"]
+## The two remaining self-heal profiles with audited damage dice. The
+## original row calls these "damage" even on friendly targets, like 힐 올.
+## Do not turn another spell's offensive child into healing.
+const REFERENCE_HEAL_SPELLS := {66:66, 342:77891}
+
+func _apply_reference_heal(record: Dictionary, spell_id: int) -> void:
+	if not REFERENCE_HEAL_SPELLS.has(spell_id) or record.has("heal_dice"): return
+	var values: Dictionary = original_damage_values(spell_id, 1)
+	if int(values.get("spell_id", 0)) != int(REFERENCE_HEAL_SPELLS[spell_id]): return
+	var base: int = int(values.base)
+	var number: int = int(values.number)
+	var sides: int = int(values.sides)
+	if base < 0 or base + number <= 0: return
+	record["heal_dice"] = {"base":base, "number":number, "sides":sides,
+		"sp_scale":0.0, "sp_class_id":-1, "average":false, "spell_id":int(values.spell_id)}
+	record["heal"] = 0
+	record["heal_percent"] = 0.0
+	record["shape"] = "self"
+	record["targets"] = 1
+	record["runtime_desc"] = "자신의 HP를 %d~%d 회복합니다." % [base + number, base + number * sides]
+	record["desc"] = record.runtime_desc
+	record.source523.applied.append("heal_dice")
+
 func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	if str(record.get("activation", "")) != "active" or bool(record.get("runtime_blocked", false)) or record.has("estimated523") or record.has("approx_child"): return
 	var mode: String = str(record.get("mode", ""))
+	if mode == "heal":
+		_apply_reference_heal(record, int(row.ID))
+		return
 	if mode not in ["attack", "status", "turn_undead"]: return
 	var applied: Array = []
 	if mode in ORIGINAL_DAMAGE_MODES and not bool(record.get("reference_debuff_only", false)):
@@ -1914,7 +1946,7 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 		if not child.is_empty():
 			record["power"] = int(child.get("base", 0))
 			record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":int(row.ID), "damage_spell_id":int(child.get("spell_id", row.ID))}
-			record["hits"] = int(spell_flag_values(int(child.get("spell_id", row.ID))).hits)
+			record["hits"] = 1
 			applied.append("damage_dice")
 		_apply_original_weapon_attack(record, mode, int(row.ID))
 	if int(row.get("TargettingTypeID", 0)) == 2 and _source_integer(row.get("CastRange")) and int(row.CastRange) > 0 \
@@ -2077,6 +2109,7 @@ static func monster_target_kind(kind: String) -> bool:
 	return kind.contains("Enemy") and not kind.contains("Siege")
 
 static func target_text(source: Dictionary) -> String:
+	if source.get("applied", []).has("heal_dice"): return "자신"
 	if bool(source.get("recovery",{}).get("self_branch",false)):return "자신 (원본 허용 대상 중 자기 분기)"
 	if bool(source.get("estimated_self_only", false)): return "자신 강화 (추정 분기)"
 	if str(source.target_kind) == "InvisibleAndMeButCompany": return "자신과 주변 은신 대상 (아군 제외)"
