@@ -41,7 +41,7 @@ func _initialize() -> void:run.call_deferred()
 func check(ok: bool,label: String) -> void:
 	checks+=1
 	if not ok:failures.append(label);printerr("QUICKSLOT_ROW_WORK_FAIL ",label)
-func fixture(old: bool,counted: bool=true,filled: int=10) -> Dictionary:
+func fixture(old: bool,counted: bool=true,filled: int=10,previous: bool=false) -> Dictionary:
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 	# Exact former call scope: each refresh_slot projected the full live model.
 	# With default -1, _snapshot_model executes the unchanged full row path.
@@ -63,7 +63,16 @@ func fixture(old: bool,counted: bool=true,filled: int=10) -> Dictionary:
 		var cooldown:=Label.new();cooldown.text="0.5" if i%2==0 else "";h.add_child(cooldown);h.quickslot_cooldown_labels.append(cooldown)
 	var pack:=Pack.new();var bindings: RefCounted=script.new()
 	check(bindings.configure(pack,h,Callable()).ok,"bindings configure")
-	var v: RefCounted=VIEW.new();v._bindings=bindings;v._parent=weakref(w);v._hud=weakref(h)
+	var view_script: GDScript=VIEW
+	if old or previous:
+		# Restore the view's per-slot reads. 'previous' keeps main's partial
+		# snapshot, 'old' additionally restores the historical full read.
+		var view_source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
+		check(view_source.count("_bindings._refresh_snapshot_row(")==1,"one synchronous refresh pass")
+		view_script=GDScript.new()
+		view_script.source_code=view_source.replace("_bindings._refresh_snapshot_row(","_bindings.refresh_slot(")
+		check(view_script.reload()==OK,"prior per-slot reads compile")
+	var v: RefCounted=view_script.new();v._bindings=bindings;v._parent=weakref(w);v._hud=weakref(h)
 	v._scene=Node2D.new();w.add_child(v._scene)
 	var model: Dictionary=bindings.snapshot();v._identity=v._model_identity(model)
 	for row: Dictionary in model.rows:
@@ -77,21 +86,26 @@ func compare(a: Dictionary,b: Dictionary,label: String) -> void:
 		check(x.text==y.text and x.shown==y.shown and x.get_meta("source_quickslot_identity")==y.get_meta("source_quickslot_identity"),label+" slot %d"%i)
 func run() -> void:
 	var a: Dictionary=fixture(false);var b: Dictionary=fixture(true)
+	var previous: Dictionary=fixture(false,true,10,true)
 	HITCH.reset_for_test("user://quickslot_row_work_test")
 	HITCH.frame("quickslot")
 	check(a.v.refresh()==b.v.refresh(),"actual view refresh result matches former scope")
+	check(previous.v.refresh().ok,"prior per-slot refresh")
 	HITCH.backdate_frame_for_test(200000)
 	HITCH.frame("quickslot")
 	var recorded: Dictionary=HITCH.summary().worst[0]
 	var calls: int=0
 	for detail: Array in recorded.get("details",[]):
 		if detail[0]=="ui.quickslot_snapshot":calls=int(detail[2])
-	check(recorded.get("counters",{}).get("ui.quickslot_projected_rows")==130,"successful projected-row count distinguishes old/new work")
-	check(calls==22,"inclusive detail records all old/new snapshot calls")
+	check(recorded.get("counters",{}).get("ui.quickslot_projected_rows")==140,"projected rows across historical, previous and current passes")
+	check(calls==23,"two 11-read passes plus one current snapshot")
 	for section: Array in recorded.sections:check(section[0]!="ui.quickslot_snapshot","snapshot detail adds no duplicate section")
 	compare(a,b,"whole view")
 	evidence={"old_ammo_reads":b.w.reads,"new_ammo_reads":a.w.reads,"old_projected_rows":b.b.test_rows,"new_projected_rows":a.b.test_rows}
-	check(a.w.reads==20 and b.w.reads==110 and a.b.test_rows==20 and b.b.test_rows==110,"one view refresh projects 20 rather than 110 rows")
+	compare(a,previous,"prior per-slot presentation")
+	check(previous.w.reads==20 and previous.b.test_rows==20,"prior view projects 20 rows")
+	check(a.w.reads==10 and b.w.reads==110 and a.b.test_rows==10 and b.b.test_rows==110,"one view refresh projects 10 rows")
+	previous.w.free()
 	# Nothing survives between calls: live amount/cooldown/auto changes are read
 	# after the caller's earlier snapshot, as in the former single-slot API.
 	for iteration: int in 4:
@@ -153,27 +167,36 @@ func run() -> void:
 		var mixed: Dictionary=fixture(false,true,filled);var old_mixed: Dictionary=fixture(true,true,filled)
 		check(mixed.v.refresh()==old_mixed.v.refresh(),"mixed/empty actual-view result")
 		compare(mixed,old_mixed,"mixed/empty %d"%filled)
-		check(mixed.w.reads==filled*2 and old_mixed.w.reads==filled*11,"only filled rows request ammo projection")
-		check(mixed.b.test_rows==20 and old_mixed.b.test_rows==110,"empty rows also avoid unused projection")
+		check(mixed.w.reads==filled and old_mixed.w.reads==filled*11,"only filled rows request ammo projection")
+		check(mixed.b.test_rows==10 and old_mixed.b.test_rows==110,"empty rows also avoid unused projection")
 		mixed.w.free();old_mixed.w.free()
-	if "--benchmark" in OS.get_cmdline_user_args():benchmark()
+	benchmark()
+	print("HUD_QUICKSLOT_BENCH ",JSON.stringify(cpu_benchmark))
 	print("QUICKSLOT_ROW_WORK_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"cpu_benchmark":cpu_benchmark,"synthetic_only":true,"android_verified":false}))
 	quit(0 if failures.is_empty() else 1)
 
 func benchmark() -> void:
 	# Fresh uninstrumented bindings, alternating CPU-only batches. These fake
 	# slot sinks record the same production text/visibility calls without GPU work.
-	var a: Dictionary=fixture(false,false);var b: Dictionary=fixture(true,false)
+	var a: Dictionary=fixture(false,false);var b: Dictionary=fixture(false,false,10,true)
 	for f: Dictionary in [a,b]:
 		for i: int in 3:f.v.refresh()
 	var old_usec: Array[int]=[];var new_usec: Array[int]=[]
+	var samples: Array=[]
 	for round_index: int in 4:
 		var ordered: Array=[b,a] if round_index%2==0 else [a,b]
 		for f: Dictionary in ordered:
-			var started: int=Time.get_ticks_usec()
-			for i: int in 100:f.v.refresh()
-			var elapsed: int=Time.get_ticks_usec()-started
+			var timings: Array[int]=[]
+			var elapsed: int=0
+			for i: int in 100:
+				var started: int=Time.get_ticks_usec()
+				var result: Dictionary=f.v.refresh()
+				timings.append(Time.get_ticks_usec()-started)
+				elapsed+=timings.back()
+				check(result.get("handled",false),"timed refresh stayed on mounted view")
+			timings.sort()
+			samples.append({"previous":f.w==b.w,"p50_us":timings[49],"p95_us":timings[94],"max_us":timings.back()})
 			if f.w==b.w:old_usec.append(elapsed)
 			else:new_usec.append(elapsed)
-	cpu_benchmark={"refreshes_per_sample":100,"old_usec":old_usec,"new_usec":new_usec,"synthetic_slot_sinks":true,"rendering_excluded":true}
+	cpu_benchmark={"samples":samples,"refreshes_per_sample":100,"old_usec":old_usec,"new_usec":new_usec,"synthetic_slot_sinks":true,"rendering_excluded":true}
 	a.w.free();b.w.free()
