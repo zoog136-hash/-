@@ -27,6 +27,7 @@ func run()->void:
 	if not check(is_instance_valid(ui),"verified original HUD"):
 		await finish52(w)
 		return
+	await test_zone(w,h)
 	for key in ["변신","마법인형","성물","skill_card523","equipment_collections","memory_places","card_swap523","quick_change523","quick_summon523","status_board","source_dungeons"]:
 		await click(ui._menu_scene,"open_menu")
 		await frames(3)
@@ -124,6 +125,7 @@ func run()->void:
 				check(not win.is_open() and sc.visible and m._scene==sc,"return")
 				check(w.gold==gold and w.inventory.get("다이아",0)==diamonds and w.active_map_id==area,"no movement charge")
 	await finish52(w)
+
 func pick(parent,method,args=null):
 	if not is_instance_valid(parent):return null
 	for n in parent.find_children("*","Node2D",true,false):
@@ -134,13 +136,79 @@ func pick(parent,method,args=null):
 		if not root.get_visible_rect().has_point(center(b._input_area)):continue
 		if b._hit_viewport(center(b._input_area)):return b._input_area
 	return null
+
 func click(parent,method,args=null):
 	var b=pick(parent,method,args)
 	if not check(b!=null,"button "+method+" "+str(args)):return false
 	await tap(center(b))
 	return true
+
 func finish52(w):
 	print("FIELD_UI52_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	w.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+func test_zone(world,hud):
+	# 4. attack skill without a target says why; automatic casts stay silent
+	var catalog: Object = world.original_skills.catalog
+	var attack: Dictionary = {}
+	for record: Dictionary in catalog.records:
+		if not catalog.permitted(record) or str(record.get("activation","")) != "active" or catalog.level_locked(record): continue
+		var resolved: Dictionary = catalog.resolve(record)
+		if bool(resolved.get("runtime_blocked",false)) or str(resolved.get("mode","")) != "attack" or int(resolved.get("ammo_per_hit",0)) > 0 or str(resolved.get("shape","single")) == "self_circle": continue
+		if not catalog.source_learning_status(record).is_empty(): continue
+		attack = record; break
+	evidence["attack"] = str(attack.get("name",""))
+	if check(not attack.is_empty(), "an attack skill of the class"):
+		catalog.learned[str(attack.id)] = 1
+		var visible: int = empty_visible(world,hud)
+		if check(visible >= 0, "a free quick slot for the skill"):
+			world._on_quickslot_assignment_requested(hud.quickslot_index(visible),"skill",str(attack.name))
+			await frames(6)
+			world._clear_monsters(); world.selected_monster = null
+			world.mp = world._effective_max_mp(); world.skill_global_cooldown = 0.0; world.skill_cooldowns.clear()
+			hud.message_label.text = ""
+			var mp_before: int = world.mp
+			if world._skill_zone_blocked():
+				await tap(center(slot_control(hud,visible)))
+				check(hud.message_label.text=="이 지역에서는 스킬을 사용할 수 없습니다" and world.mp==mp_before and world.pending_attack.is_empty(),"zone priority")
+				print("U52_ZONE safe=",world.field_map.is_safe(world.player.global_position)," hidden=",world._source_combat_targets_hidden())
+				var found:=false
+				var field_map=world.field_map
+				if field_map.has_method("nearest_clear_point"):
+					var source=field_map.coordinates.origin+world._world_to_cell(world.player.global_position)
+					for rect in field_map._villages():
+						if not rect.has_point(source):continue
+						for edge in [Vector2i(source.x,rect.position.y-3),Vector2i(source.x,rect.end.y+2),Vector2i(rect.position.x-3,source.y),Vector2i(rect.end.x+2,source.y)]:
+							var offer=field_map.nearest_clear_point(field_map.coordinates.to_world(Vector2(edge)),8,func(p):return not field_map.is_safe(p))
+							if offer.ok:
+								world.player.global_position=offer.position
+								world.player.clear_click_path()
+								found=true
+								break
+						if found:break
+					for slot in world.field_population.slots:
+						if found:break
+						if not slot.region.get("source_rect") is Rect2i:continue
+						var pt=field_map.coordinates.to_world(Vector2(slot.region.source_rect.get_center()))
+						if not field_map.walkable(pt) or field_map.is_safe(pt):continue
+						var offer=field_map.nearest_clear_point(pt,4,func(p):return not field_map.is_safe(p))
+						if offer.ok:
+							world.player.global_position=offer.position
+							world.player.clear_click_path()
+							found=true
+							break
+				print("U52_FIELD ",field_map.get_script().resource_path," ",found)
+				check(found and not world._skill_zone_blocked(),"real walkable non-village point")
+				hud.message_label.text=""
+				await frames(3)
+			await tap(center(slot_control(hud,visible)))
+			check(str(hud.message_label.text) == "대상이 없습니다" and world.mp == mp_before and world.pending_attack.is_empty(), "pressing it without a target says 대상이 없습니다 and spends nothing (%s)" % str(hud.message_label.text))
+			hud.message_label.text = ""
+			world.skill_global_cooldown = 0.0
+			check(not world._cast_job_skill(str(attack.name),false) and str(hud.message_label.text).is_empty(), "an automatic cast without a target stays silent")
+			# Main is paused in this fixture. Clear through the same edit signal
+			# as a player so the original row and the live slot agree.
+			hud.quickslot_edit_requested.emit("clear",hud.quickslot_index(visible),-1)
+			await frames(3)
