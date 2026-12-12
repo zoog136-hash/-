@@ -201,6 +201,7 @@ const SOURCE_AWAKENING_AURA = preload("res://scripts/animation/source_awakening_
 var option_awakening_transaction_busy: bool = false
 const LOOT_DROP = preload("res://scripts/loot_drop.gd")
 const CURRENCY_DROP = preload("res://scripts/loot/currency_drops.gd")
+var _hunt_diamond_rng := RandomNumberGenerator.new()
 const PROMO_CODES = preload("res://scripts/promo/promo_codes.gd")
 const QUEST_SERVICE = preload("res://scripts/quests/quest_service.gd")
 var quest_service = QUEST_SERVICE.new()
@@ -4485,7 +4486,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
 	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
 	phase = FRAME_HITCH.detail_next("kill.log", phase)
-	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}))
+	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}), gained_adena > 0)
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
 	var level_before: int = level
@@ -4596,6 +4597,17 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
 		hud.show_message("장비 고유 ID 충돌: 바닥 아이템을 보존했습니다")
 		return false
+	# The normal ground claim removes the ID before wallet credit. No physical
+	# item, stack folding, table scan, or extra save for this intangible.
+	if pending.get("item_name") == CURRENCY_DROP.DIAMOND:
+		if not TwilightGroundLootManager.hunt_diamond(pending): return false
+		var claimed: Dictionary = ground_loot.take(drop, player.global_position, _ground_pickup_radius())
+		if claimed.is_empty(): return false
+		mark_ownership_changed()
+		inventory[CURRENCY_DROP.DIAMOND] = int(inventory.get(CURRENCY_DROP.DIAMOND,0)) + int(claimed.quantity)
+		hud.update_currency_balances(inventory)
+		_present_ground_pickup(drop, CURRENCY_DROP.DIAMOND, int(claimed.quantity))
+		return true
 	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
 	phase=FRAME_HITCH.detail_next("loot.acq_native_floor",phase)
@@ -4647,12 +4659,9 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
 	phase=FRAME_HITCH.detail_next("loot.pickup_records",phase)
-	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
-	if pending_ground_pickup == drop: pending_ground_pickup = null
 	# Original acquisition text (UITextData_Korean) with the original name.
 	var shown_name: String = preload("res://scripts/ui/source523_item_identity.gd").display_name(record.get("item_record",{}) if record.get("item_record") is Dictionary else {}, item_name)
-	var acquired_text: String = LOOT_PICKUP_CONTROLLER.acquire_text(shown_name, quantity)
-	_queue_event_ui(acquired_text, acquired_text)
+	_present_ground_pickup(drop, shown_name, quantity)
 	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
@@ -4668,6 +4677,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
 	if bool(record.get("player_dropped",false)): _request_deferred_save()
 	return true
+
+func _present_ground_pickup(drop: Button, shown_name: String, quantity: int) -> void:
+	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
+	if pending_ground_pickup == drop: pending_ground_pickup = null
+	var acquired_text: String = LOOT_PICKUP_CONTROLLER.acquire_text(shown_name, quantity)
+	_queue_event_ui(acquired_text, acquired_text)
 
 ## Hunt event presentation (kill/pickup log lines, the pickup notice, the
 ## kill's vitals/blessing readout) is published once per frame, at the start
@@ -4930,7 +4945,7 @@ func _claim_quest(quest_id: String) -> void:
 	return
 
 
-func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = true, source_weights: Dictionary = {}) -> void:
+func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = true, source_weights: Dictionary = {}, paid_adena: bool = false) -> void:
 	if monster == null or not is_instance_valid(monster):
 		return
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
@@ -4946,7 +4961,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not already_powder and titles.source.powder_npcs.has(monster.source_m_npc_id):
 		var powder: Dictionary=titles.powder_drop(monster.source_m_npc_id,monster.source_m_original,rng.randf())
 		if not powder.is_empty(): earned.append(powder)
-	if earned.is_empty():
+	if earned.is_empty() and not paid_adena:
 		return
 	var batch_id: String = ""
 	for entry: Dictionary in earned:
@@ -4963,6 +4978,13 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		FRAME_HITCH.detail("drop.metadata", metadata_started)
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
+	# Append to the same hunt after every existing roll and placement. The
+	# wallet uses neither an ItemClass nor the consumable Dragon's Diamond.
+	if paid_adena:
+		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
+		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
+		diamond["hunt_reward"] = true
+		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10), batch_id, {"item_record":diamond})
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
