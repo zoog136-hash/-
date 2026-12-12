@@ -179,6 +179,70 @@ func visible_bag_point(world: Node,hud: Node,item: String) -> Vector2:
 		if hud.pointer_transfer._source_at(at).get("id")==ref:return at
 	return Vector2.INF
 
+## Exercise the live Main service -> HUD -> original scene player update
+## without a graphics pack. Only node metadata is supplied by the fixture.
+## current523_main_ui_test checks the actual art when installed.
+const BLESSING = preload("res://scripts/ui/original_ui/source_main_blessing_bindings.gd")
+const PLAYER = preload("res://scripts/ui/original_ui/sprite_scene.gd")
+class Readout extends Node2D:
+	var current_state: String = "normal"
+	var shown: String = ""
+	func set_source_text(value: String) -> Dictionary:
+		shown = value
+		return {"ok":true}
+
+func blessing_updates(world: Node,hud: Node) -> void:
+	var pack = preload("res://tests/original_ui_blessing_tooltip_test.gd").FakePack.new()
+	var service: Object = world.ain_service
+	var old: Array = [service.blessing,service.dragon_orb_expires_at,service.source_jade_level_override]
+	service.source_jade_level_override = 1
+	for entry: int in 2:
+		world._update_ain_hud()
+		var contract: Dictionary = BLESSING.build(pack,hud)
+		if not check(contract.get("ok",false) and contract.icons.size()==5,"Main blessing entry "+str(entry)):break
+		var wallet = PLAYER.new()
+		var parent = PLAYER.new()
+		var slot = PLAYER.new()
+		hud.get_node("Root").add_child(wallet)
+		wallet.add_child(parent)
+		parent.add_child(slot)
+		wallet._bindings = contract.bindings
+		wallet.source_nodes[BLESSING.PROJECT] = parent
+		parent.set_meta("source_project_player",parent)
+		parent._bindings = contract.bindings[BLESSING.PROJECT].bindings
+		parent.source_nodes[BLESSING.SLOT_PROJECT] = slot
+		slot.set_meta("source_project_player",slot)
+		slot._bindings = parent._bindings[BLESSING.SLOT_PROJECT].bindings
+		var button := Readout.new()
+		parent.add_child(button)
+		parent.source_nodes[BLESSING.BUTTON] = button
+		button.current_state = "disabled" if contract.state.disabled else "normal"
+		button.set_meta("source_button",button)
+		var count := Readout.new()
+		slot.add_child(count)
+		slot.source_nodes[BLESSING.AMOUNT] = count
+		count.set_meta("source_text",count)
+		for offset: int in contract.icons.values():
+			var icon := Node2D.new()
+			slot.add_child(icon)
+			slot.source_nodes[offset] = icon
+		var previous: int = -1
+		for sample: Array in [[201,false],[0,false],[0,true],[1,false],[201,false]]:
+			service.blessing = sample[0]
+			service.dragon_orb_expires_at = int(Time.get_unix_time_from_system())+600 if sample[1] else 0
+			world._update_ain_hud()
+			var state: Dictionary = BLESSING.source_state(hud)
+			var result: Dictionary = BLESSING.refresh(wallet,state,false,contract.icons,previous)
+			check(result.get("ok",false) and state.stage==service.stage() and count.shown==str(sample[0]),"live amount and owner stage")
+			for index: int in contract.icons:
+				check(slot.source_nodes[contract.icons[index]].is_visible_in_tree()==(service.stage()==index),"one active stage after a live update")
+			previous = state.stage
+		wallet.free()
+	service.blessing = old[0]
+	service.dragon_orb_expires_at = old[1]
+	service.source_jade_level_override = old[2]
+	world._update_ain_hud()
+
 func attack_readout(world: Node,hud: Node) -> void:
 	var stats = preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 	var equipment: Dictionary = world.equipped_items.duplicate(true)
@@ -232,6 +296,7 @@ func run() -> void:
 	await frames(30)
 	var hud: Node = world.hud
 	attack_readout(world,hud)
+	blessing_updates(world,hud)
 	evidence["original_quickslots"] = slot_control(hud,0) != hud.v20_quickslot_buttons[0]
 	# 1. bag -> quick slot (hold, drag, release over the slot)
 	var item: String = registrable_item(world)
