@@ -50,6 +50,11 @@ func check_worn_rows(w: TwilightWorld) -> void:
 	w._all_equipped_records()
 	var first := w._equipment_record_for_stats("weapon", worn)
 	ck(is_same(first, w._equipment_record_for_stats("weapon", worn)), "unchanged physical slot reuses its source projection")
+	ck(is_same(first, w._equipped_weapon_record()), "hit effects reuse the exact weapon resolved for stats")
+	w._weapon_memo_frame = -1
+	ck(is_same(first, w._equipped_weapon_record()), "next frame still shares the unchanged projection")
+	ck(not w._worn_stat_rows.weapon.has("prepared") and w._physical_enhancement_record(worn) == w._prepare_physical_enhancement(worn)
+		and not w._worn_stat_rows.weapon.has("prepared"), "unverified supplier-less rank stays live")
 	original.scope_value = 8
 	var second := w._equipment_record_for_stats("weapon", worn)
 	ck(second.get("scope_value") == 8 and not is_same(first, second), "same-ID source edit invalidates projection")
@@ -62,12 +67,14 @@ func check_worn_rows(w: TwilightWorld) -> void:
 	worn.bless_state = "blessed"
 	ck(w._equipment_record_for_stats("weapon", worn).get("bless_state") == "blessed", "in-place worn variant change")
 	var variant := w._equipment_record_for_stats("weapon", worn)
+	w._weapon_memo_frame = -1
+	ck(is_same(variant, w._equipped_weapon_record()), "next frame sees same-ID variant edits")
 	w.item_instances.erase(uid)
 	ck(not is_same(variant, w._equipment_record_for_stats("weapon", worn)), "missing physical record takes the live path")
 	w.catalog_item_by_source_id.erase(sid)
 	w.equipped_items.weapon = {}
 	w._invalidate_equipment_static()
-	ck(w._worn_stat_rows.is_empty(), "static invalidation releases resolved input snapshots")
+	ck(w._worn_stat_rows.is_empty() and w._worn_slot_by_uid.is_empty() and w._weapon_memo_frame == -1, "static invalidation releases resolved input snapshots")
 
 func check_equipment_scopes(w: TwilightWorld) -> void:
 	var slots: Array[String] = ["weapon"]

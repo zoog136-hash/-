@@ -106,6 +106,7 @@ const EQUIP_SETS: Array=[[16200,18020,17136,16256,18416,17520,16640],[12728,1455
 const EQUIP_SET_ICONS: Array=[[18076,17192,16312],[14608,13724,12840],[11236,10352,9468]]
 const PAGE_MEMBERS: Array[String]=["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb","UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"]
 var _equipment: RefCounted
+var _equipment_inputs: Array = []
 var _page_view: Node2D
 var _page_index: int=0
 var _page_drag: float=0.0
@@ -123,6 +124,7 @@ var _bounds: Control
 func configure(pack: RefCounted, hud: Node, image_provider: Callable=Callable()) -> Dictionary:
 	if pack==null or not is_instance_valid(hud):return _fail("source_character_existing_host_required")
 	if pack.manifest.get("files",{}).get(PARENT,{}).get("sha256")!=PARENT_SHA or pack.manifest.get("files",{}).get(ALL,{}).get("sha256")!=ALL_SHA:return _fail("source_character_original_parent_identity_mismatch")
+	_equipment_inputs.clear()
 	_pack=pack
 	_hud=weakref(hud)
 	if image_provider.is_valid():
@@ -136,6 +138,11 @@ func configure(pack: RefCounted, hud: Node, image_provider: Callable=Callable())
 ## one runs the existing equipment button, which opens the bag's original
 ## item detail for that physical item (its 해 제 unequips).
 func open_equipment(parent: Node) -> Dictionary:
+	return _present_equipment(parent, false)
+
+# Recheck both page contracts and original visuals before reusing the live
+# scene. Keep page, pointer and glint state on a stats-only publication.
+func _present_equipment(parent: Node, refreshing: bool) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(parent):return _fail("source_character_original_mount_unavailable")
 	if _equipment==null:return _fail("source_character_original_equipment_unavailable")
@@ -149,7 +156,12 @@ func open_equipment(parent: Node) -> Dictionary:
 		var contract: Dictionary=_equipment.build(member)
 		if not contract.get("ok",false):return contract
 		contracts.append(contract)
+	var inputs := _equipment_page_inputs(hud, contracts)
+	if refreshing and is_open() and _scene.get_parent() == parent and _scene.visible \
+			and is_instance_valid(_page_view) and is_instance_valid(_bounds) and _equipment_inputs == inputs:
+		return _equipment_presented()
 	close()
+	var complete := true
 	var scope: Array[int]=CHROME.duplicate()
 	scope.append(CLOSE)
 	scope.append(EQUIP_PROJECT)
@@ -197,7 +209,9 @@ func open_equipment(parent: Node) -> Dictionary:
 			if not slot.get("ok",false):next.free();return slot
 			var uploaded: Dictionary=slot.player.set_bound_source_visual_result(Equipment.ICON,contract.owner_results[offset])
 			# A picture that cannot be shown leaves only that slot empty.
-			if not uploaded.get("ok",false):continue
+			if not uploaded.get("ok",false):
+				complete = false
+				continue
 			slot.player.set_bound_visible(Equipment.ICON,true)
 			for row: Dictionary in contract.rows:
 				if int(row.source_project_offset)!=int(offset):continue
@@ -219,6 +233,25 @@ func open_equipment(parent: Node) -> Dictionary:
 	_page_view=pages
 	_mode="equipment"
 	_parent=weakref(parent)
+	if complete: _equipment_inputs = inputs
+	return _equipment_presented()
+
+func _equipment_page_inputs(hud: Object, contracts: Array[Dictionary]) -> Array:
+	var world: Object = hud.get_parent() if hud is Node else null
+	var set_index := -1
+	if world != null and world.has_method("switch_equipment_set") and world.has_method("equipment_set_active"):
+		set_index = int(world.call("equipment_set_active"))
+	var inputs: Array = [set_index, _titles() != null and _pack.manifest.get("scenes", {}).has(NICK_MEMBER)]
+	for contract: Dictionary in contracts:
+		# build() snapshots each exact receipt and button. Keep the image
+		# provider's mutable dictionaries separate from the displayed copy.
+		for row: Dictionary in contract.rows:
+			inputs.append([row.record, row.owner_button, contract.bindings[row.source_project_offset].get("visible")])
+		inputs.append(contract.owner_results.duplicate(true))
+		inputs.append(contract.missing_pictures.duplicate(true))
+	return inputs
+
+func _equipment_presented() -> Dictionary:
 	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":PAGE_MEMBERS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 
 ## The 장비 SET buttons join the EquipInfo project scope when the world owns
@@ -487,7 +520,7 @@ func refresh() -> Dictionary:
 	if not is_open():return _fail("source_character_stats_not_open")
 	if _mode=="equipment":
 		var parent: Object=_parent.get_ref() if _parent!=null else null
-		return open_equipment(parent) if parent!=null else _fail("source_character_original_mount_unavailable")
+		return _present_equipment(parent, true) if parent!=null else _fail("source_character_original_mount_unavailable")
 	if _mode=="nickname":
 		var nick_parent: Object=_parent.get_ref() if _parent!=null else null
 		return open_nickname(nick_parent) if nick_parent!=null else _fail("source_character_original_mount_unavailable")
@@ -709,6 +742,7 @@ func close() -> void:
 	_stats=null
 	_bounds=null
 	_page_view=null
+	_equipment_inputs.clear()
 	_stat_selected=-1
 	_nick_rows=[]
 	_mode=""
