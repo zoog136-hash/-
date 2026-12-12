@@ -2296,6 +2296,11 @@ func _refresh_primary_stats() -> Dictionary:
 	var scene:=Scene.new()
 	_primary_stats_result=scene.configure_project(_pack,HEADER,HEADER_PROJECT,contract.bindings,contract.source_node_offsets)
 	if not _primary_stats_result.get("ok",false):scene.free();return _primary_stats_result
+	var icon: Dictionary=PrimaryStats.set_attack_icon(scene,model.ranged)
+	if not icon.get("ok",false):
+		scene.free()
+		_primary_stats_result=icon
+		return icon
 	_coordinates.add_child(scene)
 	_primary_stats_scene=scene
 	_primary_stats_model=model
