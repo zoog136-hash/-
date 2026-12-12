@@ -5,6 +5,12 @@ const MONSTER := preload("res://scenes/Monster.tscn")
 const OPTIONS := preload("res://scripts/maps/current523_aden_play_options.gd")
 const PROFILE := preload("res://tests/pack_profile.gd")
 
+const FIELD_FIXTURE = preload("res://tests/current523_aden_source_field_test.gd")
+
+class Village extends FIELD_FIXTURE.MemoryField:
+	func _villages() -> Array[Rect2i]:
+		return [Rect2i(coordinates.origin + Vector2i(20,20),Vector2i.ONE)]
+
 class QuoteProbe extends TwilightOriginalSkillService:
 	var quotes := 0
 	var refuse := false
@@ -148,6 +154,7 @@ func run() -> void:
 	world.selected_monster = null
 	check(not world._run_auto_area_quickslots() and world.mp == 1000, "an OFF slot leaves MP alone")
 	world.quickslots[0].auto = true
+	check_village_casts(world, service, primary, base)
 	world.auto_attack_timer = 90.0
 	world.auto_target_next_search_ms = Time.get_ticks_msec() + 30000
 	world.auto_target_failed_search_actor_count = world.monsters_root.get_child_count()
@@ -510,3 +517,30 @@ func check_incoming(world: CombatWorld, origin: Vector2) -> void:
 	summons.release_hit()
 	check(attacker.damage_hit_count == hits, "stale summon release discarded")
 	summons.clear()
+
+## Use Main's actual HUD signals and the source field's coordinate test.
+## Only the village row and terrain are in-memory fixtures.
+func check_village_casts(world: TwilightWorld, service: QuoteProbe, target: TwilightMonster, base: Dictionary) -> void:
+	var field := Village.new()
+	field.prepare()
+	var before: Vector2 = world.player.global_position
+	var old_target: Vector2 = target.global_position
+	world.field_map = field
+	world.player.global_position = field.cell_to_world(Vector2i(20,20))
+	target.global_position = field.cell_to_world(Vector2i(21,20))
+	world.selected_monster = target
+	check(field.is_safe(world.player.global_position) and not field.is_safe(target.global_position), "caster is just inside the village, target outside")
+	var bag: Dictionary = world.inventory.duplicate()
+	var mana: int = world.mp
+	var quotes: int = service.quotes
+	world.hud.job_skill_pressed.emit(str(base.id))
+	check(world.mp == mana and world.pending_attack.is_empty(), "manual skill blocked before payment and registration in village")
+	world.hud.quickslot_pressed.emit(0)
+	world.hud.combat_skill_pressed.emit("magic")
+	check(not world._run_auto_area_quickslots(), "automatic area skill blocked in village")
+	check(world.mp == mana and world.inventory == bag and world.pending_attack.is_empty() and world.skill_global_cooldown == 0 and world.skill_cooldowns.is_empty() and service.quotes == quotes, "village manual, slot and automatic casts cannot quote, spend, start cooldown or queue a hit")
+	world.field_map = null
+	world.player.global_position = before
+	target.global_position = old_target
+	world.selected_monster = null
+	field.close()
