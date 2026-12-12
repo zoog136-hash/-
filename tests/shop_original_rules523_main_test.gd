@@ -411,14 +411,16 @@ func percent_purchase() -> void:
 	window._goods=[{"id":7}]
 	var layout:=LayoutPack.new()
 	layout.manifest.files[window.ROOT].sha256="c".repeat(64)
-	check(not window.weight_max.project(layout).ok,"foreign layout is not mounted")
+	check(not preload("res://scripts/ui/original_ui/source_store_max.gd").project(layout).ok,"foreign layout is not mounted")
 	var source: RefCounted=LayoutPack.new()
 	if not OS.get_environment("STORE_UI_ROOT").is_empty():
 		source=preload("res://scripts/ui/original_ui/source_pack.gd").new()
 		if not check(source.open(OS.get_environment("STORE_UI_ROOT"),OS.get_environment("STORE_UI_SHA")).ok,"open pinned Store_All UI"):
 			host.free()
 			return
-	var mounted: Dictionary=window.weight_max.mount(source,host,Callable(window,"_max_requested"))
+	var stage:=Node2D.new()
+	host.add_child(stage)
+	var mounted: Dictionary=window.weight_max.mount(source,stage,Callable(window,"_max_requested"))
 	if not check(mounted.ok,"Store_All MAX "+str(mounted)):
 		host.free()
 		return
@@ -430,7 +432,7 @@ func percent_purchase() -> void:
 	max_touch(window,45872,499)
 	window.weight_max.scene.free()
 	window.weight_max.reset()
-	mounted=window.weight_max.mount(source,host,Callable(window,"_max_requested"))
+	mounted=window.weight_max.mount(source,stage,Callable(window,"_max_requested"))
 	if not check(mounted.ok and window.weight_max.target==0,"reopen clears preset"):
 		host.free()
 		return

@@ -714,14 +714,14 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 	else:refresh()
 	return last_sale
 
-## A product row -> the original merchant quote, the original quantity keypad
-## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
-## and the goods go into the bag in one save (an original NPC 상점 purchase
-## goes straight into the bag; it is refused when the bag cannot take it).
 func _max_requested(value: int) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	return weight_max.toggle(value)
 
+## A product row -> the original merchant quote, the original quantity keypad
+## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
+## and the goods go into the bag in one save (an original NPC 상점 purchase
+## goes straight into the bag; it is refused when the bag cannot take it).
 func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if _list.moved>12.0:return {"ok":true,"ignored_after_drag":true}

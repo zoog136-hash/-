@@ -53,6 +53,7 @@ func mount(pack: RefCounted, parent: Node2D, activate: Callable) -> Dictionary:
 	scene=null
 	var pin: String=str(pack.get_instance_id())+"|"+str(pack.get("manifest_sha256"))
 	if _pin!=pin:
+		target=0
 		_pin=pin
 		_projection=project(pack)
 	if not _projection.ok:return _projection
@@ -66,7 +67,9 @@ func mount(pack: RefCounted, parent: Node2D, activate: Callable) -> Dictionary:
 	var reads: Dictionary={}
 	reads["scene|"+str(pack.get_instance_id())+"|"+ROOT]=_projection.tree
 	var built: Dictionary=NamedTree.new(pack,{ROOT:[GROUP]},true).scene_of(ROOT,spec,{},reads)
-	if not built.ok:return built
+	if not built.ok:
+		target=0
+		return built
 	scene=built.scene
 	parent.add_child(scene)
 	return {"ok":true}
