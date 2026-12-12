@@ -10,6 +10,7 @@ class Catalog extends RefCounted:
  var revision:int=0
  var stat_signature:String=''
  var resolved_signature:String=''
+ func class_records()->Array:return records
  func owned(record:Dictionary)->bool:return int(learned.get(str(record.id),0))>0
  func export_state()->Dictionary:return {'learned':learned.duplicate(true),'schools':schools.duplicate(true),'archived':{},'class_slots':{}}
  func import_state(data:Dictionary)->void:
