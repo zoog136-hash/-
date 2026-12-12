@@ -457,6 +457,7 @@ CHECKS = [
     ('ai_user_freed_actor_test', []),
     ('aden_village_safe_zone_main_test', []),
     ('hunt_adena523_main_test', []),
+    ('hunt_diamond_main_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
     ('old_map_save_relocation523_test', []),
@@ -1222,6 +1223,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 ISOLATED_CHECKS = frozenset({
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
+    'hunt_diamond_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
@@ -2247,6 +2249,7 @@ def main():
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
                       'aden_village_safe_zone_main_test':'ADEN_VILLAGE_SAFE_ZONE_RESULT',
                       'hunt_adena523_main_test':'HUNT_ADENA523_RESULT',
+                      'hunt_diamond_main_test':'HUNT_DIAMOND_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
                       'old_map_save_relocation523_test':'OLD_MAP_SAVE_RELOCATION523_RESULT',

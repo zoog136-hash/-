@@ -115,6 +115,7 @@ func _notification(what: int) -> void:
 			(orphan as Node).free()
 
 func _ready() -> void:
+	motion.player_controlled = true
 	var installed_manifest: String = preload("res://scripts/lineagem_pack_install.gd").active_manifest()
 	if FileAccess.file_exists(installed_manifest):
 		original_source_manifest = installed_manifest
@@ -388,7 +389,7 @@ func _update_visual_timed(delta: float) -> void:
 		if frame != _source_visual_frame or not Engine.is_in_physics_frame():
 			_source_visual_frame = frame
 			var source_started: int = FRAME_HITCH.now()
-			original_source_preview.advance_source(_source_visual_delta * _source_walk_clock(), source_move_state(motion.state), motion.facing8, motion.sequence, motion.active)
+			_advance_player_source(_source_visual_delta * _source_walk_clock(), source_move_state(motion.state))
 			FRAME_HITCH.detail("player.source", source_started)
 			_source_visual_delta = 0.0
 			var warm_started: int = FRAME_HITCH.now()
@@ -428,6 +429,18 @@ func _refresh_visual_visibility() -> void:
 func face_target(position_value: Vector2) -> void:
 	motion.face(position_value - global_position)
 	facing = motion.facing4
+
+func _advance_player_source(delta: float, state: String) -> void:
+	if motion.attack_style == "bow" and (motion.active or state in ["attack","recovery"]):
+		var weapon := int(source_visual_context.get("source_weapon_type", 0))
+		var expected := int(preload("res://scripts/resources/current523_source_bank.gd").SHOT_ACTIONS.get(weapon, -1))
+		var binding: Dictionary = original_source_preview.source_weapon_status
+		if expected < 0 or binding.get("requested_weapon_type") != weapon or binding.get("source_actions",{}).get("attack") != expected:
+			# Unavailable shot: keep the original body, facing and gameplay marker.
+			original_source_preview.cancel_source_attack()
+			original_source_preview.advance_source(delta, "idle" if state in ["attack","recovery"] else state, motion.facing8, motion.sequence, false)
+			return
+	original_source_preview.advance_source(delta, state, motion.facing8, motion.sequence, motion.active)
 
 func start_combat_attack(aim: Vector2, duration: float, style: String, marker: float = -1.0) -> int:
 	if motion.dead or is_stunned() or is_feared(): return -1
@@ -540,7 +553,7 @@ func set_transform_visual(path: String, _speed_multiplier: float, profile_value:
 		motion.profile = transform_profile
 		class_sprite.hide()
 		transform_sprite.hide()
-		if not unchanged_native: original_source_preview.advance_source(0.0, motion.state, motion.facing8, motion.sequence, motion.active)
+		if not unchanged_native: _advance_player_source(0.0, motion.state)
 		if (transform_profile.profile_id.begins_with("transform:m508:") or transform_profile.profile_id.begins_with("transform:m523:")) and (previous_native_key != transform_profile.profile_id or previous_native_sprite != int(original_source_preview._record.get("source_sprite_id", -1))):
 			original_source_preview.notify_source_global_event("polymorph", motion.facing8)
 		return
@@ -598,7 +611,7 @@ func set_source_weapon_visual(weapon: String) -> void:
 			if source_required:
 				transform_active = true
 				motion.profile = transform_profile
-			original_source_preview.advance_source(0.0,motion.state,motion.facing8,motion.sequence,motion.active)
+			_advance_player_source(0.0, motion.state)
 		elif source_required:
 			transform_active = false
 		if source_required: _refresh_visual_visibility()

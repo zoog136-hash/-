@@ -314,7 +314,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 						continue
 					var class_context: Dictionary = context.duplicate(true)
 					class_context.merge({"class_id":int(row.ID),"gender_id":gender,"source_weapon_type":weapon})
-					var selected: Dictionary = SOURCE.select_class(class_context)
+					var selected: Dictionary = _shot_if_available(SOURCE.select_class(class_context))
 					if selected.get("ok", false): add.call({"kind":"class","sprite":int(selected.sprite_id),"label":"class:%d:%d:%d" % [int(row.ID), gender, weapon],"selected":selected,"inputs":STORE.selection_inputs(selected)})
 					else: _filtered("class_selection:" + str(selected.get("reason", "")))
 	if "transform" in kinds:
@@ -327,7 +327,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 				if not _actor_usable(sprite, SOURCE.PRIMARY_ACTIONS[weapon].values()):
 					_filtered("transform_weapon_actions_absent_in_bank")
 					continue
-				var selected: Dictionary = SOURCE.card_visual_selection("transform", sprite, weapon, options)
+				var selected: Dictionary = _shot_if_available(SOURCE.card_visual_selection("transform", sprite, weapon, options))
 				if selected.ok: add.call({"kind":"transform","sprite":sprite,"label":"transform:%d:%d" % [sprite, weapon],"selected":selected,"inputs":STORE.selection_inputs(selected)})
 	# Magic doll / relic bodies: the summoned NpcClass sprite of every non-test
 	# card of the deck (select_card's typed chain), idle + walk (+ run) only,
@@ -526,6 +526,11 @@ func _bank_manifest(options: Dictionary) -> void:
 	_bank_excluded = parsed.get("excluded_source_actors", {})
 
 ## The bank holds every action and the actor is not a declared dummy.
+func _shot_if_available(selected: Dictionary) -> Dictionary:
+	var shot: Dictionary = SOURCE.ranged_selection(selected)
+	if not shot.is_empty() and _actor_usable(int(shot.sprite_id), shot.role_actions.values()): return shot
+	return selected
+
 func _actor_usable(sprite: int, actions: Array) -> bool:
 	var key: String = "sprite:%d" % sprite
 	if _bank_excluded.has(key): return false

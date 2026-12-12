@@ -1,0 +1,115 @@
+extends SceneTree
+## Run in a disposable user profile (isolated in ci_core). Actual Main death,
+## floor buttons, automatic pickup, and JSON saves on an open test grid.
+const QA = preload("res://tests/qa_class_selection.gd")
+const MONEY = preload("res://scripts/loot/currency_drops.gd")
+const FIELD = "m523_land_4"
+var failures: Array[String] = []
+var checks: int = 0
+var w: Node
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("HUNT_DIAMOND_FAIL ",label)
+	return ok
+
+func _initialize() -> void: call_deferred("run")
+
+func grid() -> void:
+	w.field_map = null
+	w.astar = AStarGrid2D.new()
+	w.astar.region = Rect2i(0,0,12,12)
+	w.astar.cell_size = Vector2.ONE * w.tile_size
+	w.astar.update()
+	w.player.global_position = w._cell_to_world(Vector2i(5,5))
+	w.ground_loot.activate(FIELD)
+
+func kill(payout: int, target: int, summoned: bool = false) -> TwilightMonster:
+	var probe := RandomNumberGenerator.new()
+	for candidate: int in 500:
+		probe.seed = candidate
+		if probe.randi_range(1,10) == target:
+			w._hunt_diamond_rng.seed = candidate
+			break
+	var actor: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+	w.monsters_root.add_child(actor)
+	actor.global_position = w.player.global_position
+	actor.gold_reward = payout
+	actor.exp_reward = 0
+	actor.drop_items.clear()
+	actor.set_meta("summoned",summoned)
+	actor.died.connect(w._on_monster_died)
+	actor.take_damage(actor.hp)
+	actor.set_physics_process(false)
+	return actor
+
+func balance() -> int: return int(w.inventory.get(MONEY.DIAMOND,0))
+
+func exercise() -> void:
+	grid()
+	var start: int = balance()
+	var gold: int = w.gold
+	kill(0,1)
+	kill(100,1,true)
+	check(w.gold == gold and w.ground_loot.records.is_empty(),"unpaid and summoned kills")
+	var paid: TwilightMonster = kill(100,1)
+	var paid_gold: int = w.gold
+	paid.died.emit(paid)
+	if not check(paid_gold > gold and w.gold == paid_gold and balance() == start and w.ground_loot.views.size() == 1,"one paid life, adena now, one floor stack"): return
+	var id: String = w.ground_loot.views.keys()[0]
+	var record: Dictionary = w.ground_loot.records[id]
+	check(TwilightGroundLootManager.hunt_diamond(record) and record.quantity == 1,"minimum and wallet identity")
+	check(not w._collect_ground_drop(w.ground_loot.views[id]),"visibility grace")
+	if not check(w._save_game(true) == OK,"save unclaimed"): return
+	w._restore_ground_drops([])
+	w._load_game(true)
+	grid()
+	if not check(w.ground_loot.views.has(id) and balance() == start,"reload preserves floor only"): return
+	var view: Button = w.ground_loot.views[id]
+	view.set("visible_since",Time.get_ticks_msec()-1000)
+	view.pressed.emit()
+	check(w.loot_pickup.selected_id == id,"floor click selects")
+	w.loot_pickup.request_selected()
+	check(balance() == start+1 and not w._collect_ground_drop(view),"manual claim once")
+	kill(100,10)
+	if not check(w.ground_loot.views.size() == 1,"upper boundary stack"): return
+	view = w.ground_loot.views.values()[0]
+	var snapshot: Array = w._ground_drops_snapshot()
+	check(view.get_meta("quantity") == 10,"maximum")
+	view.set("visible_since",Time.get_ticks_msec()-1000)
+	w.player.auto_enabled = true
+	w._run_auto_ground_pickup()
+	w.player.auto_enabled = false
+	check(balance() == start+11 and w.hud.currency_balances.get(MONEY.DIAMOND) == start+11 and w.ground_loot.records.is_empty(),"AUTO pays wallet and updates HUD")
+	if not check(w._save_game(true) == OK,"save after pickup"): return
+	w.inventory[MONEY.DIAMOND] = start
+	w._load_game(true)
+	grid()
+	check(balance() == start+11 and w.ground_loot.records.is_empty(),"reload after pickup cannot pay again")
+	var bad: Dictionary = snapshot[0].duplicate(true)
+	bad.quantity = 11
+	w._restore_ground_drops([bad,snapshot[0],snapshot[0]])
+	check(w.ground_loot.records.size() == 1 and w.ground_loot.records.values()[0].quantity == 10,"invalid and duplicate rows")
+	w._restore_ground_drops([])
+	var state: int = w.rng.state
+	w._roll_drop(paid,true,{},false)
+	var ordinary: int = w.rng.state
+	w.rng.state = state
+	w._roll_drop(paid,true,{},true)
+	check(w.rng.state == ordinary,"same item RNG state")
+
+func run() -> void:
+	w = load("res://Main.tscn").instantiate()
+	root.add_child(w)
+	w.set_process(false)
+	w.save_timer = -100000
+	if check(QA.enter_game(w),"Main entry"):
+		w._clear_monsters()
+		w._clear_drops()
+		exercise()
+	w.queue_free()
+	await process_frame
+	print("HUNT_DIAMOND_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	quit(0 if failures.is_empty() else 1)

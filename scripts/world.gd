@@ -201,6 +201,7 @@ const SOURCE_AWAKENING_AURA = preload("res://scripts/animation/source_awakening_
 var option_awakening_transaction_busy: bool = false
 const LOOT_DROP = preload("res://scripts/loot_drop.gd")
 const CURRENCY_DROP = preload("res://scripts/loot/currency_drops.gd")
+var _hunt_diamond_rng := RandomNumberGenerator.new()
 const PROMO_CODES = preload("res://scripts/promo/promo_codes.gd")
 const QUEST_SERVICE = preload("res://scripts/quests/quest_service.gd")
 var quest_service = QUEST_SERVICE.new()
@@ -4485,7 +4486,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
 	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
 	phase = FRAME_HITCH.detail_next("kill.log", phase)
-	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}))
+	_roll_drop(monster, can_drop_equipment,source_reward.get("weights",{}), gained_adena > 0)
 	phase = FRAME_HITCH.detail_next("kill.drop", phase)
 	var blessing_spent: int=ain_service.consume_for_kill(int(monster.exp_reward), _blessing_consumption_reduction_percent())
 	var level_before: int = level
@@ -4596,6 +4597,17 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
 		hud.show_message("장비 고유 ID 충돌: 바닥 아이템을 보존했습니다")
 		return false
+	# The normal ground claim removes the ID before wallet credit. No physical
+	# item, stack folding, table scan, or extra save for this intangible.
+	if pending.get("item_name") == CURRENCY_DROP.DIAMOND:
+		if not TwilightGroundLootManager.hunt_diamond(pending): return false
+		var claimed: Dictionary = ground_loot.take(drop, player.global_position, _ground_pickup_radius())
+		if claimed.is_empty(): return false
+		mark_ownership_changed()
+		inventory[CURRENCY_DROP.DIAMOND] = int(inventory.get(CURRENCY_DROP.DIAMOND,0)) + int(claimed.quantity)
+		hud.update_currency_balances(inventory)
+		_present_ground_pickup(drop, CURRENCY_DROP.DIAMOND, int(claimed.quantity))
+		return true
 	var phase: int=FRAME_HITCH.now()
 	var acquired: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").collect_floor(self,drop,pending)
 	phase=FRAME_HITCH.detail_next("loot.acq_native_floor",phase)
@@ -4647,12 +4659,9 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
 	phase=FRAME_HITCH.detail_next("loot.pickup_records",phase)
-	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
-	if pending_ground_pickup == drop: pending_ground_pickup = null
 	# Original acquisition text (UITextData_Korean) with the original name.
 	var shown_name: String = preload("res://scripts/ui/source523_item_identity.gd").display_name(record.get("item_record",{}) if record.get("item_record") is Dictionary else {}, item_name)
-	var acquired_text: String = LOOT_PICKUP_CONTROLLER.acquire_text(shown_name, quantity)
-	_queue_event_ui(acquired_text, acquired_text)
+	_present_ground_pickup(drop, shown_name, quantity)
 	FRAME_HITCH.detail("loot.pickup_log",phase)
 	var pickup_hud_started_usec: int = Time.get_ticks_usec()
 	# Stacks fold at once (bag state); the bag/quickslot/weight/speed redraw
@@ -4668,6 +4677,12 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
 	if bool(record.get("player_dropped",false)): _request_deferred_save()
 	return true
+
+func _present_ground_pickup(drop: Button, shown_name: String, quantity: int) -> void:
+	if is_instance_valid(presentation_audio): presentation_audio.play_world("pickup", player.global_position)
+	if pending_ground_pickup == drop: pending_ground_pickup = null
+	var acquired_text: String = LOOT_PICKUP_CONTROLLER.acquire_text(shown_name, quantity)
+	_queue_event_ui(acquired_text, acquired_text)
 
 ## Hunt event presentation (kill/pickup log lines, the pickup notice, the
 ## kill's vitals/blessing readout) is published once per frame, at the start
@@ -4930,7 +4945,7 @@ func _claim_quest(quest_id: String) -> void:
 	return
 
 
-func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = true, source_weights: Dictionary = {}) -> void:
+func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = true, source_weights: Dictionary = {}, paid_adena: bool = false) -> void:
 	if monster == null or not is_instance_valid(monster):
 		return
 	var quest_eligibility: Variant=get_meta("base508_drop_quest_eligibility",{})
@@ -4946,7 +4961,7 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not already_powder and titles.source.powder_npcs.has(monster.source_m_npc_id):
 		var powder: Dictionary=titles.powder_drop(monster.source_m_npc_id,monster.source_m_original,rng.randf())
 		if not powder.is_empty(): earned.append(powder)
-	if earned.is_empty():
+	if earned.is_empty() and not paid_adena:
 		return
 	var batch_id: String = ""
 	for entry: Dictionary in earned:
@@ -4963,6 +4978,13 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 		FRAME_HITCH.detail("drop.metadata", metadata_started)
 		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
 		_spawn_ground_drop(item_name, monster.global_position, quantity, batch_id, metadata)
+	# Append to the same hunt after every existing roll and placement. The
+	# wallet uses neither an ItemClass nor the consumable Dragon's Diamond.
+	if paid_adena:
+		if batch_id.is_empty(): batch_id = ground_loot.begin_hunt_batch()
+		var diamond: Dictionary = CURRENCY_DROP.wallet_record(CURRENCY_DROP.DIAMOND)
+		diamond["hunt_reward"] = true
+		_spawn_ground_drop(CURRENCY_DROP.DIAMOND, monster.global_position, _hunt_diamond_rng.randi_range(1,10), batch_id, {"item_record":diamond})
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
@@ -11730,7 +11752,11 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 		if announce:
 			hud.show_message("%s 직업에서 사용할 수 없는 스킬입니다" % job_class)
 		return false
-	if not SKILL_RULES.is_supported(SKILL_RULES.effect_kind(skill)):
+	var effect: String = SKILL_RULES.effect_kind(skill)
+	if effect in ["stun", "bleed", "damage", "charge"] and _melee_blocked_by_weapon("melee" if effect in ["stun","bleed"] else _skill_attack_kind(skill)):
+		if announce: hud.show_message("원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다")
+		return false
+	if not SKILL_RULES.is_supported(effect):
 		if announce:
 			hud.show_message("%s · 효과 구현 전입니다" % skill_name)
 		return false
@@ -11864,6 +11890,9 @@ func _run_auto_combat_quickslots() -> bool:
 	return false
 
 func _cast_job_status_skill(skill: Dictionary) -> bool:
+	# These legacy callbacks always roll a melee strike, even for classes
+	# whose default _skill_attack_kind would otherwise request a projectile.
+	if SKILL_RULES.effect_kind(skill) in ["stun","bleed"] and _melee_blocked_by_weapon("melee"): return false
 	var target: TwilightMonster = _skill_target(SKILL_RULES.range_pixels(skill))
 	if target == null:
 		hud.show_message("상태이상 대상이 없습니다")
@@ -12240,6 +12269,7 @@ func _clear_skill_charge() -> void:
 	charge_skill = {}
 
 func _cast_job_charge_skill(skill: Dictionary) -> bool:
+	if _melee_blocked_by_weapon(_skill_attack_kind(skill)): return false
 	if player.is_held():
 		hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
@@ -13438,8 +13468,12 @@ func _normalized_weapon_type(raw_type: String) -> String:
 		return str(WEAPON_TYPE_ALIASES[value])
 	return value
 
+# Original WeaponType IDs. The native ammo category still determines cost
+# (including ShotWithoutArrow); a projected attackKind is only a legacy hint.
+const RANGED_WEAPON_FAMILIES := {3:"활", 10:"건틀렛", 34:"라이플", 54:"핸드캐넌", 74:"바주카"}
+
 func _weapon_attack_kind_from_type(weapon_type: String) -> String:
-	return "ranged" if weapon_type in ["활", "라이플", "핸드캐넌"] else "melee"
+	return "ranged" if weapon_type in ["활", "건틀렛", "라이플", "핸드캐넌", "바주카"] else "melee"
 
 func _weapon_range_cells_from_type(weapon_type: String) -> int:
 	match weapon_type:
@@ -13457,7 +13491,8 @@ func _weapon_range_cells_from_type(weapon_type: String) -> int:
 func _weapon_ammo_from_type(weapon_type: String) -> String:
 	if weapon_type == "활":
 		return "화살"
-	if weapon_type in ["라이플", "핸드캐넌"]:
+	if weapon_type == "건틀렛": return "스팅"
+	if weapon_type in ["라이플", "핸드캐넌", "바주카"]:
 		return "총알"
 	return ""
 
@@ -13850,10 +13885,23 @@ func _current_attack_kind() -> String:
 	return _attack_kind_for_weapon(weapon,native)
 
 func _attack_kind_for_weapon(weapon: Dictionary, native: Dictionary) -> String:
-	if not native.is_empty(): return "ranged" if int(native.get("AmmoItemCategoryID",0)) > 0 else "melee"
-	if weapon.has("attackKind"):
-		return str(weapon.get("attackKind", "melee"))
-	return _weapon_attack_kind_from_type(_normalized_weapon_type(str(weapon.get("type",""))))
+	if not native.is_empty():
+		return "ranged" if int(native.get("AmmoItemCategoryID",0)) > 0 or RANGED_WEAPON_FAMILIES.has(int(native.get("ID",0))) else "melee"
+	if RANGED_WEAPON_FAMILIES.has(int(weapon.get("source_weapon_type_id",0))): return "ranged"
+	if _weapon_attack_kind_from_type(_normalized_weapon_type(str(weapon.get("type","")))) == "ranged": return "ranged"
+	return str(weapon.get("attackKind", "melee"))
+
+## Only active player strikes pass this gate. Do not filter damage events:
+## counters, relic procs and already released projectiles have their own rules.
+func _melee_blocked_by_weapon(kind: String) -> bool:
+	if kind != "melee": return false
+	# Most native receipts already carry the family. Avoid hydrating the
+	# record again at registration and at the strike marker.
+	var worn: Variant = equipped_items.get("weapon")
+	if not worn is Dictionary or worn.is_empty(): return false
+	var type_id := int(worn.get("source_weapon_type_id", 0))
+	if type_id > 0: return RANGED_WEAPON_FAMILIES.has(type_id)
+	return _current_attack_kind() == "ranged"
 
 func _current_attack_range_cells() -> int:
 	# An ON repeat toggle's OverridePlanAttackRange (트리플 애로우 94182: 10)
@@ -13909,16 +13957,16 @@ func _weapon_ammo_family() -> String:
 		if not chosen.is_empty() and chosen.family=="스팅":return "스팅"
 	var weapon: Dictionary = _equipped_weapon_record()
 	var category: int = preload("res://scripts/loot/patch523_ammo.gd").weapon_category(weapon)
-	var fallback: String = _weapon_ammo_from_type(_current_weapon_type())
-	if category < 0: category = 8 if fallback == "화살" else 10194 if fallback == "총알" else 0
+	var family: String = RANGED_WEAPON_FAMILIES.get(int(weapon.get("source_weapon_type_id", 0)), _current_weapon_type())
+	var fallback: String = _weapon_ammo_from_type(family)
+	if category < 0: category = 8 if fallback == "화살" else 10194 if fallback == "총알" else 223 if fallback == "스팅" else 0
 	if category == 0: return ""
 	var worn: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo)
 	if category > 0 and int(NATIVE_FIELDS.full(worn).get("source_category_id",-1)) == category and not preload("res://scripts/loot/patch523_ammo.gd").profile(worn).is_empty():
 		if preload("res://scripts/loot/patch523_item_use.gd").eligibility(self,worn).is_empty(): return equipped_ammo
 	if category == 223: return "스팅"
-	if weapon.has("ammo"):
-		return str(weapon.get("ammo", ""))
-	return _weapon_ammo_from_type(_current_weapon_type())
+	var explicit := str(weapon.get("ammo", ""))
+	return fallback if explicit.is_empty() else explicit
 
 func _skill_arrow_ammo_name() -> String:
 	var current: String = _current_ammo_name()
@@ -14200,6 +14248,8 @@ func _refresh_speed_modifiers() -> void:
 		return
 	hud_publish_counts.speed_refreshes += 1
 	_stat_memo_begin()
+	if not pending_attack.is_empty() and _melee_blocked_by_weapon(str(pending_attack.get("kind",""))):
+		player.cancel_attack()
 	player.set_source_weapon_visual(_transform_visual_weapon_type())
 	player.set_equipment_speed_multipliers(_effective_move_speed_multiplier(), _effective_attack_speed_multiplier())
 	_speed_encumbrance = _inventory_encumbrance_multiplier()
@@ -15044,6 +15094,7 @@ func _player_attack_refused(target: TwilightMonster, kind: String, normal: bool 
 	return player.motion.dead or player.is_stunned() or player.is_feared() # start_combat_attack() refusals
 
 func _player_attack_gate_refused(target: TwilightMonster, kind: String, normal: bool) -> bool:
+	if _melee_blocked_by_weapon(kind): return true
 	if patch523_npc_spells.blocks("CannotAttack" if normal else "CannotCastSkill") or (kind == "magic" and patch523_npc_spells.blocks("CannotCastSpell")): return true
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return true
 	return not is_instance_valid(target) or target.dead or hp <= 0
@@ -15083,7 +15134,7 @@ func _queue_player_attack(target: TwilightMonster, kind: String, callback: Calla
 	if _player_attack_gate_refused(target, kind, normal): return false
 	player.cancel_attack()
 	player.clear_click_path()
-	var style: String = TwilightAnimationProfile.weapon_style(_current_weapon_type(), kind)
+	var style: String = "magic" if kind == "status" else TwilightAnimationProfile.weapon_style(_current_weapon_type(), kind)
 	var marker: float = player.motion.profile.marker_for(style)
 	var id: int = player.start_combat_attack(target.global_position, duration, style, marker)
 	if id < 0: return false
@@ -15096,6 +15147,7 @@ func _queue_player_attack(target: TwilightMonster, kind: String, callback: Calla
 
 func _queue_player_area_attack(skill: Dictionary) -> bool:
 	var kind: String = str(skill.get("attack_type", "magic"))
+	if _melee_blocked_by_weapon(kind): return false
 	if hp <= 0 or patch523_npc_spells.blocks("CannotCastSkill") or (kind == "magic" and patch523_npc_spells.blocks("CannotCastSpell")): return false
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return false
 	# Self-centred attacks use the same cancellable motion marker as targeted
@@ -15138,6 +15190,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if player.is_stunned() or player.is_feared(): return
 	if action.kind == "magic" and player.is_silenced(): return
 	if player.global_position.distance_to(action.start) > 12.0: return
+	if _melee_blocked_by_weapon(action.kind): return # equipment changed during wind-up
 	if action.has("area_skill"):
 		original_skills.area_marker(action.area_skill, int(action.generation), action.area_direction)
 		return
@@ -15182,6 +15235,7 @@ func _impact_player_attack(action: Dictionary) -> void:
 func _impact_player_attack_timed(action: Dictionary) -> void:
 	if bool(action.get("impact_resolved", false)): return
 	action["impact_resolved"] = true # one event, even if its callback re-enters
+	if action.has("skill") and _melee_blocked_by_weapon(action.kind): return
 	if int(action.generation) != combat_generation or hp <= 0: return
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return

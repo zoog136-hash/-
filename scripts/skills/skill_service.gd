@@ -343,6 +343,8 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif str(skill.activation) == "passive" and not stackable.handles(skill): reason = "패시브 기술"
 	elif catalog.level_locked(skill): reason = "Lv.%d 필요" % catalog.minimum_level_for(skill)
 	elif not catalog.enabled(skill): reason = "속성 계열 제한" if catalog.school_locked(skill) else "속성 계열 또는 사용 무기 제한"
+	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
+		reason = "원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다"
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
 	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
 	# switching it OFF (can_disable above): an attack in flight does not refuse it.
@@ -553,7 +555,10 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 		if area: queued = world._queue_player_area_attack(skill)
 		else:
 			var kind := str(skill.get("attack_type", "magic"))
-			if kind not in ["magic", "ranged", "melee"]: kind = "melee"
+			if kind not in ["magic", "ranged", "melee"]:
+				# A control-only status has no physical strike. Preserve timed
+				# delivery without borrowing a melee hit for its animation.
+				kind = "status" if mode == "status" and kind == "none" and not _has_status_damage(skill) and world._melee_blocked_by_weapon("melee") else "melee"
 			queued = world._queue_player_attack(target, kind, impact.bind(skill, target), float(skill.cast_time), false, float(skill.range))
 		if not queued:
 			_undo_dash(origin, dash_end)
