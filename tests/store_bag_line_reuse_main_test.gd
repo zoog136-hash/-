@@ -42,8 +42,17 @@ func window() -> Object:
 	return controller.store_window() if controller!=null and controller.has_method("store_window") else null
 
 func open_store() -> void:
+	var started: int=Time.get_ticks_usec()
 	world.hud.open_npc_shop(merchant)
+	var opened: int=Time.get_ticks_usec()-started
 	await frames()
+	var store: Object=window()
+	if store!=null and store.is_open() and store._tab.is_empty():
+		check(store.bag_rows().is_empty() and store.line_stats.built==0 and store.line_stats.lookups==0,"purchase and following frames skip the grid")
+		started=Time.get_ticks_usec()
+		check(store._set_tab("all").get("ok",false),"activate original All category")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"bag_us":Time.get_ticks_usec()-started,"work":store.line_stats}))
+		await frames()
 
 func close_store() -> void:
 	world.hud._close_workspace()
@@ -98,6 +107,85 @@ func finish(mounted: bool, extra: Dictionary={}) -> void:
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
 
+# Without private artwork keep Main's real inventory, shop model, scroll
+# controller, tab callbacks and line reuse. Only the CSB mounts are empty.
+class Shell extends Node2D:
+	var source_nodes: Dictionary={}
+
+class Scenes extends RefCounted:
+	var activate: Callable
+	func scene_of(member: String, spec: Dictionary, out: Dictionary, _reads: Dictionary={}) -> Dictionary:
+		var scene:=Shell.new()
+		if member=="UI/Store/Store_All.csb":
+			var prefix: String="Store_Inventory/Nd_Inventory/"
+			activate=spec[prefix+"Tab/Btn_All_Off"].activate
+			var content:=Node2D.new()
+			content.name="SourceOriginalScrollContent"
+			scene.add_child(content)
+			scene.source_nodes[1]=scene
+			out["/"+prefix+"ScrollView"]={"offset":1,"chain":[]}
+		return {"ok":true,"scene":scene}
+
+class Probe extends "res://scripts/ui/original_ui/source_main_store_window.gd":
+	var eager: bool=false
+	func _merchant_goods(_world: Object) -> Array:
+		if eager:_tab="all"
+		return []
+	func _fill_goods(_owner: Node,_world: Object,_root: Node2D,_out: Dictionary) -> Dictionary:
+		return {"ok":true}
+	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title: String) -> bool:
+		return false
+
+func compare_staging() -> void:
+	var stock: Dictionary=world.inventory
+	var items: Dictionary=world.item_instances
+	world.inventory={}
+	world.item_instances={}
+	for i: int in 200:world.inventory["store-test-%03d"%i]=2
+	var store:=Probe.new()
+	var scenes:=Scenes.new()
+	store._hud=weakref(world.hud)
+	store._tree=scenes
+	for eager: bool in [true,false]:
+		store.eager=eager
+		store.discard_lines()
+		for iteration: int in 2:
+			var started: int=Time.get_ticks_usec()
+			var opened: Dictionary=store.open(world.hud,"")
+			var elapsed: int=Time.get_ticks_usec()-started
+			var work: Dictionary=store.line_stats.duplicate()
+			var later: Array=[]
+			for frame: int in 5:
+				await process_frame
+				later.append(store.line_stats.lookups)
+			check(opened.get("ok",false) and work.lookups==(32 if eager else 0) and later.count(work.lookups)==5,"five frames do not hide a deferred bag build")
+			if not eager:
+				check(store.bag_rows().is_empty(),"no purchase inventory model")
+				started=Time.get_ticks_usec()
+				check(scenes.activate.call().get("ok",false),"activate original category binding")
+			var bag_time: int=Time.get_ticks_usec()-started if not eager else 0
+			check(store.bag_rows().size()==200 and store.line_stats.lookups==32 and store.line_stats.built==(8 if iteration==0 else 0),"first viewport and unchanged reopen")
+			print("SHOP_LIST_BENCH ",JSON.stringify({"pack":false,"eager":eager,"iteration":iteration,"open_us":elapsed,"open":work,"following_lookups":later,"bag_us":bag_time,"bag":store.line_stats}))
+			store.close()
+			await process_frame
+	store.open(world.hud,"")
+	scenes.activate.call()
+	var unchanged: Node=store._line_pool[1].scene
+	var exits: Array=[]
+	unchanged.tree_exiting.connect(func() -> void: exits.append(1))
+	world.inventory["store-test-000"]=11
+	world.mark_ownership_changed()
+	store._reveal()
+	check(store.line_stats.built==1 and store.line_stats.reused==7 and store.bag_rows()[0].count==11,"changed stock rebuilds one visible line")
+	check(exits.is_empty() and unchanged==store._line_pool[1].scene,"unaffected lines stay mounted")
+	store._bag.content.position.y=store._bag.top-30*76
+	store._reveal()
+	check(store.line_stats.lookups<=32+9*4 and store._line_pool.has(30) and not store._line_pool.has(16),"deep jump skips the middle")
+	store.close()
+	store.discard_lines()
+	world.inventory=stock
+	world.item_instances=items
+
 func run() -> void:
 	# Pack-free: the store reuses kept lines through the line key.
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
@@ -134,6 +222,7 @@ func run() -> void:
 	# Without the private UI pack no town merchant is placed and the
 	# original store window cannot open: the rest is pack-only.
 	if merchant.is_empty():
+		await compare_staging()
 		await finish(false)
 		return
 	await open_store()

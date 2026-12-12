@@ -27,6 +27,24 @@ const PRIMARY_ACTIONS = {
 	34:{"idle":122,"walk":119,"attack":120}, 54:{"idle":127,"walk":124,"attack":125},
 	84:{"idle":151,"walk":147,"attack":148}, 102:{"idle":156,"walk":152,"attack":153}
 }
+# ListSprAction MotionType=2, WeaponAlterType=1. Keep the old primary
+# bindings readable for already cooked bodies, never use their swing for a shot.
+const SHOT_ACTIONS = {3:21, 10:63, 34:123, 54:128}
+
+static func ranged_selection(selected: Dictionary) -> Dictionary:
+	var weapon := int(selected.get("source_weapon_type",0))
+	if weapon not in [34,54] or selected.get("consumer") not in ["class","transform"]: return {}
+	if selected.get("role_actions",{}).get("attack") != PRIMARY_ACTIONS[weapon].attack: return {}
+	var action: Dictionary = table_row("ListSprAction",SHOT_ACTIONS[weapon])
+	if action.get("WeaponType") != weapon or action.get("MotionType") != 2 or action.get("WeaponAlterType") != 1: return {}
+	var shot := selected.duplicate(false)
+	shot.role_actions = selected.role_actions.duplicate()
+	shot.role_actions.attack = int(action.ID)
+	if selected.get("source_reference",{}).has("ListSprAction"):
+		shot.source_reference = selected.source_reference.duplicate(true)
+		shot.source_reference.ListSprAction.attack = action.duplicate(true)
+	return shot
+
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 static var _table_path: String = ""
 static var _table_sha: String = ""

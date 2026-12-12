@@ -2127,6 +2127,15 @@ func _auto_pad_art() -> Dictionary:
 	if not art is Sprite2D or art.texture==null or art.material==null:return {}
 	return {"texture":art.texture,"material":art.material,"member":Combat.PAD,"offset":AUTO_SOURCE_ICON}
 
+## Reuse the already mounted jewel sprite immediately preceding JEWEL_TEXT
+## in the SHA-pinned Hud_PayLayout. No per-kill asset resolution.
+func wallet_diamond_texture() -> Texture2D:
+	if not is_instance_valid(_wallet_scene) or _wallet_scene.get("source_member") != Wallet.MEMBER: return null
+	var node: Node = _wallet_scene.source_nodes.get(6244)
+	if not is_instance_valid(node) or not node.has_meta("source_sprite"): return null
+	var art: Variant = node.get_meta("source_sprite")
+	return art.texture if art is Sprite2D else null
+
 func menu_tile(section: String) -> Dictionary:
 	if _menu_tiles==null and _pack!=null:
 		var tiles=(load("res://scripts/ui/original_ui/source_main_menu_tiles.gd") as Script).new()

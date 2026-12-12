@@ -19,6 +19,7 @@ var attack_elapsed: float = 0.0
 var attack_duration: float = 0.0
 var attack_hit_ratio: float = 0.44
 var attack_style: String = "slash"
+var player_controlled: bool = false # set by the player only, never by monster motions
 var weapon_variant: String = "" # visual only; the existing style still owns hit timing
 var released: bool = false
 var active: bool = false
@@ -422,7 +423,8 @@ func _resolve_frames(frames: SpriteFrames) -> void:
 	_resolved_key = ""
 	_resolved_role = "legacy"
 	_resolved_directional = false
-	if bool(frames.get_meta("twilight_native_locomotion_staging", false)):
+	var shot := player_controlled and presenting_attack and attack_style == "bow" and state in ["attack","recovery"]
+	if not shot and bool(frames.get_meta("twilight_native_locomotion_staging", false)):
 		# Movement/combat retain exact views. Death alone may reuse a real
 		# existing source under the user's new-source-only S policy.
 		# Recovery/corpse continue attack/death; a stationary turn presents the
@@ -463,6 +465,7 @@ func _resolve_frames(frames: SpriteFrames) -> void:
 			if profile.profile_id.begins_with("monster:"): roles.push_front("death")
 			else: roles.append("death")
 		"float", "energy", "equip", "unequip", "activate", "summon", "despawn": roles.append("idle")
+	if shot: roles.assign(["ranged_attack", "idle"])
 	for role: String in roles:
 		var candidates: Array[String] = [str(profile.animation_names.get(role + ":" + str(facing8), "")),
 			str(profile.animation_names.get(role, "")), role + "_" + str(facing8),
@@ -481,6 +484,16 @@ func _resolve_frames(frames: SpriteFrames) -> void:
 				_resolved_role = "death"
 				_resolved_directional = true
 				return
+	if shot:
+		# A directional resting pose is safe. Never pick the first available
+		# animation (which may be a slash) for an absent ranged track.
+		var still: String = "still"
+		match profile.layout:
+			"class5": still = CLASS_DIRECTIONS[facing4]
+			"directional4": still = SHEET_DIRECTIONS[facing4]
+			"directional8": still = "dir_" + str(facing8)
+		if frames.has_animation(still) and frames.get_frame_count(still) > 0: _resolved_key = still
+		return
 	# Keep existing class/directional/single-image art as the final fallback.
 	match profile.layout:
 		"class5":
@@ -607,14 +620,14 @@ func _apply_legacy_frames(sprite: Node2D, frames: SpriteFrames) -> void:
 	# Existing uniform sheets need neither authored-name search nor weighted tracks.
 	var key: String = "still"
 	match profile.layout:
-		"class5": key = "attack" if presenting_attack else CLASS_DIRECTIONS[facing4]
+		"class5": key = "attack" if presenting_attack and not (player_controlled and attack_style == "bow") else CLASS_DIRECTIONS[facing4]
 		"directional4": key = SHEET_DIRECTIONS[facing4]
 		"directional8": key = "dir_" + str(facing8)
 	if not frames.has_animation(key): return
 	var count: int = frames.get_frame_count(key)
 	if count <= 0: return
 	var frame_value: int = 0
-	if presenting_attack and profile.layout == "class5":
+	if presenting_attack and profile.layout == "class5" and key == "attack":
 		var marker: int = clampi(profile.attack_hit_frame, 0, count - 1)
 		if visual_progress < attack_hit_ratio:
 			frame_value = mini(maxi(0, marker - 1), int(visual_progress / attack_hit_ratio * marker))
@@ -622,7 +635,7 @@ func _apply_legacy_frames(sprite: Node2D, frames: SpriteFrames) -> void:
 			frame_value = marker + int((visual_progress - attack_hit_ratio) / (1.0 - attack_hit_ratio) * (count - marker))
 	elif move_ratio > 0.01 and not presenting_attack: frame_value = posmod(int(gait), count)
 	frame_value = clampi(frame_value, 0, count - 1)
-	var mirrored: bool = direction.x < -0.1 if profile.layout == "still" else (presenting_attack and profile.layout == "class5" and facing4 == 2)
+	var mirrored: bool = direction.x < -0.1 if profile.layout == "still" else (key == "attack" and profile.layout == "class5" and facing4 == 2)
 	if sprite is AnimatedSprite2D:
 		var animated: AnimatedSprite2D = sprite as AnimatedSprite2D
 		if animated.animation != key: animated.animation = key

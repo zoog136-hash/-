@@ -121,6 +121,12 @@ func _open_by_touch(npc: Dictionary) -> RefCounted:
 		if window!=null and window.is_open():break
 	metrics["taps_"+str(npc.name)]=tries
 	if not check(window!=null and window.is_open(),"a touch on "+str(npc.name)+" opens the original Store_All "+str(tries)):return null
+	if window._tab.is_empty():
+		var category: Control=_button_for(window._scene,"_set_tab",["all"])
+		if not check(category!=null,"the original All category is reachable"):return null
+		await tap(center(category))
+		await frames(3)
+		if not check(window._tab=="all","tap opens the sales inventory"):return null
 	return window
 
 func _bag_index(window: RefCounted, name: String, id: String) -> int:
