@@ -271,7 +271,7 @@ func _merchant_goods(world: Object) -> Array:
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
 			"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
-			entry["owned_count"]=runtime.restoration_stock_count(class_id,stock)
+			entry["restoration"]=true
 		rows.append(entry)
 	var quotes: Dictionary=runtime.call("merchant_listing",ids)
 	for entry: Dictionary in rows:
@@ -281,6 +281,7 @@ func _merchant_goods(world: Object) -> Array:
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
+		elif entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),stock)
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))

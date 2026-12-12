@@ -1336,7 +1336,10 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		# An original 523 item the game owns as a physical stack (e.g. the
 		# native skill books of 기란 혈맹 상인 and of the skill-book merchant)
 		# is issued by the shared 523 supplier at claim time, with its receipt.
-		var native: Dictionary=_native_supply_binding(int(row.ItemClassID),row_bless)
+		# _resolve already obtained the normal supplier binding for this item.
+		# Reuse it only inside this quote. A different bless needs its own key.
+		var resolved_normal: bool=row_bless==1 and target.ok and target.binding.get("native_supply",false)
+		var native: Dictionary=target.binding if resolved_normal else _native_supply_binding(int(row.ItemClassID),row_bless)
 		if native.is_empty():return target if not target.ok and row_bless==1 else fail("원본 상품 축복 상태 확인 필요")
 		token["native_supply"]=true;token["bless_raw"]=row_bless
 		target={"ok":true,"binding":native}

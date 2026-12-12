@@ -153,6 +153,7 @@ class GoodsCatalog:
 		"LimitCountRefreshTypeID":1,"Amount":3}
 	func merchant_offer(_id: int) -> Dictionary:return {"goods":row,"item":{}}
 	func item_identity(_id: int) -> Dictionary:return {}
+	func record(_table: String,id: int) -> Dictionary:return {"ID":id,"Name":"Book","TestItem":false}
 
 class GoodsDefinitions:
 	extends RefCounted
@@ -166,10 +167,16 @@ class GoodsDefinitions:
 class GoodsRuntime:
 	extends FixtureRuntime
 	var capacity: int=15
+	var use_native: bool=false
+	var lookups: Array[int]=[]
+	func _native_supply_binding(_item_class_id: int,bless: int) -> Dictionary:
+		lookups.append(bless)
+		return {"name":"book-%d" % bless,"record":{},"native_supply":true}
 	func merchant_price(_id: int) -> Dictionary:
 		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
 	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
 		if not giving:return {"ok":true,"binding":{"gold":true}}
+		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
 		return {"ok":true,"binding":{"name":"책 · 원본#177192","record":{"source_max_stack":capacity}}}
 
 class Buyer:
@@ -178,16 +185,19 @@ class Buyer:
 	var source_shop: RefCounted
 	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
 
-class Keypad:
+class KeypadScene:
 	extends RefCounted
-	var maximum: int=0
-	func is_open() -> bool:return false
-	func open(_parent: Object,limit: int,_action: Callable) -> Dictionary:
-		maximum=limit
-		return {"handled":true}
+	func scene_of(_member: String,_spec: Dictionary,_out: Dictionary) -> Dictionary:
+		return {"ok":true,"scene":Node2D.new()}
+
+class Keypad:
+	extends "res://scripts/ui/original_ui/source_main_calculator.gd"
+	# Only the CSB and its text nodes are absent in the synthetic run.
+	func _show() -> Dictionary:return {"ok":true,"value":value}
 
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
+	root.add_child(host)
 	var hud:=Node.new()
 	host.add_child(hud)
 	var shop:=GoodsRuntime.new()
@@ -202,6 +212,8 @@ func merchant_quantity() -> void:
 	var saved: PackedByteArray=var_to_bytes([shop.state,host.inventory,host.gold,goods.row])
 	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
 	var keypad:=Keypad.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=KeypadScene.new()
 	window.calculator=keypad
 	window._hud=weakref(hud)
 	window._parent=weakref(host)
@@ -209,14 +221,17 @@ func merchant_quantity() -> void:
 	var ids: Array[int]=[7]
 	var listing: Dictionary=shop.merchant_listing(ids)
 	check(listing[7].get("owned_count",-1)==5,"stock uses the issued key, not a matching display title")
-	check(window._buy_requested(0).get("maximum",0)==2 and keypad.maximum==2,"server stock 5 less 3 purchases by GUID")
+	check(window._buy_requested(0).get("maximum",0)==2 and keypad.press_max().value==2,"server stock 5 less 3 purchases by GUID")
+	keypad.cancel()
 	var quote: Dictionary=shop.quote_merchant(7,2)
 	check(quote.ok and quote.goods[0].amount==6 and quote.payment.amount==20 and not shop.quote_merchant(7,3).ok,"purchase count and bundle size stay separate")
 	check(saved==var_to_bytes([shop.state,host.inventory,host.gold,goods.row]),"display leaves original rows, save and bag unchanged")
 	shop.clock+=1
 	check(window._buy_requested(0).get("maximum",0)==3 and shop.quote_merchant(7,3).ok and not shop.quote_merchant(7,4).ok,"05:00 KST reset, floor((15-5)/3) complete bundles")
+	keypad.cancel()
 	host.gold=19
 	check(window._buy_requested(0).get("maximum",0)==1,"balance still caps quantity")
+	keypad.cancel()
 	host.gold=200
 	host.inventory["책 · 원본#177192"]=13
 	var full: Dictionary=shop.merchant_listing(ids)[7]
@@ -227,10 +242,21 @@ func merchant_quantity() -> void:
 	goods.row.LimitCount=4
 	shop.merchant_prices["7"]={"refresh_unit":111}
 	check(window._buy_requested(0).get("maximum",0)==1 and not shop.quote_merchant(7,2).ok,"explicit lifetime policy keeps the earlier three purchases")
+	keypad.cancel()
 	goods.row.LimitCount=0
 	goods.row.LimitServerCount=0
 	host.gold=100000
 	check(window._buy_requested(0).get("maximum",0)==1000,"unlimited stock keeps the existing keypad ceiling")
+	keypad.cancel()
+	shop.use_native=true
+	host.inventory["book-1"]=8
+	host.inventory["book-2"]=6
+	var normal: Dictionary=shop.quote_merchant(7)
+	check(normal.ok and normal.owned_count==8 and normal.goods[0].bless_raw==1 and shop.lookups==[1],"one normal lookup, same supplier token")
+	shop.lookups.clear()
+	goods.row.ItemBlessCodeID=2
+	var blessed: Dictionary=shop.quote_merchant(7)
+	check(blessed.ok and blessed.owned_count==6 and blessed.goods[0].bless_raw==2 and shop.lookups==[1,2],"a fresh quote resolves the actual blessed stack separately")
 	host.free()
 
 func synthetic() -> void:
