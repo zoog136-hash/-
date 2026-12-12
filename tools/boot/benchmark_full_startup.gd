@@ -11,11 +11,14 @@ const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBo
 	"UISpine", "SpecialSprite", "PolymorphSet", "PolymorphEntityWeaponLimit", "NpcRace", "NpcSpecialResistance",
 	"ItemInvokeReplacementEntityView", "ItemInvokeReplacementBonus", "ItemAdditionalWeaponTypeBonus", "BlessSuccessRate",
 	"UITextData_Korean", "SpellMoveEffect", "SkipDamageMotionSprite", "ItemDropEffectInvisible", "UIItemDropEffect",
-	"HideToolTipBonus", "UIBonusTypeView", "ConsumeTerritories"]
+	"HideToolTipBonus", "UIBonusTypeView", "ConsumeTerritories",
+	# 1728 device report: competition dungeons and weekly land opening.
+	"CompetitionDungeonAsset", "UIDungeonCategory", "LandWeeklyOpenTime"]
 ## Relation indexes (definitions_index_<table>_<key>) the 1719 report found
 ## built on the phone; tables under RELATION_SAVE_ROWS rows store none.
 const SEED_RELATIONS: Array = [["MerchantGoods", "ID"], ["ItemCraftInput", "ItemClassID"], ["NpcAttack", "ID"],
-	["NpcSpecialResistance", "ID"], ["NpcItemDropView", "NpcClassID"], ["ItemBookItem", "ItemClassID"]]
+	["NpcSpecialResistance", "ID"], ["NpcItemDropView", "NpcClassID"], ["ItemBookItem", "ItemClassID"],
+	["LandAttribute", "LandID"]]
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
