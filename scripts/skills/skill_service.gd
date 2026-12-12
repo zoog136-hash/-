@@ -1106,7 +1106,7 @@ func source_reference_hits(skill: Dictionary) -> int:
 	var source523 = catalog.source523
 	var effect: int = int(source523.REFERENCE_SOURCE_EFFECTS.get(str(skill.get("id", "")), 0))
 	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return int(skill.get("hits", 1))
-	return source523.source_attack_multiple(source523.transformed_effect(effect, progression._owns))
+	return source523.source_attack_multiple(source523.transformed_effect(effect, progression._owns, catalog.possible_owned_records()))
 
 ## 제노사이드(레퀴엠) (passive 92943, buff 77603 SpellTransformID 62624 → 92953).
 ## Hits per bundle: 3 — basis "user confirmation 2026-12-10" (no 523 row holds

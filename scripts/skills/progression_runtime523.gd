@@ -293,7 +293,7 @@ func repeat_skill(record: Dictionary) -> Dictionary:
 	# Owned skills that replace the repeated effect (original SpellTransformID:
 	# 포우 슬레이어(임팩트) 122992→64163, 할파스 64163→123142) set the hit count
 	# to the replacing effect's own SpellAttackMultiple (3 → 4 with 할파스).
-	var cast_effect: int=source().transformed_effect(int(effect.row.ID),_owns)
+	var cast_effect: int=source().transformed_effect(int(effect.row.ID),_owns,service.catalog.possible_owned_records())
 	var cast_row: Dictionary=effect.row
 	var cast_bonuses: Array=effect.get("bonuses",[])
 	if cast_effect!=int(effect.row.ID):
