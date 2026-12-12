@@ -4599,8 +4599,8 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 		return false
 	# The normal ground claim removes the ID before wallet credit. No physical
 	# item, stack folding, table scan, or extra save for this intangible.
-	if pending.get("item_name") == CURRENCY_DROP.DIAMOND and pending.get("item_record",{}).get("hunt_reward",false):
-		if not CURRENCY_DROP.hunt_diamond(pending): return false
+	if pending.get("item_name") == CURRENCY_DROP.DIAMOND:
+		if not TwilightGroundLootManager.hunt_diamond(pending): return false
 		var claimed: Dictionary = ground_loot.take(drop, player.global_position, _ground_pickup_radius())
 		if claimed.is_empty(): return false
 		mark_ownership_changed()

@@ -60,7 +60,7 @@ func exercise() -> void:
 	if not check(paid_gold > gold and w.gold == paid_gold and balance() == start and w.ground_loot.views.size() == 1,"one paid life, adena now, one floor stack"): return
 	var id: String = w.ground_loot.views.keys()[0]
 	var record: Dictionary = w.ground_loot.records[id]
-	check(MONEY.hunt_diamond(record) and record.quantity == 1,"minimum and wallet identity")
+	check(TwilightGroundLootManager.hunt_diamond(record) and record.quantity == 1,"minimum and wallet identity")
 	check(not w._collect_ground_drop(w.ground_loot.views[id]),"visibility grace")
 	if not check(w._save_game(true) == OK,"save unclaimed"): return
 	w._restore_ground_drops([])

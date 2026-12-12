@@ -4,8 +4,9 @@ extends RefCounted
 ## original ItemClass rows (patch523_item_inventory.COIN_WALLETS), 다이아 and
 ## 마일리지 the original MerchantGoods intangible bindings
 ## (source523_shop_runtime.INTANGIBLE_BINDINGS 2/1) and 다이아 also Currency 4.
-## Hunting diamonds are an explicit additional reward on paid kills (2026-12-12).
-## The removed name-list roll stays removed. Coins still require original rows.
+## No TWILIGHT-own coin or diamond drop exists here (user principle 2026-12-08):
+## the former name-list/aden-world roll was removed; coins arrive only through
+## original reward rows.
 const CURRENCY_NAMES = ["명예 코인", "변신 제작 코인", "마법인형 제작 코인", "성물 제작 코인", "다이아"]
 const COIN_NAMES = ["명예 코인", "변신 제작 코인", "마법인형 제작 코인", "성물 제작 코인"]
 const DIAMOND: String = "다이아"
@@ -20,15 +21,6 @@ const NAME_ALIASES = {
 	"인형코인":"마법인형 제작 코인", "마법인형 코인":"마법인형 제작 코인",
 	"성물 코인":"성물 제작 코인", "성물코인":"성물 제작 코인"
 }
-
-static func hunt_diamond(record: Dictionary) -> bool:
-	var item: Variant = record.get("item_record")
-	var amount: Variant = record.get("quantity")
-	return record.get("item_name") == DIAMOND and item is Dictionary and item.get("name") == DIAMOND \
-		and item.get("source") == "original_wallet" and item.get("source_currency_id") == WALLET_CURRENCY_IDS[DIAMOND] \
-		and item.get("source_intangible_id") == WALLET_INTANGIBLE_IDS[DIAMOND] and item.get("hunt_reward") == true \
-		and not record.has("physical_item") and not record.get("player_dropped",false) and not str(record.get("hunt_batch","")).is_empty() \
-		and (amount is int or amount is float) and amount >= 1 and amount <= 10 and amount == int(amount)
 
 static func canonical_name(raw: String) -> String:
 	var clean: String = raw.strip_edges()

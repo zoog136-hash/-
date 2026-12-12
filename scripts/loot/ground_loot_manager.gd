@@ -54,6 +54,17 @@ var occupancy_probes: int = 0
 # to ground ownership records, item receipts or saved drop quantities.
 var source_ground_bindings: Dictionary = {}
 
+## Only the hunting reward uses this floor route (2026-12-12). Identity
+## comes from the existing intangible wallet, never an ItemClass name.
+static func hunt_diamond(record: Dictionary) -> bool:
+	var item: Variant = record.get("item_record")
+	var amount: Variant = record.get("quantity")
+	return record.get("item_name") == CURRENCY.DIAMOND and item is Dictionary and item.get("name") == CURRENCY.DIAMOND \
+		and item.get("source") == "original_wallet" and item.get("source_currency_id") == CURRENCY.WALLET_CURRENCY_IDS[CURRENCY.DIAMOND] \
+		and item.get("source_intangible_id") == CURRENCY.WALLET_INTANGIBLE_IDS[CURRENCY.DIAMOND] and item.get("hunt_reward") == true \
+		and not record.has("physical_item") and not record.get("player_dropped",false) and not str(record.get("hunt_batch","")).is_empty() \
+		and (amount is int or amount is float) and amount >= 1 and amount <= 10 and amount == int(amount)
+
 static func _native_stack_record(record: Dictionary) -> bool:
 	var physical: Variant=record.get("physical_item",{})
 	return physical is Dictionary and physical.get("data") is Dictionary and physical.data.has("source_native_stack_receipt")
@@ -178,7 +189,7 @@ func _create_view(record: Dictionary) -> Button:
 	var item_data: Dictionary = floor_presentation_item(record)
 	var visual_slot: String = "scroll" if bool(item_data.get("crafting_scroll",false)) else ("material" if bool(item_data.get("crafting_material",false)) else str(item_data.get("slot","")))
 	var started: int = FRAME_HITCH.now()
-	var diamond: bool = CURRENCY.hunt_diamond(record)
+	var diamond: bool = hunt_diamond(record)
 	var ground_request: Dictionary = {} if diamond else _source_ground_request(item_data,str(record["id"]))
 	FRAME_HITCH.detail("drop.visual_request", started)
 	var icon: Texture2D = null
@@ -455,7 +466,7 @@ func restore(saved: Variant) -> void:
 			var record: Dictionary = (entry as Dictionary).duplicate(true)
 			var item_name: String = str(record.get("item_name", ""))
 			if record.get("item_record") is Dictionary and record.item_record.get("hunt_reward",false):
-				if not CURRENCY.hunt_diamond(record) or str(record.get("id","")).is_empty(): continue
+				if not hunt_diamond(record) or str(record.get("id","")).is_empty(): continue
 			var point: Variant = record.get("position", [])
 			var item: Dictionary = floor_item_record(record)
 			if item.is_empty() or not point is Array or point.size() < 2: continue
