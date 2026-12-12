@@ -8441,7 +8441,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	elif direction == "withdraw":
 		result = staged_warehouse.retrieve(
 			item_name,quantity,instance_id,staged_inventory,staged_instances,is_equipment,
-			_inventory_total_weight(),_carrying_capacity(),maxi(0,int(item_weight_index.get(item_name,3)))
+			_inventory_weight_units(), _carrying_capacity() * carried_weight.scale, carried_weight.unit(item_name, item_weight_index)
 		)
 	else:
 		hud.show_message("잘못된 창고 요청입니다")
