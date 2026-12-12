@@ -221,6 +221,18 @@ func _cancel() -> Dictionary:
 func _close_requested() -> Dictionary:
 	return _cancel()
 
+## Closed from outside (another original window opening runs
+## close_feature_windows, or the HUD closing its workspace): the hidden
+## fallback dialog this window stood for is cancelled with it, as 취소 does
+## (opening never debits). It used to stay alive and hidden, and its HUD meta
+## made pointer_transfer cancel every bag / skill window drag
+## (reward_choice_blocks_pointer, user 523.1719 "퀵슬롯 드래그 전부 막힘").
+func close() -> void:
+	var owner: Object=dialog()
+	_dialog=null
+	super.close()
+	if owner is Node and is_instance_valid(owner) and not (owner as Node).is_queued_for_deletion():(owner as Node).queue_free()
+
 ## The chosen reward's original grade (its ItemClass.GradeID) for its name colour.
 static func _grade_of(row: Dictionary) -> Dictionary:
 	return {"source_grade_id":IDENTITY.row(int(row.get("item_class_id",0))).get("GradeID")}
