@@ -2143,11 +2143,32 @@ static func inventory_keys(skill: Dictionary, item: String) -> Array:
 			if not result.has(key): result.append(key)
 	return result
 
+## The value of one hit before equipment, criticals and target reductions.
+## A status-only record can carry a legacy power field without doing damage.
+static func damage_summary(skill: Dictionary) -> String:
+	if str(skill.get("mode", "")) not in ORIGINAL_DAMAGE_MODES or skill.get("runtime_blocked", false) \
+		or not str(skill.get("source523_block_reason", "")).is_empty() or skill.get("reference_debuff_only", false) \
+		or skill.has("approx_child") or skill.has("approx_extra_child"): return ""
+	var dice: Variant = skill.get("source_damage_dice")
+	if not dice is Dictionary: return ""
+	var base: int = int(skill.get("power", 0))
+	var number: int = int(dice.get("number", 0))
+	var sides: int = int(dice.get("sides", 0))
+	if base + number <= 0 or number < 0 or number > 100 or (number > 0 and sides < 1): return ""
+	var low: int = base + number
+	var high: int = base + number * sides
+	var value: String = str(low) if low == high else "%d~%d" % [low, high]
+	var hits: int = clampi(int(skill.get("hits", 1)), 1, MAX_SOURCE_HITS)
+	var label: String = "무기 피해 +" if skill.get("source523_weapon_based", false) else "기본 피해 "
+	return label + value + (" × %d회" % hits if hits > 1 else "")
+
 static func detail_text(skill: Dictionary, developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
 	if not skill.has("source523"): return ""
 	if not developer: return _player_detail_text(skill)
 	var source: Dictionary = skill.source523
 	var text := "\n\n523 원본 대상: " + target_text(source)
+	var damage: String = damage_summary(skill)
+	if not damage.is_empty(): text += "\n" + damage
 	if source.has("recovery"):
 		text+="\n원본 + TWILIGHT 설정 · 자기 기본 단계\n"+str(source.recovery.summary)
 		if str(skill.id)=="lm_1fb2fb45ca7bb6e5":text+="\n파티 회복은 혼자 플레이에서 자신에게 적용"
@@ -2180,6 +2201,8 @@ static func detail_text(skill: Dictionary, developer: bool = preload("res://scri
 static func _player_detail_text(skill: Dictionary) -> String:
 	var source: Dictionary = skill.source523
 	var lines: Array[String] = ["", "", "대상: " + target_text(source)]
+	var damage: String = damage_summary(skill)
+	if not damage.is_empty(): lines.append(damage)
 	for key: String in ["recovery", "progression", "estimated"]:
 		if source.get(key) is Dictionary and not str(source[key].get("summary", "")).is_empty(): lines.append(str(source[key].summary))
 	if source.has("estimated") and str(skill.get("activation", "")) == "passive": lines.append("패시브 · 습득 후 자동 적용")

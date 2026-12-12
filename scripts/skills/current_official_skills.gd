@@ -123,6 +123,10 @@ static func runtime_text(row: Dictionary) -> String:
 	var text := "[font_size=20]%s[/font_size]\n%s · %s · %s\n%s\n\n공식 공개: Lv.%s / MP %s / 지속 %s\n공식 대상: %s\n\nTWILIGHT 설계 · 원작 수치 아님\n" % [str(row.name),str(row.get("display_class"," · ".join(row.get("classes",[row["class"]])))),str(row.grade) + (" (TWILIGHT)" if row.get("design_provenance",{}).get("grade",{}).get("status","") in ["local_design","existing_shared_policy"] else ""),mode_label(row),str(row.desc),value_text(row.minimum_level),value_text(official_mp),value_text(official_duration),str(source.get("target","미확인"))]
 	var labels := {"cooldown":"재사용(초)","book_cost":"스킬북(아데나)","proc_chance":"발동 확률","proc_cooldown":"발동 간격(초)","power":"추가 피해","heal":"치유량","stats":"버프","passive_stats":"패시브","proc_mp":"발동 MP","wing_reduction":"윙 실드 경감","dash_distance":"대시 거리"}
 	for key: String in labels:
+		# The resolved description already shows the complete roll. Its former
+		# flat heal and the generic attack power are not additional effects.
+		if row.has("heal_dice") and key in ["heal", "power"]: continue
+		if row.has("source_damage_dice") and key == "power": continue
 		if row.has(key):
 			var value: Variant = row[key]
 			if key=="proc_chance": value = "%.0f%%" % (float(value)*100)

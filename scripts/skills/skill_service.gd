@@ -696,9 +696,8 @@ func _undo_dash(origin: Vector2, dash_end: Vector2) -> void:
 const COMBAT_LOG_HIT: String = "combat_log_hit"
 
 ## The combat-log line of one skill hit (world.gd job-skill wording). Every
-## skill hit writes one (audit 2026-12-11 "트리플 애로우 하나만 보지 말고 전체로":
-## only multi-hit flights did, #1674); a hit of a multi-hit flight also names
-## its number ("2/3타").
+## skill hit writes one. A flight, burst or child with several hits also
+## names the hit's position in its own sequence ("2/3타").
 func log_multi_hit(skill: Dictionary, target: TwilightMonster, amount: int, critical: bool, missed: bool = false) -> void:
 	if world.get("hud") == null or not is_instance_valid(target): return
 	var hit: Variant = skill.get(COMBAT_LOG_HIT)
@@ -1089,13 +1088,14 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast: bool = false, count: int = 1) -> void:
 	var hits: int = 1 if skill.get("reference_hits_split", false) else clampi(source_reference_hits(skill), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
 	if skill.has("reference_extra_hit_chance") and world.rng.randf() < float(skill.reference_extra_hit_chance):
-		hits = mini(4, hits + 1)
-	var attack := skill
-	if skill.has("reference_focus_damage") and count < 3:
-		attack = skill.duplicate(false)
+		hits = mini(Catalog.SOURCE523.MAX_SOURCE_HITS, hits + 1)
+	var focused: bool = skill.has("reference_focus_damage") and count < 3
+	var attack: Dictionary = skill.duplicate(false) if focused or hits > 1 else skill
+	if focused:
 		attack["power"] = int(float(skill.get("power", 20)) * (1 + float(skill.reference_focus_damage)))
-	for _hit: int in hits:
+	for hit: int in hits:
 		if not is_instance_valid(target) or target.dead: break
+		if hits > 1: attack[COMBAT_LOG_HIT] = [hit + 1, hits]
 		deal_damage(attack, target, Vector2.INF, area_cast)
 
 ## Hit count of a reference skill: its own "hits", or, for a reference skill
@@ -1337,16 +1337,19 @@ func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 
 		amount = world._elemental_damage_to_monster(maxi(1, amount), str(skill.get("element", "physical")), target)
 		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate(str(skill.get("attack_type", "melee"))), target.critical_resistance)
 		if critical: amount = world._player_critical_damage(amount, str(skill.get("attack_type", "melee")))
+	var logged_amount: int = maxi(1, amount)
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
-		var context: Dictionary = {"reference_armor_pierce":skill.reference_armor_pierce} if skill.has("reference_armor_pierce") else {}
+		var context: Dictionary = {"skill_damage":0}
+		if skill.has("reference_armor_pierce"): context["reference_armor_pierce"] = skill.reference_armor_pierce
 		# Original IgnoreDamageReductionCalculation / IgnoreCalculateReductionPercent
 		# of the skill's own SpellClass skip the target's reduction stage(s).
 		if spell_ignores(skill, "damage_reduction"): context["ignore_damage_reduction"] = true
 		if spell_ignores(skill, "reduction_percent"): context["ignore_reduction_percent"] = true
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
+		logged_amount = int(context.skill_damage)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
-	log_multi_hit(skill, target, maxi(1, amount), critical)
+	log_multi_hit(skill, target, logged_amount, critical)
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
 		if target.dead: PUBLIC_COMBAT.reset_on_kill(self, skill)
@@ -1797,11 +1800,13 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			# hit rolls its own dice and runs the whole deal_damage stage (hit
 			# check is the caller's, critical/element/reduction per hit, one
 			# number each). A target that dies mid-sequence takes no more hits.
-			for _hit: int in clampi(int(child.get("hits",1)),1,12):
+			var hits: int = clampi(int(child.get("hits",1)), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
+			for hit: int in hits:
 				if not is_instance_valid(target) or target.dead: return
 				var power: int = int(child.get("base",0))
 				for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
 				var hit_skill: Dictionary = {"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}
+				if hits > 1: hit_skill[COMBAT_LOG_HIT] = [hit + 1, hits]
 				# Original SpellWeaponBasedDamage on the child: weapon attack + its dice.
 				if bool(child.get("weapon_based", false)): hit_skill["source523_weapon_based"] = true
 				deal_damage(hit_skill, target)
@@ -1924,6 +1929,7 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 	return not skill.get("statuses", []).is_empty() and int(skill.get("heal", 0)) == 0 \
 		and float(skill.get("heal_percent", 0.0)) == 0.0 and not skill.has("heal_dice") \
 		and skill.get("stats", {}).is_empty() and int(skill.get("mana", 0)) == 0 \
+		and not skill.has("reference_heal_sp") and not skill.has("lfe_scale") \
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:

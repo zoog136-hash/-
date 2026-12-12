@@ -350,6 +350,21 @@ func check_bound_hits(world: TwilightWorld, service: QuoteProbe, origin: Vector2
 	service.impact(area, null, -1, Vector2.ZERO, true)
 	check(target.damage_hit_count == before + 3 and second.damage_hit_count == 1, "area hits stop separately at each target's death")
 
+	var history: Array = world.hud.get("log_history")
+	check(history.any(func(line: String) -> bool: return line.begins_with("area combo · ") and line.contains(" 3/3타 ")),
+		"an area sequence numbers each hit per target")
+	check(not area.has(service.COMBAT_LOG_HIT), "numbering a sequence never changes the cast record")
+	history.clear()
+	service.status.set_modifiers(target, "reduction_probe", 4.0, {"reduction":10000})
+	var hp_before: int = target.hp
+	service.approx_cast_child("reduced_spell", {"effect":"damage", "base":300, "attack_type":"magic", "hits":2}, target)
+	check(history.size() == 2 and str(history[0]).contains(" 1/2타 ") and str(history[1]).contains(" 2/2타 "),
+		"number each linked spell hit exactly once")
+	var first: int = hp_before - target.hp - target.last_damage_amount
+	check(first > 0 and first < 300 and history.size() == 2 and str(history[0]).contains(" %d 피해" % first)
+		and str(history[1]).contains(" %d 피해" % target.last_damage_amount),
+		"the log matches the damage numbers after reduction on both hits")
+
 func check_recovery(world: TwilightWorld, service: QuoteProbe) -> void:
 	clear_cooldown(world)
 	world.mp = 100

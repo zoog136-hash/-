@@ -1763,7 +1763,12 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	target.set_meta("title523_direct_life",target.life_id)
 	deal_stage = FRAME_HITCH.detail_next("deal.damage_math", deal_stage)
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
+	var hits_before: int = target.damage_hit_count
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	# Return the direct hit to the skill log before equipment can add another
+	# damage number. An absorbed hit cannot reuse a previous hit's value.
+	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
+		context["skill_damage"] = target.last_damage_amount
 	if original_skills != null and attack_kind == "magic": original_skills.status.consume_magic_exposure(target)
 	if critical and ordinary_attack and attack_kind == "melee" and job_class == "사신" and original_skills != null:
 		var critical_skill: Dictionary = original_skills.catalog.record_for("lm_86d332ddfb0de110")

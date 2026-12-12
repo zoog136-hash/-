@@ -2,7 +2,7 @@ extends SceneTree
 ## Original 523 skill damage (user decision 2026-12-08): master attack/status
 ## skills whose bound SpellClass declares SpellDamageBase / SpellDamageDice*
 ## deal that base + dice (player_skills523._apply_original_damage_dice).
-## tests/fixtures/original_skill_damage_targets523.json pins the 18 rows read
+## tests/fixtures/original_skill_damage_targets523.json pins the 19 rows read
 ## from the original source.zip (SpellClass → SpellBonus, spell level 0).
 ## With the original pack every row must resolve to exactly those values;
 ## without it only the fixture, the bindings and the roll are checked and the
@@ -18,6 +18,21 @@ class HealProbe extends "res://scripts/skills/player_skills523.gd":
 
 	func original_damage_values(_spell_id: int, _depth: int = 2, _top: bool = true) -> Dictionary:
 		return result
+
+func check_damage_readout() -> void:
+	var skill := {"activation":"active", "mode":"status", "name":"probe", "power":124,
+		"source523":{"applied":["damage_dice"], "targeting_type":"Target", "target_kind":"Enemy"}}
+	check(SOURCE.damage_summary(skill).is_empty(), "pure control never displays fallback power as damage")
+	skill["source_damage_dice"] = {"number":3, "sides":10}
+	skill["source523_weapon_based"] = true
+	var summary := "무기 피해 +127~154"
+	check(SOURCE.detail_text(skill, false).contains(summary), "skill details show the per-hit weapon bonus range")
+	var rows: Array = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd").readout(skill, skill)
+	check(rows.any(func(row: Array) -> bool: return row[1] == summary), "the tooltip shows the same damage range")
+	skill["hits"] = 3
+	check(SOURCE.damage_summary(skill).ends_with(" × 3회"), "multi-hit summary separates the count from one hit")
+	skill["runtime_blocked"] = true
+	check(SOURCE.damage_summary(skill).is_empty(), "blocked skills do not show a playable hit")
 
 func check_heal_projection() -> void:
 	var adapter := HealProbe.new()
@@ -53,6 +68,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	check_heal_projection()
+	check_damage_readout()
 	var fixture: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/original_skill_damage_targets523.json"))
 	check(fixture is Dictionary and fixture.get("schema") == "twilight.original-only.skill-damage-targets.v1", "the pinned original damage rows load")
 	var rows: Array = fixture.get("skills", []) if fixture is Dictionary else []
