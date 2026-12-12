@@ -167,7 +167,25 @@ static func world_fields(world: Node) -> Dictionary:
 		if chunks is Dictionary: fields["field_chunks"] = (chunks as Dictionary).size()
 	# Critical effects: struck / spawned / undrawn / screen samples (phone report).
 	if world.has_method("critical_fields"): fields.merge(world.critical_fields(), true)
+	var hud: Variant = world.get("hud")
+	if hud is Object and is_instance_valid(hud): fields["ain_hud"] = ain_hud_field(hud)
 	return fields
+
+## The original HUD 아인하사드 slot (Hud_EinSlot) build result for the phone
+## report: "ok", or its code with member / offset ("-" without the original
+## HUD). On 523.1719 the slot showed without its icon on the phone while the
+## same ui52 pack mounts it on desktop.
+static func ain_hud_field(hud: Variant) -> String:
+	if not hud is Object or not is_instance_valid(hud): return "-"
+	var controller: Variant = (hud as Object).get("original_main_ui_controller")
+	if not controller is Object or not is_instance_valid(controller) or not (controller as Object).has_method("source_blessing_status"): return "-"
+	var status: Variant = (controller as Object).call("source_blessing_status")
+	if not status is Dictionary or (status as Dictionary).is_empty(): return "none"
+	if bool(status.get("ok", false)): return "ok"
+	var parts: PackedStringArray = [str(status.get("code", status.get("error", "unknown")))]
+	for key: String in ["member", "offset", "stage", "reason"]:
+		if status.has(key): parts.append(str(status[key]).get_file())
+	return ":".join(parts).replace(" ", "_").left(120)
 
 ## Frame cap while nobody touches the screen and auto hunting is off: the
 ## world keeps running, it is just drawn less often (heat).
