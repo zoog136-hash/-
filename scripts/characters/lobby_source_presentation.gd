@@ -64,6 +64,17 @@ func _ensure_mounts() -> void:
 		_mounts[ROLES[index]] = mount
 	_layout_preview()
 
+## Lifted (the lobby's own screen): the back / body / front mounts keep an
+## explicit z order. Not lifted (lent to the original Nd_Char_Appear slot):
+## z 0, their tree order alone keeps back < body < front, so every later
+## original node (the CB_<class> check boxes) still draws over the class
+## body as CharacterCreateLayout orders it (user 523.1719: the 요정 body hid
+## the class hexagons).
+func set_layer_z_lift(lifted: bool) -> void:
+	_ensure_mounts()
+	for index: int in ROLES.size():
+		(_mounts[ROLES[index]] as Node2D).z_index = index if lifted else 0
+
 func _layout_preview() -> void:
 	# This is an explicit host preview origin, not recovered original geometry.
 	if not is_instance_valid(_stage) or not _finite_vector(size): return
