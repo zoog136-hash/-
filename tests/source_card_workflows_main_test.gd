@@ -19,6 +19,10 @@ func run() -> void:
 	current_scene=w
 	w.set_process(false)
 	if check(QA.enter_game(w,"기사"),"installed Main enters gameplay as a knight"):
+		for wait_frame in 220:
+			if is_instance_valid(w.hud.original_main_ui_controller) and w.loading_readiness().get("ready",false):break
+			await process_frame
+		for wait_frame in 10:await process_frame
 		await settle()
 		w.player.set_physics_process(false)
 		w.field_population.set_process(false)
@@ -30,6 +34,7 @@ func run() -> void:
 			await fusion_category(w,category)
 		await skill_draw(w)
 		await awakening_portraits(w)
+
 	w.hud._close_workspace()
 	await settle()
 	w.queue_free()
@@ -68,12 +73,6 @@ func clan_creation(w: Node) -> void:
 	w.hud._close_workspace()
 	await settle()
 
-func _book_quantities(w: Node) -> Dictionary:
-	var totals: Dictionary={}
-	for book: Dictionary in w.skill_cards523.materials():
-		totals[book.card_id]=int(totals.get(book.card_id,0))+int(book.remaining)
-	return totals
-
 func skill_draw(w: Node) -> void:
 	w.hud._close_workspace()
 	var record: Dictionary=DROPS.variant_item(DROPS.definition_id(str(KNIGHT_PACK)).get("native_record",{}),1)
@@ -90,35 +89,38 @@ func skill_draw(w: Node) -> void:
 	var name: String=str(record.name)
 	var quote: Dictionary=w.source_shop.quote_inventory_ticket(name,{},uid)
 	if not check(quote.get("ok",false) and quote.get("draw_count",0)==10,"the original knight pack quotes ten results: "+str(quote.get("reason",""))):return
-	var before: Dictionary=_book_quantities(w)
-	var learned: Dictionary=w.skill_cards523.export_state()
+	var before: Dictionary=w.skill_cards523.export_state().get("owned",{}).duplicate(true)
 	var reference: String=name+"@@@"+uid
 	w.hud.inventory_item_activated.emit(reference)
 	await settle()
-	var first: Control=w.hud.card_reveal_stage
-	if not check(is_instance_valid(first) and first.category=="스킬 카드" and first.cards.size()==9,"real bag activation opens the first page of saved skill results"):return
-	check(first.cards[0].face.artwork!=null,"the first skill result has a verified original book icon")
+	# The HUD busy guard is an invisible Control on UI52. Only the
+	# mounted result screen knows which cards are visible and turned.
+	var ui=w.hud.original_main_ui_controller
+	if not check(is_instance_valid(ui),"installed original HUD"):return
+	var first=ui.feature_window("card_gacha_result")
+	if not check(first!=null and first.is_open() and first.category=="스킬 카드" and first.results.size()==10,"original ten-card reward"):return
 	var results: Array=first.results.duplicate()
 	var disk: String=FileAccess.get_sha256(w.save_path())
+	var learned: Dictionary=w.original_skills.catalog.export_state().duplicate(true)
 	w.hud.inventory_item_activated.emit(reference)
-	check(STACK.proof(w,uid).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==disk,"trying to use another pack during reveal does not consume or save again")
-	await _tap(first.cards[0].reveal_button)
-	check(not first.cards[0].waiting_for_press and first.cards[1].waiting_for_press,"only the tapped card starts revealing")
-	await _tap(first.board.get_node("SkipReveal"))
-	first.seek(first.duration)
-	await _tap(first.board.get_node("ConfirmReveal"))
-	var second: Control=w.hud.card_reveal_stage
-	if not check(is_instance_valid(second) and second!=first and second.cards.size()==1,"the tenth result remains available on page two"):return
-	results.append_array(second.results)
-	await _tap(second.cards[0].reveal_button)
-	second.seek(second.duration)
-	await _tap(second.board.get_node("ConfirmReveal"))
+	check(STACK.proof(w,uid).get("remaining")==1 and FileAccess.get_sha256(w.save_path())==disk,"draw blocked during reveal")
+	for i in 36:await process_frame
+	await touch52(first._scene,"open_card")
+	check(first.opened.count(true)==1,"one open")
+	for wait in 180:
+		if _original_face_visible(first._scene):break
+		await process_frame
+	check(_original_face_visible(first._scene),"an installed original asset is visible on the first revealed skill card")
+	await touch52(first._scene,"open_all")
+	check(first.page_open(),"open all")
+	await touch52(first._scene,"_close_requested")
+	check(not first.is_open(),"original reveal closes")
 	for entry: Dictionary in results:
 		var id: int=entry.source_buff_card_id
-		check(CASH.skill_book_for(id)==int(entry.item_class_id) and CASH.skill_draw_allows_class(w.skill_cards523.card(id),CASH.current_class(w)),"each visible result is an exact eligible physical book")
-		before[id]=int(before.get(id,0))+1
-	check(not w.hud.is_card_reveal_busy() and _book_quantities(w)==before and w.skill_cards523.export_state()==learned
-		and FileAccess.get_sha256(w.save_path())==disk,"the reveal neither learns, grants nor rerolls the ten books")
+		check(int(entry.card_id)==id and int(w.skill_cards523.card(id).get("SpellClassID",-1))==int(entry.spell_class_id) and CASH.skill_draw_allows_class(w.skill_cards523.card(id),CASH.current_class(w)),"each visible result is an exact eligible card")
+		before[str(id)]=int(before.get(str(id),0))+1
+	check(not w.hud.is_card_reveal_busy() and w.skill_cards523.export_state().owned==before and w.original_skills.catalog.export_state()==learned
+		and FileAccess.get_sha256(w.save_path())==disk,"the reveal does not change the ten committed cards or learn twice")
 
 func awakening_portraits(w: Node) -> void:
 	for category: String in CARDS.CATEGORIES:
@@ -141,3 +143,23 @@ func awakening_portraits(w: Node) -> void:
 			and fallback.portrait.get_rect().get_center()==fallback.center,"the alternate result also visibly mounts the exact portrait at the center")
 		fallback.queue_free()
 		await settle()
+
+func _original_face_visible(scene: Node) -> bool:
+	var face: Node=scene.find_child("SkillCardResultFace",true,false)
+	if face==null:return false
+	for node in face.find_children("*","Node2D",true,false):
+		if not node.has_meta("source523_original_asset") or not node.has_meta("source_sprite"):continue
+		var picture: Sprite2D=node.get_meta("source_sprite")
+		if picture.is_visible_in_tree() and picture.texture!=null:return true
+	return false
+
+func touch52(host: Node,method: String) -> void:
+	for n in host.find_children("*","Node2D",true,false):
+		if not n.has_meta("source_button"):continue
+		var b=n.get_meta("source_button")
+		if b._activation.get_method()!=method or not b._input_available():continue
+		var area=b._input_area
+		if not b._hit_viewport(area.get_global_transform_with_canvas()*(area.size/2.0)):continue
+		await _tap(area)
+		return
+	check(false,"no visible button "+method)
