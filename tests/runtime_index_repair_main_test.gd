@@ -95,6 +95,25 @@ func actual() -> void:
 	for index: int in queries.size():
 		check(after[index]==before[index],"indexed search %s returns exactly the uncached rows (%d)" % [str(queries[index]),before[index].size()])
 	check(skill_rows(world,ids)==skill_before,"skill card lookups are unchanged (%d cards)" % ids.size())
+	# An index entry must match the live record in every field, even if a
+	# search currently hides its price or its deadline has passed.
+	var mismatched: int=0
+	var template_rows: int=0
+	for id: int in MARKET._index:
+		var info: Dictionary=market.item(id)
+		if info.is_empty() or MARKET._index[id]!=[info.name,int(info.grade),int(info.max_stack),MARKET.has_deadline(info.record),MARKET._grant_identity(info.record)]:
+			mismatched+=1
+		var local: Dictionary=market._local_record(id)
+		var original: Dictionary=SOURCE.row("ItemClass",id)
+		if MARKET._index_record(id,local,original).is_empty():continue
+		template_rows+=1
+		if template_rows==1:
+			var changed: Dictionary=local.duplicate()
+			changed.sourceId="foreign"
+			check(MARKET._index_record(id,changed,original).is_empty(),"changed catalog cannot use template")
+			check(MARKET._index_record(id,local,{}).is_empty(),"missing original cannot use template")
+	evidence["template_rows"]=template_rows
+	check(mismatched==0,"all prepared entries agree with live item()")
 	# A later session: the same bake through the ordinary reader.
 	MARKET._index_generation=-1
 	MARKET._index={}

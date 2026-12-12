@@ -986,6 +986,15 @@ static func legacy_stone_variant(record: Dictionary, bless: int) -> Dictionary:
 	result["bless_state"] = "blessed" if bless==2 else "cursed"
 	return result
 
+## Read-only identity checks don't need a deep copy of the bonus / source
+## graph. variant_item only changes the matching keys for non-normal stacks.
+## Historical alias and stone identities still require their own projection.
+static func matches_variant(item: Dictionary, original: Dictionary) -> bool:
+	if not item.get("source_legacy_catalog_alias",false) and not item.get("source_legacy_stack_variant",false):
+		if int(item.get("source_bless_raw",1)) == 1 or equipment(original):
+			return matches(item,original)
+	return matches(item,expected_variant(original,item))
+
 static func expected_variant(original: Dictionary, saved: Dictionary) -> Dictionary:
 	if saved.get("source_legacy_catalog_alias",false):
 		var alias: Dictionary = data().get("catalog_aliases",{}).get(str(int(original.get("source_item_class_id",-1))),{})
@@ -1200,7 +1209,7 @@ static func current_owned_record(saved: Dictionary) -> Dictionary:
 static func native_enchant_stats(item: Dictionary, level: int) -> Dictionary:
 	if not item.get("source_m_native_item",false):return {}
 	var source: Dictionary=definition_id(str(int(item.get("source_item_class_id",-1)))).get("native_record",{})
-	if source.is_empty() or not matches(item,expected_variant(source,item)):return {}
+	if source.is_empty() or not matches_variant(item,source):return {}
 	var bless: int=int(item.get("source_bless_raw",1))
 	if item.get("bless_state") in ["blessed","축복"]:bless=2
 	elif item.get("bless_state") in ["cursed","저주"]:bless=3
@@ -1211,11 +1220,11 @@ static func native_enchant_stats(item: Dictionary, level: int) -> Dictionary:
 static func native_has_enchant_rows(item: Dictionary) -> bool:
 	if not item.get("source_m_native_item",false):return false
 	var source: Dictionary=definition_id(str(int(item.get("source_item_class_id",-1)))).get("native_record",{})
-	if source.is_empty() or not matches(item,expected_variant(source,item)):return false
+	if source.is_empty() or not matches_variant(item,source):return false
 	return CURRENT_DTO.has_enchant_rows(source)
 
 static func migrate_legacy_record(saved: Dictionary) -> Dictionary:
-	if not data().get("full_item_catalog",false) or saved.get("source") != "inven": return {}
+	if saved.get("source") != "inven" or not data().get("full_item_catalog",false): return {}
 	var id: String = str(saved.get("sourceId",""))
 	var alias: Dictionary = data().get("catalog_aliases",{}).get(id,{})
 	if alias.is_empty(): return {}
@@ -1232,8 +1241,9 @@ static func item_definition(item: Dictionary) -> Dictionary:
 	var item_id: String = str(int(item.get("source_item_class_id", -1))) if item.get("source_m_native_item", false) else str(item.get("sourceId", ""))
 	var definition: Dictionary = definition_id(item_id)
 	if definition.is_empty(): return {}
-	var expected: Dictionary = expected_variant(definition.get("native_record", {}),item) if item.get("source_m_native_item", false) else definition.get("existing_binding", {})
-	return definition if matches(item, expected) else {}
+	if item.get("source_m_native_item", false):
+		return definition if matches_variant(item, definition.get("native_record", {})) else {}
+	return definition if matches(item, definition.get("existing_binding", {})) else {}
 
 static func weapon_invoke_roll(item: Dictionary, rolled: int, maximum: int, extra: int, scope: String, rng: RandomNumberGenerator) -> Dictionary:
 	var definition: Dictionary = item_definition(item)
@@ -1506,8 +1516,7 @@ static func source_rows(item: Dictionary) -> Array:
 	var base: Dictionary = _document_definition(document,item_id).get("native_record", {})
 	var validated: bool = matches(item, binding)
 	if item.get("source_m_native_item", false) and not base.is_empty():
-		var expected: Dictionary = expected_variant(base,item)
-		validated = matches(item, expected)
+		validated = matches_variant(item,base)
 	if document.is_empty() or not validated: return []
 	if _sources.is_empty():
 		for id: String in document.get("drops", {}):

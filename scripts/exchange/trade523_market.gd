@@ -330,15 +330,40 @@ func _item_summary(item_class_id: int) -> Dictionary:
 	if catalog.is_empty():return {}
 	var cached: Variant=_item_cache.get(item_class_id)
 	if cached is Dictionary and is_same(cached.catalog,catalog):return cached.item
-	var found: Dictionary={}
-	var original: Dictionary=SOURCE.row("ItemClass",item_class_id)
-	if original.get("TestItem")==false and original.get("IsTradable")==true and DUMMY.item_id_evidence(item_class_id).is_empty():
-		var record: Dictionary=D.definition_id(str(item_class_id)).get("native_record",{})
-		if D.matches(catalog,record) and _ordinary(record) and INV.coin_wallet(item_class_id).is_empty() and D.currency_identity_name(record).is_empty():
-			if D.equipment(record) or not STACK.supply_profile(record).is_empty():
-				found={"item_class_id":item_class_id,"name":_item_name(item_class_id),"grade":int(original.GradeID),"max_stack":1 if D.equipment(record) else maxi(1,int(original.MaxStackAmount)),"deadline":has_deadline(record)}
+	var found: Dictionary=_grant_summary(item_class_id,catalog,false)
 	_item_cache[item_class_id]={"catalog":catalog,"item":found}
 	return found
+
+## The index only needs the registered DTO. Read one detached row from the
+## verified registration file without evicting combat items from either LRU.
+## Generic stores, missing templates and mismatches take the live path.
+static func _index_record(id: int, catalog: Dictionary, original: Dictionary) -> Dictionary:
+	var store: Object = FIELDS._store
+	if not FIELDS.lazy(catalog) or store == null or store.get_script() != D.CURRENT_DTO.TemplateStore: return {}
+	if store.interning or store.file == null or not store.file.is_open(): return {}
+	var row: Variant = store.record(str(id))
+	if not row is Dictionary or row.get("source_item_class_id") != id or row.get("sourceId") != _source_key(id): return {}
+	if row.get("source_projection") != "current523_original_typed_game_dto_v1" or row.get("source_original_item") != original: return {}
+	if row.get("source_definition_archive") != SOURCE.identity() or not D.matches(catalog,row): return {}
+	return row
+
+func _grant_summary(id: int, catalog: Dictionary, building: bool) -> Dictionary:
+	var original: Dictionary=SOURCE.row("ItemClass",id)
+	if original.get("TestItem")!=false or original.get("IsTradable")!=true or not DUMMY.item_id_evidence(id).is_empty():return {}
+	var record: Dictionary=_index_record(id,catalog,original) if building else {}
+	var from_template: bool=not record.is_empty()
+	if not from_template:record=D.definition_id(str(id)).get("native_record",{})
+	if not D.matches(catalog,record) or not _ordinary(record) or not INV.coin_wallet(id).is_empty() or not D.currency_identity_name(record).is_empty():return {}
+	var equipment: bool=D.equipment(record)
+	if not equipment:
+		# A non-empty registered DTO is only produced for a non-excluded,
+		# verified source definition. Storage is the last supply fallback:
+		# a positive answer suffices for this boolean, never for a grant.
+		var storage: bool=from_template and STACK._storage_candidate(record) and STACK._storage_row_allowed(record,original)
+		if not storage and STACK.supply_profile(record).is_empty():return {}
+	var summary: Dictionary={"item_class_id":id,"name":_item_name(id),"grade":int(original.GradeID),"max_stack":1 if equipment else maxi(1,int(original.MaxStackAmount)),"deadline":has_deadline(record)}
+	if building:summary["grant"]=_grant_identity(record)
+	return summary
 
 func _source_clock_offset() -> int:
 	return int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)) if world!=null else 540
@@ -485,12 +510,12 @@ static func build_index_step(host: Object, budget_usec: int) -> bool:
 	var started: int=Time.get_ticks_usec()
 	while not _index_pending.is_empty() and Time.get_ticks_usec()-started<budget_usec:
 		var id: int=int(_index_pending.pop_back())
-		if _index_market._local_record(id).is_empty():continue
-		var info: Dictionary=_index_market.item(id)
+		if RETIRED_ITEMS.item(id):continue
+		var catalog: Dictionary=_index_market._local_record(id)
+		if catalog.is_empty():continue
+		var info: Dictionary=_index_market._grant_summary(id,catalog,true)
 		if info.is_empty() or str(info.name).is_empty():continue
-		var grant: Dictionary=_grant_identity(info.record)
-		if not D.matches(info.record,grant):continue
-		_index_building[id]=[info.name,int(info.grade),int(info.max_stack),has_deadline(info.record),grant]
+		_index_building[id]=[info.name,int(info.grade),int(info.max_stack),info.deadline,info.grant]
 	if not _index_pending.is_empty():return false
 	_index=_index_building
 	_index_building={}

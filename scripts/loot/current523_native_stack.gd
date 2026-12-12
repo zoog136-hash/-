@@ -771,17 +771,25 @@ const STORAGE_TEST_MARKERS: Array[String]=["테스트","test"]
 ## test rows ("[혈맹" rows stay storage stacks).
 const STORAGE_UNUSED_MARKERS: Array[String]=["미사용","사용안함","사용 안함"]
 static func storage_profile(record: Dictionary) -> Dictionary:
-	if record.get("source_m_native_item")!=true or record.get("source_projection")!="current523_original_typed_game_dto_v1" or record.get("source_definition_archive")!=SOURCE.identity():return {}
-	if D.equipment(record) or str(record.get("slot","")) not in STORAGE_SLOTS or not D.currency_identity_name(record).is_empty():return {}
-	if not NATIVE_FIELDS.field(record,"source_condition_pending",[]).is_empty() or record.get("source_delete_time_unresolved",false):return {}
+	if not _storage_candidate(record):return {}
 	var definition: Dictionary=D.item_definition(record)
 	var original: Variant=definition.get("original_item",{})
-	if definition.is_empty() or not original is Dictionary or original.get("TestItem")!=false or definition.get("excluded",false):return {}
-	if not storage_exclusion(original).is_empty():return {}
-	var id: Variant=whole(record.get("source_item_class_id",0))
-	if not id is int or id<=0 or whole(original.get("ID",0))!=id:return {}
-	if id in preload("res://scripts/cards/native_awakening_supply.gd").IDS:return {}
+	if definition.is_empty() or not original is Dictionary or definition.get("excluded",false):return {}
+	if not _storage_row_allowed(record,original):return {}
 	return {"kind":"storage","standalone_effect_complete":false,"use_owner":"","source_use_rule":"none"}
+
+## Separate the static conditions for the verified template index. Ownership
+## and transaction callers always use the full definition check above.
+static func _storage_candidate(record: Dictionary) -> bool:
+	if record.get("source_m_native_item")!=true or record.get("source_projection")!="current523_original_typed_game_dto_v1" or record.get("source_definition_archive")!=SOURCE.identity():return false
+	if D.equipment(record) or str(record.get("slot","")) not in STORAGE_SLOTS or not D.currency_identity_name(record).is_empty():return false
+	return NATIVE_FIELDS.field(record,"source_condition_pending",[]).is_empty() and not record.get("source_delete_time_unresolved",false)
+
+static func _storage_row_allowed(record: Dictionary, original: Dictionary) -> bool:
+	if original.get("TestItem")!=false or not storage_exclusion(original).is_empty():return false
+	var id: Variant=whole(record.get("source_item_class_id",0))
+	if not id is int or id<=0 or whole(original.get("ID",0))!=id:return false
+	return id not in preload("res://scripts/cards/native_awakening_supply.gd").IDS
 
 ## Why a non-test original row is still kept out of storage stacks: an
 ## original dummy declaration, a test marker in its own Name ("[테스트]",

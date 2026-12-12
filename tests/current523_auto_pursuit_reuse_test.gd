@@ -20,10 +20,13 @@ class TestField extends FIELD:
 class TestWorld extends TwilightWorld:
 	var route_calls: int = 0
 	var target_visible: bool = false
+	var range_queries := 0
 	func _run_auto_ground_pickup() -> bool: return false
 	func _has_line_of_sight_world(_from: Vector2, _to: Vector2) -> bool: return target_visible
 	func _run_auto_combat_quickslots() -> bool: return false
-	func _target_in_current_weapon_range(_target: TwilightMonster) -> bool: return false
+	func _target_in_current_weapon_range(_target: TwilightMonster) -> bool:
+		range_queries += 1
+		return false
 	func _equipment523_locked_target() -> TwilightMonster: return null
 	func find_world_path(_from: Vector2,to: Vector2) -> PackedVector2Array:
 		route_calls+=1
@@ -63,7 +66,9 @@ func _run() -> void:
 	tick(world)
 	check(world.route_calls==1 and not player.click_path.is_empty(),"first obstructed pursuit searches normally")
 	var route: PackedVector2Array=player.click_path
+	var before: int = world.range_queries
 	for i: int in range(10):tick(world)
+	check(world.range_queries == before,"blocked pursuit never asks for repeat skills or weapon range")
 	check(world.route_calls==1 and field.checks_of_leg==10 and player.click_path==route,
 		"ten expired timers each check next leg without a second full search")
 	player.path_index=1
@@ -99,7 +104,9 @@ func _run() -> void:
 	check(world.route_calls==8 and world._stable_auto_route.is_empty(),"manual ownership wins and clears reuse")
 	player.manual_navigation=false
 	world.target_visible=true
+	before = world.range_queries
 	tick(world)
+	check(world.range_queries > before,"weapon range checked as soon as target is visible")
 	check(world.route_calls==8 and player.click_path==PackedVector2Array([monster.global_position]),
 		"direct visibility prefers the existing immediate route")
 	print("CURRENT523_AUTO_PURSUIT_REUSE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
