@@ -737,8 +737,9 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var heart: Dictionary=_heart_seeker_source_projectile(skill) if kind!="timed" and skill.get("id")==HEART_SEEKER else {}
 	var spell_row: Dictionary=_current_source_effect_row(skill) if kind!="timed" and heart.is_empty() else {}
 	var source_flight: Dictionary=source_projectile_row(skill,spell_row)
+	var triple_release := kind == "ranged" and hits == 3 and triple_arrow_release(skill, spell_row)
 	var ammo: Dictionary = {}
-	if not spell_row.is_empty() and source_flight.is_empty():
+	if not triple_release and not spell_row.is_empty() and source_flight.is_empty():
 		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
 		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
@@ -760,12 +761,33 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}
+		if triple_release:
+			visual_options = {"visual_step": _triple_arrow_step.bind(spell_row, hit_skill, world.player.global_position)}
 		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
 		if visual_options.is_empty() and not ammo.is_empty(): visual_options=AMMO_FLIGHT.spell_ammo_options(world,origin,target,ammo)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
 		if not ammo.is_empty(): visual_options["source_spell_ammo_id"]=ammo.item_class_id
 		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":world._has_line_of_sight_world})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
+
+## Spell 350 links to repeat 120712. Its action 0 is a non-looping
+## eight-way burst with the motion already drawn relative to the shooter.
+## Keep the original one-shot track, not a looping projectile variant.
+static func triple_arrow_release(skill: Dictionary, row: Dictionary) -> bool:
+	return skill.get("source523_repeated_attack", false) and skill.get("execution_spell_id") == 120712 \
+		and row.get("ID") == 120712 and row.get("EffectSpriteID") == 24553 \
+		and int(row.get("EffectSpriteActionNo", 0)) == 0 and int(row.get("EffectExplosionSpriteID", 0)) == 0
+
+## Each delayed arrow gets its own first unobstructed travel step. A later
+## turn of the caster must not redirect a previously released shot.
+func _triple_arrow_step(flight: Dictionary, row: Dictionary, hit_skill: Dictionary, anchor: Vector2) -> bool:
+	var travel: Vector2 = flight.position - flight.previous
+	if travel.is_zero_approx(): return false
+	flight.erase("visual_step")
+	var facing := AMMO_FLIGHT._facing(travel)
+	var shown: bool = world.player.original_source_preview.notify_current_source_spell_event(row, "effect", anchor, facing)
+	if shown: hit_skill["_triple_arrow_shown"] = true
+	return shown
 
 ## A SpellClass row with both EffectSpriteID and EffectExplosionSpriteID
 ## (에너지 볼트 15843→15844, 파이어 볼, 콘 오브 콜드, 이럽션, 파워 그립): the
@@ -2151,7 +2173,7 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 		else:
 			if stage == "impact" or success_lands_explosion(row, stage): shown = _emit_explosion(skill,row,point)
 			else: shown = world.player.original_source_preview.notify_current_source_spell_event(row,stage,point,world.player.motion.facing8)
-			if hit_effect_stage(skill,row,stage) and _emit_hit_effect(skill,row,point): shown = true
+			if not skill.get("_triple_arrow_shown", false) and hit_effect_stage(skill,row,stage) and _emit_hit_effect(skill,row,point): shown = true
 			# Ordinary direct damage already resolved. Its explicit success
 			# sprite has no status callback to request it.
 			if direct_damage_landed and int(row.get("SuccessEffectSpriteID",0))>0:

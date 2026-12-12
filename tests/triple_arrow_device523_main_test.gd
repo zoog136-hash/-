@@ -386,6 +386,58 @@ class ArrowDisplay extends Node:
 		calls += 1
 		return allowed
 
+class VolleyProbe extends Node:
+	var player: Dictionary
+	var releases: Array = []
+	var available := true
+	func notify_current_source_spell_event(row: Dictionary, stage: String, point: Vector2, facing: int) -> bool:
+		releases.append([row.ID, stage, point, facing])
+		return available
+
+func audit_arrow_release() -> void:
+	var service := TwilightOriginalSkillService.new()
+	var host := VolleyProbe.new()
+	host.player = {"original_source_preview":host}
+	service.world = host
+	var row := {"ID":120712, "EffectSpriteID":24553, "EffectSpriteActionNo":0}
+	var skill := {"source523_repeated_attack":true, "execution_spell_id":120712}
+	check(service.triple_arrow_release(skill,row), "linked Triple Arrow action")
+	for change: Dictionary in [{"ID":350},{"EffectSpriteID":0},{"EffectSpriteActionNo":1},{"EffectExplosionSpriteID":1}]:
+		check(not service.triple_arrow_release(skill,row.merged(change,true)), "different effect retains existing route")
+	check(not service.triple_arrow_release({},row), "ordinary hit remains unchanged")
+	var aim := Vector2(15,17)
+	for direction in 8:
+		var shot := skill.duplicate()
+		var flight := {"position":Vector2.RIGHT.rotated(direction * PI / 4.0), "previous":Vector2.ZERO, "visual_step":service._triple_arrow_step}
+		check(service._triple_arrow_step(flight,row,shot,aim) and not flight.has("visual_step") and shot.get("_triple_arrow_shown",false)
+			and host.releases.back() == [120712, "effect", aim, direction], "one original shot in direction %d" % direction)
+	var flights := TwilightCombatFlights.new()
+	root.add_child(flights)
+	var target := Node2D.new()
+	root.add_child(target)
+	var callbacks := [0]
+	host.releases.clear()
+	for index in 3:
+		flights.launch(Vector2.ZERO,target,"ranged",func():callbacks[0]+=1,1000,index*.08,
+			{"visual_step":service._triple_arrow_step.bind(row,skill.duplicate(),aim)})
+	for delta: Vector2 in [Vector2.RIGHT, Vector2.UP, Vector2.LEFT]:
+		target.position = delta * 320.0 + Vector2(0,24)
+		flights._physics_process(.08)
+	flights._physics_process(.8)
+	check(host.releases == [[120712,"effect",aim,0],[120712,"effect",aim,6],[120712,"effect",aim,4]], "delayed arrows use their own first travel, even when target moves")
+	check(callbacks[0]==3 and not skill.has("_triple_arrow_shown"), "three callbacks, no shared hit marker")
+	flights.launch(Vector2.ZERO,target,"ranged",func():callbacks[0]+=1,1000,0,
+		{"visual_step":service._triple_arrow_step.bind(row,skill.duplicate(),aim),"obstruction":func(_a,_b):return false})
+	flights._physics_process(.1)
+	check(host.releases.size()==3 and callbacks[0]==3, "blocked first step has neither a burst nor a hit")
+	host.available = false
+	var missing := skill.duplicate()
+	check(not service._triple_arrow_step({"position":Vector2.UP,"previous":Vector2.ZERO},row,missing,aim)
+		and not missing.has("_triple_arrow_shown"), "a missing track keeps the old impact fallback")
+	flights.free()
+	target.free()
+	host.free()
+
 func audit_arrow_display() -> void:
 	const AMMO = preload("res://scripts/shop/source523_ammo.gd")
 	const REPEAT = preload("res://scripts/skills/progression_runtime523.gd")
@@ -429,6 +481,7 @@ func run() -> void:
 		var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 		PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base)))
 		HOST.refresh()
+	audit_arrow_release()
 	audit_arrow_display()
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
