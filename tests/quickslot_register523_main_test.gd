@@ -427,7 +427,10 @@ func run() -> void:
 			hud.message_label.text = ""
 			world.skill_global_cooldown = 0.0
 			check(not world._cast_job_skill(str(attack.name),false) and str(hud.message_label.text).is_empty(), "an automatic cast without a target stays silent")
-			world.quickslots[hud.quickslot_index(visible)] = {}
+			# Main is paused in this fixture. Clear through the same edit signal
+			# as a player so the original row and the live slot agree.
+			hud.quickslot_edit_requested.emit("clear",hud.quickslot_index(visible),-1)
+			await frames(3)
 	# 5. original skill window long-press (UI pack only)
 	hud.open_skills()
 	await frames(20)
@@ -482,6 +485,7 @@ func run() -> void:
 				check(not window.detail_is_open() and window.gesture_is_live(int(window._scene.get_instance_id())) and str(window.selected()) == held_id,
 					"Back restores the same skill list and selection")
 			var to: Vector2 = center(slot_control(hud,visible))
+			check(hud.pointer_transfer._quickslot_target(to) == hud.quickslot_index(visible),"the exact empty destination is live and visible")
 			touch(held,true)
 			await process_frame
 			check(hud.pointer_transfer.source.get("id")==held_id and hud.pointer_transfer.mode=="pending","the first press captures the same original skill ID")
