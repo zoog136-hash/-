@@ -5,11 +5,11 @@ F03	기억 장소	선택 후 이름 입력·변경	실제 저장 목록 이름 �
 F04	기억 장소	삭제 취소·확정	취소 1개 유지·확정 0개	Memory_All probe on 1738	pass
 F05	월드맵	즐겨찾기 추가·해제·스크롤·재열기	지역 ID별 필터와 저장	original_ui_map_favorites_main_test	pass
 F06	하딘	지도 탭·목적지 선택·뒤로	기존 지도 복귀·지갑 보존	field_ui52_main_test	pass
-F07	하딘	유료 확정·착지·저장 실패 후 재시도	거래 한 번과 정확한 맵 복귀	hadin_transition_main_audit	needs-land
+F07	하딘	유료 확정·착지·저장 실패 후 재시도	거래 한 번과 정확한 맵 복귀	hadin_transition_main_audit	check-frame
 F08	던전	특수·오림·월드·마스터 전환	각 원본 페이지 및 활성 탭 일치	field_ui52_main_test	pass
 F09	오림	영웅 선택과 해제·이야기 열기와 닫기	선택과 이야기 상태 원복	field_ui52_main_test	pass
 F10	특수 던전	충전창 열기와 닫기·입장 요청 거부	시간창 상태와 정확한 사유·보유액 유지	field_ui52_main_test	pass
-F11	특수 던전	입장 확정·귀환	입장료·재접속과 출구 확인	installed destination required	needs-land
+F11	특수 던전	입장 확정·귀환	입장료·지형·출구 확인	field_special_ui52_main_audit	pass
 F12	상단 메뉴	원본 메뉴 경유 11개 경로와 복귀	해당 섹션과 실제 닫힘	field_ui52_main_test	pass
 F13	빠른 변신	편집·등급·빠른 목록·닫기	세 모드 전환과 종료	field_ui52_main_test	pass
 F14	빠른 소환	목록·빠른 목록·닫기	두 탭 전환과 종료	field_ui52_main_test	pass
@@ -37,5 +37,12 @@ F35	변신 컬렉션	키패드 검색·지우기·취소·적용·초기화	검�
 F36	인형 컬렉션	키패드 검색·지우기·취소·적용·초기화	검색어와 결과 행·상세 상태 복귀	source_card_keypad_main_test	pass
 F37	성물 컬렉션	키패드 검색·지우기·취소·적용·초기화	검색어와 결과 행·상세 상태 복귀	source_card_keypad_main_test	pass
 F38	컬렉션	화면 밖 행·검색 후 닫기	노출된 행만 읽음·편집기 해제	source_card_collection_notice_rows_test	pass
-F39	컬렉션	효과별 다중 선택·검토 후 적용	원본 효과 창을 통한 직접 선택	Btn_Sort2 currently cycles effects	needs-ui
+F39	컬렉션	효과별 다중 선택·검토 후 적용	원본 효과 창을 통한 직접 선택	source_card_effects_main_test (#1749)	pass
 F40	미니맵	NPC 즉시 이동	목록·요금·조건·거래 검증	NpcNavigationView	needs-rules
+F41	변신 합성	등록·해제·자동 등록·수량·취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F42	인형 합성	등록·해제·자동 등록·단일 취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F43	성물 합성	등록·해제·자동 등록·단일 취소·확정	재료·난수·저장 거절 복원·결과별 재지급 없음	source_card_workflows_main_test	pass
+F44	스킬 카드	가방 사용 신호·개별 확인·모두 확인·닫기	이중 사용 거절·10장 카드 ID 및 장부 일치·학습 재적용 없음	source_card_workflows_main_test	pass
+F45	변신 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 변신 초상화	source_card_workflows_main_test	pass
+F46	인형 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 인형 초상화	source_card_workflows_main_test	pass
+F47	성물 각성 결과	성공·실패 화면 읽기와 닫기	원본 결과 창과 실제 성물 초상화	source_card_workflows_main_test	pass
