@@ -313,6 +313,7 @@ func moving_corner(world: TwilightWorld, field: Rooms) -> void:
 			world.player.path_index += 1
 			legs += 1
 	check(pending > 0 and legs > 0 and first_hit > 0, "split pursuit reaches the same moving actor and deals damage")
+	check(stops == 1 and field.searches == 1, "seven adjacent moves of the same actor do not restart the pursuit")
 	ticks.sort()
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"moving_frontier":true,"changes":7,"searches_by_stop":stops,"searches":field.searches,"pending":pending,"first_leg":first_leg,"legs":legs,"hit_tick":first_hit,"max_us":ticks[-1],"p95_us":ticks[ceili(ticks.size()*0.95)-1],"over16":ticks.filter(func(v):return v>16000).size()}))
 	world.auto_target = null

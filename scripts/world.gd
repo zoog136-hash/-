@@ -4154,20 +4154,45 @@ const AUTO_PURSUIT_SEARCH_NODES: int = 2048
 
 func _pursuit_route(start: Vector2, target: TwilightMonster, sliced: bool) -> PackedVector2Array:
 	if not sliced: return find_world_path(start, target.global_position)
+	if _auto_pursuit_work.get("retry_live", false): _auto_pursuit_work = {}
 	# The field validates start/goal cells, reader epoch and search cap.
 	# Additionally reject a pending route from another actor or combat.
 	if not _auto_pursuit_work.is_empty() and (_auto_pursuit_work.actor != target.get_instance_id() \
 		or _auto_pursuit_work.life != target.life_id or _auto_pursuit_work.combat != combat_generation):
 		_auto_pursuit_work = {}
-	var step: Dictionary = field_map.hunt_path_step(start, target.global_position, _auto_pursuit_work)
+	# A moving actor can change cells on every slice. Finish the original
+	# approach only while a short, verified foot line connects it to the
+	# live endpoint. A corner, warp or blocked tile starts a fresh search.
+	var live: Vector2 = target.global_position
+	var goal: Vector2 = live
+	if not _auto_pursuit_work.is_empty() and live.is_finite() and _auto_pursuit_work.field_id == field_map.get_instance_id():
+		var previous: Vector2 = _auto_pursuit_work.goal
+		var delta_cell: Vector2i = (_auto_pursuit_work.search.goal - field_map.world_to_cell(live)).abs()
+		var distance: int = maxi(delta_cell.x,delta_cell.y)
+		if distance > 0 and distance <= AUTO_TARGET_SEARCH_RADIUS_CELLS and field_map.line_clear(previous,live):
+			goal = previous
+	var step: Dictionary = field_map.hunt_path_step(start, goal, _auto_pursuit_work)
 	if step.pending:
 		_auto_pursuit_work = step.work
+		_auto_pursuit_work.goal = goal
 		_auto_pursuit_work.actor = target.get_instance_id()
 		_auto_pursuit_work.life = target.life_id
 		_auto_pursuit_work.combat = combat_generation
 		return PackedVector2Array()
 	_auto_pursuit_work = {}
-	return step.path
+	var route: PackedVector2Array = step.path
+	if goal == live: return route
+	if route.is_empty() or route[-1] != goal:
+		# A cap at the previous cell proves nothing about the new goal.
+		# Retry from scratch next frame, without a second A* or a failure key.
+		_auto_pursuit_work = {"retry_live":true}
+		return PackedVector2Array()
+	# Do not walk back through cells the actor has already passed.
+	for _i: int in range(AUTO_TARGET_SEARCH_RADIUS_CELLS + 1):
+		if route.size() < 2 or not field_map.line_clear(route[-2],live): break
+		route.resize(route.size()-1)
+	if route[-1] != live: route.append(live)
+	return route
 
 func _auto_pursuit_search(target: TwilightMonster, sliced: bool = false) -> PackedVector2Array:
 	if auto_stuck_time <= 0.0 and player.path_index < player.click_path.size() and not player.manual_navigation:
