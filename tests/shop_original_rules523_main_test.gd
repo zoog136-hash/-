@@ -41,6 +41,8 @@ class FixtureRuntime:
 
 class NoShopHost:
 	extends Node
+	var gold: int=200
+	var patch523_owner_state_problem: String=""
 	var inventory: Dictionary = {"HP 물약":5}
 	var item_instances: Dictionary = {}
 	var equipped_items: Dictionary = {}
@@ -79,7 +81,69 @@ func run() -> void:
 
 ## --- Rule pieces (no pack) -----------------------------------------------------
 
+class ShelfCatalog:
+	extends RefCounted
+	func available() -> bool:return true
+
+## Isolate the real order and inventory validation cost from catalog lookup.
+class ShelfRuntime:
+	extends FixtureRuntime
+	var validations: int=0
+	var clock_checks: int=0
+	func _check_action_state(internal: bool) -> Dictionary:
+		validations+=1
+		return super._check_action_state(internal)
+	func _now() -> int:
+		clock_checks+=1
+		return clock
+	func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
+		if id%2==0:return fail("insufficient funds")
+		return {"ok":true,"payment":{"unit_id":4,"class_id":26,"amount":id*quantity},"goods":[id]}
+
+func listing_validation() -> void:
+	var host:=NoShopHost.new()
+	var shop:=ShelfRuntime.new()
+	shop.world=host
+	shop.catalog=ShelfCatalog.new()
+	shop.clock=100
+	shop.state.clock_highwater=99
+	var token: Dictionary={"unit_id":4,"class_id":26,"amount":1}
+	var ids: Array[int]=[]
+	for id: int in range(1,65):
+		ids.append(id)
+		host.inventory[str(id)]=id
+		shop.state.orders[str(id)]={"status":"claimed","kind":"merchant","offer_id":id,"quantity":1,"paid_at":1,"claimed_at":2,"pack_sha256":"a".repeat(64),"goods":[token],"payment":token}
+	shop.state.next_order=65
+	var saved: PackedByteArray=var_to_bytes([shop.state,host.inventory])
+	var expected: Dictionary={}
+	var start: int=Time.get_ticks_usec()
+	for id: int in ids:
+		var quote: Dictionary=shop.quote_merchant(id)
+		expected[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":quote.reason}
+	var single_us: int=Time.get_ticks_usec()-start
+	check(shop.validations==64 and shop.clock_checks==64 and expected[1].ok and not expected[2].ok,"individual quotes check each action")
+	shop.validations=0
+	shop.clock_checks=0
+	start=Time.get_ticks_usec()
+	var listed: Dictionary=shop.merchant_listing(ids)
+	var batch_us: int=Time.get_ticks_usec()-start
+	print("SHOP_LIST_BENCH ",JSON.stringify({"orders":64,"rows":ids.size(),"individual_us":single_us,"batch_us":batch_us}))
+	check(listed==expected and shop.validations==1 and shop.clock_checks==64,"one history validation, all clocks and displayed outcomes preserved")
+	check(saved==var_to_bytes([shop.state,host.inventory]),"listing leaves order and inventory bytes intact")
+	shop.clock=98
+	check(not shop.merchant_listing(ids)[1].ok,"clock rollback still blocks")
+	shop.clock=100
+	shop.state.orders["64"].quantity=0
+	check(not shop.merchant_listing(ids)[1].ok and not shop.buy_merchant(1).ok,"corruption after listing blocks both refresh and purchase")
+	shop.state.orders["64"].quantity=1
+	host.inventory["1"]=-1
+	check(not shop.merchant_listing(ids)[1].ok,"invalid inventory blocks listing")
+	host.inventory["1"]=1
+	check(shop.merchant_listing(ids)==expected,"next refresh reads repaired state")
+	host.free()
+
 func synthetic() -> void:
+	listing_validation()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
 	rt.dates = {
@@ -104,7 +168,9 @@ func synthetic() -> void:
 	check(not rt.bless_code_issuable(2) and not rt.bless_code_issuable(3), "a code whose table name differs is not issued")
 	# No name-keyword refusal left in quote_merchant.
 	var source: String = FileAccess.get_file_as_string("res://scripts/shop/source523_shop_runtime.gd")
-	var body: String = source.get_slice("func quote_merchant(", 1).get_slice("\nfunc ", 0)
+	var entry: String = source.get_slice("func quote_merchant(", 1).get_slice("\nfunc ", 0)
+	check(entry.contains("_ready_for_action(internal)") and entry.contains("_quote_merchant_ready(id,quantity)"), "direct quotes recheck state before applying offer rules")
+	var body: String = entry + source.get_slice("func _quote_merchant_ready(", 1).get_slice("\nfunc ", 0)
 	check(not body.is_empty() and not body.contains("contains(\"기간\")") and not body.contains("contains(\"삭제\")") and not body.contains("contains(\"이벤트\")"), "quote_merchant has no item-name keyword check")
 	check(body.contains("RETIRED_ITEMS.item(row.get(\"ItemClassID\"))") and body.contains("offer.item.get(\"TestItem\",false)"), "removed/retired lists and ItemClass.TestItem still refuse")
 	check(body.contains("row_bless!=1") and body.contains("token[\"bless_raw\"]=row_bless"), "a blessed/cursed row goes through the 523 supplier with its own bless code")
@@ -158,8 +224,12 @@ func _time_rows(runtime, sell_rows: Array) -> void:
 	check(timed.size() == 36, "MerchantGoods has 36 time-limited sell rows: %d" % timed.size())
 	var before: int = OS.get_static_memory_usage()
 	var outcomes: Dictionary = {}
+	var ids: Array[int]=[]
+	for row: Dictionary in timed:ids.append(int(row.ID))
+	var listed: Dictionary=runtime.merchant_listing(ids)
 	for row: Dictionary in timed:
 		var quote: Dictionary = runtime.quote_merchant(int(row.ID), 1)
+		check(listed[int(row.ID)].get("reason")==quote.get("reason"),"shelf and direct refusal agree for %d" % int(row.ID))
 		check(not quote.get("ok",false), "time-limited row %d is never sold" % int(row.ID))
 		var reason: String = str(quote.get("reason",""))
 		var kind: String = "ended" if reason.begins_with(ENDED) else "retired" if reason == RETIRED.REASON else reason

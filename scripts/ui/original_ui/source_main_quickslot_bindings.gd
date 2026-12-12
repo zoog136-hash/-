@@ -145,18 +145,35 @@ func activate_presented(visible: int, presented: Dictionary) -> Dictionary:
 	if presented!=_presented_identity(current.rows[visible]):return {"ok":false,"code":"source_quickslot_presented_entry_changed","rebuild_required":true,"dispatched":false}
 	return _dispatch_visible(visible,int(current.rows[visible].absolute_index))
 
-func refresh_slot(scene: Node2D, row: Dictionary) -> Dictionary:
+func _slot_check(scene: Node2D, row: Dictionary) -> Dictionary:
 	var identity: Dictionary=_identities()
 	if not identity.get("ok",false):return identity
 	if not is_instance_valid(scene) or scene.get("source_member")!=SLOT_MEMBER:return _fail("source_quickslot_original_slot_scene_required")
 	var visible: Variant=row.get("visible_index")
 	if typeof(visible)!=TYPE_INT or int(visible)<0 or int(visible)>=10:return _fail("source_quickslot_row_visible_index_missing")
+	return identity
+
+## Single-slot callers may present an earlier row. Always read live values.
+func refresh_slot(scene: Node2D, row: Dictionary) -> Dictionary:
+	var checked: Dictionary=_slot_check(scene,row)
+	if not checked.ok:return checked
+	var visible: int=row.visible_index
 	var model: Dictionary=_snapshot(int(visible))
 	if not model.get("ok",false):return model
 	var current: Dictionary=model.rows[visible]
 	if not row.get("entry") is Dictionary or row.get("absolute_index")!=current.absolute_index or _entry_identity(row.entry)!=_entry_identity(current.entry) or row.get("page_index")!=current.page_index:return {"ok":false,"code":"source_quickslot_row_identity_changed","rebuild_required":true}
+	return _apply_row(scene,current)
+
+## Only for the view's synchronous pass over its freshly validated snapshot.
+## Do not retain rows or use them for input, gestures or counted updates.
+func _refresh_snapshot_row(scene: Node2D, current: Dictionary) -> Dictionary:
+	var checked: Dictionary=_slot_check(scene,current)
+	if not checked.ok:return checked
+	return _apply_row(scene,current)
+
+func _apply_row(scene: Node2D, current: Dictionary) -> Dictionary:
 	var previous: Variant=scene.get_meta("source_quickslot_identity",{})
-	var current_identity: Dictionary={"visible_index":visible,"absolute_index":current.absolute_index,"page_index":current.page_index,"entry":_entry_identity(current.entry)}
+	var current_identity: Dictionary=_presented_identity(current)
 	if previous is Dictionary and not previous.is_empty() and previous!=current_identity:return {"ok":false,"code":"source_quickslot_presented_identity_changed","rebuild_required":true}
 	for pair: Array in [[AMOUNT,"amount_text"],[COOLDOWN,"cooldown_text"]]:
 		var value: String=current[pair[1]]

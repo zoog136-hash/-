@@ -561,6 +561,10 @@ static func fail(message: String) -> Dictionary:
 	return {"ok":false,"reason":message,"can_purchase":false}
 
 func _ready_for_action(internal: bool = false) -> Dictionary:
+	var ready: Dictionary=_check_action_state(internal)
+	return _check_action_clock() if ready.ok else ready
+
+func _check_action_state(internal: bool) -> Dictionary:
 	if _busy and not internal: return fail("이전 상점 거래 처리 중입니다")
 	if not str(world.get("patch523_owner_state_problem")).is_empty():return fail("공동 저장 결과 확인 필요 · 정상 저장을 다시 불러오세요")
 	if not integer(world.gold): return fail("현재 재화 저장 수치가 유효하지 않습니다")
@@ -570,6 +574,9 @@ func _ready_for_action(internal: bool = false) -> Dictionary:
 	if save_blocked or not validate(state).is_empty(): return fail("상점 저장 보호 중 · 정상 저장을 다시 불러오세요")
 	if not str(state.get("policy_sha256", "")).is_empty() and str(state.policy_sha256)!=policy_sha256: return fail("구매·초기화 정책이 변경됐습니다 · 기존 정책으로 확인 필요")
 	if catalog == null or not catalog.available(): return fail("검증된 원본 상점 팩이 필요합니다")
+	return {"ok":true}
+
+func _check_action_clock() -> Dictionary:
 	if _now() < int(state.clock_highwater): return fail("시계 역행 감지 · 마지막 거래 시각 이후에 다시 시도하세요")
 	return {"ok":true}
 
@@ -1198,9 +1205,25 @@ func _limit_date(id: int) -> Dictionary:
 static func _day_text(date: Dictionary) -> String:
 	return "%04d-%02d-%02d" % [int(date.Year),int(date.Month),int(date.Day)]
 
+## One synchronous, read-only shelf build. Check the inventory and the entire
+## order history once, then recheck the clock and all offer rules per row.
+## Keep only display fields. Selection and both transaction quotes independently
+## revalidate the current state, even if the shelf is still on screen.
+func merchant_listing(ids: Array[int]) -> Dictionary:
+	var rows: Dictionary={}
+	if ids.is_empty():return rows
+	var state_check: Dictionary=_check_action_state(false)
+	for id: int in ids:
+		var ready: Dictionary=_check_action_clock() if state_check.ok else state_check
+		var quote: Dictionary=_quote_merchant_ready(id,1) if ready.ok else ready
+		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
+	return rows
+
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_ready_for_action(internal)
-	if not ready.ok:return ready
+	return _quote_merchant_ready(id,quantity) if ready.ok else ready
+
+func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var offer: Dictionary=catalog.merchant_offer(id)
 	var row: Dictionary = offer.get("goods", {})
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
