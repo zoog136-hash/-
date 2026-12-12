@@ -73,8 +73,8 @@ func _spec() -> Dictionary:
 	spec["Btn_Delete/Normal"]={"visible":chosen}
 	spec["Btn_Delete/Disabled"]={"visible":not chosen}
 	spec["Menu_Button/Btn_Edit"]={"activate":Callable(self,"_rename")}
-	spec["Btn_Edit/Normal"]={"visible":false}
-	spec["Btn_Edit/Disabled"]={"visible":true}
+	spec["Btn_Edit/Normal"]={"visible":chosen}
+	spec["Btn_Edit/Disabled"]={"visible":not chosen}
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
