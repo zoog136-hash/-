@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 스케줄 window (Schedule_All with Schedule_Tap_Hunt) over
 ## the existing 자동사냥 지역 feature (world.auto_hunting_destinations,
 ## built from the original AutoSchedule / AutoScheduleCategory rows). The
@@ -163,7 +164,7 @@ func _start() -> Dictionary:
 	var schedule_id: int=int(entry.schedule.ID)
 	var link_id: int=int(entry.destinations[0].link.ID)
 	var cost: String="%s %s" % [_number(int(entry.teleport.get("TeleportCost",0))),"아데나" if str(entry.currency.get("Name",""))=="Adena" else "다이아"]
-	owner.call("confirm_action","스케줄 시작","%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost],"시작",func(_count: int) -> void:
+	FeatureReview.request(owner,"스케줄 시작","%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost],"시작",func(_count: int) -> void:
 		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
 		_message(str(moved.get("reason","이동 결과 확인 실패")))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")

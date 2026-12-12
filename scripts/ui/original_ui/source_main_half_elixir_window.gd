@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 하프 엘릭서 window: Elixir_All (frame, 엘릭서 tab, title,
 ## close, help) with Elixir_Tab_StatInfo showing its
 ## Elixir_Tab_StatInfo_Group_Elixir page: 능력치 포인트 (unused points),
@@ -180,7 +181,7 @@ func _quote(command: Dictionary, description: String) -> Dictionary:
 		_message(str(command.get("message","요청할 수 없습니다")))
 		return {"ok":false}
 	var runtime: Object=_runtime()
-	hud().call("confirm_action","하프 엘릭서",description,"확인",func(_count: int) -> void:
+	FeatureReview.request(hud(),"하프 엘릭서",description,"확인",func(_count: int) -> void:
 		var outcome: Dictionary=runtime.execute(command)
 		_message(str(outcome.get("message","")))
 		if is_open():_stage())

@@ -41,7 +41,32 @@ func check(ok: bool, label: String) -> void:
 		failures.append(label)
 		printerr("ORIGINAL_UI_REWARD_ITEM_INFO_FAIL: ", label)
 
+func _cost_taps(hud: Node, controller: FakeController) -> void:
+	var forge:=preload("res://scripts/ui/original_ui/source_main_forge_window.gd").new()
+	forge._hud=weakref(hud)
+	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
+	hud.add_child(button)
+	button.bind_activation(Callable(forge,"_material_info").bind(40308),Vector2(50,50),true)
+	button.current_state="normal"
+	var router:=preload("res://scripts/ui/original_ui/source_button_router.gd").new()
+	var at: Vector2=(button.get("_input_area") as Control).get_global_rect().get_center()
+	var before: int=controller.calls.size()
+	for tap: int in 3:
+		# A drag may not open a cost tooltip. The next ordinary taps do.
+		forge._moved=18.0 if tap==0 else 0.0
+		for down: bool in [true,false]:
+			var finger:=InputEventScreenTouch.new()
+			finger.pressed=down
+			finger.position=at
+			router.route(finger,at,[button])
+		check(controller.open==(tap==1),"forge cost touch toggles only for the selected item")
+	check(controller.calls.size()==before+1 and controller.calls[-1][2]==40308,"cost opens exactly once through the original item controller")
+	button.free()
+
 func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
 	var world := FakeWorld.new()
 	var hud := FakeHud.new()
 	var controller := FakeController.new()
@@ -55,6 +80,7 @@ func _initialize() -> void:
 	var closed: Dictionary = INFO.toggle(hud, 40308)
 	check(closed.get("closed", false) and not controller.open and controller.calls.size() == 1, "a second tap on the same reward closes it")
 	check(not INFO.toggle(hud, 0).get("ok", true) and not INFO.toggle(null, 40308).get("ok", true), "no reward or no HUD: nothing opens")
+	_cost_taps(hud,controller)
 	var quest: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_quest_window.gd")
 	check(quest.contains("common[SLOT_BUTTON]={\"role\":\"button\",\"activate\":Callable(self,\"_reward_info\")"), "퀘스트 reward slots are bound")
 	var routine: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_routine_page.gd")

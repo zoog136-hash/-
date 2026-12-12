@@ -7,6 +7,8 @@ extends RefCounted
 ## unconnected original node keeps its authored look, the two popup effect
 ## projects (Fx_Popup_*) stay out.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const PurchaseBox=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
+const Shop=preload("res://scripts/shop/source523_shop_runtime.gd")
 const ROOT="UI/CommonUi/Common_Calculator.csb"
 ## Centre of the 1200x675 design (the other original popups' layout point).
 const LAYOUT_POSITION=Vector2(600.0,-337.5)
@@ -25,12 +27,21 @@ var last_result: Dictionary={}
 var _purchase: Dictionary={}
 var by_weight: bool=false
 var _count_max: int=1
+var target_permille: int=0
+var _percent_accept: Callable
+var _picture: Callable
+var _reviewing: bool=false
+var _serial: int=0
 
 # The NPC row's calculator button opens weight mode. The product picture
 # opens count mode. Label_Volume is text only; do not assume touchEnabled.
-func use_weight() -> Dictionary:
+func use_weight(percent_accept: Callable=Callable(), picture: Callable=Callable(), preset: int=0) -> Dictionary:
 	if not is_open() or int(_purchase.get("gross",0))<=0:return {"ok":false}
 	by_weight=true
+	if int(_purchase.get("net",0))>0:
+		_percent_accept=percent_accept
+		_picture=picture
+		if preset in [499,829] and _percent_accept.is_valid():target_permille=preset
 	maximum=_weight_ceiling(_count_max)
 	# A single weight point can buy many arrows. Require explicit input.
 	value=0
@@ -48,6 +59,7 @@ func _weight_ceiling(count: int) -> int:
 
 func selected_lots() -> int:
 	if not by_weight:return value
+	if target_permille>0:return Shop.weight_lots(_purchase,target_permille)
 	@warning_ignore("integer_division")
 	return mini(_count_max,value*int(_purchase.scale)/int(_purchase.gross))
 
@@ -57,13 +69,17 @@ func volume_text() -> String:
 	var total: int=count*int(_purchase.bundle)
 	var weight: String=String.num(float(count)*float(_purchase.gross)/float(_purchase.scale),3)
 	var quantity: String="%d묶음(%d개)" % [count,total] if int(_purchase.bundle)>1 else "%d개" % total
+	if target_permille>0:
+		var label: String="49.9%" if target_permille==499 else "82.9%"
+		return "%s · %d묶음" % [label,count] if count>0 else label+" · 0묶음"
+	if by_weight and _percent_accept.is_valid() and value==0:return "MAX 49.9 / 82.9%"
 	if by_weight:return "무게 ≤%d · %s" % [value,quantity]
 	return "수량 %s · 무게 %s" % [quantity,weight]
 
 func configure(pack: RefCounted) -> Dictionary:
 	if pack==null or not pack.manifest.get("scenes",{}).has(ROOT):return {"ok":false,"handled":false,"code":"source_calculator_member_missing","member":ROOT}
 	_pack=pack
-	_tree=NamedTree.new(pack)
+	_tree=NamedTree.new(pack,PurchaseBox.MEMBER_SCOPES)
 	return {"ok":true,"configured":true}
 
 func is_open() -> bool:
@@ -112,17 +128,24 @@ func close() -> void:
 	_scene=null
 	_out={}
 	_accept=Callable()
+	_percent_accept=Callable()
+	_picture=Callable()
+	_reviewing=false
+	target_permille=0
+	_serial+=1
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
 
 func press_digit(digit: int) -> Dictionary:
+	target_permille=0
 	var next: int=digit if _fresh else value*10+digit
 	_fresh=false
 	value=mini(next,maximum)
 	return _show()
 
 func press_back() -> Dictionary:
+	target_permille=0
 	_fresh=false
 	@warning_ignore("integer_division")
 	value=value/10
@@ -130,11 +153,17 @@ func press_back() -> Dictionary:
 
 func press_max() -> Dictionary:
 	_fresh=true
-	value=maximum
+	# The two MAX presets are available on opening or clearing weight
+	# input. A typed point amount retains its existing absolute MAX.
+	if _percent_accept.is_valid() and value==0:
+		target_permille=829 if target_permille==499 else 499
+	else:
+		value=maximum
 	return _show()
 
 func step(delta: int) -> Dictionary:
 	_fresh=true
+	target_permille=0
 	value=clampi(value+delta,1,maximum)
 	return _show()
 
@@ -142,11 +171,46 @@ func select() -> Dictionary:
 	if selected_lots()<1:return {"ok":true,"refused":"count_zero"}
 	if not is_open():return _fail("source_calculator_closed")
 	var count: int=selected_lots()
+	if _reviewing:return {"ok":true,"ignored":true}
+	if target_permille>0:return _review(count)
 	var accept: Callable=_accept
 	close()
 	closed.emit()
 	if accept.is_valid():accept.call(count)
 	return {"ok":true,"selected":count}
+
+func _review(count: int) -> Dictionary:
+	var final_units: int=int(_purchase.current)+count*int(_purchase.net)
+	var percent: String=String.num(100.0*final_units/float(_purchase.capacity),2)
+	var question: String="구매 후 무게 %s%% · %d %s" % [percent,count*int(_purchase.cost),str(_purchase.currency).get_slice(" · 원본#",0)]
+	var item: String="%s %d묶음 (%d개)" % [str(_purchase.name).get_slice(" · 원본#",0),count,count*int(_purchase.bundle)]
+	var commit: Callable=Callable(self,"_confirm_percent").bind(_serial,count,target_permille,_purchase.duplicate())
+	var spec: Dictionary=PurchaseBox.confirmation_spec(question,item,Callable(self,"cancel"),commit)
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(PurchaseBox.BOX,spec,out)
+	if not built.get("ok",false):
+		_set_text("Label_Volume","확인창 없음 · 취소")
+		return built
+	var previous: Node2D=_scene
+	_reviewing=true
+	_scene=built.scene
+	_out=out
+	_scene.position=LAYOUT_POSITION
+	_scene.z_index=previous.z_index
+	previous.hide()
+	previous.get_parent().add_child(_scene)
+	previous.queue_free()
+	if _picture.is_valid():_picture.call(_scene,out,"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample",int(_purchase.class_id))
+	last_result={"ok":true,"handled":true,"member":PurchaseBox.BOX,"review":count}
+	return last_result
+
+func _confirm_percent(serial: int, count: int, target: int, preview: Dictionary) -> Dictionary:
+	if serial!=_serial or not _reviewing or not is_open():return _fail("source_calculator_closed")
+	var accept: Callable=_percent_accept
+	close()
+	closed.emit()
+	if not accept.is_valid():return _fail("source_calculator_host_unavailable")
+	return accept.call(count,target,preview)
 
 func cancel() -> Dictionary:
 	close()

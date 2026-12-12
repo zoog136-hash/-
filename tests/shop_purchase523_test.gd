@@ -350,6 +350,13 @@ func npc_store(world: Node, ctl: Object) -> void:
 		for frame: int in 2: await process_frame
 	evidence["store_open"] = opened
 	if not check(window != null and window.is_open() and opened.get("handled", false), "talking to the Giran merchant opens the original Store_All window"): return
+	if not check(is_instance_valid(window.weight_max.scene),"original Nd_Max mounts from Store_All layout "+str(window.last_result.get("weight_max"))):return
+	var faces: Dictionary=window.weight_max.scene.source_nodes
+	for step: Array in [[45872,499],[44512,829],[43152,0]]:
+		var point: Vector2=button_point(faces[step[0]])
+		if not check(point.is_finite() and faces[step[0]].is_visible_in_tree(),"visible original MAX face "+str(step[0])):return
+		await tap(point)
+		if not check(window.weight_max.target==step[1] and not window.calculator.is_open(),"Store_All switch via HUD "+str(step[1])):return
 	var goods: Array = window.goods()
 	evidence["store"] = {"npc": npc.get("name", ""), "goods": goods.size(), "first": goods.slice(0, 6)}
 	check(goods.size() >= 3 and goods.all(func(g: Dictionary) -> bool: return int(g.class_id) > 0), "the merchant lists its original MerchantGoods rows")
@@ -389,10 +396,24 @@ func npc_store(world: Node, ctl: Object) -> void:
 	if unit_quote.get("ok",false) and world.source_shop.bag_limits(unit_quote).get("gross",0)>0:
 		if not check(calculator_button!=null,"row contains its original calculator button"):return
 		var before_payment: int=world.gold
+		if world.source_shop.bag_limits(unit_quote).net>0:
+			await tap(button_point(faces[45872]))
+			await tap(button_point(calculator_button))
+			if not check(window.calculator.is_open() and window.calculator.target_permille==499,"shop preset reaches original calculator"):return
+			await tap(keypad_point(window.calculator,"Btn_Cancel"))
+			await tap(button_point(faces[47232]))
+			check(window.weight_max.target==0 and world.gold==before_payment,"cancel and unselect without purchase")
 		await tap(button_point(calculator_button))
 		if not check(window.calculator.is_open() and window.calculator.by_weight and window.calculator.value==0,"calculator tap opens weight mode without ordering"):return
 		await tap(keypad_point(window.calculator,"Btn_Max"))
-		check(window.calculator.selected_lots()>0,"maximum weight resolves whole lots")
+		if unit_quote.ok and world.source_shop.bag_limits(unit_quote).net>0:
+			check(window.calculator.target_permille==499,"MAX first target")
+			await tap(keypad_point(window.calculator,"Btn_Max"))
+			check(window.calculator.target_permille==829,"MAX second target")
+			if window.calculator.selected_lots()>0:
+				await tap(keypad_point(window.calculator,"Btn_Select"))
+				if not check(keypad_point(window.calculator,"Btn_Yes").is_finite() and world.gold==before_payment,"original purchase preview before debit"):return
+		else:check(window.calculator.selected_lots()>0,"maximum weight resolves whole lots")
 		await tap(keypad_point(window.calculator,"Btn_Cancel"))
 		check(not window.calculator.is_open() and world.gold==before_payment,"weight cancellation leaves payment untouched")
 	var slot_root: Node = _slot_root(row_scene)

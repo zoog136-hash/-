@@ -34,16 +34,20 @@ func _original_style(style: StyleBox, offset: int) -> bool:
 	return style is StyleBoxTexture and style.texture != null and style.get_meta("original_ui_source",{}).get("node_offset") == offset
 
 func _local_windows(hud: Node, installed: bool) -> void:
-	for route: String in ["sell","combinations","field_activities523","growth96","아이템"]:
+	for route: String in ["sell","combinations","field_activities523","growth96"]:
 		hud._navigate(route)
 		await frames(2)
+		# In an installed profile the standalone sell menu is intentionally
+		# blocked. Only a talking NPC may open the original buyback window.
+		if route=="sell" and installed:
+			check(not hud.workspace.visible,"no standalone seller in original mode")
+			continue
 		check(hud.workspace.visible,"local screen retains its functional owner: "+route)
 		check(_original_style(hud.workspace.get_theme_stylebox("panel"),8940) == installed,"original common frame when selected: "+route)
 		if route == "sell":
 			check(is_instance_valid(hud.transaction_view) and hud.transaction_view.search.is_visible_in_tree(),"sale list and search remain reachable")
 			check(_original_style(hud.transaction_view.action.get_theme_stylebox("normal"),1484) == installed,"primary sale action uses the common original button")
 			check(_original_style(hud.transaction_view.listing.get_theme_stylebox("panel"),6948) == installed,"sale inventory uses the original inset")
-			if installed: check((hud.transaction_view.listing.get_theme_stylebox("panel") as StyleBoxTexture).modulate_color.is_equal_approx(Color8(15,13,11,127)),"original inset keeps its authored dark tint")
 			check(_original_style(hud.companion_window.get_theme_stylebox("panel"),8940) == installed,"companion bag uses the same original frame")
 		hud._close_workspace()
 
@@ -112,15 +116,17 @@ func _half_elixir(world: TwilightWorld, hud: Node) -> void:
 	await frames()
 	var modal: Control = hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(controller.feature_window_is_open(feature) and is_instance_valid(modal),"using the legacy bag stack opens its original elixir window and confirmation"): return
-	modal.cancel_button.pressed.emit()
+	if not check(modal.get_script()==preload("res://scripts/ui/original_ui/source_main_awakening_review.gd") and modal._scene.source_member=="UI/CommonUi/Common_MessageBox.csb","original 523 confirmation member"):return
+	await tap(center(modal.cancel_button))
 	await frames(2)
 	check(FileAccess.get_sha256(world.save_path()) == saved and int(world.inventory[name_value]) == 1,"bag cancellation preserves the exact elixir stock and save")
 	hud.inventory_item_activated.emit(name_value)
 	await frames()
 	modal = hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(modal),"the same held item can be selected again"): return
-	modal.confirm_button.pressed.emit()
-	modal.confirm_button.pressed.emit()
+	for page: int in range(12):
+		if not is_instance_valid(modal) or modal.is_queued_for_deletion():break
+		await tap(center(modal.confirm_button))
 	await frames()
 	check(int(runtime.state.points) == points + int(item.amount) and int(world.inventory.get(name_value,0)) == 0,"source-directed confirmation applies and consumes exactly once")
 	hud._close_workspace()

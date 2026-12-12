@@ -159,6 +159,19 @@ func weight_main() -> void:
 		world.gold=0
 		keypad.select()
 		check(not window.last_purchase.get("ok",true) and world.gold==0 and not world.inventory.has("책 · 원본#177192"),"Main rechecks balance on confirmation")
+	world.gold=10000
+	fixture.capacity=0
+	touch_source(world,Callable(window,"_buy_requested").bind(0,true))
+	if check(keypad.is_open(),"Main calculator touch"):
+		touch_source(world,keypad._tree.spec["Nd_Keypad/Btn_Max"].activate)
+		touch_source(world,keypad._tree.spec["Nd_Keypad/Btn_Max"].activate)
+		if check(keypad.target_permille==829 and keypad.selected_lots()>0,"Main second preset"):
+			touch_source(world,keypad._tree.spec.Btn_Select.activate)
+			if check(keypad._tree.spec.has("Btn_Yes"),"Main preview"):
+				world.gold=0
+				touch_source(world,keypad._tree.spec.Btn_Yes.activate)
+				check(not window.last_purchase.ok and world.gold==0 and not world.inventory.has("책 · 원본#177192"),"Main stale preview refused before debit")
+	keypad.close()
 	world.source_shop=original_shop
 	world.gold=previous_gold
 	bag.character_state=owned
@@ -266,8 +279,9 @@ class GoodsRuntime:
 	func _native_supply_binding(_item_class_id: int,bless: int) -> Dictionary:
 		lookups.append(bless)
 		return {"name":"book-%d" % bless,"record":{},"native_supply":true,"native_equipment":physical}
+	var unit_price: int=10
 	func merchant_price(_id: int) -> Dictionary:
-		return {"ok":true,"amount":10,"unit_id":4,"class_id":26,"origin":"test"}
+		return {"ok":true,"amount":unit_price,"unit_id":4,"class_id":26,"origin":"test"}
 	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
 		if not giving:return {"ok":true,"binding":{"gold":true}}
 		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
@@ -299,13 +313,180 @@ class BuyerHud:
 
 class KeypadScene:
 	extends RefCounted
+	var spec: Dictionary
 	func scene_of(_member: String,_spec: Dictionary,_out: Dictionary) -> Dictionary:
+		spec=_spec
 		return {"ok":true,"scene":Node2D.new()}
 
 class Keypad:
 	extends "res://scripts/ui/original_ui/source_main_calculator.gd"
 	# Only the CSB and its text nodes are absent in the synthetic run.
 	func _show() -> Dictionary:return {"ok":true,"value":value}
+
+# Dispatch actual press/release through the original button class. The
+# synthetic member supplies only the button rectangle and scene bindings.
+func touch_source(parent: Node, action: Callable) -> void:
+	var button:=preload("res://scripts/ui/original_ui/source_button.gd").new()
+	parent.add_child(button)
+	button.bind_activation(action,Vector2(60,40),true)
+	var event:=InputEventScreenTouch.new()
+	event.position=button._input_area.get_global_transform_with_canvas()*Vector2(30,20)
+	event.index=1
+	event.pressed=true
+	check(button.handle_native_touch(event,event.position).handled,"press captured")
+	event.pressed=false
+	check(button.handle_native_touch(event,event.position).activated,"release activated")
+	button.free()
+
+# Exercise the same layout projection, renderer and touch router even when
+# no private map or UI pack is installed. No pixels in the fixture. With
+# STORE_UI_ROOT and STORE_UI_SHA, use that pinned UI52 for the faces.
+class LayoutPack:
+	extends RefCounted
+	var manifest_sha256: String="a".repeat(64)
+	var manifest: Dictionary={"files":{"UI/Store/Store_All.csb":{"sha256":"b".repeat(64)}}}
+	var reads: int=0
+	func widget(label: String, x: int) -> Dictionary:
+		return {"name":label,"visible":false,"size":[70,40],"position":[x,0],"scale":[1,1],
+			"anchorPoint":[0,0],"rotationSkew":[0,0],"color":[255,255,255,255],
+			"touchEnabled":false,"zOrder":0,"alpha":255,"actionTag":0}
+	func layout_source(_member: String) -> Dictionary:
+		reads+=1
+		var faces: Array=[]
+		var names: Dictionary={45872:"Btn_Max49_OFF",47232:"Btn_Max49_ON",44512:"Btn_Max82_OFF",43152:"Btn_Max82_ON"}
+		for offset: int in names:
+			var options: Dictionary={"widgetOptions":widget(names[offset],-140 if offset in [45872,47232] else 0),
+				"normalData":{"path":""},"pressedData":{"path":""},"disabledData":{"path":""},"displaystate":true,"text":""}
+			faces.append({"classname":"Button","_offset":offset,"options":options,"children":[]})
+		var group: Dictionary={"classname":"SingleNode","_offset":43088,"options":widget("Nd_Max",0),"children":faces}
+		var base: Dictionary=widget("Store_All",0)
+		base.visible=true
+		return {"_source_sha256":"b".repeat(64),"nodeTree":{"classname":"Node","_offset":1,"options":base,
+			"children":[group,{"classname":"Unsupported","_offset":48736,"children":[]}]}}
+	func scene(_member: String) -> Dictionary:return {}
+
+func max_touch(window: RefCounted, offset: int, expected: int) -> void:
+	var nodes: Dictionary=window.weight_max.scene.source_nodes
+	var candidates: Array=[]
+	for key: int in [45872,47232,44512,43152]:candidates.append(nodes[key].get_meta("source_button"))
+	var button: Node=nodes[offset].get_meta("source_button")
+	var area: Control=button.get("_input_area")
+	var event:=InputEventScreenTouch.new()
+	event.position=area.get_global_transform_with_canvas()*(area.size*0.5)
+	event.index=2
+	event.pressed=true
+	var router:=preload("res://scripts/ui/original_ui/source_button_router.gd").new()
+	check(router.route(event,event.position,candidates).handled and router.captured_button(2)==button,"capture visible MAX "+str(offset))
+	event.pressed=false
+	check(router.route(event,event.position,candidates).activated and window.weight_max.target==expected,"release MAX "+str(offset))
+	for key: int in [45872,47232,44512,43152]:
+		var chosen: bool=expected==(499 if key in [45872,47232] else 829)
+		check(nodes[key].is_visible_in_tree()==(chosen==(key in [47232,43152])),"MAX exclusive state "+str(key))
+
+func percent_purchase() -> void:
+	var host:=Buyer.new()
+	root.add_child(host)
+	var hud:=BuyerHud.new()
+	host.add_child(hud)
+	var shop:=GoodsRuntime.new()
+	shop.world=host
+	host.source_shop=shop
+	shop.catalog=GoodsCatalog.new()
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	shop.capacity=0
+	var item: String="책 · 원본#177192"
+	host.gold=100000
+	host.capacity_points=1000
+	host.item_weight_index={"extra":4}
+	host.inventory={"책":100,item:5,"extra":1}
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	var tree:=KeypadScene.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=tree
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var layout:=LayoutPack.new()
+	layout.manifest.files[window.ROOT].sha256="c".repeat(64)
+	check(not preload("res://scripts/ui/original_ui/source_store_max.gd").project(layout).ok,"foreign layout is not mounted")
+	var source: RefCounted=LayoutPack.new()
+	if not OS.get_environment("STORE_UI_ROOT").is_empty():
+		source=preload("res://scripts/ui/original_ui/source_pack.gd").new()
+		if not check(source.open(OS.get_environment("STORE_UI_ROOT"),OS.get_environment("STORE_UI_SHA")).ok,"open pinned Store_All UI"):
+			host.free()
+			return
+	var stage:=Node2D.new()
+	host.add_child(stage)
+	var mounted: Dictionary=window.weight_max.mount(source,stage,Callable(window,"_max_requested"))
+	if not check(mounted.ok,"Store_All MAX "+str(mounted)):
+		host.free()
+		return
+	window.weight_max.scene.position=window.LAYOUT_POSITION
+	check(not window.weight_max.scene.source_nodes.has(48736),"sale group stays out")
+	max_touch(window,45872,499)
+	max_touch(window,44512,829)
+	max_touch(window,43152,0)
+	max_touch(window,45872,499)
+	window.weight_max.scene.free()
+	window.weight_max.reset()
+	mounted=window.weight_max.mount(source,stage,Callable(window,"_max_requested"))
+	if not check(mounted.ok and window.weight_max.target==0,"reopen clears preset"):
+		host.free()
+		return
+	window.weight_max.scene.position=window.LAYOUT_POSITION
+	if source is LayoutPack:check(source.reads==1,"repeat uses projected layout")
+	max_touch(window,45872,499)
+	evidence["store_max"]={"installed":not source is LayoutPack,"faces":4,"repeat":true}
+	var limits: Dictionary=shop.bag_limits(shop.quote_merchant(7))
+	check(RUNTIME.weight_lots(limits,499)==20 and RUNTIME.weight_lots(limits,829)==56,"319 + 20x9 exactly 499, 319 + 56x9 = 823")
+	limits.current+=1
+	check(RUNTIME.weight_lots(limits,499)==19,"one scaled unit above threshold")
+	limits.net=0
+	check(RUNTIME.weight_lots(limits,829)==0,"no positive net weight")
+	host.item_weight_index[item]=0
+	window._buy_requested(0,true)
+	check(not keypad.by_weight and keypad.press_max().value==10000,"weightless goods retain funded count MAX")
+	keypad.cancel()
+	host.item_weight_index.erase(item)
+	max_touch(window,47232,0)
+	for change: String in ["cancel","capacity","price","balance","stock","confirm"]:
+		if change=="confirm":max_touch(window,45872,499)
+		touch_source(host,Callable(window,"_buy_requested").bind(0,change!="confirm"))
+		if not check(keypad.is_open() and keypad.volume_text().contains("49.9"),"percentage hint"):break
+		if change!="confirm":touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+		else:check(window._max_requested(829).get("ignored_under_keypad",false),"modal blocks preset changes")
+		check(keypad.target_permille==499 and keypad.selected_lots()==20,"first preset selects complete lots")
+		if change=="cancel":
+			touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+			check(keypad.target_permille==829 and keypad.selected_lots()==56,"second preset")
+		touch_source(host,tree.spec.Btn_Select.activate)
+		if not check(tree.spec.has("Btn_Yes") and host.saved_json.is_empty(),"review without payment"):break
+		if change=="cancel":
+			touch_source(host,tree.spec.Btn_Cancel.activate)
+			check(host.gold==100000 and not keypad.is_open(),"cancel preserves balance")
+			continue
+		check(tree.spec.Text_Message.text.contains("49.9%") and tree.spec.Text_Message.text.contains("200 아데나") and tree.spec["Nd_Result/Nd_Slot/Label_Item"].text.contains("20묶음 (60개)"),"final weight, bill, lots and pieces")
+		if change=="capacity":host.capacity_points=999
+		if change=="price":shop.unit_price=11
+		if change=="balance":host.gold+=1
+		if change=="stock":host.inventory[item]+=1
+		var accept: Callable=tree.spec.Btn_Yes.activate
+		touch_source(host,accept)
+		if change=="confirm":
+			check(window.last_purchase.get("delivered",false) and host.gold==99800 and host.inventory[item]==65,"paid once")
+			check(not accept.call().ok and host.gold==99800 and host.inventory[item]==65,"duplicate release rejected")
+			var restored: Dictionary=JSON.parse_string(host.saved_json)
+			check(shop.check_load(restored).is_empty() and restored.source_shop.orders["1"].quantity==20,"percentage purchase reloads")
+		else:
+			check(not window.last_purchase.ok and host.saved_json.is_empty() and host.gold==100000+int(change=="balance") and host.inventory[item]==5+int(change=="stock"),"changed "+change+" invalidates preview")
+			host.capacity_points=1000
+			shop.unit_price=10
+			host.gold=100000
+			host.inventory[item]=5
+	host.free()
 
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
@@ -412,6 +593,7 @@ func merchant_quantity() -> void:
 func synthetic() -> void:
 	listing_validation()
 	merchant_quantity()
+	percent_purchase()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
 	rt.dates = {
