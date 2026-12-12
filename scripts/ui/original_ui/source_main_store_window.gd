@@ -91,6 +91,7 @@ var _last_out: Dictionary={}
 var last_result: Dictionary={}
 ## The original quantity keypad (Common_Calculator) of a purchase.
 var calculator: RefCounted=Calculator.new()
+var weight_max:=preload("res://scripts/ui/original_ui/source_store_max.gd").new()
 var last_purchase: Dictionary={}
 
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
@@ -119,6 +120,7 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	# Store_Inventory shares the purchase screen. No category is selected
 	# until its authored Off button is tapped. Buyback-only opens directly.
 	_tab=""
+	weight_max.reset()
 	_bag.y=null
 	_list.y=null
 	return _stage()
@@ -130,6 +132,7 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	weight_max.reset()
 	calculator.close()
 	_detach_lines()
 	var previous: Node2D=_scene
@@ -382,6 +385,10 @@ func _stage() -> Dictionary:
 	parent.add_child(next)
 	next.z_index=150
 	_scene=next
+	var switches: Dictionary={}
+	if not _goods.is_empty() and _tab.is_empty():
+		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"))
+	else:weight_max.reset()
 	_last_out=out
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
 	_ensure_goods_rows()
@@ -392,7 +399,7 @@ func _stage() -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	last_result={"ok":true,"handled":true,"member":ROOT,"goods":_goods.size(),"bag_rows":_bag_rows.size(),"pictures":pictures,"tab":_tab}
+	last_result={"ok":true,"handled":true,"member":ROOT,"goods":_goods.size(),"bag_rows":_bag_rows.size(),"pictures":pictures,"tab":_tab,"weight_max":switches}
 	return last_result
 
 func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dictionary:
@@ -711,6 +718,10 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 ## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
 ## and the goods go into the bag in one save (an original NPC 상점 purchase
 ## goes straight into the bag; it is refused when the bag cannot take it).
+func _max_requested(value: int) -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
+	return weight_max.toggle(value)
+
 func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if _list.moved>12.0:return {"ok":true,"ignored_after_drag":true}
@@ -735,7 +746,9 @@ func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits) if parent!=null else _fail("source_store_window_host_unavailable")
 	if opened.get("handled",false):
-		if by_weight and int(limits.get("gross",0))>0:calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"))
+		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
+		if (by_weight or preset!=0) and int(limits.get("gross",0))>0:
+			calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"),preset)
 		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
@@ -793,6 +806,8 @@ func _set_tab(tab_name: String) -> Dictionary:
 	if not TAB_NODES.has(tab_name):return _fail("source_store_unknown_tab")
 	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
 	_tab=tab_name
+	if is_instance_valid(weight_max.scene):weight_max.scene.hide()
+	weight_max.reset()
 	_bag.content.position.y=_bag.top
 	return _refresh_grid(_bag_world.get_ref())
 

@@ -338,6 +338,51 @@ func touch_source(parent: Node, action: Callable) -> void:
 	check(button.handle_native_touch(event,event.position).activated,"release activated")
 	button.free()
 
+# Exercise the same layout projection, renderer and touch router even when
+# no private map or UI pack is installed. No pixels in the fixture. With
+# STORE_UI_ROOT and STORE_UI_SHA, use that pinned UI52 for the faces.
+class LayoutPack:
+	extends RefCounted
+	var manifest_sha256: String="a".repeat(64)
+	var manifest: Dictionary={"files":{"UI/Store/Store_All.csb":{"sha256":"b".repeat(64)}}}
+	var reads: int=0
+	func widget(label: String, x: int) -> Dictionary:
+		return {"name":label,"visible":false,"size":[70,40],"position":[x,0],"scale":[1,1],
+			"anchorPoint":[0,0],"rotationSkew":[0,0],"color":[255,255,255,255],
+			"touchEnabled":false,"zOrder":0,"alpha":255,"actionTag":0}
+	func layout_source(_member: String) -> Dictionary:
+		reads+=1
+		var faces: Array=[]
+		var names: Dictionary={45872:"Btn_Max49_OFF",47232:"Btn_Max49_ON",44512:"Btn_Max82_OFF",43152:"Btn_Max82_ON"}
+		for offset: int in names:
+			var options: Dictionary={"widgetOptions":widget(names[offset],-140 if offset in [45872,47232] else 0),
+				"normalData":{"path":""},"pressedData":{"path":""},"disabledData":{"path":""},"displaystate":true,"text":""}
+			faces.append({"classname":"Button","_offset":offset,"options":options,"children":[]})
+		var group: Dictionary={"classname":"SingleNode","_offset":43088,"options":widget("Nd_Max",0),"children":faces}
+		var base: Dictionary=widget("Store_All",0)
+		base.visible=true
+		return {"_source_sha256":"b".repeat(64),"nodeTree":{"classname":"Node","_offset":1,"options":base,
+			"children":[group,{"classname":"Unsupported","_offset":48736,"children":[]}]}}
+	func scene(_member: String) -> Dictionary:return {}
+
+func max_touch(window: RefCounted, offset: int, expected: int) -> void:
+	var nodes: Dictionary=window.weight_max.scene.source_nodes
+	var candidates: Array=[]
+	for key: int in [45872,47232,44512,43152]:candidates.append(nodes[key].get_meta("source_button"))
+	var button: Node=nodes[offset].get_meta("source_button")
+	var area: Control=button.get("_input_area")
+	var event:=InputEventScreenTouch.new()
+	event.position=area.get_global_transform_with_canvas()*(area.size*0.5)
+	event.index=2
+	event.pressed=true
+	var router:=preload("res://scripts/ui/original_ui/source_button_router.gd").new()
+	check(router.route(event,event.position,candidates).handled and router.captured_button(2)==button,"capture visible MAX "+str(offset))
+	event.pressed=false
+	check(router.route(event,event.position,candidates).activated and window.weight_max.target==expected,"release MAX "+str(offset))
+	for key: int in [45872,47232,44512,43152]:
+		var chosen: bool=expected==(499 if key in [45872,47232] else 829)
+		check(nodes[key].is_visible_in_tree()==(chosen==(key in [47232,43152])),"MAX exclusive state "+str(key))
+
 func percent_purchase() -> void:
 	var host:=Buyer.new()
 	root.add_child(host)
@@ -364,6 +409,35 @@ func percent_purchase() -> void:
 	window._hud=weakref(hud)
 	window._parent=weakref(host)
 	window._goods=[{"id":7}]
+	var layout:=LayoutPack.new()
+	layout.manifest.files[window.ROOT].sha256="c".repeat(64)
+	check(not window.weight_max.project(layout).ok,"foreign layout is not mounted")
+	var source: RefCounted=LayoutPack.new()
+	if not OS.get_environment("STORE_UI_ROOT").is_empty():
+		source=preload("res://scripts/ui/original_ui/source_pack.gd").new()
+		if not check(source.open(OS.get_environment("STORE_UI_ROOT"),OS.get_environment("STORE_UI_SHA")).ok,"open pinned Store_All UI"):
+			host.free()
+			return
+	var mounted: Dictionary=window.weight_max.mount(source,host,Callable(window,"_max_requested"))
+	if not check(mounted.ok,"Store_All MAX "+str(mounted)):
+		host.free()
+		return
+	window.weight_max.scene.position=window.LAYOUT_POSITION
+	check(not window.weight_max.scene.source_nodes.has(48736),"sale group stays out")
+	max_touch(window,45872,499)
+	max_touch(window,44512,829)
+	max_touch(window,43152,0)
+	max_touch(window,45872,499)
+	window.weight_max.scene.free()
+	window.weight_max.reset()
+	mounted=window.weight_max.mount(source,host,Callable(window,"_max_requested"))
+	if not check(mounted.ok and window.weight_max.target==0,"reopen clears preset"):
+		host.free()
+		return
+	window.weight_max.scene.position=window.LAYOUT_POSITION
+	if source is LayoutPack:check(source.reads==1,"repeat uses projected layout")
+	max_touch(window,45872,499)
+	evidence["store_max"]={"installed":not source is LayoutPack,"faces":4,"repeat":true}
 	var limits: Dictionary=shop.bag_limits(shop.quote_merchant(7))
 	check(RUNTIME.weight_lots(limits,499)==20 and RUNTIME.weight_lots(limits,829)==56,"319 + 20x9 exactly 499, 319 + 56x9 = 823")
 	limits.current+=1
@@ -375,10 +449,13 @@ func percent_purchase() -> void:
 	check(not keypad.by_weight and keypad.press_max().value==10000,"weightless goods retain funded count MAX")
 	keypad.cancel()
 	host.item_weight_index.erase(item)
+	max_touch(window,47232,0)
 	for change: String in ["cancel","capacity","price","balance","stock","confirm"]:
-		touch_source(host,Callable(window,"_buy_requested").bind(0,true))
+		if change=="confirm":max_touch(window,45872,499)
+		touch_source(host,Callable(window,"_buy_requested").bind(0,change!="confirm"))
 		if not check(keypad.is_open() and keypad.volume_text().contains("49.9"),"percentage hint"):break
-		touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+		if change!="confirm":touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)
+		else:check(window._max_requested(829).get("ignored_under_keypad",false),"modal blocks preset changes")
 		check(keypad.target_permille==499 and keypad.selected_lots()==20,"first preset selects complete lots")
 		if change=="cancel":
 			touch_source(host,tree.spec["Nd_Keypad/Btn_Max"].activate)

@@ -35,12 +35,13 @@ var _serial: int=0
 
 # The NPC row's calculator button opens weight mode. The product picture
 # opens count mode. Label_Volume is text only; do not assume touchEnabled.
-func use_weight(percent_accept: Callable=Callable(), picture: Callable=Callable()) -> Dictionary:
+func use_weight(percent_accept: Callable=Callable(), picture: Callable=Callable(), preset: int=0) -> Dictionary:
 	if not is_open() or int(_purchase.get("gross",0))<=0:return {"ok":false}
 	by_weight=true
 	if int(_purchase.get("net",0))>0:
 		_percent_accept=percent_accept
 		_picture=picture
+		if preset in [499,829] and _percent_accept.is_valid():target_permille=preset
 	maximum=_weight_ceiling(_count_max)
 	# A single weight point can buy many arrows. Require explicit input.
 	value=0
