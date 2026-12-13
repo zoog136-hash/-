@@ -225,15 +225,33 @@ func _fusion_rules() -> void:
 	check(not window._can_fuse(),"the top grade cannot be fused")
 	hud.free()
 
+class FilterWindow extends COLLECTION:
+	var marked: Array[String]=[]
+	func bookmarks() -> Array[String]:
+		return marked
+	func _owned(id: String, member_category: String="") -> bool:
+		return member_category=="성물" and id=="acquired"
+
 func _collection_filter() -> void:
-	var window=COLLECTION.new()
+	var window=FilterWindow.new()
 	window._rows=[{"grade":"영웅","completed":true,"met_count":2},{"grade":"영웅","completed":false,"met_count":1},{"grade":"희귀","completed":false,"met_count":0}]
 	window.grade="전체"
 	var counts: Array=[]
-	for state: int in range(4):
+	for state: int in COLLECTION.STATES.size():
 		window.state=state
 		counts.append(window._filtered().size())
-	check(counts==[3,1,2,1],"전체 / 진행 중 / 미완성 / 완성 filters")
+	check(COLLECTION.STATES==["전체","진행 중","완성","미완성","즐겨찾기"],"original filter order")
+	check(counts==[3,1,1,2,0],"all, started, completed, incomplete and empty favorites")
+	var pending: Dictionary=window._rows[2]
+	pending.id="unawakened"
+	pending.requirements=[{"id":"acquired","category":"변신","awakened":true}]
+	window.state=1
+	check(not window._filtered().has(pending),"other deck ownership does not start a collection")
+	pending.requirements[0].category="성물"
+	check(window._filtered().has(pending) and pending.met_count==0 and not pending.completed,"owned without awakening is progress only")
+	window.marked.append("unawakened")
+	window.state=4
+	check(window._filtered()==[pending],"favorites show only starred rows")
 	window.state=0
 	window.grade="영웅"
 	check(window._filtered().size()==2,"grade sidebar filters rows")

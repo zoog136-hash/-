@@ -72,7 +72,6 @@ const SOURCE_TABS: Dictionary={"main":"Btn_Main","event":"Btn_Event","limited":"
 const FORGE_TAB="forge"
 const FORGE_MAIN_CATEGORY: int=68
 const CraftTabs=preload("res://scripts/crafting/craft_tabs523.gd")
-const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
 ## The recipe ids of the shown original-table tab (made when the tab opens).
 var _source_ids: Array[String]=[]
 signal closed
@@ -534,10 +533,21 @@ func _craftable(world: Node, id: String) -> bool:
 func _quote(world: Node, id: String, count: int) -> Dictionary:
 	return _preview_quote.call(id,count) if _preview_quote.is_valid() else world._craft_quote(id,count)
 
+var _book_revision: int=-1
+
 func _stage_built(quantity_only: bool) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_production_window_host_unavailable")
+	# A retained list may predate an item-book registration. Invalidate the
+	# visible row badges and the selected jump text together.
+	var book: Object=world.get("item_book523")
+	var revision:=int(book.state.revision) if book!=null and book.has_method("production_collections") and book.preserved_raw==null else -1
+	if revision!=_book_revision:
+		_book_revision=revision
+		quantity_only=false
+		_reuse_by_state=false
+		_reuse_except.clear()
 	var started: int=FRAME_HITCH.now()
 	var ids: Array[String]=_kept_order(world)
 	if ids.is_empty():ids=_cached_order(world)
@@ -733,12 +743,13 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	# The client's 제작 중 presentation, built hidden; _start_progress shows
 	# and plays it after a committed craft.
 	for name: String in PROGRESS_NODES:spec[P_PROD+name]={"visible":false}
-	# 컬렉션 이동: the product's original collections (item_book523), their count.
-	var collections: int=_collection_count(world,recipe)
+	# A fully registered product still has a collection page to inspect.
+	var counts:=_collection_counts(world,recipe)
+	var collections:=counts.x
 	spec[P_PROD+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collections>0}
 	spec[P_PROD+"Btn_Collection/Normal"]={"visible":collections>0}
 	spec[P_PROD+"Btn_Collection/Disabled"]={"visible":collections<=0}
-	for state: String in ["Normal","Disabled"]:spec[P_PROD+"Btn_Collection/%s/Label_Amount" % state]={"role":"source_text","text":"(%d)" % collections}
+	for state: String in ["Normal","Disabled"]:spec[P_PROD+"Btn_Collection/%s/Label_Amount" % state]={"role":"source_text","text":"(%d)" % counts.y}
 	# Fx_Slot_Gauge holds the product slot (its glow is an effect layer).
 	spec[P_PROD+"Fx_Slot_Gauge"]={"visible":true}
 	spec[P_PROD+"Fx_Slot_Gauge/Slot_Gauge"]={"visible":true}
@@ -881,7 +892,14 @@ func _item_row(world: Node, id: String) -> Dictionary:
 	# black); the row still selects (its tap goes to the same select).
 	spec["Btn_Disabled"]={"visible":not ok,"exclude":ok,"activate":Callable(self,"_select").bind(id)}
 	spec["Btn_Disabled/Nd_SoldOut"]={"visible":false,"exclude":true}
-	spec["Nd_Collection"]={"visible":false,"exclude":true}
+	var pending:=_collection_counts(world,recipe).y
+	spec["Nd_Collection"]={"visible":pending>0,"exclude":pending==0}
+	if pending>0:
+		for variant: String in ["Nd_On","Nd_Off"]:
+			var path: String="Nd_Collection/"+variant
+			var show: bool=ok==(variant=="Nd_On")
+			spec[path]={"visible":show,"exclude":not show}
+			if show:spec[path+"/Label"]={"role":"source_text","text":"(%d)"%pending}
 	spec["Label_Production"]={"visible":ok,"exclude":not ok}
 	spec["Label_Item"]={"role":"source_text","text":_title(recipe,result,id)}
 	spec["Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
@@ -1455,13 +1473,13 @@ func _product_class_id(world: Node, recipe: Dictionary) -> int:
 	var row: Dictionary=recipe.get("result",{})
 	return int(_record(world,str(row.get("item","")),str(row.get("source_id","")),row.get("record",{})).get("source_item_class_id",0))
 
-## How many original collections list the product (0: none / no book).
-func _collection_count(world: Node, recipe: Dictionary) -> int:
+func _collection_counts(world: Node, recipe: Dictionary) -> Vector2i:
 	var book: Object=world.get("item_book523")
-	var id: int=_product_class_id(world,recipe)
-	if id<=0 or book==null or not book.has_method("has_collection_item") or not bool(book.call("has_collection_item",id)):return 0
-	var source: Object=book.get("source")
-	return maxi(1,(source.call("item_rows",PERIOD.canonical(id)) as Array).size()) if source!=null and source.has_method("item_rows") else 1
+	if book==null or not book.has_method("production_collections"):return Vector2i.ZERO
+	return book.production_collections(_product_class_id(world,recipe))
+
+func _collection_count(world: Node, recipe: Dictionary) -> int:
+	return _collection_counts(world,recipe).x
 
 ## 컬렉션 이동: the product's collection page over this window.
 func _collection_pressed() -> Dictionary:

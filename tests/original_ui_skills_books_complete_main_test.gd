@@ -221,6 +221,8 @@ func card_collection_page() -> void:
 	await frames(2)
 	window = hud.original_main_ui_controller._feature_windows.get("card_collection")
 	check(str(window._filtered_rows[0].get("id", "")) == target and w.ui_preferences.get("card_collection_bookmarks523", {}).get("변신", []).has(target), "a marked collection is listed first and saved")
+	if "--collection-progress" in OS.get_cmdline_user_args():
+		await _filters(window,target)
 	var scene0: Node = built_row(window, 0)
 	var on: Node = scene0.find_child("BookMark_On", true, false) if scene0 != null else null
 	check(on != null and on.is_visible_in_tree() and await tap_node(on) and not window.bookmarks().has(target), "a second tap on 즐겨찾기 unmarks it")
@@ -240,6 +242,20 @@ func card_collection_page() -> void:
 
 ## 스킬 각성 경험치: an awakened card, a spare same-grade duplicate, the tab,
 ## material stepping and one paid feed through the confirmation.
+func _growth_touch(page: RefCounted,key: String) -> bool:
+	for suffix: String in [page.XL+"ListView_Material",page.XC+"ListView_Swipe/ListView_1",page.XC+"ListView_Swipe/ListView_2",page.XC+"ListView_Swipe/ListView_3"]:
+		var list: Dictionary=page._list(page._scene,page._out,suffix)
+		if not list.get("ok",false):continue
+		for row: Node in list.content.get_children():
+			if not row.has_meta("skill_growth_card") or row.get_meta("skill_growth_card")!=key:continue
+			for part: Node in row.source_nodes.values():
+				if not part.has_meta("source_checkbox"):continue
+				var area: Control=part.get_meta("source_checkbox")._input_area
+				if not area.is_visible_in_tree():continue
+				await tap_node_control(area)
+				return true
+	return false
+
 func awakening_exp() -> void:
 	var runtime: RefCounted = w.skill_awakening
 	var identity: String = ""
@@ -285,8 +301,23 @@ func awakening_exp() -> void:
 	await frames(2)
 	check(kit_text(page, XC + "Nd_Notice/Text_Info").contains("사용 가능"), "the picked card is named: " + kit_text(page, XC + "Nd_Notice/Text_Info"))
 	check(await tap_node(kit_node(page, XC + "Btn_Next")) and kit_text(page, XC + "Label_PageInfo").begins_with("("), "◀ ▶ steps the materials: " + kit_text(page, XC + "Label_PageInfo"))
-	page.material = spare_id
-	page._stage()
+	if "--material-touch" in OS.get_cmdline_user_args():
+		await tap_node(kit_node(page,XC+"Btn_Cancel_All"))
+		var start_gold: int=w.gold
+		var start_cards: Dictionary=w.card_draw_fusion.export_state()
+		check(await _growth_touch(page,spare_id) and page.material==spare_id,"tap real duplicate card "+str(page.last_result.get("filled",{}).get("previews",{}))+" "+spare_id)
+		check(await _growth_touch(page,"picked:"+spare_id) and page.material.is_empty(),"tap selected card to remove")
+		check(w.gold==start_gold and start_cards==w.card_draw_fusion.export_state(),"selection and removal never spend")
+		check(await _growth_touch(page,spare_id) and page.material==spare_id,"reselect by picture")
+		check(await tap_node(kit_node(page,XL+"Btn_Production")),"review selected card")
+		var review: Node=hud.get_node_or_null("Root/TwilightConfirmation")
+		if check(is_instance_valid(review),"review before spending"):
+			await tap_node_control(review.cancel_button)
+			await frames(3)
+			check(page.material==spare_id and w.gold==start_gold and start_cards==w.card_draw_fusion.export_state(),"cancel preserves selection, currency and cards")
+	else:
+		page.material = spare_id
+		page._stage()
 	await frames(2)
 	var gold: int = w.gold
 	var spare: int = int(w.card_draw_fusion.spare["변신"][spare_id])
@@ -326,3 +357,44 @@ func first_button(root: Node) -> Node:
 	for node: Node in root.find_children("*", "", true, false):
 		if node.has_meta("source_button"): return node
 	return null
+
+# The player has the required card, but no awakening and no other met slot.
+# Seed that one isolated card through the real ownership model.
+func _filters(window: RefCounted, target: String) -> void:
+	var wanted: String=""
+	var member: Dictionary={}
+	for row: Dictionary in window._rows:
+		if int(row.met_count)!=0:continue
+		for slot: Dictionary in row.requirements:
+			if slot.get("awakened",false) and not w.card_draw_fusion.owned.get(slot.category,{}).has(slot.id):
+				member=slot
+				wanted=str(row.id)
+				break
+		if not wanted.is_empty():break
+	if not check(not wanted.is_empty(),"original collection with unmet awakening"):return
+	w.card_draw_fusion.owned[member.category][member.id]=true
+	w.card_collections.invalidate()
+	w._update_hud()
+	var before: Dictionary=w.card_draw_fusion.export_state().duplicate(true)
+	for label: String in ["진행 중","완성","미완성","즐겨찾기","전체"]:
+		if not check(await tap_node(kit_node(window,CC.P+"Btn_Sort")),"cycle "+label):return
+		check(kit_text(window,CC.P+"Btn_Sort/Text_Sort")==label,"visible state "+label)
+		var list: Array=window._filtered_rows
+		if label=="진행 중":
+			check(list.any(func(r: Dictionary)->bool:return str(r.id)==wanted and not r.completed and r.met_count==0),"owned but still needs awakening")
+		elif label=="완성":
+			check(list.all(func(r: Dictionary)->bool:return r.completed),"only complete")
+		elif label=="미완성":
+			check(list.any(func(r: Dictionary)->bool:return str(r.id)==wanted) and list.all(func(r: Dictionary)->bool:return not r.completed),"still incomplete")
+		elif label=="즐겨찾기":
+			check(list.size()==1 and str(list[0].id)==target,"only marked collection")
+		else:
+			check(list.size()==window._rows.size(),"full collection restored")
+	check(w.card_draw_fusion.export_state()==before,"no award or awakening from viewing a row")
+	w.card_draw_fusion.owned[member.category].erase(member.id)
+	w.card_collections.invalidate()
+	w._update_hud()
+	window.close()
+	hud.open_normal_card_collections("변신")
+	await frames(4)
+	check(window.is_open() and window.bookmarks().has(target) and window.state==0,"reopen keeps bookmark and all rows")

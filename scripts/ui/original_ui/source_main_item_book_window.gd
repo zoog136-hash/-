@@ -237,7 +237,7 @@ func _toggle_favorite(key: String) -> Dictionary:
 	return _stage()
 
 ## The collections the sort state shows (진행 중: started, not complete).
-static func filtered(collections: Array, state_index: int, favorites: Dictionary={}) -> Array:
+static func filtered(collections: Array, state_index: int, favorites: Dictionary={}, tokens: int=-1) -> Array:
 	var found: Array=[]
 	for row: Dictionary in collections:
 		var done: bool=bool(row.get("complete",false))
@@ -250,6 +250,8 @@ static func filtered(collections: Array, state_index: int, favorites: Dictionary
 			if id.is_empty() or not favorites.get("%s:%s" % [str(row.get("owner","")),id],false):continue
 		found.append(row)
 	if state_index!=1:return found
+	# Only inspect availability on the rows that survived the progress filter.
+	if tokens>=0:found=registrable_first(found,tokens)
 	var order: Array[Vector2i]=[]
 	for index: int in found.size():
 		var row: Dictionary=found[index]
@@ -357,12 +359,14 @@ func _spec() -> Dictionary:
 	spec[T+"Nd_SearchBar/Btn_Reset_All"]={"activate":Callable(self,"_reset_search"),"displaystate":can_reset}
 	spec[T+"Nd_SearchBar/Btn_Reset_All/Normal"]={"visible":can_reset}
 	spec[T+"Nd_SearchBar/Btn_Reset_All/Disabled"]={"visible":not can_reset}
-	var pool: Array=filtered(_tab_rows,state,_favorites())
+	# 진행 중 prioritizes the fewest unfinished slots. Use availability as
+	# the stable tie-break, without overriding that primary key afterwards.
+	var pool: Array=filtered(_tab_rows,state,_favorites(),_tokens() if state==1 else -1)
 	if _category>0:pool=pool.filter(func(row: Dictionary) -> bool:return _category_of(row)==_category)
 	if not _effect_ids.is_empty():pool=pool.filter(func(row: Dictionary) -> bool:return _filter_data.matches_effect(row,_effect_ids))
 	if not _query.is_empty():pool=pool.filter(_search_matches)
 	# 등록 가능한 컬렉션이 맨 위 (stable: the order above stays within each group).
-	pool=registrable_first(pool,_tokens())
+	if state!=1:pool=registrable_first(pool,_tokens())
 	_shown=pool
 	_detail=_selected_item_detail()
 	_effect_detail={}
