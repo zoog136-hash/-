@@ -9,7 +9,7 @@ extends RefCounted
 ## warehouse screen (renewal_warehouse): tapping a 소지품 item asks 보관 and a
 ## 창고 item asks 찾기 through its confirmation, the world moves the items and
 ## refreshes this window.
-## 모두 찾기 / 모두 맡기기 move every row of the side's current tab through the
+## 모두 찾기 moves up to 40 rows, 모두 맡기기 moves the current tab through the
 ## same world transfer (warehouse_transfer_requested, up to 99 per move) after
 ## one confirmation, and stop at the first move the world refuses (weight,
 ## lock, storage rule): TWILIGHT 근사 (one confirmation for the batch).
@@ -370,10 +370,13 @@ func _set_tab(side: String, tab_name: String) -> Dictionary:
 	(_scrollers[("store" if side=="bag" else "bag")] as Scroller).keep()
 	return _stage()
 
-## 모두 맡기기 (bag) / 모두 찾기 (store): every row of the side's current tab,
-## after one confirmation (TWILIGHT 근사).
+## ConstantData #54841 AccountStorageMaxCount. The warehouse guide's
+## 일괄 찾기 selects the top 40 rows, not 40 units. Capture that same
+## selection for both the review and the callback, before cloning rows.
+const WITHDRAW_ROWS: int=40
 func _batch_requested(side: String) -> Dictionary:
-	var listing: Array=(_rows.get(side,[]) as Array).duplicate(true)
+	var rows_in_tab: Array=_rows.get(side,[])
+	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.duplicate(true)
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_storage_window_host_unavailable")
 	if listing.is_empty():
