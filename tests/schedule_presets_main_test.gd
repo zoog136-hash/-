@@ -1,6 +1,8 @@
 extends "res://tests/field_ui52_main_test.gd"
 const COMBAT=preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 
+var exercise_finished:=false
+
 func run():
 	if FileAccess.file_exists("user://twilight_v20_save.json") or OS.get_environment("XDG_DATA_HOME").is_empty():
 		quit(2)
@@ -22,6 +24,7 @@ func run():
 	var m=w.inventory_automation.maintenance
 	var win=await open_schedule(h)
 	if win!=null:await exercise(w,h,m,win)
+	check(exercise_finished,"Main exercise completed")
 	print("SCHEDULE_PRESETS_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	w.queue_free()
 	await process_frame
@@ -135,11 +138,11 @@ func exercise(w,h,m,win):
 		check(holdings(w)==starting and not m.schedule_edit_locked(),"cancelling move does not lock or charge")
 		await click(win._scene,"_start")
 		await review(h,true)
+		print("SCHEDULE_ARRIVAL ",w.orim_current_land()," price=",quote.price," debit=",starting[2]-w.gold)
 		check(w.gold==starting[2]-quote.price and w.player.global_position==quote.destination and w.player.auto_enabled,"start reaches actual quoted cell and charges once")
 	else:
-		# The existing policy requires a source84 local field. A current523
-		# field must not be admitted or charged by the preset editor.
-		check(quote.code=="CURRENT_FIELD_ONLY" and not h.has_node("Root/TwilightConfirmation"),"movement remains blocked on unsupported field")
+		var ordinary=preload("res://scripts/maps/current523_map_teleport.gd").quote(w,"m523area:10649")
+		check(not ordinary.ok and quote.code=="MAP_REFUSED" and quote.reason==ordinary.reason and not h.has_node("Root/TwilightConfirmation"),"uninstalled terrain refused by both routes")
 		check(holdings(w)==starting and not m.schedule_edit_locked(),"rejected start preserves position, costs and editability")
 		# Separate fixture for the UI during hunting. No landing or debit.
 		print("SCHEDULE_LOCK_FIXTURE post-start state only")
@@ -155,3 +158,4 @@ func exercise(w,h,m,win):
 	check(not w.player.auto_enabled and not m.schedule_edit_locked(),"schedule stop releases edit lock")
 	await click(win._scene,"_switch_set",[3])
 	check(win._presets.active==3,"editable after stop")
+	exercise_finished=true

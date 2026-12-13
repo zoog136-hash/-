@@ -278,6 +278,18 @@ func _start() -> Dictionary:
 		_message("사냥터를 선택하세요")
 		return {"ok":false}
 	var assessed: Dictionary=_assess(entry)
+	var reviewed_scene: Node2D=_scene
+	if assessed.get("code")=="LOCAL_POLICY_DISABLED" and int(entry.destinations[0].land.ID)==4 and world().call("current523_aden_source_active"):
+		# UI52 replaces the old settings panel. Keep opt-in explicit and
+		# separate from the subsequent paid move confirmation.
+		FeatureReview.request(hud(),"스케줄 이동 설정","현재 아덴 안에서 사냥터로 이동할 수 있도록 자체 이동 사용을 켤까요? 지금은 이동하거나 비용을 차감하지 않습니다.","사용",func(_count: int) -> void:
+			if not is_open() or _scene!=reviewed_scene or _running():return
+			var settings: Dictionary=world().call("auto_hunting_local_settings")
+			settings.enabled=true
+			var result: Dictionary=world().call("auto_hunting_set_local_settings",settings)
+			_message("이동 설정을 켰습니다. 사냥터를 확인하고 시작하세요." if result.ok else str(result.reason))
+			_stage())
+		return {"ok":true,"quoted":"enable_local_policy"}
 	if not assessed.get("ok",false):
 		_message(str(assessed.get("reason","이동할 수 없습니다")))
 		return {"ok":false}
@@ -287,6 +299,7 @@ func _start() -> Dictionary:
 	var link_id: int=int(entry.destinations[0].link.ID)
 	var cost: String="%s %s" % [_number(int(entry.teleport.get("TeleportCost",0))),"아데나" if str(entry.currency.get("Name",""))=="Adena" else "다이아"]
 	FeatureReview.request(owner,"스케줄 시작","%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost],"시작",func(_count: int) -> void:
+		if _scene!=reviewed_scene or selected!=schedule_id or _running():return
 		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
 		_message(str(moved.get("reason","이동 결과 확인 실패")))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
