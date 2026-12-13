@@ -34,6 +34,8 @@ var probability_button: Button
 var last_acquisition: Dictionary = {}
 var sort_mode: int = 0
 signal new_items_notice_changed
+signal weight_display_changed
+var _weight_step := Vector2i(-1, -1)
 var new_items_pending: bool = false
 var item_notice_revision: int = 0
 var _inventory_notice_seeded: bool = false
@@ -1428,7 +1430,14 @@ func _refresh_weight() -> void:
 		weight_readout.text = "무게  %s / %.0f  (%.1f%%)" % [String.num(current_weight,3),max_weight,ratio]
 		weight_gauge.value = minf(100,ratio)
 		weight_gauge.tooltip_text = weight_readout.text
-		capacity_label.text = "%d%% · %s" % [roundi(ratio),capacity_label.text.get_slice(" · ",capacity_label.text.get_slice_count(" · ")-1)]
+		var percent := roundi(ratio)
+		capacity_label.text = "%d%% · %s" % [percent,capacity_label.text.get_slice(" · ",capacity_label.text.get_slice_count(" · ")-1)]
+		# Counted debits and ammunition can bypass a full sheet publish.
+		# A penalty threshold can change even if the rounded label did not.
+		var step := Vector2i(percent, floori(ratio)) if max_weight > 0 and current_weight >= 0 else Vector2i(-1, -1)
+		if _weight_step != step:
+			_weight_step = step
+			weight_display_changed.emit()
 
 func _refresh_detail(item_reference: String) -> void:
 	super._refresh_detail(item_reference)
