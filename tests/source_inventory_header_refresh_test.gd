@@ -24,6 +24,7 @@ class FakeBag extends Control:
 	var category_filter: String="전체"
 	var inventory: Dictionary={}
 	var capacity_label: Label
+	func sort_inventory_source(_field: String, _descending: bool) -> bool:return false
 	func hide_inventory() -> void:pass
 	func _set_category(value: String) -> void:category_filter=value
 	func _format_number(value: int) -> String:return "formatted-%d"%value
@@ -180,6 +181,7 @@ func _fixture(count: int=8, acknowledge: bool=true) -> Dictionary:
 func _run() -> void:
 	HITCH.reset_for_test("user://inventory_header_test")
 	_real_owner_headers()
+	_repeat_sort()
 	_exact_weight()
 	_header_work()
 	_structure_and_capture()
@@ -187,6 +189,17 @@ func _run() -> void:
 	check(HITCH._details.has("ui.inventory_chrome"),"header path has separate inclusive diagnostic")
 	print("SOURCE_INVENTORY_HEADER_REFRESH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":samples}))
 	quit(0 if failures.is_empty() else 1)
+
+func _repeat_sort() -> void:
+	var f: Dictionary=_fixture()
+	f.view._chrome.model_changed.connect(f.view._on_category_changed)
+	f.view._chrome._sort_open=true
+	f.view._scroll_content.position.y=-240
+	var stages: int=f.view.stages
+	var result: Dictionary=f.view._chrome.sort_by("category")
+	check(result.get("ok",false) and not result.order_changed,"already sorted category accepted")
+	check(f.view._scroll_content.position.y==f.view._scroll_top and stages==f.view.stages,"unchanged sort reveals first row without restaging")
+	f.host.free()
 
 func _exact_weight() -> void:
 	for columns: int in [4,8]:
@@ -370,6 +383,9 @@ func _real_owner_headers() -> void:
 	state.carried_points=49.4
 	bag._refresh_weight()
 	check(changes.size()==3 and changes.back()=="49% · 64 / 100","counted debit updates the HUD without a sheet refresh")
+	bag.reset_new_items_notice()
+	check(bag.inventory_grid_dirty and bag.inventory_list_rebuilds==0,"load invalidates even a same-count grid without eager rebuild")
+	bag.inventory_grid_dirty=false
 	state.equipped_ammo="physical-id"
 	bag.set_character_state(state)
 	check(bag.inventory_grid_dirty,"production equipment change still dirties row model")

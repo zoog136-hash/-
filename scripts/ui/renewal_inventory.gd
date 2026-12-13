@@ -953,6 +953,9 @@ func acknowledge_new_items() -> void:
 	new_items_notice_changed.emit()
 
 func reset_new_items_notice() -> void:
+	# Save restore can replace the manual order without changing any count
+	# or physical receipt. Invalidate once here, including a parked 523 bag.
+	inventory_grid_dirty = true
 	_item_notice_pending_update = false
 	_inventory_notice_seeded=false
 	_observed_inventory = {}

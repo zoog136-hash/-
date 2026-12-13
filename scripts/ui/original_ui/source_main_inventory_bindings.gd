@@ -535,7 +535,7 @@ func sort_by(field: String) -> Dictionary:
 				for offset: int in SORT_ARROWS[field][0]: scene.set_bound_visible(offset,descending)
 				for offset: int in SORT_ARROWS[field][1]: scene.set_bound_visible(offset,not descending)
 	var result: Dictionary={"ok":true,"field":field,"descending":descending,"order_changed":changed}
-	if changed: model_changed.emit(result)
+	model_changed.emit(result)
 	return result
 
 func request_delete() -> Dictionary:

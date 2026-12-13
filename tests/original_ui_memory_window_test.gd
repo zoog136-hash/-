@@ -12,6 +12,43 @@ const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
+const Travel=preload("res://scripts/growth/symbol_travel.gd")
+
+class OrderOwner extends RefCounted:
+	var world:
+		get:return self
+	var state: Dictionary={"revision":9,"teleport_bookmarks":[]}
+	var busy:=false
+	var writes:=0
+	var error:=ERR_CANT_CREATE
+	func fail(reason: String) -> Dictionary:
+		return {"ok":false,"message":reason}
+	func validate(next: Dictionary) -> String:
+		return Travel.validate(next.teleport_bookmarks)
+	func _save_game(_sync: bool, candidate: Dictionary) -> Error:
+		assert(busy and candidate.growth.revision==state.revision+1)
+		writes+=1
+		return error
+
+func check_order() -> void:
+	var owner:=OrderOwner.new()
+	var service:=Travel.new()
+	service.configure(owner)
+	var a:={"name":"동일","map_id":"m1","layout_key":"layout","position":[4,5]}
+	var b:Dictionary=a.duplicate(true)
+	b.position=[9,9]
+	var c:Dictionary=a.duplicate(true)
+	c.map_id="m2"
+	owner.state.teleport_bookmarks=[a,b,c]
+	check(not service.reorder(1,0,8).ok and not service.reorder(0,3,9).ok and not service.reorder(-1,0,9).ok and not service.reorder(1,1,9).ok,"reject stale, invalid and unchanged edits")
+	owner.busy=true
+	check(not service.reorder(1,0,9).ok and owner.writes==0,"busy owner rejects before writing")
+	owner.busy=false
+	check(not service.reorder(1,0,9).ok and owner.writes==1 and owner.state.teleport_bookmarks==[a,b,c] and owner.state.revision==9,"rejected write keeps all records")
+	owner.error=OK
+	check(service.reorder(0,2,9).ok and owner.state.teleport_bookmarks==[b,c,a],"moving down uses final index despite duplicate labels")
+	check(service.reorder(2,0,10).ok and owner.state.teleport_bookmarks==[a,b,c] and owner.writes==3,"moving up restores exact records")
+
 class FakeGrowthRuntime extends RefCounted:
 	var state: Dictionary={"revision":4}
 
@@ -75,6 +112,7 @@ func _host() -> Dictionary:
 	return {"world":world,"hud":hud}
 
 func _run() -> void:
+	check_order()
 	var host: Dictionary=_host()
 	var travel: FakeTravel=host.world.growth.travel
 	var window=WINDOW.new()

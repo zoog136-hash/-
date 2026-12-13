@@ -1,6 +1,6 @@
 extends RefCounted
 ## Original NPC merchant. Manual purchases use Store_Sale, its product
-## rows and Store_Cart. One validated quote goes to the bag per payment.
+## rows and Store_Cart. One cart settles in a single payment.
 ## Older packs lacking those four records retain the keypad path.
 ## Store_Inventory keeps the user-selected Inventory_Slot_Set for buyback.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
@@ -272,7 +272,7 @@ func _merchant_goods(world: Object) -> Array:
 		var title: String=catalog.label(int(item.get("DescID",0)))
 		ids.append(id)
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
-			"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
+			"bless":int(row.get("ItemBlessCodeID",1)),"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["restoration"]=true
 		rows.append(entry)
@@ -505,10 +505,10 @@ func _purchase_tab(key: String) -> Dictionary:
 	_bag.keep()
 	return _stage(true)
 
-func _stage_order(count: int, target: int, limits: Dictionary, index: int) -> Dictionary:
-	if not is_open() or not _manual or index>=_goods.size() or _goods[index].class_id!=limits.class_id:
+func _stage_order(count: int, target: int, limits: Dictionary, id: int) -> Dictionary:
+	if not is_open() or not _manual or not limits.has("raw"):
 		return _fail("store_order_closed")
-	var result: Dictionary=order.stage_order(self,index,count,target,limits)
+	var result: Dictionary=order.stage_order(self,id,count,target,limits)
 	if result.ok and weight_max.target!=target:
 		weight_max.toggle(target if target>0 else weight_max.target)
 	return result
@@ -517,15 +517,18 @@ func _order_count(count: int) -> Dictionary:
 	if calculator.is_open() or order.pending.is_empty():return {"ok":true,"ignored":true}
 	var limits: Dictionary=order.pending.limits
 	if weight_max.target!=0:weight_max.toggle(weight_max.target)
-	return _stage_order(mini(int(limits.maximum),int(order.pending.count)+count),0,limits,int(order.pending.index))
+	return _stage_order(mini(int(limits.maximum),int(order.pending.count)+count),0,limits,int(order.pending.id))
 
 func _confirm_order() -> Dictionary:
 	if not _manual or not is_open() or calculator.is_open() or order.pending.is_empty():
 		return {"ok":true,"ignored":true}
-	# Consume the one displayed quote before the synchronous checkout.
-	var line: Dictionary=order.pending
-	order.pending={}
-	return purchase(int(line.count),int(line.id),int(line.target),line.limits)
+	# Detach the entire displayed order before any synchronous callback.
+	var lines: Dictionary=order.lines
+	order.reset()
+	weight_max.reset()
+	var hud: Node=_hud.get_ref()
+	var world: Object=hud.get_parent()
+	return _finish_purchase(hud,world,world.source_shop.buy_merchant_cart(lines),lines)
 
 ## Once per frame while open: build the rows a scroll has revealed.
 func _reveal() -> void:
@@ -789,7 +792,7 @@ func _max_requested(value: int) -> Dictionary:
 	if switched.ok and _manual and not order.pending.is_empty():
 		var limits: Dictionary=order.pending.limits
 		var count: int=Runtime.weight_lots(limits,weight_max.target)
-		if count>0:return _stage_order(count,weight_max.target,limits,int(order.pending.index))
+		if count>0:return _stage_order(count,weight_max.target,limits,int(order.pending.id))
 		if weight_max.target==0 or limits.net<=0:order.pending.target=0
 		if weight_max.target!=0 and limits.net>0:
 			weight_max.toggle(value)
@@ -800,20 +803,24 @@ func _max_requested(value: int) -> Dictionary:
 ## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
 ## and the goods go into the bag in one save (an original NPC 상점 purchase
 ## goes straight into the bag; it is refused when the bag cannot take it).
-func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
+func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
-	if _list.moved>12.0:return {"ok":true,"ignored_after_drag":true}
-	if index<0 or index>=_goods.size():return {"ok":true,"empty":true}
+	if cart_id!=0 and (not _manual or not order.lines.has(cart_id)):return _fail("store_order_closed")
+	if cart_id==0 and _list.moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if cart_id==0 and (index<0 or index>=_goods.size()):return {"ok":true,"empty":true}
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var runtime: Object=world.get("source_shop")
-	var id: int=int(_goods[index].id)
+	var id: int=cart_id if cart_id!=0 else int(_goods[index].id)
 	var quote: Dictionary=runtime.call("quote_merchant",id,1)
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","구매할 수 없는 상품입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
-	var limits: Dictionary=runtime.call("bag_limits",quote) if runtime.has_method("bag_limits") else {}
+	var limits: Dictionary={}
+	if _manual:
+		limits=Runtime.cart_limits(runtime.bag_limits(quote,{}),order.lines,id)
+	elif runtime.has_method("bag_limits"):limits=runtime.call("bag_limits",quote)
 	if not limits.is_empty() and not limits.ok:
 		hud.show_message(str(limits.reason))
 		return {"ok":true,"refused":str(limits.reason)}
@@ -822,9 +829,10 @@ func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 		hud.show_message("NPC 구매 재화 부족")
 		return {"ok":true,"refused":"NPC 구매 재화 부족"}
 	var parent: Object=_parent.get_ref() if _parent!=null else null
-	var stage: Callable=Callable(self,"_stage_order").bind(index) if _manual else Callable()
+	var stage: Callable=Callable(self,"_stage_order").bind(id) if _manual else Callable()
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits,stage) if parent!=null else _fail("source_store_window_host_unavailable")
 	if opened.get("handled",false):
+		calculator.editing_cart=_manual and order.lines.has(id)
 		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
 		if (by_weight or preset!=0) and int(limits.get("gross",0))>0:
 			calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"),preset)
@@ -856,11 +864,28 @@ func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}) -> Di
 	if _manual and not preview.is_empty():result=runtime.buy_cart_order(id,amount,target,preview)
 	elif target!=0:result=runtime.call("buy_merchant_at_weight",id,amount,target,preview)
 	else:result=runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG)
+	return _finish_purchase(hud,world,result)
+
+func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictionary={}) -> Dictionary:
 	last_purchase=result
 	hud.show_message(str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
+		if cart.size()>1 and _tab.is_empty():
+			# Only ordinary Adena carts reach here. Prices and restrictions
+			# were re-quoted for payment. Reuse the listing, update counts
+			# (including any other bundle of the same class and blessing).
+			var received: Dictionary={}
+			for line: Dictionary in cart.values():
+				var raw: Dictionary=line.raw
+				received[Vector2i(raw.class_id,raw.bless)]=int(raw.owned)+int(line.count)*int(raw.bundle)
+			for row: Dictionary in _catalog_rows:
+				var key:=Vector2i(row.class_id,row.bless)
+				if received.has(key):row.owned_count=received[key]
+			_list.keep()
+			_stage(true)
+			return result
 	refresh()
 	return result
 

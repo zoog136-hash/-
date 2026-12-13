@@ -91,9 +91,14 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 		check(window.last_result.get("outcome_item_icon",false), "the exact result item art is visible when supplied")
 	var label: Node2D = effect.source_nodes[ROULETTE_LABEL].get_meta("source_text")
 	var expected: String = IDENTITY.clean_message(window.last_result.refine.detail)
-	var width: float = label.original_font.get_string_size(expected, HORIZONTAL_ALIGNMENT_LEFT, -1, int(label.original_options.fontSize)).x
+	# The adapted source block is positioned inside the fixed authored
+	# node. Assert the drawn line's centre, including its local pen offset.
+	var lines: Array = label.line_placements()
+	var metrics = preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+	var width: float = metrics.width(label.original_font,expected,int(label.original_options.fontSize))
 	check(label.is_visible_in_tree() and label.modulate.a > 0.95 and label.original_options.text == expected and
-		is_zero_approx(label.get_parent().position.x + label.position.x + width * 0.5),
+		lines.size()==1 and lines[0].text==expected and width>0.0 and
+		is_zero_approx(label.get_parent().position.x + label.position.x + float(lines[0].x) + width * 0.5),
 		"the actual result is legible and centered at the authored anchor")
 	var old_notice: Dictionary = NAMED.locate(window._scene, window.node_keys(), REFINE.P_ALL+"Label_Notice")
 	var controller: Node = world.hud.original_main_ui_controller

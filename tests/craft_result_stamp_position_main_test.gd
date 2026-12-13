@@ -42,6 +42,8 @@ func shot() -> Image:
 	return root.get_texture().get_image()
 
 func run() -> void:
+	# The dummy renderer otherwise uses a 64x64 root for the distance check.
+	if DisplayServer.get_name()=="headless":root.size=Vector2i(1280,720)
 	# Pack-free: the stamp is played at the row's Fx_Point, not as a centre copy.
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_craft_result_window.gd")
 	check(source.contains('const STAMP="Fx_Point/ProjectNode_1"') and source.contains('"host":"row"') and not source.contains('"Fx_Point":{"exclude":true}'),"the result stamp plays at the row's authored Fx_Point")

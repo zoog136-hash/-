@@ -49,6 +49,7 @@ func _initialize() -> void: call_deferred("run")
 func run() -> void:
 	await router_forwarding()
 	calculator_rules()
+	cart_rules()
 	sources()
 	await real_main()
 	print("SHOP_PURCHASE523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "town merchant Store_All purchase with real touches on actual Main")))
@@ -118,6 +119,43 @@ func router_forwarding() -> void:
 	check(forwarded.is_empty() and plain_hits.size() == 1, "a button outside a list keeps its own capture")
 	host.queue_free()
 	await process_frame
+
+func cart_rules() -> void:
+	var raw: Dictionary={"ok":true,"merchant":7,"name":"a","cash":true,"cost":20,"physical":false,"new_stack":true,
+		"balance":100,"slots":2,"net":3,"current":85,"capacity":100,"bundle":1,"maximum":5}
+	var lines: Dictionary={1:{"raw":raw,"count":3}}
+	var candidate: Dictionary=raw.duplicate()
+	candidate.name="b"
+	check(RUNTIME.cart_limits(candidate,lines,2).maximum==2,"sum exactly fills weight and wallet")
+	check(RUNTIME.cart_limits(raw,lines,1).maximum==5,"editing replaces own reservation")
+	candidate.balance=99
+	check(RUNTIME.cart_limits(candidate,lines,2).maximum==1,"one coin short")
+	candidate.balance=100
+	candidate.capacity=99
+	check(RUNTIME.cart_limits(candidate,lines,2).maximum==1,"one weight unit short")
+	candidate.capacity=100
+	candidate.slots=1
+	check(not RUNTIME.cart_limits(candidate,lines,2).ok,"two new stacks require two slots")
+	candidate.new_stack=false
+	check(RUNTIME.cart_limits(candidate,lines,2).maximum==2,"existing stack fits with one new slot")
+	candidate.physical=true
+	candidate.bundle=2
+	candidate.slots=4
+	check(RUNTIME.cart_limits(candidate,lines,2).maximum==1,"physical lots consume a slot per unit")
+	candidate.merchant=8
+	check(not RUNTIME.cart_limits(candidate,lines,2).ok,"different merchant rejected")
+	candidate.merchant=7
+	candidate.cash=false
+	check(not RUNTIME.cart_limits(candidate,lines,2).ok,"inventory currency stays single")
+	candidate.cash=true
+	candidate.slots=50
+	candidate.balance=2000
+	candidate.capacity=1000
+	for id: int in range(2,21):
+		var item: Dictionary=raw.duplicate()
+		item.name=str(id)
+		lines[id]={"raw":item,"count":1}
+	check(RUNTIME.cart_limits(candidate,lines,20).ok and not RUNTIME.cart_limits(candidate,lines,21).ok,"twenty original slots still editable at capacity")
 
 func calculator_rules() -> void:
 	var keypad = CALCULATOR.new()
@@ -349,11 +387,14 @@ func npc_store(world: Node, ctl: Object) -> void:
 		if "shop" in npc.get("source523_actions", []) and at.size() == 2 and absi(int(at[0]) - GIRAN.x) <= 60 and absi(int(at[1]) - GIRAN.y) <= 60: merchants.append(npc)
 	evidence["giran_merchants"] = merchants.map(func(n: Dictionary) -> Array: return [n.id, n.name])
 	if not check(not merchants.is_empty(), "Giran town has an original merchant NPC (SellList)"): return
+	var merchant_point: Vector2
 	var reload_path: String="user://store_reopen_check.json"
 	if "--check-store-reload" in OS.get_cmdline_user_args():
 		var expected: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(reload_path))
 		evidence["reload"]=[world.gold,world.inventory.get(expected.key,0)]
 		check(int(expected.gold)==world.gold and int(expected.count)==world.inventory.get(expected.key,0),"relaunch restores the paid order exactly once")
+		if expected.has("second"):
+			check(int(expected.other_count)==world.inventory.get(expected.second,0) and int(expected.revision)==world.source_shop.state.revision,"second product and single cart revision survive relaunch")
 	else:
 		world.gold = 5000000
 		world._update_hud()
@@ -368,6 +409,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 		for frame: int in 3:await process_frame
 		var point: Vector2=root.get_canvas_transform()*(position+Vector2(0,-28))
 		if not root.get_visible_rect().has_point(point):continue
+		merchant_point=point
 		evidence["npc_touch"]=[candidate.id,str(point)]
 		var reads:=StoreReads.new()
 		reads.source=ctl._pack._records
@@ -420,6 +462,14 @@ func npc_store(world: Node, ctl: Object) -> void:
 	for at: int in goods.size():
 		if bool(goods[at].ok) and int(goods[at].price) > 0 and int(goods[at].price) * 3 <= int(world.gold): index = at; break
 	if not check(index >= 0, "a priced product can be bought"): return
+	if manual and "--multi-cart" in OS.get_cmdline_user_args():
+		if "--cart-pages" in OS.get_cmdline_user_args():
+			await cart_pages(world,window,merchant_point)
+			return
+		await cart_case(world,window,goods,reload_path)
+		window.close()
+		hud.call("_close_workspace")
+		return
 	# The old route (before this fix): buy_merchant's default 보관함 delivery
 	# left the bag unchanged (the user saw "구매가 안돼").
 	var old_name: String = str(goods[index].name)
@@ -723,3 +773,140 @@ func cash_shop(world: Node, ctl: Object) -> void:
 	window.close()
 	hud.call("_close_workspace")
 	for frame: int in 3: await process_frame
+
+
+# Run --store-only --multi-cart on a disposable installed profile. Repeat
+# with --check-store-reload on that same profile in a new process.
+func cart_digit(window: Object, index: int, digit: int) -> bool:
+	await tap(button_point(window._list.content.get_child(index).source_nodes[4444]))
+	if not check(window.calculator.is_open(),"open product "+str(index)):return false
+	await tap(keypad_point(window.calculator,"Nd_Keypad/Btn_No_"+str(digit)))
+	await tap(keypad_point(window.calculator,"Btn_Select"))
+	return check(not window.calculator.is_open(),"edit product "+str(index))
+
+func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
+	var runtime: Object=world.source_shop
+	var a: int=goods[0].id
+	var b: int=goods[1].id
+	var first: Dictionary=runtime.quote_merchant(a,1)
+	var second: Dictionary=runtime.quote_merchant(b,1)
+	var gold: int=world.gold
+	var stock: Dictionary=world.inventory.duplicate(true)
+	var ledger: Dictionary=runtime.export_state()
+	world._finish_background_save(true)
+	var digest: String=FileAccess.get_sha256(world.save_path())
+	if not await cart_digit(window,0,3) or not await cart_digit(window,1,2):return
+	if not check(window.order.lines.size()==2,"two separate cart entries"):return
+	var cart: Dictionary=window.order.scene.project_player([66852]).player.source_nodes
+	var cost: int=3*int(goods[0].price)+2*int(goods[1].price)
+	check(cart[220].get_meta("source_text").source_lines[0].begins_with(window.price_text(cost)),"combined bill")
+	var raw: Dictionary=window.order.pending.raw
+	var weight: int=int(raw.current)+3*int(window.order.lines[a].raw.net)+2*int(raw.net)
+	check(cart[968].get_meta("source_text").source_lines[0]=="%.3f%%" % (100.0*weight/int(raw.capacity)),"combined weight")
+	await tap(button_point(window.weight_max.scene.source_nodes[45872]))
+	var expected: Dictionary=raw.duplicate()
+	expected.current+=3*int(window.order.lines[a].raw.net)
+	var lots: int=RUNTIME.weight_lots(expected,499)
+	check(window.order.lines[b].count==lots and window.order.lines[a].count==3,"MAX reserves first product")
+	await tap(button_point(window.weight_max.scene.source_nodes[47232]))
+	if not await cart_digit(window,1,4):return
+	check(window.order.lines[b].count==4 and window.order.lines[b].target==0 and window.order.lines.size()==2,"normal replaces MAX on second product")
+	await tap(button_point(routable_button(window.order._slot)))
+	if not check(window.calculator.is_open(),"first cart slot reopens"):return
+	await tap(keypad_point(window.calculator,"Nd_Keypad/Btn_No_0"))
+	await tap(keypad_point(window.calculator,"Btn_Cancel"))
+	check(window.order.lines.size()==2 and window.order.lines[a].count==3,"cancel zero retains both")
+	await tap(button_point(routable_button(window.order._slot)))
+	await tap(keypad_point(window.calculator,"Nd_Keypad/Btn_No_0"))
+	await tap(keypad_point(window.calculator,"Btn_Select"))
+	if not check(window.order.lines.keys()==[b] and window.order.lines[b].count==4,"zero removes only first"):return
+	if not await cart_digit(window,1,0):return
+	check(window.order.lines.is_empty() and world.inventory==stock and world.gold==gold,"empty cart cancels payment")
+	var refusals: Dictionary={}
+	for fault: String in ["balance","weight","slot","stack","rule","write","success"]:
+		if not await cart_digit(window,0,3) or not await cart_digit(window,1,2):return
+		if not check(window.order.lines.size()==2,"pair ready "+fault):return
+		var policies: Dictionary=runtime.merchant_prices.duplicate(true)
+		var writer: Array=[]
+		match fault:
+			"balance":world.gold=cost-1
+			"weight":world.inventory["QA heavy"]=world._carrying_capacity()
+			"slot":
+				for i: int in world._merchant_free_slots():world.inventory["[원본 보상] QA "+str(i)]=1
+			"stack":world.inventory[second.name]=int(second.source_reference.item.get("MaxStackAmount",999999))
+			"rule":runtime.merchant_prices[str(b)]={"goods_sha256":"stale"}
+			"write":
+				world.equipment_collections.test_save_writer=func(_path: String,_data: Dictionary)->Error:
+					writer.append(true)
+					return ERR_CANT_CREATE
+		var before: Dictionary=world.inventory.duplicate(true)
+		var coins: int=world.gold
+		var point: Vector2=button_point(window.order.scene.source_nodes[35228])
+		await tap(point)
+		await tap(point)
+		var result: Dictionary=window.last_purchase
+		if fault=="success":
+			if not check(result.get("ok",false) and result.get("order_ids",[]).size()==2,"two paid orders "+str(result)):return
+			check(world.gold==gold-cost and runtime.state.revision==int(ledger.revision)+1,"double tap settles once")
+			check(int(world.inventory.get(first.name,0))==int(stock.get(first.name,0))+3 and int(world.inventory.get(second.name,0))==int(stock.get(second.name,0))+2,"both goods delivered exactly once")
+			check(window.goods()[0].owned_count==world.inventory[first.name] and window.goods()[1].owned_count==world.inventory[second.name],"both original listing amounts refreshed")
+			check(runtime.orders().is_empty() and window.order.lines.is_empty(),"nothing pending after settlement")
+			if not await cart_digit(window,0,3) or not await cart_digit(window,1,2):return
+			var active: Dictionary=window.order.pending
+			var max_count: int=RUNTIME.weight_lots(active.limits,829)
+			var held: int=world.inventory[second.name]
+			var funds: int=world.gold
+			await tap(button_point(window.weight_max.scene.source_nodes[44512]))
+			if not check(max_count>0 and window.order.pending.count==max_count and window.order.pending.target==829,"MAX 82.9 on a second cart"):return
+			await tap(button_point(window.order.scene.source_nodes[35228]))
+			check(window.last_purchase.get("ok",false) and world.gold==funds-3*int(goods[0].price)-max_count*int(goods[1].price) and world.inventory[second.name]==held+max_count and world.inventory[first.name]==int(stock.get(first.name,0))+6,"combined MAX settles against both displayed products")
+			check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows after both successful checkouts")
+			evidence["max_cart"]=[max_count,world.gold,world.inventory[first.name],world.inventory[second.name]]
+			var record:=FileAccess.open(path,FileAccess.WRITE)
+			record.store_string(JSON.stringify({"key":first.name,"count":world.inventory[first.name],"gold":world.gold,"second":second.name,"other_count":world.inventory[second.name],"revision":runtime.state.revision}))
+			record.close()
+			evidence["multi_cart"]=[cost,lots,refusals,window.line_stats.lookups]
+			return
+		refusals[fault]=result.get("reason","")
+		if fault=="stack":check("스택" in str(refusals[fault]),"second stack itself blocks delivery")
+		if fault=="rule":check("판매행" in str(refusals[fault]),"second product eligibility rechecked")
+		check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows "+fault)
+		check(not result.get("ok",true) and world.inventory==before and world.gold==coins and runtime.export_state()==ledger and FileAccess.get_sha256(world.save_path())==digest,"no partial purchase "+fault+" "+str(result))
+		if fault=="write":
+			check(writer.size()==1 and runtime.save_blocked,"failed writer invoked once and shop locked")
+			world.equipment_collections.test_save_writer=Callable()
+			runtime.save_blocked=false # isolated test only, exact pre-write bytes checked above
+		world.inventory=stock.duplicate(true)
+		world.gold=gold
+		runtime.merchant_prices=policies
+
+
+func cart_pages(world: Node, window: Object, point: Vector2) -> void:
+	var gold: int=world.gold
+	var stock: Dictionary=world.inventory.duplicate(true)
+	var state: Dictionary=world.source_shop.export_state()
+	for index: int in 6:
+		if index==4:
+			var start: Vector2=button_point(window._list.content.get_child(2).source_nodes[4444])
+			await drag(start,start+Vector2(0,-195))
+		if not await cart_digit(window,index,1):return
+	if not check(window.order.lines.size()==6 and window.order.page==1,"sixth item in next original SlotSet"):return
+	for direction: int in [1,-1]:
+		var button: Vector2=button_point(routable_button(window.order._slot))
+		await drag(button,button+Vector2(125*direction,0))
+		if not check(window.order.page==(0 if direction==1 else 1) and not window.calculator.is_open(),"swipe cart without editing "+str(direction)):return
+	var sale: Node2D=window.order.scene.project_player([66288]).player
+	await tap(button_point(sale.source_nodes[5156]))
+	if not check(window.order.lines.size()==6 and window.order.tab=="equip","retain cart while filtering"):return
+	await tap(button_point(routable_button(window.order._slot)))
+	if not check(window.calculator.is_open() and window.calculator._purchase.class_id==335,"cart edits original product by ID after filter"):return
+	await tap(keypad_point(window.calculator,"Btn_Cancel"))
+	var close: Dictionary=STORE_WINDOW.NamedTree.locate(window._scene,window.node_keys(),"Nd_TopMenu/Btn_Close")
+	if not check(close.ok,"original store close"):return
+	await tap(button_point(close.player.source_nodes[close.offset]))
+	check(not window.is_open() and world.gold==gold and world.inventory==stock and world.source_shop.export_state()==state,"cancel all six by closing window")
+	await tap(point)
+	for frame: int in 5:await process_frame
+	check(window.is_open() and window.order.lines.is_empty() and window.line_stats.lookups==0,"reopen merchant with no cart or sale rows")
+	window.close()
+	world.hud.call("_close_workspace")

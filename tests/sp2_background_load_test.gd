@@ -29,6 +29,15 @@ class SlowJson extends LOADER.Job:
 		OS.delay_msec(800)
 		super.run()
 
+func _slow_action(data: Dictionary, action: int) -> SlowJson:
+	var job := SlowJson.new()
+	job.kind = "json"
+	job.path = data.path.get_base_dir().path_join("actors/%d/action-%d.json" % [ACTOR, action])
+	job.sha256 = FileAccess.get_sha256(job.path)
+	job.key = LOADER.json_key(job.path, job.sha256)
+	job.max_bytes = BANK.MAX_MANIFEST_JSON
+	return job
+
 func _reset() -> void:
 	LOADER.reset_for_tests()
 	PREPARED.clear()
@@ -214,7 +223,14 @@ func run() -> void:
 	var warm: Dictionary = BANK.new().load_bank(data.path, data.sha, ACTOR, BINDINGS, LOOPS, "npc")
 	check(bytes_equal(warm, oracle) and int(HITCH._counters.get("sp2.bg_used", 0)) == 5 and int(HITCH._counters.get("sp2.disk_miss", 0)) + int(HITCH._counters.get("sp2.disk_hit", 0)) == 0, "a load after prefetch equals the oracle and parses nothing on the main thread")
 	_reset()
-	BANK.new().prefetch(data.path, data.sha, ACTOR, BINDINGS)
+	# Tiny fixture JSONs can both finish before load_bank starts. Put the
+	# first action in flight through the same slow worker as the deadline
+	# case below. Prefetch must share it and still request the other role.
+	var pending_idle := _slow_action(data, BINDINGS.idle)
+	check(LOADER._dispatch(pending_idle), "dispatch racing idle input")
+	var pending_count: int = BANK.new().prefetch(data.path, data.sha, ACTOR, BINDINGS)
+	check(pending_count == 2 and LOADER.state(pending_idle.key) == "pending" and LOADER._inflight.get(pending_idle.key) == pending_idle,
+		"both roles prefetched with the same idle input still pending")
 	var racing: Dictionary = BANK.new().load_bank(data.path, data.sha, ACTOR, BINDINGS, LOOPS, "npc")
 	check(bytes_equal(racing, oracle) and LOADER.waited >= 1, "a load racing its prefetch waits for the running tasks and equals the oracle (%d waits)" % LOADER.waited)
 	frames = 0
@@ -410,12 +426,7 @@ func run() -> void:
 	objects.manifest_path = data.path
 	objects.manifest_sha256 = data.sha
 	objects.sprite_load_budget_usec = objects.FRAME_SPRITE_LOAD_BUDGET_USEC
-	var slow := SlowJson.new()
-	slow.kind = "json"
-	slow.path = data.path.get_base_dir().path_join("actors/%d/action-3.json" % ACTOR)
-	slow.sha256 = FileAccess.get_sha256(slow.path)
-	slow.key = LOADER.json_key(slow.path, slow.sha256)
-	slow.max_bytes = BANK.MAX_MANIFEST_JSON
+	var slow := _slow_action(data, 3)
 	check(LOADER._dispatch(slow), "a slow original map-object input is in flight")
 	var deadline_key: String = var_to_str([data.path,data.sha,ACTOR,"idle",3,ACTOR,objects.SCOPE])
 	BANK._background_since[deadline_key] = Time.get_ticks_msec() - BANK.BACKGROUND_WAIT_MAX_MSEC - 1

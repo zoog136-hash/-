@@ -67,7 +67,6 @@ var _stat_selected: int=-1
 ## personal name: activate with its colour) through the existing title
 ## runtime (its save and HUD badge). 호칭 리스트 opens the original 작위
 ## window, 개인 호칭 the TWILIGHT personal title editor. Not connected:
-## the PageView paging and its page dots (rows are listed on one page),
 ## CharacterInfo_NickName_Detail (ranking / reset dates: no such data).
 const NICK_TABS: Array[int]=[6192,4096]
 const NICK_TAB_LABELS: Array[int]=[6592,4496]
@@ -77,6 +76,9 @@ const NICK_LIST_BG=17052
 const NICK_BTN_BG=16644
 const NICK_DECO=10104
 const NICK_MESSAGE=10448
+const NICK_PAGES=16236
+const NICK_DOTS: Array[int]=[5692,5356,4800,4468] # A on/off, B on/off
+const NickRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const NICK_ROW=10812
 const NICK_ROW_GLOW: Array[int]=[14540,14136]
 const NICK_NAME=12880
@@ -90,6 +92,10 @@ const NICK_PERSONAL: Array[int]=[372,2600,2984,2656]
 const NICK_ROW_STEP: float=55.0
 const NICK_ROWS_MAX: int=7
 var _nick_rows: Array=[]
+var _nick_personal_page: bool=false
+var _nick_area: Control
+var _nick_finger: int=-1
+var _nick_delta:=Vector2.ZERO
 const EQUIP_TABS: Array[int]=[16212,14056]
 const STATS_TABS: Array[int]=[11168,9064]
 const CHROME: Array[int]=[22036,21628,21192,20820,20424,19940,19600,19208,18868]
@@ -105,6 +111,9 @@ const EQUIP_SETS: Array=[[16200,18020,17136,16256,18416,17520,16640],[12728,1455
 ## The Icon sprite under each Normal / Disabled / Checked state, per SET.
 const EQUIP_SET_ICONS: Array=[[18076,17192,16312],[14608,13724,12840],[11236,10352,9468]]
 const PAGE_MEMBERS: Array[String]=["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb","UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"]
+var _live_slots: Dictionary={}
+var _live_set: int=-1
+var _nick_inputs: Array=[]
 var _equipment: RefCounted
 var _page_view: Node2D
 var _page_index: int=0
@@ -177,6 +186,14 @@ func open_equipment(parent: Node) -> Dictionary:
 		var page_scope: Array[int]=[]
 		page_scope.assign(contract.source_node_offsets)
 		page_scope.append(int(contract.panel_offset))
+		# Empty physical slots can become occupied without replacing the
+		# entrance scene. The original icon node stays hidden until verified.
+		for row: Dictionary in contract.rows:
+			if row.physical_slot=="":continue
+			var binding: Dictionary=contract.bindings[row.source_project_offset]
+			if not binding.bindings.has(Equipment.ICON):
+				binding.source_node_offsets.append(Equipment.ICON)
+				binding.bindings[Equipment.ICON]={"role":"source_asset_slot","visible":false}
 		var page:=Scene.new()
 		result=page.configure_nodes(_pack,contract.member,page_scope,contract.bindings)
 		if not result.get("ok",false):page.free();next.free();return result
@@ -191,7 +208,11 @@ func open_equipment(parent: Node) -> Dictionary:
 		# the router skips Common_Slot subtrees that are not marked routed).
 		for row: Dictionary in contract.rows:
 			var slot_player: Dictionary=page.project_player([int(row.source_project_offset)])
-			if slot_player.get("ok",false):_route_slot(slot_player.player)
+			if not slot_player.get("ok",false):next.free();return slot_player
+			_route_slot(slot_player.player)
+			if row.physical_slot!="":
+				_live_slots[row.physical_slot]={"member":contract.member,"page":page,"slot":slot_player.player,
+					"row":row,"locked":_slot_locked(hud.character_state,row.record)}
 		for offset: Variant in contract.owner_results:
 			var slot: Dictionary=page.project_player([int(offset)])
 			if not slot.get("ok",false):next.free();return slot
@@ -218,6 +239,7 @@ func open_equipment(parent: Node) -> Dictionary:
 	_bounds=bounds
 	_page_view=pages
 	_mode="equipment"
+	_live_set=equipment_set_shown()
 	_parent=weakref(parent)
 	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":PAGE_MEMBERS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 
@@ -483,12 +505,74 @@ func _fill_stat_lines(lines: Array) -> Dictionary:
 		(content as Node2D).add_child(row)
 	return {"ok":true,"rows":mini(lines.size(),5)}
 
+static func _slot_locked(state: Dictionary, record: Dictionary) -> bool:
+	if record.is_empty():return false
+	var id: String=str(record.get("instance_id",""))
+	var ref: String=str(record.get("name",""))+("@@@"+id if not id.is_empty() else "")
+	return bool(state.get("item_locks",{}).get(ref,false))
+
+func refresh_equipment_icons() -> void:
+	if is_open() and _mode=="equipment":_refresh_equipment(true)
+
+## A stat or buff publication is not a window-open request. The mounted
+## pages own the original nodes and their timelines for the entire visit.
+func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not is_instance_valid(_page_view):return _fail("source_character_original_mount_unavailable")
+	var side: Object=hud.get("lineage_side_ui")
+	var state: Dictionary=hud.get("character_state")
+	if not is_instance_valid(side) or not state.get("equipped_items") is Dictionary:return _fail("source_equipment_current_owner_model_required")
+	var changed: int=0
+	for key: String in _live_slots:
+		var live: Dictionary=_live_slots[key]
+		var row: Dictionary=live.row
+		var record: Variant=state.equipped_items.get(key,{})
+		if not record is Dictionary:return _fail("source_equipment_existing_record_invalid")
+		if key=="rune2":
+			var visible: bool=state.get(Equipment.SLOT_EXPANDERS.RUNE_KEY,false)
+			if live.page.source_nodes[row.source_project_offset].visible!=visible:
+				live.page.set_bound_visible(row.source_project_offset,visible)
+		var locked:=_slot_locked(state,record)
+		var replaced: bool=row.record!=record
+		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):continue
+		if changed==0:side.sync_original_equipment_actions(state)
+		# A lock changes the item action, not the original slot picture.
+		var refresh_art: bool=replaced or refresh_icons
+		live.locked=locked
+		var slot: Node2D=live.slot
+		var button: Node=slot.source_nodes[Equipment.BUTTON].get_meta("source_button")
+		var icon: Node2D=slot.source_nodes[Equipment.ICON]
+		button.rebind_activation(_equipment.empty_slot.bind(key,row.source_name) if record.is_empty() else _equipment.activate.bind(key))
+		changed+=1
+		if not refresh_art:continue
+		slot.clear_bound_source_scene(Equipment.ICON)
+		var shown:=false
+		if not record.is_empty():
+			var image: Dictionary=_equipment.picture(live.member,row.source_project_offset,key,record)
+			if image.get("ok",false) and slot.set_bound_source_visual_result(Equipment.ICON,image).get("ok",false):
+				shown=slot.set_bound_visible(Equipment.ICON,true).get("ok",false)
+		BLESS_FX.apply(icon,record if shown else {})
+		row.record=record.duplicate(true)
+	var world: Node=hud.get_parent()
+	if _live_set>=0 and world.has_method("equipment_set_active"):
+		var active: int=world.equipment_set_active()
+		if active!=_live_set:
+			var info: Dictionary=_scene.project_player([PROJECT,EQUIP_PROJECT])
+			if not info.get("ok",false):return info
+			for i: int in EQUIP_SETS.size():
+				info.player.set_bound_visible(EQUIP_SETS[i][1],i!=active)
+				info.player.set_bound_visible(EQUIP_SETS[i][3],i==active)
+			_live_set=active
+	return {"ok":true,"handled":true,"tab":"equipment","changed_slots":changed,"game_state_written":false}
+
 func refresh() -> Dictionary:
 	if not is_open():return _fail("source_character_stats_not_open")
 	if _mode=="equipment":
-		var parent: Object=_parent.get_ref() if _parent!=null else null
-		return open_equipment(parent) if parent!=null else _fail("source_character_original_mount_unavailable")
+		return _refresh_equipment()
 	if _mode=="nickname":
+		var owner: Object=_hud.get_ref() if _hud!=null else null
+		if owner!=null and _nickname_inputs(owner.get_parent())==_nick_inputs:
+			return {"ok":true,"handled":true,"tab":"nickname","game_state_written":false}
 		var nick_parent: Object=_parent.get_ref() if _parent!=null else null
 		return open_nickname(nick_parent) if nick_parent!=null else _fail("source_character_original_mount_unavailable")
 	var hud: Object=_hud.get_ref() if _hud!=null else null
@@ -540,6 +624,12 @@ func _nickname_requested() -> Dictionary:
 	if _mode=="nickname":return {"ok":true,"handled":true}
 	return open_nickname(parent)
 
+# Compare the source state, not the subset of rows visible on one page.
+static func _nickname_inputs(world: Object) -> Array:
+	var titles: Variant=world.get("titles")
+	var held: Variant=world.get("item_appellation523")
+	return [titles.state if titles!=null else {},held.active() if held!=null and held.has_method("active") else {}]
+
 ## [{kind, index, name, info, active, buff:[label, value]}] for the held titles.
 static func nickname_rows(world: Object) -> Array:
 	var rows: Array=[]
@@ -582,22 +672,66 @@ const APPELLATION_LABELS: Dictionary={"xp":"경험치","pve_damage_reduction":"�
 static func _appellation_label(key: String) -> String:
 	return str(APPELLATION_LABELS.get(key,key))
 
+## UIStaticTextData_Korean CHARACTERINFO_NICKNAME_PAGE_B is the personal
+## selector, not the overflow of A. Preserve the index into the saved names.
+static func nickname_page(rows: Array, personal: bool) -> Array:
+	return rows.filter(func(row: Dictionary) -> bool: return (row.kind=="personal")==personal)
+
+## The HUD consumes otherwise unclaimed character touches before GUI
+## delivery. Use the same PageView rectangle when the list has no rows.
+func route_nickname_page(event: InputEvent) -> bool:
+	if _mode!="nickname" or not is_instance_valid(_nick_area):return false
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:
+		var local: Vector2=_nick_area.get_global_transform_with_canvas().affine_inverse()*event.position
+		if not Rect2(Vector2.ZERO,_nick_area.size).has_point(local):return false
+	elif event.index!=_nick_finger:return false
+	_nick_input(event)
+	return true
+
+func _nick_input(event: InputEvent) -> void:
+	if _mode!="nickname" or not is_open():return
+	if event is InputEventScreenDrag:
+		if event.index==_nick_finger:_nick_delta+=event.relative
+		return
+	if not event is InputEventScreenTouch:return
+	if event.pressed and not event.canceled:
+		_nick_finger=event.index
+		_nick_delta=Vector2.ZERO
+		return
+	if event.index!=_nick_finger:return
+	_nick_finger=-1
+	if event.canceled or absf(_nick_delta.x)<60.0 or absf(_nick_delta.x)<=absf(_nick_delta.y):return
+	var personal: bool=_nick_delta.x<0.0
+	if personal==_nick_personal_page:return
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if parent!=null:
+		_nick_personal_page=personal
+		open_nickname(parent)
+
 func open_nickname(parent: Node) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(parent):return _fail("source_character_original_mount_unavailable")
 	if _titles()==null:return _fail("source_character_nickname_titles_unavailable")
 	if not _pack.manifest.get("scenes",{}).has(NICK_MEMBER):return _fail("source_character_nickname_member_missing")
-	var rows: Array=nickname_rows(hud.get_parent())
+	var titles: Object=_titles()
+	var locked: bool=_nick_personal_page and not titles.personal.unlocked(titles.state)
+	var rows: Array=[] if locked else nickname_page(nickname_rows(hud.get_parent()),_nick_personal_page)
 	close()
 	var scope: Array[int]=CHROME.duplicate()
 	scope.append(CLOSE)
 	scope.append(NICK_PROJECT)
 	var nick_scope: Array[int]=[NICK_LIST_BG,NICK_BTN_BG,NICK_DECO,NICK_MESSAGE]
+	nick_scope.append(NICK_PAGES)
+	nick_scope.append_array(NICK_DOTS)
 	nick_scope.append_array(NICK_LIST_BUTTON)
 	nick_scope.append_array(NICK_PERSONAL)
 	var nick_bindings: Dictionary={NICK_MESSAGE:{"role":"static_source_text","visible":rows.is_empty()},
 		NICK_LIST_BUTTON[0]:{"role":"button","activate":Callable(self,"_nickname_list_requested")},NICK_LIST_BUTTON[1]:{"role":"static_source_text"},
 		NICK_PERSONAL[0]:{"role":"button","activate":Callable(self,"_personal_requested")},NICK_PERSONAL[2]:{"role":"static_source_text"}}
+	nick_bindings[NICK_PAGES]={"role":"source_pages","input":Callable(self,"_nick_input")}
+	for i: int in NICK_DOTS.size():
+		nick_bindings[NICK_DOTS[i]]={"visible":_nick_personal_page==(i==1 or i==2)}
+	if locked:nick_bindings[NICK_MESSAGE]={"role":"source_text","text":"작위 계급 남작Ⅰ 달성 시\n개인 호칭을 사용할 수 있습니다.","visible":true}
 	var bindings: Dictionary={22036:{"role":"consume"},CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},NICK_PROJECT:{"role":"project","visible":true,"source_node_offsets":nick_scope,"bindings":nick_bindings}}
 	for pair: Array in [[EQUIP_TABS,[16612,14460],Callable(self,"_equipment_requested")],[STATS_TABS,[11568,9464],Callable(self,"_stats_tab_requested")]]:
 		for index: int in range(2):
@@ -623,7 +757,9 @@ func open_nickname(parent: Node) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_bounds=bounds
+	_nick_inputs=_nickname_inputs(hud.get_parent()).duplicate(true)
 	_mode="nickname"
+	_nick_area=page.player.source_nodes[NICK_PAGES].get_meta("source_pages")._input_area
 	_nick_rows=rows
 	_parent=weakref(parent)
 	return {"ok":true,"handled":true,"member":ALL,"tab":"nickname","rows":rows.size(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
@@ -644,6 +780,8 @@ func _build_nick_rows(page: Node2D, rows: Array) -> Dictionary:
 		var scene:=Scene.new()
 		var result: Dictionary=scene.configure_nodes(_pack,NICK_MEMBER,row_scope,bindings)
 		if not result.get("ok",false):scene.free();return result
+		var button: Node=scene.source_nodes[NICK_ROW].get_meta("source_button")
+		button.set_meta(NickRouter.DRAG_META,Callable(self,"_nick_input"))
 		scene.position.y=NICK_ROW_STEP*float(index)
 		scene.set_meta("source_nickname_row",index)
 		page.add_child(scene)
@@ -673,9 +811,7 @@ func _nick_row_tapped(index: int) -> Dictionary:
 			result=titles.toggle_display(revision) if bool(row.active) else titles.personal.activate(int(row.index),color,revision)
 		_:result={"ok":false,"message":"보유 칭호는 아이템을 보유하는 동안 자동으로 적용됩니다."}
 	if hud!=null and hud.has_method("show_message") and not str(result.get("message","")).is_empty():hud.call("show_message",str(result.message))
-	if result.get("ok",false):
-		var parent: Object=_parent.get_ref() if _parent!=null else null
-		if parent!=null:open_nickname(parent)
+	if result.get("ok",false) and _mode=="nickname":refresh()
 	return result
 
 func _nickname_list_requested() -> Dictionary:
@@ -704,13 +840,18 @@ func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
 func close() -> void:
+	_live_slots.clear()
+	_live_set=-1
+	_nick_inputs.clear()
 	var previous: Node2D=_scene
 	_scene=null
 	_stats=null
 	_bounds=null
 	_page_view=null
 	_stat_selected=-1
+	_nick_area=null
 	_nick_rows=[]
+	_nick_finger=-1
 	_mode=""
 	_model.clear()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():

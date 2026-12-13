@@ -1,0 +1,119 @@
+ID	모듈	구분	검사 동작	1755 판정	방법	관측 또는 다음 검사	근거
+M01	W53	진입	ai_users → 닫기 → 재진입 → 닫기	확인	로컬 화면	ai_users	feature_menu_touch523_test
+M02	W43	진입	attendance → 닫기 → 재진입 → 닫기	확인	원본 창	attendance	feature_menu_touch523_test
+M03	W32	진입	auto → 닫기 → 재진입 → 닫기	확인	원본 창	auto	feature_menu_touch523_test
+M04	W19	진입	bless_refine523 → 닫기 → 재진입 → 닫기	확인	원본 창	refine523	feature_menu_touch523_test
+M05	W50	진입	clan523 → 닫기 → 재진입 → 닫기	확인	원본 창	clan523	feature_menu_touch523_test
+M06	W51	진입	clan_manage523 → 닫기 → 재진입 → 닫기	확인	로컬 화면	clan_manage523	feature_menu_touch523_test
+M07	W37	진입	class_select → 닫기 → 재진입 → 닫기	확인	로컬 화면	class_select	feature_menu_touch523_test
+M08	W15	진입	combinations → 닫기 → 재진입 → 닫기	확인	로컬 화면	combinations	feature_menu_touch523_test
+M09	W54	진입	content523 → 닫기 → 재진입 → 닫기	확인	원본 창	content523	feature_menu_touch523_test
+M10	W12	진입	crafting → 닫기 → 재진입 → 닫기	확인	원본 창	crafting	feature_menu_touch523_test
+M11	W48	진입	death523 → 닫기 → 재진입 → 닫기	확인	원본 창	death523	feature_menu_touch523_test
+M12	W23	진입	domination_stone → 닫기 → 재진입 → 닫기	확인	원본 창	domination_stone	feature_menu_touch523_test
+M13	W25	진입	emblems → 닫기 → 재진입 → 닫기	확인	원본 창	emblems	feature_menu_touch523_test
+M14	W18	진입	enhance → 닫기 → 재진입 → 닫기	확인	원본 창	enhance	feature_menu_touch523_test
+M15	W57	진입	equipment_collections → 닫기 → 재진입 → 닫기	확인	원본 창	equipment_collections	feature_menu_touch523_test
+M16	W08	진입	exchange → 닫기 → 재진입 → 닫기	확인	원본 창	exchange	feature_menu_touch523_test
+M17	W54	진입	field_activities523 → 닫기 → 재진입 → 닫기	확인	로컬 화면	field_activities523	feature_menu_touch523_test
+M18	W16	진입	forge523 → 닫기 → 재진입 → 닫기	확인	원본 창	forge523	feature_menu_touch523_test
+M19	W26	진입	guardians → 닫기 → 재진입 → 닫기	확인	원본 창	guardians	feature_menu_touch523_test
+M20	W46	진입	half_elixir → 닫기 → 재진입 → 닫기	확인	원본 창	half_elixir	feature_menu_touch523_test
+M21	W60	진입	log → 닫기 → 재진입 → 닫기	확인	원본 창	log	feature_menu_touch523_test
+M22	W44	진입	pass → 닫기 → 재진입 → 닫기	확인	원본 창	pass	feature_menu_touch523_test
+M23	W42	진입	post → 닫기 → 재진입 → 닫기	확인	원본 창	post	feature_menu_touch523_test
+M24	W33	진입	promo_code → 닫기 → 재진입 → 닫기	확인	원본 창	promo_code	feature_menu_touch523_test
+M25	W59	진입	pvp_book → 닫기 → 재진입 → 닫기	확인	원본 창	pvp_book	feature_menu_touch523_test
+M26	W19	진입	refine523 → 닫기 → 재진입 → 닫기	확인	원본 창	refine523	feature_menu_touch523_test
+M27	W33	진입	settings → 닫기 → 재진입 → 닫기	확인	원본 창	settings	feature_menu_touch523_test
+M28	W58	진입	status_board → 닫기 → 재진입 → 닫기	확인	원본 창	status_board	feature_menu_touch523_test
+M29	W30	진입	titles → 닫기 → 재진입 → 닫기	확인	원본 창	titles	feature_menu_touch523_test
+M30	W09	진입	warehouse → 닫기 → 재진입 → 닫기	확인	원본 창	warehouse	feature_menu_touch523_test
+M31	W29	진입	weapon_mastery → 닫기 → 재진입 → 닫기	확인	원본 창	weapon_mastery	feature_menu_touch523_test
+A01	W01	기능	구매 탭 첫 진입과 다시 열기	확인	Main	구매용 판매 가방 행 생성 0	T02
+A02	W02	기능	기란 세린에서 82.9% 제안 취소	확인	터치	1006개 취소 후 가방·아데나·저장 불변	#1761
+A03	W01	기능	기란 세린에서 49.9% 제안 결제	확인	터치	552개 구매로 108→660개, 아데나 22080 차감	#1761
+A04	W01	기능	게임 재시작 후 구매 결과	확인	재실행	660개 유지, 대기 주문 0	#1761
+A05	W02	기능	직접 입력과 수량 확인	확인	Main	실제 상품·견적 대조	T04 T05
+A06	W01	기능	두 종류 담아 한 번에 결제	실패	터치	1755 단일 품목 제한, #1762에서 별도 해결, 미병합	#1762
+A07	W01	기능	판매 탭 두 개 미리보기 취소	확인	터치	보유량·잔액 불변, 다시 열림	T03
+A08	W01	기능	매입 확정	확인	Main	2개 감소와 견적 금액 입금	T03
+A09	W01	기능	매입 불가 NPC에서 판매 시도	확인	Main	보기만 허용	T03
+A10	W05	기능	유료 상점 탭 전환	확인	터치	선택 탭 상품 수 일치	T04
+A11	W05	기능	상품 선택 후 수량 승인	확인	터치	원본 계산기·결제 경로	T04
+A12	W07	기능	재화 상세에서 항목별 획득처 이동	부분	단위	표시만 검사, 이동 대상 ID 대조 필요	T06
+A13	W08	기능	검색과 상품 상세	확인	Main	설치된 앨리스 12개 ID 대조, 4개 애니메이션 확인	T08 --targeted
+A14	W08	기능	구매 확인 후 지급 및 재로드	확인	Main	거래 저장 후 복원	#1761 T08
+A15	W08	기능	가방 한도 초과 거래	확인	Main	지급 전 거절 유지	#1761
+A16	W08	기능	신규 판매 등록	제외	정책	사용자 금지 유지	#1761
+A17	W09	기능	맡기기·찾기	확인	Main	스택과 실물별 왕복	T10 T11
+A18	W09	기능	현재 탭 일괄 찾기 취소	확인	터치	41개 중 현재 상위 40행 확인 후 취소	#1761
+A19	W09	기능	현재 탭 일괄 찾기 승인	확인	터치	40행 이동과 저장 복원, 기존 행별 처리	#1761
+A20	W09	기능	바쁜 창고 재시도	확인	격리 Main	임시 재료로 재시도 검사	T09
+A21	W10	기능	창고 개별 수량 입력 후 취소	미확인	별도 팝업	수량 키패드에서 취소 후 재열기 전용 검증 필요	source_main_drop_popup.gd
+A22	W12	기능	재료 부족과 대체재 보유	확인	Main	수량 충족 후보와 기본 우선 규칙 보존	T14
+A23	W12	기능	사용자가 대체재 선택	확인	터치	직접 지정한 유효 선택 유지	T15
+A24	W12	기능	제작 진행 이펙트	부분	Main	상태 24건, GL 픽셀 대조 필요	T18
+A25	W14	기능	제작 완료 도장	부분	Main	좌표 12건, GL 픽셀 대조 필요	T17
+A26	W15	기능	조합 적용 후 재실행	미확인	원본 의존	전체 조합 catalog 계약에 맞는 검증본 연결 필요	combination_main_test
+A27	W16	기능	대장간 개별 작업 결제	부분	단위	작업 요청 검사, 원본 장비 지급·결제 전후 필요	T12
+A28	W18	기능	강화 시작과 재터치	확인	터치	시작 시 주문서 차감, 결과 건너뛰기 시 재차감 없음	T20
+A29	W18	기능	다중 강화 목표와 시작	확인	터치	두 대상·목표 선택과 실제 주문서 감소	T19 T20
+A30	W20	기능	강화 결과 표시	확인	Main	원본 창 내부 연출 확인	T20
+A31	W19	기능	연금 미리보기 확인·취소	확인	터치	화면 복귀와 재화·저장·난수 불변	original_ui_refine_outcome_main_test
+A32	W19	기능	연금 실패·성공 결과	확인	Main	사용 비용·가루 및 결과물 실물 1개 확인	original_ui_refine_outcome_main_test
+A33	W22	기능	용해 비용·취소	부분	단위	승인 계약 검사, 실물 용해제에서 재실행 대조 필요	T21
+A34	W23	기능	지배석 합성 대상	부분	단위	합성 보관함 검사, 원본 터치로 소비 전후 필요	T25 T26
+A35	W24	기능	토템 사용	제외	정책	삭제 유지	T24
+A36	W25	기능	문양 1회와 5회 강화	확인	터치	효과 건너뛰기·종료 후 추가 난수·저장 없음	original_growth_touch_main_test
+A37	W25	기능	문양 저장 차단	확인	Main	새 결과 연출 없음	original_growth_touch_main_test
+A38	W27	기능	수호성 찾기 선택 취소	확인	터치	저장된 카드 선택과 잔액 유지	original_growth_touch_main_test
+A39	W27	기능	수호성 찾기 확정	확인	터치	선택 결과와 원본 카드 확인	original_growth_touch_main_test
+A40	W28	기능	수호성 강화 실패·성공·재터치	확인	터치	비용 한 번씩, 재로드 레벨 1	original_guardian_enchant_main_test
+A41	W29	기능	숙련 초기화권 사용	확인	Main	두 잠금 비용 2장, 남은 3장과 잠금 복원	mastery523_native_payment_main_test
+A42	W29	기능	잠긴 숙련권 사용	확인	Main	소비 거절	mastery523_native_payment_main_test
+A43	W30	기능	작위 승급 심사	미확인	진척 의존	85레벨 및 대상 완료 상태에서 일반 심사·비용 검사 필요	source_main_title_window.gd
+A44	W32	기능	스케줄 옵션과 사냥터 탭 복귀	확인	Main	원본 스위치·HP 35%·증감과 다시 열기	T34
+A45	W32	기능	마법 구매 옵션	확인	Main	사용 불가 안내 상태에서 저장 안 함	T34
+A46	W32	기능	옵션 재로드	확인	Main	저장 설정 일치	T34
+A47	W33	기능	설정 화면별 항목 변경	부분	단위	행 상태 검사, 개별 옵션 저장과 재실행 필요	T35 T36
+A48	W35	기능	로비 생성 화면에서 이전	확인	격리 로비	명단 복귀 후 이름 입력칸 잔존 없음	T42
+A49	W39	기능	상세 능력치 즐겨찾기	확인	Main	상세 창에서 선택 결과 확인	T43
+A50	W41	기능	팩 설치 대화상자	부분	단위	대화상자 분기만 확인, 실제 설치 변경은 수행 안 함	T38
+A51	W42	기능	새 우편 2개 및 그림 3개 표시	확인	Main	원본 PostScene 두 행	T46
+A52	W42	기능	수령 전 닫고 재진입	확인	터치	보유량·revision 불변	T46
+A53	W42	기능	개별 수령 → 모두 받기	확인	터치	3개 후 총 5개 증가, 축복 증가	T46
+A54	W42	기능	우편 재진입	확인	Main	남은 편지 0, 보유량 유지	T46
+A55	W43	기능	출석 일수·보상 이미지	확인	Main	원본 35일과 목표 4개 일치	T45
+A56	W43	기능	같은 날 재진입·다음 날	확인	Main	중복 수령 없음, 다음날 05시 기준 다음 지급	T45
+A57	W44	기능	패스 개별 수령	확인	Main	표시·수령 상태·저장 revision 대조	T47
+A58	W44	기능	패스 모두 받기에서 두 번째 보상 거절	실패	터치	성공 문구만 남음, #1763에서 수령 수와 거절 병기, 미병합	T47 --batch-touch
+A59	W44	기능	기간이 끝난 패스 구매 안내	확인	터치	종료 사유 표시	T47 추가 탐색
+A60	W44	기능	유효 기간 내 패스 구매	미확인	기간 의존	유효 시즌과 확정 가격·재화 일치 확인 필요	T47
+A61	W45	기능	보상 선택창 외부 닫기	확인	Main	선택 없이 닫기	T49
+A62	W46	기능	하프 엘릭서 처음 열기와 재진입	확인	터치	기본 KR:1 초기화 후 재방문 저장 없음	T44 M20
+A63	W46	기능	능력치 투자 확정	미확인	진척 의존	포인트 잔액 및 승인 직전 상태 변경 검증 필요	source_main_half_elixir_window.gd
+A64	W48	기능	실물 손실 후 사망 복구 팝업	미확인	픽스처	원본 팝업 범위 22개 파일 일치, 기존 검사의 숫자 ID와 로컬 명칭 조건 충족 장비 확보 필요	source_death_popup_main_test
+A65	W50	기능	혈맹 가입과 직위·관계 변경	부분	규칙	서비스 검사, 실제 관리 패널에서 승인·재로드 필요	T52 T53
+A66	W52	기능	독립 혈맹 문장 메뉴	제외	정책	비활성 유지	523-feature-coverage.md
+A67	W53	기능	AI 유저 적대 설정	부분	규칙	AI 상태 검사, 패널 저장·재진입 필요	T50
+A68	W55	기능	원본 확인창 취소·승인	확인	터치	수호성 선택과 문양 강화로 검증	original_growth_touch_main_test
+A69	W56	기능	팩 없는 공용 확인창	부분	메뉴	팩 없는 27개 왕복만 검사, 공용 결제 확인·취소 추가 필요	feature_menu_touch523_test
+A70	W57	기능	컬렉션 검색·필터	확인	터치	효과 필터와 복원, 외부 닫기·초기화	original_item_book_controls_main_test
+A71	W57	기능	축복 대체품 등록	확인	터치	선택한 실물만 소비하고 일반품 유지	original_item_book_controls_main_test
+A72	W57	기능	시세 체크 후 거래소 이동	확인	터치	동일 ItemClass, 팝업·선차감·저장 없음	original_item_book_effect_market_main_test
+A73	W57	기능	획득처 상세 이동	확인	터치	대상 ID 일치, 보유·저장 불변	original_item_book_shortcuts_main_test
+A74	W57	기능	장비 강화 연결·취소	확인	터치	장비 선택과 잠금·취소 검사	original_item_book_enhance_main_test
+A75	W59	기능	전투 기록 분류	확인	Main	로컬 처치·사망 각 1개와 복수 목록 확인	original_ui_pvp_book_window_main_test
+A76	W57	기능	시련 던전 재개	제외	정책	비활성 유지	original_item_book_shortcuts_main_test
+A77	W16	기능	장비 수리	제외	정책	비활성 유지	523-feature-coverage.md
+A78	W23	기능	지배석 분해	실패	터치	파편 수 미제공 안내만 표시, 원본 산출량 근거 확보 전 지급 보류	W23.004
+A79	W40	기능	스탯 초기화	실패	터치	미지원 안내만 표시, 초기화 비용과 보전 규칙 확인 필요	W40.004
+A80	W30	기능	작위 도움말	확인	터치	원본 도움말과 로컬 승급 기준 안내	source_main_title_window.gd
+A81	W46	기능	하프 엘릭서 도움말	확인	터치	안내와 로컬 규칙 구분	source_main_half_elixir_window.gd
+A82	W43	기능	추가 일일 출석 완료 보상	제외	배포 비활성	표의 보상 행 불명, 개발용 툴팁 제외	W43.002
+A83	W33	기능	쿠폰 편집·키보드 제출과 터치 확인	확인	터치	유효 입력마다 한 번 지급, 잘못된 입력 불변, 닫고 다시 열기	promo_code_menu_main_test
+A84	W58	기능	현황판 추천·직접 모드와 설정·뒤로	확인	터치	직접 설정에서 일일 목록 진입 후 뒤로, 추천 일일 5행 복귀	source_main_status_board.gd
+A85	W60	기능	전투 기록 최신행 반영	확인	Main	125행 추가 후 최근 120행 유지, 재진입 시 같은 마지막 행	source_main_combat_log.gd
+A86	W19	기능	연금 결과 이름 위치	확인	Main	원본 글꼴과 실제 줄 시작점으로 성공·실패 중심 대조	original_ui_refine_outcome_main_test
+A87	W58	기능	할 일 목록에서 바로 가기	미확인	비활성	원본 단추는 숨김, 항목별 목적지 매핑 확인 필요	source_main_status_board.gd Btn_Move

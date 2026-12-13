@@ -648,11 +648,22 @@ func _targeted_main(require_animated_icons: bool) -> void:
 	var market: RefCounted=window.market
 	check(not market._prices_prepared and market.price_reference(-1).is_empty() and not market._prices_prepared,
 		"opening the original market and asking for an unmapped item do not prepare historical prices")
-	check(market.search(0,"앨리스").size()==4 and market._prices_prepared,"four installed Alice weapons receive their price estimates")
+	# The isolated catalog registers four animated fixtures. Installed 523
+	# profiles already have eight other matching records. Compare exact IDs
+	# in both cases so duplicate, missing and unrelated rows still fail.
+	var expected_alice: Array=ALICE.keys()
+	for id: int in [263788,179114,306391,239971,222901,263728,253302,239911]:
+		if not w._catalog_item_from_source_id("m523:item:"+str(id)).is_empty():expected_alice.append(id)
+	expected_alice.sort()
+	var found_alice: Array=market.search(0,"앨리스").map(func(row: Dictionary) -> int:return int(row.item_class_id))
+	found_alice.sort()
+	check(found_alice==expected_alice and market._prices_prepared,"exact installed Alice search IDs and prices")
 	window._open_keypad();await process_frame
 	window._editor.text="앨리스"
 	var searched: Dictionary=window._apply_query()
-	check(searched.get("handled",false) and searched.filled.items==4,"native exact four Alice search rows")
+	var visible_alice: Array=window._view.get("items",[]).map(func(row: Dictionary) -> int:return int(row.item_class_id))
+	visible_alice.sort()
+	check(searched.get("handled",false) and searched.filled.items==expected_alice.size() and visible_alice==expected_alice,"native exact Alice search rows")
 	if searched.get("handled",false):
 		var images: Dictionary={}
 		if require_animated_icons:_image_scenes(window._scene,images)

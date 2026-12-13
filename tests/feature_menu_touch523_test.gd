@@ -1,7 +1,12 @@
 extends SceneTree
 ## Two screen-touch round trips per eligible menu route. Report gaps and
 ## unavailable windows separately. Never execute save/export, account switch,
-## a claim, purchase, draw, skill or reward selection in this inspection.
+## an explicit claim, purchase, draw, skill or reward selection. In an
+## installed profile the first attendance and elixir visits initialize state.
+const TOP=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
+const SHELL=preload("res://tests/source_full_menu_shell_main_test.gd")
+const EXTRA=["equipment_collections","status_board","class_select","pvp_book","content523","log"]
+const LOCAL=["class_select","combinations","clan_manage523","ai_users","field_activities523"]
 const QA=preload("res://tests/qa_class_selection.gd")
 const SECTIONS=["shop","exchange","warehouse","crafting","forge523","combinations","enhance","refine523","bless_refine523","emblems","guardians","weapon_mastery","domination_stone","titles","auto","settings","promo_code","character","post","attendance","pass","half_elixir","death523","clan523","clan_manage523","ai_users","field_activities523"]
 var failures: Array[String]=[]
@@ -52,8 +57,24 @@ func _tap(area: Control) -> bool:
 	await process_frame
 	return true
 
+func _native_close(node: Node) -> Control:
+	if node is CanvasItem and not node.is_visible_in_tree():return null
+	if node.has_meta("source_button"):
+		var button: Variant=node.get_meta("source_button")
+		if is_instance_valid(button) and "_activation" in button:
+			var action: Callable=button._activation
+			if action.is_valid() and action.get_method()==&"_close_requested" and button._input_available():
+				return button._input_area
+	for child: Node in node.get_children():
+		var found: Control=_native_close(child)
+		if found!=null:return found
+	return null
+
 func _round_trip(hud: Node, section: String) -> String:
-	hud.toggle_menu()
+	var controller: Node=hud.original_main_ui_controller
+	if is_instance_valid(controller):
+		if not await _tap(SHELL.area(controller._menu_scene,TOP.ALL)):return "no_menu"
+	else:hud.toggle_menu()
 	for frame: int in 3:await process_frame
 	var tile: Control=hud.workspace.find_child("MenuTile_"+section,true,false)
 	if not is_instance_valid(tile) or not tile.is_visible_in_tree():return "absent"
@@ -71,7 +92,11 @@ func _round_trip(hud: Node, section: String) -> String:
 		if panel.is_visible_in_tree():return "remains/"+section
 		return "closed/"+section
 	if opened=="menu" or opened.is_empty():return "not_open"
-	if not hud.workspace.visible:return "separate/"+opened
+	if not hud.workspace.visible:
+		if not await _tap(_native_close(hud)):return "no_close/"+opened
+		for frame: int in 4:await process_frame
+		if not hud.active_section.is_empty():return "remains/"+opened
+		return "source_closed/"+opened
 	_sample(section,hud.workspace)
 	if not await _tap(hud.workspace._close_button):return "no_close/"+opened
 	if hud.workspace.visible or not hud.active_section.is_empty():return "remains/"+opened
@@ -97,14 +122,33 @@ func _run() -> void:
 	var before: PackedByteArray=var_to_bytes([world.inventory,world.gold,world.quickslots])
 	var stored: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
 	var rows: Dictionary={}
-	for section: String in SECTIONS:
+	var packed: bool=is_instance_valid(hud.original_main_ui_controller)
+	if not packed and Array(OS.get_cmdline_user_args()).any(func(arg: String) -> bool:return arg.begins_with("--source523-pack=")):
+		failures.append("original controller missing")
+	var sections: Array=SECTIONS.duplicate()
+	if packed:
+		# Duplicates of the shop and character HUD controls are hidden.
+		sections.erase("shop")
+		sections.erase("character")
+		sections.append_array(EXTRA)
+	for section: String in sections:
 		var runs: Array[String]=[]
 		for attempt: int in 2:
+			var revision: int=int(world.unconfirmed523.state.revision) if packed else 0
+			var context: String=str(world.half_elixir.state.context) if packed else ""
 			runs.append(await _round_trip(hud,section))
 			hud._close_workspace()
 			await process_frame
+			var digest: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
+			if packed and attempt==0 and digest!=stored and not digest.is_empty():
+				if section=="attendance" and int(world.unconfirmed523.state.revision)==revision+1:stored=digest
+				if section=="half_elixir" and context.is_empty() and world.half_elixir.state.context=="KR:1":stored=digest
+			if digest!=stored:failures.append(section+" unexpected save on visit "+str(attempt+1))
 		rows[section]=runs[0] if runs[0]==runs[1] else ",".join(runs)
-		if not is_instance_valid(hud.original_main_ui_controller):
+		if packed:
+			var expected: String=("closed/" if section in LOCAL else "source_closed/")+("refine523" if section=="bless_refine523" else section)
+			if rows[section]!=expected:failures.append(section+" "+rows[section])
+		else:
 			var target: String="bless_refine523" if section in ["forge523","refine523"] else section
 			if rows[section]!="closed/"+target:failures.append(section+" "+rows[section])
 		if before!=var_to_bytes([world.inventory,world.gold,world.quickslots]):failures.append(section+" ownership")
