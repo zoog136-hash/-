@@ -473,6 +473,24 @@ func _cheap_option(card: Dictionary, item_class_id: int = 0, uid: String = "", c
 		if total >= 1: return option
 	return {}
 
+## The collection detail may link a lower-level copy to the bag's enchant
+## window. Only a unique eligible UID (or a focused one) can be preselected.
+## This lookup uses the existing class bucket, never a scan for each card.
+func enhancement_target(option: Dictionary, focused_uid: String = "") -> String:
+	var level: int = int(option.get("enchant", 0))
+	var id: int = int(option.get("item_class_id", 0))
+	if world == null or level <= 0 or id <= 0 or RETIRED_ITEMS.item(id): return ""
+	if not _bag_valid: _index_bag()
+	var selected: String = ""
+	for row: Dictionary in _bag.get(id, []):
+		if row.stack or row.equipped or (not focused_uid.is_empty() and row.uid != focused_uid): continue
+		var proof: Dictionary = REFINE.equipment(world, row.uid)
+		if not proof.get("ok", false) or proof.item_class_id != id or proof.bless != option.bless or proof.enchant >= level: continue
+		if world._enhancement_kind_for_record(proof.record).is_empty(): continue
+		if not selected.is_empty(): return ""
+		selected = "%s@@@%s" % [proof.name, row.uid]
+	return selected
+
 ## The proven bag entries that satisfy one alternative, or why not.
 func _prove(option: Dictionary, expected_uid: String = "") -> Dictionary:
 	if RETIRED_ITEMS.item(option.get("item_class_id")):return {"ok":false,"reasons":[RETIRED_ITEMS.REASON]}

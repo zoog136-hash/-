@@ -49,6 +49,7 @@ const FAVORITES_KEY="item_book_favorites"
 const EFFECTS_KEY="item_book_effect_filter"
 const T="ItemBook_Tab_Collection/"
 const INFO=T+"Nd_Info_Set/ItemInfo/"
+const ENHANCE=INFO+"Enchant_Info/Nd_Enchant/"
 const COLLECTION_LIST=T+"Nd_Collection/ListView_Button"
 const EFFECT_LIST=T+"Nd_Info_Set/Nd_Info_Effect/ListView_Effect"
 const GRADE_LIST=T+"Nd_Tab/ListView_Class"
@@ -415,6 +416,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var icon: Dictionary=_locate(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample")
 		if icon.get("ok",false) and Images.selected():
 			_show_item_icon(icon.player,icon.offset,Images.describe_item_class_row(_item_row(int(_detail.option.item_class_id))))
+		var held: Dictionary=_locate(root,out,ENHANCE+"Slot/CommonSlot/Sp_IconSample")
+		if held.get("ok",false) and Images.selected():
+			_show_item_icon(held.player,held.offset,Images.describe_item_class_row(_item_row(int(_detail.option.item_class_id))))
 		if _choosing_replacement:
 			var replacement: Dictionary=_mount_replacement(root)
 			if not replacement.get("ok",false):return replacement
@@ -722,7 +726,15 @@ func _item_detail_spec() -> Dictionary:
 		INFO+"Btn_Replace":{"visible":can_replace,"activate":Callable(self,"_open_replacement")},
 		INFO+"Btn_Register":{"visible":not detail.registered,"displaystate":can_register,"activate":Callable(self,"_register_item_detail")},
 		INFO+"Btn_Register/Normal":{"visible":can_register},INFO+"Btn_Register/Disabled":{"visible":not can_register}}
-	spec[INFO+"Enchant_Info"]={"exclude":true}
+	var target: String=_enhancement_target(detail)
+	if target.is_empty():
+		spec[INFO+"Enchant_Info"]={"exclude":true}
+	else:
+		spec[INFO+"Enchant_Info"]={"visible":true}
+		spec[ENHANCE+"Enchant_Off"]={"exclude":true}
+		spec[ENHANCE+"Enchant_On/Button"]={"activate":Callable(self,"_open_enhancement").bind(detail.collection,detail.card,target)}
+		var held: Dictionary=slot_spec(false,false,false,1,Callable())
+		for key: String in held:spec[ENHANCE+"Slot/"+key]=held[key]
 	var show_trade: bool=not detail.registered and supports_local_offer(option) and _trade_members_available()
 	# 서버 / 월드 거래소 choice: one local market, so the pair is not drawn.
 	spec[INFO+"Nd_Btn_Trade"]={"exclude":true}
@@ -825,6 +837,17 @@ func _open_item_trade(id: int, book_item_id: int) -> Dictionary:
 	if inspected.get("ok",false):controller.close_feature_windows("trade")
 	else:_message("원본 거래소 화면을 열 수 없습니다.")
 	return inspected
+
+func _enhancement_target(detail: Dictionary) -> String:
+	if _detail_brief or _choosing_replacement or detail.is_empty() or detail.registered or detail.offer.get("ok",false):return ""
+	return _book().enhancement_target(detail.option,_focus_item_uid)
+
+func _open_enhancement(collection: String,card: String,reference: String) -> Dictionary:
+	if not is_open() or _selected_slot!=[collection,card] or _choosing_replacement:return _fail("source_item_book_selection_changed")
+	if _book().card_registered(collection,card) or _enhancement_target(_selected_item_detail())!=reference:
+		_stage()
+		return _fail("source_item_book_target_changed")
+	return hud().open_bag_item_enhancement(reference)
 
 func _open_item_sources(id: int, crafts_only: bool) -> Dictionary:
 	if _detail.is_empty() or int(_detail.option.item_class_id)!=id or _choosing_replacement:
