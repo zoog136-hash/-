@@ -67,6 +67,15 @@ func panels()->void:
 			check(w.inventory["다이아"]==5000-offer.cost and service.slot_capacity("exp")==before+offer.amount,"reload")
 	h._close_workspace()
 	await frames()
+	# The secondary buyer accepts loose stock only. New characters can
+	# have exclusively receipted starter stacks on the installed pack.
+	var loose: String=""
+	for item: String in w.inventory:
+		if int(w._find_catalog_item_record(item).get("source_item_class_id",0))==385:
+			loose=item
+			break
+	if not check(not loose.is_empty(),"catalog mana potion for loose sale"):return
+	w.inventory[loose]+=1
 	for id in ["S42","S40"]:
 		h._open_window("warehouse" if id=="S42" else "sell",id,"")
 		var view=preload("res://scripts/ui/renewal_warehouse.gd").new() if id=="S42" else preload("res://scripts/ui/renewal_sell.gd").new()
@@ -74,6 +83,7 @@ func panels()->void:
 		view.configure(h)
 		await frames()
 		for index in view.entries.size():
+			if id=="S40" and view.entries[index].name!=loose:continue
 			view.listing.select(index)
 			view.listing.item_selected.emit(index)
 			if not view.action.disabled:break
