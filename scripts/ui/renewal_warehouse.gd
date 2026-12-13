@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 # Shop-style local UI. World owns transaction validation and persistence.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const AutoInventory = preload("res://scripts/ui/renewal_auto_inventory.gd")
@@ -191,7 +192,7 @@ func _transfer() -> void:
 		return
 	var item: String = str(entry["name"])
 	var id: String = str(entry.get("instance_id",""))
-	hud.confirm_action("보관 확인" if direction == "deposit" else "찾기 확인","%s ×%d" % [item,count],"이동",func(_amount: int) -> void:
+	FixedReview.request(hud,"보관 확인" if direction == "deposit" else "찾기 확인","%s ×%d" % [item,count],"이동",func(_amount: int) -> void:
 		hud.emit_signal("warehouse_transfer_requested",item,count,direction,id))
 
 func request_drop(reference: String) -> void:

@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -3062,7 +3063,7 @@ func _build_catalog_panel() -> void:
 	catalog_clear_button = UI.button("현재 적용 해제",func() -> void:
 		if catalog_category != "아이템":
 			var category: String = catalog_category
-			confirm_action("적용 해제",category+" 적용을 해제하시겠습니까?","해제",func(_count: int) -> void: catalog_equip_requested.emit(category,{})))
+			FixedReview.request(self,"적용 해제",category+" 적용을 해제하시겠습니까?","해제",func(_count: int) -> void: catalog_equip_requested.emit(category,{})))
 	catalog_clear_button.name = "ClearCatalog"
 	right.add_child(catalog_clear_button)
 	option_awakening_catalog_status = UI.label("", 12, UI.MUTED)
@@ -4175,7 +4176,7 @@ func _equip_selected_catalog() -> void:
 	else:
 		var category: String = catalog_category
 		var record: Dictionary = selected_catalog_record.duplicate(true)
-		confirm_action({"변신":"변신 확인","마법인형":"소환 확인","성물":"성물 적용"}.get(category,"적용 확인"),str(record.get("name",""))+"을(를) 적용하시겠습니까?","적용",func(_count: int) -> void:
+		FixedReview.request(self,{"변신":"변신 확인","마법인형":"소환 확인","성물":"성물 적용"}.get(category,"적용 확인"),str(record.get("name",""))+"을(를) 적용하시겠습니까?","적용",func(_count: int) -> void:
 			catalog_equip_requested.emit(category,record)
 			if catalog_category == category and selected_catalog_record == record:
 				if SourceCardPresentation.native(record):SourceCardPresentation.apply(self)
@@ -4854,7 +4855,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			var enter:=UI.button("입장",func() -> void:
 				var checked: Dictionary=service.escaros_entry_quote()
 				if not checked.get("ok",false):show_message(str(checked.reason));return
-				confirm_action("에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
+				FixedReview.request(self,"에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
 					var result: Dictionary=await get_parent().run_dungeon_loading(Callable(service,"enter_escaros_loading"),func(_arrival: Dictionary) -> void: _close_workspace())
 					if result.get("ok",false):show_message("에스카로스에 입장했습니다.")
 					else:show_message(str(result.get("reason","에스카로스 입장 불가")))),Vector2(0,43))

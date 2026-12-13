@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## Game menu view for verified dungeon declarations; actions expose actual readiness.
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
@@ -505,7 +506,7 @@ func _competition_is_here(entry: Dictionary) -> bool:
 func _competition_check(entry: Dictionary) -> void:
 	var hud: Node=world.hud
 	if _competition_is_here(entry):
-		hud.confirm_action("원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func(_count: int) -> void:
+		FixedReview.request(hud,"원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func(_count: int) -> void:
 			var result: Dictionary=world.competition523_return()
 			hud.show_message(str(result.get("reason","귀환 보류")))
 			if result.get("ok",false):hud.call_deferred("_close_workspace"))
@@ -516,7 +517,7 @@ func _competition_check(entry: Dictionary) -> void:
 		notice.text=str(quote.get("reason","이동 보류"))
 		hud.show_message(notice.text)
 		return
-	hud.confirm_action("원본 입구 이동 · 오프라인","%s\n비용: %d %s\n원본 서버·전투 입장은 아닙니다." % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name)],"입구 이동",func(_count: int) -> void:
+	FixedReview.request(hud,"원본 입구 이동 · 오프라인","%s\n비용: %d %s\n원본 서버·전투 입장은 아닙니다." % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name)],"입구 이동",func(_count: int) -> void:
 		var result: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 		hud.show_message(str(result.get("reason","이동 보류")))
 		if result.get("ok",false):hud.call_deferred("_close_workspace"))

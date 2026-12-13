@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const AutoInventory = preload("res://scripts/ui/renewal_auto_inventory.gd")
@@ -160,7 +161,7 @@ func _sell() -> void:
 	if world._item_locked(item,id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
 		return
-	hud.confirm_action("판매 확인",item+" ×%d\n" % count+details.text,"판매",func(_amount: int) -> void:
+	FixedReview.request(hud,"판매 확인",item+" ×%d\n" % count+details.text,"판매",func(_amount: int) -> void:
 		hud.emit_signal("shop_sell_requested",item,count,id))
 
 func request_drop(reference: String) -> void:
