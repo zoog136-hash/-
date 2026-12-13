@@ -40,6 +40,11 @@ func configure(pack: RefCounted, hud: Node, image_provider: Callable) -> Diction
 	_image_provider=image_provider
 	return {"ok":true,"page_selection_required":true,"partial_source_scene":true,"complete_screen_contract":false}
 
+func picture(member: String, offset: int, physical_slot: String, record: Dictionary) -> Dictionary:
+	if not _image_provider.is_valid():return {}
+	var image: Variant=_image_provider.call(record.duplicate(true),{"physical_slot":physical_slot,"page_member":member,"slot_project_offset":offset,"member":COMMON,"node_offset":ICON})
+	return image if image is Dictionary else {}
+
 func build(member: String) -> Dictionary:
 	if not PAGES.has(member):return _fail("source_equipment_explicit_original_page_required")
 	var spec: Dictionary=PAGES[member]
@@ -75,7 +80,7 @@ func build(member: String) -> Dictionary:
 		if not record.is_empty():
 			if input_button.disabled:return {"ok":false,"code":"source_equipment_owner_input_unavailable","physical_slot":physical_slot}
 			if not _image_provider.is_valid():return _fail("source_equipment_existing_image_provider_required")
-			var owner: Variant=_image_provider.call(record.duplicate(true),{"physical_slot":physical_slot,"page_member":member,"slot_project_offset":offset,"member":COMMON,"node_offset":ICON})
+			var owner: Variant=picture(member,offset,physical_slot,record)
 			# One equipped item without a resolvable original picture used to
 			# reject the whole original page (the phone then showed the TWILIGHT
 			# equipment panel). That slot keeps its original frame and input and

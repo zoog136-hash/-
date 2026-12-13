@@ -136,6 +136,16 @@ func _source_exit() -> void:
 		_armed=false
 		_show_state("normal")
 
+## Reuse the original input rectangle. A press begun on the previous
+## physical item must not activate its replacement on release.
+func rebind_activation(callback: Callable) -> void:
+	cancel_native_touch()
+	_mouse_captured=false
+	_mouse_emulated=false
+	_armed=false
+	_show_state("normal")
+	_activation=callback
+
 func handle_native_touch(event: InputEvent, viewport_position: Vector2) -> Dictionary:
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag):return {"handled":false,"activated":false}
 	if event.index<0:return {"handled":false,"activated":false}
