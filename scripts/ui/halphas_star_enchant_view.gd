@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const GRADE = preload("res://scripts/loot/current523_item_grade.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const SkillImages = preload("res://scripts/ui/source523_skill_buff_images.gd")
@@ -126,7 +127,7 @@ func _confirm() -> void:
 	var revision: int=int(state.revision)
 	var operation: String="halphas-%d-%d" % [Time.get_ticks_usec(),get_instance_id()]
 	var message: String="%d단계 강화 · 추정 %.1f%%\n%s\n아데나 %d\n%s" % [state.next_rule.Enchant,100.0*float(state.next_rule.Probability)/maxf(1.0,float(world.halphas_star.settings.get("probability_scale",1000000))),", ".join(names),state.next_rule.CurrencyCost,"실패 시에도 재료·아데나 소비, 단계 유지" if world.halphas_star.settings.failure_consumes_material_and_gold else "실패 시 재료·아데나 보존, 단계 유지"]
-	world.hud.confirm_action("할파스 성급 강화 확인",message,"강화",func(_count: int):
+	FixedReview.request(world.hud,"할파스 성급 강화 확인",message,"강화",func(_count: int):
 		if not is_instance_valid(self):return
 		var result: Dictionary=world.halphas_star.attempt(identity,material,revision,operation)
 		last_message=("강화 %s · 현재 %d단계 · 아데나 %d / 카드 %d장 소비" % ["성공" if result.success else "실패",result.level,result.get("consumed_gold",0),result.get("consumed_cards",0)]) if result.ok else str(result.error)

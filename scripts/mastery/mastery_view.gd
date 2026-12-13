@@ -136,7 +136,7 @@ func operation_button(id: String, title: String, action: String, weapon: int, ta
 			if action == "reset" and not quote.frozen_levels.is_empty(): warning += "\n자체 범위: 부분 보유 레벨 %s는 재추첨하지 않습니다. 변경 대상의 잠금 수로 원본 비용을 계산합니다." % str(quote.frozen_levels)
 			var dialog = runtime.world.hud.confirm_action(title,price+warning,"실행",func(_count: int) -> void:
 				var result: Dictionary = runtime.execute(action,weapon,target,prefix,quote.before,payment)
-				runtime.world.hud.show_message(title+" 완료" if result.ok else runtime.reason_text(str(result.get("reason","실패")))))
+				runtime.world.hud.show_message(title+" 완료" if result.ok else runtime.reason_text(str(result.get("reason","실패")))),0,true)
 			var confirm_button: Variant = dialog.get("confirm_button") if is_instance_valid(dialog) else null
 			if confirm_button is Button: _bind_payment_button(confirm_button, payment_image))
 	body.add_child(button)

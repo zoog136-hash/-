@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const PROTECTION_ENTRY_SHOWN: bool = false
 ## Inspection of exact source branches; spending remains in authoritative Main.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
@@ -252,4 +253,4 @@ func _confirm_source() -> void:
 		hud.show_message(str(quote.get("reason","실행 조건을 확인하세요")))
 		_refresh()
 		return
-	hud.confirm_action("원본 인장 강화 확인", "%s +%d → +%d\n성공 %.4f%% · 실패 %s\n%s %d개 + %d 아데나\n%s" % [str(quote.item),int(quote.level),int(quote.level)+1,float(quote.success),"유지" if bool(quote.protected) else "장비 소실",str(quote.scroll_name),int(quote.count),int(quote.cost),str(quote.economy_label)],"강화",func(_count: int) -> void: world._patch523_attempt_seal(item_id,scroll_id,scroll_uid))
+	FixedReview.request(hud,"원본 인장 강화 확인", "%s +%d → +%d\n성공 %.4f%% · 실패 %s\n%s %d개 + %d 아데나\n%s" % [str(quote.item),int(quote.level),int(quote.level)+1,float(quote.success),"유지" if bool(quote.protected) else "장비 소실",str(quote.scroll_name),int(quote.count),int(quote.cost),str(quote.economy_label)],"강화",func(_count: int) -> void: world._patch523_attempt_seal(item_id,scroll_id,scroll_uid))

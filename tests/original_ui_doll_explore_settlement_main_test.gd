@@ -247,6 +247,13 @@ func explore(path: String) -> void:
 	runtime.state.storage[key] = 1
 	if not ck(w._save_game(true) == OK, "checkpoint one source book in expedition storage"): return
 	if not await action(window, &"_storage"): return
+	if window.popup=="storage":
+		# With the complete selection this opens the native batch owner.
+		# Keep exercising the individual book owner and its failure path.
+		if not ck(int(window.last_result.filled.popup_fill.items)==runtime.state.storage.size(),"native storage mirrors the actual source book and box"):return
+		if not await action(window,&"_close_popup"):return
+		h.open_expedition()
+		await process_frame
 	var storage: Control = h.workspace.find_child("ExpeditionSourceView", true, false)
 	if not ck(is_instance_valid(storage) and storage.is_visible_in_tree(), "authored storage button opens the existing storage owner"): return
 	var index: int = -1
