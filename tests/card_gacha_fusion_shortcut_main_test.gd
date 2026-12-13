@@ -1,7 +1,11 @@
 extends "res://tests/card_gacha_pack_flip_test.gd"
 ## Installed UI52, blank profile. Reuse the real pack, slot and reel helpers.
+## --retry-pack tests one more pack after the first grant. Add --native-retry
+## for three in a physical stack or --block-retry for a failed atomic writer.
 var fusion_requests:=0
 var releases:=0
+const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
+var physical: bool="--native-retry" in OS.get_cmdline_user_args()
 
 func run() -> void:
 	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
@@ -22,18 +26,40 @@ func run() -> void:
 	var packs:=draw_packs(world)
 	for category in ["변신","마법인형","성물"]:
 		if not check(packs.has(category),"draw pack "+category):continue
-		await exercise(world,packs[category],category)
+		var key: String=packs[category]
+		if physical:
+			var item_id:=int(world._find_catalog_item_record(key).source_item_class_id)
+			key=str(CASH.shared_draw_pack(world,item_id).get("name",""))
+			if not check(not key.is_empty() and issue(world,item_id,3),"supply actual stack "+category):continue
+		await exercise(world,key,category)
 		world.hud._close_workspace()
 		await frames()
+	if "--retry-pack" in OS.get_cmdline_user_args():
+		if check(issue(world,176972,3 if physical else 2),"issue original knight packs"):
+			await exercise(world,"스킬 카드 뽑기팩 (기사) · 원본#176972",WINDOW.SKILL_CATEGORY)
 	world.queue_free()
 	await frames()
 	print("GACHA_SHORTCUT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"releases":releases,"fusion_requests":fusion_requests,"categories":evidence}))
 	quit(0 if failures.is_empty() else 1)
 
+func issue(world: Node, item_id: int, amount: int) -> bool:
+	var grant: Dictionary=SUPPLY.stage(world,[{"item_class_id":item_id,"amount":amount,"bless_raw":1,"enchant":0}],{"kind":"isolated_fixture"})
+	if not grant.get("ok",false):return false
+	world.inventory=grant.overrides.inventory
+	world.item_instances=grant.overrides.item_instances
+	return true
+
+# The normal loader reconciles old cash keys to physical packs of the same
+# ItemClass. Check both keys after reload and do not count translated names.
+func stock(world: Node, key: String, item_id: int) -> int:
+	var native: String=CASH.shared_draw_pack(world,item_id).get("name","")
+	return int(world.inventory.get(key,0))+(int(world.inventory.get(native,0)) if native!=key else 0)
+
 func exercise(world: Node, key: String, category: String) -> void:
 	var hud: Node=world.hud
 	var controller: Node=hud.original_main_ui_controller
-	world.inventory[key]=2
+	if not physical and category!=WINDOW.SKILL_CATEGORY:world.inventory[key]=2
+	var id:=int(world._find_catalog_item_record(key).source_item_class_id)
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
 	if not hud.original_inventory_is_open():hud.toggle_inventory()
@@ -45,17 +71,103 @@ func exercise(world: Node, key: String, category: String) -> void:
 	await frames(20)
 	var window: RefCounted=controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==category,"real bag result "+category+" "+str(hud.original_main_ui_status.get("card_gacha_result_window",{}))):return
-	check(world.inventory.get(key,0)==1,"exactly one pack debited")
+	check(world.inventory.get(key,0)==(2 if physical else 1),"exactly one pack debited")
 	var guard: Node=hud.card_reveal_stage
 	var before:=releases
 	guard.tree_exited.connect(func():releases+=1)
 	check(not window_point(window,WINDOW.FUSION_BUTTON).is_finite(),"no jump before opening")
+	if "--retry-pack" in OS.get_cmdline_user_args():
+		check(not window_point(window,WINDOW.RETRY_BUTTON).is_finite() and not window._retry(guard.get_instance_id()).get("ok",false),"sealed draw cannot retry")
 	var open_point:=window_point(window,"Nd_ButtonSet/Btn_Open")
 	if not check(open_point.is_finite(),"open all"):return
 	await tap(open_point)
-	var set_name: String=window.last_result.filled.set
-	if not check(await wait_for_faces(window,set_name,window.last_result.filled.shown),"settled faces"):return
+	if not check(await settled(window),"settled faces"):return
 	await frames(6)
+	if "--retry-pack" in OS.get_cmdline_user_args():
+		var again:=window_point(window,WINDOW.RETRY_BUTTON)
+		if not check(again.is_finite() and root.get_visible_rect().has_point(again),"original reuse button "+category+" "+str(window._retry_key)):return
+		if physical:
+			var first: String=window._retry_key
+			var old: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
+			check(first.begins_with(key+"@@@") and window._retry_item_id==id,"physical pack UID and class")
+			var prior:=FileAccess.get_sha256(world.save_path())
+			await tap(again)
+			await tap(again)
+			check(not old.call().get("ok",false) and world.inventory.get(key,0)==1 and FileAccess.get_sha256(world.save_path())!=prior and releases==before+1,"rapid second touch does not debit third pack")
+			guard=hud.card_reveal_stage
+			before=releases
+			guard.tree_exited.connect(func():releases+=1)
+			if not window.page_open():await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))
+			if not check(await settled(window) and window._retry_key==first and window._retry_item_id==id,"same stack reaches third use"):return
+			await frames(6)
+			again=window_point(window,WINDOW.RETRY_BUTTON)
+		var count:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label_Num")
+		check(count!=null and count.is_visible_in_tree() and str(count.get_meta("source_text").original_options.text).ends_with("1개"),"one remaining")
+		var retry: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
+		var first_save:=FileAccess.get_sha256(world.save_path())
+		var records:=grants(world,category)
+		var slot: String=window._retry_key
+		if category==WINDOW.SKILL_CATEGORY:
+			check(slot.begins_with(key+"@@@") and not window_point(window,WINDOW.FUSION_BUTTON).is_finite(),"physical stack and no regular fusion")
+			# Simulate a stale result for the namesake, non-droppable pack.
+			check(CASH.label(354052)==CASH.label(id) and id==176972,"same title, distinct original IDs")
+			window._retry_item_id=354052
+			await tap(again)
+			window._retry_item_id=id
+			check(hud.card_reveal_stage==guard and first_save==FileAccess.get_sha256(world.save_path()) and world.inventory.get(key,0)==1,"wrong captured item ID refused")
+			var uid:=slot.get_slice("@@@",1)
+			var entry: Dictionary=world.item_instances[uid]
+			world.item_instances.erase(uid)
+			await tap(again)
+			world.item_instances[uid]=entry
+			check(hud.card_reveal_stage==guard and first_save==FileAccess.get_sha256(world.save_path()) and world.inventory.get(key,0)==1,"missing UID cannot use the aggregate balance")
+		world.ui_preferences.item_locks[slot]=true
+		await tap(again)
+		check(window.is_open() and world.inventory.get(key,0)==1 and records==grants(world,category) and first_save==FileAccess.get_sha256(world.save_path()),"changed lock prevents debit")
+		world.ui_preferences.item_locks.erase(slot)
+		if "--block-retry" in OS.get_cmdline_user_args():
+			hud._clear_message()
+			var temp: String=world.save_path()+".tmp"
+			var shop: Dictionary=world.source_shop.export_state()
+			var shown: Array=window.results.duplicate(true)
+			if not check(DirAccess.make_dir_absolute(temp)==OK,"block isolated writer"):return
+			await tap(again)
+			DirAccess.remove_absolute(temp)
+			check(window.is_open() and hud.card_reveal_stage==guard and window.page_open() and shown==window.results and releases==before,"failed write keeps first reveal")
+			check(world.inventory.get(key,0)==1 and records==grants(world,category) and first_save==FileAccess.get_sha256(world.save_path()) and shop==world.source_shop.export_state(),"failed write preserves grants, stream and balance")
+			check(not hud.message_label.text.is_empty(),"refusal is visible")
+			if category==WINDOW.SKILL_CATEGORY:
+				check(world.source_shop.save_blocked,"ambiguous ticket write still requires reload")
+				await tap(again)
+				check(world.inventory.get(key,0)==1 and world.source_shop.export_state()==shop and hud.card_reveal_stage==guard,"ticket safety lock retained")
+			await tap(window_point(window,"Nd_TopMenu/Btn_Close"))
+			await frames(4)
+			check(releases==before+1 and not hud.is_card_reveal_busy() and not retry.call().get("ok",false),"dismiss after failure releases once")
+			world._load_game(true)
+			check(not world.source_save_blocked and not world.source_shop.save_blocked and stock(world,key,id)==1 and records==grants(world,category),"reload keeps first grant and unused second pack "+category+" stock "+str(stock(world,key,id)))
+			evidence[category]=window.results.size()
+			return
+		await tap(again)
+		await frames(12)
+		if not check(window.is_open() and window.category==category and world.inventory.get(key,0)==0 and releases==before+1 and not window.page_open(),"one additional pack and fresh guard"):return
+		var saved:=FileAccess.get_sha256(world.save_path())
+		check(not saved.is_empty() and first_save!=saved and records!=grants(world,category),"second draw saved before reveal")
+		check(not retry.call().get("ok",false) and saved==FileAccess.get_sha256(world.save_path()),"stale callback cannot debit twice")
+		await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))
+		if not check(await settled(window),"retry face reveal"):return
+		var disabled:=node_of(window,WINDOW.RETRY_BUTTON+"/Disabled/Label_Num")
+		check(disabled!=null and disabled.is_visible_in_tree() and str(disabled.get_meta("source_text").original_options.text).ends_with("0개"),"zero remaining")
+		var empty:=window_point(window,WINDOW.RETRY_BUTTON)
+		if empty.is_finite():await tap(empty)
+		check(saved==FileAccess.get_sha256(world.save_path()) and world.inventory.get(key,0)==0 and window.is_open(),"exhausted cannot debit or close")
+		await tap(window_point(window,"Nd_TopMenu/Btn_Close"))
+		await frames(4)
+		check(not window.is_open() and not hud.is_card_reveal_busy(),"close releases the second guard")
+		var after:=grants(world,category)
+		world._load_game(true)
+		check(not world.source_save_blocked and stock(world,key,id)==0 and grants(world,category)==after,"reload preserves both grants and debits")
+		evidence[category]=window.results.size()
+		return
 	var dest:=window_point(window,WINDOW.FUSION_BUTTON)
 	if not check(dest.is_finite() and root.get_visible_rect().has_point(dest),"on-screen fusion button "+category):return
 	var icon:=node_of(window,WINDOW.FUSION_BUTTON+"/Icon")
@@ -76,3 +188,22 @@ func exercise(world: Node, key: String, category: String) -> void:
 	check(fusion._scene.get_instance_id()==mounted and fusion._registered.is_empty() and fusion_requests==0,"no second navigation or fusion")
 	check(inventory==world.inventory and balance==world.gold and cards==hud.card_collection_state and digest!="" and digest==FileAccess.get_sha256(world.save_path()),"no re-draw, debit, reward or save")
 	evidence[category]=window.results.size()
+
+func grants(world: Node, category: String) -> Dictionary:
+	if category==WINDOW.SKILL_CATEGORY:return world.skill_cards523.state.get("owned",{}).duplicate(true)
+	return world.card_draw_fusion.export_state().duplicate(true)
+
+func settled(window: RefCounted) -> bool:
+	if window.category!=WINDOW.SKILL_CATEGORY:
+		return await wait_for_faces(window,window.last_result.filled.set,window.last_result.filled.shown)
+	var timeout:=create_timer(10.0)
+	while window.is_open() and timeout.time_left>0.0:
+		if window.page_open() and window._pending_faces.is_empty():
+			for pair: Array in window.page_cells():
+				var cell: String="%s/Card_%02d"%[window.last_result.filled.set,pair[1]]
+				var player: Node2D=GRADE_FX.project(window,window._scene,window._out,cell)
+				var face: Node2D=player.find_child("SkillCardResultFace",true,false) if player!=null else null
+				if face==null or not face.is_visible_in_tree():return false
+			return true
+		await process_frame
+	return false
