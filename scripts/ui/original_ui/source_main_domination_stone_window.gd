@@ -15,13 +15,18 @@ extends RefCounted
 ## 지배 tabs (DominationStoneGroup.TowerID -> DominationStoneTower name);
 ## tapping a stone registers it in (or removes it from) the FusionBox.
 ## Not connected (reported): its sort popup, back button, count and tooltip,
-## the dismantle tab (shard amounts are not in the tables) and the
-## probability popup.
+## and the probability popup. Tab_Dismantle requires the two original
+## projects added after UI52. Its absence does not disable other tabs.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 const SRC=preload("res://scripts/domination/domination_stone_source.gd")
+const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
+const TAB_DISMANTLE="UI/DominationStone/DominationStone_Tab_Dismantle.csb"
+const DISMANTLE_BOX="UI/DominationStone/DominationStone_DismantleBox.csb"
+const P_DISMANTLE="DominationStone_All_Layout/DominationStone_Tab_Dismantle/Nd_Dismantle/"
+const DISMANTLE_SLOT="DominationStone_Dismantle_Slot_"
 const ROOT="UI/DominationStoneScene.csb"
 const ALL="UI/DominationStone/DominationStone_All.csb"
 const TAB_POWER="UI/DominationStone/DominationStone_Tab_Power.csb"
@@ -71,6 +76,11 @@ var _scene: Node2D
 var _help: Node2D
 var _help_page: int=0
 var _tab: String="power"
+var _materials: Array[String]=[]
+var _material_grades: Dictionary={}
+var _pending: String=""
+var _received: int=0
+var _busy: bool=false
 var _fusion: Array[String]=[]
 var _grades: Dictionary={3:true,4:false,5:false}
 var _result: Dictionary={}
@@ -108,6 +118,8 @@ func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	_reset_materials()
+	_material_grades.clear()
 	_close_help()
 	var previous: Node2D=_scene
 	_scene=null
@@ -230,6 +242,7 @@ func _stage() -> Dictionary:
 	var spec: Dictionary=_all_spec()
 	match _tab:
 		"power":spec.merge(_power_spec(runtime))
+		"dismantle":spec.merge(_dismantle_spec(runtime))
 		"fusion":spec.merge(_fusion_spec(runtime))
 		"quest":spec.merge(_quest_spec(runtime))
 	for suffix: String in _disabled:
@@ -245,6 +258,7 @@ func _stage() -> Dictionary:
 	var filled: Dictionary={"ok":true}
 	match _tab:
 		"power":filled=_fill_power(next,out,runtime)
+		"dismantle":filled=_fill_dismantle(next,out,runtime)
 		"fusion":filled=_fill_fusion(next,out,runtime)
 		"quest":filled=_fill_quest(next,out,runtime)
 	if not filled.get("ok",false):
@@ -268,14 +282,15 @@ func _all_spec() -> Dictionary:
 	for tab: String in tabs:
 		spec[P_ALL+"Nd_TabMenu/"+tabs[tab]+"_On"]={"visible":_tab==tab,"activate":Callable(self,"_select_tab").bind(tab)}
 		spec[P_ALL+"Nd_TabMenu/"+tabs[tab]+"_Off"]={"visible":_tab!=tab,"activate":Callable(self,"_select_tab").bind(tab)}
-	spec[P_ALL+"Nd_TabMenu/Btn_Disassemble_On"]={"visible":false}
-	spec[P_ALL+"Nd_TabMenu/Btn_Disassemble_Off"]={"visible":true,"activate":Callable(self,"_dismantle")}
+	spec[P_ALL+"Nd_TabMenu/Btn_Disassemble_On"]={"visible":_tab=="dismantle"}
+	spec[P_ALL+"Nd_TabMenu/Btn_Disassemble_Off"]={"visible":_tab!="dismantle","activate":Callable(self,"_dismantle")}
 	spec[P_ALL+"Nd_TabMenu/Sprite_New1"]={"visible":false}
 	spec[P_ALL+"Nd_TabMenu/Sprite_New2"]={"visible":false}
 	spec[P_ALL+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec[P_ALL+"Btn_HelpBox"]={"activate":Callable(self,"_open_help")}
 	spec[P_ALL+"DominationStone_Tab_Power"]={"visible":_tab=="power"}
-	spec[P_ALL+"DominationStone_Tab_Fusion"]={"visible":_tab=="fusion"}
+	spec[P_ALL+"DominationStone_Tab_Fusion"]={"visible":_tab=="fusion","exclude":_tab=="dismantle"}
+	spec[P_ALL+"DominationStone_Tab_Dismantle"]={"visible":true} if _tab=="dismantle" else {"exclude":true}
 	spec[P_ALL+"DominationStone_Tab_Quest"]={"visible":_tab=="quest"}
 	# Roulette_Fx (an EventSound frame-event node; sound is out of scope) is
 	# not mounted; the Roulette shows the merge result in its first slot.
@@ -464,15 +479,18 @@ func _fusion_spec(runtime: Object) -> Dictionary:
 	spec[P_FUSION+"Nd__Touch"]={"visible":false}
 	spec[P_FUSION+"Nd_Fx"]={"visible":false}
 	# Stone inventory (present when the UI pack carries DominationStone_Inventory).
+	_inventory_spec(runtime,spec,P_INVENTORY)
+	return spec
+
+func _inventory_spec(runtime: Object, spec: Dictionary, path: String) -> void:
 	_inventory_stones=_inventory_rows(runtime)
 	for tab: String in INVENTORY_TABS:
 		var on: bool=tab==_inventory_tab
-		spec[P_INVENTORY+"Tab/"+tab+"_On"]={"visible":on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
-		spec[P_INVENTORY+"Tab/"+tab+"_Off"]={"visible":not on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
-	spec[P_INVENTORY+"ScrollView"]={"role":"source_scroll","input":Callable(_inventory_scroller,"input")}
+		spec[path+"Tab/"+tab+"_On"]={"visible":on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
+		spec[path+"Tab/"+tab+"_Off"]={"visible":not on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
+	spec[path+"ScrollView"]={"role":"source_scroll","input":Callable(_inventory_scroller,"input")}
 	# Label_Count's authored "120/120" names no TWILIGHT limit.
-	spec[P_INVENTORY+"Nd_Number"]={"visible":false}
-	return spec
+	spec[path+"Nd_Number"]={"visible":false}
 
 ## Bag stones of the inventory tab (전체, or the stones whose group's tower
 ## name starts with the tab's prefix).
@@ -491,7 +509,8 @@ func _inventory_rows(runtime: Object) -> Array[Dictionary]:
 
 ## Inventory_Slot_Set lines of the stone inventory (A안), four stones each.
 func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
-	var located: Dictionary=_locate(root,out,P_INVENTORY+"ScrollView")
+	var path: String=P_DISMANTLE+"DominationStone_Inventory/Nd_Inventory/" if _tab=="dismantle" else P_INVENTORY
+	var located: Dictionary=_locate(root,out,path+"ScrollView")
 	if not located.get("ok",false) or not _pack.manifest.get("scenes",{}).has(SET):return {"ok":true,"lines":0,"stones":0,"mounted":false}
 	var scroll: Variant=located.player.source_nodes.get(located.offset)
 	var content: Variant=(scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
@@ -505,7 +524,7 @@ func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
 			var stone: Dictionary=_inventory_stones[at] if at<_inventory_stones.size() else {}
 			var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
 			spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
-			spec[key+"Sp_Select"]={"visible":not stone.is_empty() and str(stone.instance_id) in _fusion}
+			spec[key+"Sp_Select"]={"visible":not stone.is_empty() and str(stone.instance_id) in (_materials if _tab=="dismantle" else _fusion)}
 			spec[key+"Sp_Left_Bottom"]={"visible":not stone.is_empty() and bool(stone.locked)}
 			spec[key+"Btn"]={"activate":Callable(self,"_inventory_pressed").bind(at)}
 		var row_out: Dictionary={}
@@ -540,6 +559,7 @@ func _inventory_pressed(index: int) -> Dictionary:
 	if _inventory_scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=_inventory_stones.size() or not _result.is_empty():return {"ok":true,"empty_slot":true}
 	var stone: Dictionary=_inventory_stones[index]
+	if _tab=="dismantle":return _material_pressed(stone)
 	var id: String=str(stone.instance_id)
 	var result: Dictionary
 	if id in _fusion:
@@ -558,6 +578,7 @@ func _inventory_pressed(index: int) -> Dictionary:
 	return result
 
 func _select_inventory_tab(tab: String) -> Dictionary:
+	_pending=""
 	_inventory_tab=tab
 	_inventory_scroller.y=null
 	_stage()
@@ -866,14 +887,161 @@ func menu_tile(activate: Callable) -> Dictionary:
 	return _scene_of(MENU_TILE,{"Panel/Button":{"activate":activate},"Panel/Sp_Event":{"visible":false},"Panel/Sp_New":{"visible":false},"Panel/Img_Disabled":{"visible":false}},{})
 
 func _select_tab(tab: String) -> Dictionary:
+	var old: String=_tab
 	_tab=tab
 	_close_help()
-	_stage()
+	var staged: Dictionary=_stage()
+	if not staged.ok:
+		_tab=old
+		_stage()
+		return staged
+	if old=="dismantle" and tab!=old:_reset_materials()
+	if tab=="dismantle":
+		_result={}
+		_fusion.clear()
 	return {"ok":true,"tab":tab}
 
+## The original Tab_Dismantle shares its inventory, grade controls and
+## Fusion_Slot project with fusion. Never share the pending transaction.
 func _dismantle() -> Dictionary:
-	_message("분해: 원본 표에 지배석 파편 수량이 없어 연결하지 않았습니다")
-	return {"ok":false,"error":"dismantle_not_in_tables"}
+	if not _pack.manifest.scenes.has(TAB_DISMANTLE) or not _pack.manifest.scenes.has(DISMANTLE_BOX):
+		_message("지배석 분해 화면이 포함된 원본 UI 팩이 필요합니다")
+		return {"ok":false,"error":"domination_dismantle_pack_missing"}
+	return _select_tab("dismantle")
+
+func _reset_materials() -> void:
+	_materials.clear()
+	_pending=""
+	_received=0
+
+func _dismantle_spec(runtime: Object) -> Dictionary:
+	var spec: Dictionary={}
+	var box: String=P_DISMANTLE+"DominationStone_DismantleBox/Nd_Dismantle/Nd_Dismantle_Slot/"
+	var quote: Dictionary=Dismantle.quote(runtime,_materials)
+	var can_start: bool=quote.ok and not _busy
+	var amount: int=int(quote.get("amount",_received))
+	for i: int in range(Dismantle.DISMANTLE_MAX+1):
+		var reward: bool=i==Dismantle.DISMANTLE_MAX
+		var slot: String=box+DISMANTLE_SLOT+("Item" if reward else "0%d"%(i+1))+"/Nd_Slot/"
+		var used: bool=amount>0 if reward else i<_materials.size()
+		spec[slot+"Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+		spec[slot+"Common_Slot/Sp_SlotBg"]={"visible":used}
+		spec[slot+"Common_Slot/Btn"]={"activate":Callable(self,"_reward_info").bind(Dismantle.FRAGMENT_ID) if reward else Callable(self,"_remove_material").bind(i)}
+		spec[slot+"Panel_Shining"]={"visible":used}
+		spec[slot+"Nd_Fx"]={"visible":used}
+	if amount>0:
+		spec[box+"Label_Title"]={"role":"source_text","text":("획득 %d" if _received>0 else "확정 획득 %d")%amount}
+	for key: String in GRADE_CHECKS:
+		var grade: int=GRADE_CHECKS[key]
+		var on: bool=_material_grades.has(grade)
+		var path: String=P_DISMANTLE+"Nd_GradeButton/"+key+"/"
+		spec[path+"Btn_On"]={"visible":on,"activate":Callable(self,"_material_grade").bind(grade)}
+		spec[path+"Btn_Off"]={"visible":not on,"activate":Callable(self,"_material_grade").bind(grade)}
+		spec[path+"Sp_Light"]={"visible":on}
+	var controls: Dictionary={
+		"Btn_Registration":[_bulk_materials,not _material_grades.is_empty() and _materials.size()<Dismantle.DISMANTLE_MAX],
+		"Btn_Cancelation":[_clear_materials,not _materials.is_empty()],
+		"Nd_Btn_Dismantle/Btn_Dismantle":[_commit_materials,can_start]}
+	for path: String in controls:
+		var active: bool=controls[path][1]
+		# Cocos displaystate changes the artwork only. Do not dispatch a
+		# transaction from an empty or disabled control.
+		spec[P_DISMANTLE+path]={"activate":controls[path][0] if active else _ignore}
+		spec[P_DISMANTLE+path+"/Normal"]={"visible":active}
+		spec[P_DISMANTLE+path+"/Disabled"]={"visible":not active}
+		_disabled[P_DISMANTLE+path]=not active
+	_inventory_spec(runtime,spec,P_DISMANTLE+"DominationStone_Inventory/Nd_Inventory/")
+	return spec
+
+func _fill_dismantle(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
+	var inv: Dictionary=_fill_inventory(root,out)
+	if not inv.get("mounted",false):return _fail("domination_dismantle_inventory_missing")
+	var pictures: int=0
+	var box: String=P_DISMANTLE+"DominationStone_DismantleBox"
+	var prefix: String=box+"/Nd_Dismantle/Nd_Dismantle_Slot/"+DISMANTLE_SLOT
+	var preview: bool=_received>0 or not _materials.is_empty()
+	for i: int in range(_materials.size()+int(preview)):
+		var reward: bool=i==_materials.size()
+		var key: String=prefix+("Item" if reward else "0%d"%(i+1))
+		var icon: Dictionary=_locate(root,out,key+"/Nd_Slot/Common_Slot/Sp_IconSample")
+		var record: Dictionary=_world.get_ref()._catalog_item_from_source_id("m523:item:%d"%Dismantle.FRAGMENT_ID) if reward else runtime._record_of(_materials[i])
+		if icon.get("ok",false) and _picture(icon.player,icon.offset,record):pictures+=1
+		_stone_clip(root,out,key,"Fx_Registration")
+	var clip: String="Active" if _received>0 else "Equip"
+	var played: bool=_stone_clip(root,out,box,clip)
+	return {"ok":true,"registered":_materials.size(),"pictures":pictures,"inventory":inv,
+		"received":_received,"clip":clip if played else ""}
+
+func _stone_clip(root: Node2D, out: Dictionary, key: String, clip: String) -> bool:
+	var at: Dictionary=_locate(root,out,key)
+	if not at.ok:return false
+	var holder: Node=at.player.source_nodes.get(at.offset)
+	if holder==null or not holder.has_meta("source_project_player"):return false
+	return holder.get_meta("source_project_player").play(clip,false).get("ok",false)
+
+func _material_pressed(stone: Dictionary) -> Dictionary:
+	var id: String=stone.instance_id
+	var result: Dictionary=Dismantle.quote(_runtime(),[id])
+	if not result.ok:
+		_pending=""
+		_notify(result,"")
+		return result
+	elif id in _materials:return _remove_material(_materials.find(id))
+	elif _materials.size()>=Dismantle.DISMANTLE_MAX:
+		_message("분해 슬롯이 가득 찼습니다")
+		return {"ok":false,"error":"full"}
+	elif _pending!=id:
+		_pending=id
+		_received=0
+		_message("한 번 더 누르면 분해 재료로 등록됩니다")
+		return {"ok":true,"pending":id}
+	else:
+		_pending=""
+		_materials.append(id)
+	_inventory_scroller.keep()
+	_stage()
+	return result
+
+func _material_grade(grade: int) -> Dictionary:
+	if _material_grades.has(grade):_material_grades.erase(grade)
+	else:_material_grades[grade]=true
+	_pending=""
+	return _stage()
+
+func _bulk_materials() -> Dictionary:
+	var runtime: Object=_runtime()
+	var before: int=_materials.size()
+	_pending=""
+	for stone: Dictionary in _inventory_stones:
+		if _materials.size()>=Dismantle.DISMANTLE_MAX:break
+		if not _material_grades.has(int(stone.info.grade)) or stone.instance_id in _materials:continue
+		if Dismantle.quote(runtime,[stone.instance_id]).ok:_materials.append(stone.instance_id)
+	if _materials.size()==before:_message("등록할 지배석이 없습니다")
+	else:_received=0
+	return _stage()
+
+func _remove_material(index: int) -> Dictionary:
+	if index<0 or index>=_materials.size():return {"ok":false}
+	_materials.remove_at(index)
+	_pending=""
+	return _stage()
+
+func _clear_materials() -> Dictionary:
+	_reset_materials()
+	return _stage()
+
+func _commit_materials() -> Dictionary:
+	if _busy or _tab!="dismantle" or not is_open() or _materials.is_empty():return {"ok":false}
+	_busy=true
+	var result: Dictionary=Dismantle.commit(_runtime(),_materials.duplicate())
+	if result.ok:
+		_reset_materials()
+		_received=int(result.amount)
+		_message("지배석 파편 (각인) %d개 획득"%_received)
+	else:_notify(result,"")
+	_busy=false
+	_stage()
+	return result
 
 func _notify(result: Dictionary, success: String) -> void:
 	if result.get("ok",false):

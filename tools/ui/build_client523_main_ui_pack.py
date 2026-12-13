@@ -277,7 +277,10 @@ WHOLE_SCOPES = [
     # Menu_Button 9712 and Nd_Option 428 left out.
     ("UI/DominationStone/DominationStone_Inventory.csb", [26168, 12168, 11868, 9712, 428]),
     ("UI/DominationStone/DominationStone_Tab_Fusion.csb", []),
-    ("UI/DominationStone/DominationStone_All.csb", [15692, 332]),
+    # Resolve the original six-input dismantle box and the already scoped
+    # stone inventory before its parent. 332 is still the probability popup.
+    ("UI/DominationStone/DominationStone_Tab_Dismantle.csb", []),
+    ("UI/DominationStone/DominationStone_All.csb", [332]),
     ("UI/DominationStoneScene.csb", []),
     # Change_Awaken_Skill names the same absent QuickSlotEdit_SlotSet for its
     # 각성서 inventory; the card awakening window
