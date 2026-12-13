@@ -79,6 +79,7 @@ const REGISTERED_ROW: float=113.0
 var tab: String="skill"
 var grade: int=1
 var selected: int=-1
+var _shown_id: int=0
 var compose_grade: int=1
 ## 확정 합성 tab (skill_card523.fixed_merge_rule: TWILIGHT 근사 of the original
 ## BuffCardRuleFixedMergeView deck-41 rows, IsUse false on the 523 servers).
@@ -92,6 +93,7 @@ const BOOK_ORDERS: Array[String]=["전체","수량순","이름순"]
 var book_order: int=0
 var _grid_positions: Dictionary={}
 var _held_slot: int=-1
+var _slot_scrolled: bool=false
 var _stage_deck: Variant=null
 var _showing_stages: bool=false
 var _fusion_result: Dictionary={}
@@ -193,6 +195,7 @@ func _skill_spec(spec: Dictionary) -> void:
 	_skill_detail_spec(spec,_card())
 
 func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
+	_shown_id=int(card.get("card_id",0))
 	var i: String=DETAIL
 	spec[SKILL_DETAIL]={"visible":not card.is_empty()}
 	spec[i+"Nd_Title/Label_Skill"]=GradeFx.name_spec(card,str(card.get("name","")))
@@ -207,7 +210,15 @@ func _skill_detail_spec(spec: Dictionary, card: Dictionary) -> void:
 	spec[i+"Nd_LvInfo/Label_None"]={"visible":true}
 	spec[i+"Nd_LvInfo_Btn/Btn_Off"]={"visible":not _showing_stages,"activate":Callable(self,"_toggle_stage_details").bind(true)}
 	spec[i+"Nd_LvInfo_Btn/Btn_On"]={"visible":_showing_stages,"activate":Callable(self,"_toggle_stage_details").bind(false)}
-	for name: String in ["Btn_Lock","Btn_Unlock","Nd_Btn_Set/Nd_Move"]:spec[i+name]={"exclude":true}
+	spec[i+"Nd_Btn_Set/Nd_Move"]={"exclude":true}
+	var cards: Variant=world().get("skill_cards523")
+	if cards!=null and cards.has_method("change_material_lock"):
+		var locked: bool=not card.is_empty() and cards.material_locked(int(card.card_id))
+		spec[i+"Btn_Lock"]={"visible":locked,"activate":_change_lock.bind(false)}
+		spec[i+"Btn_Unlock"]={"visible":not card.is_empty() and not locked,"activate":_change_lock.bind(true)}
+	else:
+		spec[i+"Btn_Lock"]={"exclude":true}
+		spec[i+"Btn_Unlock"]={"exclude":true}
 	var e: String=i+"Nd_Btn_Set/Nd_Enchant/"
 	var maxed: bool=not bool(card.get("enhanceable",false))
 	var required: int=maxi(1,int(card.get("required_exp",0)))
@@ -823,6 +834,7 @@ func _stage() -> Dictionary:
 	var previous_result: Dictionary=last_result
 	var previous_drag: String=_dragging
 	var previous_held: int=_held_slot
+	var previous_id:=_shown_id
 	for key: String in previous:
 		if previous[key].has("skill_grid"):_scrolls.erase(key)
 	_held_slot=-1
@@ -835,11 +847,13 @@ func _stage() -> Dictionary:
 		last_result=previous_result
 		_dragging=previous_drag
 		_held_slot=previous_held
+		_shown_id=previous_id
 	return result
 
 ## The card's material books in the popup's order.
 func _books(card: Dictionary) -> Array:
-	return ordered_books(materials(int(card.get("grade_id",0))),book_order)
+	var entries:=materials(int(card.get("grade_id",0)))
+	return ordered_books(entries.filter(func(row: Dictionary)->bool:return not row.get("locked",false)),book_order)
 
 ## 전체: the feature's order; 수량순: most first; 이름순 (stable).
 static func ordered_books(books: Array, order: int) -> Array:
@@ -969,10 +983,15 @@ static func _released(event: InputEvent) -> bool:
 func _slot_input(event: InputEvent, key: String, index: int) -> void:
 	var dragging: bool=_dragging==key
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
-		if event.pressed:_held_slot=index
+		if event.pressed:
+			_held_slot=index
+			_slot_scrolled=false
 	_list_input(event,key)
+	# The shared list resets its distance on release. Remember crossing
+	# the scroll threshold even when the finger returns to the start.
+	if _dragged():_slot_scrolled=true
 	if not _released(event):return
-	var tap: bool=dragging and _held_slot==index and not _dragged() and not (event is InputEventScreenTouch and event.canceled)
+	var tap: bool=dragging and _held_slot==index and not _slot_scrolled and not (event is InputEventScreenTouch and event.canceled)
 	_held_slot=-1
 	_finish_slot_gesture.call_deferred(_scene,key,index,tap)
 
@@ -1047,7 +1066,7 @@ func _slot_tap(index: int, entry: Dictionary={}) -> Dictionary:
 		index=books.find_custom(func(book: Dictionary) -> bool:return str(book.physical_id)==physical_id)
 	if index<0 or index>=books.size():return {"ok":false}
 	if books[index].get("locked",false):
-		_message("잠금 상태의 마법서는 등록할 수 없습니다")
+		_message("잠금 상태의 스킬 카드는 등록할 수 없습니다")
 		return {"ok":false,"code":"source_skill_card_material_locked"}
 	var key: String=str(books[index].physical_id)
 	var quote: Dictionary=_merge_preview(registered)
@@ -1067,6 +1086,17 @@ func _update_skill_detail(card: Dictionary) -> Dictionary:
 	if not result.get("ok",false):return result
 	if _showing_stages:_update_stage_list(_scene,_out,card)
 	return {"ok":true,"handled":true,"card":int(card.get("card_id",0))}
+
+func _change_lock(locked: bool) -> Dictionary:
+	if not is_open() or tab!="skill":return {"ok":false}
+	if _shown_id<=0:return {"ok":false}
+	var result: Dictionary=world().skill_cards523.change_material_lock(_shown_id,locked)
+	if not result.ok:
+		_message(result.reason)
+		return result
+	# No deck rebuild or stage-list read for a change of just these faces.
+	_apply_content_bindings({DETAIL+"Btn_Lock":{"visible":locked},DETAIL+"Btn_Unlock":{"visible":not locked}})
+	return result
 
 func _toggle_stage_details(enabled: bool) -> Dictionary:
 	if not is_open() or tab!="skill":return {"ok":false}
@@ -1343,6 +1373,7 @@ func _auto_feed() -> Dictionary:
 	var card: Dictionary=_card()
 	var need: int=int(card.get("required_exp",0))-int(card.get("exp",0))
 	for entry: Dictionary in materials(int(card.get("grade_id",0))):
+		if entry.get("locked",false):continue
 		while need>0 and int(feed.get(str(entry.physical_id),0))<int(entry.remaining):
 			feed[str(entry.physical_id)]=int(feed.get(str(entry.physical_id),0))+1
 			var quote: Variant=_call("skill_card523_levelup_quote",[int(card.card_id),feed.duplicate(),false])

@@ -15,6 +15,7 @@ const MAX_ROWS=17
 var _scene: Node2D
 var _dismiss: Callable
 var _target: Node2D
+var _locks: Node2D
 
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
@@ -23,6 +24,7 @@ func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_target=null
+	_locks=null
 	_dismiss=Callable()
 	if is_instance_valid(previous):
 		previous.hide()
@@ -88,8 +90,41 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	next.position=POSITION
 	next.z_index=165
 	_mount_target(pack,skill)
+	if is_instance_valid(world):_mount_lock(pack,world,skill)
 	parent.add_child(next)
 	return {"ok":true,"handled":true,"member":MEMBER,"rows":rows.size(),"game_state_written":false}
+
+## The tooltip has a transparent unlocked touch area. Reuse its counterpart
+## from SkillCard_Tab_Skill_Info (9232) at the authored lock centre.
+func _mount_lock(pack: RefCounted, world: Node, skill: Dictionary) -> void:
+	var cards: Variant=world.get("skill_cards523")
+	if cards==null or not cards.has_method("registered_card"):return
+	var id: int=cards.registered_card(str(skill.get("id","")),int(skill.get("source523",{}).get("spell_id",0)))
+	if id<=0:return
+	var icon: Texture2D=pack.texture({"resourceType":1,"plistFile":"UI_Resource/Atlas_Common.plist","path":"Icn_Btn_Restraint_Off.png"})
+	if icon==null:return
+	var locked: bool=cards.material_locked(id)
+	var spec: Dictionary={
+		"ItemInfo/Btn_Unlock":{"enabled_variants_only":true,"activate":_change_lock.bind(world,id,true),"visible":not locked},
+		"ItemInfo/Btn_Lock":{"enabled_variants_only":true,"activate":_change_lock.bind(world,id,false),"visible":locked}}
+	var result:=NamedTree.layout_branch(pack,MEMBER,SHA,[1000,12264,12972,13020],spec)
+	if not result.ok:return
+	_locks=result.scene
+	var face:=Sprite2D.new()
+	face.texture=icon
+	face.material=preload("res://scripts/ui/original_ui/source_material.gd").original_default(icon)
+	face.position=Vector2(23,-14.5)
+	_locks.source_nodes[12264].add_child(face)
+	_scene.add_child(_locks)
+
+func _change_lock(world: Node, id: int, locked: bool) -> Dictionary:
+	if not is_open() or not is_instance_valid(_locks):return {"ok":false}
+	var result: Dictionary=world.skill_cards523.change_material_lock(id,locked)
+	if result.ok:
+		_locks.set_bound_visible(12264,not locked)
+		_locks.set_bound_visible(12972,locked)
+	else:world.hud.show_message(result.reason)
+	return result
 
 ## UI52 keeps Nd_Target in the full layout, outside the admitted tooltip
 ## scope. Bind only its two authored faces. An older layout or a skill with
