@@ -193,7 +193,18 @@ func reviews() -> void:
 	var gold: int=world.gold
 	var diamonds: int=rt.diamond_balance()
 	if not await menu("expedition"):return
+	var dispatch=controller.feature_window("doll_explore")
 	if not await press("_storage"):return
+	if not check(dispatch.popup=="storage","original storage opens on installed packs"):return
+	if not await press("_close_popup"):return
+	check(dispatch.popup=="" and rt.state.storage==before,"cancel original storage without withdrawing")
+	# Exercise the older storage and exchange actions on a selection that
+	# lacks the optional index, without changing any installed pack files.
+	var selected:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","user://missing-storage-selection/icons.json")
+	var fallback:=await press("_storage")
+	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",selected)
+	if not fallback:return
 	for button: String in ["ExpeditionExchangeDiamonds","ExpeditionOpenBox"]:
 		if not await local(hud.find_child(button,true,false),button):return
 		if not await cancel_review():return
