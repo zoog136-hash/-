@@ -703,7 +703,7 @@ func _quest_spec(runtime: Object) -> Dictionary:
 		if index<=reward_count:
 			# This bespoke scene binding bypasses NamedTree. Only populated
 			# preview slots belong to the feature router, never bag transfers.
-			spec[P_QUEST+"Nd_List_Reward/Quest_Slot_Set/Slot_%d/Btn" % index]={"route_feature_slot":true,"activate":Callable(self,"_reward_info").bind(int(selected_rewards[index-1].get("item_class_id",0)))}
+			spec[P_QUEST+"Nd_List_Reward/Quest_Slot_Set/Slot_%d/Btn" % index]={"activate":Callable(self,"_reward_info").bind(int(selected_rewards[index-1].get("item_class_id",0))),"route_feature_slot":true}
 	return spec
 
 func _reward_info(item_class_id: int) -> Dictionary:
