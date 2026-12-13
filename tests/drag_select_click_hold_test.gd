@@ -35,6 +35,53 @@ func drag(a: Vector2, b: Vector2) -> void:
 	touch(b, false)
 	await frames(3)
 
+func check_pad(actors: Array[TwilightMonster]) -> void:
+	var pad: TwilightVirtualJoystick = world.hud.joystick
+	var at := pad.get_global_transform_with_canvas() * (pad.size * 0.5)
+	var interaction: Node = world.world_interactions
+	var far := at + Vector2(32, 0)
+	var before: int = interaction.ground_click_count
+	touch(at, true)
+	move(far)
+	check(pad.value.x > 0.99, "pad drag still moves")
+	move(at)
+	touch(at, false)
+	touch(at, true)
+	touch(far, false)
+	touch(at, true)
+	var canceled := InputEventScreenTouch.new()
+	canceled.index = 7
+	canceled.position = at
+	canceled.canceled = true
+	root.push_input(canceled, true)
+	touch(at, true)
+	pad.release_on_focus_loss()
+	touch(at, false)
+	touch(at, true)
+	pad._center_since -= pad.TAP_MS
+	touch(at, false)
+	check(world.selected_monster == actors[0], "drag, coalesced drag, cancel, focus loss and hold keep priority")
+	interaction.request_attack_once(actors[0])
+	for i: int in range(3):
+		touch(at, true)
+		check(pad.active_touch == 7, "pad owns the tap")
+		touch(at, false)
+		await frames(2)
+		var first: TwilightMonster = actors[(i + 1) % 3]
+		check(world.selected_monster == first and world.auto_target == first, "tap rotates manual and AUTO priority")
+		check(interaction.attack_once.is_empty(), "old approach canceled")
+		for j: int in range(3):
+			var actor := actors[(i + 1 + j) % 3]
+			if not interaction.selections.size() == 3: break
+			check(interaction.selections[j].actor.get_ref() == actor and interaction.listing.get_item_metadata(j) == interaction.monster_entry(actor).key, "entire queue and rows rotated")
+		check(interaction.overlay.markers.size() == 3 and interaction.overlay.markers[0].foot.is_equal_approx(COORD.world_to_screen(root, first.global_position)), "first marker follows priority")
+	check(interaction.ground_click_count == before and world.player.click_path.is_empty(), "tap does not walk or tap ground")
+	touch(at, true)
+	actors[0].dead = true
+	touch(at, false)
+	check(interaction.primary_monster() == actors[1], "prune stale front without skipping the next target")
+	actors[0].dead = false
+
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	world = load("res://Main.tscn").instantiate()
@@ -91,6 +138,8 @@ func run() -> void:
 		check(original.get("ok", false) and int(original.get("sprite_id")) == 11280, "installed source201 pack gives original 11280 target red")
 	check(world.player.click_path.is_empty(), "multi-target drag does not move")
 
+	await check_pad(actors)
+
 	# A drag that starts on the floor draws the trail (no rectangle) and
 	# selects what it crosses.
 	interaction.clear_selection()
@@ -102,6 +151,12 @@ func run() -> void:
 	await frames(3)
 	check(interaction.overlay.trail.is_empty(), "floor drag trail cleared on release")
 	check(interaction.selections.size() == 1 and interaction.primary_monster() == actors[0], "floor drag selected the one monster it crossed")
+
+	var pad: Control = world.hud.joystick
+	var at := pad.get_global_transform_with_canvas() * (pad.size * 0.5)
+	touch(at, true)
+	touch(at, false)
+	check(interaction.selections.size() == 1 and interaction.primary_monster() == actors[0], "single selection is preserved")
 
 	# Single-target drag == tap: tap selection replaces nothing else, promotes it.
 	interaction.clear_selection()

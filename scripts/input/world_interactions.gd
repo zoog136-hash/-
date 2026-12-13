@@ -1,5 +1,6 @@
 extends Node
 
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
@@ -36,6 +37,7 @@ var click_effects: Array[Dictionary] = []
 var last_ground_click: Dictionary = {}
 var ground_click_count: int = 0
 var attack_once: Dictionary = {}
+var _pad_front: Dictionary = {}
 
 func configure(owner_world: Node) -> void:
 	world = owner_world
@@ -71,6 +73,8 @@ func configure(owner_world: Node) -> void:
 	overlay.z_index = 11
 	world.hud.get_node("Root").add_child(overlay)
 	panel.hide()
+	world.hud.joystick.center_pressed.connect(_remember_pad_front)
+	world.hud.joystick.center_tapped.connect(_rotate_pad_selection)
 	get_window().focus_exited.connect(cancel_gesture)
 	get_viewport().size_changed.connect(cancel_gesture)
 
@@ -251,6 +255,25 @@ func promote(key: String) -> void:
 			_sync_primary()
 			_refresh()
 			return
+
+# NC mobile Arc Selector / 523 short selector 01C07070. Unlike selecting
+# an explicit row, a tap sends the previous first entry all the way back.
+func _pad_available() -> bool:
+	return pointer == -2 and not world.hud.class_picker_initial and not world.hud.workspace.visible and not world.death_recovery.blocked()
+
+func _remember_pad_front() -> void:
+	_pad_front = selections[0] if selections.size() > 1 and _pad_available() else {}
+
+func _rotate_pad_selection() -> void:
+	var front: Dictionary = _pad_front
+	_pad_front = {}
+	if front.is_empty() or not _pad_available() or not OPTION_PREFS.enabled("game/Nd_Select",true): return
+	prune()
+	if selections.size() < 2 or not is_same(front, selections[0]): return
+	cancel_attack_once()
+	selections.append(selections.pop_front())
+	_sync_primary()
+	_refresh()
 
 func _promote_row(index: int) -> void:
 	if index >= 0 and index < listing.item_count: promote(str(listing.get_item_metadata(index)))
