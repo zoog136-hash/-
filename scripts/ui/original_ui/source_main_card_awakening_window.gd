@@ -17,7 +17,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## (World.skill_awakening.request_experience_feed after a confirmation, with
 ## the rule's adena fee). Not connected: the material card
 ## pictures (ListView_Swipe names no row member), 옵션 각성 (its own window,
-## source_main_option_awakening_window) and 발동 확률.
+## source_main_option_awakening_window).
 ## 각성서 제작 / 각성서 조각 제작 (Nd_Inventory/Btn_Production_Book / _Piece,
 ## audit 2026-12-10 A13) open the original 제작 window on the 각성서 / 각성서
 ## 조각 recipe (ItemCraftView MainCategoryID 21 SubCategory 514: 희귀~유일
@@ -182,6 +182,23 @@ func growth() -> Dictionary:
 func materials() -> Array:
 	return growth().get("materials",[])
 
+## Change_Awaken_SkillExp has one 발동 확률 label (UIText 45744, 50124).
+## Use the saved skill's invoke row only. The two EXP panels preview growth.
+func _invoke_label(snapshot: Dictionary) -> String:
+	if not snapshot.get("owned",false) or not snapshot.get("eligibility",{}).get("ok",false):return ""
+	var entry: Dictionary=snapshot.get("entry",{})
+	var spell_id:=int(entry.get("spell_id",0))
+	var core: RefCounted=_runtime().core
+	if not core.spell_allowed(identity,spell_id) or core.fixed_damage_profile(spell_id).is_empty():return ""
+	var spell: Dictionary=core.data.spells[str(spell_id)].source_spell
+	if int(spell.TargettingTypeID)!=2 or int(spell.TargetAreaRadius)!=0:return ""
+	var row: Dictionary=snapshot.get("saved_profile",{}).get("invoke",{})
+	if row.is_empty() or int(row.Level)!=int(entry.level):return ""
+	var total:=int(row.get("CastTotalProb",0))
+	var chance:=int(row.get("CastSuccessProb",-1))
+	if total!=10000 or chance<0 or chance>total:return ""
+	return "발동 확률 %.1f%%" % (100.0*chance/total)
+
 ## Level and 0..1 progress inside it for `experience` on the card's curve.
 func _level_progress(level: int, experience: int) -> Dictionary:
 	var runtime: Object=_runtime()
@@ -219,7 +236,8 @@ func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 	spec[XL+"ListView_Material"]={"visible":false}
 	spec[XL+"Fx_CardSelect_Material"]={"exclude":true}
 	spec[XL+"Fx_Btn_Production"]={"visible":false}
-	spec[XL+"Label_Skill_Percent"]={"visible":false}
+	var chance:=_invoke_label(snapshot) if tab=="exp" else ""
+	spec[XL+"Label_Skill_Percent"]={"visible":not chance.is_empty(),"role":"source_text","text":chance}
 	spec[XL+"ProgressBar_Exp"]={"role":"source_percent","percent":100.0*float(before.ratio)}
 	spec[XL+"Panel_Exp_Before/Label_Exp_0"]={"role":"source_text","text":"%.4f%%" % (100.0*float(before.ratio))}
 	spec[XL+"Panel_Exp_Before/Label_Level"]={"role":"source_text","text":"Lv.%02d" % int(before.level)}
