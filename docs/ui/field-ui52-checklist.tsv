@@ -69,16 +69,16 @@ F67	던전	일반 시련·시련의 탑	폐쇄 유지	source_main_dungeon_window
 F68	파티·월드	서버 매칭·월드 간 경쟁	로컬 구현 제외	source_main_dungeon_window	excluded	오프라인 탭과 분리	온라인 전용	정책
 F69	기억 장소	혈맹 목록·공유	로컬 구현 제외	source_main_memory_window	excluded	사용하지 않는 버튼 제외	혈맹 데이터 필요	정책
 F70	캐릭터	랭킹·초기화 일정	로컬 구현 제외	source_main_character_view	excluded	상세 미연결	서버 정보 필요	정책
-F71	스킬 상세	잠금·해제	스킬 잠금 전환	source_main_skill_detail	missing	Btn_Lock·Btn_Unlock 제외	아이템 잠금과 별도, 대응 규칙 미확보	코드
-F72	스킬 상세	대상 펼치기·접기 및 도움말	추가 설명	source_main_skill_detail	missing	Nd_Target·Nd_Help 제외	UI52 동작 트리 밖, 정확한 글 연결 필요	코드
-F73	스킬 상세	세트 버프 목록	적용 효과 조회	source_main_skill_detail	missing	ListView_SetBuff 제외	대상 매핑 필요	코드
+F71	스킬 상세	잠금·해제	스킬 잠금 전환	source_main_skill_detail	missing	Btn_Lock·Btn_Unlock 제외	잠금과 강화·합성 재료의 정확한 식별자 대응 미확정. 가방 잠금과 구분	코드
+F72	스킬 상세	대상 펼치기·접기	원본 대상 라벨과 상세 복귀	field_skill_stat_actions_main_test	pass	Nd_Target 아래 Btn_Targer_Default와 More	데몰리션 대상 적 표시·접기·닫기, 시전·슬롯 변경 없음	UI52 Main, 도움말은 범위 제외
+F73	스킬 상세	세트 버프 목록	적용 효과 조회	source_main_skill_detail	missing	ListView_SetBuff 제외	ListView_SetBuff와 실제 스킬별 세트 연결 자료 필요	코드
 F74	HUD	스탯 팁	원본 버튼·문구	Hud_CharInfo	needs-source	Btn_Tip_Stat 실행 트리 밖	표시 조건과 정보 원문 확인 필요	정적 대조
-F75	지도	특수 던전 바로가기	지도에서 직접 진입	Map_All	needs-source	Btn_SpecialDungeon 실행 트리 밖	표시 지역·목적지 조건 확인 필요, 메뉴 경로 F08은 별도	정적 대조
-F76	현황판	행 바로가기	대상 화면 연결	source_main_status_board	missing	Btn_Move 숨김	항목별 목적지 근거 필요	코드
-F77	캐릭터 스탯	최대치 증감	일괄 배분	source_main_stat_window	needs-source	Nd_Btn_Max 제외	원본 24px 프레임에 지정된 41px 캡 미지원, 단일 증감은 별도	코드
-F78	캐릭터 호칭	페이지 넘김	페이지 전환	source_main_character_view	missing	한 페이지에 목록 표시	페이지 분할·페이지 점 미연결	코드
+F75	지도	특수 던전 바로가기	지도에서 직접 진입	field_skill_stat_actions_main_test	pass	Map_All Btn_SpecialDungeon	아덴→특수 탭→시간 창→닫기, 지역·재화 불변	UI52 Main
+F76	현황판	행 바로가기	대상 화면 연결	field_status_board_main_test	partial	일간·주간 2개만 표시	22·32에서 각각 미션 2958·3068 목록 확인. 151개 목적지 미확정, 10개 미표시	A87 대체, #1767
+F77	캐릭터 스탯	최대치 증감	일괄 배분	field_skill_stat_actions_main_test	pass	Elixir_List_Stat 최대 버튼 두 개	남은 수량·상한, 지정 스탯만 취소·닫기·재진입·단일과 혼합 확정	UI52 Main 및 stat_points_original_route_test
+F78	캐릭터 호칭	페이지 넘김	페이지 전환	character_nickname_tab_test	pass	호칭 A/B 페이지와 잠금	빈 곳에서 쓸어 복귀, B 선택과 스탯 화면 왕복 유지	#1767 · field-ui52-pages.md
 F79	카드 합성	확정 합성과 추가 마일리지	추가 단계	source_main_card_fusion_window	needs-source	추가 경로 없음	넷째 구간의 확정 지급 규칙 미확인	코드
-F80	카드 뽑기	결과에서 재사용·자동 사용·합성 바로가기	결과 후속 행동	source_main_card_gacha_window	missing	결과 버튼 미연결	합성 창 자체는 F41~43. 뽑기 후 재사용별 차감 승인 필요	코드
+F80	카드 뽑기	결과에서 재사용·자동 사용·합성 바로가기	결과 후속 행동	source_main_card_gacha_window	partial	합성 바로가기만 복구	해당 종류 준비 화면만 열림, 재사용·자동 사용 미연결	#1770 · 비필드
 F81	오림	영웅·챕터 그림과 스킬 그림	원본 그림 표시	source_main_dungeon_window + source_main_orim_skill_window	needs-source	일부 원본 그림 및 참조 없음	원본 장면 매핑 필요. 선택 동작과 구분	코드
 F82	카드 각성	재료 카드 그림·발동 확률	미리보기	source_main_card_awakening_window	needs-source	목록의 행 장면 불명	원본 카드 행·확률 연결 확인 필요	코드
 F83	기억 장소	빈 슬롯 추가 확장	슬롯 한도 증가	source_main_memory_window	needs-source	확장 행 미연결	기존 한도 유지, 비용·조건 불명	코드
@@ -86,9 +86,34 @@ F84	활성 효과	HUD에서 상세 열기·디버프 탭 왕복·닫기	9번째 
 F85	출력 설정	상단 메뉴→설정→출력→NPC 이름	실제 필드 설정 반영	Main HUD probe	pass	원본 체크 버튼 ON→OFF→ON	설정 파일과 world.npc_names_visible 동시 변경	수정 후 Main GL
 F86	카드 컬렉션	즐겨찾기 등록·해제·현황	표시와 필터 일치	original_ui_skills_books_complete_main_test	pass	원본 즐겨찾기 버튼과 현황판	첫 행 정렬과 선호 설정 키, 게이지 비율	Main
 F87	스킬 각성	경험치 자동 등록·재료 전환·확정	한 번 차감	original_ui_skills_books_complete_main_test	pass	재료명과 페이지·확인창	시험용 각성 상태에서 최종 후보를 고정, 경험치 증가·중복 카드 1장과 아데나 차감	Main
-F88	자동사냥	시간 배분·세트 등록·정렬	복수 일정 관리	source_main_schedule_window	missing	목록·시간·정렬·등록 제외	단일 목적지 이동과 구분, 관리 정책 필요	코드
-F89	자동사냥	스케줄 결과 보고서	이력 열기	source_main_schedule_window	missing	Btn_ScheduleReport 제외	기록 및 보고서 연결 필요	코드
+F88	자동사냥	시간 배분·세트 등록·정렬	복수 일정 관리	source_main_schedule_window	missing	목록·시간·정렬·등록 제외	옵션 F64 및 지금 이동 F110과 분리. #1772 미병합	1756 _spec
+F89	자동사냥	스케줄 결과 보고서	이력 열기	source_main_schedule_window	missing	Btn_ScheduleReport 제외	유효 결제만 집계한 #1775 별도 후보, 보고서 2개 장면 미설치	1756 _spec
 F90	자동사냥	무접속 실행	클라이언트 종료 후 진행	source_main_schedule_window	excluded	Btn_NoConnection 제외	서버 동작 제외	정책
 F91	온라인 설정	파티·푸시·신호 설정	온라인 효과	source_main_option_window	excluded	선택값은 표시·보존	서비스 동작은 제공하지 않음	정책
-F92	스킬 카드	팝업 잠금·해제	카드 선택 제한	source_main_skill_card_window	missing	원본 버튼 제외	스킬 상세 잠금과 별도 정책 필요	코드
+F92	스킬 카드	팝업 잠금·해제	카드 선택 제한	source_main_skill_card_window	missing	원본 버튼 제외	잠금과 강화·합성 재료의 정확한 식별자 대응 미확정. 가방 잠금과 구분	코드
 F93	스킬 카드	4단계 성장·추가 보상	단계와 수치 반영	source_main_skill_card_window	needs-source	4단계 및 추가 게이지 미연결	포인트와 단계 대응표 근거 필요	코드
+F94	전투 패드	SELF 켜기·끄기	셀프 모드 변경	field_skill_stat_actions_main_test	pass	Btn_Self	self_mode_enabled 왕복	UI52 Main
+F95	전투 패드	일반 AUTO 켜기·끄기	플레이어 자동 전환	field_skill_stat_actions_main_test	pass	Btn_Auto	player.auto_enabled 왕복, 스케줄 실행과 구분	UI52 Main
+F96	전투 패드	타깃 전환	가장 가까운 유효 대상	source_main_combat_bindings	partial	Btn_Target	select_target → 가장 가까운 이동 가능 몬스터. 자연 스폰에서 다음 대상 선택 대조 필요	배선
+F97	전투 패드	수동 줍기	주변 바닥 물품 일괄 획득	hud_pickup_nearby_test	pass	Btn_PickUp	원본 #887 3개 한 번에 지급, 선택 우선 및 빈 바닥 재터치 6→6	Main GL, 빈 프로필·캐시 복사 제외
+F98	전투 패드	적·공유 표적·링크	온라인 전용 제어	Hud_AttackPad	excluded	Enemy·TrueTarget·Link	서버 PvP 제외	방침
+F99	장비	전투 중 상세 유지·잠금 변경	표시 유지와 오래된 입력 취소	character_equipment_refresh_main_test	pass	장비창과 실물 상세	알파·루트 보존, 잠금과 장착 해제, 재개방 때만 애니메이션	기존 Main
+F100	스킬	전체·특수·착용 전환	목록 일치	field_skill_stat_actions_main_test	pass	Skill_All 직업별 탭	기사의 전체 목록과 각 탭의 정확한 레코드 대조	UI52 Main
+F101	퀘스트	구간 전환과 잠긴 구간 선택	해당 구간 목록만 표시	quest_window_chapters523_main_test	pass	Quest 창 챕터	31~40 목록 73건 일치 및 71~80 잠금 유지	실제 Main 23건
+F102	메뉴	재시작 취소	현재 플레이 유지	field_skill_stat_actions_main_test	pass	MenuTile_restart 확인창	CancelTransaction 후 캐릭터 유지	UI52 Main
+F103	지도	미니맵 중앙 탭	현재 지역 지도 연결	field_skill_stat_actions_main_test	pass	FieldMinimap	실제 지도에서 행 선택 가능	UI52 Main
+F104	지도	지역 행 선택·지역 정보·닫기	선택 지역 팝업	field_skill_stat_actions_main_test	pass	Btn_AreaInfo	행 선택 후 팝업과 닫힘 확인	UI52 Main
+F105	지도	NPC 상점 필터 왕복	표시 상태 변경	field_skill_stat_actions_main_test	pass	CheckBox_Area	상점 필터 상태와 버튼 왕복, 지역별 NPC 실제 개수와 구분	UI52 Main
+F106	지도	내 위치 보기	자기 지역으로 복귀	field_skill_stat_actions_main_test	pass	Btn_SelfPosition	다른 지역 선택 후 현재 지역 ID로 복귀, 지도 중심 픽셀은 별도	UI52 Main
+F107	지도	월드·던전·아덴 탭 및 표식 필터	표식 제거와 재표시	field_skill_stat_actions_main_test	pass	Map_Tab_World·Dungeon	던전 필터 왕복 후 지도 원복	UI52 Main
+F108	지도	던전 평면맵 전환	평면 지도 표시	source_main_map_overview._flat_map	missing	Btn_WnB_Off	메시지만 표시, 일치하는 평면맵 원본 필요	코드
+F109	지도	표식 이동과 지역 이동	선택·비용·도착	source_main_map_overview.offer + source_main_map_area_tab	partial	지도 표식과 이동 버튼	견적 후 경로 분기. 실제 두 출발점에서 동일 목적지 재검 필요	코드
+F110	스케줄	직접 선택한 사냥터 이동	도착 후 자동 시작	source_main_schedule_window._start	partial	Btn_Play	대표 이동 수정 #1774 미병합, 실제 이동 조건은 완화하지 않음	1756 코드
+F111	스케줄	자동 등록	추천 목록	source_main_schedule_window._spec	needs-source	Btn_Registration 제외	후보 순위 결정식 미확정, 수동 편집 F88과 구분	코드
+F112	던전	에스카로스 전용 목록으로 바로가기	월드 314 선택	field_skill_stat_actions_main_test	pass	MenuTile_content523	월드 탭에 314 한 행만 선택. 실제 유료 입장 제외	UI52 Main
+F113	지역 활동	요정 숲·영지 활동	선택 및 상태 반영	content523_panel	partial	M17 로컬 패널	진입 확인, 활동별 결과 검증 필요	M17 진입만
+F114	메뉴	즉시 저장	기존 캐릭터 저장	field_skill_stat_actions_main_test	pass	MenuTile_save	미투자 포인트 한 개 추가, 실제 저장 버튼 후 파일 SHA 변경	UI52 Main
+F115	메뉴	세이브 내보내기	진단 사본	renewal_hud.export_save_copy	partial	MenuTile_save_export	save_copy_export_test 별도 검사. Android Download 쓰기 미검증, 사용자 파일 접근 없음	배선
+F116	스킬	스킬 카드 바로가기	기존 창 교체·닫기	field_skill_stat_actions_main_test	pass	Btn_SkillCard	이전 창 종료와 카드 창 닫힘, 슬롯·HP·MP 보존	UI52 Main
+F117	스킬	정령 탭·속성 변경	요정 계열 전환	original_ui_skill_window_tabs_test	partial	Btn_Property	직업 분기와 호스트 검사, 선택 기사는 요정 변경 미실행	직업 제한
+F118	캐릭터	메뉴에서 클래스 선택	현재 세션에 따른 목적지	renewal_hud.open_class_selection	partial	M07	일반 계정은 로비로, 첫 세션은 선택창. A48과 구분, 다른 캐릭터 전환 미실행	코드

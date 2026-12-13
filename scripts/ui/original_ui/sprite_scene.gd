@@ -620,9 +620,18 @@ func _build(source: Dictionary) -> Node2D:
 			button_options=options.duplicate()
 			button_options.text=title_binding
 		var binding: Dictionary=_bindings.get(int(source._offset),{})
-		# These exact delete/probability ON faces exist only when eligible;
-		# both point to the same unused cap-overrun disabled texture.
-		var enabled_only: bool=bool(binding.get("enabled_variants_only",false)) and not inspection_only and source_member=="UI/ToolTip/ToolTip_HudType_Right.csb" and int(source._offset) in [58728,50568] and not binding.has("displaystate") and source_pack.manifest.get("files",{}).get(source_member,{}).get("sha256","")=="7aa63b5159335c1558e9bc83f8155979b1a9bf4ee37eaed24c7e2652c392c1ce"
+		# These exact ON faces are hidden when unavailable. Their unused
+		# disabled texture is smaller than the authored scale9 insets.
+		var enabled_only:=false
+		if bool(binding.get("enabled_variants_only",false)) and not inspection_only and not binding.has("displaystate"):
+			var sha: String=source_pack.manifest.get("files",{}).get(source_member,{}).get("sha256","")
+			match source_member:
+				"UI/ToolTip/ToolTip_HudType_Right.csb":
+					enabled_only=int(source._offset) in [58728,50568] and sha=="7aa63b5159335c1558e9bc83f8155979b1a9bf4ee37eaed24c7e2652c392c1ce"
+				"UI/ToolTip/ToolTip_HudType_Skill.csb":
+					enabled_only=int(source._offset) in [2256,1136] and sha=="1d7512e791b02975dc6be141f443d5f98c746c752ab6c7717ef3998013b32dc2"
+				"UI/Elixir/Elixir_List_Stat.csb":
+					enabled_only=int(source._offset) in [2504,1728] and sha=="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 		var omit_title: bool=_original_button_title_stays_invisible(widget)
 		var configured: Dictionary=button.configure_enabled_variants(source_pack,button_options,omit_title) if enabled_only else button.configure(source_pack,button_options,omit_title)
 		if not configured.ok:

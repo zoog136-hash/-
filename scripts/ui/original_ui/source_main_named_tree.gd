@@ -166,6 +166,20 @@ func scene_of(member: String, spec: Dictionary, out: Dictionary, reads: Dictiona
 		return result
 	return {"ok":true,"scene":scene}
 
+## Bind an optional subtree from the same installed layout. Never promote
+## unverified layout offsets into an executable scene or change shared scope.
+static func layout_branch(source_pack: RefCounted, member: String, sha: String, offsets: Array[int], spec: Dictionary) -> Dictionary:
+	if not source_pack.has_method("layout_source") or offsets.is_empty():return {"ok":false}
+	if source_pack.manifest.get("files",{}).get(member,{}).get("sha256")!=sha:return {"ok":false}
+	var layout: Dictionary=source_pack.layout_source(member)
+	if layout.get("_source_sha256")!=sha:return {"ok":false}
+	var projected:=preload("res://scripts/ui/original_ui/source_node_scope.gd").select(layout,offsets)
+	if not projected.ok:return projected
+	var reads: Dictionary={}
+	reads["scene|"+str(source_pack.get_instance_id())+"|"+member]=projected.tree
+	var tree=new(source_pack,{member:[offsets[0]]},true)
+	return tree.scene_of(member,spec,{},reads)
+
 ## The first child panel of a row scene: {size, position, anchor}.
 func row_panel(member: String, reads: Dictionary={}) -> Dictionary:
 	var tree: Dictionary=StageReads.node_tree(pack,member,reads)

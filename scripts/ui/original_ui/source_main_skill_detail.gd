@@ -14,6 +14,7 @@ const ROW_HEIGHT=20.0
 const MAX_ROWS=17
 var _scene: Node2D
 var _dismiss: Callable
+var _target: Node2D
 
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
@@ -21,6 +22,7 @@ func is_open() -> bool:
 func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
+	_target=null
 	_dismiss=Callable()
 	if is_instance_valid(previous):
 		previous.hide()
@@ -85,8 +87,32 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	_dismiss=dismiss
 	next.position=POSITION
 	next.z_index=165
+	_mount_target(pack,skill)
 	parent.add_child(next)
 	return {"ok":true,"handled":true,"member":MEMBER,"rows":rows.size(),"game_state_written":false}
+
+## UI52 keeps Nd_Target in the full layout, outside the admitted tooltip
+## scope. Bind only its two authored faces. An older layout or a skill with
+## no verified targeting data must still open the ordinary detail.
+func _mount_target(pack: RefCounted, skill: Dictionary) -> void:
+	var source: Dictionary=skill.get("source523",{})
+	if Rules.is_passive(skill) or not source.has_all(["target_kind","targeting_type","area_radius_raw"]):return
+	if str(source.target_kind) in ["","None"] or bool(source.get("estimated_self_only",false)):return
+	var text:=preload("res://scripts/skills/player_skills523.gd").target_text(source)
+	if text.is_empty() or text.contains("("):return
+	var spec: Dictionary={
+		"Nd_Target/Btn_Targer_Default":{"enabled_variants_only":true,"activate":_show_target.bind(true),"visible":true},
+		"Nd_Target/Btn_Targer_More":{"enabled_variants_only":true,"activate":_show_target.bind(false),"visible":false},
+		"Btn_Targer_More/Label":{"role":"source_text","text":"대상 : "+text}}
+	var result: Dictionary=NamedTree.layout_branch(pack,MEMBER,SHA,[1080,2256,1136,1184],spec)
+	if not result.ok:return
+	_target=result.scene
+	_scene.add_child(_target)
+
+func _show_target(expanded: bool) -> Dictionary:
+	if not is_open() or not is_instance_valid(_target):return {"ok":false}
+	_target.set_bound_visible(2256,not expanded)
+	return _target.set_bound_visible(1136,expanded)
 
 static func _row_spec(row: Array) -> Dictionary:
 	return {ROW+"/Text_Title":{"role":"source_text","text":str(row[0])},ROW+"/Text_Desc":{"role":"source_text","text":str(row[1])},ROW+"/Btn_Help":{"exclude":true}}
