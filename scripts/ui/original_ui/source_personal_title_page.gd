@@ -157,7 +157,10 @@ func _edit_slot(index:int)->Dictionary:
 	popup.z_index=210
 	popup.position=_root_position()-Vector2(0,_node_size(_popup_out,"Bg/Bg").y/2)
 	var field:=_locate(popup,_popup_out,"TextField")
-	if field.ok:_field=field.player.source_nodes[field.offset].get_meta("source_text_field",null)
+	if field.ok:
+		var target:Node=field.player.source_nodes.get(field.offset)
+		if is_instance_valid(target) and target.has_meta("source_text_field"):
+			_field=target.get_meta("source_text_field")
 	if not is_instance_valid(_field) or not _field.attach_editor().get("ok",false):
 		_dismiss_form()
 		return {"ok":false}
