@@ -25,6 +25,16 @@ func expect(ok: bool, message: String) -> void:
 func execute(rt, action: String, id: String = "", count: int = 1) -> Dictionary:
 	return rt.execute(action,id,count,int(rt.state.revision))
 
+# A source-backed quote resolves a fresh selected row. Mutating a returned
+# dictionary cannot force the live roll. Keep the original chance intact.
+func _seed_for(chance: int, success: bool) -> int:
+	var probe:=RandomNumberGenerator.new()
+	for seed: int in range(200):
+		probe.seed=seed
+		if (probe.randi_range(0,999999)<chance)==success:return seed
+	expect(false,"reachable source probability interval")
+	return -1
+
 func grant_path(rt, id: String) -> void:
 	for parent: String in rt.node(id).prerequisites: grant_path(rt,parent)
 	if not rt.state.nodes.has(id): rt.state.nodes.append(id)
@@ -85,14 +95,14 @@ func run() -> void:
 	var offer: Dictionary=rt.quote("guardian_enchant","source523_2112")
 	expect(offer.ok and offer.costs["수호석"]==10 and rt.guardian_source.upgrade("source523_2112",1).Probability==150000,"source level1 enchant cost and 15 percent preserved")
 	var upgrade: Dictionary=rt.guardian_source.upgrade("source523_2112",1)
-	var original_probability: float=float(upgrade.Probability)
-	upgrade.Probability=0
+	var chance: int=int(upgrade.Probability)
+	rt.rng.seed=_seed_for(chance,false)
 	before=int(host.inventory["수호석"])
 	expect(execute(rt,"guardian_enchant","source523_2112").ok and rt.guardian_level("source523_2112")==0,"failed enchant retains level")
 	expect(host.inventory["수호석"]==before-10,"failed enchant consumes source materials")
-	upgrade.Probability=1000000
+	rt.rng.seed=_seed_for(chance,true)
 	expect(execute(rt,"guardian_enchant","source523_2112").ok and rt.guardian_level("source523_2112")==1,"successful enchant advances one level")
-	upgrade.Probability=original_probability
+	expect(int(rt.guardian_source.upgrade("source523_2112",1).Probability)==chance,"original upgrade probability unchanged")
 	expect(rt.guardian_rewards("source523_2112").size()==1 and int(rt.guardian_rewards("source523_2112")[0].row.Level)==1,"upgraded rewards replace base rather than stacking")
 	grant_path(rt,"source523_2592")
 	expect(execute(rt,"representative","source523_2022").ok,"Joewoo invocation selection")
