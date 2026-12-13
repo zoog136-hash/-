@@ -1,0 +1,54 @@
+검사	화면	tests/*.gd	범위	Core_49060161303_job	근거
+T01	W01 W02	original_ui_store_window_test	NPC 판매창 합성 행·계산기 상태	150909782980	Core
+T02	W01 W04	store_bag_line_reuse_main_test	판매 가방 행 재사용과 무효화	150909782972	설치 29
+T03	W01 W02 W04	store_sell523_test	매입 수량 취소·재개·2개 판매	150909783040	설치 30
+T04	W01 W02 W03 W05 W06	shop_purchase523_test	NPC·유료 상품 카드·계산기 확정	150909782974	설치 105
+T05	W01 W02	shop_original_rules523_main_test	원본 NPC별 구매·매입 조건	150909783040	설치 418
+T06	W07	original_ui_currency_window_test	재화 정보 표시	150909782974	Core
+T07	W05 W06	original_ui_shop_full_list_test	상점 상품 120개 이후 행	150909782972	Core
+T08	W08	original_ui_trade_window_test	검색·목록·거래	150909782974	설치 96
+T09	W09 W11	warehouse_busy_retry_test	바쁜 창고 재시도	150909782974	Core
+T10	W09 W11	warehouse_item_forms_main_test	재고·실물 맡기기와 찾기	150909782980	설치 56
+T11	W09 W10	original_ui_storage_window_test	원본 창고 입출고	150909782972	설치 43
+T12	W16 W17	original_ui_forge_window_test	대장간 상태·작업 요청	150909782972	Core
+T13	W12 W13	original_ui_production_window_test	제작 목록·결과 연결	150909782974	Core
+T14	W12 W13	craft_substitute_autoselect_test	보유 대체재 자동선택	150909782974	설치 155
+T15	W12	craft_substitute_touch_main_test	대체재 직접 선택	150909782980	설치 35
+T16	W14	original_ui_craft_result_window_test	제작 결과 행	150909782974	Core
+T17	W14	craft_result_stamp_position_main_test	결과 도장 위치	150909783040	부분 12
+T18	W12	craft_progress_presentation_main_test	제작 중 연출	150909782974	부분 24
+T19	W18	enchant_multi_test	다중 강화 목표와 실행	150909783004	Core
+T20	W18 W20 W21	enchant_direct_result_test	강화 시작·결과·건너뛰기	150909782980	설치 64
+T21	W19 W22	original_ui_refine_window_test	연금과 용해 확인	150909783004	Core
+T22	W18	original_ui_enchant_window_test	장비·주문서 선택	150909783040	Core
+T23	W19	equipment523_alchemy_test	장비 연금 계산	150909782974	Core
+T24	W24	totem523_removal_test	토템 제거 유지	150909783040	Core
+T25	W23	domination_stone_test	지배석 규칙	150909782974	Core
+T26	W23	original_ui_domination_inventory_test	지배석 합성 보관함	150909783040	Core
+T27	W25	original_ui_symbol_window_test	문양 창 상태	150909783040	Core
+T28	W26	original_ui_guardian_window_test	수호성 창 상태	150909782974	Core
+T29	W27	original_ui_guardian_find_window_test	수호성 찾기	150909783004	Core
+T30	W29	original_ui_mastery_window_test	무기 숙련 창 상태	150909782972	Core
+T31	W29 W31	mastery523_main_test	숙련 상태와 저장	150909782972	Core
+T32	W32	original_ui_schedule_window_test	스케줄 창 상태	150909783004	Core
+T33	W32	schedule_return_test	스케줄 복귀 상태 전이	150909783040	Core
+T34	W32	schedule_option_tab_main_test	자동 처리 옵션·HP 수치·재로드	150909782980	설치 65
+T35	W33 W34	original_ui_option_window_test	설정 창 상태	150909783040	Core
+T36	W33	original_ui_option_rows_test	설정 행과 표시 조건	150909783004	Core
+T37	W35 W37	character_lobby_test	캐릭터 선택	150909783040	Core
+T38	W41	lobby_pack_install_dialog_test	설치 대화상자	150909782972	Core
+T39	W35 W36	character_lobby_source_selection_test	로비 소스 선택	150909782980	Core
+T40	W36	character_lobby_presentation_test	로비 표시 소유권	150909783040	Core
+T41	W39	original_ui_stat_detail_window_test	세부 능력치 창	150909783040	Core
+T42	W35 W36	original_character_lobby_test	원본 로비	150909782974	설치 25
+T43	W38 W39	stat_detail_bookmark_test	세부 능력치 즐겨찾기	150909783004	설치 22
+T44	W46 W47	original_ui_half_elixir_default_test	하프 엘릭서 기본 문맥	150909782972	Core
+T45	W43	original_ui_attendance_window_main_test	출석 자동 수령·그림	150909783040	설치 24
+T46	W42	original_ui_post_window_main_test	우편 닫기·개별/모두 받기	150909782974	설치 31
+T47	W44	original_ui_pass_window_main_test	패스 등급과 개별 수령	150909783040	설치 15
+T48	W45	original_ui_reward_select_window_test	선택 보상 창	150909783004	Core
+T49	W45	reward_select_outside_close_main_test	선택 보상 외부 닫기	150909783040	설치 10
+T50	W53	ai_users_test	로컬 AI 유저	150909782980	Core
+T51	W50 W52	original_ui_clan_window_test	혈맹 창	150909782974	Core
+T52	W50 W52	clan523_test	1인 혈맹 상태	150909782980	설치 73
+T53	W50 W51	clan523_society_test	혈맹 직위·가입·관계	150909782974	설치 92
