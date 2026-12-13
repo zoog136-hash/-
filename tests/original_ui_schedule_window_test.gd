@@ -14,7 +14,16 @@ var failures: Array[String]=[]
 class FakePlayer extends Node:
 	var auto_enabled: bool=false
 
+class HuntState extends RefCounted:
+	var schedule_started: bool=false
+	func schedule_set_options(_options: Dictionary) -> Dictionary:return {}
+	func schedule_edit_locked() -> bool:return schedule_started
+
+class Automation extends RefCounted:
+	var maintenance=HuntState.new()
+
 class FakeWorld extends Node:
+	var inventory_automation
 	var player: FakePlayer
 	var moved: Array=[]
 	func auto_hunting_destinations() -> Dictionary:
@@ -65,13 +74,16 @@ func _run() -> void:
 	var window=WINDOW.new()
 	window._hud=weakref(host.hud)
 	check(WINDOW.PANELS.keys()==[1,11,21] and WINDOW.ROWS.keys()==[1,11,21],"the three original working categories (SpecialDungeon, Field, Hadin)")
+	host.world.inventory_automation=Automation.new()
 	window._select(102)
 	check(host.hud.messages[-1]=="입장 레벨 부족","a ground tap shows the existing assessment")
 	var refused: Dictionary=window._start()
 	check(not refused.get("ok",true) and host.world.moved.is_empty(),"스케줄 시작 refuses a ground the world refuses")
+	check(not window._running(),"refused move does not begin a schedule")
 	window._select(101)
 	var started: Dictionary=window._start()
 	check(started.get("ok",false) and host.world.moved==[[101,1010]] and host.world.player.auto_enabled,"스케줄 시작 confirms, moves through world.auto_hunting_move and turns AUTO on: "+str(host.world.moved))
+	check(window._running() and not window._start().ok and host.world.moved.size()==1,"only a completed start locks the editor and rejects another start")
 	window._stop()
 	check(not host.world.player.auto_enabled,"스케줄 중지 turns AUTO off")
 	window._options()

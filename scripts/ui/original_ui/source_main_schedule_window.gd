@@ -16,8 +16,8 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## the original option widgets, and its help opens the original
 ## Schedule_Tooltip; when the pack has no option tab layout the 옵션 button
 ## opens the existing 자동사냥 panel instead.
-## Left empty (no TWILIGHT feature): the schedule list and its time budgets,
-## 1/2/3 SET, sort, 무접속 플레이, 스케줄 자동 등록, report and the hunt help.
+## Manual lists select an existing ground for the same single move. No
+## automatic ranking, timed chaining, offline play or report is simulated.
 const OPTION=preload("res://scripts/ui/original_ui/source_schedule_option_bindings.gd")
 const SCHEDULE=preload("res://scripts/warehouse/schedule_return.gd")
 const ROOT="UI/Schedule/Schedule_All.csb"
@@ -27,6 +27,9 @@ const TOOLTIP="UI/Schedule/Schedule_Tooltip.csb"
 const ROWS={1:"UI/Schedule/Schedule_List_Hunt_Special.csb",11:"UI/Schedule/Schedule_List_Hunt_Field.csb",21:"UI/Schedule/Schedule_List_Hunt_Teleport.csb"}
 ## Original AutoScheduleCategory.ID -> Schedule_Tap_Hunt category panel.
 const PANELS={1:"Panel_Special",11:"Panel_Field",21:"Panel_Teleport"}
+var _grounds: Dictionary={}
+var _editor: bool=false
+var _presets: Dictionary={}
 var category: int=11
 var selected: int=-1
 ## hunt / option.
@@ -46,10 +49,20 @@ func _entries() -> Array:
 	return owner.call("auto_hunting_destinations").get("entries",[])
 
 func open(parent: Node) -> Dictionary:
-	if _entries().is_empty():return _fail("source_schedule_window_destinations_unavailable")
+	_grounds.clear()
+	for entry: Dictionary in _entries():
+		if PANELS.has(int(entry.category.ID)):_grounds[int(entry.schedule.ID)]=entry
+	if _grounds.is_empty():return _fail("source_schedule_window_destinations_unavailable")
+	_editor=maintenance()!=null and SCHEDULE.constant([52404,"AutoScheduleSlotSize"]).get("value",-1)==SCHEDULE.MANUAL_SLOTS
 	selected=-1
 	tab="hunt"
 	return open_window(parent)
+
+func close() -> void:
+	_grounds.clear()
+	_presets={}
+	_editor=false
+	super.close()
 
 func _auto_on() -> bool:
 	var owner: Object=world()
@@ -62,6 +75,7 @@ static func entry_name(entry: Dictionary) -> String:
 	return str(destinations[0].territory.get("Name","")) if not destinations.is_empty() else ""
 
 func _entry(schedule_id: int) -> Dictionary:
+	if not _grounds.is_empty():return _grounds.get(schedule_id,{})
 	for entry: Dictionary in _entries():
 		if int(entry.schedule.ID)==schedule_id:return entry
 	return {}
@@ -77,7 +91,7 @@ func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	var option: bool=tab=="option" and option_layout().get("ok",false)
 	for name: String in ["Fx_Img_BG_Particle","Btn_ScheduleReport","Btn_Registration","Btn_NoConnection","Schedule_Popup_Registration","Btn_Play/Label_NoConnection",
-		"Nd_Hunt/ListView_Schedule","Sp_Title_ScheduleList","Label_Title_ScheduleList","Nd_Category","Nd_Menu","Btn_Help","Nd_Hunt/Label","Btn_Reset","Btn_Delete","Nd_Time","Btn_Sort","Label_SpecialNotice"]:
+		"Nd_Category","Btn_Help","Nd_Hunt/Label","Nd_Time","Btn_Sort","Label_SpecialNotice"]:
 		if not (option and name=="Btn_Help"):spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TabMenu/Btn_Hunt_On"]={"visible":not option}
@@ -88,12 +102,27 @@ func _spec() -> Dictionary:
 		spec.merge(_option_spec(),true)
 		return spec
 	spec["Schedule_Tap_Option"]={"exclude":true}
+	if _editor:
+		_presets=_read_presets()
+		for number: int in [1,2,3]:
+			var path: String="Nd_Menu/Btn_%dSet_" % number
+			var active: bool=int(_presets.active)==number
+			spec[path+"Normal"]={"visible":not active,"activate":_switch_set.bind(number)}
+			spec[path+"Checked"]={"visible":active,"activate":_switch_set.bind(number)}
+		spec["Nd_Hunt/Btn_Reset"]={"activate":_review_edit.bind("reset",-1)}
+		spec["Nd_Hunt/Btn_Delete"]={"activate":_remove_selected}
+		for button: String in ["Btn_Reset","Btn_Delete"]:
+			spec[button+"/Disabled"]={"visible":false}
+			spec[button+"/Normal"]={"visible":true}
+	else:
+		for path: String in ["Nd_Hunt/ListView_Schedule","Sp_Title_ScheduleList","Label_Title_ScheduleList","Nd_Menu","Btn_Reset","Btn_Delete"]:
+			spec[path]={"exclude":true}
 	for id: int in PANELS:
 		var on: bool=id==category
 		spec["ListView_Button/"+PANELS[id]+"/Btn_Normal"]={"visible":not on,"activate":Callable(self,"_category").bind(id)}
 		spec["ListView_Button/"+PANELS[id]+"/Btn_Pressed"]={"visible":on,"activate":Callable(self,"_category").bind(id)}
 	# 스케줄 시작 / 중지: AUTO off with a usable ground / AUTO on.
-	var auto: bool=_auto_on()
+	var auto: bool=_running()
 	var usable: bool=selected>=0 and bool(_assess(_entry(selected)).get("ok",false))
 	spec["Btn_Play/Btn_Disabled"]={"visible":not auto and not usable,"activate":Callable(self,"_start")}
 	spec["Btn_Play/Btn_Start"]={"visible":not auto and usable,"activate":Callable(self,"_start")}
@@ -107,23 +136,37 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		for name: String in state:shown[name]=OPTION.shown(state[name])
 		return {"ok":true,"tab":"option","options":shown,"percent":int(state.get("save_life",{}).get("percent",0))}
 	var rows: Array=[]
-	for entry: Dictionary in _entries():
+	for entry: Dictionary in _grounds.values():
 		if int(entry.category.ID)!=category or not ROWS.has(category):continue
 		var id: int=int(entry.schedule.ID)
-		var on: bool=id==selected
-		var adena: bool=str(entry.currency.get("Name",""))=="Adena"
-		var name: String=entry_name(entry)
-		rows.append({"member":ROWS[category],"spec":{"Panel/Panel_Normal":{"visible":true},"Panel/Panel_Disabled":{"visible":false},"Panel/Btn_CheckBox":{"visible":false},
-			"Panel_Normal/Btn_Select":{"activate":Callable(self,"_select").bind(id)},"Panel_Normal/Img_Check":{"visible":on},"Panel_Normal/Img_Bg":{"visible":false},
-			"Panel_Normal/Nd_Title/ListView_Title/Label_Title":{"role":"source_text","text":name},"Panel_Normal/Nd_Title/ListView_Title/Panel_Badge":{"visible":false},
-			"Panel_Normal/Label_NoConnection":{"visible":false},
-			"Panel/Label_Pay":{"role":"source_text","text":_number(int(entry.teleport.get("TeleportCost",0)))},"Panel/Sp_Icn_Pay":{"visible":adena}}})
+		rows.append(_row(entry,id))
+	if _editor:
+		var saved: Array=[]
+		for id: int in _active_ids(_presets):
+			var entry: Dictionary=_entry(id)
+			if entry.is_empty():return _fail("source_schedule_unknown_saved_ground")
+			saved.append(_row(entry,id,saved.size()+1))
+		if not saved.is_empty():
+			var right: Dictionary=_virtual_list(root,out,"Nd_Hunt/ListView_Schedule",saved,_row_geometry(saved[0].member).size,_build_row)
+			if not right.get("ok",false):return right
 	# 아덴 필드 lists about 50 grounds and every tap restages the window:
 	# only the rows in and next to the view are built (523.1316: 1.28 s per
 	# open on the phone with every row built), the rest as the list scrolls.
 	var listed: Dictionary=_virtual_list(root,out,"Nd_Hunt/ListView_Hunt",rows,_row_geometry(ROWS[category]).size if ROWS.has(category) else Vector2.ZERO,_build_row) if not rows.is_empty() else {"ok":true,"mounted":0}
 	if not listed.get("ok",false):return listed
 	return {"ok":true,"category":category,"grounds":rows.size(),"mounted":int(listed.get("mounted",0)),"selected":selected}
+
+# UI52 carries the three hunting rows, but no Schedule_List_Schedule.
+# Reuse their original title/selection and show priority in place of cost.
+func _row(entry: Dictionary,id: int,rank: int=0) -> Dictionary:
+	var on: bool=id==selected
+	var adena: bool=str(entry.currency.get("Name",""))=="Adena"
+	var name: String=entry_name(entry)
+	return {"member":ROWS[int(entry.category.ID)],"spec":{"Panel/Panel_Normal":{"visible":true},"Panel/Panel_Disabled":{"visible":false},"Panel/Btn_CheckBox":{"visible":false},
+			"Panel_Normal/Btn_Select":{"activate":_select_saved.bind(id) if rank>0 else _select.bind(id)},"Panel_Normal/Img_Check":{"visible":on},"Panel_Normal/Img_Bg":{"visible":false},
+			"Panel_Normal/Nd_Title/ListView_Title/Label_Title":{"role":"source_text","text":name},"Panel_Normal/Nd_Title/ListView_Title/Panel_Badge":{"visible":false},
+			"Panel_Normal/Label_NoConnection":{"visible":false},
+			"Panel/Label_Pay":{"role":"source_text","text":"%d순위" % rank if rank>0 else _number(int(entry.teleport.get("TeleportCost",0)))},"Panel/Sp_Icn_Pay":{"visible":adena and rank==0}}}
 
 func _build_row(row: Dictionary, key: String) -> Dictionary:
 	var member: String=str(row.member)
@@ -142,15 +185,94 @@ func _category(id: int) -> Dictionary:
 
 func _select(schedule_id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _editor and selected==schedule_id and not _active_ids(_presets).has(schedule_id):
+		return _review_edit("add",schedule_id)
 	selected=schedule_id
 	var assessed: Dictionary=_assess(_entry(schedule_id))
-	_message(str(assessed.get("reason","이동 조건 확인 중")))
+	var reason: String=str(assessed.get("reason","이동 조건 확인 중"))
+	if _editor and not _running() and not _active_ids(_presets).has(schedule_id):
+		reason+=" · 한 번 더 눌러 추가"
+	_message(reason)
 	return _stage()
+
+func _running() -> bool:
+	var host: Object=maintenance()
+	return host!=null and host.schedule_edit_locked()
+
+func _read_presets() -> Dictionary:
+	var data: Dictionary=maintenance().schedule_settings().get("presets",{"active":1,"lists":[[],[],[]]})
+	# JSON numbers return as floats. Keep the identity in the same domain
+	# as AutoScheduleLandTeleport, including across reloads.
+	for ids: Array in data.lists:
+		for i in ids.size():ids[i]=int(ids[i])
+	data.active=int(data.active)
+	return data
+
+static func _active_ids(data: Dictionary) -> Array:
+	return data.lists[int(data.active)-1]
+
+func _refuse_edit(reason: String) -> Dictionary:
+	_message(reason)
+	return {"ok":false,"reason":reason}
+
+func _commit_edit(before: Dictionary,after: Dictionary) -> Dictionary:
+	if not is_open() or not _editor or tab!="hunt":return _fail("source_schedule_editor_closed")
+	if _running():return _refuse_edit("스케줄 진행 중에는 목록을 바꿀 수 없습니다")
+	if before!=_read_presets() or not SCHEDULE.valid_presets(after):
+		return _refuse_edit("스케줄 목록을 다시 확인하세요")
+	var host: Object=maintenance()
+	var schedule: Dictionary=host.schedule_settings()
+	schedule.presets=after
+	if not host.schedule_save(schedule):return _refuse_edit("스케줄 저장 실패 · 이전 설정 보존")
+	selected=-1
+	return _stage()
+
+func _switch_set(number: int) -> Dictionary:
+	if _dragged() or number==_presets.active:return {"ok":true}
+	var next: Dictionary=_presets.duplicate(true)
+	next.active=number
+	return _commit_edit(_presets,next)
+
+func _select_saved(id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	selected=id
+	return _stage()
+
+func _remove_selected() -> Dictionary:
+	return _review_edit("remove",selected)
+
+func _review_edit(action: String,id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _running():return _refuse_edit("스케줄 진행 중에는 목록을 바꿀 수 없습니다")
+	var before: Dictionary=_presets
+	var next: Dictionary=before.duplicate(true)
+	var ids: Array=_active_ids(next)
+	var body: String
+	match action:
+		"add":
+			if ids.has(id) or _entry(id).is_empty():return _fail("source_schedule_invalid_add")
+			if ids.size()>=SCHEDULE.MANUAL_SLOTS:return _refuse_edit("스케줄 목록이 가득 찼습니다")
+			ids.append(id)
+			body="%s 추가" % entry_name(_entry(id))
+		"remove":
+			if not ids.has(id):return _refuse_edit("제거할 사냥터를 선택하세요")
+			ids.erase(id)
+			body="%s 제거" % entry_name(_entry(id))
+		"reset":
+			if ids.is_empty():return _refuse_edit("등록된 사냥터가 없습니다")
+			ids.clear()
+			body="사냥터 목록 초기화"
+		_:return _fail("source_schedule_edit_unknown")
+	var origin: int=_scene.get_instance_id()
+	FeatureReview.request(hud(),"스케줄 리스트","%dSET · %s" % [before.active,body],"확인",func(_count: int) -> void:
+		if is_open() and _scene.get_instance_id()==origin:_commit_edit(before,next))
+	return {"ok":true,"review":action}
 
 ## 스케줄 시작: the existing movement (cost confirmation, world checks and
 ## save) to the selected ground, then AUTO on.
 func _start() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _running():return _fail("source_schedule_already_running")
 	var entry: Dictionary=_entry(selected)
 	if entry.is_empty():
 		_message("사냥터를 선택하세요")
@@ -168,6 +290,8 @@ func _start() -> Dictionary:
 		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
 		_message(str(moved.get("reason","이동 결과 확인 실패")))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
+		if moved.get("ok",false) and _auto_on() and maintenance()!=null:
+			maintenance().schedule_started=true
 		if is_open():_stage())
 	return {"ok":true,"quoted":"auto_hunting_move","schedule":schedule_id}
 

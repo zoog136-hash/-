@@ -34,6 +34,9 @@ var status: String = ""
 var deadline_ms: int = 0
 var walking_target: Vector2 = Vector2.INF
 var test_unix_time: Callable
+# Session only. A saved hunt_category is a time counter, not proof that
+# this AUTO session came from the confirmed schedule start button.
+var schedule_started: bool = false
 var schedule_machine = SCHEDULE.new()
 ## Tests may inject the original-table projection; the game reads the tables.
 var schedule_definitions_override: Variant = null
@@ -79,6 +82,7 @@ func mode_changed(enabled: bool) -> void:
 	# A death turns AUTO off too; that is the schedule's ReturnByDead /
 	# CancelByDead (schedule_after_death), not the player's CancelByUserInput.
 	if not enabled:
+		schedule_started = false
 		if not is_instance_valid(world) or int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
 	else:
 		schedule_machine.paused = false
@@ -122,6 +126,7 @@ func _now() -> int:
 	return int(test_unix_time.call()) if test_unix_time.is_valid() else int(Time.get_unix_time_from_system())
 
 func on_restore() -> void:
+	schedule_started = false
 	reset_session()
 	if owner.state.has("maintenance") and strip_legacy(owner.state.maintenance): print("MAINTENANCE_LEGACY_AUTOMATIC_DROPPED")
 	reconnect_wait = schedule_enabled()
@@ -486,6 +491,12 @@ func schedule_reenter(record: Dictionary) -> Dictionary:
 	internal_mode_change = false
 	return result
 
+func schedule_edit_locked() -> bool:
+	if schedule_machine.paused: return false
+	if schedule_started and world.player.auto_enabled: return true
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	return schedule.get("enabled",false) and schedule.get("phase","idle") != "idle"
+
 func schedule_save(next: Dictionary) -> bool:
 	var state: Dictionary = owner.state.duplicate(true)
 	var local: Dictionary = settings()
@@ -494,6 +505,9 @@ func schedule_save(next: Dictionary) -> bool:
 	return owner.save_settings(state,true).get("ok",false)
 
 func schedule_set_auto(enabled: bool) -> void:
+	# A terminal cancellation/expiry toggles AUTO internally, bypassing
+	# mode_changed. Do not leave the next ordinary AUTO session locked.
+	if not enabled: schedule_started = false
 	if enabled and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
 	if world.player.auto_enabled != enabled: _set_auto(enabled)
 
