@@ -3,7 +3,7 @@ extends RefCounted
 ## Bound both the number of openings and the maximum number of reward rows
 ## staged in one frame; the existing supplier validates each exact result.
 # Runtime-only. Neither the item projection nor the shared native stack
-# imports this script. Single uses still go to the original stack owner.
+# imports this script. Ordinary bag gestures share one final-weight check.
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
 const SUPPLIER=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -16,10 +16,13 @@ const FRAME_HITCH=STACK.FRAME_HITCH
 const MAX_OPENINGS: int = 32
 const MAX_ROWS: int = 64
 
+# These require their own debit, lifetime, selection or possession rules.
+static func _special(spec: Dictionary) -> bool:
+	return spec.get("approx_reusable",false) or not spec.get("approx_possession_limits",[]).is_empty() \
+		or spec.get("source_complex_card_reward",false) or spec.get("source_owned_lifetime_seconds",0)>0
+
 static func limit(remaining: int, spec: Dictionary, draws: int) -> int:
-	if spec.get("approx_reusable",false) or not spec.get("approx_possession_limits",[]).is_empty():return 1
-	# Timed and multi-group/card selectors keep their original per-box flow.
-	if spec.get("source_complex_card_reward",false) or spec.get("source_owned_lifetime_seconds",0)>0:return 1
+	if _special(spec):return 1
 	var rows: int = 0
 	var weighted: bool = false
 	var choice: bool = spec.get("kind") in ["source_selectable_bag","source_selectable_reward"]
@@ -81,7 +84,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	var confirming: bool=input.has("box_quote")
 	var stale: String="선택한 상자가 변경되었습니다 · 다시 선택하세요"
 	var balance: Variant=world.inventory.get(name_key,0)
-	if not STACK.integer(balance) or balance<2:
+	if not STACK.integer(balance) or balance<1 or (confirming and balance<2):
 		return _failure(stale) if confirming else {}
 	if world._item_locked(name_key) or (not uid.is_empty() and world._item_locked(name_key,uid)):
 		return _failure("잠긴 상자입니다 · 잠금을 해제한 뒤 다시 선택하세요") if confirming else {}
@@ -108,30 +111,38 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 					break
 			if uid.is_empty():
 				var original: Dictionary=STACK.profile(record)
-				if original.get("kind") not in ["bag","selection"] or not _eligible(world,record,original.spec):return {}
+				if original.get("kind") not in ["bag","selection"] or _special(original.spec) or not _eligible(world,record,original.spec):return {}
+				if RETIRED_ITEMS.retired_reference(name_key) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(record,name_key):return {}
 				var adopted: Dictionary=STACK.adopt_plain_balance(world,name_key,record)
 				if not adopted.get("ok",false):return _failure(stale)
 				uid=str(adopted.id)
 		owned=STACK.proof(world,uid)
 		if owned.get("record",{}).get("name")!=name_key:owned={}
-	if owned.is_empty() or int(owned.remaining)<2:return _failure(stale) if confirming else {}
+	if owned.is_empty() or int(owned.remaining)<1:return _failure(stale) if confirming else {}
 	var profile: Dictionary=STACK.profile(owned.record)
 	if profile.get("kind") not in ["bag","selection"] or (uid.is_empty() and profile.kind!="bag"):return _failure(stale) if confirming else {}
 	var spec: Dictionary=profile.spec
-	var offer:=quote(world,uid,owned,spec)
-	if not confirming and offer.maximum<=1:return {}
+	if _special(spec):return _failure(stale) if confirming else {}
+	var named: Dictionary=world._find_catalog_item_record(name_key)
+	if RETIRED_ITEMS.retired_reference(name_key) or RETIRED_ITEMS.record(named) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(named,name_key):
+		return _failure(RETIRED_ITEMS.REASON)
+	var maximum: int=limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)))
+	if not confirming and maximum==1 and profile.kind=="selection":return {}
 	if not _eligible(world,owned.record,spec):
+		if not confirming and maximum==1:return {}
 		return _failure("현재 상자를 사용할 수 없습니다 · 상자 보존")
-	if not confirming:return prompt(world,offer)
-	var count: Variant=input.get("box_count")
-	if offer!=input.box_quote or not STACK.integer(count) or count<1 or count>offer.maximum:return _failure(stale)
-	if count==1:return STACK.try_use(world,name_key,uid,false)
+	var count: Variant=1
+	if confirming:
+		count=input.get("box_count")
+		if maximum<2 or not STACK.integer(count) or count<1 or count>maximum or quote(world,uid,owned,spec)!=input.box_quote:return _failure(stale)
+	elif maximum>1:
+		return prompt(world,quote(world,uid,owned,spec))
 	if profile.kind=="selection":
 		var pending: Dictionary=STACK.try_use(world,name_key,uid,false)
 		if pending.get("requires_original_selection",false):pending["openings"]=int(count)
 		return pending
-	# Match the native owner's aggregate balance check before any rolls. Only
-	# on confirmation, never on a frame tick or for non-box item taps.
+	# Match the native owner's aggregate balance check before any rolls.
+	# Only for a box being opened, never on a frame tick or while prompting.
 	var total: int=0
 	for id: String in world.item_instances:
 		var entry: Variant=world.item_instances[id]
@@ -191,7 +202,9 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 # Use a fresh single-box ownership/eligibility quote to validate every pick
 # against the current original selection rows before the one atomic debit.
 static func claim(world: Node, original: Dictionary, request: Dictionary, selection: Variant, prior: Array) -> Dictionary:
-	if prior.is_empty():return STACK.claim_original_selection(world,original,request,selection)
+	# Leave quest receipts and grouped selectors with the original owner.
+	if prior.is_empty() and (request.has("quest_reward_receipt") or selection is Array):
+		return STACK.claim_original_selection(world,original,request,selection)
 	if prior.size()>=MAX_OPENINGS or request.has("quest_reward_receipt"):return _failure("선택 수량이 변경되었습니다")
 	var pending: Dictionary=STACK.quote_original_selection(world,original,request)
 	if not pending.get("requires_original_selection",false):return pending
@@ -200,6 +213,7 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 	if owned.is_empty():return _failure("선택 상자 보유 확인 필요")
 	var record: Dictionary=USE.action_record(world,owned.record)
 	var spec: Dictionary=NATIVE_FIELDS.full(record).get("source_use_spec",{})
+	if prior.is_empty() and _special(spec):return STACK.claim_original_selection(world,original,request,selection)
 	if prior.size()+1>limit(int(owned.remaining),spec,1):return _failure("선택 수량이 변경되었습니다")
 	var combined: Array=[]
 	var indices: Dictionary={}
@@ -213,12 +227,25 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 			var part: Dictionary=_plan_selection(world,spec,fresh[0])
 			if not part.get("ok",false):return part
 			plans[choice_id]=part.rewards
-		if not append_rewards(combined,plans[choice_id],indices):return _failure("원문 보상 수량 확인 필요")
+		if prior.is_empty():
+			combined=plans[choice_id]
+		elif not append_rewards(combined,plans[choice_id],indices):
+			return _failure("원문 보상 수량 확인 필요")
 	var candidate:=RandomNumberGenerator.new()
 	candidate.seed=world.rng.seed
 	candidate.state=world.rng.state
-	return _commit(world,uid,owned,record,spec,combined,candidate,
-		{"kind":"current_original_selected_boxes","selection_entity_ids":ids},ids.size())
+	var origin: Dictionary={"kind":"current_original_selected_boxes","selection_entity_ids":ids}
+	if prior.is_empty():
+		# Keep the single-choice receipt shape, including initial enchant policy.
+		var picked: Dictionary=combined.back()
+		if picked.has("exact_choice_card"):
+			origin={"kind":"current_original_selected_card","reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":int(selection)}
+		elif spec.kind=="source_selectable_bag":
+			origin={"kind":"current_original_selected_bag_reward","lucky_bag_class_id":spec.lucky_bag_class_id,"selection_entity_id":int(selection),"select_count_origin":spec.get("select_count_origin","")}
+		else:
+			var kind: String="current_original_complex_selected_reward" if spec.get("source_complex_reward",false) else "current_original_selected_reward"
+			origin={"kind":kind,"reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":int(selection),"initial_enchant_origin":picked.initial_enchant_origin,"original_initial_enchant":picked.original_initial_enchant}
+	return _commit(world,uid,owned,record,spec,combined,candidate,origin,ids.size())
 
 static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -> Dictionary:
 	if selected.has("exact_choice_card"):
@@ -255,16 +282,16 @@ static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -
 
 
 # A batch has one debit, one supplier proposal, one RNG snapshot and one
-# protected write. Single, timed, reusable and quest boxes never enter here.
+# protected write. Timed, reusable and quest boxes never enter here.
 # Check the final bag once. Applying the old integer index to a delta would
 # round ammunition per unit and count the consumed boxes at a different scale.
 static func fits_rewards(world: Node, bag: Dictionary) -> bool:
 	return world.carried_weight.box_refusal(bag,world.item_weight_index,world._carrying_capacity(),1).is_empty()
 
 static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,openings: int) -> Dictionary:
-	if openings<2 or openings>limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1))):
+	if openings<1 or _special(spec) or openings>limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1))):
 		return _failure("일괄 개봉 조건이 변경되었습니다")
-	origin=origin.merged({"openings":openings})
+	if openings>1:origin=origin.merged({"openings":openings})
 	for reward: Dictionary in rewards:
 		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
 	var phase: int=FRAME_HITCH.now()

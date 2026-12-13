@@ -85,13 +85,15 @@ func weight_contract() -> void:
 
 # Optional original pack regression. Use one fresh isolated profile per case:
 # --box-boundary=1 or --box-boundary=10, optionally with --one-over.
+# With --last-box also check the one remaining physical box (no keypad).
 func boundary(qty: int,over: bool) -> bool:
 	world.field_population.set_process(false)
 	world.player.set_physics_process(false)
 	world._clear_monsters()
 	world.level=85
 	DROP.rotate_ended_dates=true
-	if not ck(qty in [1,10],"boundary quantity") or not _issue(NORMAL_BOX,10):return false
+	var stock: int=1 if OS.get_cmdline_user_args().has("--last-box") else 10
+	if not ck(qty in [1,10] and qty<=stock,"boundary quantity") or not _issue(NORMAL_BOX,stock):return false
 	var cap: int=world._carrying_capacity()
 	var scale: int=world.carried_weight.scale
 	# #2351 costs 1 and grants #629 (5) plus eight #320802 (1 each).
@@ -109,20 +111,23 @@ func boundary(qty: int,over: bool) -> bool:
 	var state: int=world.rng.state
 	await _bag_action(NORMAL_BOX)
 	var popup: RefCounted=_controller().drop_confirm_popup()
-	if not ck(popup!=null and popup.is_open(),"bag quantity dialog"):return false
-	if qty==10:await key(popup,"Btn_Max")
-	if not ck(popup.count()==qty,"requested quantity"):return false
-	await key(popup,"Btn_Select")
+	if stock==1:
+		ck(popup==null or not popup.is_open(),"no quantity prompt on last box")
+	else:
+		if not ck(popup!=null and popup.is_open(),"bag quantity dialog"):return false
+		if qty==10:await key(popup,"Btn_Max")
+		if not ck(popup.count()==qty,"requested quantity"):return false
+		await key(popup,"Btn_Select")
 	for frame: int in 12:await process_frame
 	if over:
 		var notice: String=str(_notice().get("text",""))
 		ck(notice.contains("무게 한도 초과 · %d개 개봉 시 %d.004/%d" % [qty,cap,cap]),"original HUD reports fractional excess: "+notice)
 		ck(notice.contains("수량을 줄여" if qty>1 else "가방을 비워"),"quantity-specific recovery")
-		ck(before==_save_hash() and world.inventory==inventory and _amount(NORMAL_BOX)==10 and state==world.rng.state,"refusal keeps inventory, save and RNG")
+		ck(before==_save_hash() and world.inventory==inventory and _amount(NORMAL_BOX)==stock and state==world.rng.state,"refusal keeps inventory, save and RNG")
 	else:
-		ck(before!=_save_hash() and _amount(NORMAL_BOX)==10-qty and world._inventory_weight_units()==cap*scale,"exact fit granted")
+		ck(before!=_save_hash() and _amount(NORMAL_BOX)==stock-qty and world._inventory_weight_units()==cap*scale,"exact fit granted")
 	reload_inventory()
-	return ck(_amount(NORMAL_BOX)==(10 if over else 10-qty) and world._inventory_weight_units()==(start if over else cap*scale),"same receipt balance and weight on reload")
+	return ck(_amount(NORMAL_BOX)==(stock if over else stock-qty) and world._inventory_weight_units()==(start if over else cap*scale),"same receipt balance and weight on reload")
 
 func key(popup: RefCounted, label: String) -> void:
 	var found: Dictionary=POPUP.NamedTree.locate(popup._scene,popup._out,label)
