@@ -41,11 +41,11 @@ func mouse(point: Vector2, pressed: bool) -> void:
 	root.push_input(event, true)
 
 func _run() -> void:
-	if preload("res://tests/legacy_aden_faith_fixture.gd").delegate(self,"res://tests/input_routing_test.gd"): return
 	world = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
 	await process_frame
 	await process_frame
+	check(preload("res://tests/qa_class_selection.gd").enter_game(world), "QA character entered Main")
 	world.save_timer = -10000
 	world.set_process(false)
 	world.field_population.set_process(false)
@@ -84,7 +84,14 @@ func _run() -> void:
 	check(stick.active_touch == 2 and stick.value.x > .99,"secondary finger cannot steal or release joystick")
 	var attack_count: Array[int] = [0]
 	world.hud.attack_pressed.connect(func() -> void: attack_count[0] += 1)
-	var attack: Button = world.hud.get_node("Root/RightControls/AttackButton")
+	var attack: Control = world.hud.get_node("Root/RightControls/AttackButton")
+	var controller = world.hud.original_main_ui_controller
+	if is_instance_valid(controller) and is_instance_valid(controller._combat_scene):
+		var bindings = preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
+		var scene: Node = controller._combat_scene
+		var offset: int = bindings.ROOTS[scene.source_member].attack
+		attack = scene.source_nodes[offset].get_meta("source_button")._input_area
+	check(attack.is_visible_in_tree(), "touch the actual visible attack control")
 	var attack_point: Vector2 = attack.get_global_transform_with_canvas() * (attack.size*.5)
 	touch(3,attack_point,true)
 	touch(3,attack_point,false)
@@ -123,8 +130,18 @@ func _run() -> void:
 	mouse(motion.position,false)
 	check(not stick.mouse_active and world.player.touch_vector == Vector2.ZERO,"mouse release stops movement")
 	# Check the actual actor over physics ticks after a real GUI drag.
-	var arena: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(200,0)])
-	check(arena.is_finite(),"physical joystick corridor on active A3")
+	var arena: Vector2 = preload("res://tests/active_source_test_positions.gd").input_corridor(world,[Vector2(200,0)])
+	# Keep real field collision authoritative. The pack-free runner has no
+	# field at all, so provide a short movement lane only in that case.
+	if world.field_map == null and not world.current523_aden_source_active():
+		var grid := AStarGrid2D.new()
+		grid.region = Rect2i(-2,-2,16,8)
+		grid.cell_size = Vector2.ONE * world.tile_size
+		grid.update()
+		world.astar = grid
+		arena = Vector2.ONE * world.tile_size * 0.5
+		print("INPUT pack-free movement lane")
+	check(arena.is_finite() and world._is_walkable_world(arena + Vector2(200,0)),"physical joystick corridor")
 	if not arena.is_finite(): quit(1); return
 	world.player.global_position = arena
 	world.player.clear_click_path()
