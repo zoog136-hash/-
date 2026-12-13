@@ -7,8 +7,10 @@ extends RefCounted
 ## and progress stay in world.routines (scripts/routine523); this file only
 ## mounts original nodes and routes their buttons.
 ## Not connected (reported): the category icon / board pictures (ToDoList
-## UICategory AssetView files are not in the UI pack scope), the 바로 가기
-## (Btn_Move) shortcuts, the 계정/서버 badges and the time-charge bar.
+## UICategory AssetView files are not in the UI pack scope), shortcuts other than the
+## daily and weekly mission rows, the 계정/서버 badges and the time-charge bar.
+const SourceRows=preload("res://scripts/resources/current523_definition_rows.gd")
+const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const RoutineTree=preload("res://scripts/ui/original_ui/source_main_routine_tree.gd")
 const ROOT="UI/FloatingUi/StatusBoard_All.csb"
 const ROW_CONTENTS="UI/FloatingUi/StatusBoard_List_Contents.csb"
@@ -149,6 +151,41 @@ static func _entry_spec(spec: Dictionary, prefix: String, entry: Dictionary) -> 
 	spec["Nd_Icn/Sp_Icn"]={"visible":false}
 	spec["Nd_Icn/Sp_Event"]={"visible":bool(entry.is_event)}
 
+## IsShortcut or ShortcutType=0 alone does not identify a destination.
+## Only the two named ToDoList rows also linked by the contract to the
+## corresponding RoutineCompleteCount can navigate. No progress is granted.
+static func mission_type(entry: Dictionary, status: Dictionary, anchors: Dictionary, original: Dictionary) -> int:
+	if not status.get("known",false) or status.get("done",true):return 0
+	var id: int=int(entry.get("id",0))
+	var daily: bool=id==22
+	if not daily and id!=32:return 0
+	if int(original.get("ID",0))!=id or not original.get("IsShortcut",false):return 0
+	if int(original.get("ShortcutType",-1))!=0 or int(original.get("ShortcutValue",-1))!=0:return 0
+	if int(original.get("ToDoListType",0))!=(12 if daily else 22) or int(original.get("ToDoListResetType",0))!=(2 if daily else 12):return 0
+	if int(original.get("ToDoListTargetType",0))!=12 or int(original.get("Value",-1))!=0 or original.get("IsEvent",true):return 0
+	if entry.get("type_name","")!=("DailyMission" if daily else "WeeklyMission") or entry.get("reset","")!=("daily" if daily else "weekly"):return 0
+	var link: Dictionary=entry.get("link",{})
+	var target: int=4 if daily else 5
+	if link.get("kind","")!="routine_complete" or int(link.get("routine_id",0))!=int(anchors.get(target,-1)):return 0
+	return target
+
+func _mission_destination(row: Dictionary) -> int:
+	var id: int=int(row.entry.id)
+	if id not in [22,32]:return 0
+	var target:=mission_type(row.entry,row.status,_runtime().contract().get("complete_by_type",{}),SourceRows.row("ToDoList",id))
+	var hud: Node=_tree.hud.get_ref()
+	var controller: Node=hud.get("original_main_ui_controller") if hud!=null else null
+	if target==0 or controller==null or not controller.can_open_board_mission():return 0
+	return target
+
+func _move_to_mission(reset: String, id: int, target: int) -> Dictionary:
+	# A daily reset, mode switch or newly finished mission can stale a button.
+	if is_open() and _view=="info" and _runtime()!=null:
+		for row: Dictionary in _runtime().todo_board(reset):
+			if int(row.entry.id)==id and _mission_destination(row)==target:
+				return _tree.hud.get_ref().original_main_ui_controller.open_board_mission(target)
+	return _fail("source_status_board_mission_unavailable")
+
 func _fill_info(root: Node2D, out: Dictionary, boards: Dictionary) -> Dictionary:
 	var reads: Dictionary={}
 	var placed: Dictionary={}
@@ -165,13 +202,17 @@ func _fill_info(root: Node2D, out: Dictionary, boards: Dictionary) -> Dictionary
 			var known: bool=bool(status.get("known",false))
 			spec["Nd_Time/Nd_Timebar"]={"visible":false}
 			spec["Nd_Time/Label_Num"]={"role":"source_text","text":"%d / %d" % [int(status.current),int(status.total)] if known else "","visible":known}
-			spec["Panel/Btn_Move"]={"visible":false}
+			var target:=_mission_destination(rows[index])
+			spec["Panel/Btn_Move"]={"visible":true,"activate":Callable(self,"_move_to_mission").bind(reset,int(entry.id),target)} if target!=0 else {"visible":false}
 			spec["Panel/Nd_Clear"]={"visible":known and bool(status.done)}
 			spec["Panel/Nd_Lock"]={"visible":false}
 			if known and bool(status.done):done+=1
 			spec["Panel"]={"input":Callable(self,"_list_input").bind(BOARDS[reset]+"/ListView")}
 			var built: Dictionary=_tree.scene_of(ROW_CONTENTS,spec,{},reads)
 			if not built.get("ok",false):return built
+			if target!=0:
+				var button: Node=built.scene.source_nodes[2916].get_meta("source_button")
+				button.set_meta(Router.DRAG_META,spec["Panel"].input)
 			_tree.add_row(list.content,ROW_CONTENTS,built.scene,index,list.size,2.0,reads)
 		_scroll_setup(BOARDS[reset]+"/ListView",list,ROW_CONTENTS,rows.size(),2.0)
 		placed[reset]={"rows":rows.size(),"done":done}

@@ -126,6 +126,16 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_routine_page=page if page.configure(pack,hud,Callable(self,"refresh")).get("ok",false) else null
 	return {"ok":true,"configured":true,"mission_tab":_routine_page!=null}
 
+func has_mission_tab() -> bool:
+	return _routine_page!=null
+
+## Select before the workspace mounts. Avoid building the previous tab first.
+func prepare_board_mission(type_id: int) -> bool:
+	if is_open() or not has_mission_tab() or type_id not in [4,5]:return false
+	_category="mission"
+	_routine_page._select_type(type_id)
+	return true
+
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 

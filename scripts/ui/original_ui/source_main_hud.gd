@@ -484,7 +484,8 @@ func _input(event: InputEvent) -> void:
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
-	if routed.get("handled",false) or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
+	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
+	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
 ## Godot's GUI picking follows tree order. Mask chrome at a covered press
 ## point so the workspace or the original window above it can own that press.
@@ -1257,6 +1258,20 @@ func try_open_status_board(world: Node) -> Dictionary:
 	if _status_board==null or not is_instance_valid(_coordinates):return _fail("source_status_board_pack_scope_unavailable")
 	_cancel_native_buttons()
 	return _status_board.open(_coordinates,world)
+
+func can_open_board_mission() -> bool:
+	if _quest_window==null:_quest_window=_configure_workspace_window(QUEST_WINDOW_SCRIPT)
+	return _quest_window!=null and _quest_window.has_mission_tab()
+
+func open_board_mission(type_id: int) -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not status_board_is_open() or not can_open_board_mission() or not _quest_window.prepare_board_mission(type_id):
+		return _fail("source_status_board_mission_unavailable")
+	hud.open_quests()
+	if not quest_window_is_open():
+		hud.open_status_board()
+		return _fail("source_status_board_mission_failed")
+	return {"ok":true,"handled":true,"mission_type":type_id}
 
 func status_board_is_open() -> bool:
 	return _status_board!=null and _status_board.is_open()
