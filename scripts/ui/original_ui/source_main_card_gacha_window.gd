@@ -27,7 +27,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   the ten-card set's own bonus cell Card_10 with its 보너스 mark (Nd_Bonus)
 ##   on the last page, beside the ten cards.
 ## The final settled pack can open the category's existing 합성 page.
-## No retry, repeat purchase, auto-use, collection or exchange actions.
+## Btn_Retry can redeem one more pack from the same bag slot. Btn_Repeat
+## is a separate purchase and stays out, as do auto-use and exchange.
 ## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
 ## SkillCard_Fusion_Card) with the same paging and input: dealt face down
 ## (Img_SkillCard_Back), a tap spins the card's candidate reel in place of the
@@ -79,6 +80,11 @@ var page: int=0
 var on_closed: Callable=Callable()
 var reveal_effect: Callable
 const FUSION_BUTTON="Nd_ButtonSet/Btn_Fusion"
+const RETRY_BUTTON="Nd_ButtonSet/Btn_Retry"
+const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
+var _fusion_available:=false
+var _retry_key: String=""
+var _retry_item_id: int=0
 var _pending_faces: Dictionary={}
 var _guard_id: int=0
 
@@ -98,11 +104,18 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 		for member: String in [SkillCard.FUSION_CARD,SkillCard.SLOT,SkillCard.COMMON_SLOT]:
 			if not _pack.manifest.get("scenes",{}).has(member):return _fail("source_skill_gacha_member_missing")
 	_guard_id=0
+	_fusion_available=false
+	_retry_key=""
+	_retry_item_id=0
 	var owner: Object=hud()
-	if category_name in Page.Cards.CATEGORIES and owner!=null and owner.has_method("original_gacha_reveal_open") and owner.original_gacha_reveal_open():
+	if owner!=null and owner.has_method("original_gacha_reveal_open") and owner.original_gacha_reveal_open():
+		_guard_id=owner.card_reveal_stage.get_instance_id()
 		var controller: Node=owner.original_main_ui_controller
-		if is_instance_valid(controller) and controller.feature_window_available("card_fusion"):
-			_guard_id=owner.card_reveal_stage.get_instance_id()
+		_fusion_available=category_name in Page.Cards.CATEGORIES and is_instance_valid(controller) and controller.feature_window_available("card_fusion")
+		var reference: String=owner.card_reveal_stage.get_meta("original_bag_slot","")
+		if not reference.is_empty():
+			_retry_item_id=_pack_id(reference)
+			if _retry_item_id>0:_retry_key=reference
 	results=views.duplicate(true)
 	category=category_name
 	title=box_title
@@ -114,14 +127,51 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	opened.fill(false)
 	return open_window(parent)
 
+# Use the issuing owner's identity, never the reveal title. In particular a
+# physical ticket must not switch to another stack or an aggregate balance.
+func _pack_id(reference: String) -> int:
+	var host: Object=world()
+	var slot: Dictionary=host._parse_enhancement_target(reference)
+	var record: Dictionary=host._find_catalog_item_record(slot.name)
+	var id:=int(record.get("source_item_class_id",0))
+	if id<=0:return 0
+	if record.get("source")==Packages.TAG:
+		return id if slot.id.is_empty() and Packages.definition(id).get("kind")=="gotcha" else 0
+	if host.source_shop.inventory_tickets.supports_bag_record(slot.name,record,slot.id):
+		# The legacy name-only ticket owner may otherwise pick the first
+		# receipt it finds. Never substitute one of those for a plain pack.
+		if slot.id.is_empty() and record.get("source_m_native_item",false):
+			if Packages.NATIVE_STACK.plain_balance_remaining(host,slot.name)!=int(host.inventory.get(slot.name,0)):return 0
+		return id
+	return 0
+
+func _remaining() -> int:
+	var host: Object=world()
+	var slot: Dictionary=host._parse_enhancement_target(_retry_key)
+	var balance:=int(host.inventory.get(slot.name,0))
+	if slot.id.is_empty() or balance<1:return balance
+	var owned: Dictionary=host.source_shop.inventory_tickets._selected_native_ticket(slot.name,slot.id,_retry_item_id)
+	return mini(balance,int(owned.get("remaining",0)))
+
+func _locked() -> bool:
+	return world()._item_locked(_retry_key) or world()._item_locked(_retry_key.get_slice("@@@",0))
+
 func _stage() -> Dictionary:
 	_pending_faces.clear()
 	var result: Dictionary=super._stage()
-	# Older scopes may lack the optional composition icon. A committed
-	# draw must still show its original cards and retain its close action.
-	if not result.get("ok",false) and _guard_id!=0 and page==pages()-1:
-		_guard_id=0
+	# Older scopes may lack optional controls. Try each fallback separately
+	# so a missing fusion icon does not suppress a supported retry.
+	if not result.get("ok",false) and not _retry_key.is_empty() and page==pages()-1:
+		var key:=_retry_key
+		_retry_key=""
 		result=super._stage()
+		if not result.get("ok",false):_retry_key=key
+	if not result.get("ok",false) and _fusion_available and page==pages()-1:
+		_fusion_available=false
+		result=super._stage()
+		if not result.get("ok",false) and not _retry_key.is_empty():
+			_retry_key=""
+			result=super._stage()
 	if is_open():_scene.z_index=Z
 	return result
 
@@ -175,10 +225,18 @@ func _spec() -> Dictionary:
 	if page_open():spec["Nd_ButtonSet/Btn_Open"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Btn_Open"]={"visible":true,"activate":Callable(self,"open_all")}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Payment","Btn_Repeat","Btn_Retry","Btn_Auto","Btn_Auto_Stop","Nd_Option"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
-	if _guard_id!=0 and page==pages()-1:
+	for name: String in ["Payment","Btn_Repeat","Btn_Auto","Btn_Auto_Stop","Nd_Option"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	if _fusion_available and page==pages()-1:
 		spec[FUSION_BUTTON]={"visible":page_open(),"activate":Callable(self,"_go_to_fusion").bind(_guard_id)}
 	else:spec[FUSION_BUTTON]={"exclude":true}
+	if not _retry_key.is_empty() and page==pages()-1:
+		var stock:=_remaining()
+		var enabled: bool=stock>0 and not _locked()
+		spec[RETRY_BUTTON]={"visible":page_open(),"displaystate":enabled,"activate":Callable(self,"_retry").bind(_guard_id)}
+		for state: String in ["Normal","Disabled"]:
+			spec[RETRY_BUTTON+"/"+state]={"visible":enabled==(state=="Normal")}
+			spec[RETRY_BUTTON+"/"+state+"/Label_Num"]={"role":"source_text","text":"잔여 소지 수량 : %d개"%stock}
+	else:spec[RETRY_BUTTON]={"exclude":true}
 	if title.is_empty():spec["Nd_ButtonSet/Label_Title"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
@@ -362,11 +420,13 @@ func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionar
 		if not is_open() or _scene!=scene:return
 		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
 		_show_skill_face(scene,out,cell,card,true)
+		_face_ready(cell)
 	if SkillCard.motion_allowed(world()):
 		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(index))
 		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settle):
 			return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
 	_show_skill_face(scene,out,cell,card,false)
+	_face_ready(cell)
 	return {"lit":false}
 
 func _light_available(grade_id: int) -> bool:
@@ -390,9 +450,9 @@ func open_card(index: int) -> Dictionary:
 	if is_open():
 		var cell: String="%s/Card_%02d" % [str(_card_set()[0]),cell_index]
 		var card: Dictionary = results[index]
+		_pending_faces[cell]=true
 		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(index,cell,card)
 		else:
-			_pending_faces[cell]=true
 			var settled: Callable = _settle_face.bind(_scene.get_instance_id(),cell,card)
 			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):
 				GradeFx.start_reel(self,_scene,_out,cell)
@@ -405,11 +465,27 @@ func open_card(index: int) -> Dictionary:
 ## open_card marks the slot before the reveal reel has actually settled.
 ## A late callback from a closed/replaced result cannot expose another one.
 func _settle_face(scene_id: int, cell: String, card: Dictionary) -> Dictionary:
-	if not is_open() or _scene.get_instance_id()!=scene_id or not _pending_faces.erase(cell):return {}
+	if not is_open() or _scene.get_instance_id()!=scene_id or not _pending_faces.has(cell):return {}
 	var result:=_reveal(_scene,_out,cell,card)
-	if _guard_id!=0 and page==pages()-1 and _pending_faces.is_empty() and page_open():
-		_set_bound_visible(_scene,_out,FUSION_BUTTON,true)
+	_face_ready(cell)
 	return result
+
+func _face_ready(cell: String) -> void:
+	_pending_faces.erase(cell)
+	if _guard_id!=0 and page==pages()-1 and _pending_faces.is_empty() and page_open():
+		if _fusion_available:_set_bound_visible(_scene,_out,FUSION_BUTTON,true)
+		if not _retry_key.is_empty():_set_bound_visible(_scene,_out,RETRY_BUTTON,true)
+
+func _retry(guard_id: int) -> Dictionary:
+	var owner: Object=hud()
+	if not is_open() or _retry_key.is_empty() or guard_id==0 or guard_id!=_guard_id or owner==null or not owner.original_gacha_reveal_open() or owner.card_reveal_stage.get_instance_id()!=guard_id:
+		return {"ok":false,"code":"source_draw_stale"}
+	if page!=pages()-1 or not page_open() or not _pending_faces.is_empty():
+		return {"ok":false,"code":"source_draw_not_settled"}
+	if _pack_id(_retry_key)!=_retry_item_id or _locked() or _remaining()<1:
+		owner.show_reveal_refusal("사용할 수 있는 뽑기팩이 없습니다.")
+		return {"ok":false,"code":"source_draw_pack_unavailable"}
+	return {"ok":owner.retry_original_pack(_retry_key,guard_id)}
 
 func _go_to_fusion(guard_id: int) -> Dictionary:
 	var owner: Object=hud()
@@ -457,6 +533,7 @@ func _next() -> Dictionary:
 	return _close_requested()
 
 func close() -> void:
+	_retry_key=""
 	_guard_id=0
 	_pending_faces.clear()
 	super.close()

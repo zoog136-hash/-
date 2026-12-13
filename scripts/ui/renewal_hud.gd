@@ -349,7 +349,7 @@ func _build_lineage_inventory_ui() -> void:
 	lineage_inventory_ui.new_items_notice_changed.connect(_refresh_inventory_notice)
 	lineage_inventory_ui.name = "LineageInventoryUI"
 	lineage_inventory_ui.set("controller",self)
-	lineage_inventory_ui.item_activate_requested.connect(func(item_name: String) -> void: inventory_item_activated.emit(item_name))
+	lineage_inventory_ui.item_activate_requested.connect(activate_original_bag_slot)
 	lineage_inventory_ui.quickslot_requested.connect(_register_inventory_quickslot)
 	$Root.add_child(lineage_inventory_ui)
 	lineage_inventory_ui.set_catalog_data(catalog_data,item_image_index)
@@ -3531,11 +3531,41 @@ func _original_card_window_refusal(key: String) -> Dictionary:
 		if not configured.get("ok", false): return configured
 	return {}
 
+# Scope repeat to the synchronous activation that produced this reveal.
+# A shop draw, quickslot or later animation cannot inherit a slot.
+var _active_bag_slot: String=""
+var _replacing_gacha: bool=false
+
+func activate_original_bag_slot(reference: String) -> void:
+	var previous:=_active_bag_slot
+	_active_bag_slot=reference
+	inventory_item_activated.emit(reference)
+	_active_bag_slot=previous
+
+# The normal inventory transaction refuses a second draw while a result is
+# open. Lend it the guard only for this synchronous activation. Do not tear
+# down the settled cards until a new, committed reveal arrives.
+func retry_original_pack(reference: String, guard_id: int) -> bool:
+	if _replacing_gacha or not original_gacha_reveal_open() or card_reveal_stage.get_instance_id()!=guard_id:
+		return false
+	var previous:=card_reveal_stage
+	_replacing_gacha=true
+	card_reveal_stage=null
+	activate_original_bag_slot(reference)
+	_replacing_gacha=false
+	if not is_instance_valid(card_reveal_stage):
+		if is_instance_valid(previous) and not previous.is_queued_for_deletion():
+			card_reveal_stage=previous
+		return false
+	return true
+
 func _present_original_gacha(views: Array[Dictionary], category: String, title: String, effect: Callable) -> bool:
 	var refused: Dictionary = _original_card_window_refusal("card_gacha_result")
 	if not refused.is_empty():
 		_note_card_reveal_fallback("gacha", refused)
 		return false
+	if _replacing_gacha:
+		original_main_ui_controller.feature_window("card_gacha_result").close()
 	# As the client: the draw screen replaces the bag (and its item popup)
 	# it was used from, and the toast of the grant is cleared.
 	if original_inventory_is_open():original_main_ui_controller.close_inventory()
@@ -3544,6 +3574,7 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 	var guard := Control.new()
 	guard.name = "OriginalGachaRevealGuard"
 	guard.set_meta("original_gacha_reveal",true)
+	if not _active_bag_slot.is_empty():guard.set_meta("original_bag_slot",_active_bag_slot)
 	guard.visible = false
 	guard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guard)
