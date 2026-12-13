@@ -28,6 +28,8 @@ func exact(_archive: String) -> void:
 	if not await _same_name_ids():return
 	await _trial_source()
 	h._close_workspace()
+	if "--production-progress" in OS.get_cmdline_user_args():
+		await _progress_order()
 
 func _unowned_and_no_recipe() -> bool:
 	if not await _select("일반 벨트 모음",COLLECTION,CARD,ITEM):return false
@@ -75,6 +77,8 @@ func _exact_craft() -> bool:
 	if not ck(production!=null and production.is_open() and production.selected()==CRAFT_RECIPE
 			and popup.last_navigation.get("focused",false) and _ownership()==before,
 			"existing exact navigation opens #1002 and does not execute or save a craft"):return false
+	if "--production-progress" in OS.get_cmdline_user_args():
+		await _production_progress(production)
 	h._close_workspace()
 	return true
 
@@ -181,3 +185,80 @@ func _recipe_button(scene: Node, id: String) -> Control:
 		if button._input_available() and action.get_method()==&"_open_craft" and action.get_bound_arguments()==[id]:
 			return area(node)
 	return null
+
+func _count_label(node: Node) -> String:
+	if node==null or not node.is_visible_in_tree() or not node.has_meta("source_text"):return ""
+	return str(node.get_meta("source_text").original_options.text)
+
+func _production_progress(production: RefCounted) -> void:
+	var runtime: RefCounted=w.item_book523
+	var rows: Array=runtime.source.item_rows(CRAFT_ITEM)
+	var original: Dictionary=runtime.export_state().duplicate(true)
+	for marked: int in [0,1,rows.size()]:
+		if marked>0:
+			h._close_workspace()
+			await frames()
+			# Simulate already applied legacy registrations on re-entry. No
+			# products are created or consumed by the navigation.
+			for row: Dictionary in rows.slice(0,marked):
+				runtime.state.legacy_links[str(row.id)]={}
+				for slot: Dictionary in row.cards:
+					if slot.items.any(func(item: Dictionary)->bool:return item.item_class_id==CRAFT_ITEM):
+						runtime.state.legacy_links[str(row.id)][str(slot.id)]={"kind":"fixture"}
+			runtime.state.revision+=1
+			h.open_crafting(CRAFT_RECIPE)
+			await frames()
+		var expected: int=rows.size()-marked
+		var entry: Node=production._item_rows.get(production._item_ids.find(CRAFT_RECIPE))
+		if not ck(entry!=null and entry.is_visible_in_tree(),"selected craft is mounted"):break
+		var badge: Node=entry.find_child("Nd_Collection",true,false)
+		var label: Node=badge.find_child("Label",true,false) if badge!=null else null
+		ck(_count_label(label)==("(%d)"%expected if expected>0 else ""),"authored list count %d: "%expected+_count_label(label))
+		var jump: Node=production._scene.find_child("Btn_Collection",true,false)
+		if not ck(jump!=null,"original collection jump"):break
+		var title: Node=jump.find_child("Normal",true,false).find_child("Label_Amount",true,false)
+		ck(_count_label(title)=="(%d)"%expected,"unregistered collection count %d: "%expected+_count_label(title))
+		var snapshot:=_ownership()
+		if not await tap(area(jump),"navigate even when the last collection is registered"):break
+		await frames()
+		ck(book.is_open() and book._focus_item_class_id==CRAFT_ITEM and _ownership()==snapshot,"exact item focus and unchanged progress")
+	h._close_workspace()
+	runtime.import_state(original)
+	await frames()
+
+func _progress_order() -> void:
+	# Give the normal belt its real physical slot. The first collection has
+	# that item available and two or more empty slots; the other has only
+	# one left but no matching item in the bag.
+	var runtime: RefCounted=w.item_book523
+	if not ck(SUPPLY.commit(w,[{"item_class_id":ITEM,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"isolated_fixture"}),"supply belt"):return
+	var saved: Dictionary=runtime.export_state()
+	var near: String=""
+	var far: String=""
+	for row: Dictionary in runtime.rows("Btn_All"):
+		if row.complete or row.registered!=0 or row.required<2:continue
+		if near.is_empty() and not WINDOW.registrable(row):
+			near=row.id
+			runtime.state.legacy_links[near]={}
+			for card: Dictionary in row.cards.slice(1):runtime.state.legacy_links[near][card.id]={"kind":"fixture"}
+		elif far.is_empty() and row.required>=3 and WINDOW.registrable(row):
+			far=row.id
+			for card: Dictionary in row.cards:
+				if not card.possible:
+					runtime.state.legacy_links[far]={card.id:{"kind":"fixture"}}
+					break
+			if not runtime.state.legacy_links.has(far):far=""
+		if not near.is_empty() and not far.is_empty():break
+	runtime.state.revision+=1
+	if ck(not near.is_empty() and not far.is_empty(),"two original unfinished rows") and ck(h.open_item_book(),"re-enter full book"):
+		await frames()
+		var before:=_ownership()
+		var ids: Array=book._shown.map(func(row: Dictionary):return row.id)
+		ck(ids.find(far)>=0 and ids.find(far)<ids.find(near),"전체 keeps registration first")
+		if await tap(_root_button("Btn_Sort"),"switch to 진행 중"):
+			ids=book._shown.map(func(row: Dictionary):return row.id)
+			ck(book.state==1 and ids.find(near)>=0 and ids.find(near)<ids.find(far),"fewest open slots before availability")
+			ck(before==_ownership(),"progress filter spends nothing")
+	h._close_workspace()
+	runtime.import_state(saved)
+	await frames()

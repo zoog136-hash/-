@@ -1,4 +1,4 @@
-extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## The original 523 card skill awakening window (partial node scope):
 ## Change_Awaken_All (close, 스킬 각성 tab) with its Change_Awaken_Skill page:
 ## title, current awakened skill, the 각성서 slot (the existing book item's
@@ -15,9 +15,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Btn_Next (Label_PageInfo, Nd_Notice names the card and its count),
 ## 자동 등록 picks the first, 등록 취소 clears, and the red button feeds it
 ## (World.skill_awakening.request_experience_feed after a confirmation, with
-## the rule's adena fee). Not connected: the material card
-## pictures (ListView_Swipe names no row member), 옵션 각성 (its own window,
-## source_main_option_awakening_window) and 발동 확률.
+## the rule's adena fee). SkillExp shares the three authored 400x150
+## candidate lists and material strip with option awakening. Use that page's
+## grade prefabs and quantity overlays for the current group of nine. Keep
+## the previous one-card stepping controls, including when art is absent.
+## Trigger probability is separate from deterministic experience growth.
 ## 각성서 제작 / 각성서 조각 제작 (Nd_Inventory/Btn_Production_Book / _Piece,
 ## audit 2026-12-10 A13) open the original 제작 window on the 각성서 / 각성서
 ## 조각 recipe (ItemCraftView MainCategoryID 21 SubCategory 514: 희귀~유일
@@ -49,7 +51,6 @@ const SLOT="UI/CommonUi/Common_Slot.csb"
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const OptionWindow=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
-const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const Books=preload("res://scripts/cards/skill_awakening_books.gd")
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -74,7 +75,6 @@ const P="Nd_Skill/Nd_Skill/"
 const BOOK_ITEMS: Array[int]=[75184,75194,95624,118992,243043]
 const PIECE_ITEMS: Array[int]=[98454]
 const CRAFT_OTHER: int=21
-var category: String="변신"
 var identity: String=""
 var submitting: bool=false
 ## skill (스킬 각성) / exp (스킬 각성 경험치).
@@ -216,7 +216,7 @@ func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 	spec[X+"Nd_Awaken_SkillExp/Label_Tip"]={"role":"source_text","text":"※재료로 사용한 %s 카드는 복구되지 않습니다. 반드시 확인 후 등록바랍니다." % kind}
 	spec["Change_Awaken_SkillExp/Fx_Start"]={"exclude":true}
 	spec[XL+"Label_Title"]={"role":"source_text","text":("재료로 사용할 %s 카드를 선택하세요." % kind) if picked.is_empty() else "%s × 1" % str(picked.name)}
-	spec[XL+"ListView_Material"]={"visible":false}
+	spec[XL+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
 	spec[XL+"Fx_CardSelect_Material"]={"exclude":true}
 	spec[XL+"Fx_Btn_Production"]={"visible":false}
 	spec[XL+"Label_Skill_Percent"]={"visible":false}
@@ -238,7 +238,7 @@ func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 	spec[XC+"Btn_Next"]={"activate":Callable(self,"_step_material").bind(1),"displaystate":not list.is_empty()}
 	spec[XC+"Btn_Use_All"]={"activate":Callable(self,"_auto_material"),"displaystate":not list.is_empty()}
 	spec[XC+"Btn_Cancel_All"]={"activate":Callable(self,"_clear_material"),"displaystate":not picked.is_empty()}
-	spec[XC+"ListView_Swipe"]={"visible":false}
+	spec[XC+"ListView_Swipe"]={"visible":tab=="exp"}
 	spec[XC+"Fx_CardSelect"]={"exclude":true}
 	spec[XC+"Img_Dim"]={"visible":false}
 	var notice: String="카드가 없습니다."
@@ -301,7 +301,7 @@ func _review_feed() -> Dictionary:
 	return {"ok":true,"reviewing":true}
 
 func _feed(_count: int, target: String, picked: String, revision: int) -> Dictionary:
-	if not is_open() or identity!=target:return _fail("skill_growth_review_expired")
+	if not is_open() or tab!="exp" or identity!=target or picked!=material:return _fail("skill_growth_review_expired")
 	var result: Dictionary=_runtime().request_experience_feed(identity,picked,revision)
 	if result.get("ok",false):
 		var entry: Dictionary=growth().get("entry",{})
@@ -311,6 +311,64 @@ func _feed(_count: int, target: String, picked: String, revision: int) -> Dictio
 		_message(str(result.get("error","성장할 수 없습니다")))
 	_stage()
 	return result
+
+func _pick_material(_checked: bool, id: String, scene_id: int) -> Dictionary:
+	if not is_open() or tab!="exp" or _scene.get_instance_id()!=scene_id or _dragged() or hud().get_node_or_null("Root/TwilightConfirmation")!=null:
+		return {"ok":false,"code":"skill_growth_stale"}
+	if not materials().any(func(entry: Dictionary) -> bool:return str(entry.id)==id):
+		return _fail("skill_growth_material_missing")
+	material="" if material==id else id
+	return _stage()
+
+func _material_previews(root: Node2D,out: Dictionary,list: Array) -> Dictionary:
+	if list.is_empty() or not _pack.manifest.scenes.has(OptionWindow.AMOUNT):return {}
+	var first:=0
+	for i: int in list.size():
+		if str(list[i].id)==material:first=i-i%OptionWindow.PAGE_SIZE
+	var rows: Array=list.slice(first,first+OptionWindow.PAGE_SIZE)
+	var records: Dictionary={}
+	for row: Dictionary in rows:records[str(row.id)]={}
+	for record: Dictionary in world().catalog_db.get(category,[]):
+		var id: String=Cards.card_id(record)
+		if records.has(id):records[id]=record
+	var shown: Dictionary={}
+	var selected: Array=[]
+	for line: int in 3:
+		var cards: Array=[]
+		for row: Dictionary in rows.slice(line*3,line*3+3):
+			var id: String=str(row.id)
+			var record: Dictionary=records[id]
+			if _target_card_member(record).is_empty():continue
+			var choice: Dictionary=_card_row(record,id==material,Callable(self,"_pick_material").bind(id,root.get_instance_id()))
+			choice.id=id
+			choice.amount=int(row.quantity)-int(id==material)
+			cards.append(choice)
+			if id==material:
+				var current: Dictionary=choice.duplicate(true)
+				current.amount=1
+				selected.append(current)
+		_material_line(root,out,XC+"ListView_Swipe/ListView_%d"%(line+1),cards,shown,false)
+	_material_line(root,out,XL+"ListView_Material",selected,shown,true)
+	if not shown.is_empty():
+		var notice: Dictionary=_locate(root,out,XC+"Nd_Notice")
+		if notice.get("ok",false):notice.player.source_nodes[notice.offset].hide()
+	return shown
+
+func _material_line(root: Node2D,out: Dictionary,path: String,cards: Array,shown: Dictionary,registered: bool) -> void:
+	if cards.is_empty():return
+	var line: Dictionary=_fill_list(root,out,path,cards,4.0 if registered else 2.0,registered,1 if registered else 3)
+	if not line.get("ok",false):return
+	for i: int in cards.size():
+		var row: Dictionary=cards[i]
+		var scene: Node2D=line.scenes[i]
+		if not _card_picture(scene,line.outs[i],row.record):
+			scene.hide()
+			continue
+		var count: Dictionary=_scene_of(OptionWindow.AMOUNT,OptionWindow._quantity_spec(row.amount),{})
+		if count.get("ok",false):scene.add_child(count.scene)
+		var key: String=("picked:" if registered else "")+str(row.id)
+		scene.set_meta("skill_growth_card",key)
+		shown[key]=row.amount
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
@@ -332,12 +390,17 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var name: String=str(record.get("name",book.get("name","")))
 		var context: Dictionary={"member":SLOT,"node_offset":located.offset,"reference":name,"source_slot_contract":Scene.external_scene_slot_contract(_pack,SLOT,located.offset)}
 		picture=_show_picture(located.player,located.offset,InventoryImages.resolve_owned(owner,{"name":name,"reference":name,"record":record},context))
-	var card: Dictionary=_mount_target_card(root,out,snapshot.get("target_record",snapshot.get("card",{})))
+	var record: Dictionary=snapshot.get("target_record",snapshot.get("card",{}))
+	var card: Dictionary=_mount_target_card(root,out,record)
+	var previews: Dictionary={}
+	if tab=="exp":
+		_mount_target_card(root,out,record,XL)
+		previews=_material_previews(root,out,snapshot.get("growth_progress",{}).get("materials",[]))
 	var books: Dictionary=_fill_books(root,out,int(snapshot.get("book_requirement",{}).get("item_class_id",0)))
 	if not books.get("ok",false):return books
 	# An unavailable list leaves the rest of the page usable; the result names why.
 	var listed: Dictionary=_fill_candidates(root,out,snapshot.get("candidates",[]))
-	return {"ok":true,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size(),
+	return {"ok":true,"previews":previews,"identity":identity,"can_awaken":bool(snapshot.get("can_awaken",false)),"book":str(book.get("name","")),"book_picture":picture,"candidates":(snapshot.get("candidates",[]) as Array).size(),
 		"candidate_rows":int(listed.get("rows",0)),"candidate_rows_missing":str(listed.get("code",""))=="source_skill_awakening_candidate_row_missing","candidate_list_code":str(listed.get("code","")),"candidate_names":listed.get("names",[]),
 		"books_listed":int(books.get("rows",0)),"book_lines":int(books.get("lines",0)),"book_pictures":int(books.get("pictures",0)),"book_key":book_key,"books_mounted":bool(books.get("mounted",false)),
 		"target_card":bool(card.get("ok",false)),"target_picture":bool(card.get("picture",false))}
@@ -433,13 +496,13 @@ func _target_card_member(record: Dictionary) -> String:
 
 ## Mounts the target's Change_Card_A_<grade> card in the placeholder, as
 ## the option awakening page does (source_main_option_awakening_window).
-func _mount_target_card(root: Node2D, out: Dictionary, record: Dictionary) -> Dictionary:
+func _mount_target_card(root: Node2D, out: Dictionary, record: Dictionary, prefix: String=P) -> Dictionary:
 	var member: String=_target_card_member(record)
 	if member.is_empty():return {"ok":false,"code":"source_skill_awakening_card_prefab_missing"}
 	var card_out: Dictionary={}
 	var art: Dictionary=_scene_of(member,CARD_SPEC.duplicate(true),card_out)
 	if not art.get("ok",false):return art
-	var home: Dictionary=_locate(root,out,P+"Nd_Card/Card")
+	var home: Dictionary=_locate(root,out,prefix+"Nd_Card/Card")
 	if not home.get("ok",false):
 		art.scene.free()
 		return home
