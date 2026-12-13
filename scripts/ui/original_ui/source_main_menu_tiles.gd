@@ -35,6 +35,8 @@ const MEMBERS: Dictionary={
 	"crafting":"UI/CsbFile/MainMenu/MainMenu_Production.csb",
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",
 	"memory_places":"UI/CsbFile/MainMenu/MainMenu_Memory.csb",
+	"restart":"UI/CsbFile/MainMenu/MainMenu_Restart.csb",
+	"auto":"UI/CsbFile/MainMenu/MainMenu_Schedule.csb",
 	"settings":"UI/CsbFile/MainMenu/MainMenu_Option.csb",
 }
 const HIDDEN: Array[String]=["Panel/Sp_New","Panel/Sp_Event","Panel/Sp_Buff","Panel/Img_Disabled"]
@@ -47,6 +49,7 @@ var _memory_checked: bool=false
 func configure(pack: RefCounted) -> Dictionary:
 	if pack==null:return _fail("source_menu_tiles_pack_unavailable")
 	if _pack!=pack:
+		_extra.clear()
 		_memory_tree=null
 		_memory_checked=false
 	_pack=pack
@@ -62,8 +65,14 @@ func tile(section: String, stat_points: int=0, notice: bool=false) -> Dictionary
 	var member: String=member_of(section)
 	if member.is_empty():return _fail("source_menu_tile_not_in_client")
 	var tree: RefCounted=_tree
+	var reads: Dictionary={}
 	if _pack!=null and not _pack.manifest.get("scenes",{}).has(member):
 		tree=_memory_tile_tree() if section=="memory_places" else null
+		if EXTRA_TILES.has(member):
+			var record:=_extra_record(member)
+			if not record.is_empty():
+				reads["scene|"+str(_pack.get_instance_id())+"|"+member]=record
+				tree=NamedTree.new(_pack,{},true)
 	if tree==null:return {"ok":false,"handled":false,"code":"source_menu_tile_member_missing","member":member}
 	var spec: Dictionary={}
 	for name: String in HIDDEN:spec[name]={"visible":false}
@@ -71,7 +80,7 @@ func tile(section: String, stat_points: int=0, notice: bool=false) -> Dictionary
 	if notice_art and (notice or (section=="character" and stat_points>0)):
 		spec["Panel/Sp_New"]={"visible":true}
 	var out: Dictionary={}
-	var built: Dictionary=tree.scene_of(member,spec,out)
+	var built: Dictionary=tree.scene_of(member,spec,out,reads)
 	if not built.get("ok",false):return built
 	var scene: Node2D=built.scene
 	_ignore_input(scene)
@@ -95,3 +104,57 @@ static func _ignore_input(node: Node) -> void:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## UI52 contains the original normal and pressed frames of both live
+## actions. Read only their two small CSB records from the selected add-on.
+## Never install records into the pack manifest or share a rendered node.
+const EXTRA_TILES: Dictionary={
+	"UI/CsbFile/MainMenu/MainMenu_Restart.csb":[62466960,7108,"86d9744d0e6ae65639a53f6331fc9f7a616dd50e40728bd69d9edae41061caae"],
+	"UI/CsbFile/MainMenu/MainMenu_Schedule.csb":[62474113,8335,"e7a8dbce61337d5bf9ba7c7cda95fb72a7dc78d19ab913980386da08df673b24"],
+}
+var _selection: String=""
+var _extra: Dictionary={}
+
+func _extra_record(member: String) -> Dictionary:
+	var selection:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	if selection!=_selection:
+		_selection=selection
+		_extra.clear()
+	if selection.is_empty() or not FileAccess.file_exists(selection):return {}
+	if _extra.has(member):return _extra[member]
+	var file:=FileAccess.open(selection.get_base_dir().path_join("complete_pack/original_ui.json"),FileAccess.READ)
+	if file==null:return {}
+	var span: Array=EXTRA_TILES[member]
+	if file.get_length()<span[0]+span[1]:return {}
+	file.seek(span[0])
+	var raw:=file.get_buffer(span[1])
+	var digest:=HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(raw)
+	if digest.finish().hex_encode()!=span[2]:return {}
+	var record: Variant=JSON.parse_string(raw.get_string_from_utf8())
+	if not record is Dictionary or not record.get("nodeTree") is Dictionary:return {}
+	_extra[member]=record
+	return record
+
+## The existing scroll-aware control remains the sole input owner. Mirror
+## its state on the authored button, including a cancelled drag or hide.
+static func bind_feedback(owner: Button, scene: Node2D) -> void:
+	var face: Node=null
+	for node: Node in scene.source_nodes.values():
+		if node.has_meta("source_button"):
+			if face!=null:return
+			face=node.get_meta("source_button")
+	if not is_instance_valid(face) or face.current_state!="normal" or not face.states.has("pressed"):return
+	var transparent:=StyleBoxEmpty.new()
+	owner.add_theme_stylebox_override("hover",transparent)
+	owner.add_theme_stylebox_override("pressed",transparent)
+	owner.set_meta("source_menu_face",face)
+	var reset:=Callable(face,"set_source_state").bind("normal")
+	owner.button_down.connect(Callable(face,"set_source_state").bind("pressed"))
+	owner.button_up.connect(reset)
+	owner.mouse_exited.connect(reset)
+	owner.visibility_changed.connect(reset)
+	if owner.has_signal("feedback_changed"):
+		owner.connect("feedback_changed",func(active: bool) -> void:
+			face.set_source_state("pressed" if active else "normal"))

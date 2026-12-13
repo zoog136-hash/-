@@ -2548,6 +2548,7 @@ func _mount_domination_menu_tile(button: Button, artwork: TextureRect, caption: 
 	button.add_child(scene)
 	# Its existing outer tile is the only owner of taps and swipe cancellation.
 	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd")._ignore_input(scene)
+	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd").bind_feedback(button,scene)
 	caption.hide()
 
 ## The client's MainMenu_* tile (picture and caption) of a menu section that
@@ -2563,7 +2564,9 @@ func _mount_original_menu_tile(section_id: String, button: Button, artwork: Text
 	scene.position = MENU_TILE_SIZE*0.5
 	button.add_child(scene)
 	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd")._ignore_input(scene)
+	preload("res://scripts/ui/original_ui/source_main_menu_tiles.gd").bind_feedback(button,scene)
 	artwork.texture = null
+	artwork.hide()
 	caption.hide()
 	if tile.get("notice") is Node2D:button.set_meta("source_notice",tile.notice)
 
