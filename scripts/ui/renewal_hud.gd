@@ -1565,7 +1565,7 @@ func confirm_source_action(title: String, body: String, action: String, callback
 ## startup producer dependency graph. An order/payment button needs its
 ## actual image, which the two-button text message does not contain.
 func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false) -> Control:
-	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller):
+	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
 		return _local_review(title,body,action,callback,maximum)
 	var release_text=preload("res://scripts/ui/release_text.gd")
 	return confirm_source_action(release_text.line(title),release_text.body(body),action,callback)
