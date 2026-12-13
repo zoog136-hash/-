@@ -63,7 +63,8 @@ func _run() -> void:
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	host.world.queue_free()
-	print("ORIGINAL_UI_CURRENCY_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
+	if "--wallet-touch" in OS.get_cmdline_user_args():await _wallet_touch()
+	print("ORIGINAL_UI_CURRENCY_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty() or ("--wallet-touch" in OS.get_cmdline_user_args() and failures.is_empty())}))
 	quit(0 if failures.is_empty() else 1)
 
 func _real_pack(pack_dir: String) -> void:
@@ -108,3 +109,68 @@ func _real_pack(pack_dir: String) -> void:
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+	if "--wallet-touch" in OS.get_cmdline_user_args():await _wallet_touch()
+
+# --wallet-touch on an empty profile with original 523 definitions, images and UI.
+func _tap(control: Control) -> bool:
+	if not is_instance_valid(control) or not control.is_visible_in_tree():return false
+	var point: Vector2=control.get_global_transform_with_canvas()*(control.size*0.5)
+	if not root.get_visible_rect().has_point(point):return false
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.pressed=pressed
+		event.position=point
+		root.push_input(event,true)
+		await process_frame
+	for frame: int in 3:await process_frame
+	return true
+
+func _wallet_touch() -> void:
+	if FileAccess.file_exists("user://twilight_v20_save.json"):
+		check(false,"empty wallet profile required")
+		return
+	root.size=Vector2i(1280,720)
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene=world
+	world.set_process(false)
+	world.save_timer=-100000
+	if not preload("res://tests/qa_class_selection.gd").enter_game(world,"기사"):
+		check(false,"actual Main entry")
+		world.queue_free()
+		return
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	for frame: int in 5:await process_frame
+	var controller: Node=world.hud.original_main_ui_controller
+	if not is_instance_valid(controller):
+		check(false,"original UI required")
+	else:
+		var before: PackedByteArray=var_to_bytes([world.gold,world.inventory,world.quickslots])
+		var disk: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
+		for visit: int in 2:
+			var area: Control=preload("res://tests/source_full_menu_shell_main_test.gd").area(controller._wallet_scene,WALLET.INFO_BUTTON)
+			check(await _tap(area),"tap original Btn_Info")
+			var window: Object=controller.feature_window("currency_info")
+			if window==null or not window.is_open():
+				check(false,"wallet opens Gem_All")
+				break
+			var filled: Dictionary=window.last_result.filled
+			check(filled.rows==6 and filled.icons==6,"all six currency pictures, got %s"%filled.icons)
+			check(filled.amounts==window.balances(),"live currency amounts")
+			var ids: Array=[]
+			var close: Control
+			for node: Node in window._scene.find_children("*","Node2D",true,false):
+				if node.has_meta("source523_original_asset") and node.is_visible_in_tree():
+					var id: int=int(node.get_meta("source523_original_asset").get("provenance",{}).get("asset_id",0))
+					if id in [30962,49701]:ids.append(id)
+				if node.has_meta("source_button"):
+					var button: Variant=node.get_meta("source_button")
+					var callback: Callable=button._activation
+					if callback.is_valid() and callback.get_method()==&"_close_requested":close=button._input_area
+			check(ids==[30962,49701],"visible Adena and Gem assets in row order "+str(ids))
+			check(await _tap(close) and not window.is_open(),"close currency panel")
+			check(before==var_to_bytes([world.gold,world.inventory,world.quickslots]),"balances and quickslots unchanged")
+			check(disk==(FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""),"save unchanged")
+	world.queue_free()
+	await process_frame

@@ -14,6 +14,10 @@ const ROW="UI/FloatingUi/Gem_List.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 ## Held amounts read in 만 units ("123만4567"), as the original amount texts.
 const AMOUNT=preload("res://scripts/ui/korean_amount.gd")
+## Currency.ID -> Icon.ID -> AssetView.AssetId in the pinned 523 tables.
+## Adena 1 -> 2932 -> 30962, Gem 4 -> 3991 -> 49701. Neither wallet
+## balance needs a bag record. Never use a Currency.ID as an ItemClass.
+const BALANCE_ART={"아데나":[30962,"icon/Item/adena_3.png"],"다이아":[49701,"icon/Item/Currency_dia.png"]}
 ## The currencies the existing HUD keeps, in its own order.
 const CURRENCIES: Array[String]=["아데나","다이아","명예 코인","변신 제작 코인","마법인형 제작 코인","성물 제작 코인"]
 ## Common_Slot keeps its button, frame and picture.
@@ -57,6 +61,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var record: Variant=world().call("_find_catalog_item_record",name) if world().has_method("_find_catalog_item_record") else null
 		var info: Dictionary=SourceImages.describe_item(record,name) if record is Dictionary and not record.is_empty() else {}
 		var id: int=int(info.get("item_class_id",0))
+		if BALANCE_ART.has(name) and not info.get("texture") is Texture2D:
+			var art: Array=BALANCE_ART[name]
+			info=SourceImages.resolve_asset(art[0],1,art[1])
 		var spec: Dictionary={"Panel/Label_Name":{"role":"source_text","text":name},
 			"Panel/Label_Amount":{"role":"source_text","text":AMOUNT.full(int(amounts[name]))},
 			"Panel/Nd_Tooltip":{"exclude":true},"Panel/Nd_BtnSet":{"exclude":true},
