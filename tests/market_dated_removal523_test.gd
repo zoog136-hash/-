@@ -169,6 +169,7 @@ class CashHost extends Node:
 	var next_item_instance_id: int = 1
 	var item_db: Array = []
 	var catalog_db: Dictionary = {"아이템":[], "변신":[], "마법인형":[], "성물":[]}
+	var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
 	var item_weight_index: Dictionary = {}
 	var job_class: String = ""
 	var hud: CashHud = CashHud.new()
