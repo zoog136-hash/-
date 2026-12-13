@@ -1,4 +1,5 @@
 extends RefCounted
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Source facts remain private. Counter/payment execution is explicit TWILIGHT policy.
 const SOURCE_SHA='d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832'
@@ -297,6 +298,21 @@ func candidates()->Array:
   copy['replacement_definitions']=replacements.filter(func(change:Dictionary)->bool:return int(change.GameClassSpellGroupID)==int(row.ID)).duplicate(true)
   result.append(copy)
  return result
+# A preview does not mint a transaction token. Before a choice, only show a
+# price shared by every available target in this 523 cost table.
+func payment_amount(group:int,item:int)->int:
+ var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+1
+ var amounts:Dictionary={}
+ for row:Dictionary in costs:
+  if int(row.ChangeCount)==count and int(row.ItemClassID)==item:amounts[int(row.SpellGroupID)]=int(row.ItemAmount)
+ if group!=0:return int(amounts.get(group,-1))
+ var common:int=-1
+ for choice:Dictionary in settings:
+  if int(choice.GameClassID)!=int(CLASS_IDS.get(str(world.job_class),-1)):continue
+  var next:int=int(amounts.get(int(choice.SpellGroupID),-1))
+  if next<0 or (common!=-1 and next!=common):return -1
+  common=next
+ return common
 func quote(group:int,item:int=26)->Dictionary:
  if excluded_input_items.has(item):
   var reason: String = '원문 시험·더미 제외 결제 재료는 연결하지 않습니다.'
@@ -311,9 +327,7 @@ func quote(group:int,item:int=26)->Dictionary:
  if group==current_group():return {'error':'이미 선택한 계열입니다.'}
  if selected.CheckSpellLearned and not owns_source(int(selected.CheckLearnSpellClassID)):return {'error':'원본 ID가 확인된 선행 보유스킬이 필요합니다: %d' % int(selected.CheckLearnSpellClassID)}
  var count:int=int(state.classes.get(str(world.job_class),{}).get('count',0))+1
- var amount:int=-1
- for row:Dictionary in costs:
-  if int(row.SpellGroupID)==group and int(row.ChangeCount)==count and int(row.ItemClassID)==item:amount=int(row.ItemAmount)
+ var amount:int=payment_amount(group,item)
  if amount<0:return {'error':'이 계열·회차·재료의 원본 비용 정의가 없습니다.'}
  var consumed:Array=[]
  if item==26:
@@ -349,6 +363,14 @@ func material_instances(item:int,amount:int)->Array:
   result.append(str(id))
   if result.size()==amount:break
  return result
+func available_candles()->int:
+ var total:int=0
+ for uid:String in material_instances(1122,world.item_instances.size()):
+  var entry:Dictionary=world.item_instances[uid]
+  if entry.has(STACK.RECEIPT) or entry.has(STACK.QUANTITY):
+   total+=int(STACK.proof(world,uid).get("remaining",0))
+  else:total+=1
+ return total
 func commit(plan:Dictionary)->String:
  if busy:return '전환 처리 중입니다.'
  var fresh:Dictionary=quote(int(plan.get('group',-1)),int(plan.get('item',26)))
@@ -360,15 +382,38 @@ func commit(plan:Dictionary)->String:
  var school:String=ELEMENTS.get(str(groups[int(fresh.group)].Name),'')
  if not school.is_empty():skills.schools[fresh.job]=school
  var gold:int=int(world.gold)-(int(fresh.amount) if int(fresh.item)==26 else 0)
- var inventory:Dictionary=world.inventory.duplicate(true);var instances:Dictionary=world.item_instances.duplicate(true)
- for id:String in fresh.consumed_instances:
-  var name:String=instances[id].name
-  inventory[name]=int(inventory[name])-1
-  if int(inventory[name])==0:inventory.erase(name)
-  instances.erase(id)
- var error:Error=world._save_game(true,{'spell_group_conversion':staged,'original_skill_state':skills,'gold':gold,'inventory':inventory,'item_instances':instances})
+ # A physical 523 candle may share a receipt with the remaining stack.
+ # Stage the exact unit and its ledger together with the character's change.
+ var payload:Dictionary={'spell_group_conversion':staged,'original_skill_state':skills,'gold':gold}
+ var requests:Array=[]
+ var legacy:Array=[]
+ for uid:String in fresh.consumed_instances:
+  var entry:Dictionary=world.item_instances[uid]
+  if entry.has(STACK.RECEIPT) or entry.has(STACK.QUANTITY):
+   var proof:Dictionary=STACK.proof(world,uid)
+   if proof.is_empty():
+    busy=false
+    return '결제 재료를 확인할 수 없습니다.'
+   requests.append({'physical_id':uid,'quantity':1,'expected_quantity':proof.remaining,'expected_remaining':int(proof.remaining)-1,STACK.RECEIPT:proof.receipt})
+  else:legacy.append(uid)
+ if not requests.is_empty():
+  var paid:Dictionary=STACK.stage_debit(world,requests)
+  if not paid.get('ok',false):
+   busy=false
+   return '결제 재료를 확인할 수 없습니다.'
+  payload.merge(paid.overrides)
+ else:
+  payload.inventory=world.inventory.duplicate(true)
+  payload.item_instances=world.item_instances.duplicate(true)
+ for uid:String in legacy:
+  var name:String=payload.item_instances[uid].name
+  payload.inventory[name]=int(payload.inventory[name])-1
+  if int(payload.inventory[name])==0:payload.inventory.erase(name)
+  payload.item_instances.erase(uid)
+ var error:Error=world._save_game(true,payload)
  if error!=OK:busy=false;return '저장 실패로 전환과 비용 차감을 취소했습니다.'
- state=staged;world.gold=gold;world.inventory=inventory;world.item_instances=instances;world.original_skills.catalog.schools=skills.schools.duplicate(true)
+ state=staged;world.gold=gold;world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.original_skills.catalog.schools=skills.schools.duplicate(true)
+ if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
  world.original_skills.catalog.revision+=1
  world.original_skills.catalog.stat_signature='';world.original_skills.catalog.resolved_signature=''
  world._update_hud();busy=false

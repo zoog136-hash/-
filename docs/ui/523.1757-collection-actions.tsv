@@ -1,0 +1,11 @@
+ID	관련 화면	조작	판정	직접 확인한 결과 또는 남은 조건	검사와 추가 인자
+A88	W12	제작 목록의 미등록 컬렉션	확인	기존 숨김에서 원본 행에 5→4 표시, 0은 숨김	original_item_book_shortcuts_main_test --production-progress
+A89	W12→W57	컬렉션 이동과 재진입	확인	기존 5 고정에서 5→4→0, 0에서도 해당 품목을 열고 보유 상태 보전	original_item_book_shortcuts_main_test --production-progress
+A90	W57	아이템 진행 중 정렬	확인	등록 가능 우선인 전체와 달리 진행 중에서는 남은 칸이 적은 순	original_item_book_shortcuts_main_test --production-progress
+A91	F86	카드 상태 필터와 즐겨찾기	확인	전체·진행 중·완성·미완성·즐겨찾기 순환, 재진입시 전체와 별표 유지	original_ui_skills_books_complete_main_test --collection-progress
+A92	F86	보유한 미각성 카드만 있는 컬렉션	확인	변신에서 충족 0인 행이 진행 중과 미완성에 표시, 완성과 보상에는 미반영	original_ui_skills_books_complete_main_test --collection-progress
+F82	F87	스킬 각성 경험치 재료 그림과 발동 확률	부분	원본 그림으로 선택·제거·취소·확정 시 한 장과 비용 차감, 발동 확률 근거 추가 필요	original_ui_skills_books_complete_main_test --material-touch
+F86	A91·A92	카드 효과 저장과 불러오기	기존 확인	변신·마법인형·성물에서 취소와 불러오기, 일치하는 행의 합집합과 초기화	source_card_effects_main_test
+A70	W57	아이템 필터와 등록 보호	기존 확인	취소·저장 실패 시 보유 유지, 등록 성공 후 선택한 실물과 남은 스택 재로드	original_item_book_controls_main_test
+A78	W23	지배석 분해	보류	523 분해 수량 근거 필요	W23.004
+A79	W40	기본 스탯 재배분	보류	일반 촛불과 하프 엘릭서 초기화 구분, 기본 배분의 정확한 차감 조건과 보호 대상 검증 필요	W40.004

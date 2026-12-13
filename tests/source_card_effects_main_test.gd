@@ -41,5 +41,12 @@ func exercise(hud: Node, category: String) -> void:
 			check(matches.size()>0 and matches.size()<before and matches==view._filtered_rows.map(func(row):return row.id),"exact union")
 			await press_source(view._scene,"_reset")
 			check(view.effect_keys.is_empty() and view._filtered_rows.size()==before,"clear all")
+	if "--collection-progress" in OS.get_cmdline_user_args():
+		if not check(view.bookmarks().is_empty(),category+" starts without favorites"):return
+		for index: int in [1,2,3,4,0]:
+			if not await press_source(view._scene,"_cycle_state"):return
+			check(view.state==index and view.effect_keys.is_empty(),category+" progress after effect reset "+str(index))
+			if index==4:check(view._filtered_rows.is_empty(),category+" no favorites means no rows")
+		check(view._filtered_rows.size()==before,category+" cycle restores the full book")
 	await press_source(view._scene,"_close_requested")
 	check(not view.is_open() and view._picker==null,"release filter")

@@ -391,7 +391,7 @@ func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
 	if (focused is LineEdit or focused is TextEdit) and focused!=editor: return true
 	if pointer_transfer != null and pointer_transfer.pointer != -2: return true
 	for dialog: Node in $Root.get_children():
-		if dialog.name == "TwilightConfirmation" and dialog.visible: return true
+		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return true
 	return false
 
 func blocks_world_input(point: Vector2) -> bool:
@@ -1428,6 +1428,12 @@ const RETIRED_SECTIONS: Array[String] = ["spell_groups","protection523","clan_em
 ## GameClassSpellGroup / GameClassSpellGroupCostView rows. Its 전체 메뉴 tile
 ## stays retired (RETIRED_SECTIONS), so this is its only entry.
 func open_spell_group_conversion() -> void:
+	if get_parent().get("job_class") != "요정" or $Root.has_node("SpellGroupConversionView") or $Root.has_node("TwilightConfirmation"): return
+	if is_instance_valid(original_main_ui_controller):
+		var source = load("res://scripts/ui/original_ui/source_elf_property.gd").new()
+		$Root.add_child(source)
+		if source.configure(self,original_main_ui_controller._design_size): return
+		source.free()
 	_open_window("spell_groups","속성 변경", "")
 	var view=load("res://scripts/ui/spell_group_conversion_view.gd").new()
 	view.configure(get_parent());workspace.mount(view)
