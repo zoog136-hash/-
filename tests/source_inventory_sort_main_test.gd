@@ -1,5 +1,6 @@
 extends "res://tests/source_inventory_controls_main_test.gd"
 ## Exact 523 data and installed original UI, with a disposable character.
+const MENU = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const WALLET_ID := 3631
 const WEAPON_ID := 326
 const POTION_ID := 237
@@ -12,7 +13,7 @@ func result_marker() -> String:
 
 func run() -> void:
 	var archive: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
-	root.size = Vector2i(1280, 574)
+	root.size = Vector2i(2408, 1080)
 	if ck(not archive.is_empty() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original source tables and UI configured before startup") \
 			and ck(not FileAccess.file_exists("user://twilight_v20_save.json"), "disposable Main profile"):
 		w = load("res://Main.tscn").instantiate()
@@ -43,21 +44,15 @@ func _check_sort() -> void:
 	if not ck(grant(MATERIAL_ID, 4, "stable first") and grant(MATERIAL_ID, 3, "stable second") \
 			and grant(POTION_ID, 6, "potion") and grant(WEAPON_ID, 1, "weapon", 3) and grant(WALLET_ID, 4, "wallet") \
 			and grant(EARLY_DEADLINE, 1, "earlier original deadline") and grant(LATE_DEADLINE, 1, "later original deadline"), "real owned items issued"): return
-	# Make the bag long enough to scroll in both layouts using ordinary catalog stock.
-	var occupied: int = 0
-	for row: Dictionary in installed:
-		var name_value: String = str(row.get("name", ""))
-		if name_value.is_empty() or row.get("slot") != "material" or row.get("source_m_native_item", false) or w.inventory.has(name_value): continue
-		w.inventory[name_value] = 1
-		occupied += 1
-		if occupied == 60: break
-	if not ck(occupied >= 48, "crowded bag for both layouts"): return
+	# Use real distinct physical equipment. UI52 no longer depends on a
+	# legacy catalog with 48 plain material rows to make both grids scroll.
+	if not ck(grant(WEAPON_ID, 60, "scroll rows"), "crowded bag for both layouts"): return
 	w.mark_ownership_changed()
 	w._publish_player_hud(false)
 	h.refresh_inventory(w.inventory)
-	h.toggle_inventory()
-	await frames()
 	controller = h.original_main_ui_controller
+	if not await tap(area(controller._menu_scene.source_nodes[MENU.INVENTORY]), "original inventory button"): return
+	await frames()
 	if not ck(h.original_inventory_is_open(), "original bag opens"): return
 	view = controller._inventory_view
 	var weapon: String = ""
@@ -95,6 +90,8 @@ func _check_sort() -> void:
 	var physical: Dictionary = w.item_instances.duplicate(true)
 	var quickslots: Array = w.quickslots.duplicate(true)
 	var disk: String = hash_file()
+	var footer:=_texts()
+	if not ck(footer[0].contains("/") and footer[1].contains("%"), "original count and HUD weight mounted"):return
 	for columns: int in [4, 8]:
 		if columns == 8:
 			if not await tap(native_button(Chrome.EXTENSION_BUTTON), "expand the bag"): return
@@ -103,16 +100,19 @@ func _check_sort() -> void:
 		if not await tap(native_button(Chrome.SORT_BUTTON), "sort menu"): return
 		if not await tap(native_button(Chrome.SORT_KEYS.expiry), "sort by deletion time"): return
 		var dates: Array=bag.sorted_references
+		ck(_found_first_slot(earlier), "touch places the actual earlier receipt first")
 		ck(dates.find(earlier)>=0 and dates.find(earlier)<dates.find(later) and dates.find(later)<dates.find(weapon),"earliest original date first and undated gear after known dates")
 		if not await tap(native_button(Chrome.SORT_KEYS.expiry), "reverse deletion time"): return
 		dates=bag.sorted_references
+		ck(_found_first_slot(later), "reverse places the actual later receipt first")
 		ck(dates.find(later)>=0 and dates.find(later)<dates.find(earlier) and dates.find(earlier)<dates.find(weapon),"deletion date reverses while undated gear stays last")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "sort by weight"): return
 		ck(view._scroll_content.position.y == view._scroll_top and _found_first_slot(bag.sorted_references[0]), "weight sort shows the new top row in the %d-column bag" % columns)
-		var sorted_heavy: Array=bag.sorted_references
+		var sorted_heavy: Array=bag.sorted_references.duplicate()
 		ck(sorted_heavy.find(potion)<sorted_heavy.find(weapon),"six original potions weigh more than the sword in the visible stack order")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "reverse weight"): return
 		var sorted_light: Array=bag.sorted_references
+		ck(_found_first_slot(sorted_light[0]) and sorted_light[0]!=sorted_heavy[0], "the first rendered weight slot changes direction")
 		ck(sorted_light.find(weapon)<sorted_light.find(potion),"repeat reverses the exact pair by the displayed stack weight")
 		if not await tap(native_button(Chrome.SORT_KEYS.category), "sort by item category"): return
 		var order: Array = bag.sorted_references
@@ -124,13 +124,17 @@ func _check_sort() -> void:
 		if not await tap(native_button(Chrome.SORT_KEYS.category), "repeat unchanged category sort"): return
 		ck(view.stats.stages == stage_count and not w.deferred_save.pending() and w.ui_preferences.inventory_order == saved_order, "unchanged repeat avoids scene rebuild and another save")
 		if not await tap(native_button(Chrome.SORT_BUTTON), "close sort menu"): return
+		ck(_first_keys_match() and _texts()==footer, "original hit keys, count and weight agree after sort")
+		await _exercise_tab(columns, weapon, potion)
 	ck(w.inventory == owned and w.item_instances == physical and w.quickslots == quickslots and w._item_locked(materials[1].get_slice("@@@", 0), materials[1].get_slice("@@@", 1)), "sorting preserves ownership, enchantment, locks and quickslots")
 	ck(hash_file() == disk, "sorting does not rewrite the save on the touch itself")
 	var sorted_order: Array = w.ui_preferences.inventory_order.duplicate()
 	w._load_game(true)
 	await frames()
 	if not h.original_inventory_is_open(): h.toggle_inventory(); await frames()
-	ck(w.ui_preferences.inventory_order == original_order and bag.sorted_references == original_order and _found_first_slot(original_order[0]), "same-owned inventory restores the stored order in its visible native slots")
+	ck(w.ui_preferences.inventory_order == original_order, "same-owned inventory restores stored order")
+	ck(bag.sorted_references == original_order, "same-owned load projects the restored order into the bag")
+	ck(_found_first_slot(original_order[0]), "same-owned load also updates the original first slot")
 	if not ck(h.original_inventory_is_open(), "original inventory still available after load"): return
 	if not view._chrome._sort_open:
 		if not await tap(native_button(Chrome.SORT_BUTTON), "sort on reload"): return
@@ -141,6 +145,67 @@ func _check_sort() -> void:
 	await frames()
 	if not h.original_inventory_is_open(): h.toggle_inventory(); await frames()
 	ck(bag.sorted_references == sorted_order and _found_first_slot(sorted_order[0]), "saved sort persists on reload and in the first original slot")
+
+func _texts() -> Array[String]:
+	var result: Array[String]=[]
+	for node: Node in [view._inventory_scene.source_nodes[Chrome.CAPACITY_TEXT],controller._menu_scene.source_nodes[MENU.WEIGHT_TEXT]]:
+		var text: Node=node.get_meta("source_text")
+		result.append(str(text.original_options.text))
+	return result
+
+func _first_keys_match() -> bool:
+	for i in mini(view._line_offsets.size(),bag.sorted_references.size()):
+		var key: String=bag.sorted_references[i]
+		if view._authored_assignments.get(view._line_offsets[i])!=key or not view._hits.has(key):return false
+		var control: Control=view._hits[key].control
+		var center: Vector2=control.get_global_transform_with_canvas()*(control.size*.5)
+		if view.hit_at(center).get("owned_row",{}).get("reference")!=key:return false
+	return true
+
+func _exercise_tab(columns: int, weapon: String, potion: String) -> void:
+	if not await tap(native_button(Chrome.TABS["장비"][1]), "equipment filter"):return
+	await frames()
+	if not ck(bag.category_filter=="장비" and bag.sorted_references.has(weapon) and not bag.sorted_references.has(potion),"only the current filter is projected"):return
+	var first: String=bag.sorted_references[0]
+	if not await select_reference(first):return
+	if not ck(await _scroll_bag_down(),"scroll sorted equipment before repeating"):return
+	var before: Array=w.ui_preferences.inventory_order.duplicate()
+	var stages: int=view.stats.stages
+	w.deferred_save.cancel()
+	if not await tap(native_button(Chrome.SORT_BUTTON),"open original sort over equipment"):return
+	if not await tap(native_button(Chrome.SORT_KEYS.category),"sort already ordered equipment"):return
+	await frames()
+	ck(view._scroll_content.position.y==view._scroll_top and _first_keys_match(),"repeat returns to the first original equipment row in %d columns"%columns)
+	ck(before==w.ui_preferences.inventory_order and stages==view.stats.stages and not w.deferred_save.pending(),"repeat neither restages nor saves")
+	ck(bag.selected_item==first and not bag.item_action_armed(first),"sort keeps the selected reference without arming use")
+	await tap(native_button(Chrome.SORT_BUTTON),"close filter sort")
+	await tap(native_button(Chrome.TABS["전체"][1]),"all items again")
+	await frames()
+	ck(bag.sorted_references==before and _first_keys_match(),"return to unfiltered order")
+	h.toggle_inventory()
+	await frames()
+	h.toggle_inventory()
+	await frames()
+	ck(h.original_inventory_is_open() and _first_keys_match() and bag.sorted_references==before,"reopen keeps the sorted keys")
+
+	if columns==8:
+		if not ck(view._hits.has(first), "equipment reachable after reopen"):return
+		var ctrl: Control=view._hits[first].control
+		var point: Vector2=ctrl.get_global_transform_with_canvas()*(ctrl.size*.5)
+		var event:=InputEventScreenTouch.new()
+		event.index=0
+		event.pressed=true
+		event.position=point
+		root.push_input(event,true)
+		var deadline:=Time.get_ticks_msec()+2050
+		while Time.get_ticks_msec()<deadline:await process_frame
+		var release:=InputEventScreenTouch.new()
+		release.index=0
+		release.position=point
+		root.push_input(release,true)
+		await frames()
+		ck(controller.item_tooltip_is_open() and controller.item_tooltip().reference==first,"stationary hold opens that exact physical detail")
+		bag.close_item_info()
 
 func _scroll_bag_down() -> bool:
 	var start: Vector2 = Vector2.ZERO

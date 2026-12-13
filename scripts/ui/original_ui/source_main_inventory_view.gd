@@ -750,9 +750,14 @@ func _fallback(reason: Dictionary) -> Dictionary:
 
 func _on_category_changed(model: Dictionary) -> void:
 	if not is_open() or _refreshing: return
-	# A changed sort starts at the first row, unlike ordinary row refreshes.
-	if model.get("order_changed",false) and is_instance_valid(_scroll_content):
+	# Repeating the same sort is still a request to show the first row.
+	# Only sync the visible lines in this case, just like a manual scroll.
+	if model.has("order_changed") and is_instance_valid(_scroll_content):
+		var moved: bool = _scroll_content.position.y != _scroll_top
 		_scroll_content.position.y = _scroll_top
+		if not model.order_changed:
+			if moved: _sync_scrolled_lines()
+			return
 	refresh()
 
 func _on_selection_changed(_reference: String) -> void:
@@ -857,9 +862,13 @@ func _forward_scroll_input(event: InputEvent) -> void:
 	if scale_y>0.0 and not (event is InputEventMouseButton):delta/=scale_y
 	_scroll_moved+=absf(delta)
 	_scroll_content.position.y=clampf(_scroll_content.position.y+delta,_scroll_bottom,_scroll_top)
+	_sync_scrolled_lines()
+
+func _sync_scrolled_lines() -> Dictionary:
 	_stop_opening_lines()
 	var lined: Dictionary=_sync_lines()
 	if not lined.get("ok",false):_fallback(_unsupported_result(lined))
+	return lined
 
 ## A drag that the HUD's pointer transfer captured on a slot (it consumes
 ## the touch so the slot never sees it): move the rows by the finger's screen
@@ -871,11 +880,8 @@ func scroll_by(screen_delta_y: float) -> Dictionary:
 	if scale_y>0.0:delta/=scale_y
 	_scroll_moved+=absf(delta)
 	_scroll_content.position.y=clampf(_scroll_content.position.y+delta,_scroll_bottom,_scroll_top)
-	_stop_opening_lines()
-	var lined: Dictionary=_sync_lines()
-	if not lined.get("ok",false):
-		_fallback(_unsupported_result(lined))
-		return lined
+	var lined: Dictionary=_sync_scrolled_lines()
+	if not lined.get("ok",false):return lined
 	return {"ok":true,"position":_scroll_content.position.y,"top":_scroll_top,"bottom":_scroll_bottom}
 
 ## Rows below the authored one extend the original inner container; the
