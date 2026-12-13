@@ -222,17 +222,20 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	var transfer: Callable=func(amount: int) -> void:
 		hud.warehouse_transfer_requested.emit(item,amount,direction,id)
 	var controller: Variant=hud.get("original_main_ui_controller")
-	if is_instance_valid(controller) and controller.storage_window_is_open():
+	var source_window: bool=is_instance_valid(controller) and controller.storage_window_is_open()
+	var local_window: bool=is_instance_valid(controller) and is_visible_in_tree() and hud.transaction_view==self and hud.active_section=="warehouse"
+	if source_window or local_window:
 		var instances: Dictionary=world.item_instances if deposit else world.warehouse.instances
 		var record: Dictionary=instances.get(id,{}).get("record",{})
 		if record.is_empty():record=world._find_catalog_item_record(item)
 		if record.is_empty():record=preload("res://scripts/loot/patch523_monster_drops.gd").bless_stack_record(item,Callable(world,"_find_catalog_item_record"))
 		var identity=preload("res://scripts/ui/source523_item_identity.gd")
 		var can_confirm: Callable=func() -> bool: return is_instance_valid(world) and not world.autosave_pending()
-		var original: Dictionary=controller.try_open_storage_transfer(identity.clean_message(item),record,count,transfer,direction,can_confirm)
-		if not original.get("handled",false) and not controller.drop_confirm_is_open():
+		var original: Dictionary=controller.try_open_storage_transfer(identity.clean_message(item),record,count,transfer,direction,can_confirm,self if local_window else null)
+		if original.get("handled",false) or controller.drop_confirm_is_open():return
+		if source_window:
 			hud._report_original_window_unavailable("창고 이동 확인",original)
-		return
+			return
 	var action: String="보관" if deposit else "찾기"
 	var instructions: String="보관할 수량을 선택하세요" if deposit else "찾을 수량을 선택하세요"
 	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count)

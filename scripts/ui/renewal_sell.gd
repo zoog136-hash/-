@@ -5,6 +5,7 @@ const AutoInventory = preload("res://scripts/ui/renewal_auto_inventory.gd")
 var auto_controls
 const TransferSheet=preload("res://scripts/ui/transfer_detail_sheet.gd")
 var transfer_sheet: RefCounted
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var hud: Node
 var world: Node
@@ -78,6 +79,13 @@ func _refresh() -> void:
 	selected = -1
 	var inventory: Dictionary = world.get("inventory")
 	var instances: Dictionary = world.get("item_instances")
+	# Only this legacy name-only buyer reduces a plain count without
+	# updating a physical receipt. Leave those units to the NPC buyer.
+	var reserved: Dictionary={}
+	for unit: Dictionary in instances.values():
+		if unit.has(STACK.RECEIPT):
+			var key: String=str(unit.get("name",""))
+			reserved[key]=int(reserved.get(key,0))+int(unit.get(STACK.QUANTITY,0))
 	var names: Array = inventory.keys()
 	names.sort()
 	var filter_kind: String = category.get_item_text(category.selected)
@@ -97,6 +105,8 @@ func _refresh() -> void:
 		if filter_kind == "소모품" and equipment:
 			continue
 		if not equipment:
+			count-=int(reserved.get(name,0))
+			if count<=0:continue
 			_add_item(name,count,"","×%d" % count)
 		else:
 			var ids: Array[String] = []
@@ -175,8 +185,18 @@ func request_drop(reference: String) -> void:
 				hud.show_message("판매할 수 없는 아이템입니다")
 				return
 			var maximum: int = int(quantity.max_value)
-			hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",func(count: int) -> void:
-				quantity.value = count
-				_sell(),maximum)
+			var selected_count: Callable=func(count: int) -> void:
+				# A refresh can replace the selected row while the keypad is open.
+				if not is_inside_tree() or selected!=index or index>=entries.size():return
+				var current: Dictionary=entries[index]
+				if str(current.name)!=item or str(current.get("instance_id",""))!=id:return
+				if count<1 or count>int(quantity.max_value):return
+				quantity.value=count
+				_quote()
+				if not action.disabled:_sell()
+			var controller: Variant=hud.get("original_main_ui_controller")
+			if is_instance_valid(controller) and controller.has_method("try_open_quantity"):
+				if controller.try_open_quantity(maximum,selected_count).get("handled",false):return
+			hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",selected_count,maximum)
 			return
 	hud.show_message("장착 중이거나 판매할 수 없는 아이템입니다")

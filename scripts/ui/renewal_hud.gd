@@ -1559,9 +1559,18 @@ func confirm_source_action(title: String, body: String, action: String, callback
 	if original_only or requires_original_inventory_ui():
 		_report_original_window_unavailable(title,{"ok":false,"code":"source_action_review_unavailable"})
 		return null
-	return confirm_action(title,body,action,callback)
+	return _local_review(title,body,action,callback,0)
 
-func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0) -> Control:
+## Legacy callers include the inventory-use owners. Keep them outside the
+## startup producer dependency graph. An order/payment button needs its
+## actual image, which the two-button text message does not contain.
+func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false) -> Control:
+	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller):
+		return _local_review(title,body,action,callback,maximum)
+	var release_text=preload("res://scripts/ui/release_text.gd")
+	return confirm_source_action(release_text.line(title),release_text.body(body),action,callback)
+
+func _local_review(title: String, body: String, action: String, callback: Callable, maximum: int) -> Control:
 	for dialog: Node in $Root.get_children():
 		if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion(): return dialog
 	if pointer_transfer != null: pointer_transfer.cancel()
