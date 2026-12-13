@@ -101,6 +101,15 @@ func original_rewards() -> void:
 	bag._update_item_notices()
 	var rows: Array[Dictionary]=bag._inventory_entries()
 	check(rows.size()==1 and rows[0].amount==10 and rows[0].reference==name_value+"@@@11", "two original quest grants display as one x10 slot")
+	# A checkout at capacity must use the same groups as the visible bag.
+	var preview_counts: Dictionary=world.inventory.duplicate()
+	for n: int in bag._slot_capacity()-1:preview_counts["QA slot "+str(n)]=1
+	var refs: Dictionary=bag._grouped_bag_references.duplicate()
+	var amounts: Dictionary=bag._grouped_reward_amounts.duplicate()
+	check(bag.purchase_fits_slots(preview_counts,world.item_instances,{}),"grouped physical IDs fit exactly in the last slot")
+	preview_counts["QA extra"]=1
+	check(not bag.purchase_fits_slots(preview_counts,world.item_instances,{}),"one new stack over the last slot is refused")
+	check(bag._grouped_bag_references==refs and bag._grouped_reward_amounts==amounts,"checkout leaves the live grouped references and amounts untouched")
 	# User rule 2026-12-08: only a stack the bag did not hold is new. The
 	# second receipt joins the x5 slot already shown, so neither the slot nor
 	# the bag button is marked.

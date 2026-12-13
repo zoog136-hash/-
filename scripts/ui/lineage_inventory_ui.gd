@@ -393,13 +393,22 @@ const WALLET_ONLY: Array[String] = ["다이아", "마일리지", "수호석"]
 const QUEST_ONLY_PRESENTATION=preload("res://scripts/quests/retired_quest_items523.gd")
 
 func _inventory_entries() -> Array[Dictionary]:
-	var entries: Array[Dictionary] = []
 	_grouped_reward_amounts.clear()
 	_grouped_bag_references.clear()
-	var instances: Dictionary = character_state.get("item_instances", {}) as Dictionary
-	var locks: Dictionary = character_state.get("item_locks", {})
+	return _project_entries(inventory,character_state.get("item_instances",{}),character_state.get("item_locks",{}),_grouped_reward_amounts,_grouped_bag_references)
+
+## Count a staged purchase without changing the open bag's reference maps.
+## At most one row per plain stack plus one per physical ID. Only near the
+## boundary do we need actual grouping (books, rewards and locked stacks).
+func purchase_fits_slots(counts: Dictionary, instances: Dictionary, locks: Dictionary) -> bool:
+	var limit: int=_slot_capacity()
+	if counts.size()+instances.size()<=limit:return true
+	return _project_entries(counts,instances,locks,{},{}).size()<=limit
+
+func _project_entries(counts: Dictionary, instances: Dictionary, locks: Dictionary, amounts: Dictionary, references: Dictionary) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
 	var reward_caps: Dictionary = {}
-	var names: Array = inventory.keys()
+	var names: Array = counts.keys()
 	names.sort()
 	# Group physical IDs by name in one pass instead of rescanning every
 	# instance for every bag entry.
@@ -410,10 +419,10 @@ func _inventory_entries() -> Array[Dictionary]:
 			var owner_name: String = str((physical as Dictionary).get("name", ""))
 			if not ids_by_name.has(owner_name): ids_by_name[owner_name] = [] as Array[String]
 			(ids_by_name[owner_name] as Array[String]).append(str(instance_key))
-	var books: Dictionary=_physical_awakening_books(ids_by_name)
+	var books: Dictionary=_physical_awakening_books(ids_by_name,counts)
 	for raw_name: Variant in names:
 		var item_name: String = str(raw_name)
-		if int(inventory.get(item_name, 0)) <= 0 or WALLET_ONLY.has(item_name):
+		if int(counts.get(item_name, 0)) <= 0 or WALLET_ONLY.has(item_name):
 			continue
 		var instance_ids: Array[String] = ids_by_name.get(item_name, [] as Array[String])
 		instance_ids.sort_custom(instance_id_less)
@@ -421,9 +430,9 @@ func _inventory_entries() -> Array[Dictionary]:
 		# inventory still presents their source 10,000-capacity stack as one row.
 		if instance_ids.is_empty() or books.get(item_name,false):
 			if QUEST_ONLY_PRESENTATION.matches_reference({},item_name):continue
-			entries.append({"name":item_name, "reference":item_name, "amount":int(inventory[item_name])})
+			entries.append({"name":item_name, "reference":item_name, "amount":int(counts[item_name])})
 			for id: String in instance_ids:
-				_grouped_bag_references[item_name+"@@@"+id] = item_name
+				references[item_name+"@@@"+id] = item_name
 		else:
 			var reward_bins: Dictionary = {}
 			for id: String in instance_ids:
@@ -435,19 +444,19 @@ func _inventory_entries() -> Array[Dictionary]:
 					else REWARD_STACKS.grouped_row(entry,physical,locks,reward_caps,reward_bins)
 				if grouped.is_empty(): entries.append(entry)
 				else:
-					_grouped_reward_amounts[grouped.reference] = grouped.amount
-					_grouped_bag_references[entry.reference] = grouped.reference
+					amounts[grouped.reference] = grouped.amount
+					references[entry.reference] = grouped.reference
 	return entries
 
 ## This is a single synchronous read of the bag's own catalogue. Only
 ## physical rows need book classification. The first same-name catalogue
 ## record (not a chosen physical clone) still decides stack presentation.
-func _physical_awakening_books(ids_by_name: Dictionary) -> Dictionary:
+func _physical_awakening_books(ids_by_name: Dictionary, counts: Dictionary) -> Dictionary:
 	var requests: Dictionary={}
 	var exact_names: Dictionary={}
 	var books: Dictionary={}
 	for name: String in ids_by_name:
-		if name.is_empty() or int(inventory.get(name,0))<=0 or WALLET_ONLY.has(name):continue
+		if name.is_empty() or int(counts.get(name,0))<=0 or WALLET_ONLY.has(name):continue
 		# Preserve the existing selected-reference parser for unusual legacy
 		# keys rather than interpreting them as an ordinary catalogue key.
 		if name.contains("@@@"):
