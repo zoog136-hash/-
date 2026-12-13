@@ -185,3 +185,33 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	if not await _hit(batch.confirm_button,"confirm bulk withdrawal"):return
 	check(int(world.warehouse.stacks.get(item,0))==0 and int(world.inventory.get(item,0))==initial,"bulk withdrawal returns the last unit once")
 	evidence["viewport"]=str(root.size)
+	var bound: Dictionary=SOURCE.row("ConstantData",54841)
+	if not check(bound.get("Name")=="AccountStorageMaxCount" and str(bound.get("Value"))=="40","523 account storage batch limit"):return
+	# Real physical receipts, one per visible row, not 41 units of one row.
+	var lot: Array=[]
+	for n: int in 41:lot.append({"item_class_id":POTION,"amount":1,"bless_raw":1,"enchant":0})
+	var supplied: Dictionary=SUPPLY.stage(world,lot,{"kind":"warehouse_ui_test"},true)
+	if not check(supplied.get("ok",false),"stage original warehouse receipts"):return
+	for id: String in supplied.overrides.item_instances:
+		if not world.item_instances.has(id):world.warehouse.instances[id]=supplied.overrides.item_instances[id]
+	world.warehouse.stacks[item]=41
+	if not check(world._save_game(true)==OK,"save isolated warehouse setup"):return
+	storage.refresh()
+	await frames()
+	var ordered: Array=storage.rows("store")
+	if not check(ordered.size()==41,"forty-one physical rows visible"):return
+	var last: String=ordered.back().instance_id
+	disk=FileAccess.get_sha256(world.save_path())
+	for cancel: bool in [true,false]:
+		if not await _hit(_button_for(storage._scene,"_batch_requested",["store"]),"bulk withdrawal with an extra row"):return
+		batch=hud.get_node_or_null("Root/TwilightConfirmation")
+		if not check(is_instance_valid(batch),"review the first 40 rows"):return
+		evidence["review"]=batch._pages[0]
+		check(batch._pages[0].begins_with("40개"),"confirmation must name the real withdrawal count")
+		if not await _hit(batch.cancel_button if cancel else batch.confirm_button,"cancel then confirm batch"):return
+		if cancel:check(world.warehouse.stacks.get(item)==41 and FileAccess.get_sha256(world.save_path())==disk,"cancel leaves all 41 rows and save intact")
+	evidence["remaining"]=world.warehouse.stacks.get(item,0)
+	check(world.warehouse.instances.has(last) and world.warehouse.stacks.get(item,0)==1 and world.inventory.get(item,0)==initial+40,"only the top 40 move, last ID retained")
+	world._load_game(true)
+	await frames()
+	check(world.warehouse.stacks.get(item,0)==1 and world.inventory.get(item,0)==initial+40,"batch and remainder survive disk reload")
