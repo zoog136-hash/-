@@ -23,7 +23,13 @@ const RECORDS={
 }
 var records: Dictionary={}
 var tab: String="all"
+const Shop=preload("res://scripts/shop/source523_shop_runtime.gd")
+const PAGE_SIZE=5
+var lines: Dictionary={}
 var pending: Dictionary={}
+var page: int=0
+var _drag_x: float=0.0
+var _owner: WeakRef
 var scene: Node2D
 var out: Dictionary={}
 var _slot: Node2D
@@ -75,7 +81,10 @@ func reads() -> Dictionary:
 
 func reset() -> void:
 	tab="all"
+	lines={}
 	pending={}
+	page=0
+	_owner=null
 	scene=null
 	_slot=null
 	out={}
@@ -107,15 +116,23 @@ func mount(parent: Node2D, owner: Object) -> Dictionary:
 	out=paths
 	parent.add_child(scene)
 	_slot=null
-	pending={}
-	var state: Dictionary=owner._hud.get_ref().lineage_inventory_ui.character_state
-	var capacity: int=int(state.get("max_weight",state.get("carrying_capacity",0)))
-	var weight: float=float(state.get("carried_points",state.get("current_weight",0)))
-	display(roundi(weight*1000000),capacity*1000000,"0",false)
-	return {"ok":true}
+	_owner=weakref(owner)
+	return _redraw(owner)
 
-func _cart_input(_event: InputEvent) -> void:
-	pass # A single checked order occupies one row, with no scroll range.
+# The horizontal ListView viewport fits one original five-slot set.
+func _cart_input(event: InputEvent) -> void:
+	if event is InputEventScreenDrag:
+		_drag_x+=event.relative.x
+	elif event is InputEventScreenTouch:
+		if not event.pressed and not event.canceled and absf(_drag_x)>24 and _owner!=null:
+			var owner: Object=_owner.get_ref()
+			@warning_ignore("integer_division")
+			var next: int=clampi(page-signi(int(_drag_x)),0,maxi(0,lines.size()-1)/PAGE_SIZE)
+			if next!=page and owner!=null and not owner.calculator.is_open():
+				var previous: int=page
+				page=next
+				if not _redraw(owner).ok:page=previous
+		_drag_x=0.0
 
 func display(weight: int, capacity: int, cost: String, ready: bool) -> void:
 	var percent: float=100.0*weight/capacity if capacity>0 else 0.0
@@ -133,14 +150,61 @@ func display(weight: int, capacity: int, cost: String, ready: bool) -> void:
 	scene.set_bound_visible(35852,ready)
 	scene.set_bound_visible(35280,not ready)
 
-func stage_order(owner: Object, index: int, count: int, target: int, limits: Dictionary) -> Dictionary:
-	if count<1 or count>int(limits.maximum):return {"ok":false}
+func stage_order(owner: Object, id: int, count: int, target: int, limits: Dictionary) -> Dictionary:
+	if count<0 or count>int(limits.maximum) or (count==0 and not lines.has(id)):return {"ok":false}
+	var next: Dictionary=lines.duplicate()
+	var active: Dictionary={}
+	if count==0:
+		next.erase(id)
+		if not next.is_empty():
+			var last: Dictionary=next.values().back()
+			var remaining: Dictionary=Shop.cart_limits(last.raw,next,last.id)
+			if not remaining.ok:return remaining
+			active={"id":last.id,"count":last.count,"target":0,"limits":remaining,"raw":last.raw}
+	else:
+		active={"id":id,"count":count,"target":target,"limits":limits,"raw":limits.raw}
+	if not active.is_empty():next[active.id]=active
+	var previous: Dictionary=lines
+	var prior: Dictionary=pending
+	var old_page: int=page
+	lines=next
+	pending=active
+	@warning_ignore("integer_division")
+	page=0 if pending.is_empty() else lines.keys().find(pending.id)/PAGE_SIZE
+	var result: Dictionary=_redraw(owner)
+	if not result.ok:
+		lines=previous
+		pending=prior
+		page=old_page
+		return result
+	# A previous MAX becomes a fixed, displayed count on the next edit.
+	if not prior.is_empty():prior.target=0
+	return {"ok":true,"staged":count}
+
+func _redraw(owner: Object) -> Dictionary:
+	if lines.is_empty():
+		if is_instance_valid(_slot):
+			_slot.hide()
+			_slot.queue_free()
+			_slot=null
+		var state: Dictionary=owner._hud.get_ref().lineage_inventory_ui.character_state
+		var capacity: int=int(state.get("max_weight",state.get("carrying_capacity",0)))
+		var weight: float=float(state.get("carried_points",state.get("current_weight",0)))
+		display(roundi(weight*1000000),capacity*1000000,"0",false)
+		return {"ok":true}
 	var rows: Dictionary={}
-	var spec: Dictionary={"Slot_2":{"exclude":true},"Slot_3":{"exclude":true},"Slot_4":{"exclude":true},"Slot_5":{"exclude":true},
-		"Slot_1/Btn":{"activate":Callable(owner,"_buy_requested").bind(index,true)},
-		"Slot_1/Sp_IconSample":{"role":"source_asset_slot","visible":false},
-		"Slot_1/Sp_Select":{"visible":false},
-		"Slot_1/Text_Amount":{"role":"source_text","visible":true,"text":owner.price_text(count*int(limits.bundle))}}
+	var spec: Dictionary={}
+	var visible: Array=lines.values().slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)
+	for i: int in PAGE_SIZE:
+		var slot: String="Slot_"+str(i+1)
+		if i>=visible.size():
+			spec[slot]={"exclude":true}
+			continue
+		var line: Dictionary=visible[i]
+		spec[slot+"/Btn"]={"activate":Callable(owner,"_buy_requested").bind(-1,true,line.id)}
+		spec[slot+"/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+		spec[slot+"/Sp_Select"]={"visible":false}
+		spec[slot+"/Text_Amount"]={"role":"source_text","visible":true,"text":owner.price_text(int(line.count)*int(line.raw.bundle))}
 	var scratch: Dictionary=reads()
 	var built: Dictionary=_tree.scene_of(SET,spec,rows,scratch)
 	if not built.ok:return built
@@ -153,7 +217,14 @@ func stage_order(owner: Object, index: int, count: int, target: int, limits: Dic
 	var size: Array=list.get_meta("source_size")
 	_tree.add_row(content,SET,_slot,0,Vector2(size[0],size[1]),0.0,scratch)
 	owner._route_slots(_slot)
-	owner._class_picture(_slot,rows,"Slot_1/Sp_IconSample",int(limits.class_id))
-	pending={"index":index,"id":owner._goods[index].id,"count":count,"target":target,"limits":limits.duplicate(true)}
-	display(int(limits.current)+count*int(limits.net),int(limits.capacity),owner.price_text(count*int(limits.cost))+" "+str(limits.currency).get_slice(" · 원본#",0),true)
-	return {"ok":true,"staged":count}
+	for i: int in visible.size():
+		var prefix: String="Slot_"+str(i+1)+"/"
+		owner._class_picture(_slot,rows,prefix+"Sp_IconSample",int(visible[i].raw.class_id))
+		owner.forward_drag(_slot,rows,prefix+"Btn",Callable(self,"_cart_input"))
+	var total: int=0
+	var carried: int=pending.raw.current
+	for line: Dictionary in lines.values():
+		total+=int(line.count)*int(line.raw.cost)
+		carried+=int(line.count)*int(line.raw.net)
+	display(carried,int(pending.raw.capacity),owner.price_text(total)+" "+str(pending.raw.currency).get_slice(" · 원본#",0),true)
+	return {"ok":true}

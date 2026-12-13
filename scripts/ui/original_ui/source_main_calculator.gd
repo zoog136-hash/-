@@ -127,6 +127,7 @@ func open(parent: Node, limit: int, accept: Callable, z: int=190, purchase: Dict
 	return last_result
 
 func close() -> void:
+	editing_cart=false
 	var previous: Node2D=_scene
 	_scene=null
 	_out={}
@@ -171,8 +172,15 @@ func step(delta: int) -> Dictionary:
 	value=clampi(value+delta,1,maximum)
 	return _show()
 
+# A fresh weight field or a positive amount smaller than one lot must
+# never remove a product. Only explicit zero on an existing cart row can.
+var editing_cart: bool=false
+
+func _remove_requested() -> bool:
+	return editing_cart and _stage_order.is_valid() and not _fresh and value==0 and target_permille==0
+
 func select() -> Dictionary:
-	if selected_lots()<1:return {"ok":true,"refused":"count_zero"}
+	if selected_lots()<1 and not _remove_requested():return {"ok":true,"refused":"count_zero"}
 	if not is_open():return _fail("source_calculator_closed")
 	var count: int=selected_lots()
 	if _reviewing:return {"ok":true,"ignored":true}
@@ -231,8 +239,9 @@ func cancel() -> Dictionary:
 func _show() -> Dictionary:
 	if not is_open():return _fail("source_calculator_closed")
 	var shown: Dictionary=_set_text("Label_Volume",volume_text())
-	_set_visible("Btn_Select/Normal",selected_lots()>=1)
-	_set_visible("Btn_Select/Disabled",selected_lots()<1)
+	var enabled: bool=selected_lots()>=1 or _remove_requested()
+	_set_visible("Btn_Select/Normal",enabled)
+	_set_visible("Btn_Select/Disabled",not enabled)
 	return {"ok":shown.get("ok",false),"value":value}
 
 func _set_text(suffix: String, text: String) -> Dictionary:

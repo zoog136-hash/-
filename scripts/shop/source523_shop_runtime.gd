@@ -860,7 +860,7 @@ func _start() -> Dictionary:
 		return fail("이전 저장 활성화 실패 · 구매하지 않았습니다")
 	return {"ok":true}
 
-func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dictionary, next_instance: int, extra: Dictionary = {}) -> Dictionary:
+func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dictionary, next_instance: int, extra: Dictionary = {}, durable: bool = false) -> Dictionary:
 	if not integer(gold) or next_instance < 1 or next_instance > LIMIT:
 		_busy = false
 		return fail("거래 후 재화·장비 번호 범위 오류")
@@ -876,9 +876,8 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	var result: Error
 	if extra.has("quest_state"):
 		result = world.quest_item_provider.commit_held_save(world, overrides)
-	elif extra.has("card_draw_fusion") and world.has_method("_save_game_durable"):
-		# Transactions that will reveal rolled cards cannot use worker admission
-		# as proof of a successful write. An ordinary purchase is unaffected.
+	elif (durable or extra.has("card_draw_fusion")) and world.has_method("_save_game_durable"):
+		# Report multi-item settlement and rolled cards only after the write.
 		result = world._save_game_durable(true, overrides)
 	else:
 		result = world._save_game(true, overrides)
@@ -917,28 +916,9 @@ func buy(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary
 	if not prepared.ok: _busy = false; return prepared
 	return _purchase(prepared, "market", str(id), delivery)
 
-func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
-	var id: int = int(prepared.offer_id)
-	var quantity: int = int(prepared.quantity)
-	var inventory: Dictionary = world.inventory.duplicate(true)
-	var gold: int = int(world.gold)
-	var binding: Dictionary = prepared.payment_binding
-	var paid_extra: Dictionary = {}
-	var paid_instances: Variant = null
-	if binding.get("gold", false): gold -= int(prepared.payment.amount)
-	elif binding.get("native_debit") == true:
-		var debit: Dictionary = native_debit(str(binding.name), int(prepared.payment.amount))
-		if not debit.get("ok", false):
-			_busy = false
-			return fail(str(debit.get("reason", "원본 재화 차감 확인 필요")) + " · 구매하지 않았습니다")
-		inventory = debit.overrides.inventory
-		paid_instances = debit.overrides.item_instances
-		paid_extra["consumable_state"] = debit.overrides.consumable_state
-	else:
-		var name: String = str(binding.name)
-		inventory[name] = int(inventory.get(name, 0)) - int(prepared.payment.amount)
-		if int(inventory[name]) == 0: inventory.erase(name)
-	var next: Dictionary = export_state()
+func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter_key: String) -> Dictionary:
+	var id: int=int(prepared.offer_id)
+	var quantity: int=int(prepared.quantity)
 	var order_id: String = str(int(next.next_order))
 	next.next_order = int(next.next_order) + 1
 	next.orders[order_id] = {"kind":kind,"display_name":str(prepared.name),"offer_id":id,"quantity":quantity,"status":"pending","paid_at":_now(),"claimed_at":0,"payment":prepared.payment.duplicate(true),"goods":prepared.goods.duplicate(true),"pack_sha256":catalog.loaded_sha256}
@@ -964,6 +944,33 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 		next.orders[order_id]["npc_reset_identity"]=str(prepared.npc_reset_identity)
 	if not next.purchases.has(counter_key): next.purchases[counter_key] = []
 	next.purchases[counter_key].append({"at":_now(),"quantity":quantity})
+	return {"ok":true,"order_id":order_id}
+
+func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
+	var id: int = int(prepared.offer_id)
+	var quantity: int = int(prepared.quantity)
+	var inventory: Dictionary = world.inventory.duplicate(true)
+	var gold: int = int(world.gold)
+	var binding: Dictionary = prepared.payment_binding
+	var paid_extra: Dictionary = {}
+	var paid_instances: Variant = null
+	if binding.get("gold", false): gold -= int(prepared.payment.amount)
+	elif binding.get("native_debit") == true:
+		var debit: Dictionary = native_debit(str(binding.name), int(prepared.payment.amount))
+		if not debit.get("ok", false):
+			_busy = false
+			return fail(str(debit.get("reason", "원본 재화 차감 확인 필요")) + " · 구매하지 않았습니다")
+		inventory = debit.overrides.inventory
+		paid_instances = debit.overrides.item_instances
+		paid_extra["consumable_state"] = debit.overrides.consumable_state
+	else:
+		var name: String = str(binding.name)
+		inventory[name] = int(inventory.get(name, 0)) - int(prepared.payment.amount)
+		if int(inventory[name]) == 0: inventory.erase(name)
+	var next: Dictionary = export_state()
+	var appended: Dictionary = _append_order(next,prepared,kind,counter_key)
+	if not appended.ok:return appended
+	var order_id: String = appended.order_id
 	var instances: Dictionary = paid_instances if paid_instances is Dictionary else world.item_instances.duplicate(true)
 	var next_instance: int = int(world.next_item_instance_id)
 	var delivered: bool = false
@@ -1393,7 +1400,7 @@ func _carry():
 
 ## Only at keypad open and checkout. Listing every offer must never weigh the
 ## bag once per row. Quantities in a quote/order are whole MerchantGoods lots.
-func bag_limits(quote: Dictionary) -> Dictionary:
+func bag_limits(quote: Dictionary, cart: Variant=null) -> Dictionary:
 	var policy = _carry()
 	var lots: int=int(quote.quantity)
 	var pay: Dictionary=quote.payment_binding
@@ -1412,26 +1419,131 @@ func bag_limits(quote: Dictionary) -> Dictionary:
 	if (units>0 and bundle>Carry.MAX_UNITS/units) or (credit>0 and cost>Carry.MAX_UNITS/credit):return fail("무게 범위 초과")
 	var gross: int=units*bundle
 	var net: int=gross-credit*cost
-	var capacity: int=int(world._carrying_capacity())*int(policy.scale)
-	var current: int=policy.total(world.inventory,world.item_weight_index)
+	# Reuse the same bag snapshot only within a single synchronous checkout.
+	var snapshot: Dictionary=cart if cart is Dictionary else {}
+	if snapshot.is_empty():
+		snapshot.capacity=int(world._carrying_capacity())*int(policy.scale)
+		snapshot.current=policy.total(world.inventory,world.item_weight_index)
+		snapshot.slots=world._merchant_free_slots() if world.has_method("_merchant_free_slots") else -1
+	var capacity: int=snapshot.capacity
+	var current: int=snapshot.current
 	var free: int=capacity-current
 	if net>0:
 		@warning_ignore("integer_division")
 		limit=mini(limit,maxi(0,free)/net)
 	if limit<1 or (net<=0 and free<net):return fail("무게 한도 초과 · 구매하지 않았습니다")
-	if world.has_method("_merchant_free_slots"):
-		var slots: int=world._merchant_free_slots()
-		if slots>=0:
-			if quote.get("physical_equipment",false):
-				@warning_ignore("integer_division")
-				limit=mini(limit,slots/bundle)
-			elif slots==0 and int(world.inventory.get(str(quote.name),0))<=0:limit=0
-			if limit<1:return fail("가방 공간 부족")
-	return {"ok":true,"maximum":limit,"bundle":bundle,"gross":gross,"scale":policy.scale,
+	var slots: int=snapshot.slots
+	var physical: bool=quote.get("physical_equipment",false)
+	var new_stack: bool=int(world.inventory.get(str(quote.name),0))<=0
+	if slots>=0:
+		if physical:
+			@warning_ignore("integer_division")
+			limit=mini(limit,slots/bundle)
+		elif slots==0 and new_stack:limit=0
+		if limit<1:return fail("가방 공간 부족")
+	var result: Dictionary={"ok":true,"maximum":limit,"bundle":bundle,"gross":gross,"scale":policy.scale,
 		"current":current,"capacity":capacity,"net":net,"cost":cost,"balance":balance,
 		"currency":"아데나" if cash else currency,"currency_id":quote.payment.class_id,
 		"name":quote.name,"class_id":quote.goods[0].class_id,"bless":quote.goods[0].get("bless_raw",0),
 		"owned":quote.get("owned_count",0)}
+
+	if cart is Dictionary:
+		result.bless=int(quote.source_reference.goods.get("ItemBlessCodeID",1))
+		result.merge({"slots":slots,"physical":physical,"new_stack":new_stack,"cash":cash,
+			"merchant":int(quote.source_reference.goods.MerchantsID),"rules":quote.get("npc_rules_sha256","")})
+	return result
+
+# ConstantData 53094, ShopCartMaxSlotCount. This limits distinct rows,
+# never the number of lots of a product.
+const CART_SLOTS=20
+
+## Reserve the OTHER rows at their displayed counts. The active MAX row
+## alone changes quantity. All arithmetic uses whole lots and carried units.
+@warning_ignore("integer_division")
+static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictionary:
+	if not raw.ok:return raw
+	if lines.size()>=CART_SLOTS and not lines.has(id):return fail("장바구니가 가득 찼습니다")
+	var result: Dictionary=raw.duplicate()
+	var money: int=raw.balance
+	var slots: int=raw.slots
+	for other: int in lines:
+		if other==id:continue
+		var row: Dictionary=lines[other]
+		var item: Dictionary=row.raw
+		if slots<0 or not raw.cash or not item.cash or raw.merchant!=item.merchant or raw.name==item.name:
+			return fail("이 상품은 별도로 구매해 주세요")
+		var count: int=row.count
+		if count<1 or count>int(item.maximum) or count>money/int(item.cost):return fail("아데나 부족")
+		money-=count*int(item.cost)
+		if int(item.net)>0 and count>(int(raw.capacity)-int(result.current))/int(item.net):return fail("무게 한도 초과")
+		result.current+=count*int(item.net)
+		if slots>=0:
+			slots-=count*int(item.bundle) if item.physical else int(item.new_stack)
+			if slots<0:return fail("가방 공간 부족")
+	result.maximum=mini(int(raw.maximum),money/int(raw.cost))
+	if slots>=0:
+		if raw.physical:result.maximum=mini(result.maximum,slots/int(raw.bundle))
+		elif slots==0 and raw.new_stack:return fail("가방 공간 부족")
+	if int(raw.net)>0:result.maximum=mini(result.maximum,(int(raw.capacity)-int(result.current))/int(raw.net))
+	if result.maximum<1:return fail("잔액 또는 무게 한도 초과")
+	result.raw=raw
+	return result
+
+func buy_merchant_cart(lines: Dictionary) -> Dictionary:
+	if lines.is_empty() or lines.size()>CART_SLOTS:return fail("장바구니를 다시 확인하세요")
+	if lines.size()==1:
+		var line: Dictionary=lines.values()[0]
+		return buy_cart_order(line.id,line.count,line.target,line.raw)
+	var started: Dictionary=_start()
+	if not started.ok:return started
+	var result: Dictionary=_settle_cart(lines)
+	_busy=false
+	return result
+
+func _settle_cart(lines: Dictionary) -> Dictionary:
+	var snapshot: Dictionary={}
+	var checked: Dictionary={}
+	var quotes: Array[Dictionary]=[]
+	var gold: int=world.gold
+	var changed: Dictionary=fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
+	for id: int in lines:
+		var line: Dictionary=lines[id]
+		# _start already checked the clock, save and full bag once.
+		var quote: Dictionary=_quote_merchant_ready(id,int(line.count))
+		if not quote.ok:return quote
+		quotes.append(quote)
+	for quote: Dictionary in quotes:
+		var id: int=quote.offer_id
+		var line: Dictionary=lines[id]
+		var raw: Dictionary=bag_limits(quote,snapshot)
+		if not raw.ok:return raw
+		if not raw.cash or raw!=line.raw or int(line.count)>int(raw.maximum):return changed
+		var limits: Dictionary=cart_limits(raw,checked,id)
+		if not limits.ok:return limits
+		if int(line.count)>int(limits.maximum):return changed
+		checked[id]={"raw":raw,"count":line.count}
+		gold-=int(quote.payment.amount)
+	for id: int in lines:
+		var line: Dictionary=lines[id]
+		if line.target!=0:
+			var limits: Dictionary=cart_limits(checked[id].raw,checked,id)
+			if not limits.ok or line.count!=weight_lots(limits,line.target):return changed
+	var next: Dictionary=export_state()
+	var ids: Array[String]=[]
+	var goods: Array=[]
+	for quote: Dictionary in quotes:
+		var key: String="merchant:"+str(quote.source_reference.goods.get("MerchantGoodGUID",quote.offer_id))
+		var added: Dictionary=_append_order(next,quote,"merchant",key)
+		if not added.ok:return added
+		ids.append(added.order_id)
+		next.orders[added.order_id].status="claimed"
+		next.orders[added.order_id].claimed_at=_now()
+		goods.append_array(quote.goods)
+	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,world.item_instances.duplicate(true),world.next_item_instance_id)
+	if not granted.ok:return granted
+	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
+	if result.ok:result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
+	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
 ## include the weight released when paying with an inventory currency.
@@ -1462,7 +1574,7 @@ func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, prev
 	prepared=quote_merchant(id,quantity,true)
 	if not prepared.ok:_busy=false;return prepared
 	if delivery==Delivery.BAG:
-		var limits: Dictionary=bag_limits(prepared)
+		var limits: Dictionary=bag_limits(prepared,{} if preview.has("slots") else null)
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
 			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
