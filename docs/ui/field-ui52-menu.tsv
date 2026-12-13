@@ -1,0 +1,45 @@
+tile	entry_ref	action_refs
+crafting	M10	A22–25
+exchange	M16	A13–16
+변신	—	F27 / F29 / F35
+마법인형	—	F28–29 / F31–32 / F36
+성물	—	F30 / F37
+source_dungeons	—	F08–11 / F67–68 / F81
+attendance	M02	제외
+pass	M22	제외
+skill_card523	—	F92 / F116(경로만) / F44·66·86·87·93(타 담당)
+equipment_collections	M15	A70–74
+clan523	M05	A65
+memory_places	—	F01–04 / F61 / F69 / F83
+pvp_book	M25	A75(로컬 기록만)
+refine523	M26	A31–32
+post	M23	A51–54
+guardians	M19	A38–40
+emblems	M13	A36–37
+half_elixir	M20	A62–63
+auto	M03	F64=A44–46 / F88–90 / F110–111
+weapon_mastery	M31	A41–42
+domination_stone	M12	A34 / A78
+titles	M29	A43
+settings	M27	F62=A47(일부) / F85 / F91
+restart	—	F102
+status_board	M28	A84 / F76=A87
+content523	M09	F112
+field_activities523	M17	F113
+expedition	—	F29 / F31–32
+log	M21	A85
+ai_users	M01	A67
+clan_manage523	M06	M06(혈맹 관리), A66 문장 메뉴와 구분
+enhance	M14	A28–30
+forge523	M18	A27 / A77
+combinations	M08	A26
+card_swap523	—	F34
+quick_change523	—	F13
+quick_summon523	—	F14
+death523	M11	A64
+warehouse	M30	A17–21
+bless_refine523	M04	M26과 같은 경로 (A33 실물 분기 제외)
+promo_code	M24	A83
+class_select	M07	F118 (A48은 별도 로비)
+save	—	F114
+save_export	—	F115

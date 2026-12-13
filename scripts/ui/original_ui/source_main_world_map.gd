@@ -2,6 +2,7 @@ extends Node
 ## Original map scene presentation. Map/image owners supply the offered
 ## source World/label and existing input policy; this node supplies no World
 ## default, cell projection, movement, image resolver or replacement artwork.
+const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Overview=preload("res://scripts/ui/original_ui/source_main_map_overview.gd")
 var _overview: RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
@@ -99,6 +100,7 @@ func open() -> Dictionary:
 	var row_path: Array[int]=[Bindings.AREA_AUTHORED_ROW]
 	var map_row: Dictionary=child.player.project_player(row_path)
 	if map_all.get("ok",false):
+		_mount_special_shortcut(map_all.player)
 		_register_native_button(map_all.player,29552)
 		_register_native_button(map_all.player,Bindings.HADIN_TAB_BUTTON)
 		for name: String in Bindings.MAP_TABS:
@@ -141,6 +143,25 @@ func _tab_buttons() -> Array:
 	if not found.is_empty():return found
 	AreaTab.collect_buttons(_scene,found)
 	return found
+
+## Map_All includes a shortcut beside the tabs. It is not an entry
+## confirmation: defer all checks and costs to the normal dungeon window.
+func _mount_special_shortcut(player: Node2D) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_source_dungeons") or player.source_nodes.has(7648):return
+	var built:=NamedTree.layout_branch(_pack,Bindings.MAP_ALL,Bindings.MAP_ALL_SHA,[7648,8048,7700],{
+		"Btn_SpecialDungeon":{"activate":_special_shortcut},
+		"Btn_SpecialDungeon/Label":{"role":"static_source_text"}})
+	if not built.ok:return
+	player.add_child(built.scene)
+	_register_native_button(built.scene,7648)
+
+func _special_shortcut() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if not is_open() or not _scene.is_visible_in_tree() or hud==null:return {"ok":false}
+	close()
+	hud.open_source_dungeons()
+	return {"ok":true,"game_state_written":false}
 
 func _register_native_button(renderer: Node2D, offset: int) -> void:
 	var node: Variant=renderer.get("source_nodes").get(offset)

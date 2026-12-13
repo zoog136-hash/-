@@ -3,7 +3,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## help) with Elixir_Tab_StatInfo showing Elixir_Tab_StatInfo_Group_Stat:
 ## 보너스 스탯 (unspent points), one Elixir_List_Stat row per base stat
 ## (STR/DEX/CON left, INT/WIS/CHA right, the CharacterInfo_StatInfo pairs)
-## with its Btn_Up / Btn_Down (Btn_UpMax / Btn_DownMax left out), and the original
+## with its Btn_Up / Btn_Down and maximum pair, and the original
 ## 스탯 결정 button. CharacterInfo_StatInfo's 능력치 엘릭서 button opens it
 ## (its Label_Guide names that button as the way to invest stats).
 ## Up/Down only stage points in this window; 스탯 결정 sends each staged
@@ -32,6 +32,7 @@ const LEFT: Array[String]=["STR","DEX","CON"]
 const RIGHT: Array[String]=["INT","WIS","CHA"]
 const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 ## Points staged on this page, by stat name; cleared on close and commit.
+const MAX_ROW_SHA="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 var staged: Dictionary={}
 
 func required_members() -> Array[String]:
@@ -114,32 +115,60 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		{"member":TAB,"spec":{"Panel/Btn_Normal":{"activate":Callable(self,"_route").bind("open_half_elixir")},"Panel/Btn_Pressed":{"visible":false},
 			"Btn_Normal/Label_Normal":{"role":"source_text","text":"하프 엘릭서"}}}])
 	if not tabs.get("ok",false):return tabs
+	var has_max: bool=_pack.manifest.files.get(ROW,{}).get("sha256","")==MAX_ROW_SHA
 	for pair: Array in [["ListView_StatInfo_Left",LEFT],["ListView_StatInfo_Right",RIGHT]]:
 		var rows: Array=[]
-		for stat: String in pair[1]:rows.append({"member":ROW,"spec":_row_spec(stat,values)})
+		for stat: String in pair[1]:rows.append({"member":ROW,"spec":_row_spec(stat,values,has_max)})
 		var listed: Dictionary=_fill_list(root,out,G+"Nd_StatInfo/"+str(pair[0]),rows)
 		if not listed.get("ok",false):return listed
+		if not has_max:continue
+		for row: Node2D in listed.scenes:
+			_show_max_buttons(row)
 	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":int(values.cap)}
 
-func _row_spec(stat: String, values: Dictionary) -> Dictionary:
+## The two On clips occupy separate frame ranges and each resets the
+## other face to transparent. Preserve both final opacities and DownMax's
+## expanded position. The UpMax end position overlaps Btn_Up, so retain
+## its original inner slot while both actions are available.
+static func _show_max_buttons(row: Node2D) -> void:
+	var up: Node2D=row.source_nodes[2504]
+	var inner: Vector2=up.position
+	row.seek_frame(22.0)
+	var on: Array=up.get_meta("source_rgba").duplicate()
+	row.seek_frame(62.0)
+	up.position=inner
+	up.set_meta("source_rgba",on)
+	row._sync_source_display(up,row._display_above(up,row._source_parent_display()))
+
+func _row_spec(stat: String, values: Dictionary, has_max: bool=true) -> Dictionary:
 	var added: int=int(staged.get(stat,0))
 	var base: int=int(values.base[stat])+added
 	var free: int=int(values.points)-_staged_total()
 	var can_up: bool=free>0 and base<int(values.cap)
-	return {"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
+	var spec: Dictionary={"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
 		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(values.total[stat])+added]},
 		# Their disabledData is the Cocos Studio Default/Button_Disable.png
 		# placeholder (a grey block): an unavailable arrow is hidden instead.
 		"Panel_StatInfo/Btn_Up":{"activate":Callable(self,"_step").bind(stat,1),"visible":can_up},
 		"Panel_StatInfo/Btn_Down":{"activate":Callable(self,"_step").bind(stat,-1),"visible":added>0},
-		# Btn_UpMax / Btn_DownMax author 9-slice caps (to 41 px) beyond their
-		# 24 px Com_Btn_StatMax_Normal frame; that unclipped overrun is not
-		# reproduced, so the Max pair stays out (empty, no substitute art).
-		"Panel_StatInfo/Nd_Btn_Max":{"exclude":true}}
+		# The 24 x 24 packed rectangle is padded to the original 48 x 48
+		# canvas by atlas_pixels before the button's scale9 caps are applied.
+		"Nd_Btn_Max/Btn_UpMax":{"enabled_variants_only":true,"activate":_maximum.bind(stat,true),"visible":can_up},
+		"Nd_Btn_Max/Btn_DownMax":{"enabled_variants_only":true,"activate":_maximum.bind(stat,false),"visible":added>0}}
+
+	if not has_max:
+		spec.erase("Nd_Btn_Max/Btn_UpMax")
+		spec.erase("Nd_Btn_Max/Btn_DownMax")
+		spec["Panel_StatInfo/Nd_Btn_Max"]={"exclude":true}
+	return spec
+
+func _maximum(stat: String, increase: bool) -> Dictionary:
+	# _step also checks the current remaining points and cap at release.
+	return _step(stat, 1 if increase else -1,true)
 
 ## Stages up to `delta` points on `stat` within the unspent points and the
 ## base-stat cap (negative: unstage). Nothing is written until 스탯 결정.
-func _step(stat: String, delta: int) -> Dictionary:
+func _step(stat: String, delta: int, maximum: bool=false) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	var values: Dictionary=_values()
 	if values.is_empty():return _fail("source_stat_window_values_unavailable")
@@ -154,9 +183,9 @@ func _step(stat: String, delta: int) -> Dictionary:
 		if room<=0:
 			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.cap)])
 			return {"ok":false,"code":"cap"}
-		next=added+mini(delta,mini(free,room))
+		next=added+(mini(free,room) if maximum else mini(delta,mini(free,room)))
 	else:
-		next=maxi(0,added+delta)
+		next=0 if maximum else maxi(0,added+delta)
 	if next==added:return {"ok":true,"changed":false}
 	if next==0:staged.erase(stat)
 	else:staged[stat]=next
