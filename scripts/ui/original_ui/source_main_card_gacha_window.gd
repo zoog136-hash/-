@@ -26,8 +26,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   card of a 10-card 뽑기팩, user 523.1260 "뽑기팩은 보너스 포함 11장") takes
 ##   the ten-card set's own bonus cell Card_10 with its 보너스 mark (Nd_Bonus)
 ##   on the last page, beside the ten cards.
-## Left out (no TWILIGHT feature): the roulette, 재 구매 / 재사용 / 자동 사용 /
-## 합성하러 가기, the collection notice and 카드교체 바로가기.
+## The final settled pack can open the category's existing 합성 page.
+## No retry, repeat purchase, auto-use, collection or exchange actions.
 ## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
 ## SkillCard_Fusion_Card) with the same paging and input: dealt face down
 ## (Img_SkillCard_Back), a tap spins the card's candidate reel in place of the
@@ -78,6 +78,9 @@ var title: String=""
 var page: int=0
 var on_closed: Callable=Callable()
 var reveal_effect: Callable
+const FUSION_BUTTON="Nd_ButtonSet/Btn_Fusion"
+var _pending_faces: Dictionary={}
+var _guard_id: int=0
 
 func required_members() -> Array[String]:
 	var members: Array[String]=[ROOT,CARD]
@@ -94,6 +97,12 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	if category_name==SKILL_CATEGORY:
 		for member: String in [SkillCard.FUSION_CARD,SkillCard.SLOT,SkillCard.COMMON_SLOT]:
 			if not _pack.manifest.get("scenes",{}).has(member):return _fail("source_skill_gacha_member_missing")
+	_guard_id=0
+	var owner: Object=hud()
+	if category_name in Page.Cards.CATEGORIES and owner!=null and owner.has_method("original_gacha_reveal_open") and owner.original_gacha_reveal_open():
+		var controller: Node=owner.original_main_ui_controller
+		if is_instance_valid(controller) and controller.feature_window_available("card_fusion"):
+			_guard_id=owner.card_reveal_stage.get_instance_id()
 	results=views.duplicate(true)
 	category=category_name
 	title=box_title
@@ -106,7 +115,13 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	return open_window(parent)
 
 func _stage() -> Dictionary:
+	_pending_faces.clear()
 	var result: Dictionary=super._stage()
+	# Older scopes may lack the optional composition icon. A committed
+	# draw must still show its original cards and retain its close action.
+	if not result.get("ok",false) and _guard_id!=0 and page==pages()-1:
+		_guard_id=0
+		result=super._stage()
 	if is_open():_scene.z_index=Z
 	return result
 
@@ -160,7 +175,10 @@ func _spec() -> Dictionary:
 	if page_open():spec["Nd_ButtonSet/Btn_Open"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Btn_Open"]={"visible":true,"activate":Callable(self,"open_all")}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Payment","Btn_Repeat","Btn_Retry","Btn_Auto","Btn_Auto_Stop","Btn_Fusion","Nd_Option"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	for name: String in ["Payment","Btn_Repeat","Btn_Retry","Btn_Auto","Btn_Auto_Stop","Nd_Option"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	if _guard_id!=0 and page==pages()-1:
+		spec[FUSION_BUTTON]={"visible":page_open(),"activate":Callable(self,"_go_to_fusion").bind(_guard_id)}
+	else:spec[FUSION_BUTTON]={"exclude":true}
 	if title.is_empty():spec["Nd_ButtonSet/Label_Title"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
@@ -374,7 +392,8 @@ func open_card(index: int) -> Dictionary:
 		var card: Dictionary = results[index]
 		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(index,cell,card)
 		else:
-			var settled: Callable = _reveal.bind(_scene, _out, cell, card)
+			_pending_faces[cell]=true
+			var settled: Callable = _settle_face.bind(_scene.get_instance_id(),cell,card)
 			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):
 				GradeFx.start_reel(self,_scene,_out,cell)
 				lit = {"lit": GradeFx.available(self, str(card.get("grade", "")))}
@@ -382,6 +401,29 @@ func open_card(index: int) -> Dictionary:
 				lit = settled.call()
 	if page_open():_set_visible(_scene,_out,"Nd_ButtonSet/Btn_Open",false)
 	return {"ok":true,"opened":true,"lit":bool(lit.get("lit",false))}
+
+## open_card marks the slot before the reveal reel has actually settled.
+## A late callback from a closed/replaced result cannot expose another one.
+func _settle_face(scene_id: int, cell: String, card: Dictionary) -> Dictionary:
+	if not is_open() or _scene.get_instance_id()!=scene_id or not _pending_faces.erase(cell):return {}
+	var result:=_reveal(_scene,_out,cell,card)
+	if _guard_id!=0 and page==pages()-1 and _pending_faces.is_empty() and page_open():
+		_set_bound_visible(_scene,_out,FUSION_BUTTON,true)
+	return result
+
+func _go_to_fusion(guard_id: int) -> Dictionary:
+	var owner: Object=hud()
+	if not is_open() or guard_id==0 or guard_id!=_guard_id or owner==null or not owner.original_gacha_reveal_open() or owner.card_reveal_stage.get_instance_id()!=guard_id:
+		return {"ok":false,"code":"source_draw_stale"}
+	if category not in Page.Cards.CATEGORIES or page!=pages()-1 or not page_open() or not _pending_faces.is_empty():
+		return {"ok":false,"code":"source_draw_not_settled"}
+	var controller: Node=owner.original_main_ui_controller
+	if not is_instance_valid(controller) or not controller.feature_window_available("card_fusion"):
+		return {"ok":false,"code":"source_fusion_unavailable"}
+	var destination:=category
+	close() # Uses the existing single on_closed release.
+	owner.open_card_fusion(destination)
+	return {"ok":controller.feature_window_is_open("card_fusion"),"category":destination}
 
 ## 모두 확인: opens every closed card of the page.
 func open_all() -> Dictionary:
@@ -415,6 +457,8 @@ func _next() -> Dictionary:
 	return _close_requested()
 
 func close() -> void:
+	_guard_id=0
+	_pending_faces.clear()
 	super.close()
 	var done: Callable=on_closed
 	on_closed=Callable()
