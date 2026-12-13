@@ -17,9 +17,13 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## Schedule_Tooltip; when the pack has no option tab layout the 옵션 button
 ## opens the existing 자동사냥 panel instead.
 ## Manual lists select an existing ground for the same single move. No
-## automatic ranking, timed chaining, offline play or report is simulated.
+## automatic ranking, timed chaining or offline play is simulated.
 const OPTION=preload("res://scripts/ui/original_ui/source_schedule_option_bindings.gd")
 const SCHEDULE=preload("res://scripts/warehouse/schedule_return.gd")
+const MAP_TRAVEL=preload("res://scripts/maps/current523_map_teleport.gd")
+const REPORT="UI/Schedule/Schedule_Popup_Report.csb"
+const REPORT_ROW="UI/Schedule/Schedule_List_Popup_Report.csb"
+var _report_open: bool=false
 const ROOT="UI/Schedule/Schedule_All.csb"
 ## The option tab's help (SCHEDULE_TOOLTIP\ND\PANEL_3 texts). A literal here
 ## so the UI pack builder includes the scene (OPTION.TOOLTIP is the same path).
@@ -41,7 +45,7 @@ func required_members() -> Array[String]:
 	return [ROOT,ROWS[1],ROWS[11],ROWS[21]]
 
 func _root_member() -> String:
-	return ROOT
+	return REPORT if _report_open else ROOT
 
 func _entries() -> Array:
 	var owner: Object=world()
@@ -56,9 +60,11 @@ func open(parent: Node) -> Dictionary:
 	_editor=maintenance()!=null and SCHEDULE.constant([52404,"AutoScheduleSlotSize"]).get("value",-1)==SCHEDULE.MANUAL_SLOTS
 	selected=-1
 	tab="hunt"
+	_report_open=false
 	return open_window(parent)
 
 func close() -> void:
+	_report_open=false
 	_grounds.clear()
 	_presets={}
 	_editor=false
@@ -88,11 +94,13 @@ func _assess(entry: Dictionary) -> Dictionary:
 	return owner.call("auto_hunting_movement_assessment",int(entry.schedule.ID),int(destinations[0].link.ID))
 
 func _spec() -> Dictionary:
+	if _report_open:return {"Btn_Close":{"activate":_close_requested}}
 	var spec: Dictionary={}
 	var option: bool=tab=="option" and option_layout().get("ok",false)
-	for name: String in ["Fx_Img_BG_Particle","Btn_ScheduleReport","Btn_Registration","Btn_NoConnection","Schedule_Popup_Registration","Btn_Play/Label_NoConnection",
+	for name: String in ["Fx_Img_BG_Particle","Btn_Registration","Btn_NoConnection","Schedule_Popup_Registration","Btn_Play/Label_NoConnection",
 		"Nd_Category","Btn_Help","Nd_Hunt/Label","Nd_Time","Btn_Sort","Label_SpecialNotice"]:
 		if not (option and name=="Btn_Help"):spec[name]={"exclude":true}
+	spec["Btn_ScheduleReport"]={"activate":_open_report,"visible":true} if _has_report() else {"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TabMenu/Btn_Hunt_On"]={"visible":not option}
 	spec["Nd_TabMenu/Btn_Hunt_Off"]={"visible":option,"activate":Callable(self,"_tab").bind("hunt")}
@@ -130,6 +138,7 @@ func _spec() -> Dictionary:
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	if _report_open:return _fill_report(root,out)
 	if tab=="option" and option_layout().get("ok",false):
 		var shown: Dictionary={}
 		var state: Dictionary=_option_states()
@@ -173,6 +182,73 @@ func _build_row(row: Dictionary, key: String) -> Dictionary:
 	var built: Dictionary=_scene_of(member,row.spec,{},key)
 	if built.get("ok",false):built["origin"]=_row_geometry(member).origin
 	return built
+
+## UI52 has the authored button but not necessarily its popup or row. Do
+## not make either a requirement for opening the hunt and option tabs.
+func _has_report() -> bool:
+	if _pack==null or maintenance()==null or not maintenance().has_method("schedule_report_arrived"):return false
+	var scenes: Dictionary=_pack.manifest.get("scenes",{})
+	return scenes.has(REPORT) and scenes.has(REPORT_ROW)
+
+func _open_report() -> Dictionary:
+	if not _has_report() or not is_open() or _report_open:return _fail("schedule_report_unavailable")
+	_report_open=true
+	var result: Dictionary=_stage()
+	if not result.get("ok",false):
+		_report_open=false
+		_stage()
+	return result
+
+func _close_requested() -> Dictionary:
+	if not _report_open:return super._close_requested()
+	_report_open=false
+	return _stage()
+
+func _fill_report(root: Node2D,out: Dictionary) -> Dictionary:
+	var journal=maintenance().schedule_report
+	var labels: Dictionary=journal.labels()
+	var rows: Array=[]
+	var last_day: String=""
+	var separator: String=""
+	for event: Dictionary in journal.events:
+		var title: String=labels.get(event.kind,"")
+		if title.is_empty():continue
+		# Calendar timestamps in Korea time, not the daily 05:00 reset.
+		var when: Dictionary=Time.get_datetime_dict_from_unix_time(int(event.at)+9*3600)
+		var day: String="%04d-%02d-%02d" % [when.year,when.month,when.day]
+		if last_day!="" and day!=last_day:
+			rows.append({"spec":{"Panel_List":{"exclude":true},"Panel_Day":{"visible":true},
+				"Panel_Day/Label_Time":{"role":"source_text","text":separator}}})
+		last_day=day
+		separator="%04d년 %02d월 %02d일 %s" % [when.year,when.month,when.day,"일월화수목금토"[when.weekday]]
+		var money: int=event.adena
+		rows.append({"coin":money!=0,"spec":{"Panel_Day":{"exclude":true},
+			"Panel_List/Label_Time":{"role":"source_text","text":"%s %02d:%02d" % [day,when.hour,when.minute]},
+			"Panel_List/Label_Place":{"role":"source_text","text":event.place},
+			"Panel_List/Label_Play":{"role":"source_text","text":title},
+			"Panel_List/Label_Item":{"role":"source_text","text":_number(money) if money!=0 else "","visible":money!=0},
+			"Panel_List/Sp_Item":{"role":"source_asset_slot","visible":false}}})
+	if rows.is_empty():return {"ok":true,"mounted":0}
+	return _virtual_list(root,out,"ListView",rows,_row_geometry(REPORT_ROW).size,_build_report_row)
+
+func _build_report_row(row: Dictionary,key: String) -> Dictionary:
+	var out: Dictionary={}
+	var result: Dictionary=_scene_of(REPORT_ROW,row.spec,out,key)
+	if not result.ok:return result
+	result.origin=_row_geometry(REPORT_ROW).origin
+	if row.get("coin",false):
+		# Sp_Item's design placeholder is Hud_BlessPoint. Use the same
+		# original atlas frame as the hunt row's Adena payment instead.
+		var at: Dictionary=_locate(result.scene,out,"Panel_List/Sp_Item")
+		var icon: Dictionary={"path":"Com_Icn_Adena.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
+		var texture: Texture2D=_pack.texture(icon,true)
+		var picture: Dictionary={"ok":true,"texture":texture,"status":"original_ui_pack_atlas_frame",
+			"provenance":{"member":{"path":"UI/UI_Resource/Atlas_Common.png","format":"PNG",
+			"atlas":"UI/UI_Resource/Atlas_Common.plist","frame":icon.path},"pack_manifest_sha256":str(_pack.manifest_sha256)}}
+		if not at.ok or texture==null or not _show_picture(at.player,at.offset,picture):
+			result.scene.free()
+			return _fail("schedule_report_original_coin_missing")
+	return result
 
 ## --- Actions ------------------------------------------------------------------
 
@@ -300,7 +376,12 @@ func _start() -> Dictionary:
 	var cost: String="%s %s" % [_number(int(entry.teleport.get("TeleportCost",0))),"아데나" if str(entry.currency.get("Name",""))=="Adena" else "다이아"]
 	FeatureReview.request(owner,"스케줄 시작","%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost],"시작",func(_count: int) -> void:
 		if _scene!=reviewed_scene or selected!=schedule_id or _running():return
+		var host: Object=maintenance() if _has_report() else null
+		var before: int=int(world().gold) if host!=null else 0
+		var departure: String=host.schedule_report_place() if host!=null else ""
 		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
+		if moved.get("ok",false) and host!=null:
+			host.schedule_report_arrived(departure,MAP_TRAVEL._strip_tags(entry_name(entry)),moved,before-int(world().gold))
 		_message(str(moved.get("reason","이동 결과 확인 실패")))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
 		if moved.get("ok",false) and _auto_on() and maintenance()!=null:
