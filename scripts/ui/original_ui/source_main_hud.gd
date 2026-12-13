@@ -312,6 +312,18 @@ func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if character_is_open() and _character_view.personal_page!=null and is_instance_valid(_character_view.personal_page.popup):
+		var page:RefCounted=_character_view.personal_page
+		var modal_buttons:Array=[]
+		_collect_native_buttons(page.popup,modal_buttons)
+		var handled:Dictionary=_native_buttons.route(event,event.position,modal_buttons)
+		if not handled.get("handled",false) and event is InputEventScreenTouch and event.pressed and not event.canceled and is_instance_valid(page.editor):
+			var field:Control=page.editor
+			if Rect2(Vector2.ZERO,field.size).has_point(field.get_global_transform_with_canvas().affine_inverse()*event.position):
+				field.grab_focus()
+				return
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			_sync_chrome_input_block(hud,event.position)

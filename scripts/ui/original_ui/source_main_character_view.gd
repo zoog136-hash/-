@@ -66,7 +66,7 @@ var _stat_selected: int=-1
 ## Panel_Buff). Tapping a row shows that title (작위: show / hide; a
 ## personal name: activate with its colour) through the existing title
 ## runtime (its save and HUD badge). 호칭 리스트 opens the original 작위
-## window, 개인 호칭 the TWILIGHT personal title editor. Not connected:
+## window, 개인 호칭 the 523 personal page when available. Not connected:
 ## CharacterInfo_NickName_Detail (ranking / reset dates: no such data).
 const NICK_TABS: Array[int]=[6192,4096]
 const NICK_TAB_LABELS: Array[int]=[6592,4496]
@@ -91,6 +91,8 @@ const NICK_LIST_BUTTON: Array[int]=[8324,8764,8376]
 const NICK_PERSONAL: Array[int]=[372,2600,2984,2656]
 const NICK_ROW_STEP: float=55.0
 const NICK_ROWS_MAX: int=7
+const PersonalPage=preload("res://scripts/ui/original_ui/source_personal_title_page.gd")
+var personal_page: RefCounted
 var _nick_rows: Array=[]
 var _nick_personal_page: bool=false
 var _nick_area: Control
@@ -745,7 +747,17 @@ func open_nickname(parent: Node) -> Dictionary:
 	if not result.get("ok",false):next.free();return result
 	var page: Dictionary=next.project_player([PROJECT,NICK_PROJECT])
 	if not page.get("ok",false):next.free();return page
-	var built: Dictionary=_build_nick_rows(page.player,rows)
+	var authored:=false
+	if _nick_personal_page:
+		if personal_page==null:
+			var candidate:=PersonalPage.new()
+			if candidate.setup(_pack,self,hud):personal_page=candidate
+		if personal_page!=null:
+			authored=personal_page.mount(page.player,titles)
+			if authored:
+				for offset:int in [NICK_LIST_BG,NICK_MESSAGE]:
+					if page.player.source_nodes.has(offset):page.player.source_nodes[offset].hide()
+	var built: Dictionary={"ok":true} if authored else _build_nick_rows(page.player,rows)
 	if not built.get("ok",false):next.free();return built
 	var all: Dictionary=next.project_player([PROJECT])
 	if not all.get("ok",false):next.free();return all
@@ -824,6 +836,11 @@ func _nickname_list_requested() -> Dictionary:
 func _personal_requested() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null or not hud.has_method("open_personal_title523"):return _fail("source_character_personal_title_unavailable")
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if parent!=null:
+		_nick_personal_page=true
+		var opened:=open_nickname(parent)
+		if opened.get("ok",false) and personal_page!=null and personal_page.is_open():return opened
 	_close_requested()
 	hud.call("open_personal_title523")
 	return {"ok":true,"handled":true,"personal_title_requested":true}
@@ -840,6 +857,7 @@ func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
 func close() -> void:
+	if personal_page!=null:personal_page.close()
 	_live_slots.clear()
 	_live_set=-1
 	_nick_inputs.clear()
