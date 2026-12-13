@@ -1,7 +1,7 @@
 extends VBoxContainer
 ## 혈맹 관리 창 (전체 메뉴 → 혈맹 관리): 혈맹원·직위, 가입 신청, 적대·동맹,
 ## 혈맹 레이드. Rules: clan523_society.gd / clan523_raid.gd; the other members
-## are TWILIGHT AI users. Plain controls (no original CSB tabs connected).
+## are TWILIGHT AI users. The dedicated roster tabs also have 523 layouts.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 const SOCIETY = preload("res://scripts/clan523/clan523_society.gd")
@@ -82,6 +82,19 @@ func _raid_abandon() -> void:
 	refresh()
 
 func _section_requested(section: String) -> void:
+	# Keep the local overview, diplomacy, raid and benefit routes intact.
+	# Reuse the same validated roster and fallback as the Clan_All tabs.
+	if section in ["members","requests"] and service()!=null and service().society().has_clan():
+		var controller: Variant=hud.get("original_main_ui_controller")
+		if is_instance_valid(controller) and controller.has_method("clan_window") and not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty():
+			var owner:=hud
+			owner.open_clan523()
+			var window: RefCounted=controller.clan_window()
+			if window!=null and window.is_open():
+				window.open_roster(section)
+			else:
+				owner.open_clan_manage523(section)
+			return
 	_section=section
 	last_result={}
 	refresh()

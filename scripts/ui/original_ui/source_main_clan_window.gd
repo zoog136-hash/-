@@ -48,6 +48,7 @@ var _name_field: Node2D
 var _last_out: Dictionary={}
 var _popup_opacity: Dictionary={}
 var last_result: Dictionary={}
+var roster=preload("res://scripts/ui/original_ui/source_clan_roster.gd").new()
 var _weekly: WeeklyScroll=WeeklyScroll.new()
 
 ## The 주간 기부 보상 list's drag scroll. Rows wholly outside the list are
@@ -124,9 +125,17 @@ func open(parent: Node, world: Node) -> Dictionary:
 	return _stage()
 
 func refresh() -> Dictionary:
-	return _stage() if is_open() else {"ok":true,"handled":false}
+	if not is_open():return {"ok":true,"handled":false}
+	var staged:=_stage()
+	if not staged.get("ok",false) and not roster.section.is_empty():
+		# A rejected row or overlay must not strand a stale generation.
+		roster.problem=staged
+		roster.reset()
+		return _stage()
+	return staged
 
 func close() -> void:
+	roster.reset()
 	var previous: Node2D=_scene
 	_scene=null
 	_release_name_field()
@@ -157,9 +166,12 @@ func _stage() -> Dictionary:
 	var runtime: Object=world.clan523
 	var snap: Dictionary=runtime.snapshot(world)
 	var joined: bool=bool(snap.get("has_clan",false))
-	if not joined:_donate_open=false
+	if not joined:
+		_donate_open=false
+		roster.reset()
 	var spec: Dictionary=_frame_spec(joined)
-	if joined:spec.merge(_info_spec(world,data,snap),true)
+	if not roster.section.is_empty():spec["Clan_Tab_Join_Info"]={"exclude":true}
+	elif joined:spec.merge(_info_spec(world,data,snap),true)
 	else:spec.merge(_foundation_spec(snap),true)
 	spec.merge(_donate_spec(world,data,snap),true)
 	var out: Dictionary={}
@@ -169,6 +181,8 @@ func _stage() -> Dictionary:
 		return built
 	var next: Node2D=built.scene
 	var tab: Dictionary=_fill_tab(next,out,joined)
+	if tab.get("ok",false) and not roster.section.is_empty():
+		tab=roster.mount(self,next,WeeklyScroll.new())
 	if tab.get("ok",false) and _donate_open:
 		tab=_fill_donate(next,out,world,data)
 		# The popup's ProjectNode previews it at alpha 0; the popup opens in
@@ -285,7 +299,7 @@ func _donate_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary
 
 ## Read the button names from each installed Clan_All_Tap_Btn panel.
 ## Older packs without a matching pair retain the management button.
-static func management_tab(panel: Dictionary, section: String, action: Callable, pending: bool) -> Dictionary:
+static func management_tab(panel: Dictionary, section: String, action: Callable, pending: bool, active: bool=false) -> Dictionary:
 	var name: String=str(panel.get("options",{}).get("widgetOptions",{}).get("name",""))
 	var buttons: Array[String]=[]
 	for child: Dictionary in panel.get("children",[]):
@@ -298,13 +312,26 @@ static func management_tab(panel: Dictionary, section: String, action: Callable,
 		var spec: Dictionary={name:{"visible":true}}
 		for other: String in TAB_PANELS:
 			if other!=name:spec[other]={"exclude":true}
-		spec[name+"/"+on]={"visible":false}
-		spec[name+"/"+off]={"visible":true,"displaystate":true,"activate":action.bind(section)}
+		spec[name+"/"+on]={"visible":active}
+		spec[name+"/"+off]={"visible":not active,"displaystate":true,"activate":action.bind(section)}
 		spec[name+"/Sp_New"]={"visible":pending}
 		return spec
 	return {}
 
+func open_roster(section: String) -> Dictionary:
+	if not is_open() or section not in ["members","requests"]:return {"ok":false}
+	return _manage(section)
+
 func _manage(section: String) -> Dictionary:
+	if roster.appoint>0:return {"ok":true,"ignored_under_popup":true}
+	if not _donate_open and section in ["members","requests","info"] and roster.available(_pack):
+		roster.reset()
+		if section!="info":roster.section=section
+		var rendered:=_stage()
+		if rendered.get("ok",false):return rendered
+		roster.problem=rendered
+		roster.reset()
+		if section=="info":return rendered
 	if _donate_open:return {"ok":true,"ignored_under_popup":true}
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not hud.has_method("open_clan_manage523"):return _fail("source_clan_window_host_unavailable")
@@ -320,8 +347,8 @@ func _fill_tab(root: Node2D, out: Dictionary, joined: bool) -> Dictionary:
 	for panel: String in TAB_PANELS:
 		if panel!=shown:spec[panel]={"exclude":true}
 	var on: String="Btn_ClanInfo" if joined else "Btn_Foundation"
-	spec[shown+"/"+on+"_On"]={"visible":true}
-	spec[shown+"/"+on+"_Off"]={"visible":false}
+	spec[shown+"/"+on+"_On"]={"visible":roster.section.is_empty()}
+	spec[shown+"/"+on+"_Off"]={"visible":not roster.section.is_empty(),"activate":_manage.bind("info")}
 	spec[shown+"/Sp_New"]={"visible":false}
 	var built: Dictionary=_tree.scene_of(TAB_BUTTON,spec,{})
 	if not built.get("ok",false):return built
@@ -337,7 +364,7 @@ func _fill_tab(root: Node2D, out: Dictionary, joined: bool) -> Dictionary:
 			for panel: Dictionary in panels:
 				if panel.get("options",{}).get("widgetOptions",{}).get("name")!=name:continue
 				var section: String="members" if name=="Panel_Party" else "requests"
-				var tab: Dictionary=management_tab(panel,section,_manage,pending and section=="requests")
+				var tab: Dictionary=management_tab(panel,section,_manage,pending and section=="requests",roster.section==section)
 				if tab.is_empty():continue
 				var extra: Dictionary=_tree.scene_of(TAB_BUTTON,tab,{})
 				if not extra.get("ok",false):continue
