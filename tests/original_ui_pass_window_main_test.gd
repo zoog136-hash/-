@@ -29,6 +29,10 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _pack_free() -> void:
+	check(WINDOW._batch_notice(0,"")=="획득 가능한 보상이 없습니다.","empty batch")
+	check(WINDOW._batch_notice(0,"거절")=="거절","first refusal")
+	check(WINDOW._batch_notice(2,"")=="패스 보상 2개를 받았습니다","full batch")
+	check(WINDOW._batch_notice(1,"거절").contains("1개") and WINDOW._batch_notice(1,"거절").ends_with("거절"),"partial receipt preserves refusal")
 	var runtime_text: String=FileAccess.get_file_as_string("res://scripts/unconfirmed523/runtime.gd")
 	check(not runtime_text.contains("_mail_pass_rewards") and not runtime_text.contains("\"pass_claim\" and domains.has(\"mailbox\")"),"pass tier claims keep the existing grant (no mailbox route)")
 	var window_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_pass_window.gd")
@@ -40,6 +44,8 @@ func _pack_free() -> void:
 
 func _run() -> void:
 	_pack_free()
+	var batch: bool="--batch-touch" in OS.get_cmdline_user_args()
+	if batch:root.size=Vector2i(1280,720)
 	var ran: bool=false
 	var required: bool=Array(OS.get_cmdline_user_args()).any(func(value: String) -> bool: return value.begins_with("--source523-pack="))
 	if PRESENCE.definitions():
@@ -92,25 +98,66 @@ func _run() -> void:
 				# ones are marked, a refused one keeps its tier and shows the
 				# feature's own reason (some pass items are refused by the
 				# existing bag rules). No mail is ever created.
-				var received: int=0
-				var consistent: bool=true
-				for reward: Dictionary in ready:
-					var revision: int=int(runtime.state.revision)
-					var result: Dictionary=window._claim(reward.request.duplicate(true))
-					var marked: bool=false
-					for tier: Dictionary in window.current().tiers:
-						if int(tier.level_id)==int(reward.request.level_id):marked=bool(tier.rewards[bool(reward.request.premium)].claimed)
-					if result.get("ok",false):
-						received+=1
-						consistent=consistent and marked and int(runtime.state.revision)==revision+1
-					else:
-						consistent=consistent and not marked and int(runtime.state.revision)==revision and not str(result.get("error","")).is_empty()
-				check(received>=1 and consistent,"Btn_Accept receives through the existing claim (received %d of %d; refusals keep the tier)" % [received,ready.size()])
+				if batch:
+					await _batch_touch(window,hud,runtime,ready)
+				else:
+					var received: int=0
+					var consistent: bool=true
+					for reward: Dictionary in ready:
+						var revision: int=int(runtime.state.revision)
+						var result: Dictionary=window._claim(reward.request.duplicate(true))
+						var marked: bool=false
+						for tier: Dictionary in window.current().tiers:
+							if int(tier.level_id)==int(reward.request.level_id):marked=bool(tier.rewards[bool(reward.request.premium)].claimed)
+						if result.get("ok",false):
+							received+=1
+							consistent=consistent and marked and int(runtime.state.revision)==revision+1
+						else:
+							consistent=consistent and not marked and int(runtime.state.revision)==revision and not str(result.get("error","")).is_empty()
+					check(received>=1 and consistent,"Btn_Accept receives through the existing claim (received %d of %d; refusals keep the tier)" % [received,ready.size()])
 				check(runtime.mailbox_rows().mails.is_empty(),"no pass reward is mailed")
 				window.close()
 				check(bool(window.last_release.get("released",false)),"closing returns the window's cache growth: "+str(window.last_release))
 			hud.call("_close_workspace")
 		world.queue_free()
 		await process_frame
+	if batch:check(ran,"batch touch requires original Main")
 	print("PASS_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":ran},ran,"original 패스 window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+# Opt-in with --source523-pack and --batch-touch on a fresh single-character
+# profile. The 523 fixture grants the level 1 buff, then refuses item 366952.
+func _batch_touch(window: Object,hud: Node,runtime: Object,ready: Array) -> void:
+	if ready.size()<2:return
+	check(int(ready[0].reward_id)==434994 and int(ready[1].item_class_id)==366952,"known partial receipt fixture")
+	var revision: int=int(runtime.state.revision)
+	await _tap_batch(window)
+	var left: Array=WINDOW.receivable(window.current())
+	check(int(runtime.state.revision)==revision+1 and left.size()==ready.size()-1,"only the first reward committed")
+	check(not left.is_empty() and left[0].request==ready[1].request,"refusal remains pending")
+	var message: String=hud.message_label.text
+	check(message.contains("1개") and message.contains("미수령"),"partial receipt visible")
+	await _tap_batch(window)
+	var reason: String=hud.message_label.text
+	check(not reason.is_empty() and message.ends_with(reason) and message!=reason,"partial receipt includes the live refusal")
+	check(int(runtime.state.revision)==revision+1 and WINDOW.receivable(window.current())==left,"retry does not grant twice")
+
+func _tap_batch(window: Object) -> void:
+	for node: Node in window._scene.find_children("*","Node2D",true,false):
+		if not node.has_meta("source_button"):continue
+		var button: Variant=node.get_meta("source_button")
+		var callback: Callable=button._activation
+		if not callback.is_valid() or callback.get_method()!=&"_receive_all" or not button._input_available():continue
+		var area: Control=button._input_area
+		var point: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+		check(root.get_visible_rect().has_point(point),"visible receive-all button")
+		for pressed: bool in [true,false]:
+			var event:=InputEventScreenTouch.new()
+			event.index=3
+			event.position=point
+			event.pressed=pressed
+			root.push_input(event,true)
+			await process_frame
+		await process_frame
+		return
+	check(false,"receive-all button unavailable")

@@ -394,18 +394,26 @@ func _claim(request: Dictionary) -> Dictionary:
 func _receive_all() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	var count: int=0
+	var refused: String=""
 	for _guard: int in range(256):
 		var ready: Array=receivable(current())
 		if ready.is_empty():break
 		var result: Dictionary=_run(ready[0].request.duplicate(true))
 		if not result.get("ok",false):
-			_message(str(result.get("error","받을 수 없습니다")))
+			refused=str(result.get("error",""))
+			if refused.is_empty():refused="받을 수 없습니다"
 			break
 		count+=1
-	if count>0:_message("패스 보상 %d개를 받았습니다" % count)
-	elif receivable(current()).is_empty():_message("획득 가능한 보상이 없습니다.")
+	# The HUD has one message label. Keep the refusal alongside any
+	# already committed rewards instead of overwriting it in the same frame.
+	_message(_batch_notice(count,refused))
 	if is_open():_stage()
 	return {"ok":count>0,"received":count}
+
+static func _batch_notice(count: int, refused: String) -> String:
+	if count==0:return refused if not refused.is_empty() else "획득 가능한 보상이 없습니다."
+	if not refused.is_empty():return "패스 보상 %d개 수령 · 다음 보상 미수령 · %s" % [count,refused]
+	return "패스 보상 %d개를 받았습니다" % count
 
 func _run(request: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
