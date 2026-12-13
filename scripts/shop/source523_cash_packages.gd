@@ -1148,7 +1148,8 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	phase = FRAME_HITCH.detail_next("cash.rewards", phase)
 	if world.has_method("_index_item_weights_appended"): world._index_item_weights_appended(catalog_size, item_db_size)
 	else: world._index_item_weights()
-	if _weight_of(world, inventory) > int(world._carrying_capacity()): return {"ok":false, "reason":"무게 한도 초과 · 상자 보존"}
+	var overweight: String = world.carried_weight.box_refusal(inventory, world.item_weight_index, world._carrying_capacity(), 1)
+	if not overweight.is_empty(): return {"ok":false, "reason":overweight}
 	phase = FRAME_HITCH.detail_next("cash.weights", phase)
 	# The full save validation checks this payload now; the file is written by
 	# the general save in the next frame (background writer on the phone,
@@ -1236,10 +1237,7 @@ static func definition_id_of(world, item_name: String) -> int:
 	return int(world._find_catalog_item_record(item_name).get("source_item_class_id", 0))
 
 static func _weight_of(world, inventory: Dictionary) -> int:
-	var total: int = 0
-	for name: String in inventory:
-		total += int(inventory[name]) * maxi(0, int(world.item_weight_index.get(name, 3)))
-	return total
+	return world.carried_weight.points(world.carried_weight.total(inventory,world.item_weight_index))
 
 ## The base World and Main.tscn presentation adapter have the same audited
 ## lookup/install path. Only these exact synchronous owners use append-only
