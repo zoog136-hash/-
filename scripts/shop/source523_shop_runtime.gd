@@ -1229,6 +1229,7 @@ func merchant_listing(ids: Array[int]) -> Dictionary:
 		var quote: Dictionary=_quote_merchant_ready(id,1) if ready.ok else ready
 		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
 		if quote.has("owned_count"):rows[id]["owned_count"]=quote.owned_count
+		if quote.get("physical_equipment",false):rows[id]["physical_equipment"]=true
 	return rows
 
 func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dictionary:
@@ -1446,6 +1447,10 @@ func buy_merchant_at_weight(id: int, quantity: int, target: int, preview: Dictio
 	if target not in [499,829]:return fail("무게 비율을 다시 선택하세요")
 	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
 
+func buy_cart_order(id: int, quantity: int, target: int, preview: Dictionary) -> Dictionary:
+	if preview.is_empty() or target not in [0,499,829]:return fail("구매 조건을 다시 확인하세요")
+	return _checkout_merchant(id,quantity,Delivery.BAG,target,preview)
+
 func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> Dictionary:
 	return _checkout_merchant(id,quantity,delivery,0,{})
 
@@ -1461,7 +1466,10 @@ func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, prev
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
 			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
-		if target!=0 and (limits!=preview or quantity!=weight_lots(limits,target)):
+		if not preview.is_empty() and limits!=preview:
+			_busy=false
+			return fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
+		if target!=0 and (preview.is_empty() or quantity!=weight_lots(limits,target)):
 			_busy=false
 			return fail("구매 조건이 바뀌었습니다. 무게 비율을 다시 선택하세요")
 	var grant: Dictionary=prepared.goods[0]
@@ -1872,4 +1880,3 @@ func try_use_inventory_ticket(item_key: String, physical_id: String = "") -> boo
 	else:
 		world.hud.show_message(text)
 	return true
-
