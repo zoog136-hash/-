@@ -179,6 +179,9 @@ func cancel_review() -> bool:
 	return check(not hud.has_node("Root/TwilightConfirmation"),"dismissed")
 
 func reviews() -> void:
+	if not await menu("restart"):return
+	if not await cancel_review():return
+	check(world.player.is_inside_tree() and current_scene==world,"cancel restart keeps the active character")
 	if not await menu("settings"):return
 	if not await press("_tab_requested","info"):return
 	if not await press("_details_requested"):return

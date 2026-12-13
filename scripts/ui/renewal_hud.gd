@@ -1534,7 +1534,7 @@ func original_item_name_font() -> FontFile:
 
 func _request_character_restart() -> void:
 	var world := get_parent()
-	confirm_action("재시작", "현재 캐릭터를 저장하고 캐릭터 선택 화면으로 돌아갑니다.", "재시작", func(_amount: int) -> void:
+	confirm_source_action("재시작", "현재 캐릭터를 저장하고 캐릭터 선택 화면으로 돌아갑니다.", "재시작", func(_amount: int) -> void:
 		world.return_to_character_lobby())
 
 func confirm_awakening_action(title: String, body: String, action: String, callback: Callable) -> Control:
