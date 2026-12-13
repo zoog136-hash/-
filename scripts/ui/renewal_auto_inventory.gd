@@ -153,10 +153,4 @@ func _fill() -> void:
 			refresh())
 
 func _confirm(title: String, description: String, action: String, accept: Callable) -> void:
-	var root: Node = hud.get_node("Root")
-	for dialog: Node in root.get_children():
-		if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion(): return
-	if hud.pointer_transfer != null: hud.pointer_transfer.cancel()
-	var dialog := preload("res://scripts/ui/auto_inventory_confirmation.gd").new()
-	root.add_child(dialog)
-	dialog.configure(title,description,action,accept)
+	preload("res://scripts/ui/auto_inventory_confirmation.gd").present(hud,title,description,action,accept)
