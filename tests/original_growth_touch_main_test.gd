@@ -60,8 +60,9 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	if not check(controller.feature_window_is_open("emblems"),"authored 문양 opens through HUD"):return
 	var window: RefCounted=controller.feature_window("emblems")
 	var growth: RefCounted=world.growth
+	if not check(window.selected=="eva","the displayed enhancement page is Eva"):return
 	check(window._scene.get_node_or_null(window.ENHANCEMENT_MOTION)==null,"idle symbol does not mount its enhancement overlay")
-	if not await _hit(_source_button(window._scene,"_ask",["enhance","eva",1]),"one enhancement"):return
+	if not await _hit(_source_button(window._scene,"_ask_selected",["enhance",1]),"one enhancement"):return
 	if not await _confirm(world.hud):return
 	var first: Dictionary=growth.progress("eva")
 	check(first.attempts==1 and first.spent==20,"one confirmation commits exactly one original-cost enhancement")
@@ -69,7 +70,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	var motion: Node2D=original_scene.get_node_or_null(window.ENHANCEMENT_MOTION)
 	var prompt: Node2D=original_scene.get_node_or_null(window.ENHANCEMENT_PROMPT)
 	check(is_instance_valid(motion) and motion.source_member==window.ROOT and motion.playback_status().clip=="Fx_Start"
-		and not window._clips.has("On"),"original center charge begins before any new part lights up")
+		and _part_clip(window,1)=="Off","original center charge begins before any new part lights up")
 	check(is_instance_valid(prompt) and prompt.source_member==window.REVEAL_TOUCH and prompt.playback_status().clip in ["Start","Loop"],
 		"authored immediate-result prompt enters with the charge")
 	window.refresh()
@@ -80,7 +81,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	check(window._scene.get_node_or_null(window.ENHANCEMENT_MOTION)==null and window._scene.get_node_or_null(window.ENHANCEMENT_PROMPT)==null
 		and window.last_result.filled.stage==first.stage,"an immediate touch during the charge reveals the committed stage")
 	check(FileAccess.get_sha256(world.save_path())==disk and growth.progress("eva")==first and growth.rng.state==rng_state,"skip cannot roll or charge again")
-	if not await _hit(_source_button(window._scene,"_ask",["enhance","eva",5]),"five enhancements"):return
+	if not await _hit(_source_button(window._scene,"_ask_selected",["enhance",5]),"five enhancements"):return
 	if not await _confirm(world.hud):return
 	check(window._reveal_stages.size()==5,"all five committed stage steps wait for the charge")
 	var committed_stage: int=growth.progress("eva").stage
@@ -102,7 +103,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 			var clip: String=motion.playback_status().clip
 			if phases.is_empty() or phases.back()!=clip:phases.append(clip)
 			if clip=="Fx_Start":visible_sphere=visible_sphere or _visible_sprite(motion,"Fx_Sphere")
-			if clip=="Fx_Light" and window._clips.has("On"):steps[window._revealed_stage]=true
+			if clip=="Fx_Light" and _part_clip(window,window._revealed_stage)=="On":steps[window._revealed_stage]=true
 			if clip=="Fx_End":visible_finish=visible_finish or _visible_sprite(motion,"Sp_Glow_2")
 		if is_instance_valid(prompt):prompt_ends=prompt_ends or prompt.playback_status().clip=="End"
 		await process_frame
@@ -114,7 +115,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	check(FileAccess.get_sha256(world.save_path())==disk and growth.rng.state==rng_state,"natural playback neither saves nor rolls again")
 	var settled: Dictionary=growth.state.duplicate(true)
 	disk=FileAccess.get_sha256(world.save_path())
-	if not await _hit(_source_button(window._scene,"_ask",["enhance","eva",1]),"an enhancement with a blocked save"):return
+	if not await _hit(_source_button(window._scene,"_ask_selected",["enhance",1]),"an enhancement with a blocked save"):return
 	world.source_save_blocked=true
 	var confirmed: bool=await _confirm(world.hud)
 	world.source_save_blocked=false
@@ -122,6 +123,16 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	check(window._reveal_message.is_empty() and window._scene.get_node_or_null(window.ENHANCEMENT_MOTION)==null
 		and growth.state==settled and FileAccess.get_sha256(world.save_path())==disk,"save rejection starts no motion and spends nothing")
 	world.hud._close_workspace()
+
+# Read the original Enchant part's own player. The persistent page no
+# longer keeps a separate clip map on the window.
+func _part_clip(window: RefCounted, index: int) -> String:
+	var suffix: String="Symbol_Tap_%s/Nd_Symbol/Nd_Parts/Enchant_%d" % [window.GODS[window.selected],index]
+	var located: Dictionary=window._locate(window._scene,window._out,suffix)
+	if not located.get("ok",false):return ""
+	var holder: Node2D=located.player.source_nodes.get(located.offset)
+	if not is_instance_valid(holder) or not holder.has_meta("source_project_player"):return ""
+	return str(holder.get_meta("source_project_player").playback_status().clip)
 
 func _visible_sprite(motion: Node2D, name: String) -> bool:
 	var node: Node2D=motion.find_child(name,true,false)
