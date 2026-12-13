@@ -265,6 +265,7 @@ func _touch_route() -> void:
 					if window.calculator.is_open():
 						await tap(center(_calc_button(window.calculator,"Nd_Keypad/Btn_No_3")))
 						await tap(center(_calc_button(window.calculator,"Btn_Select")))
+						await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,window)
 						await frames(3)
 					var purchased: String=str(window.get("last_purchase").get("name",""))
 					metrics["purchase"]={"request":bought,"last":window.get("last_purchase")}

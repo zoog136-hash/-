@@ -10,7 +10,7 @@ extends SceneTree
 ##  - purchases pay and deliver in one save (NPC: bag or refused; 유료: bag, or
 ##    the 보관함 when the bag cannot take it) — source contract.
 ## With the real 523 pack (--source523-pack, original UI pack): actual Main in
-## Giran town (Locations473) -> the town merchant's original talk -> the
+## Giran town (Locations473) -> a touch on the merchant -> the
 ## original Store_All window -> row drag scrolls -> row tap opens the original
 ## keypad -> keypad taps (actual touch input) -> 확 인 -> adena paid, goods in
 ## the bag; the HUD 상점 -> original Shop_All with the original category tabs
@@ -212,6 +212,23 @@ static func button_point(node: Variant) -> Vector2:
 	if not area is Control: return Vector2.INF
 	return (area as Control).get_global_transform_with_canvas() * ((area as Control).size * 0.5)
 
+## Other Main scenarios also buy their inputs from the NPC. The calculator
+## now stages the order on packs that carry the manual Store_Cart layout.
+static func confirm_cart(tree: SceneTree, window: Object) -> void:
+	if not window._manual or window.order.pending.is_empty():return
+	await tree.process_frame
+	var point: Vector2=button_point(window.order.scene.source_nodes.get(35228))
+	if not point.is_finite():
+		push_error("original Store_All/Btn_Confirm has no input area")
+		return
+	for down: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.position=point
+		event.index=42
+		event.pressed=down
+		tree.root.push_input(event,true)
+		await tree.process_frame
+
 static func first_button(node: Node, visible_only: bool = false) -> Variant:
 	if visible_only and node is CanvasItem and not (node as CanvasItem).visible: return null
 	if node.has_meta("source_button"): return node
@@ -327,27 +344,23 @@ func npc_store(world: Node, ctl: Object) -> void:
 		var expected: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(reload_path))
 		evidence["reload"]=[world.gold,world.inventory.get(expected.key,0)]
 		check(int(expected.gold)==world.gold and int(expected.count)==world.inventory.get(expected.key,0),"relaunch restores the paid order exactly once")
-		return
-	world.gold = 5000000
-	world._update_hud()
+	else:
+		world.gold = 5000000
+		world._update_hud()
 	var window: Object = null
 	var opened: Dictionary = {}
 	var npc: Dictionary = {}
 	for candidate: Dictionary in merchants:
-		world.player.global_position = Vector2(float(candidate.position[0]), float(candidate.position[1])) + Vector2(20, 0)
-		await process_frame
-		hud.open_npc_dialogue(str(candidate.id))
-		for frame: int in 5: await process_frame
-		var talk: Node = _find_script(hud, "renewal_dialogue.gd")
-		for guard: int in 10:
-			if talk == null or not is_instance_valid(talk): break
-			var choices: Array = talk.source_dialogue_model.get("choices", [])
-			if choices.is_empty(): break
-			var action: String = str(choices[0].action)
-			talk.call("_choice_picked", str(choices[0].next), action)
-			for frame: int in 3: await process_frame
-			if not action.is_empty(): break
-		for frame: int in 3: await process_frame
+		var position:=Vector2(float(candidate.position[0]),float(candidate.position[1]))
+		world.player.global_position=position+Vector2(40,0)
+		world.player.camera.reset_smoothing()
+		world.player.camera.force_update_scroll()
+		for frame: int in 3:await process_frame
+		var point: Vector2=root.get_canvas_transform()*(position+Vector2(0,-28))
+		if not root.get_visible_rect().has_point(point):continue
+		evidence["npc_touch"]=[candidate.id,str(point)]
+		await tap(point)
+		for frame: int in 5:await process_frame
 		opened = hud.original_main_ui_status.get("store_window", {})
 		window = ctl.get("_store_window")
 		if window != null and window.is_open() and not window.goods().is_empty(): npc = candidate; break
@@ -355,7 +368,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 		hud.call("_close_workspace")
 		for frame: int in 2: await process_frame
 	evidence["store_open"] = opened
-	if not check(window != null and window.is_open() and opened.get("handled", false), "talking to the Giran merchant opens the original Store_All window"): return
+	if not check(window != null and window.is_open() and opened.get("handled", false), "touching the Giran merchant opens the original Store_All window"): return
 	if not check(is_instance_valid(window.weight_max.scene),"original Nd_Max mounts from Store_All layout "+str(window.last_result.get("weight_max"))):return
 	var faces: Dictionary=window.weight_max.scene.source_nodes
 	for step: Array in [[45872,499],[44512,829],[43152,0]]:
@@ -371,6 +384,11 @@ func npc_store(world: Node, ctl: Object) -> void:
 		check(tabs[1268].get_meta("source_text").source_lines[0]=="상품 리스트" and tabs[1268].is_visible_in_tree(),"original sale title")
 		check(tabs[10920].get_meta("source_sprite").texture!=null and tabs[10920].is_visible_in_tree(),"active tab atlas frame")
 		check(not window._scene.source_nodes.has(65764),"automatic order screen is absent from manual mode")
+		if "--check-store-reload" in OS.get_cmdline_user_args():
+			check(window.order.pending.is_empty() and window.weight_max.target==0 and not window.calculator.is_open(),"reopening the merchant after relaunch has no pending payment")
+			window.close()
+			hud.call("_close_workspace")
+			return
 		check(window.bag_rows().is_empty() and window.line_stats.lookups==0,"purchase mode builds no bag rows")
 		for pair: Array in [[5156,"equip"],[1668,"etc"],[8648,"all"]]:
 			var sale: Node2D=window.order.scene.project_player([66288]).player
@@ -471,6 +489,8 @@ func npc_store(world: Node, ctl: Object) -> void:
 	if manual:
 		if not check(window.order.pending.get("count")==3 and world.gold==gold_before,"calculator stages three without paying"):return
 		var cart: Dictionary=window.order.scene.project_player([66852]).player.source_nodes
+		check(cart[220].position.distance_to(Vector2(-168,203))<0.01 and cart[968].position.distance_to(Vector2(199,176))<0.01,"bill and weight keep authored anchors")
+		check(window.order.scene.source_nodes[35228].position.distance_to(Vector2(396,270))<0.01,"Store_All original checkout anchor")
 		var bill: String=cart[220].get_meta("source_text").source_lines[0]
 		var ratio: String=cart[968].get_meta("source_text").source_lines[0]
 		check(cart[220].is_visible_in_tree() and bill.begins_with(window.price_text(int(goods[index].price)*3)),"cart bill reflects three lots")

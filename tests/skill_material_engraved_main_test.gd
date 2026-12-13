@@ -440,6 +440,7 @@ func buy(name: String, count: int) -> int:
 		for digit: String in str(need):
 			await tap(keypad_point(window.calculator, "Nd_Keypad/Btn_No_" + digit), 3)
 		await tap(keypad_point(window.calculator, "Btn_Select"), 3)
+		await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,window)
 		await frames(4)
 		var bought: Dictionary = window.get("last_purchase")
 		await close_store(window)

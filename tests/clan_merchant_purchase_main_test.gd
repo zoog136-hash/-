@@ -133,6 +133,7 @@ func _buy_row(window: Object, index: int) -> Dictionary:
 		return {"ok":false,"reason":"keypad:"+JSON.stringify(answer)}
 	await tap(keypad_point(window.calculator, "Nd_Keypad/Btn_No_1"), 3)
 	await tap(keypad_point(window.calculator, "Btn_Select"), 3)
+	await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,window)
 	await frames(4)
 	var bought: Dictionary = window.get("last_purchase")
 	if window.calculator.is_open(): window.calculator.close()
@@ -314,4 +315,3 @@ func _read_book(name: String) -> bool:
 	await frames(2)
 	if catalog.learned.size() <= before: metrics["read_problem_"+name] = str(world.hud.message_label.text)
 	return catalog.learned.size() > before
-
