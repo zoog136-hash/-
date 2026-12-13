@@ -49,6 +49,12 @@ func validate(v: Variant) -> String:
 	for field in ["revision", "day"]:
 		if not integer(v.get(field)) or v[field] < 0 or v[field] >= MAX_INTEGER: return "탐험 저장 정수 오류"
 	if not v.get("jobs") is Array or v.jobs.size() > 15 or not v.get("attempts") is Dictionary or not _rng_text(v.get("rng_state")) or not _valid_loot(v.get("storage")) or v.storage.size() > 75 or not v.get("issued") is Dictionary or not v.get("receipts") is Dictionary: return "탐험 저장 구조 오류"
+	var order:Variant=v.get("storage_order",[])
+	if not order is Array or order.size()>v.storage.size():return "탐험 보관 순서 오류"
+	var recorded:Dictionary={}
+	for key:Variant in order:
+		if not key is String or not v.storage.has(key) or recorded.has(key):return "탐험 보관 순서 오류"
+		recorded[key]=true
 	for k in v.attempts:
 		if k not in ["1", "2", "98"] or not integer(v.attempts[k]) or v.attempts[k] < 0 or v.attempts[k] > 15: return "탐험 일일 횟수 오류"
 	if not integer(v.get("local_diamonds",0)) or int(v.get("local_diamonds",0))<0 or int(v.get("local_diamonds",0))>1000000000:return "탐험 로컬 다이아 잔액 오류"
@@ -379,7 +385,9 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 		MODEL.add_loot(loot, int(view.reward.RewardClassID), int(view.reward.Amount), int(view.reward.get("ItemBlessCodeID", 1)), 0)
 	for k in loot:
 		var amount := int(loot[k])*factor/10000
-		if amount > 0: next.storage[k] = int(next.storage.get(k, 0))+amount
+		if amount > 0:
+			_track_slot(next,k)
+			next.storage[k] = int(next.storage.get(k, 0))+amount
 	if next.storage.size() > 75: return _fail("탐험 보관함75칸이 가득 찼습니다. 먼저 인벤토리로 옮기세요.")
 	var xp := int(job.sim.exp)*factor/10000
 	var skill:Dictionary={"state":world.skill_awakening.export_state(),"applied":0}
@@ -396,13 +404,18 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 	world.skill_awakening.progress = skill.state; world.equipment_records_dirty = true; world.call_deferred("_update_hud")
 	return {"ok": true, "message": "중단 보상 수령 완료 · 추정 회수율%.1f%%" % (float(job.sim.policy.abort_recovery_permyriad)/100.0) if abort else "완주 보상 수령 완료", "receipt": receipt}
 
-func storage_view() -> Array:
+func storage_view(include_box_actions:bool=true) -> Array:
 	var result: Array = []
 	if int(state.get("version", 0)) != 2: return result
 	var catalog: RefCounted = world.get_expedition_catalog()
+	var ordered:Array=state.get("storage_order",[])
+	var keys:Array=[]
 	for k in state.storage:
+		if not k in ordered:keys.append(k)
+	keys.append_array(ordered)
+	for k in keys:
 		var parts: PackedStringArray = k.split(":")
-		result.append({"key": k, "amount": int(state.storage[k]), "item": catalog.record("ItemClass", int(parts[0])), "box": not catalog.completion_box_candidates(int(parts[0])).is_empty()})
+		result.append({"key": k, "amount": int(state.storage[k]), "item": catalog.record("ItemClass", int(parts[0])), "box": include_box_actions and not catalog.completion_box_candidates(int(parts[0])).is_empty()})
 	return result
 
 func open_box(key: String, expected_revision: int = -1, from_inventory: String = "") -> Dictionary:
@@ -421,8 +434,7 @@ func open_box(key: String, expected_revision: int = -1, from_inventory: String =
 	var overrides := {}
 	if from_inventory.is_empty():
 		if int(next.storage.get(key, 0)) < 1: return _fail("보관함에 상자가 없습니다.")
-		next.storage[key] = int(next.storage[key])-1
-		if next.storage[key] == 0: next.storage.erase(key)
+		_consume_slot(next,key,1)
 	else:
 		if next.issued.get(key) != from_inventory or int(world.inventory.get(from_inventory, 0)) < 1: return _fail("확인된 인벤토리 상자가 없습니다.")
 		var bag: Dictionary = world.inventory.duplicate(true)
@@ -434,6 +446,7 @@ func open_box(key: String, expected_revision: int = -1, from_inventory: String =
 	var outcomes: Array = []
 	for i in range(draws):
 		var chosen := MODEL.choose(candidates, "Probability", rng)
+		if int(chosen.ItemAmount)>0:_track_slot(next,MODEL.key(int(chosen.ItemClassID),int(chosen.ItemBlessCodeID),int(chosen.ItemEnchant)))
 		MODEL.add_loot(next.storage, int(chosen.ItemClassID), int(chosen.ItemAmount), int(chosen.ItemBlessCodeID), int(chosen.ItemEnchant))
 		outcomes.append(chosen)
 	if next.storage.size() > 75: return _fail("탐험 보관함이 가득 찼습니다.")
@@ -660,32 +673,109 @@ func compatible_skill_book(key:String)->Dictionary:
 		return canonical.duplicate(true)
 	return {}
 
-func withdraw(key: String, amount: int = 1) -> Dictionary:
-	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2 or not _valid_loot({key: 1}) or not world.get_expedition_catalog().ready(): return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
-	if amount < 1 or int(state.storage.get(key, 0)) < amount: return _fail("보관함 수량 부족")
-	if world.get_expedition_catalog().record("ItemClass", int(key.split(":")[0])).is_empty(): return _fail("원본 아이템 정의가 없습니다.")
-	var name := inventory_name(key)
-	var next := state.duplicate(true)
-	var bag: Dictionary = world.inventory.duplicate(true)
-	bag[name] = int(bag.get(name, 0))+amount
-	next.storage[key] = int(next.storage[key])-amount
-	if next.storage[key] == 0: next.storage.erase(key)
-	next.issued[key] = name; next.revision = int(next.revision)+1
-	var overrides:Dictionary={"inventory":bag}
-	var skill_book:Dictionary=compatible_skill_book(key)
-	if not skill_book.is_empty():
-		if amount>1000:return _fail("각성서는 한 번에1000개까지 수령할 수 있습니다.")
-		# Exact, unchanged source book identity is adapted to the existing native
-		# awakening API. Catalog/inventory keep patch523 provenance and typed name.
-		var physicals:Dictionary=world.item_instances.duplicate(true)
-		skill_book.name=name;skill_book.expedition_key=key;skill_book.source_origin_snapshot="patch523";skill_book.source_compatibility="exact_ItemClass_ItemBonus_Bonus_match"
+## The record is optional in existing version-2 profiles. Missing keys are
+## older than the ordered suffix, but their order relative to each other is
+## unknown. Never manufacture chronology from JSON dictionary order.
+static func _track_slot(next: Dictionary,key: String) -> void:
+	if next.storage.has(key):return
+	if not next.has("storage_order"):next.storage_order=[]
+	next.storage_order.append(key)
+
+static func _consume_slot(next: Dictionary,key: String,amount: int) -> void:
+	next.storage[key]=int(next.storage[key])-amount
+	if next.storage[key]==0:
+		next.storage.erase(key)
+		if next.has("storage_order"):next.storage_order.erase(key)
+
+func _stage_withdraw(next: Dictionary,overrides: Dictionary,key: String,amount: int) -> String:
+	if amount<1 or int(next.storage.get(key,0))<amount:return "보관함 수량 부족"
+	if world.get_expedition_catalog().record("ItemClass",int(key.split(":")[0])).is_empty():return "원본 아이템 정의가 없습니다."
+	var name:=inventory_name(key)
+	var bag: Dictionary=overrides.inventory
+	bag[name]=int(bag.get(name,0))+amount
+	_consume_slot(next,key,amount)
+	next.issued[key]=name
+	var book: Dictionary=compatible_skill_book(key)
+	if not book.is_empty():
+		if amount>1000:return "각성서는 한 번에1000개까지 수령할 수 있습니다."
+		if not overrides.has("item_instances"):overrides.item_instances=world.item_instances.duplicate(true)
+		var physicals: Dictionary=overrides.item_instances
+		book.name=name
+		book.expedition_key=key
+		book.source_origin_snapshot="patch523"
+		book.source_compatibility="exact_ItemClass_ItemBonus_Bonus_match"
 		for index in range(amount):
 			var physical_id:String="expedition-book:%s:%d:%d"%[key,int(next.revision),index]
-			if physicals.has(physical_id):return _fail("각성서 물리 ID 충돌 · 기존 저장 보존")
-			physicals[physical_id]={"name":name,"level":0,"element":"","element_level":0,"record":NATIVE_FIELDS.full(skill_book).duplicate(true)}
-		overrides.item_instances=physicals
-	if not _commit(next, overrides): return _fail(last_error)
-	world.inventory = bag
+			if physicals.has(physical_id):return "각성서 물리 ID 충돌 · 기존 저장 보존"
+			physicals[physical_id]={"name":name,"level":0,"element":"","element_level":0,"record":NATIVE_FIELDS.full(book).duplicate(true)}
+	return ""
+
+func _publish_withdraw(next: Dictionary,overrides: Dictionary) -> Dictionary:
+	if not _commit(next,overrides):return _fail(last_error)
+	world.inventory=overrides.inventory
 	if overrides.has("item_instances"):world.item_instances=overrides.item_instances
-	install_inventory_definitions(); world.call_deferred("_update_hud")
-	return {"ok": true, "message": "인벤토리 수령 완료"}
+	install_inventory_definitions()
+	world.call_deferred("_update_hud")
+	return {"ok":true,"message":"인벤토리 수령 완료"}
+
+func _can_withdraw() -> bool:
+	return world!=null and not busy and not save_blocked and validate(state).is_empty() and int(state.version)==2 and world.get_expedition_catalog().ready()
+
+func withdraw(key: String,amount: int=1) -> Dictionary:
+	if not _can_withdraw() or not _valid_loot({key:1}):return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
+	var next:=state.duplicate(true)
+	next.revision=int(next.revision)+1
+	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
+	var error:=_stage_withdraw(next,overrides,key,amount)
+	if not error.is_empty():return _fail(error)
+	return _publish_withdraw(next,overrides)
+
+## One transaction for the longest complete prefix of occupied slots.
+## The unordered legacy set may be included only in full. The existing
+## per-item owner remains available for a deliberately selected withdrawal.
+func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
+	if not _can_withdraw() or displayed!=state.storage or order!=state.get("storage_order",[]):return _fail("보관함 상태가 변경되었습니다. 다시 확인하세요.")
+	if displayed.is_empty():return _fail("보관된 아이템이 없습니다.")
+	var bag_ui:Variant=world.hud.get("lineage_inventory_ui")
+	if not is_instance_valid(bag_ui):return _fail("가방 공간을 확인할 수 없습니다.")
+	var keys:Array=[]
+	for key:String in displayed:
+		if not key in order:keys.append(key)
+	var legacy_count:=keys.size()
+	keys.append_array(order)
+	var counts:Dictionary=world.inventory.duplicate()
+	var physicals:Dictionary=world.item_instances
+	var locks:Dictionary=world.ui_preferences.get("item_locks",{})
+	var accepted:=0
+	for key:String in keys:
+		var name:=inventory_name(key)
+		var amount:int=int(displayed[key])
+		counts[name]=int(counts.get(name,0))+amount
+		# A book represents one physical record per unit. Project its name
+		# and record for the same bag grouping policy as the committed grant.
+		var book:Dictionary=compatible_skill_book(key)
+		if not book.is_empty():
+			if amount>1000:return _fail("각성서는 한 번에1000개까지 수령할 수 있습니다.")
+			if is_same(physicals,world.item_instances):physicals=physicals.duplicate()
+			book.name=name
+			book.expedition_key=key
+			for index in amount:
+				physicals["expedition-book:%s:%d:%d"%[key,int(state.revision)+1,index]]={"name":name,"level":0,"record":book}
+		if not bag_ui.purchase_fits_slots(counts,physicals,locks):
+			if accepted<legacy_count and legacy_count>1:return _fail("이전 보관분을 모두 받을 공간이 필요합니다. 가방을 비우거나 개별 수령하세요.")
+			if accepted==0:return _fail("가방 공간이 부족합니다.")
+			break
+		accepted+=1
+	var next:=state.duplicate(true)
+	next.revision=int(next.revision)+1
+	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
+	for index in accepted:
+		var key:String=keys[index]
+		var error:=_stage_withdraw(next,overrides,key,int(displayed[key]))
+		if not error.is_empty():return _fail(error)
+	if not bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),locks):return _fail("가방 공간이 부족합니다.")
+	var result:=_publish_withdraw(next,overrides)
+	if result.ok:
+		result.transferred=accepted
+		result.message="보상 %d종 수령 완료"%accepted
+	return result
