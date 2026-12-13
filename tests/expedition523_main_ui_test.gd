@@ -148,7 +148,16 @@ func run() -> void:
 		var confirmation: Control = world.hud.get_node("Root").get_node_or_null("TwilightConfirmation")
 		check(confirmation != null and confirmation.is_visible_in_tree(), "real cost and settlement limitation confirmation")
 		if confirmation != null:
-			(confirmation.find_child("ConfirmTransaction", true, false) as Button).pressed.emit()
+			if confirmation.get_script() == preload("res://scripts/ui/original_ui/source_main_awakening_review.gd"):
+				# This fixture freezes the entire world. Drive each original
+				# page, including the same final callback as the touch path.
+				var pages: int = confirmation._pages.size()
+				for page: int in pages:
+					check(confirmation._page == page and confirmation.confirm_button.is_visible_in_tree(), "original confirmation page")
+					check(world.gold == 200000 and world.expedition_local.state.jobs.is_empty(), "no charge before final page")
+					check(confirmation._accept().ok, "advance original confirmation")
+			else:
+				(confirmation.find_child("ConfirmTransaction", true, false) as Button).pressed.emit()
 		check(world.gold == 190000 and world.expedition_local.state.jobs.size() == 1, "UI departure debits exact source10000 and persists one job")
 		var equip_before: String = JSON.stringify(world.equipped_catalog)
 		for candidate: Dictionary in world.catalog_db.get("마법인형", []):

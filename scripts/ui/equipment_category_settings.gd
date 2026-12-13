@@ -206,12 +206,7 @@ func _preview(sale: bool) -> void:
 	lines.append("합계 %d 아데나" % int(plan.payment))
 	if not sale: lines.append("이번 확인은 대상·조건 저장만 합니다. 아이템은 판매하지 않습니다.")
 	var stamp: String = plan.stamp
-	var dialog := preload("res://scripts/ui/auto_inventory_confirmation.gd").new()
-	for child: Node in hud.get_node("Root").get_children():
-		if child.name == "TwilightConfirmation" and not child.is_queued_for_deletion(): return
-	if hud.pointer_transfer != null: hud.pointer_transfer.cancel()
-	hud.get_node("Root").add_child(dialog)
-	dialog.configure("자체 범주 판매 내역" if sale else "자체 범주 대상 확인","\n".join(lines),"모두 팔기" if sale else "선택 ID·조건 저장",func(_amount: int) -> void:
+	preload("res://scripts/ui/auto_inventory_confirmation.gd").present(hud,"자체 범주 판매 내역" if sale else "자체 범주 대상 확인","\n".join(lines),"모두 팔기" if sale else "선택 ID·조건 저장",func(_amount: int) -> void:
 		var result: Dictionary = category.execute(snapshot,stamp,allow_custom) if sale else category.activate(snapshot,stamp,allow_custom)
 		_report(result)
 		if result.get("ok",false):

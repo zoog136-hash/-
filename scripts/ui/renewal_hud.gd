@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -1534,7 +1535,7 @@ func original_item_name_font() -> FontFile:
 
 func _request_character_restart() -> void:
 	var world := get_parent()
-	confirm_action("재시작", "현재 캐릭터를 저장하고 캐릭터 선택 화면으로 돌아갑니다.", "재시작", func(_amount: int) -> void:
+	confirm_source_action("재시작", "현재 캐릭터를 저장하고 캐릭터 선택 화면으로 돌아갑니다.", "재시작", func(_amount: int) -> void:
 		world.return_to_character_lobby())
 
 func confirm_awakening_action(title: String, body: String, action: String, callback: Callable) -> Control:
@@ -1559,9 +1560,18 @@ func confirm_source_action(title: String, body: String, action: String, callback
 	if original_only or requires_original_inventory_ui():
 		_report_original_window_unavailable(title,{"ok":false,"code":"source_action_review_unavailable"})
 		return null
-	return confirm_action(title,body,action,callback)
+	return _local_review(title,body,action,callback,0)
 
-func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0) -> Control:
+## Legacy callers include the inventory-use owners. Keep them outside the
+## startup producer dependency graph. An order/payment button needs its
+## actual image, which the two-button text message does not contain.
+func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false) -> Control:
+	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
+		return _local_review(title,body,action,callback,maximum)
+	var release_text=preload("res://scripts/ui/release_text.gd")
+	return confirm_source_action(release_text.line(title),release_text.body(body),action,callback)
+
+func _local_review(title: String, body: String, action: String, callback: Callable, maximum: int) -> Control:
 	for dialog: Node in $Root.get_children():
 		if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion(): return dialog
 	if pointer_transfer != null: pointer_transfer.cancel()
@@ -3062,7 +3072,7 @@ func _build_catalog_panel() -> void:
 	catalog_clear_button = UI.button("현재 적용 해제",func() -> void:
 		if catalog_category != "아이템":
 			var category: String = catalog_category
-			confirm_action("적용 해제",category+" 적용을 해제하시겠습니까?","해제",func(_count: int) -> void: catalog_equip_requested.emit(category,{})))
+			FixedReview.request(self,"적용 해제",category+" 적용을 해제하시겠습니까?","해제",func(_count: int) -> void: catalog_equip_requested.emit(category,{})))
 	catalog_clear_button.name = "ClearCatalog"
 	right.add_child(catalog_clear_button)
 	option_awakening_catalog_status = UI.label("", 12, UI.MUTED)
@@ -4175,7 +4185,7 @@ func _equip_selected_catalog() -> void:
 	else:
 		var category: String = catalog_category
 		var record: Dictionary = selected_catalog_record.duplicate(true)
-		confirm_action({"변신":"변신 확인","마법인형":"소환 확인","성물":"성물 적용"}.get(category,"적용 확인"),str(record.get("name",""))+"을(를) 적용하시겠습니까?","적용",func(_count: int) -> void:
+		FixedReview.request(self,{"변신":"변신 확인","마법인형":"소환 확인","성물":"성물 적용"}.get(category,"적용 확인"),str(record.get("name",""))+"을(를) 적용하시겠습니까?","적용",func(_count: int) -> void:
 			catalog_equip_requested.emit(category,record)
 			if catalog_category == category and selected_catalog_record == record:
 				if SourceCardPresentation.native(record):SourceCardPresentation.apply(self)
@@ -4854,7 +4864,7 @@ func _open_source_dungeons(tab: String, focus: int, section: String, title: Stri
 			var enter:=UI.button("입장",func() -> void:
 				var checked: Dictionary=service.escaros_entry_quote()
 				if not checked.get("ok",false):show_message(str(checked.reason));return
-				confirm_action("에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
+				FixedReview.request(self,"에스카로스 · 입장","%s · 아데나 %d" % [str(route.land_name),int(route.cost)],"입장",func(_count: int) -> void:
 					var result: Dictionary=await get_parent().run_dungeon_loading(Callable(service,"enter_escaros_loading"),func(_arrival: Dictionary) -> void: _close_workspace())
 					if result.get("ok",false):show_message("에스카로스에 입장했습니다.")
 					else:show_message(str(result.get("reason","에스카로스 입장 불가")))),Vector2(0,43))

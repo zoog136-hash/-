@@ -12,6 +12,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const ALL := "UI/FloatingUi/CharacterInfo_All.csb"
+const PP=preload("res://scripts/ui/original_ui/source_personal_title_page.gd")
 const NICK := "UI/FloatingUi/CharacterInfo_NickName.csb"
 var checks: int = 0
 var failures: Array[String] = []
@@ -220,7 +221,7 @@ func _real_touches(base: String) -> void:
 	await swipe(row_point,-115,true)
 	check(dots(false) and titles.state.revision==revision,"canceled swipe keeps A")
 	await swipe(row_point,-115)
-	check(dots(true) and titles.state.revision==revision and find_source(root,NICK,VIEW.NICK_ROW)==null and text_of(find_source(root,NICK,10448)).contains("남작"),"locked B notice, no editable rows")
+	check(dots(true) and titles.state.revision==revision and find_source(root,NICK,VIEW.NICK_ROW)==null and (text_of(find_source(root,PP.PAGE,596))+text_of(find_source(root,NICK,10448))).contains("남작"),"locked B notice, no editable rows")
 	var pages := find_source(root,NICK,16236)
 	if pages!=null:
 		await swipe(center_of(pages),115)
@@ -235,18 +236,26 @@ func _real_touches(base: String) -> void:
 	revision = int(titles.state.revision)
 	await swipe(row_point,-115)
 	shown.clear()
-	find_all(root,NICK,VIEW.NICK_ROW,shown)
+	var native:=find_source(root,PP.ROW,4832)!=null
+	if native:
+		find_all(root,PP.ROW,2204,shown)
+		shown=shown.filter(func(node:Node):return find_source(node.get_parent(),PP.ROW,4832)!=null)
+	else:find_all(root,NICK,VIEW.NICK_ROW,shown)
 	check(dots(true) and shown.size()==2 and titles.state.revision==revision,"B filters out stage, no accidental toggle")
 	if shown.size()==2:
 		await tap_node(shown[1])
 		check(titles.state.revision==revision+1 and titles.display_name()=="새벽" and titles.personal.data(titles.state).active==1 and dots(true),"slot 1 activated once and refresh stays on B")
 		infos.clear()
-		find_all(root,NICK,VIEW.NICK_INFO,infos)
-		check(infos.size()==2 and text_of(infos[1])=="사용 중","selected row after refresh")
+		if native:
+			find_all(root,PP.ROW,4036,infos)
+			check(infos.size()==1 and text_of(infos[0])=="적용 중","original indicator after refresh")
+		else:
+			find_all(root,NICK,VIEW.NICK_INFO,infos)
+			check(infos.size()==2 and text_of(infos[1])=="사용 중","selected row after refresh")
 	# 장비 정보 / 스탯 정보 tabs leave the 호칭 page.
 	check(await tap_source(ALL, 9064), "the 스탯 정보 tab is tapped from 호칭")
 	check(find_source(root, "UI/FloatingUi/CharacterInfo_StatInfo.csb", 41648) != null and find_source(root, NICK, 17052) == null, "스탯 정보 replaces the 호칭 page")
-	check(await tap_source(ALL, 4096) and find_source(root, NICK, 17052) != null, "호칭 again from 스탯 정보")
+	check(await tap_source(ALL, 4096) and (find_source(root,PP.ROW,4832)!=null if native else find_source(root, NICK, 17052) != null), "호칭 again from 스탯 정보")
 	check(dots(true) and titles.display_name()=="새벽","B and the selection survive the stat tab")
 	await swipe(row_point,115)
 	check(dots(false) and titles.display_name()=="새벽","swipe back does not equip a common title")
@@ -265,7 +274,79 @@ func _real_touches(base: String) -> void:
 	check(await tap_source(NICK, 372), "개인 호칭 is tapped")
 	await frames(5)
 	var editor: Node = world.find_child("Title523View", true, false)
-	check(editor != null and bool(editor.get("personal_open")) and (hud.get("workspace") as Control).visible, "개인 호칭 opens the personal title editor")
+	if native:
+		check(editor==null and dots(true),"original editor page replaces the custom window")
+		await verify_personal(controller._character_view.personal_page,titles,world)
+	else:
+		check(editor != null and bool(editor.get("personal_open")) and (hud.get("workspace") as Control).visible, "개인 호칭 opens the personal title editor")
 	hud.call("_close_workspace")
 	world.free()
 	await frames(3)
+
+func verify_personal(page:RefCounted,titles:Object,world:Node)->void:
+	var changes:Array[Node]=[]
+	find_all(root,PP.ROW,244,changes)
+	check(changes.size()==3 and page.row_scenes.size()==5,"two edit slots and the next free slot")
+	if changes.size()!=3:return
+	var before:=int(titles.state.revision)
+	var disk:=FileAccess.get_sha256(world.save_path())
+	await tap_node(changes[2])
+	check(is_instance_valid(page.popup),"settings mounted")
+	if not is_instance_valid(page.popup):return
+	check(await tap_source(PP.FORM,35604) and int(page._color)==int(titles.source.personal.colors[0].id),"white still locked")
+	page.editor.text="새이름"
+	check(await tap_source(PP.FORM,1992) and int(titles.state.revision)==before and FileAccess.get_sha256(world.save_path())==disk,"cancel without a write")
+	await tap_node(changes[2])
+	if not is_instance_valid(page.popup):check(false,"open again");return
+	var field:Control=page.editor
+	await tap(field.get_global_transform_with_canvas()*(field.size*0.5))
+	check(field.has_focus(),"authored field receives keyboard focus")
+	field.text="별빛"
+	check(await tap_source(PP.FORM,1252) and is_instance_valid(page.popup) and titles.state.revision==before,"duplicate stays editable")
+	field.text="새이름"
+	world.equipment_collections.test_save_writer=func(_path:String,_payload:Dictionary)->Error:return ERR_CANT_CREATE
+	await tap_source(PP.FORM,1252)
+	world.equipment_collections.test_save_writer=Callable()
+	check(is_instance_valid(page.popup) and field.text=="새이름" and FileAccess.get_sha256(world.save_path())==disk,"failed write preserves draft")
+	await tap_source(PP.FORM,1252)
+	check(titles.personal.data(titles.state).names==["별빛","새벽","새이름"] and titles.display_name()=="새벽" and not is_instance_valid(page.popup),"save without activating")
+
+	# Move the disposable character to the exact source threshold for yellow.
+	titles.state.achieved.clear()
+	for stage in titles.source.stages:
+		titles.state.achieved.append(int(stage.id))
+		if int(stage.id)==338:break
+	titles.state.revision+=1
+	titles.state.personal.changed_at_ms=0
+	world.hud.original_main_ui_controller._character_view.refresh()
+	await frames(4)
+	changes.clear()
+	find_all(root,PP.ROW,244,changes)
+	if changes.size()!=4:check(false,"new slot and three names");return
+	await tap_node(changes[2])
+	check(await tap_source(PP.FORM,13824) and page.editor.get_theme_color("font_color").is_equal_approx(Color("#ffde00")),"yellow preview")
+	disk=FileAccess.get_sha256(world.save_path())
+	await tap_source(PP.FORM,1252)
+	check(FileAccess.get_sha256(world.save_path())==disk and titles.display_name()=="새벽","colour draft is not applied or saved before selection")
+	var options:Array[Node]=[]
+	find_all(root,PP.ROW,2204,options)
+	if options.size()<3:check(false,"third name selectable");return
+	await tap_node(options[2])
+	check(titles.display_name()=="새이름" and titles.personal.data(titles.state).color_rule==62 and world.title_badge.text=="새이름","selected name and original yellow rule applied")
+	var deletes:Array[Node]=[]
+	find_all(root,PP.ROW,1212,deletes)
+	if deletes.size()!=3:check(false,"delete only populated rows");return
+	disk=FileAccess.get_sha256(world.save_path())
+	for yes in [false,true]:
+		await tap_node(deletes[0])
+		var dialog:Control=world.hud.get_node_or_null("Root/TwilightConfirmation")
+		if dialog==null:check(false,"confirm removal");return
+		var target:Control=dialog.confirm_button if yes else dialog.cancel_button
+		await tap(target.get_global_transform_with_canvas()*(target.size*0.5))
+		if not yes:check(FileAccess.get_sha256(world.save_path())==disk,"cancel deletion")
+	check(titles.personal.data(titles.state).names==["새벽","새이름"] and titles.display_name()=="새이름","delete one different name without losing selection")
+	world.hud._close_workspace()
+	world._load_game(true)
+	await frames(5)
+	check(world.titles.display_name()=="새이름" and world.titles.personal.data(world.titles.state).color_rule==62 and world.titles.personal.data(world.titles.state).names==["새벽","새이름"],"selection and removal reload")
+	print("PERSONAL_PAGE_RESULT ",world.titles.state.revision)

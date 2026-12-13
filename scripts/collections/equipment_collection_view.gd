@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## Existing HUD workspace screen. Creates no test items and owns no inventory.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Art = preload("res://scripts/ui/item_icon_art.gd")
@@ -361,7 +362,7 @@ func _choose(cid: String, sid: String) -> void:
 		if candidates_list == null or candidates_list.get_selected_items().is_empty(): hud.show_message("등록할 장비를 먼저 선택하세요"); return
 		var chosen: Dictionary = picked_candidates[candidates_list.get_selected_items()[0]]
 		var request: Dictionary = runtime.request_for(cid,sid,[str(chosen.instance_id)])
-		hud.confirm_action("장비 컬렉션 등록", "+%d %s\n실물 ID %s\n이 장비 1개가 영구히 소모됩니다." % [int(chosen.enchant),Core.normalize_name(str(chosen.name)),chosen.instance_id],"소모하고 등록",func(_count: int) -> void:
+		FixedReview.request(hud,"장비 컬렉션 등록", "+%d %s\n실물 ID %s\n이 장비 1개가 영구히 소모됩니다." % [int(chosen.enchant),Core.normalize_name(str(chosen.name)),chosen.instance_id],"소모하고 등록",func(_count: int) -> void:
 			var outcome: Dictionary = runtime.register(request)
 			hud.show_message("컬렉션 완성" if bool(outcome.get("ok",false)) and bool(outcome.get("completed",false)) else ("장비 등록 완료" if bool(outcome.get("ok",false)) else str(outcome.get("message","등록 실패"))))
 			if is_instance_valid(self) and is_inside_tree(): _filter(true)),Vector2(0,44))

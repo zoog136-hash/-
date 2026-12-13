@@ -150,7 +150,7 @@ func _spec() -> Dictionary:
 	spec[option+"Nd_Storage/Nd_Use/Btn_Off"]={"visible":false,"activate":Callable(self,"_storage_use")}
 	spec[option+"Nd_Storage/Nd_Use/Btn_On"]={"visible":true,"activate":Callable(self,"_storage_use")}
 	spec[option+"Nd_Storage/Btn_Storage"]={"activate":Callable(self,"_storage")}
-	spec[option+"Nd_Storage/Sp_New"]={"visible":not _runtime().storage_view().is_empty()}
+	spec[option+"Nd_Storage/Sp_New"]={"visible":not _runtime().state.get("storage",{}).is_empty()}
 	var used: int=_runtime().attempts_used(str(deck))
 	var limit: int=daily_limit()
 	var full: bool=limit>0 and used>=limit
@@ -300,6 +300,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var shown_popup: Dictionary={}
 	if popup=="set":shown_popup=_open_set(root)
 	elif popup=="info":shown_popup=_open_info(root)
+	elif popup=="storage":shown_popup=_open_storage(root)
 	if not shown_popup.is_empty() and not shown_popup.get("ok",false):return shown_popup
 	return {"ok":true,"cards":cards.size(),"pictures":pictures,"card_states":states,"spots":int(spots.spots),"party":party.size(),"popup":popup,"popup_spot":popup_spot,"popup_fill":shown_popup}
 
@@ -645,6 +646,7 @@ func _spot_pressed(spot_id: int) -> Dictionary:
 	return _stage()
 
 func _close_popup() -> Dictionary:
+	_storage_records={}
 	popup=""
 	return _stage()
 
@@ -717,8 +719,117 @@ func _job_action(action: String) -> Dictionary:
 		if is_open():_stage())
 	return {"ok":true,"existing_confirmation":true,"action":action,"job":id}
 
-func _storage() -> Dictionary:
+## Both original collection tabs share the same local rewards. Only load
+## the two verified 523 members when this button is actually used.
+const STORAGE_POPUP="UI/Change/Change_Popup_Storage.csb"
+const STORAGE_ROW="UI/Change/Change_List_Storage_Set.csb"
+# Installed A2 has the decoded CSBs but not the two loose files. As for
+# Store_Cart, pin the entire decoded records including their source SHA.
+const STORAGE_SPANS={
+	STORAGE_POPUP:[15357271,39382,"07badaec2cb643ee6b85f1255ff1700e270b504255de0e4f273f98ce82ba62e3"],
+	STORAGE_ROW:[12604662,2742,"c867b662b623acf412ca123bfd9a6b33340e9d7525b1a4f44150f8345021fe49"]}
+var _storage_records:Dictionary={}
+var _storage_snapshot:Dictionary
+var _storage_order:Array
+
+static func storage_records(path:String)->Dictionary:
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null:return {}
+	var result:Dictionary={}
+	for member:String in STORAGE_SPANS:
+		var span:Array=STORAGE_SPANS[member]
+		if file.get_length()<span[0]+span[1]:return {}
+		file.seek(span[0])
+		var payload:=file.get_buffer(span[1])
+		if COMPLETE.Pack._sha256(payload)!=span[2]:return {}
+		var record:Variant=JSON.parse_string(payload.get_string_from_utf8())
+		if not record is Dictionary or not record.get("nodeTree") is Dictionary:return {}
+		result[member]=record
+	return result
+
+func _scene_of(member:String,spec:Dictionary,out:Dictionary,list_key:String="")->Dictionary:
+	if not STORAGE_SPANS.has(member):return super._scene_of(member,spec,out,list_key)
+	var bound:=_bind(member,"",[],spec,out,list_key)
+	var scene:=Scene.new()
+	var result:Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,"",_stage_trees)
+	if not result.ok:
+		scene.free()
+		return result
+	return {"ok":true,"scene":scene}
+
+func _storage()->Dictionary:
+	if deck not in [2,98]:return _route("open_expedition")
+	if popup!="":return {"ok":true}
+	var selection:String=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	_storage_records={}
+	if not selection.is_empty():
+		_storage_records=storage_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"))
+	if not _storage_records.is_empty():
+		popup="storage"
+		var shown:=_stage()
+		if shown.get("ok",false):return shown
+		popup=""
 	return _route("open_expedition")
+
+func _take_storage()->Dictionary:
+	if popup!="storage" or _storage_snapshot.is_empty():return {"ok":false}
+	var outcome:Dictionary=_runtime().withdraw_all(_storage_snapshot,_storage_order)
+	_message(str(outcome.get("message",outcome.get("error",""))))
+	if outcome.ok:return _close_popup()
+	return _stage()
+
+func _open_storage(root:Node2D)->Dictionary:
+	for member:String in _storage_records:
+		_stage_trees["scene|"+str(_pack.get_instance_id())+"|"+member]=_storage_records[member]
+	var rt:Object=_runtime()
+	_storage_snapshot=rt.state.storage.duplicate()
+	_storage_order=rt.state.get("storage_order",[]).duplicate()
+	var rows:Array=rt.storage_view(false)
+	var empty:=rows.is_empty()
+	var out:Dictionary={}
+	var spec:Dictionary={
+		"Nd_Number/Text_Number":{"role":"source_text","text":"%d/75"%rows.size()},
+		"Label_Notice":{"visible":empty},
+		"Btn_OK":{"activate":Callable(self,"_take_storage"),"displaystate":not empty},
+		"Btn_OK/Normal":{"visible":not empty},"Btn_OK/Disabled":{"visible":empty},
+		"Btn_Cancel":{"activate":Callable(self,"_close_popup")}}
+	var built:=_scene_of(STORAGE_POPUP,spec,out)
+	if not built.get("ok",false):return built
+	var scene:Node2D=built.scene
+	# The page is rebuilt on close. Do not dispatch presses through the
+	# modal to the underlying retry, deployment or navigation buttons.
+	for area:Control in root.find_children("*","Control",true,false):
+		area.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	root.add_child(scene)
+	scene.z_index=POPUP_Z
+	var list:=_list(scene,out,"Nd_Info/ListView")
+	if not list.ok:return list
+	var slot:Dictionary=_row_geometry(SLOT)
+	var gap:float=float(_read_stage_tree(STORAGE_ROW).children[0].options.get("itemMargin",0))
+	var columns:=maxi(1,floori((float(list.size.x)+gap)/(float(slot.size.x)+gap)))
+	var bands:Array=[]
+	for first in range(0,rows.size(),columns):bands.append({"member":STORAGE_ROW})
+	var placed:=_fill_list(scene,out,"Nd_Info/ListView",bands)
+	if not placed.ok:return placed
+	var pictures:=0
+	for index in bands.size():
+		var cells:Array=[]
+		var first:int=index*columns
+		for pos in range(first,mini(first+columns,rows.size())):
+			var entry:Dictionary=rows[pos]
+			var id:=int(str(entry.key).get_slice(":",0))
+			var cell:Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
+				"Text_Amount":{"role":"source_text","text":_number(int(entry.amount)),"visible":int(entry.amount)>1},
+				"Btn":{"activate":Callable(self,"_loot_pressed").bind(id),"route_feature_slot":true}}
+			for part:String in SLOT_EXCLUDED:cell[part]={"exclude":true}
+			cells.append({"member":SLOT,"spec":cell})
+		var filled:=_fill_list(placed.scenes[index],placed.outs[index],"ListView",cells,gap,true)
+		if not filled.ok:return filled
+		for pos in cells.size():
+			var entry:Dictionary=rows[first+pos]
+			var icon:=_locate(filled.scenes[pos],filled.outs[pos],"Sp_IconSample")
+			if icon.ok and _show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(str(entry.key).get_slice(":",0)),str(entry.item.get("Name","")))):pictures+=1
+	return {"ok":true,"popup":"storage","items":rows.size(),"pictures":pictures}
 
 func _help() -> Dictionary:
 	var shown: Dictionary=_open_help(HelpBox.DISPATCH)

@@ -1,4 +1,5 @@
 extends VBoxContainer
+const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 
 # UI-only shop adapter: all payments go through the original shop signal.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
@@ -338,6 +339,6 @@ func _buy() -> void:
 	var total: int = int(selected[1])*quantity
 	# Never send a payment amount from the UI. World rechecks the price, stock
 	# rules, wallet, weight and special consumable restrictions atomically.
-	hud.confirm_action("구매 확인","%s ×%s\n합계 %s 아데나" % [name,UI.number_text(quantity),UI.money_text(total)],"구매",func(_count: int) -> void:
+	FixedReview.request(hud,"구매 확인","%s ×%s\n합계 %s 아데나" % [name,UI.number_text(quantity),UI.money_text(total)],"구매",func(_count: int) -> void:
 		if hud.has_signal("shop_bulk_buy_requested"):
 			hud.emit_signal("shop_bulk_buy_requested",name,quantity))

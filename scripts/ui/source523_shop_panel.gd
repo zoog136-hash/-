@@ -448,7 +448,7 @@ func _act() -> void:
 				search.text = ""
 				search.set_block_signals(false)
 			_build_entries()
-		else: _refresh_action())
+		else: _refresh_action(),0,current_mode in [0,1] and IMAGES.selected() and purchase.has_meta("source523_payout_image"))
 	if confirmation == null: return
 	var confirm_button: Variant = confirmation.get("confirm_button")
 	if not confirm_button is Button: return

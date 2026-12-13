@@ -1,4 +1,5 @@
 extends HBoxContainer
+const Review = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 ## Release and playtest builds: the rule/provenance wording of this panel is
@@ -97,7 +98,7 @@ func configure(source: RefCounted, cards: Array, local_runtime: RefCounted = nul
 	var exchange_button:=Button.new();exchange_button.name="ExpeditionExchangeDiamonds";exchange_button.text="로컬다이아 교환";exchange_row.add_child(exchange_button)
 	exchange_button.pressed.connect(func()->void:
 		var amount:int=int(diamond_amount.value);var cost:int=amount*int(runtime.rules_view().local_diamond_adena_price)
-		hud.confirm_action("TWILIGHT 탐험 로컬다이아","아데나%d → 로컬다이아%d\nTWILIGHT 자체 교환비입니다. 게임 내부 탐험에만 사용합니다. 원본의 유료 구매나 운영 서버 재화와 연결되지 않습니다."%[cost,amount],"교환",func(_count:int=1)->void:
+		Review.request(hud,"TWILIGHT 탐험 로컬다이아","아데나%d → 로컬다이아%d\nTWILIGHT 자체 교환비입니다. 게임 내부 탐험에만 사용합니다. 원본의 유료 구매나 운영 서버 재화와 연결되지 않습니다."%[cost,amount],"교환",func(_count:int=1)->void:
 			var result:Dictionary=runtime.exchange_diamonds(amount);result_message=str(result.get("message",result.get("error","")));_render()))
 	buff_choices = VBoxContainer.new()
 	choices.add_child(buff_choices)
@@ -353,7 +354,7 @@ func _storage_action(open: bool) -> void:
 	if runtime == null or hud == null or storage_picker.selected < 0: return
 	var row: Dictionary = storage_rows[storage_picker.selected].duplicate(true)
 	var contents_before: Dictionary = runtime.state.storage.duplicate(true)
-	hud.confirm_action("탐험 보상", "상자1개를 소모해 원본 가중치로%d회 추첨합니다. 개봉 횟수는 TWILIGHT 자체 규칙입니다." % int(runtime.rules_view().completion_box_draws) if open else "선택한 보상 %d개를 원본 ID를 보존해 인벤토리로 옮깁니다." % int(row.amount), "상자 열기" if open else "수령", func(_count: int = 1) -> void:
+	Review.request(hud,"탐험 보상", "상자1개를 소모해 원본 가중치로%d회 추첨합니다. 개봉 횟수는 TWILIGHT 자체 규칙입니다." % int(runtime.rules_view().completion_box_draws) if open else "선택한 보상 %d개를 원본 ID를 보존해 인벤토리로 옮깁니다." % int(row.amount), "상자 열기" if open else "수령", func(_count: int = 1) -> void:
 		# Timer progress alone must not invalidate a box confirmation.
 		if runtime.state.storage != contents_before:
 			result_message = "보관함 상태가 변경되었습니다. 다시 선택하세요."
@@ -378,7 +379,7 @@ func _job_action(action: String) -> void:
 		var view: Dictionary = runtime.settlement_view(id)
 		if not view.ok: return
 		if action == "abort": body = "탐험을 중단하고 발견한 아이템·경험치의%.1f%%를 수령합니다. 회수율은 추정 설정이며 완료 상자는 없습니다." % (float(view.job.sim.policy.abort_recovery_permyriad)/100.0)
-	hud.confirm_action("탐험 처리", body, {"claim":"보상 받기", "revive":"부활", "abort":"중단"}.get(action, action), func(_count: int = 1) -> void:
+	Review.request(hud,"탐험 처리", body, {"claim":"보상 받기", "revive":"부활", "abort":"중단"}.get(action, action), func(_count: int = 1) -> void:
 		var result: Dictionary = runtime.resurrect(id) if action == "revive" else runtime.claim(id, action == "abort")
 		result_message = str(result.get("message", result.get("error", "")))
 		_render())
@@ -415,7 +416,7 @@ func _confirm_start() -> void:
 		result_message = str(prepared.error)
 		_refresh_jobs()
 		return
-	hud.confirm_action("탐험 출발", "아데나 %d 소모 (입장 %d + 버프 %d) + 로컬다이아 %d ·8시간\n원본 수치를 우선하며, 부족한 전투·이벤트 규칙은 TWILIGHT 추정 설정으로 진행합니다.\n사망 시 부활하거나 중단할 수 있고, 생존 완주하면 완료 상자를 받습니다.\n상세 수치는 '원본·추정 규칙 안내'에서 확인하세요." % [int(prepared.cost),int(prepared.entry_cost),int(prepared.buffs.cost),int(prepared.buffs.diamonds)], "출발", func(_count: int = 1) -> void:
+	Review.request(hud,"탐험 출발", "아데나 %d 소모 (입장 %d + 버프 %d) + 로컬다이아 %d ·8시간\n원본 수치를 우선하며, 부족한 전투·이벤트 규칙은 TWILIGHT 추정 설정으로 진행합니다.\n사망 시 부활하거나 중단할 수 있고, 생존 완주하면 완료 상자를 받습니다.\n상세 수치는 '원본·추정 규칙 안내'에서 확인하세요." % [int(prepared.cost),int(prepared.entry_cost),int(prepared.buffs.cost),int(prepared.buffs.diamonds)], "출발", func(_count: int = 1) -> void:
 		var result: Dictionary = runtime.start(spot_id, ids, buffs)
 		result_message = str(result.get("message", result.get("error", "")))
 		_render())

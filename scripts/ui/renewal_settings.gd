@@ -467,6 +467,9 @@ func _mute_changed(value: bool) -> void:
 	_store("audio","muted",value)
 
 func _confirm_load() -> void:
+	if hud.has_method("confirm_source_action"):
+		hud.confirm_source_action("저장된 게임 불러오기","현재 미저장 진행도가 사라질 수 있습니다. 저장본을 불러올까요?","불러오기",func(_count: int) -> void: hud.load_pressed.emit())
+		return
 	var dialog := Dialog.new()
 	dialog.title_text = "저장된 게임 불러오기"
 	dialog.message_text = "현재 미저장 진행도가 사라질 수 있습니다. 저장본을 불러올까요?"

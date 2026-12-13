@@ -3,6 +3,23 @@ extends "res://scripts/ui/renewal_confirmation.gd"
 var cart_scroll: ScrollContainer
 const TouchButton = preload("res://scripts/ui/native_touch_button.gd")
 
+## Both local movement reservations and multi-item carts require the exact
+## operation to be shown before the last tap. The 523 message box handles
+## wrapping/paging and owns the callback until the last page.
+static func present(hud: Node, title: String, description: String, action: String, accept: Callable) -> void:
+	var root: Node = hud.get_node("Root")
+	for child: Node in root.get_children():
+		if child.name == "TwilightConfirmation" and not child.is_queued_for_deletion(): return
+	if hud.pointer_transfer != null: hud.pointer_transfer.cancel()
+	if hud.has_method("confirm_source_action") and is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller.has_method("awakening_review"):
+		var shown_title := RELEASE_TEXT.line(title)
+		if shown_title.is_empty(): shown_title = title.replace("TWILIGHT","").strip_edges()
+		hud.confirm_source_action(shown_title,RELEASE_TEXT.body(description)+"\n"+action,action,accept,true)
+		return
+	var dialog := new()
+	root.add_child(dialog)
+	dialog.configure(title,description,action,accept)
+
 func configure(title: String, description: String, action: String, accept: Callable, maximum: int = 0) -> void:
 	super.configure(title,description,action,accept,maximum)
 	for button: Button in [confirm_button,cancel_button]:
