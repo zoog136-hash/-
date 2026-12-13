@@ -96,6 +96,13 @@ func forget(index: int, revision: int) -> Dictionary:
 	values.remove_at(index)
 	return _commit_marks(values,revision,"기억 장소를 삭제했습니다")
 
+func reorder(from_index: int, to_index: int, revision: int) -> Dictionary:
+	var values: Array=marks()
+	if from_index<0 or from_index>=values.size() or to_index<0 or to_index>=values.size() or from_index==to_index:
+		return runtime.fail("기억 장소를 다시 선택하세요")
+	values.insert(to_index,values.pop_at(from_index))
+	return _commit_marks(values,revision,"기억 장소 순서를 저장했습니다")
+
 func _commit_marks(values: Array, revision: int, message: String) -> Dictionary:
 	if runtime.busy or revision!=int(runtime.state.revision): return runtime.fail("오래된 요청 · 다시 확인하세요")
 	var next: Dictionary=runtime.state.duplicate(true);next.teleport_bookmarks=values;next.revision+=1
