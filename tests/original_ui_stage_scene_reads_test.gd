@@ -145,6 +145,7 @@ func menu_nodes(weight: bool) -> Dictionary:
 	if weight:
 		nodes.append(row_node(Menu.WEIGHT_TEXT,"Text","Weight"))
 		nodes.append(row_node(Menu.WEIGHT_BACKGROUND,"Sprite","Bg"))
+		nodes.append(row_node(Menu.WEIGHT_FILL,"Sprite","Gauge"))
 	return {"nodeTree":row_node(1,"Node","Root",nodes)}
 
 func hud_contracts(owner: Node, pack: Pack) -> void:
@@ -161,6 +162,24 @@ func hud_contracts(owner: Node, pack: Pack) -> void:
 	check(menu_result.ok and menu_result.source_node_offsets.has(Menu.WEIGHT_TEXT) and menu_result.source_node_offsets.has(Menu.WEIGHT_BACKGROUND),"native top menu preserves both weight offsets and original owner")
 	if not legacy:check(pack.counts[Menu.MEMBER]==1,"layout fallback and two weight nodes share one original menu read")
 	if not legacy:
+		check(not menu_result.bindings.has(Menu.WEIGHT_FILL),"no ring without its atlas frame")
+		pack.manifest.atlases={Menu.HUD_ATLAS:{"frames":{"Hud_InvenGauge.png":{}}}}
+		var full: Dictionary=menu.build_core()
+		check(full.ok and full.source_node_offsets.has(Menu.WEIGHT_FILL) and not full.bindings[Menu.WEIGHT_FILL].visible,"wait for actual gauge mask instead of showing a serialized full ring")
+		var ring:=Node2D.new()
+		check(not Menu._apply_weight_fill(ring,50) and not ring.visible,"absent original sprite stays hidden")
+		var sprite:=Sprite2D.new()
+		sprite.texture=PlaceholderTexture2D.new()
+		ring.add_child(sprite)
+		ring.set_meta("source_sprite",sprite)
+		ring.set_meta("source_display_color",Color.CYAN)
+		check(Menu._apply_weight_fill(ring,50) and ring.visible and sprite.self_modulate==Color.CYAN and is_equal_approx(sprite.get_meta("source_radial_fill"),0.5),"half weight fills half the authored arc")
+		var material:=sprite.material
+		check(Menu._apply_weight_fill(ring,0) and not ring.visible,"no foreground at zero")
+		check(Menu._apply_weight_fill(ring,100) and ring.visible and sprite.material==material,"reuse material on weight changes")
+		var maximum: float=sprite.get_meta("source_radial_fill")
+		check(Menu._apply_weight_fill(ring,129) and sprite.get_meta("source_radial_fill")==maximum,"overload caps only the arc")
+		ring.free()
 		var bag: Bag=owner.lineage_inventory_ui
 		check(menu_result.bindings[Menu.WEIGHT_TEXT].text=="50%" and bag.capacity_label.text.is_empty(),"live weight without invoking or parsing hidden controls")
 		bag.character_state={}

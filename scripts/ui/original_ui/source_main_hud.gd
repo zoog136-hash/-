@@ -2467,6 +2467,7 @@ func _mount_core_controls() -> void:
 			if _menu_result.get("ok",false):
 				_menu_scene=_menu_result.scene
 				_menu_result.erase("scene")
+				_refresh_menu_weight()
 				var bag: Variant=hud.get("lineage_inventory_ui")
 				if is_instance_valid(bag) and bag.has_signal("weight_display_changed") and not bag.is_connected("weight_display_changed",_refresh_menu_weight):
 					bag.connect("weight_display_changed",_refresh_menu_weight)

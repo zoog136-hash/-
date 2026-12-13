@@ -14,6 +14,11 @@ const ALL_OFF=36572
 const QUEST=27996
 const WEIGHT_TEXT=32360
 const WEIGHT_BACKGROUND=33104
+const WEIGHT_FILL=32780
+const RadialFill=preload("res://scripts/ui/original_ui/source_radial_fill.gd")
+# The pinned 55x50 Hud_InvenGauge.png has transparent ends (first covered
+# texel at 30.62 degrees, last at 329.38 in normalized UV coordinates).
+const GAUGE_GAP_TURN=30.0/360.0
 ## Label_Penalty (무게패널티): shown from PENALTY_SHOWN_PERCENT carried weight.
 const WEIGHT_PENALTY=32008
 const PENALTY_SHOWN_PERCENT=50
@@ -63,6 +68,7 @@ func core_source_offsets(include_quest: bool=true) -> Dictionary:
 		# The character sheet can arrive after the menu has mounted.
 		roots.append(WEIGHT_TEXT)
 		if not _source_node(active_tree,WEIGHT_BACKGROUND).is_empty():roots.append(WEIGHT_BACKGROUND)
+		if _pack.manifest.get("atlases",{}).get(HUD_ATLAS,{}).get("frames",{}).has("Hud_InvenGauge.png") and not _source_node(active_tree,WEIGHT_FILL).is_empty():roots.append(WEIGHT_FILL)
 		if not _source_node(active_tree,WEIGHT_PENALTY).is_empty():roots.append(WEIGHT_PENALTY)
 	var matches: Dictionary={}
 	var selected: Array[int]=[]
@@ -89,6 +95,8 @@ func build_core(include_quest: bool=true, remaining: Dictionary={}) -> Dictionar
 	if WEIGHT_TEXT in scope.source_node_offsets:
 		var available: bool=scope.optional_weight.get("ok",false)
 		bindings[WEIGHT_TEXT]={"role":"source_text","text":scope.optional_weight.get("text",""),"visible":available}
+		# Hide the full serialized foreground until its live mask is ready.
+		if WEIGHT_FILL in scope.source_node_offsets:bindings[WEIGHT_FILL]={"visible":false}
 		if WEIGHT_BACKGROUND in scope.source_node_offsets:bindings[WEIGHT_BACKGROUND]={"visible":available}
 	if WEIGHT_PENALTY in scope.source_node_offsets:
 		var penalty: Dictionary=weight_penalty()
@@ -99,7 +107,7 @@ func build_core(include_quest: bool=true, remaining: Dictionary={}) -> Dictionar
 		bindings[QUEST]={"role":"button","activate":Callable(self,"open_quests")}
 		bindings[27336]={"role":"static_source_text"}
 		buttons.append(QUEST)
-	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":scope.source_node_offsets,"bindings":bindings,"bound_button_offsets":buttons,"optional_weight":scope.optional_weight,"weight_connected":scope.optional_weight.get("ok",false),"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":["original_remaining_top_menu_modes_and_controls_excluded_from_scope","original_weight_gauge_fill_penalty_post_paid_restart_contracts"]}
+	return {"ok":true,"member":MEMBER,"sha256":SHA256,"source_node_offsets":scope.source_node_offsets,"bindings":bindings,"bound_button_offsets":buttons,"optional_weight":scope.optional_weight,"weight_connected":scope.optional_weight.get("ok",false),"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":["original_remaining_top_menu_modes_and_controls_excluded_from_scope","original_weight_penalty_post_paid_restart_contracts"]}
 
 func refresh_presented(scene: Node2D) -> Dictionary:
 	if not is_instance_valid(scene) or scene.get("source_member")!=MEMBER:return _fail("source_main_menu_scene_mismatch")
@@ -108,7 +116,7 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	var weight: Dictionary=_weight_display()
 	if not weight.get("ok",false):
 		# Do not leave a last value or serialized 88% as current information.
-		for offset: int in [WEIGHT_TEXT,WEIGHT_BACKGROUND,WEIGHT_PENALTY]:
+		for offset: int in [WEIGHT_TEXT,WEIGHT_BACKGROUND,WEIGHT_FILL,WEIGHT_PENALTY]:
 			if nodes.has(offset):scene.set_bound_visible(offset,false)
 		return {"ok":true,"weight_connected":false,"unresolved_weight":weight}
 	var updated: Dictionary=scene.set_bound_text(WEIGHT_TEXT,weight.text)
@@ -116,11 +124,30 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	updated=scene.set_bound_visible(WEIGHT_TEXT,true)
 	if not updated.get("ok",false):return updated
 	if nodes.has(WEIGHT_BACKGROUND):scene.set_bound_visible(WEIGHT_BACKGROUND,true)
+	if nodes.has(WEIGHT_FILL):
+		weight.gauge_fill_connected=_apply_weight_fill(nodes[WEIGHT_FILL],weight.percent)
 	if nodes.has(WEIGHT_PENALTY):
 		var penalty: Dictionary=weight_penalty()
 		if penalty.get("shown",false):scene.set_bound_text(WEIGHT_PENALTY,str(penalty.text))
 		scene.set_bound_visible(WEIGHT_PENALTY,bool(penalty.get("shown",false)))
 	return {"ok":true,"weight_connected":true,"weight_display":weight,"complete_screen_contract":false}
+
+# NC mobile HUD shows the arc starting at lower left and reaching the top
+# near 50%. Sp_Gauge is already rotated 180 degrees. Keep the mask in the
+# sprite's own UV space without changing other source radial gauges.
+static func _apply_weight_fill(node: Node2D, percent: int) -> bool:
+	var sprite: Sprite2D=node.get_meta("source_sprite") if node.has_meta("source_sprite") else null
+	var fraction:=clampf(percent/100.0,0.0,1.0)
+	var fill:=lerpf(GAUGE_GAP_TURN,1.0-GAUGE_GAP_TURN,fraction)
+	if not RadialFill.apply(sprite,fill):
+		node.visible=false
+		return false
+	var material:=sprite.material as ShaderMaterial
+	if material.get_shader_parameter("start_turn")!=0.0:
+		material.set_shader_parameter("start_turn",0.0)
+	sprite.self_modulate=node.get_meta("source_display_color",Color.WHITE)
+	node.visible=percent>0
+	return true
 
 func refresh_inventory_notice(scene: Node2D) -> void:
 	if not is_instance_valid(scene):return
@@ -171,7 +198,7 @@ func _weight_display() -> Dictionary:
 	# Hud_TopMenu Label_Percentage owns the integer %. Use the existing
 	# bag rounding without mutating the off-screen legacy controls.
 	var percent: int=roundi(100.0*float(points)/float(capacity))
-	return {"ok":true,"text":"%d%%" % percent,"source_offset":WEIGHT_TEXT,"gauge_fill_connected":false}
+	return {"ok":true,"text":"%d%%" % percent,"source_offset":WEIGHT_TEXT,"percent":percent,"gauge_fill_connected":false}
 
 static func _source_node(node: Dictionary, offset: int) -> Dictionary:
 	if node.get("_offset")==offset:return node
