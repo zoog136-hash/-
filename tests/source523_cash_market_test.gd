@@ -35,6 +35,7 @@ class Host extends Node:
 	var patch523_owner_state_problem: String = ""
 	var item_db: Array = []
 	var catalog_db: Dictionary = {"아이템":[], "변신":[], "마법인형":[], "성물":[]}
+	var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
 	var item_weight_index: Dictionary = {}
 	var card_draw_fusion = Fusion.new()
 	var hud: Hud = Hud.new()

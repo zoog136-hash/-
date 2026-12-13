@@ -38,6 +38,7 @@ class Host extends Node:
 	var item_db: Array = []
 	var catalog_db: Dictionary = {"아이템":[{"name":"시험 상자","source":CashPackages.TAG,"source_item_class_id":900100,"weight":0},
 		{"name":"시험 물약","source_item_class_id":900001,"weight":2,"slot":"consumable"}], "변신":[], "마법인형":[], "성물":[]}
+	var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
 	var item_weight_index: Dictionary = {"시험 상자":0,"시험 물약":2}
 	var card_draw_fusion = Fusion.new()
 	var hud: Hud = Hud.new()
@@ -59,7 +60,8 @@ class Host extends Node:
 	func _index_item_weights() -> void: full_weight_builds += 1
 	func _index_item_weights_appended(catalog_size: int, item_db_size: int) -> void: appended_calls.append([catalog_size, item_db_size])
 	func _enhancement_kind_for_record(_record: Dictionary) -> String: return ""
-	func _carrying_capacity() -> int: return 100000
+	var capacity: int = 100000
+	func _carrying_capacity() -> int: return capacity
 	func _save_game(quiet: bool, override: Dictionary = {}, movement: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
 		saves.append({"quiet":quiet, "override":override.duplicate(true), "validate_only":validate_only, "background":background, "movement":movement})
 		return ERR_INVALID_DATA if refuse else OK
@@ -94,6 +96,13 @@ func _run() -> void:
 	var source: String = FileAccess.get_file_as_string("res://scripts/shop/source523_cash_packages.gd")
 	check(source.contains("card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method(\"present_card_reveal\")"), "the card draw screen needs every reward to be a card of one deck")
 	check(source.contains("present_card_reveal(str(card_categories.keys()[0])"), "the screen uses the granted cards' own deck, not the first reward's")
+	# The first three potions weigh 6. Three more would bring the final bag to 12.
+	host.capacity = 11
+	var unchanged: Dictionary = host.inventory.duplicate(true)
+	var too_heavy: Dictionary = CashPackages.open(host, "시험 상자", reward)
+	check(not too_heavy.get("ok",true) and str(too_heavy.get("reason","")).contains("12/11"), "cash box reports projected carry")
+	check(host.inventory == unchanged and host.saves.size() == 1 and host.general_requests == 1, "no cash debit, reward or save on overweight")
+	host.capacity = 100000
 	# A refused validation keeps the box and everything else.
 	host.refuse = true
 	var before: Dictionary = host.inventory.duplicate(true)

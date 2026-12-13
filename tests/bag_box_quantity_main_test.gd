@@ -68,6 +68,67 @@ func rolls() -> void:
 	ck(actual.state==single.state and totals==expected and totals[1]==56 and totals.size()==3,"seven independent openings, three draws per box")
 	ck(BATCH.limit(9,{"approx_reusable":true},1)==1 and BATCH.limit(9,{"source_complex_card_reward":true},1)==1,"reusable and grouped cards keep their original rule")
 
+func weight_contract() -> void:
+	var policy:=preload("res://scripts/loot/carried_weight523.gd").new()
+	policy.reset({"source_units_denominator":351,"points_numerator":3})
+	policy.register({"name":"silver","source_item_class_id":337,"source_weight":1})
+	var index: Dictionary={"silver":1,"normal":1,"empty":0}
+	var text:=preload("res://scripts/ui/use_refusal_text.gd")
+	for qty: int in [1,10]:
+		var bag: Dictionary={"normal":99,"empty":10,"silver":234}
+		ck(policy.box_refusal(bag,index,100,qty).is_empty(),"exact capacity includes a stack of 234 silver arrows once")
+		bag.silver+=1
+		var reason: String=policy.box_refusal(bag,index,100,qty)
+		ck(reason.contains("무게 한도 초과 · %d개 개봉 시 100.004/100" % qty),"one more arrow remains visible")
+		ck(text.item(reason)==reason and text.scoped(reason,"item")==reason,"projected total survives refusal mapping")
+	ck(text.item("무게 한도 초과 · 상자 보존")=="무거워서 사용할 수 없습니다.","other generic weight refusals unchanged")
+
+# Optional original pack regression. Use one fresh isolated profile per case:
+# --box-boundary=1 or --box-boundary=10, optionally with --one-over.
+# With --last-box also check the one remaining physical box (no keypad).
+func boundary(qty: int,over: bool) -> bool:
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	world._clear_monsters()
+	world.level=85
+	DROP.rotate_ended_dates=true
+	var stock: int=1 if OS.get_cmdline_user_args().has("--last-box") else 10
+	if not ck(qty in [1,10] and qty<=stock,"boundary quantity") or not _issue(NORMAL_BOX,stock):return false
+	var cap: int=world._carrying_capacity()
+	var scale: int=world.carried_weight.scale
+	# #2351 costs 1 and grants #629 (5) plus eight #320802 (1 each).
+	var room: int=(cap-12*qty)*scale-world._inventory_weight_units()
+	@warning_ignore("integer_division")
+	var potions: int=room/(3*scale)
+	@warning_ignore("integer_division")
+	var silver: int=(room%(3*scale))/3+int(over)
+	if not _issue(233,potions) or (silver>0 and not _issue(337,silver)):return false
+	var start: int=world._inventory_weight_units()
+	if not ck(start==(cap-12*qty)*scale+3*int(over),"actual fractional carry setup"):return false
+	if not await open_bag_button():return false
+	var before: String=_save_hash()
+	var inventory: Dictionary=world.inventory.duplicate(true)
+	var state: int=world.rng.state
+	await _bag_action(NORMAL_BOX)
+	var popup: RefCounted=_controller().drop_confirm_popup()
+	if stock==1:
+		ck(popup==null or not popup.is_open(),"no quantity prompt on last box")
+	else:
+		if not ck(popup!=null and popup.is_open(),"bag quantity dialog"):return false
+		if qty==10:await key(popup,"Btn_Max")
+		if not ck(popup.count()==qty,"requested quantity"):return false
+		await key(popup,"Btn_Select")
+	for frame: int in 12:await process_frame
+	if over:
+		var notice: String=str(_notice().get("text",""))
+		ck(notice.contains("무게 한도 초과 · %d개 개봉 시 %d.004/%d" % [qty,cap,cap]),"original HUD reports fractional excess: "+notice)
+		ck(notice.contains("수량을 줄여" if qty>1 else "가방을 비워"),"quantity-specific recovery")
+		ck(before==_save_hash() and world.inventory==inventory and _amount(NORMAL_BOX)==stock and state==world.rng.state,"refusal keeps inventory, save and RNG")
+	else:
+		ck(before!=_save_hash() and _amount(NORMAL_BOX)==stock-qty and world._inventory_weight_units()==cap*scale,"exact fit granted")
+	reload_inventory()
+	return ck(_amount(NORMAL_BOX)==(stock if over else stock-qty) and world._inventory_weight_units()==(start if over else cap*scale),"same receipt balance and weight on reload")
+
 func key(popup: RefCounted, label: String) -> void:
 	var found: Dictionary=POPUP.NamedTree.locate(popup._scene,popup._out,label)
 	var base: Variant=found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
@@ -146,10 +207,16 @@ func installed() -> void:
 	await _bag_action(NORMAL_BOX)
 	var held: Dictionary=_proof(NORMAL_BOX)
 	var reference: String=held.name+"@@@"+held.uid
+	# Lock/unlock each legitimately write the preferences synchronously in
+	# headless Main. Isolate each following transaction's file comparison.
 	world._set_item_locked(reference,true)
+	ck(world._item_locked(held.name,held.uid) and _proof(NORMAL_BOX)==held,"locking kept the same stack")
+	before=_save_hash()
 	await key(popup,"Btn_Select")
 	ck(_amount(NORMAL_BOX)==3 and before==_save_hash(),"locked between prompt and confirm")
 	world._set_item_locked(reference,false)
+	ck(not world._item_locked(held.name,held.uid) and _proof(NORMAL_BOX)==held,"unlocking kept the same stack")
+	before=_save_hash()
 	await _bag_action(NORMAL_BOX)
 	var earrings: int=_amount(629)
 	var scrolls: int=_amount(320802)
@@ -187,14 +254,21 @@ func run() -> void:
 		if ck(QA.enter_game(world),"real Main entry"):
 			keypad()
 			rolls()
+			weight_contract()
 			if mounted:
 				# Main finishes binding the original HUD on a deferred frame.
 				for frame in 120:
 					if _controller()!=null and world.loading_readiness().get("ready",false):break
 					await process_frame
 				if ck(_controller()!=null and world.loading_readiness().get("ready",false),"original HUD ready"):
-					await installed()
-				ck(completed_choices and completed_normal,"both installed bag paths completed")
+					var mode: String=""
+					for arg in OS.get_cmdline_user_args():
+						if arg.begins_with("--box-boundary="):mode=arg.get_slice("=",1)
+					if mode.is_empty():
+						await installed()
+						ck(completed_choices and completed_normal,"both installed bag paths completed")
+					else:
+						ck(await boundary(int(mode),OS.get_cmdline_user_args().has("--one-over")),"boundary completed")
 		world.queue_free()
 		await process_frame
 	OS.remove_logger(logger)
