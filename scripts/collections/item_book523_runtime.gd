@@ -304,6 +304,33 @@ func can_offer_bag_registration(item_class_id: int, uid: String, requirements: A
 		if _offer(option,uid,int(option.amount)).ok:return true
 	return false
 
+# Production renders several products at once. Build the reverse lookup
+# once per loaded book, from the already filtered registration definitions.
+# Keep progress out of it: legacy links, partial choices and completed cards
+# must all reflect the current save when a parked window reopens.
+var _product_slots: Dictionary={}
+
+func production_collections(item_class_id: int) -> Vector2i:
+	if item_class_id<=0 or RETIRED_ITEMS.item(item_class_id) or not ready():return Vector2i.ZERO
+	if _product_slots.is_empty():
+		for cid: String in source.active_order:
+			for card: Dictionary in source.registration(cid).get("cards",[]):
+				for option: Dictionary in card.items:
+					var key:=int(option.item_class_id)
+					if not _product_slots.has(key):_product_slots[key]={}
+					var rows: Dictionary=_product_slots[key]
+					if not rows.has(cid):rows[cid]=[]
+					rows[cid].append([str(card.id),option])
+	var matches: Dictionary=_product_slots.get(PERIOD.canonical(item_class_id),{})
+	var pending:=0
+	for cid: String in matches:
+		for slot: Array in matches[cid]:
+			if card_registered(cid,slot[0]):continue
+			if _same_option(slot[1],partial_entry(cid,slot[0])):
+				pending+=1
+				break # two matching slots or alternatives count as one collection
+	return Vector2i(matches.size(),pending)
+
 func has_collection_item(item_class_id: int) -> bool:
 	if item_class_id<=0 or RETIRED_ITEMS.item(item_class_id) or not ready():return false
 	return not source.item_rows(PERIOD.canonical(item_class_id)).is_empty()

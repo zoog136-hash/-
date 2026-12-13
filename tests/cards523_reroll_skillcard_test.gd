@@ -74,7 +74,40 @@ func combat_cache_key() -> void:
 	check(RULES.skill_card_key(owner) == 0,"missing owner still uses zero combat key")
 	owner.free()
 
+class LockOwner extends RefCounted:
+	var ui_preferences := {"item_locks":{"same name":true}}
+	var reject := false
+	func _save_game_durable(_quiet: bool) -> Error:
+		return ERR_CANT_CREATE if reject else OK
+
+class LockDeck extends "res://scripts/cards/skill_card_runtime523.gd":
+	func _base_problem() -> String: return ""
+	func book_cards() -> Dictionary: return {}
+	func card(id: int) -> Dictionary: return {"GradeID":1, "SpellClassID":9} if id in [11,12] else {}
+	func skill_key(_id: int) -> String: return "skill"
+	func card_name(_id: int) -> String: return "same name"
+	func grade_name(_grade: int) -> String: return "ordinary"
+
+func material_locks() -> void:
+	var owner := LockOwner.new()
+	var cards := LockDeck.new()
+	cards.configure(owner)
+	cards.state.owned = {"11":3}
+	check(cards.registered_card("skill",9)==11 and cards.registered_card("skill",8)==0,"exact skill and spell")
+	cards.state.owned["12"] = 3
+	check(cards.registered_card("skill",9)==0 and not cards.change_material_lock(13,true).ok,"no ambiguous or foreign lock")
+	check(not cards.material_locked(11) and cards.change_material_lock(11,true).ok,"legacy preferences, book locks independent")
+	var auto := cards._select({},1,2,true)
+	check(auto.ok and auto.requests.size()==1 and auto.requests[0].card_id==12,"locked first ID skipped, same name still allowed")
+	check(not cards._select({"card:11":1},-1,0,false).ok,"explicit feed cannot bypass")
+	owner.reject = true
+	check(not cards.change_material_lock(11,false).ok and cards.material_locked(11),"denied write restores protection")
+	owner.reject = false
+	check(cards.change_material_lock(11,false).ok and cards._select({"card:11":2},1,2,true).ok,"unlock restores original spare count")
+	check(owner.ui_preferences.item_locks=={"same name":true} and cards.state.owned=={"11":3,"12":3},"book preferences and copies untouched")
+
 func synthetic() -> void:
+	material_locks()
 	combat_cache_key()
 	check(SWAP.validate({}).is_empty() and SWAP.validate(SWAP.empty_state()).is_empty(), "empty reroll state is valid")
 	check(SWAP.validate({"schema":1,"counts":{"변신":{"source:m508:1:4":3}},"picks":{"변신|source:m508:1:4":{"swap_count":6,"candidates":["a","b"]}}}).is_empty(), "reroll counts and held picks validate")

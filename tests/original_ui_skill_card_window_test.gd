@@ -227,9 +227,9 @@ func _large_grid(pack: RefCounted, parent: Node2D) -> void:
 	window._scroll_to(key,state.min)
 	check(state.value==0 and state.content.position.y==0 and mounted==old_nodes and state.content.get_child_count()==mounted.size(),"failure after one prepared slot preserves the old scroll and rows")
 	window.slots_before_failure=-1
-	_touch_slot(window,first_slot,float(state.min))
+	_touch_slot(window,mounted[1],float(state.min))
 	await process_frame
-	check(window.selected==0 and state.value==state.min and not mounted.has(0),"fast drag reaches the bottom and releases the old hit control without selecting a card")
+	check(window.selected==0 and state.value==state.min and not mounted.has(1),"fast drag reaches the bottom and releases the old hit control without selecting a card")
 	var last: int=LargeWorld.COUNT-1
 	check(mounted.has(last) and state.content.get_child_count()==mounted.size() and mounted.size()<=capacity,"bottom includes the partial last row without retaining offscreen scenes")
 	if not mounted.has(last):

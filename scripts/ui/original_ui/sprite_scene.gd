@@ -630,6 +630,10 @@ func _build(source: Dictionary) -> Node2D:
 					enabled_only=int(source._offset) in [58728,50568] and sha=="7aa63b5159335c1558e9bc83f8155979b1a9bf4ee37eaed24c7e2652c392c1ce"
 				"UI/ToolTip/ToolTip_HudType_Skill.csb":
 					enabled_only=int(source._offset) in [2256,1136] and sha=="1d7512e791b02975dc6be141f443d5f98c746c752ab6c7717ef3998013b32dc2"
+				"UI/FloatingUi/ChangeProperty_List_Slot.csb":
+					# Static row surround uses an unavailable editor-only disabled face.
+					# Btn_Confirm retains its real disabled state.
+					enabled_only=int(source._offset)==1284 and source_tree.get("_source_sha256")=="4adada9af930d876f87cf32a6b0f51a381d57221a00ca66f73fa67272c1298b8"
 				"UI/Elixir/Elixir_List_Stat.csb":
 					enabled_only=int(source._offset) in [2504,1728] and sha=="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 		var omit_title: bool=_original_button_title_stays_invisible(widget)

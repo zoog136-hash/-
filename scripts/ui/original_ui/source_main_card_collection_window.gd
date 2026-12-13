@@ -22,7 +22,7 @@ const SourceUI=preload("res://scripts/ui/source_collection_presentation.gd")
 const ROW="UI/Change/Change_List_Collection.csb"
 const EFFECT_ROW="UI/Change/Change_List_Collection_Text.csb"
 const P="Change_CollectionView/"
-const STATES: Array[String]=["전체","진행 중","미완성","완성"]
+const STATES: Array[String]=["전체","진행 중","완성","미완성","즐겨찾기"]
 const COLLECTION_LIST: String=P+"Nd_Collection/ListView_Button"
 const MEMBER_LIST: String="Panel_Collection/CardListView"
 const ROW_OVERSCAN: int=1
@@ -77,21 +77,30 @@ func _runtime() -> Object:
 	var owner: Object=world()
 	return owner.get("card_collections") if owner!=null else null
 
+# A permanently owned card starts an awakening collection, even when the
+# rules still report zero met slots. Never grant completion or its effects.
+func _started(row: Dictionary) -> bool:
+	if int(row.get("met_count",0))>0:return true
+	for member: Dictionary in row.get("requirements",[]):
+		if member.get("awakened",false) and _owned(str(member.id),str(member.category)):return true
+	return false
+
 func _filtered() -> Array:
 	var result: Array=[]
 	for row: Dictionary in _rows:
 		if grade!="전체" and str(row.get("grade",""))!=grade:continue
 		var done: bool=bool(row.get("completed",false))
-		if state==1 and (done or int(row.get("met_count",0))==0):continue
-		if state==2 and done:continue
-		if state==3 and not done:continue
+		if state==1 and (done or not _started(row)):continue
+		if state==2 and not done:continue
+		if state==3 and done:continue
 		if not effect_key.is_empty() and not _has_effect(row,effect_keys):continue
 		if not query.is_empty() and not _matches(row,query):continue
 		result.append(row)
 	# 즐겨찾기 first, each group in its own order.
 	var marked: Array[String]=bookmarks()
-	if marked.is_empty():return result
+	if marked.is_empty():return [] if state==4 else result
 	var first: Array=result.filter(func(row: Dictionary) -> bool:return marked.has(str(row.get("id",""))))
+	if state==4:return first
 	var rest: Array=result.filter(func(row: Dictionary) -> bool:return not marked.has(str(row.get("id",""))))
 	return first+rest
 
