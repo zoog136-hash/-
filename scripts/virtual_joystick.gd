@@ -2,6 +2,13 @@ extends Control
 class_name TwilightVirtualJoystick
 
 signal vector_changed(value: Vector2)
+signal center_pressed
+signal center_tapped
+
+# The same short/hold boundary as other field detail gestures. Never use
+# the two-second item pickup timer to recognize a pad tap.
+const TAP_MS = int(preload("res://scripts/ui/reference_layout.gd").DETAIL_HOLD_SECONDS * 1000.0)
+var _center_since: int = -1
 
 const ORIGINAL_INPUT = preload("res://scripts/original_client/oc_m84_m87_world_input.gd")
 const DEAD_ZONE: float = 0.16
@@ -45,7 +52,24 @@ func _on_focus_mouse_release(_window: Dictionary, button: int, action: int, _mod
 func is_held() -> bool:
 	return active_touch != -1 or mouse_active or value != Vector2.ZERO
 
+func _inside_center(point: Vector2) -> bool:
+	var radius: float = minf(size.x, size.y) * 0.38
+	return radius > 1.0 and point.distance_to(size * 0.5) < radius * DEAD_ZONE
+
+func _begin_pointer(point: Vector2) -> void:
+	_center_since = -1
+	if _inside_center(point):
+		_center_since = Time.get_ticks_msec()
+		center_pressed.emit()
+	_update_value(point)
+
+func _end_pointer(point: Vector2, canceled: bool) -> void:
+	var tap := not canceled and _center_since >= 0 and Time.get_ticks_msec() - _center_since < TAP_MS and _inside_center(point)
+	_release_pointer()
+	if tap: center_tapped.emit()
+
 func _release_pointer() -> void:
+	_center_since = -1
 	active_touch = -1
 	mouse_active = false
 	_set_value(Vector2.ZERO)
@@ -58,10 +82,10 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if (touch.canceled or not touch.pressed) and touch.index == active_touch:
-			_release_pointer()
+			_end_pointer(touch.position, touch.canceled)
 		elif touch.pressed and not touch.canceled and active_touch == -1 and not mouse_active:
 			active_touch = touch.index
-			_update_value(touch.position)
+			_begin_pointer(touch.position)
 		accept_event()
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
@@ -76,11 +100,12 @@ func _gui_input(event: InputEvent) -> void:
 			if active_touch != -1:
 				accept_event()
 				return
-			mouse_active = mouse_button.pressed and not mouse_button.canceled
-			if mouse_active:
-				_update_value(mouse_button.position)
-			else:
-				_set_value(Vector2.ZERO)
+			if mouse_button.pressed and not mouse_button.canceled:
+				if not mouse_active:
+					mouse_active = true
+					_begin_pointer(mouse_button.position)
+			elif mouse_active:
+				_end_pointer(mouse_button.position, mouse_button.canceled)
 			accept_event()
 	elif event is InputEventMouseMotion and mouse_active:
 		var motion: InputEventMouseMotion = event
@@ -97,6 +122,7 @@ func _update_value(local_pos: Vector2) -> void:
 		_set_value(Vector2.ZERO)
 		return
 
+	_center_since = -1 # a drag back to neutral is never a tap
 	# Player movement uses a normalized vector, so snap the stick angle to
 	# 45-degree increments. This gives reliable 8-direction movement including
 	# all four diagonals on touch and mouse.

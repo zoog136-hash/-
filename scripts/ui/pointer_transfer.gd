@@ -248,7 +248,12 @@ func _input(event: InputEvent) -> void:
 				mode = "drag"
 			if mode in ["pending","pull"]: _quick_pull_at_touch_end(position)
 			if mode == "slide":
-				mode = "page" if _quickslot_target(position) == -1 else "cancel"
+				# NC quickslot groups scroll across occupied cells too. Keep
+				# adjacent slides and cross-bank/stale drag endpoints inert.
+				var target := _quickslot_target(position)
+				var first: int = source.slot
+				var across_group := target >= 0 and absi(target-first) >= 2 and target/L.QUICK_GROUP_SIZE == first/L.QUICK_GROUP_SIZE
+				mode = "page" if target == -1 or (across_group and held_ms < L.TOUCH_HOLD_SECONDS * 1000.0 and hud.quickslot_index(source.visible) == first) else "cancel"
 			if mode == "pending" and moved: mode = "cancel"
 			if mode == "pending" and pointer >= 0 and held_ms >= L.DETAIL_HOLD_SECONDS * 1000.0:
 				mode = "detail" if source.from == "inventory" else "cancel"

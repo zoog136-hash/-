@@ -47,11 +47,26 @@ func run() -> void:
 func _owned_conditions() -> void:
 	var chosen: Dictionary={}
 	for category: String in ["변신","마법인형"]:
-		for record: Dictionary in world.catalog_db[category]:
-			if record.get("source_snapshot")!="patch523" or world.option_awakening.core.native_material_available(record):continue
-			chosen[category]=record
-			break
-		if not check(chosen.has(category),"original condition blocks a candidate for material use in "+category):return
+		# The restricted fixture is an event card, outside the seven UI52
+		# grade prefabs. Check ownership vs material eligibility independently
+		# of the visible list, then use a normal card for the actual Apply tap.
+		var restricted: Dictionary={}
+		for row: Dictionary in world.catalog_db[category]:
+			if row.get("source_snapshot")!="patch523":continue
+			if restricted.is_empty() and not world.option_awakening.core.native_material_available(row):
+				restricted=row
+			if not chosen.has(category) and CHANGE.GRADE_MEMBERS.has(row.get("grade","")):
+				chosen[category]=row
+			if not restricted.is_empty() and chosen.has(category):break
+		if not check(not restricted.is_empty(),"original condition blocks a candidate for material use in "+category):return
+		var restricted_id: String=CARDS.card_id(restricted)
+		var owned: Dictionary=world.card_draw_fusion.owned[category]
+		if not check(not owned.has(restricted_id) and not world._select_catalog_card(category,restricted),"unowned restricted card remains blocked"):return
+		owned[restricted_id]=true
+		check(world._patch523_card_available(category,restricted) and not world.option_awakening.core.native_material_available(restricted),
+				"ownership admits a restricted primary without granting material eligibility")
+		owned.erase(restricted_id)
+		if not check(chosen.has(category),"a listed grade exists in "+category):return
 		var record: Dictionary=chosen[category]
 		var id: String=CARDS.card_id(record)
 		check(not world._select_catalog_card(category,record),"unowned card keeps its ownership guard")
@@ -60,7 +75,26 @@ func _owned_conditions() -> void:
 		hud.open_catalog(category)
 		if not check(hud.original_main_ui_controller.change_window_is_open(),"original owned card list in "+category):return
 		var window: RefCounted=hud.original_main_ui_controller._change_window
-		if not check(window._selected==id,"the original list selects the single owned card"):return
+		# The general list includes gray cards and can initially preview a
+		# different card. Find this exact owned identity in its grade.
+		if not check(window._is_owned(id) and window._select_grade(str(record.grade)).get("ok",false),
+				"the original list can filter to the owned card's grade"):return
+		await process_frame
+		var card: Node2D
+		for scene: Node2D in window._card_scenes.values():
+			var meta: Dictionary=scene.get_meta("source_change_card",{})
+			if meta.get("id")==id and meta.get("owned",false):
+				card=scene
+				break
+		if not check(is_instance_valid(card),"owned card %s mounted in %s (%d cards, %d mounted, first %s)" % [
+				id,record.grade,window._cards.size(),window._card_scenes.size(),window._selected]):return
+		if window._selected!=id:
+			var offset: int=CHANGE.CARD_NODES[CHANGE.GRADE_MEMBERS[record.grade]].check
+			var area: Control=card.source_nodes[offset].get_meta("source_checkbox")._input_area
+			touch(center(area),true)
+			touch(center(area),false)
+			await process_frame
+		if not check(window._selected==id,"the owned card is selected before Apply"):return
 		if not await _press_button(CHANGE.APPLY):return
 		check(CARDS.card_id(world.equipped_catalog[category])==id and not world._verified_catalog_record(category,record).is_empty(),"actual Apply activates the owned card in "+category)
 		hud._close_workspace()
@@ -116,22 +150,25 @@ func _runtime(previous: bool) -> void:
 		if not await _buy_all():return
 	for id: int in OFFERS:
 		var name: String = _stock_name(id)
-		check(quantity(name)==2 and ref_for(id).is_empty(),"two original shop units under their exact saved key #%d" % id)
-		if not await _visible_item(name, id):return
+		# Current merchant grants have physical stock. Keep the old name-only
+		# save as a distinct fixture rather than accepting either owner.
+		var physical: String = ref_for(id)
+		var reference: String = name if previous else physical
+		if not check(quantity(name)==2 and quantity(reference)==2 and physical.is_empty()==previous
+				and STACK.plain_balance_remaining(world,name)==(2 if previous else 0),
+				"two original shop units under their exact saved key #%d" % id):return
+		if not await _visible_item(reference, id):return
 		hud.toggle_inventory()
 		await process_frame
 	if not previous:
-		if not check(INV.commit(world,[{"item_class_id":245768,"amount":2,"bless_raw":1,"enchant":0}],
-				{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),
-				"producer supplies an exact physical copy alongside the older plain relic stock"):return
-		await _check_territory(_stock_name(421))
+		await _check_territory(ref_for(421))
 	for id: int in OFFERS:
 		var rule: Dictionary = SCROLL.spec(id)
 		if not check(rule.get("seconds")==1800 and rule.get("deck")==SCROLL.ITEMS[id][1],
 				"pinned direct card and duration rows #%d" % id):continue
 		var category: String = rule.category
 		if not _own_card(category):return
-		var reference: String = ref_for(id) if id==245768 and not previous else _stock_name(id)
+		var reference: String = _stock_name(id) if previous else ref_for(id)
 		await _exercise(id, reference, id==844 and not previous)
 	check(outcomes.size()==OFFERS.size(),"all three manual scrolls complete through Main")
 	if outcomes.size()!=OFFERS.size():return
@@ -264,7 +301,8 @@ func _exercise(id: int, reference: String, quickslot: bool) -> void:
 		hud.toggle_inventory()
 		var slot: int=hud.quickslot_index(5)
 		hud.quickslot_assignment_requested.emit(slot,"item",reference)
-		check(world.quickslots[slot].get("id")==reference,"the scroll registers on the normal quickslot")
+		check(world.quickslots[slot].get("id")==name and world.quickslots[slot].get("instance_id","")==uid,
+				"the scroll registers on the normal quickslot with its exact identity")
 	var unchanged: String=FileAccess.get_sha256(world.save_path())
 	if not await _open_scroll(reference, category, false):return
 	var window: RefCounted=hud.original_main_ui_controller._change_window
@@ -348,7 +386,7 @@ func _check_reconnect_and_expiry(previous: bool) -> void:
 	world.player.set_physics_process(false)
 	for id: int in OFFERS:
 		var category: String=SCROLL.ITEMS[id][0]
-		var ref: String=ref_for(id) if id==245768 and not previous else _stock_name(id)
+		var ref: String=_stock_name(id) if previous else ref_for(id)
 		check(quantity(ref)==1 and world.equipped_catalog[category].get(SCROLL.EXPIRES)==equipped[category].get(SCROLL.EXPIRES)
 			and world.card_deck_bonus.active_card(category).get("identity")==CARDS.card_id(equipped[category]),
 			"reconnect restores exact paid stock, timer and active deck #%d" % id)
