@@ -285,6 +285,23 @@ func _press_button(element: int, detail: bool = true) -> bool:
 	return true
 
 
+# The lock gesture requests its own save. Headless Main commits it inline,
+# whereas rendered Main queues it (world processing is paused in this test).
+# Keep the pre-gesture digest for deferred saves. Verify the immediate commit
+# before using its digest to check that APPLY cannot publish another write.
+func _lock_snapshot(reference: String, locked: bool, previous: String) -> String:
+	world._set_item_locked(reference, locked)
+	if world.deferred_save_enabled: return previous
+	var snapshot: String = FileAccess.get_sha256(world.save_path())
+	var saved: Dictionary = disk()
+	var prefs: Dictionary = saved.get("ui_preferences", {})
+	var locks: Dictionary = prefs.get("item_locks", {})
+	check(not snapshot.is_empty() and snapshot != previous and prefs.has("item_locks")
+		and locks.get(reference, false) == locked and locks.has(reference) == locked,
+		"the lock gesture itself persisted the exact physical reference")
+	return snapshot
+
+
 func _exercise(id: int, reference: String, quickslot: bool) -> void:
 	var category: String=SCROLL.ITEMS[id][0]
 	var name: String = _stock_name(id)
@@ -313,11 +330,11 @@ func _exercise(id: int, reference: String, quickslot: bool) -> void:
 		"close and stale click preserve stock, card and save")
 	if not await _open_scroll(reference, category, quickslot):return
 	if not uid.is_empty():
-		world._set_item_locked(reference,true)
+		unchanged = _lock_snapshot(reference, true, unchanged)
 		if not await _press_button(CHANGE.APPLY):return
 		check(window.is_open() and hud.message_label.text.contains("잠금") and quantity(reference)==initial
 			and FileAccess.get_sha256(world.save_path())==unchanged,"a physical stack locked after opening cannot be consumed")
-		world._set_item_locked(reference,false)
+		unchanged = _lock_snapshot(reference, false, unchanged)
 	staged_write.clear()
 	world.equipment_collections.test_save_writer=reject_write
 	var pressed: bool=await _press_button(CHANGE.APPLY)
