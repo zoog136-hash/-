@@ -62,6 +62,9 @@ func _model() -> void:
 	var world := FakeWorld.new()
 	var rows: Array = VIEW.nickname_rows(world)
 	check(rows.size() == 4, "the 작위 title, two personal names and the held title are rows: " + str(rows))
+	check(VIEW.nickname_page(rows,false).map(func(r): return r.kind) == ["stage","held"], "page A common titles")
+	var personal := VIEW.nickname_page(rows,true)
+	check(personal.size()==2 and personal[1].index==1 and personal[1].active,"page B retains original slots and active title")
 	if rows.size() == 4:
 		check(rows[0].kind == "stage" and rows[0].name == "남작" and rows[0].active == false and rows[0].buff == ["PVE 대미지 감소", "+2"], "the 작위 row: display name, not in use (a personal name is), its first effect")
 		check(rows[2].kind == "personal" and rows[2].active == true and rows[2].info == "사용 중", "the active personal name says 사용 중")
@@ -125,7 +128,34 @@ func text_of(node: Node) -> String:
 		if not found.is_empty(): return found
 	return ""
 
+func swipe(point: Vector2, dx: float, canceled: bool=false) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = true
+	root.push_input(touch,true)
+	await process_frame
+	for i in range(1,5):
+		var drag := InputEventScreenDrag.new()
+		drag.relative = Vector2(dx/4,0)
+		drag.position = point+drag.relative*i
+		root.push_input(drag,true)
+		await process_frame
+	touch = InputEventScreenTouch.new()
+	touch.canceled = canceled
+	touch.position = point+Vector2(dx,0)
+	root.push_input(touch,true)
+	await frames(5)
+
+func dots(personal: bool) -> bool:
+	var visible: Array = []
+	for offset in [5692,5356,4800,4468]:
+		if find_source(root,NICK,offset) != null: visible.append(offset)
+	return visible == ([5356,4800] if personal else [5692,4468])
+
 func _real_touches(base: String) -> void:
+	if FileAccess.file_exists("user://twilight_v20_save.json") or OS.get_environment("XDG_DATA_HOME").is_empty():
+		check(false,"use a disposable blank XDG profile")
+		return
 	var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 	check(read.ok and PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base))).ok, "installed pack applied")
 	HOST.refresh()
@@ -183,10 +213,43 @@ func _real_touches(base: String) -> void:
 	find_all(root, NICK, VIEW.NICK_INFO, infos)
 	check(not infos.is_empty() and text_of(infos[0]) == "사용 중", "the page is rebuilt: the row says 사용 중")
 	check(not str(titles.display_name()).is_empty(), "the HUD badge name is the 작위 display name")
+	# Swipe from a live button. No title action on release or cancellation.
+	revision = int(titles.state.revision)
+	check(dots(false),"initial A indicators")
+	var row_point := center_of(find_source(root,NICK,VIEW.NICK_ROW))
+	await swipe(row_point,-115,true)
+	check(dots(false) and titles.state.revision==revision,"canceled swipe keeps A")
+	await swipe(row_point,-115)
+	check(dots(true) and titles.state.revision==revision and find_source(root,NICK,VIEW.NICK_ROW)==null and text_of(find_source(root,NICK,10448)).contains("남작"),"locked B notice, no editable rows")
+	var pages := find_source(root,NICK,16236)
+	if pages!=null:
+		await swipe(center_of(pages),115)
+	check(dots(false) and titles.state.revision==revision,"empty page swipe returns to A")
+	# Isolated contiguous achievement prefix. Use the existing editor service
+	# for both slots, then select the second through the rendered button.
+	titles.state.achieved.clear()
+	for stage in titles.source.stages:
+		titles.state.achieved.append(int(stage.id))
+		if titles.personal.unlocked(titles.state): break
+	check(titles.personal.edit(0,"별빛",int(titles.state.revision)).ok and titles.personal.edit(1,"새벽",int(titles.state.revision)).ok,"two owned personal titles")
+	revision = int(titles.state.revision)
+	await swipe(row_point,-115)
+	shown.clear()
+	find_all(root,NICK,VIEW.NICK_ROW,shown)
+	check(dots(true) and shown.size()==2 and titles.state.revision==revision,"B filters out stage, no accidental toggle")
+	if shown.size()==2:
+		await tap_node(shown[1])
+		check(titles.state.revision==revision+1 and titles.display_name()=="새벽" and titles.personal.data(titles.state).active==1 and dots(true),"slot 1 activated once and refresh stays on B")
+		infos.clear()
+		find_all(root,NICK,VIEW.NICK_INFO,infos)
+		check(infos.size()==2 and text_of(infos[1])=="사용 중","selected row after refresh")
 	# 장비 정보 / 스탯 정보 tabs leave the 호칭 page.
 	check(await tap_source(ALL, 9064), "the 스탯 정보 tab is tapped from 호칭")
 	check(find_source(root, "UI/FloatingUi/CharacterInfo_StatInfo.csb", 41648) != null and find_source(root, NICK, 17052) == null, "스탯 정보 replaces the 호칭 page")
 	check(await tap_source(ALL, 4096) and find_source(root, NICK, 17052) != null, "호칭 again from 스탯 정보")
+	check(dots(true) and titles.display_name()=="새벽","B and the selection survive the stat tab")
+	await swipe(row_point,115)
+	check(dots(false) and titles.display_name()=="새벽","swipe back does not equip a common title")
 	# 호칭 리스트 opens the original 작위 window.
 	check(await tap_source(NICK, 8324), "호칭 리스트 is tapped")
 	await frames(5)
