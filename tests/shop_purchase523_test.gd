@@ -331,6 +331,16 @@ func real_main() -> void:
 	world.queue_free()
 	for frame: int in 3: await process_frame
 
+# Pass through the real file-backed UI reader. Count just the layout,
+# independently of Store_All's pruned executable scene.
+class StoreReads extends RefCounted:
+	var source: RefCounted
+	var count: int=0
+
+	func read(key: String) -> Variant:
+		if key=="l:UI/Store/Store_All.csb":count+=1
+		return source.read(key)
+
 func npc_store(world: Node, ctl: Object) -> void:
 	var hud: Node = world.hud
 	var merchants: Array = []
@@ -359,10 +369,17 @@ func npc_store(world: Node, ctl: Object) -> void:
 		var point: Vector2=root.get_canvas_transform()*(position+Vector2(0,-28))
 		if not root.get_visible_rect().has_point(point):continue
 		evidence["npc_touch"]=[candidate.id,str(point)]
+		var reads:=StoreReads.new()
+		reads.source=ctl._pack._records
+		if reads.source!=null:ctl._pack._records=reads
 		await tap(point)
 		for frame: int in 5:await process_frame
 		opened = hud.original_main_ui_status.get("store_window", {})
 		window = ctl.get("_store_window")
+		if reads.source!=null:
+			ctl._pack._records=reads.source
+			evidence["store_layout_reads"]=reads.count
+			check(reads.count<=1,"the manual cart and MAX must share Store_All layout")
 		if window != null and window.is_open() and not window.goods().is_empty(): npc = candidate; break
 		if window != null: window.close()
 		hud.call("_close_workspace")

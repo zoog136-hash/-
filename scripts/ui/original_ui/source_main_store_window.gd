@@ -392,7 +392,7 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	_scene=next
 	var switches: Dictionary={}
 	if not _goods.is_empty() and _tab.is_empty():
-		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"))
+		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"),order.records[ROOT] if _manual else {})
 	else:weight_max.reset()
 	_last_out=out
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
