@@ -134,6 +134,22 @@ func _original_ready() -> bool:
 ## The original screen shows (true) or the lobby's own screen returns.
 func original_screen_changed(shown: bool) -> void:
 	if is_instance_valid(_panel_margin): _panel_margin.visible = not shown
+	# A failed original-window refresh can give the creation form back.
+	# A roster transition clears the controls and changes the revision first.
+	if not shown and is_instance_valid(portrait) and selected_gender > 0:
+		_restore_portrait.call_deferred(source_selection_revision)
+
+func _restore_portrait(revision: int) -> void:
+	if revision != source_selection_revision or not is_instance_valid(portrait) or not _panel_margin.visible: return
+	_show_panel_portrait()
+	if portrait.visible and not source_presentation.visible: _reveal_creation_preview(portrait, revision)
+
+func _show_panel_portrait() -> void:
+	var source: Dictionary = _source_portrait({"class_id":selected_class,"gender_id":selected_gender})
+	portrait.texture = source.get("texture") as Texture2D
+	portrait.visible = portrait.texture != null
+	if FLAGS.developer_ui() and not portrait.visible:
+		details.text += "\n원본 초상화 팩 미설치 · 대체 이미지는 표시하지 않습니다."
 
 func _layout_panel(margin: MarginContainer) -> void:
 	var inset := maxi(12, roundi((size.x - PANEL_WIDTH) * 0.5))
@@ -435,8 +451,6 @@ func _choose_gender(gender: int) -> void:
 	if profile.is_empty(): return
 	selected_gender = gender
 	for node: Node in gender_row.get_children(): node.button_pressed = node.name == "Gender_%d" % gender
-	var source: Dictionary = _source_portrait({"class_id":selected_class,"gender_id":gender})
-	portrait.texture = source.get("texture") as Texture2D
 	var stats: Dictionary = profile.stats
 	var presented: Dictionary = source_presentation.select_profile(selected_class,gender)
 	source_presentation.visible = presented.get("has_layers",false)
@@ -444,9 +458,11 @@ func _choose_gender(gender: int) -> void:
 	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha]
 	# Pack / presentation notes are verification text: developer builds only.
 	if FLAGS.developer_ui():
-		details.text += "\n%s%s" % [_source_note(presented),"\n원본 초상화 팩 미설치 · 대체 이미지는 표시하지 않습니다." if portrait.texture == null else ""]
+		details.text += "\n" + _source_note(presented)
 		details.tooltip_text = _source_note(presented)
-	portrait.visible = portrait.texture != null
+	# CharacterCreateLayout borrows the class presentation, not the
+	# fallback portrait. Resolving a hidden portrait opens the image index.
+	if _panel_margin.visible: _show_panel_portrait()
 	if source_presentation.visible or portrait.visible:
 		var preview: Control = source_presentation if source_presentation.visible else portrait
 		_reveal_creation_preview(preview,source_selection_revision)
