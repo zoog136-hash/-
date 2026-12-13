@@ -82,8 +82,17 @@ func mode_changed(enabled: bool) -> void:
 	# A death turns AUTO off too; that is the schedule's ReturnByDead /
 	# CancelByDead (schedule_after_death), not the player's CancelByUserInput.
 	if not enabled:
+		var was_running: bool = schedule_started
 		schedule_started = false
-		if not is_instance_valid(world) or int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
+		if not is_instance_valid(world) or int(world.hp) > 0:
+			var schedule: Dictionary = schedule_settings()
+			# Explicitly stopping a paid hunt must not bill its remaining
+			# seconds to a later ordinary AUTO session. Keep time_used.
+			if was_running and schedule.phase == "idle" and int(schedule.hunt_category) > 0:
+				schedule.hunt_category = 0
+				_time_last_unix = 0
+				_schedule_in_memory(schedule)
+			schedule_machine.user_stopped(schedule)
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""

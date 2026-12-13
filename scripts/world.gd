@@ -3735,14 +3735,17 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
 
-func auto_hunting_destinations() -> Dictionary:
+func _ensure_hunting_schedule() -> void:
 	if not auto_hunting_schedule_checked:
 		auto_hunting_schedule_checked = true
 		auto_hunting_schedule.load_configured()
+
+func auto_hunting_destinations() -> Dictionary:
+	_ensure_hunting_schedule()
 	return {"entries": auto_hunting_schedule.list_destinations(), "reason": auto_hunting_schedule.problem}
 
 func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int) -> Dictionary:
-	auto_hunting_destinations()
+	_ensure_hunting_schedule()
 	var entry: Dictionary = auto_hunting_schedule.destination(schedule_id)
 	var gems: int = -1
 	if not entry.is_empty() and int(entry.currency.ID) == 4 and str(entry.currency.Name) == "Gem":
@@ -3780,6 +3783,19 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	if not bool(schedule_time.get("ok",false)):
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SCHEDULE_TIME_EXPIRED", str(schedule_time.get("reason","")))
+	if quote.has("area_id"):
+		# Native positions must be committed by the same controller as map
+		# travel. Never pass them through the legacy movement save override.
+		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true)
+		auto_hunting_move_in_progress = false
+		if not moved.ok:
+			moved["code"] = "MAP_REFUSED"
+			return moved
+		inventory_automation.maintenance.schedule_hunt_started(schedule_category)
+		quote["code"] = "MOVED"
+		quote["reason"] = moved.reason
+		quote["saved"] = moved.saved
+		return quote
 	# Persist the validated destination and original fee before changing live
 	# state. Save faults leave position, gold, AUTO, paths and items untouched.
 	var staged_cost: Dictionary = AUTO_HUNTING_LOCAL.cost_override(self, quote)
@@ -16719,7 +16735,7 @@ func current523_map_teleport(id: String) -> Dictionary:
 func current523_map_teleport_loading(id: String) -> Dictionary:
 	return await _run_teleport_preparation(_current523_map_teleport_impl.bind(id,true))
 
-func _current523_map_teleport_impl(id: String, loading: bool) -> Dictionary:
+func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: bool = false) -> Dictionary:
 	if death_recovery.blocked(): return {"ok":false,"reason":"사망 처리 중에는 이동할 수 없습니다"}
 	if patch523_npc_spells.blocks("CannotTeleport") or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty():
 		return {"ok":false,"reason":"이동 불가 상태에서는 텔레포트할 수 없습니다"}
@@ -16739,7 +16755,7 @@ func _current523_map_teleport_impl(id: String, loading: bool) -> Dictionary:
 	if (quote.changes as Dictionary).has("inventory") and bool(transition.get("saved",false)):
 		inventory = (quote.changes.inventory as Dictionary).duplicate(true)
 		if is_instance_valid(hud): hud.refresh_inventory(inventory)
-	if player.auto_enabled: player.set_auto_enabled(false)
+	if player.auto_enabled and not preserve_auto: player.set_auto_enabled(false)
 	# A gold price was published by the arrival commit itself (same frame);
 	# the full stats publish (phone hud.publish_stats 190-440 ms) runs once.
 	# A bag price (하딘) changed the bag after that commit: publish again.
