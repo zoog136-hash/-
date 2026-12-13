@@ -1002,6 +1002,7 @@ func refresh_quickslots(counted_slots: Array[int] = []) -> Dictionary:
 		return {"ok":true,"handled":_quickslot_view!=null and _quickslot_view.is_open(),"refresh_pending":true}
 	if _icons_refresh_pending:
 		_icons_refresh_pending=false
+		if character_is_open():_character_view.refresh_equipment_icons()
 		if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
 		if inventory_is_open():
 			_inventory_result=_inventory_view.refresh()

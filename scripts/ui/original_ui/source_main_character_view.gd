@@ -105,6 +105,9 @@ const EQUIP_SETS: Array=[[16200,18020,17136,16256,18416,17520,16640],[12728,1455
 ## The Icon sprite under each Normal / Disabled / Checked state, per SET.
 const EQUIP_SET_ICONS: Array=[[18076,17192,16312],[14608,13724,12840],[11236,10352,9468]]
 const PAGE_MEMBERS: Array[String]=["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb","UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"]
+var _live_slots: Dictionary={}
+var _live_set: int=-1
+var _nick_inputs: Array=[]
 var _equipment: RefCounted
 var _page_view: Node2D
 var _page_index: int=0
@@ -177,6 +180,14 @@ func open_equipment(parent: Node) -> Dictionary:
 		var page_scope: Array[int]=[]
 		page_scope.assign(contract.source_node_offsets)
 		page_scope.append(int(contract.panel_offset))
+		# Empty physical slots can become occupied without replacing the
+		# entrance scene. The original icon node stays hidden until verified.
+		for row: Dictionary in contract.rows:
+			if row.physical_slot=="":continue
+			var binding: Dictionary=contract.bindings[row.source_project_offset]
+			if not binding.bindings.has(Equipment.ICON):
+				binding.source_node_offsets.append(Equipment.ICON)
+				binding.bindings[Equipment.ICON]={"role":"source_asset_slot","visible":false}
 		var page:=Scene.new()
 		result=page.configure_nodes(_pack,contract.member,page_scope,contract.bindings)
 		if not result.get("ok",false):page.free();next.free();return result
@@ -191,7 +202,11 @@ func open_equipment(parent: Node) -> Dictionary:
 		# the router skips Common_Slot subtrees that are not marked routed).
 		for row: Dictionary in contract.rows:
 			var slot_player: Dictionary=page.project_player([int(row.source_project_offset)])
-			if slot_player.get("ok",false):_route_slot(slot_player.player)
+			if not slot_player.get("ok",false):next.free();return slot_player
+			_route_slot(slot_player.player)
+			if row.physical_slot!="":
+				_live_slots[row.physical_slot]={"member":contract.member,"page":page,"slot":slot_player.player,
+					"row":row,"locked":_slot_locked(hud.character_state,row.record)}
 		for offset: Variant in contract.owner_results:
 			var slot: Dictionary=page.project_player([int(offset)])
 			if not slot.get("ok",false):next.free();return slot
@@ -218,6 +233,7 @@ func open_equipment(parent: Node) -> Dictionary:
 	_bounds=bounds
 	_page_view=pages
 	_mode="equipment"
+	_live_set=equipment_set_shown()
 	_parent=weakref(parent)
 	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":PAGE_MEMBERS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 
@@ -483,12 +499,74 @@ func _fill_stat_lines(lines: Array) -> Dictionary:
 		(content as Node2D).add_child(row)
 	return {"ok":true,"rows":mini(lines.size(),5)}
 
+static func _slot_locked(state: Dictionary, record: Dictionary) -> bool:
+	if record.is_empty():return false
+	var id: String=str(record.get("instance_id",""))
+	var ref: String=str(record.get("name",""))+("@@@"+id if not id.is_empty() else "")
+	return bool(state.get("item_locks",{}).get(ref,false))
+
+func refresh_equipment_icons() -> void:
+	if is_open() and _mode=="equipment":_refresh_equipment(true)
+
+## A stat or buff publication is not a window-open request. The mounted
+## pages own the original nodes and their timelines for the entire visit.
+func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null or not is_instance_valid(_page_view):return _fail("source_character_original_mount_unavailable")
+	var side: Object=hud.get("lineage_side_ui")
+	var state: Dictionary=hud.get("character_state")
+	if not is_instance_valid(side) or not state.get("equipped_items") is Dictionary:return _fail("source_equipment_current_owner_model_required")
+	var changed: int=0
+	for key: String in _live_slots:
+		var live: Dictionary=_live_slots[key]
+		var row: Dictionary=live.row
+		var record: Variant=state.equipped_items.get(key,{})
+		if not record is Dictionary:return _fail("source_equipment_existing_record_invalid")
+		if key=="rune2":
+			var visible: bool=state.get(Equipment.SLOT_EXPANDERS.RUNE_KEY,false)
+			if live.page.source_nodes[row.source_project_offset].visible!=visible:
+				live.page.set_bound_visible(row.source_project_offset,visible)
+		var locked:=_slot_locked(state,record)
+		var replaced: bool=row.record!=record
+		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):continue
+		if changed==0:side.sync_original_equipment_actions(state)
+		# A lock changes the item action, not the original slot picture.
+		var refresh_art: bool=replaced or refresh_icons
+		live.locked=locked
+		var slot: Node2D=live.slot
+		var button: Node=slot.source_nodes[Equipment.BUTTON].get_meta("source_button")
+		var icon: Node2D=slot.source_nodes[Equipment.ICON]
+		button.rebind_activation(_equipment.empty_slot.bind(key,row.source_name) if record.is_empty() else _equipment.activate.bind(key))
+		changed+=1
+		if not refresh_art:continue
+		slot.clear_bound_source_scene(Equipment.ICON)
+		var shown:=false
+		if not record.is_empty():
+			var image: Dictionary=_equipment.picture(live.member,row.source_project_offset,key,record)
+			if image.get("ok",false) and slot.set_bound_source_visual_result(Equipment.ICON,image).get("ok",false):
+				shown=slot.set_bound_visible(Equipment.ICON,true).get("ok",false)
+		BLESS_FX.apply(icon,record if shown else {})
+		row.record=record.duplicate(true)
+	var world: Node=hud.get_parent()
+	if _live_set>=0 and world.has_method("equipment_set_active"):
+		var active: int=world.equipment_set_active()
+		if active!=_live_set:
+			var info: Dictionary=_scene.project_player([PROJECT,EQUIP_PROJECT])
+			if not info.get("ok",false):return info
+			for i: int in EQUIP_SETS.size():
+				info.player.set_bound_visible(EQUIP_SETS[i][1],i!=active)
+				info.player.set_bound_visible(EQUIP_SETS[i][3],i==active)
+			_live_set=active
+	return {"ok":true,"handled":true,"tab":"equipment","changed_slots":changed,"game_state_written":false}
+
 func refresh() -> Dictionary:
 	if not is_open():return _fail("source_character_stats_not_open")
 	if _mode=="equipment":
-		var parent: Object=_parent.get_ref() if _parent!=null else null
-		return open_equipment(parent) if parent!=null else _fail("source_character_original_mount_unavailable")
+		return _refresh_equipment()
 	if _mode=="nickname":
+		var owner: Object=_hud.get_ref() if _hud!=null else null
+		if owner!=null and _nickname_inputs(owner.get_parent())==_nick_inputs:
+			return {"ok":true,"handled":true,"tab":"nickname","game_state_written":false}
 		var nick_parent: Object=_parent.get_ref() if _parent!=null else null
 		return open_nickname(nick_parent) if nick_parent!=null else _fail("source_character_original_mount_unavailable")
 	var hud: Object=_hud.get_ref() if _hud!=null else null
@@ -539,6 +617,12 @@ func _nickname_requested() -> Dictionary:
 	if parent==null:return _fail("source_character_original_mount_unavailable")
 	if _mode=="nickname":return {"ok":true,"handled":true}
 	return open_nickname(parent)
+
+# Compare the source state, not the subset of rows visible on one page.
+static func _nickname_inputs(world: Object) -> Array:
+	var titles: Variant=world.get("titles")
+	var held: Variant=world.get("item_appellation523")
+	return [titles.state if titles!=null else {},held.active() if held!=null and held.has_method("active") else {}]
 
 ## [{kind, index, name, info, active, buff:[label, value]}] for the held titles.
 static func nickname_rows(world: Object) -> Array:
@@ -623,6 +707,7 @@ func open_nickname(parent: Node) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_bounds=bounds
+	_nick_inputs=_nickname_inputs(hud.get_parent()).duplicate(true)
 	_mode="nickname"
 	_nick_rows=rows
 	_parent=weakref(parent)
@@ -673,9 +758,7 @@ func _nick_row_tapped(index: int) -> Dictionary:
 			result=titles.toggle_display(revision) if bool(row.active) else titles.personal.activate(int(row.index),color,revision)
 		_:result={"ok":false,"message":"보유 칭호는 아이템을 보유하는 동안 자동으로 적용됩니다."}
 	if hud!=null and hud.has_method("show_message") and not str(result.get("message","")).is_empty():hud.call("show_message",str(result.message))
-	if result.get("ok",false):
-		var parent: Object=_parent.get_ref() if _parent!=null else null
-		if parent!=null:open_nickname(parent)
+	if result.get("ok",false) and _mode=="nickname":refresh()
 	return result
 
 func _nickname_list_requested() -> Dictionary:
@@ -704,6 +787,9 @@ func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
 func close() -> void:
+	_live_slots.clear()
+	_live_set=-1
+	_nick_inputs.clear()
 	var previous: Node2D=_scene
 	_scene=null
 	_stats=null

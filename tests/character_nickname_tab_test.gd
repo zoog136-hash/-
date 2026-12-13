@@ -160,6 +160,10 @@ func _real_touches(base: String) -> void:
 	check(find_source(root, ALL, 6192) != null and find_source(root, ALL, 9064) != null and find_source(root, ALL, 14056) != null, "호칭 is the selected tab; 장비/스탯 show their unselected faces")
 	check(find_source(root, NICK, 17052) != null and find_source(root, NICK, 8324) != null and find_source(root, NICK, 372) != null, "the CharacterInfo_NickName page (list frame, 호칭 리스트, 개인 호칭) is drawn")
 	var rows: Array = VIEW.nickname_rows(world)
+	var panel: Node=controller._character_view.presentation().scene
+	world._update_hud()
+	await frames(3)
+	check(controller._character_view.presentation().scene==panel,"a stat update leaves the nickname panel in place")
 	var shown: Array[Node] = []
 	find_all(root, NICK, VIEW.NICK_ROW, shown)
 	check(shown.size() == mini(rows.size(), VIEW.NICK_ROWS_MAX) and shown.size() >= 1, "one Btn_Select row per held title: %d of %d" % [shown.size(), rows.size()])
