@@ -174,6 +174,7 @@ func _buy_all() -> bool:
 		if not check(index>=0 and store._buy_requested(index).get("calculator",false),"original merchant item calculator #%d" % id):return false
 		store.calculator.press_digit(2)
 		store.calculator.select()
+		await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,store)
 		var bought: bool=check(store.last_purchase.get("ok",false) and quantity(name_value)==2
 			and gold-world.gold==int(quote.payment.amount), "purchased exact original item #%d" % id)
 		store.close()
