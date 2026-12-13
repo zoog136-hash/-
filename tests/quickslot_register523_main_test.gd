@@ -432,12 +432,42 @@ func run() -> void:
 			await frames(3)
 			check(int(world.inventory.get(item,0)) == before-1, "AUTO potion is used below HP %d%%" % int(settings.hp_percent))
 			evidence["auto_potion"] = [before,int(world.inventory.get(item,0))]
-	# 3. page swipe on the left group
-	var left: Vector2 = center(slot_control(hud,0))
-	var pages: Array = world._quickslot_pages()
+	# NC guide: five independent pages of five slots on each side.
+	var pages: Array = world._quickslot_pages().duplicate()
+	var seen := {}
+	for group: int in range(2):
+		for page: int in range(5):
+			var expected: Array = pages.duplicate()
+			expected[group] = posmod(int(pages[group])+page,5)
+			check(world._quickslot_pages() == expected, "swipe changes only its group %s" % str(expected))
+			for column: int in range(5):
+				var visible := group*5+column
+				var control := slot_control(hud,visible)
+				check(is_instance_valid(control) and control.is_visible_in_tree(), "visible quickslot control %d" % visible)
+				var index: int = hud.quickslot_index(visible)
+				check(index == int(expected[group])*10 + visible, "page maps to its five distinct slots")
+				seen[index] = true
+			var point := center(slot_control(hud,group*5))
+			await gesture(point,point-Vector2(L.QUICK_PAGE_SWIPE_DISTANCE+40,0),0.0,5)
+		check(world._quickslot_pages() == pages, "group wraps independently")
+	check(seen.size() == 50, "all 50 slot indices reachable")
+	if target >= 0:
+		var entries: Array = world.quickslots.duplicate(true)
+		var group_start := target / 5 * 5
+		var other := group_start + (4 if target % 5 < 2 else 0)
+		var start := center(slot_control(hud,target))
+		var end := center(slot_control(hud,other))
+		await gesture(start,end,0.0,5)
+		var expected := pages.duplicate()
+		expected[target / 5] = posmod(int(pages[target / 5]) + (1 if other < target else -1),5)
+		check(world._quickslot_pages() == expected and world.quickslots == entries, "swipe across an occupied group without moving or using the item")
+		await gesture(end,start,0.0,5)
+		check(world._quickslot_pages() == pages and world.quickslots == entries, "opposite swipe restores the page")
+	# Release outside the group (also works from a filled first slot).
+	var left := center(slot_control(hud,0))
 	await gesture(left,left-Vector2(L.QUICK_PAGE_SWIPE_DISTANCE+40,0),0.0,5)
-	check(int(world._quickslot_pages()[0]) == posmod(int(pages[0])+1,5), "swipe left shows the next page (%s)" % str(world._quickslot_pages()))
-	left = center(slot_control(hud,0))
+	check(int(world._quickslot_pages()[0]) == posmod(int(pages[0])+1,5), "swipe left shows the next page")
+	left = center(slot_control(hud,4))
 	await gesture(left,left+Vector2(L.QUICK_PAGE_SWIPE_DISTANCE+40,0),0.0,5)
 	check(world._quickslot_pages() == pages, "swipe right returns to the page")
 	# 4. attack skill without a target says why; automatic casts stay silent
@@ -460,11 +490,22 @@ func run() -> void:
 			world.mp = world._effective_max_mp(); world.skill_global_cooldown = 0.0; world.skill_cooldowns.clear()
 			hud.message_label.text = ""
 			var mp_before: int = world.mp
+			# The original 523 starting village rejects combat before it checks
+			# the target. Exercise that guard, then test open ground separately.
+			var start_position: Vector2 = world.player.global_position
+			if world.field_map != null and world.field_map.is_safe(start_position):
+				await tap(center(slot_control(hud,visible)))
+				check(hud.message_label.text == "이 지역에서는 스킬을 사용할 수 없습니다" and world.mp == mp_before and world.pending_attack.is_empty(), "village refusal costs nothing")
+				var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").input_corridor(world, [])
+				if check(ground.is_finite(), "a real walkable combat cell outside the village"):
+					world.player.global_position = ground
+				hud.message_label.text = ""
 			await tap(center(slot_control(hud,visible)))
 			check(str(hud.message_label.text) == "대상이 없습니다" and world.mp == mp_before and world.pending_attack.is_empty(), "pressing it without a target says 대상이 없습니다 and spends nothing (%s)" % str(hud.message_label.text))
 			hud.message_label.text = ""
 			world.skill_global_cooldown = 0.0
 			check(not world._cast_job_skill(str(attack.name),false) and str(hud.message_label.text).is_empty(), "an automatic cast without a target stays silent")
+			world.player.global_position = start_position
 			# Main is paused in this fixture. Clear through the same edit signal
 			# as a player so the original row and the live slot agree.
 			hud.quickslot_edit_requested.emit("clear",hud.quickslot_index(visible),-1)
