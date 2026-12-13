@@ -60,10 +60,10 @@ func core_source_offsets(include_quest: bool=true) -> Dictionary:
 	var weight: Dictionary={"ok":false,"code":"source_main_menu_weight_not_in_pack_scope"}
 	if not _source_node(active_tree,WEIGHT_TEXT).is_empty():
 		weight=_weight_display()
-		if weight.get("ok",false):
-			roots.append(WEIGHT_TEXT)
-			if not _source_node(active_tree,WEIGHT_BACKGROUND).is_empty():roots.append(WEIGHT_BACKGROUND)
-			if not _source_node(active_tree,WEIGHT_PENALTY).is_empty():roots.append(WEIGHT_PENALTY)
+		# The character sheet can arrive after the menu has mounted.
+		roots.append(WEIGHT_TEXT)
+		if not _source_node(active_tree,WEIGHT_BACKGROUND).is_empty():roots.append(WEIGHT_BACKGROUND)
+		if not _source_node(active_tree,WEIGHT_PENALTY).is_empty():roots.append(WEIGHT_PENALTY)
 	var matches: Dictionary={}
 	var selected: Array[int]=[]
 	_collect_offsets(tree.nodeTree,roots,matches,selected,false)
@@ -86,7 +86,10 @@ func build_core(include_quest: bool=true, remaining: Dictionary={}) -> Dictionar
 	bindings[ALL]={"role":"button","activate":Callable(self,"open_menu")}
 	if INVENTORY_NOTICE in scope.source_node_offsets:bindings[INVENTORY_NOTICE]={"visible":_inventory_notice_pending()}
 	for offset: int in [34596,29528]:bindings[offset]={"role":"static_source_text"}
-	if scope.optional_weight.get("ok",false):bindings[WEIGHT_TEXT]={"role":"source_text","text":scope.optional_weight.text,"visible":true}
+	if WEIGHT_TEXT in scope.source_node_offsets:
+		var available: bool=scope.optional_weight.get("ok",false)
+		bindings[WEIGHT_TEXT]={"role":"source_text","text":scope.optional_weight.get("text",""),"visible":available}
+		if WEIGHT_BACKGROUND in scope.source_node_offsets:bindings[WEIGHT_BACKGROUND]={"visible":available}
 	if WEIGHT_PENALTY in scope.source_node_offsets:
 		var penalty: Dictionary=weight_penalty()
 		# The label is authored touchable: a tap opens the bag, as 가방 does.
@@ -105,12 +108,14 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	var weight: Dictionary=_weight_display()
 	if not weight.get("ok",false):
 		# Do not leave a last value or serialized 88% as current information.
-		if scene.has_method("set_bound_visible"):scene.set_bound_visible(WEIGHT_TEXT,false)
+		for offset: int in [WEIGHT_TEXT,WEIGHT_BACKGROUND,WEIGHT_PENALTY]:
+			if nodes.has(offset):scene.set_bound_visible(offset,false)
 		return {"ok":true,"weight_connected":false,"unresolved_weight":weight}
 	var updated: Dictionary=scene.set_bound_text(WEIGHT_TEXT,weight.text)
 	if not updated.get("ok",false):return updated
 	updated=scene.set_bound_visible(WEIGHT_TEXT,true)
 	if not updated.get("ok",false):return updated
+	if nodes.has(WEIGHT_BACKGROUND):scene.set_bound_visible(WEIGHT_BACKGROUND,true)
 	if nodes.has(WEIGHT_PENALTY):
 		var penalty: Dictionary=weight_penalty()
 		if penalty.get("shown",false):scene.set_bound_text(WEIGHT_PENALTY,str(penalty.text))
@@ -156,21 +161,17 @@ func _weight_display() -> Dictionary:
 	var hud: Object=_live_hud()
 	if hud==null:return _fail("source_main_menu_hud_unavailable")
 	var bag: Variant=hud.get("lineage_inventory_ui")
-	if not is_instance_valid(bag) or not bag.has_method("_refresh_weight"):return _fail("source_main_menu_existing_weight_formatter_missing")
+	if not is_instance_valid(bag):return _fail("source_main_menu_weight_owner_missing")
 	var state: Variant=bag.get("character_state")
-	if not state is Dictionary or not _actual_number(state.get("current_weight")):return _fail("source_main_menu_current_weight_not_supplied")
+	if not state is Dictionary:return _fail("source_main_menu_current_weight_not_supplied")
+	var points: Variant=state.get("carried_points",state.get("current_weight"))
 	var capacity: Variant=state.get("max_weight",state.get("carrying_capacity"))
-	if not _actual_number(capacity):return _fail("source_main_menu_weight_capacity_not_supplied")
-	var readout: Variant=bag.get("weight_readout")
-	var label: Variant=bag.get("capacity_label")
-	if not is_instance_valid(readout) or not readout is Label or not is_instance_valid(label) or not label is Label:return _fail("source_main_menu_existing_weight_display_missing")
-	# This is the existing owner's actual formatter and rounded percentage.
-	# Its capacity label contract is '%d%% · <existing slot capacity>'. No
-	# UI-owned ratio, clamp, weight units or penalty thresholds are added.
-	bag.call("_refresh_weight")
-	var text: String=label.text.get_slice(" · ",0)
-	if not text.ends_with("%") or not text.trim_suffix("%").is_valid_int():return _fail("source_main_menu_existing_weight_percent_not_formatted")
-	return {"ok":true,"text":text,"basis":"lineage_inventory_ui._refresh_weight capacity_label rounded-percent prefix","existing_readout":readout.text,"source_offset":WEIGHT_TEXT,"penalty_connected":false,"gauge_fill_connected":false}
+	if not _actual_number(points) or points<0:return _fail("source_main_menu_current_weight_not_supplied")
+	if not _actual_number(capacity) or capacity<=0:return _fail("source_main_menu_weight_capacity_not_supplied")
+	# Hud_TopMenu Label_Percentage owns the integer %. Use the existing
+	# bag rounding without mutating the off-screen legacy controls.
+	var percent: int=roundi(100.0*float(points)/float(capacity))
+	return {"ok":true,"text":"%d%%" % percent,"source_offset":WEIGHT_TEXT,"gauge_fill_connected":false}
 
 static func _source_node(node: Dictionary, offset: int) -> Dictionary:
 	if node.get("_offset")==offset:return node

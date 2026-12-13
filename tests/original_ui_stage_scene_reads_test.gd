@@ -160,6 +160,19 @@ func hud_contracts(owner: Node, pack: Pack) -> void:
 	var menu_result: Dictionary=menu.build_core()
 	check(menu_result.ok and menu_result.source_node_offsets.has(Menu.WEIGHT_TEXT) and menu_result.source_node_offsets.has(Menu.WEIGHT_BACKGROUND),"native top menu preserves both weight offsets and original owner")
 	if not legacy:check(pack.counts[Menu.MEMBER]==1,"layout fallback and two weight nodes share one original menu read")
+	if not legacy:
+		var bag: Bag=owner.lineage_inventory_ui
+		check(menu_result.bindings[Menu.WEIGHT_TEXT].text=="50%" and bag.capacity_label.text.is_empty(),"live weight without invoking or parsing hidden controls")
+		bag.character_state={}
+		var early: Dictionary=menu.build_core()
+		check(early.ok and not early.weight_connected and not early.bindings[Menu.WEIGHT_TEXT].visible and early.bindings[Menu.WEIGHT_TEXT].text.is_empty(),"mount empty weight node before sheet, never the sample")
+		bag.character_state={"carried_points":9.49,"current_weight":10,"carrying_capacity":100}
+		check(menu._weight_display().text=="9%","use unrounded points before the display rounding")
+		bag.character_state.carried_points=128.8
+		check(menu._weight_display().text=="129%","unclamped overload percent")
+		bag.character_state.carrying_capacity=0
+		check(not menu._weight_display().ok,"zero capacity is not a percentage")
+		bag.character_state={"current_weight":20,"max_weight":40}
 	pack.layouts[Menu.MEMBER]=pack.scenes[Menu.MEMBER]
 	pack.scenes[Menu.MEMBER]=var_to_bytes(menu_nodes(false))
 	var reduced: Dictionary=menu.build_core()

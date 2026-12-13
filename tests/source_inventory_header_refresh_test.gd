@@ -203,15 +203,20 @@ func _exact_weight() -> void:
 		var reads: int=f.bag.entry_calls
 		# Changing to eight columns legitimately rebuilt the four-column fixture.
 		var stages: int=f.view.stages
-		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 %.1f%%   7/312" % 54.25,"native footer shows exact weight beside original count")
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="7/312","source slot count without a weight prefix")
+		var signature: int=f.controller._inventory_signature
 		state.carried_points=108.8
 		f.controller._process_step(0.0)
-		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 54.4%   7/312","fractional change with same rounded inventory weight")
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="7/312","fractional weight does not replace slot count")
 		state.max_weight=100
 		f.bag.capacity_label.text="33% · 7 / 312"
 		f.controller._process_step(0.0)
-		check(scene.values()[CHROME.CAPACITY_TEXT]=="무게 108.8%   7/312","capacity change ignores stale percentage without clamping")
-		check(f.view.stages==stages and f.bag.entry_calls==reads,"weight changes do not rebuild bag rows")
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="7/312","ignore stale legacy percentage even when overloaded")
+		check(f.controller._inventory_signature==signature,"weight alone does not invalidate the open header")
+		f.bag.capacity_label.text="8 / 312"
+		f.controller._process_step(0.0)
+		check(scene.values()[CHROME.CAPACITY_TEXT]=="8/312","slot count changes independently of currency and weight")
+		check(f.view.stages==stages and f.bag.entry_calls==reads,"weight and header changes do not rebuild bag rows")
 		f.host.free()
 
 func _header_work() -> void:
@@ -350,6 +355,21 @@ func _real_owner_headers() -> void:
 		check(not bag.inventory_grid_dirty and bag.inventory_list_rebuilds==0,field+": production owner leaves row model intact")
 	check(bag.capacity_label.text.ends_with("64 / 100"),"production weight prefix preserves owner count text")
 	check(bag.gold_label.text=="아데나  "+bag._format_number(10),"production gold formatter owns displayed currency")
+	var changes: Array=[]
+	bag.weight_display_changed.connect(func():changes.append(bag.capacity_label.text))
+	state.max_weight=100
+	state.carried_points=49.9
+	bag.set_character_state(state)
+	bag._refresh_weight()
+	state.carried_points=49.95
+	bag._refresh_weight()
+	check(changes==["50% · 64 / 100"],"same visible step published once")
+	state.carried_points=50.0
+	bag._refresh_weight()
+	check(changes.size()==2,"crossing a penalty boundary at the same rounded percentage publishes")
+	state.carried_points=49.4
+	bag._refresh_weight()
+	check(changes.size()==3 and changes.back()=="49% · 64 / 100","counted debit updates the HUD without a sheet refresh")
 	state.equipped_ammo="physical-id"
 	bag.set_character_state(state)
 	check(bag.inventory_grid_dirty,"production equipment change still dirties row model")
