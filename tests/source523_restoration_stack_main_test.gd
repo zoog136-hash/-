@@ -184,6 +184,7 @@ func _buy_two(window: RefCounted, index: int) -> bool:
 	await _tap_point(SHOP_TOUCH.keypad_point(window.calculator,"Nd_Keypad/Btn_No_2"))
 	if not _expect(window.calculator.value == 2,"touching the original keypad selects two items"): return false
 	await _tap_point(SHOP_TOUCH.keypad_point(window.calculator,"Btn_Select"))
+	await SHOP_TOUCH.confirm_cart(self,window)
 	await frames()
 	return _expect(not window.calculator.is_open(),"the original confirm button submits the purchase")
 

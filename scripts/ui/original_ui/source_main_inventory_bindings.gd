@@ -111,17 +111,12 @@ func snapshot(include_rows: bool=true) -> Dictionary:
 	var capacity: Variant=inventory_ui.get("capacity_label")
 	if is_instance_valid(capacity) and capacity is Label:
 		# Inventory_All Text_Number is an auto-sized, right-anchored slot count.
-		# Row preparation can overwrite the legacy percentage at any time.
-		# Keep the count on that anchor and derive weight from the live owner.
+		# UIStaticTextData INVENTORY_ALL/ND_NUMBER/TEXT_NUMBER uses 120/120.
+		# The legacy label sometimes also contains the HUD percentage.
 		var count: String=capacity.text.get_slice(" · ",capacity.text.get_slice_count(" · ")-1)
 		var fields: PackedStringArray=count.split("/")
 		if fields.size()==2 and fields[0].strip_edges().is_valid_int() and fields[1].strip_edges().is_valid_int():
-			model["capacity_text"]=count
-			if state is Dictionary and state.has("carried_points"):
-				var limit: float=float(state.get("max_weight",state.get("carrying_capacity",0)))
-				if limit>0:
-					var percent: float=100.0*float(state.carried_points)/limit
-					model["capacity_text"]="무게 %.1f%%   %s/%s" % [percent,fields[0].strip_edges(),fields[1].strip_edges()]
+			model["capacity_text"]=fields[0].strip_edges()+"/"+fields[1].strip_edges()
 	return model
 
 func build(remaining: Dictionary={}, expanded: bool=false, include_rows: bool=true) -> Dictionary:
@@ -259,7 +254,7 @@ func bind_presented(scene: Node2D) -> Dictionary:
 	return {"ok":true}
 
 ## Text_Volume is a fixed-width box; its empty space is not ink. Fit only
-## when the actual gold and weight/count strings would meet. Keep the
+## when the actual gold and slot count strings would meet. Keep the
 ## authored left/right anchors and leave the original size at normal values.
 static func _fit_footer(scene: Node2D) -> void:
 	var left: Node=scene.source_nodes.get(GOLD_TEXT)

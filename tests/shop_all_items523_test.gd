@@ -311,6 +311,7 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 			count=mini(count,window.calculator.maximum)
 			window.calculator.press_digit(count)
 			window.calculator.select()
+			await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,window)
 			var bought: Dictionary = window.get("last_purchase")
 			if not bought.get("ok", false): classify(label, "error", str(bought.get("reason", ""))); continue
 			var paid: int = paid_before - wallet(world, binding)

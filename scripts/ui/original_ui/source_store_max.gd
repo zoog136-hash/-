@@ -25,9 +25,11 @@ static func _include(node: Dictionary, offsets: Array[int]) -> void:
 	offsets.append(int(node.get("_offset",-1)))
 	for child: Dictionary in node.get("children",[]):_include(child,offsets)
 
-static func project(pack: RefCounted) -> Dictionary:
+static func project(pack: RefCounted, layout: Dictionary={}) -> Dictionary:
 	if not pack.has_method("layout_source"):return {"ok":false,"code":"store_max_layout_unavailable"}
-	var layout: Dictionary=pack.layout_source(ROOT)
+	# The manual order has already read Store_All. Only the older layout
+	# needs a separate read. Keep the SHA and node-identity checks below.
+	if layout.is_empty():layout=pack.layout_source(ROOT)
 	var sha: String=str(pack.manifest.get("files",{}).get(ROOT,{}).get("sha256",""))
 	if sha.length()!=64 or layout.get("_source_sha256")!=sha:return {"ok":false,"code":"store_max_layout_identity"}
 	var group: Dictionary=Scene._node_at_offset(layout.get("nodeTree",{}),GROUP)
@@ -49,13 +51,13 @@ func reset() -> void:
 	target=0
 	scene=null
 
-func mount(pack: RefCounted, parent: Node2D, activate: Callable) -> Dictionary:
+func mount(pack: RefCounted, parent: Node2D, activate: Callable, layout: Dictionary={}) -> Dictionary:
 	scene=null
 	var pin: String=str(pack.get_instance_id())+"|"+str(pack.get("manifest_sha256"))
 	if _pin!=pin:
 		target=0
 		_pin=pin
-		_projection=project(pack)
+		_projection=project(pack,layout)
 	if not _projection.ok:return _projection
 	var spec: Dictionary={"Nd_Max":{"visible":true}}
 	for offset: int in FACES:

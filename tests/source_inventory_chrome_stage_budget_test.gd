@@ -98,7 +98,7 @@ func run() -> void:
 		var scene := HEADER.HeaderScene.new()
 		scene.build_header(expected)
 		var refreshed: Dictionary=chrome.call("refresh",scene,false)
-		check(refreshed.ok and refreshed.model==expected and scene.values()[CHROME.CAPACITY_TEXT]=="32 / 1000","pose rebind updates same header texts without row copy")
+		check(refreshed.ok and refreshed.model==expected and scene.values()[CHROME.CAPACITY_TEXT]=="32/1000","pose rebind updates same header texts without row copy")
 		scene.free()
 	old_like.model.rows[0].record.nested[0]=999
 	check(bag.legacy_rows[0].record.nested[0]==0,"public snapshot cannot mutate owner rows")

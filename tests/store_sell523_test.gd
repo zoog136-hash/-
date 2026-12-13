@@ -129,6 +129,9 @@ func real_main() -> void:
 	if not check(window._buy_requested(pick).get("calculator",false) and window.calculator.is_open(),"the product opens its authored quantity keypad"):world.queue_free();return
 	window.calculator.press_digit(2)
 	window.calculator.select()
+	if window._manual:
+		check(window.order.pending.get("count")==2 and world.inventory==stock and world.gold==wallet,"count entry stages two with no debit or grant")
+	await PURCHASE.confirm_cart(self,window)
 	var bought: Dictionary=window.last_purchase
 	var name: String = str(bought.get("name", goods[pick].name))
 	check(bought.get("ok", false) and int(world.inventory.get(name, 0)) >= 2, "two %s in the bag (%s)" % [name, str(bought.get("reason", ""))])

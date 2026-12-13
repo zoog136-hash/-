@@ -76,6 +76,7 @@ func merchant_purchase(amount: int) -> bool:
 		return false
 	store.calculator.press_digit(amount)
 	store.calculator.select()
+	await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,store)
 	var bought: Dictionary = store.last_purchase
 	store.close()
 	await process_frame

@@ -37,3 +37,15 @@ static func combat(world: Node, offsets: Array = [Vector2(30,0)], motion_distanc
 			var p: Vector2 = f.random_landing(random, here, 480.0, 4800.0)
 			if _fits(f,p,offsets): return p
 	return Vector2.INF
+
+## The field input checks can run against just the starting village and
+## Dragon Valley crossroads. The village ring then has no combat cell.
+## Never substitute a grid for the map's own safety and collision tests.
+static func input_corridor(world: Node, offsets: Array) -> Vector2:
+	var field: PlayableField = world.get("field_map") as PlayableField
+	if field is Current523AdenSourceField and world.current523_aden_source_active():
+		var center: Vector2 = field.coordinates.to_world(Vector2(33267,32414))
+		var found: Dictionary = field.nearest_clear_point(center, 10, func(point: Vector2) -> bool:
+			return _fits(field, point, offsets))
+		if found.get("ok",false): return found.position
+	return combat(world, offsets)

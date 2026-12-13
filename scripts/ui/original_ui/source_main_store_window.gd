@@ -1,22 +1,11 @@
 extends RefCounted
-## The original 523 NPC 상점 window: Store_All (frame, 상 점 title, close)
-## with the goods list on the left (Store_PurchaseAuto's ListView, one
-## Store_PurchaseAutoList row per product: picture, name, 보유 count, price)
-## and the 소지품 grid on the right (Store_Inventory). The 소지품 grid of the
-## client names QuickSlotEdit_SlotSet, absent from the 523 client; by the
-## user's decision (A안) it shows Inventory_Slot_Set lines (the storage
-## window's rule). Products, prices, the quantity confirmation and payment
-## come from the talking NPC's original merchant (MerchantGoods of the
-## merchant whose EarthObject is that NPC, source523_npc_definitions); quotes,
-## the quantity confirmation and payment stay with world.source_shop
-## (quote_merchant / buy_merchant, delivered through the order box as in the
-## 원본 상점 panel). An NPC with no merchant link lists no goods.
-## At a 잡화상인 a 소지품 grid tap sells that item (original keypad count,
-## see sells()); elsewhere the grid is shown only.
-## Left out (no rule here): 자동 주문 (target amount slider, 1/2/3 SET), the
-## cart, the 판매 / 자동 판매 mode scenes (not in the UI pack), the batch count
-## buttons, 혈맹 코인, tax, help, tooltips and every effect layer.
+## Original NPC merchant. Manual purchases use Store_Sale, its product
+## rows and Store_Cart. One validated quote goes to the bag per payment.
+## Older packs lacking those four records retain the keypad path.
+## Store_Inventory keeps the user-selected Inventory_Slot_Set for buyback.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
+const Order=preload("res://scripts/ui/original_ui/source_store_order.gd")
+const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -91,6 +80,9 @@ var _last_out: Dictionary={}
 var last_result: Dictionary={}
 ## The original quantity keypad (Common_Calculator) of a purchase.
 var calculator: RefCounted=Calculator.new()
+var order:=Order.new()
+var _manual: bool=false
+var _catalog_rows: Array=[]
 var weight_max:=preload("res://scripts/ui/original_ui/source_store_max.gd").new()
 var last_purchase: Dictionary={}
 
@@ -120,6 +112,7 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	# Store_Inventory shares the purchase screen. No category is selected
 	# until its authored Off button is tapped. Buyback-only opens directly.
 	_tab=""
+	order.reset()
 	weight_max.reset()
 	_bag.y=null
 	_list.y=null
@@ -132,6 +125,9 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	order.reset()
+	_manual=false
+	_catalog_rows=[]
 	weight_max.reset()
 	calculator.close()
 	_detach_lines()
@@ -289,6 +285,7 @@ func _merchant_goods(world: Object) -> Array:
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
 		elif entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),stock)
+		entry["equipment"]=quote.get("physical_equipment",false)
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
@@ -325,15 +322,20 @@ func _load_bag_rows(world: Node) -> void:
 
 ## --- Stage ------------------------------------------------------------------
 
-func _stage() -> Dictionary:
+func _stage(filter_only: bool=false) -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Node=hud.get_parent()
 	var phase: int=Time.get_ticks_usec()
-	_goods=_merchant_goods(world)
+	if not filter_only:
+		_catalog_rows=_merchant_goods(world)
+		_manual=not _catalog_rows.is_empty() and order.available(_pack)
+	_goods=_catalog_rows
+	if _manual and order.tab!="all":
+		_goods=_catalog_rows.filter(func(row: Dictionary) -> bool:return bool(row.equipment)==(order.tab=="equip"))
 	phase=HITCH.detail_next("store.goods",phase)
-	if _tab.is_empty() and _npc_buyback and _goods.is_empty():_tab="all"
+	if _tab.is_empty() and _npc_buyback and _catalog_rows.is_empty():_tab="all"
 	_load_bag_rows(world)
 	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
@@ -346,7 +348,8 @@ func _stage() -> Dictionary:
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size()) if not _tab.is_empty() else ""}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
-	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "그림 수량 · 계산기 무게%"}
+	if _manual:spec["Store_PurchaseAuto"]={"exclude":true}
+	spec[P_GOODS+"Label_Title"]={"role":"source_text","text":"매입" if _npc_buyback and _goods.is_empty() else "상품 리스트"}
 	spec[P_GOODS+"Label_Volume"]={"role":"source_text","text":"가 격"}
 	spec[P_GOODS+"ListView"]={"input":Callable(self,"_list_input")}
 	var out: Dictionary={}
@@ -357,7 +360,9 @@ func _stage() -> Dictionary:
 		return built
 	var next: Node2D=built.scene
 	var pictures: int=0
-	var listed: Dictionary=_fill_goods(hud,world,next,out)
+	var listed: Dictionary={"ok":true}
+	if _manual:listed=order.mount(next,self)
+	if listed.ok:listed=_fill_goods(hud,world,next,out)
 	phase=HITCH.detail_next("store.goods_rows",phase)
 	var bag_content: Variant=Storage.new()._scroll_content(next,out,P_BAG+"ScrollView") if listed.get("ok",false) else null
 	if listed.get("ok",false) and not bag_content is Node2D:listed=_fail("source_store_window_bag_rows_missing")
@@ -387,7 +392,7 @@ func _stage() -> Dictionary:
 	_scene=next
 	var switches: Dictionary={}
 	if not _goods.is_empty() and _tab.is_empty():
-		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"))
+		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"),order.records[ROOT] if _manual else {})
 	else:weight_max.reset()
 	_last_out=out
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
@@ -399,15 +404,15 @@ func _stage() -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	last_result={"ok":true,"handled":true,"member":ROOT,"goods":_goods.size(),"bag_rows":_bag_rows.size(),"pictures":pictures,"tab":_tab,"weight_max":switches}
+	last_result={"ok":true,"handled":true,"member":ROOT,"goods":_goods.size(),"bag_rows":_bag_rows.size(),"pictures":pictures,"tab":_tab,"weight_max":switches,"original_purchase":_manual}
 	return last_result
 
 func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dictionary:
-	var located: Dictionary=NamedTree.locate(root,out,P_GOODS+"ListView")
+	var located: Dictionary=NamedTree.locate(order.scene,order.out,Order.P+"ListView") if _manual else NamedTree.locate(root,out,P_GOODS+"ListView")
 	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_store_window_goods_list_missing")
-	_goods_size=NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
+	_goods_size=NamedTree.list_size(order.out,_pack,Order.LIST,"Nd_Sale/ListView",order.reads()) if _manual else NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
 	_goods_owned=hud.lineage_inventory_ui.inventory
 	_goods_built=0
 	_list.content=content
@@ -436,6 +441,11 @@ func _ensure_goods_rows() -> Dictionary:
 		var entry: Dictionary=_goods[index]
 		var name: String=str(entry.name)
 		var row_out: Dictionary={}
+		if _manual:
+			var added: Dictionary=_add_manual_row(content,index,entry)
+			if not added.ok:return added
+			pictures+=int(added.pictured)
+			continue
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(self,"_list_input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
@@ -457,6 +467,65 @@ func _ensure_goods_rows() -> Dictionary:
 		_tree.add_row(content,ROW,row_built.scene,index,_goods_size,ROW_GAP)
 		if _class_picture(row_built.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id)):pictures+=1
 	return {"ok":true,"pictures":pictures}
+
+func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictionary:
+	var row_out: Dictionary={}
+	var scratch: Dictionary=order.reads()
+	var spec: Dictionary={
+		"Panel":{"input":Callable(self,"_list_input")},
+		"Panel/Label_Item":{"role":"source_text","text":entry.name},
+		"Panel/Label_Dsc":{"exclude":true},
+		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and entry.currency in ["","아데나"] else price_label(int(entry.price),str(entry.currency))},
+		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
+		"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
+		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
+		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id))},
+		"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
+		"Panel/Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
+		"Panel/Slot/Sp_Select":{"visible":false},
+		"Panel/Slot/Text_Amount":{"role":"source_text","visible":int(entry.bundle)>1,"text":price_text(int(entry.bundle))},
+		"Panel/ND_Lock":{"exclude":true},"Panel/FX_Select":{"exclude":true},
+	}
+	var row: Dictionary=order._tree.scene_of(Order.ROW,spec,row_out,scratch)
+	if not row.ok:return row
+	for key: String in ["Btn_Store_List","Btn_Tooltip","Slot/Btn"]:
+		forward_drag(row.scene,row_out,"Panel/"+key,Callable(self,"_list_input"))
+	_route_slots(row.scene)
+	order._tree.add_row(content,Order.ROW,row.scene,index,_goods_size,ROW_GAP,scratch)
+	return {"ok":true,"pictured":_class_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id))}
+
+func _product_info(id: int) -> Dictionary:
+	if calculator.is_open() or _list.moved>12.0:return {"ok":true,"ignored":true}
+	return ItemInfo.toggle(_hud.get_ref(),id)
+
+func _purchase_tab(key: String) -> Dictionary:
+	if calculator.is_open() or not _manual or not Order.TABS.has(key):return {"ok":true,"ignored":true}
+	order.tab=key
+	_list.y=null
+	_bag.keep()
+	return _stage(true)
+
+func _stage_order(count: int, target: int, limits: Dictionary, index: int) -> Dictionary:
+	if not is_open() or not _manual or index>=_goods.size() or _goods[index].class_id!=limits.class_id:
+		return _fail("store_order_closed")
+	var result: Dictionary=order.stage_order(self,index,count,target,limits)
+	if result.ok and weight_max.target!=target:
+		weight_max.toggle(target if target>0 else weight_max.target)
+	return result
+
+func _order_count(count: int) -> Dictionary:
+	if calculator.is_open() or order.pending.is_empty():return {"ok":true,"ignored":true}
+	var limits: Dictionary=order.pending.limits
+	if weight_max.target!=0:weight_max.toggle(weight_max.target)
+	return _stage_order(mini(int(limits.maximum),int(order.pending.count)+count),0,limits,int(order.pending.index))
+
+func _confirm_order() -> Dictionary:
+	if not _manual or not is_open() or calculator.is_open() or order.pending.is_empty():
+		return {"ok":true,"ignored":true}
+	# Consume the one displayed quote before the synchronous checkout.
+	var line: Dictionary=order.pending
+	order.pending={}
+	return purchase(int(line.count),int(line.id),int(line.target),line.limits)
 
 ## Once per frame while open: build the rows a scroll has revealed.
 func _reveal() -> void:
@@ -716,7 +785,16 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 
 func _max_requested(value: int) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
-	return weight_max.toggle(value)
+	var switched: Dictionary=weight_max.toggle(value)
+	if switched.ok and _manual and not order.pending.is_empty():
+		var limits: Dictionary=order.pending.limits
+		var count: int=Runtime.weight_lots(limits,weight_max.target)
+		if count>0:return _stage_order(count,weight_max.target,limits,int(order.pending.index))
+		if weight_max.target==0 or limits.net<=0:order.pending.target=0
+		if weight_max.target!=0 and limits.net>0:
+			weight_max.toggle(value)
+			_hud.get_ref().show_message("구매 가능한 수량이 없습니다")
+	return switched
 
 ## A product row -> the original merchant quote, the original quantity keypad
 ## (Common_Calculator) and world.source_shop.buy_merchant: the price is paid
@@ -744,7 +822,8 @@ func _buy_requested(index: int, by_weight: bool=false) -> Dictionary:
 		hud.show_message("NPC 구매 재화 부족")
 		return {"ok":true,"refused":"NPC 구매 재화 부족"}
 	var parent: Object=_parent.get_ref() if _parent!=null else null
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits) if parent!=null else _fail("source_store_window_host_unavailable")
+	var stage: Callable=Callable(self,"_stage_order").bind(index) if _manual else Callable()
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id),190,limits,stage) if parent!=null else _fail("source_store_window_host_unavailable")
 	if opened.get("handled",false):
 		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
 		if (by_weight or preset!=0) and int(limits.get("gross",0))>0:
@@ -773,7 +852,10 @@ func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}) -> Di
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var runtime: Object=world.get("source_shop")
-	var result: Dictionary=runtime.call("buy_merchant_at_weight",id,amount,target,preview) if target!=0 else runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG)
+	var result: Dictionary
+	if _manual and not preview.is_empty():result=runtime.buy_cart_order(id,amount,target,preview)
+	elif target!=0:result=runtime.call("buy_merchant_at_weight",id,amount,target,preview)
+	else:result=runtime.call("buy_merchant",id,amount,Runtime.Delivery.BAG)
 	last_purchase=result
 	hud.show_message(str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):

@@ -31,6 +31,7 @@ var target_permille: int=0
 var _percent_accept: Callable
 var _picture: Callable
 var _reviewing: bool=false
+var _stage_order: Callable
 var _serial: int=0
 
 # The NPC row's calculator button opens weight mode. The product picture
@@ -64,6 +65,7 @@ func selected_lots() -> int:
 	return mini(_count_max,value*int(_purchase.scale)/int(_purchase.gross))
 
 func volume_text() -> String:
+	if _stage_order.is_valid() and (not by_weight or target_permille>0):return str(selected_lots())
 	if _purchase.is_empty():return str(value)
 	var count: int=selected_lots()
 	var total: int=count*int(_purchase.bundle)
@@ -87,13 +89,14 @@ func is_open() -> bool:
 
 ## Opens the keypad over `parent` with the count 1..`limit`; `accept` gets the
 ## chosen count on 확 인.
-func open(parent: Node, limit: int, accept: Callable, z: int=190, purchase: Dictionary={}) -> Dictionary:
+func open(parent: Node, limit: int, accept: Callable, z: int=190, purchase: Dictionary={}, stage_order: Callable=Callable()) -> Dictionary:
 	if _pack==null or not is_instance_valid(parent):return _fail("source_calculator_host_unavailable")
 	close()
 	# NPC, market and sale callers supply their own validated limits.
 	maximum=maxi(1,limit)
 	_count_max=maximum
 	_purchase=purchase
+	_stage_order=stage_order
 	by_weight=false
 	value=1
 	_fresh=true
@@ -131,6 +134,7 @@ func close() -> void:
 	_percent_accept=Callable()
 	_picture=Callable()
 	_reviewing=false
+	_stage_order=Callable()
 	target_permille=0
 	_serial+=1
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -172,6 +176,13 @@ func select() -> Dictionary:
 	if not is_open():return _fail("source_calculator_closed")
 	var count: int=selected_lots()
 	if _reviewing:return {"ok":true,"ignored":true}
+	if _stage_order.is_valid():
+		var stage: Callable=_stage_order
+		var target: int=target_permille
+		var preview: Dictionary=_purchase
+		close()
+		closed.emit()
+		return stage.call(count,target,preview)
 	if target_permille>0:return _review(count)
 	var accept: Callable=_accept
 	close()

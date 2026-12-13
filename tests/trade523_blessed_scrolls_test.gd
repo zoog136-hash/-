@@ -133,6 +133,41 @@ func _main() -> void:
 	check(window.popup=="buy" and window.popup_key=="bless:137:2:1","actual offer touch opens the purchase popup for one blessed scroll")
 	var yes: Control=_yes_button(window)
 	check(is_instance_valid(yes),"purchase confirmation is visible")
+	# The quote is affordable. Change only the live bag after it is shown.
+	# Use a separate physical receipt for the new scroll, never a fake save.
+	var bag: Object=w.hud.lineage_inventory_ui
+	var snapshot: String=FileAccess.get_sha256(w.save_path())
+	var receipts: Dictionary=w.item_instances.duplicate(true)
+	var free: int=bag._slot_capacity()-bag._project_entries(w.inventory,w.item_instances,w.ui_preferences.get("item_locks",{}),{},{}).size()
+	check(free>0,"room for a new scroll before filling the bag")
+	# Probe an exact-limit lot on a detached grant before the UI attempts.
+	var free_units: int=w._carrying_capacity()*w.carried_weight.scale-w.carried_weight.total(w.inventory,w.item_weight_index)
+	var added: int=w.carried_weight.unit(names[137],w.item_weight_index)
+	var grant: Array=[{"item_class_id":137,"amount":1,"bless_raw":2,"enchant":0}]
+	var supplier: Dictionary={"kind":"trade523_local","listing_key":"bless:137:2:1","bundle_size":1,"bundle_price":100,"bless_raw":2}
+	var exact_points: int=w.carried_weight.points(free_units-added)
+	if free_units>=added and exact_points*w.carried_weight.scale==free_units-added:
+		w.item_weight_index["QA unit"]=1
+		w.inventory["QA unit"]=exact_points
+		check(w.stage_source_item_grants(grant,supplier,true).get("ok",false),"exact weight limit accepted")
+		w.inventory["QA unit"]+=1
+		check(not w.stage_source_item_grants(grant,supplier,true).get("ok",false),"one extra point refused")
+		w.inventory.erase("QA unit")
+		w.item_weight_index.erase("QA unit")
+	for problem: String in ["slots","weight"]:
+		if problem=="slots":
+			for i: int in free:w.inventory["[원본 보상] QA"+str(i)]=1
+		else:w.inventory["QA overweight"]=w._carrying_capacity()+1
+		if is_instance_valid(yes):await _touch(yes)
+		check(window.popup=="" and market.diamonds()==100000 and int(w.inventory.get(names[137],0))==int(before[137]) and w.item_instances==receipts,problem+" changed after quote: confirm closes without granting or charging")
+		check(market.blessed_listings(137)[0].remaining==MARKET.BLESSED_DAILY_UNITS and FileAccess.get_sha256(w.save_path())==snapshot,problem+" refusal preserves stock and save")
+		if problem=="slots":
+			for i: int in free:w.inventory.erase("[원본 보상] QA"+str(i))
+		else:w.inventory.erase("QA overweight")
+		one=_market_row_area(window,WINDOW.RESULT_ROW,0,"Btn_Normal")
+		if is_instance_valid(one):await _touch(one)
+		yes=_yes_button(window)
+		check(is_instance_valid(yes) and window.popup_key=="bless:137:2:1","same offer can be opened again after "+problem+" refusal")
 	if is_instance_valid(yes):await _touch(yes)
 	check(int(w.inventory.get(names[137],0))==int(before[137])+1 and market.diamonds()==100000-100,"one blessed weapon scroll for exactly 100 다이아")
 	var record: Dictionary=w._find_catalog_item_record(names[137])

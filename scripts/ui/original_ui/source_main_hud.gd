@@ -136,7 +136,7 @@ var _inventory_view: RefCounted
 var _inventory_result: Dictionary={}
 var _inventory_signature: int=0
 var _inventory_structure_signature: int=0
-# Currency and weight do not change the owner's physical row model. Keep
+# Currency and slot count do not change the owner's physical row model. Keep
 # selection/layout/equipment invalidation separate from header-only polling.
 var _inventory_rows_signature: int=0
 var _quickslot_view: RefCounted
@@ -1203,7 +1203,17 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 	var search: Variant=bag.get("search_line")
 	var grid: Variant=bag.get("item_grid")
 	var state: Variant=bag.get("character_state")
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,state.get("carried_points",state.get("current_weight")) if include_header and state is Dictionary else null,state.get("max_weight") if include_header and state is Dictionary else null,state.get("carrying_capacity") if include_header and state is Dictionary else null,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
+	# Only the slot count belongs to the native footer. Keep the broader
+	# invalidation guard for owners without a slot label.
+	var count: Variant=null
+	if include_header:
+		var label: Variant=bag.get("capacity_label")
+		if label is Label:
+			var text: String=label.text
+			count=text.get_slice(" · ",text.get_slice_count(" · ")-1)
+		elif state is Dictionary:
+			count=[state.get("carried_points",state.get("current_weight")),state.get("max_weight"),state.get("carrying_capacity")]
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted
@@ -2457,6 +2467,10 @@ func _mount_core_controls() -> void:
 			if _menu_result.get("ok",false):
 				_menu_scene=_menu_result.scene
 				_menu_result.erase("scene")
+				_refresh_menu_weight()
+				var bag: Variant=hud.get("lineage_inventory_ui")
+				if is_instance_valid(bag) and bag.has_signal("weight_display_changed") and not bag.is_connected("weight_display_changed",_refresh_menu_weight):
+					bag.connect("weight_display_changed",_refresh_menu_weight)
 				_mount_death_alarm(hud)
 		else:_menu_result=configured
 	sync_legacy_visibility()
@@ -2505,6 +2519,9 @@ func _refresh_auto_message() -> Dictionary:
 		_auto_message_result.erase("scene")
 		_auto_message_model=model
 	return _auto_message_result.duplicate(true)
+
+func _refresh_menu_weight() -> void:
+	if _menu!=null and is_instance_valid(_menu_scene):_menu.refresh_presented(_menu_scene)
 
 func refresh_menu_state() -> Dictionary:
 	if _menu==null or not is_instance_valid(_menu_scene):return {"ok":true,"source_menu_presented":false}

@@ -5697,7 +5697,26 @@ func source_symbol_reward_record(item_id: int, registered: Dictionary, authored:
 ## `shared_entries`: see patch523_item_inventory.stage (the caller only adds
 ## or replaces staged entries, never edits one in place).
 func stage_source_item_grants(grants: Array, supplier: Dictionary, shared_entries: bool = false) -> Dictionary:
-	return preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier,shared_entries)
+	var result: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,grants,supplier,shared_entries)
+	if not result.get("ok",false) or supplier.get("kind")!="trade523_local":return result
+	# The exchange re-quotes the lot before staging. Check its actual grant,
+	# including all physical IDs, before stock, charge or save can change.
+	var staged: Dictionary=result.overrides
+	var bag: Variant=hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	if not is_instance_valid(bag):return {"ok":false,"error":"가방 공간 확인 실패"}
+	var counts: Dictionary=staged.inventory
+	# Usually weightless, but use the same post-debit balance as checkout
+	# even with a legacy weight index. Leave the owner's debit to buy().
+	var price: int=int(supplier.get("bundle_price",0))
+	if price<1 or int(counts.get("다이아",0))<price:return {"ok":false,"error":"다이아가 부족합니다"}
+	if carried_weight.unit("다이아",item_weight_index)>0:
+		counts=counts.duplicate()
+		counts["다이아"]=int(counts["다이아"])-price
+	if carried_weight.total(counts,item_weight_index)>_carrying_capacity()*carried_weight.scale:
+		return {"ok":false,"error":"무게 한도 초과 · 구매하지 않았습니다"}
+	if not bag.purchase_fits_slots(counts,staged.item_instances,ui_preferences.get("item_locks",{})):
+		return {"ok":false,"error":"가방 공간 부족 · 구매하지 않았습니다"}
+	return result
 
 ## 테스트 지급 per press: 10 for equipment (one physical item each), up to
 ## 1000 for stackable items (original skill materials cost up to 3000).
