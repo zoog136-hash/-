@@ -58,6 +58,7 @@ func run() -> void:
 		w=load("res://Main.tscn").instantiate()
 		root.add_child(w);current_scene=w;w.set_process(false);w.save_timer=-100000
 		ck(QA.enter_game(w),"actual Main character")
+		if original:await QA.wait_for_aden_source(self,w)
 		w.field_population.set_process(false);w.player.set_physics_process(false);w._clear_monsters()
 		h=w.hud;pointer=h.pointer_transfer
 		if original:
@@ -199,6 +200,10 @@ func exact() -> void:
 	tile=move_for_fixture(learned_id)
 	touch(tile,true);touch(tile,false);await frames()
 	ck(window.selected()==learned_id and w.quickslots==stable_slots and w.mp==mp,"short tap still selects, without casting or binding")
+	if h.original_main_ui_controller._pack.manifest_sha256=="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2" and not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty():
+		var popup: Node2D=window.name_hint.get_node_or_null("OriginalLineDesc")
+		if ck(is_instance_valid(popup) and popup.is_visible_in_tree() and window.name_hint.self_modulate.a==0,"common single-line title on skill tap"):
+			ck(popup.source_nodes[188].get_meta("source_text").original_options.text==window.name_hint.text and popup.get_global_transform_with_canvas().origin.y<tile.y,"authored title follows actual selection above skill")
 	# Move horizontally first, then to the original destination.
 	var left: Vector2=tile-Vector2(65,0)
 	touch(tile,true);dragged(left,left-tile)
