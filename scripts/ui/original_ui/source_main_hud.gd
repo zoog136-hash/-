@@ -380,6 +380,9 @@ func _input(event: InputEvent) -> void:
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
 	if _refine_window!=null and _refine_window.chaos!=null:
+		if hud.get_node_or_null("Root/TwilightConfirmation")!=null:
+			_cancel_native_buttons()
+			return
 		var chooser: RefCounted=_refine_window.chaos
 		if chooser.gesture(event):
 			_cancel_native_buttons()

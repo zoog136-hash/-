@@ -79,8 +79,8 @@ func exercise() -> void:
 	check(is_instance_valid(c.scene) and c.member==CHAOS.ROOT and save_hash==FileAccess.get_sha256(world.save_path()) and world.gold==coins and physical==world.item_instances,"disabled button cannot spend")
 	await touch_at(c.scene,Vector2(0,240))
 	check(c._items.size()==2 and c.inventory_pictures==2,"only Base members in physical bag")
-	await press("_inspect","681")
-	check("조회 전용" in str(c.scene.source_nodes[2312].get_meta("source_text").source_lines),"held item inspected")
+	await press("_inspect",str(c._items[0].uid))
+	check(c._selected==[c._items[0].uid] and c._quote.is_empty(),"one item registered, no quote")
 	if not await press("_catalog"):return
 	if not check(is_instance_valid(c.popup),"original material list"):return
 	check(c._groups[0].size()==390 and not c._groups[0].has(583) and c._rows.size()==28 and c.pictures==28,"Base rows only, visible icons only")
