@@ -1,0 +1,320 @@
+extends RefCounted
+## 523 연금술. Only the original choice and the Base material browser are
+## mounted here. AlchemyItem describes membership, not a spending contract.
+## Never turn the offline score policy into a server quote or roll from it.
+const T=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const D=preload("res://scripts/resources/current523_definition_rows.gd")
+const Identity=preload("res://scripts/ui/source523_item_identity.gd")
+const CHOICE="UI/Refine/Refine_Popup_Select.csb"
+const ROOT="UI/Alchemy/Alchemy_All.csb"
+const ITEM="UI/Alchemy/Alchemy_Item.csb"
+const CELL="UI/Alchemy/Alchemy_Slot.csb"
+const INV="UI/Alchemy/Alchemy_Inventory.csb"
+const PREFIX="Alchemy_Inventory/Nd_Inventory/ScrollView/Inventory_Slot_Set/Nd_Slot/"
+const CAT="UI/Alchemy/Alchemy_Popup_Material.csb"
+const SORT="UI/Alchemy/Alchemy_List_Sort.csb"
+const SLOT="UI/Alchemy/Alchemy_Slot_Material.csb"
+const RECORDS={
+	CHOICE:[154873771,216520,"c64ee6f9f757a446cfec9a8a43b86df3774fd0572a9fb4490de905aabd3a231a"],
+	ROOT:[590492,181266,"51d1e0f88c796f6faa78cfee419ff1347cb880f136accf1afef8ad87fd64e39a"],
+	ITEM:[771789,146265,"de3e1011e90b1ab4a94c292df664c31b7eab6d7071f9fbeac1ae5ebd39f5afc1"],
+	CELL:[1521032,40994,"6312b96288a4e09a0dae4722a1b487eea851883424de5bcafbc765247872d333"],
+	INV:[1631002,64198,"f4a307aece8eff5b85071716f9d43d25e2f0c58a346e04a7be338b16e7af1383"],
+	CAT:[3029654,28821,"63ece9a70157e884462caeb269be33799d275ae3d7f68ac72f46f652a7ba1a41"],
+	SORT:[2985409,12508,"8ce26f32622c07d6113d5b10302f6aef8f8fb9a95ee2d7b418a7e02da08b3fb2"],
+	SLOT:[3084590,13722,"9a82a2c21d2a37e11280dca4d3da28862bf9f6ebf1830e0550309e58311538bd"],
+}
+
+const BASE=63
+const CENTER=Vector2(600,-337.5)
+const NOTICE="연금 재료 조회 전용입니다. 아이템은 소모되지 않습니다."
+var _host: WeakRef
+var _tree: RefCounted
+var _reads: Dictionary={}
+var _groups: Dictionary={}
+var _grade: int=0
+var _line: int=0
+var _rows: Array=[]
+var _finger: int=-1
+var _start: Vector2
+var scene: Node2D
+var popup: Node2D
+var member: String=""
+var pictures: int=0
+var inventory_pictures: int=0
+var _items: Array=[]
+var _first: int=0
+
+static func read_records(path: String) -> Dictionary:
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null:return {}
+	var result: Dictionary={}
+	for key: String in RECORDS:
+		var span: Array=RECORDS[key]
+		if file.get_length()<int(span[0])+int(span[1]):return {}
+		file.seek(span[0])
+		var bytes:=file.get_buffer(span[1])
+		var digest:=HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		digest.update(bytes)
+		if digest.finish().hex_encode()!=span[2]:return {}
+		var record: Variant=JSON.parse_string(bytes.get_string_from_utf8())
+		if not record is Dictionary or not record.get("nodeTree") is Dictionary:return {}
+		result[key]=record
+	return result
+
+func present(host: RefCounted, parent: Node) -> bool:
+	var selection:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	if selection.is_empty():return false
+	if host._pack.manifest.files.get(host.ALL,{}).get("sha256")!="af1b16c9b62ad335fd4d04c6b8d51fa09900ef361e5511db0da2854feef6051b":return false
+	if host._pack.manifest.files.get(host.SLOT,{}).get("sha256")!="b0153e2324de4789e3a5f1d09030f370ed109583e893247656bee5affa3520d6":return false
+	var records:=read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"))
+	if records.is_empty():return false
+	var recipe:=D.row("AlchemyRecipeType",BASE)
+	if recipe.get("Name")!="Base" or recipe.get("IsEnabled")!=true:return false
+	_host=weakref(host)
+	_tree=T.new(host._pack,host.MEMBER_SCOPES,true)
+	for key: String in records:
+		_reads["scene|"+str(host._pack.get_instance_id())+"|"+key]=records[key]
+	var spec: Dictionary={
+		"Nd_BtnSet/Btn_Alchemy":{"activate":_choose_chaos},
+		"Nd_BtnSet/Btn_Refine":{"activate":_choose_order},
+		"Sp_Event":{"exclude":true},"Fx_Glow":{"exclude":true},
+		"Particle":{"exclude":true},"Particle_center":{"exclude":true}}
+	var built: Dictionary=_tree.scene_of(CHOICE,spec,{},_reads)
+	if not built.get("ok",false):return false
+	scene=built.scene
+	scene.position=CENTER
+	scene.z_index=150
+	parent.add_child(scene)
+	member=CHOICE
+	return true
+
+func _choose_order() -> Dictionary:
+	if member!=CHOICE:return {"ok":false}
+	var host: RefCounted=_host.get_ref()
+	var result: Dictionary=host.open(host._parent.get_ref(),host._world.get_ref())
+	if result.get("ok",false):
+		close()
+		host.chaos=null
+	else:host._hud.get_ref().show_message("질서의 연금 화면을 열 수 없습니다.")
+	return result
+
+func _choose_chaos() -> Dictionary:
+	if member!=CHOICE:return {"ok":false}
+	_items=_held(_host.get_ref()._world.get_ref())
+	return _show_inventory(0)
+
+func _show_inventory(first: int) -> Dictionary:
+	var host: RefCounted=_host.get_ref()
+	first=clampi(first,0,maxi(0,ceili(float(_items.size())/4.0)-5))
+	var items:=_items.slice(first*4,first*4+20)
+	var spec: Dictionary={
+		"Label_Title":{"role":"source_text","text":"연금 재료  ·  보유 %d" % _items.size()},
+		"Nd_TopMenu/Btn_Close":{"activate":host._close_requested},
+		"Label_Notice":{"role":"source_text","text":NOTICE,"visible":true},
+		"Btn_Alchemy":{"displaystate":false},"Btn_Alchemy/Normal":{"exclude":true},
+		"Btn_Alchemy/Disabled":{"visible":true},
+		"Nd_Slot/Btn_Material":{"activate":_catalog},
+		"Sp_IconSample":{"role":"source_asset_slot","visible":false},
+		"Sp_Select":{"visible":false},"Text_Amount":{"visible":false}}
+	# Do not resolve the separate Law atlas, recipe/event layer or placeholders
+	# for unquoted actions. The source Disabled face contains no sample price.
+	for key: String in ["FullFrameType_Bless","Img_Bg_AlchemyBless","Nd_Spine","Nd_Spine_Front","Particle",
+			"Fx_Alchemy_MagicBall","Fx_Alchemy_MagicBall_Bless","Alchemy_Roulette","Nd_Fx",
+			"Fx_Alchemy_Item_Full","Alchemy_Slot_Recipe","Nd_Btn_Set","Nd_Recipe","Fx_Alchemy_Slot",
+			"Fx_Inventory_Slot","Fx_Light","Sp_Frame_Light_01","Sp_Frame_Light_02","Fx_Glow",
+			"Nd_ButtonSet","Btn_Probability","Nd_NoItem","Btn_Help","Tab","Nd_Number","Fx_Popup_RightBottom",
+			"Fx_Popup_LeftUp","ToolTip","Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
+		spec[key]={"exclude":true}
+	spec.merge(_cells(items,0,PREFIX),true)
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out,_reads)
+	if built.get("ok",false) and not _inventory(built.scene,out,items):
+		built.scene.free()
+		return _unavailable()
+	if not built.get("ok",false):
+		host._hud.get_ref().show_message("혼돈의 연금 화면을 열 수 없습니다.")
+		return built
+	var old:=scene
+	scene=built.scene
+	scene.position=CENTER
+	scene.z_index=150
+	old.get_parent().add_child(scene)
+	old.hide()
+	old.queue_free()
+	_first=first
+	member=ROOT
+	return {"ok":true}
+
+func _held(world: Node) -> Array:
+	# This is a view of owned physical records. Membership never implies that
+	# a locked, equipped, expired or otherwise protected item may be spent.
+	var table: Dictionary={}
+	for row: Dictionary in D.rows("AlchemyItem"):
+		if row.get("RecipeTypeID")==BASE and row.get("IsRecipeItem")==false:
+			table[int(row.ItemClassID)]=true
+	var items: Array=[]
+	for key: String in world.item_instances:
+		var physical: Dictionary=world.item_instances[key]
+		var id:=int(physical.get("record",{}).get("source_item_class_id",0))
+		if table.has(id) and not Identity.row(id).is_empty():items.append({"id":id,"level":int(physical.get("level",0))})
+	return items
+
+func _cells(items: Array, line: int, prefix: String) -> Dictionary:
+	var spec: Dictionary={}
+	for i: int in range(4):
+		var n:=line*4+i
+		var key:=prefix+"Slot_%d/" % (i+1)
+		var level: int=items[n].level if n<items.size() else 0
+		spec[key+"Text_Amount"]={"role":"source_text","visible":level>0,"text":"+%d" % level}
+		if n<items.size():spec[key+"Btn"]={"activate":_inspect.bind(items[n].id)}
+	return spec
+
+func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
+	var host: RefCounted=_host.get_ref()
+	var found:=T.locate(page,out,"ScrollView/Inventory_Slot_Set")
+	if not found.get("ok",false):return false
+	var first: Node2D=found.player.source_nodes[found.offset]
+	inventory_pictures=0
+	for line: int in range(ceili(float(items.size())/4.0)):
+		var row:=page
+		var nodes:=out
+		var path:=PREFIX
+		if line>0:
+			nodes={}
+			path="Nd_Slot/"
+			var spec:=_cells(items,line,path)
+			for k: String in ["Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
+				spec[k]={"exclude":true}
+			spec["Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+			spec["Sp_Select"]={"visible":false}
+			var built: Dictionary=_tree.scene_of(host.SET,spec,nodes,_reads)
+			if not built.get("ok",false):return false
+			row=built.scene
+			row.position=first.position+Vector2(0,host.ROW_PITCH*line)
+			first.get_parent().add_child(row)
+		for n: int in range(line*4,mini(line*4+4,items.size())):
+			var id: int=items[n].id
+			if host._slot_picture(row,nodes,path+"Slot_%d/Sp_IconSample" % (n%4+1),id,Identity.original_name(id)):
+				inventory_pictures+=1
+	return true
+
+func _inspect(id: int) -> Dictionary:
+	return scene.set_bound_text(2312,Identity.original_name(id)+" · 조회 전용")
+
+func _catalog() -> Dictionary:
+	if member!=ROOT or is_instance_valid(popup):return {"ok":false}
+	if _groups.is_empty():
+		var groups: Dictionary={0:[]}
+		for row: Dictionary in D.rows("AlchemyItem"):
+			if row.get("RecipeTypeID")!=BASE or row.get("IsRecipeItem")!=false:continue
+			var id:=int(row.get("ItemClassID",0))
+			var grade:=int(Identity.row(id).get("GradeID",0))
+			if grade<=0:continue
+			if not groups.has(grade):groups[grade]=[]
+			groups[grade].append(id)
+			groups[0].append(id)
+		_groups=groups
+	if _groups[0].is_empty():return _unavailable()
+	return _display(0,0)
+
+func _unavailable() -> Dictionary:
+	_host.get_ref()._hud.get_ref().show_message("연금 재료 목록을 열 수 없습니다.")
+	return {"ok":false}
+
+func _display(grade: int, line: int=0) -> Dictionary:
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(CAT,{"Btn_Confirm":{"activate":dismiss},
+		"Bg/Text_Title":{"role":"source_text","text":"연금 재료 목록"}},out,_reads)
+	if not built.get("ok",false):return _unavailable()
+	var panel: Node2D=built.scene
+	var host: RefCounted=_host.get_ref()
+	var list: Dictionary=host._preview_list(panel,out,"ListView",_tree,CAT,_reads)
+	var filters: Dictionary=host._preview_list(panel,out,"ListView_Sort",_tree,CAT,_reads)
+	if list.is_empty() or filters.is_empty():
+		panel.free()
+		return _unavailable()
+	var keys:=_groups.keys()
+	keys.sort()
+	for n: int in range(keys.size()):
+		var key: int=keys[n]
+		var desc:=int(D.row("Grade",key).get("DescID",0))
+		var name: String="전체" if key==0 else str(D.row("DescData_Korean",desc).get("Description",""))
+		var spec: Dictionary={}
+		for state: String in ["Btn_Normal","Btn_Pressed"]:
+			spec[state]={"visible":(state=="Btn_Pressed")==(key==grade),"activate":_display.bind(key)}
+			spec[state+"/Label"]={"role":"source_text","text":name}
+		var row: Dictionary=_tree.scene_of(SORT,spec,{},_reads)
+		if not row.get("ok",false):
+			panel.free()
+			return _unavailable()
+		_tree.add_row(filters.content,SORT,row.scene,n,filters.size,0.0,_reads)
+	var size: Array=_tree.row_panel(SLOT,_reads).size
+	var columns:=floori(list.size.x/float(size[0]))
+	var lines:=floori(list.size.y/float(size[1]))
+	var ids: Array=_groups[grade]
+	line=clampi(line,0,maxi(0,ceili(float(ids.size())/columns)-lines))
+	var rows: Array=ids.slice(line*columns,(line+lines)*columns)
+	var count:=0
+	for n: int in range(rows.size()):
+		var slot_out: Dictionary={}
+		var slot: Dictionary=_tree.scene_of(SLOT,{"Nd_Grade":{"exclude":true},
+			"CommonSlot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
+			"CommonSlot/Sp_Select":{"visible":false},"CommonSlot/Text_Amount":{"visible":false},
+			"CommonSlot/Btn":{"activate":_identify.bind(rows[n])}},slot_out,_reads)
+		if not slot.get("ok",false):
+			panel.free()
+			return _unavailable()
+		_tree.add_row(list.content,SLOT,slot.scene,floori(float(n)/columns),list.size,0.0,_reads)
+		slot.scene.position.x+=float(size[0])*(float(n%columns)-float(columns-1)*0.5)
+		if host._slot_picture(slot.scene,slot_out,"CommonSlot/Sp_IconSample",rows[n],Identity.original_name(rows[n])):count+=1
+	panel.set_bound_text(4060,"연금 재료 목록  %d~%d / %d" % [line*columns+1,line*columns+rows.size(),ids.size()])
+	dismiss()
+	popup=panel
+	scene.add_child(panel)
+	panel.z_index=1
+	_grade=grade
+	_line=line
+	_rows=rows
+	pictures=count
+	return {"ok":true}
+
+func _identify(id: int) -> Dictionary:
+	if not is_instance_valid(popup) or not _rows.has(id):return {"ok":false}
+	return popup.set_bound_text(4060,Identity.original_name(id))
+
+func gesture(event: InputEvent) -> bool:
+	if not event is InputEventScreenTouch:return false
+	var local: Vector2=scene.get_global_transform_with_canvas().affine_inverse()*event.position
+	if event.pressed:
+		if member==CHOICE and (absf(local.x)>350 or absf(local.y)>250):
+			_host.get_ref()._close_requested()
+			return true
+		var viewport_rect:=Rect2(-148,-152,524,325) if is_instance_valid(popup) else Rect2(251,-224,310,393)
+		if member==ROOT and _finger<0 and viewport_rect.has_point(local):
+			_start=local
+			_finger=event.index
+	elif _finger==event.index:
+		_finger=-1
+		if not event.canceled and absf(local.y-_start.y)>37:
+			var steps:=clampi(roundi((_start.y-local.y)/74.0),-4,4)
+			if is_instance_valid(popup):_display(_grade,_line+steps)
+			elif _items.size()>20:_show_inventory(_first+steps)
+			return true
+	return false
+
+func dismiss() -> Dictionary:
+	if not is_instance_valid(popup):return {"ok":true,"closed":false}
+	popup.hide()
+	popup.queue_free()
+	popup=null
+	_finger=-1
+	return {"ok":true,"closed":true}
+
+func close() -> void:
+	dismiss()
+	if is_instance_valid(scene):
+		scene.hide()
+		scene.queue_free()
+		scene=null

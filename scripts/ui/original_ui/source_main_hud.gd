@@ -379,6 +379,16 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
+	if _refine_window!=null and _refine_window.chaos!=null:
+		var chooser: RefCounted=_refine_window.chaos
+		if chooser.gesture(event):
+			_cancel_native_buttons()
+		else:
+			var active: Array=[]
+			_collect_native_buttons(chooser.popup if is_instance_valid(chooser.popup) else chooser.scene,active)
+			_native_buttons.route(event,event.position,active)
+		get_viewport().set_input_as_handled()
+		return
 	var refine_modal: Node2D=_refine_window.modal_input_scene() if _refine_window!=null else null
 	if refine_modal!=null:
 		var modal: Array=[]
@@ -1623,7 +1633,7 @@ func feature_window_is_open(key: String="") -> bool:
 func modal_owns_pointer() -> bool:
 	if _skill_window!=null and _skill_window.detail_is_open(): return true
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
-	if _refine_window!=null and _refine_window.modal_input_scene()!=null:return true
+	if _refine_window!=null and (_refine_window.chaos!=null or _refine_window.modal_input_scene()!=null):return true
 	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
 		if feature_window_is_open(key): return true
 	return false
@@ -1641,7 +1651,10 @@ func close_feature_windows(except: String="") -> void:
 ## --- Original 523 질서의 연금 window (source_main_refine_window, scripts/refine523)
 var _refine_window: RefCounted
 
-func try_open_refine_window(world: Node) -> Dictionary:
+func try_open_alchemy_window(world: Node) -> Dictionary:
+	return try_open_refine_window(world,true)
+
+func try_open_refine_window(world: Node, choose: bool=false) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if _refine_window==null and _pack!=null and hud!=null:
 		var window=load("res://scripts/ui/original_ui/source_main_refine_window.gd").new()
@@ -1653,7 +1666,7 @@ func try_open_refine_window(world: Node) -> Dictionary:
 			_refine_window=window
 	if _refine_window==null or not is_instance_valid(_coordinates):return _window_problem("refine_window")
 	_cancel_native_buttons()
-	return _refine_window.open(_coordinates,world)
+	return _refine_window.open_menu(_coordinates,world) if choose else _refine_window.open(_coordinates,world)
 
 func refine_window() -> RefCounted:
 	return _refine_window

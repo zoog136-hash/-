@@ -243,6 +243,15 @@ func exercise(world: Node, archive: String) -> void:
 	check(is_instance_valid(controller) and controller.refine_window_is_open(), "menu opens the source refine window")
 	if not is_instance_valid(controller) or not controller.refine_window_is_open(): return
 	var window: RefCounted = controller.refine_window()
+	if window.chaos!=null:
+		var choice: Node2D=window.chaos.scene
+		var order: Control=choice.source_nodes[3352].get_meta("source_button")._input_area
+		check(order.is_visible_in_tree(),"order is available in the original alchemy choice")
+		tap(order)
+		await process_frame
+		if window.chaos!=null:
+			check(false,"order selection enters the original refine transaction")
+			return
 	var has_preview_scope: bool = not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()
 	if has_preview_scope: await exercise_preview(world,window,{})
 	await select_target(window)
