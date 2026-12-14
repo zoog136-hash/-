@@ -1,7 +1,5 @@
 extends RefCounted
-## 523 연금술. Only the original choice and the Base material browser are
-## mounted here. AlchemyItem describes membership, not a spending contract.
-## Never turn the offline score policy into a server quote or roll from it.
+## 523 Chaos and Order entry, physical Chaos materials and local trade.
 const T=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const D=preload("res://scripts/resources/current523_definition_rows.gd")
 const Identity=preload("res://scripts/ui/source523_item_identity.gd")
@@ -25,9 +23,25 @@ const RECORDS={
 	SLOT:[3084590,13722,"9a82a2c21d2a37e11280dca4d3da28862bf9f6ebf1830e0550309e58311538bd"],
 }
 
+const PROB="UI/Alchemy/Alchemy_Popup_Probability.csb"
+const LINE="UI/Alchemy/Alchemy_List_Probability.csb"
+const ODDS_RECORDS={
+	PROB:[3058519,26031,"121d52d4ff79f57ce6ec45cb649617e170cf3a0f6aded9e894b53b456e099e25"],
+	LINE:[2948050,24094,"b068337140a1b767d83b8b64ad9f710a2b14f3dedde43e120833ab754b394086"],
+	"UI/CommonUi/Common_Slot_Grade.csb":[2972181,13192,"5ad24392eb2fec121876d9f640cb12d698b2869765983145155fa80509f126c9"],
+}
+const Trade=preload("res://scripts/refine523/chaos_trade523.gd")
+const CELL_PATH="Alchemy_Item/Nd_Slot/Alchemy_Slot_%02d/Nd_Slot/Common_Slot/"
+var _trade:=Trade.new()
+var _selected: Array=[]
+var _quote: Dictionary={}
+var _odds_ready:=false
+var _odds_open:=false
+var _ticket:=0
+
 const BASE=63
 const CENTER=Vector2(600,-337.5)
-const NOTICE="연금 재료 조회 전용입니다. 아이템은 소모되지 않습니다."
+const NOTICE="희귀 이상 2개 포함 장비 3~5개를 선택하세요."
 var _host: WeakRef
 var _tree: RefCounted
 var _reads: Dictionary={}
@@ -45,12 +59,12 @@ var inventory_pictures: int=0
 var _items: Array=[]
 var _first: int=0
 
-static func read_records(path: String) -> Dictionary:
+static func read_records(path: String, spans: Dictionary=RECORDS) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null:return {}
 	var result: Dictionary={}
-	for key: String in RECORDS:
-		var span: Array=RECORDS[key]
+	for key: String in spans:
+		var span: Array=spans[key]
 		if file.get_length()<int(span[0])+int(span[1]):return {}
 		file.seek(span[0])
 		var bytes:=file.get_buffer(span[1])
@@ -70,6 +84,9 @@ func present(host: RefCounted, parent: Node) -> bool:
 	if host._pack.manifest.files.get(host.SLOT,{}).get("sha256")!="b0153e2324de4789e3a5f1d09030f370ed109583e893247656bee5affa3520d6":return false
 	var records:=read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"))
 	if records.is_empty():return false
+	var odds:=read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"),ODDS_RECORDS)
+	_odds_ready=not odds.is_empty()
+	records.merge(odds)
 	var recipe:=D.row("AlchemyRecipeType",BASE)
 	if recipe.get("Name")!="Base" or recipe.get("IsEnabled")!=true:return false
 	_host=weakref(host)
@@ -109,22 +126,41 @@ func _show_inventory(first: int) -> Dictionary:
 	var host: RefCounted=_host.get_ref()
 	first=clampi(first,0,maxi(0,ceili(float(_items.size())/4.0)-5))
 	var items:=_items.slice(first*4,first*4+20)
+	var quote:=_trade.quote(host._world.get_ref(),_selected) if _odds_ready and _selected.size()>=3 else {}
+	var valid: bool=quote.get("ok",false)
+	var notice:=NOTICE
+	if not _odds_ready:notice="재료 조회 전용 · 확률 화면을 확인할 수 없습니다."
+	elif valid:notice="TWILIGHT 자체 평가 %d점 · 장비 %d개 소모" % [quote.alchemy.score,_selected.size()]
+	elif not quote.is_empty():notice=quote.reason
 	var spec: Dictionary={
-		"Label_Title":{"role":"source_text","text":"연금 재료  ·  보유 %d" % _items.size()},
+		"Label_Title":{"role":"source_text","text":"혼돈의 연금  ·  보유 %d" % _items.size()},
 		"Nd_TopMenu/Btn_Close":{"activate":host._close_requested},
-		"Label_Notice":{"role":"source_text","text":NOTICE,"visible":true},
-		"Btn_Alchemy":{"displaystate":false},"Btn_Alchemy/Normal":{"exclude":true},
-		"Btn_Alchemy/Disabled":{"visible":true},
+		"Label_Notice":{"role":"source_text","text":notice,"visible":true},
+		"Btn_Alchemy":{"activate":_review} if valid else {"displaystate":false},
+		"Btn_Alchemy/Normal":{"visible":true} if valid else {"exclude":true},
+		"Btn_Alchemy/Normal/Label_Amount":{"role":"source_text","text":str(quote.get("gold_cost",0))},
+		"Btn_Alchemy/Normal/Fx_Active":{"exclude":true},
+		"Btn_Alchemy/Disabled":{"visible":not valid},
+		"Nd_Slot/Btn_Probability":{"activate":_odds} if valid else {"exclude":true},
 		"Nd_Slot/Btn_Material":{"activate":_catalog},
 		"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Sp_Select":{"visible":false},"Text_Amount":{"visible":false}}
+	var selected: Array=[]
+	for uid: String in _selected:
+		for entry: Dictionary in _items:
+			if entry.uid!=uid:continue
+			var key:=CELL_PATH % (selected.size()+1)
+			spec[key+"Btn"]={"activate":_inspect.bind(uid)}
+			spec[key+"Text_Amount"]={"role":"source_text","text":"+%d" % entry.level,"visible":entry.level>0}
+			selected.append(entry)
+			break
 	# Do not resolve the separate Law atlas, recipe/event layer or placeholders
 	# for unquoted actions. The source Disabled face contains no sample price.
 	for key: String in ["FullFrameType_Bless","Img_Bg_AlchemyBless","Nd_Spine","Nd_Spine_Front","Particle",
 			"Fx_Alchemy_MagicBall","Fx_Alchemy_MagicBall_Bless","Alchemy_Roulette","Nd_Fx",
 			"Fx_Alchemy_Item_Full","Alchemy_Slot_Recipe","Nd_Btn_Set","Nd_Recipe","Fx_Alchemy_Slot",
 			"Fx_Inventory_Slot","Fx_Light","Sp_Frame_Light_01","Sp_Frame_Light_02","Fx_Glow",
-			"Nd_ButtonSet","Btn_Probability","Nd_NoItem","Btn_Help","Tab","Nd_Number","Fx_Popup_RightBottom",
+			"Nd_ButtonSet","Nd_NoItem","Btn_Help","Tab","Nd_Number","Fx_Popup_RightBottom",
 			"Fx_Popup_LeftUp","ToolTip","Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
 		spec[key]={"exclude":true}
 	spec.merge(_cells(items,0,PREFIX),true)
@@ -136,6 +172,12 @@ func _show_inventory(first: int) -> Dictionary:
 	if not built.get("ok",false):
 		host._hud.get_ref().show_message("혼돈의 연금 화면을 열 수 없습니다.")
 		return built
+	for i: int in range(selected.size()):
+		var id: int=selected[i].id
+		if not host._slot_picture(built.scene,out,(CELL_PATH % (i+1))+"Sp_IconSample",id,Identity.original_name(id)):
+			built.scene.free()
+			return _message("등록 장비를 확인할 수 없습니다.")
+	_quote=quote
 	var old:=scene
 	scene=built.scene
 	scene.position=CENTER
@@ -161,7 +203,7 @@ func _held(world: Node) -> Array:
 		if not table.has(id) or physical.get("locked",false) or physical.get("equipped",false):continue
 		var item_name:=str(physical.get("name",""))
 		if world._item_locked(item_name,key) or world._item_locked(item_name) or world._is_instance_equipped(key):continue
-		if not Identity.row(id).is_empty():items.append({"id":id,"level":int(physical.get("level",0))})
+		if not Identity.row(id).is_empty():items.append({"uid":key,"id":id,"level":int(physical.get("level",0))})
 	return items
 
 func _cells(items: Array, line: int, prefix: String) -> Dictionary:
@@ -171,7 +213,9 @@ func _cells(items: Array, line: int, prefix: String) -> Dictionary:
 		var key:=prefix+"Slot_%d/" % (i+1)
 		var level: int=items[n].level if n<items.size() else 0
 		spec[key+"Text_Amount"]={"role":"source_text","visible":level>0,"text":"+%d" % level}
-		if n<items.size():spec[key+"Btn"]={"activate":_inspect.bind(items[n].id)}
+		if n<items.size():
+			spec[key+"Btn"]={"activate":_inspect.bind(items[n].uid)}
+			spec[key+"Sp_Select"]={"visible":_selected.has(items[n].uid)}
 	return spec
 
 func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
@@ -203,8 +247,105 @@ func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
 				inventory_pictures+=1
 	return true
 
-func _inspect(id: int) -> Dictionary:
-	return scene.set_bound_text(2312,Identity.original_name(id)+" · 조회 전용")
+func _inspect(uid: String) -> Dictionary:
+	if member!=ROOT or is_instance_valid(popup):return {"ok":false}
+	var prior:=_selected.duplicate()
+	if _selected.has(uid):_selected.erase(uid)
+	elif _selected.size()<Trade.SLOTS:_selected.append(uid)
+	else:return _message("재료는 5개까지 선택할 수 있습니다.")
+	var result:=_show_inventory(_first)
+	if not result.ok:_selected=prior
+	return result
+
+func _message(text: String) -> Dictionary:
+	_host.get_ref()._hud.get_ref().show_message(text)
+	return {"ok":false,"reason":text}
+
+func _review() -> Dictionary:
+	if not _quote.get("ok",false) or is_instance_valid(popup):return {"ok":false}
+	var hud: Node=_host.get_ref()._hud.get_ref()
+	if hud.get_node_or_null("Root/TwilightConfirmation")!=null:return {"ok":false}
+	var names:=PackedStringArray()
+	for mat: Dictionary in _quote.materials:
+		names.append("+%d %s" % [mat.level,Identity.original_name(mat.source_id)])
+	var odds:=PackedStringArray()
+	var grades: Array=_quote.totals.keys()
+	grades.sort()
+	for grade: int in grades:
+		var desc:=int(D.row("Grade",grade).get("DescID",0))
+		var label:=str(D.row("DescData_Korean",desc).get("Description",""))
+		odds.append("%s %s%%" % [label,String.num(_quote.totals[grade]/100000.0,5)])
+	var text: String="TWILIGHT 자체 평가 %d점 · 아데나 %d\n%s\n%s\n위 장비 %d개를 모두 소모하고 결과 1종을 추첨합니다. 되돌릴 수 없습니다." % [
+		_quote.alchemy.score,_quote.gold_cost," · ".join(odds),", ".join(names),_selected.size()]
+	_ticket+=1
+	var dialog: Control=hud.confirm_source_action("혼돈의 연금",text,"확인",_confirm.bind(_ticket,scene.get_instance_id()),true)
+	return {"ok":is_instance_valid(dialog)}
+
+func _confirm(_count: int, ticket: int, page: int) -> void:
+	if ticket!=_ticket or not is_instance_valid(scene) or scene.get_instance_id()!=page or not scene.is_visible_in_tree():return
+	_ticket+=1
+	var world: Node=_host.get_ref()._world.get_ref()
+	var result:=_trade.commit(world,_selected,_quote)
+	_quote={}
+	_items=_held(world)
+	_selected.clear()
+	if not _show_inventory(_first).ok:_host.get_ref()._close_requested()
+	if result.ok:
+		var name:=Identity.original_name(result.grant.item_class_id)
+		_host.get_ref()._hud.get_ref().show_message("혼돈의 연금 · %s ×%d 획득" % [name,result.grant.amount])
+	else:_message(result.reason)
+
+func _odds(line: int=0) -> Dictionary:
+	if not _quote.get("ok",false):return {"ok":false}
+	var out: Dictionary={}
+	var host: RefCounted=_host.get_ref()
+	var built: Dictionary=_tree.scene_of(PROB,{"Btn_Confirm":{"activate":dismiss},
+		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
+		"Bg/Text_Title":{"role":"source_text","text":"TWILIGHT 평가"}},out,_reads)
+	if not built.get("ok",false):return _unavailable()
+	var panel: Node2D=built.scene
+	var list: Dictionary=host._preview_list(panel,out,"ListView",_tree,PROB,_reads)
+	if list.is_empty():
+		panel.free()
+		return _unavailable()
+	var pool: Array=_quote.pool
+	var lines:=floori(list.size.y/float(_tree.row_panel(LINE,_reads).size[1]))
+	line=clampi(line,0,maxi(0,ceili(pool.size()/5.0)-lines))
+	var rows:=pool.slice(line*5,(line+lines)*5)
+	var count:=0
+	for n: int in range(ceili(rows.size()/5.0)):
+		var spec: Dictionary={"Nd_Grade":{"exclude":true},"Sp_Select":{"visible":false},
+			"Sp_IconSample":{"role":"source_asset_slot","visible":false}}
+		var nodes: Dictionary={}
+		for j: int in range(5):
+			var key: String="Panel/Panel_%d/" % (j+1)
+			var idx:=5*n+j
+			if idx>=rows.size():
+				spec[key.trim_suffix("/")]={"exclude":true}
+				continue
+			var row: Dictionary=rows[idx]
+			var slot:=key+"Inventory_Slot/CommonSlot/"
+			spec[slot+"Btn"]={"activate":_identify.bind(int(row.ItemClassID))}
+			spec[slot+"Text_Amount"]={"role":"source_text","visible":row.Amount>1,"text":str(int(row.Amount))}
+			spec[key+"Label_Probability"]={"role":"source_text","text":"%.5f%%" % (int(row.Probability)/100000.0)}
+		var row_scene: Dictionary=_tree.scene_of(LINE,spec,nodes,_reads)
+		if not row_scene.get("ok",false):
+			panel.free()
+			return _unavailable()
+		_tree.add_row(list.content,LINE,row_scene.scene,n,list.size,0.0,_reads)
+		for j: int in range(mini(5,rows.size()-5*n)):
+			var id:=int(rows[5*n+j].ItemClassID)
+			if host._slot_picture(row_scene.scene,nodes,"Panel/Panel_%d/Inventory_Slot/CommonSlot/Sp_IconSample" % (j+1),id,Identity.original_name(id)):count+=1
+	panel.set_bound_text(3948,"TWILIGHT 평가 %d점 · 결과 확률 %d~%d / %d" % [_quote.alchemy.score,line*5+1,line*5+rows.size(),pool.size()])
+	dismiss()
+	popup=panel
+	scene.add_child(panel)
+	panel.z_index=1
+	_odds_open=true
+	_line=line
+	_rows=rows.map(func(r: Dictionary) -> int:return int(r.ItemClassID))
+	pictures=count
+	return {"ok":true}
 
 func _catalog() -> Dictionary:
 	if member!=ROOT or is_instance_valid(popup):return {"ok":false}
@@ -285,7 +426,7 @@ func _display(grade: int, line: int=0) -> Dictionary:
 
 func _identify(id: int) -> Dictionary:
 	if not is_instance_valid(popup) or not _rows.has(id):return {"ok":false}
-	return popup.set_bound_text(4060,Identity.original_name(id))
+	return popup.set_bound_text(3948 if _odds_open else 4060,Identity.original_name(id))
 
 func gesture(event: InputEvent) -> bool:
 	if not event is InputEventScreenTouch:return false
@@ -295,6 +436,7 @@ func gesture(event: InputEvent) -> bool:
 			_host.get_ref()._close_requested()
 			return true
 		var viewport_rect:=Rect2(-148,-152,524,325) if is_instance_valid(popup) else Rect2(251,-224,310,393)
+		if _odds_open:viewport_rect=Rect2(-400,-148,800,324)
 		if member==ROOT and _finger<0 and viewport_rect.has_point(local):
 			_start=local
 			_finger=event.index
@@ -302,7 +444,8 @@ func gesture(event: InputEvent) -> bool:
 		_finger=-1
 		if not event.canceled and absf(local.y-_start.y)>37:
 			var steps:=clampi(roundi((_start.y-local.y)/74.0),-4,4)
-			if is_instance_valid(popup):_display(_grade,_line+steps)
+			if _odds_open:_odds(_line+steps)
+			elif is_instance_valid(popup):_display(_grade,_line+steps)
 			elif _items.size()>20:_show_inventory(_first+steps)
 			return true
 	return false
@@ -312,6 +455,7 @@ func dismiss() -> Dictionary:
 	popup.hide()
 	popup.queue_free()
 	popup=null
+	_odds_open=false
 	_finger=-1
 	return {"ok":true,"closed":true}
 
