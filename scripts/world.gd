@@ -2168,7 +2168,34 @@ func _effective_attribute(stat: String) -> int:
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_attribute_uncached(stat)
 	return _stat_memo[memo_key]
 
-func _effective_attribute_uncached(stat: String) -> int:
+## Use the same character sheet formulas, including attribute percent rounding.
+## Only the local read memo sees staged attributes. No stat setter, signal,
+## inventory scan, RNG, HUD publish or save runs during the preview.
+func investment_sheet(points: Dictionary) -> Dictionary:
+	if _stat_memo_depth != 0: return {}
+	_stat_memo_begin()
+	var sheet: Dictionary = {}
+	for stat: String in ["STR","DEX","CON","INT","WIS","CHA"]:
+		var value := _effective_attribute_uncached(stat, int(points.get(stat, 0)))
+		_stat_memo["attr:"+stat] = value
+		sheet[stat] = value
+	sheet["근거리 대미지"] = _melee_damage_stat()
+	sheet["근거리 명중"] = _melee_accuracy_stat()
+	sheet["원거리 대미지"] = _ranged_damage_stat()
+	sheet["원거리 명중"] = _ranged_accuracy_stat()
+	sheet["마법 대미지"] = _magic_damage_stat()
+	sheet["마법 명중"] = _magic_accuracy_stat()
+	sheet["최대 소지 무게"] = _carrying_capacity()
+	sheet["AC"] = _effective_ac()
+	sheet["ER"] = _effective_er()
+	sheet["DG"] = _effective_dg()
+	sheet["MR"] = _effective_mr()
+	sheet["스턴 내성"] = _stun_resistance_stat()
+	sheet["침묵 내성"] = _silence_resistance_stat()
+	_stat_memo_end()
+	return sheet
+
+func _effective_attribute_uncached(stat: String, staged_points: int = 0) -> int:
 	var base: int = 0
 	match stat:
 		"STR": base = str_stat
@@ -2179,6 +2206,7 @@ func _effective_attribute_uncached(stat: String) -> int:
 		"CHA": base = cha_stat
 		"DTH": return combinations.catalog_bonus("dthFlat")
 		_: return 0
+	base += staged_points
 	var key: String = stat.to_lower() + "Flat"
 	var total: int=base + _equipment_attribute_bonus(stat) + _catalog_stat_sum(key) + _active_item_buff_total(key) + int(original_skills.stat(stat.to_lower()) if original_skills != null else 0)
 	if stat not in ["STR","DEX","CON","INT","WIS","CHA"]:return total
