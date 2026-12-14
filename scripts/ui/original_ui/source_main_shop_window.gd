@@ -35,11 +35,12 @@ const SHOP_TAB_PRESSED=14484
 const STORAGE_TAB_NORMAL=12376
 const STORAGE_TAB_PRESSED=10248
 const STORAGE_NEW=9868
-## 보관함 tab: Shop_All's Shop_Tab_Storage page (Bg, the item list project,
-## Nd_All 총 N건 / 모두 받기, the 상품 보관함 tab, the empty notice). The page
-## names no row scene of its own: each pending order is the shop's own
-## Shop_List_Slot card (TWILIGHT 근사): its title, product picture and the
-## card button (받기 · quantity) that receives the order.
+## The vertical order list uses Shop_List_Storage when its exact record is
+## available. Older selections retain the two-card layout as a fallback.
+const Row=preload("res://scripts/ui/original_ui/source_market_storage_row.gd")
+var _storage_reads: Dictionary={}
+var _storage_selection: String=""
+var _vertical: bool=false
 const STORAGE_PROJECT=9256
 const STORAGE="UI/Shop/Shop_Tab_Storage.csb"
 const STORAGE_SCOPE: Array[int]=[13888,13564,10876,6620,532]
@@ -203,6 +204,8 @@ func close() -> void:
 	if is_instance_valid(_receipt) and not _receipt.is_queued_for_deletion():_receipt.dismiss()
 	_receipt=null
 	_receipt_cache.clear()
+	_storage_reads.clear()
+	_storage_selection=""
 	calculator.close()
 	var previous: Node2D=_scene
 	_scene=null
@@ -629,32 +632,65 @@ func _stage_storage(parent: Object, panel: Object, world: Object) -> Dictionary:
 	_tab_content=null
 	_cards.clear()
 	products=[]
+	_moved=0.0
+	_vertical=_mount_storage_rows(world.hud)
+	if _vertical:
+		_scroll_min=minf(0.0,Row.VIEW-Row.HEIGHT*orders.size())
+	else:
+		_mount_storage_cards(panel)
+		_scroll_min=minf(0.0,fit_list(content,STORAGE_LIST_WIDTH)-COLUMN_WIDTH*float(ceili(float(orders.size())/2.0)))
+	_scroll=clampf(_scroll,_scroll_min,0.0)
+	if _vertical:content.position.y=_scroll
+	else:content.position.x=_scroll
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
+		previous.hide()
+		previous.queue_free()
+	last_result={"ok":true,"handled":true,"member":ROOT,"storage":true,"orders":orders.size(),"built_cards":_cards.size(),"row_member":Row.MEMBER if _vertical else CARD}
+	return last_result
+
+func _mount_storage_cards(panel: Object) -> void:
 	var by_id: Dictionary={}
 	for entry: Dictionary in panel.get("entries"):
 		if str(entry.get("source_table",""))==MARKET:by_id[int(entry.id)]=entry
-	var built: int=0
 	for index: int in range(orders.size()):
 		var order: Dictionary=orders[index]
 		var entry: Dictionary=by_id.get(int(order.get("offer_id",0)),{}) if str(order.get("kind",""))=="market" else {}
 		var card: Dictionary=_card_for(entry,panel,order)
 		if not card.get("ok",false):continue
 		card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(index/2),-CARD_Y[index%2])
-		content.add_child(card.scene)
+		_content.add_child(card.scene)
 		_cards[index]=card.scene
-		built+=1
-	_scroll_min=minf(0.0,fit_list(content,STORAGE_LIST_WIDTH)-COLUMN_WIDTH*float(ceili(float(orders.size())/2.0)))
-	_scroll=clampf(_scroll,_scroll_min,0.0)
-	content.position.x=_scroll
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
-		previous.hide()
-		previous.queue_free()
-	last_result={"ok":true,"handled":true,"member":ROOT,"storage":true,"orders":orders.size(),"built_cards":built}
-	return last_result
+
+func _mount_storage_rows(hud: Node) -> bool:
+	if orders.is_empty():return true
+	var selection:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	if selection.is_empty():return false
+	if selection!=_storage_selection or _storage_reads.is_empty():
+		var data:=Row.record(selection.get_base_dir().path_join("complete_pack/original_ui.json"))
+		if data.is_empty():return false
+		_storage_selection=selection
+		_storage_reads={}
+		_storage_reads["scene|"+str(_pack.get_instance_id())+"|"+Row.MEMBER]=data
+	for index: int in orders.size():
+		var order: Dictionary=orders[index]
+		var drag:=Callable(self,"_list_input")
+		var row:=Row.build(_pack,hud,_storage_reads,order,Callable(self,"claim").bind(str(order.id)),drag)
+		if row==null:
+			# Do not hide an unsupported order or mix two scroll directions.
+			for mounted: Node2D in _cards.values():mounted.free()
+			_cards.clear()
+			return false
+		_forward_drag(row,Row.TAKE,drag)
+		row.position=Vector2(STORAGE_LIST_WIDTH*0.5,-Row.VIEW+Row.HEIGHT*(0.5+index))
+		_content.add_child(row)
+		_cards[index]=row
+	return true
 
 ## 받기: receives one pending order into the bag (the runtime's claim).
 func claim(order_id: String) -> Dictionary:
 	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
 	var result: Dictionary=_claim(order_id)
+	if result.get("ok",false):_publish_claims()
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud!=null:hud.call("show_message",str(result.get("reason","수령했습니다")) if not result.get("ok",false) else "보관함 상품을 받았습니다")
 	refresh()
@@ -668,6 +704,7 @@ func claim_all() -> Dictionary:
 		last=_claim(str(order.get("id","")))
 		if not last.get("ok",false):break
 		done+=1
+	if done>0:_publish_claims()
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var text: String="보관함 상품 %d건을 받았습니다" % done if done>0 else str(last.get("reason","받을 상품이 없습니다"))
 	if done>0 and not last.get("ok",true):text+=" · "+str(last.get("reason",""))
@@ -682,10 +719,16 @@ func _claim(order_id: String) -> Dictionary:
 	if runtime==null or not runtime.has_method("claim"):return _fail("source_shop_window_runtime_missing")
 	var result: Dictionary=runtime.call("claim",order_id)
 	last_claim=result
-	if result.get("ok",false):
-		world.call("_update_hud")
-		hud.call("refresh_inventory",world.get("inventory"))
 	return result
+
+## Each claim still commits independently. Publish the final committed prefix
+## once, including when a later order cannot be received.
+func _publish_claims() -> void:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if hud==null:return
+	var world: Object=hud.get_parent()
+	world.call("_update_hud")
+	hud.call("refresh_inventory",world.get("inventory"))
 
 func _ignore() -> Dictionary:
 	return {"ok":true}
@@ -703,17 +746,21 @@ func _list_input(event: InputEvent) -> void:
 		if event.pressed:_moved=0.0
 		return
 	var delta: float=0.0
-	if event is InputEventScreenDrag:delta=event.relative.x
-	elif event is InputEventMouseMotion and _drag:delta=event.relative.x
+	var vertical: bool=storage and _vertical
+	if event is InputEventScreenDrag or (event is InputEventMouseMotion and _drag):
+		delta=event.relative.y if vertical else event.relative.x
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-		delta=COLUMN_WIDTH*(1.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.0)
+		delta=(Row.HEIGHT if vertical else COLUMN_WIDTH)*(1.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.0)
 	if delta==0.0:return
 	var scale_x: float=absf(_content.get_global_transform_with_canvas().get_scale().x)
 	if scale_x>0.0 and not event is InputEventMouseButton:delta/=scale_x
 	_moved+=absf(delta)
 	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
-	_content.position.x=_scroll
-	_sync_cards()
+	if vertical:
+		_content.position.y=_scroll
+	else:
+		_content.position.x=_scroll
+		_sync_cards()
 
 ## Touch-enabled original nodes in the mounted subtrees with no action of
 ## their own swallow their touch (as the client's modal window does).
