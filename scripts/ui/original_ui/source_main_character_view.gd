@@ -120,6 +120,9 @@ var _equipment: RefCounted
 var _page_view: Node2D
 var _page_index: int=0
 var _page_drag: float=0.0
+var _page_finger: int=-1
+var _page_start: Vector2
+var _page_moved: bool=false
 var _mode: String=""
 var _parent: WeakRef
 signal closed
@@ -294,6 +297,29 @@ static func _background_input(all_player: Node) -> Control:
 		if node is Control and node.mouse_filter==Control.MOUSE_FILTER_STOP:return node
 	return null
 
+## The HUD consumes touches inside CharacterInfo before PageView.gui_input.
+## Observe that same finger on slots and empty space. Let ordinary taps reach
+## the existing slot router. Once dragged, never release as an item tap.
+func route_equipment_page(event: InputEvent, inside: bool) -> bool:
+	if _mode!="equipment" or not is_instance_valid(_page_view):return false
+	var area: Control=_page_view.input_control()
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:
+		if _page_finger>=0 and event.index!=_page_finger:return true
+		_page_finger=-1
+		if inside and Rect2(Vector2.ZERO,area.size).has_point(area.get_global_transform_with_canvas().affine_inverse()*event.position):
+			_page_start=event.position
+			_page_finger=event.index
+			_page_moved=false
+		return false
+	if _page_finger<0 or event.index!=_page_finger:return false
+	var offset: Vector2=event.position-_page_start
+	if offset.length()>NickRouter.DRAG_SLOP:_page_moved=true
+	if event is InputEventScreenTouch:
+		_page_finger=-1
+		if not event.canceled and absf(offset.x)>absf(offset.y):
+			_turn_page(offset.x)
+	return _page_moved
+
 func _page_input(event: InputEvent) -> void:
 	if not is_instance_valid(_page_view):return
 	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and event.pressed:
@@ -301,10 +327,13 @@ func _page_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT):
 		_page_drag+=event.relative.x
-		if absf(_page_drag)>=60.0:
-			var next_index: int=_page_index+(1 if _page_drag<0.0 else -1)
-			_page_drag=0.0
-			if next_index>=0 and next_index<PAGE_MEMBERS.size() and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
+		_turn_page(_page_drag)
+
+func _turn_page(distance: float) -> void:
+	if absf(distance)<60.0:return
+	var next_index: int=_page_index+(1 if distance<0.0 else -1)
+	_page_drag=0.0
+	if next_index>=0 and next_index<PAGE_MEMBERS.size() and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
 
 func _equipment_tab_requested() -> Dictionary:
 	return {"ok":true,"handled":true}
@@ -866,6 +895,7 @@ func close() -> void:
 	_stats=null
 	_bounds=null
 	_page_view=null
+	_page_finger=-1
 	_stat_selected=-1
 	_nick_area=null
 	_nick_rows=[]

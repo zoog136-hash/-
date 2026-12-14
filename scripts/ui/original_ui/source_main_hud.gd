@@ -475,6 +475,10 @@ func _input(event: InputEvent) -> void:
 			_cancel_native_buttons()
 			return
 	var character_inside: bool=character_blocks_point(point)
+	if character_is_open() and not npc_dialogue_is_open() and not item_tooltip_is_open() and _character_view.route_equipment_page(event,character_inside):
+		_cancel_native_buttons()
+		get_viewport().set_input_as_handled()
+		return
 	if npc_dialogue_is_open():
 		var dialogue: Dictionary=_npc_dialogue_view.presentation()
 		if is_instance_valid(dialogue.get("scene")):_collect_native_buttons(dialogue.scene,candidates)

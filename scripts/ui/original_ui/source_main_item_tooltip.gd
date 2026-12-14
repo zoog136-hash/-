@@ -363,9 +363,14 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	if values.is_empty():values=stat_rows(record)
 	if values.is_empty():values=stat_rows(native_record(item_class_id))
 	var story: String=description(item_class_id) if item_class_id>0 else ""
-	var enhancements: Array = accessory_rows(actions.get("accessory_enhancement", {}))
+	var enhancements: Array = []
+	for group: String in ["blessing_bonus","equipment_enhancement"]:
+		var prefix: String="축복 " if group=="blessing_bonus" else "강화 "
+		for line: Array in accessory_rows(actions.get(group,{})):
+			enhancements.append([prefix+str(line[0]),line[1]])
+	enhancements.append_array(accessory_rows(actions.get("accessory_enhancement", {})))
 	var invokes: String = str(actions.get("accessory_invoke_text", ""))
-	var rows: Array = values + enhancements + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
+	var rows: Array = enhancements + values + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
 	rows=rows.slice(0,DETAIL_MAX_ROWS if detail else MAX_ROWS)
 	var body: String=story
 	spec["ListView_BasicInfo/Panel_set/Text_Compare"]={"visible":false}
