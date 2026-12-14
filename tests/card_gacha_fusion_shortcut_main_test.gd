@@ -2,6 +2,8 @@ extends "res://tests/card_gacha_pack_flip_test.gd"
 ## Installed UI52, blank profile. Reuse the real pack, slot and reel helpers.
 ## --retry-pack tests one more pack after the first grant. Add --native-retry
 ## for three in a physical stack or --block-retry for a failed atomic writer.
+## --only=마법인형 (also 변신 / 성물 / 스킬) isolates each deck. --quick taps
+## Open All twice during the reel. --detail uses the item tooltip button.
 var fusion_requests:=0
 var releases:=0
 const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -11,7 +13,7 @@ func run() -> void:
 	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
 		quit(2)
 		return
-	root.size=Vector2i(2048,919)
+	root.size=Vector2i(1280,720) if "--standard" in OS.get_cmdline_user_args() else Vector2i(2048,919)
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	current_scene=world
@@ -23,10 +25,19 @@ func run() -> void:
 	world._clear_monsters()
 	await frames(20)
 	world.hud.card_fusion_requested.connect(func(_category,_grade,_count):fusion_requests+=1)
+	var only:=""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):only=arg.trim_prefix("--only=")
+	check(only in ["","변신","마법인형","성물","스킬"],"known isolated pack")
 	var packs:=draw_packs(world)
 	for category in ["변신","마법인형","성물"]:
+		if not only.is_empty() and category!=only:continue
 		if not check(packs.has(category),"draw pack "+category):continue
 		var key: String=packs[category]
+		if "--card-box" in OS.get_cmdline_user_args():
+			var id: int={"변신":364941,"마법인형":364951}.get(category,0)
+			key=str(CASH.box_record(world,id).get("name",""))
+			if not check(not key.is_empty() and preload("res://scripts/shop/shop_box_quantity.gd").card_bag(CASH.definition(id)),"original weighted card box"):continue
 		if physical:
 			var item_id:=int(world._find_catalog_item_record(key).source_item_class_id)
 			key=str(CASH.shared_draw_pack(world,item_id).get("name",""))
@@ -34,7 +45,7 @@ func run() -> void:
 		await exercise(world,key,category)
 		world.hud._close_workspace()
 		await frames()
-	if "--retry-pack" in OS.get_cmdline_user_args():
+	if "--retry-pack" in OS.get_cmdline_user_args() and only in ["","스킬"]:
 		if check(issue(world,176972,3 if physical else 2),"issue original knight packs"):
 			await exercise(world,"스킬 카드 뽑기팩 (기사) · 원본#176972",WINDOW.SKILL_CATEGORY)
 	world.queue_free()
@@ -62,15 +73,35 @@ func exercise(world: Node, key: String, category: String) -> void:
 	var id:=int(world._find_catalog_item_record(key).source_item_class_id)
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
-	if not hud.original_inventory_is_open():hud.toggle_inventory()
+	if not hud.original_inventory_is_open():
+		var menu: Node=controller._menu_scene.source_nodes[preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd").INVENTORY]
+		var owner: Control=menu.get_meta("source_button")._input_area
+		await tap(owner.get_global_transform_with_canvas()*(owner.size*0.5))
+		if not check(hud.original_inventory_is_open(),"inventory top button"):return
 	await frames(20)
 	var point:=await slot_point(hud,reference_of(world,key))
 	if not check(point.is_finite(),"bag slot "+category):return
+	var diamond:=int(world.inventory.get("다이아",0))
+	var old_results:=grants(world,category)
+	print("BAG_START ",category," ",id," ",world.inventory.get(key,0))
 	await tap(point)
-	await tap(point)
+	if "--detail" in OS.get_cmdline_user_args():
+		var area: Control=controller._inventory_view._detail_area
+		if not check(is_instance_valid(area),"real detail area"):return
+		await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
+		var tip: RefCounted=controller.item_tooltip()
+		if not check(tip!=null and tip.is_open(),"actual tooltip"):return
+		var found: Dictionary=preload("res://scripts/ui/original_ui/source_main_named_tree.gd").locate(tip._scene,tip._out,"Repair_On/Button")
+		if not check(found.ok,"use input"):return
+		var control: Control=found.player.source_nodes[found.offset].get_meta("source_button")._input_area
+		var use:=control.get_global_transform_with_canvas()*(control.size*.5)
+		if not check(use.is_finite(),"사용"):return
+		await tap(use)
+	else:await tap(point)
 	await frames(20)
 	var window: RefCounted=controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==category,"real bag result "+category+" "+str(hud.original_main_ui_status.get("card_gacha_result_window",{}))):return
+	print("BAG_DEBIT ",category," ",world.inventory.get(key,0))
 	check(world.inventory.get(key,0)==(2 if physical else 1),"exactly one pack debited")
 	var guard: Node=hud.card_reveal_stage
 	var before:=releases
@@ -81,19 +112,31 @@ func exercise(world: Node, key: String, category: String) -> void:
 	var open_point:=window_point(window,"Nd_ButtonSet/Btn_Open")
 	if not check(open_point.is_finite(),"open all"):return
 	await tap(open_point)
+	if "--quick" in OS.get_cmdline_user_args() and not window._pending_faces.is_empty():
+		print("PRE_CLOSE ",window._pending_faces.size()," ",window.page_open())
+		await tap(open_point)
+		print("POST_CLOSE ",window.is_open())
+		if not check(window.is_open(),"keep draw during pending faces"):return
 	if not check(await settled(window),"settled faces"):return
 	await frames(6)
 	if "--retry-pack" in OS.get_cmdline_user_args():
 		var again:=window_point(window,WINDOW.RETRY_BUTTON)
 		if not check(again.is_finite() and root.get_visible_rect().has_point(again),"original reuse button "+category+" "+str(window._retry_key)):return
 		if physical:
+			var label:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label")
+			check(label!=null and label.is_visible_in_tree() and str(label.get_meta("source_text").original_options.text)=="다음 팩","distinct physical retry label")
 			var first: String=window._retry_key
+			print("BAG_AGAIN ",category," ",again)
 			var old: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
 			check(first.begins_with(key+"@@@") and window._retry_item_id==id,"physical pack UID and class")
 			var prior:=FileAccess.get_sha256(world.save_path())
+			var initial:=grants(world,category)
+			check(initial!=old_results,"first draw registered")
 			await tap(again)
 			await tap(again)
 			check(not old.call().get("ok",false) and world.inventory.get(key,0)==1 and FileAccess.get_sha256(world.save_path())!=prior and releases==before+1,"rapid second touch does not debit third pack")
+			check(initial!=grants(world,category),"next draw registered")
+			print("BAG_SECOND ",category," ",world.inventory.get(key,0))
 			guard=hud.card_reveal_stage
 			before=releases
 			guard.tree_exited.connect(func():releases+=1)
@@ -164,6 +207,8 @@ func exercise(world: Node, key: String, category: String) -> void:
 		await frames(4)
 		check(not window.is_open() and not hud.is_card_reveal_busy(),"close releases the second guard")
 		var after:=grants(world,category)
+		print("BAG_LAST ",category," ",world.inventory.get(key,0)," diamonds ",int(world.inventory.get("다이아",0))-diamond)
+		check(after!=old_results and int(world.inventory.get("다이아",0))==diamond,"new grants without diamond cost")
 		world._load_game(true)
 		check(not world.source_save_blocked and stock(world,key,id)==0 and grants(world,category)==after,"reload preserves both grants and debits")
 		evidence[category]=window.results.size()
