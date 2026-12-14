@@ -276,10 +276,33 @@ func _ask(action: String, prefix: int, payment: String) -> Dictionary:
 	var price: String="%s %s" % [runtime.currency_name(int(charge.CurrencyID)),_number(int(charge.Cost))]
 	if action=="reset" and not (quote.get("frozen_levels",[]) as Array).is_empty():price+="\n일부만 보유한 레벨은 보존합니다"
 	FeatureReview.request(owner,title,price,"실행",func(_count: int) -> void:
+		# Hits between quote and confirmation can grant points too. Compare
+		# immediately around execute, never with the older review snapshot.
+		var purchase: bool=action=="purchase" and is_open()
+		var before: int=int(runtime.core.record(runtime.state,weapon).points) if purchase else 0
 		var result: Dictionary=runtime.execute(action,weapon,0,prefix,quote.before,payment)
-		_message(title+" 완료" if result.get("ok",false) else runtime.reason_text(str(result.get("reason","실패"))))
-		if is_open():_stage())
+		if is_open():_stage()
+		if not result.get("ok",false):
+			_message(runtime.reason_text(str(result.get("reason","실패"))))
+			return
+		if purchase and is_open():
+			var gained: int=int(runtime.core.record(runtime.state,weapon).points)-before
+			if _point_result(runtime.weapon_name(weapon),gained):return
+		_message(title+" 완료"))
 	return {"ok":true,"quoted":action,"payment":payment}
+
+func _point_result(weapon: String, amount: int) -> bool:
+	var owner: Object=hud()
+	if not owner is Node or not owner.has_method("confirm_source_action"):return false
+	var host: Node=owner.get_node_or_null("Root")
+	var controller: Variant=owner.get("original_main_ui_controller")
+	if host==null or host.has_node("TwilightConfirmation") or not is_instance_valid(controller):return false
+	var popup:=preload("res://scripts/ui/original_ui/source_mastery_point_result.gd").new()
+	if not popup.configure(_pack,controller._design_size,weapon,amount,_window_trees()):
+		popup.free()
+		return false
+	host.add_child(popup)
+	return true
 
 ## Legacy partial levels: the existing mastery panel keeps 부분 옵션 복구.
 func _native() -> Dictionary:
