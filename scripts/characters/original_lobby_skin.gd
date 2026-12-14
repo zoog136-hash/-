@@ -172,11 +172,17 @@ func _shown(next: String, result: Dictionary) -> Dictionary:
 	lobby.original_screen_changed(true)
 	return result
 
+func _move_control(control: Control, host: Node) -> void:
+	if control.has_method("reparent_in_lobby"):
+		control.reparent_in_lobby(host)
+	else:
+		control.reparent(host, false)
+
 func _lend(key: String, control: Control, rect: Rect2, host: Node = null) -> void:
 	if not is_instance_valid(control): return
 	if host == null: host = _overlay
 	_lent[key] = {"control": control, "parent": control.get_parent(), "index": control.get_index(), "rect": rect, "host": host, "mouse": control.mouse_filter}
-	control.reparent(host, false)
+	_move_control(control, host)
 	if host != _overlay:
 		# Scene space: the slot's origin is the design bottom-left, y up.
 		control.position = Vector2(rect.position.x, -(DESIGN.y - rect.position.y))
@@ -205,7 +211,7 @@ func _give_back(entry: Dictionary) -> void:
 	var control: Control = entry.control
 	var parent: Node = entry.parent
 	if not is_instance_valid(control) or not is_instance_valid(parent) or control.get_parent() != entry.host: return
-	control.reparent(parent, false)
+	_move_control(control, parent)
 	control.mouse_filter = int(entry.get("mouse", control.mouse_filter))
 	if "keep_selection_on_reparent" in control: control.set("keep_selection_on_reparent", false)
 	if control.has_method("set_layer_z_lift"): control.call("set_layer_z_lift", true)

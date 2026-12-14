@@ -46,6 +46,15 @@ func _ready() -> void:
 ## the loaded class instead of clearing it.
 var keep_selection_on_reparent: bool = false
 
+## Borrowing the preview crosses the tree boundary twice on a refresh.
+## Only keep the current mesh running during this synchronous move.
+func reparent_in_lobby(host: Node) -> void:
+	var body: Variant = _nodes.get("spine")
+	var moving: bool = keep_selection_on_reparent and is_instance_valid(body) and "moving_between_lobby_slots" in body
+	if moving: body.moving_between_lobby_slots = true
+	reparent(host, false)
+	if moving and is_instance_valid(body): body.moving_between_lobby_slots = false
+
 func _exit_tree() -> void:
 	if keep_selection_on_reparent: return
 	_closing = true
