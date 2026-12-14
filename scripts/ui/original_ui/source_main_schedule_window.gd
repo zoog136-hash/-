@@ -366,6 +366,19 @@ func _review_edit(action: String,id: int) -> Dictionary:
 
 ## 스케줄 시작: the existing movement (cost confirmation, world checks and
 ## save) to the selected ground, then AUTO on.
+## The 2025-06-18 notice is for explicit Start and zero stock only.
+## Read the registered keys here, never the shop, ordinary AUTO or hunt tick.
+func _empty_supplies() -> Array:
+	var service:=maintenance()
+	if service==null or not service.has_method("schedule_owned"):return []
+	var settings: Dictionary=service.schedule_settings()
+	if not settings.get("buy_first",false):return []
+	var missing: Array=[]
+	for item: Dictionary in settings.get("buy_list",[]):
+		var key:=str(item.get("key",""))
+		if not key.is_empty() and service.schedule_owned(key)==0:missing.append(item.duplicate())
+	return missing
+
 func _start() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	if _running():return _fail("source_schedule_already_running")
@@ -394,8 +407,20 @@ func _start() -> Dictionary:
 	var schedule_id: int=int(entry.schedule.ID)
 	var link_id: int=int(entry.destinations[0].link.ID)
 	var cost: String="%s %s" % [_number(int(entry.teleport.get("TeleportCost",0))),"아데나" if str(entry.currency.get("Name",""))=="Adena" else "다이아"]
-	FeatureReview.request(owner,"스케줄 시작","%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost],"시작",func(_count: int) -> void:
+	var missing:=_empty_supplies()
+	var title: String="스케줄 시작"
+	var message: String="%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost]
+	if not missing.is_empty():
+		# Original UIText 43931 continues with a town detour. Local AUTO
+		# has no such detour. Keep its existing purchase and movement order.
+		var source=preload("res://scripts/resources/current523_definition_rows.gd")
+		title=str(source.row("UITextData_Korean",43951).get("Description","아이템 부족"))
+		message="자동 구매 설정 아이템 중 보유 개수 0인 항목이 %d개 있습니다.\n%s\n소모품 보충은 자동 구매 설정에 따릅니다." % [missing.size(),message]
+	FeatureReview.request(owner,title,message,"시작",func(_count: int) -> void:
 		if _scene!=reviewed_scene or selected!=schedule_id or _running():return
+		if _empty_supplies()!=missing:
+			_message("보유 소모품이 바뀌었습니다. 다시 시작하세요.")
+			return
 		var host: Object=maintenance() if _has_report() else null
 		var before: int=int(world().gold) if host!=null else 0
 		var departure: String=host.schedule_report_place() if host!=null else ""
