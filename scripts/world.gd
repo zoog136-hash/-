@@ -6010,6 +6010,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		return
 	if _open_owned_seal_scroll(item_name,str(selected.get("id","")),selected_source):return
 	route_started = FRAME_HITCH.detail_next("item.route_seal", route_started)
+	if observed is Dictionary and preload("res://scripts/shop/shop_box_quantity.gd").activate(self,item_name,selected_source,str(selected.get("id","")),observed):return
 	if preload("res://scripts/shop/source523_cash_packages.gd").try_use(self,item_name):return
 	route_started = FRAME_HITCH.detail_next("item.route_cash", route_started)
 	if alchemy_held_items.try_use(self,item_name,str(selected.get("id",""))):return

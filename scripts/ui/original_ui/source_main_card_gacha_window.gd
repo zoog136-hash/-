@@ -136,7 +136,9 @@ func _pack_id(reference: String) -> int:
 	var id:=int(record.get("source_item_class_id",0))
 	if id<=0:return 0
 	if record.get("source")==Packages.TAG:
-		return id if slot.id.is_empty() and Packages.definition(id).get("kind")=="gotcha" else 0
+		if not slot.id.is_empty():return 0
+		var spec: Dictionary=Packages.definition(id)
+		return id if spec.get("kind")=="gotcha" or preload("res://scripts/shop/shop_box_quantity.gd").card_bag(spec) else 0
 	if host.source_shop.inventory_tickets.supports_bag_record(slot.name,record,slot.id):
 		# The legacy name-only ticket owner may otherwise pick the first
 		# receipt it finds. Never substitute one of those for a plain pack.
@@ -235,6 +237,7 @@ func _spec() -> Dictionary:
 		spec[RETRY_BUTTON]={"visible":page_open(),"displaystate":enabled,"activate":Callable(self,"_retry").bind(_guard_id)}
 		for state: String in ["Normal","Disabled"]:
 			spec[RETRY_BUTTON+"/"+state]={"visible":enabled==(state=="Normal")}
+			spec[RETRY_BUTTON+"/"+state+"/Label"]={"role":"source_text","text":"다음 팩"}
 			spec[RETRY_BUTTON+"/"+state+"/Label_Num"]={"role":"source_text","text":"잔여 소지 수량 : %d개"%stock}
 	else:spec[RETRY_BUTTON]={"exclude":true}
 	if title.is_empty():spec["Nd_ButtonSet/Label_Title"]={"exclude":true}
@@ -527,6 +530,11 @@ func _finish_deal() -> void:
 ## page, then close.
 func _next() -> Dictionary:
 	if not page_open():return open_all()
+	# The full-screen background is directly below Open All. Until the
+	# reels settle a second tap there must not dismiss the pending retry.
+	# The explicit top close button remains available throughout.
+	if not _retry_key.is_empty() and not _pending_faces.is_empty():
+		return {"ok":true,"waiting_for_faces":true}
 	if page+1<pages():
 		page+=1
 		return _stage()
