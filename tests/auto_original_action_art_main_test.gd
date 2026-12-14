@@ -10,16 +10,19 @@ func ck(ok:bool,msg:String)->bool:
 	return ok
 func _initialize()->void:run.call_deferred()
 ## With the original 523 UI the 자동사냥 tile is the original schedule entry
-## (renewal_hud: native "auto" -> SourceScheduleIcon from menu_action_art
-## ("schedule"), open_schedule -> the original schedule window); the TWILIGHT
+## (MainMenu_Schedule or its resident SourceScheduleIcon when only
+## UI52 is selected). The TWILIGHT
 ## status page (SourceAutoActionIcon / AutoSettingToggle) is the no-pack
 ## fallback. The real auto toggle is the original HUD pad's Auto button.
 func native_auto(w:Node,hud:Node,tile:Button)->void:
 	var controller:Node=hud.original_main_ui_controller
 	if not ck(is_instance_valid(controller) and is_instance_valid(controller._combat_scene),"admitted authored gameplay HUD"):return
 	var art:=tile.get_node_or_null("SourceScheduleIcon") as TextureRect
+	if tile.has_meta("source_menu_face"):art=tile.get_meta("source_menu_face").states.normal
 	var routed:Dictionary=controller.menu_action_art("schedule") if controller.has_method("menu_action_art") else {}
-	ck(art!=null and routed.get("texture") is Texture2D and art.texture==routed.texture and art.material==routed.get("material"),"visible auto menu artwork uses the identical resident original asset")
+	# The CSB renderer binds its display colour on a variant of the base.
+	const Material523=preload("res://scripts/ui/original_ui/source_material.gd")
+	ck(art!=null and art.is_visible_in_tree() and routed.get("texture") is Texture2D and art.texture==routed.texture and Material523.display_base(art.material)==routed.get("material"),"visible auto menu artwork uses the identical resident original asset")
 	tile.pressed.emit()
 	for _i:int in range(3):await process_frame
 	ck(hud.active_section=="auto" and controller.feature_window_is_open("schedule"),"menu tile opens the original schedule window")

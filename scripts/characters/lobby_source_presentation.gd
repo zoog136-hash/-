@@ -46,6 +46,15 @@ func _ready() -> void:
 ## the loaded class instead of clearing it.
 var keep_selection_on_reparent: bool = false
 
+## Borrowing the preview crosses the tree boundary twice on a refresh.
+## Only keep the current mesh running during this synchronous move.
+func reparent_in_lobby(host: Node) -> void:
+	var body: Variant = _nodes.get("spine")
+	var moving: bool = keep_selection_on_reparent and is_instance_valid(body) and "moving_between_lobby_slots" in body
+	if moving: body.moving_between_lobby_slots = true
+	reparent(host, false)
+	if moving and is_instance_valid(body): body.moving_between_lobby_slots = false
+
 func _exit_tree() -> void:
 	if keep_selection_on_reparent: return
 	_closing = true
@@ -89,6 +98,17 @@ func _empty_state() -> Dictionary:
 
 func presentation_status() -> Dictionary:
 	return (_empty_state() if _state.is_empty() else _state).duplicate(true)
+
+## Only the live, verified body can absorb a repeated selection. Keep
+## retries available for missing bodies and failed effect mounts.
+func showing_body(class_id: int, gender_id: int) -> bool:
+	if _state.get("class_id") != class_id or _state.get("gender_id") != gender_id: return false
+	var body: Variant = _nodes.get("spine")
+	if not is_instance_valid(body) or body.is_queued_for_deletion() or not body.is_visible_in_tree(): return false
+	if not _state.layers.spine.get("mounted", false): return false
+	for layer: Dictionary in _state.layers.values():
+		if layer.has("error"): return false
+	return true
 
 func clear_selection() -> void:
 	_generation += 1

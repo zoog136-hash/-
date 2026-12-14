@@ -21,6 +21,12 @@ var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
 
+class TracedLobby extends "res://scripts/characters/character_lobby.gd":
+	var portrait_requests: Array[Dictionary] = []
+	func _source_portrait(context: Dictionary) -> Dictionary:
+		portrait_requests.append(context)
+		return super._source_portrait(context)
+
 class MemoryStore extends RefCounted:
 	var characters: Array[Dictionary] = []
 	func open() -> Dictionary: return {"ok": true, "characters": characters.duplicate(true), "selected": "", "legacy": false, "upgrade": false}
@@ -66,7 +72,7 @@ func open_pack() -> RefCounted:
 	return pack if opened.get("ok", false) else null
 
 func lobby_with(store: MemoryStore, pack: RefCounted) -> Control:
-	var lobby = LOBBY.new()
+	var lobby = TracedLobby.new()
 	lobby.catalog = catalog()
 	lobby.store = store
 	lobby.original_ui_pack = pack
@@ -83,6 +89,23 @@ func run() -> void:
 	var plain: Control = await lobby_with(plain_store, null)
 	check(plain.original_skin == null and plain.find_child("OriginalCharacterLobby", true, false) == null and plain._panel_margin.visible, "without the original UI pack the lobby keeps its own screen")
 	check(SKIN.supports(null) == false, "no pack is not supported")
+	plain._show_creation()
+	plain._choose_class(4)
+	plain._choose_gender(2)
+	check(plain.portrait_requests==[{"class_id":4,"gender_id":2}],"fallback resolves the selected portrait")
+	plain.portrait_requests.clear()
+	plain.original_screen_changed(true)
+	plain._choose_gender(1)
+	check(plain.portrait_requests.is_empty(),"hidden panel skips the image index")
+	plain.original_screen_changed(false)
+	await process_frame
+	check(plain.portrait_requests==[{"class_id":4,"gender_id":1}],"return to the form restores the current portrait")
+	plain.original_screen_changed(true)
+	plain._choose_gender(2)
+	plain.original_screen_changed(false)
+	plain._show_roster()
+	await process_frame
+	check(plain.portrait_requests.size()==1,"return to the roster cancels a pending portrait")
 	plain.queue_free()
 	await process_frame
 	var pack: RefCounted = open_pack()
@@ -130,6 +153,7 @@ func original(pack: RefCounted) -> void:
 	skin._create._gender_requested(true, 2)
 	await process_frame
 	check(lobby.selected_gender == 2 and skin._create.selected_gender == 2, "a gender box chooses the gender")
+	check(lobby.portrait_requests.is_empty(),"original creation never resolves a hidden portrait")
 	check(is_instance_valid(presentation) and presentation.get_parent().name == "Nd_Char_Appear" and str(presentation.presentation_status().get("status")) != "cleared", "the presentation keeps its selection across the rebuilt original screen (not cleared): " + str(presentation.presentation_status().get("status")))
 	field.text = "어둠요정"
 	field.text_changed.emit(field.text)
