@@ -28,6 +28,7 @@ func _run() -> void:
 		check(hud_text.contains("[\""+section+"\","),section+" is a menu section")
 	check(TILES.member_of("settings")=="UI/CsbFile/MainMenu/MainMenu_Option.csb" and TILES.member_of("guardians")=="UI/CsbFile/MainMenu/MainMenu_SkillTree.csb","설정 → MainMenu_Option, 수호성 → MainMenu_SkillTree (the tile captions)")
 	check(TILES.member_of("inventory").is_empty() and not TILES.MEMBERS.has("domination_stone"),"sections without a client tile (and the separately mounted 지배석) are not mapped")
+	check(TILES.member_of("auto").ends_with("/MainMenu_Schedule.csb") and TILES.member_of("restart").ends_with("/MainMenu_Restart.csb"),"the two live tile names")
 	check(not TILES.new().configure(null).get("ok",true),"no pack -> no tiles")
 	var tiles=TILES.new()
 	check(tiles.configure(FakePack.new()).get("ok",false),"a pack configures the tiles")

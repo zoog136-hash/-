@@ -40,12 +40,27 @@ func swipe_from(control: Control) -> void:
 	var touch:=InputEventScreenTouch.new();touch.index=7;touch.position=point;touch.pressed=true
 	root.push_input(touch,true)
 	await process_frame
+	if control.has_meta("source_menu_face"):
+		var face: Node=control.get_meta("source_menu_face")
+		ck(face.current_state=="pressed" and face.states.pressed.is_visible_in_tree(),control.name+" shows original pressed face")
 	for i: int in range(1,7):
 		var drag:=InputEventScreenDrag.new();drag.index=7;drag.position=point-Vector2(0,16*i);drag.relative=Vector2(0,-16)
 		root.push_input(drag,true)
 		await process_frame
 	var release:=InputEventScreenTouch.new();release.index=7;release.position=point-Vector2(0,96)
 	root.push_input(release,true)
+	await frames()
+
+func check_tile(tile: Control, member: String, caption: String, offset: int, scroll: ScrollContainer) -> void:
+	var face: Node=tile.get_meta("source_menu_face")
+	var scene: Node=face
+	while scene!=null and not scene.has_method("configure_nodes"):scene=scene.get_parent()
+	if not ck(scene!=null and scene.source_member=="UI/CsbFile/MainMenu/MainMenu_"+member+".csb",member+" source scene"):return
+	var label: Node=scene.source_nodes[offset].get_meta("source_text")
+	ck(label.is_visible_in_tree() and label.original_options.text==caption,member+" original caption")
+	await swipe_from(tile)
+	ck(face.current_state=="normal" and tile.is_visible_in_tree(),member+" swipe cancels the press")
+	scroll.scroll_vertical=0
 	await frames()
 
 func source_route(h: Node) -> void:
@@ -70,11 +85,31 @@ func source_route(h: Node) -> void:
 	ck(is_instance_valid(transform) and transform.get_theme_stylebox("normal") is StyleBoxEmpty, "authored tiles have no extra idle cell borders")
 	var schedule: Control=h.menu_page.find_child("MenuTile_auto",true,false)
 	var schedule_art: TextureRect=schedule.get_node_or_null("SourceScheduleIcon") if is_instance_valid(schedule) else null
+	var full: bool=is_instance_valid(schedule) and schedule.has_meta("source_menu_face")
+	if full:
+		schedule_art=schedule.get_meta("source_menu_face").states.normal
 	var exact_schedule: Texture2D=controller._pack.texture({"path":"Hud_Menu_Schedule0.png","plistFile":"UI_Resource/Atlas_Hud.plist","resourceType":1},true)
 	ck(is_instance_valid(schedule) and schedule.position.is_equal_approx(Vector2(70,268)) and schedule_art!=null
-		and exact_schedule!=null and schedule_art.texture==exact_schedule,"the schedule uses the original cell 5,2 and the shipped icon")
+		and exact_schedule!=null and schedule_art.is_visible_in_tree() and schedule_art.texture==exact_schedule,"the schedule uses the original cell 5,2 and the shipped icon")
 	ck(is_instance_valid(schedule_art) and schedule_art.size == Vector2(64,64)
-		and schedule_art.get_rect().get_center() == Vector2(35,33.5), "schedule artwork uses its full atlas frame centered on the cell")
+		and schedule_art.get_global_rect().get_center().is_equal_approx(schedule.get_global_rect().get_center()), "schedule artwork uses its full atlas frame centered on the cell")
+	if full:
+		ck(not schedule.get_node("SourceScheduleIcon").visible,"only one schedule picture")
+		await check_tile(schedule,"Schedule","스케줄",1052,h.menu_scroll_view)
+	var restart: Control=h.menu_page.find_child("MenuTile_restart",true,false)
+	if is_instance_valid(restart) and restart.has_meta("source_menu_face"):
+		await check_tile(restart,"Restart","재시작",652,h.menu_scroll_view)
+	if OS.get_cmdline_user_args().has("--require-original-menu-tiles"):
+		ck(full and is_instance_valid(restart) and restart.has_meta("source_menu_face"),"both add-on tiles mounted")
+		for cell: Control in h.menu_tiles:
+			if not cell.has_meta("source_menu_face"):continue
+			if not view.has_point(cell.get_global_rect().get_center()):continue
+			var face: Node=cell.get_meta("source_menu_face")
+			ck(face.current_state=="normal" and face.states.normal.is_visible_in_tree() and face.states.pressed.texture!=face.states.normal.texture,cell.name+" authored faces")
+			await swipe_from(cell)
+			ck(h.active_section=="menu" and face.current_state=="normal",cell.name+" reset after scroll")
+			h.menu_scroll_view.scroll_vertical=0
+			await frames()
 	var extras: GridContainer=h.menu_page.find_child("MenuExtraGrid",true,false)
 	# 월드맵 is the minimap's (user decision 2026-12-10: HUD duplicates leave the
 	# original menu); the group starts with its first remaining tile.

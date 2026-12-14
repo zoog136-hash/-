@@ -39,5 +39,5 @@ func _input(event: InputEvent) -> void:
 	_feedback(finger!=-1 and not moved)
 
 func _draw() -> void:
-	if feedback_active:
+	if feedback_active and not has_meta("source_menu_face"):
 		draw_rect(Rect2(Vector2.ONE,size-Vector2.ONE*2),Color(1,.86,.58,.45),false,1)

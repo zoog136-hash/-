@@ -86,9 +86,11 @@ func _ready() -> void:
 func _enter_tree() -> void:
 	if not RenderingServer.frame_pre_draw.is_connected(_refresh_blend_policy): RenderingServer.frame_pre_draw.connect(_refresh_blend_policy)
 
+var moving_between_lobby_slots: bool = false
+
 func _exit_tree() -> void:
 	if RenderingServer.frame_pre_draw.is_connected(_refresh_blend_policy): RenderingServer.frame_pre_draw.disconnect(_refresh_blend_policy)
-	stop()
+	if not moving_between_lobby_slots: stop()
 
 func stop() -> void:
 	_playing = false

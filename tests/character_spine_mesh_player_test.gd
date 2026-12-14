@@ -159,10 +159,43 @@ func invalid(data: Dictionary, label: String, supplied: Dictionary = {}) -> void
 	check(not player.playback_status().configured and player.get_child_count()==0,label+" mounts no GPU nodes")
 	player.free()
 
+func preview_moves() -> void:
+	var preview := preload("res://scripts/characters/lobby_source_presentation.gd").new()
+	var slot := Node2D.new()
+	root.add_child(preview)
+	root.add_child(slot)
+	var body = PLAYER.new()
+	check(body.configure(fixture(), pages()).get("ok", false), "verified preview fixture")
+	preview._nodes["spine"] = body
+	preview._mounts.spine.add_child(body)
+	body.play_source_animation("Exact_Case", true)
+	body.advance(0.5)
+	var before: Dictionary = body.playback_status()
+	preview.keep_selection_on_reparent = true
+	preview.reparent_in_lobby(slot)
+	preview.reparent_in_lobby(root)
+	preview.keep_selection_on_reparent = false
+	check(body.playback_status() == before and body.is_processing(), "slot refresh keeps the clip, elapsed time and current mesh")
+	body.advance(0.5)
+	check(body.playback_status().frame == 0 and body.playback_status().playing, "the same loop continues")
+	body.stop()
+	preview.keep_selection_on_reparent = true
+	preview.reparent_in_lobby(slot)
+	preview.keep_selection_on_reparent = false
+	check(not body.is_processing(), "moving a stopped body never starts playback")
+	body.play_source_animation("Exact_Case", true)
+	preview._mounts.spine.remove_child(body)
+	check(not body.is_processing() and not body.playback_status().playing, "actual removal still stops playback")
+	preview._nodes.erase("spine")
+	body.free()
+	preview.free()
+	slot.free()
+
 func run() -> void:
 	var image := Image.create(2,2,false,Image.FORMAT_RGBA8)
 	image.fill(Color.WHITE)
 	texture = ImageTexture.create_from_image(image)
+	preview_moves()
 	var input: Dictionary = fixture()
 	var player = PLAYER.new()
 	root.add_child(player)
