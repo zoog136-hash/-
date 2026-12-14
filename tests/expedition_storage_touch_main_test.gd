@@ -32,6 +32,17 @@ func inspect()->void:
 	await verify_storage(rt)
 	Bag._slot_capacity_memo=capacity
 
+func open_storage_view(ui,h):
+	if not await click(ui._menu_scene,"open_menu"):return null
+	var tile=h.workspace.find_child("MenuTile_expedition",true,false)
+	if not check(is_instance_valid(tile),"tile"):return null
+	h.menu_scroll_view.ensure_control_visible(tile)
+	await frames()
+	await tap(center(tile))
+	var view=ui.feature_window("doll_explore")
+	if not check(is_instance_valid(view) and view.is_open(),"doll explore"):return null
+	return view
+
 func verify_storage(rt)->void:
 	var ui=w.hud.original_main_ui_controller
 	var h=w.hud
@@ -44,14 +55,8 @@ func verify_storage(rt)->void:
 	if not check(w._save_game(true)==OK,"save fixture"):return
 	w._load_game(true)
 	await frames()
-	if not await click(ui._menu_scene,"open_menu"):return
-	var tile=h.workspace.find_child("MenuTile_expedition",true,false)
-	if not check(is_instance_valid(tile),"tile"):return
-	h.menu_scroll_view.ensure_control_visible(tile)
-	await frames()
-	await tap(center(tile))
-	var view=ui.feature_window("doll_explore")
-	if not check(is_instance_valid(view) and view.is_open(),"doll explore"):return
+	var view=await open_storage_view(ui,h)
+	if not is_instance_valid(view):return
 	if not await click(view._scene,"_storage"):return
 	if not check(view.popup=="storage","original storage"):return
 	if not await click(view._scene,"_close_popup"):return

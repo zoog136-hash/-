@@ -758,7 +758,7 @@ func _scene_of(member:String,spec:Dictionary,out:Dictionary,list_key:String="")-
 	return {"ok":true,"scene":scene}
 
 func _storage()->Dictionary:
-	if deck not in [2,98]:return _route("open_expedition")
+	if deck not in [DECK,2,98]:return _route("open_expedition")
 	if popup!="":return {"ok":true}
 	var selection:String=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
 	_storage_records={}
@@ -770,6 +770,35 @@ func _storage()->Dictionary:
 		if shown.get("ok",false):return shown
 		popup=""
 	return _route("open_expedition")
+
+# Keep the local single-box review available from the dispatcher's
+# original item cell. Resolve only that cell, never every box on open.
+# The shared acquisition button still transfers items without opening any.
+func _dispatch_item(key: String) -> Dictionary:
+	if _dragged() or popup!="storage" or deck!=DECK or not _storage_snapshot.has(key):return {"ok":false}
+	var id:=int(key.get_slice(":",0))
+	var runtime: Object=_runtime()
+	var amount:=int(_storage_snapshot[key])
+	var before:=_storage_snapshot.duplicate()
+	var order:=_storage_order.duplicate()
+	var page:=_scene
+	var box: bool=not _catalogue().completion_box_candidates(id).is_empty()
+	var name_text:=str(_catalogue().record("ItemClass",id).get("Name",""))
+	var body:=name_text+"\n"
+	if box:
+		body+="상자 1개를 소모해 원본 가중치로 %d회 추첨합니다. 개봉 횟수는 TWILIGHT 자체 규칙입니다." % int(runtime.rules_view().completion_box_draws)
+	else:
+		body+="선택한 보상 %d개를 인벤토리로 옮깁니다." % amount
+	FeatureReview.request(hud(),"파견 보상",body,"상자 열기" if box else "수령",func(_count: int=1) -> void:
+		if not is_open() or popup!="storage" or _scene!=page:return
+		if runtime.state.storage!=before or runtime.state.get("storage_order",[])!=order:
+			_message("보관함 상태가 변경되었습니다. 다시 선택하세요.")
+			_stage()
+			return
+		var result: Dictionary=runtime.open_box(key) if box else runtime.withdraw(key,amount)
+		_message(str(result.get("message",result.get("error",""))))
+		_stage())
+	return {"ok":true,"review":key}
 
 func _take_storage()->Dictionary:
 	if popup!="storage" or _storage_snapshot.is_empty():return {"ok":false}
@@ -820,7 +849,7 @@ func _open_storage(root:Node2D)->Dictionary:
 			var id:=int(str(entry.key).get_slice(":",0))
 			var cell:Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 				"Text_Amount":{"role":"source_text","text":_number(int(entry.amount)),"visible":int(entry.amount)>1},
-				"Btn":{"activate":Callable(self,"_loot_pressed").bind(id),"route_feature_slot":true}}
+				"Btn":{"activate":Callable(self,"_dispatch_item").bind(str(entry.key)) if deck==DECK else Callable(self,"_loot_pressed").bind(id),"route_feature_slot":true}}
 			for part:String in SLOT_EXCLUDED:cell[part]={"exclude":true}
 			cells.append({"member":SLOT,"spec":cell})
 		var filled:=_fill_list(placed.scenes[index],placed.outs[index],"ListView",cells,gap,true)
