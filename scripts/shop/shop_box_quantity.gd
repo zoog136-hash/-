@@ -1,0 +1,147 @@
+extends RefCounted
+## Runtime only. Do not move this input adapter into the skill index's
+## source523_cash_packages producer. A shop box is a name balance, not
+## a native item receipt. Both use the same original bag amount keypad.
+const Cash=preload("res://scripts/shop/source523_cash_packages.gd")
+const Quantity=preload("res://scripts/loot/box_open_quantity.gd")
+const STALE_BOX="선택한 상자가 변경되었습니다 · 다시 선택하세요"
+
+static func card_bag(spec: Dictionary) -> bool:
+	if spec.get("kind")!="bag" or spec.entries.is_empty():return false
+	for row: Dictionary in spec.entries:
+		if Cash.card_reference(int(row.item_class_id)).is_empty():return false
+	return true
+
+static func quote(world: Node, item: String, spec: Dictionary) -> Dictionary:
+	if spec.get("kind") not in ["select","bag"] or card_bag(spec):return {}
+	var rows:=1
+	if spec.kind=="bag":
+		rows=0
+		var weighted:=false
+		for row: Dictionary in spec.entries:
+			if row.given:rows+=1
+			else:weighted=true
+		if weighted:rows+=1
+	var stock: int=int(world.inventory.get(item,0))
+	var maximum:=mini(stock,mini(Quantity.MAX_OPENINGS,floori(float(Quantity.MAX_ROWS)/maxi(1,rows))))
+	if maximum<2:return {}
+	return {"uid":"","name":item,"cash_id":int(spec.item_class_id),"class_id":Cash.current_class(world),
+		"save":world.base_save_path(),"remaining":stock,"maximum":maximum}
+
+static func current_offer(world: Node, offer: Dictionary) -> bool:
+	if not is_instance_valid(world) or Cash.busy or world._item_locked(offer.name) or world.hp<=0:return false
+	if not world._patch523_item_allowed() or world._option_awakening_busy():return false
+	var record: Dictionary=world._find_catalog_item_record(offer.name)
+	if record.get("source")!=Cash.TAG or record.get("source_item_class_id")!=offer.cash_id:return false
+	return offer==quote(world,offer.name,Cash.definition(offer.cash_id))
+
+static func activate(world: Node, item: String, record: Dictionary, uid: String, input: Dictionary) -> bool:
+	var request: Dictionary=input.get("box_quote",{})
+	if request.has("cash_id"):
+		var count: Variant=input.get("box_count")
+		if item!=request.get("name") or not uid.is_empty() or not current_offer(world,request) or not count is int or count<1 or count>request.maximum:
+			Cash.refuse(world,STALE_BOX)
+			return true
+		var spec: Dictionary=Cash.definition(request.cash_id)
+		if spec.kind=="select":
+			var rows:=Cash.options(spec,request.class_id)
+			if rows.is_empty():Cash.refuse(world,"현재 직업이 고를 수 있는 원본 구성품이 없습니다 · 아이템 보존")
+			else:choose(world,item,rows,request,count,[])
+			return true
+		var candidate:=RandomNumberGenerator.new()
+		candidate.state=Cash.rng.state
+		var rewards: Array=[]
+		for opening in count:
+			var roll:=Cash.roll_bag(spec,request.class_id,candidate)
+			if not roll.ok:
+				Cash.refuse(world,roll.reason)
+				return true
+			rewards.append_array(roll.rewards)
+		var result:=commit(world,item,rewards,count)
+		if result.get("ok",false):Cash.rng.state=candidate.state
+		Cash.notify(world,result)
+		return true
+	if record.get("source")!=Cash.TAG:return false
+	if not request.is_empty():
+		Cash.refuse(world,STALE_BOX)
+		return true
+	if not input.get("ask_box_count",false) or not uid.is_empty() or int(world.inventory.get(item,0))<2:return false
+	var offer:=quote(world,item,Cash.definition(int(record.source_item_class_id)))
+	if offer.is_empty():return false
+	if not current_offer(world,offer):
+		Cash.refuse(world,"잠금 또는 사용 조건을 확인하세요 · 상자 보존")
+		return true
+	var response:=Quantity.prompt(world,offer)
+	if not response.get("silent",false):Cash.refuse(world,response.reason)
+	return true
+
+static func choose(world: Node, item: String, choices: Array, offer: Dictionary, count: int, picks: Array) -> void:
+	if not current_offer(world,offer) or world.has_node("Source523CashSelect"):return
+	var owner: Node=load("res://scripts/shop/source523_cash_select.gd").new()
+	owner.configure(world,item,choices)
+	owner.offer=offer
+	owner.openings=count
+	owner.picks=picks
+	world.add_child(owner)
+	owner.present()
+
+# The existing package owner stages one debit, validates every reward and
+# calls one writer before publishing. Give it a detached view with the other
+# count-1 debits already staged. The live inventory stays intact on failure.
+class Batch extends Cash.NATIVE_STACK.SupplierView:
+	var next_item_instance_id: int
+	var quantity: int
+	var problem: String=""
+	var carried_weight: Object:
+		get:return self
+
+	func _get(property: StringName) -> Variant:
+		return host.get(property)
+
+	func _find_catalog_item_record(item: String, source: String="") -> Dictionary:
+		return host._find_catalog_item_record(item,source)
+
+	func _enhancement_kind_for_record(record: Dictionary) -> String:
+		return host._enhancement_kind_for_record(record)
+
+	func _index_item_weights_appended(catalog: int, items: int) -> void:
+		host._index_item_weights_appended(catalog,items)
+
+	func _carrying_capacity() -> int:
+		return host._carrying_capacity()
+
+	func box_refusal(bag: Dictionary, weights: Dictionary, capacity: int, _one: int) -> String:
+		return host.carried_weight.box_refusal(bag,weights,capacity,quantity)
+
+	func _save_game_durable(quiet: bool, staged: Dictionary) -> Error:
+		var bag: Variant=host.hud.get("lineage_inventory_ui")
+		if not is_instance_valid(bag) or not bag.purchase_fits_slots(staged.inventory,staged.item_instances,host.ui_preferences.get("item_locks",{})):
+			problem="가방 공간 부족 · 수량을 줄여 다시 선택하세요"
+			return ERR_UNAVAILABLE
+		var status: Error=host._save_game_durable(quiet,staged)
+		if status==OK:
+			host.inventory=staged.inventory
+			host.item_instances=staged.item_instances
+			host.next_item_instance_id=staged.next_item_instance_id
+			host._invalidate_equipment_static()
+		return status
+
+	func _update_hud() -> void:
+		host._update_hud()
+
+static func commit(world: Node, item: String, rewards: Array, count: int) -> Dictionary:
+	if count==1:return Cash.open(world,item,rewards)
+	var stock: int=int(world.inventory.get(item,0))
+	if count<2 or count>stock or rewards.is_empty():return {"ok":false,"reason":STALE_BOX}
+	var view:=Batch.new()
+	view.host=world
+	view.inventory=world.inventory.duplicate()
+	view.inventory[item]=stock-count+1
+	view.quantity=count
+	view.gold=world.gold
+	view.next_item_instance_id=world.next_item_instance_id
+	view.item_instances=world.item_instances
+	var result:=Cash.open(view,item,rewards)
+	if not view.problem.is_empty():result={"ok":false,"reason":view.problem}
+	view.free()
+	return result

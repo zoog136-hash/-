@@ -7,12 +7,16 @@ extends Node
 ## keeps the box. Without the UI pack the same rows are offered in a plain
 ## chooser with 확인 / 취소.
 const CashPackages = preload("res://scripts/shop/source523_cash_packages.gd")
+const Quantity=preload("res://scripts/shop/shop_box_quantity.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 var world: Node
 var item_name: String = ""
 var box_item_class_id: int = 0
 var choices: Array = []
 var committing: bool = false
+var offer: Dictionary = {}
+var openings := 1
+var picks: Array = []
 var last_result: Dictionary = {}
 ## "original" (the 523 window), "fallback" (plain chooser) or "".
 var shown: String = ""
@@ -37,18 +41,31 @@ func original_rows() -> Array:
 
 func box_info() -> Dictionary:
 	var title: String = CashPackages.label(box_item_class_id) if box_item_class_id > 0 else ""
-	return {"name":title if not title.is_empty() else item_name, "item_class_id":box_item_class_id}
+	if title.is_empty(): title = item_name
+	if openings > 1: title += " (%d/%d)" % [picks.size()+1,openings]
+	return {"name":title, "item_class_id":box_item_class_id}
 
 ## Opens one box with row `entity_id`; true when it was opened (this owner
 ## then closes). A refusal keeps the box and the window.
 func claim_entity(entity_id: int) -> bool:
-	if committing: return false
+	if committing or is_queued_for_deletion(): return false
+	if not offer.is_empty() and not Quantity.current_offer(world,offer):
+		CashPackages.refuse(world,Quantity.STALE_BOX)
+		return false
 	var chosen: Dictionary = {}
 	for entry: Dictionary in choices:
 		if int(entry.entity_id) == entity_id: chosen = entry
 	if chosen.is_empty(): return false
 	committing = true
-	last_result = CashPackages.open(world, item_name, [chosen])
+	var selected := picks + [chosen]
+	if selected.size() < openings:
+		# Like the native selector, close this owner before showing the next
+		# box. No provisional pick is charged or saved on cancellation.
+		var resume := Quantity.choose.bind(world,item_name,choices,offer,openings,selected)
+		tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
+		queue_free()
+		return true
+	last_result = Quantity.commit(world, item_name, selected, openings)
 	committing = false
 	if is_instance_valid(world) and world.get("hud") != null:
 		CashPackages.notify(world, last_result)
