@@ -627,6 +627,7 @@ const NAME_DURATION_SECONDS: float=3.0
 const NAME_GAP: float=4.0
 const NAME_Z: int=400
 var name_hint: Label
+var _line_desc:=preload("res://scripts/ui/original_ui/source_line_desc.gd").new()
 var name_shown: String=""
 var _name_token: int=0
 
@@ -671,6 +672,8 @@ func show_name(id: String) -> bool:
 	name_hint.size=Vector2(width,0.0)
 	name_hint.size.y=name_hint.get_minimum_size().y
 	name_hint.position=Vector2(clampf(slot_rect.get_center().x-width*0.5,bounds.position.x+8.0,bounds.end.x-width-8.0),slot_rect.position.y-name_hint.size.y-NAME_GAP)
+	_line_desc.present(name_hint,controller)
+	_line_desc.position_at(name_hint,controller,slot_rect,bounds,NAME_GAP)
 	name_hint.show()
 	name_shown=id
 	# One deadline, replaced on each tap; an older timer cannot hide a newer name.

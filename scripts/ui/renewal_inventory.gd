@@ -15,6 +15,7 @@ const ORIGINAL_NAME_FONT: String = "Font/font_B.ttf"
 const ITEM_NAME_GAP: float = 4.0
 const ITEM_NAME_NATIVE_Z: int = 400
 var item_name_hint: Label
+var _line_desc:=preload("res://scripts/ui/original_ui/source_line_desc.gd").new()
 ## The original item information popup is showing the selected item. It is
 ## opened only by a long press on the slot (the original detail gesture), never
 ## by a single tap, and it is independent of the timed name.
@@ -304,6 +305,9 @@ func _show_item_name(reference: String) -> void:
 	var original_font: Variant = controller.call("original_ui_font",ORIGINAL_NAME_FONT) if native.get("ok",false) and is_instance_valid(controller) and controller.has_method("original_ui_font") else null
 	if original_font is Font: item_name_hint.add_theme_font_override("font",original_font)
 	else: item_name_hint.remove_theme_font_override("font")
+	var source: Variant=controller.get("original_main_ui_controller") if native.get("ok",false) else null
+	var tint: Color=item_name_hint.get_theme_color("font_color")
+	_line_desc.present(item_name_hint,source,[tint.r8,tint.g8,tint.b8])
 	set_process(true)
 	_update_item_name()
 	_refresh_native_actions()
@@ -664,6 +668,10 @@ func _update_item_name() -> void:
 		clampf(local_slot.get_center().x-label_width*0.5,viewport_bounds.position.x+8.0,viewport_bounds.end.x-label_width-8.0),
 		local_slot.position.y-item_name_hint.size.y-ITEM_NAME_GAP)
 	item_name_hint.visible = item_name_hint.position.y >= viewport_bounds.position.y
+	if native_active:
+		_line_desc.position_at(item_name_hint,controller.original_main_ui_controller,local_slot,viewport_bounds,ITEM_NAME_GAP)
+	else:
+		_line_desc.reset(item_name_hint)
 
 func _host_item_name(host: Control) -> void:
 	if not is_instance_valid(host):host=self
