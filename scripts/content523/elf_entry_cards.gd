@@ -57,9 +57,9 @@ static func _card(tree: RefCounted, reads: Dictionary, grade: Dictionary, wins: 
 	if not built.get("ok",false):return null
 	var row: Node2D=built.scene
 	var image:=_node(row,out,"Panel/Img_Special")
-	var pixels: Variant=image.get_meta("source_image",null) if image else null
+	var pixels: Variant=image.get_meta("source_image",null) if is_instance_valid(image) and image.has_meta("source_image") else null
 	var target:=_node(row,out,"Panel/Button")
-	var button: Variant=target.get_meta("source_button",null) if target else null
+	var button: Variant=target.get_meta("source_button",null) if is_instance_valid(target) and target.has_meta("source_button") else null
 	if not (pixels is TextureRect and pixels.texture!=null and image.visible and is_instance_valid(button) and button._input_area is Control):
 		row.free()
 		return null
