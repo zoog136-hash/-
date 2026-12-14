@@ -124,6 +124,8 @@ var products: Array[Dictionary]=[]
 var _cards: Dictionary={}
 var card_builds: int=0
 var last_purchase: Dictionary={}
+var _receipt_cache: Dictionary={}
+var _receipt: Control
 ## True while the 보관함 tab (Shop_Tab_Storage) is shown; its pending orders.
 var storage: bool=false
 var orders: Array=[]
@@ -198,6 +200,9 @@ func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	if is_instance_valid(_receipt) and not _receipt.is_queued_for_deletion():_receipt.dismiss()
+	_receipt=null
+	_receipt_cache.clear()
 	calculator.close()
 	var previous: Node2D=_scene
 	_scene=null
@@ -535,17 +540,32 @@ static func _has_final(word: String) -> bool:
 ## Pays `amount` of offer `id` with game currency; the goods go to the bag
 ## (the 보관함 keeps them when the bag cannot take them).
 func purchase(amount: int, id: int) -> Dictionary:
+	if is_instance_valid(_receipt) and _receipt.is_visible_in_tree():return {"ok":false,"reason":"purchase_result_open"}
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_shop_window_host_unavailable")
 	var world: Object=hud.get_parent()
 	var result: Dictionary=world.get("source_shop").call("buy",id,amount,Runtime.Delivery.BAG_OR_BOX)
 	last_purchase=result
-	hud.call("show_message",str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.call("refresh_inventory",world.get("inventory"))
 	refresh()
+	if not _show_receipt(hud,world.get("source_shop"),result):
+		hud.call("show_message",str(result.get("reason","거래를 완료했습니다")))
 	return result
+
+func _show_receipt(hud: Node, runtime: Object, result: Dictionary) -> bool:
+	if not result.get("ok",false) or not result.get("delivered",false) or result.has("draw_results") or not is_open():return false
+	var host:=hud.get_node_or_null("Root")
+	if host==null or host.has_node("TwilightConfirmation"):return false
+	var order: Dictionary=runtime.state.orders.get(str(result.get("order_id","")),{})
+	var popup:=preload("res://scripts/ui/original_ui/source_market_purchase_result.gd").new()
+	if not popup.configure(hud,_pack,order,_receipt_cache):
+		popup.free()
+		return false
+	_receipt=popup
+	host.add_child(popup)
+	return true
 
 ## 보관함 tab: the original Shop_Tab_Storage page over the pending orders.
 func _storage_requested() -> Dictionary:
