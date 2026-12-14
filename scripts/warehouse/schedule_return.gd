@@ -129,6 +129,20 @@ static func fresh() -> Dictionary:
 static func _whole(value: Variant, low: float = 0.0) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) >= low and float(value) <= 9007199254740991.0
 
+# Optional character settings. ConstantData 52404 AutoScheduleSlotSize
+# bounds each manual list. RegisterCount is for automatic registration only.
+const MANUAL_SLOTS := 10
+static func valid_presets(value: Variant) -> bool:
+	if not value is Dictionary or not _whole(value.get("active"),1) or value.active > 3: return false
+	if not value.get("lists") is Array or value.lists.size() != 3: return false
+	for entries: Variant in value.lists:
+		if not entries is Array or entries.size() > MANUAL_SLOTS: return false
+		var seen := {}
+		for id: Variant in entries:
+			if not _whole(id,1) or seen.has(int(id)): return false
+			seen[int(id)] = true
+	return true
+
 static func valid(raw: Variant) -> bool:
 	if not raw is Dictionary: return false
 	if raw.is_empty(): return true
@@ -140,6 +154,7 @@ static func valid(raw: Variant) -> bool:
 	for key: String in ["keep_on_death","restore","buy","buy_first"]:
 		if raw.has(key) and not raw[key] is bool: return false
 	if raw.has("save_life_percent") and (not _whole(raw.save_life_percent) or float(raw.save_life_percent) > 100.0): return false
+	if raw.has("presets") and not valid_presets(raw.presets): return false
 	if raw.has("buy_list") and not valid_buy_list(raw.buy_list): return false
 	for key: String in ["hunt_category","time_day"]:
 		if raw.has(key) and not _whole(raw[key]): return false

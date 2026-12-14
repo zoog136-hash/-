@@ -120,6 +120,9 @@ var _equipment: RefCounted
 var _page_view: Node2D
 var _page_index: int=0
 var _page_drag: float=0.0
+var _page_finger: int=-1
+var _page_start: Vector2
+var _page_moved: bool=false
 var _mode: String=""
 var _parent: WeakRef
 signal closed
@@ -142,7 +145,7 @@ func configure(pack: RefCounted, hud: Node, image_provider: Callable=Callable())
 	return {"ok":true,"partial_source_scene":true,"complete_screen_contract":false,"equipment_page":_equipment!=null}
 
 ## The original equipment tab: CharacterInfo_All with its EquipInfo page and
-## the two original slot pages (EquipSlotSet_A/B) in the EquipInfo PageView.
+## EquipSlotSet_A/B and the optional 523 C panel in the EquipInfo PageView.
 ## Each slot shows the TWILIGHT item equipped in its physical slot; tapping
 ## one runs the existing equipment button, which opens the bag's original
 ## item detail for that physical item (its 해 제 unequips).
@@ -160,6 +163,11 @@ func open_equipment(parent: Node) -> Dictionary:
 		var contract: Dictionary=_equipment.build(member)
 		if not contract.get("ok",false):return contract
 		contracts.append(contract)
+	var members: Array[String]=PAGE_MEMBERS.duplicate()
+	var extra:=Equipment.EXTRA.new()
+	if extra.select(_pack,OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")):
+		var third: Dictionary=_equipment.build(Equipment.EXTRA.MEMBER,extra)
+		if third.get("ok",false):contracts.append(third)
 	close()
 	var scope: Array[int]=CHROME.duplicate()
 	scope.append(CLOSE)
@@ -197,10 +205,21 @@ func open_equipment(parent: Node) -> Dictionary:
 				binding.source_node_offsets.append(Equipment.ICON)
 				binding.bindings[Equipment.ICON]={"role":"source_asset_slot","visible":false}
 		var page:=Scene.new()
-		result=page.configure_nodes(_pack,contract.member,page_scope,contract.bindings)
-		if not result.get("ok",false):page.free();next.free();return result
-		result=pages.register_original_page(page,int(contract.panel_offset),index)
-		if not result.get("ok",false):page.free();next.free();return result
+		var optional: bool=contract.member==Equipment.EXTRA.MEMBER
+		result=page.configure_nodes(extra if optional else _pack,contract.member,page_scope,contract.bindings)
+		if result.get("ok",false):result=pages.register_original_page(page,int(contract.panel_offset),index)
+		if not result.get("ok",false):
+			page.free()
+			if optional:continue
+			next.free()
+			return result
+		if optional:
+			members.append(contract.member)
+			# B's authored hidden rune nodes overlap the bangle positions.
+			# Keep the existing B fallback only when C cannot mount.
+			for name: String in ["rune","rune2"]:
+				var prior: Dictionary=_live_slots[name]
+				prior.page.source_nodes[prior.row.source_project_offset].visible=false
 		# No character slot is a PointerTransfer item (it owns bag, quick and
 		# skill slots only), so every slot's own button goes to the original
 		# button router. An empty slot runs empty_slot (open the bag / notice);
@@ -227,7 +246,7 @@ func open_equipment(parent: Node) -> Dictionary:
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
 				if icon is Node2D:BLESS_FX.apply(icon,row.record)
-	_page_index=clampi(_page_index,0,contracts.size()-1)
+	_page_index=clampi(_page_index,0,members.size()-1)
 	pages.set_page_index(_page_index)
 	var all: Dictionary=next.project_player([PROJECT])
 	if not all.get("ok",false):next.free();return all
@@ -243,7 +262,7 @@ func open_equipment(parent: Node) -> Dictionary:
 	_mode="equipment"
 	_live_set=equipment_set_shown()
 	_parent=weakref(parent)
-	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":PAGE_MEMBERS.duplicate(),"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
+	return {"ok":true,"handled":true,"member":ALL,"tab":"equipment","pages":members,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 
 ## The 장비 SET buttons join the EquipInfo project scope when the world owns
 ## the SETs; without it the authored bar stays undrawn as before.
@@ -294,6 +313,29 @@ static func _background_input(all_player: Node) -> Control:
 		if node is Control and node.mouse_filter==Control.MOUSE_FILTER_STOP:return node
 	return null
 
+## The HUD consumes touches inside CharacterInfo before PageView.gui_input.
+## Observe that same finger on slots and empty space. Let ordinary taps reach
+## the existing slot router. Once dragged, never release as an item tap.
+func route_equipment_page(event: InputEvent, inside: bool) -> bool:
+	if _mode!="equipment" or not is_instance_valid(_page_view):return false
+	var area: Control=_page_view.input_control()
+	if event is InputEventScreenTouch and event.pressed and not event.canceled:
+		if _page_finger>=0 and event.index!=_page_finger:return true
+		_page_finger=-1
+		if inside and Rect2(Vector2.ZERO,area.size).has_point(area.get_global_transform_with_canvas().affine_inverse()*event.position):
+			_page_start=event.position
+			_page_finger=event.index
+			_page_moved=false
+		return false
+	if _page_finger<0 or event.index!=_page_finger:return false
+	var offset: Vector2=event.position-_page_start
+	if offset.length()>NickRouter.DRAG_SLOP:_page_moved=true
+	if event is InputEventScreenTouch:
+		_page_finger=-1
+		if not event.canceled and absf(offset.x)>absf(offset.y):
+			_turn_page(offset.x)
+	return _page_moved
+
 func _page_input(event: InputEvent) -> void:
 	if not is_instance_valid(_page_view):return
 	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and event.pressed:
@@ -301,10 +343,13 @@ func _page_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT):
 		_page_drag+=event.relative.x
-		if absf(_page_drag)>=60.0:
-			var next_index: int=_page_index+(1 if _page_drag<0.0 else -1)
-			_page_drag=0.0
-			if next_index>=0 and next_index<PAGE_MEMBERS.size() and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
+		_turn_page(_page_drag)
+
+func _turn_page(distance: float) -> void:
+	if absf(distance)<60.0:return
+	var next_index: int=_page_index+(1 if distance<0.0 else -1)
+	_page_drag=0.0
+	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
 
 func _equipment_tab_requested() -> Dictionary:
 	return {"ok":true,"handled":true}
@@ -866,6 +911,7 @@ func close() -> void:
 	_stats=null
 	_bounds=null
 	_page_view=null
+	_page_finger=-1
 	_stat_selected=-1
 	_nick_area=null
 	_nick_rows=[]

@@ -4975,11 +4975,11 @@ func open_protection523() -> void:
 
 ## The original 523 질서의 연금 window (RefineScene, source_main_refine_window).
 ## The offline mode without a selected UI pack uses the existing panel.
-func open_refine523() -> void:
+func open_refine523(choose: bool=true) -> void:
 	_open_window("refine523","질서의 연금","")
 	var native: Dictionary = {"ok":false,"code":"source_refine_window_controller_unavailable"}
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_refine_window"):
-		native = original_main_ui_controller.try_open_refine_window(get_parent())
+		native = original_main_ui_controller.try_open_alchemy_window(get_parent()) if choose and original_main_ui_controller.has_method("try_open_alchemy_window") else original_main_ui_controller.try_open_refine_window(get_parent())
 	original_main_ui_status["refine_window"] = native
 	if native.get("handled",false):
 		if pointer_transfer != null: pointer_transfer.cancel()
@@ -5000,7 +5000,7 @@ func open_forge() -> void:
 
 func open_bless_refine523(entry_solvent_uid: String="") -> void:
 	if entry_solvent_uid.is_empty():
-		open_refine523()
+		open_refine523(false)
 		return
 	if requires_original_inventory_ui():
 		show_message("원본 용해제 대상 선택 화면이 연결되지 않았습니다. 용해제는 그대로 보관됩니다.")

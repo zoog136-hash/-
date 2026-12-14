@@ -363,6 +363,8 @@ static func baked(manifest_sha: String) -> bool:
 ## refused ("source_asset_slot_declaration_required"). Declared here by the
 ## code that binds them; the pack's own declarations are kept.
 const CODE_EXTERNAL_TEXTURE_NODES := {
+	# Schedule report Sp_Item is a sample blessing icon, not the payment.
+	"UI/Schedule/Schedule_List_Popup_Report.csb":[1904],
 	"UI/CommonUi/Common_Slot.csb":[15012],
 	"UI/MainFloating/Slot_Skill.csb":[18488],
 	"UI/NpcDialogue/NpcDialogue_All.csb":[4912],

@@ -1163,6 +1163,15 @@ func _open_keypad() -> Dictionary:
 	if field==null:
 		_close_popups()
 		return _fail("source_change_window_keypad_unavailable")
+	# Change_DetailView places the full-screen dismissal target after
+	# ItemBook_Popup_Keypad. Keep taps on the original field and buttons
+	# inside the popup, retaining the same outside-tap dismissal.
+	var keypad: Node=_detail.source_nodes[KEYPAD_PROJECT]
+	var backdrop: Node=_detail.source_nodes[POPUP_CLOSE]
+	# Deferred projects live in a mount under the common content origin.
+	while keypad.get_parent()!=backdrop.get_parent() and backdrop.get_parent().is_ancestor_of(keypad):
+		keypad=keypad.get_parent()
+	if keypad.get_parent()==backdrop.get_parent():keypad.get_parent().move_child(keypad,-1)
 	_detail.set_bound_visible(POPUP_CLOSE,true)
 	var attached: Dictionary=field.attach_editor()
 	if not attached.get("ok",false):

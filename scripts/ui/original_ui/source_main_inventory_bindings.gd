@@ -317,6 +317,7 @@ func _refresh_model(scene: Node2D, model: Dictionary) -> Dictionary:
 			var result: Dictionary=scene.set_bound_text(int(entry[0]),model[entry[1]])
 			if not result.get("ok",false):return result
 	_fit_footer(scene)
+	if _sort_open and scene.source_nodes.has(SORT_OPTIONS):_show_sort(scene,true)
 	return {"ok":true,"model":model,"partial_source_scene":true,"complete_screen_contract":false}
 
 static func _selected_is_locked(bag: Object, reference: String) -> bool:
@@ -499,13 +500,40 @@ func _sort_scene() -> Node2D:
 	var scene: Variant=_scene.get_ref() if _scene!=null else null
 	return scene if scene is Node2D and is_instance_valid(scene) and scene.source_nodes.has(SORT_OPTIONS) else null
 
+## The extension clips finish AFTER Fx_Array_Off. A plain show() leaves
+## the real sort controls at alpha zero although their hit boxes still work.
+## Apply only this subtree's authored Fx_Array_On final keys. Seeking the
+## entire inventory to frame 20 would also undo the selected bag width.
+static func _show_sort(scene: Node2D, opened: bool) -> Dictionary:
+	var result: Dictionary=scene.set_bound_visible(SORT_OPTIONS,opened)
+	if not opened or not result.get("ok",false):return result
+	var branch: Node2D=scene.source_nodes[SORT_OPTIONS]
+	var endpoint: int=-1
+	for clip: Dictionary in scene.source_tree.get("animationList",[]):
+		if clip.name=="Fx_Array_On":endpoint=int(clip.endIndex)
+	if endpoint<0:return result
+	for track: Dictionary in scene.source_tree.action.timeLines:
+		var target: Node2D=scene._tags.get(int(track.actionTag))
+		if target==null or not branch.is_ancestor_of(target):continue
+		for key: Dictionary in track.frames:
+			var value: Dictionary=key.get("intFrame",{}) if track.property=="Alpha" else key.get("pointFrame",{})
+			if int(value.get("frameIndex",-1))!=endpoint:continue
+			if track.property=="Alpha":
+				var color: Array=target.get_meta("source_rgba").duplicate()
+				color[3]=int(value.value)
+				target.set_meta("source_rgba",color)
+			elif track.property=="Position":
+				target.position=Vector2(value.postion[0],-value.postion[1])
+	scene._sync_source_display(branch,scene._display_above(branch,scene._source_parent_display()))
+	return result
+
 func toggle_sort() -> Dictionary:
 	var scene: Node2D=_sort_scene()
 	if scene==null:return _fail("source_inventory_original_sort_unavailable")
 	var bag: Object=_live_inventory()
 	if bag!=null and bag.has_method("disarm_item_action"):bag.call("disarm_item_action")
 	_sort_open=not _sort_open
-	return scene.set_bound_visible(SORT_OPTIONS,_sort_open)
+	return _show_sort(scene,_sort_open)
 
 func close_sort() -> void:
 	_sort_open=false

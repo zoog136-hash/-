@@ -69,8 +69,11 @@ func stats(w,h,ui):
 	var win=ui.feature_window("stat_points")
 	if not check(win!=null and win.is_open(),"real stat window"):return
 	var old_str=w.str_stat
+	check(not win._projected.is_empty() and win._current==win._projected,"right panel values on entry")
 	check_face(win._scene,true)
 	if not await click(win._scene,"_maximum",["STR",true]):return
+	check(win._projected.get("STR",0)==w._effective_attribute("STR")+4,"project STR only")
+	check(win._scene.find_child("Text_Value_Modify",true,false)!=null,"installed Elixir original delta row")
 	if not await click(win._scene,"_close_requested"):return
 	check(w.stat_points==4 and w.str_stat==old_str,"cancel max unspent")
 	check(not win.is_open(),"stat panel dismissed")
@@ -90,8 +93,12 @@ func stats(w,h,ui):
 	if not await click(win._scene,"_step",["DEX",1]):return
 	if not await click(win._scene,"_maximum",["STR",true]):return
 	check(win.staged=={"STR":3,"DEX":1},"remaining")
+	var shown=win._projected.duplicate()
+	check(shown.get("근거리 명중",0)>w._melee_accuracy_stat() and shown.get("원거리 명중",0)>w._ranged_accuracy_stat(),"mixed accuracy preview")
+	check(w._stat_memo_depth==0 and w._stat_memo.is_empty(),"preview isolated")
 	if not await click(win._scene,"_decide"):return
 	check(w.stat_points==0 and w.str_stat==old_str+3,"confirmed")
+	check(shown==w.investment_sheet({}) and shown.get("근거리 명중",0)==w._melee_accuracy_stat(),"all projected values match committed sheet")
 
 func skills(w,h,ui):
 	if not await click(ui._menu_scene,"open_skills"):return
