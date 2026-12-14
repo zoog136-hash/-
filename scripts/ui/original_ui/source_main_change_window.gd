@@ -61,6 +61,9 @@ const MIX_ON=21464
 const MIX_OFF=20064
 const COLLECTION_ON=17856
 const COLLECTION_OFF=16428
+const DISPATCH_LAYOUT="90a124d0a6aa480621bf463cd69617f7ca6f6028d5473d594c241ce5f2312a62"
+const DISPATCH_ON=5672
+const DISPATCH_OFF=4248
 const EXPLORE_ON=12820
 const EXPLORE_OFF=11392
 ## Nd_Change_Tab/Btn_Pray_On/Off (성물 제단, the 성물 window's fourth tab).
@@ -432,6 +435,10 @@ func _stage() -> Dictionary:
 		bindings[TITLE]={"role":"source_text","text":"성 물"}
 		for offset: int in CHANGE_LABELS:bindings[offset]={"role":"source_text","text":"성 물"}
 		for offset: int in COLLECTION_LABELS:bindings[offset]={"role":"source_text","text":"성물 컬렉션"}
+	elif _category=="변신" and _pack.manifest.get("files",{}).get(ROOT,{}).get("sha256","")==DISPATCH_LAYOUT:
+		roots.append_array([DISPATCH_ON,DISPATCH_OFF])
+		bindings[DISPATCH_ON]={"role":"button","visible":false,"activate":Callable(self,"_dispatch_requested")}
+		bindings[DISPATCH_OFF]={"role":"button","visible":true,"activate":Callable(self,"_dispatch_requested")}
 	var reads: Dictionary={}
 	var page: Dictionary=_detail_bindings(equipped,parent,reads)
 	bindings[DETAIL_PROJECT]={"role":"project","visible":true,"source_node_offsets":page.scope,"bindings":page.bindings}
@@ -993,6 +1000,12 @@ func _collection_requested() -> Dictionary:
 	# can still open the collection window filtered to that specific card.
 	if hud!=null and hud.has_method("open_normal_card_collections"):hud.call("open_normal_card_collections",target)
 	return {"ok":true,"existing_collection":true}
+
+func _dispatch_requested() -> Dictionary:
+	var owner: Object=_hud.get_ref() if _hud!=null else null
+	if owner==null or not owner.has_method("open_card_dispatch"):return _fail("source_dispatch_owner_missing")
+	owner.call("open_card_dispatch")
+	return {"ok":true,"routed":"open_card_dispatch"}
 
 func _explore_requested() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
