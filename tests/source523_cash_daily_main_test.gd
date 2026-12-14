@@ -121,6 +121,18 @@ func buy_input(view: RefCounted, index: int, count: int) -> bool:
 	check(selector.value == count, "keypad displays actual chosen quantity")
 	tap(second)
 	await frames()
+	# The original delivered-item confirmation covers the next buy button.
+	# Draws, pending goods and profiles without the optional art keep their
+	# own presentation.
+	var receipt: Control = view._receipt if is_instance_valid(view._receipt) else null
+	if is_instance_valid(receipt) and receipt.is_visible_in_tree():
+		var dismiss: Control = _area(receipt._scene.source_nodes.get(receipt.CLOSE))
+		if not is_instance_valid(dismiss):
+			check(false, "original purchase result close control")
+			return false
+		tap(dismiss)
+		await frames()
+		check(not is_instance_valid(receipt) or not receipt.is_visible_in_tree(), "purchase result dismissed")
 	return true
 
 func _tap_viewport(point: Vector2) -> void:
