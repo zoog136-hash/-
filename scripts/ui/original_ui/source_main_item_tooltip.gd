@@ -182,11 +182,22 @@ static func stat_rows(record: Dictionary) -> Array:
 		if (value is int or value is float) and int(value)!=0:rows.append([pair[1],str(pair[2]) % int(value)])
 	return rows
 
+# Flat rank bonuses have already been normalized by the equipment model.
+# These six keep their original integral Value. Resolve the pinned view's
+# actual display name and prefix, including the distinct evasion signs.
+const FLAT_RANK_TYPES: Dictionary={
+	"pvp_damage_reduction":301,"pvp_melee_damage":311,"pvp_ranged_damage":341,
+	"pvp_magic_damage":351,"ranged_evasion_ignore":3752,"melee_evasion_ignore":4052}
+
 static func accessory_rows(stats: Dictionary) -> Array:
 	var rows: Array = []
 	for key: String in stats:
 		var value: float = float(stats[key])
 		if is_zero_approx(value): continue
+		if FLAT_RANK_TYPES.has(key):
+			var original:=OPTIONS.line_of({"BonusTypeID":FLAT_RANK_TYPES[key],"Value":value})
+			if not original.is_empty():rows.append([original.name,original.value])
+			continue
 		var label: String = TwilightOriginalEnhancement.stat_label(key)
 		var percent: bool = label.ends_with("(%)") or key in ["potion_heal_pct", "xp_pct", "ain_saving_pct", "potion_cooldown_pct", "stun_resistance"]
 		if label.ends_with("(%)"): label = label.trim_suffix("(%)")

@@ -58,6 +58,39 @@ func exercise_accessories() -> void:
 		return OPTIONS.active(world,"attack_fixed_damage").filter(func(row: Dictionary) -> bool:
 			return row.option.ID == 11 and row.option.Param1 == 20 and row.probability == 20000).size()
 	await exercise_item(PROC_EARRING, "earring1", proc_count, 1, [["근거리 대미지","+3"], ["원거리 대미지","+3"]])
+	await extra_details()
+
+func extra_details() -> void:
+	# Only expected source type IDs live in the fixture. The value is read
+	# from the selected +5 rank and the name, unit and sign from its view.
+	var types: Dictionary={
+		226348:{"melee_evasion_ignore":4052,"ranged_evasion_ignore":3752},
+		290842:{"pvp_damage_reduction":301,"pvp_melee_damage":311,"pvp_ranged_damage":341,"pvp_magic_damage":351}}
+	var grants: Array=[]
+	for id: int in types:grants.append({"item_class_id":id,"amount":1,"bless_raw":1,"enchant":5})
+	if not check(INV.commit(world,grants,{"kind":"qa_original_accessory_enchant"}),"extra stat samples"):return
+	hud._close_workspace()
+	await process_frame
+	for id: int in types:
+		var reference: String=ref_for(id)
+		var uid:=reference.get_slice("@@@",1)
+		if not check(not uid.is_empty() and world.item_instances[uid].level==5,"accessory identity #%d" % id):return
+		var control: Control=await locate(reference)
+		if not check(is_instance_valid(control),"original bag slot #%d" % id):return
+		var point: Vector2=center(control)
+		touch(point,true)
+		await create_timer(preload("res://scripts/ui/reference_layout.gd").TOUCH_HOLD_SECONDS+0.25).timeout
+		touch(point,false)
+		await process_frame
+		var info: RefCounted=hud.original_main_ui_controller.item_tooltip()
+		if not check(is_instance_valid(info) and info.is_open() and str(info.get("reference"))==reference,"selected held item #%d" % id):return
+		var rows: Array=info.last_result.get("rows",[])
+		var stored: Dictionary=world.patch523_equipment.equipment_runtime_of(str(id)).extra_options["1"]["5"]
+		for key: String in types[id]:
+			var expected:=preload("res://scripts/ui/original_ui/source_item_option_rows.gd").line_of({"BonusTypeID":types[id][key],"Value":stored[key]})
+			check(not expected.is_empty() and [expected.name,expected.value] in rows and not str(rows).contains(key),"original flat option "+key)
+		hud.original_main_ui_controller.close_item_tooltip()
+		await process_frame
 
 func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expected_rows: Array) -> void:
 	var ref: String = ref_for(id)
@@ -67,10 +100,11 @@ func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expec
 	if not check(is_instance_valid(show), "original visible bag entry #%d" % id): return
 	var point: Vector2 = center(show)
 	touch(point, true)
-	await create_timer(0.36).timeout
+	await create_timer(preload("res://scripts/ui/reference_layout.gd").TOUCH_HOLD_SECONDS + 0.25).timeout
 	touch(point, false)
 	await process_frame
 	var info: RefCounted = hud.original_main_ui_controller.item_tooltip()
+	if not check(is_instance_valid(info) and info.is_open(),"original detail after hold #%d" % id): return
 	var rows: Array = info.last_result.get("rows",[])
 	check(str(info.get("reference")) == ref and info.is_open() and info.last_result.get("extra_rows",0) == rows.size()-1,
 		"long press mounts the original tooltip rows #%d" % id)
@@ -90,16 +124,35 @@ func exercise_item(id: int, slot: String, value: Callable, delta: Variant, expec
 	if not await use_equipment(ref, "장착"): return
 	var equipped: Dictionary = world.equipped_items.get(slot,{})
 	check(equipped.get("instance_id") == uid, "actual bag action equips exact physical ID #%d" % id)
-	check(value.call() == before + delta, "exact rank-five delta once #%d: %s + %s -> %s" % [id,str(before),str(delta),str(value.call())])
+	var expected: Variant=before+delta
+	if id==BRACELET:
+		# Check the raw bonus separately from the class-limited sheet.
+		var worn: Dictionary=world._equipment_record_for_stats(slot,equipped)
+		check(Vector3i(world._record_critical_bonus(worn,"melee"),world._record_critical_bonus(worn,"ranged"),
+			world._record_critical_bonus(worn,"magic"))==delta,"all three bracelet bonuses before class caps")
+		var cap: int=world._class_bonus_cap("MagicCritical",world.CLASS_CAP_GAP_CRITICAL)
+		if cap>=0:expected.z=mini(cap,expected.z)
+	check(value.call()==expected,"exact effective rank-five delta once #%d: %s -> %s" % [id,str(expected),str(value.call())])
 	if id == PROC_EARRING:
 		var baked: Dictionary = world.patch523_equipment.equipment_runtime_of(str(id))
-		check(baked.invokes["1"]["5"].all(func(effect: Dictionary) -> bool: return effect.row_id != 23652),
-			"only selected physical rank recovery adds the omitted effect")
+		var match_row:=func(effect: Dictionary) -> bool: return effect.row_id==23652
+		var stored: Array=baked.invokes["1"]["5"].filter(match_row)
+		check(stored.size()<=1,"no duplicate earring invoke in the installed model")
+		var exact: Dictionary=world._physical_enhancement_record({"instance_id":uid})
+		# Exercise both real pack variants even if this installation already
+		# has the source row. Recovery must add a missing row once, idempotently.
+		var missing: Dictionary=exact.duplicate(true)
+		missing.patch523_invoke_options["5"]=[]
+		var recovered:=RANK_INVOKES.for_physical_rank(world.patch523_equipment,missing,1,5)
+		var repeated:=RANK_INVOKES.for_physical_rank(world.patch523_equipment,recovered,1,5)
+		for record: Dictionary in [exact,recovered,repeated]:
+			var active: Array=record.patch523_invoke_options["5"].filter(match_row)
+			check(active.size()==1 and active[0].option.ID==11 and active[0].probability==20000,"one exact selected rank effect")
 		check_proc()
 	if not check(world._save_game(true) == OK, "worn rank saved #%d" % id): return
 	world._load_game(true)
 	await process_frame
-	check(world.equipped_items.get(slot,{}).get("instance_id") == uid and value.call() == before + delta,
+	check(world.equipped_items.get(slot,{}).get("instance_id") == uid and value.call() == expected,
 		"reload recomputes the same rank bonus without duplication #%d" % id)
 	if await use_equipment(ref,"해제"):
 		check(not world._is_instance_equipped(uid) and value.call() == before, "actual unequip removes only that item's effects #%d" % id)
