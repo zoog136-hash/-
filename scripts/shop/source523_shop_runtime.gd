@@ -983,7 +983,13 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 		# The payment and the goods land in one save: the order is recorded
 		# already received (the same record a 보관함 claim writes).
 		var physical: Array = next.orders[order_id].goods.filter(func(token: Dictionary) -> bool: return int(token.unit_id) != DRAW_UNIT)
-		var granted: Dictionary = _grant(physical, inventory, gold, instances, next_instance, kind == "market") if not physical.is_empty() else {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_instance}
+		# _grant writes counts and inserts new instance keys before its final
+		# weight check. A rejected BAG_OR_BOX grant must commit ONLY the
+		# paid snapshot, never those provisional goods or instance IDs.
+		var may_defer: bool=delivery==Delivery.BAG_OR_BOX and plan.is_empty()
+		var staged_bag: Dictionary=inventory.duplicate() if may_defer else inventory
+		var staged_items: Dictionary=instances.duplicate() if may_defer else instances
+		var granted: Dictionary = _grant(physical, staged_bag, gold, staged_items, next_instance, kind == "market") if not physical.is_empty() else {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_instance}
 		if granted.ok and not plan.is_empty():
 			drawn = inventory_tickets.market_draw(plan, granted.inventory, granted.instances)
 			if not drawn.ok:
