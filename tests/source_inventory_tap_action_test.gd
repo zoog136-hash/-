@@ -119,6 +119,7 @@ func run() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main map entry")
+	await QA.wait_for_aden_source(self,world)
 	world._clear_monsters()
 	await frames(30)
 	var hud: Node = world.hud
@@ -159,6 +160,10 @@ func run() -> void:
 		await tap(point)
 		check(bag.selected_item == potion, "a tap selects the potion")
 		check(bag.item_name_hint.visible and bag.item_name_hint.text == bag._enhanced_display_name(bag._find_item_record(potion),potion), "a tap shows the item's name over it")
+		if controller._pack.manifest_sha256=="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2" and not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty():
+			var popup: Node2D=bag.item_name_hint.get_node_or_null("OriginalLineDesc")
+			if check(is_instance_valid(popup) and popup.is_visible_in_tree() and bag.item_name_hint.self_modulate.a==0,"common item name replaces local drawing"):
+				check(popup.source_nodes[188].get_meta("source_text").original_options.text==bag.item_name_hint.text and popup.source_nodes[576].is_visible_in_tree(),"source name and original InventoryTitleBg")
 		var font: Font = bag.item_name_hint.get_theme_font("font")
 		check(font is FontFile and font == hud.original_ui_font("Font/font_B.ttf"), "the name uses the original Font/font_B.ttf")
 		check(not controller.item_tooltip_is_open(), "a tap no longer opens the information popup")
