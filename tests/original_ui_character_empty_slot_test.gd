@@ -2,7 +2,7 @@ extends SceneTree
 ## The original 캐릭터 정보 equipment page (source_main_character_equipment_bindings):
 ## an empty Common_Slot button is not inert. A slot with a TWILIGHT equipment
 ## slot opens the bag (TWILIGHT 근사: choose the item there); a slot TWILIGHT
-## has no equipment for (휘장, 각반, 견갑, 귀걸이, 룬...) says so.
+## has no equipment for (기타, 추가 반지) says so.
 const BINDINGS=preload("res://scripts/ui/original_ui/source_main_character_equipment_bindings.gd")
 const SIDE=preload("res://scripts/ui/renewal_character.gd")
 var checks: int=0
@@ -53,8 +53,13 @@ func _run() -> void:
 	check(hud.messages[-1]=="가방에서 장착할 벨트를 고르세요","벨트를")
 	bindings.empty_slot("body","Slot_Armor")
 	check(hud.messages[-1]=="가방에서 장착할 갑옷을 고르세요","갑옷을")
-	var insignia: Dictionary=bindings.empty_slot("","Slot_Insignia")
-	check(insignia.get("notice")=="no_twilight_slot" and hud.bag_opened==6 and hud.messages[-1]=="휘장 칸에 장착할 장비는 TWILIGHT에 없습니다","a slot without TWILIGHT equipment says so and opens nothing")
+	var page: Dictionary=BINDINGS.PAGES["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb"].slots
+	for pair: Array in [[22860,"badge"],[15596,"gaiters"],[11960,"shoulder"]]:
+		var row: Dictionary=page[pair[0]]
+		check(row.physical_slot==pair[1] and BINDINGS.PHYSICAL_SLOTS.has(pair[1]),"523 physical slot "+pair[1])
+		check(bindings.empty_slot(row.physical_slot,row.source_name).get("opened")=="inventory","empty "+pair[1])
+	var other: Dictionary=bindings.empty_slot("","Slot_Etc")
+	check(other.get("notice")=="no_twilight_slot" and hud.bag_opened==9 and hud.messages[-1]=="기타 칸에 장착할 장비는 TWILIGHT에 없습니다","unmapped slot still explains and does not open bag")
 	for slots: Dictionary in BINDINGS.PAGES.values():
 		for offset: int in slots.slots:
 			check(BINDINGS.SLOT_TITLES.has(str(slots.slots[offset].source_name)),"every original slot has a title: "+str(slots.slots[offset].source_name))

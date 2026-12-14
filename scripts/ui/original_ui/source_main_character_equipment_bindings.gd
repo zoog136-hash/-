@@ -7,8 +7,7 @@ const SLOT_EXPANDERS=preload("res://scripts/loot/source_slot_expanders523.gd")
 const EXTRA=preload("res://scripts/ui/original_ui/source_character_extra_page.gd")
 ## Authored equipment pages. physical_slot names the
 ## TWILIGHT equipped_items key the slot shows; "" keeps the original empty
-## slot (insignia, leggings, spaulder, bangles... have no
-## TWILIGHT equipment slot yet).
+## slot (no corresponding physical slot for extra rings or generic Etc).
 const PAGES={
  EXTRA.MEMBER:{
   "sha256":EXTRA.SOURCE_SHA,"panel":608,
@@ -22,13 +21,13 @@ const PAGES={
     716:{"source_name":"Slot_Catalyst","physical_slot":"catalyst"}}},
  "UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb":{
   "sha256":"124721703e192879c6fbcf9bfaa62ae118b51b7b143a072e4595471d799678f5","panel":304,
-  "slots":{24680:{"source_name":"Slot_Helmet","physical_slot":"helmet"},22860:{"source_name":"Slot_Insignia","physical_slot":""},21044:{"source_name":"Slot_Weapon","physical_slot":"weapon"},19228:{"source_name":"Slot_Armor","physical_slot":"body"},17416:{"source_name":"Slot_Boot","physical_slot":"boots"},15596:{"source_name":"Slot_Legging","physical_slot":""},13780:{"source_name":"Slot_Shirt","physical_slot":"tshirt"},11960:{"source_name":"Slot_Spaulder","physical_slot":""},10148:{"source_name":"Slot_Cape","physical_slot":"cloak"},8332:{"source_name":"Slot_Shield","physical_slot":"offhand"},6516:{"source_name":"Slot_Glove","physical_slot":"gloves"},396:{"source_name":"Slot_Etc","physical_slot":""}}},
+  "slots":{24680:{"source_name":"Slot_Helmet","physical_slot":"helmet"},22860:{"source_name":"Slot_Insignia","physical_slot":"badge"},21044:{"source_name":"Slot_Weapon","physical_slot":"weapon"},19228:{"source_name":"Slot_Armor","physical_slot":"body"},17416:{"source_name":"Slot_Boot","physical_slot":"boots"},15596:{"source_name":"Slot_Legging","physical_slot":"gaiters"},13780:{"source_name":"Slot_Shirt","physical_slot":"tshirt"},11960:{"source_name":"Slot_Spaulder","physical_slot":"shoulder"},10148:{"source_name":"Slot_Cape","physical_slot":"cloak"},8332:{"source_name":"Slot_Shield","physical_slot":"offhand"},6516:{"source_name":"Slot_Glove","physical_slot":"gloves"},396:{"source_name":"Slot_Etc","physical_slot":""}}},
  "UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb":{
   "sha256":"404798592672d54ef558ceaf18c0e6d0889cbf881a3b17a17c9bf83f1072c0af","panel":436,
   "slots":{22332:{"source_name":"Slot_Earring","physical_slot":"earring1"},20520:{"source_name":"Slot_Belt","physical_slot":"belt"},18708:{"source_name":"Slot_Ring","physical_slot":"ring1"},16896:{"source_name":"Slot_Ring_2","physical_slot":""},15080:{"source_name":"Slot_Loon","physical_slot":"rune"},13260:{"source_name":"Slot_Earring_1","physical_slot":"earring2"},11440:{"source_name":"Slot_Necklace","physical_slot":"necklace"},9628:{"source_name":"Slot_Ring_1","physical_slot":"ring2"},7816:{"source_name":"Slot_Ring_3","physical_slot":""},5996:{"source_name":"Slot_Loon_1","physical_slot":"rune2"}}}
 }
 ## TWILIGHT physical slots shown by the pages above.
-const PHYSICAL_SLOTS: Array[String]=["helmet","weapon","body","boots","tshirt","cloak","offhand","gloves","belt","ring1","ring2","necklace","rune","rune2","earring1","earring2","relic_item","seal1","seal2","crystal","catalyst"]
+const PHYSICAL_SLOTS: Array[String]=["helmet","badge","gaiters","shoulder","weapon","body","boots","tshirt","cloak","offhand","gloves","belt","ring1","ring2","necklace","rune","rune2","earring1","earring2","relic_item","seal1","seal2","crystal","catalyst"]
 ## Korean slot names for the empty-slot notice (TWILIGHT 근사: an empty slot
 ## opens the bag to choose the item; a slot TWILIGHT has no equipment for
 ## says so instead of staying silent).
