@@ -394,24 +394,31 @@ func overweight() -> void:
 	var made: Array = setup();var host = made[0];var auto = made[1];var m = made[2]
 	check(m.enable_schedule(true,true).ok,"enabled")
 	host.player.set_auto_enabled(true);m.mode_changed(true)
+	m.schedule_started=true
 	host.weight = 1000
 	check(hunt(m) and host.consumable_service.calls == 0 and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_OVER_WEIGHT and not host.player.auto_enabled,"overweight: CancelByOverWeight, no return")
+	host.player.set_auto_enabled(true);m.mode_changed(true)
+	check(not m.schedule_edit_locked(),"internal cancellation cannot lock the next ordinary AUTO session")
 	host.free()
 
 func user_stop_and_restore() -> void:
 	var made: Array = setup();var host = made[0];var auto = made[1];var m = made[2]
 	check(m.enable_schedule(true,true).ok,"enabled")
 	host.player.set_auto_enabled(true);m.mode_changed(true);fill(host)
+	check(not m.schedule_edit_locked(),"ordinary AUTO with return enabled is not a running schedule")
 	check(hunt(m) and m.schedule_settings().phase == "returned","run started")
+	check(m.schedule_edit_locked(),"in-flight return locks edits")
 	# Reload mid-run: the record survives and waits for AUTO.
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(auto.state))
 	auto.restore(saved)
 	check(m.schedule_settings().phase == "returned" and m.schedule_machine.paused and m.reconnect_wait,"mid-run save loads paused")
+	check(not m.schedule_edit_locked(),"paused return is not running")
 	step(m)
 	check(m.schedule_settings().phase == "returned","paused run does not advance")
 	host.player.set_auto_enabled(true);m.mode_changed(true)
 	step(m)
 	check(m.schedule_settings().phase == "stocked","AUTO on resumes the saved run")
+	check(m.schedule_edit_locked(),"resumed return locks edits")
 	host.player.set_auto_enabled(false);m.mode_changed(false)
 	check(m.schedule_settings().phase == "idle" and m.schedule_machine.status == "fixture "+SCHEDULE.CANCEL_USER_INPUT and host.reenter_calls.is_empty(),"AUTO off during a run: CancelByUserInput")
 	check(m.disable_schedule().ok and not m.schedule_enabled(),"disable")
@@ -425,6 +432,17 @@ func save_compatibility() -> void:
 	auto.restore(JSON.parse_string(JSON.stringify(old)))
 	check(not m.schedule_enabled() and m.schedule_settings().phase == "idle","old save: schedule disabled")
 	check(m.enable_schedule(true,false).ok and AUTO.valid(JSON.parse_string(JSON.stringify(auto.state))),"saved schedule round-trips")
+	var settings: Dictionary=m.schedule_settings()
+	settings.presets={"active":2,"lists":[[4,14],[4],range(1,11)]}
+	check(m.schedule_save(settings),"three manual lists can share a ground and hold ten slots")
+	var saved: Dictionary=JSON.parse_string(JSON.stringify(auto.state))
+	check(AUTO.valid(saved),"character presets survive JSON conversion")
+	auto.restore(saved)
+	check(m.schedule_settings().presets.lists[2].size()==10,"ten manual slots restored")
+	for invalid: Variant in [null,{},{"active":0,"lists":[[],[],[]]},{"active":4,"lists":[[],[],[]]},{"active":1,"lists":[[],[]]},{"active":1,"lists":[[],[],range(1,12)]},{"active":2,"lists":[[4,4.0],[],[]]},{"active":1,"lists":[[1.5],[],[]]},{"active":1,"lists":[[0],[],[]]}]:
+		var broken: Dictionary=auto.state.duplicate(true)
+		broken.maintenance.schedule.presets=invalid
+		check(not AUTO.valid(broken),"reject invalid preset shape or identity: "+str(invalid))
 	for bad: Dictionary in [{"phase":"walking"},{"run_id":-1},{"mode":"other"},{"phase":"returned","record":{}},{"record":{"kind":"source","land_id":4,"cell":[1]}}]:
 		var broken: Dictionary = auto.state.duplicate(true)
 		broken.maintenance.schedule.merge(bad,true)

@@ -34,6 +34,10 @@ var status: String = ""
 var deadline_ms: int = 0
 var walking_target: Vector2 = Vector2.INF
 var test_unix_time: Callable
+# Session only. A saved hunt_category is a time counter, not proof that
+# this AUTO session came from the confirmed schedule start button.
+var schedule_started: bool = false
+var schedule_report = preload("res://scripts/warehouse/schedule_report.gd").new()
 var schedule_machine = SCHEDULE.new()
 ## Tests may inject the original-table projection; the game reads the tables.
 var schedule_definitions_override: Variant = null
@@ -79,7 +83,19 @@ func mode_changed(enabled: bool) -> void:
 	# A death turns AUTO off too; that is the schedule's ReturnByDead /
 	# CancelByDead (schedule_after_death), not the player's CancelByUserInput.
 	if not enabled:
-		if not is_instance_valid(world) or int(world.hp) > 0: schedule_machine.user_stopped(schedule_settings())
+		var was_running: bool = schedule_started
+		schedule_started = false
+		if not is_instance_valid(world) or int(world.hp) > 0:
+			var schedule: Dictionary = schedule_settings()
+			# Explicitly stopping a paid hunt must not bill its remaining
+			# seconds to a later ordinary AUTO session. Keep time_used.
+			if was_running and schedule.phase == "idle" and int(schedule.hunt_category) > 0:
+				schedule.hunt_category = 0
+				_time_last_unix = 0
+				_schedule_in_memory(schedule)
+			schedule_machine.user_stopped(schedule)
+			if was_running and schedule_report.active:
+				schedule_report.step(_now(),"cancel",{"report":SCHEDULE.CANCEL_USER_INPUT})
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
@@ -122,6 +138,8 @@ func _now() -> int:
 	return int(test_unix_time.call()) if test_unix_time.is_valid() else int(Time.get_unix_time_from_system())
 
 func on_restore() -> void:
+	schedule_report.reset()
+	schedule_started = false
 	reset_session()
 	if owner.state.has("maintenance") and strip_legacy(owner.state.maintenance): print("MAINTENANCE_LEGACY_AUTOMATIC_DROPPED")
 	reconnect_wait = schedule_enabled()
@@ -486,6 +504,12 @@ func schedule_reenter(record: Dictionary) -> Dictionary:
 	internal_mode_change = false
 	return result
 
+func schedule_edit_locked() -> bool:
+	if schedule_machine.paused: return false
+	if schedule_started and world.player.auto_enabled: return true
+	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	return schedule.get("enabled",false) and schedule.get("phase","idle") != "idle"
+
 func schedule_save(next: Dictionary) -> bool:
 	var state: Dictionary = owner.state.duplicate(true)
 	var local: Dictionary = settings()
@@ -494,6 +518,9 @@ func schedule_save(next: Dictionary) -> bool:
 	return owner.save_settings(state,true).get("ok",false)
 
 func schedule_set_auto(enabled: bool) -> void:
+	# A terminal cancellation/expiry toggles AUTO internally, bypassing
+	# mode_changed. Do not leave the next ordinary AUTO session locked.
+	if not enabled: schedule_started = false
 	if enabled and (world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_held()): return
 	if world.player.auto_enabled != enabled: _set_auto(enabled)
 
@@ -503,7 +530,22 @@ func schedule_message(text: String) -> void:
 		world.hud.show_message(text)
 		world.hud.append_log("스케줄 · "+text)
 
+func schedule_report_place() -> String:
+	if world.field_map == null: return ""
+	var region: Dictionary = world.field_map.region_at(world.player.global_position)
+	# Native fields can name an original UIMapArea outside a safe village.
+	# Don't display the fallback technical region as a guessed town.
+	if region.get("native_m_rules_verified",false) or str(region.get("id","")).contains(":area:"):
+		return str(region.get("name",""))
+	return ""
+
+func schedule_report_arrived(departure: String, ground: String, moved: Dictionary, debit: int) -> void:
+	schedule_report.arrived(_now(),departure,ground,moved,debit)
+
 func schedule_step(name: String, detail: Dictionary) -> void:
+	if schedule_report.active and name != "wait":
+		var place := schedule_report_place() if name in ["time_expired_end","restore_exp","restore_item","deposit","sell"] else ""
+		schedule_report.step(_now(),name,detail,place)
 	if schedule_step_listener.is_valid(): schedule_step_listener.call(name,detail)
 
 # --- Phase (a)-2 options and hosts --------------------------------------------
@@ -658,6 +700,9 @@ func schedule_buy(entry: Dictionary, quantity: int) -> Dictionary:
 	if not bought.get("ok",false):
 		var reason: String=str(bought.get("reason","구매 실패"))
 		return {"ok":false,"reason":reason,"lack_cost":reason==SHOP_LACK_COST}
+	if schedule_report.active and bought.get("delivered",false):
+		var order: Dictionary = shop.state.orders.get(str(bought.get("order_id","")),{})
+		schedule_report.purchase(_now(),schedule_report_place(),order,id)
 	if world.get("hud") != null: world.hud.append_log(str(bought.get("reason","")))
 	return {"ok":true,"quantity":lots*bundle,"lots":lots}
 
