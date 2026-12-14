@@ -108,7 +108,7 @@ func show_creation() -> Dictionary:
 	_create.classes = lobby.catalog.classes
 	_sync_creation()
 	_create.on_class = func(id: int) -> void: lobby._choose_class(id)
-	_create.on_gender = func(gender: int) -> void: lobby._choose_gender(gender)
+	_create.on_gender = _gender_tapped
 	_create.on_create = func() -> void: lobby._create()
 	_create.on_back = func() -> void: lobby._show_roster(lobby.selected_id)
 	_return_lent()
@@ -118,6 +118,13 @@ func show_creation() -> Dictionary:
 	var shown: Dictionary = _shown("creation", last_result)
 	if mode == "creation": _lend_character()
 	return shown
+
+## An already checked gender is a selection, not a request to reload
+## the active body. Installation retries still call the lobby directly.
+func _gender_tapped(gender: int) -> void:
+	if gender == lobby.selected_gender and is_instance_valid(lobby.source_presentation):
+		if lobby.source_presentation.showing_body(lobby.selected_class, gender): return
+	lobby._choose_gender(gender)
 
 ## Redraws the open screen after the lobby changed its state; nothing is
 ## rebuilt when what it shows did not change (typing a name).

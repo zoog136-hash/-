@@ -2,6 +2,13 @@ extends SceneTree
 ## Synthetic controller/ownership fixtures. Never original artwork or rendering proof.
 const VIEW = preload("res://scripts/characters/lobby_source_presentation.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
+class PreviewOwner extends Control:
+	var selected_class := 1
+	var selected_gender := 1
+	var source_presentation: Control
+	var requests: Array[int] = []
+	func _choose_gender(gender: int) -> void: requests.append(gender)
+
 var checks: int = 0
 var failures: Array[String] = []
 var fixture_root: String = ""
@@ -352,8 +359,26 @@ func _run_cases() -> void:
 	check(not adapted.play_layer("spine","made_up").get("ok",true) and adapter.last_animation.is_empty(), "unknown Spine animation cannot reach an adapter")
 	check(adapted.play_layer("spine","AuthoredIdle",false).get("ok",false) and adapter.last_animation == "AuthoredIdle" and not adapter.last_repeat, "explicit actual skeleton animation reaches the adapter")
 	check(not adapted.presentation_status().get("rendered",true) and not adapted.presentation_status().get("original_render_verified",true), "synthetic adapter success remains separate from original visual acceptance")
+	var preview_owner := PreviewOwner.new()
+	preview_owner.source_presentation = adapted
+	var skin := preload("res://scripts/characters/original_lobby_skin.gd").new()
+	skin.lobby = preview_owner
+	skin._gender_tapped(1)
+	check(preview_owner.requests.is_empty() and adapter.last_animation == "AuthoredIdle" and adapter.stop_count == 0, "reselecting the visible body preserves the running clip")
+	skin._gender_tapped(2)
+	preview_owner.selected_class = 2
+	skin._gender_tapped(1)
+	preview_owner.selected_class = 1
+	adapter.hide()
+	skin._gender_tapped(1)
+	adapter.show()
+	check(preview_owner.requests == [2, 1, 1], "a new gender, different class or hidden body still reaches the lobby")
 	var adapter_ref: WeakRef = weakref(adapter)
 	adapted.clear_selection()
+	skin._gender_tapped(1)
+	check(preview_owner.requests == [2, 1, 1, 1], "a cleared body must be resolved again")
+	skin.free()
+	preview_owner.free()
 	check(adapter.stop_count == 1, "adapter receives stop before removal")
 	await process_frame
 	check(adapter_ref.get_ref() == null, "adapter is freed on cancellation")
