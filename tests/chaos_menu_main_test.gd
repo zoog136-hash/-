@@ -74,6 +74,9 @@ func exercise() -> void:
 	if not await press("_choose_chaos"):return
 	if not check(c.member==CHAOS.ROOT,"chaos page"):return
 	check(not c.scene.source_nodes.has(4708) and c.scene.source_nodes[4136].is_visible_in_tree(),"no quote or sample amount")
+	check(c.scene.source_nodes[2312].is_visible_in_tree() and CHAOS.NOTICE in "".join(c.scene.source_nodes[2312].get_meta("source_text").source_lines),"notice before inspecting material")
+	await touch_at(c.scene,c.scene.to_local(c.scene.source_nodes[4136].global_position))
+	check(is_instance_valid(c.scene) and c.member==CHAOS.ROOT and save_hash==FileAccess.get_sha256(world.save_path()) and world.gold==coins and physical==world.item_instances,"disabled button cannot spend")
 	await touch_at(c.scene,Vector2(0,240))
 	check(c._items.size()==2 and c.inventory_pictures==2,"only Base members in physical bag")
 	await press("_inspect","681")
@@ -115,3 +118,35 @@ func exercise() -> void:
 	if not await menu("refine523"):return
 	if not await press("_choose_chaos"):return
 	check(window.chaos!=null and window.chaos.inventory_pictures==2,"reopen after reload")
+
+	await press("_close_requested")
+	if not check(not window.is_open(),"closed to change equipment"):return
+	var protected_refs: Dictionary={}
+	for key: String in world.item_instances:
+		var physical_item: Dictionary=world.item_instances[key]
+		var source_id:=int(physical_item.get("record",{}).get("source_item_class_id",0))
+		if source_id in [601,681]:protected_refs[source_id]=physical_item.name+"@@@"+key
+	if not check(protected_refs.size()==2,"two identified materials"):return
+	world._set_item_locked(protected_refs[601],true)
+	world._equip_reference_in_slot(protected_refs[681],"belt")
+	if not check(world.equipped_items.belt.get("instance_id")==protected_refs[681].get_slice("@@@",1),"belt worn"):return
+	if not check(world._save_game(true)==OK,"save lock and equipment"):return
+	world._load_game(true)
+	await frames(6)
+	var protected_save:=FileAccess.get_sha256(world.save_path())
+	if not await menu("refine523"):return
+	if not await press("_choose_chaos"):return
+	c=window.chaos
+	check(c.inventory_pictures==0 and c._items.is_empty(),"worn and locked excluded after reload")
+	await press("_catalog")
+	check(c._groups[0].has(601) and c._groups[0].has(681),"reference catalog remains complete")
+	await press("dismiss")
+	await press("_close_requested")
+	check(protected_save==FileAccess.get_sha256(world.save_path()),"browsing does not save")
+	world._set_item_locked(protected_refs[601],false)
+	await frames()
+	if not await menu("refine523"):return
+	if not await press("_choose_chaos"):return
+	c=window.chaos
+	check(c.inventory_pictures==1 and c._items.size()==1 and c._items[0].id==601,"unlocked physical record returns alone")
+	await press("_close_requested")

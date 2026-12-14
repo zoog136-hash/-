@@ -148,8 +148,8 @@ func _show_inventory(first: int) -> Dictionary:
 	return {"ok":true}
 
 func _held(world: Node) -> Array:
-	# This is a view of owned physical records. Membership never implies that
-	# a locked, equipped, expired or otherwise protected item may be spent.
+	# ALCHEMY_TOOLTIP_HELP / PANEL_2 excludes locked and equipped copies
+	# from the inventory only. Keep the full material reference list intact.
 	var table: Dictionary={}
 	for row: Dictionary in D.rows("AlchemyItem"):
 		if row.get("RecipeTypeID")==BASE and row.get("IsRecipeItem")==false:
@@ -158,7 +158,10 @@ func _held(world: Node) -> Array:
 	for key: String in world.item_instances:
 		var physical: Dictionary=world.item_instances[key]
 		var id:=int(physical.get("record",{}).get("source_item_class_id",0))
-		if table.has(id) and not Identity.row(id).is_empty():items.append({"id":id,"level":int(physical.get("level",0))})
+		if not table.has(id) or physical.get("locked",false) or physical.get("equipped",false):continue
+		var item_name:=str(physical.get("name",""))
+		if world._item_locked(item_name,key) or world._item_locked(item_name) or world._is_instance_equipped(key):continue
+		if not Identity.row(id).is_empty():items.append({"id":id,"level":int(physical.get("level",0))})
 	return items
 
 func _cells(items: Array, line: int, prefix: String) -> Dictionary:
