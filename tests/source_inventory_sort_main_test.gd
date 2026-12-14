@@ -98,6 +98,7 @@ func _check_sort() -> void:
 			await frames()
 		if not ck(view._native_capacity == columns and await _scroll_bag_down(), "scrolled in the %d-column bag" % columns): return
 		if not await tap(native_button(Chrome.SORT_BUTTON), "sort menu"): return
+		check_faces(columns)
 		if not await tap(native_button(Chrome.SORT_KEYS.expiry), "sort by deletion time"): return
 		var dates: Array=bag.sorted_references
 		ck(_found_first_slot(earlier), "touch places the actual earlier receipt first")
@@ -108,6 +109,7 @@ func _check_sort() -> void:
 		ck(dates.find(later)>=0 and dates.find(later)<dates.find(earlier) and dates.find(earlier)<dates.find(weapon),"deletion date reverses while undated gear stays last")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "sort by weight"): return
 		ck(view._scroll_content.position.y == view._scroll_top and _found_first_slot(bag.sorted_references[0]), "weight sort shows the new top row in the %d-column bag" % columns)
+		check_faces(columns)
 		var sorted_heavy: Array=bag.sorted_references.duplicate()
 		ck(sorted_heavy.find(potion)<sorted_heavy.find(weapon),"six original potions weigh more than the sword in the visible stack order")
 		if not await tap(native_button(Chrome.SORT_KEYS.weight), "reverse weight"): return
@@ -145,6 +147,17 @@ func _check_sort() -> void:
 	await frames()
 	if not h.original_inventory_is_open(): h.toggle_inventory(); await frames()
 	ck(bag.sorted_references == sorted_order and _found_first_slot(sorted_order[0]), "saved sort persists on reload and in the first original slot")
+
+func check_faces(columns: int) -> void:
+	var scene: Node2D=view._inventory_scene
+	var colors: Array=[]
+	for field: String in Chrome.SORT_KEYS:
+		var button: Node2D=scene.source_nodes[Chrome.SORT_KEYS[field]]
+		var alpha: int=button.get_meta("source_display_color",Color.TRANSPARENT).a8
+		colors.append(alpha)
+		ck(button.is_visible_in_tree() and alpha>0,"drawn "+field+" button in "+str(columns)+" columns")
+	print("SORT_ALPHA ",columns," ",colors)
+	ck(scene.source_nodes[Chrome.SORT_BACKGROUND].get_meta("source_display_color",Color.TRANSPARENT).a8>0,"visible sort background")
 
 func _texts() -> Array[String]:
 	var result: Array[String]=[]
