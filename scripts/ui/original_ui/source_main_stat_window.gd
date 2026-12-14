@@ -35,6 +35,69 @@ const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const MAX_ROW_SHA="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 var staged: Dictionary={}
 
+const DETAIL_ROW="UI/Elixir/Elixir_StatInfo_Detail_Text.csb"
+const INFO="Nd_Info_Set/Nd_Info_Elixir/"
+const DETAIL_SHA="17b9971310842e2a22d9c8937246cede12c2b733a158e160efd55c2feaa40d27"
+var _detail_record: Dictionary={}
+var _detail_key: String=""
+var _current: Dictionary={}
+var _projected: Dictionary={}
+
+# UI52 carries the parent and list. Read only its original 523 text row
+# from the existing selected icon pack, not the full decoded scene archive.
+func _prepare_info() -> void:
+	_current={}
+	_projected={}
+	if not world().has_method("investment_sheet"):return
+	var selection:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	if selection.is_empty():return
+	var key:=str(_pack.get_instance_id())+"|"+selection
+	if key!=_detail_key:
+		_detail_record={}
+		_detail_key=key
+		var file:=FileAccess.open(selection.get_base_dir().path_join("complete_pack/original_ui.json"),FileAccess.READ)
+		if file==null:return
+		file.seek(81474411)
+		var bytes:=file.get_buffer(8233)
+		var hash:=HashingContext.new()
+		hash.start(HashingContext.HASH_SHA256)
+		hash.update(bytes)
+		if hash.finish().hex_encode()!=DETAIL_SHA:return
+		var row: Variant=JSON.parse_string(bytes.get_string_from_utf8())
+		if row is Dictionary and row.get("nodeTree") is Dictionary:_detail_record=row
+	if _detail_record.is_empty():return
+	_current=world().investment_sheet({})
+	_projected=world().investment_sheet(staged) if not staged.is_empty() else _current
+
+func _read_stage_tree(member: String) -> Dictionary:
+	if member==DETAIL_ROW:return _detail_record.nodeTree
+	return super._read_stage_tree(member)
+
+func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="") -> Dictionary:
+	if member!=DETAIL_ROW:return super._scene_of(member,spec,out,list_key)
+	var bound:=_bind(member,"",[],spec,out,list_key)
+	var scene:=Scene.new()
+	var scratch: Dictionary={}
+	scratch["scene|"+str(_pack.get_instance_id())+"|"+member]=_detail_record
+	var configured: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,"",scratch)
+	if not configured.get("ok",false):
+		scene.free()
+		return configured
+	return {"ok":true,"scene":scene}
+
+func _fill_info(root: Node2D,out: Dictionary) -> Dictionary:
+	var rows: Array=[]
+	for label: String in _projected:
+		var value: int=_projected[label]
+		var delta: int=value-int(_current[label])
+		var unit: String="%" if label.ends_with("내성") else ""
+		rows.append({"member":DETAIL_ROW,"spec":{
+			"Text_Stat":{"role":"source_text","text":label},
+			"Text_Value_Modify":{"role":"source_text","visible":delta!=0,"text":("%+d" % delta)+unit},
+			"Text_Value":{"role":"source_text","text":str(value)+unit},
+			"Text_Value_1":{"exclude":true}}})
+	return _fill_list(root,out,INFO+"ListView_Stat",rows,2.0)
+
 func required_members() -> Array[String]:
 	return [ROOT,ROW,TAB]
 
@@ -77,7 +140,13 @@ func _stage() -> Dictionary:
 	if _values().is_empty():
 		close()
 		return _fail("source_stat_window_values_unavailable")
-	return super._stage()
+	_prepare_info()
+	var result:=super._stage()
+	if not result.get("ok",false) and not _projected.is_empty():
+		# Optional text or atlas unavailable on older installs.
+		_projected={}
+		return super._stage()
+	return result
 
 func _spec() -> Dictionary:
 	var values: Dictionary=_values()
@@ -89,7 +158,11 @@ func _spec() -> Dictionary:
 	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
 	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
 	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":not ELIXIR.elixir_recipe_ids(world()).is_empty(),"activate":Callable(self,"_production_requested")}
-	spec["Nd_Info_Set"]={"visible":false}
+	spec["Nd_Info_Set"]={"visible":not _projected.is_empty()}
+	spec["Nd_Info_Set/Nd_Info_Achievement"]={"exclude":true}
+	spec["Nd_Info_Set/Nd_Info_Elixir"]={"visible":true}
+	spec[INFO+"Btn_Achievement"]={"exclude":true}
+	spec[INFO+"Sp_Light_0"]={"exclude":true}
 	spec["Elixir_Tab_Recipe"]={"exclude":true}
 	spec["Elixir_Popup_ItemSet"]={"exclude":true}
 	spec["Elixir_Tab_StatInfo_Group_Elixir"]={"visible":false}
@@ -124,6 +197,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if not has_max:continue
 		for row: Node2D in listed.scenes:
 			_show_max_buttons(row)
+	if not _projected.is_empty():
+		var info:=_fill_info(root,out)
+		if not info.get("ok",false):return info
 	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":int(values.cap)}
 
 ## The two On clips occupy separate frame ranges and each resets the
@@ -146,7 +222,7 @@ func _row_spec(stat: String, values: Dictionary, has_max: bool=true) -> Dictiona
 	var free: int=int(values.points)-_staged_total()
 	var can_up: bool=free>0 and base<int(values.cap)
 	var spec: Dictionary={"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
-		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(values.total[stat])+added]},
+		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(_projected.get(stat,int(values.total[stat])+added))]},
 		# Their disabledData is the Cocos Studio Default/Button_Disable.png
 		# placeholder (a grey block): an unavailable arrow is hidden instead.
 		"Panel_StatInfo/Btn_Up":{"activate":Callable(self,"_step").bind(stat,1),"visible":can_up},

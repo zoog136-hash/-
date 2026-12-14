@@ -154,12 +154,34 @@ func reload_inventory() -> void:
 	world._load_game(true)
 	ck(not saved.is_empty() and not is_same(previous,world.inventory) and not world.source_save_blocked,"save actually replaced inventory on load")
 
+func inspect_box(id: int) -> bool:
+	var owned: Dictionary=_proof(id)
+	var view: RefCounted=_controller()._inventory_view
+	var ref: String=owned.name+"@@@"+owned.uid
+	var slot: Control=view._hits.get(ref,{}).get("control")
+	if not ck(is_instance_valid(slot),"visible original box slot"):return false
+	world.hud.pointer_transfer.reset_tap_history()
+	world.hud.lineage_inventory_ui.disarm_item_action()
+	tap(point(slot))
+	await process_frame
+	if not ck(view._detail_reference==ref and is_instance_valid(view._detail_area),"original detail button for selected box"):return false
+	var art: Node2D=view._detail_scene.source_nodes[view.DETAIL_ICON]
+	if not ck(art.is_visible_in_tree() and art.get_meta("source_display_color",Color.TRANSPARENT).a8>0,"drawn original detail icon"):return false
+	tap(point(view._detail_area))
+	await process_frame
+	var tip: RefCounted=_controller().item_tooltip()
+	if not ck(tip!=null and tip.is_open() and str(tip.get("reference"))==ref and _proof(id)==owned,"detail without opening box"):return false
+	await key(tip,"Repair_On/Button")
+	return ck(not tip.is_open(),"use from detail opens quantity")
+
 func selection_quantity() -> void:
 	if not _issue(SELECT_BOX,2):return
 	if not await open_bag_button():return
 	var before: String=_save_hash()
 	for cancel: bool in [true,false]:
-		await _bag_action(SELECT_BOX)
+		if cancel:
+			if not await inspect_box(SELECT_BOX):return
+		else:await _bag_action(SELECT_BOX)
 		var popup: RefCounted=_controller().drop_confirm_popup()
 		if not ck(popup!=null and popup.is_open(),"selection quantity keypad"):return
 		await key(popup,"Btn_No_2")
@@ -202,6 +224,11 @@ func installed() -> void:
 	await key(popup,"Btn_Minus")
 	await key(popup,"Btn_Max")
 	ck(popup.count()==3,"maximum button")
+	await key(popup,"Btn_No_2")
+	ck(popup.count()==2,"a digit after Max replaces the batch size")
+	await key(popup,"Btn_Plus")
+	await key(popup,"Btn_No_1")
+	ck(popup.count()==1,"a digit after plus replaces the batch size")
 	await key(popup,"Btn_Cancel")
 	ck(_amount(NORMAL_BOX)==3 and before==_save_hash(),"cancel leaves selected stack and save untouched")
 	await _bag_action(NORMAL_BOX)
@@ -232,7 +259,9 @@ func installed() -> void:
 	await process_frame
 	await _bag_action(NORMAL_BOX)
 	if not ck(popup.is_open(),"retry after reloading last committed save"):return
+	await key(popup,"Btn_Max")
 	await key(popup,"Btn_No_2")
+	if not ck(popup.count()==2,"confirm exactly two after Max"):return
 	await key(popup,"Btn_Select")
 	ck(_amount(NORMAL_BOX)==1 and before!=_save_hash(),"two of three opened")
 	ck(_amount(629)==earrings+2 and _amount(320802)==scrolls+16,"two complete reward sets")

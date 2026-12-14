@@ -114,6 +114,13 @@ func release_editor() -> void:
 func _text_changed(value: String) -> void:
 	for index: int in range(value.length()):
 		if not value[index].strip_edges().is_empty() and not _font.has_char(value.unicode_at(index)):
+			# Input owners with a recovery handler (coupon, inventory) still
+			# decide how to restore the editor. With no handler, detaching
+			# strands the hidden LineEdit and leaves an unsendable draft.
+			# Reject the whole edit, never turn a partial name into a submission.
+			if unsupported_input.get_connections().is_empty():
+				_editor.text=""
+				return
 			release_editor()
 			unsupported_input.emit(_fail("source_text_field_original_glyph_missing"))
 			return

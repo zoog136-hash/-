@@ -213,9 +213,11 @@ func exercise() -> void:
 		var contract: Dictionary = character._equipment.build(RUNE_PAGE_PATH)
 		check(contract.get("ok", false) and contract.get("bindings", {}).get(5996, {}).get("visible") == true \
 			and contract.get("owner_results", {}).has(5996), "original Slot_Loon_1 binds the second native rune icon")
-		character._page_view.set_page_index(1)
-		var renderer: Node = character._page_view._pages[1].renderer
-		var original: Dictionary = renderer.project_player([5996])
+		var present: bool=character._page_view._pages.has(2)
+		var index:=2 if present else 1
+		character._page_view.set_page_index(index)
+		var renderer: Node = character._page_view._pages[index].renderer
+		var original: Dictionary = renderer.project_player([6508 if present else 5996])
 		var icon: Node2D = original.player.source_nodes.get(15012) if original.get("ok", false) else null
 		check(is_instance_valid(icon) and original.player.is_visible_in_tree() \
 			and icon.is_visible_in_tree(), "the second rune and its icon render in the actual original equipment page")

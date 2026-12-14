@@ -152,9 +152,9 @@ func _refresh_volume() -> void:
 	if located.get("ok",false):located.player.set_bound_text(located.offset,str(_count))
 
 func _digit(value: int) -> Dictionary:
-	# For warehouse transfers, a digit starts a new count after Max or +/−.
+	# For box counts and warehouse transfers, a digit starts a new count after Max or +/−.
 	# Backspace can still edit the displayed preset if tapped first.
-	if _preset and _operation in ["deposit","withdraw"]:_typed=""
+	if _preset and _operation in ["deposit","withdraw","quantity"]:_typed=""
 	_preset=false
 	_typed=(_typed+str(value)).lstrip("0")
 	if _typed.length() > 12 or (not _typed.is_empty() and int(_typed) > _maximum):_typed=str(_maximum)

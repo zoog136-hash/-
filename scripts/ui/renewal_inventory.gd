@@ -429,12 +429,17 @@ func open_item_info(reference: String) -> bool:
 	var held_record: Dictionary=physical.get("record",{})
 	var held_kind: String = world._enhancement_kind_for_record(held_record)
 	if not held_kind.is_empty():
-		if held_kind == "accessory":
-			var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
-			var rank: int = int(physical.get("level", 0))
-			if prepared.get("patch523_effect_basis", {}).get("selection") == "source_exact_level":
-				actions["accessory_enhancement"] = world.ENCHANT.stat_values(held_kind, rank, prepared)
-				actions["accessory_invoke_text"] = world.PATCH523_EQUIPMENT_COMBAT.summary(prepared, rank)
+		# Match the worn instance, including its actual blessing variant.
+		# ItemBlessBonus is separate from the blessed rank's ItemEnchantBonus.
+		var prepared: Dictionary = world._physical_enhancement_record({"instance_id":uid})
+		var rank: int = int(physical.get("level", 0))
+		if world.EQUIPMENT_BLESSING.is_blessed(physical,held_record):
+			var blessed: Dictionary=world.PATCH523_ENHANCE.prepare(world.patch523_equipment,held_record,2)
+			actions["blessing_bonus"]=world.EQUIPMENT_BLESSING.bonus_for(str(held_record.get("grade","")),held_kind,blessed)
+		if prepared.get("patch523_effect_basis", {}).get("selection") == "source_exact_level":
+			var effects: Dictionary=world.ENCHANT.stat_values(held_kind, rank, prepared)
+			actions["accessory_enhancement" if held_kind=="accessory" else "equipment_enhancement"]=effects
+			actions["accessory_invoke_text"] = world.PATCH523_EQUIPMENT_COMBAT.summary(prepared, rank)
 		var rule: Dictionary=world._source_enhancement_rule(held_record,0,"normal","",physical)
 		var confirmed_rule: bool=rule.get("source_rule",false) and rule.has("group") and rule.has("safe_level")
 		if confirmed_rule:

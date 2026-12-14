@@ -72,6 +72,7 @@ var _hud: WeakRef
 var _world: WeakRef
 var _parent: WeakRef
 var _help_box: RefCounted
+var chaos: RefCounted
 var _scene: Node2D
 var _outcome: Node2D
 var _preview: Node2D
@@ -99,7 +100,20 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_hud=weakref(hud)
 	return {"ok":true,"configured":true}
 
+func open_menu(parent: Node, world: Node) -> Dictionary:
+	if is_open():return last_result
+	if is_instance_valid(parent) and is_instance_valid(world) and RULES.installed():
+		var choice=preload("res://scripts/ui/original_ui/source_chaos_catalog.gd").new()
+		if choice.present(self,parent):
+			_parent=weakref(parent)
+			_world=weakref(world)
+			chaos=choice
+			last_result={"ok":true,"handled":true,"member":choice.member}
+			return last_result
+	return open(parent,world)
+
 func is_open() -> bool:
+	if chaos!=null:return is_instance_valid(chaos.scene)
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
 
 func open(parent: Node, world: Node) -> Dictionary:
@@ -116,6 +130,7 @@ func open(parent: Node, world: Node) -> Dictionary:
 	return _stage()
 
 func refresh() -> Dictionary:
+	if chaos!=null:return last_result
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func outcome_input_scene() -> Node2D:
@@ -125,6 +140,9 @@ func modal_input_scene() -> Node2D:
 	return _preview if is_instance_valid(_preview) and not _preview.is_queued_for_deletion() else outcome_input_scene()
 
 func close() -> void:
+	if chaos!=null:
+		chaos.close()
+		chaos=null
 	if _help_box!=null:_help_box.close()
 	dismiss_preview()
 	var previous: Node2D=_scene
@@ -618,6 +636,7 @@ func _append_preview_slot(tree: RefCounted, list: Dictionary, item_id: int, ench
 	return true
 
 func dismiss_preview() -> Dictionary:
+	if chaos!=null:return chaos.dismiss()
 	if not is_instance_valid(_preview) or _preview.is_queued_for_deletion():return {"ok":true,"closed":false}
 	_preview.hide()
 	_preview.queue_free()

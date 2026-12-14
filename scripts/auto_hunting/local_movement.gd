@@ -2,6 +2,8 @@ extends RefCounted
 ## User-authorized TWILIGHT policy, NOT an M coordinate/collision contract.
 ## Only explicitly bound active fields are used. Never alters their grids.
 const FIELD = preload("res://scripts/maps/source_map_runtime_field.gd")
+const SOURCE_FIELD = preload("res://scripts/maps/current523_source_field.gd")
+const MAP_TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
 const WRITER = preload("res://scripts/skills/save_writer.gd")
 const BODY = preload("res://scripts/maps/source_body_profile.gd")
 const POLICY_ID = "TWILIGHT_LOCAL_ADEN_V1"
@@ -87,6 +89,9 @@ static func safe_point(world: Node, point: Vector2, allow_entry_area: bool = fal
 		var spawn: Array = field.data.get("spawn_position", [])
 		var entry_only: bool = allow_entry_area and spawn.size() == 2 and center == Vector2(float(spawn[0]),float(spawn[1])) and float(reservation.radius) == ACTOR_BUFFER
 		if not entry_only: return false
+	return _clear_actors(field, point)
+
+static func _clear_actors(field: RefCounted, point: Vector2) -> bool:
 	for category: String in ["npc_spawn", "portal"]:
 		for actor: Dictionary in field.data.get(category, []):
 			var center := Vector2(float(actor.position[0]), float(actor.position[1]))
@@ -126,6 +131,43 @@ static func find_cell(field: RefCounted, bounds: Rect2i, order: String, predicat
 			return fail("SEARCH_LIMIT", "착지 탐색 상한 안에서 안전한 셀을 찾지 못했습니다")
 	return fail("NO_SAFE_CELL", "착지 범위 안에 통행·몸체·점유 검사를 통과한 셀이 없습니다")
 
+# Native Aden is owned by the 523 travel controller, not the host grid.
+# Only use an exact, visible map destination. The wider hunting territory
+# describes the list entry, never a substitute landing point.
+static func _aden_quote(world: Node, field: RefCounted, definition: Dictionary, options: Dictionary) -> Dictionary:
+	var landing: Dictionary = definition.landing
+	var territory: Dictionary = landing.territory
+	var here: Dictionary = world.call("orim_current_land")
+	if int(here.get("land_id", -1)) != 4 or int(field.definition.source_land_id) != 4 or field.source_asset != LAND_BINDINGS[4].asset_path:
+		return fail("CURRENT_FIELD_ONLY", "현재 아덴 필드 안에서만 이동할 수 있습니다")
+	if world.death_recovery.blocked() or world.patch523_npc_spells.blocks("CannotTeleport"):
+		return fail("MOVEMENT_STATE", "현재 상태에서는 텔레포트할 수 없습니다")
+	var bounds := [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
+	var hunting: Variant = definition.hunting_territory
+	if not hunting is Dictionary or int(hunting.LandID) != 4 or not territory_bounds(hunting, true).encloses(territory_bounds(territory, true)):
+		return fail("UNBOUND_LAND", "사냥터와 지도 이동 지점이 일치하지 않습니다")
+	var area_id := ""
+	for row: Dictionary in MAP_TRAVEL.destinations():
+		if row.land_teleport_id != int(landing.link.LandTeleportID): continue
+		if row.land_id == 4 and row.territory_id == int(territory.ID) and row.bounds == bounds and row.currency_id == definition.currency_id and row.price == definition.price:
+			area_id = row.id
+			break
+	if area_id.is_empty(): return fail("UNBOUND_LAND", "일치하는 지도 이동 목적지가 없습니다")
+	var travel: Dictionary = MAP_TRAVEL.quote(world, area_id)
+	if not travel.ok: return fail("MAP_REFUSED", travel.reason)
+	# Same verified cell/order as enter_source_land, plus the schedule's
+	# no-occupied-landing and end-bound restrictions. Never snap elsewhere.
+	var target: Dictionary = field.choose_source_landing(bounds, "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
+	if not target.ok: return fail("NO_SAFE_CELL", MAP_TRAVEL.arrival_refusal(target.reason))
+	if not territory_bounds(territory, options.end_inclusive).has_point(target.source_cell) \
+			or not world.call("_teleport_landing_clear", target.world_position) or not _clear_actors(field, target.world_position):
+		return fail("NO_SAFE_CELL", "지도 착지 지점에 안전하게 이동할 수 없습니다")
+	return {"ok":true, "code":"READY", "policy":POLICY_ID, "policy_options":options, "area_id":area_id,
+		"schedule_id":definition.schedule_id, "landing_link_id":definition.landing_link_id,
+		"source_cell":target.source_cell, "destination":target.world_position, "price":definition.price,
+		"currency_id":definition.currency_id, "currency_label":definition.currency_label,
+		"reason":"지도 이동 비용 %d %s" % [definition.price, definition.currency_label]}
+
 func assess(world: Node, definition: Dictionary) -> Dictionary:
 	if not bool(definition.get("ok", false)): return definition
 	var options: Dictionary = get_settings()
@@ -143,6 +185,8 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 		return fail("UNBOUND_LAND", "이 원본 지역에 대응하는 TWILIGHT 이동 지형은 아직 연결되지 않았습니다")
 	var binding: Dictionary = LAND_BINDINGS[land_id]
 	var field: RefCounted = world.get("field_map")
+	if land_id == 4 and field != null and field.get_script() == SOURCE_FIELD and world.call("current523_aden_source_active"):
+		return _aden_quote(world, field, definition, options)
 	if world.get("active_map_id") != str(binding.map_id) or field == null or field.get_script() != FIELD or (bool(binding.local_required) and not field.local_runtime):
 		return fail("CURRENT_FIELD_ONLY", "현재 지도 안의 이동만 지원합니다 · 다른 지도는 기존 이동 경로로 먼저 입장해 주세요")
 	if int(field.runtime_record.source_map_id) != land_id or int(field.data.layout_revision) <= 0:

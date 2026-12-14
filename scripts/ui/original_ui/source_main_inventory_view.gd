@@ -829,7 +829,7 @@ func _detail_control_at(point: Vector2) -> bool:
 	return is_instance_valid(_detail_area) and _detail_area.is_visible_in_tree() and _inside_scroll_view(point) and Rect2(Vector2.ZERO,_detail_area.size).has_point(_detail_area.get_global_transform_with_canvas().affine_inverse()*point)
 
 func detail_button_at(point: Vector2) -> Node:
-	return _detail_area.get_parent() if _detail_control_at(point) else null
+	return _detail_area.get_parent() if _detail_control_at(point) and not _chrome.sort_blocks_point(point) else null
 
 func _open_slot_detail(reference: String) -> Dictionary:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
