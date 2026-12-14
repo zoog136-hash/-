@@ -8,6 +8,8 @@ const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 
 class Arrival extends RefCounted:
 	const PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
+	var source_owned:=false
+	var saving_prior_snapshot:=false
 	var world: Node
 	var land := 4
 	var problem := "검증용 도착 거절"
@@ -48,6 +50,7 @@ func fallback() -> void:
 	ck(false,"set the exact definition and UI paths")
 
 func exact(archive: String) -> void:
+	await QA.wait_for_aden_source(self,w)
 	controller=h.original_main_ui_controller
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT",archive)
 	SOURCE.reset()
@@ -109,6 +112,72 @@ func exact(archive: String) -> void:
 	ck(w.dungeon_play.restore(ledger) and int(w.dungeon_play.state.active.get("land",0))==48752,"existing save loader accepts the arrival ledger")
 	ck(h.log_history.count(line)==count+1,"loading a current stage does not replay its introduction")
 	print("ORIM_ENTRY_PERSISTED ",JSON.stringify({"initial_blessing":50,"saved_blessing":persisted.ainhasad_state.blessing,"attempts":ledger.attempts.values(),"land":active.get("land"),"hero_hp":active.get("orim",{}).get("hero_hp")}))
+	# This test also supports earlier packs without the three project records.
+	if controller._pack.manifest_sha256=="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2":
+		await check_minimap(ledger)
+
+func check_minimap(saved: Dictionary) -> void:
+	var play: RefCounted=w.dungeon_play
+	var timers: RefCounted=h.get_node("Orim523Hud").minimap
+	if not ck(timers.views.size()==3,"authored timers attached on entry and restored ledger"):return
+	var start:=int(play.state.active.started)
+	var snapshot:=hash_file()
+	timers.update(controller,play,start)
+	var previous_y: float=-1.0
+	for spec: Array in [[1444,14580,8992,"03:40"],[1152,6644,312,"03:00"],[876,6644,264,"01:10"]]:
+		var scene: Node2D=timers.views[spec[0]]
+		var icon: Node2D=scene.source_nodes[spec[1]]
+		var label: Node2D=scene.source_nodes[spec[2]]
+		var at:=icon.get_global_transform_with_canvas().origin
+		ck(icon.is_visible_in_tree() and root.get_visible_rect().has_point(at) and at.y>previous_y,"on-screen original icon order "+str(spec[0])+" "+str(at))
+		previous_y=at.y
+		ck(label.is_visible_in_tree() and label.get_meta("source_text").original_options.text==spec[3],"original clock "+str(spec[3]))
+	var heal: Node2D=timers.views[876]
+	timers.update(controller,play,start+69)
+	ck(heal.source_nodes[264].get_meta("source_text").original_options.text=="00:01","one second to first healing sphere")
+	timers.update(controller,play,start+70)
+	ck(not heal.visible and hash_file()==snapshot,"unissued wave does not claim a spawn or write the save")
+	for row: Dictionary in play.timeline(int(play.state.active.stage_id)):
+		if int(row.Second)!=70 or play.rules.orim_actor_types.get(int(row.NpcClassID),"")!="HealingSphere":continue
+		var key:=str(int(row.ID))+":1"
+		if not ck(play.spawn_actor(row,int(row.NpcClassID),key),"stage actor issued"):return
+		timers.update(controller,play,start+70)
+		ck(not heal.visible,"same second does not redraw")
+		timers.update(controller,play,start+71)
+		ck(heal.is_visible_in_tree() and not heal.source_nodes[264].visible,"issued actor has icon only")
+		var actor: Node=play.actors[key]
+		actor.dead=true
+		play.monster_died(actor,start+71)
+		timers.update(controller,play,start+72)
+		ck(play.state.active.events.has(key) and heal.source_nodes[264].visible and heal.source_nodes[264].get_meta("source_text").original_options.text=="01:18","consumed actor advances to next wave")
+		break
+	var run: Dictionary=play.state.active
+	for entry: Dictionary in timers.timeline:
+		if entry.role in ["OpalBox","MiddleBoss"]:run.events[entry.token]=true
+	timers.update(controller,play,start+190)
+	var box: Node2D=timers.views[1152]
+	var boss: Node2D=timers.views[1444]
+	ck(box.source_nodes[13148].is_visible_in_tree() and not box.source_nodes[6644].is_visible_in_tree() and box.source_nodes[8292].get_meta("source_text").original_options.text=="00:20","point box replaces the consumed opal box")
+	ck(boss.source_nodes[6944].is_visible_in_tree() and not boss.source_nodes[14580].is_visible_in_tree() and boss.source_nodes[316].get_meta("source_text").original_options.text=="02:10","final boss replaces the defeated middle boss")
+	for entry: Dictionary in timers.timeline:
+		if entry.role=="MiddleBoss":run.events.erase(entry.token)
+	timers.update(controller,play,start+320)
+	ck(not boss.visible,"neither a delayed middle nor an overdue boss implies arrival")
+	for row: Dictionary in play.timeline(int(run.stage_id)):
+		if play.rules.orim_actor_types.get(int(row.NpcClassID),"")!="Boss":continue
+		if not ck(play.spawn_actor(row,int(row.NpcClassID),str(int(row.ID))+":boss"),"priority final boss issued"):return
+		timers.update(controller,play,start+321)
+		ck(boss.source_nodes[6944].is_visible_in_tree() and not boss.source_nodes[316].visible,"live final boss wins over delayed middle")
+		break
+	timers.update(controller,play,start+420)
+	ck(timers.views.values().all(func(node: Node2D) -> bool:return not node.visible),"deadline hides every slot")
+	var prior: Node2D=timers.root
+	play.state.active.status="finished"
+	play.changed.emit()
+	ck(not prior.visible and timers.views.is_empty(),"run departure hides and releases all three")
+	await frames()
+	ck(not is_instance_valid(prior) and play.restore(saved) and timers.views.size()==3,"reload remounts exactly one set")
+	ck(hash_file()==snapshot,"minimap and ledger reads preserve the committed file")
 
 func challenge(window: RefCounted) -> bool:
 	if not await tap(dungeon_button(window,"Nd_Challenge/Btn_Challenge"),"authored Orim challenge"): return false

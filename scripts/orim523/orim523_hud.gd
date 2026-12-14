@@ -9,6 +9,10 @@ var world: Node
 var status: Label
 var cards: HBoxContainer
 var reroll_button: Button
+var minimap := preload("res://scripts/ui/original_ui/source_orim_minimap_timers.gd").new()
+
+func _exit_tree() -> void:
+	minimap.close()
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -41,6 +45,7 @@ func refresh() -> void:
 	var info: Dictionary = world.dungeon_play.orim_status()
 	visible = not info.is_empty() and str(world.dungeon_play.state.active.get("status",""))=="active"
 	var controller: Variant = world.hud.get("original_main_ui_controller") if world.get("hud") != null else null
+	minimap.update(controller,world.dungeon_play,int(Time.get_unix_time_from_system()))
 	var native: bool = false
 	if is_instance_valid(controller) and controller.has_method("show_orim_skill_choice"):
 		native = bool(controller.show_orim_skill_choice(world).get("handled",false))
