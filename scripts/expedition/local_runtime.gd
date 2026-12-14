@@ -711,6 +711,11 @@ func _stage_withdraw(next: Dictionary,overrides: Dictionary,key: String,amount: 
 	return ""
 
 func _publish_withdraw(next: Dictionary,overrides: Dictionary) -> Dictionary:
+	# Recheck the real staged bag (including physical books) on both the
+	# selected-row and batch paths, before publishing any storage change.
+	var bag_ui:Variant=world.hud.get("lineage_inventory_ui")
+	if not is_instance_valid(bag_ui):return _fail("가방 공간을 확인할 수 없습니다.")
+	if not bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),world.ui_preferences.get("item_locks",{})):return _fail("가방 공간이 부족합니다.")
 	if not _commit(next,overrides):return _fail(last_error)
 	world.inventory=overrides.inventory
 	if overrides.has("item_instances"):world.item_instances=overrides.item_instances
@@ -773,7 +778,6 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 		var key:String=keys[index]
 		var error:=_stage_withdraw(next,overrides,key,int(displayed[key]))
 		if not error.is_empty():return _fail(error)
-	if not bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),locks):return _fail("가방 공간이 부족합니다.")
 	var result:=_publish_withdraw(next,overrides)
 	if result.ok:
 		result.transferred=accepted
