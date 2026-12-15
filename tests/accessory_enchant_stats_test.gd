@@ -522,6 +522,17 @@ func exercise_scrolls() -> void:
 			["오림의 장신구 마법 주문서 (각인)", "belt"], ["장신구 마법 주문서 (각인)", "earring"]]:
 		var scroll: String = pair[0]
 		var mode: String = world._scroll_mode(scroll)
+		# The live material-scroll route checks plain stock while finding
+		# targets. Prepare the existing fixture before asking that route.
+		var previous_count: int = int(world.inventory.get(scroll,0))
+		world.inventory[scroll] = 50
+		var scroll_record: Dictionary = world._find_catalog_item_record(scroll)
+		var scroll_fields: Dictionary = {}
+		for field: String in ["name","slot","source","sourceId","source_item_class_id","source_m_native_item","source_bless_raw","bless_state"]:
+			if scroll_record.has(field): scroll_fields[field] = scroll_record[field]
+		var diagnostic: Dictionary = {"scroll":scroll,"mode":mode,"target_slot":pair[1],
+			"record":scroll_fields,"record_source_id":world.PATCH523_ENHANCE.item_id(scroll_record),
+			"previous_count":previous_count,"prepared_count":int(world.inventory[scroll]),"rejected":[],"selected":{}}
 		var item_name: String = ""
 		for record: Dictionary in world.catalog_db.get("아이템", []):
 			if record.get("slot") != pair[1] or record.get("source_m_native_item") != true: continue
@@ -533,12 +544,16 @@ func exercise_scrolls() -> void:
 			var rule: Dictionary = world._source_enhancement_rule(record, 0, mode, scroll)
 			if rule.get("source_rule", false) and float(rule.get("success", 0.0)) <= 0.0:
 				refused_by_source[str(record.name)] = [scroll, str(rule.get("reason", ""))]
+				diagnostic.rejected.append({"item":record.name,"item_class_id":record.get("source_item_class_id",0),"reason":rule.get("reason",""),"group":rule.get("group",0)})
 				continue
-			if rule.is_empty() and not world._enhancement_level_allowed("accessory", mode, 0, record): continue
+			if rule.is_empty() and not world._enhancement_level_allowed("accessory", mode, 0, record):
+				diagnostic.rejected.append({"item":record.name,"item_class_id":record.get("source_item_class_id",0),"reason":"enhancement level not allowed without a source rule"})
+				continue
+			diagnostic.selected = {"item":record.name,"item_class_id":record.get("source_item_class_id",0),"rule":rule}
 			item_name = str(record.name); break
+		print("ACCESSORY_ENCHANT_SCROLL_CANDIDATES ",JSON.stringify(diagnostic))
 		if not check(not item_name.is_empty(), "an enchantable %s target for %s" % [pair[1], scroll]): continue
 		var uid: String = grant(item_name)
-		world.inventory[scroll] = 50
 		world._on_inventory_item_activated(item_name + "@@@" + uid)
 		var slot: String = worn_slot(uid)
 		if not check(not slot.is_empty(), "equip %s for scroll test" % item_name): continue

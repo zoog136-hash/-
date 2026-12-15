@@ -1,15 +1,24 @@
 extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
+const POSITIONS=preload("res://tests/active_source_test_positions.gd")
 var failures: Array[String]=[]
 var checks: int=0
 var world
 var rt
 var travel
 var evidence: String=""
+var diagnostics: Dictionary={}
 func _initialize() -> void:call_deferred("run")
 func check(ok: bool, message: String) -> void:
 	checks+=1
 	if not ok:failures.append(message);print("SYMBOL_TRAVEL_FAIL "+message)
+func finish(extra: Dictionary={}) -> void:
+	var result: Dictionary={"checks":checks,"failures":failures,"display":DisplayServer.get_name(),"diagnostics":diagnostics}
+	result.merge(extra,true)
+	print("SYMBOL_TRAVEL_RESULT ",JSON.stringify(result))
+	if is_instance_valid(world):world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
 func frames() -> void:
 	for i: int in range(3):await process_frame
 func tap(control: Control, point: Vector2=Vector2.INF) -> void:
@@ -39,18 +48,25 @@ func capture(label: String) -> void:
 	await frames();await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(evidence.path_join(label+".png"))==OK,"viewport capture "+label)
 func run() -> void:
+	var source_required: bool=not POSITIONS.SOURCE.not_installed()
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--evidence="):evidence=arg.trim_prefix("--evidence=")
+		if arg.begins_with("--source523-pack="):source_required=true
 	if not evidence.is_empty():DirAccess.make_dir_recursive_absolute(evidence)
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate();root.add_child(world)
 	check(QA.enter_game(world,"마법사"),"actual wizard class confirmation")
+	if source_required:await QA.wait_for_aden_source(self,world)
+	diagnostics["source_required"]=source_required
+	diagnostics["initial_state"]=POSITIONS.casting_state(world)
 	if world.field_map == null:
 		# Remembered locations need a walkable map: only the installed 523 pack
 		# provides one (pre-November maps were removed).
-		print("SYMBOL_TRAVEL_NOT_RUN: no map without the installed 523 pack")
-		print("SYMBOL_TRAVEL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"map":"not_installed"}))
-		world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1);return
+		if source_required:
+			check(false,"original definitions/pack supplied but bookmark field is unavailable: "+str(diagnostics.initial_state))
+		else:print("SYMBOL_TRAVEL_NOT_RUN: no map without the installed 523 pack")
+		await finish({"map":"missing_source_map" if source_required else "not_installed"})
+		return
 	world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false);world.player.set_auto_enabled(false)
 	for mob: TwilightMonster in world.monsters_root.get_children():mob.set_physics_process(false)
 	rt=world.growth;travel=rt.travel
@@ -158,28 +174,56 @@ func run() -> void:
 	world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
 	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==base-1,"real save/reload preserves marks, destination and exact consumption")
 	check(rt.state.get("teleport_bookmarks",[])==state.teleport_bookmarks,"bookmark fields survive JSON round trip")
+	# The scroll may return to the starting village. The following spell
+	# phase needs actual casting ground, after the scroll round trip is checked.
+	var ground: Dictionary=await POSITIONS.prepare_casting(world)
+	diagnostics["spell_ground"]=ground
+	check(bool(ground.get("ok",false)),"remembered spell casting ground ready: "+str(ground))
+	if not ground.get("ok",false):
+		await finish();return
 	var record: Dictionary=world.original_skills.catalog.record_for("텔레포트")
 	# Restore the isolated buff fixture after the normal loader prunes unknown skills.
 	world.active_skill_buffs["Travel retained"]={"remaining":20.0,"speed":1.1}
 	world.mp=world._effective_max_mp();world.hp=world._effective_max_hp();world.skill_cooldowns.clear();world.skill_global_cooldown=0
-	check(not record.is_empty() and world.original_skills.ready(record),"real learned common teleport is ready")
+	world.hud.message_label.text=""
+	var ready: bool=not record.is_empty() and world.original_skills.ready(record,true)
+	diagnostics["spell_ready"]={"ready":ready,"id":record.get("id",""),"owned":world.original_skills.catalog.owned(record) if not record.is_empty() else false,"enabled":world.original_skills.catalog.enabled(record) if not record.is_empty() else false,"state":POSITIONS.casting_state(world),"mp":world.mp,"cooldowns":world.skill_cooldowns.duplicate(true),"global_cooldown":world.skill_global_cooldown}
+	check(ready,"real learned common teleport is ready")
+	if record.is_empty():
+		await finish();return
 	var resolved: Dictionary=world.original_skills.catalog.resolve(record)
+	diagnostics.spell_ready["cost_reason"]=world.original_skills.cost_reason(resolved)
 	var spell: Dictionary={"kind":"original","id":str(record.id)}
 	var mana_before: int=world.mp
 	world.mp=0
-	check(not travel.quote(1,spell,world.active_map_id,int(rt.state.revision)).ok,"selected spell still requires mana")
+	var no_mana: Dictionary=travel.quote(1,spell,world.active_map_id,int(rt.state.revision))
+	diagnostics["no_mana_quote"]=no_mana
+	check(not no_mana.ok,"selected spell still requires mana")
 	world.mp=mana_before
-	check(not world.original_skills.cast(record) and picker_open() and world.mp==mana_before,"real spell opens choice without early MP or cooldown")
+	diagnostics["spell_quote"]=travel.quote(1,spell,world.active_map_id,int(rt.state.revision))
+	var choice_cooldowns: Dictionary=world.skill_cooldowns.duplicate(true)
+	var choice_global: float=world.skill_global_cooldown
+	world.hud.message_label.text=""
+	var cast: bool=world.original_skills.cast(record)
+	diagnostics["spell_choice"]={"cast":cast,"picker_open":picker_open(),"mp_before":mana_before,"mp_after":world.mp,"cooldowns":world.skill_cooldowns.duplicate(true),"state":POSITIONS.casting_state(world)}
+	check(not cast and picker_open() and world.mp==mana_before and world.skill_cooldowns==choice_cooldowns and world.skill_global_cooldown==choice_global,"real spell opens choice without early MP or cooldown")
 	check(world._save_game(true)==OK,"pre-spell save")
 	sha=FileAccess.get_sha256(world.save_path());before=rt.state.duplicate(true);inv=world.inventory.duplicate(true)
 	var cd: Dictionary=world.skill_cooldowns.duplicate(true)
 	world.active_skill_buffs["Travel stealth"]={"remaining":20.0,"stealth":true}
 	var buffs: Dictionary=world.active_skill_buffs.duplicate(true)
-	world.equipment_collections.test_save_writer=func(_p: String,_d: Dictionary) -> Error:return ERR_CANT_CREATE
-	check(not travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"spell failed write rejected")
+	var injected: Dictionary={"calls":0}
+	world.equipment_collections.test_save_writer=func(_p: String,_d: Dictionary) -> Error:
+		injected.calls+=1
+		return ERR_CANT_CREATE
+	var failed_spell: Dictionary=travel.travel(1,spell,world.active_map_id,int(rt.state.revision))
+	diagnostics["failed_spell"]={"result":failed_spell,"writer_calls":injected.calls,"state":POSITIONS.casting_state(world)}
+	check(not failed_spell.ok and int(injected.calls)>0,"spell failed write rejected")
 	check(world.mp==mana_before and world.skill_cooldowns==cd and world.inventory==inv and rt.state==before and world.active_skill_buffs==buffs and FileAccess.get_sha256(world.save_path())==sha,"failed spell write preserves MP, cooldown, items, buffs, growth and file")
 	world.equipment_collections.test_save_writer=Callable()
-	check(travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"actual spell travel commits")
+	var committed: Dictionary=travel.travel(1,spell,world.active_map_id,int(rt.state.revision))
+	diagnostics["committed_spell"]={"result":committed,"state":POSITIONS.casting_state(world),"mp":world.mp,"cooldowns":world.skill_cooldowns.duplicate(true)}
+	check(committed.ok,"actual spell travel commits")
 	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-int(resolved.get("mp",0)),"selected spell preserves existing mana cost and destination")
 	check(float(world.skill_cooldowns.get(str(resolved.name),-1))>=0,"selected spell retains cooldown consumer")
 	check(world.inventory[scroll]==base-1,"spell does not consume a scroll")
@@ -218,5 +262,4 @@ func run() -> void:
 		await capture("symbol523-remembered-854x480")
 		await tap(screen().find_child("SymbolTravelCancel",true,false))
 		check(world.inventory[scroll]==base-1,"native cancellation spends nothing")
-	print("SYMBOL_TRAVEL_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"display":DisplayServer.get_name()}))
-	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
+	await finish()

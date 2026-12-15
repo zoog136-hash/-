@@ -28,6 +28,7 @@ extends SceneTree
 ##     (+35 for 4 attacks, ChainSword).
 ## Without the pack only the first part runs (PRESENCE.partial). user:// is restored.
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS := preload("res://tests/active_source_test_positions.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 const PACK := preload("res://scripts/boot/source523_pack.gd")
 const HOST := preload("res://scripts/maps/current523_host.gd")
@@ -204,6 +205,9 @@ func audit_log_lines() -> void:
 	check(added == [2, 2, 2, 2, 0] and progression.attack_buff.is_empty(), "a 4-attack cast buff adds to exactly 4 attacks (%s)" % str(added))
 
 func audit_device() -> void:
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(120, 0)])
+	metrics["casting_ground"] = ground
+	if not check(ground.get("ok", false), "the device fixture starts on valid original casting ground: " + JSON.stringify(ground)): return
 	var catalog = world.original_skills.catalog
 	var progression = world.original_skills.progression
 	record = catalog.record_for(TRIPLE)
@@ -248,7 +252,7 @@ func audit_device() -> void:
 	world.hud.message_label.text = ""
 	world.hud.quickslot_pressed.emit(0)
 	for frame: int in 3: await process_frame
-	metrics["tap_during_attack"] = {"pending":pending, "message":str(world.hud.message_label.text), "on":progression.is_on(record)}
+	metrics["tap_during_attack"] = {"pending":pending, "message":str(world.hud.message_label.text), "on":progression.is_on(record), "casting_state":POSITIONS.casting_state(world)}
 	check(progression.is_on(record), "a tap during an attack in flight switches 트리플 애로우 ON (message '%s')" % str(world.hud.message_label.text))
 	if not progression.is_on(record):
 		world.player.set_auto_enabled(false)
@@ -257,7 +261,8 @@ func audit_device() -> void:
 			if world.pending_attack.is_empty(): break
 		world.hud.quickslot_pressed.emit(0)
 		for frame: int in 3: await process_frame
-	if not check(progression.is_on(record), "트리플 애로우 ON through the quickslot"): return
+	metrics["toggle_state"] = POSITIONS.casting_state(world)
+	if not check(progression.is_on(record), "트리플 애로우 ON through the quickslot: " + JSON.stringify(metrics.toggle_state)): return
 	await settle()
 	world.mp = world._effective_max_mp()
 	var on: Dictionary = await observe(target, 8.0)

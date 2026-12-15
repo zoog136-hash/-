@@ -134,6 +134,54 @@ func _check_migrated(world: FakeWorld, marker: Dictionary, result: Dictionary, f
 	if not shared: failures.append(tag + " smallest ID rule not recorded")
 	if int(marker.get("schema", 0)) != 2 or int(marker.get("migrated_count", 0)) != 7 or int(marker.get("deleted_count", 0)) != 4: failures.append(tag + " marker %s/%s/%s" % [str(marker.get("schema")), str(marker.get("migrated_count")), str(marker.get("deleted_count"))])
 
+## An installed cash leaf can reintroduce the old bare armor-scroll name
+## after the name-only stand-in was removed. Exercise the real migration
+## with an explicit synthetic cash binding; this does not claim a pack run.
+func _cash_armor_scroll(failures: Array[String], path: String, bytes: PackedByteArray) -> void:
+	var bare: String = "갑옷 마법 주문서 (각인)"
+	var native: String = bare + " · 원본#6411"
+	var binding: Dictionary = {"name":bare, "slot":"material", "source":"twilight-cash-package-item", "source_item_class_id":6411, "sourceId":"cash523:6411"}
+	var evidence: Array = []
+	for saved_marker: Dictionary in [{"schema":MIG.SCHEMA}, MIG.fresh_marker()]:
+		var world := FakeWorld.new()
+		_native(world, 6411, bare, "material")
+		world.legacy_records[bare] = binding.duplicate()
+		world.inventory = {bare:6, native:3}
+		var existing: Dictionary = {"name":native, "record":world._catalog_item_from_source_id("m523:item:6411").duplicate(true), "source_native_stack_quantity":3, "source_native_stack_receipt":{"item_class_id":6411, "granted_quantity":3}}
+		world.item_instances = {"existing-armor":existing.duplicate(true)}
+		world.warehouse.stacks = {bare:2, native:4}
+		world.quickslots = [{"kind":"item", "id":bare}]
+		world.ui_preferences = {"item_locks":{bare:true}}
+		var result: Dictionary = MIG.run(world, saved_marker, path, bytes, _fake_grant)
+		var physical_quantity: int = 0
+		for entry: Dictionary in world.item_instances.values():
+			if entry.get("name") == native: physical_quantity += int(entry.get("source_native_stack_quantity", 0))
+		evidence.append({"already_rescanned":saved_marker.has(MIG.RESCAN_KEY), "result":result.get("changed", false), "bag":world.inventory.duplicate(), "warehouse":world.warehouse.stacks.duplicate(), "existing_receipt_unchanged":world.item_instances.get("existing-armor") == existing, "physical_quantity":physical_quantity})
+		if not result.get("ok", false) or not result.get("changed", false) or world.inventory != {native:9}: failures.append("cash armor: the exact #6411 bare 6 joins native 3 after load")
+		if world.item_instances.get("existing-armor") != existing or physical_quantity != 9: failures.append("cash armor: keep the existing receipt for 3 and grant a receipt only for 6")
+		if world.warehouse.stacks != {native:6}: failures.append("cash armor: warehouse #6411 quantities join")
+		if world.quickslots[0].id != native or world.ui_preferences.item_locks != {native:true}: failures.append("cash armor: quickslot and lock follow the joined key")
+		var snapshot: String = JSON.stringify([world.inventory, world.item_instances, world.warehouse.snapshot(), world.quickslots, world.ui_preferences])
+		var grant_count: int = grants.size()
+		var again: Dictionary = MIG.run(world, result.get("marker", saved_marker), path, bytes, _fake_grant)
+		if again.get("changed", false) or grants.size() != grant_count or JSON.stringify([world.inventory, world.item_instances, world.warehouse.snapshot(), world.quickslots, world.ui_preferences]) != snapshot: failures.append("cash armor: a second load neither grants nor moves again")
+		world.free()
+	# The same display name is insufficient: conflicting IDs, a box, blessed
+	# stock and equipment keep their own quantities and receive no new grant.
+	for changed: Dictionary in [{"source_item_class_id":138, "sourceId":"cash523:138"}, {"sourceId":"cash523:138"}, {"sourceId":"cash523:06411"}, {"source_item_class_id":6411.5}, {"source":"twilight-cash-package"}, {"source_snapshot":"base508"}, {"source_bless_raw":2}, {"source_bless_raw":3}, {"source_bless_raw":1.5}, {"bless_state":"blessed"}, {"slot":"weapon"}]:
+		var world := FakeWorld.new()
+		_native(world, 6411, bare, "material")
+		var separate: Dictionary = binding.duplicate()
+		separate.merge(changed, true)
+		world.legacy_records[bare] = separate
+		world.inventory = {bare:6, native:3}
+		var before: Dictionary = world.inventory.duplicate()
+		var grant_count: int = grants.size()
+		var result: Dictionary = MIG.run(world, MIG.fresh_marker(), path, bytes, _fake_grant)
+		if result.get("changed", false) or world.inventory != before or grants.size() != grant_count: failures.append("cash armor: unrelated identity/state preserved " + str(changed))
+		world.free()
+	print("CASH_ARMOR_MIGRATION_FIXTURE ", JSON.stringify(evidence))
+
 func run() -> void:
 	var failures: Array[String] = []
 	var path: String = "user://legacy_item_migration523_test.json"
@@ -225,6 +273,7 @@ func run() -> void:
 	if not tidy_passes is Array or (tidy_passes as Array).size() != 1 or str(tidy_passes[0].get("backup", "")).is_empty() or not tidied.marker.get(MIG.RESCAN_KEY) is Dictionary: failures.append("zero key tidy marker %s" % str(tidy_passes))
 	if not MIG.fresh_marker().get(MIG.RESCAN_KEY, false): failures.append("a new game needs no rescan")
 	phone.free()
+	_cash_armor_scroll(failures, path, bytes)
 	if select_here: IMAGES.clear_selection()
 	# Without the installed 523 items nothing is decided and no marker is written.
 	var bare := FakeWorld.new()

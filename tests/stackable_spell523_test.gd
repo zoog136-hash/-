@@ -10,6 +10,7 @@ const STATE = preload("res://scripts/original_client/oc_m95_m99_spell_state.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const DARK_SOUL: String = "lm_82baa209008667a5"
 var checks: int = 0
 var failures: Array[String] = []
@@ -51,6 +52,11 @@ func runtime() -> void:
 	check(QA.enter_game(world,"암흑기사"), "actual Main entry as 암흑기사")
 	world.field_population.set_process(false); world.player.set_physics_process(false)
 	world._clear_monsters()
+	var ground: Dictionary = await POSITIONS.prepare_casting(world)
+	evidence["casting_ground"] = ground
+	check(ground.get("ok",false), "clear casting ground outside the village: " + str(ground))
+	if not ground.get("ok",false):
+		world.queue_free(); await process_frame; return
 	var service: RefCounted = world.original_skills
 	var record: Dictionary = service.catalog.record_for(DARK_SOUL)
 	world.level = maxi(int(world.level),60)
@@ -75,7 +81,9 @@ func runtime() -> void:
 	var ammo: Dictionary = world._quickslot_ammo_source({"kind":"skill","id":str(record.name)})
 	check(int(ammo.get("stack_count",-1))==2, "quickslot/skill window source shows 2 charges %s" % str(ammo))
 	# Cast twice: the second reaches the active limit only if the first is still live.
-	check(service.cast(record), "cast with charges")
+	var cast: bool = service.cast(record)
+	evidence["cast_state"] = POSITIONS.casting_state(world)
+	check(cast, "cast with charges: " + str(evidence.cast_state))
 	check(service.stackable.count_for(record)==1 and int(service.stackable.state_of(DARK_SOUL).active)==1 and int(world.inventory.get(stones,0))==4, "one charge and 4 결정체 spent, one active")
 	world.skill_cooldowns.clear(); world.skill_global_cooldown = 0
 	service.stackable.state_of(DARK_SOUL).active = 2

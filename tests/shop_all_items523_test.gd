@@ -25,6 +25,8 @@ extends SceneTree
 const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const SHOP_WINDOW = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
+const PURCHASE_RESULT = preload("res://scripts/ui/original_ui/source_market_purchase_result.gd")
+const SHOP_INPUT = preload("res://tests/shop_purchase523_test.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 const NPC_DEFS = preload("res://scripts/shop/source523_npc_definitions.gd")
 const RESETS = preload("res://scripts/shop/source523_npc_resets.gd")
@@ -344,6 +346,42 @@ func offer_removed_item(runtime: Object, id: int) -> int:
 			if REMOVED_ITEMS.item(item_id): return item_id
 	return 0
 
+func market_receipt_state(window: Object) -> Dictionary:
+	var popup: Variant = window.get("_receipt")
+	if not is_instance_valid(popup): return {"present":false,"visible":false}
+	return {"present":true,"visible":popup.is_visible_in_tree(),"queued":popup.is_queued_for_deletion(),"purchase_result":popup is PURCHASE_RESULT,"name":str(popup.name)}
+
+## A delivered item opens Common_SlotPopup. Acknowledge that exact receipt
+## before another row: purchase() refuses while it is visible and does not
+## replace last_purchase on that early return.
+func close_market_receipt(world: Node, window: Object, id: int, bought: Dictionary, trace: Dictionary) -> String:
+	trace["receipt_before_close"] = market_receipt_state(window)
+	if not trace.receipt_before_close.visible: return ""
+	var popup: Control = window.get("_receipt")
+	var order: Dictionary = world.source_shop.state.orders.get(str(bought.get("order_id", "")), {})
+	if not popup is PURCHASE_RESULT or world.hud.get_node_or_null("Root/TwilightConfirmation") != popup \
+			or not bought.get("ok", false) or not bought.get("delivered", false) or int(order.get("offer_id", 0)) != id or PURCHASE_RESULT.token_for(order).is_empty():
+		return "visible popup is not this purchase's delivered receipt"
+	if not is_instance_valid(popup._scene) or popup._scene.source_member != PURCHASE_RESULT.MEMBER:
+		return "purchase receipt has no original close scene"
+	var point: Vector2 = SHOP_INPUT.button_point(popup._scene.source_nodes.get(PURCHASE_RESULT.CLOSE))
+	if not point.is_finite() or not root.get_visible_rect().has_point(point): return "purchase receipt close area is not reachable"
+	var before: Dictionary = {"gold":world.gold,"inventory":world.inventory.duplicate(true),"instances":world.item_instances.duplicate(true),
+		"next":world.next_item_instance_id,"shop":world.source_shop.state.duplicate(true)}
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 43; event.position = point; event.pressed = pressed
+		root.push_input(event, true)
+		await process_frame
+	for frame: int in 2: await process_frame
+	trace["receipt_after_close"] = market_receipt_state(window)
+	trace["close_state_preserved"] = world.gold == before.gold and world.inventory == before.inventory \
+		and world.item_instances == before.instances and world.next_item_instance_id == before.next and world.source_shop.state == before.shop
+	if trace.receipt_after_close.visible: return "purchase receipt stayed open after its original close touch"
+	if not trace.close_state_preserved: return "receipt close changed funds, items or shop state"
+	if not window.is_open() or window.calculator.is_open(): return "receipt close changed the shop or opened another quantity window"
+	return ""
+
 func market(world: Node, ctl: Object, base: Dictionary) -> void:
 	var runtime: Object = world.source_shop
 	var hud: Node = world.hud
@@ -358,8 +396,9 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 	var skip_market: int = int(pieces[1]) if pieces.size() == 2 else 0
 	var market_skip_base: int = skip_market
 	var market_index: int = 0
+	var receipt_failed: bool = false
 	for tab_index: int in tabs.size():
-		if not stopped_at.is_empty(): break
+		if not stopped_at.is_empty() or receipt_failed: break
 		window.select_tab(tab_index)
 		for frame: int in 2: await process_frame
 		for entry: Dictionary in window.call("_products"):
@@ -403,7 +442,7 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 				classify(label, "refused" if asked.has("refused") else "no_keypad", str(asked.get("refused", "")))
 				continue
 			window.calculator.press_digit(count)
-			window.calculator.select()
+			var selected: Dictionary = window.calculator.select()
 			await process_frame
 			var stage: Variant = hud.get("card_reveal_stage")
 			if is_instance_valid(stage):
@@ -411,7 +450,16 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			# The reveal stage is gone only after the frame (is_card_reveal_busy).
 			for frame: int in 2: await process_frame
 			var bought: Dictionary = window.get("last_purchase")
-			if not bought.get("ok", false): classify(label, "error", str(bought.get("reason", ""))); continue
+			var trace: Dictionary = {"label":label,"asked":asked,"selected":selected,"last_purchase":bought.duplicate(true),"message":str(hud.message_label.text)}
+			var receipt_problem: String = await close_market_receipt(world, window, id, bought, trace)
+			trace["receipt_problem"] = receipt_problem
+			(evidence.get_or_add("market_attempts", []) as Array).append(trace)
+			print("SHOP_ALL_MARKET_ATTEMPT ", JSON.stringify(trace))
+			if not receipt_problem.is_empty():
+				classify(label, "receipt", receipt_problem)
+				receipt_failed = true
+				break
+			if not bought.get("ok", false): classify(label, "error", str(bought.get("reason", "purchase result missing; see market_attempts"))); continue
 			if not bought.get("delivered", false): classify(label, "grant", "가방 미지급(보관함)"); continue
 			var paid: int = paid_before - wallet(world, binding)
 			if paid != int(price.total) * count: classify(label, "price", "결제 %d ≠ %d×%d" % [paid, int(price.total), count]); continue

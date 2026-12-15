@@ -6,7 +6,8 @@ extends SceneTree
 ## OrimsTrailBuff rows, buying, speed mode, the shop route and achievements
 ## through the services. Real input: -- --pack=<private original main UI
 ## pack directory>: the 오림 tab mounts the buff rows, the badge and the
-## story; the 시련의 탑 tab mounts its buff rows and the ranking popup rows.
+## story; the closed 시련의 탑 request is refused without replacing that
+## Orim scene, its buff rows or its open story. Services below are fixtures.
 const DUNGEON=preload("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
@@ -99,12 +100,20 @@ class FakeView extends Node:
 	var listing:=FakeList.new()
 	var orim_hero:=OptionButton.new()
 	var notice:=Label.new()
+	func _init() -> void:
+		add_child(orim_hero)
+		add_child(notice)
+	func bind_native_family(value: int) -> void:
+		# source_dungeon_view's public contract; this fixture owns one Orim row.
+		family.select(value)
+		selected=-1 if rows.is_empty() else 0
 	func _refresh() -> void:
 		pass
 
-func check(ok: bool, label: String) -> void:
+func check(ok: bool, label: String) -> bool:
 	checks+=1
 	if not ok:failures.append(label)
+	return ok
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -139,12 +148,15 @@ func _run() -> void:
 	check(host.world.dungeon_play.claimed.has("orim:0:normal") and host.hud.messages[-1]=="1장 일반 클리어 · 업적 완료 표시","a claimable achievement is claimed: "+str(host.hud.messages[-1]))
 	window._achievement()
 	check(host.hud.messages[-1]=="1장 일반 클리어 완료","then the progress is named")
+	window=null
+	host.world.queue_free()
+	await process_frame
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
-	host.world.queue_free()
-	print("ORIGINAL_UI_DUNGEON_EXTRAS_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
+	else:print("ORIGINAL_UI_DUNGEON_EXTRAS_WINDOW pack UI SKIPPED: run with --pack=<root>")
+	print("ORIGINAL_UI_DUNGEON_EXTRAS_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty(),"pack_ui_skipped":pack_dir.is_empty(),"scope":"service callbacks; pack scene composition uses FakeView and FakeService"}))
 	quit(0 if failures.is_empty() else 1)
 
 func _real_pack(pack_dir: String) -> void:
@@ -162,24 +174,39 @@ func _real_pack(pack_dir: String) -> void:
 	check(dungeon.configure(pack,host.hud).get("ok",false),"the dungeon window configures")
 	var view:=FakeView.new()
 	host.world.add_child(view)
-	dungeon._parent=weakref(parent)
-	dungeon._view=weakref(view)
-	dungeon.rows=view.rows
-	var orim: Dictionary=dungeon._set_tab("orim")
-	check(orim.get("handled",false) and orim.get("tab","")=="orim" and int(orim.get("buffs",0))==4,"the 오림 tab mounts one SlotBtn per buff: "+str(orim).left(300))
+	var orim: Dictionary=dungeon.open(parent,view,"orim")
+	if not check(orim.get("handled",false) and orim.get("tab","")=="orim" and int(orim.get("buffs",0))==4 and view.family.selected==DUNGEON.FAMILY.orim,"open binds the Orim view and mounts one SlotBtn per buff: "+str(orim).left(300)):
+		dungeon.close()
+		parent.queue_free()
+		host.world.queue_free()
+		await process_frame
+		return
 	var bought: Dictionary=dungeon._buy_orim_buff(71692)
 	check(bought.get("handled",false) and bought.get("buy",{}).get("ok",false),"buying restages the tab")
 	var story: Dictionary=dungeon._toggle_story()
 	check(story.get("handled",false) and story.get("story_open",false),"the chapter story opens: "+str(story).left(200))
-	dungeon._set_tab("tower")
-	dungeon.trial_list=false
-	var tower: Dictionary=dungeon.refresh()
-	check(tower.get("handled",false) and int(tower.get("buffs",0))==2,"the 시련의 탑 tab mounts its buff rows: "+str(tower).left(300))
-	var ranking: Dictionary=dungeon._toggle_ranking()
-	check(ranking.get("handled",false) and ranking.get("ranking_open",false) and int(ranking.get("ranks",0))==2,"the ranking popup lists this floor's records: "+str(ranking).left(300))
-	var closed: Dictionary=dungeon._toggle_ranking()
-	check(closed.get("handled",false) and not closed.get("ranking_open",true),"the popup closes")
+	var before_scene: Node2D=dungeon._scene
+	var buff_list: Node2D=dungeon._list_content(before_scene,dungeon.node_keys(),DUNGEON.P_ORIM+"Nd_OrimInfo_All/Nd_Info/Nd_Buff/ListView")
+	var buff_nodes: Array=buff_list.get_children() if is_instance_valid(buff_list) else []
+	var located: Dictionary=DUNGEON.NamedTree.locate(before_scene,dungeon.node_keys(),DUNGEON.P_ORIM+"Nd_Chapter/Nd_ChapterStory/Nd_Story")
+	var story_node: Node2D=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	var story_visible: bool=is_instance_valid(story_node) and story_node.visible
+	var before_state: Dictionary=host.world.dungeon_play.state.duplicate(true)
+	var before_bought: Array=host.world.dungeon_play.bought.duplicate()
+	check(is_instance_valid(buff_list) and not buff_nodes.is_empty() and is_instance_valid(story_node) and int(story.get("buffs",0))==4,"the active Orim scene owns its buff nodes and story")
+	var tower: Dictionary=dungeon._set_tab("tower")
+	check(not tower.get("ok",true) and tower.get("code")=="source_dungeon_window_trial_tower_closed","the closed tower request is refused: "+str(tower))
+	check(is_instance_valid(before_scene) and dungeon._scene==before_scene and dungeon.is_open() and dungeon.tab=="orim" and dungeon.story_open and not dungeon.ranking_open \
+		and view.family.selected==DUNGEON.FAMILY.orim and is_instance_valid(buff_list) and buff_list.get_children()==buff_nodes \
+		and is_instance_valid(story_node) and story_node.visible==story_visible,"the refusal preserves the same Orim scene, tab, buff nodes and story")
+	var refreshed: Dictionary=dungeon.refresh()
+	check(refreshed.get("handled",false) and refreshed.get("tab")=="orim" and int(refreshed.get("buffs",0))==4 and refreshed.get("story_open",false) and not refreshed.get("ranking_open",true) \
+		and host.world.dungeon_play.state==before_state and host.world.dungeon_play.bought==before_bought,"Orim refresh still shows its buffs/story without changing purchases: "+str(refreshed).left(300))
+	var scene_ref: WeakRef=weakref(dungeon._scene)
+	var hero_ref: WeakRef=weakref(view.orim_hero)
+	var notice_ref: WeakRef=weakref(view.notice)
 	dungeon.close()
-	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+	await process_frame
+	check(scene_ref.get_ref()==null and hero_ref.get_ref()==null and notice_ref.get_ref()==null,"closing releases the scene and the FakeView's child controls before exit")

@@ -8,6 +8,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -34,6 +35,12 @@ func runtime() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main map entry")
+	var ground: Dictionary = await POSITIONS.prepare_casting(world)
+	evidence["casting_ground"] = ground
+	if not check(ground.get("ok",false), "clear casting ground outside the village: " + str(ground)):
+		world.queue_free(); await process_frame; return
+	world.player.set_physics_process(false)
+	world.player.set_auto_enabled(false)
 	var catalog = world.original_skills.catalog
 	var records: Dictionary = {}
 	for record: Dictionary in catalog.records:
@@ -57,7 +64,7 @@ func runtime() -> void:
 		var hp0: int = world.hp
 		var cast: bool = false
 		if str(record.get("mode","")) == "buff": cast = world.original_skills.cast(record)
-		var row: Dictionary = {"item":item,"worn":worn,"before":before,"on":on,"mode":str(record.get("mode","")),"cast":cast,"hp":[hp0,world.hp],"cooldown":float(world.skill_cooldowns.get(str(record.name),0.0))}
+		var row: Dictionary = {"item":item,"worn":worn,"before":before,"on":on,"mode":str(record.get("mode","")),"cast":cast,"hp":[hp0,world.hp],"cooldown":float(world.skill_cooldowns.get(str(record.name),0.0)),"cast_state":POSITIONS.casting_state(world)}
 		world.equipped_items.clear(); world._invalidate_equipment_static()
 		row["off"] = catalog.enabled(record)
 		evidence[id] = row

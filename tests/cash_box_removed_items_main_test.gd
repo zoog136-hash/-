@@ -22,6 +22,7 @@ const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## System wallets and existing owners that stay in the boxes.
 const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754]
 var checks: int = 0
@@ -44,6 +45,32 @@ func finish(skipped: bool = false) -> void:
 		result["skip_reason"] = "needs the original 523 pack (--source523-pack=<root>)"
 	print("CASH_BOX_REMOVED_RESULT ", JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
+
+## Choose from the definition and live removal policy, independently of the
+## roll, catalog registration and grant being tested. Market-kept items use
+## the same runtime policy as the game, never the raw removal bitmap.
+func opening_candidate(spec: Dictionary, class_id: int) -> Dictionary:
+	var id: int = int(spec.item_class_id)
+	var result: Dictionary = {"id":id,"kind":spec.kind,"class_id":class_id,
+		"runtime_retired":RUNTIME_RETIRED.item(id),"market_exempt":RUNTIME_RETIRED.MARKET.exempt(id),
+		"market_kept":RUNTIME_RETIRED.MARKET.kept_now(id),"eligible":[],"retired_rewards":[],"reason":""}
+	if result.runtime_retired:
+		result.reason = "box is retired by runtime policy"
+		return result
+	if spec.kind == "select" and int(spec.get("root_class_id",0)) not in [0,class_id]:
+		result.reason = "selection root excludes current class"
+		return result
+	for entry: Dictionary in spec.entries:
+		if spec.kind == "bag":
+			if int(entry.limit_class) not in [CASH.ALL_CLASSES,class_id]: continue
+			if not entry.given and int(entry.probability) <= 0: continue
+		elif int(entry.get("class_id",0)) not in [0,class_id]: continue
+		var reward_id: int = int(entry.item_class_id)
+		if RUNTIME_RETIRED.item(reward_id): result.retired_rewards.append(reward_id)
+		else: result.eligible.append(reward_id)
+	if spec.kind == "bag" and not result.retired_rewards.is_empty(): result.reason = "eligible reward is retired by runtime policy"
+	elif result.eligible.is_empty(): result.reason = "no positive reward for current class"
+	return result
 
 func _run() -> void:
 	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 77, "the decision lists 12 + 77 items (+2 kept by substitute)")
@@ -73,8 +100,10 @@ func _run() -> void:
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled = false
 	# 1. Every box entry.
 	var shop: Object = w.source_shop
+	var class_id: int = CASH.current_class(w)
 	var seen: Dictionary = {}; var stack: Array = []; var left: Array = []; var wallets: Dictionary = {}; var wallets_removed: Array = []
 	var shrunk_bag: int = 0; var shrunk_select: int = 0; var entries: int = 0
+	var opening_candidates: Array = []
 	for key: String in shop._bindings:
 		if key.begins_with("4:"): stack.append(int(key.substr(2)))
 	var listed: Array = stack.duplicate()
@@ -84,8 +113,12 @@ func _run() -> void:
 		seen[id] = true
 		var spec: Dictionary = CASH.definition(id)
 		if not spec.get("removed_entries", []).is_empty():
-			if spec.kind == "bag" and shrunk_bag == 0: shrunk_bag = id
-			if spec.kind == "select" and shrunk_select == 0: shrunk_select = id
+			var candidate: Dictionary = opening_candidate(spec,class_id)
+			candidate["name"] = CASH.label(id)
+			opening_candidates.append(candidate)
+			if str(candidate.reason).is_empty():
+				if spec.kind == "bag" and shrunk_bag == 0: shrunk_bag = id
+				if spec.kind == "select" and shrunk_select == 0: shrunk_select = id
 		for e: Dictionary in spec.get("removed_entries", []):
 			if int(e.get("item_class_id", 0)) in KEPT_WALLETS: wallets_removed.append([id, int(e.item_class_id)])
 		for e: Dictionary in spec.get("entries", []):
@@ -96,6 +129,7 @@ func _run() -> void:
 			if REMOVED.item(eid): left.append([id, eid])
 			if eid in KEPT_WALLETS: wallets[eid] = true
 	evidence["entries"] = entries
+	evidence["opening_candidates"] = opening_candidates
 	ck(entries > 1000, "box entries walked: %d" % entries)
 	ck(left.is_empty(), "no removed item is left in a box: %s" % str(left.slice(0, 8)))
 	# Original 523 only (#1513, 2026-12-09): the walk starts from the offers
@@ -145,19 +179,20 @@ func _run() -> void:
 			ck(DELETE.quote(w, box_name).get("ok", false), "the held emptied box is deletable")
 			w.inventory.erase(box_name)
 	# 3. Openings.
-	var class_id: int = CASH.current_class(w)
-	if ck(shrunk_bag > 0, "a bag box lost removed entries"):
+	if ck(shrunk_bag > 0, "a runtime-eligible bag box lost removed entries"):
 		var spec: Dictionary = CASH.definition(shrunk_bag)
 		var rng := RandomNumberGenerator.new(); rng.seed = 5238
-		var bad_roll: Array = []; var rolled: int = 0
+		var bad_roll: Array = []; var rolled: int = 0; var roll_failures: Array = []
 		for i: int in 300:
 			var roll: Dictionary = CASH.roll_bag(spec, class_id, rng)
-			if not roll.get("ok", false): continue
+			if not roll.get("ok", false):
+				roll_failures.append({"roll":i,"reason":str(roll.get("reason","missing reason"))})
+				continue
 			rolled += 1
 			for r: Dictionary in roll.rewards:
 				if REMOVED.item(int(r.item_class_id)): bad_roll.append(int(r.item_class_id))
-		evidence["bag"] = {"id":shrunk_bag, "name":CASH.label(shrunk_bag), "rolled":rolled, "removed":spec.removed_entries.map(func(e: Dictionary) -> int: return int(e.item_class_id))}
-		ck(rolled > 0 and bad_roll.is_empty(), "the bag rolls only kept entries (%d rolls): %s" % [rolled, str(bad_roll.slice(0, 5))])
+		evidence["bag"] = {"id":shrunk_bag, "name":CASH.label(shrunk_bag), "rolled":rolled, "roll_failures":roll_failures, "removed":spec.removed_entries.map(func(e: Dictionary) -> int: return int(e.item_class_id))}
+		ck(rolled == 300 and roll_failures.is_empty() and bad_roll.is_empty(), "the eligible bag rolls only kept entries (%d/300 rolls): %s" % [rolled, str(bad_roll.slice(0, 5))])
 		var box_name: String = str(CASH.box_record(w, shrunk_bag).get("name", ""))
 		if ck(not box_name.is_empty(), "the bag box has its catalog record"):
 			w.inventory[box_name] = int(w.inventory.get(box_name, 0)) + 1
@@ -173,11 +208,11 @@ func _run() -> void:
 				if REMOVED.item(int(record.get("source_item_class_id", 0))): removed_names.append(key)
 			evidence["bag_open"] = {"box":box_name, "added":added, "message":str(w.hud.message_label.text)}
 			ck(int(w.inventory.get(box_name, 0)) == int(before[box_name]) - 1 and not added.is_empty() and removed_names.is_empty(), "an actual bag opening lands only kept items: %s" % str(evidence.bag_open))
-	if ck(shrunk_select > 0, "a selection box lost removed entries"):
+	if ck(shrunk_select > 0, "a runtime-eligible selection box lost removed entries"):
 		var spec: Dictionary = CASH.definition(shrunk_select)
 		var offered: Array = CASH.options(spec, class_id).map(func(e: Dictionary) -> int: return int(e.item_class_id))
 		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
-		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
+		ck(not offered.is_empty() and offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the eligible selection box offers only kept entries")
 	# 3b. The 드래곤의 다이아몬드 boxes stay and give the kept substitute
 	# (user decision 2026-12-08, cash_box_removed523.KEPT_SUBSTITUTES), in the rows' amounts.
 	for box: int in [265778, 245961]:

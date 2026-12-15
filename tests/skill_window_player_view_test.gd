@@ -14,6 +14,7 @@ extends SceneTree
 ## record, and a learned buff must change the character's stats.
 ## Runs with or without the private 523 pack (CI: without).
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const DETAIL := preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
@@ -147,7 +148,7 @@ func open_panel() -> Control:
 	panel.refresh()
 	return panel
 
-func prepare_job(job: String) -> void:
+func prepare_job(job: String) -> bool:
 	check(QA.enter_game(world, job), "enter " + job)
 	await frames(2)
 	world.set_process(false)
@@ -159,6 +160,7 @@ func prepare_job(job: String) -> void:
 	world.active_skill_buffs.clear()
 	world.level = 90
 	world.gold = 1000000000
+	return await place_player()
 
 ## The player's own learning routes: the window's 스킬북 구입 + 습득, or the
 ## original skill book (skill merchant / drop) used from the bag.
@@ -247,12 +249,26 @@ func equip_for(record: Dictionary) -> void:
 		service.catalog.revision += 1
 
 func audit_job(job: String) -> void:
-	await prepare_job(job)
+	if not await prepare_job(job): return
 	var c = service.catalog
 	var panel: Control = open_panel()
 	var listed: Array = panel.filtered.duplicate()
 	metrics[job] = {"listed":listed.size()}
-	# The original Skill_All window lists the same skills (전체 tab).
+	# This action workspace is also the original window's focused detail route.
+	# Its unfocused browser includes catalog rows the original Skill_All hides.
+	# Check the production original-window list policy separately for map skills;
+	# they are lent by the current Land, never bought or permanently learned.
+	var original_window: RefCounted = WINDOW.new()
+	var original_ids: Array = original_window._skills(world.hud).map(func(r: Dictionary) -> String: return str(r.id))
+	var given: Array = world.current523_land_rule("GivenSpellClassID")
+	var map_count: int = 0
+	for record: Dictionary in listed:
+		if not record.has("map_spell523"): continue
+		map_count += 1
+		var owned: bool = c.owned(record)
+		check(owned == (c.permitted(record) and given.has(int(record.map_spell523))), "%s map skill ownership follows the current Land: %s" % [job,str(record.id)])
+		check(original_ids.has(str(record.id)) == owned, "%s original Skill_All shows a map skill only while owned: %s" % [job,str(record.id)])
+	metrics[job]["map_skills"] = {"catalog":map_count,"given":given,"original_listed":original_ids.size()}
 	var tabs: Dictionary = {}
 	for name: String in WINDOW.tabs_for(job):
 		tabs[name] = 0
@@ -273,13 +289,13 @@ func audit_job(job: String) -> void:
 	for pass_i: int in 4:
 		for index: int in listed.size():
 			var record: Dictionary = listed[index]
-			if record.has("equipment_spell523") or routes.has(str(record.id)): continue
+			if record.has("equipment_spell523") or record.has("map_spell523") or routes.has(str(record.id)): continue
 			var route: String = learn_through_window(panel, index, record)
 			if not route.is_empty(): routes[str(record.id)] = route
 	var unlearnable: Array[String] = []
 	for index: int in listed.size():
 		var record: Dictionary = listed[index]
-		if record.has("equipment_spell523") or c.owned(record): continue
+		if record.has("equipment_spell523") or record.has("map_spell523") or c.owned(record): continue
 		var view: Dictionary = read_view(panel, index, record)
 		unlearnable.append("%s %s(%s): learn=%s book=%s %s" % [job, str(record.name), str(record.id), str(view.learn.tooltip), str(view.book.tooltip), str(route_notes.get(str(record.id), ""))])
 	metrics[job]["learned"] = routes.size()
@@ -317,20 +333,11 @@ func audit_job(job: String) -> void:
 	world.hud._close_workspace()
 	print("SKILL_WINDOW_PLAYER_VIEW_JOB ", job, " ", JSON.stringify(metrics[job]), " flagged_total=", flagged.size())
 
-var base_position: Vector2 = Vector2.INF
-func place_player() -> void:
-	if not base_position.is_finite():
-		if world.field_map != null:
-			var point: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(world.tile_size*0.3,0),Vector2(world.tile_size*3,0),Vector2(-50,0),Vector2(0,50),Vector2(0,-50)])
-			if point.is_finite(): base_position = point
-		if not base_position.is_finite():
-			var grid := AStarGrid2D.new()
-			grid.region = Rect2i(-17, -17, 38, 38)
-			grid.cell_size = Vector2.ONE * world.tile_size
-			grid.update()
-			world.astar = grid
-			base_position = Vector2.ONE * world.tile_size * 0.5
-	world.player.global_position = base_position
+func place_player() -> bool:
+	var ground: Dictionary = await POSITIONS.prepare_casting(world,[Vector2(world.tile_size*0.3,0),Vector2(world.tile_size*3,0),Vector2(-50,0),Vector2(0,50),Vector2(0,-50)])
+	if not metrics.has("casting_ground"): metrics["casting_ground"] = {}
+	metrics.casting_ground[str(world.job_class)] = ground
+	return check(ground.get("ok",false), "clear casting ground before reading or pressing skills: " + str(ground))
 
 ## One press of the window's 스킬 사용 with a monster selected next to the
 ## player: accepted when the cast spent, started, toggled or applied something.
@@ -342,7 +349,8 @@ func press_use(panel: Control, record: Dictionary) -> Dictionary:
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	for m: Node in world.monsters_root.get_children(): m.free()
-	place_player()
+	if not await place_player():
+		return {"accepted":false,"msg":"casting ground unavailable: " + str(POSITIONS.casting_state(world)),"buff_stats":false,"stats_changed":false}
 	stock(record)
 	var resolved: Dictionary = service.catalog.resolve(record)
 	var target: TwilightMonster = MONSTER.instantiate()
@@ -400,7 +408,7 @@ func quest_learned_skills() -> void:
 		var key: String = str(REF.MAP[item].key)
 		var record: Dictionary = c.record_for(key)
 		if not check(not record.is_empty(), "quest-learned skill record " + key): continue
-		await prepare_job(str(record.get("classes",[record.get("class","")])[0]))
+		if not await prepare_job(str(record.get("classes",[record.get("class","")])[0])): continue
 		c.source_quest_knowledge[key] = REF.make_record(world, item)
 		c.learned[key] = 1
 		c.revision += 1
@@ -427,6 +435,7 @@ func run() -> void:
 	check(QA.enter_game(world, "기사"), "actual Main entry")
 	await frames(8)
 	service = world.original_skills
+	metrics["scope"] = "original Skill_All listing policy; existing action-workspace controls and tooltips (not an original-scene rendering check)"
 	metrics["pack"] = not service.catalog.source523.profiles.is_empty()
 	# SKILL_WINDOW_JOBS="기사,군주" limits a local run to some classes (memory-
 	# constrained machines); CI runs every class plus the quest-learned check.

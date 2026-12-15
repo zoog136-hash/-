@@ -12,9 +12,46 @@ extends "res://tests/quickslot_ui_paths523_main_test.gd"
 ## Every definition row whose name holds 각인 and 상자 is granted (--match=
 ## narrows it, --limit=N takes an even spread of N rows).
 const BOX_PARTS := ["각인", "상자"]
+const BOX_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const BOX_USE = preload("res://scripts/loot/patch523_item_use.gd")
+const BOX_QUANTITY = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 var use_audit: Dictionary = {}
 var granted_rows: Dictionary = {}
 var bag_refuses: Dictionary = {}
+var active_box_ref: String = ""
+
+func box_stock_evidence(ref: String) -> Dictionary:
+	var name: String = ref.get_slice("@@@", 0)
+	var physical: Array = []
+	for uid: String in w.item_instances:
+		var entry: Dictionary = w.item_instances[uid]
+		if entry.get("name") != name: continue
+		var record: Dictionary = entry.get("record", {})
+		var owned: Dictionary = BOX_STACK.proof(w, uid)
+		physical.append({"uid":uid,"source_id":record.get("sourceId", ""),"item_class_id":record.get("source_item_class_id", 0),
+			"bless":record.get("source_bless_raw", 1),"remaining":owned.get("remaining", -1),"proof_ok":not owned.is_empty(),
+			"receipt":entry.get(BOX_STACK.RECEIPT, {}).duplicate(true)})
+	return {"count":int(w.inventory.get(name, 0)),"physical":physical}
+
+func original_count(state: Dictionary, record: Dictionary) -> int:
+	var total: int = 0
+	for row: Dictionary in state.physical:
+		if row.proof_ok and row.item_class_id == record.get("source_item_class_id", 0) and row.bless == record.get("source_bless_raw", 1): total += int(row.remaining)
+	return total
+
+func box_quantity_state() -> Dictionary:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if not is_instance_valid(controller) or not controller.drop_confirm_is_open(): return {"open":false}
+	var popup: RefCounted = controller.drop_confirm_popup()
+	return {"open":true,"stage":popup.stage,"operation":popup.get("_operation"),"count":popup.count(),"maximum":popup.get("_maximum")}
+
+func close_windows() -> void:
+	var quantity: Dictionary = box_quantity_state()
+	if quantity.open:
+		var before: int = stock(active_box_ref)
+		hud.original_main_ui_controller.close_drop_confirm()
+		(evidence.get_or_add("quantity_cancellations", []) as Array).append({"ref":active_box_ref,"before":quantity,"after":box_quantity_state(),"stock_before":before,"stock_after":stock(active_box_ref)})
+	await super.close_windows()
 
 func box_rows() -> Array:
 	var parts: Array = BOX_PARTS
@@ -47,9 +84,11 @@ func grant_boxes() -> Array:
 		var spread: Array = []
 		for i: int in limit: spread.append(rows[int(float(i) * rows.size() / limit)])
 		rows = spread
-	evidence["box_definitions_granted"] = rows.size()
+	evidence["box_definitions_requested"] = rows.size()
+	evidence["box_definitions_granted"] = 0
 	for row: Dictionary in rows:
-		grant_row(row, 3)
+		if not grant_row(row, 3): continue
+		evidence["box_definitions_granted"] += 1
 		names[str(row.get("name", ""))] = true
 		granted_rows[str(row.get("name", ""))] = row
 	w._update_hud(); hud.refresh_inventory(w.inventory)
@@ -62,20 +101,88 @@ func grant_boxes() -> Array:
 	evidence["box_names"] = names.size()
 	return refs
 
-func grant_row(row: Dictionary, amount: int) -> void:
+func grant_row(row: Dictionary, amount: int) -> bool:
 	var name: String = str(row.get("name", ""))
-	var before: int = int(w.inventory.get(name, 0))
+	var before: Dictionary = box_stock_evidence(name)
 	var source_id: String = str(row.get("sourceId", ""))
+	hud.message_label.text = ""
 	if not source_id.is_empty(): w._grant_playtest_catalog_variant(source_id, amount)
 	else: w._grant_playtest_catalog_item(name, amount)
-	if int(w.inventory.get(name, 0)) <= before:
-		# A name several definitions share: drops and boxes leave it as a
-		# name stack (see quickslot_ui_paths523_main_test).
-		w.inventory[name] = before + amount
+	var after: Dictionary = box_stock_evidence(name)
+	(evidence.get_or_add("grants", []) as Array).append({"name":name,"source_id":source_id,"item_class_id":row.get("source_item_class_id", 0),"requested":amount,"before":before,"after":after,"message":str(hud.message_label.text)})
+	if native or row.get("source_m_native_item", false):
+		# A failed real supply is a failed case, never an invented name balance.
+		var exact: bool = int(after.count) - int(before.count) == amount
+		if row.get("source_m_native_item", false): exact = exact and original_count(after, row) - original_count(before, row) == amount
+		return check(exact, "original box supplied exactly %d with its identity: %s (%s)" % [amount, name, hud.message_label.text])
+	if int(after.count) <= int(before.count):
+		# The no-pack fixture declares no original item or physical receipt.
+		w.inventory[name] = int(before.count) + amount
 		w.mark_ownership_changed()
+	return true
 
 func stock(ref: String) -> int:
 	return int(w.inventory.get(ref.get_slice("@@@", 0), 0))
+
+func prepared_box(ref: String) -> String:
+	active_box_ref = ref
+	var old_job: String = w.job_class
+	var record: Dictionary = granted_rows.get(ref.get_slice("@@@", 0), {})
+	var classes: Array = FIELDS.field(record, "source_class_names", [])
+	if native and not classes.is_empty(): w.job_class = str(classes[0])
+	var details: Dictionary = {"source_id":record.get("sourceId", ""),"item_class_id":record.get("source_item_class_id", 0),"classes":classes,
+		"unresolved_classes":FIELDS.field(record, "source_unresolved_class_ids", []),"job_before":old_job,"job_for_use":w.job_class,
+		"before":box_stock_evidence(ref),"popup_before":box_quantity_state()}
+	var reason: String = ""
+	if native:
+		details["class_id"] = BOX_STACK.current_class(w)
+		details["eligibility"] = BOX_USE.eligibility(w, record)
+		if not details.unresolved_classes.is_empty() or (not classes.is_empty() and int(details.class_id) <= 0): reason = "fixture: original usable class unresolved"
+	if reason.is_empty(): reason = await via_detail(ref)
+	if reason.is_empty() and native: reason = await via_tap(ref)
+	details["after"] = box_stock_evidence(ref)
+	details["popup_after"] = box_quantity_state()
+	await close_windows()
+	w.job_class = old_job
+	details["job_restored"] = w.job_class
+	(evidence.get_or_add("cases", {}) as Dictionary)[ref] = details
+	active_box_ref = ""
+	return reason
+
+## Complete the bag's quantity step before comparing its actual use answer.
+func bag_use(ref: String) -> String:
+	await close_windows()
+	if not await open_bag(): return "bag does not open"
+	var at: Vector2 = await reveal(ref)
+	if not at.is_finite(): return "bag slot not reachable"
+	var details: Dictionary = {"before":box_stock_evidence(ref),"popup_before":box_quantity_state()}
+	hud.message_label.text = ""
+	await tap(at); await frames(2); await tap(at); await frames(6)
+	var quantity: Dictionary = box_quantity_state()
+	details["popup_after_bag_use"] = quantity
+	var problem: String = ""
+	if quantity.open:
+		if quantity.operation != "quantity" or quantity.stage != "keypad" or quantity.count != 1:
+			problem = "bag: unexpected quantity operation or count"
+		else:
+			var popup: RefCounted = hud.original_main_ui_controller.drop_confirm_popup()
+			var located: Dictionary = BOX_QUANTITY.NamedTree.locate(popup._scene, popup._out, "Btn_Select")
+			var node: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+			var button: Control = node.get_meta("source_button")._input_area if is_instance_valid(node) and node.has_meta("source_button") else null
+			if not is_instance_valid(button) or off_screen(center(button)):
+				problem = "bag: original quantity confirmation button unavailable"
+			else:
+				await tap(center(button)); await frames(6)
+				details["accepted_quantity"] = 1
+				if box_quantity_state().open: problem = "bag: quantity confirmation stayed open"
+	var answer: String = str(hud.message_label.text) if problem.is_empty() else problem
+	details["after"] = box_stock_evidence(ref)
+	details["popup_after_confirmation"] = box_quantity_state()
+	details["message"] = str(hud.message_label.text)
+	details["problem"] = problem
+	(evidence.get_or_add("bag_answers", {}) as Dictionary)[ref] = details
+	await close_windows(); await close_bag()
+	return answer
 
 ## Touch the registered quick slot with the bag closed; "" when the box
 ## opened (stack spent, or a selection / confirmation window took over).
@@ -141,8 +248,7 @@ func run() -> void:
 			var counts: Dictionary = {}
 			for ref: String in refs:
 				if not held(ref): continue
-				var reason: String = await via_detail(ref)
-				if reason.is_empty() and native: reason = await via_tap(ref)
+				var reason: String = await prepared_box(ref)
 				var key: String = "ok" if reason.is_empty() else reason.get_slice(" (", 0)
 				print("QUICKSLOT_ENGRAVED_BOX_ITEM ", JSON.stringify([ref.get_slice("@@@", 0), reason, use_audit.get(ref, [])]))
 				counts[key] = int(counts.get(key, 0)) + 1

@@ -12,6 +12,7 @@ extends SceneTree
 ## NPC effect (both refuse _queue_player_attack after the caller's checks).
 ##   godot --headless --path <repo> --script res://tests/combat_cost_registration_test.gd
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const CATALOG = preload("res://scripts/skills/skill_catalog.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -74,7 +75,13 @@ func castable_magic(world: Node, target: TwilightMonster) -> Dictionary:
 		catalog.revision += 1
 		var skill: Dictionary = catalog.resolve(record)
 		var usable: bool = str(skill.get("mode", "")) == "attack" and str(skill.get("shape", "single")) == "single" and str(skill.get("attack_type", "magic")) == "magic" and int(skill.get("mp", 0)) > 0 and not skill.has("spell_move523") and not bool(skill.get("local_design", false)) and service.estimated_nodes.kind(skill) != "grab" and catalog.approx_transform_for(str(skill.get("id", ""))).is_empty()
-		if usable and service.ready(record) and CATALOG.SOURCE523.target_allowed(skill, target) and world._skill_target(float(skill.get("range", 240))) == target:
+		var ready: bool = usable and service.ready(record)
+		if usable and not ready:
+			world.hud.message_label.text = ""
+			service.ready(record, true)
+			if not report.has("magic_refusals"): report["magic_refusals"] = []
+			report.magic_refusals.append({"id":str(record.id),"cast_state":POSITIONS.casting_state(world)})
+		if ready and CATALOG.SOURCE523.target_allowed(skill, target) and world._skill_target(float(skill.get("range", 240))) == target:
 			return record
 		catalog.learned.erase(str(record.id))
 		catalog.revision += 1
@@ -87,16 +94,13 @@ func run() -> void:
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main class confirmation")
 	world.player.set_physics_process(false)
-	# Without the installed 523 map (CI) the world has no field and no grid, so
-	# nothing is ever visible: give the fixture an open grid around the player.
-	if world.field_map == null and world.astar == null:
-		var grid := AStarGrid2D.new()
-		var cell: Vector2i = world._world_to_cell(world.player.global_position)
-		grid.region = Rect2i(cell - Vector2i(16, 16), Vector2i(33, 33))
-		grid.cell_size = Vector2(world.tile_size, world.tile_size)
-		grid.update()
-		world.astar = grid
-		report["open_grid_fixture"] = true
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(40,0)])
+	report["casting_ground"] = ground
+	check(ground.get("ok",false), "clear casting ground outside the village: " + str(ground))
+	if not ground.get("ok",false):
+		world.queue_free(); await process_frame
+		print("COMBAT_COST_REGISTRATION_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "report":report}))
+		quit(1); return
 	# A visible spot next to the player (the starting square may face a wall).
 	var offset := Vector2.ZERO
 	for distance: float in [40.0, 32.0, 24.0, 56.0]:

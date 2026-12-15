@@ -5,6 +5,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -28,6 +29,7 @@ const SMITH_FAMILIES := [
 
 var checks: int = 0
 var failures: Array[String] = []
+var kept_aliases: Array = []
 var world: TwilightWorld
 
 func _initialize() -> void:
@@ -61,7 +63,7 @@ func run() -> void:
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, runtime, "period consolidation on actual Main", "-- --runtime")))
+	print("ITEM_PERIOD_CONSOLIDATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"market_kept_aliases":kept_aliases}, runtime, "period consolidation on actual Main", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
 
 func actual_main() -> void:
@@ -80,15 +82,21 @@ func actual_main() -> void:
 	world._clear_drops()
 	for source_id: int in PERIOD.MAP:
 		var ready: Dictionary = SUPPLY.quote_grant(world,{"item_class_id":source_id,"amount":1,"bless_raw":1,"enchant":0})
-		# User decision 2026-12-08 (removed_items523.gd, 51668ae80): a removed
-		# alias (deleted event item) is refused by every grant path with the
-		# original sentence instead of being remapped to its canonical item.
-		if REMOVED.item(source_id):
+		# Use the runtime removal policy: the 2026-12-10 original market decision
+		# keeps offer items and Package box contents despite their older dated
+		# removal bit. Other removed aliases still refuse every grant path.
+		if RUNTIME_RETIRED.item(source_id):
 			check(not ready.get("ok",false) and ready.get("error")==RETIRED.REASON and world._catalog_item_from_source_id("m523:item:"+str(source_id)).is_empty(),
 				"removed archived alias is not active and its grant is refused #%d %s" % [source_id,str(ready.get("error",""))])
 			continue
 		check(ready.get("ok",false) and world._catalog_item_from_source_id("m523:item:"+str(source_id)).is_empty(),
 			"archived alias is not active and canonical grant is ready #%d %s" % [source_id,str(ready.get("error",""))])
+		if REMOVED.item(source_id):
+			var record: Dictionary = SUPPLY.period_record(world,source_id)
+			var target_id: int = PERIOD.canonical(source_id)
+			check(RUNTIME_RETIRED.MARKET.kept_now(source_id) and int(record.get("source_item_class_id",0))==target_id,
+				"an original-market kept dated alias resolves to its permanent item #%d -> #%d" % [source_id,target_id])
+			kept_aliases.append({"source":source_id,"target":target_id,"package":RUNTIME_RETIRED.MARKET.package_item(source_id),"grant_ready":ready.get("ok",false)})
 	if "--legacy-stock" in OS.get_cmdline_user_args():
 		await legacy_stock()
 		await legacy_quickslot()
@@ -281,10 +289,9 @@ func exact_period_reward(parent: int, source_child: int, target: int) -> void:
 
 func setup_parent(parent: int) -> String:
 	var staged: Dictionary = world.stage_source_item_grants([{"item_class_id":parent,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"isolated_period_parent"})
-	# User decision 2026-12-08 (removed_items523.gd, 51668ae80): the period
-	# parent boxes are deleted event items. No grant path supplies them, so
-	# their opening route is unreachable; the refusal itself is asserted.
-	if REMOVED.item(parent):
+	# A parent still removed under the current market policy cannot be opened.
+	# An offer-kept parent must go through the ordinary physical grant below.
+	if RUNTIME_RETIRED.item(parent):
 		check(not staged.get("ok",false) and staged.get("error")==RETIRED.REASON,"removed original parent bag is refused #%d %s" % [parent,str(staged.get("error",""))])
 		return ""
 	if not check(staged.get("ok",false),"original parent bag available #%d %s" % [parent,str(staged.get("error",""))]):return ""

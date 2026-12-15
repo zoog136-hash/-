@@ -2,6 +2,7 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const QUANTITY = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var capture_dir: String = ""
@@ -442,16 +443,41 @@ func candidate_original(world: TwilightWorld, controller: Variant) -> void:
 	check(await confirm_dialog(world, "candidate_craft"), "candidate craft has normal transaction confirmation")
 	if world.hud.has_method("_close_workspace"): world.hud._close_workspace()
 
-## The original 수호의 인장 상자 (#30701) as the original opener gives it
-## (source523_cash_packages: its LuckyBagEntityView rows with entity type 1,
-## "given"): opened directly from the bag, no confirmation. Returns the new
-## physical seal's instance id.
+func confirm_box_quantity(world: TwilightWorld, step: String, required: bool) -> bool:
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	var popup: Variant = controller.drop_confirm_popup() if is_instance_valid(controller) else null
+	var opened: bool = popup != null and popup.is_open()
+	var details: Dictionary = {"open":opened,"message_before":str(world.hud.message_label.text)}
+	evidence[step] = details
+	if not opened:
+		return check(false, "source seal box opens the original quantity keypad") if required else true
+	details.merge({"operation":popup._operation,"stage":popup.stage,"count":popup.count(),"maximum":popup._maximum})
+	if not check(popup._operation == "quantity" and popup.stage == "keypad" and popup.count() == 1, "source seal box confirms exactly one from its stack: " + str(details)): return false
+	var located: Dictionary = QUANTITY.NamedTree.locate(popup._scene, popup._out, "Btn_Select")
+	var node: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+	var button: Control = node.get_meta("source_button")._input_area if is_instance_valid(node) and node.has_meta("source_button") else null
+	if not check(is_instance_valid(button) and button.is_visible_in_tree(), "source seal box original quantity confirm is visible"): return false
+	var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	if not check(root.get_visible_rect().has_point(point), "source seal box quantity confirm is on screen"): return false
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 0; event.position = point; event.pressed = pressed
+		root.push_input(event, true)
+		await process_frame
+	for frame: int in 4: await process_frame
+	details["open_after"] = controller.drop_confirm_is_open()
+	details["message_after"] = str(world.hud.message_label.text)
+	return check(not details.open_after, "source seal box quantity step closes after actual input")
+
+## The original 수호의 인장 상자 (#30701), with its exact authored given
+## rows. A bag stack asks for quantity before the owner opens one box.
+## Returns the newly issued physical seal's instance id.
 func original_seal_box(world: TwilightWorld) -> String:
 	var box: String = str(world._catalog_item_from_source_id("m523:item:30701").get("name", "수호의 인장 상자"))
 	var spec: Dictionary = CASH.definition(30701)
 	var given: Array = (spec.get("entries", []) as Array).filter(func(e: Dictionary) -> bool: return bool(e.get("given", false)))
 	evidence["seal_box_rows"] = given
-	if not check(not given.is_empty(), "source box gives both exact guaranteed rewards"): return ""
+	if not check(not given.is_empty(), "source box declares original guaranteed rewards"): return ""
 	world.inventory[box] = 2
 	var counts: Dictionary = {}
 	for entry: Dictionary in given:
@@ -461,20 +487,24 @@ func original_seal_box(world: TwilightWorld) -> String:
 	world.source_save_blocked=true
 	world.hud.inventory_item_activated.emit(box)
 	await process_frame
+	# A blocked legacy adoption can refuse before any keypad is opened.
+	await confirm_box_quantity(world, "seal_box_blocked_quantity", false)
 	check(int(world.inventory.get(box,0))==2 and world.item_instances.keys()==ids_before,"failed source box save consumes nothing and grants nothing")
 	world.source_save_blocked=false
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	if is_instance_valid(controller): controller.close_drop_confirm()
 	world.hud.message_label.text = ""
 	world.hud.inventory_item_activated.emit(box)
 	await process_frame
+	await confirm_box_quantity(world, "seal_box_quantity", true)
 	var dialog: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
 	evidence["seal_box_message"] = str(world.hud.message_label.text)
-	# The original opener opens the box directly (no confirmation step).
-	check(dialog == null and int(world.inventory.get(box,0))==1, "inventory source box has actual confirmation UI (original: opens directly without one)")
+	check(dialog == null and int(world.inventory.get(box,0))==1, "inventory source box opens one after its actual quantity confirmation")
 	var received: bool = true
 	for entry: Dictionary in given:
 		var key: String = str(world._catalog_item_from_source_id("m523:item:%d" % int(entry.item_class_id)).get("name", ""))
 		received = received and int(world.inventory.get(key,0)) == int(counts.get(key,0)) + int(entry.amount)
-	check(received, "source box gives both exact guaranteed rewards")
+	check(received, "source box gives every exact guaranteed reward")
 	var seal_uid: String = ""
 	for uid: Variant in world.item_instances:
 		if ids_before.has(uid): continue

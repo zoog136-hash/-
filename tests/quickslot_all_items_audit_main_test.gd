@@ -8,11 +8,15 @@ const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const Dummy = preload("res://scripts/quests/source_dummy523.gd")
 const Retired = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const Binding = preload("res://scripts/quickslots/item_binding.gd")
+const ENCHANT_WINDOW = preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const SLOT := 0
 const PER_GROUP := 2
+const TARGET_SCROLL := 6401
+const TARGET_WEAPON := 702
 
 var audit: Array[Dictionary] = []
 var VERBOSE: bool = false
+var target_scroll_evidence: Dictionary = {}
 
 func run() -> void:
 	var native: bool = SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA
@@ -22,12 +26,12 @@ func run() -> void:
 		if await start_main():
 			await audit_all(native)
 			await verify_bound_unit_spent()
-			await verify_target_scroll()
+			await verify_target_scroll(native)
 	if is_instance_valid(world):
 		world.queue_free()
 		await process_frame
 	ACCOUNT.session.clear()
-	print("QUICKSLOT_ALL_ITEMS_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"native":native}, native, "quickslot audit over every original definition")))
+	print("QUICKSLOT_ALL_ITEMS_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"native":native,"target_scroll":target_scroll_evidence}, native, "quickslot audit over every original definition")))
 	quit(0 if failures.is_empty() else 1)
 
 func group_of(row: Dictionary) -> String:
@@ -97,6 +101,14 @@ func grant(row: Dictionary) -> String:
 	world.hud.refresh_inventory(world.inventory)
 	return str(row.name)
 
+## The original keypad is a Node2D under the source coordinates, not a
+## Godot Window or a workspace. Read its own state for action comparison.
+func quantity_popup_state() -> Dictionary:
+	var controller: Variant = hud.original_main_ui_controller
+	if not is_instance_valid(controller) or not controller.has_method("drop_confirm_is_open") or not controller.drop_confirm_is_open(): return {"open":false}
+	var popup: RefCounted = controller.drop_confirm_popup()
+	return {"open":true,"stage":str(popup.stage),"operation":str(popup.get("_operation")),"count":popup.count(),"maximum":int(popup.get("_maximum"))}
+
 func signature() -> Array:
 	var choice: bool = hud.reward_choice_blocks_pointer()
 	var modal: bool = is_instance_valid(hud.original_main_ui_controller) and hud.original_main_ui_controller.has_method("modal_owns_pointer") and hud.original_main_ui_controller.modal_owns_pointer()
@@ -104,7 +116,7 @@ func signature() -> Array:
 		hud.workspace.visible, str(hud.active_section), choice, modal, world.MAP_LOADING.busy(world), hud.get_node("Root").get_child_count(), is_instance_valid(hud.card_reveal_stage), popups().size(),
 		# Cash selection boxes open the original reward_select window.
 		str(world.get_node("Source523CashSelect").get("shown")) if world.has_node("Source523CashSelect") else "",
-		JSON.stringify(world.item_buffs) if "item_buffs" in world else ""]
+		JSON.stringify(world.item_buffs) if "item_buffs" in world else "", quantity_popup_state()]
 
 ## Choosers built as Godot dialogs (elixir stat, bless target, ...).
 func popups() -> Array[Window]:
@@ -114,6 +126,9 @@ func popups() -> Array[Window]:
 	return shown
 
 func reset_ui() -> void:
+	# Cancel a previous quantity request even when no workspace is open.
+	var controller: Variant = hud.original_main_ui_controller
+	if is_instance_valid(controller) and controller.has_method("drop_confirm_is_open") and controller.drop_confirm_is_open(): controller.close_drop_confirm()
 	for window: Window in popups(): window.queue_free()
 	if world.has_node("Source523CashSelect"):
 		var select: Node = world.get_node("Source523CashSelect")
@@ -279,17 +294,115 @@ func verify_bound_unit_spent() -> void:
 		"tapping it uses the remaining stock like the bag")
 
 ## Enchant scrolls open the same target chooser as the bag's use.
-func verify_target_scroll() -> void:
-	var row: Dictionary = plain_row(func(r: Dictionary) -> bool: return not world._scroll_kind(str(r.get("name", ""))).is_empty())
+func native_scroll_stock(record: Dictionary) -> Dictionary:
+	var total: int = 0
+	var reference: String = ""
+	var receipts: Dictionary = {}
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name")!=record.get("name"): continue
+		var proof: Dictionary = STACK.proof(world,uid)
+		if proof.is_empty(): continue
+		var owned: Dictionary = proof.get("record",{})
+		var receipt: Dictionary = proof.get("receipt",{})
+		if owned.get("name")!=record.get("name") or owned.get("source_m_native_item")!=true or owned.get("source_item_class_id")!=TARGET_SCROLL or owned.get("sourceId")!=record.get("sourceId") or owned.get("source_bless_raw")!=1 or receipt.get("item_class_id")!=TARGET_SCROLL or receipt.get("bless_raw")!=1: continue
+		var remaining: int = int(proof.get("remaining",0))
+		if remaining<=0: continue
+		var current: String = str(record.name)+"@@@"+uid
+		var locked: bool = world._item_locked(current)
+		total += remaining
+		receipts[uid] = {"remaining":remaining,"receipt":receipt.duplicate(true),"locked":locked}
+		if reference.is_empty() and not locked: reference = current
+	return {"quantity":total,"reference":reference,"receipts":receipts}
+
+func target_scroll_fixture(native: bool) -> Dictionary:
+	var before_ids: Array = world.item_instances.keys()
+	var scroll: Dictionary
+	var weapon: Dictionary
+	var native_reference: String = ""
+	if native:
+		scroll = world._catalog_item_from_source_id("m523:item:%d" % TARGET_SCROLL)
+		weapon = world._catalog_item_from_source_id("m523:item:%d" % TARGET_WEAPON)
+		for pair: Array in [[TARGET_SCROLL,scroll],[TARGET_WEAPON,weapon]]:
+			var id: int = int(pair[0])
+			var record: Dictionary = pair[1]
+			var raw: Dictionary = SOURCE.row("ItemClass",id)
+			var definition: Dictionary = DROPS.item_definition(record)
+			var exact: bool = record.get("source_m_native_item")==true and record.get("source_item_class_id")==id and record.get("sourceId")=="m523:item:%d" % id and record.get("source_bless_raw")==1 and raw.get("ID")==id and raw.get("TestItem")==false and definition.get("original_item",{})==raw
+			target_scroll_evidence[str(id)] = {"name":record.get("name"),"sourceId":record.get("sourceId"),"raw_name":raw.get("Name"),"exact":exact,"equipment":DROPS.equipment(record)}
+			if not check(exact, "exact installed original enchant fixture #%d" % id): return {}
+		if not check(world._scroll_kind(str(scroll.name))=="source" and DROPS.equipment(weapon), "the fixed original scroll and weapon retain their source roles"): return {}
+		var before_scroll: int = int(world.inventory.get(scroll.name,0))
+		var before_weapon: int = int(world.inventory.get(weapon.name,0))
+		var before_proofs: Dictionary = native_scroll_stock(scroll)
+		var supplied: bool = INV.commit(world,[{"item_class_id":TARGET_SCROLL,"amount":2,"bless_raw":1,"enchant":0},{"item_class_id":TARGET_WEAPON,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"qa_quickslot_enchant_pair"})
+		target_scroll_evidence["supply"] = {"ok":supplied,"message":str(hud.message_label.text),"scroll_before":before_scroll,"scroll_after":world.inventory.get(scroll.name,0),"weapon_before":before_weapon,"weapon_after":world.inventory.get(weapon.name,0)}
+		if not check(supplied and int(world.inventory.get(scroll.name,0))==before_scroll+2 and int(world.inventory.get(weapon.name,0))==before_weapon+1, "source supplier adds exactly two scrolls and one physical target"): return {}
+		# commit publishes the HUD, which may fold the new receipt into an old
+		# same-ID/Normal stack. Verify the exact proven delta and select the live
+		# receipt after that publish, instead of requiring the issued UUID to live.
+		var after_proofs: Dictionary = native_scroll_stock(scroll)
+		target_scroll_evidence["scroll_receipts"] = {"before":before_proofs,"after":after_proofs}
+		native_reference = str(after_proofs.reference)
+		if not check(int(after_proofs.quantity)==int(before_proofs.quantity)+2 and not native_reference.is_empty(), "post-publish exact original scroll receipts gain two and retain an unlocked reference"): return {}
+	else:
+		# These are the explicit records returned by the no-pack fixture owner;
+		# an unrelated cash/catalog alias must not become the selected scroll.
+		var installed: Dictionary = ITEM_FIXTURE.install(world,["weapon_scroll","sword"])
+		scroll = installed.get("weapon_scroll",{})
+		weapon = installed.get("sword",{})
+		if not check(ITEM_FIXTURE.is_fixture(scroll) and ITEM_FIXTURE.is_fixture(weapon), "explicit no-pack enchant fixture records"): return {}
+		world.inventory[scroll.name] = 2
+		world.inventory[weapon.name] = int(world.inventory.get(weapon.name,0))+1
+		world.mark_ownership_changed()
+		world._sync_item_instances()
+	var reference: String = native_reference if native else str(scroll.name)
+	var target: String = ""
+	for uid: String in world.item_instances:
+		if uid in before_ids: continue
+		var held: Dictionary = world.item_instances[uid]
+		if held.get("name")==weapon.name:
+			if native and (held.get("record",{}).get("source_item_class_id")!=TARGET_WEAPON or held.get("source_m_reward_proof",{}).get("item_class_id")!=TARGET_WEAPON or int(held.get("level",-1))!=0): continue
+			target = str(weapon.name)+"@@@"+uid
+	target_scroll_evidence["fixture"] = {"native":native,"scroll":reference,"target":target,"scroll_count":world.inventory.get(scroll.name,0)}
+	if not check(not target.is_empty() and (not native or reference.contains("@@@")), "the chosen pair has a live scroll receipt and its newly supplied physical target"): return {}
+	var kind: String = world._scroll_kind(str(scroll.name))
+	var candidates: Array = world._enhancement_candidates(kind,world._scroll_mode(str(scroll.name)),str(scroll.name))
+	target_scroll_evidence["candidate_ids"] = candidates.map(func(row: Dictionary) -> String: return str(row.get("target_id","")))
+	if not check(candidates.any(func(row: Dictionary) -> bool: return row.get("target_id")==target), "the fixed original pair is compatible before either input"): return {}
+	return {"row":scroll,"reference":reference,"target":target}
+
+func enchant_window_state() -> Dictionary:
+	var window: Variant = hud._original_enchant_window()
+	if not is_instance_valid(window): return {"open":false}
+	return {"open":window.is_open(),"original":window.get_script()==ENCHANT_WINDOW,"scroll":str(window._scroll),"reference":str(window._scroll_row.get("reference","")),"targets":window._candidates.map(func(row: Dictionary) -> String: return str(row.get("target_id","")))}
+
+func enchant_stock(fixture: Dictionary) -> Dictionary:
+	var target: Dictionary = world.item_instances.get(str(fixture.target).get_slice("@@@",1),{})
+	return {"inventory":world.inventory.duplicate(true),"gold":world.gold,"scroll_remaining":quantity(str(fixture.reference)),"target_present":not target.is_empty(),"target_level":target.get("level"),"target_proof":target.get("source_m_reward_proof",{}).duplicate(true)}
+
+func verify_target_scroll(native: bool) -> void:
+	await reset_ui()
+	var fixture: Dictionary = target_scroll_fixture(native)
+	if fixture.is_empty(): return
+	var row: Dictionary = fixture.row
 	if not check(not row.is_empty(), "an enchant scroll definition"): return
-	world.inventory[row.name] = 2
-	world.mark_ownership_changed()
-	await bag_activate(row.name)
+	var before: Dictionary = enchant_stock(fixture)
+	var bag: Dictionary = await bag_activate(str(fixture.reference))
 	var bag_section: String = str(hud.active_section)
 	var bag_scroll: String = str(hud.get("enhancement_scroll_name"))
+	var bag_window: Dictionary = enchant_window_state()
+	var after_bag: Dictionary = enchant_stock(fixture)
 	world.quickslots[SLOT] = {}
-	world._on_quickslot_assignment_requested(SLOT, "item", row.name)
-	await tap()
+	world._on_quickslot_assignment_requested(SLOT, "item", str(fixture.reference))
+	check(not world.quickslots[SLOT].is_empty() and world._quickslot_item_count(world.quickslots[SLOT])>0, "the exact supplied scroll registers on the quickslot")
+	var quick: Dictionary = await tap()
+	var quick_window: Dictionary = enchant_window_state()
+	var after_quick: Dictionary = enchant_stock(fixture)
+	target_scroll_evidence["actions"] = {"bag":bag,"tap":quick,"bag_section":bag_section,"bag_scroll":bag_scroll,"quick_section":str(hud.active_section),"quick_scroll":str(hud.get("enhancement_scroll_name")),"bag_window":bag_window,"quick_window":quick_window,"before":before,"after_bag":after_bag,"after_quick":after_quick}
 	check(not bag_section.is_empty() and str(hud.active_section) == bag_section and str(hud.get("enhancement_scroll_name")) == bag_scroll
-		and int(world.inventory.get(row.name, 0)) == 2, "a quickslot enchant scroll opens the bag's target selection without spending it")
+		and bag_scroll==str(row.name) and before==after_bag and before==after_quick, "a quickslot enchant scroll opens the bag's target selection without spending it")
+	if native:
+		check(bag_window.get("open",false) and bag_window.get("original",false) and quick_window.get("open",false) and quick_window.get("original",false)
+			and bag_window.get("reference")==fixture.reference and quick_window.get("reference")==fixture.reference
+			and fixture.target in bag_window.get("targets",[]) and fixture.target in quick_window.get("targets",[]), "both inputs open the original chooser for the same supplied scroll and compatible physical target")
 	await reset_ui()

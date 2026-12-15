@@ -25,6 +25,7 @@ const REUSABLE = preload("res://scripts/quests/quest_reusable523.gd")
 const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
 const QUICK = preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
+const QUANTITY = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 ## A refusal on the screen is the original client sentence, not the owner's
 ## internal reason (hud.show_message → use_refusal_text.gd, phone report
 ## 2026-11-30): "저장 실패 …" / "… 상자 보존" read UIErrorTextData_Korean 451.
@@ -132,6 +133,8 @@ func tap(at: Vector2) -> void:
 	touch(at, false); await frames(4)
 
 func close_popups() -> void:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if is_instance_valid(controller): controller.close_drop_confirm()
 	hud.set("card_reveal_stage", null)
 	for child: Node in hud.get_children():
 		if str(child.name).begins_with("CardRevealLayer") or str(child.name).begins_with("EnhancementRevealLayer"):
@@ -178,10 +181,30 @@ func state() -> Dictionary:
 	return {"inv":w.inventory.duplicate(true),"hp":w.hp,"mp":w.mp,"buffs":w.active_item_buffs.keys(),"equipped":equipped,
 		"active":str(hud.active_section),"reveal":hud.is_card_reveal_busy(),"save":FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""}
 
-## Accept a confirmation, a stat/target choice or claim the first original reward.
+func quantity_state() -> Dictionary:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if not is_instance_valid(controller) or not controller.drop_confirm_is_open(): return {"open":false}
+	var popup: RefCounted = controller.drop_confirm_popup()
+	return {"open":true,"operation":popup._operation,"stage":popup.stage,"count":popup.count(),"maximum":popup._maximum}
+
+## Accept the bag quantity step, confirmation, stat/target or original reward.
 func accept(log: Array) -> void:
 	for round: int in 3:
 		var found: bool = false
+		var quantity: Dictionary = quantity_state()
+		if quantity.open:
+			log.append({"quantity":quantity})
+			if not check(quantity.operation == "quantity" and quantity.stage == "keypad" and quantity.count == 1, "bag matrix offers exactly one box: " + str(quantity)): return
+			var popup: RefCounted = hud.original_main_ui_controller.drop_confirm_popup()
+			var located: Dictionary = QUANTITY.NamedTree.locate(popup._scene, popup._out, "Btn_Select")
+			var node: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+			var button: Control = node.get_meta("source_button")._input_area if is_instance_valid(node) and node.has_meta("source_button") else null
+			if not check(is_instance_valid(button) and button.is_visible_in_tree(), "bag matrix original quantity confirmation is visible"): return
+			var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+			if not check(root.get_visible_rect().has_point(point), "bag matrix quantity confirmation receives an on-screen touch"): return
+			await tap(point)
+			if not check(not quantity_state().open, "bag matrix quantity confirmation closes before the use result"): return
+			continue
 		for dialog: Node in hud.get_node("Root").get_children():
 			if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion() and dialog.has_method("_accept"):
 				log.append("confirm"); dialog.call("_accept"); found = true; break
@@ -232,6 +255,8 @@ func outcome(name: String, before: Dictionary, after: Dictionary, message: Strin
 	return {"used":used,"effect":effect,"equipped":after.equipped != before.equipped,"window":after.active != before.active or after.reveal,"message":message.left(80)}
 
 func meets(result: Dictionary, expected: String) -> bool:
+	# An input failure must fail the case, not throw before its RESULT is written.
+	if result.has("error"): return false
 	match expected:
 		"consume": return result.used == 1 and result.effect
 		"equip": return result.equipped
@@ -248,13 +273,13 @@ func use_from_bag(name: String) -> Dictionary:
 	var before: Dictionary = state()
 	await tap(at)
 	var shown: String = marker(ref)
-	if shown.is_empty(): return {"error":"no marker","marker":shown}
+	if shown.is_empty(): return {"error":"no marker","marker":shown,"quantity":quantity_state()}
 	await tap(at)
-	var message: String = str(hud.message_label.text)
+	var pending: Dictionary = quantity_state()
 	var log: Array = []
 	await frames(3); await accept(log); await frames(3)
-	var result: Dictionary = outcome(name, before, state(), message)
-	result["marker"] = shown; result["dialogs"] = log
+	var result: Dictionary = outcome(name, before, state(), str(hud.message_label.text))
+	result["marker"] = shown; result["dialogs"] = log; result["quantity_before_accept"] = pending; result["quantity_after_accept"] = quantity_state()
 	return result
 
 func use_from_quick(name: String) -> Dictionary:
@@ -268,10 +293,11 @@ func use_from_quick(name: String) -> Dictionary:
 	hud.message_label.text = ""; w.item_use_cooldowns = {}
 	var before: Dictionary = state()
 	hud.quickslot_pressed.emit(0)
-	var message: String = str(hud.message_label.text)
 	var log: Array = []
 	await frames(3); await accept(log); await frames(3)
-	return outcome(name, before, state(), message)
+	var result: Dictionary = outcome(name, before, state(), str(hud.message_label.text))
+	result["dialogs"] = log; result["quantity_after_accept"] = quantity_state()
+	return result
 
 func grant_button(id: int, presses: int) -> String:
 	var record: Dictionary = w._catalog_item_from_source_id("m523:item:" + str(id))
