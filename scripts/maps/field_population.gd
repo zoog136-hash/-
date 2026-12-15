@@ -42,6 +42,13 @@ var boss_hud: CanvasLayer
 var summons: Array[Dictionary] = []
 var pending_initial_spawns: Array[Dictionary] = []
 var pending_spawn_ids: Dictionary = {}
+# TWILIGHT: one second from death, not from the preceding 0.4 s wake.
+# Equal delays keep deadlines ordered. Only inspect the head on idle frames.
+const HUNT_RESPAWN_SECONDS: float = 1.0
+var _hunt_clock: float = 0.0
+var _hunt_due: Dictionary = {}
+var _hunt_head: int = 0
+var _hunt_tail: int = 0
 const INITIAL_SPAWNS_PER_FRAME: int = 3
 # A slot whose spawn search fails (full or unreachable region) retried every
 # 2 s. On aden_world 27 such slots each ran up to 64x96 floor probes in the
@@ -104,6 +111,10 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_reset_parking()
 	pending_initial_spawns.clear()
 	pending_spawn_ids.clear()
+	_hunt_due.clear()
+	_hunt_clock = 0.0
+	_hunt_head = 0
+	_hunt_tail = 0
 	wake_clock = 0.
 	_fill_remaining = FILL_SECONDS
 	_spawn_tokens = STEADY_SPAWN_BURST
@@ -925,6 +936,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		slot.remaining = INF
 		return
 	monster.field_boss_presentation = boss
+	monster.apply_hunt_balance()
 	if boss and not monster.is_boss: monster._attach_boss_overhead()
 	# A fixed boss without its own drop rows rolls its declared substitute's
 	# (current523_source_spawns.STATIONARY_BOSSES, TWILIGHT approximation).
@@ -1039,6 +1051,27 @@ func release(monster: TwilightMonster) -> void:
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
 		_clear_summons(monster.get_instance_id())
+	elif monster.dead and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
+			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
+			and not slot.region.has("source_open_windows") and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)):
+		# Keep the source delay draw above in the same RNG position as before.
+		slot.remaining = HUNT_RESPAWN_SECONDS
+		pending_spawn_ids[id] = true
+		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
+		_hunt_tail += 1
+
+func _queue_due_hunts() -> void:
+	# Hand off to the existing bounded queue: no new spawn, location, visibility,
+	# terrain, build-token or distance policy. Congestion may delay placement.
+	for i: int in INITIAL_SPAWNS_PER_FRAME:
+		if _hunt_head == _hunt_tail: break
+		var entry: Dictionary = _hunt_due[_hunt_head]
+		if _hunt_clock + 1e-9 < float(entry.at): break
+		_hunt_due.erase(_hunt_head)
+		_hunt_head += 1
+		var slot: Dictionary = entry.slot
+		slot.remaining = 0.0
+		pending_initial_spawns.append(slot)
 
 func recycle(monster: TwilightMonster) -> bool:
 	if not is_instance_valid(monster) or monster.is_queued_for_deletion(): return false
@@ -1181,12 +1214,14 @@ func _process_step(delta: float) -> void:
 	_fill_remaining = maxf(0.0, _fill_remaining - delta)
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)
 	var drain_started: int = FRAME_HITCH.now()
+	_hunt_clock += delta
+	if _hunt_head != _hunt_tail: _queue_due_hunts()
 	_drain_initial_spawns()
 	FRAME_HITCH.detail("population.drain", drain_started)
 	wake_clock -= delta
 	_slot_delta += delta
 	var refresh: bool = wake_clock<=0.
-	# Respawn timers and activity are only acted on at the 0.4 s wake; walking
+	# Other respawn timers and activity run at the 0.4 s wake; walking
 	# all slots (810 on aden_world) every frame cost ~4 ms per frame on the
 	# phone (2026-11-15: field_population 124 ms per second). Timers receive
 	# the time since the previous wake, so cooldowns are unchanged.

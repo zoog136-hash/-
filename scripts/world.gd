@@ -3098,6 +3098,7 @@ func _spawn_monsters(count: int) -> void:
 		monsters_root.add_child(monster)
 		var texture: Texture2D = _monster_texture(record)
 		if not monster.setup(record, player, self, texture): continue
+		monster.apply_hunt_balance()
 		monster.set_meta("size_class", _monster_size_class(record))
 		monster.died.connect(_on_monster_died)
 		monster.player_hit.connect(_on_player_hit)
@@ -4579,7 +4580,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 			adena_rate=float(source_protection.adena_multiplier)
 	var item_adena_rate: float = 1.0 + clampf(_equipped_numeric_sum("adena_drop_pct"), 0.0, 500.0) / 100.0
 	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
-	var source_experience: int = maxi(0,monster.exp_reward+int(source_reward.get("experience",0)))
+	var source_experience: int = maxi(0,monster.hunt_base_experience()+int(source_reward.get("experience",0)))
 	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
 	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
 	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
