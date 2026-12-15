@@ -50,9 +50,15 @@ func _root_position() -> Vector2:
 
 func open(parent: Node, dialog: Object) -> Dictionary:
 	if not is_instance_valid(dialog) or not dialog.has_method("original_rows") or not dialog.has_method("claim_entity"):return _fail("source_reward_select_dialog_unavailable")
+	var rows: Array=dialog.original_rows()
+	if rows.is_empty():return _fail("source_reward_select_rows_empty")
+	# CashPackages._choose can replace an owner without closing this window.
+	# Disconnect and dispose that owner before rebinding: its deferred tree
+	# exit would otherwise close the new selector. Reopening the same owner
+	# keeps that owner alive.
+	if self.dialog()!=dialog:close()
 	_dialog=weakref(dialog)
-	_rows=dialog.original_rows()
-	if _rows.is_empty():return _fail("source_reward_select_rows_empty")
+	_rows=rows
 	_group_count=dialog.selection_group_count() if dialog.has_method("selection_group_count") else 0
 	chosen=-1
 	if dialog is Node and not (dialog as Node).tree_exiting.is_connected(close):(dialog as Node).tree_exiting.connect(close)
