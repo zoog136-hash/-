@@ -11,8 +11,11 @@ class TestLand extends PlayableField:
 	var origin: Vector2
 	func sample_spawn(region_id: String, _random: RandomNumberGenerator) -> Vector2:
 		return origin + Vector2(80 + 80 * int(region_id),0)
-	func line_clear(_from: Vector2, _to: Vector2) -> bool: return true
-	func is_safe(_p: Vector2) -> bool: return false
+	func prepare(map_id: String, center: Vector2) -> void:
+		configure({"map_id":map_id,"streaming":{"monster_sleep_distance":1200},
+			"navigation":{"cell_size":64,"clearance":24,"use_baked_cache":false},
+			"bounds":[center.x-4096,center.y-4096,8192,8192],"collision":[],"regions":[],
+			"monster_spawn":[],"spawn_position":[center.x,center.y]})
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -61,6 +64,8 @@ func compare(kind: String, boss: bool, field_boss: bool) -> void:
 		var acc := w._monster_accuracy_for_attack_type(actor,kind)
 		check(acc == factor * (21 if kind == "melee" else 26) and actor.magic_accuracy == 19 * factor,label+" accuracy")
 		check(actor.attack_power == (36 if scaled else 18), label+" power")
+		var chance := w._monster_hit_chance(actor,kind)
+		check(is_equal_approx(chance,w._monster_chance_for_accuracy(actor,kind,acc)),label+" hit formula")
 		var actual := inputs(actor,kind)
 		if not scaled: before = actual
 		else:
@@ -74,7 +79,7 @@ func compare(kind: String, boss: bool, field_boss: bool) -> void:
 		w._on_monster_died(actor)
 		check(actor.dead and gain > 0 and w.experience == start + gain and w.gold == old_gold + paid,label+" single kill credit")
 		gains.append(gain)
-		evidence[label+str(scaled)] = [expected_hp,acc,actual,gain,paid]
+		evidence[label+str(scaled)] = [actor.max_hp,acc,actual,gain,paid,chance]
 		if not scaled and actor.get_parent() != w.monsters_root: actor.reparent(w.monsters_root,true)
 	check(gains[1] == gains[0] * (1 if special else 2),label+" XP")
 	check(evidence[label+"true"][4] == evidence[label+"false"][4],label+" adena unchanged")
@@ -106,7 +111,10 @@ func respawns() -> void:
 	pop._process_step(0.17)
 	pop._process_step(0.29)
 	for round_id: int in 2:
+		var previous: TwilightMonster = a.monster
+		var life: int = previous.life_id
 		kill_slot(a)
+		check(pop.recycle(previous),"pool accepts corpse")
 		if round_id == 1: kill_slot(b)
 		var elapsed := 0.0
 		for tick: int in 59:
@@ -121,6 +129,7 @@ func respawns() -> void:
 		check(a.monster != null and b.monster != null and a.monster != b.monster and pop.pending_spawn_ids.is_empty(),"one replacement per slot")
 		if a.monster == null or b.monster == null: return
 		var live: TwilightMonster = a.monster
+		check(live == previous and live.life_id == life + 1,"reuse resets life multiplier")
 		pop._spawn_slot(a)
 		check(a.monster == live and live.attack_power == 36 and live.hp == 101,"duplicate wake blocked")
 	b.region.source_open_windows = [[0,1]]
@@ -130,6 +139,52 @@ func respawns() -> void:
 	check(pop._hunt_due.size() == 1,"one pending death")
 	pop.configure(w,null)
 	check(pop._hunt_due.is_empty() and pop.pending_spawn_ids.is_empty(),"old map queue retired")
+
+func reentry_and_boss() -> void:
+	# Different map, same slot number. Use the source off-screen policy.
+	var land := TestLand.new()
+	land.prepare("dungeon_test",w.player.global_position)
+	land.origin = w.player.camera.get_screen_center_position() - Vector2(80,0)
+	pop.field = land
+	w.field_map = land
+	pop.records["hunt_test"] = record("melee")
+	var a := add_slot(0,"normal")
+	if a.monster == null:
+		check(false,"re-entry missing actor")
+		return
+	var first: TwilightMonster = a.monster
+	pop._process_step(1.01)
+	check(a.monster == first and pop.slots.size() == 1,"old map deadline cannot replace re-entry actor")
+	a.region.respawn_on_screen = false
+	kill_slot(a)
+	pop._process_step(1.0)
+	check(a.monster == null and a.remaining > 0.0,"on-screen hold after 1 s")
+	land.origin.x += pop.get_viewport().get_visible_rect().size.x / w.player.camera.zoom.x + 400
+	pop._process_step(4.0)
+	check(a.monster != null,"off-screen retry")
+	if a.monster == null: return
+	kill_slot(a)
+	pop._process_step(0.999)
+	check(a.monster == null,"dungeon 999 ms")
+	pop._process_step(0.001)
+	check(a.monster != null,"dungeon 1000 ms")
+	var boss := add_slot(1,"boss")
+	if boss.monster == null:
+		check(false,"field boss missing")
+		return
+	var foe: TwilightMonster = boss.monster
+	check(foe.hp == 50 and foe.attack_power == 36 and foe.melee_accuracy == 21,"field boss classified before scaling")
+	foe.hp = 37
+	var state := pop.export_state()
+	pop.import_state(JSON.parse_string(JSON.stringify(state)))
+	var saved := pop.boss_director.state_for("dungeon_test",boss.region)
+	pop.restore_boss_hp(foe,saved)
+	check(foe.hp == 37 and foe.max_hp == 50,"restored current HP not halved twice")
+	pop.restore_boss_hp(foe,{"hp":101})
+	check(foe.hp == 50,"legacy full HP clamps")
+	foe.take_damage(99999)
+	pop._process_step(1.1)
+	check(boss.monster == null and saved.phase == "cooldown" and not pop.pending_spawn_ids.has(1),"boss wall clock preserved")
 
 func run() -> void:
 	w = load("res://Main.tscn").instantiate()
@@ -144,7 +199,7 @@ func run() -> void:
 	old_population.set_process(false)
 	var land := TestLand.new()
 	land.origin = w.player.global_position
-	land.data = {"map_id":"hunt_test","streaming":{"monster_sleep_distance":1200}}
+	land.prepare("hunt_test",w.player.global_position)
 	pop = FieldPopulation.new()
 	w.add_child(pop)
 	pop.world = w
@@ -161,6 +216,7 @@ func run() -> void:
 	compare("melee",true,false)
 	compare("ranged",false,true)
 	respawns()
+	if pop.field == null: reentry_and_boss()
 	w.field_map = old_field
 	w.field_population = old_population
 	print("HUNT_BALANCE_RESULT ",JSON.stringify({"failures":failures,"checks":checks,"observed":evidence}))
