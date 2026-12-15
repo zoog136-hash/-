@@ -201,6 +201,30 @@ func clear_material(skill: Dictionary, item: String) -> void:
 		var entry: Variant = world.item_instances[uid]
 		if entry is Dictionary and str(entry.get("name","")).begins_with(item): world.item_instances.erase(uid)
 
+func move_to_castable_field() -> bool:
+	# The original field owns village restrictions. A local AStar origin is
+	# not a casting fixture there; find an actual walkable point outside town.
+	var field = world.field_map
+	var origin: Vector2 = world.player.global_position
+	var candidates: Array[Vector2] = [origin]
+	var cell: Vector2i = field.coordinates.origin + world._world_to_cell(origin)
+	for village: Rect2i in field._villages():
+		if not village.has_point(cell): continue
+		for edge: Vector2i in [Vector2i(cell.x,village.position.y-3),Vector2i(cell.x,village.end.y+2),Vector2i(village.position.x-3,cell.y),Vector2i(village.end.x+2,cell.y)]:
+			candidates.append(field.coordinates.to_world(Vector2(edge)))
+	# Partial original QA packs may have no loaded walkable village edge.
+	for slot: Variant in world.field_population.slots:
+		if slot.region.get("source_rect") is Rect2i:
+			candidates.append(field.coordinates.to_world(Vector2(slot.region.source_rect.get_center())))
+	for point: Vector2 in candidates:
+		var offer: Dictionary = field.nearest_clear_point(point,8,func(pos: Vector2) -> bool: return not field.is_safe(pos))
+		if not offer.get("ok",false): continue
+		world.player.global_position = offer.position
+		world.player.clear_click_path()
+		if not world._skill_zone_blocked(): return true
+	world.player.global_position = origin
+	return false
+
 func material_press(job: String) -> void:
 	QA.enter_game(world, job)
 	await frames(4)
@@ -210,12 +234,15 @@ func material_press(job: String) -> void:
 	world._clear_monsters()
 	world.level = 80
 	world.gold = 2000000000
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	if world.current523_aden_source_active():
+		if not check(move_to_castable_field(), "a walkable original point outside the village admits the material check"): return
+	else:
+		var grid := AStarGrid2D.new()
+		grid.region = Rect2i(-17, -17, 38, 38)
+		grid.cell_size = Vector2.ONE * world.tile_size
+		grid.update()
+		world.astar = grid
+		world.player.global_position = Vector2.ONE * world.tile_size * 0.5
 	var c = service.catalog
 	var pressed: int = 0
 	for r: Dictionary in c.records:

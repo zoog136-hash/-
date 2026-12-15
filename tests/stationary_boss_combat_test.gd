@@ -40,6 +40,7 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
+const LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
 const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 
@@ -156,13 +157,21 @@ func _spawn(region: Dictionary, key: String) -> Dictionary:
 	var slot: Dictionary = {"region":placed, "index":0, "slot_id":population.slots.size(), "monster":null, "remaining":0.0, "has_spawned":false}
 	population.slots.append(slot)
 	var started: int = Time.get_ticks_msec()
-	for attempt: int in 900:
+	var ready_frames: int = 0
+	var loading_frames: int = 0
+	# Cold verified bank inputs are prepared on workers. In the original-pack
+	# run both Tikal actors became ready after the old 900-frame wait had
+	# already failed. Preserve that ready-spawn budget, count actual pending
+	# input work separately, and still fail a stalled setup within 60 seconds.
+	while ready_frames < 900 and Time.get_ticks_msec() - started < 60000:
 		if is_instance_valid(slot.monster): break
 		if not slot.has("patch523_spawn_hold") and float(slot.get("remaining", 0.0)) < 1000.0:
 			population._spawn_slot(slot)
 		if is_instance_valid(slot.monster) or slot.has("patch523_spawn_hold"): break
+		if LOADER.pending(slot.get("background_wait", [])): loading_frames += 1
+		else: ready_frames += 1
 		await process_frame
-	return {"slot":slot, "ms":Time.get_ticks_msec() - started}
+	return {"slot":slot, "ms":Time.get_ticks_msec() - started, "ready_frames":ready_frames, "loading_frames":loading_frames, "background_pending":LOADER.pending(slot.get("background_wait", []))}
 
 func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	var key: String = SPAWNS.context_key(int(boss[0]), int(boss[1]), int(boss[2]))
@@ -171,7 +180,8 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	var spawned: Dictionary = await _spawn(region, key)
 	var slot: Dictionary = spawned.slot
 	row["spawn_ms"] = spawned.ms
-	if not check(is_instance_valid(slot.monster), label + ": spawns through the population (" + str(slot.get("patch523_spawn_hold", "no actor")) + ")"):
+	row["spawn_wait"] = {"ready_frames":spawned.ready_frames, "loading_frames":spawned.loading_frames, "background_pending":spawned.background_pending}
+	if not check(is_instance_valid(slot.monster), label + ": spawns through the population (" + str(slot.get("patch523_spawn_hold", "no actor")) + "; " + str(row.spawn_wait) + ")"):
 		return row
 	var actor: TwilightMonster = slot.monster
 	actor.set_physics_process(true)
