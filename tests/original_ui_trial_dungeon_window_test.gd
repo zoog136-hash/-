@@ -1,7 +1,7 @@
 extends SceneTree
 ## Preserve the archived 523 Challenge presenter and verify its old dungeon
 ## route stays disabled. With -- --pack=<private UI pack>, exercise both the
-## archived member in isolation and the still-active TrialTower list.
+## archived member in isolation and the current closed TrialTower route.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_trial_dungeon_window.gd")
 const DUNGEON=preload("res://scripts/ui/original_ui/source_main_dungeon_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -154,9 +154,8 @@ func _real_pack(pack_dir: String) -> void:
 	dungeon._parent=weakref(parent)
 	dungeon._view=weakref(view)
 	var trial: Dictionary=dungeon._set_tab("tower")
-	check(trial.get("handled",false) and trial.get("trial_list",false),"the 시련 tab mounts Mission_Dungeon_Trial: "+str(trial).left(300))
-	var rows: Variant=dungeon._list_content(dungeon._scene,dungeon._last_out,dungeon.P_TRIAL+"ListView_Daily")
-	check(rows is Node2D and rows.get_child_count()==1,"the authored 시련 tab contains only one tower row")
+	check(not trial.get("ok",true) and trial.get("code")=="source_dungeon_window_trial_tower_closed","the closed 시련 tab is refused even with its original members installed: "+str(trial).left(300))
+	check(dungeon.tab=="special" and not is_instance_valid(dungeon._scene),"a refused 시련 request preserves the special tab and mounts no tower graph")
 	dungeon.close()
 	await process_frame
 	parent.queue_free()
