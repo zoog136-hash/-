@@ -1,0 +1,86 @@
+name: Paired 523 reference checks
+'on':
+  pull_request:
+    branches: [main]
+    paths: ['tools/validation/replay_523.py', 'tools/validation/replay_ticket.gd', '.github/workflows/paired-523.yml']
+permissions:
+  contents: read
+env:
+  PACK_REPO: zoog136-hash/twm
+  PACK_RELEASE: pack-63fb1355
+jobs:
+  paired:
+    if: github.head_ref == 'validation/523-private-replay' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            /docs/.gdignore
+            /docs/ci/
+            !/assets/
+            !/external_map_packs/
+      - name: Download and verify the pack
+        env:
+          # Twm is private: a fine-grained token with Twm Contents read-only,
+          # stored as the TWM_READ_TOKEN secret. GitHub masks it in the log.
+          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          zips="$RUNNER_TEMP/source523-zips"
+          mkdir -p "$zips"
+          gh api "repos/$PACK_REPO/releases/tags/$PACK_RELEASE" \
+            --jq '.assets[] | select(.name | test("^twilight523-(resources-[0-9]+of[0-9]+|addon-[a-z0-9-]+)\\.zip$")) | "\(.id) \(.size) \(.name)"' > "$RUNNER_TEMP/release.txt" \
+            || { echo "::error title=Pack release::cannot read $PACK_RELEASE of $PACK_REPO. Twm is private: add a TWM_READ_TOKEN repository secret (fine-grained token, Twm Contents read-only)"; exit 1; }
+          # Resource parts plus only the add-ons in tools/ci_source523_addons.json
+          # (the game pack build's list). The release also keeps older add-on
+          # editions (ui49 beside ui50) that overlap by design.
+          jq -r '.addons[]' tools/ci_source523_addons.json > "$RUNNER_TEMP/addons.txt"
+          awk 'NR==FNR {want[$1]=1; next} $3 ~ /^twilight523-resources-/ || ($3 in want) {print; if ($3 in want) seen[$3]=1}
+               END {for (a in want) if (!(a in seen)) {print "::error title=Pack add-on::" a " is listed but not in the release" > "/dev/stderr"; bad=1} exit bad}' \
+            "$RUNNER_TEMP/addons.txt" "$RUNNER_TEMP/release.txt" > "$RUNNER_TEMP/assets.txt"
+          awk '{s+=$2} END {printf "PACK_ASSETS %d files, %.2f GB\n", NR, s/1e9}' "$RUNNER_TEMP/assets.txt"
+          test -s "$RUNNER_TEMP/assets.txt"
+          # A transfer cut short leaves a file of the wrong size (2026-12-09:
+          # shard 5 lost its whole run to one). Retry each asset up to 4 times
+          # and name the asset when it still fails; the ZIP CRC and listing
+          # checks in tools/ci_source523_pack.py still run on every byte.
+          while read -r id size name; do
+            got=0
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$PACK_REPO/releases/assets/$id" -H 'Accept: application/octet-stream' > "$zips/$name" \
+                 && got=$(stat -c %s "$zips/$name") && [ "$got" = "$size" ]; then
+                break
+              fi
+              echo "::warning title=Pack download::$name attempt $attempt: $got of $size bytes, retrying"
+              got=0
+              sleep $((attempt * 15))
+            done
+            if [ "$(stat -c %s "$zips/$name" 2>/dev/null || echo 0)" != "$size" ]; then
+              echo "::error title=Pack download::$name: expected $size bytes after 4 attempts"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/assets.txt"
+          df -h / | tail -1
+          python3 tools/ci_source523_pack.py --zips "$zips" --output "$RUNNER_TEMP/source523"
+          du -sh "$RUNNER_TEMP/source523"
+          df -h / | tail -1
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Prepare exact current map inputs
+        run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - name: Disposable baseline, store and ticket comparison
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+        run: python3 tools/validation/replay_523.py
