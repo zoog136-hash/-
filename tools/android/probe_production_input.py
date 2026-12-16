@@ -190,8 +190,10 @@ shutil.copy(sys.argv[3], release)
 status = []
 for command in [[editor, "--headless", "--main-pack", root.parent / "probe.pck"],
                 [release, "--headless"]]:
-    run = subprocess.run(command, timeout=30)
-    status.append(run.returncode)
+    run = subprocess.run(command, timeout=30, capture_output=True, text=True)
+    print(run.stdout, run.stderr)
+    ok = "ENGINE_ROWS_OK" in run.stdout and "SCRIPT ERROR" not in run.stderr
+    status.append(run.returncode or (0 if ok else 1))
 print("Editor and release exit codes", status)
 if any(status):
     raise SystemExit(1)

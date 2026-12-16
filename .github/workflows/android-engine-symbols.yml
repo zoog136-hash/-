@@ -35,6 +35,13 @@ jobs:
           sparse-checkout: |
             tools/android
             scripts
+      - name: Check exact list fix under test
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: aeca65034e6ef748abeeea76de5c77c9d12b2ad2
+          path: probe-source
+          sparse-checkout: scripts/ui/original_ui
       - name: Inventory the script entry points for native GUI signals
         run: |
           git grep -nE 'gui_input[.]connect|connect\("gui_input"|[.]bind_input\(' -- scripts/ | cut -c1-170
@@ -50,4 +57,6 @@ jobs:
           echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $dir/release.zip" | sha256sum -c -
           unzip -j "$dir/release.zip" templates/linux_release.x86_64 -d "$dir"
           chmod +x "$dir"/{Godot_v4.7.2-stable_linux.x86_64,linux_release.x86_64}
-          python3 tools/android/probe_production_input.py "$dir/probe" "$dir/Godot_v4.7.2-stable_linux.x86_64" "$dir/linux_release.x86_64"
+          git -C probe-source rev-parse HEAD
+          cd probe-source
+          python3 ../tools/android/probe_production_input.py "$dir/probe" "$dir/Godot_v4.7.2-stable_linux.x86_64" "$dir/linux_release.x86_64"
