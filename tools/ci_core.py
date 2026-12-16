@@ -1217,7 +1217,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
         raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
     # Report timings separately from pass/fail. Hosted runner speed varies.
     for line in lines:
-        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'ACCOUNT_PROJECTION_BENCH ', 'AUTO_ROUTE_BENCH ', 'UI_ROUTE_NODES ')):
+        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'DROP_IDLE_BENCH ', 'ACCOUNT_PROJECTION_BENCH ', 'AUTO_ROUTE_BENCH ', 'UI_ROUTE_NODES ')):
             print(line, flush=True)
     if marker in ('FEATURE_MENU_TOUCH_RESULT', 'HUNT_BALANCE_RESULT'):
         for line in lines:
