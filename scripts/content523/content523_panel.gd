@@ -8,6 +8,7 @@ var hud: Node
 var scroll_host: ScrollContainer
 var status: Label
 var body: VBoxContainer
+var _entry_revision: int=0
 var last_result: Dictionary = {}
 
 func configure(owner: Node, host: ScrollContainer = null) -> void:
@@ -58,6 +59,11 @@ func _act(result: Dictionary) -> void:
 	status.text = text
 
 func refresh() -> void:
+	_entry_revision+=1
+	var previous:=body.get_node_or_null("ElfForest523Cards")
+	if previous!=null:
+		previous.hide()
+		previous.name="RetiringCards"
 	for child: Node in body.get_children(): child.queue_free()
 	var w: Node = world()
 	if w == null or w.get("content523") == null: _label("게임 연결 없음"); return
@@ -97,17 +103,40 @@ func _escaros(service: RefCounted, model: Dictionary) -> void:
 	for buff: Dictionary in service.artifact_buffs():
 		_label("버프 %s · 경험치 +%d%% · 남은 %d분 %d초" % [str(buff.name),service.buff_value("xp"),int(buff.left)/60,int(buff.left)%60])
 
+func _enter_grade(revision: int, id: int) -> void:
+	if revision!=_entry_revision:return
+	if not is_visible_in_tree() or is_queued_for_deletion():return
+	if scroll_host!=null and hud.workspace.was_scroll_dragged(scroll_host):return
+	var result: Dictionary=world().content523.enter_elf(id)
+	if not result.get("ok",false):
+		last_result=result
+		status.text=str(result.get("reason","입장 불가"))
+		hud.show_message(status.text)
+		return
+	_act(result)
+
 func _elf(service: RefCounted, model: Dictionary) -> void:
-	_label("요정 숲 방어전",17,UI.GOLD)
+	var heading:=_label("요정 숲 방어전",17,UI.GOLD)
 	if not model.get("ok",false): _label(str(model.get("problem",""))); return
 	var wins: int = int(service.state.elf.get("wins",0))
 	var run: Dictionary = service.elf_run()
 	_label("누적 승리 %d회 · 이번 주 %d회(보상은 매주 수요일 05시 초기화)%s · 승리: 해당 지역의 몬스터를 모두 처치" % [wins,int(service._weekly(service.state.duplicate(true)).elf.week_wins),(" · 진행 %d/%d" % [int(run.kills),int(run.target)]) if not run.is_empty() else ""])
-	for grade: Dictionary in model.grades:
-		var r: Dictionary = grade.route
-		var open: bool = int(grade.grade_no) <= wins
-		_button("%d단계 %s · %s · %d레벨 · 아데나 %d%s" % [int(grade.grade_no),str(grade.name),str(r.land_name),int(r.min_level),int(r.cost),"" if open else " · %d승 필요" % int(grade.grade_no)],
-			"ElfForest523Enter_%d" % int(grade.id),func() -> void: _act(service.enter_elf(int(grade.id))),open)
+	var revision:=_entry_revision
+	var enter:=func(id: int) -> void: _enter_grade(revision,id)
+	var cards:=preload("res://scripts/content523/elf_entry_cards.gd").build(hud.original_main_ui_controller,model.grades,wins,int(world().level),enter)
+	if cards!=null:
+		var route: Dictionary=model.grades[0].route
+		heading.text+=" · %s · Lv %d"%[str(route.land_name).rsplit("]",true,1)[-1].strip_edges(),int(route.min_level)]
+		body.add_child(cards)
+		if scroll_host!=null:
+			for cell: Control in cards.get_children():
+				hud.workspace.register_scroll_drag(scroll_host,cell.get_child(0).get_meta("entrance"))
+	else:
+		for grade: Dictionary in model.grades:
+			var r: Dictionary = grade.route
+			var open: bool = int(grade.grade_no) <= wins
+			_button("%d단계 %s · %s · %d레벨 · 아데나 %d%s" % [int(grade.grade_no),str(grade.name),str(r.land_name),int(r.min_level),int(r.cost),"" if open else " · %d승 필요" % int(grade.grade_no)],
+				"ElfForest523Enter_%d" % int(grade.id),func() -> void: _act(service.enter_elf(int(grade.id))),open)
 	for row: Dictionary in service.elf_rewards():
 		var names: Array = (row.rewards as Array).map(func(rw: Dictionary) -> String: return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
 		_button("%d승 보상 · %s%s" % [int(row.win_no),", ".join(names)," · 받음" if row.claimed else ""],"ElfForest523Reward_%d" % int(row.win_no),
