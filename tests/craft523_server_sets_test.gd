@@ -56,6 +56,7 @@ func actual_main() -> void:
 	check(QA.enter_game(world), "actual Main map entry")
 	for frame: int in 10: await process_frame
 	var book: Object = world.patch523_equipment
+	if "--audit-ticket-links" in OS.get_cmdline_user_args():_audit_links(world,book)
 	var items: Dictionary = world._patch523_craft_item_index()
 	var server_ids: Array = []
 	for id: String in book.recipes:
@@ -121,3 +122,68 @@ func run() -> void:
 	if not SOURCE.not_installed(): await actual_main()
 	print("CRAFT523_SERVER_SETS_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not SOURCE.not_installed(), "server-set crafts on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+# Private-pack audit. Only emit identifiers, flags and counts. Never dump a
+# source record, a label table, an asset or a save to the CI log.
+func _audit_links(world: Node, book: Object) -> void:
+	var tickets: Dictionary = {}
+	var grades: Dictionary = {}
+	var equip: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("ItemEquipSlot"):
+		equip[int(row.ItemClassID)] = true
+	for i in range(SOURCE.row_count("ItemClass")):
+		var row := SOURCE.row_at("ItemClass", i)
+		var id := int(row.get("ID",-1))
+		if equip.has(id):
+			grades[id] = int(row.get("GradeID",-1))
+		var label := str(row.get("Name",""))
+		for field: String in ["IdentifiedDescID","DescID"]:
+			label += " " + str(SOURCE.row("DescData_Korean",int(row.get(field,0))).get("Description",""))
+		if not label.contains("세계수") or not (label.contains("티켓") or label.contains("제작권")):continue
+		tickets[id] = {"engraved":label.contains("각인"),"event":label.contains("이벤트"),"card":label.contains("카드"),"test":row.get("TestItem"),"held":not world._catalog_item_from_source_id("m523:item:%d"%id).is_empty()}
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"craft.ticket_ids","items":tickets}))
+	var links: Dictionary = {}
+	for row: Dictionary in SOURCE.rows_matching("ItemCraftInput","ItemClassID",tickets):
+		var craft := int(row.ItemCraftID)
+		links[craft] = int(row.ItemClassID)
+	for craft: int in links:
+		var key := "patch523:%d"%craft
+		var info := {"scope":"craft.ticket_recipe","ticket":links[craft],"craft":craft,"live":book.recipes.has(key),"inputs":[],"outputs":[],"sets":[]}
+		for row: Dictionary in SOURCE.related("ItemCraftInput","ItemCraftID",craft):
+			info.inputs.append([row.ItemClassID,row.Amount,row.get("ItemBlessCodeID")])
+		for row: Dictionary in SOURCE.related("ItemCraftOutputView","ItemCraftID",craft):
+			info.outputs.append([row.ItemClassID,row.Amount,row.Probability])
+		for row: Dictionary in SOURCE.related("ItemCraftView","ItemCraftID",craft):
+			var set_id := int(row.get("ServerLimitSetID",0))
+			var kr1 := set_id == 0
+			for region: Dictionary in SOURCE.related("ServerLimit","ServerLimitSetID",set_id):
+				if region.get("ServiceRegionCode")=="KR" and region.get("WorldNo")==1:kr1=true
+			info.sets.append([set_id,kr1])
+		print("SHOP_LIST_BENCH ",JSON.stringify(info))
+	var target: Dictionary = {}
+	var outputs: Dictionary = {}
+	var groups: Dictionary = {}
+	var types: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("RefineOutput"):
+		outputs[int(row.RefineItemGroupID)] = [int(row.ItemClassID),int(row.Enchant)]
+	for row: Dictionary in SOURCE.rows("RefineItem"):
+		var id := int(row.ItemClassID)
+		var group := int(row.RefineItemGroupID)
+		target.get_or_add(id,[]).append(int(row.Enchant))
+		var result: Array = outputs.get(group,[-1,-1])
+		var relation := "%d/%d/%s/%d" % [int(grades.get(id,-1)),int(grades.get(result[0],-1)),str(id==result[0]),int(result[1])-int(row.Enchant)]
+		types[relation] = int(types.get(relation,0))+1
+		if not groups.has(relation):groups[relation]=[id,int(row.Enchant),group,result[0],result[1]]
+	var census: Dictionary = {}
+	for id: int in grades:
+		var totals: Array = census.get_or_add(grades[id],[0,0,0,0,0])
+		totals[0]+=1
+		if target.has(id):totals[1]+=1
+		var row: Dictionary = world._catalog_item_from_source_id("m523:item:%d"%id)
+		if row.is_empty():continue
+		totals[2]+=1
+		if target.has(id):totals[3]+=1
+		if 0 in target.get(id,[]):totals[4]+=1
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"order.grade","counts":census,"mapped":types}))
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"order.examples","groups":groups}))
+	check(not grades.is_empty() and not target.is_empty(),"original grade and refine tables present")
