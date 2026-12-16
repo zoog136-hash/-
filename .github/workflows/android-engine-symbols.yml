@@ -4,6 +4,7 @@ name: Check Android release engine symbols
     branches: [main]
     paths:
       - tools/android/match_engine_symbols.py
+      - tools/android/probe_production_input.py
       - .github/workflows/android-engine-symbols.yml
 permissions:
   contents: read
@@ -24,3 +25,29 @@ jobs:
           curl --retry 3 -fsSL -o "$RUNNER_TEMP/engine.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_native_debug_symbols.4.7.2.stable.template_release.android.zip
           echo "4bc879f6ef3967dadd55d60382fe36cd79c700877280e5b410527a5ddcb72e49  $RUNNER_TEMP/engine.zip" | sha256sum -c -
           python3 tools/android/match_engine_symbols.py "$RUNNER_TEMP/game.apk" "$RUNNER_TEMP/engine.zip" --input-lines
+  drag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/android
+            scripts
+      - name: Inventory the script entry points for native GUI signals
+        run: |
+          git grep -nE 'gui_input[.]connect|connect\("gui_input"|[.]bind_input\(' -- scripts/ | cut -c1-170
+      - name: Run isolated Production input on matching editor and Linux release template
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP"
+          url=https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable
+          curl -fsSL --retry 3 "$url/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$dir/editor.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $dir/editor.zip" | sha256sum -c -
+          unzip -q "$dir/editor.zip" -d "$dir"
+          curl -fsSL --retry 3 "$url/Godot_v4.7.2-stable_export_templates.tpz" -o "$dir/release.zip"
+          echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $dir/release.zip" | sha256sum -c -
+          unzip -j "$dir/release.zip" templates/linux_release.x86_64 -d "$dir"
+          chmod +x "$dir"/{Godot_v4.7.2-stable_linux.x86_64,linux_release.x86_64}
+          python3 tools/android/probe_production_input.py "$dir/probe" "$dir/Godot_v4.7.2-stable_linux.x86_64" "$dir/linux_release.x86_64"
