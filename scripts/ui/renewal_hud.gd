@@ -1813,18 +1813,16 @@ func open_gacha_craft523(book_id: int = 0, book_uid: String = "") -> bool:
 ## The original 523 ProductionScene over the existing recipe owner.
 func _open_original_production() -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_production_window"): return false
-	var native: Dictionary = original_main_ui_controller.try_open_production_window(get_parent())
+	var target: String = CraftUI.pending_focus
+	var native: Dictionary = original_main_ui_controller.try_open_production_window(get_parent(),target)
 	original_main_ui_status["production_window"] = native
 	if not native.get("handled",false):return false
 	if pointer_transfer != null: pointer_transfer.cancel()
 	workspace.hide()
 	_sync_screen_focus()
-	# A pending recipe (획득처 → 제작) is selected in the original window.
-	if not CraftUI.pending_focus.is_empty():
-		var target: String = CraftUI.pending_focus
+	if not target.is_empty():
 		CraftUI.pending_focus = ""
-		var focused: Dictionary = original_main_ui_controller.production_window().select_recipe(target)
-		CraftUI.last_focus = {"recipe_id":target,"focused":focused.get("ok",false) and original_main_ui_controller.production_window().selected()==target}
+		CraftUI.last_focus = {"recipe_id":target,"focused":native.get("ok",false) and native.get("selected","")==target}
 	return true
 
 ## Keep world/gameplay publication synchronous. Only coalesce the lineage
