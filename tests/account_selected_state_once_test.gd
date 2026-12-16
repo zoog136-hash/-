@@ -27,6 +27,37 @@ func parse(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	return parsed if parsed is Dictionary else {}
 
+func compare_projection(body: Dictionary) -> void:
+	var selected: Dictionary = STORE.selected_record(body).state
+	var shared: Dictionary = body[STORE.KEY].shared
+	var original := JSON.stringify(body,"",true,true)
+	for reuse: bool in [false,true]:
+		var start := Time.get_ticks_usec()
+		var ok := true
+		for iteration: int in 12:
+			var sv := STORE._shared_view(body)
+			var pv := STORE._private_view(body)
+			ok = ok and STORE._same(sv,shared) and STORE._same(pv,selected)
+			if reuse:
+				ok = ok and STORE._matches_projection(body,shared,selected,sv,pv)
+			else:
+				var flat := body.duplicate(false)
+				flat.erase(STORE.KEY)
+				ok = ok and STORE._same(flat,STORE._project(shared,selected,true))
+		print("ACCOUNT_PROJECTION_BENCH ",JSON.stringify({"reuse":reuse,"items":200,"passes":12,"us":Time.get_ticks_usec()-start}))
+		check(ok and JSON.stringify(body,"",true,true)==original,"both comparisons are read only")
+	var bad := body.duplicate(true)
+	bad.item_instances["%032x"%0].record.note = "tamper"
+	check(not STORE.validate(bad).is_empty(),"private nested mismatch refused")
+	bad = body.duplicate(true)
+	bad.consumable_state.source_native_stack_uses.receipt.used += 1
+	check(not STORE.validate(bad).is_empty(),"shared nested mismatch refused")
+	bad = body.duplicate(true)
+	bad[STORE.KEY].shared["future_shared_key"] = {"kept":true}
+	check(not STORE.validate(bad).is_empty(),"canonical-only unknown key still refused")
+	bad["future_shared_key"] = {"kept":true}
+	check(STORE.validate(bad).is_empty(),"matched future namespace still valid")
+
 func run() -> void:
 	var base: String = "user://account-once-test-" + str(Time.get_ticks_usec())
 	var store = STORE.new(); store.path = base + ".json"
@@ -67,6 +98,7 @@ func run() -> void:
 	var reread: Dictionary = JSON.parse_string(compact_text)
 	STORE.expand(reread)
 	check(STORE.validate(reread).is_empty(), "expanded file validates")
+	compare_projection(reread)
 	evidence["back_probe"] = true
 	check(JSON.stringify(reread,"",true,true) == JSON.stringify(JSON.parse_string(full_text),"",true,true), "expand(compact) is exactly the sealed payload")
 	check(STORE.dormant_items(reread).is_empty() and reread.gold == 777, "dormant items exclude the selected bag; body unchanged")

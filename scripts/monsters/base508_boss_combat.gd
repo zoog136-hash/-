@@ -346,6 +346,7 @@ func release(sequence: int) -> bool:
 	if actor.is_silenced() and (bool(row.IsSpell) or str(actor.current_attack_type()) == "magic"): return true
 	if actor.global_position.distance_to(scene.player.global_position) > float(action.reach) or not scene._has_line_of_sight_world(actor.global_position,scene.player.global_position): return true
 	var raw: int = roll_damage(row,spell,scene.rng)
+	if not bool(row.IsSpell) and actor is TwilightMonster: raw = actor.hunt_physical_roll(raw)
 	var status: Dictionary = status_packet(spell)
 	var channel: String = "magic" if bool(row.IsSpell) else str(actor.current_attack_type())
 	var initial_life: int = int(actor.life_id)

@@ -459,6 +459,7 @@ CHECKS = [
     ('ai_user_freed_actor_test', []),
     ('aden_village_safe_zone_main_test', []),
     ('hunt_adena523_main_test', []),
+    ('hunt_balance_main_test', []),
     ('hunt_diamond_main_test', []),
     ('no_twilight_only_grants_main_test', []),
     ('new_game_legacy_marker_main_test', []),
@@ -1216,11 +1217,11 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
         raise RuntimeError(f'{log.name}: exit={result.returncode}, errors={len(errors)}, completion={marker_ok}')
     # Report timings separately from pass/fail. Hosted runner speed varies.
     for line in lines:
-        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'AUTO_ROUTE_BENCH ', 'UI_ROUTE_NODES ')):
+        if line.startswith(('HUD_QUICKSLOT_BENCH ', 'SHOP_LIST_BENCH ', 'ACCOUNT_PROJECTION_BENCH ', 'AUTO_ROUTE_BENCH ', 'UI_ROUTE_NODES ')):
             print(line, flush=True)
-    if marker == 'FEATURE_MENU_TOUCH_RESULT':
+    if marker in ('FEATURE_MENU_TOUCH_RESULT', 'HUNT_BALANCE_RESULT'):
         for line in lines:
-            if line.startswith('FEATURE_MENU_TOUCH_RESULT '):
+            if line.startswith(marker + ' '):
                 print(line, flush=True)
     reason = skip_reason(lines, marker)
     return {'status': 'skipped' if reason else 'passed', 'reason': reason}
@@ -2259,6 +2260,7 @@ def main():
                       'ai_user_freed_actor_test':'AI_USER_FREED_ACTOR_RESULT',
                       'aden_village_safe_zone_main_test':'ADEN_VILLAGE_SAFE_ZONE_RESULT',
                       'hunt_adena523_main_test':'HUNT_ADENA523_RESULT',
+                       'hunt_balance_main_test':'HUNT_BALANCE_RESULT',
                       'hunt_diamond_main_test':'HUNT_DIAMOND_RESULT',
                       'no_twilight_only_grants_main_test':'NO_TWILIGHT_ONLY_GRANTS_RESULT',
                       'new_game_legacy_marker_main_test':'NEW_GAME_LEGACY_MARKER_RESULT',
