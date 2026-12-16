@@ -60,13 +60,21 @@ func live(slots: Array) -> Array:
 	return actors
 
 func fill(slots: Array, count: int) -> int:
-	for frame in 480:
+	# Build tokens use the monotonic clock, even on an uncapped headless runner.
+	var began:=Time.get_ticks_msec()
+	var previous:=began
+	var frame:=0
+	while previous-began<120000:
 		if live(slots).size()==count:return frame
 		await process_frame
-		world.field_population._process(1.0/30.0)
+		var now:=Time.get_ticks_msec()
+		if now-previous<30:continue
+		world.field_population._process(float(now-previous)*0.001)
+		previous=now
+		frame+=1
 		for actor: Node in world.monsters_root.get_children():
 			actor.set_physics_process(false)
-	return 480
+	return -1
 
 func visit() -> void:
 	var field: Object=world.field_map
@@ -95,7 +103,7 @@ func visit() -> void:
 	var frames:=await fill(slots,expected)
 	var actors:=live(slots)
 	var holds: Array=[]
-	for slot: Dictionary in slots:holds.append(str(slot.get("patch523_spawn_hold","")))
+	for slot: Dictionary in slots:holds.append([str(slot.get("patch523_spawn_hold","")),slot.get("remaining"),slot.get("spawn_failures",0)])
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.actors","territory":id,"registered":expected,"live":actors.size(),"frames":frames,"holds":holds}))
 	if not check(expected==5 and actors.size()==expected,"one plus four original live actors"):return
 	for actor: Node in actors:
@@ -110,7 +118,18 @@ func visit() -> void:
 	pop._process(0.001)
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.deadline","due":expected-(tail-pop._hunt_head),"live":live(slots).size()}))
 	if not check(pop._hunt_head>tail-expected,"1s begins bounded attempts"):return
+	# Walk the observer out of sight. The original no-visible-respawn
+	# gate must remain in force even after a kill is due.
+	var away: Dictionary={}
+	for dir: Vector2 in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+		away=field.nearest_clear_point(location.position+dir*1200.0,8,func(p: Vector2)->bool:return not field.is_safe(p) and field.source_spawn_active(slots[0].region,p))
+		if away.get("ok",false) and await world.prepare_map_point(away.position):break
+		away={}
+	if not check(away.get("ok",false),"observer point still in loading range"):return
+	move_to(away.position)
+	await process_frame
 	var refilled:=await fill(slots,expected)
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.recovered","refill":refilled,"live":live(slots).size(),"active":pop._zone_active(slots[0].region)}))
 	if not check(live(slots).size()==expected,"fill within unchanged retries"):return
 	var cfg: Dictionary=world._aden_play_controller()._source_checkpoint()
 	world.close_current523_aden_play(false)
