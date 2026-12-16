@@ -65,12 +65,17 @@ func take(index: int) -> Dictionary:
 	var slot: Dictionary=_slots[index]
 	_slots.erase(index)
 	var png: Dictionary=slot.png
-	if not png.has("image"):return slot
+	if not png.has("image"):
+		if slot.info.get("source_status")=="pending_icon_png":
+			Images._apply_icon(slot.info,{"ok":false,"status":"original_image_decode_failed"})
+		return slot
 	var owner: Source523ImagePack=_owner.get_ref()
 	var texture: Texture2D=owner._finish_item_png(png)
 	if texture!=null:
 		Images._apply_icon(slot.info,{"ok":true,"status":"verified_original_texture","texture":texture})
-		if png.has("pma"):Pixels.prime_item(slot.info,png.pma)
+		if png.has("pma"):slot.info.texture=Pixels.upload_item(slot.info,png.pma)
+	else:
+		Images._apply_icon(slot.info,{"ok":false,"status":"manifest_sha_mismatch"})
 	png.erase("image")
 	png.erase("pma")
 	return slot

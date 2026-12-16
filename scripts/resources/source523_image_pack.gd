@@ -628,7 +628,7 @@ func _read_texture(path: String, provenance: Dictionary, pending: Variant) -> Di
 		var error: Error = ERR_FILE_UNRECOGNIZED
 		var data: PackedByteArray = checked.bytes
 		match str(member.format):
-			"PNG": error = image.load_png_from_buffer(data)
+			"PNG": error = _decode_png(image, data)
 			"JPEG": error = image.load_jpg_from_buffer(data)
 			"BMP": error = image.load_bmp_from_buffer(data)
 		if error != OK or image.is_empty() or image.get_width() != int(member.width) or image.get_height() != int(member.height): return _failure("original_image_decode_failed","Original image format/dimensions failed.",provenance)
@@ -654,3 +654,6 @@ func _finish_item_png(png: Dictionary) -> Texture2D:
 
 func _upload(image: Image) -> Texture2D:
 	return ImageTexture.create_from_image(image)
+
+func _decode_png(image: Image, bytes: PackedByteArray) -> Error:
+	return image.load_png_from_buffer(bytes)

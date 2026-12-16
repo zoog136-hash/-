@@ -59,17 +59,18 @@ static func consume_owner_result(owner_result: Dictionary) -> Dictionary:
 	original.set_meta("source523_original_asset",evidence)
 	return {"ok":true,"texture":original,"evidence":evidence}
 
-## Populate only the normal, evidence-keyed derived texture cache. The
-## owning image remains straight alpha; the next Sprite still checks its
-## generation, PMA policy and evidence before using these pixels.
-static func prime_item(info: Dictionary, pma: Image) -> void:
+## Bind the result of this request directly, without a second cache lookup
+## for identical evidence in the very same call. The pack keeps its straight
+## source and future uses still validate generation, policy and evidence.
+static func upload_item(info: Dictionary, pma: Image) -> Texture2D:
 	var source: Texture2D=info.texture
 	var evidence:=info.duplicate(true)
 	evidence.erase("texture")
 	evidence.ok=true
 	var request: Dictionary=_pma_cache.request(source,evidence)
-	if request.is_empty() or request.get("texture") is Texture2D:return
+	if request.get("texture") is Texture2D:return request.texture
 	var upload:=ImageTexture.create_from_image(pma)
 	upload.set_meta("cocos_premultiplied",true)
 	upload.set_meta("source523_original_asset",evidence)
 	_pma_cache.remember(request,source,upload,upload.get_width()*upload.get_height()*4)
+	return upload
