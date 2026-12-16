@@ -89,8 +89,8 @@ func refresh() -> void:
 			_label("직전 결과 · %s"%("점령 성공" if siege.result.outcome=="win" else "패배"),body)
 		_label("성문과 수호탑 파괴 후 이 창에서 면류관을 획득하세요. 15초간 점령하면 승리합니다.",body,12,UI.MUTED)
 		_button("공성전 시작","SiegeStart",body,func()->void:
-			hud.show_message(siege.start())
-			hud._close_workspace())
+			hud._close_workspace()
+			siege.request_start())
 	_label("AI 혈맹", body, 15, UI.GOLD)
 	for row: Dictionary in owner_service.clan_rows():
 		var line := HBoxContainer.new()

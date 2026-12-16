@@ -17,6 +17,7 @@ var waiting:=false
 var roles: Dictionary={}
 var _last_second: int=-1
 var _saving:=false
+var entering:=false
 var _outcome: Dictionary={}
 var _source_npcs: Dictionary={}
 var _source_generation: int=-1
@@ -101,15 +102,85 @@ func _save() -> bool:
 	_saving=false
 	return ok
 
-func start() -> String:
-	if active() or _saving:return "이미 공성전이 진행 중입니다"
+# The territory is original. The lane and participants are a local drill.
+const KENT_TERRITORY=1713
+
+func kent_bounds() -> Rect2i:
+	var row:=SOURCE.row("Territories",KENT_TERRITORY)
+	if int(row.get("LandID",-1))!=4 or str(row.get("Name","")).replace(" ","")!="켄트성":return Rect2i()
+	var first:=Vector2i(int(row.StartX),int(row.StartY))
+	var last:=Vector2i(int(row.EndX),int(row.EndY))
+	if last.x-first.x!=101 or last.y-first.y!=96:return Rect2i()
+	return Rect2i(first,last-first+Vector2i.ONE)
+
+func _kent_lane(w: Node, bounds: Rect2i) -> Array:
+	var field: Object=w.field_map
+	for y: int in [2,1,3]:
+		for x: int in [2,1,3]:
+			var cell:=bounds.position+Vector2i(bounds.size.x*x/4,bounds.size.y*y/4)
+			var center: Vector2=field.coordinates.to_world(Vector2(cell))
+			var landing: Dictionary=field.nearest_clear_point(center,8,func(p: Vector2)->bool:return _clear(w,p))
+			if not landing.get("ok",false):continue
+			var lane:=_placement(w,landing.position)
+			if lane.size()!=4:continue
+			var inside:=true
+			for xy: Array in lane:
+				var source: Vector2=field.coordinates.to_source(Vector2(xy[0],xy[1]))
+				if not bounds.has_point(Vector2i(source.floor())):inside=false
+			if inside:return lane
+	return []
+
+func request_start() -> void:
+	if entering:return
 	var service: Object=owner_ref.get_ref()
 	var w: Node=service.world
+	if not w.current523_aden_source_active():
+		service._message(start())
+		return
+	var error:=_blocked(w,service)
+	if not error.is_empty():
+		service._message(error)
+		return
+	if int(w.field_map.data.get("source_land_id",-1))!=4:
+		service._message("아덴 필드에서 시작하세요")
+		return
+	var bounds:=kent_bounds()
+	if not bounds.has_area():
+		service._message("켄트성 지역 정보를 확인할 수 없습니다")
+		return
+	var origin: Vector2=w.player.global_position
+	var field: Object=w.field_map
+	var entry: Vector2=field.coordinates.to_world(Vector2(bounds.get_center()))
+	entering=true
+	var response: Dictionary=await w.travel_map_point(entry,func()->Dictionary:
+		if not is_instance_valid(w) or not is_instance_valid(field) or w.field_map!=field or service.world!=w or not w.current523_aden_source_active() or not w.player.global_position.is_equal_approx(origin):return {"ok":false}
+		var lane:=_kent_lane(w,bounds)
+		if lane.is_empty():return {"ok":false}
+		lane[0]=pair(origin)
+		return {"ok":true,"message":_start(lane)})
+	entering=false
+	if is_instance_valid(w):service._message(response.get("message","켄트성 전장 준비 실패"))
+
+func _blocked(w: Node,service: Object) -> String:
+	if active() or _saving:return "이미 공성전이 진행 중입니다"
 	if not service.enabled() or not service.hunting_field() or not service.raid.active().is_empty():return "AI 유저를 켜고 레이드·던전 밖에서 시작하세요"
 	if w.hp<=0 or w.death_recovery.blocked() or w.player.movement_locked or w.player.is_stunned() or w.player.is_held() or w.player.is_feared() or w._skill_zone_blocked() or w.patch523_npc_spells.blocks("CannotTeleport"):return "이동과 전투가 가능한 필드에서 시작하세요"
 	var origin: Vector2=w.player.global_position
 	if not _clear(w,origin):return "안전 지역 밖 전투 가능 위치에서 시작하세요"
-	var points:=_placement(w,origin)
+	return ""
+
+func start() -> String:
+	var w: Node=owner_ref.get_ref().world
+	if entering or w.current523_aden_source_active():return "공성전 창에서 켄트성으로 입장하세요"
+	return _start([])
+
+func _start(lane: Array) -> String:
+	var service: Object=owner_ref.get_ref()
+	var w: Node=service.world
+	var error:=_blocked(w,service)
+	if not error.is_empty():return error
+	var origin: Vector2=w.player.global_position
+	var points:=_placement(w,origin) if lane.is_empty() else lane
 	if points.is_empty():return "성문까지 이어지는 빈 공간이 필요합니다"
 	service.state.ensure_roster(4,service.player_level(),w.rng)
 	var members: Array=service.state.clan_members()
