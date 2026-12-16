@@ -9,11 +9,15 @@
    "reason": "With --source523-pack the test audits the original bag; every row (740) takes ~2500 s even after the 2026-12-09 reveal fix (run 48193935722 timed out at 2700 s), so the pack run audits an even spread of 300 rows over the bag order (all categories). The full audit (--all or no --limit) is run locally before changing the bag, detail or quick slot paths: 2026-12-09 740/740 drag, detail and picker ok."
   },
   "bag_box_quantity_main_test": {
-   "args": ["--require-box-ui"],
+   "args": [
+    "--require-box-ui"
+   ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
   },
   "shop_bag_openings_main_test": {
-   "args": ["--require-box-ui"],
+   "args": [
+    "--require-box-ui"
+   ],
    "reason": "Require the installed name-balance choice and weighted-bag touches on the same UI52 installation."
   },
   "original_ui_trade_window_test": {
@@ -21,6 +25,12 @@
     "--main"
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "boot_index_once_test": {
+   "args": [
+    "--verify-native-weights"
+   ],
+   "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   }
  }
 }

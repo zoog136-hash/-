@@ -240,7 +240,7 @@ func accept(log: Array, id: int=0, name: String="", before: Dictionary={}) -> vo
 	if id==323843:
 		await quantity_one(hud.original_main_ui_controller.drop_confirm_popup(),id,before)
 		return
-	if id in [155163,167424]:
+	if id in [340503,155163,167424]:
 		if check(is_instance_valid(choice),"#%d reward selection opened" % id):
 			await select_one(choice,choice.original_rows(),id,name,before,log)
 		return
