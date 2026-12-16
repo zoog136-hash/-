@@ -520,7 +520,7 @@ func compare_icons(eager: bool, copies: int, staged: bool=false) -> void:
 			check(owner.reads==32 if copies==1 else owner.reads<32,"reads reflect exact duplicate slots")
 		var decoded: int=owner.texture_cache_metrics().misses
 		var converted: int=IconShell.Pixels._pma_cache.metrics().conversions-conversions
-		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner")
+		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner "+str({"staged":staged,"eager":eager,"copies":copies,"repeat":repeat,"decoded":decoded,"converted":converted,"cpu_p95":store.slice_us.values().max(),"ready":complete,"open":opened,"p95":spans[37],"max":spans.back(),"pixel_cache":IconShell.Pixels._pma_cache.metrics()}))
 		check(not owner.off_main and owner.uploads==decoded,"only Main uploads one original per ID")
 		var cpu: Array=store.slice_us.values()
 		while cpu.size()<40:cpu.append(0)
