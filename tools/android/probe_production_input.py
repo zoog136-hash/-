@@ -54,10 +54,10 @@ func touch(down: bool) -> void:
     e.pressed=down
     get_viewport().push_input(e,true)
 
-func slide() -> void:
+func slide(direction: int) -> void:
     var e:=InputEventScreenDrag.new()
-    e.position=Vector2(64,54)
-    e.relative=Vector2(0,-10)
+    e.position=Vector2(64,64-10*direction)
+    e.relative=Vector2(0,-10*direction)
     get_viewport().push_input(e,true)
 
 func _ready() -> void:
@@ -68,14 +68,16 @@ func _ready() -> void:
     for i in range(32):
         var box:=preload("res://source_scroll.gd").new()
         add_child(box)
-        box.scale=Vector2(1,-1)
+        var direction:=1 if i%2 else -1
+        box.position.y=180 if direction==1 else 0
+        box.scale=Vector2(1,direction)
         box.configure({"innerSize":[180,500]},Vector2(180,180))
         handler.y=0
         handler.bind(box.content,180,500)
         box.bind_input(Callable(handler,"input"))
         await get_tree().process_frame
         touch(true)
-        slide()
+        slide(direction)
         touch(false)
         if handler.y!=-10.0 or moves!=i+1 or presses!=i+1:
             printerr("GUI dispatch failed ",i," ",handler.y," ",moves," ",presses)
