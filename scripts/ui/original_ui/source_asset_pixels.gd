@@ -66,7 +66,8 @@ static func upload_item(info: Dictionary, pma: Image) -> Texture2D:
 	var source: Texture2D=info.texture
 	var evidence:=info.duplicate(true)
 	evidence.erase("texture")
-	evidence.ok=true
+	# Match NativeIcons exactly. A StringName key bypasses canonical evidence.
+	evidence["ok"]=true
 	var request: Dictionary=_pma_cache.request(source,evidence)
 	if request.get("texture") is Texture2D:return request.texture
 	var upload:=ImageTexture.create_from_image(pma)

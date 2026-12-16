@@ -520,12 +520,17 @@ func compare_icons(eager: bool, copies: int, staged: bool=false) -> void:
 			check(owner.reads==32 if copies==1 else owner.reads<32,"reads reflect exact duplicate slots")
 		var decoded: int=owner.texture_cache_metrics().misses
 		var converted: int=IconShell.Pixels._pma_cache.metrics().conversions-conversions
-		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner "+str({"staged":staged,"eager":eager,"copies":copies,"repeat":repeat,"decoded":decoded,"converted":converted,"cpu_p95":store.slice_us.values().max(),"ready":complete,"open":opened,"p95":spans[37],"max":spans.back(),"pixel_cache":IconShell.Pixels._pma_cache.metrics()}))
+		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner "+str([staged,copies,repeat,decoded,converted]))
 		check(not owner.off_main and owner.uploads==decoded,"only Main uploads one original per ID")
 		var cpu: Array=store.slice_us.values()
 		while cpu.size()<40:cpu.append(0)
 		cpu.sort()
 		print("SHOP_LIST_BENCH ",JSON.stringify({"staged":staged,"cpu_p95":cpu[37],"cpu_max":cpu.back(),"upload_us":owner.upload_us,"worker_decode_us":store.decode_us,"icons":32,"eager":eager,"copies":copies,"decode":decoded,"pma":converted,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"main_decode_us":owner.decode_main_us,"owner_other_us":owner.texture_us-owner.read_us-owner.decode_main_us-(0 if staged else owner.upload_us),"bind_us":bind_us}))
+		if repeat and staged:
+			var direct:=IconStore.SourceImages.describe_item(world.item_instances["icon-00"].record)
+			direct["ok"]=true
+			var normal:=IconShell.Pixels.consume_owner_result(direct)
+			check(normal.ok and normal.texture==store._line_pool[0].scene.slots[0][1],"normal owner reuses the exact staged PMA upload")
 		store.close()
 	if not eager and copies==1:
 		# Close before the page finishes. Do not read off-tree lines.
