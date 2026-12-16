@@ -508,6 +508,12 @@ func metadata() -> Dictionary:
 		"whole_current_source_denominator":_manifest.get("metrics",{}).get("whole_current_source_denominator")}.duplicate(true)
 
 func resolve_consumer(table: String, id: int, field: String) -> Dictionary:
+	return _resolve_consumer(table,id,field,null)
+
+func prepare_item_icon(id: int, pending: Dictionary) -> Dictionary:
+	return _resolve_consumer("ItemClass",id,"IconID",pending)
+
+func _resolve_consumer(table: String, id: int, field: String, pending: Variant) -> Dictionary:
 	var provenance: Dictionary = {"source_table":table,"source_id":id,"source_field":field,"source_version":523}
 	if not CONSUMER_FIELDS.has(table) or not field in CONSUMER_FIELDS[table]: return _failure("unsupported_consumer_role","Exact consumer role is not registered.",provenance)
 	if id == 0: return _failure("zero_sentinel","Source class ID is zero.",provenance)
@@ -524,7 +530,7 @@ func resolve_consumer(table: String, id: int, field: String) -> Dictionary:
 	provenance["icon_row_index_zero"] = icon.row_index_zero
 	provenance["icon_table_sha256"] = _manifest.source_tables.Icon.sha256
 	provenance["asset_id"] = int(icon.asset_id)
-	var result: Dictionary = resolve_asset(int(icon.asset_id))
+	var result: Dictionary = _resolve_asset(int(icon.asset_id),-1,"",pending)
 	result.provenance.merge(provenance,true)
 	return result
 
@@ -540,6 +546,9 @@ func source_consumer_row(table: String, id: int) -> Dictionary:
 			"source_row_canonical_sha256":item.source_row_canonical_sha256}}
 
 func resolve_asset(asset_id: int, expected_type: int = -1, declared_path: String = "") -> Dictionary:
+	return _resolve_asset(asset_id,expected_type,declared_path,null)
+
+func _resolve_asset(asset_id: int, expected_type: int, declared_path: String, pending: Variant) -> Dictionary:
 	var provenance: Dictionary = {"asset_id":asset_id,"source_version":523,"manifest_sha256":_manifest_sha}
 	if not _manifest_intact(): return _failure("manifest_sha_mismatch","Pinned manifest changed after open.",provenance)
 	if asset_id == 0: return _failure("zero_sentinel","AssetID is zero.",provenance)
@@ -562,6 +571,7 @@ func resolve_asset(asset_id: int, expected_type: int = -1, declared_path: String
 	if asset.status != "verified_original":
 		if asset.status == "unsupported_csb": provenance["owner_note"] = "AssetType101 belongs to the existing UI owner."
 		return _failure(str(asset.status),"Exact source asset has no supported verified original image.",provenance)
+	if pending!=null:return _read_texture(str(asset.path),provenance,pending)
 	return _texture(str(asset.path),provenance)
 
 func resolve_path(declared_path: String, expected_type: int = -1) -> Dictionary:
@@ -593,6 +603,9 @@ func texture_cache_metrics() -> Dictionary:
 	return _texture_cache.metrics()
 
 func _texture(path: String, provenance: Dictionary) -> Dictionary:
+	return _read_texture(path,provenance,null)
+
+func _read_texture(path: String, provenance: Dictionary, pending: Variant) -> Dictionary:
 	if not _has_member(path): return _failure("missing_current_member","Verified current member is absent.",provenance)
 	var member: Dictionary = _member(path)
 	provenance["member"] = member.duplicate(true)
@@ -603,6 +616,14 @@ func _texture(path: String, provenance: Dictionary) -> Dictionary:
 	# Verification above intentionally runs even on a resident or weak hit.
 	var texture: Texture2D = _texture_cache.lookup(path)
 	if texture == null:
+		# Only cold, small static icons. Hand off this lookup's already
+		# verified bytes, never the reader, open handles or texture cache.
+		if pending!=null and member.format=="PNG" and int(member.width)<=256 and int(member.height)<=256 and int(member.plain_bytes)<=524288:
+			pending.path=path
+			pending.bytes=checked.bytes
+			pending.width=int(member.width)
+			pending.height=int(member.height)
+			return {"ok":false,"status":"pending_icon_png","provenance":provenance}
 		var image := Image.new()
 		var error: Error = ERR_FILE_UNRECOGNIZED
 		var data: PackedByteArray = checked.bytes
@@ -611,8 +632,25 @@ func _texture(path: String, provenance: Dictionary) -> Dictionary:
 			"JPEG": error = image.load_jpg_from_buffer(data)
 			"BMP": error = image.load_bmp_from_buffer(data)
 		if error != OK or image.is_empty() or image.get_width() != int(member.width) or image.get_height() != int(member.height): return _failure("original_image_decode_failed","Original image format/dimensions failed.",provenance)
-		texture = ImageTexture.create_from_image(image)
+		texture = _upload(image)
 		_texture_cache.remember(path, texture, image.get_data_size())
 	return {"ok":true,"status":"verified_original_texture","status_type":"verified_original_texture",
 		"texture":texture,"provenance":provenance,"original_bytes_unchanged":true,
 		"actual_game_consumption_observed":false}
+
+## Complete on the main thread. An intervening consumer may have already
+## installed this exact source. Never displace a live shared texture.
+func _finish_item_png(png: Dictionary) -> Texture2D:
+	if not _manifest_intact():return null
+	var path: String=png.path
+	var current: Texture2D=_texture_cache.lookup(path,false)
+	if current!=null:
+		png.erase("pma")
+		return current
+	var image: Image=png.image
+	var texture:=_upload(image)
+	_texture_cache.remember(path,texture,image.get_data_size())
+	return texture
+
+func _upload(image: Image) -> Texture2D:
+	return ImageTexture.create_from_image(image)

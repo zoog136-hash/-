@@ -27,7 +27,7 @@ func configure(budget_bytes: int, max_entries: int = DEFAULT_MAX_ENTRIES) -> voi
 	trim_to(_budget)
 	_limit_metadata()
 
-func lookup(key: String) -> Texture2D:
+func lookup(key: String, count_miss: bool=true) -> Texture2D:
 	var resident: Texture2D = _resident.get(key)
 	if resident != null:
 		_resident_hits += 1
@@ -42,7 +42,7 @@ func lookup(key: String) -> Texture2D:
 			_admit(key, texture)
 			return texture
 		_forget(key)
-	_misses += 1
+	if count_miss: _misses += 1
 	return null
 
 ## Caller supplies the decoded Image.get_data_size(), not compressed file bytes.
