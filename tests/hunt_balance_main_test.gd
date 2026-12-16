@@ -166,6 +166,8 @@ func reentry_and_boss() -> void:
 	kill_slot(a)
 	pop._process_step(0.999)
 	check(a.monster == null,"dungeon 999 ms")
+	pop._spawn_slot(a)
+	check(a.monster == null,"a stale source retry cannot bypass the death deadline")
 	pop._process_step(0.001)
 	check(a.monster != null,"dungeon 1000 ms")
 	var boss := add_slot(1,"boss")
@@ -182,6 +184,9 @@ func reentry_and_boss() -> void:
 	check(foe.hp == 37 and foe.max_hp == 50,"restored current HP not halved twice")
 	pop.restore_boss_hp(foe,{"hp":101})
 	check(foe.hp == 50,"legacy full HP clamps")
+	foe.source_523_base_max_hp = 1
+	check(foe.max_hp == 1,"minimum boss HP")
+	foe.source_523_base_max_hp = 101
 	foe.take_damage(99999)
 	pop._process_step(1.1)
 	check(boss.monster == null and saved.phase == "cooldown" and not pop.pending_spawn_ids.has(1),"boss wall clock preserved")

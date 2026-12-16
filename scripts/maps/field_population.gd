@@ -788,6 +788,9 @@ func _take_build_token(slot: Dictionary) -> bool:
 	return true
 
 func _spawn_slot(slot: Dictionary) -> void:
+	# A source-bank retry from a previous life can still reach this method
+	# independently of the wake sweep. Only the queue owner may admit the slot.
+	if pending_spawn_ids.has(int(slot.get("slot_id",-1))): return
 	var occupant: Variant = slot.get("monster")
 	if not (is_instance_valid(occupant) and not occupant.dead) and not _take_build_token(slot):
 		# Not a failed search: try again shortly, no failure backoff.
