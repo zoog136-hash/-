@@ -151,6 +151,38 @@ func run() -> void:
 			hit=true
 			break
 	check(moved and normal and hit and w.mp==mana,"touch to movement and ordinary hit %s"%[str([moved,normal,hit,w.mp,mana,start,w.player.global_position,target.global_position,w.player.click_path.size(),w.player.auto_enabled,w._skill_zone_blocked(),w._current_attack_kind(),w._weapon_cell_distance(target),w.auto_target==target,w.player.movement_locked,w.player.source_523_movement_blocked])])
+	# Real skill owners, motion markers and timers. Do not reset either
+	# cooldown, cancel an animation or force a hit during the sample.
+	w.job_class="마법사"
+	w.level=85
+	w.max_mp=1000
+	w.mp=1000
+	w.quickslots=[]
+	for skill_name: String in ["에너지 볼트","미티어 스트라이크"]:
+		var spell: Dictionary=w.original_skills.catalog.record_for(skill_name)
+		if spell.is_empty():
+			check(false,"combat spell installed")
+			continue
+		w.original_skills.catalog.learned[str(spell.id)]=1
+		w.quickslots.append({"kind":"skill","id":str(spell.id),"auto":true})
+	w.original_skills.catalog.revision+=1
+	var normal_starts: Array[int]=[]
+	var spell_starts: Array[int]=[]
+	var previous_id:=int(w.pending_attack.get("id",-1))
+	var sample_hits:=target.damage_hit_count
+	var interval:=w._normal_attack_interval()
+	for frame: int in 420:
+		await physics_frame
+		w._process_frame(1.0/60.0)
+		var attack_id:=int(w.pending_attack.get("id",-1))
+		if attack_id<0 or attack_id==previous_id:continue
+		previous_id=attack_id
+		if w.pending_attack.get("normal",false):normal_starts.append(frame)
+		else:spell_starts.append(frame)
+	var sample:=[normal_starts,spell_starts,interval,w.mp,target.damage_hit_count-sample_hits]
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"sustained","frames":420,"actions":sample}))
+	check(normal_starts.size()>=3 and spell_starts.size()>=2 and target.damage_hit_count>sample_hits and w.mp<1000,"sustained ordinary strikes and offensive slots %s"%[str(sample)])
+	w.quickslots=[]
 	w.player.set_physics_process(false)
 	w.player.cancel_attack()
 	w.pending_attack.clear()
