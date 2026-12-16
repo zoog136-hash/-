@@ -56,7 +56,7 @@ func census(w: Node) -> Dictionary:
 		var grade:=int(raw.get("GradeID",-1))
 		if not BUYBACK.eligible(grade) or raw.get("TestItem")!=false or BUYBACK.RETIRED.item(id):continue
 		var gear:=DROP.equipment(item)
-		var ref:=audit.reference(w,raw,1,gear)
+		var ref:=audit.buyback_reference(w,raw,1,gear)
 		var category: Dictionary=categories.get(int(raw.CategoryID),{})
 		var tag:=str(raw.get("Name",""))+str(category.get("Name",""))
 		var kind: String="gear" if gear else "card" if tag.contains("카드") or tag.contains("Card") else "box" if tag.contains("상자") or tag.contains("Box") else "consumable" if category.get("IsConsumable")==true else "other"

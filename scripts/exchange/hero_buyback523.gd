@@ -33,7 +33,7 @@ static func payment(unit: int, amount: int, balance: int) -> int:
 	var room: int=(LIMIT-balance)/unit
 	return amount*unit if amount<=room else 0
 
-func reference(world: Node, raw: Dictionary, bless: int, equipment: bool) -> Dictionary:
+func buyback_reference(world: Node, raw: Dictionary, bless: int, equipment: bool) -> Dictionary:
 	var grade:=int(raw.get("GradeID",0))
 	if not eligible(grade) or raw.get("TestItem")!=false:return {}
 	var id:=int(raw.ID)
@@ -115,7 +115,7 @@ func quote(world: Node, row: Dictionary, quantity: int) -> Dictionary:
 	if not deadline.is_empty():return fail(deadline)
 	if quantity<1 or quantity>maximum:return fail("판매할 수량이 부족합니다")
 	var bless:=int(record.get("source_bless_raw",1))
-	var price:=reference(world,raw,bless,DROP.equipment(record))
+	var price:=buyback_reference(world,raw,bless,DROP.equipment(record))
 	var unit:=int(price.get("unit",0))
 	if unit<=0:return fail("거래소 기준가의 90%가 1 다이아 미만이거나 가격 정보가 없습니다")
 	var total:=payment(unit,quantity,int(world.inventory.get(WALLET,0)))
