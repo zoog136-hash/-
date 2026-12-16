@@ -139,6 +139,14 @@ func mounted(w: Node, examples: Dictionary) -> void:
 		var quantity:=1 if family=="gear" else 2
 		var q: Dictionary=window._diamonds.quote(w,row,quantity)
 		if not check(q.get("ok",false),"quote "+family+" "+str(q.get("reason",""))):return
+		var record: Dictionary=w.item_instances[uid].record
+		var raw: Dictionary=SOURCE.row("ItemClass",id)
+		var equipped_kind: bool=DROP.equipment(record)
+		if not check(equipped_kind==(family=="gear") and int(q.grade)==int(raw.GradeID) and BUYBACK.eligible(q.grade),"actual class and original grade "+family):return
+		var base: Dictionary=window._diamonds.buyback_reference(w,raw,int(q.bless),equipped_kind)
+		if not check(base.has("reference") and base.reference>0,"market basis "+family):return
+		var expected_unit: int=floori(float(base.reference)*9.0/10.0)
+		if not check(expected_unit>0 and q.unit==expected_unit and q.payment==expected_unit*quantity,"90% of the market unit, then multiply "+family):return
 		var point:=PURCHASE.button_point(_slot_button(window._bag.content.get_child(0),index))
 		if not check(point.is_finite(),"live button"):return
 		var gold: int=w.gold
@@ -172,10 +180,10 @@ func mounted(w: Node, examples: Dictionary) -> void:
 					if not is_instance_valid(dialog) or not dialog.visible:break
 					await _tap(at)
 				await _tap(at)
-		var after:=balance+quantity*int(q.unit)
+		var after:=balance+quantity*expected_unit
 		if not check(int(w.inventory.get(name,0))==stock-quantity and int(w.inventory["다이아"])==after and w.gold==gold,"one payout "+family+" "+str(window.last_sale.get("reason",""))):return
 		check(not window._diamonds.execute(w,row,q).ok,"stale quote rejected")
-		sales.append([id,quantity,q.unit,after])
+		sales.append([id,quantity,q.unit,after,q.grade,equipped_kind,base.reference])
 		if family=="stack":
 			var next_row: Dictionary={}
 			for remaining: Dictionary in window.bag_rows():
