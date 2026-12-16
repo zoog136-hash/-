@@ -149,16 +149,25 @@ func _audit_links(world: Node, book: Object) -> void:
 	for craft: int in links:
 		var key := "patch523:%d"%craft
 		var info := {"scope":"craft.ticket_recipe","ticket":links[craft],"craft":craft,"live":book.recipes.has(key),"inputs":[],"outputs":[],"sets":[]}
+		var admission: Dictionary=book.data.get("recipe_admission",{}).get(str(craft),{})
+		info.reason=admission.get("reason","")
+		info.item=admission.get("first_blocking_item_class_id")
+		info.records=[]
+		info.restriction_count=SOURCE.related("ItemCraftRestriction","ItemCraftID",craft).size()
 		for row: Dictionary in SOURCE.related("ItemCraftInput","ItemCraftID",craft):
 			info.inputs.append([row.ItemClassID,row.Amount,row.get("ItemBlessCodeID")])
 		for row: Dictionary in SOURCE.related("ItemCraftOutputView","ItemCraftID",craft):
 			info.outputs.append([row.ItemClassID,row.Amount,row.Probability])
+			for entry: int in [int(row.ItemClassID),int(links[craft])]:
+				var source_id: String="m523:item:%d"%entry
+				var item: Dictionary=SOURCE.row("ItemClass",entry)
+				info.records.append([entry,not world._catalog_item_from_source_id(source_id).is_empty(),not book.record(source_id).is_empty(),item.get("CategoryID"),item.get("GradeID"),item.get("ServiceRegionCode"),item.get("TestItem")])
 		for row: Dictionary in SOURCE.related("ItemCraftView","ItemCraftID",craft):
 			var set_id := int(row.get("ServerLimitSetID",0))
 			var kr1 := set_id == 0
 			for region: Dictionary in SOURCE.related("ServerLimit","ServerLimitSetID",set_id):
 				if region.get("ServiceRegionCode")=="KR" and region.get("WorldNo")==1:kr1=true
-			info.sets.append([set_id,kr1])
+			info.sets.append([set_id,kr1,row.get("NoRepeat"),row.get("LevelLimitValue"),row.get("CraftTimeTypeID"),row.get("EffectiveFrom"),row.get("EffectiveTo")])
 		print("SHOP_LIST_BENCH ",JSON.stringify(info))
 	var target: Dictionary = {}
 	var outputs: Dictionary = {}
