@@ -28,10 +28,20 @@ func verify_box(id: int) -> void:
 	var before: String=_save_hash()
 	print("BRIDGE_STOCK ",id," ",_amount(id)," ",_proof(id).get("remaining",0))
 	if not ck(_amount(id)==2 and _proof(id).get("remaining",0)==2,"two physical crafted boxes after reload"):return
+	var policy:=preload("res://scripts/shop/market_removal_policy523.gd")
+	var held: Dictionary=STACK.proof(world,_proof(id).uid)
+	var rec: Dictionary=USE_RULE.action_record(world,held.record)
+	var spec: Dictionary=STACK.NATIVE_FIELDS.full(rec).get("source_use_spec",{})
+	var pending: Dictionary=STACK.selection_pending(world,_proof(id).uid,held,rec,spec)
+	print("BRIDGE_PLAN ",id," ",spec.get("kind","none")," ",spec.get("activation_status","none")," ",pending.get("reason","")," ",spec.get("rewards",[]).size()," ",pending.get("choices",[]).size())
+	for rid: int in policy._direct_contents(id):
+		var cid:=int(STACK.PERIOD.canonical(rid))
+		print("BRIDGE_SOURCE ",id," ",rid," canonical=",cid," blocked=",STACK.RETIRED_ITEMS.item(rid),"/",STACK.RETIRED_ITEMS.item(cid)," kept=",policy.kept_now(rid)," def=",not world.source_item_definition(cid).is_empty())
 	if not await open_bag_button():return
 	for confirm: bool in [false,true]:
 		await _bag_action(id)
 		var chooser: RefCounted=_model()
+		print("BRIDGE_TAP ",id," ",_notice().get("text","")," ",chooser!=null and chooser.is_open())
 		if not ck(chooser!=null and chooser.is_open() and chooser._rows.size()>=2,"multiple choices"):return
 		var row: Dictionary=chooser._rows[0]
 		var reward:=int(row.item_class_id)
@@ -50,6 +60,8 @@ func verify_box(id: int) -> void:
 		if not confirm:
 			ck(before==_save_hash() and _amount(id)==2 and _amount(reward)==stock,"cancel unchanged")
 			continue
+		for j: int in 10:await process_frame
+		print("BRIDGE_PAID ",id," ",_notice().get("text","")," ",_amount(id)," ",_amount(reward)-stock)
 		ck(_amount(id)==0 and _amount(reward)==stock+n,"one choice pays both boxes")
 		reload_inventory()
 		await process_frame
