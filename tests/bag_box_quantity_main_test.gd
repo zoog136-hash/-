@@ -172,35 +172,59 @@ func inspect_box(id: int) -> bool:
 	var tip: RefCounted=_controller().item_tooltip()
 	if not ck(tip!=null and tip.is_open() and str(tip.get("reference"))==ref and _proof(id)==owned,"detail without opening box"):return false
 	await key(tip,"Repair_On/Button")
-	return ck(not tip.is_open(),"use from detail opens quantity")
+	return ck(not tip.is_open(),"detail closes on use")
 
 func selection_quantity() -> void:
-	if not _issue(SELECT_BOX,2):return
+	if not _issue(SELECT_BOX,3):return
 	if not await open_bag_button():return
 	var before: String=_save_hash()
-	for cancel: bool in [true,false]:
-		if cancel:
+	var state: int=world.rng.state
+	for action: String in ["cancel_choice","cancel_count","save_failed","accept"]:
+		if action=="cancel_choice":
 			if not await inspect_box(SELECT_BOX):return
 		else:await _bag_action(SELECT_BOX)
+		var chooser: RefCounted=_model()
+		if not ck(chooser!=null and chooser.is_open() and chooser._rows.size()>=2,"reward choice before quantity"):return
+		if action=="cancel_choice":
+			await _press("Btn_Cancel")
+			ck(_amount(SELECT_BOX)==3 and before==_save_hash(),"cancel choice leaves all boxes")
+			continue
+		var target: int=0
+		for row: Dictionary in chooser._rows:
+			if int(row.item_class_id)==CHOICE_ID:target=int(row.entity_id)
+		if not _pick(target):return
+		await _press("Btn_OK")
+		for frame: int in 4:await process_frame
 		var popup: RefCounted=_controller().drop_confirm_popup()
-		if not ck(popup!=null and popup.is_open(),"selection quantity keypad"):return
-		await key(popup,"Btn_No_2")
+		if not ck(not chooser.is_open() and popup!=null and popup.is_open() and popup.count()==1,"original quantity after a single choice"):return
+		await key(popup,"Btn_No_9")
+		ck(popup.count()==3 and before==_save_hash() and _amount(SELECT_BOX)==3,"stock cap and no provisional charge")
+		await key(popup,"Btn_Minus")
+		ck(popup.count()==2,"two copies of one choice")
+		if action=="cancel_count":
+			await key(popup,"Btn_Cancel")
+			ck(_amount(SELECT_BOX)==3 and before==_save_hash(),"cancel count leaves all boxes")
+			continue
+		if action=="save_failed":
+			denied.clear()
+			world.equipment_collections.test_save_writer=save_denied
+		var publishes: int=world.hud_publish_counts.full
 		await key(popup,"Btn_Select")
-		for i: int in 2:
-			var chooser: RefCounted=_model()
-			if not ck(chooser!=null and chooser.is_open() and chooser._rows.size()>=2,"a new chooser for each box"):return
-			if i==1:
-				ck(_amount(SELECT_BOX)==2 and before==_save_hash(),"first pick is provisional")
-				if cancel:
-					await _press("Btn_Cancel")
-					ck(_amount(SELECT_BOX)==2 and _amount(181043)==0 and _amount(181063)==0 and before==_save_hash(),"cancel discards both picks")
-					break
-			if not await _pick(int(chooser._rows[i].entity_id)):return
-			await _press("Btn_OK")
-			for frame: int in 4:await process_frame
-	ck(_amount(SELECT_BOX)==0 and _amount(181043)==1 and _amount(181063)==1,"two distinct intentional choices")
+		world.equipment_collections.test_save_writer=Callable()
+		ck(not chooser.is_open() and not popup.is_open(),"no second chooser")
+		if action=="save_failed":
+			ck(not denied.is_empty() and _amount(SELECT_BOX)==3 and _amount(CHOICE_ID)==0 and before==_save_hash(),"failed choice transaction unchanged")
+			reload_inventory()
+			await process_frame
+			before=_save_hash()
+			state=world.rng.state
+		else:
+			var delta: int=world.hud_publish_counts.full-publishes
+			ck(delta<=1,"one final HUD publication")
+			print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.physical_choice","count":2,"hud_full":delta}))
+	ck(_amount(SELECT_BOX)==1 and _amount(CHOICE_ID)==2 and _amount(181063)==0 and state==world.rng.state,"one reward repeated, no random draw")
 	reload_inventory()
-	ck(_amount(SELECT_BOX)==0 and _amount(181043)==1 and _amount(181063)==1,"both chosen rewards survive reload")
+	ck(_amount(SELECT_BOX)==1 and _amount(CHOICE_ID)==2 and _amount(181063)==0,"exact repeated selection survives reload")
 	completed_choices=true
 
 func installed() -> void:
@@ -284,6 +308,7 @@ func run() -> void:
 			keypad()
 			rolls()
 			weight_contract()
+			if "--require-box-ui" in OS.get_cmdline_user_args():ck(mounted,"required original UI and data")
 			if mounted:
 				# Main finishes binding the original HUD on a deferred frame.
 				for frame in 120:
