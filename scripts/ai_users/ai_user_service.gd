@@ -499,7 +499,9 @@ func _strike_ai(actor: TwilightAiUser, other: TwilightAiUser) -> void:
 		return
 	if not siege.active() and state.on_attack(actor.user_id, other.user_id): actor.refresh_name()
 	var damage: int = maxi(1, _variance(float(actor.attack_power + actor.pvp_damage)) - other.pvp_reduction - other.damage_reduction)
-	if other.foe == null or other.foe_kind == "monster":
+	# A defender can damage the gate attacker but must not redirect an
+	# already queued objective strike to an AI user behind the caller.
+	if other.foe == null or (other.foe_kind == "monster" and not siege.active()):
 		other.foe = actor; other.foe_kind = "ai"
 	other.receive_damage(damage, actor.user_id)
 

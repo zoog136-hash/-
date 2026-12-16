@@ -319,7 +319,8 @@ func tick() -> void:
 	_last_second=now
 	if run.stage=="defend":
 		if w.player.global_position.distance_to(point(3))>140.0 or w._skill_zone_blocked():service._message(finish(false,"점령지 이탈"))
-		elif now>=mini(int(run.hold_until),int(run.deadline)):service._message(finish(true,"면류관 유지"))
+		elif now>=int(run.hold_until) and int(run.hold_until)<=int(run.deadline):service._message(finish(true,"면류관 유지"))
+		elif now>=int(run.deadline):service._message(finish(false,"시간 만료"))
 	elif now>=run.deadline:service._message(finish(false,"시간 만료"))
 
 func foe(actor: Node) -> Dictionary:

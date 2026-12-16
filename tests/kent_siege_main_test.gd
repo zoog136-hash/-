@@ -81,6 +81,7 @@ func exercise(w: Node) -> void:
 		guard._on_strike(guard.motion.sequence)
 		if guard.foe.hp<original_hp:break
 	check(guard.foe.hp<original_hp,"defender lands a strike")
+	check(ally.foe==siege.target and ally.foe_kind=="monster","defense does not redirect the assigned objective")
 	ally.global_position=siege.target.global_position-Vector2(25,0)
 	for i in 120:
 		ally._on_strike(ally.motion.sequence)
