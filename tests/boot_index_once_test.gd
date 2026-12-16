@@ -114,7 +114,7 @@ func _run() -> void:
 	check(world.get("item_weight_index") == appended, "appended weights equal a full build")
 	weight_items.resize(before_catalog); (world.get("item_db") as Array).resize(before_db)
 	world.call("_index_item_weights")
-	_compare_option_weights("--verify-native-weights" in OS.get_cmdline_user_args())
+	_compare_option_weights("--verify-native-weights" in OS.get_cmdline_user_args(), base.is_empty())
 	print("BOOT_INDEX_ONCE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty(),"weights":started.size(),"catalog":items.size(),"owners_compared":compared}, not base.is_empty(), "boot indexes over the installed pack catalog")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -135,7 +135,7 @@ func _prior_key(inputs: Array, rules: Dictionary, archive: String, templates: St
 			hash.update(var_to_bytes(entry))
 	return BAKE.key(["world_initial_item_weights.v1", archive, templates, hash.finish().hex_encode(), code])
 
-func _compare_option_weights(native: bool) -> void:
+func _compare_option_weights(native: bool, no_pack: bool) -> void:
 	var rules: Dictionary = world._item_weight_rules()
 	var code := BAKE.producer_code_key("world_initial_item_weights")
 	check(not code.is_empty() and world._weight_code_key() == code, "uses verified producer")
@@ -151,7 +151,7 @@ func _compare_option_weights(native: bool) -> void:
 		archive = world.CURRENT523_DEFINITION_ROWS.verified_key()
 		templates = world.PATCH523_EQUIPMENT.NATIVE_PROJECTION.template_content_key()
 		check(not archive.is_empty() and templates.begins_with("content:"), "installed identities")
-	elif not OS.get_cmdline_user_args().any(func(arg: String) -> bool: return arg.begins_with("--source523-pack=")):
+	elif no_pack:
 		# The no-pack path must not treat a test identity as a source.
 		check(world._startup_weight_key([[], []], rules).is_empty(), "no pack means no startup key")
 	raw["아이템"].append_array([
