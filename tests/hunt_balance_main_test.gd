@@ -191,6 +191,57 @@ func reentry_and_boss() -> void:
 	pop._process_step(1.1)
 	check(boss.monster == null and saved.phase == "cooldown" and not pop.pending_spawn_ids.has(1),"boss wall clock preserved")
 
+# Adapter for the original land and slot metrics in a pack-free Main test.
+# Keep the real kill observer, clear predicate and progression transaction.
+class ElfContext extends RefCounted:
+	var population: FieldPopulation
+	var hud: Node
+	var saved: Dictionary = {}
+	var service: RefCounted
+	func orim_current_land() -> Dictionary: return {"land_id":51122}
+	func content523_spawn_metrics() -> Dictionary:
+		var alive := 0
+		for slot: Dictionary in population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead: alive += 1
+		return {"ok":true,"alive":alive}
+	func _save_game(_quiet: bool, _changes: Dictionary) -> Error:
+		saved = JSON.parse_string(JSON.stringify(service.state))
+		return OK
+
+func elf_clear() -> void:
+	pop.configure(w,null)
+	var land := TestLand.new()
+	land.prepare("elf_test",w.player.global_position)
+	land.data.source_land_id = 51122
+	land.origin = w.player.global_position
+	pop.field = land
+	w.field_map = land
+	pop.records["hunt_test"] = record("melee")
+	var a := add_slot(0,"normal")
+	var b := add_slot(1,"normal")
+	var host := ElfContext.new()
+	host.population = pop
+	host.service = w.content523
+	var prior: Object = w.content523.world
+	var prior_state: Dictionary = w.content523.state.duplicate(true)
+	w.content523.world = host
+	w.content523.state.elf.wins = 0
+	w.content523.state.elf.run = {"land":51122,"grade":2,"target":0,"kills":0}
+	w.content523._elf_tick(host.orim_current_land())
+	kill_slot(a)
+	pop._process_step(1.5)
+	w.content523._elf_tick(host.orim_current_land())
+	check(a.monster == null and a.remaining > 50.0 and not pop.pending_spawn_ids.has(0),"active Elf disallows fast refill")
+	kill_slot(b)
+	w.content523._elf_tick(host.orim_current_land())
+	check(int(host.saved.get("elf",{}).get("wins",0)) == 1 and w.content523.elf_run().is_empty(),"separate kills register one persisted win")
+	check(not pop._active_elf_clear(),"same land with completed run unprotected")
+	w.content523.state.elf.run = {"land":51132,"grade":3,"target":0,"kills":0}
+	check(not pop._active_elf_clear(),"run elsewhere does not affect this land")
+	w.content523.world = prior
+	w.content523.state = prior_state
+	host.service = null
+
 func run() -> void:
 	w = load("res://Main.tscn").instantiate()
 	root.add_child(w)
@@ -222,6 +273,7 @@ func run() -> void:
 	compare("ranged",false,true)
 	respawns()
 	if pop.field == null: reentry_and_boss()
+	elf_clear()
 	w.field_map = old_field
 	w.field_population = old_population
 	print("HUNT_BALANCE_RESULT ",JSON.stringify({"failures":failures,"checks":checks,"observed":evidence}))

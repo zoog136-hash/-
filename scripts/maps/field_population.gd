@@ -1056,12 +1056,22 @@ func release(monster: TwilightMonster) -> void:
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
-			and not slot.region.has("source_open_windows") and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)):
+			and not slot.region.has("source_open_windows") and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
+			and not _active_elf_clear():
 		# Keep the source delay draw above in the same RNG position as before.
 		slot.remaining = HUNT_RESPAWN_SECONDS
 		pending_spawn_ids[id] = true
 		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
 		_hunt_tail += 1
+
+# The live Elf defence is won only when these slots are clear at the same
+# tick. Keep their already drawn authored delays, even before target capture.
+func _active_elf_clear() -> bool:
+	if field == null or not (world is TwilightWorld): return false
+	var land: int = int(field.data.get("source_land_id",-1))
+	if land <= 0: return false
+	var run: Dictionary = world.content523.elf_run()
+	return not run.is_empty() and int(run.get("land",-1)) == land
 
 func _queue_due_hunts() -> void:
 	# Hand off to the existing bounded queue: no new spawn, location, visibility,
