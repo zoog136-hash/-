@@ -35,12 +35,15 @@ static func actor(monster: TwilightMonster,point: Vector2) -> int:
 	if is_instance_valid(source):
 		var current: Node=source.get("_preview")
 		if is_instance_valid(current):return preview(current,point)
+		var native_layers: Variant=source.get("_layers")
+		if not native_layers is Array:return MISS
 		var result:=NONE
-		for sprite: Sprite2D in source._layers:
+		for sprite: Sprite2D in native_layers:
 			result=maxi(result,layer(sprite,point))
 			if result==HIT:break
 		return result
-	return layer(monster.sprite,point)
+	var flat:=layer(monster.sprite,point)
+	return MISS if flat==NONE and "source_body" in monster else flat
 
 static func front(candidate: Node2D, prior: Node2D) -> bool:
 	if prior==null:return true

@@ -3890,7 +3890,7 @@ func _auto_offense_ready(target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead or target.concealed523 or target.is_queued_for_deletion():return false
 	if _skill_zone_blocked() or (field_map != null and field_map.is_safe(target.global_position)):return false
 	var kind:=_current_attack_kind()
-	if _player_attack_refused(target,kind,true):return false
+	if _player_attack_refused(target,kind,true) or not POLYMORPH_WEAPON_LIMIT.attack_reason(self).is_empty():return false
 	if kind!="ranged":return true
 	var ammo:=_current_ammo_name()
 	if ammo.is_empty():return true
@@ -4019,8 +4019,8 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not acquired_path.is_empty() or player.click_path.is_empty() or player.path_index >= player.click_path.size() or auto_repath_timer <= 0.0:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
+			_remember_auto_target_path_failure(auto_target)
 			if automatic:
-				_remember_auto_target_path_failure(auto_target)
 				_remember_auto_target_stuck(auto_target)
 			auto_target = null
 			selected_monster = null
@@ -4031,6 +4031,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			return
 		if not automatic and not auto_target_failed_paths.is_empty() and int(auto_target_failed_paths.get(_auto_target_failure_key(auto_target),0))>now:
 			return
+		if auto_stuck_time>=0.12:
+			var side:=_nearby_attack_route(auto_target)
+			if not side.is_empty():
+				player.set_click_path(side,side[-1])
+				_stable_auto_route.clear()
+				return
 		# A neighboring source cell may be in combat sight even when the
 		# straight foot line grazes a blocked third cell.
 		var goal: Vector2 = auto_target.global_position
@@ -4211,6 +4217,40 @@ func _can_keep_stable_auto_route(target: TwilightMonster) -> bool:
 	if not field_map.line_clear(player.global_position, waypoint) or not player.can_resume_pursuit(waypoint): return false
 	_stable_auto_route["index"]=player.path_index
 	return true
+
+# A solid actor at a cell boundary can block the last step into weapon
+# range even on an open map. Only on a stalled local pursuit, probe the
+# eight neighbouring attack cells. Use the same swept body and terrain
+# checks as player steering for both legs. Never pathfind for each cell.
+func _nearby_attack_route(target: TwilightMonster) -> PackedVector2Array:
+	if field_map==null:return PackedVector2Array()
+	var start:=player.global_position
+	var goal:=target.global_position
+	var cell:=_world_to_cell(goal)
+	var from:=_world_to_cell(start)
+	var delta:=(from-cell).abs()
+	if maxi(delta.x,delta.y)>3:return PackedVector2Array()
+	var best:=PackedVector2Array()
+	var cost:=INF
+	for offset: Vector2i in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1),Vector2i(1,1)]:
+		var finish:=_cell_to_world(cell+offset)
+		if not _is_walkable_world(finish) or field_map.is_safe(finish) or not _has_line_of_sight_world(finish,goal):continue
+		var distance:=start.distance_to(finish)
+		if distance<6.0 or distance>=cost:continue
+		if player._detour_leg_clear(start,finish):
+			best=PackedVector2Array([finish])
+			cost=distance
+			continue
+		# A direct approach may graze the same body. Take the crosswise
+		# component first, preserving the current foot's sub-cell offset.
+		var corner:=Vector2i(from.x,cell.y+offset.y) if delta.x>=delta.y else Vector2i(cell.x+offset.x,from.y)
+		var via:=start+(_cell_to_world(corner)-_cell_to_world(from))
+		var total:=start.distance_to(via)+via.distance_to(finish)
+		if corner==from or total>=cost or not _is_walkable_world(via):continue
+		if player._detour_leg_clear(start,via) and player._detour_leg_clear(via,finish):
+			best=PackedVector2Array([via,finish])
+			cost=total
+	return best
 
 func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool = false) -> PackedVector2Array:
 	if not is_instance_valid(target) or target.dead:

@@ -160,7 +160,24 @@ func run() -> void:
 	check(map.attempts-prior_count<=1 and w.pending_attack.is_empty(),"bounded failed approach")
 	map.barrier=false
 	map.town=Rect2(target.global_position-Vector2.ONE*10,Vector2.ONE*20)
-	check(not w._auto_offense_ready(target),"safe target")
+	w.auto_attack_timer=0
+	w._run_auto_hunt()
+	check(not w._auto_offense_ready(target) and w.pending_attack.is_empty() and w.player.click_path.is_empty(),"safe target")
+	map.town=Rect2()
+	target.global_position=w.player.global_position+Vector2(112,0)
+	w.equipped_items["weapon"]={"name":"bow_fixture","type":"활","attackRangeCells":6}
+	w.equipped_ammo=""
+	w.inventory["화살"]=0
+	w.ammo_unequipped=true
+	check(not w._auto_attack_position(target),"no ranged offensive cast without ammo")
+	w.inventory["화살"]=4
+	w.ammo_unequipped=false
+	w.equipped_ammo="화살"
+	w.auto_attack_timer=0
+	w._run_auto_hunt()
+	check(w.pending_attack.get("kind")=="ranged" and w.pending_attack.get("normal",false) and w.inventory["화살"]==3 and w.player.click_path.is_empty(),"bow fires from range and pays one arrow")
+	w.player.cancel_attack()
+	w.pending_attack.clear()
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"touch.approach","hit":hit,"moved":moved,"normal":normal,"attempts":map.attempts-prior_count}))
 	w.field_map=prior
 	w.queue_free()
