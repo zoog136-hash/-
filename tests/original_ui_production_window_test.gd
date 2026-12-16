@@ -75,12 +75,61 @@ func _run() -> void:
 	scroll.bind(content,408.0,64.0*3)
 	check(scroll.minimum==0.0 and scroll.y==0.0,"a short list does not scroll")
 	content.free()
+	await _return_drag()
 	_confirmation()
 	_ready_rows()
 	_hidden_states()
 	_sources()
 	print("ORIGINAL_UI_PRODUCTION_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
+
+## The lower edge clips row 3. Tapping it moves the viewport to row 3 and
+## leaves row 1 with the old scene. Returning to row 1 after the deletion
+## fence must mount a new node; row 2 is transferred live in both cases.
+func _return_drag() -> void:
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	check(preload("res://tests/qa_class_selection.gd").enter_game(world),"Main entry for Production drag")
+	world.save_timer=-100000
+	world.process_mode=Node.PROCESS_MODE_DISABLED
+	var layer:=CanvasLayer.new()
+	layer.layer=1000
+	root.add_child(layer)
+	var view:=preload("res://tests/support/production_drag_window.gd").new()
+	view.setup(world,layer)
+	var bag: Dictionary=world.inventory.duplicate(true)
+	var gold: int=world.gold
+	await process_frame
+	for attempt: int in 3:
+		check(view.live_row(1) and view.live_row(2),"initial visible rows")
+		if not view.live_row(1) or not view.live_row(2):break
+		var old: WeakRef=weakref(view._item_rows[1])
+		var shared: WeakRef=weakref(view._item_rows[2])
+		view.touch(Vector2(50,130),true)
+		view.touch(Vector2(50,130),false)
+		await process_frame
+		await process_frame
+		check(view.selected()=="r3" and view._scrolls.items.y==-120.0,"partial row tap scrolls selection into view")
+		check(old.get_ref()==null and shared.get_ref()!=null and shared.get_ref()==view._item_rows.get(2),"unused row freed and overlapping row retained")
+		var pos:=Vector2(50,50)
+		view.touch(pos,true)
+		view.slide(pos,40.0)
+		view.touch(pos+Vector2(0,40),false)
+		await process_frame
+		check(view.live_row(1) and view.selected()=="r3" and view._scrolls.items.y==-80.0,"return drag builds the correct live row without activation")
+		# Scroll all the way back, then select the first item for the next pass.
+		view.touch(pos,true)
+		view.slide(pos,80.0)
+		view.touch(pos+Vector2(0,80),false)
+		view.touch(Vector2(50,10),true)
+		view.touch(Vector2(50,10),false)
+		await process_frame
+		check(view.selected()=="r0" and view.live_row(0),"return to first row")
+	check(world.inventory==bag and world.gold==gold,"read-only list interaction")
+	view.close(false)
+	layer.queue_free()
+	world.queue_free()
+	await process_frame
 
 func _confirmation() -> void:
 	var host:=ConfirmHost.new()
