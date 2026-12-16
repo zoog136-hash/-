@@ -51,21 +51,44 @@ static func item(job: Dictionary, item_id: int, budget_usec: int) -> bool:
 ## document read. No yield, signal, draw, user callback or catalog access
 ## in this scope. Restore the bounded LRU before host binding. A changed
 ## archive, incomplete read or forgotten id takes the normal owner path.
-static func _assemble(job: Dictionary) -> void:
+static func _staged(job: Dictionary) -> bool:
 	var staged: Dictionary = job.get("staged",{})
-	if staged.is_empty() or staged.size() != job.items.size(): return
-	if job.identity.source_input_identity != Rows.identity() or Drops._current_source_identity != job.identity.source_input_identity: return
+	if staged.is_empty() or staged.size() != job.items.size(): return false
+	if job.identity.source_input_identity != Rows.identity() or Drops._current_source_identity != job.identity.source_input_identity: return false
 	for id: String in staged:
-		if not Drops._definition_ids.has(id) or staged[id][0].get("source") != job.identity.source_input_identity: return
-	var resident: Dictionary = Drops._definition_lru
-	Drops._definition_lru = staged
-	Drops._current_source_document(job.identity)
-	Drops._definition_lru = resident
-	Hitch.count("drop.idle_wide")
+		if not Drops._definition_ids.has(id) or staged[id][0].get("source") != job.identity.source_input_identity: return false
+	return true
+
+static func assemble(job: Dictionary) -> bool:
+	var started := Hitch.now()
+	var document: Dictionary
+	if _staged(job):
+		var resident: Dictionary = Drops._definition_lru
+		Drops._definition_lru = job.staged
+		document = Drops._current_source_document(job.identity)
+		Drops._definition_lru = resident
+		Hitch.count("drop.idle_wide")
+	else:
+		document = Drops._current_source_document(job.identity)
+	job.erase("staged")
+	Hitch.detail("drop.idle_membership", started)
+	if document.is_empty(): return false
+	job["document"] = document
+	return true
+
+## If the optional host indexes haven't been built in loading, give this
+## one-time scan a separate frame. Never publish a partial or stale index.
+static func prime_catalog(catalog: Dictionary) -> bool:
+	var index: Variant = catalog.get("patch523_by_name")
+	if not index is Dictionary: return false
+	if is_same(Drops._index_catalog,index) and Drops._index_catalog_size == index.size() and not Drops._indexes.is_empty(): return false
+	var started := Hitch.now()
+	Drops._catalog_index(index,"host")
+	Hitch.detail("drop.idle_index",started)
+	return true
 
 static func finish(job: Dictionary, catalog: Dictionary, clock_minutes: int) -> Dictionary:
 	var started := Hitch.now()
-	_assemble(job)
 	# Reuse the owner's exact deadline, source, document, registration and
 	# live catalog guards on the first kill too. Never retain a roll here.
 	var identity: Dictionary = job.identity.duplicate(false)

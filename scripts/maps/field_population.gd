@@ -480,7 +480,13 @@ func _idle_prewarm_step() -> void:
 func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
 	var entry: Dictionary = _idle_drop_queue[0]
 	var npc_id: int = int(entry.identity.source_npc_id)
-	if PATCH523_DROPS.membership_cached(npc_id):
+	if entry.has("document"):
+		# A real kill or map change can evict this document between slices.
+		# Never rebuild a stale job synchronously in the bind slice.
+		if not is_same(PATCH523_DROPS._current_documents.get(str(npc_id)),entry.document) or entry.identity.source_input_identity != SOURCE_DEFINITIONS.identity():
+			_idle_drop_queue.pop_front()
+			return
+	elif PATCH523_DROPS.membership_cached(npc_id):
 		_idle_drop_queue.pop_front()
 		return
 	if entry.items == null:
@@ -496,8 +502,14 @@ func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
 		entry.index = int(entry.index) + 1
 		FRAME_HITCH.count("drop.idle_items")
 		return
-	_idle_drop_queue.pop_front()
+	if not entry.has("document"):
+		if not IDLE_DROPS.assemble(entry): _idle_drop_queue.pop_front()
+		return
 	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
+	if loot_catalog is Dictionary and not entry.has("indexed") and IDLE_DROPS.prime_catalog(loot_catalog):
+		entry["indexed"] = true
+		return
+	_idle_drop_queue.pop_front()
 	if not loot_catalog is Dictionary: return
 	var prefs: Variant = world.get("ui_preferences")
 	var clock_minutes: int = int(prefs.get("patch523_source_clock_offset_minutes",540)) if prefs is Dictionary else 540

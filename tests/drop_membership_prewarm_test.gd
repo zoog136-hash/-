@@ -277,11 +277,14 @@ func play(w: TwilightWorld, after: bool) -> Array:
 		else:
 			pop._idle_drop_queue.append({"identity":value, "items":null, "index":0})
 	var idle: Array = []
+	var idle_wall: Array = []
 	var original := DROPS.membership_builds
 	while pop.idle_prewarm_pending() and idle.size() < 10000:
 		var started := Time.get_ticks_usec()
 		pop._idle_prewarm_step()
 		idle.append(Time.get_ticks_usec()-started)
+		await process_frame
+		idle_wall.append(Time.get_ticks_usec()-started)
 		check(DROPS._definition_lru.size() <= DROPS.DEFINITION_CACHE_LIMIT, "bounded between slices")
 	check(not pop.idle_prewarm_pending() and DROPS.membership_builds-original == 3, "all three memberships")
 	check([w.rng.state,w._hunt_diamond_rng.state] == initial and DROPS.diagnostics.is_empty(), "no RNG or diagnostic side effect")
@@ -289,11 +292,12 @@ func play(w: TwilightWorld, after: bool) -> Array:
 	var wide := int(HITCH._counters.get("drop.idle_wide",0))
 	if after: check(reuse > 0 and wide == 3,"overlapping wide reads were staged")
 	var result: Array = []
-	var report := {"after":after, "idle":distribution(idle), "reused":reuse, "wide":wide}
+	var report := {"after":after, "idle":distribution(idle),"idle_frame":distribution(idle_wall), "reused":reuse, "wide":wide}
 	var actor_count := 0
 	var kinds := ["first","repeat","burst"]
 	for phase: String in kinds:
 		var frames: Array = []
+		var intervals: Array = []
 		var count := 0
 		for frame: int in (3 if phase == "first" else 20):
 			var actors: Array[TwilightMonster] = []
@@ -311,14 +315,31 @@ func play(w: TwilightWorld, after: bool) -> Array:
 			var started := Time.get_ticks_usec()
 			for actor: TwilightMonster in actors: actor.take_damage(9999)
 			frames.append(Time.get_ticks_usec()-started)
+			await process_frame
+			intervals.append(Time.get_ticks_usec()-started)
 			var rewards: Array = []
 			for drop: Dictionary in w.ground_loot.records.values():
-				rewards.append([drop.item_name,drop.quantity,drop.get("source_m_drop_proof",{})])
+				rewards.append([drop.item_name,drop.quantity,drop.get("item_record",{}).get("source_m_drop_proof",{})])
 			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards)])
 			check(w.ground_loot.views.size() == rewards.size() and not rewards.is_empty(),"live floor buttons for rewards")
+			if phase == "first":
+				var paid := false
+				for id: String in w.ground_loot.records.keys():
+					var record: Dictionary = w.ground_loot.records[id]
+					if not TwilightGroundLootManager.hunt_diamond(record): continue
+					var view: Button = w.ground_loot.views[id]
+					view.set("visible_since",Time.get_ticks_msec()-1000)
+					var origin := w.player.global_position
+					w.player.global_position = Vector2(record.position[0],record.position[1])
+					var prior := int(w.inventory.get(record.item_name,0))
+					paid = w._collect_ground_drop(view) and not w._collect_ground_drop(view) and w.inventory[record.item_name] == prior+record.quantity
+					w.player.global_position = origin
+					break
+				check(paid, "floor diamond pickup credits once")
 			w._clear_drops()
 			for actor: TwilightMonster in actors: actor.queue_free()
 		report[phase] = distribution(frames)
+		report[phase+"_frame"] = distribution(intervals)
 		report[phase]["kills"] = count
 	check(DROPS.membership_builds-original == 3,"no kill rebuilt a membership")
 	print("DROP_IDLE_BENCH ", JSON.stringify(report))
@@ -337,6 +358,8 @@ func benchmark() -> void:
 	w._clear_monsters()
 	w._clear_drops()
 	w.field_map = null
+	w.monster_db = [] # prevent unrelated replacement draws between frames
+	w.process_mode = Node.PROCESS_MODE_DISABLED # synchronous deaths only, no background combat
 	w.astar = AStarGrid2D.new()
 	w.astar.region = Rect2i(0,0,16,16)
 	w.astar.cell_size = Vector2.ONE * w.tile_size
@@ -347,11 +370,17 @@ func benchmark() -> void:
 	w.experience = 0
 	w.exp_need = 10000000
 	author(120)
-	var before := play(w,false)
-	var after := play(w,true)
+	var before := await play(w,false)
+	var after := await play(w,true)
 	check(before == after and after.size() == 43, "all kill groups: floor rewards and both RNG states unchanged")
 	var total := 0
-	for row: Array in after: total += (bytes_to_var(row[2]) as Array).size()
+	var proven := 0
+	for row: Array in after:
+		var items: Array = bytes_to_var(row[2])
+		total += items.size()
+		for item: Array in items:
+			if not item[2].is_empty(): proven += 1
+	check(proven > 0, "compared actual source drop proofs")
 	check(total > 103, "actual floor loot beyond 103 diamond drops: %d"%total)
 	w.queue_free()
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
