@@ -58,6 +58,7 @@ func stacks(w: Node, name_value: String) -> Array:
 
 func _run() -> void:
 	if SOURCE.not_installed():
+		await _compare_main()
 		print("LEGACY_TWIN_COLLECTION SKIPPED: run with --source523-pack=<root>")
 		finish(true)
 		return
@@ -145,3 +146,54 @@ func _run() -> void:
 	w.queue_free()
 	await process_frame
 	finish()
+
+const TWIN_PROBE = preload("res://tests/support/twin_boot_probe.gd")
+
+func _compare_main() -> void:
+	var old := {"source":"inven","sourceId":"182244","name":"sample","slot":"material"}
+	var native := {"source_m_native_item":true,"sourceId":"m523:item:182244",
+		"name":"sample · 원본#182244","slot":"material"}
+	var wrong := native.duplicate()
+	wrong["source_test_item"] = true
+	var malformed := old.duplicate()
+	malformed["sourceId"] = "0182244"
+	var expected := {"sample":182244}
+	for rows: Array in [[old,native], [native,old], [wrong,old,native], [null,old,native,old]]:
+		ck(MIG.twin_rows(rows) == expected and TWIN_PROBE.previous(rows) == expected, "legacy match independent of input order")
+	for rows: Array in [[], [old], [native], [native,old,wrong], [malformed,native]]:
+		ck(MIG.twin_rows(rows).is_empty() and TWIN_PROBE.previous(rows).is_empty(), "missing, invalid and last duplicate are respected")
+	var fixture: Array = []
+	for id in range(1,30311):
+		fixture.append({"source":"lineagem_patch523","source_m_native_item":true,
+			"sourceId":"m523:item:%d" % id,"name":"sample%d" % id,"slot":"material"})
+	var lookup := [[],[]]
+	var startup := [[],[]]
+	var scene: PackedScene = load("res://Main.tscn")
+	var reference: PackedByteArray
+	# A warm-up followed by alternating order. Use the same subclass on both
+	# sides to leave script-identity guards unchanged between samples.
+	for mode: int in [1,0,1,1,0,0,1,1,0]:
+		var w: Node = scene.instantiate()
+		w.set_script(TWIN_PROBE)
+		w.potion_feedback_enabled = true
+		w.control = mode == 0
+		w.fixture = fixture
+		var start := Time.get_ticks_usec()
+		root.add_child(w)
+		var total := Time.get_ticks_usec() - start
+		w.set_process(false)
+		w.save_timer = -100000
+		ck(QA.enter_game(w), "Main entry after catalog scan")
+		w.process_mode = Node.PROCESS_MODE_DISABLED
+		ck(w.lookup_calls > 0 and w.legacy_twin_ids.is_empty(), "native-only scan, no legacy matches")
+		var result := var_to_bytes([w.legacy_twin_ids, w.item_weight_index, w.catalog_item_variant_count])
+		if reference.is_empty():
+			reference = result
+		else:
+			ck(result == reference, "catalog projections unchanged after Main startup")
+			lookup[mode].append(w.lookup_us)
+			startup[mode].append(total)
+		w.queue_free()
+		await process_frame
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.catalog_twins","extra_rows":fixture.size(),
+		"lookup_us":lookup,"main_ready_us":startup}))
