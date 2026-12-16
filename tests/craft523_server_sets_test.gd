@@ -146,10 +146,15 @@ func _audit_links(world: Node, book: Object) -> void:
 	for row: Dictionary in SOURCE.rows_matching("ItemCraftInput","ItemClassID",tickets):
 		var craft := int(row.ItemCraftID)
 		links[craft] = int(row.ItemClassID)
+	# Main offloads the admission ledger after publishing the recipe index.
+	# Read just that record, not the item catalog or the entire rules graph.
+	var admissions: Dictionary=book.data.get("recipe_admission",{})
+	if book._cold!=null and book._cold_parts.has("recipe_admission"):
+		admissions=book._cold.read("recipe_admission")
 	for craft: int in links:
 		var key := "patch523:%d"%craft
 		var info := {"scope":"craft.ticket_recipe","ticket":links[craft],"craft":craft,"live":book.recipes.has(key),"inputs":[],"outputs":[],"sets":[]}
-		var admission: Dictionary=book.data.get("recipe_admission",{}).get(str(craft),{})
+		var admission: Dictionary=admissions.get(str(craft),{})
 		info.reason=admission.get("reason","")
 		info.item=admission.get("first_blocking_item_class_id")
 		info.records=[]
@@ -162,6 +167,10 @@ func _audit_links(world: Node, book: Object) -> void:
 				var source_id: String="m523:item:%d"%entry
 				var item: Dictionary=SOURCE.row("ItemClass",entry)
 				info.records.append([entry,not world._catalog_item_from_source_id(source_id).is_empty(),not book.record(source_id).is_empty(),item.get("CategoryID"),item.get("GradeID"),item.get("ServiceRegionCode"),item.get("TestItem")])
+				var limits: Array=[]
+				for link: Dictionary in SOURCE.related("ItemClassLimit","ItemClassID",entry):
+					limits.append(int(link.get("ClassID",-1)))
+				info["classes_"+str(entry)]=limits
 		for row: Dictionary in SOURCE.related("ItemCraftView","ItemCraftID",craft):
 			var set_id := int(row.get("ServerLimitSetID",0))
 			var kr1 := set_id == 0
