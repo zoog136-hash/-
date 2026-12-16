@@ -133,7 +133,7 @@ func _exchange(w: Node, window: RefCounted, uid: String, grade: int, amount: int
 	if window.selected()!=uid:return
 	var expected: Dictionary=entry.outputs[0]
 	await request_preview(window)
-	var preview:=window.modal_input_scene()
+	var preview: Node2D=window.modal_input_scene()
 	if preview!=null:
 		var label: Node2D=preview.source_nodes[3204].get_meta("source_text")
 		check(str(label.original_options.text).contains(REFINE._item_name(expected.ItemClassID)),"source outcome name")
