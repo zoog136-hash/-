@@ -49,6 +49,8 @@ var npc_class: int=0
 var npc_name: String=""
 var _npc_buyback: bool=false
 var last_sale: Dictionary={}
+var _diamonds:=preload("res://scripts/exchange/hero_buyback523.gd").new()
+var _sale_ticket: int=0
 var _merchants: Array[int]=[]
 var _scene: Node2D
 var _tab: String="all"
@@ -113,6 +115,7 @@ func is_open() -> bool:
 ## `npc_id` is the talking town NPC (empty: no merchant, no goods).
 func open(parent: Node, npc_id: String) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_store_window_host_unavailable")
+	_sale_ticket+=1
 	_parent=weakref(parent)
 	_npc_id=npc_id
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -136,6 +139,7 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	_sale_ticket+=1
 	_cancel_icon_line()
 	_icons_pending=false
 	order.reset()
@@ -864,6 +868,15 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var row: Dictionary=_bag_rows[at]
 	var name: String=str(row.get("name",""))
 	var id: String=str(row.get("instance_id",""))
+	var diamond: Dictionary=_diamonds.quote(world,row,1)
+	if not diamond.is_empty():
+		if not diamond.ok:
+			hud.show_message(diamond.reason)
+			return {"ok":true,"refused":diamond.reason}
+		_sale_ticket+=1
+		var request: Dictionary=calculator.open(parent,diamond.maximum,Callable(self,"_diamond_review").bind(row,diamond,_sale_ticket))
+		if not request.get("handled",false):hud._report_original_window_unavailable("다이아 매입 수량",request)
+		return request
 	# The original buy row first (source523 BuyList), else the existing sale.
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
 	var original_sale: bool=quote.get("ok",false)
@@ -880,6 +893,35 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
+
+func _diamond_review(amount: int, row: Dictionary, first: Dictionary, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var world: Node=hud.get_parent()
+	if _diamonds.quote(world,row,1)!=first:
+		hud.show_message("판매 조건이 변경되었습니다. 다시 선택하세요")
+		return
+	var q: Dictionary=_diamonds.quote(world,row,amount)
+	if not q.get("ok",false):
+		hud.show_message(q.get("reason","판매 수량을 확인하세요"))
+		return
+	var label: String=("+%d "%q.level if q.level>0 else "")+str(q.display)
+	var body: String="%s ×%d\n거래소 기준가 90%% · 개당 %d 다이아\n총 %d 다이아에 판매합니다"%[label,amount,q.unit,q.payment]
+	hud.confirm_source_action("다이아 매입",body,"판매",Callable(self,"_diamond_sell").bind(row,q,ticket),true)
+
+func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	_sale_ticket+=1
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var world: Node=hud.get_parent()
+	last_sale=_diamonds.execute(world,row,q)
+	hud.show_message(last_sale.reason)
+	if not last_sale.ok:return
+	world._update_hud()
+	hud.refresh_inventory(world.inventory)
+	if is_open():_refresh_grid(world)
 
 ## The most one sale takes (the existing buyback's single-stack limit).
 const SELL_MAX: int=99
@@ -1030,6 +1072,7 @@ func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if not TAB_NODES.has(tab_name):return _fail("source_store_unknown_tab")
 	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
+	_sale_ticket+=1
 	_tab=tab_name
 	if is_instance_valid(weight_max.scene):weight_max.scene.hide()
 	weight_max.reset()
