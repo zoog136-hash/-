@@ -129,6 +129,8 @@ func kills(cat: Dictionary) -> Dictionary:
 		var value: Dictionary = identity(npc)
 		for seed_value: int in SEEDS:
 			rng.seed = seed_value * 7919 + npc
+			var gold := w.gold
+			var xp := w.experience
 			HITCH._details.clear()
 			# Boss rolls always pick (several equipment rolls) and so resolve.
 			var loot: Array[Dictionary] = LOOT.roll_detailed([], seed_value % 2 == 0, cat, rng, "", value)
@@ -260,7 +262,12 @@ func distribution(samples: Array) -> Dictionary:
 		"over16":times.filter(func(us: int) -> bool: return us>16000).size(),
 		"over50":times.filter(func(us: int) -> bool: return us>50000).size()}
 
-func play(w: TwilightWorld, after: bool) -> Array:
+const PriorFloor = preload("res://tests/support/burst_ground_reference.gd")
+
+func play(w: TwilightWorld, after: bool, reference: bool = false) -> Array:
+	w.ground_loot = PriorFloor.new() if reference else TwilightGroundLootManager.new()
+	w.ground_loot.configure(w)
+	w.ground_loot.activate("m523_land_4")
 	cold_caches()
 	DROPS._roll_memo.clear()
 	HITCH.enabled = true
@@ -299,7 +306,7 @@ func play(w: TwilightWorld, after: bool) -> Array:
 	check([w.rng.state,w._hunt_diamond_rng.state] == initial and DROPS.diagnostics.is_empty(), "no RNG or diagnostic side effect")
 	if after: check(reuse > 0 and wide == 3,"overlapping wide reads staged: %d reuse, %d wide"%[reuse,wide])
 	var result: Array = []
-	var report := {"after":after, "idle":distribution(idle),"idle_frame":distribution(idle_wall), "reused":reuse, "wide":wide}
+	var report := {"after":after,"reference":reference, "idle":distribution(idle),"idle_frame":distribution(idle_wall), "reused":reuse, "wide":wide}
 	var actor_count := 0
 	var kinds := ["first","repeat","burst"]
 	for phase: String in kinds:
@@ -327,6 +334,7 @@ func play(w: TwilightWorld, after: bool) -> Array:
 			for actor: TwilightMonster in actors: actor.take_damage(9999)
 			var elapsed := Time.get_ticks_usec()-started
 			frames.append(elapsed)
+			check(w.ground_loot.records.size()==w.ground_loot.views.size() and not w.ground_loot.records.is_empty(),"all buttons mounted in kill frame")
 			var current := {"damage":elapsed}
 			for key: String in HITCH._details:
 				if key.begins_with("kill.") or key.begins_with("drop.") or key.begins_with("save."):
@@ -337,9 +345,10 @@ func play(w: TwilightWorld, after: bool) -> Array:
 			intervals.append(Time.get_ticks_usec()-started)
 			var rewards: Array = []
 			for drop: Dictionary in w.ground_loot.records.values():
-				rewards.append([drop.item_name,drop.quantity,drop.get("item_record",{}).get("source_m_drop_proof",{})])
+				var button: TwilightGroundLoot = w.ground_loot.views[drop.id]
+				rewards.append([drop.item_name,drop.quantity,drop.get("item_record",{}).get("source_m_drop_proof",{}),drop.position,button.name_lift,button.get_meta("source_display_name",""),button.body_drawn()])
 			floor_rows += rewards.size()
-			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards)])
+			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards),w.gold-gold,w.experience-xp])
 			check(w.ground_loot.views.size() == rewards.size() and not rewards.is_empty(),"live floor buttons for rewards")
 			if phase == "first":
 				var paid := false
@@ -357,7 +366,7 @@ func play(w: TwilightWorld, after: bool) -> Array:
 				check(paid, "floor diamond pickup credits once")
 			w._clear_drops()
 			for actor: TwilightMonster in actors: actor.queue_free()
-		print("DROP_IDLE_BENCH ",JSON.stringify({"after":after,"phase":phase,"rows":floor_rows,"total":stages,"slowest":slowest}))
+		print("DROP_IDLE_BENCH ",JSON.stringify({"after":after,"reference":reference,"phase":phase,"rows":floor_rows,"total":stages,"slowest":slowest}))
 		report[phase] = distribution(frames)
 		report[phase+"_frame"] = distribution(intervals)
 		report[phase]["kills"] = count
@@ -390,8 +399,13 @@ func benchmark() -> void:
 	w.experience = 0
 	w.exp_need = 10000000
 	author(120)
-	var before := await play(w,false)
+	var initial_ain := w.ain_service.export_state().duplicate(true)
+	var before := await play(w,false,true)
+	w.ain_service.import_state(initial_ain.duplicate(true))
+	var prior := await play(w,true,true)
+	w.ain_service.import_state(initial_ain.duplicate(true))
 	var after := await play(w,true)
+	check(prior == after,"bd59e5ec placement, visual binding, rewards, experience, adena and RNG parity")
 	check(before == after and after.size() == 43, "all kill groups: floor rewards and both RNG states unchanged")
 	var total := 0
 	var proven := 0

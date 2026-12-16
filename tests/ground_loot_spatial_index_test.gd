@@ -12,9 +12,10 @@ class TestWorld extends Node:
 	var next_item_instance_id: int = 1
 	var walkability_checks: int = 0
 	var walkable: bool = true
+	var blocked := Vector2.INF
 	func _is_walkable_world(point: Vector2) -> bool:
 		walkability_checks += 1
-		return walkable and point.is_finite()
+		return walkable and point.is_finite() and point != blocked
 	func _has_line_of_sight_world(_from: Vector2, _to: Vector2) -> bool: return true
 	func _world_to_cell(point: Vector2) -> Vector2i: return Vector2i(point)
 	func _nearest_walkable_cell(cell: Vector2i) -> Vector2i: return cell
@@ -73,7 +74,14 @@ func run() -> void:
 	check(not staged.is_empty() and manager.publish_spawn(staged) == null and not manager.records.has(staged.id),"staged publish still rejects changed walkability")
 	world.walkable = true
 	check(manager.spawn("물약",Vector2(-1500,-1500)) != null and manager.publish_spawn(staged) == null,"staged publish still rejects occupied position")
+	var probe := Vector2(-500,-500)
+	world.blocked = probe
+	var away: Button = manager.spawn("물약",probe)
+	check(away != null and manager._position(manager.records[away.get_meta("id")]) != probe,"terrain rejection")
+	world.blocked = Vector2.INF
+	check(manager._find_spot(probe) == probe,"changed walkability is rechecked")
 	var dropped: Array[Button] = []
+	world.walkability_checks = 0
 	for _index: int in range(12):
 		var view: Button = manager.spawn("물약",Vector2.ZERO)
 		check(view!=null,"burst drop gets a separate floor position")
@@ -85,12 +93,13 @@ func run() -> void:
 		for other: Dictionary in manager.records.values():
 			if other.map_id=="a" and manager._position(other).distance_squared_to(p)<36*36: overlaps+=1
 		check(overlaps==1,"burst drop keeps the original 36px separation")
+	check(world.walkability_checks < 50, "repeated origin skips proven occupied prefix")
 	var first: Button = dropped[0]
 	var id: String = str(first.get_meta("id"))
 	var position_value: Vector2 = manager._position(manager.records[id])
 	check(not manager.take(first,position_value+Vector2(500,0),60).has("id"),"distant pickup cannot remove record")
 	check(manager.take(first,position_value,60).get("id","")==id,"nearby pickup removes the authoritative ID")
-	check(not manager._occupied(position_value),"collected position is released from spatial index")
+	check(not manager._occupied(position_value) and manager._find_spot(Vector2.ZERO)==position_value,"collected position is released from spatial index and prefix")
 	check(manager.take(first,position_value,60).is_empty(),"stale pickup cannot collect twice")
 	var snapshot: Array = manager.snapshot()
 	manager.restore(snapshot)
