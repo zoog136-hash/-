@@ -49,6 +49,7 @@ var catalog:
 			_catalog = source if source.available() else null
 		return _catalog
 	set(value):
+		if not is_same(_catalog,value): _buy_rows.clear()
 		_catalog = value
 		_catalog_released = false
 var state: Dictionary = fresh_state()
@@ -197,6 +198,7 @@ func configure(host: Node) -> void:
 ## it released by default; see `catalog`).
 func release_catalog() -> void:
 	if _busy or _catalog == null: return
+	_buy_rows.clear()
 	_catalog = null
 	_catalog_released = true
 	Catalog.release()
@@ -239,6 +241,17 @@ func bind_source(source, during_boot: bool = false) -> void:
 	if book_scope != null: book_scope.close()
 	_bindings.merge(books)
 	if during_boot: BOOT_LOG.end("shop_skill_bind", books_started, {"rows":books.size()})
+	if during_boot and catalog.get_script() == Catalog:
+		# Only warm the names that the following synchronous installers ask
+		# for. Ammo's source parser already memoizes this verified table.
+		var wanted: Dictionary = {}
+		for spec: Dictionary in preload("res://scripts/shop/source523_ammo.gd")._items().values():
+			wanted[str(spec.name)] = true
+		for id: int in Restoration.ITEM_IDS:
+			var item: Dictionary = catalog.record("ItemClass",id)
+			var label: String = catalog.label(int(item.get("DescID",0)))
+			if not label.is_empty(): wanted[label] = true
+		preload("res://scripts/shop/source523_catalog_batch.gd").prime(world,wanted)
 	_bindings.merge(preload("res://scripts/shop/source523_wisdom.gd").install(world,catalog))
 	var ammo: Dictionary=preload("res://scripts/shop/source523_ammo.gd").install(world,catalog)
 	_bindings.merge(ammo)
@@ -1031,7 +1044,9 @@ func merchant_signature(id: int) -> String:
 	return JSON.stringify(offer.get("goods",{}),"",true,true).sha256_text()
 
 func merchant_price(id: int) -> Dictionary:
-	var offer: Dictionary=catalog.merchant_offer(id)
+	return _price_from_offer(id,catalog.merchant_offer(id))
+
+func _price_from_offer(id: int, offer: Dictionary) -> Dictionary:
 	if offer.is_empty():return fail("NPC 판매행 없음")
 	var profile: Variant=merchant_prices.get(str(id),{})
 	if not profile is Dictionary:return fail("NPC 가격 정책 형식 오류")
@@ -1255,7 +1270,9 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
 	var class_problem: String = merchant_class_problem(row, offer.get("item", {}))
 	if not class_problem.is_empty(): return fail(class_problem)
-	var price: Dictionary=merchant_price(id)
+	# Reuse just this verified quote's item and goods. Checkout still resolves a
+	# fresh offer. Keep custom price owners on their own implementation.
+	var price: Dictionary=_price_from_offer(id,offer) if get_script().resource_path=="res://scripts/shop/source523_shop_runtime.gd" else merchant_price(id)
 	if not price.ok:return price
 	var profile: Dictionary=merchant_prices.get(str(id),{})
 	if quantity<1 or quantity>LIMIT:return fail("구매 수량 오류")
@@ -1614,7 +1631,8 @@ var _buy_rows: Dictionary = {}
 func buy_row(item_class_id: int) -> Dictionary:
 	if RETIRED_ITEMS.item(item_class_id):return {}
 	if _buy_rows.is_empty() and catalog != null and catalog.available():
-		for row: Dictionary in catalog.rows("MerchantGoods"):
+		var rows: Array = catalog.buy_list_rows() if catalog.get_script() == Catalog else catalog.rows("MerchantGoods")
+		for row: Dictionary in rows:
 			if int(row.get("DialogActionTypeID", 0)) != BUY_LIST_ACTION or int(row.get("ItemBlessCodeID", 0)) != 1 or int(row.get("Enchant", 0)) != 0: continue
 			var id: int = int(row.get("ItemClassID", 0))
 			if RETIRED_ITEMS.item(id):continue
@@ -1625,11 +1643,13 @@ func buy_row(item_class_id: int) -> Dictionary:
 
 ## The original ItemClass of an owned item (a physical `id`, else the stack).
 func _owned_class(name: String, id: String) -> Dictionary:
-	var record: Dictionary = world._find_catalog_item_record(name)
+	var record: Dictionary
 	if not id.is_empty():
 		var entry: Variant = world.item_instances.get(id, {})
 		if not entry is Dictionary or entry.get("name") != name: return {}
-		record = entry.get("record", record)
+		if entry.has("record") and not entry.record is Dictionary: return {}
+		record = entry.record if entry.has("record") else world._find_catalog_item_record(name)
+	else: record = world._find_catalog_item_record(name)
 	var class_id: int = int(record.get("source_item_class_id", 0))
 	if class_id <= 0 and str(record.get("sourceId", "")).is_valid_int(): class_id = int(str(record.sourceId))
 	return {"record": record, "class_id": class_id, "bless": int(record.get("source_bless_raw", 1))}
