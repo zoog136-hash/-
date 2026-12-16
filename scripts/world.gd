@@ -3952,7 +3952,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if picked:
 		_cancel_auto_roam()
 		return
-	if _auto_area_sweep_due and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
+	# A ready normal attack takes the first legal frame of a pursuit. Keep
+	# an overdue area pulse pending until the attack releases. Otherwise a
+	# succession of paid casts can keep postponing that first normal hit.
+	var closing:=is_instance_valid(auto_target) and auto_attack_timer<=0.0 and not player.manual_navigation \
+		and not player.auto_roaming_navigation and player.path_index<player.click_path.size()
+	if _auto_area_sweep_due and not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
 		_auto_area_sweep_due = false
 		var area_cast: bool = _run_auto_area_quickslots()
 		auto_stage = FRAME_HITCH.detail_next("auto.area_quickslots", auto_stage)
@@ -3999,7 +4004,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			auto_target_next_search_ms=0
 		return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
-	var cast: bool = reachable and _run_auto_combat_quickslots()
+	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
 	if cast:
 		player.clear_click_path()

@@ -263,14 +263,23 @@ func run() -> void:
 	var inventory_before:=world.inventory.duplicate(true)
 	var quotes_before:=service.quotes
 	var prior_weapon: Variant=world.equipped_items.get("weapon")
-	world.equipped_items["weapon"]={"type":"한손검","attackRangeCells":1}
+	world.equipped_items["weapon"]={"name":"reach_fixture","type":"한손검","attackRangeCells":1}
 	primary.global_position=origin+Vector2(0,unit*3)
 	world.world_interactions.select_monster(primary)
 	world._auto_area_sweep_due=true
 	world.quickslots.append({"kind":"skill","id":str(base.id),"auto":true})
 	world._run_auto_hunt()
 	check(not world.player.click_path.is_empty() and world.mp==auto_mp and world.inventory==inventory_before and world.pending_attack.is_empty() and quotes_before==service.quotes and world.skill_global_cooldown==0,"step toward a visible out-of-reach enemy without an offensive quote or debit")
-	world.equipped_items["weapon"]={"type":"활","attackRangeCells":6}
+	var old_interval:=world.auto_attack_timer
+	primary.global_position=previous_pos
+	world.auto_attack_timer=0.0
+	world._run_auto_hunt()
+	check(world.pending_attack.get("normal",false) and world._auto_area_sweep_due and world.mp==auto_mp and world.inventory==inventory_before and service.quotes==quotes_before,"approach finishes in a normal strike before an overdue area slot")
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	world.auto_attack_timer=old_interval
+	primary.global_position=origin+Vector2(0,unit*3)
+	world.equipped_items["weapon"]={"name":"range_fixture","type":"활","attackRangeCells":6}
 	check(world._current_attack_kind()=="ranged" and world._target_in_current_weapon_range(primary),"ranged approach keeps the equipped range")
 	if prior_weapon==null:world.equipped_items.erase("weapon")
 	else:world.equipped_items["weapon"]=prior_weapon

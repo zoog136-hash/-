@@ -87,6 +87,7 @@ func run() -> void:
 		check(w.selected_monster==ai,"front AI head in overlap")
 		inputs.clear_selection()
 		ai.hide()
+		target.sprite.scale=Vector2(1.35,1.15) if zoom<1.0 else Vector2(0.85,0.9)
 		await touch(w,target.sprite,Vector2(60,-92))
 		check(w.selected_monster==target,"outer shoulder at zoom")
 		inputs.clear_selection()
@@ -95,6 +96,7 @@ func run() -> void:
 		check(w.selected_monster==null and inputs.ground_click_count==before+1,"transparent corner passes to terrain")
 		w.player.clear_click_path()
 		ai.show()
+	target.sprite.scale=Vector2.ONE
 	ai.hide()
 	target.concealed523=true
 	var service: RefCounted=w._aden_play_controller()
@@ -156,8 +158,9 @@ func run() -> void:
 	map.barrier=true
 	target.global_position=w.player.global_position+Vector2(224,0)
 	var prior_count:=map.attempts
+	w.auto_repath_timer=0
 	for i in 30:w._run_auto_hunt()
-	check(map.attempts-prior_count<=1 and w.pending_attack.is_empty(),"bounded failed approach")
+	check(map.attempts-prior_count==1 and w.pending_attack.is_empty(),"bounded failed approach")
 	map.barrier=false
 	map.town=Rect2(target.global_position-Vector2.ONE*10,Vector2.ONE*20)
 	w.auto_attack_timer=0

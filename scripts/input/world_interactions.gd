@@ -383,12 +383,19 @@ func _target_at(point: Vector2) -> Dictionary:
 				fraction=value
 				nearest=monster
 	if is_instance_valid(bodies):
-		for holder: Node2D in bodies._body_order:
-			if not is_instance_valid(holder) or not holder.is_visible_in_tree() or not PICK.front(holder,front):continue
-			var id:=str(holder.get_meta("source523_npc_id",""))
-			if _npc_id_lookup.has(id) and holder.has_meta("preview") and PICK.preview(holder.get_meta("preview"),point)==PICK.HIT:
-				front=holder
-				npc=_npc_id_lookup[id]
+		# Use the same static spawn buckets for live NPCs and the legacy
+		# proximity fallback. Only admitted nearby holders have body art.
+		var first:=Vector2i((bounds.position/NPC_BIN).floor())
+		var last:=Vector2i((bounds.end/NPC_BIN).floor())
+		for x in range(first.x,last.x+1):
+			for y in range(first.y,last.y+1):
+				for i: int in _npc_bins.get(Vector2i(x,y),[]):
+					var id:=str(_npc_records[i].get("id",""))
+					var holder: Node2D=bodies.bodies.get(id)
+					if not is_instance_valid(holder) or not holder.is_visible_in_tree() or not PICK.front(holder,front):continue
+					if holder.has_meta("preview") and PICK.preview(holder.get_meta("preview"),point)==PICK.HIT:
+						front=holder
+						npc=i
 	if front!=null:return _npc_at(npc) if npc>=0 else monster_entry(front)
 	var small:=Rect2(at,Vector2.ZERO).grow(pad+32.0)
 	var lo:=Vector2i((small.position/NPC_BIN).floor())
@@ -490,7 +497,7 @@ func _tap_target(target: Dictionary, point: Vector2) -> void:
 		var id: String=str(target.record.get("id",""))
 		var clicked: Vector2=COORD.screen_to_world(get_viewport(),point)
 		if TOWN_NPCS.is_town_npc_id(id):world._set_click_destination(clicked,id)
-		else:world._set_click_destination(clicked)
+		else:world._set_click_destination(COORD.array_vector(target.record.position))
 
 func _sweep(a: Vector2,b: Vector2) -> void:
 	var segment: Vector2 = b-a
