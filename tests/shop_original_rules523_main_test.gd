@@ -86,6 +86,22 @@ func weight_main() -> void:
 	var index: Dictionary=world.item_weight_index
 	var saved_index: Dictionary=index.duplicate()
 	var builds: int=world.item_weight_index_builds
+	var proof:=preload("res://scripts/loot/carried_weight523.gd").new()
+	var by_name: Dictionary={"light":{"points":1,"source_weight_raw":1},"other":{"points":1,"source_weight_raw":1},"potion":{"points":3,"source_weight_raw":351},"free":{"points":0,"source_weight_raw":0}}
+	proof.reset(world._item_weight_rules().source_weight_policy,by_name)
+	var coarse: Dictionary={"light":1,"other":1,"potion":3,"free":0}
+	check(proof.total({"light":100,"free":100000},coarse)==200,"hundred hundredths, no type default on weight zero")
+	check(proof.total({"light":23,"other":77},coarse)==200 and proof.total({"potion":100},coarse)==351*200,"split stacks and 351 hundredths")
+	check(proof.unit("light",{"light":7})==1400,"a changed host alias keeps its override")
+	for boundary: int in [498,499,500,828,829,830,999,1000,1001]:
+		var exact: int=proof.total({"light":boundary},coarse)
+		var projected: Dictionary={"net":2,"current":exact,"maximum":maxi(0,1000-boundary),"capacity":2000}
+		for target: int in [499,829]:
+			check(RUNTIME.weight_lots(projected,target)==maxi(0,target-boundary),"last whole lot "+str([boundary,target]))
+		check(proof.box_refusal({"light":boundary},coarse,10,1).is_empty()==(boundary<=1000),"exact capacity "+str(boundary))
+	if pack_mode:verify_source_units()
+	elif "--verify-bag-units" in OS.get_cmdline_user_args():check(false,"requested original 523 units require a prepared pack")
+
 	var key: String="fixture arrow · 원본#337"
 	var bullet: String="fixture bullet · 원본#75174"
 	var old_policy: RefCounted=world.carried_weight
@@ -93,7 +109,7 @@ func weight_main() -> void:
 	world.carried_weight.reset(world._item_weight_rules().source_weight_policy)
 	world.carried_weight.register({"name":key,"source_item_class_id":337,"source_weight":1})
 	world.carried_weight.register({"name":bullet,"source_item_class_id":75174,"source_weight_raw":351})
-	world.carried_weight.register({"name":"odd","source_item_class_id":477,"source_m_native_item":true,"source_weight":117})
+	world.carried_weight.register({"name":"odd","source_item_class_id":477,"source_m_native_item":true,"source_weight":100})
 	world.carried_weight.register({"name":"empty","source_item_class_id":478,"source_weight":0})
 	world.carried_weight.register({"name":"cached","source_item_class_id":389})
 	index["cached"]=1
@@ -109,21 +125,25 @@ func weight_main() -> void:
 	world.inventory={key:1,bullet:1,"fixture regular":1}
 	var units: int=world._inventory_weight_units()
 	var scale: int=world.carried_weight.scale
-	check(units==7*scale+352*3 and world._inventory_total_weight()==9,"one odd raw unit + legacy bullet + unchanged regular")
+	check(scale==200 and units==7*scale+352 and world._inventory_total_weight()==9,"one odd raw unit + legacy bullet + unchanged regular")
 	world.equipped_ammo=key
 	check(world._inventory_weight_units()==units,"equipping does not remove ammunition weight")
-	world.inventory[key]=23400
+	world.inventory[key]=20000
 	var bag: Object=world.hud.lineage_inventory_ui
 	var owned: Dictionary=bag.character_state
 	var before: String=bag.capacity_label.text
 	var dr: Dictionary=JSON.parse_string(JSON.stringify(world.inventory))
 	world.inventory=dr
-	check(world._inventory_weight_units()==100*scale+7*scale+351*3 and world._inventory_total_weight()==109,"large ammo stack rounds only after aggregation across JSON restore")
+	check(world._inventory_weight_units()==100*scale+7*scale+351 and world._inventory_total_weight()==109,"large ammo stack rounds only after aggregation across JSON restore")
 	bag.character_state={"carried_points":float(world._inventory_weight_units())/scale,"current_weight":109,"max_weight":200}
 	bag.capacity_label.text="3 / 312"
 	bag._refresh_weight()
-	check(bag.weight_readout.text.contains("108.5") and bag.capacity_label.text=="54% · 3 / 312","Main bag fractional points, percentage and slot count")
+	check(bag.weight_readout.text.contains("108.755") and bag.capacity_label.text=="54% · 3 / 312","Main bag fractional points, percentage and slot count")
 	check(world.item_weight_index_builds==builds and index[key]==1 and index[bullet]==3,"integer startup index retained")
+	for step: int in [498,499,500,828,829,830,1000]:
+		bag.character_state={"carried_points":step/10.0,"max_weight":100}
+		bag._refresh_weight()
+		check(bag.capacity_label.text==str(floori(step/10.0))+"% · 3 / 312","Main bag weight threshold "+str(step))
 	var auto=world.inventory_automation.maintenance
 	var occupied: int=auto.schedule_occupied_slots()
 	var old_revision: int=auto._bag_revision
@@ -826,3 +846,38 @@ func _sales(runtime) -> void:
 		if had > 0: world.inventory[off_list] = had
 		else: world.inventory.erase(off_list)
 		evidence["auto_sell_refused"] = off_list
+
+func verify_source_units() -> void:
+	var source: Script=preload("res://scripts/resources/current523_definition_rows.gd")
+	var evidence_units: Dictionary={"scope":"store.523_units","items":{},"carry":0,"sampled":0,"fractions":0,"zero":0,"capacity_keys":[]}
+	for unit: Dictionary in source.rows("Unit"):
+		if unit.Name!="Weight":continue
+		var display: Array=source.related("UIUnit","UnitID",int(unit.ID))
+		check(display.size()==1 and display[0].get("Denominator")==100,"one Weight UI unit of 100")
+		if not display.is_empty():evidence_units.denominator=display[0].Denominator
+	for kind: Dictionary in source.rows("BonusType"):
+		if kind.get("Name")=="CarryPlus":evidence_units.carry=int(kind.ID)
+	check(evidence_units.carry>0 and evidence_units.get("denominator")==100,"CarryPlus and authored display unit")
+	for id: int in [233,630,140681,216053,337388,236381]:
+		var item: Dictionary=source.row("ItemClass",id)
+		var record: Dictionary=world._catalog_item_from_source_id("m523:item:%d"%id)
+		var units: int=world.carried_weight.unit(str(record.name),world.item_weight_index) if not record.is_empty() else -1
+		evidence_units.items[id]=[item.get("Weight"),units]
+		if id==233:check(item.get("Weight")==351 and units==702,"#233 raw 351 is exactly 3.51 points in Main")
+	for key: String in world.carried_weight._rows.keys():
+		var row: Dictionary=world.carried_weight._rows[key]
+		var proof: Dictionary=preload("res://scripts/item_options.gd")._bulk_source_weight_input(row,world._item_weight_rules().source_weight_policy)
+		if not proof.get("ok",false) or world.item_weight_index.get(key)!=proof.weight:continue
+		var raw: int=source.row("ItemClass",int(row.source_item_class_id)).Weight
+		if raw>1 or (raw==0 and evidence_units.zero>=3) or (raw==1 and evidence_units.fractions>=3):continue
+		if preload("res://scripts/loot/carried_weight523.gd").is_ammunition(row):continue
+		check(world.carried_weight.total({key:100},world.item_weight_index)==raw*200,"authored 100-stack no ceil or default for "+str(row.source_item_class_id))
+		evidence_units.sampled+=1
+		if raw==0:evidence_units.zero+=1
+		else:evidence_units.fractions+=1
+		if evidence_units.sampled==6:break
+	source.table_metadata("ItemClass")
+	for entry: String in source._metadata:
+		var table: String=entry.get_file().get_basename()
+		if "Weight" in table or "Carry" in table or "StatBonus" in table or "AbilityBonus" in table:evidence_units.capacity_keys.append(table)
+	print("SHOP_LIST_BENCH ",JSON.stringify(evidence_units))

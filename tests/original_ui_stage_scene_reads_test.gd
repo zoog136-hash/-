@@ -188,7 +188,11 @@ func hud_contracts(owner: Node, pack: Pack) -> void:
 		bag.character_state={"carried_points":9.49,"current_weight":10,"carrying_capacity":100}
 		check(menu._weight_display().text=="9%","use unrounded points before the display rounding")
 		bag.character_state.carried_points=128.8
-		check(menu._weight_display().text=="129%","unclamped overload percent")
+		check(menu._weight_display().text=="128%","unclamped truncated overload percent")
+		for n: int in [498,499,500,828,829,830,999,1000]:
+			bag.character_state.carried_points=n/10.0
+			check(menu._weight_display().text==str(floori(n/10.0))+"%","unrounded 523 top menu "+str(n))
+			check(menu.weight_penalty().shown==(n>=500),"penalty boundary "+str(n))
 		bag.character_state.carrying_capacity=0
 		check(not menu._weight_display().ok,"zero capacity is not a percentage")
 		bag.character_state={"current_weight":20,"max_weight":40}

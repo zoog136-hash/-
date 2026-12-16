@@ -802,7 +802,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 	check(cart[220].get_meta("source_text").source_lines[0].begins_with(window.price_text(cost)),"combined bill")
 	var raw: Dictionary=window.order.pending.raw
 	var weight: int=int(raw.current)+3*int(window.order.lines[a].raw.net)+2*int(raw.net)
-	check(cart[968].get_meta("source_text").source_lines[0]=="%.3f%%" % (100.0*weight/int(raw.capacity)),"combined weight")
+	check(cart[968].get_meta("source_text").source_lines[0]=="%.3f%%" % (floorf(100000.0*weight/int(raw.capacity)+0.000000001)/1000.0),"combined weight")
 	await tap(button_point(window.weight_max.scene.source_nodes[45872]))
 	var expected: Dictionary=raw.duplicate()
 	expected.current+=3*int(window.order.lines[a].raw.net)

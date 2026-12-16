@@ -6,6 +6,7 @@ extends RefCounted
 ## owns what the count buys (NPC 상점, 유료 상점). Nothing is drawn here: an
 ## unconnected original node keeps its authored look, the two popup effect
 ## projects (Fx_Popup_*) stay out.
+const BagUnits=preload("res://scripts/loot/carried_weight523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const PurchaseBox=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const Shop=preload("res://scripts/shop/source523_shop_runtime.gd")
@@ -200,7 +201,7 @@ func select() -> Dictionary:
 
 func _review(count: int) -> Dictionary:
 	var final_units: int=int(_purchase.current)+count*int(_purchase.net)
-	var percent: String=String.num(100.0*final_units/float(_purchase.capacity),2)
+	var percent: String=String.num(BagUnits.displayed_percent(float(final_units),float(_purchase.capacity),100),2)
 	var question: String="구매 후 무게 %s%% · %d %s" % [percent,count*int(_purchase.cost),str(_purchase.currency).get_slice(" · 원본#",0)]
 	var item: String="%s %d묶음 (%d개)" % [str(_purchase.name).get_slice(" · 원본#",0),count,count*int(_purchase.bundle)]
 	var commit: Callable=Callable(self,"_confirm_percent").bind(_serial,count,target_permille,_purchase.duplicate())
