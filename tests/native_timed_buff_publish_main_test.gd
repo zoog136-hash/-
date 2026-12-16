@@ -2,6 +2,7 @@ extends SceneTree
 ## Exact original timed buff uses from the original Main controls, from
 ## live feedback through the play-save window. Requires the private archive.
 const QA=preload("res://tests/qa_class_selection.gd")
+const POSITIONS=preload("res://tests/active_source_test_positions.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
@@ -13,6 +14,7 @@ var checks:int=0
 var failures:Array[String]=[]
 var trips:int=0
 var rejected:Dictionary={}
+var diagnostics:Dictionary={}
 
 func _initialize()->void:run.call_deferred()
 
@@ -27,7 +29,7 @@ func run()->void:
 	if not archive.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated real save"):
 		await live(archive)
 		ck(trips==6,"three original physical buffs through both real touch entry points")
-	print("NATIVE_TIMED_BUFF_PUBLISH_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"trips":trips}, not archive.is_empty(), "three original timed buffs through real touches; also needs TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")))
+	print("NATIVE_TIMED_BUFF_PUBLISH_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures,"trips":trips,"diagnostics":diagnostics}, not archive.is_empty(), "three original timed buffs through real touches; also needs TWILIGHT_TIMED_BUFF_MAIN_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func tap(control:Control)->void:
@@ -268,17 +270,31 @@ func auto_refresh(w: Node, item: String, uid: String) -> void:
 	records.erase(shadow)
 
 	w.level=90
+	var ground: Dictionary=await POSITIONS.prepare_casting(w)
+	diagnostics["skill_ground"]=ground
+	if not ck(bool(ground.get("ok",false)),"AUTO skill has actual casting ground: "+str(ground)):return
 	w.equipped_items["weapon"]={"name":"검사 양손검","type":"양손검","slot":"weapon"}
 	var counter: Dictionary=w.original_skills.catalog.record_for("카운터 배리어")
+	if not ck(not counter.is_empty(),"AUTO skill has the exact Counter Barrier catalog record"):return
+	var owned_before: bool=w.original_skills.catalog.owned(counter)
 	w.inventory[str(counter.book_name)]=1
-	w.original_skills.catalog.learn(str(counter.id))
+	var learned: bool=w.original_skills.catalog.learn(str(counter.id))
+	diagnostics["skill_learn"]={"ok":learned,"id":counter.id,"owned_before":owned_before,"owned":w.original_skills.catalog.owned(counter),"enabled":w.original_skills.catalog.enabled(counter)}
+	if not ck(w.original_skills.catalog.owned(counter),"AUTO skill is held before testing its drag and cast"):return
 	h.quickslot_assignment_requested.emit(slot,"skill","카운터 배리어")
+	await process_frame
 	w.mp=999;w.skill_cooldowns.clear();w.skill_global_cooldown=0.0
 	w.auto_buff_check_timer=0.0
 	w._run_auto_buff_quickslots(1.0)
 	ck(not w.active_skill_buffs.has("카운터 배리어"),"an assigned manual-only skill is never consumed automatically")
 	await pull(h.original_quickslot_control(0),1.0)
-	ck(w.quickslots[slot].get("auto",false) and w._run_auto_buff_quickslots(1.0) and w.active_skill_buffs.has("카운터 배리어"),"downward skill drag enables the real skill cast")
+	w.hud.message_label.text=""
+	var ready: bool=w.original_skills.ready(counter,true)
+	var before_cast: Dictionary=POSITIONS.casting_state(w)
+	var automatic: bool=w.quickslots[slot].get("auto",false)
+	var cast: bool=automatic and w._run_auto_buff_quickslots(1.0)
+	diagnostics["skill_drag"]={"slot":slot,"entry":w.quickslots[slot].duplicate(true),"auto":automatic,"ready":ready,"cast":cast,"before":before_cast,"after":POSITIONS.casting_state(w)}
+	ck(automatic and cast and w.active_skill_buffs.has("카운터 배리어"),"downward skill drag enables the real skill cast")
 	if not w.active_skill_buffs.has("카운터 배리어"):return
 	w.skill_cooldowns.clear();w.skill_global_cooldown=0.0
 	w.active_skill_buffs["카운터 배리어"]["remaining"]=0.2

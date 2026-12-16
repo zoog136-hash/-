@@ -22,6 +22,7 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const TELEPORT_WINDOW = preload("res://scripts/ui/original_ui/source_main_teleport_window.gd")
 const WORLD_MAP_WALK = preload("res://scripts/maps/current523_world_map_walk.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -102,6 +103,42 @@ func synthetic() -> void:
 func _cell() -> Vector2i:
 	return world.field_map.world_to_cell(world.player.global_position) + world.field_map.coordinates.origin
 
+func _scroll_state(item_name: String) -> Dictionary:
+	var hud: Node = world.hud
+	var controller: Variant = hud.original_main_ui_controller
+	var field: Variant = world.field_map
+	var has_field: bool = is_instance_valid(field) and field.coordinates != null
+	var cell: Vector2i = _cell() if has_field else Vector2i.ZERO
+	var confirmation: Node = hud.get_node_or_null("Root/TwilightConfirmation")
+	return {"count":int(world.inventory.get(item_name,0)),"cell":[cell.x,cell.y],"field":has_field,
+		"land":field.native_land.get("ID",-1) if has_field else -1,"active":world.current523_aden_play_active,
+		"loading":MAP_LOADING.busy(world),"travel_enabled":world.growth.travel.enabled(),"section":hud.active_section,
+		"memory_places":is_instance_valid(controller) and controller.feature_window_is_open("memory_places"),
+		"symbol_picker":hud.workspace.find_child("SymbolTravelView",true,false)!=null,
+		"confirmation":is_instance_valid(confirmation) and confirmation.is_visible_in_tree(),
+		"message":str(hud.message_label.text),"source_problem":str(world.current523_aden_play_problem)}
+
+## The quickslot entry returns before a cold point has finished preparing.
+## Observe its existing transition owner, without starting a second move.
+func _wait_scroll_loading(timeout_msec: int) -> Dictionary:
+	var overlay: Node = get_first_node_in_group(MAP_LOADING.GROUP)
+	var state: Dictionary = {"observed":is_instance_valid(overlay),"completed":false,"result":{},"timeout_msec":timeout_msec}
+	var completed: Callable = func(result: Dictionary) -> void:
+		state["completed"] = true
+		state["result"] = result.duplicate(true)
+	if is_instance_valid(overlay): overlay.completed.connect(completed,CONNECT_ONE_SHOT)
+	var started: int = Time.get_ticks_msec()
+	var frames: int = 0
+	while MAP_LOADING.busy(world) and Time.get_ticks_msec()-started < timeout_msec:
+		await process_frame
+		frames += 1
+	state["wait_msec"] = Time.get_ticks_msec()-started
+	state["frames"] = frames
+	state["busy_after"] = MAP_LOADING.busy(world)
+	state["done"] = not state.busy_after and (not state.observed or state.completed)
+	if is_instance_valid(overlay) and overlay.completed.is_connected(completed): overlay.completed.disconnect(completed)
+	return state
+
 func _walk(direction: Vector2, frames: int) -> Vector2:
 	var s0: Vector2 = world.field_map.coordinates.to_source(world.player.global_position)
 	var started: int = Time.get_ticks_usec()
@@ -167,9 +204,16 @@ func real_main(base: String) -> void:
 		var before: Vector2i = _cell()
 		var count: int = int(world.inventory.get(scroll, 0))
 		world.portal_cooldown = 0.0
+		world.hud.message_label.text = ""
+		var before_use: Dictionary = _scroll_state(scroll)
+		var arrival_owner: RefCounted = world._aden_play_controller()
+		var timeout_msec: int = int(arrival_owner.arrival_timeout_msec)
 		world._use_quick_item(scroll)
-		for i: int in 20: await process_frame
-		evidence["scroll"] = {"name": scroll, "from": [before.x, before.y], "to": [_cell().x, _cell().y], "msg": str(world.hud.message_label.text)}
+		var loading: Dictionary = await _wait_scroll_loading(timeout_msec)
+		var after_use: Dictionary = _scroll_state(scroll)
+		evidence["scroll"] = {"name":scroll,"from":[before.x,before.y],"to":after_use.cell,"msg":after_use.message,
+			"before":before_use,"after":after_use,"loading":loading}
+		if not check(loading.done, "scroll preparation completes within the original arrival deadline: " + str(evidence.scroll)): return
 		check(_cell() != before and bool(world.current523_aden_play_active), "순간이동 주문서 moves on the current 523 Land")
 		check(int(world.inventory.get(scroll, 0)) == count - 1, "the scroll is consumed once")
 		check(world.field_map.walkable(world.player.global_position), "the scroll lands on a walkable cell")

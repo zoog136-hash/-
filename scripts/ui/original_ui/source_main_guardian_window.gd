@@ -457,6 +457,10 @@ func _prebuild_targets(runtime: Object) -> Array:
 func _prebuild(generation: int) -> void:
 	var tree: SceneTree=Engine.get_main_loop() as SceneTree
 	if tree==null:return
+	# A deferred coroutine does not retain its RefCounted receiver. Keep it
+	# alive until the cancelled generation resumes and clears a partial graph;
+	# closing the HUD can otherwise free the window during any of these awaits.
+	var _lifetime: RefCounted=self
 	await tree.process_frame
 	while generation==_prebuild_generation and is_open() and not _graph_parked and not MEMORY_PRESSURE.low:
 		var runtime: Object=_runtime()

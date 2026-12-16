@@ -7,8 +7,10 @@ const Positions=preload("res://tests/active_source_test_positions.gd")
 const Writer = preload("res://scripts/skills/save_writer.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const Rules = preload("res://scripts/cards/native_halphas_star_enchant.gd")
+const REVIEW = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 var checks: int=0
 var failures: Array[String]=[]
+var evidence: Dictionary={"reviews":[]}
 var world: TwilightWorld
 const ID: String=Runtime.IDENTITY
 class RejectingHost extends Node:
@@ -25,15 +27,53 @@ func check(value: bool,label: String) -> void:
 	if not value:failures.append(label);printerr("HALPHAS_TRANSACTION_FAIL: ",label)
 func settle() -> void:
 	for i: int in range(4):await process_frame
-func tap(button: Button) -> void:
-	check(button!=null,"button exists")
-	if button==null:return
-	var point: Vector2=button.get_global_rect().get_center()
+func tap(button: Control) -> bool:
+	check(is_instance_valid(button),"button exists")
+	if not is_instance_valid(button):return false
+	var point: Vector2=button.get_global_transform_with_canvas()*(button.size*0.5)
+	var reachable: bool=button.is_visible_in_tree() and point.is_finite() and root.get_visible_rect().has_point(point) and (not button is BaseButton or not (button as BaseButton).disabled)
+	check(reachable,"actual input target is visible, enabled and on screen: "+str(button.name))
+	if not reachable:return false
 	for pressed: bool in [true,false]:
 		var event:=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.position=point;event.pressed=pressed
 		root.push_input(event,true);await process_frame
 	await settle()
+	return true
 func button(name_value: String) -> Button:return world.hud.find_child(name_value,true,false)
+func transaction_state() -> Dictionary:
+	return {"gold":world.gold,"cards":world.card_draw_fusion.export_state().duplicate(true),"progress":world.halphas_star.export_state().duplicate(true),"rng":str(world.halphas_star.rng.state),"appearance":world.source_card_visual_options.duplicate(true),"save_sha":FileAccess.get_sha256(world.save_path())}
+func review_state() -> Dictionary:
+	var box: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
+	if not is_instance_valid(box):return {"open":false}
+	var native: bool=box.get_script()==REVIEW
+	return {"open":true,"native":native,"member":str(box._scene.get("source_member")) if native and is_instance_valid(box._scene) else "","title":str(box._title) if native else "","page":int(box._page) if native else -1,"pages":box._pages.size() if native else 0}
+func choose_review(cancel: bool) -> bool:
+	var state: Dictionary=review_state()
+	var trace: Dictionary={"cancel":cancel,"before":state,"pages":[]}
+	evidence.reviews.append(trace)
+	var original: bool=state.get("native",false) and state.get("member")=="UI/CommonUi/Common_MessageBox.csb" and state.get("title")=="할파스 성급 강화 확인" and int(state.get("pages",0))>0 and int(state.get("page",-1))==0
+	check(original,"actual original confirmation opens at its first page")
+	if not original:return false
+	var box: Node=world.hud.get_node("Root/TwilightConfirmation")
+	var before: Dictionary=transaction_state()
+	if cancel:
+		if not await tap(box.cancel_button):return false
+	else:
+		for page: int in range(int(state.pages)):
+			var same_page: bool=is_instance_valid(box) and world.hud.get_node_or_null("Root/TwilightConfirmation")==box and int(box._page)==page
+			check(same_page and transaction_state()==before,"review page waits without charging or rolling: "+str(page))
+			if not same_page or transaction_state()!=before:return false
+			if not await tap(box.confirm_button):return false
+			var advanced: bool=page+1==int(state.pages) or (is_instance_valid(box) and int(box._page)==page+1 and transaction_state()==before)
+			trace.pages.append({"from":page,"after":review_state(),"unchanged":transaction_state()==before})
+			check(advanced,"next review page advances exactly once without an early debit")
+			if not advanced:return false
+	trace["after"]=review_state()
+	trace["unchanged"]=transaction_state()==before
+	var closed: bool=not trace.after.open
+	check(closed,"actual confirmation closes after the selected action")
+	if cancel:check(trace.unchanged,"original confirmation cancellation preserves the entire transaction")
+	return closed and (not cancel or trace.unchanged)
 func scroll_to(control: Control) -> void:
 	var scroll: ScrollContainer=world.hud.find_child("HalphasStarEnchantScroll",true,false)
 	scroll.ensure_control_visible(control);await settle()
@@ -112,9 +152,15 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	# Dark halves the chance before MONSTER_HIT_CHANCE_CAP and the fixed
 	# MONSTER_HIT_MULTIPLIER (x3) apply; a low-accuracy attacker keeps both the
 	# baseline and the halved chance below the cap, so the halving is visible.
-	dummy.melee_accuracy=-40
+	# Set the fixture from the current formula, not from an assumed AC/DG.
+	# Aim for raw 20%, before the normal-monster multiplier and final cap.
+	var target_ac: int=world._effective_ac()
+	var avoidance: int=world._avoidance_for_attack_type("melee")
+	var accuracy_adjustment: int=world._monster_accuracy_for_attack_type(dummy,"melee")-dummy.melee_accuracy
+	dummy.melee_accuracy=floori((20.0-75.0+float(maxi(0,avoidance)))/0.7)-target_ac-accuracy_adjustment
 	var baseline: float=world._monster_hit_chance(dummy,"melee")
-	check(baseline<float(world.MONSTER_HIT_CHANCE_CAP)-.001,"Dark fixture starts below the hit-chance cap "+str(baseline))
+	evidence["dark_fixture"]={"ac":target_ac,"avoidance":avoidance,"accuracy_adjustment":accuracy_adjustment,"fixture_accuracy":dummy.melee_accuracy,"resolved_accuracy":world._monster_accuracy_for_attack_type(dummy,"melee"),"baseline":baseline,"multiplier":world.monster_hit_multiplier(dummy),"cap":world.MONSTER_HIT_CHANCE_CAP}
+	check(baseline>0.0 and baseline<float(world.MONSTER_HIT_CHANCE_CAP)-.001,"Dark fixture starts below the hit-chance cap "+str(baseline))
 	var skill: Dictionary={"id":"own-dark-fixture","status":"dark","status_chance":1.0,"duration":3.0}
 	check(world.original_skills.status.apply(skill,dummy,world) and is_equal_approx(world._monster_hit_chance(dummy,"melee"),baseline*.5),"own Dark actual status API lowers actual enemy hit probability")
 	skill.status="ice";skill.duration=2.0
@@ -142,6 +188,9 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	check(adapter.frozen(world.player) and is_equal_approx(adapter.remaining(world.player,"ice"),2.0),"real map reload restores player own condition after map reset")
 	adapter.tick(2.1);check(not adapter.frozen(world.player),"restored own player condition expires")
 	# Load rebuilt the map; construct a new current-life target for real paid casts.
+	var casting: Dictionary=await Positions.prepare_casting(world,[Vector2(25,0)])
+	evidence["charge_casting"]=casting
+	check(casting.get("ok",false),"reloaded source map has clear casting ground and target position")
 	dummy=load("res://scenes/Monster.tscn").instantiate();world.monsters_root.add_child(dummy)
 	dummy.setup({"name":"자체 차징 검증","hp":999999,"lv":world.level,"stun_resistance":0},world.player,world,null)
 	dummy.global_position=world.player.global_position+Vector2(25,0);dummy.set_physics_process(false)
@@ -150,6 +199,7 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	world.inventory[str(source.book_name)]=1
 	check(world.original_skills.catalog.learn(str(source.id)),"learn original Shock Stun through real book consumption")
 	world.equipped_items["weapon"].type="양손검";world.mp=100
+	evidence["charge_admission"]={"skill":str(source.get("id","")),"ready":world.original_skills.ready(source),"owned":world.original_skills.catalog.owned(source),"enabled":world.original_skills.catalog.enabled(source),"cost_reason":world.original_skills.cost_reason(source),"position":Positions.casting_state(world),"target":[dummy.global_position.x,dummy.global_position.y],"line_clear":world._has_line_of_sight_world(world.player.global_position,dummy.global_position),"active":runtime.active()}
 	world.hud.open_halphas_star_enchant("변신",ID);await settle()
 	await scroll_to(button("HalphasChargeStart"));await tap(button("HalphasChargeStart"))
 	check(adapter.charge_view().active and world.mp==100,"actual UI starts own charge without paying")
@@ -160,8 +210,10 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	await scroll_to(button("HalphasChargeRelease"));await tap(button("HalphasChargeRelease"))
 	check(world.mp==100-int(source.mp) and not world.pending_attack.is_empty(),"actual UI release queues original paid skill exactly once")
 	check(not adapter.release_charge().ok and world.mp==100-int(source.mp),"repeated release cannot pay again")
-	world._release_player_attack(int(world.pending_attack.id))
-	for unused: int in range(20):world.combat_flights._physics_process(.05)
+	evidence["charge_release"]={"pending_id":world.pending_attack.get("id"),"mp":world.mp,"message":str(world.hud.message_label.text),"position":Positions.casting_state(world),"charge":adapter.charge_view()}
+	if world.pending_attack.has("id"):
+		world._release_player_attack(int(world.pending_attack.id))
+		for unused: int in range(20):world.combat_flights._physics_process(.05)
 	check(dummy.is_stunned(),"charged original skill reaches real marker flight and status impact")
 	var corrupt: Dictionary=runtime.export_state();corrupt.custom_combat.ice=-1
 	check(not Runtime.validate(corrupt).is_empty(),"invalid own condition save rejected before loading")
@@ -218,9 +270,9 @@ func run() -> void:
 	world.hud.open_halphas_star_enchant("변신",ID);await settle()
 	await scroll_to(button("HalphasAutoSelect"));await tap(button("HalphasAutoSelect"))
 	await scroll_to(button("HalphasStarEnchantAttempt"));check(not button("HalphasStarEnchantAttempt").disabled,"fixture UI enables exact selected material")
-	await tap(button("HalphasStarEnchantAttempt"));check(button("CancelTransaction")!=null,"confirmation opened by actual input")
-	await tap(button("CancelTransaction"));check(FileAccess.get_sha256(path)==before and runtime.progress.level==0,"confirmation cancel preserves bytes and level")
-	await tap(button("HalphasStarEnchantAttempt"));await tap(button("ConfirmTransaction"))
+	await tap(button("HalphasStarEnchantAttempt"));check(review_state().get("native",false),"confirmation opened by actual input")
+	await choose_review(true);check(FileAccess.get_sha256(path)==before and runtime.progress.level==0,"confirmation cancel preserves bytes and level")
+	await tap(button("HalphasStarEnchantAttempt"));await choose_review(false)
 	check(runtime.progress.level==1 and world.gold==94500000 and int(world.card_draw_fusion.spare["변신"][ID])==98,"real UI stage1 charges exact source cost and one duplicate")
 	check(world.source_card_visual_options["m508:1:24504"]==24,"upgrade does not overwrite legacy cosmetic choice")
 	var status: Label=world.hud.find_child("HalphasStarEnchantStatus",true,false)
@@ -291,5 +343,5 @@ func run() -> void:
 	check(runtime.status_hit_bonus("stun")==0,"legacy appearance grants no conditional status bonuses")
 	check(not runtime.apply_appearance(ID,int(runtime.progress.revision)).ok,"legacy cosmetic cannot grant earned appearance rights")
 	check(Runtime.POLICY.data.offline_enable_despite_native_flag==false and Runtime.Native.DATA.data.content_control.Enable==false,"isolated fixture never modifies production activation or source")
-	print("HALPHAS_STAR_TRANSACTION_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"scope":"ACTUAL_MAIN_ECONOMY_UI_SAVE_WITH_EXPLICIT_ISOLATED_ACTIVATION_FIXTURE"}))
+	print("HALPHAS_STAR_TRANSACTION_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"scope":"ACTUAL_MAIN_ECONOMY_UI_SAVE_WITH_EXPLICIT_ISOLATED_ACTIVATION_FIXTURE"}))
 	world.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)

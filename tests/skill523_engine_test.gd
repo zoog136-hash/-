@@ -6,6 +6,7 @@ extends SceneTree
 ## CastDelay/tooltip cross-check, clan-merchant acquisition, follow-up spells,
 ## opened reference skills, and an actual book learn + save/load in Main.
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADAPTER = preload("res://scripts/skills/player_skills523.gd")
@@ -18,6 +19,10 @@ var real: Dictionary = {}
 func check(ok: bool, message: String) -> void:
 	checks += 1
 	if not ok: failures.append(message)
+
+func finish() -> void:
+	print("SKILL523_ENGINE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "original skills on actual Main")))
+	quit(0 if failures.is_empty() else 1)
 
 func _initialize() -> void: call_deferred("run")
 
@@ -255,6 +260,11 @@ func run() -> void:
 		# Actual cast: the first self-buff whose own class can cast it now
 		# (no weapon/target needed) and whose CastDelay is at least 1s.
 		world.level = 90
+		var ground: Dictionary = await POSITIONS.prepare_casting(world)
+		real["cast_ground"] = ground
+		check(bool(ground.get("ok",false)), "CastDelay self-buff casting ground ready: " + str(ground))
+		if not ground.get("ok",false):
+			finish(); return
 		var barrier: Dictionary = {}
 		var tried: Array = []
 		for record: Dictionary in catalog.records:
@@ -263,35 +273,55 @@ func run() -> void:
 			catalog.learned[str(record.id)] = 1; catalog.revision += 1
 			var probe: Dictionary = catalog.resolve(record)
 			world.mp = world._effective_max_mp(); world.skill_cooldowns.clear(); world.skill_global_cooldown = 0.0
-			var why: String = "" if world.original_skills.ready(record) else ("not_enabled" if not catalog.enabled(record) else world.original_skills.cost_reason(probe))
-			tried.append([str(record.name), probe.get("cooldown"), why])
-			if why.is_empty() and probe.get("source523",{}).get("applied",[]).has("cooldown") and float(probe.cooldown) >= 1.0:
+			world.hud.message_label.text = ""
+			var ready: bool = world.original_skills.ready(record, true)
+			var state: Dictionary = POSITIONS.casting_state(world)
+			tried.append({"name":str(record.name),"cooldown":probe.get("cooldown"),"ready":ready,"enabled":catalog.enabled(record),"cost":world.original_skills.cost_reason(probe),"zone_blocked":state.zone_blocked,"refusal":str(state.message),"state":state})
+			# Empty cost text does not establish admission: a zone, ownership or
+			# another guard can refuse ready() without a material shortage.
+			if ready and probe.get("source523",{}).get("applied",[]).has("cooldown") and float(probe.cooldown) >= 1.0:
 				barrier = record; break
 			catalog.learned.erase(str(record.id)); catalog.revision += 1
 		real["cast_candidates"] = tried
 		check(not barrier.is_empty(), "a castable CastDelay self-buff exists")
-		if barrier.is_empty(): barrier = catalog.record_for("lm_11ab17290e72e63f")
+		if barrier.is_empty():
+			finish(); return
 		var resolved_barrier: Dictionary = catalog.resolve(barrier)
 		var mp0: int = world.mp
+		world.hud.message_label.text = ""
+		var first_ready: bool = world.original_skills.ready(barrier, true)
 		var first: bool = world.original_skills.cast(barrier)
+		var first_state: Dictionary = POSITIONS.casting_state(world)
 		var mp1: int = world.mp
 		var remaining: float = float(world.skill_cooldowns.get(str(barrier.name), 0.0))
 		world.skill_global_cooldown = 0.0
-		var again: bool = world.original_skills.ready(barrier)
+		world.hud.message_label.text = ""
+		var again: bool = world.original_skills.ready(barrier, true)
+		var during_state: Dictionary = POSITIONS.casting_state(world)
+		check(first and mp0 - mp1 == int(resolved_barrier.mp) and is_equal_approx(float(resolved_barrier.cooldown), float(resolved_barrier.source523_cast_delay_ms if resolved_barrier.has("source523_cast_delay_ms") else resolved_barrier.source523.cast_delay_raw) / 1000.0), "cast spends original MP, cooldown = CastDelay/1000")
+		check(is_equal_approx(remaining, float(resolved_barrier.cooldown) * world._skill_cooldown_factor()) and not again, "recast refused during CastDelay cooldown")
+		real["barrier"] = {"name":str(barrier.get("name","")),"class":world.job_class,"cooldown":resolved_barrier.get("cooldown"),"host_before":resolved_barrier.get("source523",{}).get("host_cooldown_before"),"mp_cost":resolved_barrier.get("mp"),"first_ready":first_ready,"first":first,"first_state":first_state,"mp":[mp0,mp1],"remaining":remaining,"ready_during":again,"during_state":during_state,"factor":world._skill_cooldown_factor()}
 		check(world._save_game(true) == OK, "save during cooldown")
 		world.skill_cooldowns.clear()
 		world._load_game(true)
 		var loaded_remaining: float = float(world.skill_cooldowns.get(str(barrier.name), 0.0))
 		world.skill_global_cooldown = 0.0
-		var after_load: bool = world.original_skills.ready(barrier)
+		world.hud.message_label.text = ""
+		var after_load: bool = world.original_skills.ready(barrier, true)
+		real.barrier.merge({"loaded_remaining":loaded_remaining,"ready_after_load":after_load,"after_load_state":POSITIONS.casting_state(world)}, true)
+		# Read and compare the saved timer synchronously, before any field wait.
+		check(is_equal_approx(loaded_remaining, remaining) and not after_load, "cooldown survives save/load")
+		var recast_ground: Dictionary = await POSITIONS.prepare_casting(world)
+		real["recast_ground"] = recast_ground
+		check(bool(recast_ground.get("ok",false)), "CastDelay recast ground ready after load: " + str(recast_ground))
+		if not recast_ground.get("ok",false):
+			finish(); return
 		world._tick_skill_cooldowns(remaining + 0.05)
 		world.mp = world._effective_max_mp()
 		var mp2: int = world.mp
+		world.hud.message_label.text = ""
+		var third_ready: bool = world.original_skills.ready(barrier, true)
 		var third: bool = world.original_skills.cast(barrier)
-		real["barrier"] = {"name":str(barrier.get("name","")),"class":world.job_class,"cooldown":resolved_barrier.get("cooldown"),"host_before":resolved_barrier.get("source523",{}).get("host_cooldown_before"),"mp_cost":resolved_barrier.get("mp"),"first":first,"mp":[mp0,mp1],"remaining":remaining,"ready_during":again,"loaded_remaining":loaded_remaining,"ready_after_load":after_load,"third":third,"mp_third":[mp2,world.mp],"factor":world._skill_cooldown_factor()}
-		check(first and mp0 - mp1 == int(resolved_barrier.mp) and is_equal_approx(float(resolved_barrier.cooldown), float(resolved_barrier.source523_cast_delay_ms if resolved_barrier.has("source523_cast_delay_ms") else resolved_barrier.source523.cast_delay_raw) / 1000.0), "cast spends original MP, cooldown = CastDelay/1000")
-		check(is_equal_approx(remaining, float(resolved_barrier.cooldown) * world._skill_cooldown_factor()) and not again, "recast refused during CastDelay cooldown")
-		check(is_equal_approx(loaded_remaining, remaining) and not after_load, "cooldown survives save/load")
+		real.barrier.merge({"third_ready":third_ready,"third":third,"third_state":POSITIONS.casting_state(world),"mp_third":[mp2,world.mp]}, true)
 		check(third and mp2 - world.mp == int(resolved_barrier.mp), "recast succeeds after the cooldown")
-	print("SKILL523_ENGINE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "original skills on actual Main")))
-	quit(0 if failures.is_empty() else 1)
+	finish()

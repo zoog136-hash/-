@@ -6,10 +6,12 @@ extends SceneTree
 ## those stacks once (marker event_row_retarget), quickslot included, with the
 ## loaded file kept as a backup. Pack-only on actual Main (isolated profile).
 const MIG = preload("res://scripts/loot/legacy_item_migration523.gd")
+const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 var checks: int = 0
 var failures: Array[String] = []
+var evidence: Dictionary = {}
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -25,8 +27,27 @@ func key_of(world: Node, id: int) -> String:
 func run() -> void:
 	check(not MIG.no_use_event_row({}), "an empty record is not an event row")
 	var ran: bool = await _main()
-	print("LEGACY_SCROLL_RETARGET_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures}, ran, "legacy scroll retarget on actual Main with the 523 pack")))
+	print("LEGACY_SCROLL_RETARGET_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence":evidence}, ran, "legacy scroll retarget on actual Main with the 523 pack")))
 	quit(0 if failures.is_empty() else 1)
+
+## Read the same catalog and definition owners as resolve/no_use_event_row;
+## these diagnostics neither supply metadata nor change held inventory.
+func _resolution_evidence(world: Node, name_value: String) -> Dictionary:
+	var index: Dictionary = MIG.name_index(world)
+	var names: Dictionary = {}
+	var ids: Dictionary = {187978:true, 313:true}
+	for display: String in [name_value, name_value + " (각인)"]:
+		var key: String = MIG.normalize(display)
+		names[key] = index.get(key, [])
+		for id: Variant in names[key]: ids[int(id)] = true
+	var candidates: Array = []
+	for id: int in ids:
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
+		var definition: Dictionary = D.item_definition(native)
+		var raw: Variant = definition.get("original_item", {})
+		var bonuses: Variant = definition.get("item_bonus", [])
+		candidates.append({"id":id,"native_name":native.get("name"),"sourceId":native.get("sourceId"),"native":native.get("source_m_native_item"),"raw_id":raw.get("ID") if raw is Dictionary else null,"raw_name":raw.get("Name") if raw is Dictionary else null,"item_bonus_count":bonuses.size() if bonuses is Array else -1,"item_bonus_type":type_string(typeof(bonuses)),"equipment":D.equipment(native),"no_use_event_row":MIG.no_use_event_row(native)})
+	return {"bare_record":world._find_catalog_item_record(name_value),"native_twin_id":MIG.native_twin_id(world,name_value),"name_index":names,"candidates":candidates,"resolved":MIG.resolve(world,index,name_value)}
 
 func _main() -> bool:
 	var world = load("res://Main.tscn").instantiate()
@@ -41,7 +62,8 @@ func _main() -> bool:
 	check(MIG.no_use_event_row(event_row), "#187978 is an event row without any ItemBonus")
 	check(not MIG.no_use_event_row(world._catalog_item_from_source_id("m523:item:313")), "#313 is a usable original scroll")
 	# New migrations: the bare legacy name now becomes the usable #313.
-	check(MIG.resolve(world, MIG.name_index(world), "순간이동 주문서").get("id") == 313, "the legacy 순간이동 주문서 now resolves to #313")
+	evidence["legacy_name_resolution"] = _resolution_evidence(world, "순간이동 주문서")
+	check(evidence.legacy_name_resolution.resolved.get("id") == 313, "the legacy 순간이동 주문서 now resolves to #313")
 	# A save already migrated by 523.1433: 27 on #187978, in the quickslot.
 	world._grant_playtest_catalog_variant("m523:item:187978", 27)
 	var event_key: String = key_of(world, 187978)

@@ -224,19 +224,24 @@ func _run() -> void:
 			check(bool(alarm.last_state.get("shown", false)) and (alarm.scene().source_nodes.get(alarm.PLAIN[0]) as CanvasItem).is_visible_in_tree(), "an unclaimed loss shows the 복구 알림: " + str(alarm.last_state))
 	# 무게패널티 (Label_Penalty) follows the carried weight from 50%.
 	var penalty_state: Dictionary = {}
+	var penalty_evidence: Array = []
 	if is_instance_valid(controller) and mounted.get("menu") == "ok":
 		var menu_scene: Variant = controller.get("_menu_scene")
 		var penalty: Variant = menu_scene.source_nodes.get(32008) if is_instance_valid(menu_scene) else null
 		var bag: Variant = hud.get("lineage_inventory_ui")
 		if penalty is CanvasItem and is_instance_valid(bag):
 			penalty_state = bag.character_state.duplicate()
-			bag.character_state.merge({"current_weight": 160, "max_weight": 100}, true)
+			# The HUD prefers exact carried_points; current_weight is rounded.
+			# Both belong to this presentation fixture, not the real inventory.
+			bag.character_state.merge({"current_weight": 160, "carried_points": 160.0, "max_weight": 100}, true)
 			controller.call("refresh_menu_state")
+			penalty_evidence.append({"fixture":160,"shown":penalty.is_visible_in_tree(),"text":penalty.get_meta("source_text").original_options.get("text"),"current_weight":bag.character_state.current_weight,"carried_points":bag.character_state.carried_points,"max_weight":bag.character_state.max_weight})
 			check((penalty as CanvasItem).is_visible_in_tree() and str(penalty.get_meta("source_text").original_options.get("text")) == "이동 속도 -35%", "160% carried shows 이동 속도 -35% in 무게패널티")
-			bag.character_state.merge({"current_weight": 10, "max_weight": 100}, true)
+			bag.character_state.merge({"current_weight": 10, "carried_points": 10.0, "max_weight": 100}, true)
 			controller.call("refresh_menu_state")
+			penalty_evidence.append({"fixture":10,"shown":penalty.is_visible_in_tree(),"text":penalty.get_meta("source_text").original_options.get("text"),"current_weight":bag.character_state.current_weight,"carried_points":bag.character_state.carried_points,"max_weight":bag.character_state.max_weight})
 			check(not (penalty as CanvasItem).is_visible_in_tree(), "10% carried hides 무게패널티")
-			bag.character_state.merge({"current_weight": 60, "max_weight": 100}, true)
+			bag.character_state.merge({"current_weight": 60, "carried_points": 60.0, "max_weight": 100}, true)
 			controller.call("refresh_menu_state")
 		else:
 			check(false, "the 무게패널티 label is in the top menu scope")
@@ -247,8 +252,9 @@ func _run() -> void:
 		for _frame: int in 30: await process_frame
 		preload("res://scripts/ui/screen_capture.gd").save_screen(root.get_viewport(), shot)
 	if not penalty_state.is_empty():
-		hud.get("lineage_inventory_ui").character_state.merge(penalty_state, true)
+		hud.get("lineage_inventory_ui").character_state = penalty_state
 		controller.call("refresh_menu_state")
+	print("CURRENT523_MAIN_UI_WEIGHT_FIXTURE ",JSON.stringify(penalty_evidence))
 	if not injected.is_empty():
 		world.get("death_recovery").state.records.erase(injected)
 		controller.call("refresh_menu_state")

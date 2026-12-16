@@ -13,6 +13,7 @@ var _checks: int=0
 var _errors: Array[String]=[]
 var _touch_usec: Array[int]=[]
 var _attempt_confirm_usec: Dictionary={}
+var _catalog_selections: Array[Dictionary]=[]
 
 func _initialize() -> void:
 	var assets := preload("res://scripts/ui/original_ui/source_awakening_result_pack.gd")
@@ -100,6 +101,7 @@ func _seed(w: Node, category: String) -> Dictionary:
 	return {}
 
 func _choose_catalog_card(w: Node, category: String, id: String) -> RefCounted:
+	var before: Dictionary=_ledger(w)
 	var h: Node=w.hud
 	h.open_catalog(category)
 	await settle()
@@ -108,11 +110,59 @@ func _choose_catalog_card(w: Node, category: String, id: String) -> RefCounted:
 	if change==null:
 		print("SOURCE_OPTION_AWAKENING_CATALOG_DIAG ",h.original_main_ui_status)
 	if not check(change!=null and change.is_open(),"original "+category+" catalog is mounted"):return null
-	for row: Node in change._card_scenes.values():
-		if row.get_meta("source_change_card",{}).get("id")!=id:continue
-		for node: Node2D in row.source_nodes.values():
-			if node.has_meta("source_checkbox") and change._selected!=id:await _tap(_hit(node))
-		break
+	var index: int=-1
+	for i: int in change._cards.size():
+		if CARDS.card_id(change._cards[i])==id:index=i;break
+	var trace: Dictionary={"category":category,"id":id,"index":index,"cards":change._cards.size(),"selected_before":change._selected,
+		"mounted_before":change._card_scenes.keys(),"range_before":str(change._card_range),"scroll_before":change._scroll,"scroll_min":change._scroll_min,
+		"grade":change._grade,"type":change._type,"query":change._query,"drags":[]}
+	_catalog_selections.append(trace)
+	if not check(index>=0,"exact awakening target belongs to the current catalog: "+str(trace)):return null
+	var list: Node=change._detail.source_nodes.get(CHANGE.LIST)
+	var area: Control=list.find_child("OriginalSourceInput",true,false) as Control if is_instance_valid(list) else null
+	if not check(is_instance_valid(area) and area.is_visible_in_tree() and area.size.x>0 and area.size.y>0,"original card list has a visible touch viewport"):return null
+	# _card_scenes is only the visible range plus overscan, not the deck.
+	# Reveal this exact existing card through the same list drags as the player.
+	var limit: int=ceili(absf(change._scroll_min)/(area.size.y*0.5))+2
+	trace["drag_limit"]=limit
+	for step: int in limit:
+		if change._selected==id:break
+		var row: Node=change._card_scenes.get(index)
+		var target: Control=null
+		if is_instance_valid(row):
+			if not check(row.get_meta("source_change_card",{}).get("id")==id,"mounted awakening target keeps its exact card identity"):return null
+			for node: Node2D in row.source_nodes.values():
+				if node.has_meta("source_checkbox"):target=_hit(node);break
+			if not check(is_instance_valid(target) and target.is_visible_in_tree(),"mounted awakening target has its original checkbox"):return null
+		var local: Vector2=Vector2.INF
+		if is_instance_valid(target):
+			var point: Vector2=_point(target)
+			local=area.get_global_transform_with_canvas().affine_inverse()*point
+			if Rect2(Vector2.ZERO,area.size).has_point(local) and root.get_visible_rect().has_point(point):
+				trace["touch"]={"index":index,"point":[point.x,point.y],"viewport_local":[local.x,local.y]}
+				if not await _tap(target):return null
+				break
+		var down: bool=local.y<0.0 if local.is_finite() else index<change._card_range.x
+		var from: Vector2=area.get_global_transform_with_canvas()*Vector2(area.size.x*0.5,area.size.y*(0.25 if down else 0.75))
+		var to: Vector2=area.get_global_transform_with_canvas()*Vector2(area.size.x*0.5,area.size.y*(0.75 if down else 0.25))
+		if not check(root.get_visible_rect().has_point(from) and root.get_visible_rect().has_point(to),"catalog drag stays inside the original viewport"):return null
+		var previous_scroll: float=change._scroll
+		_pointer(from,true)
+		await process_frame
+		var drag:=InputEventScreenDrag.new()
+		drag.index=41;drag.position=to;drag.relative=to-from
+		root.push_input(drag,true)
+		await process_frame
+		_pointer(to,false)
+		await settle()
+		trace.drags.append({"from":previous_scroll,"to":change._scroll,"range":str(change._card_range),"mounted":change._card_scenes.keys()})
+		if not check(not is_equal_approx(previous_scroll,change._scroll),"catalog drag advances toward its exact target: "+str(trace)):return null
+		if not check(_ledger(w)==before,"catalog scrolling changes no cards, gold, progress or RNG"):return null
+	trace["selected_after"]=change._selected
+	trace["scroll_after"]=change._scroll
+	trace["mounted_after"]=change._card_scenes.keys()
+	trace["ledger_preserved"]=_ledger(w)==before
+	if not check(trace.ledger_preserved,"catalog selection changes no cards, gold, progress or RNG"):return null
 	if not check(change._selected==id,"catalog touch selected the exact "+category+" card"):return null
 	return change
 
@@ -622,5 +672,5 @@ func run() -> void:
 	check(OPTION.PAGE_SIZE==9,"three authored original rows of three cards")
 	if "--descriptor-smoke" in OS.get_cmdline_user_args():await _descriptor_smoke()
 	elif not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():await _native()
-	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify(PRESENCE.partial({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec}, "--descriptor-smoke" in OS.get_cmdline_user_args() or not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original option awakening windows on actual Main")))
+	print("SOURCE_OPTION_AWAKENING_RESULT ",JSON.stringify(PRESENCE.partial({"checks":_checks,"failures":_errors,"original_ui":not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"touch_release_usec":_touch_usec,"attempt_confirm_usec":_attempt_confirm_usec,"catalog_selections":_catalog_selections}, "--descriptor-smoke" in OS.get_cmdline_user_args() or not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(), "original option awakening windows on actual Main")))
 	quit(0 if _errors.is_empty() else 1)

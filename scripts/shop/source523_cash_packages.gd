@@ -438,8 +438,12 @@ static func _native_variant(item_id: int) -> Dictionary:
 static func _native_supply_matches(world, item_id: int, record: Dictionary) -> bool:
 	var supply: String = str(NATIVE_STACK.supply_profile(record).get("kind", ""))
 	# Advanced powder already has a shared physical owner for hunting, shop
-	# claims, refinement and titles. Other plain storage owners stay in use.
-	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
+	# claims, refinement and titles. Return scrolls use the exact original
+	# stack through regional_return; their former bare-name owners are gone.
+	if supply.is_empty(): return false
+	if supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS:
+		var returning: Dictionary = preload("res://scripts/quickslots/regional_return.gd").stack_identity(str(record.get("name", "")), record)
+		if returning.is_empty() or int(returning.get("item_class_id", 0)) != item_id: return false
 	return _native_variant_matches(world, record)
 
 static func _native_variant_matches(world, record: Dictionary) -> bool:

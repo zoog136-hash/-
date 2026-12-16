@@ -97,6 +97,9 @@ func _run() -> void:
 	w._clear_monsters()
 	w.level = 80
 	w.gold = 1000000000
+	# ci_core gives this test a fresh profile. Keep the real starter inventory
+	# so an overweight kit or a weight-unit error remains an actual failure.
+	evidence["initial_bag"] = {"inventory":w.inventory.duplicate(true), "weight":w._inventory_total_weight(), "weight_units":w._inventory_weight_units(), "scale":w.carried_weight.scale, "capacity":w._carrying_capacity()}
 	var runtime = w.source_shop
 	if not ck(runtime != null and runtime.catalog != null and runtime.catalog.available(), "the original shop model is loaded"):
 		finish(); return
@@ -122,6 +125,10 @@ func _buy_and_read(w: Node, runtime, item_id: int) -> void:
 	evidence["quote_%d" % item_id] = {"ok":quote.get("ok", false), "name":str(quote.get("name", "")), "reason":str(quote.get("reason", ""))}
 	if not ck(quote.get("ok", false), "purchase of %s is allowed (%s)" % [bare, str(quote.get("reason", ""))]): return
 	ck(str(quote.name) == native_name, "the shop sells the exact 523 item: " + str(quote.name))
+	evidence["capacity_inputs_%d" % item_id] = {"weight_units":w._inventory_weight_units(), "capacity":w._carrying_capacity(), "scale":w.carried_weight.scale, "unit_weight_units":w.carried_weight.unit(str(quote.name), w.item_weight_index), "gold":w.gold, "quantity":quote.quantity, "maximum":quote.max_quantity, "goods":quote.goods, "payment":quote.payment}
+	var limits: Dictionary = runtime.bag_limits(quote)
+	evidence["limits_%d" % item_id] = limits
+	if not ck(limits.get("ok", false), "the isolated bag can hold %s (%s)" % [bare, str(limits.get("reason", ""))]): return
 	var gold: int = int(w.gold)
 	var bought: Dictionary = runtime.buy_merchant(offer, 1, RUNTIME.Delivery.BAG)
 	if not ck(bought.get("ok", false), "bought %s through the shop (%s)" % [bare, str(bought.get("reason", bought.get("error", "")))]): return

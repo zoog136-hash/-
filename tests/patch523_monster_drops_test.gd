@@ -4,6 +4,8 @@ const LOOT = preload("res://scripts/loot_drop.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
+const HUNT_ADENA = preload("res://scripts/loot/hunt_adena523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var evidence: Dictionary = {}
@@ -330,15 +332,27 @@ func world_checks() -> void:
 		var drop_npc: int = int(spawned.npc)
 		groups = spawned.groups
 		world._clear_drops(); before = world.inventory.duplicate(true)
-		# Find a successful deterministic seed with the unchanged production roll.
-		# A 20-kill sample can legitimately contain no rare equipment.
+		# Use World's actual boss policy and roll inputs. A boss-only seed does
+		# not promise loot for a field monster. World pays adena separately and
+		# excludes retired entries, so neither is a positive floor fixture.
 		var successful_seed: int = -1
-		for seed_value: int in range(1000):
+		var expected_floor: Array = []
+		var boss_rolls: bool = monster.rolls_boss_drops()
+		var quest_eligibility: Variant = world.get_meta("base508_drop_quest_eligibility", {})
+		if not quest_eligibility is Dictionary: quest_eligibility = {}
+		# Same bounded seed search as native_item_world_checks below. With the
+		# real field rates even a normal rare-gear fixture can need >1000 seeds.
+		for seed_value: int in range(100000):
 			rng.seed = seed_value
-			if not LOOT.roll_patch523(groups, true, rng).is_empty(): successful_seed = seed_value; break
+			var rolled: Array[Dictionary] = LOOT.roll_detailed(monster.drop_items, boss_rolls, world.loot_catalog, rng, monster.monster_name, monster.loot_source_identity, world._kill_map_id(), {}, quest_eligibility)
+			expected_floor = rolled.filter(func(entry: Dictionary) -> bool: return not HUNT_ADENA.is_adena_drop(entry) and not RETIRED_ITEMS.retired_reference(str(entry.get("item_name", ""))) and not RETIRED_ITEMS.record(entry.get("item_record", {})))
+			if not expected_floor.is_empty(): successful_seed = seed_value; break
+		evidence["world_roll"] = {"npc":drop_npc,"boss_rolls":boss_rolls,"seed":successful_seed,"groups":groups.keys(),"position":str(monster.global_position),"walkable":world._is_walkable_world(monster.global_position),"expected_floor":expected_floor.map(func(entry: Dictionary) -> Dictionary: return {"name":entry.get("item_name"),"item_class_id":entry.get("source_m_drop_proof",{}).get("source_item_class_id"),"quantity":entry.get("quantity")})}
 		check(successful_seed >= 0, "deterministic seed exercises a real configured drop")
 		world.rng.seed = maxi(0, successful_seed)
 		world._roll_drop(monster)
+		evidence.world_roll["actual_floor"] = world.ground_loot.records.values().map(func(entry: Dictionary) -> Dictionary: return {"name":entry.get("item_name"),"quantity":entry.get("quantity")})
+		evidence.world_roll["inventory_unchanged"] = world.inventory == before
 		check(not world.ground_loot.records.is_empty() and world.inventory == before, "actual Monster World roll only creates ground loot")
 		for floor_record: Dictionary in world.ground_loot.records.values():
 			check(floor_record.get("item_record", {}).get("source_m_drop_proof", {}).get("source_npc_id") == drop_npc, "real kill roll keeps NPC-specific provenance")
@@ -523,5 +537,5 @@ func native_group_for_item(world: TwilightWorld, _document: Dictionary, item_id:
 func run() -> void:
 	unit_checks()
 	await world_checks()
-	print("PATCH523_MONSTER_DROPS_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"original_data_loaded":not DROPS.data().is_empty()}))
+	print("PATCH523_MONSTER_DROPS_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence,"original_data_loaded":not DROPS.data().is_empty()}))
 	quit(0 if failures.is_empty() else 1)

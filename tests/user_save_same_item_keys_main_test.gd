@@ -71,6 +71,16 @@ func _run() -> void:
 	if not ck(QA.enter_game(w),"actual Main entry"):
 		finish();return
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled=false
+	# Keep the actual installed identity beside the merge result: a declared
+	# different ItemClass must not be merged just because its label is equal.
+	var armor: String="갑옷 마법 주문서 (각인)"
+	var armor_record: Dictionary=w._find_catalog_item_record(armor)
+	var armor_fields: Dictionary={}
+	for field: String in ["name","source","sourceId","source_item_class_id","source_snapshot","source_m_native_item","slot","source_bless_raw","bless_state"]:
+		if armor_record.has(field):armor_fields[field]=armor_record[field]
+	var armor_original: Dictionary=SOURCE.row("ItemClass",int(armor_record.get("source_item_class_id",0)))
+	var armor_index: Dictionary=MIG.name_index(w)
+	evidence["armor_identity"]={"bare":armor_fields,"original_id":armor_original.get("ID",0),"original_name":armor_original.get("Name",""),"native_name":w._catalog_item_from_source_id("m523:item:6411").get("name",""),"same_name_ids":armor_index.get(MIG.normalize(armor),[]),"is_legacy":MIG.is_legacy(w,armor),"native_twin_id":MIG.native_twin_id(w,armor),"resolution":MIG.resolve(w,armor_index,armor)}
 	if w.death_recovery.blocked(): w.death_recovery.resurrect()
 	for id: String in ["30364"]:
 		w.item_book523.state.registered.erase(id)

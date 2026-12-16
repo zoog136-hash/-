@@ -166,7 +166,13 @@ func runtime() -> void:
 			if path.begins_with(clock) or clock.begins_with(path): covered = true
 		if not covered: unexplained.append(path)
 	evidence["clock_paths"] = noise.keys()
-	check(unexplained.is_empty() and (against.is_empty() or not noise.is_empty() or background_text == direct_text), "background file == direct file apart from clock ticks (%s)" % str(unexplained))
+	evidence["background_difference_paths"] = against.keys()
+	evidence["unexplained_paths"] = unexplained
+	# A second can roll over between the worker and direct save, while both
+	# subsequent direct saves fall in that same second. The known clock-path
+	# policy above still covers that change even when direct/direct noise is
+	# empty; it never covers an unexplained ownership or progression field.
+	check(unexplained.is_empty(), "background file == direct file apart from clock ticks (%s)" % str(unexplained))
 	check(int(JSON.parse_string(background_text).get("gold",-1)) == world.gold, "background file holds the change")
 	# 2. Give the second worker different bytes, then queue another change.
 	var path: String = world.save_path()

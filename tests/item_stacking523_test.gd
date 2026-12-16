@@ -18,11 +18,12 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const FOLD_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const LEATHER := 366 ## [재료] 가죽, MaxStackAmount 10000
 const HALPAS := 767 ## [재료] 할파스의 집념 (red flame icon), MaxStackAmount 10000
-const SIEGE_POINT := 195371 ## [화폐] 공성 포인트: the silver coin of the 2026-11-19 recording (Item/siege_point.png)
+const MIXED_MATERIAL := HALPAS ## #195371 공성 포인트 was explicitly removed on 2026-12-10.
 const POTION := 237 ## [물약-회복] 고급 체력 회복제 (각인)
 const SCROLL := 313 ## [주문서-이동] 순간이동 주문서 (각인)
 const ARMOR := 377 ## [방어구-갑옷] 징박힌 가죽 갑옷, MaxStackAmount 1
@@ -359,22 +360,43 @@ func _floor_entry(id: int) -> Dictionary:
 				return {"item_name":str(item.name),"quantity":1,"item_record":candidate,"source_m_drop_proof":proof}
 	return {}
 
-## Floor drop rows of `id` from up to `limit` different original monsters.
+## Choose distinct monsters from original rows and current policy first.
+## Membership/proof failures of a chosen row are failures, never a reason
+## to keep searching until the runtime accepts another candidate.
 func floor_entries(id: int, limit: int) -> Array:
-	admit_droppers(id)
-	var document: Dictionary = D.data()
-	var item: Dictionary = record(id)
 	var found: Array = []
-	if item.is_empty(): return found
+	var original: Dictionary = SOURCE.row("ItemClass",id)
+	var retired: bool = RUNTIME_RETIRED.item(id)
+	var selected: Array = []
+	var seen: Dictionary = {}
+	var trace: Dictionary = {"item_class_id":id,"original_name":original.get("Name"),"test_item":original.get("TestItem"),"runtime_retired":retired,"selected":[],"proofs":[]}
+	evidence["mixed_source_selection_%d" % id] = trace
+	if not check(original.get("TestItem")==false and SOURCE.declared_exclusion("ItemClass",original).is_empty() and not retired,"mixed-source item is allowed by original metadata and runtime policy #%d: %s" % [id,str(trace)]):return found
+	for raw: Dictionary in SOURCE.related("NpcItemDropView","ItemClassID",id):
+		if raw.get("Bless")!=1 or raw.get("RequiredQuestID")!=0 or not SOURCE.declared_exclusion("NpcItemDropView",raw).is_empty():continue
+		var npc: Dictionary = SOURCE.row("NpcClass",int(raw.get("NpcClassID",0)))
+		var category: Dictionary = SOURCE.row("NpcCategory",int(npc.get("Category",0)))
+		if npc.get("TestNPC")!=false or not SOURCE.declared_exclusion("NpcClass",npc).is_empty() or category.get("IsAttackable")!=true or not category.get("IsShowDropInfo") is bool:continue
+		if seen.has(npc.ID):continue
+		seen[npc.ID] = true
+		selected.append({"npc":npc,"row":raw})
+		trace.selected.append({"npc_id":npc.ID,"drop_row_id":raw.ID,"bless":raw.Bless,"required_quest_id":raw.RequiredQuestID})
+		if selected.size()>=limit:break
+	var item: Dictionary = record(id)
+	if not check(not item.is_empty(),"selected original item has its native record #%d" % id):return found
 	item["source_m_item_id"] = id; item["bless_state"] = "normal"
-	for npc_key: Variant in document.get("drops",{}):
-		for row: Variant in document.drops[npc_key]:
-			if not row is Dictionary or int(row.get("ItemClassID",0)) != id or int(row.get("Bless",0)) != 1 or int(row.get("RequiredQuestID",-1)) != 0: continue
-			var proof: Dictionary = {"source_snapshot":"patch523","source_npc_id":int(npc_key),"source_item_class_id":id,"bless_raw":1,"bless_state":"normal","required_quest_id":0,"source_rows":[row.duplicate(true)],"selection_policy":"host_uniform_distinct_items_then_distinct_variants","quantity_policy":"host_one"}
-			var candidate: Dictionary = item.duplicate(true); candidate["source_m_drop_proof"] = proof
-			if ACQUIRE._proof_problem(candidate,proof,1).is_empty(): found.append({"item_name":str(item.name),"quantity":1,"item_record":candidate,"source_m_drop_proof":proof})
-			break
-		if found.size() >= limit: break
+	for choice: Dictionary in selected:
+		var npc: Dictionary = choice.npc
+		var document: Dictionary = D._current_source_document({"source_input_identity":SOURCE.identity(),"current_source_admitted":true,"source_npc_id":int(npc.ID),"source_sprite_id":npc.get("Sprite"),"source_desc_id":npc.get("DescId"),"source_name":npc.get("Name")})
+		if not check(not document.is_empty(),"selected original NPC membership #%d: %s" % [int(npc.ID),D._current_input_problem]):return []
+		var rows: Array = document.get("drops",{}).get(str(int(npc.ID)),[]).filter(func(row: Dictionary) -> bool: return row.get("ID")==choice.row.ID)
+		if not check(rows.size()==1,"selected original drop row reaches membership #%d" % int(choice.row.ID)):return []
+		var proof: Dictionary = {"source_snapshot":"patch523","source_npc_id":int(npc.ID),"source_item_class_id":id,"bless_raw":1,"bless_state":"normal","required_quest_id":0,"source_rows":[rows[0].duplicate(true)],"selection_policy":"host_uniform_distinct_items_then_distinct_variants","quantity_policy":"host_one"}
+		var candidate: Dictionary = item.duplicate(true); candidate["source_m_drop_proof"] = proof
+		var problem: String = ACQUIRE._proof_problem(candidate,proof,1)
+		trace.proofs.append({"npc_id":npc.ID,"drop_row_id":choice.row.ID,"problem":problem})
+		if not check(problem.is_empty(),"selected original floor proof #%d / NPC #%d: %s" % [id,int(npc.ID),problem]):return []
+		found.append({"item_name":str(item.name),"quantity":1,"item_record":candidate,"source_m_drop_proof":proof})
 	return found
 
 ## The bag state a real floor pickup leaves (source523_ground_acquisition
@@ -393,16 +415,17 @@ func floor_grant(world: Node, entry: Dictionary) -> bool:
 ## from the shop/quest grant path) sat in separate slots, because each stored
 ## record carries its own drop proof. Interleaved as in a real hunt.
 func mixed_sources(world: Node) -> void:
-	var coins: Array = floor_entries(SIEGE_POINT, 3)
+	var materials: Array = floor_entries(MIXED_MATERIAL, 3)
 	var hides: Array = floor_entries(LEATHER, 2)
 	var fine: Array = floor_entries(FINE_LEATHER, 1)
-	evidence["mixed_npcs"] = {"siege_point":coins.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id)),"leather":hides.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id))}
-	if not check(coins.size() >= 2 and hides.size() >= 2, "original drop rows of 공성 포인트/가죽 from at least two monsters"): return
+	evidence["mixed_npcs"] = {"material_id":MIXED_MATERIAL,"material":materials.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id)),"leather":hides.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id))}
+	if not check(materials.size() >= 2 and hides.size() >= 2, "original drop rows of allowed materials #%d/가죽 from at least two monsters" % MIXED_MATERIAL): return
+	var before_material: int = int(world.inventory.get(str(record(MIXED_MATERIAL).name),0))
 	var before_leather: int = int(world.inventory.get(str(record(LEATHER).name),0))
-	for entry: Dictionary in [coins[0], coins[0], hides[0], coins[1], hides[1], coins[coins.size()-1], coins[0]]:
+	for entry: Dictionary in [materials[0], materials[0], hides[0], materials[1], hides[1], materials[materials.size()-1], materials[0]]:
 		if not floor_grant(world, entry): return
 		world._refresh_inventory_hud() # what a pickup publishes
-	evidence["mixed_after_pickups"] = {"siege_point":slots(world,SIEGE_POINT),"leather":slots(world,LEATHER)}
+	evidence["mixed_after_pickups"] = {"material_id":MIXED_MATERIAL,"material":slots(world,MIXED_MATERIAL),"leather":slots(world,LEATHER)}
 	var leather_entries: Array = world.item_instances.values().filter(func(e: Variant) -> bool: return e is Dictionary and e.get("name") == record(LEATHER).name)
 	if leather_entries.size() > 1:
 		var left: Dictionary = MERGE.stack_identity(leather_entries[0]); var right: Dictionary = MERGE.stack_identity(leather_entries[1])
@@ -413,19 +436,19 @@ func mixed_sources(world: Node) -> void:
 			for key: Variant in left.record.keys() + right.record.keys():
 				if left.record.get(key) != right.record.get(key): keys.append("record." + str(key))
 		evidence["leather_identity_diff"] = keys
-	check(slots(world,SIEGE_POINT) == [5], "공성 포인트 from %d monsters -> one slot of 5 (%s)" % [coins.size(), str(slots(world,SIEGE_POINT))])
+	check(slots(world,MIXED_MATERIAL) == [before_material+5], "material #%d from %d monsters adds 5 into one slot (%s)" % [MIXED_MATERIAL,materials.size(),str(slots(world,MIXED_MATERIAL))])
 	check(slots(world,LEATHER).size() == 1 and slots(world,LEATHER)[0] == before_leather+2, "가죽 from 2 monsters joins the existing slot (%s)" % str(slots(world,LEATHER)))
 	# Shop/quest/debug grants (patch523_item_inventory.stage, no drop proof).
-	if grant(world, SIEGE_POINT, 3):
+	if grant(world, MIXED_MATERIAL, 3):
 		world._update_hud()
-		check(slots(world,SIEGE_POINT) == [8], "a granted (shop/quest path) stack joins the picked-up one (%s)" % str(slots(world,SIEGE_POINT)))
+		check(slots(world,MIXED_MATERIAL) == [before_material+8], "a granted (shop/quest path) stack joins the picked-up one (%s)" % str(slots(world,MIXED_MATERIAL)))
 	if not fine.is_empty() and floor_grant(world, fine[0]):
 		world._refresh_inventory_hud()
 		check(slots(world,FINE_LEATHER).size() == 1 and slots(world,LEATHER).size() == 1, "고급 가죽 (another ID) never joins 가죽 (%s / %s)" % [str(slots(world,FINE_LEATHER)), str(slots(world,LEATHER))])
 	check(world.patch523_owner_state_problem.is_empty() and STACK.state_error(world.inventory,world.item_instances,world.consumable_service.export_state(),world.warehouse.snapshot(),world._ground_drops_snapshot(),world.dormant_character_items()).is_empty(), "mixed-source merge validates")
 	check(world._save_game(true) == OK, "mixed-source save")
 	reload(world)
-	check(slots(world,SIEGE_POINT) == [8] and slots(world,LEATHER).size() == 1, "mixed-source stacks survive a reload (%s / %s)" % [str(slots(world,SIEGE_POINT)), str(slots(world,LEATHER))])
+	check(slots(world,MIXED_MATERIAL) == [before_material+8] and slots(world,LEATHER).size() == 1, "mixed-source stacks survive a reload (%s / %s)" % [str(slots(world,MIXED_MATERIAL)), str(slots(world,LEATHER))])
 
 func pick_up(world: Node, entry: Dictionary) -> bool:
 	var spawned: Button = world._spawn_ground_drop(str(entry.item_name), world.player.global_position, 1, "", D.ground_metadata(entry))
@@ -718,15 +741,16 @@ func runtime() -> void:
 		check(slots(world,LEATHER) == [5], "re-picked leather merges back into one slot of 5 (%s)" % str(slots(world,LEATHER)))
 	mixed_sources(world)
 	# Original MaxStackAmount caps one stack.
+	var halpas_before: int = int(world.inventory.get(str(record(HALPAS).name),0))
 	if grant(world, HALPAS, 9999) and grant(world, HALPAS, 3) and grant(world, HALPAS, 1):
 		world._update_hud()
 		evidence["cap_slots"] = slots(world,HALPAS)
-		# The later 3 and 1 fit the partial stack of 4. The 9999-unit receipt
+		# The later 3 and 1 fit the existing partial stack. The 9999-unit receipt
 		# needs its own slot because these receipts are folded as whole units.
 		var capped: Array = slots(world,HALPAS)
 		capped.sort()
-		check(capped == [8,9999], "later small stacks fill the first partial slot without exceeding the source cap (%s)" % str(capped))
-		check(slots(world,HALPAS).all(func(amount: int) -> bool: return amount <= 10000) and int(world.inventory.get(str(record(HALPAS).name),0)) == 4+9999+3+1, "no slot passes the original cap and the total is kept")
+		check(capped == [halpas_before+4,9999], "later small stacks fill the first partial slot without exceeding the source cap (%s)" % str(capped))
+		check(slots(world,HALPAS).all(func(amount: int) -> bool: return amount <= 10000) and int(world.inventory.get(str(record(HALPAS).name),0)) == halpas_before+9999+3+1, "no slot passes the original cap and the total is kept")
 	var final_counts: Dictionary = counts(world)
 	check(world._save_game(true) == OK, "final save")
 	reload(world)

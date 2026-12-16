@@ -1906,6 +1906,19 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 	var policy = _carry()
 	var weight: int=policy.total(inventory,world.item_weight_index)
 	if weight>int(world._carrying_capacity())*int(policy.scale):return fail("무게 한도 초과 · 보관함 주문은 유지됩니다")
+	# Check the final rows before claiming the order. Native receipts can
+	# share one stack, while each equipment instance needs its own slot.
+	var hud: Variant=world.get("hud")
+	var bag: Variant=hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	if is_instance_valid(bag):
+		var preferences: Variant=world.get("ui_preferences")
+		var locks: Dictionary=preferences.get("item_locks",{}) if preferences is Dictionary else {}
+		if not bag.purchase_fits_slots(inventory,instances,locks):
+			# Pickups may already exceed the readout. Preserve transactions
+			# that keep or reduce those rows, including stack and wallet grants.
+			var before: int=bag._project_entries(world.inventory,world.item_instances,locks,{},{}).size()
+			var after: int=bag._project_entries(inventory,instances,locks,{},{}).size()
+			if after>before:return fail("가방 공간 부족 · 보관함 주문은 유지됩니다")
 	return {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_id}
 
 func claim(order_id: String) -> Dictionary:

@@ -11,11 +11,16 @@ extends SceneTree
 ## the worn and locked ones are refused (original UIText #31582) until taken
 ## off / unlocked, and the save must reload with patch523_owner_state_problem
 ## empty and the same bag. Without the pack: SKIPPED (not a pass).
+## The retired period item is prior name-only stock: new supply must refuse
+## it, while its exact archived definition identifies what the old save held.
 const QA=preload("res://tests/qa_class_selection.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const INVENTORY=preload("res://scripts/loot/patch523_item_inventory.gd")
 const Delete=preload("res://scripts/loot/inventory_item_delete.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const DEFINITION=preload("res://scripts/loot/patch523_monster_drops.gd")
+const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
+const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const ORIGIN={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const NORMAL: int=366 ## 가죽
@@ -36,6 +41,7 @@ var evidence: Dictionary={}
 var w: Node
 var h: Node
 var bag: Control
+var prior_period_record: Dictionary={}
 
 func _initialize() -> void:_run.call_deferred()
 
@@ -65,6 +71,38 @@ func grant(id: int, amount: int) -> Array[String]:
 		for key: Variant in w.inventory:
 			if int(w.inventory[key])>int(bag_before.get(key,0)):made.append(str(key))
 	return made
+
+## docs/ITEMS523_REMOVAL.md preserves an already-held exact original key
+## even without a catalog record. This is saved stock, never a new grant or
+## a fabricated supply receipt; keep the normal supplier's refusal intact.
+func prior_period_stock() -> Array[String]:
+	var before: Dictionary={"inventory":w.inventory.duplicate(true),"instances":w.item_instances.duplicate(true),"gold":w.gold,"next":w.next_item_instance_id}
+	var staged: Dictionary=INVENTORY.stage(w,[{"item_class_id":PERIOD,"amount":2,"bless_raw":1,"enchant":0}],ORIGIN)
+	var preserved: bool=w.inventory==before.inventory and w.item_instances==before.instances and w.gold==before.gold and w.next_item_instance_id==before.next
+	var details: Dictionary={"ownership":"prior_name_only_balance","new_supply_ok":staged.get("ok",false),"new_supply_error":staged.get("error",""),"supply_input_preserved":preserved}
+	evidence["period_preparation"]=details
+	var refused: bool=ck(RETIRED.item(PERIOD) and not staged.get("ok",true) and staged.get("error")==RETIRED.REASON,"retired period item refuses new supply: "+str(staged.get("error","")))
+	if not ck(preserved,"refused period supply preserves the input bag, physical units and funds") or not refused:return []
+	var raw: Dictionary=SOURCE.row("ItemClass",PERIOD)
+	var definition: Dictionary=DEFINITION.definition_id(str(PERIOD))
+	var record: Dictionary=definition.get("native_record",{})
+	var deletion: Variant=FIELDS.field(record,"source_delete_time_raw")
+	var deleted_at: int=DEFINITION.source_deadline_unix(int(deletion),540) if STACK.integer(deletion) else -1
+	details.merge({"source_id":record.get("sourceId",""),"item_class_id":record.get("source_item_class_id",0),"name":record.get("name",""),
+		"raw_id":raw.get("ID",0),"raw_name":raw.get("Name",""),"definition_matches_common_source":not raw.is_empty() and definition.get("original_item",{})==raw,
+		"delete_time":deletion,"delete_at":deleted_at,"deadline_message":DEFINITION.deadline_problem(record) if not record.is_empty() else ""})
+	if not ck(raw.get("ID")==PERIOD and raw.get("TestItem")==false and definition.get("original_item",{})==raw \
+			and record.get("source_m_native_item",false) and record.get("source_item_class_id")==PERIOD and record.get("sourceId")=="m523:item:%d" % PERIOD \
+			and DEFINITION.item_definition(record).get("original_item",{})==raw and str(record.get("name","")).ends_with(" · 원본#%d" % PERIOD) \
+			and deleted_at>0 and deleted_at<=int(Time.get_unix_time_from_system()),"prior period stock has the exact common original definition and its past DeleteTime: "+str(details)):return []
+	var name: String=record.name
+	if not ck(not w.inventory.has(name) and not w.item_instances.values().any(func(entry: Dictionary) -> bool:return entry.get("name")==name),"prior period fixture starts without another balance or receipt"):return []
+	prior_period_record=record.duplicate(true)
+	w.inventory[name]=2
+	w.mark_ownership_changed()
+	details["prepared_count"]=int(w.inventory[name])
+	details["actual_lookup"]=w._find_catalog_item_record(name).duplicate(true)
+	return [name]
 
 ## The quest owner's own claim; the test records only the predecessors.
 func held_reward(quest_id: String) -> Array[String]:
@@ -141,7 +179,7 @@ func _run() -> void:
 	refs["equipment"]=grant(WEAPON,2)
 	refs["bound"]=grant(BOUND,3)
 	refs["not_deletable"]=grant(NOT_DELETABLE,1)
-	refs["period"]=grant(PERIOD,2)
+	refs["period"]=prior_period_stock()
 	refs["card_currency"]=grant(CARD_COIN,3)
 	# 재화 and an older equipment kept only as a name balance in older saves.
 	w.inventory["명예 코인"]=5
@@ -171,11 +209,14 @@ func _run() -> void:
 		if refs[kind].is_empty():continue
 		var reference: String=refs[kind][0]
 		var id: String=reference.get_slice("@@@",1)
-		var record: Dictionary=w.item_instances.get(id,{}).get("record",{}) if not id.is_empty() else w._find_catalog_item_record(reference)
-		var source: Dictionary=preload("res://scripts/loot/patch523_monster_drops.gd").item_definition(record).get("original_item",{}) if record.get("source_m_native_item",false) else {}
-		flags[kind]={"IsDeletable":source.get("IsDeletable"),"TestItem":source.get("TestItem"),"slot":record.get("slot",""),"native":record.get("source_m_native_item",false),
-			"delete_time":preload("res://scripts/loot/current523_native_fields.gd").field(record,"source_delete_time_raw"),
-			"quest_item":record.get("quest_item",false),"deadline":preload("res://scripts/loot/patch523_monster_drops.gd").deadline_problem(record) if record.get("source_m_native_item",false) else ""}
+		var lookup: Dictionary=w.item_instances.get(id,{}).get("record",{}) if not id.is_empty() else w._find_catalog_item_record(reference)
+		var archived: bool=kind=="period" and id.is_empty() and reference==prior_period_record.get("name","")
+		var record: Dictionary=prior_period_record if archived else lookup
+		var source: Dictionary=DEFINITION.item_definition(record).get("original_item",{}) if record.get("source_m_native_item",false) else {}
+		flags[kind]={"IsDeletable":source.get("IsDeletable"),"TestItem":source.get("TestItem"),"slot":record.get("slot",""),"native":lookup.get("source_m_native_item",false),
+			"definition_origin":"archived definition for prior name-only stock" if archived else "actual held/catalog lookup","lookup_source_id":lookup.get("sourceId",""),
+			"delete_time":FIELDS.field(record,"source_delete_time_raw"),
+			"quest_item":record.get("quest_item",false),"deadline":DEFINITION.deadline_problem(record) if record.get("source_m_native_item",false) else ""}
 	evidence["flags"]=flags
 	ck(flags.get("not_deletable",{}).get("IsDeletable")==false,"fixture holds an original IsDeletable=false row")
 	ck(flags.get("period",{}).get("delete_time")!=null,"fixture holds an original 기간제 (DeleteTime) row")

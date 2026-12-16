@@ -56,6 +56,7 @@ class Track extends RefCounted:
 	var _last_move: Vector2 = Vector2.ZERO
 	var _last_facing: int = -1
 	var _facings: Array[int] = []
+	var _pursuit_owner: int = 0
 	var first_reversal: Dictionary = {}
 	func grid(p: Vector2) -> Vector2:
 		var g: Variant = coordinates.call("world_to_grid", p)
@@ -79,12 +80,25 @@ class Track extends RefCounted:
 		_facings.append(facing)
 		if _facings.size() >= 3 and _facings[-1] == _facings[-3] and _facings[-1] != _facings[-2]: facing_flips += 1
 		_last_facing = facing
+	## Compare only one uninterrupted target pursuit. In particular, an idle
+	## path frame with the same target stays comparable; normal roam turns,
+	## target changes and intervening attacks start a new comparison segment.
+	func add_pursuit(previous: Vector2, current: Vector2, facing: int, state: String, before: Dictionary, after: Dictionary, extra: Dictionary = {}) -> bool:
+		var owner: int = int(after.get("target_id",0))
+		if owner == 0 or owner != int(before.get("target_id",0)) or before.get("phase") != "pursuit" or after.get("phase") != "pursuit":
+			reset_direction()
+			return false
+		if _pursuit_owner != owner: reset_direction()
+		_pursuit_owner = owner
+		add(previous, current, facing, state, extra)
+		return true
 	## A legitimate new heading (new target, attack in between): the next
 	## moving frame is not compared with the old one.
 	func reset_direction() -> void:
 		_last_move = Vector2.ZERO
 		_last_facing = -1
 		_facings.clear()
+		_pursuit_owner = 0
 	func summary() -> Dictionary:
 		return {"frames": samples.size(), "moving": moving_frames, "reversals": reversals, "facing_flips": facing_flips, "against_stick": against_stick, "first_reversal": first_reversal}
 
@@ -202,6 +216,36 @@ func synthetic() -> void:
 	check(not PATH_PROGRESS.stalled(Vector2(0, 0.9), 54.0, 1.0 / 60.0), "slow vertical step is not a stall")
 	check(PATH_PROGRESS.stalled(Vector2(0, 0.02), 54.0, 1.0 / 30.0), "no motion while walking is a stall")
 	check(not PATH_PROGRESS.stalled(Vector2.ZERO, 0.0, 1.0 / 30.0), "standing still on purpose is not a stall")
+	# The source failure's opposite steps surrounded an idle frame with no
+	# auto target. Distinguish unowned turns from same-target pursuit jitter.
+	var a: Vector2 = cell.call(10,10)
+	var b: Vector2 = cell.call(11,10)
+	var left: Vector2 = cell.call(9,10)
+	var roam_context: Dictionary = {"phase":"roam","target_id":0}
+	var target_context: Dictionary = {"phase":"pursuit","target_id":1}
+	var next_context: Dictionary = {"phase":"pursuit","target_id":2}
+	var attack_context: Dictionary = {"phase":"attack","target_id":1}
+	var raw := Track.new(); raw.coordinates = c
+	var roam := Track.new(); roam.coordinates = c
+	var same := Track.new(); same.coordinates = c
+	for sample: Array in [[a,b,7,"walk"],[b,b,7,"idle"],[b,a,3,"walk"]]:
+		raw.add(sample[0],sample[1],sample[2],sample[3])
+		roam.add_pursuit(sample[0],sample[1],sample[2],sample[3],roam_context,roam_context)
+		same.add_pursuit(sample[0],sample[1],sample[2],sample[3],target_context,target_context)
+	check(raw.reversals == 1 and roam.reversals == 0 and roam.moving_frames == 0, "untargeted direction changes do not become pursuit samples")
+	check(same.reversals == 1 and same.facing_flips == 1 and same.moving_frames == 2, "same-target reversal after an idle frame still fails the pursuit contract")
+	var changed := Track.new(); changed.coordinates = c
+	changed.add_pursuit(a,b,7,"walk",target_context,target_context)
+	changed.add_pursuit(b,a,3,"walk",target_context,next_context)
+	changed.add_pursuit(a,left,3,"walk",next_context,next_context)
+	check(changed.reversals == 0 and changed.facing_flips == 0 and changed.moving_frames == 2, "target change resets comparison before the changed-heading sample")
+	var attacked := Track.new(); attacked.coordinates = c
+	attacked.add_pursuit(a,b,7,"walk",target_context,target_context)
+	attacked.add_pursuit(b,b,7,"attack",target_context,attack_context)
+	attacked.add_pursuit(b,a,3,"walk",attack_context,target_context)
+	attacked.add_pursuit(a,left,3,"walk",target_context,target_context)
+	check(attacked.reversals == 0 and attacked.facing_flips == 0 and attacked.moving_frames == 2, "attack transition ends a pursuit comparison segment")
+	results["pursuit_context"] = {"raw":raw.summary(),"roam":roam.summary(),"same_target":same.summary(),"changed_target":changed.summary(),"attack":attacked.summary()}
 	evidence["synthetic"] = results
 	host.queue_free()
 
@@ -220,6 +264,32 @@ func _record(track: Track, frames: int, stick: Vector2 = Vector2.ZERO, until: Ca
 		track.add(before, p.global_position, int(p.motion.facing8), str(p.motion.state), extra, stick)
 		if until.is_valid() and until.call(): return i + 1
 	return frames
+
+func _auto_context(fixture: TwilightMonster) -> Dictionary:
+	var p: Node = world.player
+	var target: Variant = world.auto_target
+	var owner: int = target.get_instance_id() if is_instance_valid(target) else 0
+	var phase: String = "search"
+	if owner != 0:
+		phase = "other_target" if target != fixture else "pursuit"
+		if target == fixture and bool(p.motion.active) and world._target_in_current_weapon_range(fixture): phase = "attack"
+	elif p.auto_roaming_navigation: phase = "roam"
+	elif p.path_index < p.click_path.size(): phase = "unowned_path"
+	return {"phase":phase,"target_id":owner}
+
+func _record_auto(track: Track, roam: Track, fixture: TwilightMonster) -> Dictionary:
+	var p: Node = world.player
+	var previous: Vector2 = p.global_position
+	var before: Dictionary = _auto_context(fixture)
+	var stuck_before: float = float(world.auto_stuck_time)
+	await physics_frame
+	var after: Dictionary = _auto_context(fixture)
+	var extra: Dictionary = {"r":p.original_source_preview.source_role(),"sf":int(p.original_source_preview.last_source_frame),"pi":int(p.path_index),"pn":p.click_path.size(),"st":snappedf(float(world.auto_stuck_time),0.01),"phase":after.phase,"target_id":after.target_id}
+	var recorded: bool = track.add_pursuit(previous,p.global_position,int(p.motion.facing8),str(p.motion.state),before,after,extra)
+	if before.phase == "roam" and after.phase == "roam":
+		roam.add(previous,p.global_position,int(p.motion.facing8),str(p.motion.state),extra)
+	else: roam.reset_direction()
+	return {"before":before,"after":after,"stuck_before":stuck_before,"recorded":recorded}
 
 func _open_cell(from: Vector2i, step: Vector2i, cells: int) -> bool:
 	var field = world.field_map
@@ -310,8 +380,17 @@ func real_main(base: String) -> void:
 	# 3) Auto hunting pursuit (world._run_auto_hunt as played): explicit test
 	# fixtures (never original spawn records) placed around the player, one at
 	# a time, in the open and behind obstacles (A* pursuit routes).
+	# Keep natural acquisition, but give every case the same verified origin
+	# and only its own fixture; a previous arrival must not move the next
+	# target outside the live AUTO search radius.
+	var origin: Vector2 = p.global_position
+	if not check(field.walkable(origin) and field.point_clear(origin), "auto fixture origin is clear on the original field"): return
+	world.field_population.set_process(false)
+	world._clear_combat_actions()
+	world._clear_monsters()
+	for i: int in 3: await physics_frame
 	var spots: Array[Vector2i] = []
-	var origin_cell: Vector2i = _cell()
+	var origin_cell: Vector2i = field.world_to_cell(origin) + field.coordinates.origin
 	for offset: Vector2i in [Vector2i(0, 8), Vector2i(-7, -7), Vector2i(8, 0), Vector2i(7, -7), Vector2i(-8, 2), Vector2i(2, -8)]:
 		if field.walkable(field.coordinates.to_world(Vector2(origin_cell + offset))): spots.append(origin_cell + offset)
 	var hidden: int = 0
@@ -327,16 +406,32 @@ func real_main(base: String) -> void:
 				spots.append(cell); hidden += 1
 	evidence["auto_spots"] = {"open": spots.size() - hidden, "behind_obstacles": hidden}
 	var pursuit := Track.new(); pursuit.coordinates = field.coordinates
+	var roaming := Track.new(); roaming.coordinates = field.coordinates
+	var phases: Dictionary = {}
 	var drops: int = 0
 	var reached: int = 0
 	var pursuit_frames: int = 0
 	var per_spot: Array = []
 	for cell: Vector2i in spots:
+		p.set_auto_enabled(false)
+		p.clear_click_path()
+		p.global_position = origin
+		world.world_interactions.clear_selection()
+		var point: Vector2 = field.coordinates.to_world(Vector2(cell))
+		var route: PackedVector2Array = world.find_world_path(origin, point)
+		var offset: Vector2i = (world._world_to_cell(point) - world._world_to_cell(origin)).abs()
+		var setup: Dictionary = {"origin":[origin.x,origin.y],"origin_cell":[origin_cell.x,origin_cell.y],"search_radius":world.OPTION_PREFS.search_radius_cells(world.AUTO_TARGET_SEARCH_RADIUS_CELLS),"in_search_radius":world._in_auto_target_range(world._world_to_cell(origin),point),"outside_attack_range":maxi(offset.x,offset.y) > world._current_attack_range_cells(),"route_reaches":not route.is_empty() and field.world_to_cell(route[-1]) == field.world_to_cell(point),"route":Array(route).map(func(v: Vector2) -> Array:
+			var q: Vector2 = field.coordinates.to_source(v) - Vector2(origin_cell)
+			return [q.x,q.y]),"walk_cells_per_second":WALK.cells_per_second()*p.walk_speed_multiplier(),"physics_ticks_per_second":Engine.physics_ticks_per_second,"frame_limit":360}
+		if not check(setup.in_search_radius and setup.outside_attack_range and setup.route_reaches, "auto fixture has a reachable pursuit inside the live search radius " + str(cell-origin_cell) + " " + str(setup)):
+			per_spot.append({"cell":[cell.x-origin_cell.x,cell.y-origin_cell.y],"arrived":false,"setup":setup})
+			continue
 		var fixture: TwilightMonster = preload("res://scenes/Monster.tscn").instantiate()
-		fixture.position = world.monsters_root.to_local(field.coordinates.to_world(Vector2(cell)))
+		fixture.position = world.monsters_root.to_local(point)
 		world.monsters_root.add_child(fixture)
 		fixture.setup({"name": "walk_jitter_fixture", "hp": 1000000000, "lv": 1, "atk": 0}, p, world, null)
 		fixture.set_physics_process(false)
+		var fixture_id: int = fixture.get_instance_id()
 		world.auto_target = null
 		world.selected_monster = null
 		world.auto_repath_timer = 0.0
@@ -345,9 +440,13 @@ func real_main(base: String) -> void:
 		p.clear_click_path()
 		p.set_auto_enabled(true)
 		pursuit.reset_direction()
+		roaming.reset_direction()
+		var acquired: bool = false
 		var arrived: bool = false
 		var spot_frames: int = 0
 		var spot_reversals: int = pursuit.reversals
+		var spot_moving: int = pursuit.moving_frames
+		var spot_phases: Dictionary = {}
 		var trace: Array = []
 		var routes: Array = []
 		var last_route: PackedVector2Array = PackedVector2Array()
@@ -355,30 +454,33 @@ func real_main(base: String) -> void:
 			var q: Vector2 = field.coordinates.to_source(v) - Vector2(origin_cell)
 			return [snappedf(q.x, 0.01), snappedf(q.y, 0.01)]
 		for i: int in 360:
-			var before_target: Variant = world.auto_target
-			var stuck_before: float = float(world.auto_stuck_time)
-			await _record(pursuit, 1)
+			var sample: Dictionary = await _record_auto(pursuit, roaming, fixture)
+			var phase: String = str(sample.after.phase)
+			phases[phase] = int(phases.get(phase,0)) + 1
+			spot_phases[phase] = int(spot_phases.get(phase,0)) + 1
+			acquired = acquired or int(sample.after.target_id) == fixture_id
 			if p.click_path != last_route:
 				last_route = p.click_path.duplicate()
 				if routes.size() < 40: routes.append({"f": i, "at": src.call(p.global_position), "pts": Array(last_route).map(func(v: Vector2) -> Array: return src.call(v))})
-			if trace.size() < 200: trace.append([i] + src.call(p.global_position) + [p.path_index, snappedf(float(world.auto_stuck_time), 0.01), bool(p.motion.active), world.auto_target == fixture])
-			if world.auto_target != before_target:
-				pursuit.reset_direction()
-				if before_target == fixture and is_instance_valid(fixture) and stuck_before > 1.9: drops += 1
-			if p.path_index < p.click_path.size(): pursuit_frames += 1; spot_frames += 1
-			if world.auto_target == fixture and is_instance_valid(fixture) and world._target_in_current_weapon_range(fixture) and bool(p.motion.active):
+			if trace.size() < 200: trace.append([i] + src.call(p.global_position) + [p.path_index, snappedf(float(world.auto_stuck_time), 0.01), bool(p.motion.active), world.auto_target == fixture, phase])
+			if int(sample.before.target_id) == fixture_id and int(sample.after.target_id) != fixture_id and float(sample.stuck_before) > 1.9: drops += 1
+			if sample.recorded and p.path_index < p.click_path.size(): pursuit_frames += 1; spot_frames += 1
+			if phase == "attack":
 				arrived = true
 				break
 		p.set_auto_enabled(false)
 		p.clear_click_path()
 		if arrived: reached += 1
-		var entry: Dictionary = {"cell": [cell.x - origin_cell.x, cell.y - origin_cell.y], "arrived": arrived, "walk_frames": spot_frames, "reversals": pursuit.reversals - spot_reversals, "fixture_at": src.call(fixture.global_position) if is_instance_valid(fixture) else []}
+		var moving: int = pursuit.moving_frames - spot_moving
+		var entry: Dictionary = {"cell": [cell.x - origin_cell.x, cell.y - origin_cell.y], "acquired":acquired,"arrived": arrived, "walk_frames": spot_frames,"moving":moving,"phases":spot_phases,"setup":setup, "reversals": pursuit.reversals - spot_reversals, "fixture_at": src.call(fixture.global_position) if is_instance_valid(fixture) else []}
+		check(acquired and moving > 0 and arrived, "auto naturally acquires, walks to and attacks its fixture " + str(cell-origin_cell) + " " + str(entry))
 		if OS.get_cmdline_user_args().has("--trace") and (not arrived or int(entry.reversals) > 0):
 			entry["routes"] = routes
 			entry["trace"] = trace
 		per_spot.append(entry)
 		world.auto_target = null
 		world.selected_monster = null
+		world._clear_combat_actions()
 		fixture.queue_free()
 		for i: int in 3: await physics_frame
 	var auto_summary: Dictionary = pursuit.summary()
@@ -386,6 +488,8 @@ func real_main(base: String) -> void:
 	auto_summary["reached"] = reached
 	auto_summary["pursuit_frames"] = pursuit_frames
 	auto_summary["per_spot"] = per_spot
+	auto_summary["phases"] = phases
+	auto_summary["roaming"] = roaming.summary()
 	evidence["auto"] = auto_summary
 	check(pursuit.reversals == 0 and pursuit.facing_flips == 0, "auto hunting pursuit: no reversal / facing flip %s" % str(auto_summary))
 	check(drops == 0, "auto hunting never drops a live target as stuck while walking (%d)" % drops)
@@ -410,6 +514,8 @@ func _run() -> void:
 	Engine.max_fps = max_fps
 	evidence["synthetic_seconds"] = (Time.get_ticks_msec() - synthetic_started) / 1000.0
 	evidence["real_input_checked"] = not base.is_empty()
+	evidence["source_animation_checked"] = false
+	evidence["source_animation_scope"] = "source role/frame are diagnostics; the real assertions cover position, motion facing and target acquisition"
 	print("WALK_JITTER_RESULT " + JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not base.is_empty(), "joystick, click move and auto pursuit on the original Land in actual Main")))
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

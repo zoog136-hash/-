@@ -53,6 +53,13 @@ func _ids(name: String) -> Array:
 	out.sort()
 	return out
 
+func _scroll_stock(name: String) -> Dictionary:
+	var receipts: Array=[]
+	for id: String in _ids(name):
+		var entry: Dictionary=world.item_instances[id]
+		receipts.append({"physical_id":id,"quantity":entry.get(STACK.QUANTITY,0),"used":entry.get("source_native_stack_used_quantity",0),"receipt":entry.get(STACK.RECEIPT,{})})
+	return {"native_count":_count(name),"bare_count":_count("무기 마법 주문서 (각인)"),"receipts":receipts.duplicate(true),"message":str(world.hud.message_label.text)}
+
 ## 테스트 아이템 지급 (선택 아이템 1개 임시 지급) pressed `times`.
 func _grant(record: Dictionary, times: int) -> void:
 	var hud: Node=world.hud
@@ -64,7 +71,7 @@ func _grant(record: Dictionary, times: int) -> void:
 ## The bag key a 도감 test grant of `name` lands on. Since f17b0a483
 ## (2026-12-08, "a legacy catalog row that is exactly one 523 item becomes
 ## that item") a legacy name row with an exact 523 twin (고대 거인의 유물
-## (각인), 귀환 주문서 (각인), the 무기 마법 주문서 (각인) ×10 button) is
+## (각인), 귀환 주문서 (각인)) is
 ## granted as that 523 item under its "· 원본#<id>" key, not as a bare name.
 func _bag_key(name: String) -> String:
 	var twin: int=MIGRATION.native_twin_id(world,name)
@@ -219,8 +226,18 @@ func _touch_route() -> void:
 	var required: Array=["일반 (이름 수량)","원본 장비","원본 묶음","원본 재료 묶음"]
 	check(required.all(func(label: String) -> bool: return forms.has(label)),"every original sellable item form has a catalog record "+str(forms.keys()))
 	for label: String in forms:await _grant(forms[label],3)
+	# This button has its own fixed ItemClass override in
+	# world.PLAYTEST_ORIGINAL_SCROLLS, independent of legacy catalog twins.
+	var scroll_record: Dictionary=world._catalog_item_from_source_id("m523:item:6401")
+	var scroll: String=str(scroll_record.get("name",""))
+	var scroll_before: Dictionary=_scroll_stock(scroll)
+	metrics["scroll_grant"]={"record":{"name":scroll,"sourceId":scroll_record.get("sourceId"),"source_item_class_id":scroll_record.get("source_item_class_id"),"source_m_native_item":scroll_record.get("source_m_native_item")},"before":scroll_before}
+	if not check(scroll.ends_with(" · 원본#6401") and scroll_record.get("sourceId")=="m523:item:6401" and scroll_record.get("source_item_class_id")==6401 and scroll_record.get("source_m_native_item")==true,"the test scroll button has its original #6401 catalog record: "+str(metrics.scroll_grant)):return
 	(hud.get("playtest_scroll_buttons")[0] as Button).pressed.emit()
 	await frames(2)
+	var scroll_after: Dictionary=_scroll_stock(scroll)
+	metrics.scroll_grant["after"]=scroll_after
+	check(int(scroll_after.native_count)-int(scroll_before.native_count)==10,"the 테스트 무기 마법 주문서 ×10 button adds exactly ten original #6401 scrolls: "+JSON.stringify(metrics.scroll_grant))
 	# Older save: a plain name stack the save kept before receipts.
 	var legacy: String=""
 	for rec: Variant in world.catalog_db.get("아이템",[]):
@@ -243,8 +260,7 @@ func _touch_route() -> void:
 		items.append({"label":label,"name":name,"physical":physical,"receipt":receipt})
 		check(_count(name)>=1,label+" was handed out: "+name+" "+str(_count(name)))
 	# ItemClass 6401 무기 마법 주문서 (각인) has no BuyList row: refused as in the original.
-	var scroll: String=_bag_key("무기 마법 주문서 (각인)")
-	check(_count(scroll)>=10,"the 테스트 무기 마법 주문서 ×10 button hands out the engraved stack ("+scroll+")")
+	check(_count(scroll)>=10,"the granted original #6401 scroll stack remains available for the sale checks ("+scroll+")")
 	items.append({"label":"각인 주문서 ×10","name":scroll,"physical":false,"receipt":not _ids(scroll).is_empty() and world.item_instances[_ids(scroll)[0]].has(STACK.RECEIPT),"refused":"원본 매입 대상이 아닙니다"})
 	if not legacy.is_empty():items.append({"label":"옛 세이브 이름 수량","name":legacy,"physical":false,"receipt":false})
 	for npc: Dictionary in [buyer,general]:

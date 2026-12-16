@@ -13,6 +13,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const LAYOUT = preload("res://scripts/ui/reference_layout.gd")
+const QUANTITY = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 ## [id, note, bag/quick expectation: consume | equip | same_message]
 const CASES = [
 	[233, "체력 회복제 (각인)", "consume"],
@@ -84,6 +85,8 @@ func tap(at: Vector2) -> void:
 	touch(at, false); await frames(4)
 
 func close_popups() -> void:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if is_instance_valid(controller): controller.close_drop_confirm()
 	hud.set("card_reveal_stage", null)
 	for child: Node in hud.get_children():
 		if str(child.name).begins_with("CardRevealLayer") or str(child.name).begins_with("EnhancementRevealLayer"):
@@ -134,6 +137,20 @@ func state() -> Dictionary:
 func accept(log: Array) -> void:
 	for round: int in 3:
 		var found: bool = false
+		# Several copies of an original box now open Common_Calculator.
+		# Accept one through its real button before inspecting the debit or
+		# starting the next drag; an open keypad correctly blocks both.
+		var controller: Variant = hud.get("original_main_ui_controller")
+		var quantity: Variant = controller.drop_confirm_popup() if is_instance_valid(controller) else null
+		if quantity != null and quantity.is_open():
+			if not check(quantity._operation == "quantity" and quantity.stage == "keypad" and quantity.count() == 1, "bag/quick parity offers exactly one box, not a ground drop"): return
+			var located: Dictionary = QUANTITY.NamedTree.locate(quantity._scene, quantity._out, "Btn_Select")
+			var node: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+			var button: Control = node.get_meta("source_button")._input_area if is_instance_valid(node) and node.has_meta("source_button") else null
+			if not check(is_instance_valid(button), "the original quantity confirmation button is bound"): return
+			log.append("quantity:1")
+			await tap(button.get_global_transform_with_canvas() * (button.size * 0.5))
+			continue
 		for dialog: Node in hud.get_node("Root").get_children():
 			if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion() and dialog.has_method("_accept"):
 				log.append("confirm"); dialog.call("_accept"); found = true; break
@@ -267,9 +284,11 @@ func drag_to_quick(name: String, visible: int) -> Dictionary:
 	var slot: int = hud.quickslot_index(visible)
 	w.quickslots[slot] = {}
 	hud.message_label.text = ""
+	var source: Dictionary = hud.pointer_transfer._source_at(from)
+	var before: Dictionary = {"from":source.get("from", ""),"reference":source.get("id", ""),"quantity_open":hud.original_drop_confirm_is_open(),"target":hud.pointer_transfer._quickslot_target(quick.get_global_transform_with_canvas() * (quick.size * 0.5))}
 	await _swipe(from, quick.get_global_transform_with_canvas() * (quick.size * 0.5), true)
 	var entry: Variant = w.quickslots[slot]
-	return {"ok":entry is Dictionary and not (entry as Dictionary).is_empty(),"slot":slot,"reference":ref,"message":str(hud.message_label.text)}
+	return {"ok":entry is Dictionary and not (entry as Dictionary).is_empty(),"slot":slot,"reference":ref,"message":str(hud.message_label.text),"before":before,"assigned":entry.duplicate(true) if entry is Dictionary else entry}
 
 func quick_touch(name: String, visible: int) -> Dictionary:
 	if hud.original_inventory_is_open(): hud.toggle_inventory()
@@ -296,6 +315,7 @@ func parity(id: int, expected: String) -> void:
 	close_popups()
 	if hud.workspace != null and hud.workspace.visible and hud.has_method("_close_workspace"): hud._close_workspace()
 	var registered: Dictionary = await drag_to_quick(name, 6)
+	evidence[str(id)] = {"bag":bag_result,"registration":registered}
 	if not check(registered.get("ok", false), "#%d hold-drag registers it on the quick slot: %s" % [id, JSON.stringify(registered)]): return
 	var quick_result: Dictionary = await quick_touch(name, 6)
 	close_popups()
@@ -306,7 +326,7 @@ func parity(id: int, expected: String) -> void:
 		"equip": same = bag_result.get("equipped", false) and quick_result.get("equipped", false) and w.equipped_items.is_empty()
 		"same_message": same = not str(bag_result.get("message", "")).is_empty() and bag_result.get("message") == quick_result.get("message") \
 			and bag_result.get("used") == 0 and quick_result.get("used") == 0
-	evidence[str(id)] = {"bag":bag_result,"quick":quick_result}
+	evidence[str(id)]["quick"] = quick_result
 	check(same, "#%d quick-slot touch = bag second touch (%s): bag %s quick %s" % [id, expected, JSON.stringify(bag_result), JSON.stringify(quick_result)])
 
 func locked_and_reload() -> void:

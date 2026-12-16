@@ -17,6 +17,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const CARDS = preload("res://scripts/cards/skill_card523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -278,6 +279,8 @@ func quick_cast(skill_id: String) -> Dictionary:
 	await close_popups()
 	if hud.original_inventory_is_open(): hud.toggle_inventory(); await frames(2)
 	if hud.workspace.visible: hud._close_workspace()
+	var ground: Dictionary = await POSITIONS.prepare_casting(w, [Vector2(w.tile_size * 0.3, 0)])
+	if not ground.get("ok", false): return {"error":"casting_ground", "ground":ground}
 	if not catalog.enabled(record): equip_for(record)
 	hud.open_skills_workspace(skill_id)
 	await frames(2)
@@ -310,7 +313,7 @@ func quick_cast(skill_id: String) -> Dictionary:
 	var control: Control = hud.original_quickslot_control(0) if hud.has_method("original_quickslot_control") else null
 	if control == null: control = hud.v20_quickslot_buttons[0]
 	await tap(center(control))
-	var result := {"pending":not w.pending_attack.is_empty(), "cooldown":float(w.skill_cooldowns.get(str(record.name), 0)), "mp":int(before.mp) - w.mp, "msg":str(hud.message_label.text)}
+	var result := {"pending":not w.pending_attack.is_empty(), "cooldown":float(w.skill_cooldowns.get(str(record.name), 0)), "mp":int(before.mp) - w.mp, "msg":str(hud.message_label.text), "ground":ground, "casting_state":POSITIONS.casting_state(w)}
 	if result.pending:
 		var id: int = int(w.pending_attack.get("id", -1))
 		w._release_player_attack(id); w._release_player_attack(id)
@@ -337,14 +340,6 @@ func equip_for(record: Dictionary) -> void:
 		if w.original_skills.catalog.enabled(record): return
 	w.equipped_items.erase("weapon")
 	w._invalidate_equipment_static()
-
-func setup_grid() -> void:
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * w.tile_size
-	grid.update()
-	w.astar = grid
-	w.player.global_position = Vector2.ONE * w.tile_size * 0.5
 
 func press(window: RefCounted, suffix: String) -> bool:
 	var located: Dictionary = window._locate(window._scene, window._out, suffix)
@@ -384,7 +379,9 @@ func runtime() -> void:
 	w.inventory = {}; w.item_instances = {}; w.item_use_cooldowns = {}
 	w.gold = 1000000000
 	for i: int in w.quickslots.size(): w.quickslots[i] = {}
-	setup_grid()
+	var ground: Dictionary = await POSITIONS.prepare_casting(w, [Vector2(w.tile_size * 0.3, 0)])
+	evidence["casting_ground"] = ground
+	if not check(ground.get("ok", false), "the draw/cast fixture starts on valid original casting ground: " + JSON.stringify(ground)): return
 	hud.refresh_inventory(w.inventory)
 	var cards = w.skill_cards523
 	var catalog = w.original_skills.catalog

@@ -17,6 +17,7 @@ extends SceneTree
 ## placed in the bag. Toggle procs (사이클론 등) are quoted through the proc cost
 ## owner. Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS := preload("res://tests/active_source_test_positions.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
@@ -287,7 +288,7 @@ func cast(record: Dictionary) -> Dictionary:
 	world._update_hud()
 	await frames(1)
 	await tap(center(slot_control()))
-	var result := {"pending":not world.pending_attack.is_empty(),"msg":str(world.hud.message_label.text)}
+	var result := {"pending":not world.pending_attack.is_empty(),"msg":str(world.hud.message_label.text),"casting_state":POSITIONS.casting_state(world)}
 	if result.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
 		world._release_player_attack(id)
@@ -312,13 +313,6 @@ func equip_for(record: Dictionary) -> void:
 		world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
-
-func setup_grid() -> void:
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
 
 ## --- NPC 상점 (original Store_All + keypad) ---------------------------------
 
@@ -557,13 +551,20 @@ func sweep(job: String) -> void:
 			if not metrics.has("bought"): metrics["bought"] = {}
 			metrics.bought[job + ":" + engraved] = [got, engraved_keys(engraved)]
 	world.player.global_position = home
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
-	setup_grid()
+	# The merchant visits can move the player. Prepare actual source ground
+	# before learning/registration reads ready(), with the same target offset
+	# used by cast(). Only the helper's no-source branch creates an open grid.
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(world.tile_size*0.3,0)])
+	stats["ground"] = ground
+	if not check(bool(ground.get("ok",false)), job + " material casting ground ready " + str(ground)):
+		metrics.jobs[job] = stats
+		return
 	for r: Dictionary in records:
 		var skill: Dictionary = c.resolve(r)
 		var row := {"job":job,"name":str(r.name),"materials":original_materials(skill),"mode":str(skill.get("mode",""))}
 		row["learn"] = await learn(r)
 		if not str(row.learn).begins_with("ok"):
+			row["learn_state"] = POSITIONS.casting_state(world)
 			stats.not_learned.append(str(r.name)+":"+str(row.learn)); metrics.skills.append(row); continue
 		skill = c.resolve(r)
 		if RULES.is_passive(skill): row["result"] = "passive"; metrics.skills.append(row); continue
@@ -596,9 +597,13 @@ func sweep(job: String) -> void:
 			else: stats.material_refused.append(str(r.name)+":"+row.result)
 			metrics.skills.append(row); continue
 		var reg: String = await register(r)
-		if reg != "ok": row["result"] = "register:" + reg; stats.refused_other += 1; metrics.skills.append(row); continue
+		if reg != "ok":
+			row["result"] = "register:" + reg
+			row["register_state"] = POSITIONS.casting_state(world)
+			stats.refused_other += 1; metrics.skills.append(row); continue
 		var before_bag: Dictionary = world.inventory.duplicate()
 		var result: Dictionary = await cast(r)
+		row["engraved_cast"] = result
 		var spent_ok: bool = true
 		for item: String in mats:
 			var engraved: String = SOURCE.HOST_MATERIAL_ALIASES[item][0]
@@ -623,6 +628,7 @@ func sweep(job: String) -> void:
 				await grant_plain(item, int(mats[item]))
 			before_bag = world.inventory.duplicate()
 			var plain: Dictionary = await cast(r)
+			row["plain_cast"] = plain
 			var plain_ok: bool = true
 			for item: String in mats: plain_ok = plain_ok and int(before_bag.get(item,0)) - int(world.inventory.get(item,0)) == int(mats[item])
 			if not plain_ok and not str(plain.msg).contains("재료") and not str(plain.msg).contains("개 필요") and not str(plain.msg).contains("부족합니다"):

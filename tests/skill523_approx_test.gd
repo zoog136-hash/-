@@ -7,6 +7,7 @@ extends SceneTree
 ## reference count before/after, original skill-book owners, and actual Main
 ## learn -> stat / prerequisite / weapon / invoke / save-load checks.
 const QA = preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ADAPTER = preload("res://scripts/skills/player_skills523.gd")
@@ -193,6 +194,12 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 	var saved: Array = [catalog.learned.duplicate(true), world.job_class, world.level]
 	world.job_class = str(pick["class"]); world.level = 90
 	catalog.learned[str(pick.id)] = 1; catalog.revision += 1
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(40, 0)])
+	out["ground"] = ground
+	check(bool(ground.get("ok", false)), "active original casting ground ready: " + str(ground))
+	if not ground.get("ok", false):
+		catalog.learned = saved[0]; world.job_class = saved[1]; world.level = saved[2]; catalog.revision += 1
+		return out
 	var target: TwilightMonster = preload("res://scenes/Monster.tscn").instantiate()
 	target.position = world.monsters_root.to_local(world.player.global_position + Vector2(40, 0))
 	world.monsters_root.add_child(target)
@@ -202,7 +209,11 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 	world.selected_monster = target
 	world.mp = world._effective_max_mp(); world.skill_cooldowns.clear(); world.skill_global_cooldown = 0.0
 	var mp0: int = world.mp
+	out["ready_before_cast"] = world.original_skills.ready(pick)
+	out["state_before_cast"] = POSITIONS.casting_state(world)
+	world.hud.message_label.text = ""
 	var cast: bool = world.original_skills.cast(pick)
+	out["state_after_cast"] = POSITIONS.casting_state(world)
 	# The attack animation timeline is not driven in this headless check: resolve the impact directly.
 	world.pending_attack.clear()
 	world.original_skills.impact(catalog.resolve(pick), target)

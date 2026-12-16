@@ -17,6 +17,7 @@ extends SceneTree
 ## when all phases of the named fixture spells should have drawable frames.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
@@ -308,14 +309,6 @@ func equip_for(record: Dictionary) -> void:
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
 
-func setup_grid() -> void:
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
-
 ## Original CastDelay (ms) of a bound record for its class, -1 when unbound.
 func source_delay(record: Dictionary, job: String) -> int:
 	var profile: Dictionary = service.catalog.source523.profiles.get(str(record.id),{})
@@ -342,12 +335,14 @@ func sweep(job: String) -> void:
 	# Hit rolls repeat run to run (a magic hit may miss; 12 presses land one).
 	world.rng.seed = 20261130
 	seed(20261130)
-	setup_grid()
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(world.tile_size*0.3,0)])
+	if not check(ground.get("ok",false), job + " clear casting ground outside the village: " + str(ground)):
+		metrics[job] = {"casting_ground":ground}; return
 	var records := job_records(job)
 	for pass_i: int in 2:
 		for r: Dictionary in records:
 			if not c.owned(r): learn(r)
-	var stats := {"active":0,"cast":0,"reflected":0,"refused":0,"cooldown_checked":0,"source_delay":0,"source_effect":0,"reference_effect":0,"observed_source_phases":{},"no_source_phases":{}}
+	var stats := {"active":0,"cast":0,"reflected":0,"refused":0,"cooldown_checked":0,"source_delay":0,"source_effect":0,"reference_effect":0,"observed_source_phases":{},"no_source_phases":{},"casting_ground":ground,"refusals":[]}
 	var no_effect: Array = []
 	for r: Dictionary in records:
 		if not c.owned(r): continue
@@ -379,6 +374,7 @@ func sweep(job: String) -> void:
 		if not cast:
 			check(not result.msg.is_empty(), "%s %s: the quick slot press casts or says why" % [job, r.name])
 			stats.refused += 1
+			stats.refusals.append({"id":str(r.id),"message":result.msg,"cast_state":POSITIONS.casting_state(world)})
 			continue
 		stats.cast += 1
 		var label: String = "%s %s (%s)" % [job, r.name, mode]

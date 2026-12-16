@@ -8,9 +8,11 @@ const SHELL=preload("res://tests/source_full_menu_shell_main_test.gd")
 const EXTRA=["equipment_collections","status_board","class_select","pvp_book","content523","log"]
 const LOCAL=["class_select","combinations","clan_manage523","ai_users","field_activities523"]
 const QA=preload("res://tests/qa_class_selection.gd")
+const CHAOS=preload("res://scripts/ui/original_ui/source_chaos_catalog.gd")
 const SECTIONS=["shop","exchange","warehouse","crafting","forge523","combinations","enhance","refine523","bless_refine523","emblems","guardians","weapon_mastery","domination_stone","titles","auto","settings","promo_code","character","post","attendance","pass","half_elixir","death523","clan523","clan_manage523","ai_users","field_activities523"]
 var failures: Array[String]=[]
 var inspection: Dictionary={}
+var close_inputs: Dictionary={}
 
 # Review candidates only. A custom script or a parent may route input.
 # Keep the profile and all item/user labels out of CI output.
@@ -46,6 +48,9 @@ func _initialize() -> void:
 func _tap(area: Control) -> bool:
 	if not is_instance_valid(area) or not area.is_visible_in_tree() or area.size.x<=0 or area.size.y<=0:return false
 	var point: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	return await _tap_point(point)
+
+func _tap_point(point: Vector2) -> bool:
 	if not root.get_visible_rect().has_point(point):return false
 	for pressed: bool in [true,false]:
 		var event:=InputEventScreenTouch.new()
@@ -93,8 +98,21 @@ func _round_trip(hud: Node, section: String) -> String:
 		return "closed/"+section
 	if opened=="menu" or opened.is_empty():return "not_open"
 	if not hud.workspace.visible:
-		if not await _tap(_native_close(hud)):return "no_close/"+opened
+		var choice: RefCounted=null
+		if section=="refine523" and is_instance_valid(controller) and controller.has_method("refine_window"):
+			var window: RefCounted=controller.refine_window()
+			if window!=null and window.chaos!=null and window.chaos.member==CHAOS.CHOICE:choice=window.chaos
+		if choice!=null:
+			# The authored Chaos/Order chooser closes by an outside touch; it
+			# has no close button. Use the same real input as chaos_menu_main.
+			if not is_instance_valid(choice.scene):return "no_close/"+opened
+			var point: Vector2=choice.scene.get_global_transform_with_canvas()*Vector2(-470,0)
+			close_inputs[section]={"member":choice.member,"input":"outside_touch","position":[point.x,point.y]}
+			if not await _tap_point(point):return "no_close/"+opened
+		else:
+			if not await _tap(_native_close(hud)):return "no_close/"+opened
 		for frame: int in 4:await process_frame
+		if choice!=null and controller.refine_window_is_open():return "remains/"+opened
 		if not hud.active_section.is_empty():return "remains/"+opened
 		return "source_closed/"+opened
 	_sample(section,hud.workspace)
@@ -154,7 +172,7 @@ func _run() -> void:
 		if before!=var_to_bytes([world.inventory,world.gold,world.quickslots]):failures.append(section+" ownership")
 	var after: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
 	if after!=stored:failures.append("save changed")
-	print("FEATURE_MENU_TOUCH_RESULT ",JSON.stringify({"pack":is_instance_valid(hud.original_main_ui_controller),"checks":rows.size(),"failures":failures,"routes":rows,"buttons":inspection}))
+	print("FEATURE_MENU_TOUCH_RESULT ",JSON.stringify({"pack":is_instance_valid(hud.original_main_ui_controller),"checks":rows.size(),"failures":failures,"routes":rows,"buttons":inspection,"close_inputs":close_inputs}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)

@@ -13,6 +13,7 @@ extends SceneTree
 ## Saved ON, Main C (reload): still ON and casting without a tap. The slot's
 ## AUTO pull (auto=true) switches it the same way.
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 const PACK := preload("res://scripts/boot/source523_pack.gd")
 const HOST := preload("res://scripts/maps/current523_host.gd")
@@ -48,6 +49,14 @@ func boot() -> bool:
 	if world.get("field_population") != null: world.field_population.set_process(false)
 	for mob: Node in world.monsters_root.get_children(): mob.queue_free()
 	await process_frame
+	# Every reload creates a new field/player. Saved ON is tested where the
+	# source field permits casting, without changing the toggle or its costs.
+	if PRESENCE.definitions() and not world.original_skills.catalog.source523.profiles.is_empty():
+		world.player.set_auto_enabled(false)
+		var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(120,0)])
+		if not metrics.has("casting_ground_by_boot"): metrics["casting_ground_by_boot"] = []
+		metrics.casting_ground_by_boot.append(ground)
+		if not check(ground.get("ok",false), "clear casting ground after this Main boot: " + str(ground)): return false
 	return entered
 
 func close() -> void:
@@ -95,7 +104,7 @@ func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 	for line: String in lines:
 		if line.begins_with("트리플 애로우 · ") and line.contains(" 1/3타"): casts += 1
 		if line.contains(" 원거리 피해 · 사거리"): normal += 1
-	return {"casts":casts, "mp_spent":mp_spent, "normal":normal, "on_frames":on_frames, "frames":frames, "sample":lines.slice(0, 6)}
+	return {"casts":casts, "mp_spent":mp_spent, "normal":normal, "on_frames":on_frames, "frames":frames, "sample":lines.slice(0, 6), "cast_state":POSITIONS.casting_state(world)}
 
 func device_state() -> Dictionary:
 	var record: Dictionary = world.original_skills.catalog.record_for(TRIPLE)
@@ -105,7 +114,7 @@ func device_state() -> Dictionary:
 		"shown_slot":world.effective_quickslots()[SLOT] if world.quickslots.size() > SLOT else null, "ammo":str(world.equipped_ammo),
 		"transform":int(world.equipped_catalog.get("변신", {}).get("source_card_id", -1)), "weapon":str(world.equipped_items.get("weapon", {}).get("name", "")),
 		"mp":world.mp, "max_mp":world._effective_max_mp(), "saved_max_mp":world.max_mp, "range_cells":world._current_attack_range_cells(),
-		"repeat_refusal":str(world.original_skills.progression.get("last_repeat_refusal")), "repeat_items":world.original_skills.progression.repeat_skill(record).get("items", {})}
+		"repeat_refusal":str(world.original_skills.progression.get("last_repeat_refusal")), "repeat_items":world.original_skills.progression.repeat_skill(record).get("items", {}), "cast_state":POSITIONS.casting_state(world)}
 
 func run() -> void:
 	var base: String = ""
@@ -115,10 +124,11 @@ func run() -> void:
 		var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 		PACK.apply(PACK.selections(base, read.descriptor, PACK.read_addons(base)))
 		HOST.refresh()
-	check(await boot(), "actual Main entry (A)")
+	var booted: bool = await boot()
+	check(booted, "actual Main entry (A)")
 	var installed: bool = PRESENCE.definitions() and not world.original_skills.catalog.source523.profiles.is_empty()
 	metrics["installed"] = installed
-	if installed: await device_path()
+	if installed and booted: await device_path()
 	else: await close()
 	print("TRIPLE_ARROW_SAVED_DEVICE523_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "metrics":metrics}, installed, "saved device 트리플 애로우 on actual Main")))
 	quit(0 if failures.is_empty() else 1)
@@ -165,7 +175,8 @@ func device_path() -> void:
 	check(world._save_game(true) == OK, "Main A saves the device state")
 	await close()
 	# --- Main B: reload the device save; auto combat with the toggle saved ON.
-	check(await boot(), "actual Main reload (B)")
+	if not check(await boot(), "actual Main reload (B)"):
+		await close(); return
 	metrics["b_loaded"] = device_state()
 	check(bool(metrics.b_loaded.on) and int(metrics.b_loaded.learned) == 1 and int(metrics.b_loaded.transform) == MYTHIC_ELF_CARD and str(world.equipped_ammo) == DEVICE_AMMO, "reload keeps ON, the lm id, 신화 요정 and the worn " + DEVICE_AMMO)
 	check(bool(world.effective_quickslots()[SLOT].get("auto", false)), "the slot's AUTO shows ON")

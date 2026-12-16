@@ -12,6 +12,16 @@ const WINDOW=preload("res://scripts/ui/original_ui/source_main_guardian_window.g
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
 var failures: Array[String]=[]
+var lifetime_evidence: Array=[]
+
+class ScriptErrors extends Logger:
+	var guard:=Mutex.new()
+	var errors: Array[String]=[]
+	func _log_error(fn: String, file: String, line: int, code: String, reason: String, _editor: bool, kind: int, _traces: Array[ScriptBacktrace]) -> void:
+		if kind==ERROR_TYPE_WARNING:return
+		guard.lock()
+		errors.append("%s:%d %s: %s" % [file,line,fn,reason if not reason.is_empty() else code])
+		guard.unlock()
 
 class FakeSource extends RefCounted:
 	func constant(_name: String) -> float:
@@ -74,6 +84,21 @@ class FakeHud extends Node:
 		accept=Callable()
 		if callback.is_valid():callback.call(1)
 
+# Only graph construction is a fixture. The real deferred prebuild method
+# yields at its first frame, between graph steps and after caching a graph.
+class PrebuildFixture extends "res://scripts/ui/original_ui/source_main_guardian_window.gd":
+	var content: Node2D
+	var metrics: Dictionary={"steps":0}
+	var complete: bool=false
+	func _graph_content() -> Node:return content
+	func _graph_inputs_of(_runtime: Object, group: Dictionary) -> Dictionary:
+		return {"rows":[],"opened":{},"representative":"","inputs":[str(group.id)]}
+	func _graph_plan(_rows: Array, _opened: Dictionary, _representative: String) -> Dictionary:
+		return {"slots":0,"clips":0,"lines":0,"width":0.0}
+	func _graph_step(_graph: Node2D, _plan: Dictionary, _deadline: int) -> Dictionary:
+		metrics.steps+=1
+		return {"ok":true,"done":complete}
+
 func check(ok: bool, label: String) -> void:
 	checks+=1
 	if not ok:failures.append(label)
@@ -91,7 +116,48 @@ func _host() -> Dictionary:
 	root.add_child(world)
 	return {"world":world,"hud":hud,"growth":growth}
 
+func _prebuild_lifetime() -> void:
+	# Calling _prebuild directly does not reproduce the deferred-call teardown.
+	var first=WINDOW.new()
+	var first_ref: WeakRef=weakref(first)
+	first._schedule_prebuild()
+	await process_frame
+	first.close()
+	first=null
+	for frame: int in 3:await process_frame
+	check(first_ref.get_ref()==null,"cancelled initial prebuild releases its RefCounted owner")
+	for complete: bool in [false,true]:
+		var host: Dictionary=_host()
+		var content:=Node2D.new()
+		root.add_child(content)
+		var pending:=PrebuildFixture.new()
+		pending.complete=complete
+		pending.content=content
+		pending._hud=weakref(host.hud)
+		pending._scene=Node2D.new()
+		root.add_child(pending._scene)
+		var metrics: Dictionary=pending.metrics
+		var pending_ref: WeakRef=weakref(pending)
+		pending._schedule_prebuild()
+		for frame: int in 4:
+			if int(metrics.steps)>0:break
+			await process_frame
+		check(int(metrics.steps)>0,"deferred prebuild reaches the graph step before teardown")
+		pending.close()
+		pending=null
+		for frame: int in 3:await process_frame
+		var released: bool=pending_ref.get_ref()==null
+		var cleared: bool=content.get_child_count()==0
+		lifetime_evidence.append({"graph_complete":complete,"owner_released":released,"graph_cleared":cleared})
+		check(released,"cancelled graph prebuild releases its RefCounted owner")
+		check(cleared,"teardown removes a partial or cached graph")
+		content.free()
+		host.world.free()
+
 func _run() -> void:
+	var logger:=ScriptErrors.new()
+	OS.add_logger(logger)
+	await _prebuild_lifetime()
 	var host: Dictionary=_host()
 	var growth: FakeGrowth=host.growth
 	var ids: Array=growth.config.guardians.map(func(g: Dictionary) -> String: return str(g.id))
@@ -152,7 +218,10 @@ func _run() -> void:
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	host.world.queue_free()
-	print("ORIGINAL_UI_GUARDIAN_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
+	for frame: int in 3:await process_frame
+	OS.remove_logger(logger)
+	for error: String in logger.errors:check(false,error)
+	print("ORIGINAL_UI_GUARDIAN_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"lifetime":lifetime_evidence,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
 func _real_pack(pack_dir: String) -> void:

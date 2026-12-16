@@ -250,7 +250,10 @@ static func no_use_event_row(native: Dictionary) -> bool:
 ## the regional return owner for 239/126424, the seal owner for 166044), so
 ## both new grants (exact523_grant_key) and existing stacks (this migration)
 ## go to "<name> · 원본#<id>".
-const SHOP_CONSUMABLE_IDS: Array[int] = [233, 236, 237, 239, 313, 385, 855, 856, 857, 126424, 166044,
+## The cash leaf of armor enchant scroll #6411 shares the original enchant
+## owner too. When its exact binding remains after the name-only stand-in
+## was removed, the declared icon must not hide the old bare balance.
+const SHOP_CONSUMABLE_IDS: Array[int] = [233, 236, 237, 239, 313, 385, 855, 856, 857, 6411, 126424, 166044,
 	166744, 254088, 342064, 342074, 352054, 352064]
 const SHOP_OWNER_SOURCES: Array[String] = ["twilight-shop523-restoration", "twilight-shop523-consumable", "twilight-shop523-ticket", "twilight-cash-package-item"]
 
@@ -276,6 +279,9 @@ static func shop_consumable_id(world: Node, name_value: String, record: Dictiona
 		id = int(declared)
 		if record.has("source523_shop_item_id") and int(record.source523_shop_item_id) != id: return 0
 	if id <= 0 or not id in SHOP_CONSUMABLE_IDS: return 0
+	# Only this original cash leaf joins #6411; never infer an enchant scroll
+	# from the name when its provider, snapshot or explicit ID conflicts.
+	if id == 6411 and (source != "twilight-cash-package-item" or record.get("sourceId") != "cash523:6411" or record.get("source_item_class_id") != 6411 or not str(record.get("source_snapshot", "")).is_empty() or record.get("source_bless_raw", 1) != 1): return 0
 	if int(record.get("source_bless_raw", 1)) != 1 or str(record.get("bless_state", "")).to_lower() in ["blessed", "cursed", "축복", "저주"]: return 0
 	var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
 	if native.get("source_m_native_item") != true or native.get("source_test_item", false) == true or D.equipment(native): return 0
@@ -372,6 +378,16 @@ static func resolve(world: Node, index: Dictionary, name_value: String) -> Dicti
 		if supply_twin_id(world, name_value, {}, twin) == twin: return {"id":twin, "rule":"awakening_supply_523"}
 		return {"id":twin, "rule":"shop_consumable_523" if shop_consumable_id(world, name_value) == twin else "exact_name_source_id"}
 	var candidates: Array = index.get(normalize(name_value), [])
+	# Removing the old name catalog leaves a bare save key without a stand-in
+	# record, so native_twin_id cannot apply the existing event-row rule.
+	# Only that absent binding may use the same proven usable alternative.
+	if not candidates.is_empty() and world.has_method("_find_catalog_item_record") and world.has_method("_catalog_item_from_source_id") and world._find_catalog_item_record(name_value).is_empty():
+		var first: int = int(candidates[0])
+		var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % first)
+		if not D.equipment(native) and no_use_event_row(native):
+			var usable: int = _stand_in_target(world, name_value)
+			if usable > 0 and usable != first:
+				return {"id":usable, "rule":"event_row_fallback", "candidates":candidates.slice(0, 12)}
 	if candidates.size() == 1: return {"id":int(candidates[0]), "rule":"exact_name"}
 	if candidates.is_empty(): return {"reason":"no_exact_523_name", "candidates":[]}
 	# Candidates are sorted ascending (name_index).

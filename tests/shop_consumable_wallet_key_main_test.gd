@@ -25,6 +25,7 @@ const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 const ACQUISITION = preload("res://scripts/cards/native_card_acquisition.gd")
+const RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const ORIGIN = {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const POTION: int = 233
 const WALLET: String = "마법인형 제작 코인"
@@ -108,11 +109,18 @@ func _run() -> void:
 
 ## ① + ② on load: the save holds the bare keys exactly as the older build left them.
 func _migration(w: Node) -> void:
+	var names: Dictionary = MIG.name_index(w)
+	var mappings: Dictionary = {}
 	for bare: String in BARE:
 		var id: int = int(BARE[bare][0])
-		var record: Dictionary = w._find_catalog_item_record(bare)
-		ck(not record.is_empty() and not record.get("source_m_native_item", false) and native_name(w, id) == "%s · 원본#%d" % [bare, id], "the bare key %s is a TWILIGHT record of 523 #%d (%s)" % [bare, id, str(record.get("source", ""))])
-		ck(MIG.shop_consumable_id(w, bare) == id, "the same-item reading maps %s to #%d" % [bare, id])
+		var record: Dictionary = w._catalog_item_from_source_id("m523:item:%d" % id)
+		ck(record.get("source_m_native_item", false) and int(record.get("source_item_class_id", 0)) == id and str(record.get("name", "")) == "%s · 원본#%d" % [bare, id], "the original catalog contains the exact target of old key %s: #%d" % [bare, id])
+		# 2026-12-10 removed local consumable/return rows. Old saved keys still
+		# migrate by the real resolver's exact-name path when no bridge exists.
+		var mapping: Dictionary = MIG.resolve(w, names, bare)
+		mappings[bare] = mapping
+		ck(int(mapping.get("id", 0)) == id, "the load migration maps old key %s to #%d: %s" % [bare, id, JSON.stringify(mapping)])
+	evidence["migration_targets"] = mappings
 	w.inventory = {}; w.item_instances = {}
 	var staged: Dictionary = INVENTORY.stage(w, [{"item_class_id":POTION, "amount":HELD_523_POTIONS, "bless_raw":1, "enchant":0}], ORIGIN)
 	if not ck(staged.get("ok", false), "523 potions through the original supply owner " + str(staged.get("error", ""))): return
@@ -224,6 +232,9 @@ func _new_grants(w: Node) -> void:
 		if CASH.is_package(id): continue
 		var boxed: Dictionary = CASH.resolve(w, id)
 		ck(str(boxed.get("name", "")) == native_name(w, id) and boxed.get("kind") in ["exact_native", "native"], "a box content #%d opens as the 523 item: %s %s" % [id, str(boxed.get("kind", "")), str(boxed.get("name", ""))])
+		if id in [239, 126424]:
+			var contract: Dictionary = RETURN.stack_identity(str(boxed.get("name", "")), boxed.get("record", {}))
+			ck(int(contract.get("item_class_id", 0)) == id, "the box's original return stack reaches its existing consumer: #%d" % id)
 	evidence["shop"] = shop
 	# One real NPC purchase of 체력 회복제 (각인) into the bag.
 	w.gold = 100000000
