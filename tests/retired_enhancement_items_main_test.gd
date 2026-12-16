@@ -18,6 +18,7 @@ func run()->void:
 	var w: Node=load("res://Main.tscn").instantiate();root.add_child(w);w.set_process(false);w.player.set_physics_process(false)
 	ck(QA.enter_game(w),"actual Main")
 	w.field_population.set_process(false)
+	_catalog_options(w)
 	var src: String=PACK.definitions("TW_TEST_RETIRED_SOURCE")
 	if not src.is_empty():
 		OS.set_environment("TWILIGHT_PATCH523_CONTENT",src);S.reset()
@@ -78,3 +79,96 @@ func run()->void:
 	ck(w.inventory.get(old.name)==1 and loaded.get("level")==3 and loaded.get("record",{}).get("source_item_class_id")==133134 and loaded.get("source_m_reward_proof",{}).get("supplier",{}).get("kind")=="prior","actual save reload keeps holding, rank, identity and historical proof")
 	print("RETIRED_ITEMS_MAIN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"original_pack":not src.is_empty()}, not src.is_empty(), "retired items with the real definitions installed on actual Main", "TW_TEST_RETIRED_SOURCE")))
 	w.queue_free();await process_frame;quit(0 if failures.is_empty() else 1)
+
+# Compare the boot pass against its ccd0f03e implementation in this same
+# process. Clone outside the measured region. The weight index hashes the
+# serialized entries, so ordinary dictionary equality would be insufficient.
+func _catalog_options(w: Node) -> void:
+	var original_game: Dictionary = w.game_db
+	var original_catalog: Dictionary = w.catalog_db
+	var small: Array = [null, 17, {}, {&"curse": 1, "desc": " · "},
+		{"bless_state":"CuRsEd", "desc":"  손상  ", "sourceOptions":[" 저주 ", 24, "  "]},
+		{"bless_state":"저주", "desc":" 보너스 · 손상 ·  · 방어 ", "pvp_damage":-2},
+		{"bless_state":"blessed", "desc":" 저주 ", "sourceOptions":false}]
+	var all_retired := RETIRED_OPTION_FIELD.duplicate()
+	all_retired["desc"] = "  공격력 +1  "
+	small.append(all_retired)
+	var rows: Array = []
+	var descriptions := ["", " 속성 ", "방어 · 저주 · 공격", "보호", "  ", "손상 방지"]
+	for index in range(10000):
+		var record := {"source_item_class_id":index+1, "source_m_native_item":true,
+			"sourceId":"m523:item:"+str(index+1), "source_snapshot":"patch523",
+			"source":"lineagem_patch523", "source_definition_archive":"fixture",
+			"source_bless_raw":1, "source_sprite_id":index, "source_grade_id":3,
+			"droppable":true, "storable":true, "name":"fixture", "slot":"ring",
+			"desc":descriptions[index % descriptions.size()], "bless_state":"normal",
+			"source_weight":3, "source_icon_id":index, "pvp_damage":2}
+		if index % 7 == 0:
+			record["sourceOptions"] = ["  공격  ", "저주", "손상"]
+			record["damageable"] = false
+		rows.append(w.NATIVE_FIELDS.slim(record))
+	var samples := [[], []]
+	var identical := true
+	for trial in range(4):
+		var reference: PackedByteArray
+		for step in range(2):
+			var mode := (trial + step) % 2
+			w.game_db = {"아이템":small.duplicate(true)}
+			w.catalog_db = {"아이템":rows.duplicate(true)}
+			var start := Time.get_ticks_usec()
+			if mode == 0:
+				_before_options(w.game_db, w.catalog_db)
+			else:
+				w._normalize_option_policies()
+			samples[mode].append(Time.get_ticks_usec() - start)
+			var serialized := var_to_bytes([w.game_db, w.catalog_db])
+			if step == 0:
+				reference = serialized
+			else:
+				identical = identical and reference == serialized
+	w.game_db = original_game
+	w.catalog_db = original_catalog
+	ck(identical, "boot item options preserve ordered bytes including slim records and retired fields")
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.data_catalog_options",
+		"slim_rows":rows.size(), "edge_rows":small.size(), "same_bytes":identical,
+		"baseline_us":samples[0], "candidate_us":samples[1]}))
+
+const RETIRED_OPTION_FIELD := {
+	"cursed": true, "curse": true, "non_damageable": true, "damageable": true,
+	"indestructible": true, "weapon_damage_prevention": true,
+}
+
+func _before_options(game_db: Dictionary, catalog_db: Dictionary) -> void:
+	for source: Dictionary in [game_db, catalog_db]:
+		for category: String in ["아이템"]:
+			var raw_entries: Variant = source.get(category, [])
+			if not (raw_entries is Array):
+				continue
+			for raw_entry: Variant in raw_entries as Array:
+				if raw_entry is Dictionary:
+					_before_entry(raw_entry as Dictionary)
+
+func _before_entry(entry: Dictionary) -> void:
+	for key: Variant in entry.keys():
+		if RETIRED_OPTION_FIELD.has(str(key)):
+			entry.erase(key)
+	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
+		entry.erase("bless_state")
+	var description: String = str(entry.get("desc", ""))
+	var kept: PackedStringArray = []
+	for fragment: String in description.split("·"):
+		var part: String = fragment.strip_edges()
+		if part.contains("손상") or part.contains("저주"):
+			continue
+		kept.append(part)
+	entry["desc"] = " · ".join(kept)
+	# Keep the encyclopedia detail lines aligned with the summary description.
+	var options_value: Variant = entry.get("sourceOptions", null)
+	if options_value is Array:
+		var normalized_options: Array = []
+		for raw_option: Variant in options_value as Array:
+			var option_text: String = str(raw_option).strip_edges()
+			if option_text.contains("손상") or option_text.contains("저주"):
+				continue
+			normalized_options.append(option_text)
+		entry["sourceOptions"] = normalized_options
