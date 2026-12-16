@@ -2,8 +2,8 @@
 from pathlib import Path
 from replay_523 import pinned, stage, stages, launch, work, cli
 
-pinned["boxes"] = "769d8d0e92f2c0f011728124c6417279ccf019d5"
-pinned["touch"] = "80abadbca517538b3856f1353707eb017d691151"
+pinned["boxes"] = "0313df63c8c5c32db5bd37d6e1b893a02cae097d"
+pinned["touch"] = "6395b47a8c991f96f32bfe4cae79c2721c431db1"
 results = []
 
 
@@ -31,5 +31,5 @@ if run("boxes", "craft_twice", "WORLD_TREE_CRAFT_RESULT ", "craft-user", ["--req
     run("boxes", "use_crafted_boxes", "BRIDGE_RESULT ", "craft-user")
 stage("touch")
 run("touch", "target_body_main_test", "BODY_TARGET_RESULT ", "pointer")
-run("touch", "skill_area_combat_main_test", "SKILL_AREA_COMBAT_MAIN_RESULT ", "area")
+run("touch", "skill_area_target_scan_test", "SKILL_AREA_TARGET_SCAN_RESULT ", "area")
 assert len(results) == 4 and all(results)
