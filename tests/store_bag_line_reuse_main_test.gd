@@ -245,6 +245,147 @@ func compare_staging() -> void:
 	world.inventory=stock
 	world.item_instances=items
 
+# A cold image owner with in-memory joins and a real, unchanged project
+# launcher PNG as the byte fixture. No private pack or replacement game art.
+class MeasuredPack extends "res://scripts/resources/source523_image_pack.gd":
+	var reads:=0
+	var read_us:=0
+	var texture_us:=0
+	func _bytes(spec: Dictionary) -> Dictionary:
+		reads+=1
+		var started:=Time.get_ticks_usec()
+		var result:=super._bytes(spec)
+		read_us+=Time.get_ticks_usec()-started
+		return result
+	func _texture(path: String, provenance: Dictionary) -> Dictionary:
+		var started:=Time.get_ticks_usec()
+		var result:=super._texture(path,provenance)
+		texture_us+=Time.get_ticks_usec()-started
+		return result
+	func fixture() -> void:
+		_root=OS.get_cache_dir().path_join("store_icons_%d"%Time.get_ticks_usec())
+		DirAccess.make_dir_recursive_absolute(_root)
+		var file:=FileAccess.open(_root.path_join("manifest.json"),FileAccess.WRITE)
+		file.store_string("{}")
+		file.close()
+		_manifest_sha=FileAccess.get_sha256(_root.path_join("manifest.json"))
+		_manifest={"source_tables":{}}
+		for table: String in ["ItemClass","Icon","AssetView","AssetType"]:
+			_manifest.source_tables[table]={"sha256":_manifest_sha}
+		_consumers.ItemClass={}
+		_source_tables.ItemClass=[]
+		var bytes:=FileAccess.get_file_as_bytes(str(ProjectSettings.get_setting("application/config/icon")).get_basename()+"_192.png")
+		var png:=Image.new()
+		png.load_png_from_buffer(bytes)
+		for index: int in 32:
+			var id:=index+1
+			var path: String="%02d.png"%id
+			file=FileAccess.open(_root.path_join(path),FileAccess.WRITE)
+			file.store_buffer(bytes)
+			file.close()
+			var sha:=FileAccess.get_sha256(_root.path_join(path))
+			_members[path]={"file":path,"plain_bytes":bytes.size(),"sha256":sha,"format":"PNG","width":png.get_width(),"height":png.get_height()}
+			_assets[id]={"status":"verified_original","path":path}
+			_icons[id]={"row_index_zero":index,"asset_id":id}
+			_source_tables.ItemClass.append({"ID":id,"IconID":id})
+			_consumers.ItemClass[id]={"row_index_zero":index,"roles":{"IconID":id},"source_row_canonical_sha256":sha}
+	func cleanup() -> void:
+		for path: String in _members:DirAccess.remove_absolute(_root.path_join(path))
+		DirAccess.remove_absolute(_root.path_join("manifest.json"))
+		DirAccess.remove_absolute(_root)
+
+class IconShell extends Shell:
+	const Pixels=preload("res://scripts/ui/original_ui/source_asset_pixels.gd")
+	var slots: Dictionary={}
+	var bind_us:=0
+	func set_bound_source_visual_result(offset: int, owner: Dictionary) -> Dictionary:
+		var started:=Time.get_ticks_usec()
+		var result:=Pixels.consume_owner_result(owner)
+		bind_us+=Time.get_ticks_usec()-started
+		if result.ok:slots[offset]=[owner.item_class_id,result.texture]
+		return result
+	func set_bound_visible(offset: int, value: bool) -> Dictionary:
+		return {"ok":value and slots.has(offset)}
+
+class IconScenes extends Scenes:
+	var manifest: Dictionary={}
+	func scene_of(member: String, spec: Dictionary, out: Dictionary, reads: Dictionary={}) -> Dictionary:
+		if member!="UI/FloatingUi/Inventory_Slot_Set.csb":return super.scene_of(member,spec,out,reads)
+		for i: int in 4:
+			out["/Nd_Slot/Slot_%d/Sp_IconSample"%(i+1)]={"offset":i,"chain":[]}
+		return {"ok":true,"scene":IconShell.new()}
+
+class IconStore extends "res://scripts/ui/original_ui/source_main_store_window.gd":
+	func _merchant_goods(_world: Object) -> Array:
+		_npc_buyback=true
+		return []
+	func _fill_goods(_owner: Node,_world: Object,_root: Node2D,_out: Dictionary) -> Dictionary:
+		return {"ok":true}
+
+func compare_icons() -> void:
+	var stock: Dictionary=world.inventory
+	var items: Dictionary=world.item_instances
+	world.inventory={}
+	world.item_instances={}
+	for i: int in 32:
+		var key: String="icon-%02d"%i
+		world.inventory[key]=1
+		world.item_instances[key]={"name":key,"record":{"name":key,"source_m_native_item":true,"source_snapshot":"patch523","source_item_class_id":i+1}}
+	var owner:=MeasuredPack.new()
+	owner.fixture()
+	var previous: RefCounted=IconStore.SourceImages.active()
+	IconStore.SourceImages._pack=owner
+	var controller:=preload("res://scripts/ui/original_ui/source_main_hud.gd").new()
+	var store:=IconStore.new()
+	var host:=Node2D.new()
+	world.hud.add_child(host)
+	store._hud=weakref(world.hud)
+	store._tree=IconScenes.new()
+	controller._store_window=store
+	controller._coordinates=host
+	controller._pack=store._tree
+	controller._hud=store._hud
+	var original: Node=world.hud.original_main_ui_controller
+	for repeat: int in 2:
+		await process_frame
+		var before:=owner.reads
+		var spans: Array[int]=[]
+		var started:=Time.get_ticks_usec()
+		world.hud.original_main_ui_controller=controller
+		world.hud.open_npc_shop()
+		world.hud.original_main_ui_controller=original
+		var opened:=Time.get_ticks_usec()-started
+		var immediate:=owner.reads-before
+		var last:=started
+		var last_reads:=before
+		var peak_reads:=0
+		var complete: int=-1
+		for frame: int in 40:
+			await process_frame
+			var now:=Time.get_ticks_usec()
+			spans.append(now-last)
+			last=now
+			peak_reads=maxi(peak_reads,owner.reads-last_reads)
+			last_reads=owner.reads
+			if complete<0 and owner.reads==32:complete=frame
+		spans.sort()
+		var bind_us:=0
+		for line: int in store._line_pool:
+			var scene: IconShell=store._line_pool[line].scene
+			bind_us+=scene.bind_us
+			for i: int in 4:check(scene.slots.get(i,[-1])[0]==4*line+i+1,"exact physical slot")
+		check(store.is_open() and store._line_pool.size()==8 and owner.reads==32 and complete>=0,"Main buyback mounts 32 icons once")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"icons":32,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"decode_create_us":owner.texture_us-owner.read_us,"bind_us":bind_us}))
+		store.close()
+	store.discard_lines()
+	controller.free()
+	host.free()
+	IconStore.SourceImages._pack=previous
+	owner.cleanup()
+	world.inventory=stock
+	world.item_instances=items
+	world.hud._close_workspace()
+
 func run() -> void:
 	# Pack-free: the store reuses kept lines through the line key.
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
@@ -283,6 +424,7 @@ func run() -> void:
 	if merchant.is_empty():
 		compare_lookup()
 		await compare_staging()
+		await compare_icons()
 		await finish(false)
 		return
 	await open_store()
