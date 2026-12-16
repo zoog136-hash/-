@@ -100,6 +100,41 @@ func exercise() -> void:
 	w._roll_drop(paid,true,{},true)
 	check(w.rng.state == ordinary,"same item RNG state")
 
+func simultaneous() -> void:
+	grid()
+	w._clear_drops()
+	var start := balance()
+	var gold: int = w.gold
+	var xp: int = w.experience
+	for amount: int in [2,4,6,8]:
+		var actor := kill(100,amount)
+		actor.died.emit(actor)
+	if not check(w.gold>gold and w.experience>xp and w.ground_loot.records.size()==4 and w.ground_loot.views.size()==4,"four paid lives, one reward each immediately"): return
+	var earned_gold: int = w.gold
+	var earned_xp: int = w.experience
+	var ids: Array = w.ground_loot.records.keys()
+	var view: Button = w.ground_loot.views[ids[0]]
+	view.set("visible_since",Time.get_ticks_msec()-1000)
+	check(w._collect_ground_drop(view) and not w._collect_ground_drop(view) and balance()==start+2,"same frame pickup after existing grace")
+	w.ground_loot.activate("m523_land_5")
+	check(w.ground_loot.views.is_empty() and w.ground_loot.records.size()==3,"map departure keeps unclaimed drops")
+	grid()
+	if not check(w._save_game(true)==OK,"save after partial pickup"): return
+	w._restore_ground_drops([])
+	w._load_game(true)
+	grid()
+	check(w.gold==earned_gold and w.experience==earned_xp and balance()==start+2 and not w.ground_loot.records.has(ids[0]),"reload partial payout")
+	for id: String in ids.slice(1):
+		if not check(w.ground_loot.views.has(id),"unclaimed drop retained"): return
+		view = w.ground_loot.views[id]
+		view.set("visible_since",Time.get_ticks_msec()-1000)
+		w.player.global_position = view.get_meta("world_position")
+		check(w._collect_ground_drop(view) and not w._collect_ground_drop(view),"remaining claim once")
+	if not check(w._save_game(true)==OK,"save after all claims"): return
+	w._load_game(true)
+	grid()
+	check(w.ground_loot.records.is_empty() and balance()==start+20 and w.gold==earned_gold and w.experience==earned_xp,"no lost or repeated payment")
+
 func run() -> void:
 	w = load("res://Main.tscn").instantiate()
 	root.add_child(w)
@@ -109,6 +144,7 @@ func run() -> void:
 		w._clear_monsters()
 		w._clear_drops()
 		exercise()
+		simultaneous()
 	w.queue_free()
 	await process_frame
 	print("HUNT_DIAMOND_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))

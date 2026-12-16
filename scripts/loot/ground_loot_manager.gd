@@ -111,6 +111,7 @@ func _unindex_record(record: Dictionary) -> void:
 	if str(record["map_id"]) != current_map: return
 	var key := Vector2i((_position(record) / OCCUPANCY_CELL).floor())
 	if not occupancy.has(key): return
+	_occupied_prefix = 0
 	occupancy[key].erase(str(record["id"]))
 	if occupancy[key].is_empty(): occupancy.erase(key)
 
@@ -128,12 +129,23 @@ func _occupied(point: Vector2) -> bool:
 func _position(record: Dictionary) -> Vector2:
 	return Vector2(float(record["position"][0]), float(record["position"][1]))
 
+# For a burst at one origin, occupied candidates stay occupied until a
+# removal, relocation or map reset. Never remember a terrain rejection,
+# a successful probe or a staged (not yet published) position.
+var _spot_origin := Vector2.INF
+var _occupied_prefix := 0
+
 func _find_spot(origin: Vector2) -> Vector2:
-	for ring: int in range(17):
-		for side: int in range(1 if ring == 0 else 16):
-			var point: Vector2 = origin + Vector2.from_angle(float(side) * TAU / 16.0) * float(ring * 38)
-			if bool(world.call("_is_walkable_world", point)) and not _occupied(point):
-				return point
+	if _spot_origin != origin:
+		_spot_origin = origin
+		_occupied_prefix = 0
+	for index: int in range(_occupied_prefix, 257):
+		var ring: int = (index + 15) >> 4
+		var side: int = (index - 1) & 15 if index else 0
+		var point: Vector2 = origin + Vector2.from_angle(float(side) * TAU / 16.0) * float(ring * 38)
+		if not bool(world.call("_is_walkable_world", point)): continue
+		if not _occupied(point): return point
+		if index == _occupied_prefix: _occupied_prefix += 1
 	var cell: Vector2i = world.call("_nearest_walkable_cell", world.call("_world_to_cell", origin))
 	var fallback: Vector2 = world.call("_cell_to_world", cell)
 	return fallback if bool(world.call("_is_walkable_world", fallback)) and not _occupied(fallback) else Vector2.INF
@@ -183,8 +195,11 @@ func _commit_spawn(staged: Dictionary) -> Button:
 	FRAME_HITCH.detail("drop.view", started)
 	return view
 
+func _floor_button() -> TwilightGroundLoot:
+	return LOOT.new()
+
 func _create_view(record: Dictionary) -> Button:
-	var view: TwilightGroundLoot = LOOT.new()
+	var view: TwilightGroundLoot = _floor_button()
 	var item_name: String = str(record["item_name"])
 	var item_data: Dictionary = floor_presentation_item(record)
 	var visual_slot: String = "scroll" if bool(item_data.get("crafting_scroll",false)) else ("material" if bool(item_data.get("crafting_material",false)) else str(item_data.get("slot","")))
@@ -217,7 +232,9 @@ func _create_view(record: Dictionary) -> Button:
 	FRAME_HITCH.detail("drop.view_attach", started)
 	view.pressed.connect(world._on_ground_drop_clicked.bind(view))
 	views[record["id"]] = view
+	started = FRAME_HITCH.now()
 	_spread_name(view)
+	FRAME_HITCH.detail("drop.spread", started)
 	return view
 
 ## Names of drops within NAME_SPREAD_RADIUS that would overlap this one's.
@@ -264,6 +281,14 @@ func floor_presentation_item(record: Dictionary) -> Dictionary:
 		return item.merged({"source_item_class_id":id})
 	return item
 
+# Resolution of a legacy source row has already verified its ItemClass.
+# Icon-only mappings deliberately retain the original display-name path.
+func _legacy_title(item: Dictionary, item_name: String, identity: int) -> String:
+	if identity > 0:
+		var title := IDENTITY.original_name(identity)
+		if not title.is_empty(): return title
+	return IDENTITY.display_name(item,item_name)
+
 func _source_ground_request(item: Dictionary, ground_id: String = "") -> Dictionary:
 	var item_name: String = str(item.get("name",""))
 	if item.get("source_m_native_item") != true:
@@ -287,7 +312,7 @@ func _source_ground_request(item: Dictionary, ground_id: String = "") -> Diction
 		var visual_context: Dictionary = {}
 		var owner: Variant = world.get("player")
 		if is_instance_valid(owner) and owner.get("source_visual_context") is Dictionary: visual_context = owner.get("source_visual_context").duplicate(true)
-		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation,"display_name":IDENTITY.display_name(item,item_name)}
+		return {"required":true,"original_item":row.duplicate(true),"source_bank_context":visual_context,"source_owner_context":{},"source_binding":{},"identity_only":true,"twilight_approximation":approximation,"display_name":_legacy_title(item,item_name,identity)}
 	var owner_context: Dictionary = {}
 	var has_owner_context: bool = not ground_id.is_empty() and has_method("source_item_context")
 	var original: Dictionary = {}
@@ -345,6 +370,7 @@ func activate(map_id: String) -> void:
 	hide_map()
 	current_map = map_id
 	prune()
+	_occupied_prefix = 0
 	occupancy.clear()
 	for record: Dictionary in records.values(): _index_record(record)
 	for record: Dictionary in records.values():
@@ -455,6 +481,7 @@ func restore(saved: Variant) -> void:
 	recovered_to_bag.clear()
 	hide_map()
 	records.clear()
+	_occupied_prefix = 0
 	occupancy.clear()
 	var now: float = Time.get_unix_time_from_system()
 	# Only accepted floor records reserve an ID. Keep the first valid record
