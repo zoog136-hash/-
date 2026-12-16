@@ -116,6 +116,10 @@ var armor_class: int:
 		return _guardian_base_armor_class
 	set(value):_guardian_base_armor_class=value
 var hp: int = 100
+# Only actual hostile spawners opt in, after template and regional overrides.
+# AI players, helper summons and unspawned catalog rows never opt in.
+var _hunt_scaled: bool = false
+var _hunt_boss: bool = false
 var _guardian_base_max_hp: int = 100
 var source_523_base_max_hp: int:
 	get: return _guardian_base_max_hp
@@ -126,7 +130,8 @@ var max_hp: int:
 		if is_instance_valid(world_controller) and world_controller.get("growth") != null:
 			base = maxi(1,base+world_controller.growth.guardian_combat.npc_max_hp_delta(self))
 		var source523 = _patch523_service()
-		return source523.extensions.remaining.maximum_hp(self,base) if source523 != null else base
+		if source523 != null: base = source523.extensions.remaining.maximum_hp(self,base)
+		return maxi(1, base >> 1) if _hunt_boss else base
 	set(value): _guardian_base_max_hp = value
 var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
@@ -416,6 +421,8 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	trace.phase("stats_reset")
 	# Full reset is required when a corpse is reused by the bounded field pool.
 	life_id += 1
+	_hunt_scaled = false
+	_hunt_boss = false
 	reveal_lock523 = 0
 	set_concealed523(bool(record.get("estimated_concealed", false)))
 	motion = MOTION.new()
@@ -990,11 +997,33 @@ const OVERHEAD_UI_DISTANCE: float = 520.0
 func shows_boss_marker() -> bool:
 	return is_boss or field_boss_presentation
 
+func apply_hunt_balance() -> void:
+	if _hunt_scaled: return
+	_hunt_scaled = true
+	_hunt_boss = shows_boss_marker()
+	# Accuracy defaults were derived from the original power in setup.
+	attack_power *= 2
+	if _hunt_boss:
+		hp = mini(hp, max_hp)
+		hp_bar.max_value = max_hp
+		hp_bar.value = hp
+	else:
+		melee_accuracy *= 2
+		ranged_accuracy *= 2
+		magic_accuracy *= 2
+
+# Physical NpcAttack dice replace attack_power; never scale both inputs.
+func hunt_physical_roll(amount: int) -> int:
+	return amount * 2 if _hunt_scaled else amount
+
+func hunt_base_experience() -> int:
+	return exp_reward * 2 if _hunt_scaled and not _hunt_boss else exp_reward
+
 ## Boss drop rolls (2026-12-07 user decision "보스는 보스 드랍으로 처리"): a
 ## boss record or a field-boss spawn (mode "boss" slot: [필드보스 rows and the
 ## fixed bosses of current523_source_spawns.STATIONARY_BOSSES) rolls its drop
 ## rows with the boss chances (loot_drop BOSS_* rates, 3 equipment rolls).
-## Combat stays keyed by is_boss only.
+## Boss AI stays keyed by is_boss only.
 func rolls_boss_drops() -> bool:
 	return is_boss or field_boss_presentation
 
@@ -1743,7 +1772,7 @@ func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., c
 	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
 	var raw: int = maxi(1,int(attack_power*ratio))
 	if not _source_basic_dice.is_empty() and context.is_empty() and is_equal_approx(ratio,1.0) and kind in ["melee","ranged"]:
-		raw=SOURCE_NPC_CATALOG.roll_damage(_source_basic_dice,world_controller.rng)
+		raw = hunt_physical_roll(SOURCE_NPC_CATALOG.roll_damage(_source_basic_dice,world_controller.rng))
 	_emit_symbol_hit(raw,kind,context,kind=="magic" and context.is_empty())
 
 func _emit_symbol_hit(amount: int, kind: String, context: Dictionary, ordinary_magic: bool = false) -> void:

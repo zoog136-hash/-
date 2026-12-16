@@ -824,6 +824,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 				monster.attack_power=maxi(0,int(round(float(attack.DiceCount)*(float(attack.DiceSpots)+1.0)/2.0+float(attack.DiceBonus))));monster.set_meta("dungeon_play_attack",attack.duplicate(true));break
 	monster.max_hp*=factor*(int(state.settings.boss_hp_multiplier) if role=="Boss" else 1);monster.hp=monster.max_hp;monster.hp_bar.max_value=monster.max_hp;monster.hp_bar.value=monster.hp
 	monster.attack_power*=factor;monster.is_boss=role in ["MiddleBoss","Boss"]
+	if role in ["Monster","MiddleBoss","Boss"]: monster.apply_hunt_balance()
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,world.field_map is RemakePlayableField)
 	monster.hp=clampi(int(saved_actor.get("hp",monster.max_hp)),1,monster.max_hp);monster.mp=clampi(int(saved_actor.get("mp",monster.max_mp)),0,monster.max_mp);monster.hp_bar.value=monster.hp
 	monster.set_meta("dungeon_play_run",str(state.active.id));monster.set_meta("dungeon_play_token",token)
@@ -838,7 +839,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 func actor_hit(actor: TwilightMonster, _display_damage: int, kind: String) -> void:
 	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active" or actor.get_meta("dungeon_play_run","")!=state.active.id:return
 	if actor.get_meta("dungeon_play_role","") not in ["Monster","MiddleBoss","Boss"] or not actor.has_meta("dungeon_play_attack"):return
-	var attack: Dictionary=actor.get_meta("dungeon_play_attack");var damage:=roll_attack(attack,world.rng)
+	var attack: Dictionary=actor.get_meta("dungeon_play_attack");var damage:=actor.hunt_physical_roll(roll_attack(attack,world.rng))
 	if bool(rules.stage("orim",int(state.active.stage_id)).stage.IsHard):damage*=int(state.settings.hard_multiplier)
 	var orim: Dictionary=orim_state()
 	if not orim.is_empty():

@@ -283,6 +283,7 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 		var dice: Dictionary = damage_spec(attack,spell)
 		if dice.is_empty(): return true
 		var raw: int = CATALOG.roll_damage(dice,world.rng)
+		if not native_spell and actor is TwilightMonster: raw = actor.hunt_physical_roll(raw)
 		var hit_started: int = FRAME_HITCH.now()
 		hit = bool(world.resolve_patch523_npc_hit(actor,raw,spell,str(action.kind)))
 		FRAME_HITCH.detail("npc523.hit", hit_started)
