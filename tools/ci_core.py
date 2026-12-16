@@ -60,6 +60,7 @@ CHECKS = [
     ('current523_map_images_test', []),
     ('monster_context_shared_lookup_test', []),
     ('field_hotspots523_test', []),
+    ('field_hotspot_landing_main_test', []),
     ('current523_spawn_frame_budget_test', []),
     ('current523_compact_records_test', []),
     ('item_icon_bless_variant_test', []),
@@ -1230,6 +1231,7 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    'field_hotspot_landing_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
     'hunt_diamond_main_test',
@@ -1855,6 +1857,7 @@ def main():
                       'current523_map_images_test':'CURRENT523_MAP_IMAGES_RESULT',
                       'monster_context_shared_lookup_test':'MONSTER_CONTEXT_SHARED_LOOKUP_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
+                      'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
                       'current523_spawn_frame_budget_test':'CURRENT523_SPAWN_FRAME_BUDGET_RESULT',
                       'current523_compact_records_test':'CURRENT523_COMPACT_RECORDS_RESULT',
                       'item_icon_bless_variant_test':'ITEM_ICON_BLESS_VARIANT_RESULT',
