@@ -2,6 +2,7 @@ extends RefCounted
 ## Manual NPC purchases. The installed 523 icon pack includes a second,
 ## decoded UI manifest. Read only four exact scene records, never parse the
 ## complete 193 MB file or import an icon pack's general scene registry.
+const BagUnits=preload("res://scripts/loot/carried_weight523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const ROOT="UI/Store/Store_All.csb"
@@ -139,7 +140,7 @@ func display(weight: int, capacity: int, cost: String, ready: bool) -> void:
 	var penalty: Dictionary=Menu.penalty_for(weight,capacity)
 	var label: String="무게 패널티 없음" if float(penalty.get("speed",1.0))>=1.0 else str(penalty.text)
 	var cart: Node2D=scene.project_player([66852]).player
-	cart.set_bound_text(968,"%.3f%%" % percent)
+	cart.set_bound_text(968,"%.3f%%" % BagUnits.displayed_percent(weight,capacity,1000))
 	cart.set_bound_text(616,label)
 	cart.set_bound_text(220,cost)
 	cart.set_bound_percent(2588,clampf(percent,0.0,100.0))
@@ -201,7 +202,7 @@ func _redraw(owner: Object) -> Dictionary:
 			spec[slot]={"exclude":true}
 			continue
 		var line: Dictionary=visible[i]
-		spec[slot+"/Btn"]={"activate":Callable(owner,"_buy_requested").bind(-1,true,line.id)}
+		spec[slot+"/Btn"]={"activate":Callable(owner,"_buy_requested").bind(-1,false,line.id)}
 		spec[slot+"/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[slot+"/Sp_Select"]={"visible":false}
 		spec[slot+"/Text_Amount"]={"role":"source_text","visible":true,"text":owner.price_text(int(line.count)*int(line.raw.bundle))}

@@ -70,16 +70,16 @@ func rolls() -> void:
 
 func weight_contract() -> void:
 	var policy:=preload("res://scripts/loot/carried_weight523.gd").new()
-	policy.reset({"source_units_denominator":351,"points_numerator":3})
+	policy.reset({"mode":"twilight_estimate","source_units_denominator":351,"points_numerator":3})
 	policy.register({"name":"silver","source_item_class_id":337,"source_weight":1})
 	var index: Dictionary={"silver":1,"normal":1,"empty":0}
 	var text:=preload("res://scripts/ui/use_refusal_text.gd")
 	for qty: int in [1,10]:
-		var bag: Dictionary={"normal":99,"empty":10,"silver":234}
-		ck(policy.box_refusal(bag,index,100,qty).is_empty(),"exact capacity includes a stack of 234 silver arrows once")
+		var bag: Dictionary={"normal":99,"empty":10,"silver":200}
+		ck(policy.box_refusal(bag,index,100,qty).is_empty(),"exact capacity includes a stack of 200 silver arrows once")
 		bag.silver+=1
 		var reason: String=policy.box_refusal(bag,index,100,qty)
-		ck(reason.contains("무게 한도 초과 · %d개 개봉 시 100.004/100" % qty),"one more arrow remains visible")
+		ck(reason.contains("무게 한도 초과 · %d개 개봉 시 100.005/100" % qty),"one more arrow remains visible")
 		ck(text.item(reason)==reason and text.scoped(reason,"item")==reason,"projected total survives refusal mapping")
 	ck(text.item("무게 한도 초과 · 상자 보존")=="무거워서 사용할 수 없습니다.","other generic weight refusals unchanged")
 
@@ -96,15 +96,18 @@ func boundary(qty: int,over: bool) -> bool:
 	if not ck(qty in [1,10] and qty<=stock,"boundary quantity") or not _issue(NORMAL_BOX,stock):return false
 	var cap: int=world._carrying_capacity()
 	var scale: int=world.carried_weight.scale
-	# #2351 costs 1 and grants #629 (5) plus eight #320802 (1 each).
-	var room: int=(cap-12*qty)*scale-world._inventory_weight_units()
+	# Derive the net weight independently from the actual reward IDs,
+	# including the consumed box. One silver arrow is half a hundredth.
+	var definitions: Script=preload("res://scripts/resources/current523_definition_rows.gd")
+	var delta: int=2*(int(definitions.row("ItemClass",629).Weight)+8*int(definitions.row("ItemClass",320802).Weight)-int(definitions.row("ItemClass",NORMAL_BOX).Weight))
+	var target: int=cap*scale-delta*qty
+	var room: int=target-world._inventory_weight_units()
 	@warning_ignore("integer_division")
-	var potions: int=room/(3*scale)
-	@warning_ignore("integer_division")
-	var silver: int=(room%(3*scale))/3+int(over)
+	var potions: int=room/702
+	var silver: int=room%702+int(over)
 	if not _issue(233,potions) or (silver>0 and not _issue(337,silver)):return false
 	var start: int=world._inventory_weight_units()
-	if not ck(start==(cap-12*qty)*scale+3*int(over),"actual fractional carry setup"):return false
+	if not ck(start==target+int(over),"actual fractional carry setup"):return false
 	if not await open_bag_button():return false
 	var before: String=_save_hash()
 	var inventory: Dictionary=world.inventory.duplicate(true)
@@ -121,7 +124,7 @@ func boundary(qty: int,over: bool) -> bool:
 	for frame: int in 12:await process_frame
 	if over:
 		var notice: String=str(_notice().get("text",""))
-		ck(notice.contains("무게 한도 초과 · %d개 개봉 시 %d.004/%d" % [qty,cap,cap]),"original HUD reports fractional excess: "+notice)
+		ck(notice.contains("무게 한도 초과 · %d개 개봉 시 %d.005/%d" % [qty,cap,cap]),"original HUD reports fractional excess: "+notice)
 		ck(notice.contains("수량을 줄여" if qty>1 else "가방을 비워"),"quantity-specific recovery")
 		ck(before==_save_hash() and world.inventory==inventory and _amount(NORMAL_BOX)==stock and state==world.rng.state,"refusal keeps inventory, save and RNG")
 	else:
