@@ -1,6 +1,10 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "store_sell523_test": {
+   "args": ["--cart-quantity-touch","--source523-shop-fixture"],
+   "reason": "Use both source MAX faces and the original cart slot to replace a quantity, cancel and settle on a non-unit weight item."
+  },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
    "args": [

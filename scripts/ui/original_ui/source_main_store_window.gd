@@ -952,7 +952,11 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	if opened.get("handled",false):
 		calculator.editing_cart=_manual and order.lines.has(id)
 		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
-		if (by_weight or preset!=0) and int(limits.get("gross",0))>0:
+		if _manual and (cart_id!=0 or not by_weight):
+			var existing: Dictionary=order.lines.get(id,{})
+			if cart_id!=0:preset=int(existing.get("target",0))
+			calculator.cart_quantity(int(existing.get("count",1)),preset)
+		elif (by_weight or preset!=0) and int(limits.get("gross",0))>0:
 			calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"),preset)
 		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)

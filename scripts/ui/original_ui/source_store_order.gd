@@ -201,7 +201,7 @@ func _redraw(owner: Object) -> Dictionary:
 			spec[slot]={"exclude":true}
 			continue
 		var line: Dictionary=visible[i]
-		spec[slot+"/Btn"]={"activate":Callable(owner,"_buy_requested").bind(-1,true,line.id)}
+		spec[slot+"/Btn"]={"activate":Callable(owner,"_buy_requested").bind(-1,false,line.id)}
 		spec[slot+"/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[slot+"/Sp_Select"]={"visible":false}
 		spec[slot+"/Text_Amount"]={"role":"source_text","visible":true,"text":owner.price_text(int(line.count)*int(line.raw.bundle))}

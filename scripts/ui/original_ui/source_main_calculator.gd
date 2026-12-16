@@ -49,6 +49,17 @@ func use_weight(percent_accept: Callable=Callable(), picture: Callable=Callable(
 	_fresh=true
 	return _show()
 
+## Common_Calculator edits a count in a manual cart, including on a
+## preselected MAX row. The target is a way to choose lots, never a
+## different unit for digit, +/- or backspace events.
+func cart_quantity(count: int, preset: int) -> Dictionary:
+	if not _stage_order.is_valid() or not is_open():return _fail("source_calculator_closed")
+	value=clampi(count,1,_count_max)
+	if preset in [499,829] and int(_purchase.get("net",0))>0:
+		target_permille=preset
+		value=Shop.weight_lots(_purchase,preset)
+	return _show()
+
 func _weight_ceiling(count: int) -> int:
 	var gross: int=int(_purchase.gross)
 	@warning_ignore("integer_division")
@@ -59,8 +70,8 @@ func _weight_ceiling(count: int) -> int:
 	return units/scale+int(units%scale!=0)
 
 func selected_lots() -> int:
-	if not by_weight:return value
 	if target_permille>0:return Shop.weight_lots(_purchase,target_permille)
+	if not by_weight:return value
 	@warning_ignore("integer_division")
 	return mini(_count_max,value*int(_purchase.scale)/int(_purchase.gross))
 
@@ -160,7 +171,9 @@ func press_max() -> Dictionary:
 	_fresh=true
 	# The two MAX presets are available on opening or clearing weight
 	# input. A typed point amount retains its existing absolute MAX.
-	if _percent_accept.is_valid() and value==0:
+	if _stage_order.is_valid() and not by_weight and target_permille>0:
+		value=selected_lots()
+	elif _percent_accept.is_valid() and value==0:
 		target_permille=829 if target_permille==499 else 499
 	else:
 		value=maximum

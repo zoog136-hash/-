@@ -157,7 +157,29 @@ func cart_rules() -> void:
 		lines[id]={"raw":item,"count":1}
 	check(RUNTIME.cart_limits(candidate,lines,20).ok and not RUNTIME.cart_limits(candidate,lines,21).ok,"twenty original slots still editable at capacity")
 
+class CartPad extends CALCULATOR:
+	func _show() -> Dictionary:return {"ok":true}
+
 func calculator_rules() -> void:
+	var pad:=CartPad.new()
+	pad._scene=Node2D.new()
+	pad._stage_order=func(_count: int,_target: int,_limits: Dictionary) -> Dictionary:return {}
+	pad._count_max=100
+	pad.maximum=100
+	pad._purchase={"net":9,"gross":9,"capacity":1000,"current":319,"maximum":100,"scale":1,"bundle":3}
+	for preset: int in [0,499,829]:
+		pad._fresh=true
+		pad.target_permille=0
+		pad.cart_quantity(3,preset)
+		var shown: int=3 if preset==0 else (20 if preset==499 else 56)
+		check(pad.volume_text()==str(shown),"displayed quantity before manual edit "+str(preset))
+		pad.step(-1)
+		check(pad.selected_lots()==shown-1 and pad.target_permille==0,"one lot less than displayed")
+		pad.cart_quantity(3,preset)
+		pad.press_digit(2)
+		check(pad.selected_lots()==2 and pad.target_permille==0,"typed 2 always means two bundles, never 2 points")
+	pad._scene.free()
+	pad._scene=null
 	var keypad = CALCULATOR.new()
 	check(keypad.configure(FakePack.new()).get("member") == CALCULATOR.ROOT, "the keypad fails closed without Common_Calculator")
 	check(CALCULATOR.ROOT == "UI/CommonUi/Common_Calculator.csb", "the keypad is the original Common_Calculator")
@@ -566,7 +588,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 		var cart_button: Variant=routable_button(window.order._slot)
 		if not check(cart_button!=null,"selected cart slot has an input"):return
 		await tap(button_point(cart_button))
-		if not check(window.calculator.is_open() and window.calculator.by_weight,"cart slot reopens manual weight keypad"):return
+		if not check(window.calculator.is_open() and not window.calculator.by_weight and window.calculator.selected_lots()==3,"cart slot reopens its quantity"):return
 		await tap(keypad_point(window.calculator,"Btn_Cancel"))
 		check(world.gold==gold_before and window.order.pending.count==3,"cancel editing retains quote")
 		await tap(button_point(window.order.scene.source_nodes[35228]))
