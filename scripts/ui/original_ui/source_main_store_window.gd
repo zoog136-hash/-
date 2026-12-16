@@ -83,6 +83,9 @@ var line_stats: Dictionary={"reused":0,"built":0,"lookups":0}
 var _goods_built: int=0
 var _goods_size: Vector2=Vector2.ZERO
 var _goods_owned: Dictionary={}
+
+func _general_purchase() -> bool:
+	return npc_name.contains("잡화상인")
 var _bag_world: WeakRef
 var _list: RefCounted=Storage.Scroller.new()
 var _goods: Array=[]
@@ -270,7 +273,7 @@ func _merchant_goods(world: Object) -> Array:
 	var wanted: Dictionary={}
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
-	var stock: Dictionary=world.get("inventory")
+	var general:=_general_purchase()
 	var rows: Array=[]
 	var ids: Array[int]=[]
 	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
@@ -289,7 +292,7 @@ func _merchant_goods(world: Object) -> Array:
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["restoration"]=true
 		rows.append(entry)
-	var quotes: Dictionary=runtime.call("merchant_listing",ids)
+	var quotes: Dictionary=runtime.call("merchant_listing",ids,true) if general else runtime.call("merchant_listing",ids)
 	for entry: Dictionary in rows:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
@@ -297,7 +300,7 @@ func _merchant_goods(world: Object) -> Array:
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
-		elif entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),stock)
+		elif not general and entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),world.inventory)
 		entry["equipment"]=quote.get("physical_equipment",false)
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
@@ -452,7 +455,7 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_store_window_goods_list_missing")
 	_goods_size=NamedTree.list_size(order.out,_pack,Order.LIST,"Nd_Sale/ListView",order.reads()) if _manual else NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
-	_goods_owned=hud.lineage_inventory_ui.inventory
+	_goods_owned={} if _general_purchase() else hud.lineage_inventory_ui.inventory
 	_goods_built=0
 	_list.content=content
 	_list.top=content.position.y
@@ -488,7 +491,7 @@ func _ensure_goods_rows() -> Dictionary:
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(self,"_list_input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
+			"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
 			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
@@ -516,7 +519,7 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		"Panel/Label_Dsc":{"exclude":true},
 		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and entry.currency in ["","아데나"] else price_label(int(entry.price),str(entry.currency))},
 		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
-		"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
+		"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id))},
 		"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
@@ -931,7 +934,7 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	var world: Object=hud.get_parent()
 	var runtime: Object=world.get("source_shop")
 	var id: int=cart_id if cart_id!=0 else int(_goods[index].id)
-	var quote: Dictionary=runtime.call("quote_merchant",id,1)
+	var quote: Dictionary=runtime.call("preview_merchant",id) if _general_purchase() else runtime.call("quote_merchant",id,1)
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","구매할 수 없는 상품입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
@@ -990,6 +993,12 @@ func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictio
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
+		if not cart.is_empty() and _tab.is_empty() and _general_purchase():
+			# Keep the order review, bundle size and price. No owned count
+			# column needs a second catalog projection after settlement.
+			_list.keep()
+			_stage(true)
+			return result
 		if cart.size()>1 and _tab.is_empty():
 			# Only ordinary Adena carts reach here. Prices and restrictions
 			# were re-quoted for payment. Reuse the listing, update counts

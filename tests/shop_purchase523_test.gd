@@ -849,7 +849,10 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 			if not check(result.get("ok",false) and result.get("order_ids",[]).size()==2,"two paid orders "+str(result)):return
 			check(world.gold==gold-cost and runtime.state.revision==int(ledger.revision)+1,"double tap settles once")
 			check(int(world.inventory.get(first.name,0))==int(stock.get(first.name,0))+3 and int(world.inventory.get(second.name,0))==int(stock.get(second.name,0))+2,"both goods delivered exactly once")
-			check(window.goods()[0].owned_count==world.inventory[first.name] and window.goods()[1].owned_count==world.inventory[second.name],"both original listing amounts refreshed")
+			if window.npc_name.contains("잡화상인"):
+				check(window.goods().all(func(o: Dictionary)->bool:return not o.has("owned_count")),"general shelf omits owned amounts after payment")
+			else:
+				check(window.goods()[0].owned_count==world.inventory[first.name] and window.goods()[1].owned_count==world.inventory[second.name],"both original listing amounts refreshed")
 			check(runtime.orders().is_empty() and window.order.lines.is_empty(),"nothing pending after settlement")
 			if not await cart_digit(window,0,3) or not await cart_digit(window,1,2):return
 			var active: Dictionary=window.order.pending

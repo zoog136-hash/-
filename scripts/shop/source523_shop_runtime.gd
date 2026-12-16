@@ -585,12 +585,13 @@ func _ready_for_action(internal: bool = false) -> Dictionary:
 	var ready: Dictionary=_check_action_state(internal)
 	return _check_action_clock() if ready.ok else ready
 
-func _check_action_state(internal: bool) -> Dictionary:
+func _check_action_state(internal: bool, preview_only: bool=false) -> Dictionary:
 	if _busy and not internal: return fail("이전 상점 거래 처리 중입니다")
 	if not str(world.get("patch523_owner_state_problem")).is_empty():return fail("공동 저장 결과 확인 필요 · 정상 저장을 다시 불러오세요")
 	if not integer(world.gold): return fail("현재 재화 저장 수치가 유효하지 않습니다")
-	for amount: Variant in world.inventory.values():
-		if not integer(amount): return fail("현재 인벤토리 저장 수치가 유효하지 않습니다")
+	if not preview_only:
+		for amount: Variant in world.inventory.values():
+			if not integer(amount): return fail("현재 인벤토리 저장 수치가 유효하지 않습니다")
 	if not problem.is_empty():return fail(problem)
 	if save_blocked or not validate(state).is_empty(): return fail("상점 저장 보호 중 · 정상 저장을 다시 불러오세요")
 	if not str(state.get("policy_sha256", "")).is_empty() and str(state.policy_sha256)!=policy_sha256: return fail("구매·초기화 정책이 변경됐습니다 · 기존 정책으로 확인 필요")
@@ -678,7 +679,7 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 func _token(unit: int, id: int, amount: int) -> Dictionary:
 	return {"unit_id":unit,"class_id":id,"amount":amount}
 
-func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int) -> Dictionary:
+func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int, preview_only: bool=false) -> Dictionary:
 	if int(token.unit_id)==4:
 		if RETIRED_ITEMS.item(token.class_id):return fail(RETIRED_ITEMS.REASON)
 		var original: Dictionary=catalog.record("ItemClass",int(token.class_id))
@@ -706,7 +707,7 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int)
 		if not binding.is_empty() and not binding.get("gold",false):
 			var name: String=str(binding.get("name",""))
 			var physical_output: bool=giving and not world._enhancement_kind_for_record(binding.get("record",{})).is_empty()
-			if not physical_output:
+			if not physical_output and not preview_only:
 				for value: Variant in world.item_instances.values():
 					if value is Dictionary and value.get("name")==name:return fail("같은 보유 키의 물리 개체·소비 영수증 소유자 연결 필요 · 상점 잔량 보존")
 		if binding.is_empty() and int(token.unit_id) == 4:
@@ -728,7 +729,7 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int)
 		if int(source.UnitID) not in [4,34]:
 			if giving: return fail("재화 원천 단위 미해석")
 			continue
-		var resolved: Dictionary = _resolve(_token(int(source.UnitID),int(source.ClassID),int(token.amount)), giving, inventory, gold)
+		var resolved: Dictionary = _resolve(_token(int(source.UnitID),int(source.ClassID),int(token.amount)), giving, inventory, gold, preview_only)
 		if not resolved.ok:
 			if giving: return resolved
 			continue
@@ -1248,13 +1249,13 @@ static func _day_text(date: Dictionary) -> String:
 ## order history once, then recheck the clock and all offer rules per row.
 ## Keep only display fields. Selection and both transaction quotes independently
 ## revalidate the current state, even if the shelf is still on screen.
-func merchant_listing(ids: Array[int]) -> Dictionary:
+func merchant_listing(ids: Array[int], preview_only: bool=false) -> Dictionary:
 	var rows: Dictionary={}
 	if ids.is_empty():return rows
-	var state_check: Dictionary=_check_action_state(false)
+	var state_check: Dictionary=_check_action_state(false,preview_only)
 	for id: int in ids:
 		var ready: Dictionary=_check_action_clock() if state_check.ok else state_check
-		var quote: Dictionary=_quote_merchant_ready(id,1) if ready.ok else ready
+		var quote: Dictionary=_quote_merchant_ready(id,1,preview_only) if ready.ok else ready
 		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
 		if quote.has("owned_count"):rows[id]["owned_count"]=quote.owned_count
 		if quote.get("physical_equipment",false):rows[id]["physical_equipment"]=true
@@ -1264,7 +1265,14 @@ func quote_merchant(id: int, quantity: int = 1, internal: bool = false) -> Dicti
 	var ready: Dictionary=_ready_for_action(internal)
 	return _quote_merchant_ready(id,quantity) if ready.ok else ready
 
-func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
+## Manual general-store keypad preview. This is never used to deliver
+## goods. _start and the live quote still validate every paid transaction.
+func preview_merchant(id: int) -> Dictionary:
+	var ready:=_check_action_state(false,true)
+	if ready.ok:ready=_check_action_clock()
+	return _quote_merchant_ready(id,1,true) if ready.ok else ready
+
+func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false) -> Dictionary:
 	var offer: Dictionary=catalog.merchant_offer(id)
 	var row: Dictionary = offer.get("goods", {})
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
@@ -1330,7 +1338,7 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var count: Dictionary=Catalog._checked_product([row.Amount,quantity])
 	if not total.ok or not count.ok or int(total.value)<1 or int(count.value)<1:return fail("NPC 금액·상품 수량 범위 오류")
 	var payment: Dictionary=_token(int(price.unit_id),int(price.class_id),int(total.value))
-	var debit: Dictionary=_resolve(payment,false,world.inventory,int(world.gold))
+	var debit: Dictionary=_resolve(payment,false,world.inventory,int(world.gold),preview_only)
 	if not debit.ok:return debit
 	var binding: Dictionary=debit.binding
 	var balance: int=int(world.gold) if binding.get("gold",false) else int(world.inventory.get(str(binding.name),0))
@@ -1340,7 +1348,7 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var old_restoration_name: String = str(legacy_restoration_keys.get(int(row.ItemClassID),""))
 	if not old_restoration_name.is_empty() and (row.get("ItemBlessCodeID") != 1 or row.get("Enchant") != 0):
 		return fail("NPC 회복제의 축복·강화 상태 확인 필요")
-	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold))
+	var target: Dictionary=_resolve(token,true,world.inventory,int(world.gold),preview_only)
 	# A goods row with no bound name record resolves to the shared 523 supplier
 	# (_resolve -> _native_supply_binding, native_supply): it is issued by that
 	# supplier with the row's own ItemBlessCodeID and a receipt, never as a
@@ -1365,10 +1373,10 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 		var repeat: Dictionary=SkillBooks.native_repeat_qualification(world,row,target.binding.get("record",{}))
 		if not repeat.ok:return fail(str(repeat.reason))
 	var stack_limit: int=int(target.binding.get("stack_limit",target.binding.get("record",{}).get("source_max_stack",0)))
-	var stocked: int = int(world.inventory.get(str(target.binding.get("name","")),0))
+	var stocked: int = 0 if preview_only else int(world.inventory.get(str(target.binding.get("name","")),0))
 	if not old_restoration_name.is_empty():
 		stack_limit = int(Restoration.SOURCE.row("ItemClass",int(row.ItemClassID)).get("MaxStackAmount",0))
-		stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
+		if not preview_only:stocked = restoration_stock_count(int(row.ItemClassID),world.inventory)
 	# The keypad counts whole bundles. The supplier checks item units.
 	@warning_ignore("integer_division")
 	var max_quantity: int=LIMIT/int(row.Amount)
@@ -1403,7 +1411,8 @@ func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
 	# Display only. Neither value is saved with the order or trusted at checkout.
 	quoted["max_quantity"]=max_quantity
-	quoted["owned_count"]=stocked
+	if preview_only:quoted["manual_preview"]=true
+	else:quoted["owned_count"]=stocked
 	if target.binding.get("native_equipment",false) or equipment:quoted["physical_equipment"]=true
 	quoted["source_reference"]={"item":identity,"goods":row,"reference_only":true,"can_purchase":false}
 	if target.binding.get("record",{}).has("source523_shop_use_origin") and npc_definitions.source_semantics.get("item_bless_codes",{}).get(str(int(row.get("ItemBlessCodeID",0))))!="Normal":return fail("NPC 소모품 축복·저주 스택은 별도 연결 필요")
@@ -1420,6 +1429,8 @@ const Carry=preload("res://scripts/loot/carried_weight523.gd")
 func _carry():
 	var policy: Variant=world.get("carried_weight")
 	return policy if policy!=null else Carry.new()
+
+const PENDING_SLOTS=-2
 
 ## Only at keypad open and checkout. Listing every offer must never weigh the
 ## bag once per row. Quantities in a quote/order are whole MerchantGoods lots.
@@ -1443,11 +1454,20 @@ func bag_limits(quote: Dictionary, cart: Variant=null) -> Dictionary:
 	var gross: int=units*bundle
 	var net: int=gross-credit*cost
 	# Reuse the same bag snapshot only within a single synchronous checkout.
+	var preview: bool=quote.get("manual_preview",false)
 	var snapshot: Dictionary=cart if cart is Dictionary else {}
 	if snapshot.is_empty():
 		snapshot.capacity=int(world._carrying_capacity())*int(policy.scale)
-		snapshot.current=policy.total(world.inventory,world.item_weight_index)
-		snapshot.slots=world._merchant_free_slots() if world.has_method("_merchant_free_slots") else -1
+		if preview:
+			# Weight is already published in exact point fractions by Main.
+			# No sale grid, product counts, bag slots or inventory walk here.
+			var state_view: Dictionary=world.hud.character_state
+			if not state_view.has("carried_points"):return fail("가방 무게를 확인한 후 다시 선택하세요")
+			snapshot.current=roundi(float(state_view.carried_points)*policy.scale)
+			snapshot.slots=PENDING_SLOTS
+		else:
+			snapshot.current=policy.total(world.inventory,world.item_weight_index)
+			snapshot.slots=world._merchant_free_slots() if world.has_method("_merchant_free_slots") else -1
 	var capacity: int=snapshot.capacity
 	var current: int=snapshot.current
 	var free: int=capacity-current
@@ -1457,7 +1477,7 @@ func bag_limits(quote: Dictionary, cart: Variant=null) -> Dictionary:
 	if limit<1 or (net<=0 and free<net):return fail("무게 한도 초과 · 구매하지 않았습니다")
 	var slots: int=snapshot.slots
 	var physical: bool=quote.get("physical_equipment",false)
-	var new_stack: bool=int(world.inventory.get(str(quote.name),0))<=0
+	var new_stack: bool=not preview and not physical and int(world.inventory.get(str(quote.name),0))<=0
 	if slots>=0:
 		if physical:
 			@warning_ignore("integer_division")
@@ -1469,6 +1489,9 @@ func bag_limits(quote: Dictionary, cart: Variant=null) -> Dictionary:
 		"currency":"아데나" if cash else currency,"currency_id":quote.payment.class_id,
 		"name":quote.name,"class_id":quote.goods[0].class_id,"bless":quote.goods[0].get("bless_raw",0),
 		"owned":quote.get("owned_count",0)}
+	if preview:
+		result.erase("owned")
+		result.manual_preview=true
 
 	if cart is Dictionary:
 		result.bless=int(quote.source_reference.goods.get("ItemBlessCodeID",1))
@@ -1493,7 +1516,7 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 		if other==id:continue
 		var row: Dictionary=lines[other]
 		var item: Dictionary=row.raw
-		if slots<0 or not raw.cash or not item.cash or raw.merchant!=item.merchant or raw.name==item.name:
+		if slots==-1 or not raw.cash or not item.cash or raw.merchant!=item.merchant or raw.name==item.name:
 			return fail("이 상품은 별도로 구매해 주세요")
 		var count: int=row.count
 		if count<1 or count>int(item.maximum) or count>money/int(item.cost):return fail("아데나 부족")
@@ -1511,6 +1534,18 @@ static func cart_limits(raw: Dictionary, lines: Dictionary, id: int) -> Dictiona
 	if result.maximum<1:return fail("잔액 또는 무게 한도 초과")
 	result.raw=raw
 	return result
+
+## The preview never authorizes either capacity or stock. Compare only
+## fields that were displayed. Payment uses live limits and reservations.
+static func matches_preview(live: Dictionary, shown: Dictionary) -> bool:
+	if not shown.get("manual_preview",false):return live==shown
+	var accepted:=live.duplicate()
+	var requested:=shown.duplicate()
+	requested.erase("manual_preview")
+	for key: String in ["owned","slots","new_stack","maximum"]:
+		accepted.erase(key)
+		requested.erase(key)
+	return accepted==requested
 
 func buy_merchant_cart(lines: Dictionary) -> Dictionary:
 	if lines.is_empty() or lines.size()>CART_SLOTS:return fail("장바구니를 다시 확인하세요")
@@ -1540,7 +1575,7 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 		var line: Dictionary=lines[id]
 		var raw: Dictionary=bag_limits(quote,snapshot)
 		if not raw.ok:return raw
-		if not raw.cash or raw!=line.raw or int(line.count)>int(raw.maximum):return changed
+		if not raw.cash or not matches_preview(raw,line.raw) or int(line.count)>int(raw.maximum):return changed
 		var limits: Dictionary=cart_limits(raw,checked,id)
 		if not limits.ok:return limits
 		if int(line.count)>int(limits.maximum):return changed
@@ -1590,18 +1625,16 @@ func buy_merchant(id: int, quantity: int = 1, delivery: int = Delivery.BOX) -> D
 	return _checkout_merchant(id,quantity,delivery,0,{})
 
 func _checkout_merchant(id: int, quantity: int, delivery: int, target: int, preview: Dictionary) -> Dictionary:
-	var prepared: Dictionary=quote_merchant(id,quantity)
-	if not prepared.ok:return prepared
 	var started: Dictionary=_start()
 	if not started.ok:return started
-	prepared=quote_merchant(id,quantity,true)
+	var prepared: Dictionary=_quote_merchant_ready(id,quantity)
 	if not prepared.ok:_busy=false;return prepared
 	if delivery==Delivery.BAG:
 		var limits: Dictionary=bag_limits(prepared,{} if preview.has("slots") else null)
 		if not limits.ok or quantity>int(limits.maximum):
 			_busy=false
 			return fail(str(limits.get("reason","가방 공간 또는 무게 한도 초과")))
-		if not preview.is_empty() and limits!=preview:
+		if not preview.is_empty() and not matches_preview(limits,preview):
 			_busy=false
 			return fail("구매 조건이 바뀌었습니다. 다시 확인하세요")
 		if target!=0 and (preview.is_empty() or quantity!=weight_lots(limits,target)):

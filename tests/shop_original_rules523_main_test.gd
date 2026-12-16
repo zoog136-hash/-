@@ -194,13 +194,13 @@ class ShelfRuntime:
 	extends FixtureRuntime
 	var validations: int=0
 	var clock_checks: int=0
-	func _check_action_state(internal: bool) -> Dictionary:
+	func _check_action_state(internal: bool, preview_only: bool=false) -> Dictionary:
 		validations+=1
-		return super._check_action_state(internal)
+		return super._check_action_state(internal,preview_only)
 	func _now() -> int:
 		clock_checks+=1
 		return clock
-	func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
+	func _quote_merchant_ready(id: int, quantity: int, _preview_only: bool=false) -> Dictionary:
 		if id%2==0:return fail("insufficient funds")
 		return {"ok":true,"payment":{"unit_id":4,"class_id":26,"amount":id*quantity},"goods":[id]}
 
@@ -282,13 +282,15 @@ class GoodsRuntime:
 	var unit_price: int=10
 	func merchant_price(_id: int) -> Dictionary:
 		return {"ok":true,"amount":unit_price,"unit_id":4,"class_id":26,"origin":"test"}
-	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
+	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int,preview_only: bool=false) -> Dictionary:
 		if not giving:return {"ok":true,"binding":{"gold":true}}
-		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
+		if use_native:return super._resolve(_token_data,giving,_inventory,_gold,preview_only)
 		return {"ok":true,"binding":{"name":"책 · 원본#177192","record":{"source_max_stack":capacity}}}
 
 class Buyer:
 	extends NoShopHost
+	var hud: Node
+	var scans: int=0
 	var level: int=50
 	var source_shop: RefCounted
 	var pending_map_save_record: Dictionary={}
@@ -302,12 +304,15 @@ class Buyer:
 	var capacity_points: int=50000
 	var free_slots: int=312
 	var carried_weight=preload("res://scripts/loot/carried_weight523.gd").new()
-	func _merchant_free_slots() -> int:return free_slots
+	func _merchant_free_slots() -> int:
+		scans+=1
+		return free_slots
 	func _carrying_capacity() -> int:return capacity_points
 	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
 
 class BuyerHud:
 	extends Node
+	var character_state: Dictionary={}
 	func show_message(_message: String) -> void:pass
 	func refresh_inventory(_inventory: Dictionary) -> void:pass
 
@@ -488,6 +493,46 @@ func percent_purchase() -> void:
 			host.inventory[item]=5
 	host.free()
 
+func general_purchase() -> void:
+	var host:=Buyer.new()
+	root.add_child(host)
+	var hud:=BuyerHud.new()
+	host.add_child(hud)
+	host.hud=hud
+	var shop:=GoodsRuntime.new()
+	host.source_shop=shop
+	shop.world=host
+	shop.catalog=GoodsCatalog.new()
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	var tree:=KeypadScene.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=tree
+	window.npc_name="[잡화상인] QA"
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var ids: Array[int]=[7]
+	var item: String="책 · 원본#177192"
+	for already: int in [0,6,14]:
+		host.inventory={} if already==0 else {item:already}
+		host.gold=200
+		host.scans=0
+		hud.character_state={"carried_points":float(3*already)}
+		var listed: Dictionary=shop.merchant_listing(ids,true)
+		check(listed[7].ok and not listed[7].has("owned_count"),"manual listing never computes holdings")
+		check(window._buy_requested(0).get("maximum",0)==5 and host.scans==0,"same offer before delivery, no slot traversal")
+		touch_source(host,tree.spec["Nd_Keypad/Btn_No_2"].activate)
+		touch_source(host,tree.spec.Btn_Select.activate)
+		if already==14:
+			check(not window.last_purchase.ok and host.inventory[item]==14 and host.gold==200,"delivery rejects insufficient stack space")
+		else:
+			check(window.last_purchase.ok and host.inventory[item]==already+6 and host.gold==180 and host.scans==1,"one live admission and one payment")
+	host.free()
+
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
 	root.add_child(host)
@@ -593,6 +638,7 @@ func merchant_quantity() -> void:
 func synthetic() -> void:
 	listing_validation()
 	merchant_quantity()
+	general_purchase()
 	percent_purchase()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
