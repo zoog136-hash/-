@@ -1896,7 +1896,7 @@ func close_teleport_window() -> void:
 ## quotes, the confirmation and the craft stay with the existing owners)
 var _production_window: RefCounted
 
-func try_open_production_window(world: Node) -> Dictionary:
+func try_open_production_window(world: Node,focus_id: String="") -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if _production_window==null and _pack!=null and hud!=null:
 		var window=load("res://scripts/ui/original_ui/source_main_production_window.gd").new()
@@ -1908,7 +1908,7 @@ func try_open_production_window(world: Node) -> Dictionary:
 			_production_window=window
 	if _production_window==null or not is_instance_valid(_coordinates):return _window_problem("production_window")
 	_cancel_native_buttons()
-	return _production_window.open(_coordinates,world)
+	return _production_window.open(_coordinates,world,focus_id)
 
 func production_window() -> RefCounted:
 	return _production_window
