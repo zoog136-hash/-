@@ -256,7 +256,9 @@ func distribution(samples: Array) -> Dictionary:
 	var times := samples.duplicate()
 	times.sort()
 	return {"n":times.size(),"us":times.reduce(func(sum: int, v: int) -> int: return sum + v,0),
-		"p95":times[ceili(times.size() * 0.95)-1],"max":times.back()}
+		"p95":times[ceili(times.size() * 0.95)-1],"max":times.back(),
+		"over16":times.filter(func(us: int) -> bool: return us>16000).size(),
+		"over50":times.filter(func(us: int) -> bool: return us>50000).size()}
 
 func play(w: TwilightWorld, after: bool) -> Array:
 	cold_caches()
@@ -278,19 +280,24 @@ func play(w: TwilightWorld, after: bool) -> Array:
 			pop._idle_drop_queue.append({"identity":value, "items":null, "index":0})
 	var idle: Array = []
 	var idle_wall: Array = []
+	var reuse := 0
+	var wide := 0
 	var original := DROPS.membership_builds
 	while pop.idle_prewarm_pending() and idle.size() < 10000:
+		# FrameHitchLog publishes and clears these counters at frame end.
+		var reuse_start := int(HITCH._counters.get("drop.idle_reused",0))
+		var wide_start := int(HITCH._counters.get("drop.idle_wide",0))
 		var started := Time.get_ticks_usec()
 		pop._idle_prewarm_step()
 		idle.append(Time.get_ticks_usec()-started)
+		reuse += int(HITCH._counters.get("drop.idle_reused",0)) - reuse_start
+		wide += int(HITCH._counters.get("drop.idle_wide",0)) - wide_start
 		await process_frame
 		idle_wall.append(Time.get_ticks_usec()-started)
 		check(DROPS._definition_lru.size() <= DROPS.DEFINITION_CACHE_LIMIT, "bounded between slices")
 	check(not pop.idle_prewarm_pending() and DROPS.membership_builds-original == 3, "all three memberships")
 	check([w.rng.state,w._hunt_diamond_rng.state] == initial and DROPS.diagnostics.is_empty(), "no RNG or diagnostic side effect")
-	var reuse := int(HITCH._counters.get("drop.idle_reused",0))
-	var wide := int(HITCH._counters.get("drop.idle_wide",0))
-	if after: check(reuse > 0 and wide == 3,"overlapping wide reads were staged")
+	if after: check(reuse > 0 and wide == 3,"overlapping wide reads staged: %d reuse, %d wide"%[reuse,wide])
 	var result: Array = []
 	var report := {"after":after, "idle":distribution(idle),"idle_frame":distribution(idle_wall), "reused":reuse, "wide":wide}
 	var actor_count := 0
