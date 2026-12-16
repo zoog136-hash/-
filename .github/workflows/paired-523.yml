@@ -94,6 +94,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/890837868" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1777.pck"
+      - name: Original terrain and NPC exercises
+        if: ${{ !cancelled() }}
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+        run: python3 tools/validation/replay_gameplay.py
       - name: Replay ordinary Android pack and previous seed privately
         if: ${{ !cancelled() }}
         env:
@@ -102,11 +107,6 @@ jobs:
       - name: Report only derived seed measurements
         if: ${{ !cancelled() }}
         run: grep 'PAIR_JOB' "$RUNNER_TEMP/replay-pck.log"
-      - name: Original terrain and NPC exercises
-        if: ${{ !cancelled() }}
-        env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-        run: python3 tools/validation/replay_gameplay.py
       - name: Disposable baseline, store and ticket comparison
         if: ${{ !cancelled() }}
         env:

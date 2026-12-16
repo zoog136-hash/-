@@ -62,16 +62,30 @@ def play(tag,runtime,script,profile,extra=()):
     for line in lines:
         if line.startswith('PAIR_JOB '):
             print(tag,line,flush=True)
-    if errors or p.returncode:
-        print(tag,'exit',p.returncode,errors[:3],flush=True)
+    if errors or p.returncode or not any('"scope":"craft"' in l for l in lines):
+        print('PAIR_JOB runner diagnostics', [s[:130] for s in lines if s.startswith('ERROR:')][:5],flush=True)
+        print(tag,'exit',p.returncode,errors[:8],flush=True)
         raise ValueError('private replay failed')
     return [json.loads(x[9:]) for x in lines if x.startswith('PAIR_JOB {')]
 
 
 stage_indexes()
+stage('base')
+# The OTA excludes assets/maps. Supply only the unchanged base art dependencies
+# from the verified core tree and its imports. No script or table overlays.
+import zipfile
+base = stages['base']
+support = work/'art.zip'
+with zipfile.ZipFile(support,'w') as out:
+    for sub in ('assets','.godot/imported'):
+        for src in (base/sub).rglob('*'):
+            if src.is_file() and src.suffix not in ('.gd','.gdc','.json'):
+                out.write(src,src.relative_to(base).as_posix())
+    assert 'assets/maps/aden/ground.gdshader' in out.namelist()
 qa = Path('tests/qa_class_selection.gd').read_text().split('extends RefCounted',1)[1]
 script = work/'ticket.gd'
 body = Path('tools/validation/replay_ticket.gd').read_text()
+body = body.replace('var t:=Time.get_ticks_msec()', 'if not ProjectSettings.load_resource_pack("'+str(support)+'",false):\\n\\t\\tquit(4)\\n\\t\\treturn\\n\\tvar t:=Time.get_ticks_msec()'.replace('\\\\n','\\n').replace('\\\\t','\\t'))
 script.write_text(body.replace('const QA=preload("res://tests/qa_class_selection.gd")','').replace('QA.', '')+'\n'+qa)
 profile = work/'compare'
 
@@ -97,6 +111,8 @@ b = launch('1777-2',plain)
 assert b['hit'] and a['key']==b['key']
 stage('ticket')
 root = work/'ticket-ref'
+import shutil
+shutil.copytree(stages['ticket']/'assets',root/'assets',dirs_exist_ok=True,ignore=shutil.ignore_patterns('*.import'))
 # No proof or replacement receipt. Use the ordinary AndroidUpdatePack export.
 candidate = work/'local-only.pck'
 subprocess.run([str(engine),'--headless','--editor','--import','--path',str(root),'--quit'],

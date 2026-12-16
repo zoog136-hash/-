@@ -2,7 +2,7 @@
 from pathlib import Path
 from replay_523 import pinned, stage, stages, launch, work, cli
 
-pinned.update(kent='74f436b57453a5a513f832380109f5b2eae89d82', hunt='eb3f5ed245ad9439e7d4ca201a9cec18595994cb', sale='0ae1739457f7f98d3361b0341c8d42a298b128a3')
+pinned.update(kent='79b8897b5e53d071c926649a7845a5a2128f4649', hunt='b9b0ed54eb3e5b80afc03118855a800b452d978f', sale='0ae1739457f7f98d3361b0341c8d42a298b128a3')
 
 def exercise(tag, name, marker, extra):
     stage(tag)
