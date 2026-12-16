@@ -1,6 +1,7 @@
 extends RefCounted
 ## Exact original main-menu controls route into existing HUD/World entry points.
 ## No new menu layout, inventory ownership, skills or shop logic is implemented.
+const BagUnits=preload("res://scripts/loot/carried_weight523.gd")
 const MEMBER="UI/Main/Hud_TopMenu.csb"
 const SHA256="0b0fd7d02b604924dfb1a16f9ef35d71c0e1cfd19e634028b72837499a75ae85"
 const MAIN_PROJECT=13420
@@ -196,8 +197,8 @@ func _weight_display() -> Dictionary:
 	if not _actual_number(points) or points<0:return _fail("source_main_menu_current_weight_not_supplied")
 	if not _actual_number(capacity) or capacity<=0:return _fail("source_main_menu_weight_capacity_not_supplied")
 	# Hud_TopMenu Label_Percentage owns the integer %. Use the existing
-	# bag rounding without mutating the off-screen legacy controls.
-	var percent: int=roundi(100.0*float(points)/float(capacity))
+	# bag truncation without mutating the off-screen legacy controls.
+	var percent: int=int(BagUnits.displayed_percent(float(points),float(capacity)))
 	return {"ok":true,"text":"%d%%" % percent,"source_offset":WEIGHT_TEXT,"percent":percent,"gauge_fill_connected":false}
 
 static func _source_node(node: Dictionary, offset: int) -> Dictionary:

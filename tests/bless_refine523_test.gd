@@ -152,6 +152,7 @@ func runtime() -> void:
 	check(QA.enter_game(world), "actual Main map entry")
 	world.field_population.set_process(false); world.player.set_physics_process(false)
 	world._clear_monsters(); world._clear_drops()
+	if "--order-census" in OS.get_cmdline_user_args():_census(world)
 	world.inventory = {}; world.item_instances = {}; world.equipped_items = {}
 	var weapon: int = soluble_weapon(3)
 	var target: Dictionary = SOURCE.row_at("RefineItem",0)
@@ -310,3 +311,35 @@ func run() -> void:
 		await runtime()
 	print("BLESS_REFINE523_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, not scoped.is_empty() or not SOURCE.not_installed(), "original dissolve/refine table and runtime")))
 	quit(0 if failures.is_empty() else 1)
+
+# Definitions and holdings are distinct denominators. Count each live,
+# non-test equipment class once, independently of how many slots it can fit.
+func _census(world: Node) -> void:
+	var matches := {}
+	for item: Dictionary in SOURCE.rows("RefineItem"):
+		matches.get_or_add(int(item.ItemClassID),[]).append(int(item.Enchant))
+	var groups := {}
+	var seen := {}
+	for record: Dictionary in world.catalog_db["아이템"]:
+		if not record.get("source_m_native_item",false) or not DROPS.equipment(record):continue
+		var id := int(record.get("source_item_class_id",0))
+		if id < 1 or seen.has(id):continue
+		seen[id]=true
+		var raw := RULES.item_row(id)
+		if raw.get("TestItem") != false:continue
+		var grade := int(raw.GradeID)
+		var kind: String=world._enhancement_kind_for_record(record)
+		if kind.is_empty():kind="other"
+		var counter: Array=groups.get_or_add(grade,{}).get_or_add(kind,[0,0,0,0,0,0])
+		counter[0]+=1
+		if matches.has(id):counter[1]+=1
+		var options := preload("res://scripts/refine523/order_equipment.gd")._sources(grade)
+		if 0 in matches.get(id,[]):counter[2]+=1
+		elif options.is_empty():counter[5]+=1
+		elif preload("res://scripts/refine523/order_equipment.gd")._pick(options,id,int(raw.CategoryID),0).is_empty():counter[4]+=1
+		else:counter[3]+=1
+	check(not groups.is_empty(),"live equipment census")
+	for grade: int in groups:
+		for counts: Array in groups[grade].values():
+			check(counts[0]==counts[2]+counts[3]+counts[4]+counts[5],"exact, expanded, below rank, no grade partition")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"order.grade_category","grade":grade,"counts":groups[grade]}))

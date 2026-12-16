@@ -286,6 +286,12 @@ func run() -> void:
 		w.ground_loot.configure(w)
 		var after := await field_series(width,true)
 		check(before.size()==20 and before==after,"field rewards and RNG across two visits")
+	# Exercise the actual death/loot/reentry path at each projected size.
+	for side: int in [20,30]:
+		var input: Dictionary={"ID":1,"StartX":0,"StartY":0,"EndX":side-1,"EndY":19,"Name":"폭젠"}
+		var extra: int=preload("res://scripts/maps/current523_source_spawns.gd").hotspot_bonus(4,input,Rect2i(0,0,side,20),false,2,1,{})
+		var series: Array=await field_series(1+extra,true)
+		check(extra==(4 if side==20 else 5) and series.size()==20,"repeat kills for the augmented cluster")
 	w.field_map = old_field
 	w.field_population = old_population
 	print("HUNT_BALANCE_RESULT ",JSON.stringify({"failures":failures,"checks":checks,"observed":evidence}))

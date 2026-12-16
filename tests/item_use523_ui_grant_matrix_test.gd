@@ -175,11 +175,56 @@ func state() -> Dictionary:
 	for slot: String in w.equipped_items.keys(): equipped[slot] = str((w.equipped_items[slot] as Dictionary).get("instance_id", ""))
 	var path: String = w.save_path()
 	if w.background_save_pending(): w._finish_background_save(true)
-	return {"inv":w.inventory.duplicate(true),"hp":w.hp,"mp":w.mp,"buffs":w.active_item_buffs.keys(),"equipped":equipped,
+	return {"gold":w.gold,"inv":w.inventory.duplicate(true),"hp":w.hp,"mp":w.mp,"buffs":w.active_item_buffs.keys(),"equipped":equipped,
 		"active":str(hud.active_section),"reveal":hud.is_card_reveal_busy(),"save":FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""}
 
+const DROP_POPUP=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
+
+func touch_button(found: Dictionary, label: String) -> bool:
+	var node: Node=found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
+	var area: Control=node.get_meta("source_button")._input_area if is_instance_valid(node) and node.has_meta("source_button") else null
+	if not check(is_instance_valid(area) and area.is_visible_in_tree(),"original control "+label):return false
+	await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
+	return true
+
+func quantity_one(popup: RefCounted, id: int, before: Dictionary) -> bool:
+	if not check(popup!=null and popup.is_open() and popup.count()==1,"#%d original one-unit keypad" % id):return false
+	if not check(w.inventory==before.inv and w.gold==before.gold,"#%d no debit or grant before quantity confirmation" % id):return false
+	if not await touch_button(DROP_POPUP.NamedTree.locate(popup._scene,popup._out,"Btn_Select"),"Btn_Select"):return false
+	return check(not popup.is_open(),"#%d quantity accepted" % id)
+
+# The true result of claim_entity can mean 'open the next modal'. Verify
+# the whole bag including the extra guaranteed row of ComplexReward.
+func select_one(choice: Node, rows: Array, id: int, name: String, before: Dictionary, log: Array) -> void:
+	var ctl: Node=hud.original_main_ui_controller
+	var model: RefCounted=ctl.feature_window("reward_select")
+	if not check(model!=null and model.is_open() and not rows.is_empty() and not model._row_buttons.is_empty(),"#%d original choice" % id):return
+	var row: Dictionary=rows[0]
+	var rewards: Array=choice.pending.get("fixed_rewards",[]).duplicate(true)
+	check(rewards.size()==int(id==167424),"#%d fixed row count" % id)
+	rewards.append({"item_class_id":row.item_class_id,"amount":row.amount,"bless_raw":row.blessing})
+	var expected: Dictionary=before.inv.duplicate()
+	if not check(expected.get(name)==2 and choice.pending.get("quantity_offer",{}).get("maximum")==2,"#%d two held on this receipt" % id):return
+	expected[name]=1
+	for reward: Dictionary in rewards:
+		var original_id: int=NATIVE_STACK.PERIOD.canonical(int(reward.item_class_id))
+		var item: Dictionary=w.source_item_definition(original_id)
+		var variant: Dictionary=NATIVE_STACK.D.variant_item(item.get("native_record",{}),int(reward.bless_raw))
+		if not check(not variant.is_empty() and int(reward.amount)>0,"#%d original reward identity" % id):return
+		expected[variant.name]=int(expected.get(variant.name,0))+int(reward.amount)
+	var area: Control=model._row_buttons[0]._input_area
+	await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
+	if not check(model.chosen==0 and model._rows[0].entity_id==row.entity_id,"#%d first reward selected" % id):return
+	if not await touch_button(model._locate(model.input_scene(),model._out,"Btn_OK"),"Btn_OK"):return
+	var popup: RefCounted=ctl.drop_confirm_popup()
+	if not await quantity_one(popup,id,before):return
+	log.append("quantity:1")
+	var exact: bool=w.inventory==expected and w.gold==before.gold
+	check(exact,"#%d one box for exactly one copy of each original row" % id)
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.matrix","id":id,"choice":row.item_class_id,"rows":rewards.size(),"left":w.inventory.get(name,0),"exact":exact}))
+
 ## Accept a confirmation, a stat/target choice or claim the first original reward.
-func accept(log: Array) -> void:
+func accept(log: Array, id: int=0, name: String="", before: Dictionary={}) -> void:
 	for round: int in 3:
 		var found: bool = false
 		for dialog: Node in hud.get_node("Root").get_children():
@@ -192,6 +237,13 @@ func accept(log: Array) -> void:
 		if not found: break
 		await frames(2)
 	var choice: Variant = hud.get_meta("patch523_reward_choice") if hud.has_meta("patch523_reward_choice") else null
+	if id==323843:
+		await quantity_one(hud.original_main_ui_controller.drop_confirm_popup(),id,before)
+		return
+	if id in [340503,155163,167424]:
+		if check(is_instance_valid(choice),"#%d reward selection opened" % id):
+			await select_one(choice,choice.original_rows(),id,name,before,log)
+		return
 	if is_instance_valid(choice) and choice.has_method("original_rows"):
 		var rows: Array = choice.call("original_rows")
 		log.append("select:%d" % rows.size())
@@ -238,7 +290,7 @@ func meets(result: Dictionary, expected: String) -> bool:
 		"window": return result.window or (result.used == 1 and result.effect)
 	return expected.begins_with("msg:") and result.message == expected.trim_prefix("msg:") and result.used == 0
 
-func use_from_bag(name: String) -> Dictionary:
+func use_from_bag(name: String, id: int=0) -> Dictionary:
 	if not await open_bag(): return {"error":"bag"}
 	hud.refresh_inventory(w.inventory); await frames(2)
 	var ref: String = reference(name)
@@ -252,7 +304,7 @@ func use_from_bag(name: String) -> Dictionary:
 	await tap(at)
 	var message: String = str(hud.message_label.text)
 	var log: Array = []
-	await frames(3); await accept(log); await frames(3)
+	await frames(3); await accept(log,id,name,before); await frames(3)
 	var result: Dictionary = outcome(name, before, state(), message)
 	result["marker"] = shown; result["dialogs"] = log
 	return result
@@ -575,7 +627,7 @@ func runtime() -> void:
 		var equip: bool = expected == "equip"
 		var name: String = grant_button(id, 1 if equip else 2)
 		if not check(not name.is_empty() and int(w.inventory.get(name, 0)) >= (1 if equip else 2), "#%d %s: the grant button puts it in the bag" % [id, case[1]]): continue
-		var first: Dictionary = await use_from_bag(name)
+		var first: Dictionary = await use_from_bag(name,id)
 		var ok: bool = check(meets(first, expected), "#%d %s: bag touch → %s (%s)" % [id, case[1], expected, JSON.stringify(first)])
 		var row: Dictionary = {"bag":ok}
 		if str(case[3]) != "":
@@ -584,7 +636,7 @@ func runtime() -> void:
 		if case[4]:
 			reset()
 			w.inventory[name] = 2; w._sync_item_instances(); w._save_game(true)
-			var plain: Dictionary = await use_from_bag(name)
+			var plain: Dictionary = await use_from_bag(name,id)
 			row["old_save"] = check(meets(plain, expected), "#%d %s: old name balance → %s (%s)" % [id, case[1], expected, JSON.stringify(plain)])
 		table[str(id)] = row
 	evidence["cases"] = table

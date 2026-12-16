@@ -22,6 +22,7 @@ const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd"
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const ORDER=preload("res://scripts/refine523/order_equipment.gd")
 const SERVICE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const RULES=preload("res://scripts/refine523/bless_refine523_rules.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
@@ -79,6 +80,7 @@ var _preview: Node2D
 var _preview_tree: RefCounted
 var _covered_fields: Array[Node2D]=[]
 var _selected: String=""
+var _shown_order: Array=[]
 var _mode: String="min"
 var _amount_editor: LineEdit
 var _tab: String="all"
@@ -219,11 +221,11 @@ func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_refine_window_host_unavailable")
-	var snapshot: Dictionary=SERVICE.snapshot(world)
+	var snapshot: Dictionary=ORDER.snapshot(world)
 	var materials: Array[Dictionary]=_materials(world,snapshot)
 	var target: Dictionary=_target(materials)
 	if target.is_empty():_selected=""
-	var quote: Dictionary=SERVICE.refine_quote(world,_selected,_mode) if not target.is_empty() else {}
+	var quote: Dictionary=ORDER.quote(world,_selected,_mode) if not target.is_empty() else {}
 	var shown: Array[Dictionary]=_shown(world,materials)
 	var spec: Dictionary=_spec(snapshot,materials,target,quote,shown)
 	var out: Dictionary={}
@@ -249,6 +251,7 @@ func _stage() -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_last_out=out
+	_shown_order=target.get("identity",[])
 	_bind_scroll(next,out,int(filled.lines))
 	# Slot buttons above the ScrollView's drag area keep their taps.
 	EnchantWindow._input_below_content(next,out,P_INV+"ScrollView")
@@ -294,7 +297,7 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ALL+"Btn_Alchemy"]={"activate":Callable(self,"_refine_requested"),"displaystate":can}
 	spec[P_ALL+"Btn_Alchemy/Normal"]={"visible":can}
 	spec[P_ALL+"Btn_Alchemy/Disabled"]={"visible":not can}
-	var cost: int=int(quote.get("cost",0)) if not target.is_empty() else 0
+	var cost: int=int(quote.get("cost",target.get("cost",0))) if not target.is_empty() else 0
 	spec[P_ALL+"Btn_Alchemy/Normal/Label_Amount"]={"role":"source_text","text":_number(cost)}
 	var notice: String=_notice
 	if notice.is_empty() and not target.is_empty() and not can:notice=str(quote.get("reason",""))
@@ -311,6 +314,7 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	var percent: String=percent_of(target)
 	if _mode.begins_with("amount:") and preload("res://scripts/boot/build_flags.gd").developer_ui():percent+=" (TWILIGHT 근사)"
 	spec[P_ITEM+"Nd_Probability"]={"visible":has}
+	if target.get("expanded",false):percent+=" · 등급 확장"
 	spec[P_ITEM+"Nd_Probability/Label"]={"role":"source_text","text":"성공 확률 %s" % percent}
 	for slot: String in ["Nd_Slot","Nd_Slot_Target","Nd_Slot_Special"]:
 		var key: String=P_ITEM+slot+"/Refine_Slot/Nd_Slot/"
@@ -442,7 +446,7 @@ func _slot_pressed(index: int) -> Dictionary:
 	if _moved>12.0:return {"ok":true,"ignored_after_drag":true}
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_refine_window_host_unavailable")
-	var materials: Array[Dictionary]=_shown(world,_materials(world,SERVICE.snapshot(world)))
+	var materials: Array[Dictionary]=_shown(world,_materials(world,ORDER.snapshot(world)))
 	if index<0 or index>=materials.size():return {"ok":true,"empty_slot":true}
 	var entry: Dictionary=materials[index]
 	if entry.kind!="target":
@@ -526,7 +530,7 @@ func _amount_input() -> Dictionary:
 func _current_target() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or _selected.is_empty():return {}
-	return _target(_materials(world,SERVICE.snapshot(world)))
+	return _target(_materials(world,ORDER.snapshot(world)))
 
 func _set_tab(tab_name: String) -> Dictionary:
 	if tab_name not in TABS:return _fail("source_refine_window_tab_unknown")
@@ -538,7 +542,7 @@ func _set_tab(tab_name: String) -> Dictionary:
 func _powder_info() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_refine_window_host_unavailable")
-	var owned: int=int(SERVICE.snapshot(world).get("powder",0))
+	var owned: int=int(SERVICE.powder_owned(world).total)
 	_notice="%s 보유 %s개" % [_item_name(RULES.ADVANCED_BLESS_POWDER_ITEM),_number(owned)]
 	return _restage()
 
@@ -562,7 +566,7 @@ func _preview_requested() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var parent: Node=_parent.get_ref() if _parent!=null else null
 	if world==null or parent==null:return _fail("source_refine_window_host_unavailable")
-	var recipe: Dictionary=SERVICE.refine_recipe(world,_selected) if not _selected.is_empty() else {}
+	var recipe: Dictionary=ORDER.recipe(world,_selected) if not _selected.is_empty() else {}
 	var target: Dictionary=recipe.get("target",{})
 	var outputs: Array=recipe.get("entry",{}).get("outputs",[])
 	var names: PackedStringArray=[]
@@ -648,7 +652,7 @@ func _refine_requested() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if world==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
-	var result: Dictionary=SERVICE.refine(world,_selected,_mode)
+	var result: Dictionary=ORDER.execute(world,_selected,_mode,_shown_order)
 	if result.get("ok",false):
 		_notice=str(result.get("detail",""))
 		if hud!=null and hud.has_method("append_log"):hud.call("append_log",_notice)

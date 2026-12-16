@@ -40,11 +40,22 @@ static func quote(world: Node, uid: String, owned: Dictionary, spec: Dictionary)
 		"save":world.base_save_path(),"name":str(owned.get("key",owned.record.name))}
 
 static func prompt(world: Node, offer: Dictionary) -> Dictionary:
-	var controller: Variant=world.hud.get("original_main_ui_controller")
 	var accept: Callable=func(count: int) -> void:
 		if count<1 or count>int(offer.maximum) or world.base_save_path()!=offer.save:return
 		var reference: String=offer.name if offer.uid.is_empty() else offer.name+"@@@"+offer.uid
 		world._activate_inventory_input(reference,false,{"box_quote":offer,"box_count":count})
+	return ask(world,offer,accept)
+
+# The viewer may have gone away before the preceding choice window exits.
+# Do not retain a live dialog, or allow a second delivery from the same callback.
+static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
+	var controller: Variant=world.hud.get("original_main_ui_controller")
+	var state: Dictionary={"done":false}
+	var accept: Callable=func(count: int) -> void:
+		if state.done or not is_instance_valid(world) or not world.is_inside_tree():return
+		state.done=true
+		if count<1 or count>int(offer.maximum) or world.base_save_path()!=offer.save:return
+		apply.call(count)
 	if is_instance_valid(controller) and controller.has_method("try_open_quantity") and controller.try_open_quantity(offer.maximum,accept).get("handled",false):
 		return {"handled":true,"silent":true}
 	return {"handled":true,"ok":false,"reason":"원본 수량 입력 창을 열 수 없습니다 · 상자 보존"}
@@ -131,16 +142,18 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	if not _eligible(world,owned.record,spec):
 		if not confirming and maximum==1:return {}
 		return _failure("현재 상자를 사용할 수 없습니다 · 상자 보존")
+	if profile.kind=="selection":
+		if confirming:return _failure(stale)
+		var pending: Dictionary=STACK.try_use(world,name_key,uid,false)
+		if pending.get("requires_original_selection",false) and pending.get("selection_groups",[]).size()<=1:
+			pending["quantity_offer"]=quote(world,uid,owned,spec)
+		return pending
 	var count: Variant=1
 	if confirming:
 		count=input.get("box_count")
 		if maximum<2 or not STACK.integer(count) or count<1 or count>maximum or quote(world,uid,owned,spec)!=input.box_quote:return _failure(stale)
 	elif maximum>1:
 		return prompt(world,quote(world,uid,owned,spec))
-	if profile.kind=="selection":
-		var pending: Dictionary=STACK.try_use(world,name_key,uid,false)
-		if pending.get("requires_original_selection",false):pending["openings"]=int(count)
-		return pending
 	# Match the native owner's aggregate balance check before any rolls.
 	# Only for a box being opened, never on a frame tick or while prompting.
 	var total: int=0
@@ -198,6 +211,24 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 	else:
 		origin={"kind":"current_original_native_bag","lucky_bag_class_id":spec.lucky_bag_class_id,"draw_count_origin":spec.get("draw_count_origin","all_source_IsGiven")}
 	return _commit(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,openings)
+
+static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int) -> void:
+	var world: Node=owner.get_ref()
+	if not is_instance_valid(world) or not world.is_inside_tree():return
+	var offer: Dictionary=pending.quantity_offer
+	if world.base_save_path()!=offer.save:return
+	var accept: Callable=func(count: int) -> void:
+		var owned: Dictionary=STACK.proof(world,offer.uid)
+		if owned.is_empty() or world._item_locked(offer.name) or world._item_locked(offer.name,offer.uid) or owned.remaining!=offer.remaining or owned.receipt!=offer.receipt:
+			world.hud.show_message("선택한 상자가 변경되었습니다 · 다시 선택하세요")
+			return
+		var prior: Array=[]
+		prior.resize(count-1)
+		prior.fill(selection)
+		var result: Dictionary=world.consumable_service.claim_owned_original_selection(pending.original_item,pending.ownership_request,selection,prior)
+		world.hud.show_message(str(result.get("message",result.get("reason","선택 상자 보존"))))
+	var response:=ask(world,offer,accept)
+	if not response.get("silent",false):world.hud.show_message(response.reason)
 
 # Use a fresh single-box ownership/eligibility quote to validate every pick
 # against the current original selection rows before the one atomic debit.
@@ -343,6 +374,8 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
+	if openings>1 and not world.hud.lineage_inventory_ui.purchase_fits_slots(payload.inventory,payload.item_instances,world.ui_preferences.get("item_locks",{})):
+		return _failure("가방 공간 부족 · 수량을 줄여 다시 선택하세요")
 	var overweight: String=world.carried_weight.box_refusal(payload.inventory,world.item_weight_index,world._carrying_capacity(),openings)
 	if not overweight.is_empty():return _failure(overweight)
 	var state: Dictionary=paid.overrides.consumable_state if paid.overrides.has("consumable_state") else world.consumable_service.export_state()

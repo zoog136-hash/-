@@ -330,7 +330,7 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	if retreating: return
-	var ratio: float = hp_ratio()
+	var ratio: float = 1.0 if has_meta("kent_siege") else hp_ratio()
 	if ratio < float(STATE.rule("combat","potion_threshold",0.45)) and drink_potion(): return
 	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0:
 		retreating = true

@@ -1554,7 +1554,8 @@ func _index_catalog_item_sources() -> void:
 	_craft_index_warm={}
 	catalog_item_by_source_id.clear()
 	catalog_item_variant_count.clear()
-	carried_weight.reset(_item_weight_rules().source_weight_policy)
+	var rules: Dictionary=_item_weight_rules()
+	carried_weight.reset(rules.source_weight_policy,rules.original_weight_names)
 	_quickslot_catalog_revision = -1
 	_quickslot_catalog_stock.clear()
 	for value: Variant in catalog_db.get("아이템", []) as Array:
@@ -1565,6 +1566,8 @@ func _index_catalog_item_sources() -> void:
 		var item_name: String = str(record.get("name", ""))
 		if SOURCE_AMMO.FAMILIES.has(int(record.get("source_item_class_id",0))) or record.get("source_category_name","") in ["Arrow","Bullet","Sting"]:
 			carried_weight.register(record)
+		elif record.get("source_m_native_item",false):
+			carried_weight.track(record)
 		if source_id != "" and not catalog_item_by_source_id.has(source_id):
 			catalog_item_by_source_id[source_id] = record
 		if item_name != "":

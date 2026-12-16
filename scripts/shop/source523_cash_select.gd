@@ -15,8 +15,6 @@ var box_item_class_id: int = 0
 var choices: Array = []
 var committing: bool = false
 var offer: Dictionary = {}
-var openings := 1
-var picks: Array = []
 var last_result: Dictionary = {}
 ## "original" (the 523 window), "fallback" (plain chooser) or "".
 var shown: String = ""
@@ -42,7 +40,6 @@ func original_rows() -> Array:
 func box_info() -> Dictionary:
 	var title: String = CashPackages.label(box_item_class_id) if box_item_class_id > 0 else ""
 	if title.is_empty(): title = item_name
-	if openings > 1: title += " (%d/%d)" % [picks.size()+1,openings]
 	return {"name":title, "item_class_id":box_item_class_id}
 
 ## Opens one box with row `entity_id`; true when it was opened (this owner
@@ -57,15 +54,12 @@ func claim_entity(entity_id: int) -> bool:
 		if int(entry.entity_id) == entity_id: chosen = entry
 	if chosen.is_empty(): return false
 	committing = true
-	var selected := picks + [chosen]
-	if selected.size() < openings:
-		# Like the native selector, close this owner before showing the next
-		# box. No provisional pick is charged or saved on cancellation.
-		var resume := Quantity.choose.bind(world,item_name,choices,offer,openings,selected)
+	if not offer.is_empty():
+		var resume := Quantity.prompt_selected.bind(weakref(world),offer,chosen)
 		tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 		queue_free()
 		return true
-	last_result = Quantity.commit(world, item_name, selected, openings)
+	last_result = Quantity.commit(world, item_name, [chosen], 1)
 	committing = false
 	if is_instance_valid(world) and world.get("hud") != null:
 		CashPackages.notify(world, last_result)

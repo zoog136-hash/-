@@ -49,6 +49,8 @@ var npc_class: int=0
 var npc_name: String=""
 var _npc_buyback: bool=false
 var last_sale: Dictionary={}
+var _diamonds:=preload("res://scripts/exchange/hero_buyback523.gd").new()
+var _sale_ticket: int=0
 var _merchants: Array[int]=[]
 var _scene: Node2D
 var _tab: String="all"
@@ -83,6 +85,9 @@ var line_stats: Dictionary={"reused":0,"built":0,"lookups":0}
 var _goods_built: int=0
 var _goods_size: Vector2=Vector2.ZERO
 var _goods_owned: Dictionary={}
+
+func _general_purchase() -> bool:
+	return npc_name.contains("잡화상인")
 var _bag_world: WeakRef
 var _list: RefCounted=Storage.Scroller.new()
 var _goods: Array=[]
@@ -113,6 +118,7 @@ func is_open() -> bool:
 ## `npc_id` is the talking town NPC (empty: no merchant, no goods).
 func open(parent: Node, npc_id: String) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_store_window_host_unavailable")
+	_sale_ticket+=1
 	_parent=weakref(parent)
 	_npc_id=npc_id
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -136,6 +142,7 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	_sale_ticket+=1
 	_cancel_icon_line()
 	_icons_pending=false
 	order.reset()
@@ -270,7 +277,7 @@ func _merchant_goods(world: Object) -> Array:
 	var wanted: Dictionary={}
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
-	var stock: Dictionary=world.get("inventory")
+	var general:=_general_purchase()
 	var rows: Array=[]
 	var ids: Array[int]=[]
 	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
@@ -289,7 +296,7 @@ func _merchant_goods(world: Object) -> Array:
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["restoration"]=true
 		rows.append(entry)
-	var quotes: Dictionary=runtime.call("merchant_listing",ids)
+	var quotes: Dictionary=runtime.call("merchant_listing",ids,true) if general else runtime.call("merchant_listing",ids)
 	for entry: Dictionary in rows:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
@@ -297,7 +304,7 @@ func _merchant_goods(world: Object) -> Array:
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
-		elif entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),stock)
+		elif not general and entry.get("restoration",false):entry["owned_count"]=runtime.restoration_stock_count(int(entry.class_id),world.inventory)
 		entry["equipment"]=quote.get("physical_equipment",false)
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
@@ -452,7 +459,7 @@ func _fill_goods(hud: Node, world: Object, root: Node2D, out: Dictionary) -> Dic
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_store_window_goods_list_missing")
 	_goods_size=NamedTree.list_size(order.out,_pack,Order.LIST,"Nd_Sale/ListView",order.reads()) if _manual else NamedTree.list_size(out,_pack,GOODS,"Nd_PurchaseAuto/ListView")
-	_goods_owned=hud.lineage_inventory_ui.inventory
+	_goods_owned={} if _general_purchase() else hud.lineage_inventory_ui.inventory
 	_goods_built=0
 	_list.content=content
 	_list.top=content.position.y
@@ -488,7 +495,7 @@ func _ensure_goods_rows() -> Dictionary:
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(self,"_list_input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
+			"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
 			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
@@ -516,7 +523,7 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		"Panel/Label_Dsc":{"exclude":true},
 		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and entry.currency in ["","아데나"] else price_label(int(entry.price),str(entry.currency))},
 		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
-		"Panel/Text_Amount":{"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
+		"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id))},
 		"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
@@ -864,6 +871,15 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var row: Dictionary=_bag_rows[at]
 	var name: String=str(row.get("name",""))
 	var id: String=str(row.get("instance_id",""))
+	var diamond: Dictionary=_diamonds.quote(world,row,1)
+	if not diamond.is_empty():
+		if not diamond.ok:
+			hud.show_message(diamond.reason)
+			return {"ok":true,"refused":diamond.reason}
+		_sale_ticket+=1
+		var request: Dictionary=calculator.open(parent,diamond.maximum,Callable(self,"_diamond_review").bind(row,diamond,_sale_ticket))
+		if not request.get("handled",false):hud._report_original_window_unavailable("다이아 매입 수량",request)
+		return request
 	# The original buy row first (source523 BuyList), else the existing sale.
 	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
 	var original_sale: bool=quote.get("ok",false)
@@ -880,6 +896,35 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
+
+func _diamond_review(amount: int, row: Dictionary, first: Dictionary, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var world: Node=hud.get_parent()
+	if _diamonds.quote(world,row,1)!=first:
+		hud.show_message("판매 조건이 변경되었습니다. 다시 선택하세요")
+		return
+	var q: Dictionary=_diamonds.quote(world,row,amount)
+	if not q.get("ok",false):
+		hud.show_message(q.get("reason","판매 수량을 확인하세요"))
+		return
+	var label: String=("+%d "%q.level if q.level>0 else "")+str(q.display)
+	var body: String="%s ×%d\n거래소 기준가 90%% · 개당 %d 다이아\n총 %d 다이아에 판매합니다"%[label,amount,q.unit,q.payment]
+	hud.confirm_source_action("다이아 매입",body,"판매",Callable(self,"_diamond_sell").bind(row,q,ticket),true)
+
+func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	_sale_ticket+=1
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var world: Node=hud.get_parent()
+	last_sale=_diamonds.execute(world,row,q)
+	hud.show_message(last_sale.reason)
+	if not last_sale.ok:return
+	world._update_hud()
+	hud.refresh_inventory(world.inventory)
+	if is_open():_refresh_grid(world)
 
 ## The most one sale takes (the existing buyback's single-stack limit).
 const SELL_MAX: int=99
@@ -931,7 +976,7 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	var world: Object=hud.get_parent()
 	var runtime: Object=world.get("source_shop")
 	var id: int=cart_id if cart_id!=0 else int(_goods[index].id)
-	var quote: Dictionary=runtime.call("quote_merchant",id,1)
+	var quote: Dictionary=runtime.call("preview_merchant",id) if _general_purchase() else runtime.call("quote_merchant",id,1)
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","구매할 수 없는 상품입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
@@ -952,7 +997,11 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	if opened.get("handled",false):
 		calculator.editing_cart=_manual and order.lines.has(id)
 		var preset: int=weight_max.target if int(limits.get("net",0))>0 else 0
-		if (by_weight or preset!=0) and int(limits.get("gross",0))>0:
+		if _manual and (cart_id!=0 or not by_weight):
+			var existing: Dictionary=order.lines.get(id,{})
+			if cart_id!=0:preset=int(existing.get("target",0))
+			calculator.cart_quantity(int(existing.get("count",1)),preset)
+		elif (by_weight or preset!=0) and int(limits.get("gross",0))>0:
 			calculator.use_weight(Callable(self,"_percent_purchase").bind(id),Callable(self,"_class_picture"),preset)
 		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
@@ -990,6 +1039,12 @@ func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictio
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
+		if not cart.is_empty() and _tab.is_empty() and _general_purchase():
+			# Keep the order review, bundle size and price. No owned count
+			# column needs a second catalog projection after settlement.
+			_list.keep()
+			_stage(true)
+			return result
 		if cart.size()>1 and _tab.is_empty():
 			# Only ordinary Adena carts reach here. Prices and restrictions
 			# were re-quoted for payment. Reuse the listing, update counts
@@ -1030,6 +1085,7 @@ func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if not TAB_NODES.has(tab_name):return _fail("source_store_unknown_tab")
 	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
+	_sale_ticket+=1
 	_tab=tab_name
 	if is_instance_valid(weight_max.scene):weight_max.scene.hide()
 	weight_max.reset()
