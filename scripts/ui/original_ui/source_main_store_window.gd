@@ -60,8 +60,11 @@ const BAG_FIRST_LINES: int=8
 var _shown_first: int=-1
 var _shown_end: int=-1
 var _bag_revision: int=-1
+const BAG_ICON_US:=1500
+var _icon_frame: int=-1
+var _icons_pending:=false
 ## Built bag lines kept across opens and refreshes: line index ->
-## {scene, key, pictures}. 523.1380 상점 열기 store.bag_lines 2.0 s (다시
+## {scene, key, pictures, pending (until painted)}. 523.1380 상점 열기 store.bag_lines 2.0 s (다시
 ## 열기 0.5 s): every open built each Inventory_Slot_Set line and its four
 ## icons again. A line whose slots show the same rows (name, physical
 ## record, amount text, record) and the same sell routing is moved into the
@@ -125,6 +128,7 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	_icons_pending=false
 	order.reset()
 	_manual=false
 	_catalog_rows=[]
@@ -428,6 +432,7 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
+	# A snapshot at mount. Each pooled line counts its completed pictures.
 	last_result={"ok":true,"handled":true,"member":ROOT,"goods":_goods.size(),"bag_rows":_bag_rows.size(),"pictures":pictures,"tab":_tab,"weight_max":switches,"original_purchase":_manual}
 	return last_result
 
@@ -565,6 +570,7 @@ func _reveal() -> void:
 		if owner!=null and owner.ownership_revision!=_bag_revision and not calculator.is_open():
 			_refresh_grid(owner)
 		else:_ensure_bag_lines()
+		if _icons_pending:_paint_bag_icons()
 	_ensure_goods_rows()
 
 ## Keep the original Store_All and its goods list mounted on tab changes.
@@ -626,6 +632,8 @@ func _ensure_bag_lines() -> Dictionary:
 	if result.get("ok",false):
 		_shown_first=first
 		_shown_end=end
+		_icons_pending=true
+		result.pictures+=_paint_bag_icons()
 	return result
 
 func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> Dictionary:
@@ -651,7 +659,6 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 			line_stats.reused+=1
 			continue
 		_drop_line(line)
-		var line_pictures: int=0
 		var row_out: Dictionary={}
 		var spec: Dictionary={}
 		for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[name]={"exclude":true}
@@ -674,15 +681,53 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 		# A 잡화상인 buys from this grid: its slots answer the HUD router.
 		if sells():_route_slots(scene)
 		content.add_child(scene)
-		stage_us=HITCH.now()
-		for index: int in range(SET_SLOTS.size()):
-			var at: int=line*SET_SLOTS.size()+index
-			if at<_bag_rows.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",records[index],str(_bag_rows[at].get("name",""))):line_pictures+=1
-		HITCH.detail("store.bag_icons",stage_us)
-		pictures+=line_pictures
-		_line_pool[line]={"scene":scene,"key":shows,"pictures":line_pictures}
+		_line_pool[line]={"scene":scene,"key":shows,"pictures":0,"pending":{"records":records,"out":row_out,"index":0}}
 		line_stats.built+=1
 	return {"ok":true,"pictures":pictures}
+
+## Keep work on the line, never on a delayed (line,slot) callback. The
+## existing viewport and line-key checks then decide which work can run.
+## No queued textures, references into the previous window or second timer.
+func _paint_bag_icons() -> int:
+	if not _icons_pending or _tab.is_empty() or _bag.content==null:return 0
+	var frame:=Engine.get_process_frames()
+	if _icon_frame==frame:return 0
+	var world: Object=_bag_world.get_ref() if _bag_world!=null else null
+	if world==null or world.ownership_revision!=_bag_revision:return 0
+	_icon_frame=frame
+	var started:=Time.get_ticks_usec()
+	var count:=_paint_slice(started+BAG_ICON_US,SET_SLOTS.size())
+	HITCH.detail("store.bag_icons",started)
+	return count
+
+func _paint_slice(deadline: int, remaining: int) -> int:
+	var painted:=0
+	# Same-frame only. Identical stacks may share a verified owner lookup,
+	# never a mutable slot or an animated scene instance.
+	var previous: Dictionary={}
+	for line: int in range(_shown_first,_shown_end):
+		var entry: Dictionary=_line_pool.get(line,{})
+		if not entry.has("pending"):continue
+		var scene: Node2D=entry.scene
+		if not is_instance_valid(scene) or scene.is_queued_for_deletion() or scene.get_parent()!=_bag.content:continue
+		var work: Dictionary=entry.pending
+		while work.index<SET_SLOTS.size():
+			var index: int=work.index
+			var at:=line*SET_SLOTS.size()+index
+			if at>=_bag_rows.size():break
+			var record: Dictionary=work.records[index]
+			if not record.is_empty():
+				# A single verified owner lookup + bind is indivisible. Even on
+				# a fast cache hit, never drain an entire cold page in one frame.
+				if remaining==0 or (remaining<SET_SLOTS.size() and Time.get_ticks_usec()>=deadline):return painted
+				remaining-=1
+				if _picture(scene,work.out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",record,str(_bag_rows[at].get("name","")),previous):
+					entry.pictures+=1
+					painted+=1
+			work.index+=1
+		entry.erase("pending")
+	_icons_pending=false
+	return painted
 
 ## The record (picture source) of each slot of line `line` ({} past the end).
 func _line_records(world: Object, line: int) -> Array:
@@ -729,6 +774,7 @@ func _drop_line(line: int) -> void:
 
 ## Frees every kept line (pack reconfigured or the store released).
 func discard_lines() -> void:
+	_icons_pending=false
 	for line: Variant in _line_pool.keys():
 		var scene: Variant=_line_pool[line].scene
 		if is_instance_valid(scene) and not (scene as Node).is_queued_for_deletion() and not (is_open() and _scene.is_ancestor_of(scene)):
@@ -736,12 +782,25 @@ func discard_lines() -> void:
 			else:(scene as Node).queue_free()
 	_line_pool.clear()
 
-func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String) -> bool:
+func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String, previous: Dictionary) -> bool:
 	if record.is_empty():return false
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
 	if not located.get("ok",false):return false
-	var info: Dictionary=SourceImages.describe_item(record,title)
-	return NativeIcons.show_item(located.player,located.offset,info,_hud.get_ref())
+	var started:=HITCH.now()
+	var info: Dictionary
+	if previous.get("title")==title and previous.record==record:
+		info=previous.info
+	else:
+		info=SourceImages.describe_item(record,title)
+		previous.clear()
+		if info.get("texture") is Texture2D:
+			previous.title=title
+			previous.record=record
+			previous.info=info
+		if HITCH.enabled:started=HITCH.detail_next("store.icon_owner",started)
+	var shown: bool=NativeIcons.show_item(located.player,located.offset,info,_hud.get_ref())
+	if HITCH.enabled:HITCH.detail("store.icon_scene" if info.get("reason")=="unsupported_csb" else "store.icon_bind",started)
+	return shown
 
 func _class_picture(root: Node2D, out: Dictionary, suffix: String, class_id: int) -> bool:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
