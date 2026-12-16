@@ -63,6 +63,14 @@ var _bag_revision: int=-1
 const BAG_ICON_US:=1500
 var _icon_frame: int=-1
 var _icons_pending:=false
+const IconLine=preload("res://scripts/ui/original_ui/source_store_icon_line.gd")
+var _preparing: IconLine
+
+func _cancel_icon_line() -> void:
+	if _preparing!=null:
+		_preparing.cancel()
+		_preparing=null
+
 ## Built bag lines kept across opens and refreshes: line index ->
 ## {scene, key, pictures, pending (until painted)}. 523.1380 상점 열기 store.bag_lines 2.0 s (다시
 ## 열기 0.5 s): every open built each Inventory_Slot_Set line and its four
@@ -128,6 +136,7 @@ func refresh() -> Dictionary:
 	return _stage()
 
 func close() -> void:
+	_cancel_icon_line()
 	_icons_pending=false
 	order.reset()
 	_manual=false
@@ -351,6 +360,7 @@ func _load_bag_rows(world: Node) -> void:
 ## --- Stage ------------------------------------------------------------------
 
 func _stage(filter_only: bool=false) -> Dictionary:
+	_cancel_icon_line()
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_store_window_host_unavailable")
@@ -700,8 +710,12 @@ func _paint_bag_icons() -> int:
 	HITCH.detail("store.bag_icons",started)
 	return count
 
+func _prepare_icons() -> bool:
+	return true
+
 func _paint_slice(deadline: int, remaining: int) -> int:
 	var painted:=0
+	var prepared:=false
 	# Same-frame only. Identical stacks may share a verified owner lookup,
 	# never a mutable slot or an animated scene instance.
 	var previous: Dictionary={}
@@ -717,15 +731,28 @@ func _paint_slice(deadline: int, remaining: int) -> int:
 			if at>=_bag_rows.size():break
 			var record: Dictionary=work.records[index]
 			if not record.is_empty():
-				# A single verified owner lookup + bind is indivisible. Even on
-				# a fast cache hit, never drain an entire cold page in one frame.
-				if remaining==0 or (remaining<SET_SLOTS.size() and Time.get_ticks_usec()>=deadline):return painted
+				if remaining<SET_SLOTS.size() and Time.get_ticks_usec()>=deadline:return painted
+				if _preparing!=null and not _preparing.matches(scene,index):_cancel_icon_line()
+				# At most four bindings and one preparation per tick. After
+				# showing the previous row, use spare budget for the next.
+				if _preparing==null and _prepare_icons() and SourceImages.recognized_item(record):
+					if prepared:return painted
+					_preparing=IconLine.new()
+					_preparing.prepare(scene,work.records,index,_bag_rows,line*SET_SLOTS.size(),deadline)
+					prepared=true
+					if not _preparing.matches(scene,index):_cancel_icon_line()
+				if remaining==0:return painted
+				var lookup:=previous
+				if _preparing!=null:
+					if not _preparing.ready():return painted
+					lookup=_preparing.take(index)
 				remaining-=1
-				if _picture(scene,work.out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",record,str(_bag_rows[at].get("name","")),previous):
+				if _picture(scene,work.out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",record,str(_bag_rows[at].get("name","")),lookup):
 					entry.pictures+=1
 					painted+=1
 			work.index+=1
 		entry.erase("pending")
+	_cancel_icon_line()
 	_icons_pending=false
 	return painted
 
@@ -774,6 +801,7 @@ func _drop_line(line: int) -> void:
 
 ## Frees every kept line (pack reconfigured or the store released).
 func discard_lines() -> void:
+	_cancel_icon_line()
 	_icons_pending=false
 	for line: Variant in _line_pool.keys():
 		var scene: Variant=_line_pool[line].scene

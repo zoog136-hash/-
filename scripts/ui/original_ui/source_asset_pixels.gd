@@ -58,3 +58,20 @@ static func consume_owner_result(owner_result: Dictionary) -> Dictionary:
 		return {"ok":true,"texture":original,"evidence":evidence}
 	original.set_meta("source523_original_asset",evidence)
 	return {"ok":true,"texture":original,"evidence":evidence}
+
+## Bind the result of this request directly, without a second cache lookup
+## for identical evidence in the very same call. The pack keeps its straight
+## source and future uses still validate generation, policy and evidence.
+static func upload_item(info: Dictionary, pma: Image) -> Texture2D:
+	var source: Texture2D=info.texture
+	var evidence:=info.duplicate(true)
+	evidence.erase("texture")
+	# Match NativeIcons exactly. A StringName key bypasses canonical evidence.
+	evidence["ok"]=true
+	var request: Dictionary=_pma_cache.request(source,evidence)
+	if request.get("texture") is Texture2D:return request.texture
+	var upload:=ImageTexture.create_from_image(pma)
+	upload.set_meta("cocos_premultiplied",true)
+	upload.set_meta("source523_original_asset",evidence)
+	_pma_cache.remember(request,source,upload,upload.get_width()*upload.get_height()*4)
+	return upload

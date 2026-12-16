@@ -259,6 +259,22 @@ class MeasuredPack extends "res://scripts/resources/source523_image_pack.gd":
 	var per_frame: Dictionary={}
 	var read_us:=0
 	var texture_us:=0
+	var decode_main_us:=0
+	func _decode_png(image: Image, bytes: PackedByteArray) -> Error:
+		var start:=Time.get_ticks_usec()
+		var error:=super._decode_png(image,bytes)
+		decode_main_us+=Time.get_ticks_usec()-start
+		return error
+	var upload_us:=0
+	var uploads:=0
+	var off_main:=false
+	func _upload(image: Image) -> Texture2D:
+		if OS.get_thread_caller_id()!=OS.get_main_thread_id():off_main=true
+		var started:=Time.get_ticks_usec()
+		var result:=super._upload(image)
+		upload_us+=Time.get_ticks_usec()-started
+		uploads+=1
+		return result
 	func _bytes(spec: Dictionary) -> Dictionary:
 		reads+=1
 		var frame:=Engine.get_process_frames()
@@ -267,9 +283,9 @@ class MeasuredPack extends "res://scripts/resources/source523_image_pack.gd":
 		var result:=super._bytes(spec)
 		read_us+=Time.get_ticks_usec()-started
 		return result
-	func _texture(path: String, provenance: Dictionary) -> Dictionary:
+	func _read_texture(path: String, provenance: Dictionary, pending: Variant) -> Dictionary:
 		var started:=Time.get_ticks_usec()
-		var result:=super._texture(path,provenance)
+		var result:=super._read_texture(path,provenance,pending)
 		texture_us+=Time.get_ticks_usec()-started
 		return result
 	func fixture() -> void:
@@ -326,6 +342,19 @@ class IconScenes extends Scenes:
 		return {"ok":true,"scene":IconShell.new()}
 
 class IconStore extends "res://scripts/ui/original_ui/source_main_store_window.gd":
+	var slice_us: Dictionary={}
+	var decode_us:=0
+	func _paint_bag_icons() -> int:
+		var start:=Time.get_ticks_usec()
+		var result:=super._paint_bag_icons()
+		var frame:=Engine.get_process_frames()
+		slice_us[frame]=int(slice_us.get(frame,0))+Time.get_ticks_usec()-start
+		return result
+	func _picture(scene: Node2D,out: Dictionary,suffix: String,record: Dictionary,title: String,previous: Dictionary) -> bool:
+		var png: Dictionary=previous.get("png",{})
+		decode_us+=int(png.get("decode_us",0))
+		png.erase("decode_us")
+		return super._picture(scene,out,suffix,record,title,previous)
 	func _merchant_goods(_world: Object) -> Array:
 		_npc_buyback=true
 		return []
@@ -334,7 +363,10 @@ class IconStore extends "res://scripts/ui/original_ui/source_main_store_window.g
 
 # Same rows and owner. Drain every slot on open and perform the original
 # per-slot lookup, so timings and read counts share a single CI runner.
-class EagerIcons extends IconStore:
+class BudgetIcons extends IconStore:
+	func _prepare_icons() -> bool:return false
+
+class EagerIcons extends BudgetIcons:
 	func _paint_slice(_deadline: int,_remaining: int) -> int:
 		return super._paint_slice(Time.get_ticks_usec()+10000000,32)
 	func _picture(scene: Node2D,out: Dictionary,suffix: String,record: Dictionary,title: String,_previous: Dictionary) -> bool:
@@ -367,7 +399,58 @@ func tap_buyer(controller: Node) -> void:
 	world.field_map=previous
 	check(controller.store_window_is_open() and controller._store_window._npc_id=="m523npc:qa-buyer","ScreenTouch reached original buyback via Main")
 
-func compare_icons(eager: bool, copies: int) -> void:
+# Distinct opaque + translucent pixels per verified path. These tiny test
+# vectors exercise byte identity, independent of the timed launcher sample.
+func path_samples(owner: MeasuredPack) -> Dictionary:
+	var expected: Dictionary={}
+	owner._texture_cache.clear(true)
+	for id: int in range(1,33):
+		var bytes:=PackedByteArray([id,254-id,7,255, 240,6*id,199,127])
+		var source:=Image.create_from_data(2,1,false,Image.FORMAT_RGBA8,bytes)
+		replace_member(owner,id,source.save_png_to_buffer(),2)
+		expected[id]=PackedByteArray([id,254-id,7,255, 120,3*id,99,127])
+	return expected
+
+func replace_member(owner: MeasuredPack, id: int, bytes: PackedByteArray, width: int) -> void:
+	var path: String="%02d.png"%id
+	var absolute:=owner._root.path_join(path)
+	var file:=FileAccess.open(absolute,FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+	owner._members[path].merge({"width":width,"height":1,"plain_bytes":bytes.size(),"sha256":FileAccess.get_sha256(absolute)},true)
+
+func check_pixels(store: IconStore, expected: Dictionary, changed: bool) -> void:
+	for at: int in 32:
+		var line: int=floori(float(at)/4)
+		var slot: Array=store._line_pool[line].scene.slots.get(at%4,[])
+		var id:=2 if changed and at==31 else at+1
+		if changed and at==0:id=9
+		check(slot.size()==2 and slot[0]==id and slot[1].get_image().get_data()==expected[id],"bound path and RGBA at slot %d"%at)
+
+func decode_errors(owner: MeasuredPack, host: Node2D, record: Dictionary) -> void:
+	owner._texture_cache.clear(true)
+	var original:=FileAccess.get_file_as_bytes(owner._root.path_join("01.png"))
+	# A valid, hash-matching 2 x 1 PNG declared as 3 x 1 exercises the
+	# terminal decoder failure without invalid binary parser diagnostics.
+	replace_member(owner,1,original,3)
+	var line:=IconStore.IconLine.new()
+	line.prepare(host,[record],0,[{"name":record.name}],0,Time.get_ticks_usec()+100000)
+	for i: int in 40:
+		if line.ready():break
+		await process_frame
+	if not line.ready() or not line.matches(host,0):
+		check(false,"failed PNG did not complete")
+		line.cancel()
+		return
+	var before:=owner.uploads
+	var job: Dictionary=line._slots[0]
+	check(job.info.reason=="pending_icon_png" and not job.png.has("image"),"verified bytes reached worker and failed decode/size")
+	var resolved: Dictionary=line.take(0).info
+	var reference:=IconStore.SourceImages.describe_item(record)
+	check(resolved.reason=="original_image_decode_failed" and resolved==reference and owner.uploads==before,"failed PNG reports same terminal status and no upload")
+	replace_member(owner,1,original,2)
+
+func compare_icons(eager: bool, copies: int, staged: bool=false) -> void:
 	var stock: Dictionary=world.inventory
 	var items: Dictionary=world.item_instances
 	world.inventory={}
@@ -383,7 +466,7 @@ func compare_icons(eager: bool, copies: int) -> void:
 	var previous: RefCounted=IconStore.SourceImages.active()
 	IconStore.SourceImages._pack=owner
 	var controller:=preload("res://scripts/ui/original_ui/source_main_hud.gd").new()
-	var store: IconStore=EagerIcons.new() if eager else IconStore.new()
+	var store: IconStore=EagerIcons.new() if eager else (IconStore.new() if staged else BudgetIcons.new())
 	var host:=Node2D.new()
 	world.hud.add_child(host)
 	store._hud=weakref(world.hud)
@@ -397,6 +480,7 @@ func compare_icons(eager: bool, copies: int) -> void:
 	for repeat: int in 2:
 		await process_frame
 		owner.per_frame.clear()
+		store.slice_us.clear()
 		var before:=owner.reads
 		var spans: Array[int]=[]
 		var started:=Time.get_ticks_usec()
@@ -421,6 +505,14 @@ func compare_icons(eager: bool, copies: int) -> void:
 			bind_us+=scene.bind_us
 			for i: int in 4:check(scene.slots.get(i,[-1])[0]==floori(float(4*line+i)/copies)+1,"exact physical slot")
 		check(store.is_open() and store._line_pool.size()==8 and complete>=0,"Main buyback mounts 32 icons once")
+		if not repeat and staged:
+			var source_image:=Image.new()
+			source_image.load_png_from_buffer(FileAccess.get_file_as_bytes(owner._root.path_join("01.png")))
+			source_image.convert(Image.FORMAT_RGBA8)
+			var exact:=preload("res://scripts/ui/original_ui/cocos_premultiply_pixels.gd").convert(source_image)
+			for line: int in store._line_pool:
+				for slot: Array in store._line_pool[line].scene.slots.values():
+					check(slot[1].get_image().get_data()==exact.get_data(),"identical Cocos upload bytes")
 		if repeat:check(owner.reads==before,"warm reopen skips all picture reads")
 		elif eager:check(immediate==32,"eager reference reads every slot on open")
 		else:
@@ -428,17 +520,34 @@ func compare_icons(eager: bool, copies: int) -> void:
 			check(owner.reads==32 if copies==1 else owner.reads<32,"reads reflect exact duplicate slots")
 		var decoded: int=owner.texture_cache_metrics().misses
 		var converted: int=IconShell.Pixels._pma_cache.metrics().conversions-conversions
-		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner")
-		print("SHOP_LIST_BENCH ",JSON.stringify({"icons":32,"eager":eager,"copies":copies,"decode":decoded,"pma":converted,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"decode_create_us":owner.texture_us-owner.read_us,"bind_us":bind_us}))
+		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner "+str([staged,copies,repeat,decoded,converted]))
+		check(not owner.off_main and owner.uploads==decoded,"only Main uploads one original per ID")
+		var cpu: Array=store.slice_us.values()
+		while cpu.size()<40:cpu.append(0)
+		cpu.sort()
+		print("SHOP_LIST_BENCH ",JSON.stringify({"staged":staged,"cpu_p95":cpu[37],"cpu_max":cpu.back(),"upload_us":owner.upload_us,"worker_decode_us":store.decode_us,"icons":32,"eager":eager,"copies":copies,"decode":decoded,"pma":converted,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"main_decode_us":owner.decode_main_us,"owner_other_us":owner.texture_us-owner.read_us-owner.decode_main_us-(0 if staged else owner.upload_us),"bind_us":bind_us}))
+		if repeat and staged:
+			var direct:=IconStore.SourceImages.describe_item(world.item_instances["icon-00"].record)
+			direct["ok"]=true
+			var normal:=IconShell.Pixels.consume_owner_result(direct)
+			check(normal.ok and normal.texture==store._line_pool[0].scene.slots[0][1],"normal owner reuses the exact staged PMA upload")
 		store.close()
 	if not eager and copies==1:
 		# Close before the page finishes. Do not read off-tree lines.
 		store.discard_lines()
+		var expected:=path_samples(owner)
 		await tap_buyer(controller)
 		var held_reads:=owner.reads
 		store.close()
 		await frames(3)
 		check(owner.reads==held_reads,"no detached line reads")
+		store.open(host,"")
+		await frames(40)
+		check_pixels(store,expected,false)
+		store.close()
+		store.discard_lines()
+		owner._texture_cache.clear(true)
+		await process_frame
 		store.open(host,"")
 		var removed: WeakRef=weakref(store._line_pool[7].scene)
 		check(store._tree.equipment.call().ok and store.bag_rows().is_empty(),"equipment tab discards the incomplete page")
@@ -447,10 +556,34 @@ func compare_icons(eager: bool, copies: int) -> void:
 		check(owner.reads==held_reads and removed.get_ref()==null,"tab replacement cancels old work")
 		check(store._tree.activate.call().ok,"return to All via original callback")
 		world.item_instances["icon-31"].record.source_item_class_id=2
+		world.item_instances["icon-00"].record.source_item_class_id=9
 		world.mark_ownership_changed()
 		await frames(40)
 		check(store._line_pool[7].scene.slots.get(3,[-1])[0]==2,"changed stock before slot binding uses its new picture")
+		check_pixels(store,expected,true)
 		store.close()
+		store.discard_lines()
+		owner._texture_cache.clear(true)
+		await process_frame
+		store.open(host,"")
+		var wallet: int=world.gold
+		var bag: Dictionary=world.inventory.duplicate(true)
+		check(not store.purchase(1,999999999).ok and not store.sell(1,"image-02","icon-01",true).ok,"pending icons cannot authorize unlisted purchase or sale")
+		check(world.gold==wallet and world.inventory==bag,"refused transactions keep bag and wallet")
+		await frames(40)
+		check_pixels(store,expected,true)
+		store.close()
+		var pending: Dictionary={}
+		world.item_instances["icon-00"].record.source_item_class_id=1
+		var record: Dictionary=world.item_instances["icon-00"].record
+		if staged:await decode_errors(owner,host,record)
+		owner._assets[1].status="unsupported_csb"
+		var csb:=IconStore.SourceImages.prepare_item(record,"",pending)
+		check(pending.is_empty() and csb.reason=="unsupported_csb" and csb==IconStore.SourceImages.describe_item(record),"animated scene stays with native icon owner")
+		owner._assets[1].status="verified_original"
+		owner._members["01.png"].sha256="0".repeat(64)
+		var refused:=IconStore.SourceImages.prepare_item(record,"",pending)
+		check(pending.is_empty() and refused.reason=="file_sha_mismatch","reject changed member even on hot hit")
 	store.discard_lines()
 	controller.free()
 	host.free()
@@ -498,9 +631,20 @@ func run() -> void:
 	if merchant.is_empty():
 		compare_lookup()
 		await compare_staging()
+		var idle: Array[int]=[]
+		await process_frame
+		var timestamp:=Time.get_ticks_usec()
+		for i: int in 40:
+			await process_frame
+			var now:=Time.get_ticks_usec()
+			idle.append(now-timestamp)
+			timestamp=now
+		idle.sort()
+		print("SHOP_LIST_BENCH ",JSON.stringify({"idle_p50":idle[19],"idle_p95":idle[37],"idle_max":idle.back(),"max_fps":Engine.max_fps,"vsync":DisplayServer.window_get_vsync_mode()}))
 		for copies: int in [1,4]:
 			await compare_icons(true,copies)
 			await compare_icons(false,copies)
+			await compare_icons(false,copies,true)
 		await finish(false)
 		return
 	await open_store()

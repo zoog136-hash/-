@@ -504,12 +504,15 @@ static func _wallet_item_class_id(record: Dictionary, fallback_name: String) -> 
 ## presentation only. ID lists (rewards, NPC goods, item book) keep the
 ## exclusion of describe_item_class.
 static func describe_item(record: Dictionary, fallback_name: String = "") -> Dictionary:
-	var info: Dictionary = _describe_owned_item(record, fallback_name)
+	return prepare_item(record,fallback_name,null)
+
+static func prepare_item(record: Dictionary, fallback_name: String, pending: Variant) -> Dictionary:
+	var info: Dictionary = _describe_owned_item(record, fallback_name,pending)
 	if info.get("reason") != "source_test_item_excluded" or not PACK._integer(info.get("item_class_id")) or int(info.item_class_id) <= 0: return info
 	info["source_test_item_own_icon"] = true
 	return _resolve_icon(info)
 
-static func _describe_owned_item(record: Dictionary, fallback_name: String = "") -> Dictionary:
+static func _describe_owned_item(record: Dictionary, fallback_name: String = "", pending: Variant=null) -> Dictionary:
 	if recognized_item(record):
 		# These records already have the exact inventory consumer namespace.
 		# Alternate supplier predicates cannot change the decision and some
@@ -520,7 +523,7 @@ static func _describe_owned_item(record: Dictionary, fallback_name: String = "")
 			return native
 		var reader: RefCounted = active()
 		var identity: Dictionary = reader.source_consumer_row("ItemClass",native.item_class_id) if reader != null else {}
-		return _resolve_item_presentation(native,identity)
+		return _resolve_item_presentation(native,identity,pending)
 	var wallet_id: int = _wallet_item_class_id(record, fallback_name)
 	if wallet_id > 0:
 		var wallet_image: Dictionary = describe_item_class(wallet_id, str(record.get("name", fallback_name)))
@@ -703,7 +706,7 @@ static func describe_item_reference(data_reference: Dictionary, title: String = 
 	# depends on the complete canonical ItemClass row, never that service result.
 	return _resolve_item_presentation(info,identity)
 
-static func _resolve_item_presentation(info: Dictionary, identity: Dictionary) -> Dictionary:
+static func _resolve_item_presentation(info: Dictionary, identity: Dictionary, pending: Variant=null) -> Dictionary:
 	if identity.get("ok",false):
 		info.provenance.merge(identity.get("provenance",{}),true)
 		if identity.get("row",{}).get("TestItem",false) == true:
@@ -714,10 +717,14 @@ static func _resolve_item_presentation(info: Dictionary, identity: Dictionary) -
 		info.reason = "source_reference_excluded"
 		info["source_status"] = info.reason
 		return info
-	return _resolve_icon(info)
+	return _resolve_icon(info,pending)
 
-static func _resolve_icon(info: Dictionary) -> Dictionary:
-	var result: Dictionary = resolve_consumer("ItemClass",info.item_class_id,"IconID")
+static func _resolve_icon(info: Dictionary, pending: Variant=null) -> Dictionary:
+	var reader: RefCounted = active() if pending!=null else null
+	var result: Dictionary = reader.prepare_item_icon(info.item_class_id,pending) if reader is Source523ImagePack else resolve_consumer("ItemClass",info.item_class_id,"IconID")
+	return _apply_icon(info,result)
+
+static func _apply_icon(info: Dictionary, result: Dictionary) -> Dictionary:
 	info["source_status"] = str(result.get("status","source523_image_unavailable"))
 	info["reason"] = info.source_status
 	info.provenance.merge(result.get("provenance",{}),true)
