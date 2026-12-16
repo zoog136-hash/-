@@ -22,7 +22,27 @@ func zone(title: String) -> String:
 		if compact.contains(candidate):return candidate
 	return ""
 
+class Host extends RefCounted:
+	var data: Dictionary={}
+	var source_bounds:=Rect2i()
+
 func _initialize() -> void:
+	var authored: Dictionary={"ID":1,"Name":"폭젠","StartX":20,"StartY":20,"EndX":39,"EndY":39}
+	var used: Dictionary={}
+	var area:=Rect2i(20,20,20,20)
+	check(SPAWNS.hotspot_bonus(4,authored,area,false,2,1,used)==4,"five live slots fit a small cluster")
+	check(SPAWNS.hotspot_bonus(4,authored,area,false,2,1,used)==0,"duplicate rectangle never stacks")
+	for label: String in ["일반 사냥터","[이벤트] 폭젠","보스 폭젠","폭젠 소환"]:
+		authored.Name=label
+		check(SPAWNS.hotspot_bonus(4,authored,area,false,2,1,{})==0,"non-repeat "+label)
+	authored.Name="폭젠"
+	check(SPAWNS.hotspot_bonus(4,authored,area,true,2,1,{})==0,"scheduled hold")
+	check(SPAWNS.hotspot_bonus(4,authored,area,false,1,1,{})==0,"per-view cap retained")
+	check(SPAWNS.hotspot_bonus(4,authored,area,false,3,3,{})==0,"per-relation cap retained")
+	check(SPAWNS.hotspot_bonus(51122,authored,area,false,2,1,{})==0,"no defense stage")
+	authored.EndX=49
+	area.size.x=30
+	check(SPAWNS.hotspot_bonus(4,authored,area,false,2,1,{})==5,"six live slots fit a larger cluster")
 	check(zone("오만의 탑 1층")=="오만의탑" and zone("임의 사냥터")=="","explicit candidate names")
 	var base: String=""
 	for arg: String in OS.get_cmdline_user_args():
@@ -53,6 +73,22 @@ func audit() -> void:
 		var asset:=str(index.get(str(id),{}).get("asset_path",""))
 		var links: RefCounted=LINKS.shared_land(str(settings.root),id,asset,str(settings.sha))
 		if links==null:continue
+		if id in [4,48774,49324,49362,49721,51084,51242]:
+			var host:=Host.new()
+			var projection: Dictionary=SPAWNS.apply(host,links)
+			check(projection.ok,"production spawn projection "+str(id))
+			var repeat: Dictionary=SPAWNS.apply(host,links)
+			check(repeat.get("hotspots",[])==projection.get("hotspots",[]) and repeat.slots==projection.slots,"repeat projection "+str(id))
+			var named: Dictionary={}
+			for row: Dictionary in host.data.monster_spawn:
+				var t: Dictionary=links.territories[row.source_territory_id]
+				if not str(t.get("Name","")).contains("폭젠"):continue
+				var stats: Array=named.get_or_add(row.source_territory_id,[0,0,0])
+				stats[0]+=int(row.max_count)
+				stats[1]+=1
+				if row.mode!="normal" or row.has("source_open_windows"):stats[2]+=1
+				check(row.max_count<=SPAWNS.MAX_PER_VIEW,"original per-view maximum")
+			print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.bonus","land":id,"changes":projection.get("hotspots",[]),"named":named}))
 		var normal: Dictionary={}
 		var counts: Dictionary={}
 		for relation: Dictionary in links.shard.spawn_relations:

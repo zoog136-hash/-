@@ -193,6 +193,24 @@ static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
 	return "lineagem_base508:npc:%d:spawn:%d:territory:%d" % [npc_id, view_id, link_id]
 
+## Only authored repeat territories explicitly named 폭젠. A named land,
+## an event, a guide's compass direction or a density estimate isn't a pin.
+## Keep both existing ceilings. Reserve the entire increment once per
+## source location or do nothing, including when the field is clipped.
+static func hotspot_bonus(land: int, territory: Dictionary, box: Rect2i, scheduled: bool, normal_views: int, base: int, used: Dictionary) -> int:
+	if not land in [4,48774,49324,49362,49721,51084,51242] or scheduled or normal_views<2:return 0
+	var label: String=str(territory.get("Name",""))
+	if not label.contains("폭젠") or not _excluded_territory(territory).is_empty():return 0
+	for tag: String in ["이벤트","공성","보스","퀘스트","일회","웨이브","시련","소환","테스트","파티","전용","길드","정예부대"]:
+		if label.contains(tag):return 0
+	if base<1 or mini(box.size.x,box.size.y)<6 or used.has(box):return 0
+	if box.position!=Vector2i(int(territory.StartX),int(territory.StartY)) or box.end!=Vector2i(int(territory.EndX)+1,int(territory.EndY)+1):return 0
+	var spare: int=mini(MAX_PER_RELATION,normal_views*MAX_PER_VIEW)-base
+	if spare<4:return 0
+	var extra: int=5 if spare>=5 and box.get_area()>=600 else 4
+	used[box]=[int(territory.ID),base,extra]
+	return extra
+
 ## Rebuilds the field's monster regions. Returns a summary for the HUD notice.
 static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "regions": 0, "bosses": 0, "slots": 0, "relations": 0, "skipped": {}, "placement_policy": PLACEMENT_POLICY}
@@ -214,6 +232,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 	var regions: Array = []
 	var seen: Dictionary = {}
 	var boss_ids: Dictionary = {}
+	var hotspots: Dictionary = {}
 	# Relations in one Land often share an authored spawn pack. View
 	# eligibility depends on the pack, NPC data and server selection only;
 	# clipping, weekly scheduling and spawn counts still belong to each area.
@@ -268,6 +287,8 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
 			else: normal.append(view)
 		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
+		if normal.size()==views.size() and budget<=MAX_PER_RELATION-4:
+			budget+=hotspot_bonus(int(catalog.land.get("ID",-1)),territory,box,not schedule.is_empty(),normal.size(),budget,hotspots)
 		for index: int in range(mini(budget, normal.size() * MAX_PER_VIEW)):
 			if normal.is_empty(): break
 			var chosen: Dictionary = normal[(index + int(relation.ID)) % normal.size()]
@@ -306,6 +327,7 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 			summary.slots += int(region.max_count)
 			if boss: boss_ids[region.boss_id] = true
 	field.data.monster_spawn = regions
+	if not hotspots.is_empty():summary.hotspots=hotspots.values()
 	summary.bosses = boss_ids.size()
 	summary.skipped = skipped
 	summary.ok = true
