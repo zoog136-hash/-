@@ -53,6 +53,11 @@ func open_store() -> void:
 		check(store._set_tab("all").get("ok",false),"activate original All category")
 		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"bag_us":Time.get_ticks_usec()-started,"work":store.line_stats}))
 		await frames()
+	if store!=null and store.is_open():
+		for i: int in 40:
+			if not store._icons_pending:break
+			await process_frame
+		check(not store._icons_pending,"every visible original slot has been visited before comparing grids")
 
 func close_store() -> void:
 	world.hud._close_workspace()
@@ -114,11 +119,13 @@ class Shell extends Node2D:
 
 class Scenes extends RefCounted:
 	var activate: Callable
+	var equipment: Callable
 	func scene_of(member: String, spec: Dictionary, out: Dictionary, _reads: Dictionary={}) -> Dictionary:
 		var scene:=Shell.new()
 		if member=="UI/Store/Store_All.csb":
 			var prefix: String="Store_Inventory/Nd_Inventory/"
 			activate=spec[prefix+"Tab/Btn_All_Off"].activate
+			equipment=spec[prefix+"Tab/Btn_Equipment_Off"].activate
 			var content:=Node2D.new()
 			content.name="SourceOriginalScrollContent"
 			scene.add_child(content)
@@ -133,7 +140,7 @@ class Probe extends "res://scripts/ui/original_ui/source_main_store_window.gd":
 		return []
 	func _fill_goods(_owner: Node,_world: Object,_root: Node2D,_out: Dictionary) -> Dictionary:
 		return {"ok":true}
-	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title: String) -> bool:
+	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title: String,_previous: Dictionary) -> bool:
 		return false
 
 # Isolate the display path from the private scene decoder. Same Main, stock,
@@ -249,10 +256,13 @@ func compare_staging() -> void:
 # launcher PNG as the byte fixture. No private pack or replacement game art.
 class MeasuredPack extends "res://scripts/resources/source523_image_pack.gd":
 	var reads:=0
+	var per_frame: Dictionary={}
 	var read_us:=0
 	var texture_us:=0
 	func _bytes(spec: Dictionary) -> Dictionary:
 		reads+=1
+		var frame:=Engine.get_process_frames()
+		per_frame[frame]=int(per_frame.get(frame,0))+1
 		var started:=Time.get_ticks_usec()
 		var result:=super._bytes(spec)
 		read_us+=Time.get_ticks_usec()-started
@@ -322,21 +332,58 @@ class IconStore extends "res://scripts/ui/original_ui/source_main_store_window.g
 	func _fill_goods(_owner: Node,_world: Object,_root: Node2D,_out: Dictionary) -> Dictionary:
 		return {"ok":true}
 
-func compare_icons() -> void:
+# Same rows and owner. Drain every slot on open and perform the original
+# per-slot lookup, so timings and read counts share a single CI runner.
+class EagerIcons extends IconStore:
+	func _paint_slice(_deadline: int,_remaining: int) -> int:
+		return super._paint_slice(Time.get_ticks_usec()+10000000,32)
+	func _picture(scene: Node2D,out: Dictionary,suffix: String,record: Dictionary,title: String,_previous: Dictionary) -> bool:
+		return super._picture(scene,out,suffix,record,title,{})
+
+# Drive the same world input route as a tap on the nearby 매입 NPC.
+# Only the position, service declaration and CSB mounts are test fixtures.
+func tap_buyer(controller: Node) -> void:
+	const Coords=preload("res://scripts/maps/world_coordinates.gd")
+	var original: Node=world.hud.original_main_ui_controller
+	var previous: PlayableField=world.field_map
+	var player_position: Vector2=world.player.global_position
+	world.hud._close_workspace()
+	await frames(3)
+	var point: Vector2=root.get_visible_rect().get_center()
+	var at: Vector2=Coords.screen_to_world(root,point)+Vector2(0,28)
+	world.player.global_position=at+Vector2(60,0)
+	world.field_map=PlayableField.new()
+	world.field_map.data={"npc_spawn":[{"id":"m523npc:qa-buyer","name":"[아이템 매입 상인] QA","role":"buyback","source523_earth_object_class_id":23,"source523_actions":["buyback"],"position":[at.x,at.y]}]}
+	world.hud.original_main_ui_controller=controller
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.index=2
+		event.position=point
+		event.pressed=pressed
+		root.push_input(event,true)
+	world.hud.original_main_ui_controller=original
+	world.world_interactions.clear_selection()
+	world.player.global_position=player_position
+	world.field_map=previous
+	check(controller.store_window_is_open() and controller._store_window._npc_id=="m523npc:qa-buyer","ScreenTouch reached original buyback via Main")
+
+func compare_icons(eager: bool, copies: int) -> void:
 	var stock: Dictionary=world.inventory
 	var items: Dictionary=world.item_instances
 	world.inventory={}
 	world.item_instances={}
 	for i: int in 32:
 		var key: String="icon-%02d"%i
-		world.inventory[key]=1
-		world.item_instances[key]={"name":key,"record":{"name":key,"source_m_native_item":true,"source_snapshot":"patch523","source_item_class_id":i+1}}
+		var id:=floori(float(i)/copies)+1
+		var label: String="image-%02d"%id
+		world.inventory[label]=copies
+		world.item_instances[key]={"name":label,"record":{"name":label,"source_m_native_item":true,"source_snapshot":"patch523","source_item_class_id":id}}
 	var owner:=MeasuredPack.new()
 	owner.fixture()
 	var previous: RefCounted=IconStore.SourceImages.active()
 	IconStore.SourceImages._pack=owner
 	var controller:=preload("res://scripts/ui/original_ui/source_main_hud.gd").new()
-	var store:=IconStore.new()
+	var store: IconStore=EagerIcons.new() if eager else IconStore.new()
 	var host:=Node2D.new()
 	world.hud.add_child(host)
 	store._hud=weakref(world.hud)
@@ -346,8 +393,10 @@ func compare_icons() -> void:
 	controller._pack=store._tree
 	controller._hud=store._hud
 	var original: Node=world.hud.original_main_ui_controller
+	var conversions: int=IconShell.Pixels._pma_cache.metrics().conversions
 	for repeat: int in 2:
 		await process_frame
+		owner.per_frame.clear()
 		var before:=owner.reads
 		var spans: Array[int]=[]
 		var started:=Time.get_ticks_usec()
@@ -357,25 +406,50 @@ func compare_icons() -> void:
 		var opened:=Time.get_ticks_usec()-started
 		var immediate:=owner.reads-before
 		var last:=started
-		var last_reads:=before
-		var peak_reads:=0
-		var complete: int=-1
+		var complete: int=-1 if store._icons_pending else 0
 		for frame: int in 40:
 			await process_frame
 			var now:=Time.get_ticks_usec()
 			spans.append(now-last)
 			last=now
-			peak_reads=maxi(peak_reads,owner.reads-last_reads)
-			last_reads=owner.reads
-			if complete<0 and owner.reads==32:complete=frame
+			if complete<0 and not store._icons_pending:complete=frame
+		var peak_reads: int=0 if owner.per_frame.is_empty() else owner.per_frame.values().max()
 		spans.sort()
 		var bind_us:=0
 		for line: int in store._line_pool:
 			var scene: IconShell=store._line_pool[line].scene
 			bind_us+=scene.bind_us
-			for i: int in 4:check(scene.slots.get(i,[-1])[0]==4*line+i+1,"exact physical slot")
-		check(store.is_open() and store._line_pool.size()==8 and owner.reads==32 and complete>=0,"Main buyback mounts 32 icons once")
-		print("SHOP_LIST_BENCH ",JSON.stringify({"icons":32,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"decode_create_us":owner.texture_us-owner.read_us,"bind_us":bind_us}))
+			for i: int in 4:check(scene.slots.get(i,[-1])[0]==floori(float(4*line+i)/copies)+1,"exact physical slot")
+		check(store.is_open() and store._line_pool.size()==8 and complete>=0,"Main buyback mounts 32 icons once")
+		if repeat:check(owner.reads==before,"warm reopen skips all picture reads")
+		elif eager:check(immediate==32,"eager reference reads every slot on open")
+		else:
+			check(immediate<=4 and peak_reads<=4 and complete>0,"no full-page burst at open or on a later frame")
+			check(owner.reads==32 if copies==1 else owner.reads<32,"reads reflect exact duplicate slots")
+		var decoded: int=owner.texture_cache_metrics().misses
+		var converted: int=IconShell.Pixels._pma_cache.metrics().conversions-conversions
+		check(decoded*copies==32 and converted==decoded,"one decode and PMA conversion per distinct owner")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"icons":32,"eager":eager,"copies":copies,"decode":decoded,"pma":converted,"repeat":repeat,"open_us":opened,"initial_reads":immediate,"peak_reads":peak_reads,"reads":owner.reads-before,"ready_frame":complete,"frames":40,"p95_us":spans[37],"max_us":spans.back(),"verify_us":owner.read_us,"decode_create_us":owner.texture_us-owner.read_us,"bind_us":bind_us}))
+		store.close()
+	if not eager and copies==1:
+		# Close before the page finishes. Do not read off-tree lines.
+		store.discard_lines()
+		await tap_buyer(controller)
+		var held_reads:=owner.reads
+		store.close()
+		await frames(3)
+		check(owner.reads==held_reads,"no detached line reads")
+		store.open(host,"")
+		var removed: WeakRef=weakref(store._line_pool[7].scene)
+		check(store._tree.equipment.call().ok and store.bag_rows().is_empty(),"equipment tab discards the incomplete page")
+		held_reads=owner.reads
+		await frames(3)
+		check(owner.reads==held_reads and removed.get_ref()==null,"tab replacement cancels old work")
+		check(store._tree.activate.call().ok,"return to All via original callback")
+		world.item_instances["icon-31"].record.source_item_class_id=2
+		world.mark_ownership_changed()
+		await frames(40)
+		check(store._line_pool[7].scene.slots.get(3,[-1])[0]==2,"changed stock before slot binding uses its new picture")
 		store.close()
 	store.discard_lines()
 	controller.free()
@@ -424,7 +498,9 @@ func run() -> void:
 	if merchant.is_empty():
 		compare_lookup()
 		await compare_staging()
-		await compare_icons()
+		for copies: int in [1,4]:
+			await compare_icons(true,copies)
+			await compare_icons(false,copies)
 		await finish(false)
 		return
 	await open_store()
