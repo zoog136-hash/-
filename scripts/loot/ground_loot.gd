@@ -120,14 +120,8 @@ func configure_source_ground(request: Dictionary) -> void:
 			source_ground_status["body_action_status"] = body.status.duplicate(true)
 			body.queue_free()
 		started = FRAME_HITCH.detail_next("drop.ground_body_action", started)
-	if not is_instance_valid(source_ground_label):
-		source_ground_label = Label.new()
-		source_ground_label.text = "" # No developer text on the floor (2026-11-20).
-		source_ground_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		source_ground_label.position = Vector2(20,46)
-		source_ground_label.add_theme_font_size_override("font_size",10)
-		add_child(source_ground_label)
-	source_ground_label.visible = not configured
+	# The pending label had no text, texture or input. Keep the actual
+	# name, original effect and fallback controls on this same button.
 	started = FRAME_HITCH.now()
 	_configure_source_presentation(request)
 	started = FRAME_HITCH.detail_next("drop.ground_effect", started)
@@ -164,7 +158,6 @@ func _configure_source_presentation(request: Dictionary) -> void:
 
 func _on_source_ground_status(status: Dictionary) -> void:
 	source_ground_status = status.duplicate(true)
-	if is_instance_valid(source_ground_label): source_ground_label.visible = not status.get("ok",false)
 	_refresh_fallback()
 
 ## True when the floor shows a picture of the item (original floor body or an
@@ -312,13 +305,29 @@ static func floor_icon(texture: Texture2D) -> Texture2D:
 	_floor_icons[key] = [texture, result]
 	return result
 
+# Multiple neighbours can test the same label during one burst. Reuse
+# only its shaped width. Position, camera transform, visibility, and
+# label box are always live (including every lift within spread_name).
+var _width_frame := -1
+var _width_text := ""
+var _width_font: Font
+var _width_size := 0
+var _text_width := 0.0
+
 ## Screen rectangle of the shown name text, or an empty rect.
 func name_rect() -> Rect2:
 	for label: Label in [source_name_label, fallback_name_label]:
 		if not is_instance_valid(label) or not label.is_visible_in_tree() or label.text.is_empty(): continue
 		var font: Font = label.get_theme_font("font")
 		var font_size: int = label.get_theme_font_size("font_size")
-		var text_width: float = font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x if font != null else label.size.x
+		var frame := Engine.get_process_frames()
+		if _width_frame != frame or _width_font != font or _width_size != font_size or _width_text != label.text:
+			_width_frame = frame
+			_width_font = font
+			_width_size = font_size
+			_width_text = label.text
+			if font != null: _text_width = font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var text_width := _text_width if font != null else label.size.x
 		var local := Rect2(Vector2((label.size.x - text_width) * 0.5, 0), Vector2(text_width, label.size.y))
 		return label.get_global_transform_with_canvas() * local
 	return Rect2()
