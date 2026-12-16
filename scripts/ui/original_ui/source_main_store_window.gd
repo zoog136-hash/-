@@ -291,6 +291,29 @@ func _merchant_goods(world: Object) -> Array:
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
 	return rows
 
+const Batch = preload("res://scripts/shop/source523_catalog_batch.gd")
+const DropRows = preload("res://scripts/loot/patch523_monster_drops.gd")
+
+func _prime_rows(world: Object, rows: Array, first: int, end: int, classifying: bool = false) -> void:
+	var names: Dictionary = {}
+	var instances: Dictionary = world.get("item_instances")
+	for i: int in range(first,mini(rows.size(),end)):
+		if not classifying:
+			var line := floori(float(i)/SET_SLOTS.size())
+			if line >= _shown_first and line < _shown_end: continue
+		var row: Dictionary = rows[i]
+		if classifying and row.has("tab_hint"): continue
+		var id: String = str(row.get("instance_id",""))
+		if not id.is_empty():
+			var held: Variant = instances.get(id)
+			if held is Dictionary and held.get("record") is Dictionary: continue
+		var name: String = str(row.name)
+		if name.begins_with(HELD_TRADE.PREFIX): continue
+		names[name] = true
+		for suffix: String in DropRows.BLESS_STACK_SUFFIXES:
+			if name.ends_with(suffix): names[name.trim_suffix(suffix)] = true
+	Batch.prime(world,names)
+
 func _record(world: Object, row: Dictionary) -> Dictionary:
 	var id: String=str(row.get("instance_id",""))
 	if not id.is_empty():
@@ -302,7 +325,7 @@ func _record(world: Object, row: Dictionary) -> Dictionary:
 	var name: String=str(row.get("name",""))
 	var record: Dictionary=world.call("_find_catalog_item_record",name)
 	# A blessed/cursed stack is not a catalog row; its picture is its base row's.
-	if record.is_empty():record=preload("res://scripts/loot/patch523_monster_drops.gd").bless_stack_record(name,func(base: String) -> Dictionary: return world.call("_find_catalog_item_record",base))
+	if record.is_empty():record=DropRows.bless_stack_record(name,func(base: String) -> Dictionary: return world.call("_find_catalog_item_record",base))
 	return record
 
 func _load_bag_rows(world: Node) -> void:
@@ -317,6 +340,7 @@ func _load_bag_rows(world: Node) -> void:
 	var eligible: Array=all_rows.filter(func(row: Dictionary) -> bool:
 		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
 		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
+	if _tab!="all":_prime_rows(world,eligible,0,eligible.size(),true)
 	_bag_rows=Storage.filter(eligible,_tab,classify)
 	_bag_revision=world.ownership_revision
 
@@ -597,6 +621,7 @@ func _ensure_bag_lines() -> Dictionary:
 	if first==_shown_first and end==_shown_end:return {"ok":true,"pictures":0}
 	var world: Object=_bag_world.get_ref() if _bag_world!=null else null
 	if world==null:return {"ok":true,"pictures":0}
+	if _tab=="all":_prime_rows(world,_bag_rows,first*SET_SLOTS.size(),end*SET_SLOTS.size())
 	var result: Dictionary=_add_bag_lines(world,content,first,end)
 	if result.get("ok",false):
 		_shown_first=first
@@ -611,8 +636,10 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 		# A scroll back into a line still attached to this exact revision.
 		var mounted: Variant=_line_pool.get(line,{}).get("scene")
 		if _shown_first>=0 and is_instance_valid(mounted) and mounted.get_parent()==content:continue
+		var stage_us: int=HITCH.now()
 		var records: Array=_line_records(world,line)
 		var shows: int=_line_key(line,records)
+		HITCH.detail("store.bag_records",stage_us)
 		var kept: Dictionary=_line_pool.get(line,{})
 		if not kept.is_empty() and int(kept.key)==shows and is_instance_valid(kept.scene) and not (kept.scene as Node).is_queued_for_deletion():
 			var reused: Node2D=kept.scene
@@ -637,7 +664,9 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 			spec[key+"Sp_Select"]={"visible":false}
 			spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
 			spec[key+"Btn"]={"activate":Callable(self,"_bag_tapped").bind(at)}
+		stage_us=HITCH.now()
 		var built: Dictionary=_tree.scene_of(SET,spec,row_out,reads)
+		HITCH.detail("store.bag_scene",stage_us)
 		if not built.get("ok",false):return built
 		var scene: Node2D=built.scene
 		for index: int in range(SET_SLOTS.size()):forward_drag(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",Callable(self,"_bag_input"))
@@ -645,9 +674,11 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 		# A 잡화상인 buys from this grid: its slots answer the HUD router.
 		if sells():_route_slots(scene)
 		content.add_child(scene)
+		stage_us=HITCH.now()
 		for index: int in range(SET_SLOTS.size()):
 			var at: int=line*SET_SLOTS.size()+index
 			if at<_bag_rows.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",records[index],str(_bag_rows[at].get("name",""))):line_pictures+=1
+		HITCH.detail("store.bag_icons",stage_us)
 		pictures+=line_pictures
 		_line_pool[line]={"scene":scene,"key":shows,"pictures":line_pictures}
 		line_stats.built+=1

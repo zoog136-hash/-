@@ -294,6 +294,32 @@ static func dormant_items(payload: Dictionary) -> Dictionary:
 			if physical is Dictionary and physical.get("data") is Dictionary and physical.get("id") is String: result[physical.id]=physical.data
 	return result
 
+## The two canonical comparisons already prove every unmerged container.
+## Check the final projection too, but only serialize those containers again
+## if either side no longer aliases the exact value just compared. No proof
+## is kept beyond this synchronous call. Scalars and split roots still use
+## the complete canonical comparison, including numeric types and key sets.
+static func _matches_projection(payload: Dictionary, shared: Dictionary, selected: Dictionary, shared_view: Dictionary, private_view: Dictionary) -> bool:
+	var flat := payload.duplicate(false)
+	flat.erase(KEY)
+	var projected := _project(shared,selected,true)
+	# Do not change canonical key coercion for non-JSON callers.
+	for source: Dictionary in [flat,projected,shared,selected]:
+		for key: Variant in source:
+			if not key is String: return _same(flat,projected)
+	for key: String in flat.keys():
+		if key in ["card_option_awakening","consumable_state"]: continue
+		var value: Variant = flat[key]
+		if not (value is Array or value is Dictionary): continue
+		var owners: Dictionary = shared if shared.has(key) else selected
+		var view: Dictionary = shared_view if shared.has(key) else private_view
+		if not is_same(value,view.get(key)): continue
+		var canonical: Variant = owners.get(key)
+		if not (canonical is Array or canonical is Dictionary) or not is_same(canonical,projected.get(key)): continue
+		flat.erase(key)
+		projected.erase(key)
+	return _same(flat,projected)
+
 static func validate(payload: Dictionary, projection_built: bool=false) -> String:
 	if not payload.has(KEY): return ""
 	var account: Variant = payload[KEY]
@@ -372,9 +398,10 @@ static func validate(payload: Dictionary, projection_built: bool=false) -> Strin
 			for key: String in shared.consumable_state:
 				if key not in SHARED_PROOFS: return "개별 소비 상태가 계정 공유 상태에 중복되어 있습니다."
 		if not projection_built:
-			if not _same(_shared_view(payload),shared) or not _same(_private_view(payload),selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
-			var flat: Dictionary=payload.duplicate(false);flat.erase(KEY)
-			if not _same(flat,_project(shared,selected.state,true)): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
+			var shared_view := _shared_view(payload)
+			var private_view := _private_view(payload)
+			if not _same(shared_view,shared) or not _same(private_view,selected.state): return "계정 공유·캐릭터 상태와 저장 본문이 일치하지 않습니다."
+			if not _matches_projection(payload,shared,selected.state,shared_view,private_view): return "계정 정본과 선택 캐릭터 호환 저장이 일치하지 않습니다."
 		if not _whole(shared.get("next_item_instance_id"),1): return "계정 물리 아이템 할당자 형식 오류"
 	var warehouse: Variant=payload.get("warehouse",{})
 	if not warehouse is Dictionary or not warehouse.get("instances",{}) is Dictionary or not warehouse.get("stacks",{}) is Dictionary: return "공유 창고 저장 형식 오류"

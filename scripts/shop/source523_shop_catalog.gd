@@ -218,6 +218,13 @@ func purchase_group(id: int) -> Array:
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Index) < int(b.Index))
 	return result
 
+## Use the verified column relation for the complete shared table only.
+## Explicit packs and partial selections keep their own rows.
+func buy_list_rows() -> Array:
+	if is_same(_shared.get("MerchantGoods"),true):
+		return Definitions.rows_matching("MerchantGoods","DialogActionTypeID",{2:true})
+	return rows("MerchantGoods")
+
 func merchant_offer(id: int) -> Dictionary:
 	var goods: Dictionary = record("MerchantGoods", id)
 	if goods.is_empty(): return {}

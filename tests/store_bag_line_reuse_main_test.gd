@@ -136,6 +136,65 @@ class Probe extends "res://scripts/ui/original_ui/source_main_store_window.gd":
 	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title: String) -> bool:
 		return false
 
+# Isolate the display path from the private scene decoder. Same Main, stock,
+# catalogs, and originals-only buyback opening; only name batching changes.
+class Buyback extends Probe:
+	func _merchant_goods(_world: Object) -> Array:
+		_npc_buyback=true
+		return []
+
+class BeforeBatch extends Buyback:
+	func _prime_rows(_host: Object, _rows: Array, _first: int, _end: int, _classifying: bool=false) -> void:
+		pass
+
+const Lookup=preload("res://scripts/catalog_item_lookup.gd")
+
+func compare_lookup() -> void:
+	var stock: Dictionary=world.inventory
+	var items: Dictionary=world.item_instances
+	var source: Array=world.catalog_db.get("아이템",[])
+	var local: Array=world.item_db
+	world.inventory={}
+	world.item_instances={}
+	var left: Array=[]
+	var right: Array=[]
+	for n: int in 15000:
+		left.append({"name":"left-%d"%n})
+		right.append({"name":"right-%d"%n})
+	world.catalog_db["아이템"]=left
+	world.item_db=right
+	for n: int in 200:world.inventory["stock-%03d"%n]=3
+	# Old, complete indexes validate all unseen misses on first encounter.
+	Lookup.first_by_name(left,"left-0")
+	Lookup.first_by_name(right,"right-0")
+	var grids: Array=[]
+	for batched: bool in [false,true]:
+		var store: Probe=Buyback.new() if batched else BeforeBatch.new()
+		store._hud=weakref(world.hud)
+		store._tree=Scenes.new()
+		Lookup.forget_misses()
+		for repeat: int in 2:
+			var scans: int=Lookup.miss_scans
+			var started: int=Time.get_ticks_usec()
+			var result: Dictionary=store.open(world.hud,"")
+			var us: int=Time.get_ticks_usec()-started
+			scans=Lookup.miss_scans-scans
+			check(result.ok and store.line_stats.lookups==32 and store.bag_rows().size()==200,"real buyback default page")
+			check(scans==(0 if repeat else (2 if batched else 64)),"miss scans "+str(scans))
+			var keys: Array=[]
+			for line: int in store._line_pool:keys.append(store._line_pool[line].key)
+			if grids.is_empty():grids=keys
+			check(grids==keys,"same row bindings across cold and warm opens")
+			print("SHOP_LIST_BENCH ",JSON.stringify({"buyback_batch":batched,"repeat":repeat,"rows":200,"catalog":30000,"us":us,"scans":scans}))
+			store.close()
+		store.discard_lines()
+	left.append({"name":"stock-000","slot":"material"})
+	check(world._find_catalog_item_record("stock-000").get("slot","")=="material","appended name replaces cached miss")
+	world.catalog_db["아이템"]=source
+	world.item_db=local
+	world.inventory=stock
+	world.item_instances=items
+
 func compare_staging() -> void:
 	var stock: Dictionary=world.inventory
 	var items: Dictionary=world.item_instances
@@ -222,6 +281,7 @@ func run() -> void:
 	# Without the private UI pack no town merchant is placed and the
 	# original store window cannot open: the rest is pack-only.
 	if merchant.is_empty():
+		compare_lookup()
 		await compare_staging()
 		await finish(false)
 		return

@@ -7,6 +7,10 @@ static func install(world, catalog) -> Dictionary:
 	var result: Dictionary={}
 	if not settings is Dictionary or settings.get("schema")!="twilight.source523.npc-consumables.v1" or settings.get("enabled")!=true or not settings.get("items") is Dictionary or not settings.get("origin") is String:return result
 	var changed: bool=false
+	var names: Dictionary={}
+	for name: Variant in settings.items.values():
+		if name is String: names[name]=true
+	preload("res://scripts/shop/source523_catalog_batch.gd").prime(world,names)
 	for id: String in settings.items:
 		if not id.is_valid_int():continue
 		var original: Dictionary=catalog.record("ItemClass",int(id))
