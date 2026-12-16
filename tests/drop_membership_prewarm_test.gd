@@ -129,8 +129,6 @@ func kills(cat: Dictionary) -> Dictionary:
 		var value: Dictionary = identity(npc)
 		for seed_value: int in SEEDS:
 			rng.seed = seed_value * 7919 + npc
-			var gold := w.gold
-			var xp := w.experience
 			HITCH._details.clear()
 			# Boss rolls always pick (several equipment rolls) and so resolve.
 			var loot: Array[Dictionary] = LOOT.roll_detailed([], seed_value % 2 == 0, cat, rng, "", value)
@@ -329,6 +327,8 @@ func play(w: TwilightWorld, after: bool, reference: bool = false) -> Array:
 				actors.append(actor)
 				actor_count += 1
 				count += 1
+			var gold := w.gold
+			var xp := w.experience
 			HITCH._details.clear()
 			var started := Time.get_ticks_usec()
 			for actor: TwilightMonster in actors: actor.take_damage(9999)
