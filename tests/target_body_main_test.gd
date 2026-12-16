@@ -12,6 +12,10 @@ class ProbeTexture extends Texture2D:
 class CombatFloor extends OpenField:
 	var barrier:=false
 	var attempts:=0
+	func region_at(p: Vector2) -> Dictionary:
+		var zone:=super.region_at(p)
+		zone.name=zone.id
+		return zone
 	func line_clear(_a: Vector2,_b: Vector2) -> bool:return not barrier
 	func path(_a: Vector2,b: Vector2) -> PackedVector2Array:
 		attempts+=1
@@ -56,6 +60,9 @@ func run() -> void:
 	map.cell_size=32
 	w.player.global_position=Vector2(1600,1600)
 	w.player.camera.reset_smoothing()
+	w.player.source_523_movement_blocked=false
+	w.player.movement_locked=false
+	w.equipped_items["weapon"]={"name":"reach_fixture","type":"한손검","attackRangeCells":1}
 	w.rng.seed=142
 	w.ai_users.state.reset()
 	w.ai_users.on_map_changed()
@@ -141,7 +148,7 @@ func run() -> void:
 		if target.damage_hit_count>0:
 			hit=true
 			break
-	check(moved and normal and hit and w.mp==mana,"touch to movement and ordinary hit")
+	check(moved and normal and hit and w.mp==mana,"touch to movement and ordinary hit %s"%[str([moved,normal,hit,w.mp,mana,start,w.player.global_position,target.global_position,w.player.click_path.size(),w.player.auto_enabled,w._skill_zone_blocked(),w._current_attack_kind(),w._weapon_cell_distance(target),w.auto_target==target,w.player.movement_locked,w.player.source_523_movement_blocked])])
 	w.player.set_physics_process(false)
 	w.player.cancel_attack()
 	w.pending_attack.clear()

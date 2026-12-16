@@ -321,6 +321,7 @@ func _screen_center(entry: Dictionary) -> Vector2:
 const PICK=preload("res://scripts/input/displayed_body_pick.gd")
 const TARGET_INDEX=preload("res://scripts/skills/auto_area_targets.gd")
 var _local_index: RefCounted
+var using_actor_index:=false
 var _npc_records: Array=[]
 var _npc_count: int=-1
 var _npc_id_lookup: Dictionary={}
@@ -362,6 +363,7 @@ func _target_at(point: Vector2) -> Dictionary:
 	var index: RefCounted
 	if world.original_skills!=null:
 		index=world.original_skills._auto_area_targets
+		using_actor_index=true
 	else:
 		if _local_index==null:_local_index=TARGET_INDEX.new()
 		index=_local_index
@@ -384,7 +386,7 @@ func _target_at(point: Vector2) -> Dictionary:
 		for holder: Node2D in bodies._body_order:
 			if not is_instance_valid(holder) or not holder.is_visible_in_tree() or not PICK.front(holder,front):continue
 			var id:=str(holder.get_meta("source523_npc_id",""))
-			if _npc_id_lookup.has(id) and PICK.preview(holder.get_meta("preview",null),point)==PICK.HIT:
+			if _npc_id_lookup.has(id) and holder.has_meta("preview") and PICK.preview(holder.get_meta("preview"),point)==PICK.HIT:
 				front=holder
 				npc=_npc_id_lookup[id]
 	if front!=null:return _npc_at(npc) if npc>=0 else monster_entry(front)

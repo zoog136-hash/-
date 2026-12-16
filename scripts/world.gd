@@ -12043,7 +12043,10 @@ func _run_auto_area_quickslots() -> bool:
 		if not SKILL_RULES.can_auto_cast(skill) or not original_skills.is_area_quickslot(skill): continue
 		armed = true
 		if original_skills.cast_auto_area(skill): return true
-	if not armed: original_skills.clear_auto_area_targets()
+	# Body selection shares the tracker. Keep it until AUTO turns off or
+	# the scene exits so repeated taps never rebuild the whole actor list.
+	if not armed and (not is_instance_valid(world_interactions) or not world_interactions.using_actor_index):
+		original_skills.clear_auto_area_targets()
 	return false
 
 func _run_auto_combat_quickslots() -> bool:
