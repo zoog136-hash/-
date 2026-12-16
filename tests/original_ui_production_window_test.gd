@@ -153,7 +153,7 @@ func _sources() -> void:
 	check(hud_text.contains("if _open_original_production(): return"),"제작 opens the original window first")
 	check(hud_text.contains("_hold_original_inventory_window(\"제작\","),"a rejected selected pack holds the crafting screen and reports the reason")
 	check(hud_text.contains("refresh_production_window()") and hud_text.contains("close_production_window()"),"a craft refreshes and closing the workspace closes the window")
-	check(hud_text.contains("CraftUI.pending_focus") and hud_text.contains("select_recipe(target)"),"획득처 → 제작 selects the recipe in the original window")
+	check(hud_text.contains("CraftUI.pending_focus") and hud_text.contains("try_open_production_window(get_parent(),target)"),"획득처 → 제작 selects the recipe in the original window")
 	var main_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_hud.gd")
 	for method: String in ["func try_open_production_window","func production_window_is_open","func close_production_window"," or production_window_is_open() or "]:
 		check(main_text.contains(method),"the original UI controller exposes "+method)
@@ -220,11 +220,17 @@ func _focus_main() -> void:
 		check(window.tab()==("equip" if id=="test_weapon" else "other"),"target tab "+id)
 		check(window.is_open() and window._scene.visible and CRAFT.pending_focus.is_empty(),"mounted and consumed")
 		print("CRAFT_FOCUS_PROBE ",id," builds=",probe.roots.size()," mounted=",controller._coordinates.get_child_count())
-		check(probe.roots.size()==2 and probe.roots[0].is_queued_for_deletion(),"baseline double mount "+id)
+		check(probe.roots.size()==1 and probe.roots[0]==window._scene and not window._scene.is_queued_for_deletion(),"mount only the requested recipe "+id)
 		hud._close_workspace()
 		check(not window.is_open(),"close "+id)
 		await process_frame
 		check(controller._coordinates.get_child_count()==1,"only parked tree survives")
+	probe.roots.clear()
+	var stale: Dictionary=popup._open_craft("test_missing")
+	check(not stale.get("focused",true) and window.is_open() and probe.roots.size()==1,"stale link opens ordinary list without false focus")
+	check(window.select_recipe("test_weapon").get("ok",false) and window.selected()=="test_weapon","direct selection of a mounted recipe")
+	hud._close_workspace()
+	await process_frame
 	window.discard_parked()
 	registry.clear()
 	registry.merge(original_recipes)

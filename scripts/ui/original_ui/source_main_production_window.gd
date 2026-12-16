@@ -185,14 +185,18 @@ var _parked_until: int=0
 ## Reopens served from the kept window (the in-place refresh or its fallback).
 var reopens: int=0
 
-func open(parent: Node, world: Node) -> Dictionary:
+func open(parent: Node, world: Node, focus_id: String="") -> Dictionary:
 	if not is_instance_valid(parent) or not is_instance_valid(world):return _fail("source_production_window_host_unavailable")
 	_parent=weakref(parent)
 	_world=weakref(world)
 	_count=1
 	_detail_choices_for=""
 	_fresh_detail_choices(world,_selected)
-	if SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
+	# An acquisition link already identifies the wanted recipe. Choose it
+	# before mounting any nodes, including when returning from a parked tab.
+	var focus: bool=not focus_id.is_empty() and world.crafting.recipes.has(focus_id)
+	if focus:_prepare_recipe(world,focus_id)
+	elif SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
 	var kept: bool=_take_parked(parent)
 	for scroll: ListScroll in _scrolls.values():
 		scroll.y=0.0
@@ -200,6 +204,7 @@ func open(parent: Node, world: Node) -> Dictionary:
 	(_scrolls.items as ListScroll).on_move=Callable(self,"_sync_item_rows")
 	if not kept:return _stage()
 	reopens+=1
+	if focus and last_result.get("selected")!=focus_id:return _stage()
 	# The kept rows were mounted for the scroll at close; mount the top ones.
 	var synced: Dictionary=_sync_item_rows()
 	if not synced.get("ok",false):
@@ -278,7 +283,7 @@ var _order_ids: Array[String]=[]
 func _order_inputs(world: Node) -> Array:
 	var preferences: Variant=world.get("ui_preferences")
 	var locks: Variant=preferences.get("item_locks",{}) if preferences is Dictionary else {}
-	return [_tab,_category,_sub2,_query,_search_kind,_ready_first,_source_ids.hash(),
+	return [_tab,_category,_sub2,_pinned,_query,_search_kind,_ready_first,_source_ids.hash(),
 		(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
 		(locks as Dictionary).hash() if locks is Dictionary else 0,_favorites(world).hash(),
 		(world.get("patch523_owned_material_choices") as Dictionary).hash() if world.get("patch523_owned_material_choices") is Dictionary else 0,
@@ -1325,6 +1330,10 @@ func show_forge() -> Dictionary:
 func select_recipe(id: String) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null or not world.crafting.recipes.has(id):return _fail("source_production_window_recipe_missing")
+	_prepare_recipe(world,id)
+	return _stage()
+
+func _prepare_recipe(world: Node,id: String) -> void:
 	var views: Dictionary=CraftTabs.view_categories(world.crafting.recipes)
 	_pinned=""
 	if views.has(id):
@@ -1349,7 +1358,6 @@ func select_recipe(id: String) -> Dictionary:
 	_fresh_detail_choices(world,id)
 	_selected=id
 	_count=1
-	return _stage()
 
 func _reset_count() -> Dictionary:
 	return _change_count(1)
