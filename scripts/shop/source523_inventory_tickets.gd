@@ -161,9 +161,21 @@ static func claims(record:Dictionary) -> bool:
 	if int(record.get("source_item_class_id",0)) in IDS:return true
 	return record.get("source_m_native_item")==true and record.get("source_snapshot")=="patch523" and NATIVE_FIELDS.field(record,"source_category_name")==CATEGORY
 
+## Only the six legacy display records are installed here. The several
+## thousand other tickets stay in the original owner. Prime missing names
+## together; the normal lookup below still decides every binding, including
+## collisions and records appended by the previous iteration.
+func _prime_install() -> void:
+	var names: Dictionary = {}
+	for id: int in IDS:
+		if not RETIRED_ITEMS.item(id) and document.tickets.has(str(id)):
+			names[str(document.tickets[str(id)].name)] = true
+	preload("res://scripts/shop/source523_catalog_batch.gd").prime(runtime.world, names)
+
 func install() -> Dictionary:
 	var bindings:Dictionary={}
 	if loaded_sha.is_empty() or not problem.is_empty():return bindings
+	_prime_install()
 	for id:int in IDS:
 		if RETIRED_ITEMS.item(id) or not document.tickets.has(str(id)):continue
 		var spec:Dictionary=document.tickets[str(id)];var item:Dictionary=runtime.catalog.record("ItemClass",id)

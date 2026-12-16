@@ -70,5 +70,52 @@ func _run() -> void:
 	var generic := GenericWorld.new();check(CASH._install_lookup(generic,catalog)==null,"generic world excluded")
 	check(CASH._find_record(generic,"name","",null).name=="callback" and generic.calls==1,"generic callback retains one-argument ABI")
 	world.free();custom.free()
+	var before := bench_tickets(false)
+	var after := bench_tickets(true)
+	check(before.bindings == after.bindings and before.bindings.size() >= 2, "same ticket records after install")
+	check(before.scans > after.scans and after.scans <= 2, "one scan per source for missing tickets")
 	print("CASH_INSTALL_LOOKUP_SCOPE_RESULT "+JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
+
+const Tickets = preload("res://scripts/shop/source523_inventory_tickets.gd")
+class BeforeTickets extends Tickets:
+	func _prime_install() -> void: pass
+
+class TicketOwner extends RefCounted:
+	var world: TwilightWorld
+	var catalog:
+		get: return self
+	func record(_table: String,_id: int) -> Dictionary:
+		return {"MaxStackAmount":999,"IsDroppable":false,"IsStorable":true}
+
+func bench_tickets(after: bool) -> Dictionary:
+	var host := TicketOwner.new()
+	host.world = load("res://Main.tscn").instantiate()
+	var w := host.world
+	w._weight_index_deferred = true
+	var primary: Array = []
+	var local: Array = []
+	for n: int in 15000:
+		primary.append({"name":"primary%d"%n})
+		local.append({"name":"local%d"%n})
+	w.catalog_db = {"아이템":primary}
+	w.item_db = local
+	var service: Tickets = Tickets.new() if after else BeforeTickets.new()
+	service.owner_ref = weakref(host)
+	service.loaded_sha = "test"
+	service.document = {"tickets":{}}
+	for id: int in Tickets.IDS:
+		service.document.tickets[str(id)] = {"name":"ticket%d"%id,"grade":"일반"}
+	LOOKUP.first_by_name(primary,"primary0")
+	LOOKUP.first_by_name(local,"local0")
+	var scans: int = LOOKUP.miss_scans
+	var start := Time.get_ticks_usec()
+	var bindings: Dictionary = service.install()
+	var elapsed := Time.get_ticks_usec()-start
+	scans = LOOKUP.miss_scans-scans
+	print("SHOP_LIST_BENCH ", JSON.stringify({"tickets":bindings.size(),"batch":after,"scans":scans,"us":elapsed}))
+	check(service.install() == bindings and primary.size() == 15000+bindings.size() and local.size() == primary.size(),"appended ticket names visible without duplicates")
+	for binding: Dictionary in bindings.values():
+		check(w._find_catalog_item_record(binding.name)==binding.record,"same ticket registration")
+	w.free()
+	return {"bindings":bindings,"scans":scans}

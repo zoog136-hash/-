@@ -315,6 +315,7 @@ func play(w: TwilightWorld, after: bool) -> Array:
 			for drop: Dictionary in w.ground_loot.records.values():
 				rewards.append([drop.item_name,drop.quantity,drop.get("source_m_drop_proof",{})])
 			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards)])
+			check(w.ground_loot.views.size() == rewards.size() and not rewards.is_empty(),"live floor buttons for rewards")
 			w._clear_drops()
 			for actor: TwilightMonster in actors: actor.queue_free()
 		report[phase] = distribution(frames)
@@ -333,6 +334,15 @@ func benchmark() -> void:
 	w.player.set_physics_process(false)
 	w.player.set_auto_enabled(false)
 	w.save_timer = -100000
+	w._clear_monsters()
+	w._clear_drops()
+	w.field_map = null
+	w.astar = AStarGrid2D.new()
+	w.astar.region = Rect2i(0,0,16,16)
+	w.astar.cell_size = Vector2.ONE * w.tile_size
+	w.astar.update()
+	w.player.global_position = w._cell_to_world(Vector2i(7,7))
+	w.ground_loot.activate("m523_land_4")
 	w.level = 50
 	w.experience = 0
 	w.exp_need = 10000000
@@ -342,7 +352,7 @@ func benchmark() -> void:
 	check(before == after and after.size() == 43, "all kill groups: floor rewards and both RNG states unchanged")
 	var total := 0
 	for row: Array in after: total += (bytes_to_var(row[2]) as Array).size()
-	check(total > 103, "actual floor loot beyond 103 diamond drops")
+	check(total > 103, "actual floor loot beyond 103 diamond drops: %d"%total)
 	w.queue_free()
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
 	ROWS.reset()
