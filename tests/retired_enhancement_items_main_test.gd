@@ -1,4 +1,5 @@
 extends SceneTree
+const PRIOR_OPTIONS = preload("res://tests/support/prior_catalog_options.gd")
 const R=preload("res://scripts/loot/retired_enhancement_items523.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PACK = preload("res://tests/pack_profile.gd")
@@ -90,7 +91,7 @@ func _catalog_options(w: Node) -> void:
 		{"bless_state":"CuRsEd", "desc":"  손상  ", "sourceOptions":[" 저주 ", 24, "  "]},
 		{"bless_state":"저주", "desc":" 보너스 · 손상 ·  · 방어 ", "pvp_damage":-2},
 		{"bless_state":"blessed", "desc":" 저주 ", "sourceOptions":false}]
-	var all_retired := RETIRED_OPTION_FIELD.duplicate()
+	var all_retired := PRIOR_OPTIONS.RETIRED_OPTION_FIELD.duplicate()
 	all_retired["desc"] = "  공격력 +1  "
 	small.append(all_retired)
 	var rows: Array = []
@@ -117,7 +118,7 @@ func _catalog_options(w: Node) -> void:
 			w.catalog_db = {"아이템":rows.duplicate(true)}
 			var start := Time.get_ticks_usec()
 			if mode == 0:
-				_before_options(w.game_db, w.catalog_db)
+				PRIOR_OPTIONS._before_options(w.game_db, w.catalog_db)
 			else:
 				w._normalize_option_policies()
 			samples[mode].append(Time.get_ticks_usec() - start)
@@ -132,43 +133,3 @@ func _catalog_options(w: Node) -> void:
 	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.data_catalog_options",
 		"slim_rows":rows.size(), "edge_rows":small.size(), "same_bytes":identical,
 		"baseline_us":samples[0], "candidate_us":samples[1]}))
-
-const RETIRED_OPTION_FIELD := {
-	"cursed": true, "curse": true, "non_damageable": true, "damageable": true,
-	"indestructible": true, "weapon_damage_prevention": true,
-}
-
-func _before_options(game_db: Dictionary, catalog_db: Dictionary) -> void:
-	for source: Dictionary in [game_db, catalog_db]:
-		for category: String in ["아이템"]:
-			var raw_entries: Variant = source.get(category, [])
-			if not (raw_entries is Array):
-				continue
-			for raw_entry: Variant in raw_entries as Array:
-				if raw_entry is Dictionary:
-					_before_entry(raw_entry as Dictionary)
-
-func _before_entry(entry: Dictionary) -> void:
-	for key: Variant in entry.keys():
-		if RETIRED_OPTION_FIELD.has(str(key)):
-			entry.erase(key)
-	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
-		entry.erase("bless_state")
-	var description: String = str(entry.get("desc", ""))
-	var kept: PackedStringArray = []
-	for fragment: String in description.split("·"):
-		var part: String = fragment.strip_edges()
-		if part.contains("손상") or part.contains("저주"):
-			continue
-		kept.append(part)
-	entry["desc"] = " · ".join(kept)
-	# Keep the encyclopedia detail lines aligned with the summary description.
-	var options_value: Variant = entry.get("sourceOptions", null)
-	if options_value is Array:
-		var normalized_options: Array = []
-		for raw_option: Variant in options_value as Array:
-			var option_text: String = str(raw_option).strip_edges()
-			if option_text.contains("손상") or option_text.contains("저주"):
-				continue
-			normalized_options.append(option_text)
-		entry["sourceOptions"] = normalized_options
