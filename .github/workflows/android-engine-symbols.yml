@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: aeca65034e6ef748abeeea76de5c77c9d12b2ad2
+          ref: bd59e5ec7487a1078abed79ffe3935ebe7fce4f8
           path: probe-source
           sparse-checkout: scripts/ui/original_ui
       - name: Inventory the script entry points for native GUI signals

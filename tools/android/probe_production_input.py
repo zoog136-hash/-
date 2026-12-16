@@ -129,8 +129,12 @@ func _stage(_quantity_only: bool=false) -> Dictionary:
 		previous.queue_free()
 	return result
 
+# Stand in for the row button only on stationary taps. A drag on the list
+# background must not also synthesize a new button click on release.
+var _down: Vector2
 func _tap(event: InputEvent) -> void:
-	if event is InputEventScreenTouch and not event.pressed and not event.canceled:
+	if event is InputEventScreenTouch and event.pressed:_down=event.position
+	if event is InputEventScreenTouch and not event.pressed and not event.canceled and _down==event.position:
 		var slot:=floori((event.position.y-_scrolls.items.y)/40.0)
 		if _item_rows.has(slot):_select(_item_ids[slot])
 
@@ -166,17 +170,19 @@ func _ready() -> void:
 	view.touch(Vector2(50,130),false)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	print("MOUNT selected=",view._selected," y=",view._scrolls.items.y," released=",old.get_ref()==null," retained=",shared.get_ref()==view._item_rows[2])
+	printerr("MOUNT selected=",view._selected," y=",view._scrolls.items.y," released=",old.get_ref()==null," retained=",shared.get_ref()==view._item_rows[2])
 	if view._selected!="r3" or view._scrolls.items.y!=-120.0 or old.get_ref()!=null or shared.get_ref()!=view._item_rows[2]:
 		get_tree().quit(2)
 		return
 	var pos:=Vector2(50,50)
 	view.touch(pos,true)
+	printerr("RETURN_DRAG begin")
 	view.slide(pos,40.0)
+	printerr("RETURN_DRAG row=",view.live_row(1)," selection=",view._selected)
 	view.touch(pos+Vector2(0,40),false)
 	await get_tree().process_frame
 	if not view.live_row(1) or view._selected!="r3":
-		printerr("Returning item row missing")
+		printerr("Returning item row or selection invalid ", view.live_row(1), " ", view._selected)
 		get_tree().quit(3)
 		return
 	print("ENGINE_ROWS_OK ",view._item_rows.keys())
