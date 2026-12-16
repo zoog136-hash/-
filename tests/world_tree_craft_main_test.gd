@@ -31,7 +31,19 @@ func exact(_archive: String) -> void:
 	var found: Array=links.map(func(row: Dictionary):return row.recipe_id)
 	found.sort()
 	expected.sort()
-	if not ck(found==expected,"only exact admitted original recipes on this profile"):return
+	var book: Object=w.patch523_equipment
+	var admissions: Dictionary=book.data.get("recipe_admission",{})
+	if book._cold!=null and book._cold_parts.has("recipe_admission"):
+		admissions=book._cold.read("recipe_admission")
+	var market: Script=preload("res://scripts/shop/market_removal_policy523.gd")
+	var removed: Script=preload("res://scripts/loot/retired_runtime_items523.gd")
+	var items: Dictionary={}
+	for key: int in [TICKET,361052,361142]:
+		items[key]=[market.package_item(key),market.exempt(key),market.kept_now(key),removed.item(key),not w._catalog_item_from_source_id("m523:item:%d"%key).is_empty(),not book.record(str(key)).is_empty()]
+	for rid: int in RECIPES:
+		var why: Dictionary=admissions.get(str(rid),{})
+		print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"craft.ticket_join","id":rid,"live":book.recipes.has("patch523:%d"%rid),"reason":why.get("reason",""),"blocker":why.get("first_blocking_item_class_id"),"flags":items,"actual":found,"total":book.recipes.size()}))
+	if not ck(found==expected,"only exact admitted original recipes on this profile "+str(found)):return
 	if not ck(_seed(TICKET,expected.size()) and _stock(TICKET)==expected.size(),"original physical tickets issued"):return
 	for recipe: String in expected:
 		await _one_craft(recipe)
