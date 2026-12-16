@@ -4481,8 +4481,8 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if not _in_auto_target_range(cell, monster.global_position): continue
-		if field_map != null and field_map.is_safe(monster.global_position):continue
 		if monster == current:
+			if field_map != null and field_map.is_safe(monster.global_position):continue
 			auto_target = current
 			continue
 		# Later entries can have moved ahead of the incumbent since the list
@@ -4492,12 +4492,16 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		# M85 can stop before routing when its initial position check passes.
 		# AUTO uses the live weapon and sight gates used by the actual attack.
 		if _target_in_current_weapon_range(monster) and _has_line_of_sight_world(origin, monster.global_position):
+			if field_map != null and field_map.is_safe(monster.global_position):continue
 			_clear_auto_target_search()
 			auto_target = monster
 			return PackedVector2Array()
 		if _auto_target_stuck(monster, now): continue
 		var key: String = _auto_target_failure_key(monster)
 		if int(auto_target_failed_paths.get(key, 0)) > now: continue
+		# Only admitted route candidates need the source zone query. Failed
+		# or stalled actors must not delay trying the next reachable target.
+		if field_map != null and field_map.is_safe(monster.global_position):continue
 		var started: int = FRAME_HITCH.now()
 		var route: PackedVector2Array
 		if field_map is Current523AdenSourceField:
