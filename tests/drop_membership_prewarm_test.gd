@@ -42,7 +42,7 @@ func table(zip: ZIPPacker, meta: Array, name: String, rows: Array) -> void:
 	zip.close_file()
 	meta.append({"path": "content/" + name + ".json", "row_count": rows.size()})
 
-func author() -> void:
+func author(total: int = ITEMS) -> void:
 	var zip := ZIPPacker.new()
 	check(zip.open(PATH) == OK, "fixture authoring")
 	var meta: Array = []
@@ -54,13 +54,13 @@ func author() -> void:
 	var items: Array = []
 	var drops: Array = []
 	var row_id: int = 1
-	for i: int in range(1, ITEMS + 1):
+	for i: int in range(1, total + 1):
 		desc.append({"ID": 10000 + i, "Description": "물건%d" % i})
 		items.append({"ID": i, "TestItem": i == 7, "CategoryID": 1, "GradeID": 1, "DescID": 10000 + i, "IdentifiedDescID": 10000 + i, "SpriteID": 0, "ServiceRegionCode": "", "Name": "item%d" % i})
 	for n: int in NPCS.size():
 		# Overlapping memberships, blessed/cursed variants, a quest row and a
 		# duplicate row: the kinds of rows resolve() treats differently.
-		for i: int in range(1, ITEMS + 1):
+		for i: int in range(1, total + 1):
 			if (i + n) % 3 == 0: continue
 			drops.append({"ID": row_id, "NpcClassID": NPCS[n], "ItemClassID": i, "Bless": 1 + (i % 3 if i % 5 == 0 else 0), "RequiredQuestID": 99 if i == 11 else 0}); row_id += 1
 			if i % 13 == 0:
@@ -98,10 +98,10 @@ func cold_caches() -> void:
 	DROPS._sources.clear(); DROPS.diagnostics = {}
 	open_fixture()
 
-func catalog() -> Dictionary:
+func catalog(total: int = ITEMS) -> Dictionary:
 	var by_name: Dictionary = {}
 	var grades: Array = LOOT.EQUIPMENT_GRADES
-	for i: int in range(1, ITEMS + 1):
+	for i: int in range(1, total + 1):
 		var id := str(i)
 		var slot: String = ["weapon", "material", "consumable", "armor"][i % 4]
 		by_name["물건" + id] = {"name": "물건" + id, "source": "inven", "sourceId": id, "sourceUrl": "https://lineagem.inven.co.kr/db/item/" + id,
@@ -209,5 +209,142 @@ func run() -> void:
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
 	ROWS.reset()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	await benchmark()
 	print("DROP_MEMBERSHIP_PREWARM_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "synthetic_only": evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+const QA = preload("res://tests/qa_class_selection.gd")
+
+# The 8f1d874b loop for a same-process, same-input comparison. Only the
+# decision about idle work differs. The actual owner, Main and deaths are shared.
+class Before extends FieldPopulation:
+	func _idle_prewarm_step() -> void:
+		var started: int = FRAME_HITCH.now()
+		var units: int = 0
+		while idle_prewarm_pending() and (units == 0 or FRAME_HITCH.now() - started < IDLE_PREWARM_FRAME_USEC):
+			units += 1
+			if not _idle_drop_queue.is_empty(): _idle_drop_unit(maxi(500, IDLE_PREWARM_FRAME_USEC - (FRAME_HITCH.now() - started)))
+			else: _idle_ground_unit()
+		FRAME_HITCH.detail("drop.idle_prewarm", started)
+
+	func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
+		var entry: Dictionary = _idle_drop_queue[0]
+		var npc_id: int = int(entry.identity.source_npc_id)
+		if PATCH523_DROPS.membership_cached(npc_id):
+			_idle_drop_queue.pop_front()
+			return
+		if entry.items == null:
+			entry.items = PATCH523_DROPS.drop_item_ids(npc_id)
+			return
+		var items: Array = entry.items
+		if int(entry.index) < items.size():
+			# A crafting book's GachaCraft graph (~8 MB) is built and walked over
+			# several units (warm_item_step) before its entry is read.
+			if not PATCH523_DROPS.warm_item_step(int(items[int(entry.index)]), budget_usec): return
+			entry.index = int(entry.index) + 1
+			FRAME_HITCH.count("drop.idle_items")
+			return
+		_idle_drop_queue.pop_front()
+		var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
+		if not loot_catalog is Dictionary: return
+		var groups: Dictionary = PATCH523_DROPS.prewarm(entry.identity, loot_catalog)
+		if PATCH523_DROPS.membership_cached(npc_id): FRAME_HITCH.count("drop.idle_warmed")
+		for group: Variant in groups.values():
+			if group is Dictionary and not group.get("retired_label", false): _queue_idle_ground(int(group.get("item_class_id", -1)))
+
+func distribution(samples: Array) -> Dictionary:
+	var times := samples.duplicate()
+	times.sort()
+	return {"n":times.size(),"us":times.reduce(func(sum: int, v: int) -> int: return sum + v,0),
+		"p95":times[ceili(times.size() * 0.95)-1],"max":times.back()}
+
+func play(w: TwilightWorld, after: bool) -> Array:
+	cold_caches()
+	DROPS._roll_memo.clear()
+	HITCH.enabled = true
+	HITCH._counters.clear()
+	var pop: FieldPopulation = FieldPopulation.new() if after else Before.new()
+	pop.world = w
+	w.loot_catalog = catalog(120)
+	w.rng.seed = 761
+	w._hunt_diamond_rng.seed = 123
+	var initial := [w.rng.state, w._hunt_diamond_rng.state]
+	for npc: int in NPCS:
+		var value := identity(npc)
+		if after:
+			check(pop.IDLE_DROPS.append_kind(pop._idle_drop_queue,value),"first enqueue")
+			check(not pop.IDLE_DROPS.append_kind(pop._idle_drop_queue,value),"deduplicate kind")
+		else:
+			pop._idle_drop_queue.append({"identity":value, "items":null, "index":0})
+	var idle: Array = []
+	var original := DROPS.membership_builds
+	while pop.idle_prewarm_pending() and idle.size() < 10000:
+		var started := Time.get_ticks_usec()
+		pop._idle_prewarm_step()
+		idle.append(Time.get_ticks_usec()-started)
+		check(DROPS._definition_lru.size() <= DROPS.DEFINITION_CACHE_LIMIT, "bounded between slices")
+	check(not pop.idle_prewarm_pending() and DROPS.membership_builds-original == 3, "all three memberships")
+	check([w.rng.state,w._hunt_diamond_rng.state] == initial and DROPS.diagnostics.is_empty(), "no RNG or diagnostic side effect")
+	var reuse := int(HITCH._counters.get("drop.idle_reused",0))
+	var wide := int(HITCH._counters.get("drop.idle_wide",0))
+	if after: check(reuse > 0 and wide == 3,"overlapping wide reads were staged")
+	var result: Array = []
+	var report := {"after":after, "idle":distribution(idle), "reused":reuse, "wide":wide}
+	var actor_count := 0
+	var kinds := ["first","repeat","burst"]
+	for phase: String in kinds:
+		var frames: Array = []
+		var count := 0
+		for frame: int in (3 if phase == "first" else 20):
+			var actors: Array[TwilightMonster] = []
+			for index: int in (4 if phase == "burst" else 1):
+				var actor: TwilightMonster = w.MONSTER_SCENE.instantiate()
+				w.monsters_root.add_child(actor)
+				check(actor.setup({"name":"drop_probe","hp":10,"atk":1,"lv":1,"xp":1,"gold":10,"is_boss":true},w.player,w,null),"spawn")
+				actor.set_physics_process(false)
+				actor.global_position = w.player.global_position + Vector2(5,0)
+				actor.loot_source_identity = identity(NPCS[actor_count % 3])
+				if not actor.died.is_connected(w._on_monster_died): actor.died.connect(w._on_monster_died)
+				actors.append(actor)
+				actor_count += 1
+				count += 1
+			var started := Time.get_ticks_usec()
+			for actor: TwilightMonster in actors: actor.take_damage(9999)
+			frames.append(Time.get_ticks_usec()-started)
+			var rewards: Array = []
+			for drop: Dictionary in w.ground_loot.records.values():
+				rewards.append([drop.item_name,drop.quantity,drop.get("source_m_drop_proof",{})])
+			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards)])
+			w._clear_drops()
+			for actor: TwilightMonster in actors: actor.queue_free()
+		report[phase] = distribution(frames)
+		report[phase]["kills"] = count
+	check(DROPS.membership_builds-original == 3,"no kill rebuilt a membership")
+	print("DROP_IDLE_BENCH ", JSON.stringify(report))
+	pop.free()
+	return result
+
+func benchmark() -> void:
+	var w: TwilightWorld = load("res://Main.tscn").instantiate()
+	root.add_child(w)
+	check(QA.enter_game(w),"enter real Main")
+	w.set_process(false)
+	w.field_population.set_process(false)
+	w.player.set_physics_process(false)
+	w.player.set_auto_enabled(false)
+	w.save_timer = -100000
+	w.level = 50
+	w.experience = 0
+	w.exp_need = 10000000
+	author(120)
+	var before := play(w,false)
+	var after := play(w,true)
+	check(before == after and after.size() == 43, "all kill groups: floor rewards and both RNG states unchanged")
+	var total := 0
+	for row: Array in after: total += (bytes_to_var(row[2]) as Array).size()
+	check(total > 103, "actual floor loot beyond 103 diamond drops")
+	w.queue_free()
+	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
+	ROWS.reset()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH))
+	await process_frame

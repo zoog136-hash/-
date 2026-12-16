@@ -372,8 +372,8 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 		# kind is warmed in idle frames instead (_idle_prewarm_step).
 		if FRAME_HITCH.now() - started >= DROP_PREWARM_LOADING_USEC:
 			summary.skipped += 1
-			summary["queued"] = int(summary.get("queued", 0)) + 1
-			_idle_drop_queue.append({"identity":identity, "items":null, "index":0})
+			if IDLE_DROPS.append_kind(_idle_drop_queue, identity):
+				summary["queued"] = int(summary.get("queued", 0)) + 1
 			continue
 		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
 		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
@@ -436,6 +436,7 @@ func _prewarm_ground_pictures(item_ids: Array) -> Dictionary:
 ## items, one item per unit. Each frame takes at least one unit, then stops
 ## at the budget. Read only: the same caches the first kill fills; no RNG,
 ## spawn or loot change. Cleared on configure().
+const IDLE_DROPS = preload("res://scripts/maps/idle_drop_read.gd")
 const IDLE_PREWARM_FRAME_USEC: int = 2000
 var _idle_drop_queue: Array[Dictionary] = []
 var _idle_ground_queue: Array[int] = []
@@ -447,9 +448,7 @@ func _queue_idle_drop(record: Dictionary, region: Dictionary, catalog: Variant) 
 	if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true: return
 	var npc_id: int = int(identity.source_npc_id)
 	if PATCH523_DROPS.membership_cached(npc_id): return
-	for queued: Dictionary in _idle_drop_queue:
-		if int(queued.identity.source_npc_id) == npc_id: return
-	_idle_drop_queue.append({"identity":identity, "items":null, "index":0})
+	IDLE_DROPS.append_kind(_idle_drop_queue, identity)
 
 func _queue_idle_ground(item_id: int) -> void:
 	if item_id < 0 or _idle_ground_seen.has(item_id): return
@@ -465,8 +464,17 @@ func _idle_prewarm_step() -> void:
 	var units: int = 0
 	while idle_prewarm_pending() and (units == 0 or FRAME_HITCH.now() - started < IDLE_PREWARM_FRAME_USEC):
 		units += 1
-		if not _idle_drop_queue.is_empty(): _idle_drop_unit(maxi(500, IDLE_PREWARM_FRAME_USEC - (FRAME_HITCH.now() - started)))
-		else: _idle_ground_unit()
+		if _idle_drop_queue.is_empty():
+			var ground_started := FRAME_HITCH.now()
+			_idle_ground_unit()
+			FRAME_HITCH.detail("drop.idle_picture", ground_started)
+			break
+		var head: Dictionary = _idle_drop_queue[0]
+		var binding: bool = head.items != null and int(head.index) >= head.items.size()
+		# Don't start the unsliced owner bind at the end of an item slice.
+		if binding and units > 1: break
+		_idle_drop_unit(maxi(1, IDLE_PREWARM_FRAME_USEC - (FRAME_HITCH.now() - started)))
+		if binding: break
 	FRAME_HITCH.detail("drop.idle_prewarm", started)
 
 func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
@@ -476,20 +484,24 @@ func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:
 		_idle_drop_queue.pop_front()
 		return
 	if entry.items == null:
+		var lookup_started := FRAME_HITCH.now()
 		entry.items = PATCH523_DROPS.drop_item_ids(npc_id)
+		FRAME_HITCH.detail("drop.idle_ids", lookup_started)
 		return
 	var items: Array = entry.items
 	if int(entry.index) < items.size():
 		# A crafting book's GachaCraft graph (~8 MB) is built and walked over
 		# several units (warm_item_step) before its entry is read.
-		if not PATCH523_DROPS.warm_item_step(int(items[int(entry.index)]), budget_usec): return
+		if not IDLE_DROPS.item(entry, int(items[int(entry.index)]), budget_usec): return
 		entry.index = int(entry.index) + 1
 		FRAME_HITCH.count("drop.idle_items")
 		return
 	_idle_drop_queue.pop_front()
 	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
 	if not loot_catalog is Dictionary: return
-	var groups: Dictionary = PATCH523_DROPS.prewarm(entry.identity, loot_catalog)
+	var prefs: Variant = world.get("ui_preferences")
+	var clock_minutes: int = int(prefs.get("patch523_source_clock_offset_minutes",540)) if prefs is Dictionary else 540
+	var groups: Dictionary = IDLE_DROPS.finish(entry, loot_catalog, clock_minutes)
 	if PATCH523_DROPS.membership_cached(npc_id): FRAME_HITCH.count("drop.idle_warmed")
 	for group: Variant in groups.values():
 		if group is Dictionary and not group.get("retired_label", false): _queue_idle_ground(int(group.get("item_class_id", -1)))
