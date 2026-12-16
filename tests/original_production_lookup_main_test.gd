@@ -20,6 +20,9 @@ func fallback() -> void:
 func exact(_archive: String) -> void:
 	controller=h.original_main_ui_controller
 	if not ck(is_instance_valid(controller),"pinned original UI is selected"):return
+	if "--focus-reopen" in OS.get_cmdline_user_args():
+		await _focus_reopen()
+		return
 	var actual_recipe: bool="--actual-recipes" in OS.get_cmdline_user_args()
 	var heading: String="검증용 철제 투구"
 	if not actual_recipe:
@@ -294,3 +297,34 @@ func _replace_button(slot: String) -> Control:
 		var action: Callable=owner._activation
 		if action.get_method()==&"_replace" and action.get_bound_arguments()==[slot] and owner._input_available():return area(node)
 	return null
+
+## --focus-reopen with the installed 523 pack. Supply exact recipe links to
+## the original source popup, then use the actual touch areas for navigation.
+func _focus_reopen() -> void:
+	var before:=hash_file()
+	var bag: Dictionary=w.inventory.duplicate(true)
+	var coins: int=w.gold
+	for recipe_index: int in [13,18,19,13]:
+		var id: String="patch523:%d" % recipe_index
+		var recipe: Dictionary=w.crafting.recipes.get(id,{})
+		if not ck(not recipe.is_empty(),"installed recipe "+id):return
+		var product: Dictionary=recipe.result
+		var links: Array[Dictionary]=[{"recipe_id":id,"craft_id":recipe_index}]
+		var opened: Dictionary=h.open_item_acquisition523(int(product.source_id),str(product.item),"",links)
+		if not ck(opened.get("handled",false) and controller.acquisition_is_open(),"source popup "+id):return
+		await frames()
+		var row: Control
+		var popup: Node=controller._acquisition_popup._scene
+		for node: Node in popup.find_children("*","Node2D",true,false):
+			if not node.has_meta("source_button"):continue
+			var button: Node=node.get_meta("source_button")
+			var action: Callable=button._activation
+			if action.get_method()==&"_open_craft" and action.get_bound_arguments()==[id] and button._input_available():
+				row=area(node)
+				break
+		if not await tap(row,"source recipe row "+id):return
+		production=controller.production_window()
+		if not ck(not controller.acquisition_is_open() and controller.production_window_is_open() and production.selected()==id and production.count()==1,"correct target "+id):return
+		if not await tap(_button("Nd_TopMenu/Btn_Close"),"close production"):return
+		if not ck(not controller.production_window_is_open() and not h.workspace.visible,"closed before next acquisition"):return
+		ck(w.inventory==bag and w.gold==coins and hash_file()==before,"read-only focus and reopen")
