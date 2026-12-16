@@ -103,7 +103,6 @@ var last_result: Dictionary={}
 const ITEM_WINDOW_OVERSCAN: int=1
 ## Recipe rows another stage may keep (index -> [recipe id, row scene]):
 ## a selection or amount change rebuilds only the rows whose state changed.
-var _reusable: Dictionary={}
 var _reuse_except: Array[String]=[]
 var _reuse_by_state: bool=false
 ## Sort / material rows of the last tree by list: index -> scene; a row whose
@@ -325,7 +324,6 @@ func close(keep_warm: bool=true) -> void:
 func _clear_rows() -> void:
 	_fill_rows.clear()
 	_item_rows.clear()
-	_reusable.clear()
 	_reuse_except.clear()
 	_reuse_by_state=false
 	_item_content=null
@@ -918,23 +916,27 @@ func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dicti
 	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_production_window_list_content_missing")
-	_reusable={}
+	# Only the first fill can borrow a row from the previous tree. A
+	# partial-row selection may scroll the new window past some candidates.
+	# Those nodes stay with their old parent and die with it after this frame.
+	var reusable: Dictionary={}
 	var by_state: bool=_reuse_by_state
 	_reuse_by_state=false
 	if by_state and is_instance_valid(_item_content):
 		var world: Node=_world.get_ref() if _world!=null else null
 		var favorites: Dictionary=_favorites(world)
 		for index: Variant in _item_rows:
+			if world==null or not is_instance_valid(_item_rows[index]):continue
 			var kept: Node2D=_item_rows[index]
-			if not is_instance_valid(kept) or world==null:continue
 			var id: String=str(kept.get_meta("recipe_id",""))
 			if int(index)>=ids.size() or ids[int(index)]!=id:continue
-			if bool(kept.get_meta("row_chosen",false))==(id==_selected) and bool(kept.get_meta("row_ok",false))==_craftable(world,id) and bool(kept.get_meta("row_favorite",false))==(favorites.get(id)==true):_reusable[int(index)]=kept
+			if bool(kept.get_meta("row_chosen",false))==(id==_selected) and bool(kept.get_meta("row_ok",false))==_craftable(world,id) and bool(kept.get_meta("row_favorite",false))==(favorites.get(id)==true):reusable[int(index)]=kept
 	elif not _reuse_except.is_empty() and is_instance_valid(_item_content):
 		for index: Variant in _item_rows:
+			if not is_instance_valid(_item_rows[index]):continue
 			var kept: Node2D=_item_rows[index]
 			var id: String=str(kept.get_meta("recipe_id",""))
-			if is_instance_valid(kept) and not _reuse_except.has(id) and int(index)<ids.size() and ids[int(index)]==id:_reusable[int(index)]=kept
+			if not _reuse_except.has(id) and int(index)<ids.size() and ids[int(index)]==id:reusable[int(index)]=kept
 	_reuse_except=[]
 	_item_ids=ids
 	_item_content=content
@@ -949,12 +951,12 @@ func _fill_items(root: Node2D, out: Dictionary, ids: Array[String], reads: Dicti
 		var top: float=-row_height*float(at)
 		if scroll.y<top or scroll.y>top+_item_size.y-row_height:scroll.y=top
 	scroll.bind(content,_item_size.y,height)
-	return _sync_item_rows(reads)
+	return _sync_item_rows(reads,reusable)
 
 func _item_height(reads: Dictionary={}) -> float:
 	return float(_tree.row_panel(ROW_ITEM,reads).size[1])
 
-func _sync_item_rows(reads: Dictionary={}) -> Dictionary:
+func _sync_item_rows(reads: Dictionary={},reusable: Dictionary={}) -> Dictionary:
 	if not is_instance_valid(_item_content):return {"ok":true,"pictures":0}
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_production_window_host_unavailable")
@@ -972,14 +974,15 @@ func _sync_item_rows(reads: Dictionary={}) -> Dictionary:
 	var reused: int=0
 	for index: int in range(first,last):
 		if _item_rows.has(index):continue
-		if _reusable.has(index):
-			var kept: Node2D=_reusable[index]
-			_reusable.erase(index)
-			kept.get_parent().remove_child(kept)
-			_item_content.add_child(kept)
-			_item_rows[index]=kept
-			reused+=1
-			continue
+		if reusable.has(index) and is_instance_valid(reusable[index]):
+			var kept: Node2D=reusable[index]
+			var parent: Node=kept.get_parent()
+			if parent!=null and not kept.is_queued_for_deletion():
+				parent.remove_child(kept)
+				_item_content.add_child(kept)
+				_item_rows[index]=kept
+				reused+=1
+				continue
 		var row: Dictionary=_item_row(world,_item_ids[index])
 		var row_out: Dictionary={}
 		var built: Dictionary=_tree.scene_of(row.member,row.spec,row_out,reads)
