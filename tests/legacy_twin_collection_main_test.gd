@@ -69,6 +69,8 @@ func _run() -> void:
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled=false
 	# A shared profile may hold a dead hunter (its pending death blocks saves).
 	if w.death_recovery.blocked(): w.death_recovery.resurrect()
+	if "--compare-native-twins" in OS.get_cmdline_user_args():
+		_compare_installed(w)
 	var native: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % SHARD)
 	var native_name: String=str(native.get("name",""))
 	ck(native_name=="이계의 파편 · 원본#%d" % SHARD,"the 523 item: "+native_name)
@@ -197,3 +199,23 @@ func _compare_main() -> void:
 		await process_frame
 	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.catalog_twins","extra_rows":fixture.size(),
 		"lookup_us":lookup,"main_ready_us":startup}))
+
+# Compare the actual private-pack projection before this test adds or grants
+# anything. Report only counts and timings, never original names or payloads.
+func _compare_installed(w: Node) -> void:
+	var rows: Array = w.catalog_db["아이템"]
+	ck(rows.size() > 10000, "full 523 catalog for installed lookup comparison")
+	var samples := [[], []]
+	var same := true
+	var before := var_to_bytes([w.item_weight_index, w.legacy_twin_ids, w.catalog_item_variant_count])
+	for trial in range(4):
+		for step in range(2):
+			var mode := (trial + step) % 2
+			var start := Time.get_ticks_usec()
+			var result := TWIN_PROBE.previous(rows) if mode == 0 else MIG.twin_rows(rows)
+			samples[mode].append(Time.get_ticks_usec() - start)
+			same = same and result == w.legacy_twin_ids
+	ck(same and before == var_to_bytes([w.item_weight_index, w.legacy_twin_ids, w.catalog_item_variant_count]),
+		"installed twin lookup equals pre-change mapping and leaves weight and catalog indexes intact")
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.installed_twins","rows":rows.size(),
+		"same":same,"lookup_us":samples}))
