@@ -17,11 +17,20 @@ func run() -> void:
 		return
 	await QA.wait_for_aden_source(self,w)
 	var r: RefCounted=w.patch523_equipment
-	var ok: bool=not r._bake_key.is_empty() and not r.recipes.is_empty()
+	# compile_original_bound() deliberately clears _bake_key before publishing.
+	# Read the committed metadata on a cold start, and the validated read key on a hit.
+	var meta: Variant=CACHE._meta_value(RULES.BAKE_NAME)
+	var key: String=r._bake_key if r.loaded_from_bake else str(meta.get("key","")) if meta is Dictionary else ""
+	var installed: Dictionary=CACHE.STARTUP_BAKES._prepared_files
+	var old: Dictionary=installed.get(RULES.BAKE_NAME,{}).get("meta",{})
+	var used: Dictionary=CACHE.STARTUP_BAKES.entry(RULES.BAKE_NAME,key)
+	var log: Dictionary=preload("res://scripts/boot/boot_progress_log.gd").summary()
+	print("PAIR_JOB ",JSON.stringify({"scope":"cache","hits":log.cache_hits,"misses":log.cache_misses,"seed_entries":installed.size(),"old_key":old.get("key",""),"eligible":not used.is_empty(),"persisted":meta is Dictionary and meta.key==key,"model_sha":meta.get("sha256","") if meta is Dictionary else ""}))
+	var ok: bool=key.length()==64 and not r.digest.is_empty() and CACHE.present(RULES.BAKE_NAME,key)
 	var count:=0
 	for id: String in ["patch523:251312","patch523:251322"]:
 		if w.crafting.recipes.has(id):count+=1
-	print("PAIR_JOB ",JSON.stringify({"scope":"craft","key":r._bake_key,"code":CACHE.code_key(RULES.BAKE_CODE),"sha":r.digest,"hit":r.loaded_from_bake,"tickets":count,"compiled":ok,"ms":Time.get_ticks_msec()-t,"map":w.current523_aden_source_active()}))
+	print("PAIR_JOB ",JSON.stringify({"scope":"craft","key":key,"code":CACHE.code_key(RULES.BAKE_CODE),"sha":r.digest,"hit":r.loaded_from_bake,"tickets":count,"compiled":ok,"ms":Time.get_ticks_msec()-t,"map":w.current523_aden_source_active()}))
 	if OS.get_cmdline_user_args().has("--audit-tables"):tables()
 	w.queue_free()
 	await process_frame
@@ -62,5 +71,14 @@ func tables() -> void:
 			if not name.contains("켄트") and not name.contains("수호탑"):continue
 			var role: String="tower" if name.contains("수호탑") else "gate" if name.contains("성문") else "castle" if name.contains("켄트성") else "other"
 			if role=="other" and table!="Land":continue
-			matches.append([int(row.ID),int(row.get("LandID",0)),role])
-		print("PAIR_JOB ",JSON.stringify({"scope":"region."+table,"count":matches.size(),"hints":matches.slice(0,18)}))
+			if table=="Territories":
+				if int(row.LandID)!=4:continue
+				if name.contains("수호탑"):role="tower"
+				elif name.contains("성문"):role="gate"
+				elif name.contains("공성"):role="siege"
+				elif name.contains("외성"):role="outside"
+				elif name.contains("내성"):role="inside"
+				elif name!="켄트성":continue
+				matches.append([int(row.ID),role,int(row.EndX)-int(row.StartX),int(row.EndY)-int(row.StartY)])
+			else:matches.append([int(row.ID),int(row.get("LandID",0)),role])
+		print("PAIR_JOB ",JSON.stringify({"scope":"region."+table,"count":matches.size(),"hints":matches.slice(0,44)}))
