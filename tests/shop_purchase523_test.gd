@@ -499,7 +499,13 @@ func npc_store(world: Node, ctl: Object) -> void:
 	var old_route: Dictionary = world.source_shop.buy_merchant(int(goods[index].id), 1)
 	evidence["old_box_route"] = {"result_reason": str(old_route.get("reason", "")), "bag_before": old_bag, "bag_after": int(world.inventory.get(old_name, 0)), "pending": world.source_shop.orders().size()}
 	check(old_route.get("ok", false) and int(world.inventory.get(old_name, 0)) == old_bag and world.source_shop.orders().size() == 1, "repro: the old route paid and left the goods in the 보관함, not the bag")
-	if old_route.get("ok", false): world.source_shop.claim(str(old_route.order_id))
+	if old_route.get("ok", false):
+		var received: Dictionary=world.source_shop.claim(str(old_route.order_id))
+		check(received.ok,"claim the pending purchase")
+		var exact: int=world._inventory_weight_units()
+		var published: int=roundi(float(hud.character_state.carried_points)*int(world.carried_weight.scale))
+		check(exact==published,"claimed weight visible before the next purchase")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"combined.claim","units":exact,"published":published}))
 	# Drag the list by a row button (the whole list is row buttons).
 	var list: Object = window.get("_list")
 	var content: Node2D = list.content

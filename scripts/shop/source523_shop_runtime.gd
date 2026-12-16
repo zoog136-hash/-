@@ -988,6 +988,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var instances: Dictionary = paid_instances if paid_instances is Dictionary else world.item_instances.duplicate(true)
 	var next_instance: int = int(world.next_item_instance_id)
 	var delivered: bool = false
+	var granted_units: int=-1
 	var plan: Dictionary = prepared.get("draw", {})
 	var extra: Dictionary = paid_extra
 	var drawn: Dictionary = {}
@@ -1016,6 +1017,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			# Drawn skill cards are staged in the live deck: this save keeps them.
 			if drawn.has("skill_stage") and drawn.skill_stage.has("original_skill_state"): extra["original_skill_state"] = drawn.skill_stage.original_skill_state
 		if granted.ok:
+			if plan.is_empty():granted_units=int(granted.get("weight_units",-1))
 			inventory = granted.inventory
 			gold = int(granted.gold)
 			instances = granted.instances
@@ -1033,6 +1035,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 		if result.ok: world.skill_cards523.finish_cards(drawn.skill_stage)
 		else: world.skill_cards523.rollback_cards(drawn.skill_stage)
 	if result.ok:
+		_publish_granted_weight(granted_units)
 		result.merge({"order_id":order_id,"name":prepared.name,"quantity":quantity,"delivered":delivered,
 			"reason":"구매 완료 · 가방에 넣었습니다" if delivered else "구매 완료 · 보관함에서 수령하세요"})
 		if not drawn.is_empty():
@@ -1608,7 +1611,9 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,world.item_instances.duplicate(true),world.next_item_instance_id)
 	if not granted.ok:return granted
 	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
-	if result.ok:result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
+	if result.ok:
+		_publish_granted_weight(granted.weight_units)
+		result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
 	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
@@ -1947,7 +1952,19 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 	var policy = _carry()
 	var weight: int=policy.total(inventory,world.item_weight_index)
 	if weight>int(world._carrying_capacity())*int(policy.scale):return fail("무게 한도 초과 · 보관함 주문은 유지됩니다")
-	return {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_id}
+	return {"ok":true,"inventory":inventory,"gold":gold,"instances":instances,"next_id":next_id,"weight_units":weight}
+
+## Manual previews read the published bag total. A claim can commit while the
+## merchant is still open and before its caller repaints the HUD. Reuse the
+## exact weight already checked by _grant, only after a successful save.
+func _publish_granted_weight(units: int) -> void:
+	if units<0 or not world.has_method("_inventory_weight_units") or not is_instance_valid(world.hud):return
+	var sheet: Dictionary=world.hud.character_state
+	if not sheet.has("carried_points"):return
+	var policy = _carry()
+	sheet["carried_points"]=float(units)/policy.scale
+	sheet["current_weight"]=policy.points(units)
+	sheet["inventory_weight"]=sheet.current_weight
 
 func claim(order_id: String) -> Dictionary:
 	var started: Dictionary = _start()
@@ -1968,7 +1985,9 @@ func claim(order_id: String) -> Dictionary:
 	next.orders[order_id].claimed_at = _now()
 	if order.kind=="market":_activate_cumulative(next, int(order.offer_id))
 	var result: Dictionary = _commit(next, granted.inventory, int(granted.gold), granted.instances, int(granted.next_id))
-	if result.ok: result["reason"] = "보관함 수령 완료"
+	if result.ok:
+		_publish_granted_weight(granted.weight_units)
+		result["reason"] = "보관함 수령 완료"
 	return result
 
 func _event(id: int) -> Dictionary:
@@ -2037,7 +2056,9 @@ func claim_cumulative(id: int, step: int) -> Dictionary:
 	if not next.cumulative.has(plan.key): next.cumulative[plan.key] = {"days":{},"claims":{}}
 	next.cumulative[plan.key].claims[plan.claim_key] = true
 	var result: Dictionary = _commit(next, granted.inventory, int(granted.gold), granted.instances, int(granted.next_id))
-	if result.ok: result["reason"] = "누적 보상 수령 완료"
+	if result.ok:
+		_publish_granted_weight(granted.weight_units)
+		result["reason"] = "누적 보상 수령 완료"
 	return result
 
 func quote_inventory_ticket(item_key: String, selection: Dictionary = {}, physical_id: String = "") -> Dictionary:

@@ -114,5 +114,86 @@ func _run() -> void:
 	check(world.get("item_weight_index") == appended, "appended weights equal a full build")
 	weight_items.resize(before_catalog); (world.get("item_db") as Array).resize(before_db)
 	world.call("_index_item_weights")
+	_compare_option_weights("--verify-native-weights" in OS.get_cmdline_user_args(), base.is_empty())
 	print("BOOT_INDEX_ONCE_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty(),"weights":started.size(),"catalog":items.size(),"owners_compared":compared}, not base.is_empty(), "boot indexes over the installed pack catalog")))
 	quit(0 if failures.is_empty() else 1)
+
+const BEFORE = preload("res://tests/support/prior_catalog_options.gd")
+const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const REPLAY := "qa_options_weight_replay"
+
+# Independent reproduction of the e235d97d preimage. With no pack, label the
+# test archive explicitly. Never substitute this key for a real model.
+func _prior_key(inputs: Array, rules: Dictionary, archive: String, templates: String, code: String) -> String:
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(var_to_bytes(rules))
+	for entries: Array in inputs:
+		hash.update(var_to_bytes(entries.size()))
+		for entry: Variant in entries:
+			hash.update(var_to_bytes(entry))
+	return BAKE.key(["world_initial_item_weights.v1", archive, templates, hash.finish().hex_encode(), code])
+
+func _compare_option_weights(native: bool, no_pack: bool) -> void:
+	var rules: Dictionary = world._item_weight_rules()
+	var code := BAKE.producer_code_key("world_initial_item_weights")
+	check(not code.is_empty() and world._weight_code_key() == code, "uses verified producer")
+	var archive := "qa-archive"
+	var templates := "qa-templates"
+	var raw := {"아이템":[]}
+	if native:
+		# Exercise the raw registration, not only previously normalized records.
+		DROPS.register_catalog(DROPS.data(), raw)
+		check(raw["아이템"].size() > 10000, "full native catalog present")
+		var published: Variant = BAKE._meta_value("world_initial_item_weights")
+		check(published is Dictionary and BAKE.read("world_initial_item_weights", published.key) == world.item_weight_index, "installed Main weight generation verified")
+		archive = world.CURRENT523_DEFINITION_ROWS.verified_key()
+		templates = world.PATCH523_EQUIPMENT.NATIVE_PROJECTION.template_content_key()
+		check(not archive.is_empty() and templates.begins_with("content:"), "installed identities")
+	elif no_pack:
+		# The no-pack path must not treat a test identity as a source.
+		check(world._startup_weight_key([[], []], rules).is_empty(), "no pack means no startup key")
+	raw["아이템"].append_array([
+		{"name":"alias","slot":"material","desc":" 저주 · 일반 · 손상 ", "weight":4, "curse":1},
+		{"name":"single","desc":" 레벨 ","sourceOptions":["저주"," +3 "],"bless_state":"CURSED"},
+		{"name":"empty","pvp_damage":-2,"indestructible":true}])
+	var extra := {"아이템":[{"name":"alias","weight":9,"source_weight_origin":"current523_original_estimate"}]}
+	var old_catalog := raw.duplicate(true)
+	var old_extra := extra.duplicate(true)
+	BEFORE._before_options(old_extra, old_catalog)
+	var live_catalog: Dictionary = world.catalog_db
+	var live_game: Dictionary = world.game_db
+	world.catalog_db = raw
+	world.game_db = extra
+	world._normalize_option_policies()
+	world.catalog_db = live_catalog
+	world.game_db = live_game
+	var previous := [old_catalog["아이템"], old_extra["아이템"]]
+	var current := [raw["아이템"], extra["아이템"]]
+	var key := _prior_key(previous, rules, archive, templates, code)
+	var next_key: String = world._startup_weight_key(current, rules) if native else _prior_key(current, rules, archive, templates, code)
+	check(not key.is_empty() and key == next_key, "old and new ordered entry hashes and producer key")
+	var results := [{}, {}]
+	var indexed := true
+	for mode in range(2):
+		for entries: Array in [previous, current][mode]:
+			for entry: Variant in entries:
+				if not world._weight_index_entry(entry, rules, results[mode]):
+					indexed = false
+					break
+	check(indexed and results[0].get("alias") == 9, "all weights resolved in catalog then item order")
+	var matching := var_to_bytes(results[0]) == var_to_bytes(results[1])
+	check(matching, "weight model bytes including order")
+	BAKE.clear(REPLAY)
+	check(BAKE.write(REPLAY, key, results[0]), "old weight cache written")
+	var generation := BAKE.data_path(REPLAY)
+	var reused := var_to_bytes(BAKE.read(REPLAY, next_key)) == var_to_bytes(results[1])
+	check(reused and generation == BAKE.data_path(REPLAY), "verified cache hit without rewrite")
+	extra["아이템"][0]["weight"] = 10
+	var changed: String = world._startup_weight_key(current, rules) if native else _prior_key(current, rules, archive, templates, code)
+	check(not changed.is_empty() and changed != key and BAKE.read(REPLAY, changed) == null, "altered weight is a miss")
+	BAKE.clear(REPLAY)
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"startup.option_weight_cache","original":native,
+		"rows":raw["아이템"].size(),"same_key":key == next_key,"same_bytes":matching,
+		"hit":reused,"changed_key":changed != key}))

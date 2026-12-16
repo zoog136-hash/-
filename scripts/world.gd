@@ -1598,19 +1598,24 @@ func _normalize_option_policies() -> void:
 					_normalize_option_entry(raw_entry as Dictionary)
 
 func _normalize_option_entry(entry: Dictionary) -> void:
-	for key: Variant in entry.keys():
-		if RETIRED_OPTION_FIELD.has(str(key)):
-			entry.erase(key)
+	# This also runs with a warm template cache. Probe only the six obsolete
+	# keys instead of copying and converting every field name for every item.
+	for key: String in RETIRED_OPTION_FIELD:
+		entry.erase(key)
 	if str(entry.get("bless_state", "")).to_lower() in ["cursed", "저주"]:
 		entry.erase("bless_state")
 	var description: String = str(entry.get("desc", ""))
-	var kept: PackedStringArray = []
-	for fragment: String in description.split("·"):
-		var part: String = fragment.strip_edges()
-		if part.contains("손상") or part.contains("저주"):
-			continue
-		kept.append(part)
-	entry["desc"] = " · ".join(kept)
+	if not description.contains("·"):
+		var single := description.strip_edges()
+		entry["desc"] = "" if single.contains("손상") or single.contains("저주") else single
+	else:
+		var kept: PackedStringArray = []
+		for fragment: String in description.split("·"):
+			var part: String = fragment.strip_edges()
+			if part.contains("손상") or part.contains("저주"):
+				continue
+			kept.append(part)
+		entry["desc"] = " · ".join(kept)
 	# Keep the encyclopedia detail lines aligned with the summary description.
 	var options_value: Variant = entry.get("sourceOptions", null)
 	if options_value is Array:
