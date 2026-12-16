@@ -75,10 +75,38 @@ def index(engine):
         raise ValueError("No symbols found")
 
 
+def input_lines(engine):
+    # Map whole engine functions so the crashing frame or the report never
+    # has to be sent to CI. Keep all inlined source locations for each range.
+    include = {"GDScriptFunction::call", "Variant::ObjData::ref_pointer",
+               "Control::_call_gui_input", "Viewport::_gui_call_input",
+               "Viewport::_gui_input_event", "Object::emit_signalp", "Callable::callp"}
+    locations = []
+    with subprocess.Popen(["nm", "-nSC", "--defined-only", engine],
+                          text=True, errors="replace", stdout=subprocess.PIPE) as nm:
+        for line in nm.stdout:
+            entry = line.rstrip().split(None, 3)
+            if len(entry) == 4 and entry[3].split("(")[0] in include:
+                start, size = int(entry[0], 16), int(entry[1], 16)
+                locations.extend(range(start, start + size, 4))
+        if nm.wait() or not locations:
+            raise RuntimeError("Missing input functions")
+    addresses = "".join(f"{pc:x}\n" for pc in locations)
+    lines = subprocess.check_output(["addr2line", "-ai", "-e", engine],
+                                    text=True, input=addresses).splitlines()
+    prior = None
+    for block in re.split(r"(?m)^0x", "\n".join(lines))[1:]:
+        address, *trace = block.splitlines()
+        trace = " ".join(place.rsplit("/", 1)[-1] for place in trace)
+        if trace != prior:
+            print("ENGINE_LINES", address, trace)
+            prior = trace
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk")
     parser.add_argument("symbols")
+    parser.add_argument("--input-lines", action="store_true")
     parser.add_argument("--index", action="store_true")
     parser.add_argument("--pc", nargs="+", type=lambda v: int(v, 16))
     parser.add_argument("--build-id", help="Required for local PC lookup")
@@ -89,6 +117,8 @@ def main():
             if not args.build_id or args.build_id.lower() != build_id(engine):
                 parser.error("A matching --build-id is required for symbolication")
             subprocess.run(["addr2line", "-aCfi", "-e", engine, *map(hex, args.pc)], check=True)
+        if args.input_lines:
+            input_lines(engine)
         if args.index:
             index(engine)
 

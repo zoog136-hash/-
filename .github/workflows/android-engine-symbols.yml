@@ -23,4 +23,4 @@ jobs:
           sha256sum "$RUNNER_TEMP/game.apk"
           curl --retry 3 -fsSL -o "$RUNNER_TEMP/engine.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_native_debug_symbols.4.7.2.stable.template_release.android.zip
           echo "4bc879f6ef3967dadd55d60382fe36cd79c700877280e5b410527a5ddcb72e49  $RUNNER_TEMP/engine.zip" | sha256sum -c -
-          python3 tools/android/match_engine_symbols.py "$RUNNER_TEMP/game.apk" "$RUNNER_TEMP/engine.zip" --index
+          python3 tools/android/match_engine_symbols.py "$RUNNER_TEMP/game.apk" "$RUNNER_TEMP/engine.zip" --input-lines
