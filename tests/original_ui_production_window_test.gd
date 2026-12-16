@@ -11,6 +11,7 @@ var failures: Array[String]=[]
 
 class FakePack extends RefCounted:
 	var manifest: Dictionary={"scenes":{}}
+	var manifest_sha256: String=""
 
 class FakeCrafting extends RefCounted:
 	var recipes: Dictionary={"r1":{"name":"원본523 · 시험 물약","category":"물약","result":{"item":"시험 물약","quantity":2},"materials":[{"item":"재료","quantity":3}]}}
@@ -199,6 +200,7 @@ func _focus_main() -> void:
 	controller.add_child(controller._coordinates)
 	var pack:=FakePack.new()
 	for member: String in WINDOW.REQUIRED:pack.manifest.scenes[member]={}
+	controller._pack=pack
 	var window:=ProbeWindow.new()
 	check(window.configure(pack,hud).get("ok",false),"probe configured")
 	var probe:=RootProbe.new()
