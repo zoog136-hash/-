@@ -1,4 +1,5 @@
 extends RefCounted
+const BagUnits=preload("res://scripts/loot/carried_weight523.gd")
 ## The original 523 quantity keypad (UI/CommonUi/Common_Calculator.csb): the
 ## count in Label_Volume, digits 0-9, ← (Btn_Back), 최대 (Btn_Max), -/+ and
 ## 취소 / 확 인 (Btn_Select, its Disabled look while the count is 0). The
@@ -49,6 +50,17 @@ func use_weight(percent_accept: Callable=Callable(), picture: Callable=Callable(
 	_fresh=true
 	return _show()
 
+## Common_Calculator edits a count in a manual cart, including on a
+## preselected MAX row. The target is a way to choose lots, never a
+## different unit for digit, +/- or backspace events.
+func cart_quantity(count: int, preset: int) -> Dictionary:
+	if not _stage_order.is_valid() or not is_open():return _fail("source_calculator_closed")
+	value=clampi(count,1,_count_max)
+	if preset in [499,829] and int(_purchase.get("net",0))>0:
+		target_permille=preset
+		value=Shop.weight_lots(_purchase,preset)
+	return _show()
+
 func _weight_ceiling(count: int) -> int:
 	var gross: int=int(_purchase.gross)
 	@warning_ignore("integer_division")
@@ -59,8 +71,8 @@ func _weight_ceiling(count: int) -> int:
 	return units/scale+int(units%scale!=0)
 
 func selected_lots() -> int:
-	if not by_weight:return value
 	if target_permille>0:return Shop.weight_lots(_purchase,target_permille)
+	if not by_weight:return value
 	@warning_ignore("integer_division")
 	return mini(_count_max,value*int(_purchase.scale)/int(_purchase.gross))
 
@@ -160,7 +172,9 @@ func press_max() -> Dictionary:
 	_fresh=true
 	# The two MAX presets are available on opening or clearing weight
 	# input. A typed point amount retains its existing absolute MAX.
-	if _percent_accept.is_valid() and value==0:
+	if _stage_order.is_valid() and not by_weight and target_permille>0:
+		value=selected_lots()
+	elif _percent_accept.is_valid() and value==0:
 		target_permille=829 if target_permille==499 else 499
 	else:
 		value=maximum
@@ -200,7 +214,7 @@ func select() -> Dictionary:
 
 func _review(count: int) -> Dictionary:
 	var final_units: int=int(_purchase.current)+count*int(_purchase.net)
-	var percent: String=String.num(100.0*final_units/float(_purchase.capacity),2)
+	var percent: String=String.num(BagUnits.displayed_percent(float(final_units),float(_purchase.capacity),100),2)
 	var question: String="구매 후 무게 %s%% · %d %s" % [percent,count*int(_purchase.cost),str(_purchase.currency).get_slice(" · 원본#",0)]
 	var item: String="%s %d묶음 (%d개)" % [str(_purchase.name).get_slice(" · 원본#",0),count,count*int(_purchase.bundle)]
 	var commit: Callable=Callable(self,"_confirm_percent").bind(_serial,count,target_permille,_purchase.duplicate())

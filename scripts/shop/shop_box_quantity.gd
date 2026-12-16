@@ -44,9 +44,7 @@ static func activate(world: Node, item: String, record: Dictionary, uid: String,
 			return true
 		var spec: Dictionary=Cash.definition(request.cash_id)
 		if spec.kind=="select":
-			var rows:=Cash.options(spec,request.class_id)
-			if rows.is_empty():Cash.refuse(world,"현재 직업이 고를 수 있는 원본 구성품이 없습니다 · 아이템 보존")
-			else:choose(world,item,rows,request,count,[])
+			Cash.refuse(world,STALE_BOX)
 			return true
 		var candidate:=RandomNumberGenerator.new()
 		candidate.state=Cash.rng.state
@@ -71,19 +69,41 @@ static func activate(world: Node, item: String, record: Dictionary, uid: String,
 	if not current_offer(world,offer):
 		Cash.refuse(world,"잠금 또는 사용 조건을 확인하세요 · 상자 보존")
 		return true
+	var spec:=Cash.definition(offer.cash_id)
+	if spec.kind=="select":
+		var rows:=Cash.options(spec,offer.class_id)
+		if rows.is_empty():Cash.refuse(world,"현재 직업이 고를 수 있는 원본 구성품이 없습니다 · 아이템 보존")
+		else:choose(world,item,rows,offer)
+		return true
 	var response:=Quantity.prompt(world,offer)
 	if not response.get("silent",false):Cash.refuse(world,response.reason)
 	return true
 
-static func choose(world: Node, item: String, choices: Array, offer: Dictionary, count: int, picks: Array) -> void:
+static func choose(world: Node, item: String, choices: Array, offer: Dictionary) -> void:
 	if not current_offer(world,offer) or world.has_node("Source523CashSelect"):return
 	var owner: Node=load("res://scripts/shop/source523_cash_select.gd").new()
 	owner.configure(world,item,choices)
 	owner.offer=offer
-	owner.openings=count
-	owner.picks=picks
 	world.add_child(owner)
 	owner.present()
+
+static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary) -> void:
+	var world: Node=host.get_ref()
+	if not is_instance_valid(world) or not world.is_inside_tree() or world.base_save_path()!=offer.save:return
+	var accept: Callable=func(count: int) -> void:
+		if not current_offer(world,offer):
+			Cash.refuse(world,STALE_BOX)
+			return
+		var spec:=Cash.definition(offer.cash_id)
+		if spec.kind!="select" or not chosen in Cash.options(spec,offer.class_id):
+			Cash.refuse(world,STALE_BOX)
+			return
+		var rewards: Array=[]
+		rewards.resize(count)
+		rewards.fill(chosen)
+		Cash.notify(world,commit(world,offer.name,rewards,count))
+	var response:=Quantity.ask(world,offer,accept)
+	if not response.get("silent",false):Cash.refuse(world,response.reason)
 
 # The existing package owner stages one debit, validates every reward and
 # calls one writer before publishing. Give it a detached view with the other

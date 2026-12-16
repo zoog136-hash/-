@@ -157,7 +157,29 @@ func cart_rules() -> void:
 		lines[id]={"raw":item,"count":1}
 	check(RUNTIME.cart_limits(candidate,lines,20).ok and not RUNTIME.cart_limits(candidate,lines,21).ok,"twenty original slots still editable at capacity")
 
+class CartPad extends CALCULATOR:
+	func _show() -> Dictionary:return {"ok":true}
+
 func calculator_rules() -> void:
+	var pad:=CartPad.new()
+	pad._scene=Node2D.new()
+	pad._stage_order=func(_count: int,_target: int,_limits: Dictionary) -> Dictionary:return {}
+	pad._count_max=100
+	pad.maximum=100
+	pad._purchase={"net":9,"gross":9,"capacity":1000,"current":319,"maximum":100,"scale":1,"bundle":3}
+	for preset: int in [0,499,829]:
+		pad._fresh=true
+		pad.target_permille=0
+		pad.cart_quantity(3,preset)
+		var shown: int=3 if preset==0 else (20 if preset==499 else 56)
+		check(pad.volume_text()==str(shown),"displayed quantity before manual edit "+str(preset))
+		pad.step(-1)
+		check(pad.selected_lots()==shown-1 and pad.target_permille==0,"one lot less than displayed")
+		pad.cart_quantity(3,preset)
+		pad.press_digit(2)
+		check(pad.selected_lots()==2 and pad.target_permille==0,"typed 2 always means two bundles, never 2 points")
+	pad._scene.free()
+	pad._scene=null
 	var keypad = CALCULATOR.new()
 	check(keypad.configure(FakePack.new()).get("member") == CALCULATOR.ROOT, "the keypad fails closed without Common_Calculator")
 	check(CALCULATOR.ROOT == "UI/CommonUi/Common_Calculator.csb", "the keypad is the original Common_Calculator")
@@ -477,7 +499,13 @@ func npc_store(world: Node, ctl: Object) -> void:
 	var old_route: Dictionary = world.source_shop.buy_merchant(int(goods[index].id), 1)
 	evidence["old_box_route"] = {"result_reason": str(old_route.get("reason", "")), "bag_before": old_bag, "bag_after": int(world.inventory.get(old_name, 0)), "pending": world.source_shop.orders().size()}
 	check(old_route.get("ok", false) and int(world.inventory.get(old_name, 0)) == old_bag and world.source_shop.orders().size() == 1, "repro: the old route paid and left the goods in the 보관함, not the bag")
-	if old_route.get("ok", false): world.source_shop.claim(str(old_route.order_id))
+	if old_route.get("ok", false):
+		var received: Dictionary=world.source_shop.claim(str(old_route.order_id))
+		check(received.ok,"claim the pending purchase")
+		var exact: int=world._inventory_weight_units()
+		var published: int=roundi(float(hud.character_state.carried_points)*int(world.carried_weight.scale))
+		check(exact==published,"claimed weight visible before the next purchase")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"combined.claim","units":exact,"published":published}))
 	# Drag the list by a row button (the whole list is row buttons).
 	var list: Object = window.get("_list")
 	var content: Node2D = list.content
@@ -566,7 +594,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 		var cart_button: Variant=routable_button(window.order._slot)
 		if not check(cart_button!=null,"selected cart slot has an input"):return
 		await tap(button_point(cart_button))
-		if not check(window.calculator.is_open() and window.calculator.by_weight,"cart slot reopens manual weight keypad"):return
+		if not check(window.calculator.is_open() and not window.calculator.by_weight and window.calculator.selected_lots()==3,"cart slot reopens its quantity"):return
 		await tap(keypad_point(window.calculator,"Btn_Cancel"))
 		check(world.gold==gold_before and window.order.pending.count==3,"cancel editing retains quote")
 		await tap(button_point(window.order.scene.source_nodes[35228]))
@@ -802,7 +830,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 	check(cart[220].get_meta("source_text").source_lines[0].begins_with(window.price_text(cost)),"combined bill")
 	var raw: Dictionary=window.order.pending.raw
 	var weight: int=int(raw.current)+3*int(window.order.lines[a].raw.net)+2*int(raw.net)
-	check(cart[968].get_meta("source_text").source_lines[0]=="%.3f%%" % (100.0*weight/int(raw.capacity)),"combined weight")
+	check(cart[968].get_meta("source_text").source_lines[0]=="%.3f%%" % (floorf(100000.0*weight/int(raw.capacity)+0.000000001)/1000.0),"combined weight")
 	await tap(button_point(window.weight_max.scene.source_nodes[45872]))
 	var expected: Dictionary=raw.duplicate()
 	expected.current+=3*int(window.order.lines[a].raw.net)
@@ -849,7 +877,10 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 			if not check(result.get("ok",false) and result.get("order_ids",[]).size()==2,"two paid orders "+str(result)):return
 			check(world.gold==gold-cost and runtime.state.revision==int(ledger.revision)+1,"double tap settles once")
 			check(int(world.inventory.get(first.name,0))==int(stock.get(first.name,0))+3 and int(world.inventory.get(second.name,0))==int(stock.get(second.name,0))+2,"both goods delivered exactly once")
-			check(window.goods()[0].owned_count==world.inventory[first.name] and window.goods()[1].owned_count==world.inventory[second.name],"both original listing amounts refreshed")
+			if window.npc_name.contains("잡화상인"):
+				check(window.goods().all(func(o: Dictionary)->bool:return not o.has("owned_count")),"general shelf omits owned amounts after payment")
+			else:
+				check(window.goods()[0].owned_count==world.inventory[first.name] and window.goods()[1].owned_count==world.inventory[second.name],"both original listing amounts refreshed")
 			check(runtime.orders().is_empty() and window.order.lines.is_empty(),"nothing pending after settlement")
 			if not await cart_digit(window,0,3) or not await cart_digit(window,1,2):return
 			var active: Dictionary=window.order.pending

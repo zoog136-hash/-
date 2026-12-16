@@ -28,6 +28,16 @@ func prompt(name_key: String, detail:=false) -> RefCounted:
 		await key(tip,"Repair_On/Button")
 	else:tap(point(button))
 	await process_frame
+	if name_key==shop_key(346903):
+		var owner: RefCounted=_model()
+		if not ck(owner!=null and owner.is_open() and owner._rows.size()==5 and owner.chosen==-1,"shop reward before quantity"):return null
+		var id:=0
+		for row: Dictionary in owner._rows:
+			if int(row.item_class_id)==2361:id=int(row.entity_id)
+		if not _pick(id):return null
+		await _press("Btn_OK")
+		for frame: int in 4:await process_frame
+		if not ck(not owner.is_open(),"shop choice closes before count"):return null
 	var popup: RefCounted=_controller().drop_confirm_popup()
 	if not ck(popup!=null and popup.is_open() and popup.count()==1,"shop quantity defaults to one "+name_key):return null
 	await key(popup,"Btn_No_2")
@@ -58,34 +68,33 @@ func installed() -> void:
 	ck(world.inventory==goods and locked==_save_hash() and (_model()==null or not _model().is_open()),"quote invalidated by lock")
 	world._set_item_locked(choice,false)
 	before=_save_hash()
-	for cancel: bool in [true,false]:
-		popup=await prompt(choice)
-		if popup==null:return
-		await key(popup,"Btn_Select")
-		for i: int in 2:
-			var owner: RefCounted=_model()
-			if not ck(owner!=null and owner.is_open() and owner._rows.size()==5 and owner.chosen==-1,"fresh pick "+str(i)):return
-			if i==1:
-				ck(world.inventory==goods and before==_save_hash(),"no provisional debit")
-				if cancel:
-					await _press("Btn_Cancel")
-					ck(world.inventory==goods and before==_save_hash(),"discard picks")
-					break
-			if not await _pick(int(owner._rows[i].entity_id)):return
-			if i==1:
-				var slots:=SLOTS._slot_capacity_memo
-				SLOTS._slot_capacity_memo=1
-				await _press("Btn_OK")
-				SLOTS._slot_capacity_memo=slots
-				if not ck(owner.is_open() and before==_save_hash() and world.inventory==goods,"no space preserves both picks and boxes"):return
-			await _press("Btn_OK")
-			for frame: int in 4:await process_frame
+	popup=await prompt(choice)
+	if popup==null:return
+	var slots:=SLOTS._slot_capacity_memo
+	SLOTS._slot_capacity_memo=1
+	await key(popup,"Btn_Select")
+	SLOTS._slot_capacity_memo=slots
+	if not ck(before==_save_hash() and world.inventory==goods,"no space preserves boxes"):return
+	popup=await prompt(choice)
+	if popup==null:return
+	denied.clear()
+	world.equipment_collections.test_save_writer=save_denied
+	await key(popup,"Btn_Select")
+	world.equipment_collections.test_save_writer=Callable()
+	ck(not denied.is_empty() and world.inventory==goods and before==_save_hash(),"selected batch refuses failed save")
+	popup=await prompt(choice)
+	if popup==null:return
+	var publishes: int=world.hud_publish_counts.full
+	await key(popup,"Btn_Select")
+	var delta: int=world.hud_publish_counts.full-publishes
+	ck(delta<=1 and not _model().is_open(),"one HUD publish without repeated choice")
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.shop_choice","count":2,"hud_full":delta}))
 	var blue:=shop_key(2361)
 	var black:=shop_key(2381)
 	print("SHOP_SELECTION ",world.inventory.get(choice)," ",world.inventory.get(blue)," ",world.inventory.get(black)," ",_amount(2361)," ",_amount(2381))
-	ck(world.inventory.get(choice)==1 and world.inventory.get(blue)==1 and world.inventory.get(black)==1,"two distinct original rewards")
+	ck(world.inventory.get(choice)==1 and world.inventory.get(blue)==2 and world.inventory.get(black,0)==0,"two of the chosen original reward")
 	reload_inventory()
-	ck(world.inventory.get(choice)==1 and world.inventory.get(blue)==1 and world.inventory.get(black)==1,"choice reload")
+	ck(world.inventory.get(choice)==1 and world.inventory.get(blue)==2 and world.inventory.get(black,0)==0,"choice reload")
 	completed_choices=true
 	for id: int in [2351,365383]:
 		var chest:=shop_key(id)

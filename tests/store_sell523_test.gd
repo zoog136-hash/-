@@ -111,6 +111,16 @@ func real_main() -> void:
 	var window: Object = ctl.get("_store_window")
 	if not check(window != null and window.is_open() and window.sells(), "the 잡화상인's Store_All opens and buys"): world.queue_free(); return
 	var goods: Array = window.goods()
+	if "--manual-restock" in OS.get_cmdline_user_args():
+		await general_cart(world,window)
+		if not failures.is_empty():
+			world.queue_free()
+			return
+	if "--cart-quantity-touch" in OS.get_cmdline_user_args():
+		await edit_quantity(world,window)
+		if not failures.is_empty():
+			world.queue_free()
+			return
 	# The first product the original 아이템 매입 상인 rows also buy back.
 	var pick: int = -1
 	for at: int in goods.size():
@@ -217,3 +227,80 @@ func _tap(point: Vector2) -> void:
 	up.index = 3; up.position = point; up.pressed = false
 	root.push_input(up, true)
 	await process_frame
+
+func general_cart(w: Node, window: Object) -> void:
+	if not check(window._manual,"original Store_Sale → Store_Cart"):return
+	var offers: Array=window.goods()
+	var pick: int=-1
+	var q: Dictionary
+	for index: int in mini(4,offers.size()):
+		var candidate: Dictionary=w.source_shop.quote_merchant(int(offers[index].id),2)
+		if candidate.ok and not candidate.get("physical_equipment",false) and candidate.payment_binding.get("gold",false) and not w.inventory.has(candidate.name):
+			pick=index
+			q=candidate
+			break
+	if not check(pick>=0,"visible ordinary stack with no prior stock"):return
+	var amount: int=q.goods[0].amount
+	for held: int in [0,amount]:
+		check(not window.goods()[pick].has("owned_count") and window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no product count or sell grid")
+		var funds: int=w.gold
+		await _tap(PURCHASE.button_point(window._list.content.get_child(pick).source_nodes[4444]))
+		if not check(window.calculator.is_open(),"product slot touch"):return
+		await _tap(PURCHASE.keypad_point(window.calculator,"Nd_Keypad/Btn_No_2"))
+		await _tap(PURCHASE.keypad_point(window.calculator,"Btn_Select"))
+		if not check(window.order.pending.get("count")==2 and not window.order.pending.raw.has("owned"),"order without ownership projection"):return
+		check(int(w.inventory.get(q.name,0))==held and w.gold==funds,"no mutation before confirm")
+		await PURCHASE.confirm_cart(self,window)
+		if not check(window.last_purchase.get("ok",false) and int(w.inventory[q.name])==held+amount and w.gold==funds-int(q.payment.amount),"one payment from stock "+str(held)+" "+str(window.last_purchase.get("reason",""))):return
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"store.no_stock_read","first":0,"again":amount,"after":w.inventory[q.name],"sale_rows":window.line_stats.lookups}))
+
+func order_controls(node: Dictionary, section: String, found: Array) -> void:
+	var widget: Dictionary=preload("res://scripts/ui/original_ui/source_store_max.gd")._widget(node)
+	var name: String=str(widget.get("name",""))
+	if name in ["Nd_AutoPurchase","Nd_AutoSale","Nd_Max","Nd_SaleButton","Nd_SaleButton_2","Nd_Button"]:section=name
+	if not section.is_empty() and node.get("classname")=="Button":
+		found.append([section,name,int(node.get("_offset",-1)),str(widget.get("callBackName",""))])
+	for child: Dictionary in node.get("children",[]):order_controls(child,section,found)
+
+func edit_quantity(w: Node, window: Object) -> void:
+	var layout: Dictionary=window._pack.layout_source(window.ROOT)
+	var controls: Array=[]
+	order_controls(layout.get("nodeTree",{}),"",controls)
+	for control: Array in controls:
+		print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"store.flow","button":control}))
+	if not check(window._manual,"Store_Sale + Store_Cart on the installed manual shop"):return
+	var offers: Array=window.goods()
+	var pick: int=-1
+	var q: Dictionary={}
+	for index: int in mini(4,offers.size()):
+		var candidate: Dictionary=w.source_shop.quote_merchant(int(offers[index].id),2)
+		if not candidate.ok or candidate.get("physical_equipment",false) or not candidate.payment_binding.get("gold",false):continue
+		var limits: Dictionary=w.source_shop.bag_limits(candidate)
+		if limits.ok and limits.maximum>=3 and limits.net>0 and limits.gross!=limits.scale:
+			pick=index
+			q=candidate
+			break
+	if not check(pick>=0,"visible weighted merchant bundle"):return
+	var funds: int=w.gold
+	var held: int=int(w.inventory.get(q.name,0))
+	var faces: Dictionary=window.weight_max.scene.source_nodes
+	for target: int in [499,829]:
+		await _tap(PURCHASE.button_point(faces[45872 if target==499 else 44512]))
+		await _tap(PURCHASE.button_point(window._list.content.get_child(pick).source_nodes[4444]))
+		if not check(window.calculator.is_open() and window.calculator.target_permille==target,"row uses selected MAX "+str(target)):return
+		await _tap(PURCHASE.keypad_point(window.calculator,"Nd_Keypad/Btn_No_3"))
+		if not check(window.calculator.selected_lots()==3 and not window.calculator.by_weight,"replace selected MAX by typing three"):return
+		if target==499:
+			await _tap(PURCHASE.keypad_point(window.calculator,"Btn_Cancel"))
+			check(window.order.lines.is_empty() and w.gold==funds,"cancel before staging")
+		else:await _tap(PURCHASE.keypad_point(window.calculator,"Btn_Select"))
+	if not check(window.order.pending.get("count")==3,"three lots in Store_Cart"):return
+	for action: String in ["Btn_Cancel","Btn_Select"]:
+		await _tap(PURCHASE.button_point(PURCHASE.routable_button(window.order._slot)))
+		if not check(window.calculator.is_open() and window.calculator.selected_lots()==3,"cart restores actual quantity"):return
+		await _tap(PURCHASE.keypad_point(window.calculator,"Nd_Keypad/Btn_No_2"))
+		await _tap(PURCHASE.keypad_point(window.calculator,action))
+		check(window.order.pending.count==(3 if action=="Btn_Cancel" else 2) and w.gold==funds,"edit "+action)
+	await PURCHASE.confirm_cart(self,window)
+	check(window.last_purchase.get("ok",false) and w.gold==funds-int(q.payment.amount) and int(w.inventory.get(q.name,0))==held+int(q.goods[0].amount),"one two-lot payment matches displayed quantity")
+	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"store.flow_settled","bundle_count":2,"delta":int(w.inventory.get(q.name,0))-held,"paid":funds-w.gold}))

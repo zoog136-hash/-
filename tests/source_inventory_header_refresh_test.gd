@@ -376,10 +376,10 @@ func _real_owner_headers() -> void:
 	bag._refresh_weight()
 	state.carried_points=49.95
 	bag._refresh_weight()
-	check(changes==["50% · 64 / 100"],"same visible step published once")
+	check(changes==["49% · 64 / 100"],"same visible step published once")
 	state.carried_points=50.0
 	bag._refresh_weight()
-	check(changes.size()==2,"crossing a penalty boundary at the same rounded percentage publishes")
+	check(changes.size()==2 and changes.back()=="50% · 64 / 100","crossing the actual penalty boundary publishes")
 	state.carried_points=49.4
 	bag._refresh_weight()
 	check(changes.size()==3 and changes.back()=="49% · 64 / 100","counted debit updates the HUD without a sheet refresh")

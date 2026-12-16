@@ -4,6 +4,7 @@ extends VBoxContainer
 ## (source_main_refine_window) and 용해 asks through the original
 ## Common_MessageBox_Dissolution popup when the UI pack has them. This panel
 ## only calls the service.
+const ORDER = preload("res://scripts/refine523/order_equipment.gd")
 const SERVICE = preload("res://scripts/refine523/bless_refine523_service.gd")
 const RULES = preload("res://scripts/refine523/bless_refine523_rules.gd")
 const HONING = preload("res://scripts/honing/honing523_service.gd")
@@ -67,7 +68,7 @@ func refresh() -> void:
 		for row: Dictionary in targets:_add_target(row,"%s → 가루 %d" % [row.label,int(row.amount)])
 		_button("선택한 장비 용해 (선택한 용해제 · 기존 근사 규칙)","DissolveExactSolvent",body,_dissolve_advanced.bind(use_id),not targets.is_empty())
 		return
-	var snapshot: Dictionary = SERVICE.snapshot(world())
+	var snapshot: Dictionary = ORDER.snapshot(world(),true)
 	if not snapshot.installed:
 		_label("원본 523 정의 ZIP이 설치되지 않아 용해·질서의 연금을 보류합니다.",body)
 		return
@@ -85,16 +86,16 @@ func refresh() -> void:
 	for row: Dictionary in snapshot.refine:
 		var box := VBoxContainer.new()
 		body.add_child(box)
-		_label("%s → +%d %s · 아데나 %d" % [row.label,int(row.output_enchant),str(row.output_name),int(row.cost)],box)
+		_label("%s → +%d %s · 아데나 %d" % [str(row.label)+(" (등급 확장)" if row.get("expanded",false) else ""),int(row.output_enchant),str(row.output_name),int(row.cost)],box)
 		var line := HBoxContainer.new()
 		box.add_child(line)
-		_button("최소 %d개 (%s)" % [int(row.min),str(row.min_percent)],"RefineMin_" + str(row.uid),line,_refine.bind(str(row.uid),"min"),int(snapshot.powder)>=int(row.min))
-		_button("최대 %d개 (%s)" % [int(row.max),str(row.max_percent)],"RefineMax_" + str(row.uid),line,_refine.bind(str(row.uid),"max"),int(snapshot.powder)>=int(row.max))
+		_button("최소 %d개 (%s)" % [int(row.min),str(row.min_percent)],"RefineMin_" + str(row.uid),line,_refine.bind(str(row.uid),"min",row.identity),int(snapshot.powder)>=int(row.min))
+		_button("최대 %d개 (%s)" % [int(row.max),str(row.max_percent)],"RefineMax_" + str(row.uid),line,_refine.bind(str(row.uid),"max",row.identity),int(snapshot.powder)>=int(row.max))
 		# TWILIGHT 근사: register what the bag holds when it is between the endpoints.
 		var held: int = int(snapshot.powder)
 		if held>int(row.min) and held<int(row.max):
 			var middle: Dictionary = RULES.registration({"input":row.get("input",{})},"amount:%d" % held)
-			if middle.get("ok",false): _button("보유 %d개 (%s · 근사)" % [held,RULES.percent_text(int(middle.probability))],"RefineHeld_" + str(row.uid),line,_refine.bind(str(row.uid),"amount:%d" % held))
+			if middle.get("ok",false): _button("보유 %d개 (%s · 근사)" % [held,RULES.percent_text(int(middle.probability))],"RefineHeld_" + str(row.uid),line,_refine.bind(str(row.uid),"amount:%d" % held,row.identity))
 	if snapshot.refine.is_empty(): _label("가방에 질서의 연금 대상 장비가 없습니다.",body)
 	# 대장간 연마 (원본 ItemHoning 표 + TWILIGHT 근사, scripts/honing/honing523_service.gd).
 	_label("[대장간 연마] +7 이상 신화 무기 · 신화 연금석 2 + 태고의 구 1 · 성공 시 수식어 '태고의'(대미지 +5%), 실패 시 재료만 소모됩니다.",body)
@@ -142,5 +143,5 @@ func _dissolve_advanced(solvent_item_class_id: int) -> void:
 func _hone(uid: String) -> void:
 	_show(HONING.attempt(world(),uid))
 
-func _refine(uid: String, mode: String) -> void:
-	_show(SERVICE.refine(world(),uid,mode))
+func _refine(uid: String, mode: String, shown: Array) -> void:
+	_show(ORDER.execute(world(),uid,mode,shown))

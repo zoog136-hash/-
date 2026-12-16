@@ -86,6 +86,22 @@ func weight_main() -> void:
 	var index: Dictionary=world.item_weight_index
 	var saved_index: Dictionary=index.duplicate()
 	var builds: int=world.item_weight_index_builds
+	var proof:=preload("res://scripts/loot/carried_weight523.gd").new()
+	var by_name: Dictionary={"light":{"points":1,"source_weight_raw":1},"other":{"points":1,"source_weight_raw":1},"potion":{"points":3,"source_weight_raw":351},"free":{"points":0,"source_weight_raw":0}}
+	proof.reset(world._item_weight_rules().source_weight_policy,by_name)
+	var coarse: Dictionary={"light":1,"other":1,"potion":3,"free":0}
+	check(proof.total({"light":100,"free":100000},coarse)==200,"hundred hundredths, no type default on weight zero")
+	check(proof.total({"light":23,"other":77},coarse)==200 and proof.total({"potion":100},coarse)==351*200,"split stacks and 351 hundredths")
+	check(proof.unit("light",{"light":7})==1400,"a changed host alias keeps its override")
+	for boundary: int in [498,499,500,828,829,830,999,1000,1001]:
+		var exact: int=proof.total({"light":boundary},coarse)
+		var projected: Dictionary={"net":2,"current":exact,"maximum":maxi(0,1000-boundary),"capacity":2000}
+		for target: int in [499,829]:
+			check(RUNTIME.weight_lots(projected,target)==maxi(0,target-boundary),"last whole lot "+str([boundary,target]))
+		check(proof.box_refusal({"light":boundary},coarse,10,1).is_empty()==(boundary<=1000),"exact capacity "+str(boundary))
+	if pack_mode:verify_source_units()
+	elif "--verify-bag-units" in OS.get_cmdline_user_args():check(false,"requested original 523 units require a prepared pack")
+
 	var key: String="fixture arrow · 원본#337"
 	var bullet: String="fixture bullet · 원본#75174"
 	var old_policy: RefCounted=world.carried_weight
@@ -93,7 +109,7 @@ func weight_main() -> void:
 	world.carried_weight.reset(world._item_weight_rules().source_weight_policy)
 	world.carried_weight.register({"name":key,"source_item_class_id":337,"source_weight":1})
 	world.carried_weight.register({"name":bullet,"source_item_class_id":75174,"source_weight_raw":351})
-	world.carried_weight.register({"name":"odd","source_item_class_id":477,"source_m_native_item":true,"source_weight":117})
+	world.carried_weight.register({"name":"odd","source_item_class_id":477,"source_m_native_item":true,"source_weight":100})
 	world.carried_weight.register({"name":"empty","source_item_class_id":478,"source_weight":0})
 	world.carried_weight.register({"name":"cached","source_item_class_id":389})
 	index["cached"]=1
@@ -109,21 +125,25 @@ func weight_main() -> void:
 	world.inventory={key:1,bullet:1,"fixture regular":1}
 	var units: int=world._inventory_weight_units()
 	var scale: int=world.carried_weight.scale
-	check(units==7*scale+352*3 and world._inventory_total_weight()==9,"one odd raw unit + legacy bullet + unchanged regular")
+	check(scale==200 and units==7*scale+352 and world._inventory_total_weight()==9,"one odd raw unit + legacy bullet + unchanged regular")
 	world.equipped_ammo=key
 	check(world._inventory_weight_units()==units,"equipping does not remove ammunition weight")
-	world.inventory[key]=23400
+	world.inventory[key]=20000
 	var bag: Object=world.hud.lineage_inventory_ui
 	var owned: Dictionary=bag.character_state
 	var before: String=bag.capacity_label.text
 	var dr: Dictionary=JSON.parse_string(JSON.stringify(world.inventory))
 	world.inventory=dr
-	check(world._inventory_weight_units()==100*scale+7*scale+351*3 and world._inventory_total_weight()==109,"large ammo stack rounds only after aggregation across JSON restore")
+	check(world._inventory_weight_units()==100*scale+7*scale+351 and world._inventory_total_weight()==109,"large ammo stack rounds only after aggregation across JSON restore")
 	bag.character_state={"carried_points":float(world._inventory_weight_units())/scale,"current_weight":109,"max_weight":200}
 	bag.capacity_label.text="3 / 312"
 	bag._refresh_weight()
-	check(bag.weight_readout.text.contains("108.5") and bag.capacity_label.text=="54% · 3 / 312","Main bag fractional points, percentage and slot count")
+	check(bag.weight_readout.text.contains("108.755") and bag.capacity_label.text=="54% · 3 / 312","Main bag fractional points, percentage and slot count")
 	check(world.item_weight_index_builds==builds and index[key]==1 and index[bullet]==3,"integer startup index retained")
+	for step: int in [498,499,500,828,829,830,1000]:
+		bag.character_state={"carried_points":step/10.0,"max_weight":100}
+		bag._refresh_weight()
+		check(bag.capacity_label.text==str(floori(step/10.0))+"% · 3 / 312","Main bag weight threshold "+str(step))
 	var auto=world.inventory_automation.maintenance
 	var occupied: int=auto.schedule_occupied_slots()
 	var old_revision: int=auto._bag_revision
@@ -194,13 +214,13 @@ class ShelfRuntime:
 	extends FixtureRuntime
 	var validations: int=0
 	var clock_checks: int=0
-	func _check_action_state(internal: bool) -> Dictionary:
+	func _check_action_state(internal: bool, preview_only: bool=false) -> Dictionary:
 		validations+=1
-		return super._check_action_state(internal)
+		return super._check_action_state(internal,preview_only)
 	func _now() -> int:
 		clock_checks+=1
 		return clock
-	func _quote_merchant_ready(id: int, quantity: int) -> Dictionary:
+	func _quote_merchant_ready(id: int, quantity: int, _preview_only: bool=false) -> Dictionary:
 		if id%2==0:return fail("insufficient funds")
 		return {"ok":true,"payment":{"unit_id":4,"class_id":26,"amount":id*quantity},"goods":[id]}
 
@@ -282,13 +302,15 @@ class GoodsRuntime:
 	var unit_price: int=10
 	func merchant_price(_id: int) -> Dictionary:
 		return {"ok":true,"amount":unit_price,"unit_id":4,"class_id":26,"origin":"test"}
-	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int) -> Dictionary:
+	func _resolve(_token_data: Dictionary,giving: bool,_inventory: Dictionary,_gold: int,preview_only: bool=false) -> Dictionary:
 		if not giving:return {"ok":true,"binding":{"gold":true}}
-		if use_native:return super._resolve(_token_data,giving,_inventory,_gold)
+		if use_native:return super._resolve(_token_data,giving,_inventory,_gold,preview_only)
 		return {"ok":true,"binding":{"name":"책 · 원본#177192","record":{"source_max_stack":capacity}}}
 
 class Buyer:
 	extends NoShopHost
+	var hud: Node
+	var scans: int=0
 	var level: int=50
 	var source_shop: RefCounted
 	var pending_map_save_record: Dictionary={}
@@ -302,12 +324,15 @@ class Buyer:
 	var capacity_points: int=50000
 	var free_slots: int=312
 	var carried_weight=preload("res://scripts/loot/carried_weight523.gd").new()
-	func _merchant_free_slots() -> int:return free_slots
+	func _merchant_free_slots() -> int:
+		scans+=1
+		return free_slots
 	func _carrying_capacity() -> int:return capacity_points
 	func _enhancement_kind_for_record(_record: Dictionary) -> String:return ""
 
 class BuyerHud:
 	extends Node
+	var character_state: Dictionary={}
 	func show_message(_message: String) -> void:pass
 	func refresh_inventory(_inventory: Dictionary) -> void:pass
 
@@ -488,6 +513,46 @@ func percent_purchase() -> void:
 			host.inventory[item]=5
 	host.free()
 
+func general_purchase() -> void:
+	var host:=Buyer.new()
+	root.add_child(host)
+	var hud:=BuyerHud.new()
+	host.add_child(hud)
+	host.hud=hud
+	var shop:=GoodsRuntime.new()
+	host.source_shop=shop
+	shop.world=host
+	shop.catalog=GoodsCatalog.new()
+	shop.npc_definitions=GoodsDefinitions.new()
+	shop.clock=int(Time.get_unix_time_from_datetime_string("2026-12-10T19:59:59"))
+	var window:=preload("res://scripts/ui/original_ui/source_main_store_window.gd").new()
+	var keypad:=Keypad.new()
+	var tree:=KeypadScene.new()
+	keypad._pack=RefCounted.new()
+	keypad._tree=tree
+	window.npc_name="[잡화상인] QA"
+	window.calculator=keypad
+	window._hud=weakref(hud)
+	window._parent=weakref(host)
+	window._goods=[{"id":7}]
+	var ids: Array[int]=[7]
+	var item: String="책 · 원본#177192"
+	for already: int in [0,6,14]:
+		host.inventory={} if already==0 else {item:already}
+		host.gold=200
+		host.scans=0
+		hud.character_state={"carried_points":float(3*already)}
+		var listed: Dictionary=shop.merchant_listing(ids,true)
+		check(listed[7].ok and not listed[7].has("owned_count"),"manual listing never computes holdings")
+		check(window._buy_requested(0).get("maximum",0)==5 and host.scans==0,"same offer before delivery, no slot traversal")
+		touch_source(host,tree.spec["Nd_Keypad/Btn_No_2"].activate)
+		touch_source(host,tree.spec.Btn_Select.activate)
+		if already==14:
+			check(not window.last_purchase.ok and host.inventory[item]==14 and host.gold==200,"delivery rejects insufficient stack space")
+		else:
+			check(window.last_purchase.ok and host.inventory[item]==already+6 and host.gold==180 and host.scans==1,"one live admission and one payment")
+	host.free()
+
 func merchant_quantity() -> void:
 	var host:=Buyer.new()
 	root.add_child(host)
@@ -593,6 +658,7 @@ func merchant_quantity() -> void:
 func synthetic() -> void:
 	listing_validation()
 	merchant_quantity()
+	general_purchase()
 	percent_purchase()
 	var rt := FixtureRuntime.new()
 	rt.clock = int(Time.get_unix_time_from_datetime_string("2026-12-10T00:00:00"))
@@ -826,3 +892,38 @@ func _sales(runtime) -> void:
 		if had > 0: world.inventory[off_list] = had
 		else: world.inventory.erase(off_list)
 		evidence["auto_sell_refused"] = off_list
+
+func verify_source_units() -> void:
+	var source: Script=preload("res://scripts/resources/current523_definition_rows.gd")
+	var evidence_units: Dictionary={"scope":"store.523_units","items":{},"carry":0,"sampled":0,"fractions":0,"zero":0,"capacity_keys":[]}
+	for unit: Dictionary in source.rows("Unit"):
+		if unit.Name!="Weight":continue
+		var display: Array=source.related("UIUnit","UnitID",int(unit.ID))
+		check(display.size()==1 and display[0].get("Denominator")==100,"one Weight UI unit of 100")
+		if not display.is_empty():evidence_units.denominator=display[0].Denominator
+	for kind: Dictionary in source.rows("BonusType"):
+		if kind.get("Name")=="CarryPlus":evidence_units.carry=int(kind.ID)
+	check(evidence_units.carry>0 and evidence_units.get("denominator")==100,"CarryPlus and authored display unit")
+	for id: int in [233,630,140681,216053,337388,236381]:
+		var item: Dictionary=source.row("ItemClass",id)
+		var record: Dictionary=world._catalog_item_from_source_id("m523:item:%d"%id)
+		var units: int=world.carried_weight.unit(str(record.name),world.item_weight_index) if not record.is_empty() else -1
+		evidence_units.items[id]=[item.get("Weight"),units]
+		if id==233:check(item.get("Weight")==351 and units==702,"#233 raw 351 is exactly 3.51 points in Main")
+	for key: String in world.carried_weight._rows.keys():
+		var row: Dictionary=world.carried_weight._rows[key]
+		var proof: Dictionary=preload("res://scripts/item_options.gd")._bulk_source_weight_input(row,world._item_weight_rules().source_weight_policy)
+		if not proof.get("ok",false) or world.item_weight_index.get(key)!=proof.weight:continue
+		var raw: int=source.row("ItemClass",int(row.source_item_class_id)).Weight
+		if raw>1 or (raw==0 and evidence_units.zero>=3) or (raw==1 and evidence_units.fractions>=3):continue
+		if preload("res://scripts/loot/carried_weight523.gd").is_ammunition(row):continue
+		check(world.carried_weight.total({key:100},world.item_weight_index)==raw*200,"authored 100-stack no ceil or default for "+str(row.source_item_class_id))
+		evidence_units.sampled+=1
+		if raw==0:evidence_units.zero+=1
+		else:evidence_units.fractions+=1
+		if evidence_units.sampled==6:break
+	source.table_metadata("ItemClass")
+	for entry: String in source._metadata:
+		var table: String=entry.get_file().get_basename()
+		if "Weight" in table or "Carry" in table or "StatBonus" in table or "AbilityBonus" in table:evidence_units.capacity_keys.append(table)
+	print("SHOP_LIST_BENCH ",JSON.stringify(evidence_units))

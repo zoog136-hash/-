@@ -236,6 +236,15 @@ static func _id(value: Variant) -> int:
 	if value is float and value == floorf(value) and value >= 1.0 and value <= 9007199254740991.0: return int(value)
 	return 0
 
+## Original KR1 ItemCraftView set 732, recipes 251312 / 251322. The
+## package's ticket survives dated-item removal, but neither craft's box
+## is itself a package drop. Keep only their output identities available
+## when the ticket is in the package graph. Admission, cost, spend and
+## grants are still owned by the original recipe compiler and validator.
+## This adds no shop product, box reward, extra branch or date override.
+static func _ticket_result(id: int) -> bool:
+	return (id==361052 or id==361142) and PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(361032)
+
 ## Date-independent: an original displayed offer (Package: any; other tabs:
 ## OnSale) names this ItemClass, or a Package offer's box delivers it (at any
 ## nesting depth). Bakes and catalog registration read this.
@@ -243,7 +252,7 @@ static func exempt(value: Variant) -> bool:
 	var id: int = _id(value)
 	if id <= 0: return false
 	_ensure()
-	return _market_items.has(id)
+	return _market_items.has(id) or _ticket_result(id)
 
 static func package_item(value: Variant) -> bool:
 	var id: int = _id(value)
@@ -280,6 +289,7 @@ static func now() -> int:
 static func kept_now(value: Variant, at: int = -1) -> bool:
 	var id: int = _id(value)
 	if id <= 0 or not exempt(id): return false
+	if _ticket_result(id):return true
 	if PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(id): return true
 	var moment: int = (now() if at < 0 else at) + CALENDAR_OFFSET_MINUTES * 60
 	var first_from: int = -1

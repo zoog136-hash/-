@@ -66,6 +66,31 @@ func refresh() -> void:
 		owner_service.set_enabled(not owner_service.enabled())
 		refresh())
 	toggle.toggle_mode = false
+	var siege: RefCounted=owner_service.siege
+	toggle.disabled=siege.active()
+	_label("켄트성 모의 공성전 · 현재 필드에서 AI와 5분 전투",body,15,UI.GOLD)
+	if siege.active():
+		var step: String=siege.TITLES[siege.run.stage]
+		var remaining: int=maxi(0,int(siege.run.deadline)-owner_service.state.now())
+		_label("%s · 남은 시간 %d초"%[step,remaining],body)
+		if siege.waiting:
+			_button("저장·전장 재시도","SiegeRetry",body,func()->void:
+				siege.retry()
+				refresh())
+		elif siege.run.stage=="crown":
+			_button("수호탑 옆에서 면류관 획득","SiegeCrown",body,func()->void:
+				hud.show_message(siege.claim())
+				hud._close_workspace())
+		_button("공성 포기 및 복귀","SiegeLeave",body,func()->void:
+			hud.show_message(siege.finish(false,"포기"))
+			hud._close_workspace())
+	else:
+		if not siege.result.is_empty():
+			_label("직전 결과 · %s"%("점령 성공" if siege.result.outcome=="win" else "패배"),body)
+		_label("성문과 수호탑 파괴 후 이 창에서 면류관을 획득하세요. 15초간 점령하면 승리합니다.",body,12,UI.MUTED)
+		_button("공성전 시작","SiegeStart",body,func()->void:
+			hud._close_workspace()
+			siege.request_start())
 	_label("AI 혈맹", body, 15, UI.GOLD)
 	for row: Dictionary in owner_service.clan_rows():
 		var line := HBoxContainer.new()

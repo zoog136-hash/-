@@ -224,8 +224,6 @@ func box_info() -> Dictionary:
 	var original: Dictionary = pending.get("original_item",{}) if pending.get("original_item") is Dictionary else {}
 	var id: Variant = original.get("ID", original.get("source_item_class_id", record.get("source_item_class_id", 0)))
 	var title: String=str(pending.get("choice_title",NATIVE_FIELDS.field(record,"source_display_name",record.get("name",""))))
-	if pending.has("openings"):
-		title+=" (%d/%d)" % [pending.get("chosen",[]).size()+1,int(pending.openings)]
 	return {"name":title,"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
 
 ## Claims the reward `entity_id` (the list's own claim); true when the box
@@ -242,18 +240,14 @@ func _commit_choice(selection: Variant) -> bool:
 	committing = true
 	if confirm != null: confirm.disabled = true
 	if not pending.is_empty():
-		var prior: Array=pending.get("chosen",[])
-		if prior.size()+1<int(pending.get("openings",1)):
-			# A fresh chooser per box. Closing any chooser discards all picks.
-			var next: Dictionary=pending.duplicate(true)
-			next["chosen"]=prior+[selection]
-			var resume:=Callable(world.consumable_service,"open_owned_original_selection").bind(str(record.name),next)
+		if pending.has("quantity_offer") and selection is int:
+			var resume:=preload("res://scripts/loot/box_open_quantity.gd").prompt_selected.bind(weakref(world),pending,selection)
 			tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 			queue_free()
 			return true
-		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),selection,prior)
+		last_claim = world.consumable_service.claim_owned_original_selection(pending.get("original_item",{}),pending.get("ownership_request",{}),selection)
 		world.hud.show_message(str(last_claim.get("message",last_claim.get("reason","원본 선택 보상 연결 대기"))))
-		if last_claim.get("ok",false) and last_claim.get("saved",false) and last_claim.get("consumed")==prior.size()+1:
+		if last_claim.get("ok",false) and last_claim.get("saved",false) and last_claim.get("consumed")==1:
 			queue_free()
 			return true
 		committing = false

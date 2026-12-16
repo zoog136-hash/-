@@ -1,4 +1,5 @@
 extends "res://scripts/ui/lineage_inventory_ui.gd"
+const BagUnits=preload("res://scripts/loot/carried_weight523.gd")
 const CATALOG_STACK = preload("res://scripts/loot/current523_catalog_stack.gd")
 const ENHANCE_STOCK = preload("res://scripts/crafting/patch523_enhance_stock.gd")
 const EMPTY_ITEM_ROWS: Array = []
@@ -1443,10 +1444,10 @@ func _refresh_weight() -> void:
 		var current_weight: float = float(character_state.get("carried_points",character_state.get("current_weight", 0)))
 		var max_weight: float = float(character_state.get("max_weight", character_state.get("carrying_capacity", 0)))
 		var ratio: float = 100*current_weight/maxf(1,max_weight)
-		weight_readout.text = "무게  %s / %.0f  (%.1f%%)" % [String.num(current_weight,3),max_weight,ratio]
+		weight_readout.text = "무게  %s / %.0f  (%.1f%%)" % [String.num(current_weight,3),max_weight,BagUnits.displayed_percent(current_weight,max_weight,10)]
 		weight_gauge.value = minf(100,ratio)
 		weight_gauge.tooltip_text = weight_readout.text
-		var percent := roundi(ratio)
+		var percent := int(BagUnits.displayed_percent(current_weight,max_weight))
 		capacity_label.text = "%d%% · %s" % [percent,capacity_label.text.get_slice(" · ",capacity_label.text.get_slice_count(" · ")-1)]
 		# Counted debits and ammunition can bypass a full sheet publish.
 		# A penalty threshold can change even if the rounded label did not.
