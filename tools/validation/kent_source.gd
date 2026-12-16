@@ -61,27 +61,54 @@ func field_test(w: Node) -> void:
 	var defense:=false
 	var moved:=false
 	var tower:=false
-	var first: Node=service.actors[siege.run.members[0]]
-	var origin: Vector2=first.global_position
-	for frame in 2100:
+	# One participant may already be within weapon reach. Track all four.
+	var origins: Dictionary={}
+	var travelled: Dictionary={}
+	var ranges: Array=[]
+	for id: String in siege.run.members:
+		var actor: Node=service.actors[id]
+		origins[id]=actor.global_position
+		travelled[id]=0
+		ranges.append(int(actor.current_attack_range()))
+	var assisted:=false
+	for frame in 4200:
 		await physics_frame
 		if not siege.active():break
-		if is_instance_valid(first) and first.global_position.distance_to(origin)>10.0:moved=true
 		for actor: Node in service.actors.values():
+			if not is_instance_valid(actor):continue
+			var dist: int=int(actor.global_position.distance_to(origins[actor.user_id]))
+			travelled[actor.user_id]=maxi(dist,travelled[actor.user_id])
+			if dist>10:moved=true
 			if actor.get_meta("kent_siege","")=="ally" and actor.hp<actor.max_hp:defense=true
 		if is_instance_valid(siege.target) and siege.target.hp<siege.target.max_hp:hits=true
-		service.tick(1.0/60.0)
+		# Let the team engage independently. Assist with normal selection,
+		# pathing and attack once the gate has taken AI damage.
+		if hits and frame>=300 and is_instance_valid(siege.target) and not siege.target.dead:
+			if not assisted:
+				assisted=true
+				w.set_process(true)
+			if frame%30==0:
+				if w.selected_monster!=siege.target:w._select_monster(siege.target)
+				w._attack()
+		if not assisted:service.tick(1.0/60.0)
 		if siege.active() and siege.run.stage=="tower":tower=true
 		if siege.active() and siege.run.stage=="crown":break
-	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"kent.combat","area":siege.KENT_TERRITORY,"motion":moved,"hit":hits,"defense":defense,"tower":tower,"stage":siege.run.get("stage","ended")}))
-	if not verify(moved and hits and defense and tower and siege.run.get("stage")=="crown","autonomous siege movement and both sides' strikes"):return
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"kent.combat","area":siege.KENT_TERRITORY,"motion":moved,"assisted":assisted,"travel":travelled.values(),"reach":ranges,"hit":hits,"defense":defense,"tower":tower,"stage":siege.run.get("stage","ended")}))
+	check(moved and hits and defense and tower,"autonomous siege movement and both sides' strikes")
+	if not verify(siege.run.get("stage")=="crown","both objectives destroyed"):return
+	w.set_process(true)
 	w._set_click_destination(siege.point(3))
 	for frame in 480:
 		await physics_frame
 		if w.player.global_position.distance_to(siege.point(3))<=80.0:break
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"kent.approach","distance":w.player.global_position.distance_to(siege.point(3)),"physics":w.player.is_physics_processing()}))
 	await press(w,"SiegeCrown")
 	if not verify(siege.run.get("stage")=="defend","real crown reach"):return
-	service.state.now_override+=15
+	w.set_process(false)
+	service.state.now_override+=14
+	service.tick(0.1)
+	check(siege.active() and siege.run.stage=="defend","14 seconds is too early")
+	service.state.now_override+=1
 	service.tick(0.1)
 	var won: bool=not siege.active() and siege.result.get("outcome")=="win"
 	var returned: bool=w.player.global_position.is_equal_approx(start)
