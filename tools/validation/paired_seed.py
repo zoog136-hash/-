@@ -85,7 +85,10 @@ with zipfile.ZipFile(support,'w') as out:
 qa = Path('tests/qa_class_selection.gd').read_text().split('extends RefCounted',1)[1]
 script = work/'ticket.gd'
 body = Path('tools/validation/replay_ticket.gd').read_text()
-body = body.replace('var t:=Time.get_ticks_msec()', 'if not ProjectSettings.load_resource_pack("'+str(support)+'",false):\\n\\t\\tquit(4)\\n\\t\\treturn\\n\\tvar t:=Time.get_ticks_msec()'.replace('\\\\n','\\n').replace('\\\\t','\\t'))
+body = body.replace('var t:=Time.get_ticks_msec()', f'''if not ProjectSettings.load_resource_pack("{support}",false):
+		quit(4)
+		return
+	var t:=Time.get_ticks_msec()''')
 script.write_text(body.replace('const QA=preload("res://tests/qa_class_selection.gd")','').replace('QA.', '')+'\n'+qa)
 profile = work/'compare'
 
