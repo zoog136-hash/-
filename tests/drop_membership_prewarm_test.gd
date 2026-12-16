@@ -306,6 +306,9 @@ func play(w: TwilightWorld, after: bool) -> Array:
 		var frames: Array = []
 		var intervals: Array = []
 		var count := 0
+		var stages: Dictionary = {}
+		var slowest: Dictionary = {}
+		var floor_rows := 0
 		for frame: int in (3 if phase == "first" else 20):
 			var actors: Array[TwilightMonster] = []
 			for index: int in (4 if phase == "burst" else 1):
@@ -319,14 +322,23 @@ func play(w: TwilightWorld, after: bool) -> Array:
 				actors.append(actor)
 				actor_count += 1
 				count += 1
+			HITCH._details.clear()
 			var started := Time.get_ticks_usec()
 			for actor: TwilightMonster in actors: actor.take_damage(9999)
-			frames.append(Time.get_ticks_usec()-started)
+			var elapsed := Time.get_ticks_usec()-started
+			frames.append(elapsed)
+			var current := {"damage":elapsed}
+			for key: String in HITCH._details:
+				if key.begins_with("kill.") or key.begins_with("drop.") or key.begins_with("save."):
+					current[key] = int(HITCH._details[key][0])
+			for key: String in current: stages[key] = int(stages.get(key,0)) + int(current[key])
+			if elapsed > int(slowest.get("damage",-1)): slowest = current
 			await process_frame
 			intervals.append(Time.get_ticks_usec()-started)
 			var rewards: Array = []
 			for drop: Dictionary in w.ground_loot.records.values():
 				rewards.append([drop.item_name,drop.quantity,drop.get("item_record",{}).get("source_m_drop_proof",{})])
+			floor_rows += rewards.size()
 			result.append([w.rng.state,w._hunt_diamond_rng.state,var_to_bytes(rewards)])
 			check(w.ground_loot.views.size() == rewards.size() and not rewards.is_empty(),"live floor buttons for rewards")
 			if phase == "first":
@@ -345,6 +357,7 @@ func play(w: TwilightWorld, after: bool) -> Array:
 				check(paid, "floor diamond pickup credits once")
 			w._clear_drops()
 			for actor: TwilightMonster in actors: actor.queue_free()
+		print("DROP_IDLE_BENCH ",JSON.stringify({"after":after,"phase":phase,"rows":floor_rows,"total":stages,"slowest":slowest}))
 		report[phase] = distribution(frames)
 		report[phase+"_frame"] = distribution(intervals)
 		report[phase]["kills"] = count
