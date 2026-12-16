@@ -131,11 +131,26 @@ func visit() -> void:
 	var refilled:=await fill(slots,expected)
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.recovered","refill":refilled,"live":live(slots).size(),"active":pop._zone_active(slots[0].region)}))
 	if not check(live(slots).size()==expected,"fill within unchanged retries"):return
-	var cfg: Dictionary=world._aden_play_controller()._source_checkpoint()
-	world.close_current523_aden_play(false)
+	# Exercise the normal Main save and launch, not the retired review-map
+	# toggle, which requires a prior renderer outside the source session.
+	if not check(world._save_game_durable(true)==OK,"save on original field"):return
+	var before: Vector2=world.player.global_position
+	world.queue_free()
 	await process_frame
-	if not check(world.open_current523_aden_play(cfg.raw_root,cfg.tile_root,cfg),"reopen same real field"):return
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene=world
+	world.set_process(false)
+	world.save_timer=-100000
+	if not check(QA.enter_game(world),"resume same isolated profile"):return
+	await QA.wait_for_aden_source(self,world)
+	if not check(world.current523_aden_source_active() and int(world.field_map.data.get("source_land_id",-1))==land,"reopen same real field"):return
+	world.player.set_auto_enabled(false)
+	world.player.set_physics_process(false)
 	world.field_population.set_process(false)
+	var offset: float=before.distance_to(world.player.global_position)
+	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.resume","offset":offset}))
+	if not check(offset<=48.0,"original location restored within one cell"):return
 	slots=group(id)
 	var again:=await fill(slots,expected)
 	print("AUTO_ROUTE_BENCH ",JSON.stringify({"scope":"hunt.reentered","id":id,"refill":refilled,"slots":slots.size(),"live":live(slots).size(),"frames":again}))
