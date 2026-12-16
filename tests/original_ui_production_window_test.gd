@@ -79,6 +79,7 @@ func _run() -> void:
 	_ready_rows()
 	_hidden_states()
 	_sources()
+	await _focus_main()
 	print("ORIGINAL_UI_PRODUCTION_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -161,3 +162,71 @@ func _sources() -> void:
 	check(text.contains("const ITEM_WINDOW"),"the recipe list builds only rows near its visible part")
 	var panel_text: String=FileAccess.get_file_as_string("res://scripts/ui/patch523_npc_panel.gd")
 	check(panel_text.contains("process_mode = Node.PROCESS_MODE_ALWAYS"),"the 보스 기술 button keeps hiding under an original window")
+
+## Main's acquisition action, HUD, production selection and scene replacement.
+## Empty mounts count trees even without the private pack. No rendering claim.
+class RootProbe extends RefCounted:
+	var duplicate_paths: Dictionary={}
+	var roots: Array[Node2D]=[]
+	func scene_of(_member: String,_spec: Dictionary,_out: Dictionary,_reads: Dictionary) -> Dictionary:
+		var scene:=Node2D.new()
+		roots.append(scene)
+		return {"ok":true,"scene":scene}
+
+class ProbeWindow extends WINDOW:
+	func _picture(_root: Node2D,_out: Dictionary,_suffix: String,_record_data: Dictionary,_title_text: String) -> bool:
+		return false
+	func _fill_items(_root: Node2D,_out: Dictionary,_ids: Array[String],_reads: Dictionary) -> Dictionary:
+		return {"ok":true,"pictures":0}
+	func _fill_windowed(_root: Node2D,_out: Dictionary,_suffix: String,_scroll: String,_rows: Array,_reads: Dictionary={}) -> Dictionary:
+		return {"ok":true,"pictures":0}
+	func _fill(_root: Node2D,_out: Dictionary,_suffix: String,_scroll: String,_rows: Array,_reads: Dictionary={}) -> Dictionary:
+		return {"ok":true,"pictures":0}
+
+func _focus_main() -> void:
+	var world: Node=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	check(preload("res://tests/qa_class_selection.gd").enter_game(world),"actual Main entry")
+	world.save_timer=-100000
+	world.set_process(false)
+	var hud: Node=world.hud
+	var original: Node=hud.original_main_ui_controller
+	var controller:=preload("res://scripts/ui/original_ui/source_main_hud.gd").new()
+	hud.add_child(controller)
+	hud.original_main_ui_controller=controller
+	controller._hud=weakref(hud)
+	controller._coordinates=Node2D.new()
+	controller.add_child(controller._coordinates)
+	var pack:=FakePack.new()
+	for member: String in WINDOW.REQUIRED:pack.manifest.scenes[member]={}
+	var window:=ProbeWindow.new()
+	check(window.configure(pack,hud).get("ok",false),"probe configured")
+	var probe:=RootProbe.new()
+	window._tree=probe
+	controller._production_window=window
+	var popup:=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd").new()
+	popup._hud=weakref(hud)
+	var registry: Dictionary=world.crafting.recipes
+	var original_recipes:=registry.duplicate()
+	registry.clear()
+	registry["test_weapon"]={"name":"weapon","category":"무기","result":{"item":"weapon","quantity":1},"materials":[]}
+	registry["test_potion"]={"name":"potion","category":"물약","result":{"item":"potion","quantity":1},"materials":[]}
+	for id: String in ["test_potion","test_weapon","test_potion"]:
+		probe.roots.clear()
+		var nav: Dictionary=popup._open_craft(id)
+		check(nav.get("focused",false) and window.selected()==id and window.count()==1,"acquisition selects "+id)
+		check(window.tab()==("equip" if id=="test_weapon" else "other"),"target tab "+id)
+		check(window.is_open() and window._scene.visible and CRAFT.pending_focus.is_empty(),"mounted and consumed")
+		print("CRAFT_FOCUS_PROBE ",id," builds=",probe.roots.size()," mounted=",controller._coordinates.get_child_count())
+		check(probe.roots.size()==2 and probe.roots[0].is_queued_for_deletion(),"baseline double mount "+id)
+		hud._close_workspace()
+		check(not window.is_open(),"close "+id)
+		await process_frame
+		check(controller._coordinates.get_child_count()==1,"only parked tree survives")
+	window.discard_parked()
+	registry.clear()
+	registry.merge(original_recipes)
+	hud.original_main_ui_controller=original
+	controller.queue_free()
+	world.queue_free()
+	await process_frame
