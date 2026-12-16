@@ -274,9 +274,82 @@ func run() -> void:
 	respawns()
 	if pop.field == null: reentry_and_boss()
 	elf_clear()
+	w.process_mode = Node.PROCESS_MODE_DISABLED
+	w._clear_drops()
+	for width: int in [1,4]:
+		var initial_ain := w.ain_service.export_state().duplicate(true)
+		w.ground_loot = preload("res://tests/support/burst_ground_reference.gd").new()
+		w.ground_loot.configure(w)
+		var before := await field_series(width,false)
+		w.ain_service.import_state(initial_ain)
+		w.ground_loot = TwilightGroundLootManager.new()
+		w.ground_loot.configure(w)
+		var after := await field_series(width,true)
+		check(before.size()==20 and before==after,"field rewards and RNG across two visits")
 	w.field_map = old_field
 	w.field_population = old_population
 	print("HUNT_BALANCE_RESULT ",JSON.stringify({"failures":failures,"checks":checks,"observed":evidence}))
 	w.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
+
+# Use the live field slot admission, damage signal, death queue and re-entry.
+# Fixed simulation deltas for the one-second wait, measured wall times for
+# the death-to-next-frame interval and for the independent spawn work.
+func sample(times: Array) -> Array:
+	var ordered := times.duplicate()
+	ordered.sort()
+	return [ordered.size(),ordered[ceili(ordered.size()*0.95)-1],ordered.back(),
+		ordered.filter(func(t: int) -> bool: return t > 16000).size(),
+		ordered.filter(func(t: int) -> bool: return t > 50000).size()]
+
+func field_series(width: int, after: bool) -> Array:
+	w.rng.seed = 221000 + width
+	w._hunt_diamond_rng.seed = 341000 + width
+	var results: Array = []
+	var intervals: Array = []
+	var deaths: Array = []
+	var spawns: Array = []
+	for visit: int in 2:
+		pop.configure(w,null)
+		w._clear_monsters()
+		var land := TestLand.new()
+		land.origin = w.player.global_position
+		var map_id := "hunt_field_%d" % visit
+		land.prepare(map_id,land.origin)
+		pop.field = land
+		w.field_map = land
+		w.ground_loot.activate(map_id)
+		pop.records["hunt_test"] = record("melee")
+		for i: int in width: add_slot(i,"normal")
+		for cycle: int in 10:
+			var live: Array[TwilightMonster] = []
+			for slot: Dictionary in pop.slots:
+				if is_instance_valid(slot.monster): live.append(slot.monster)
+			if live.size() != width:
+				check(false,"field actors %d/%d, cycle %d"%[live.size(),width,cycle])
+				return results
+			var gold: int = w.gold
+			var xp: int = w.experience
+			var started := Time.get_ticks_usec()
+			for actor: TwilightMonster in live: actor.take_damage(99999)
+			deaths.append(Time.get_ticks_usec()-started)
+			await process_frame
+			intervals.append(Time.get_ticks_usec()-started)
+			var amounts: Array = []
+			for row: Dictionary in w.ground_loot.records.values(): amounts.append([row.item_name,row.quantity,row.position])
+			check(w.gold>gold and w.experience>xp and amounts.size()==width and w.ground_loot.views.size()==width,"live field rewards")
+			results.append([w.rng.state,w._hunt_diamond_rng.state,w.gold-gold,w.experience-xp,amounts])
+			w._clear_drops()
+			for actor: TwilightMonster in live: check(pop.recycle(actor),"pooled field life")
+			pop._process_step(0.999)
+			check(pop.pending_spawn_ids.size()==width and pop.slots.all(func(s: Dictionary) -> bool:return s.monster==null),"no early replacement")
+			started = Time.get_ticks_usec()
+			pop._process_step(0.001)
+			for tick: int in 4:
+				if pop.pending_spawn_ids.is_empty(): break
+				pop._process_step(1.0/60.0)
+			spawns.append(Time.get_ticks_usec()-started)
+			check(pop.pending_spawn_ids.is_empty() and pop.slots.size()==width and pop.slots.all(func(s: Dictionary) -> bool:return is_instance_valid(s.monster)),"exactly one per slot after drain")
+	print("DROP_IDLE_BENCH ",JSON.stringify({"field":width,"after":after,"damage":sample(deaths),"frame":sample(intervals),"spawn":sample(spawns)}))
+	return results
