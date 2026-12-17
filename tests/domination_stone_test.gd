@@ -1,4 +1,5 @@
 extends SceneTree
+const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
 ## Domination stone rules on synthetic rows (no original table values are
 ## embedded): contract checks, set grade, slot gates, merge odds and
 ## consumption, weekly quest board, reroll costs and save round trip.
@@ -94,10 +95,38 @@ func tables() -> Dictionary:
 		"DominationStoneConstant":[],
 	}
 
+func _dismantle_checks(contract: Dictionary) -> void:
+	var world:=FakeWorld.new()
+	var r:=RUNTIME.new()
+	r.configure(world)
+	world.runtime=r
+	r.contract_override=contract.duplicate(true)
+	for class_id: int in [103,104,105]:r.contract_override.items[class_id].name="[지배석] test"
+	r.contract_override.items[203].name="[디펜스][지배석] test"
+	var ids: Array=[world.grant(103),world.grant(104),world.grant(105)]
+	check(Dismantle.quote(r,ids).get("amount")==441,"all three dismantle grades")
+	check(Dismantle.quote(r,[ids[2]]).get("amount")==400,"one legendary stone")
+	check(not Dismantle.quote(r,[]).ok and not Dismantle.quote(r,[ids[0],ids[0]]).ok,"empty or duplicate IDs")
+	check(not Dismantle.quote(r,[world.grant(203)]).ok,"event row excluded even with a merge price")
+	for i in 3:ids.append(world.grant(103))
+	check(Dismantle.quote(r,ids).get("amount")==444,"six physical IDs with four of one kind")
+	check(not Dismantle.quote(r,ids+[world.grant(103)]).ok,"seventh refused")
+	world.equipped_items.domination_stone={"instance_id":ids[0]}
+	check(not Dismantle.quote(r,ids).ok,"main stone equipped")
+	world.equipped_items.domination_stone={}
+	r.state.slots[1]=ids[1]
+	check(not Dismantle.quote(r,ids).ok,"additional stone equipped")
+	r.state.slots[1]=""
+	world.inventory["stone#103"]=3
+	check(not Dismantle.quote(r,ids).ok,"debit counts aggregate same-name selections")
+	r.save_blocked=true
+	check(not Dismantle.quote(r,[ids[2]]).ok,"blocked save")
+
 func _initialize() -> void:
 	var t: Dictionary = tables()
 	var c: Dictionary = SRC.build(t)
 	check(c.get("ok",false), "contract builds: "+str(c.get("problem","")))
+	_dismantle_checks(c)
 	var broken: Dictionary = t.duplicate(true)
 	broken.DominationStoneMergeOutputGrade[0].Probability = 1
 	check(not SRC.build(broken).get("ok",true), "grade odds must sum to one million")

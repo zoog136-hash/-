@@ -114,6 +114,9 @@ func _real_pack(pack_dir: String) -> void:
 	check(registered.get("registered","")=="2" and window.last_result.get("filled",{}).get("registered",0)==1,"a tapped stone joins the FusionBox: "+str(registered))
 	window._select_inventory_tab("Btn_Faith")
 	check(int(window.last_result.get("filled",{}).get("inventory",{}).get("stones",-1))==2,"the 신념 tab lists its stones")
+	if not pack.manifest.scenes.has(WINDOW.TAB_DISMANTLE):
+		var refused: Dictionary=window._dismantle()
+		check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
 	window.close()
 	await process_frame
 	parent.queue_free()
