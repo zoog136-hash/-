@@ -388,7 +388,10 @@ func tap_buyer(controller: Node) -> void:
 	world.field_map.data={"npc_spawn":[{"id":"m523npc:qa-buyer","name":"[아이템 매입 상인] QA","role":"buyback","source523_earth_object_class_id":23,"source523_actions":["buyback"],"position":[at.x,at.y]}]}
 	world.hud.original_main_ui_controller=controller
 	if "--cold-store-names" in OS.get_cmdline_user_args():
-		if started_names==0:Names.reset()
+		if started_names==0:
+			Names.reset()
+			if "--trim-names" in OS.get_cmdline_user_args():Names.SOURCE.release_caches()
+			print("SHOP_NAME_INPUT ",JSON.stringify({"items_disk":Names.SOURCE._tables.get("ItemClass",{}).has("disk"),"labels_disk":Names.SOURCE._tables.get("DescData_Korean",{}).has("disk"),"relation":Names.SOURCE._relations.has("DescData_Korean:ID")}))
 		Hitch.enabled=true
 		started_names=Time.get_ticks_usec()
 	for pressed: bool in [true,false]:
@@ -626,6 +629,8 @@ func cold_names() -> void:
 		var store: Object=window()
 		if store==null or not store.is_open():return
 		check(store.bag_rows().size()==2,"two legacy names reached the actual grid")
+		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
+			check(store._icons_pending and Names._by_name.is_empty(),"cold NPC input returned before name scan and icon binding")
 		var us: Array[int]=[]
 		var last:=started_names
 		var ready: int=-1
@@ -646,6 +651,8 @@ func cold_names() -> void:
 			last=now
 		us.sort()
 		print("SHOP_NAME_BENCH ",JSON.stringify({"run":attempt,"input_us":opened_names,"frames":us.size(),"ready":ready,"ready_us":elapsed,"owner_peak_us":peak_owner,"icons_peak_us":peak_icons,"frame_max_us":us.back(),"p95_us":us[ceili(0.95*us.size())-1],"names":Names._by_name.size(),"pictures":store._line_pool.get(0,{}).get("pictures",-1)}))
+		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
+			check(ready>0 and peak_owner<100000,"cold owner binding never ran the synchronous full scan")
 		check(ready>=0 and not Names._by_name.is_empty(),"visible rows completed an exact original lookup")
 		check(int(store._line_pool.get(0,{}).get("pictures",0))>0,"the original owner supplied a visible icon")
 		if attempt==0:

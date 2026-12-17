@@ -13,7 +13,8 @@ static func ready(record: Dictionary, title: String) -> bool:
 	if Identity._integer(record.get("source_item_class_id")):return true
 	var generation:=Source.cache_generation()
 	if Identity._indexed_generation==generation and not Identity._by_name.is_empty():return true
-	if generation==_failed_generation or Source.not_installed():return true
+	if generation==_failed_generation or not Source._open():return true
+	generation=Source.cache_generation()
 	for key: String in ["sourceId","source_id"]:
 		var raw:=str(record.get(key,""))
 		if raw.begins_with("m523:item:") and raw.trim_prefix("m523:item:").is_valid_int():return true
@@ -26,10 +27,10 @@ static func ready(record: Dictionary, title: String) -> bool:
 	var publisher:=str(record.get("sourceId",""))
 	if publisher.is_valid_int() and int(publisher)>0 and Identity._bare_name(record,title)==Identity.original_name(int(publisher)):return true
 	if _task>=0:return false
-	# Use only the installed generation and its existing validated unique-ID
-	# relation. A resident table or custom fixture keeps its normal reader.
+	# A memory trim can have evicted the description relation even when
+	# both tables are available. In that case derive only the needed IDs
+	# on the worker, without building a shared relation on the input frame.
 	var relation: Dictionary=Source._relations.get("DescData_Korean:ID",{})
-	if relation.is_empty():return true
 	var items:=_reader("ItemClass")
 	var labels:=_reader("DescData_Korean")
 	if items==null or labels==null:return true
@@ -43,9 +44,10 @@ static func ready(record: Dictionary, title: String) -> bool:
 ## verifier (including compressed seeds), keeping immutable index arrays.
 static func _reader(table: String) -> Source.DiskTable:
 	var live: Source.DiskTable=Source._tables.get(table,{}).get("disk")
-	if live==null:return null
 	var name:="disk_"+table
-	var key:=Source._stored_read_key(name,table,Source._bake_key(table))
+	var key:=Source._existing_store_key(name,table,Source._bake_key(table))
+	if key.is_empty():return null
+	if live==null:return Source._open_disk(table,key).get("disk")
 	var file:=Source.BAKE.open_verified_file(name,key)
 	if file==null or file.get_length()!=live.file.get_length():return null
 	var copy:=Source.DiskTable.new()
@@ -67,10 +69,28 @@ static func _build(items: Source.DiskTable, labels: Source.DiskTable, relation: 
 	var columns: Array=[]
 	for field: String in ["ID","DescID","IdentifiedDescID","IconID","TestItem"]:
 		var position:=items.columns.find(field)
-		if position<0:return
-		var column: Variant=items.column(position)
-		if column.size()!=items.row_offsets.size():return
+		var column: Variant=items.column(position) if position>=0 else []
+		if column.size()!=items.row_offsets.size():
+			if field!="IdentifiedDescID" and field!="TestItem":return
+			column=[]
+			column.resize(items.row_offsets.size())
 		columns.append(column)
+	if relation.is_empty():
+		var id_pos:=labels.columns.find("ID")
+		if id_pos<0:return
+		var ids: Variant=labels.column(id_pos)
+		if ids.size()!=labels.row_offsets.size():return
+		var wanted: Dictionary={}
+		for field: int in [1,2]:
+			for value: Variant in columns[field]:
+				if Identity._integer(value):wanted[int(value)]=PackedInt32Array()
+		for index: int in ids.size():
+			var value: Variant=ids[index]
+			if Source._integer(value) and wanted.has(int(value)):
+				var matches: PackedInt32Array=wanted[int(value)]
+				matches.append(index)
+				wanted[int(value)]=matches
+		relation={"groups":wanted}
 	var names: Dictionary={}
 	for at: int in items.row_offsets.size():
 		if columns[4][at]==true or not Identity._integer(columns[3][at]):continue
