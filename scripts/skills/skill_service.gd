@@ -69,6 +69,7 @@ func configure(owner: Node) -> void:
 	stackable.configure(self)
 
 func clear() -> void:
+	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
 	estimated_nodes.clear()
@@ -105,6 +106,7 @@ func tick(delta: float) -> void:
 	stackable.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
+	if _urakan.active: _urakan.tick(self,delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
@@ -1294,12 +1296,14 @@ func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster) -
 func approx_pc_area_after_buff(skill: Dictionary) -> void:
 	var area: Dictionary = skill.approx_pc_area_after_buff
 	var id: String = str(skill.get("id", ""))
+	var victims := targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null)
 	_approx_effects_deferred = true
-	for victim: TwilightMonster in targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null):
+	for victim: TwilightMonster in victims:
 		for node: Dictionary in area.nodes:
 			if not is_instance_valid(victim) or victim.dead: break
 			approx_cast_child(id, node, victim)
 	_flush_approx_target_effects()
+	if id == _urakan.OWNER: _urakan.start(self, skill, victims)
 
 static func presentation_id(skill: Dictionary) -> String:
 	return str(skill.get("visual_skill_id", skill.get("id", "")))
@@ -1840,6 +1844,7 @@ func _approx_dash(target: TwilightMonster) -> void:
 ## A chain's target-side sprites wait for the whole chain: a later self_buff
 ## child (플링 #이동 속도) refreshes speed, which may rebind the class body and
 ## clear the overlays it owns, so the AC 감소 sprite vanished the same frame.
+var _urakan := preload("res://scripts/skills/urakan523.gd").new()
 var _approx_effects_deferred: bool = false
 var _approx_effect_queue: Array = []
 

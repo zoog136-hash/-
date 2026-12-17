@@ -1803,6 +1803,19 @@ func _patrol_allows(point: Vector2) -> bool:
 	var population: Node = world_controller.field_population
 	return not is_instance_valid(population) or not population.has_method("destination_allowed") or population.destination_allowed(self,point)
 
+## 107823 → 70541. Refresh one independent timed movement source. Do not
+## extend a stronger unrelated slow or create a floating label on each pulse.
+const URAKAN_SLOW := "skill:107823"
+
+func apply_urakan_slow(duration: float) -> void:
+	if dead or duration <= 0.0 or status_immunities.has("slow"): return
+	source_option_sequence += 1
+	source_option_debuffs[URAKAN_SLOW] = {
+		"remaining":duration, "sequence":source_option_sequence, "effects":[],
+		"movement":1.0 - 600000.0 / 1000000.0
+	}
+	_refresh_source_option_speed()
+
 func apply_source_option_debuff(origin: String,duration: float,effects: Array,source_darkness: bool=false) -> bool:
 	if dead or duration<=0:return false
 	var movement: float=1.0
@@ -1889,7 +1902,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false
 	for origin: String in source_option_debuffs.keys():
-		if origin_prefix.is_empty() and origin.begins_with("totem:"): continue
+		if origin_prefix.is_empty() and (origin == URAKAN_SLOW or origin.begins_with("totem:")): continue
 		if not origin_prefix.is_empty() and not origin.begins_with(origin_prefix): continue
 		if dead or not enabled.has(origin):
 			speed_changed=source_option_debuffs[origin].has("movement") or speed_changed
