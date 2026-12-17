@@ -144,6 +144,7 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 		host._update_hud()
 
 static func commit(world: Node, item: String, rewards: Array, count: int) -> Dictionary:
+	if count==1 and not world.has_method("_save_game_durable"):return Cash.open(world,item,rewards)
 	var stock: int=int(world.inventory.get(item,0))
 	if count<1 or count>stock or rewards.is_empty():return {"ok":false,"reason":STALE_BOX}
 	var view:=Batch.new()

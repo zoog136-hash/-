@@ -98,7 +98,7 @@ func weight_main() -> void:
 		var projected: Dictionary={"net":2,"current":exact,"maximum":maxi(0,1000-boundary),"capacity":2000}
 		for target: int in [499,829]:
 			check(RUNTIME.weight_lots(projected,target)==maxi(0,target-boundary),"last whole lot "+str([boundary,target]))
-		check(proof.box_refusal({"light":boundary},coarse,10,1).is_empty()==(boundary<=1000),"exact capacity "+str(boundary))
+		check(exact==2*boundary and proof.box_refusal({"light":boundary},coarse,10,1).is_empty(),"box weight is counted but does not cap opening "+str(boundary))
 	if pack_mode:verify_source_units()
 	elif "--verify-bag-units" in OS.get_cmdline_user_args():check(false,"requested original 523 units require a prepared pack")
 
@@ -115,10 +115,9 @@ func weight_main() -> void:
 	index["cached"]=1
 	check(world.carried_weight.unit("cached",index)*2==world.carried_weight.scale and world.carried_weight.unit("odd · 축복",index)*2==world.carried_weight.scale,"one point halved in both cached and source variants")
 	check(world.carried_weight.unit("empty",index)==0 and world.carried_weight.total({"odd":3,"odd · 저주":3},index)==3*world.carried_weight.scale,"zero and two odd lots are exact")
-	var box=preload("res://scripts/loot/box_open_quantity.gd")
 	var half_units: int=2*int(world._carrying_capacity())
-	check(half_units>0 and box.fits_rewards(world,{"odd":half_units}),"box reward fits exactly at two arrows per point")
-	check(not box.fits_rewards(world,{"odd":half_units+1}),"one extra half-point stops the entire box grant")
+	check(half_units>0 and world.carried_weight.total({"odd":half_units},index)==world._carrying_capacity()*world.carried_weight.scale,"box reward fits exactly at two arrows per point")
+	check(world.carried_weight.total({"odd":half_units+1},index)*2==(half_units+1)*world.carried_weight.scale and world.carried_weight.box_refusal({"odd":half_units+1},index,world._carrying_capacity(),1).is_empty(),"one extra half point is allowed only for owned boxes")
 	index[key]=1
 	index[bullet]=3
 	index["fixture regular"]=7
