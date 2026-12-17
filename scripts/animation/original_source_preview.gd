@@ -805,6 +805,8 @@ var root_motion_cell_steps: Array[Vector2] = []:
 ## own travel from frame 0 to its last frame (one frame short of the next loop)
 ## keeps the authored float and always continues forward across the seam.
 var root_motion_endpoint_fit: bool = false
+## A field monster can have a partial stride. No change to player/follower loops.
+var measure_field_stride: bool = false
 ## A fitted travel snaps to a step within this fraction of the step length.
 const ROOT_MOTION_SNAP_FRACTION: float = 0.6
 const ROOT_MOTION_MIN_R2: float = 0.6
@@ -862,7 +864,15 @@ func _fit_walk_root_motion(frames: Array, source_direction: int) -> Vector2:
 	var slope: Vector2 = endpoint_root_motion(points) if root_motion_endpoint_fit else fit_root_motion(points)
 	var snapped: Vector2 = snap_root_motion(slope, points.size(), root_motion_cell_steps)
 	if points.size() < 3 or root_motion_cell_steps.is_empty(): return snapped
-	return facing_step_root_motion(points, facing_cell_step(source_direction, root_motion_cell_steps), snapped)
+	var facing := facing_cell_step(source_direction, root_motion_cell_steps)
+	if measure_field_stride:
+		# Keep the existing facing and travel guards. Project on that axis
+		# only, retaining the authored lateral sway and in-place animation.
+		var step := facing_step_root_motion(points, facing, Vector2.ZERO)
+		if step == Vector2.ZERO: return Vector2.ZERO
+		var axis := step.normalized()
+		return axis * minf(step.length(), endpoint_root_motion(points).dot(axis))
+	return facing_step_root_motion(points, facing, snapped)
 
 ## The one-cell step (of `steps`) this stored direction walks: the host faces
 ## source_direction - 3 (source_direction_for), eight 45° headings from E.

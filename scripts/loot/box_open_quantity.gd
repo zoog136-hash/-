@@ -1,9 +1,6 @@
 extends RefCounted
-## One bounded atomic transaction. No item/roll is consumed by the keypad.
-## Bound both the number of openings and the maximum number of reward rows
-## staged in one frame; the existing supplier validates each exact result.
-# Runtime-only. Neither the item projection nor the shared native stack
-# imports this script. Ordinary bag gestures share one final-weight check.
+## A normal box request is limited by its physical balance. Prepare large
+## random requests on private RNG state and recheck before a single commit.
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
 const SUPPLIER=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -13,26 +10,16 @@ const D=STACK.D
 const PERIOD=STACK.PERIOD
 const NATIVE_FIELDS=STACK.NATIVE_FIELDS
 const FRAME_HITCH=STACK.FRAME_HITCH
-const MAX_OPENINGS: int = 32
-const MAX_ROWS: int = 64
+const SLICE_USEC := 2000
+const PENDING := &"_opening_original_boxes"
 
 # These require their own debit, lifetime, selection or possession rules.
 static func _special(spec: Dictionary) -> bool:
 	return spec.get("approx_reusable",false) or not spec.get("approx_possession_limits",[]).is_empty() \
 		or spec.get("source_complex_card_reward",false) or spec.get("source_owned_lifetime_seconds",0)>0
 
-static func limit(remaining: int, spec: Dictionary, draws: int) -> int:
-	if _special(spec):return 1
-	var rows: int = 0
-	var weighted: bool = false
-	var choice: bool = spec.get("kind") in ["source_selectable_bag","source_selectable_reward"]
-	if choice:rows = 1 + spec.get("fixed_rewards",[]).size()
-	else:
-		for reward: Dictionary in spec.get("rewards",[]):
-			if int(reward.get("entity_type_id",1))==0:weighted=true
-			else:rows+=1
-		if weighted:rows+=clampi(draws,1,10)
-	return mini(remaining,mini(MAX_OPENINGS,maxi(1,floori(float(MAX_ROWS)/maxi(1,rows)))))
+static func limit(remaining: int, spec: Dictionary, _draws: int) -> int:
+	return 1 if _special(spec) else remaining
 
 static func quote(world: Node, uid: String, owned: Dictionary, spec: Dictionary) -> Dictionary:
 	var maximum: int=limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)))
@@ -61,12 +48,15 @@ static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
 	return {"handled":true,"ok":false,"reason":"원본 수량 입력 창을 열 수 없습니다 · 상자 보존"}
 
 ## Merge only identical original rows. Separate openings still draw independently.
-static func append_rewards(into: Array, rewards: Array, indices: Dictionary) -> bool:
+static func append_rewards(into: Array, rewards: Array, indices: Dictionary, copies: int=1) -> bool:
 	for reward: Dictionary in rewards:
 		var key: Dictionary=reward.duplicate()
 		key.erase("amount")
 		var amount: int=int(reward.get("amount",1))
 		if amount<1 or amount!=reward.get("amount",1):return false
+		@warning_ignore("integer_division")
+		if copies<1 or amount>9007199254740991/copies:return false
+		amount*=copies
 		if not indices.has(key):
 			indices[key]=into.size()
 			into.append(reward.merged({"amount":amount},true))
@@ -79,12 +69,54 @@ static func append_rewards(into: Array, rewards: Array, indices: Dictionary) -> 
 static func roll(spec: Dictionary, class_id: int, candidate: RandomNumberGenerator, draws: int, count: int) -> Dictionary:
 	var rewards: Array=[]
 	var indices: Dictionary={}
-	for opening: int in count:
+	var fixed: bool=spec.get("kind") in ["guaranteed_bag","source_event_box"]
+	for opening: int in (1 if fixed else count):
 		var selected: Dictionary=USE.select_rewards(spec,class_id,candidate,draws)
-		if not selected.get("ok",false):return {"ok":false}
+		if count<1 or not selected.get("ok",false):return {"ok":false}
 		if count==1:return selected
-		if not append_rewards(rewards,selected.rewards,indices):return {"ok":false}
+		if not append_rewards(rewards,selected.rewards,indices,count if fixed else 1):return {"ok":false}
 	return {"ok":not rewards.is_empty(),"rewards":rewards}
+
+## The yield boundary never holds a debited bag. Even if another game
+## action consumes RNG or changes the owner, no partially rolled award can
+## be saved. Only the original reward selector knows a single draw's rules.
+static func prepare_random(world: Node, count: int, pick: Callable, finish: Callable) -> void:
+	if world.has_meta(PENDING):return
+	world.set_meta(PENDING,true)
+	var rewards: Array=[]
+	var indices: Dictionary={}
+	var start:=Time.get_ticks_usec()
+	for i: int in count:
+		var part: Dictionary=pick.call()
+		if not part.get("ok",false) or not append_rewards(rewards,part.rewards,indices):
+			world.remove_meta(PENDING)
+			world.hud.show_message(str(part.get("reason","상자 결과 확인 실패 · 상자 보존")))
+			return
+		if i+1<count and Time.get_ticks_usec()-start>=SLICE_USEC:
+			await world.get_tree().process_frame
+			if not is_instance_valid(world) or not world.is_inside_tree():return
+			start=Time.get_ticks_usec()
+	world.remove_meta(PENDING)
+	finish.call(rewards)
+
+static func _random_batch(world: Node, uid: String, owned: Dictionary, record: Dictionary, spec: Dictionary, class_id: int, draws: int, count: int, candidate: RandomNumberGenerator, origin: Dictionary) -> void:
+	var offer:=quote(world,uid,owned,spec)
+	var state:int=candidate.state
+	var pick:=func() -> Dictionary:return USE.select_rewards(spec,class_id,candidate,draws)
+	var finish:=func(rewards: Array) -> void:
+		var current:Dictionary=STACK.proof(world,uid) if not uid.is_empty() else owned
+		if current.is_empty() or quote(world,uid,current,spec)!=offer or current.record!=record or world._item_locked(offer.name,uid) or world._item_locked(offer.name) \
+				or not _eligible(world,record,spec) or STACK.current_class(world)!=class_id or not world.ui_preferences.get("patch523_source_reward_bags_enabled",true) \
+				or world.rng.seed!=candidate.seed or world.rng.state!=state or draws!=clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10):
+			world.hud.show_message("개봉 조건이 변경되었습니다 · 상자 보존")
+			return
+		var result:=_commit(world,uid,owned,record,spec,rewards,candidate,origin,count)
+		if result.get("ok",false):
+			world.quest_auto.refresh_context(world)
+			world.hud.refresh_inventory(world.inventory)
+			world._update_hud()
+		world.hud.show_message(str(result.get("message",result.get("reason","상자 보존"))))
+	prepare_random(world,count,pick,finish)
 
 static func _failure(reason: String) -> Dictionary:
 	return {"handled":true,"ok":false,"saved":false,"consumed":0,"reason":reason}
@@ -132,6 +164,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	if owned.is_empty() or int(owned.remaining)<1:return _failure(stale) if confirming else {}
 	var profile: Dictionary=STACK.profile(owned.record)
 	if profile.get("kind") not in ["bag","selection"] or (uid.is_empty() and profile.kind!="bag"):return _failure(stale) if confirming else {}
+	if world.has_meta(PENDING):return _failure("상자 개봉 처리 중")
 	var spec: Dictionary=profile.spec
 	if _special(spec):return _failure(stale) if confirming else {}
 	var named: Dictionary=world._find_catalog_item_record(name_key)
@@ -203,13 +236,17 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 		if not ready.get("ok",false):return _failure(str(ready.get("error","전체 원본 보상 공급자 연결 대기")))
 	FRAME_HITCH.detail("item.box_reward_preflight",quote_started)
 	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
-	var selected: Dictionary=roll(spec,class_id,candidate_rng,clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10),openings)
-	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	var origin: Dictionary
 	if described:
 		origin={"kind":"twilight_event_box_from_description","story_desc_id":spec.story_desc_id,"omitted_quest_ids":spec.omitted_quest_ids,"approximation":spec.approximation}
 	else:
 		origin={"kind":"current_original_native_bag","lucky_bag_class_id":spec.lucky_bag_class_id,"draw_count_origin":spec.get("draw_count_origin","all_source_IsGiven")}
+	var draws:=clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10)
+	if weighted and openings>32:
+		_random_batch(world,uid,owned,record,spec,class_id,draws,openings,candidate_rng,origin)
+		return {"handled":true,"silent":true}
+	var selected: Dictionary=roll(spec,class_id,candidate_rng,draws,openings)
+	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	return _commit(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,openings)
 
 static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int) -> void:
@@ -236,7 +273,7 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 	# Leave quest receipts and grouped selectors with the original owner.
 	if prior.is_empty() and (request.has("quest_reward_receipt") or selection is Array):
 		return STACK.claim_original_selection(world,original,request,selection)
-	if prior.size()>=MAX_OPENINGS or request.has("quest_reward_receipt"):return _failure("선택 수량이 변경되었습니다")
+	if request.has("quest_reward_receipt"):return _failure("선택 수량이 변경되었습니다")
 	var pending: Dictionary=STACK.quote_original_selection(world,original,request)
 	if not pending.get("requires_original_selection",false):return pending
 	var uid: String=request.physical_id
@@ -248,7 +285,9 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 	if prior.size()+1>limit(int(owned.remaining),spec,1):return _failure("선택 수량이 변경되었습니다")
 	var combined: Array=[]
 	var indices: Dictionary={}
-	var ids: Array=prior+[selection]
+	var count:=prior.size()+1
+	var repeated:bool=prior.all(func(id):return id==selection)
+	var ids: Array=[selection] if repeated else prior+[selection]
 	var plans: Dictionary={}
 	for choice_id: Variant in ids:
 		if not STACK.integer(choice_id) or int(choice_id)<=0:return _failure("선택 행 확인 필요")
@@ -260,7 +299,7 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 			plans[choice_id]=part.rewards
 		if prior.is_empty():
 			combined=plans[choice_id]
-		elif not append_rewards(combined,plans[choice_id],indices):
+		elif not append_rewards(combined,plans[choice_id],indices,count if repeated else 1):
 			return _failure("원문 보상 수량 확인 필요")
 	var candidate:=RandomNumberGenerator.new()
 	candidate.seed=world.rng.seed
@@ -276,7 +315,7 @@ static func claim(world: Node, original: Dictionary, request: Dictionary, select
 		else:
 			var kind: String="current_original_complex_selected_reward" if spec.get("source_complex_reward",false) else "current_original_selected_reward"
 			origin={"kind":kind,"reward_id":spec.reward_id,"select_reward_id":spec.select_reward_id,"selection_entity_id":int(selection),"initial_enchant_origin":picked.initial_enchant_origin,"original_initial_enchant":picked.original_initial_enchant}
-	return _commit(world,uid,owned,record,spec,combined,candidate,origin,ids.size())
+	return _commit(world,uid,owned,record,spec,combined,candidate,origin,count)
 
 static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -> Dictionary:
 	if selected.has("exact_choice_card"):
@@ -314,17 +353,16 @@ static func _plan_selection(world: Node,spec: Dictionary,selected: Dictionary) -
 
 # A batch has one debit, one supplier proposal, one RNG snapshot and one
 # protected write. Timed, reusable and quest boxes never enter here.
-# Check the final bag once. Applying the old integer index to a delta would
-# round ammunition per unit and count the consumed boxes at a different scale.
-static func fits_rewards(world: Node, bag: Dictionary) -> bool:
-	return world.carried_weight.box_refusal(bag,world.item_weight_index,world._carrying_capacity(),1).is_empty()
-
+# Weight is still counted after acquisition. Slot capacity applies before saving.
 static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary,rewards: Array,candidate_rng: RandomNumberGenerator,origin: Dictionary,openings: int) -> Dictionary:
 	if openings<1 or _special(spec) or openings>limit(int(owned.remaining),spec,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1))):
 		return _failure("일괄 개봉 조건이 변경되었습니다")
 	if openings>1:origin=origin.merged({"openings":openings})
 	for reward: Dictionary in rewards:
 		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
+		if int(reward.amount)>world.hud.lineage_inventory_ui._slot_capacity() and not reward.has("approx_card") and not reward.has("exact_choice_card"):
+			var definition:Dictionary=D.definition_id(str(PERIOD.canonical(int(reward.item_class_id))))
+			if D.equipment(definition.get("native_record",{})):return _failure("가방 공간 부족 · 수량을 줄여 다시 선택하세요")
 	var phase: int=FRAME_HITCH.now()
 	var request: Dictionary={"physical_id":uid,"quantity":openings,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-openings,"source_native_stack_receipt":owned.receipt.duplicate(true)}
 	var paid: Dictionary={}
@@ -374,10 +412,8 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
-	if openings>1 and not world.hud.lineage_inventory_ui.purchase_fits_slots(payload.inventory,payload.item_instances,world.ui_preferences.get("item_locks",{})):
+	if not world.hud.lineage_inventory_ui.purchase_fits_slots(payload.inventory,payload.item_instances,world.ui_preferences.get("item_locks",{})):
 		return _failure("가방 공간 부족 · 수량을 줄여 다시 선택하세요")
-	var overweight: String=world.carried_weight.box_refusal(payload.inventory,world.item_weight_index,world._carrying_capacity(),openings)
-	if not overweight.is_empty():return _failure(overweight)
 	var state: Dictionary=paid.overrides.consumable_state if paid.overrides.has("consumable_state") else world.consumable_service.export_state()
 	# One opening id for this result (visual commit key); the result itself is
 	# the granted items, not a kept journal row.

@@ -50,9 +50,24 @@ func _close_all() -> void:
 	hud._close_workspace()
 	await frames(3)
 
-## The NPC's screen point (its feet slightly above, where its body is drawn).
+## On installed art sample an actual drawn pixel. The former (0,-28) falls
+## outside the Aden buyer's mounted body. Keep the synthetic fallback.
 func _npc_point(npc: Dictionary) -> Vector2:
-	return COORD.world_to_screen(root,COORD.array_vector(npc.position)+Vector2(0,-28))
+	var ground: Vector2=COORD.array_vector(npc.position)
+	var testpoint: Vector2=COORD.world_to_screen(root,ground+Vector2(0,-28))
+	var controller:Variant=world.get("_current523_aden_play_controller")
+	var owner:Variant=controller.get("_town_npc_bodies") if is_instance_valid(controller) else null
+	if not is_instance_valid(owner):return testpoint
+	var body:Variant=owner.bodies.get(str(npc.id))
+	if is_instance_valid(body):
+		var preview:Variant=body.get_meta("preview")
+		var r:Rect2=preview.displayed_body_bounds()
+		for bias:Vector2 in [Vector2(0.5,0.5),Vector2(0.5,0.3),Vector2(0.5,0.65),Vector2(0.4,0.45),Vector2(0.6,0.45)]:
+			var actual:Vector2=COORD.world_to_screen(root,r.position+bias*r.size)
+			const PICK=preload("res://scripts/input/displayed_body_pick.gd")
+			if PICK.preview(preview,actual)!=PICK.HIT:continue
+			return actual
+	return testpoint
 
 func _far_tap(npc: Dictionary, kind: String, offset: Vector2) -> Dictionary:
 	await _close_all()

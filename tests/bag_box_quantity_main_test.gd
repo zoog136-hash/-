@@ -51,7 +51,7 @@ func rolls() -> void:
 	var single:=RandomNumberGenerator.new()
 	actual.seed=321
 	single.seed=321
-	ck(BATCH.limit(3,spec,1)==3 and BATCH.limit(300,spec,1)==BATCH.MAX_OPENINGS,"limits")
+	ck(BATCH.limit(3,spec,1)==3 and BATCH.limit(300,spec,1)==300,"limits")
 	var guaranteed: Dictionary=BATCH.roll(spec,1,actual,1,3)
 	ck(guaranteed.ok and guaranteed.rewards[0].amount==24 and fixed.amount==8,"three guaranteed rewards, source untouched")
 	spec.kind="mixed_rewards_bag"
@@ -79,8 +79,7 @@ func weight_contract() -> void:
 		ck(policy.box_refusal(bag,index,100,qty).is_empty(),"exact capacity includes a stack of 200 silver arrows once")
 		bag.silver+=1
 		var reason: String=policy.box_refusal(bag,index,100,qty)
-		ck(reason.contains("무게 한도 초과 · %d개 개봉 시 100.005/100" % qty),"one more arrow remains visible")
-		ck(text.item(reason)==reason and text.scoped(reason,"item")==reason,"projected total survives refusal mapping")
+		ck(reason.is_empty() and policy.total(bag,index)==100*policy.scale+1,"opening above capacity still counts every unit")
 	ck(text.item("무게 한도 초과 · 상자 보존")=="무거워서 사용할 수 없습니다.","other generic weight refusals unchanged")
 
 # Optional original pack regression. Use one fresh isolated profile per case:
@@ -92,8 +91,8 @@ func boundary(qty: int,over: bool) -> bool:
 	world._clear_monsters()
 	world.level=85
 	DROP.rotate_ended_dates=true
-	var stock: int=1 if OS.get_cmdline_user_args().has("--last-box") else 10
-	if not ck(qty in [1,10] and qty<=stock,"boundary quantity") or not _issue(NORMAL_BOX,stock):return false
+	var stock: int=1 if OS.get_cmdline_user_args().has("--last-box") else maxi(10,qty)
+	if not ck(qty in [1,10,40] and qty<=stock,"boundary quantity") or not _issue(NORMAL_BOX,stock):return false
 	var cap: int=world._carrying_capacity()
 	var scale: int=world.carried_weight.scale
 	# Derive the net weight independently from the actual reward IDs,
@@ -102,6 +101,20 @@ func boundary(qty: int,over: bool) -> bool:
 	var delta: int=2*(int(definitions.row("ItemClass",629).Weight)+8*int(definitions.row("ItemClass",320802).Weight)-int(definitions.row("ItemClass",NORMAL_BOX).Weight))
 	var target: int=cap*scale-delta*qty
 	var room: int=target-world._inventory_weight_units()
+	# #337 is delivered by this fixture as individual physical equipment.
+	# Hundreds of those arrows alone can already exceed all 312 bag slots.
+	# Use an original non-ammo grant for coarse adjustment before the final
+	# half-hundredth, leaving real room for every new earring.
+	for id: int in [320802,629,239,313,385,702]:
+		if room%702<200:break
+		var unit:=2*int(definitions.row("ItemClass",id).Weight)
+		if unit<=0:continue
+		for n in range(1,40):
+			if unit*n>room or (room-unit*n)%702>=200:continue
+			if not _issue(id,n):return false
+			room-=unit*n
+			break
+	if not ck(room%702<200,"room for actual reward slots"):return false
 	@warning_ignore("integer_division")
 	var potions: int=room/702
 	var silver: int=room%702+int(over)
@@ -110,7 +123,8 @@ func boundary(qty: int,over: bool) -> bool:
 	if not ck(start==target+int(over),"actual fractional carry setup"):return false
 	if not await open_bag_button():return false
 	var before: String=_save_hash()
-	var inventory: Dictionary=world.inventory.duplicate(true)
+	var earrings:=_amount(629)
+	var scrolls:=_amount(320802)
 	var state: int=world.rng.state
 	await _bag_action(NORMAL_BOX)
 	var popup: RefCounted=_controller().drop_confirm_popup()
@@ -118,19 +132,14 @@ func boundary(qty: int,over: bool) -> bool:
 		ck(popup==null or not popup.is_open(),"no quantity prompt on last box")
 	else:
 		if not ck(popup!=null and popup.is_open(),"bag quantity dialog"):return false
-		if qty==10:await key(popup,"Btn_Max")
+		if qty>=10:await key(popup,"Btn_Max")
 		if not ck(popup.count()==qty,"requested quantity"):return false
 		await key(popup,"Btn_Select")
 	for frame: int in 12:await process_frame
-	if over:
-		var notice: String=str(_notice().get("text",""))
-		ck(notice.contains("무게 한도 초과 · %d개 개봉 시 %d.005/%d" % [qty,cap,cap]),"original HUD reports fractional excess: "+notice)
-		ck(notice.contains("수량을 줄여" if qty>1 else "가방을 비워"),"quantity-specific recovery")
-		ck(before==_save_hash() and world.inventory==inventory and _amount(NORMAL_BOX)==stock and state==world.rng.state,"refusal keeps inventory, save and RNG")
-	else:
-		ck(before!=_save_hash() and _amount(NORMAL_BOX)==stock-qty and world._inventory_weight_units()==cap*scale,"exact fit granted")
+	ck(before!=_save_hash() and _amount(NORMAL_BOX)==stock-qty and world._inventory_weight_units()==cap*scale+int(over),"full reward above or at capacity")
+	ck(_amount(629)==earrings+qty and _amount(320802)==scrolls+8*qty and state==world.rng.state,"exact grants without a draw")
 	reload_inventory()
-	return ck(_amount(NORMAL_BOX)==(stock if over else stock-qty) and world._inventory_weight_units()==(start if over else cap*scale),"same receipt balance and weight on reload")
+	return ck(_amount(NORMAL_BOX)==stock-qty and world._inventory_weight_units()==cap*scale+int(over),"receipt balance and weight on reload")
 
 func key(popup: RefCounted, label: String) -> void:
 	var found: Dictionary=POPUP.NamedTree.locate(popup._scene,popup._out,label)
@@ -178,7 +187,10 @@ func inspect_box(id: int) -> bool:
 	return ck(not tip.is_open(),"detail closes on use")
 
 func selection_quantity() -> void:
-	if not _issue(SELECT_BOX,3):return
+	var bulk:bool="--bulk-box" in OS.get_cmdline_user_args()
+	var stock:=40 if bulk else 3
+	var qty:=stock if bulk else 2
+	if not _issue(SELECT_BOX,stock):return
 	if not await open_bag_button():return
 	var before: String=_save_hash()
 	var state: int=world.rng.state
@@ -190,7 +202,7 @@ func selection_quantity() -> void:
 		if not ck(chooser!=null and chooser.is_open() and chooser._rows.size()>=2,"reward choice before quantity"):return
 		if action=="cancel_choice":
 			await _press("Btn_Cancel")
-			ck(_amount(SELECT_BOX)==3 and before==_save_hash(),"cancel choice leaves all boxes")
+			ck(_amount(SELECT_BOX)==stock and before==_save_hash(),"cancel choice leaves all boxes")
 			continue
 		var target: int=0
 		for row: Dictionary in chooser._rows:
@@ -200,13 +212,13 @@ func selection_quantity() -> void:
 		for frame: int in 4:await process_frame
 		var popup: RefCounted=_controller().drop_confirm_popup()
 		if not ck(not chooser.is_open() and popup!=null and popup.is_open() and popup.count()==1,"original quantity after a single choice"):return
-		await key(popup,"Btn_No_9")
-		ck(popup.count()==3 and before==_save_hash() and _amount(SELECT_BOX)==3,"stock cap and no provisional charge")
-		await key(popup,"Btn_Minus")
-		ck(popup.count()==2,"two copies of one choice")
+		await key(popup,"Btn_Max" if bulk else "Btn_No_9")
+		ck(popup.count()==stock and before==_save_hash() and _amount(SELECT_BOX)==stock,"stock cap and no provisional charge")
+		if not bulk:await key(popup,"Btn_Minus")
+		ck(popup.count()==qty,"copies of one choice")
 		if action=="cancel_count":
 			await key(popup,"Btn_Cancel")
-			ck(_amount(SELECT_BOX)==3 and before==_save_hash(),"cancel count leaves all boxes")
+			ck(_amount(SELECT_BOX)==stock and before==_save_hash(),"cancel count leaves all boxes")
 			continue
 		if action=="save_failed":
 			denied.clear()
@@ -216,7 +228,7 @@ func selection_quantity() -> void:
 		world.equipment_collections.test_save_writer=Callable()
 		ck(not chooser.is_open() and not popup.is_open(),"no second chooser")
 		if action=="save_failed":
-			ck(not denied.is_empty() and _amount(SELECT_BOX)==3 and _amount(CHOICE_ID)==0 and before==_save_hash(),"failed choice transaction unchanged")
+			ck(not denied.is_empty() and _amount(SELECT_BOX)==stock and _amount(CHOICE_ID)==0 and before==_save_hash(),"failed choice transaction unchanged")
 			reload_inventory()
 			await process_frame
 			before=_save_hash()
@@ -224,10 +236,10 @@ func selection_quantity() -> void:
 		else:
 			var delta: int=world.hud_publish_counts.full-publishes
 			ck(delta<=1,"one final HUD publication")
-			print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.physical_choice","count":2,"hud_full":delta}))
-	ck(_amount(SELECT_BOX)==1 and _amount(CHOICE_ID)==2 and _amount(181063)==0 and state==world.rng.state,"one reward repeated, no random draw")
+			print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.physical_choice","count":qty,"hud_full":delta}))
+	ck(_amount(SELECT_BOX)==stock-qty and _amount(CHOICE_ID)==qty and _amount(181063)==0 and state==world.rng.state,"one reward repeated, no random draw")
 	reload_inventory()
-	ck(_amount(SELECT_BOX)==1 and _amount(CHOICE_ID)==2 and _amount(181063)==0,"exact repeated selection survives reload")
+	ck(_amount(SELECT_BOX)==stock-qty and _amount(CHOICE_ID)==qty and _amount(181063)==0,"exact repeated selection survives reload")
 	completed_choices=true
 
 func installed() -> void:
@@ -321,7 +333,8 @@ func run() -> void:
 					var mode: String=""
 					for arg in OS.get_cmdline_user_args():
 						if arg.begins_with("--box-boundary="):mode=arg.get_slice("=",1)
-					if mode.is_empty():
+					if mode=="weighted":await weighted_max()
+					elif mode.is_empty():
 						await installed()
 						ck(completed_choices and completed_normal,"both installed bag paths completed")
 					else:
@@ -332,3 +345,42 @@ func run() -> void:
 	for err in logger.errors:ck(false,err)
 	print("BAG_BOX_QUANTITY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},mounted,"installed original bag and quantity touch")))
 	quit(0 if failures.is_empty() else 1)
+
+func weighted_max() -> void:
+	const BOX:=323843
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	world._clear_monsters()
+	world.level=85
+	DROP.rotate_ended_dates=true
+	if not _issue(BOX,40) or not await open_bag_button():return
+	var held:=_proof(BOX)
+	if not ck(not held.is_empty(),"weighted receipt"):return
+	var owned:Dictionary=STACK.proof(world,held.uid)
+	var spec:Dictionary=STACK.profile(owned.record).spec
+	if not ck(spec.kind in ["source_weighted_bag","mixed_rewards_bag"],"actual random pool"):return
+	var stream:=RandomNumberGenerator.new()
+	stream.seed=world.rng.seed
+	stream.state=world.rng.state
+	var expected:Dictionary={}
+	var job:int=STACK.current_class(world)
+	for i in 40:
+		var result:=USE_RULE.select_rewards(spec,job,stream,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)))
+		if not ck(result.ok,"independent draw"):return
+		for row:Dictionary in result.rewards:
+			var key:int=row.item_class_id
+			expected[key]=expected.get(key,_amount(key))+int(row.amount)
+	await _bag_action(BOX)
+	var popup: RefCounted=_controller().drop_confirm_popup()
+	if not ck(popup!=null and popup.is_open(),"quantity for random box"):return
+	await key(popup,"Btn_Max")
+	ck(popup.count()==40,"full random stack")
+	await key(popup,"Btn_Select")
+	for i in 120:
+		if not world.has_meta(BATCH.PENDING):break
+		await process_frame
+	ck(_amount(BOX)==0 and world.rng.state==stream.state,"exact debit and RNG")
+	for id:int in expected:ck(_amount(id)==expected[id],"expected reward "+str(id))
+	reload_inventory()
+	ck(_amount(BOX)==0,"weighted reload")
+	for id:int in expected:ck(_amount(id)==expected[id],"persisted reward "+str(id))

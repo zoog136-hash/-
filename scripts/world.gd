@@ -3616,6 +3616,9 @@ func _skill_zone_blocked(announce: bool = false) -> bool:
 	if announce: hud.show_message("이 지역에서는 스킬을 사용할 수 없습니다")
 	return true
 
+func _village_support_allowed() -> bool:
+	return field_map != null and is_instance_valid(player) and field_map.is_safe(player.global_position) and not _source_combat_targets_hidden()
+
 func _cast_bleed_from_hud() -> void:
 	if death_recovery.blocked() or _skill_zone_blocked(true): return
 	# Backward-compatible signal used by older HUD revisions.
@@ -12298,9 +12301,10 @@ func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bo
 	if skill.is_empty():
 		hud.show_message("스킬 정보를 찾을 수 없습니다")
 		return false
-	if _skill_zone_blocked(manual) or not _skill_ready(skill, true):
-		return false
 	var effect: String = SKILL_RULES.effect_kind(skill)
+	var support := effect in ["heal","atkBuff","defBuff","hpBuff","speedBuff","invisibility"] and _village_support_allowed()
+	if (not support and _skill_zone_blocked(manual)) or not _skill_ready(skill, true):
+		return false
 	var success: bool = false
 	match effect:
 		"damage":
