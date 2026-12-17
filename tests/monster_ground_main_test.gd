@@ -7,6 +7,9 @@ const CLOCK = preload("res://scripts/animation/source_presentation_policy.gd")
 func _initialize() -> void: call_deferred("run")
 
 func run() -> void:
+	preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
+	preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
+	preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
 	root.size = Vector2i(1280, 720)
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -14,6 +17,7 @@ func run() -> void:
 	if not QA.enter_game(world): quit(1); return
 	await QA.wait_for_aden_source(self, world)
 	world.save_timer = -100000
+	for i in 120: await process_frame
 	world.rng.seed = 1783
 	seed(1783)
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
@@ -23,6 +27,7 @@ func run() -> void:
 		await process_frame
 	var seen := {}
 	var checked := 0
+	var cooked := 0
 	var failures := []
 	for slot: Dictionary in world.field_population.slots:
 		var actor: Variant = slot.get("monster")
@@ -32,6 +37,7 @@ func run() -> void:
 		if seen.has(id) or not is_instance_valid(view) or not is_instance_valid(view.get("_preview")): continue
 		seen[id] = true
 		var p: Variant = view._preview
+		if p._cooked != null: cooked += 1
 		var here: Vector2 = actor.global_position
 		if not p.cancel_walk_root_motion or view.global_position != here: failures.append([id,"binding"])
 		for role: String in ["idle","walk","attack","idle"]:
@@ -58,6 +64,7 @@ func run() -> void:
 					if drift.length() >= raw.length(): failures.append([id,role,direction,"travel"])
 		if here != actor.global_position: failures.append([id,"moved"])
 		if seen.size() >= 5: break
+	if "--expect-cooked" in OS.get_cmdline_user_args() and cooked == 0: failures.append("missing cooked coverage")
 	print("GROUND_DONE ",seen.keys()," tracks=",checked," failures=",failures)
 	world.queue_free()
 	await process_frame

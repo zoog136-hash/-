@@ -95,10 +95,17 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 
 ## The field actor already interpolates its world position. Remove the
 ## translation in a looping walk only, using the preview's cached per-facing
-## fit. Do not snap to player steps: shorter NPC tracks also occur in Aden.
+## fit and the selected map's own step vectors. Shorter tracks use only
+## the measured forward component, without forcing a player-sized stride.
 func follow_field_motion(field: Variant) -> void:
 	if not is_instance_valid(_preview): return
-	if preload("res://scripts/maps/source_walk_speed.gd").coordinates_of(field) == null: return
+	var walk = preload("res://scripts/maps/source_walk_speed.gd")
+	var coordinates: Variant = walk.coordinates_of(field)
+	if coordinates == null or _preview.scale.x == 0 or _preview.scale.y == 0: return
+	var steps: Array[Vector2] = []
+	for step: Vector2 in walk.cell_steps(coordinates): steps.append(step / _preview.scale)
+	_preview.root_motion_cell_steps = steps
+	_preview.measure_field_stride = true
 	_preview.cancel_walk_root_motion = true
 
 ## Core roles a selection does not bind (absent from its bank actions).
