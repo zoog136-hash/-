@@ -97,6 +97,8 @@ func _exercise() -> void:
 		var mob := spawn(1000000000,Vector2(3+i*2 if i<5 else 165,0))
 		mob.monster_level = world.level
 		mob.magic_resistance = 0
+		mob.stun_resistance = 0
+		mob.armor_class = -114
 		mobs.append(mob)
 	# Wait for the field's position index before checking the actual sight gate.
 	await process_frame
@@ -121,30 +123,42 @@ func _exercise() -> void:
 	var plate = service._urakan
 	if not check(plate.active,"active status plate"): return
 	for i: int in 6:
-		check(service.status.modifier(mobs[i],"lightning_mark") == (1.0 if i<4 else 0.0),"mark selection %d" % i)
+		check(_count(mobs[i]) == (1.0 if i<4 else 0.0),"mark selection %d" % i)
 		if i >= 4: check(not mobs[i].source_option_debuffs.has("skill:107823"),"unselected speed unchanged")
+	check(service.status.modifier(mobs[1],"ac")==5,"first mark five percent")
 	var affected: TwilightMonster
+	var pulse_times: Array[int] = []
 	mobs[0].global_position += Vector2(400,0)
 	await process_frame
 	for n: int in 5:
 		for mob: TwilightMonster in mobs: mob.advance_source_option_debuffs(1.0)
-		service.status.tick(1.0)
-		plate.tick(service,1.0)
-		if n == 0: check(service.status.modifier(mobs[4],"lightning_mark") == 0.0,"no early second mark")
-		if n == 1: check(service.status.modifier(mobs[4],"lightning_mark") == 1.0,"new live target receives 2s mark")
+		var start := Time.get_ticks_usec()
+		service.tick(1.0)
+		pulse_times.append(Time.get_ticks_usec()-start)
+		if n == 1: check(_count(mobs[1])==2 and service.status.modifier(mobs[1],"ac")==11 and service.status.modifier(mobs[1],"dg")==-6,"shared second stack")
+		if n == 2: check(str(world.rng.state)==metrics.rng,"status rolls leave combat RNG alone")
+		if n == 3: check(_count(mobs[1])==0 and mobs[1].is_stunned() and service.status.modifier(mobs[1],"ac")==11 and service.status.modifier(mobs[1],"dg")==-9,"third mark triggers existing shock and clears")
+		if n == 0: check(_count(mobs[4]) == 0.0,"no early second mark")
+		if n == 1: check(_count(mobs[4]) == 1.0,"new live target receives 2s mark")
 		for mob: TwilightMonster in mobs:
 			if mob.source_option_debuffs.has("skill:107823") and not affected: affected = mob
-			check(mob.damage_hit_count == (1 if mob in mobs.slice(0,4) else 0),"no repeat damage")
-		check(service.status.modifier(mobs[5],"lightning_mark") == 0.0,"outside stays clean")
+			var expected := 1 if mob in mobs.slice(0,4) else 0
+			if n >= 3 and mob in mobs.slice(1,4): expected += 1
+			check(mob.damage_hit_count == expected,"only the existing third-stack payoff can add one hit")
+		check(_count(mobs[5]) == 0.0,"outside stays clean")
 	plate.tick(service,0.81)
-	check(not plate.active and str(world.rng.state)==metrics.rng,"plate ends without spending combat RNG")
-	check(service.status.modifier(mobs[1],"lightning_mark")==1.0,"refresh never stacks")
-	service.status.tick(10.99)
-	check(service.status.modifier(mobs[0],"lightning_mark")==1.0,"leaver remains marked before expiry")
-	service.status.tick(0.02)
-	check(service.status.modifier(mobs[0],"lightning_mark")==0.0 and service.status.modifier(mobs[1],"lightning_mark")==1.0,"independent expiration")
-	service.status.tick(4.0)
-	check(service.status.modifier(mobs[1],"lightning_mark")==0.0,"refreshed mark ends")
+	check(service.status.modifier(mobs[1],"dg")==0,"shock modifier expired")
+	check(not plate.active,"plate ends after 5.8 seconds")
+	metrics.tick_us = pulse_times
+	metrics.after_plate = mobs.map(func(t: TwilightMonster) -> int: return t.damage_hit_count)
+	check(_count(mobs[4])==2,"replacement took two marks")
+	check(int(service.event_counts.get(prerequisite,0))==3,"three distinct Thunder Mark shocks")
+	service.tick(10.99)
+	check(_count(mobs[0])==1.0,"leaver remains marked before expiry")
+	service.tick(0.02)
+	check(_count(mobs[0])==0.0 and _count(mobs[4])==2,"independent expiration")
+	service.tick(4.0)
+	check(_count(mobs[4])==0 and service.status.modifier(mobs[4],"dg")==0.0,"refreshed mark ends")
 	if check(is_instance_valid(affected),"seeded slow applied"):
 		affected.prune_source_option_debuffs({})
 		check(is_equal_approx(affected.source_523_speed_factor(),0.4),"real chase speed, independent of equipment pruning")
@@ -153,18 +167,43 @@ func _exercise() -> void:
 		check(is_equal_approx(affected.source_523_speed_factor(),0.4),"slow live")
 		affected.advance_source_option_debuffs(0.02)
 		check(is_equal_approx(affected.source_523_speed_factor(),1.0),"speed restored")
+	# Marks share the passive attack's existing owner and are life scoped.
+	var passive: Dictionary = service.catalog.resolve(service.catalog.record_for(prerequisite))
+	var resolved: Dictionary = service.catalog.resolve(record)
+	service.apply_thunder_mark(passive,mobs[5])
+	plate.start(service,resolved,[mobs[5]])
+	check(_count(mobs[5])==2,"passive and plate meet on one counter")
+	var prior := mobs[5].life_id
+	mobs[5].setup({"name":"Reused","hp":100000,"ac":0},world.player,world,null)
+	mobs[5].set_physics_process(false)
+	service.tick(0.01)
+	check(prior != mobs[5].life_id and _count(mobs[5])==0 and not mobs[5].source_option_debuffs.has("skill:107823"),"new life inherits neither effect")
+	plate.clear()
 	service.catalog.learned.erase(prerequisite)
 	service.catalog.revision += 1
-	var resolved: Dictionary = service.catalog.resolve(record)
 	plate.start(service,resolved,[mobs[2]])
-	check(service.status.modifier(mobs[2],"lightning_mark")==0.0,"required passive absent")
+	check(_count(mobs[2])==0.0,"required passive absent")
 	plate.clear()
 	_verify_rows()
+
+func _count(mob: TwilightMonster) -> int:
+	return int(world.original_skills.marks.get(mob.get_instance_id(),{}).get("count",0))
 
 func _verify_rows() -> void:
 	var children: Array[int] = []
 	for edge: Dictionary in SPELLS.describe(70091).bonuses:
 		if edge.type.Name == "SpellClassID": children.append(int(edge.bonus.Value))
+	var counts: Array[int] = []
+	for row: Dictionary in SOURCE_ROWS.related("BuffStack","BuffClassID",70211):
+		var stage := int(row.StackCount)
+		counts.append(stage)
+		var effects := {}
+		for link: Dictionary in SOURCE_ROWS.related("BuffStackBonus","BuffStackID",int(row.ID)):
+			var d: Dictionary = preload("res://scripts/resources/current523_bonus_data.gd").describe(int(link.BonusID))
+			effects[d.type.Name] = int(d.bonus.Value)
+		check(not row.isAdditionalStack and effects.MeleeEvasion == -3 * stage and effects.ArmorClassDecreasePercent == (50000 if stage==1 else 100000),"non-additive mark penalties")
+	counts.sort()
+	check(counts==[1,2,3],"70211 three distinct overlap stages")
 	check(children.has(107823) and children.has(107843) and children.has(107203),"70091 spell bundle")
 	for spell: int in [107823,107843]:
 		var source: Dictionary = SPELLS.describe(spell)
@@ -177,11 +216,11 @@ func _verify_rows() -> void:
 		var seconds: int = 10 if spell == 107823 else 16
 		check(values.SpellDebuffMinDuration == seconds and values.SpellDebuffMaxDuration == seconds,"fixed lifetime")
 		var buff: Dictionary = BUFF.describe(values.BuffClassID)
-		check(buff.lifecycle.IsEraseOnTimeEnd and int(buff.conditions.MaxStackCount) == 0,"expiry and no stack count")
+		check(buff.lifecycle.IsEraseOnTimeEnd,"timed removal")
 		if spell == 107823:
 			check(values.BuffClassID == 70541 and values.SpellPlateInterval == 1000 and values.SpellHitProbabilityBase == 400000,"slow base and interval")
 			var slow: Dictionary = buff.bonuses[0]
 			check(slow.type.Name == "MoveSpeedDecrease" and slow.unit.Name == "Percentage" and int(slow.bonus.Value) == 600000,"movement only")
 		else:
 			check(values.BuffClassID == 70211 and values.RequiredSpellClassID == 70371 and values.SpellPlateInterval == 2000,"mark prerequisite and interval")
-			check(int(row.TargetLimitCount) == 4 and buff.bonuses.is_empty(),"four marks without added damage")
+			check(int(row.TargetLimitCount) == 4 and buff.bonuses.is_empty() and values.NextSpellClassID == 70081,"mark links to its separate overlap check")

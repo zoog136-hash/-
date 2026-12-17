@@ -5,19 +5,18 @@ const OWNER := "lmref_7960b239328179c9"
 const AREA := {"shape":"self_circle", "radius":144.0, "targets":4}
 const WINDOW := 5.8
 const SLOW := {"id":OWNER,"status":"slow","status_chance":0.4}
-const MARK := "skill:107843"
 
 var active := false
 var _elapsed := 0.0
 var _last_second := 0
 var _name := ""
 var _map := ""
-var _allow_mark := false
+var _mark: Dictionary = {}
 var _roll := RandomNumberGenerator.new()
 
 func clear() -> void:
 	active = false
-	_allow_mark = false
+	_mark = {}
 
 func start(service, skill: Dictionary, victims: Array) -> void:
 	clear()
@@ -26,7 +25,8 @@ func start(service, skill: Dictionary, victims: Array) -> void:
 	if int(area.limit) != AREA.targets or float(area.radius) != AREA.radius: return
 	var prerequisite: String = service.catalog.source523.record_for_spell(70371)
 	if not prerequisite.is_empty():
-		_allow_mark = service.catalog.owned(service.catalog.record_for(prerequisite))
+		var passive: Dictionary = service.catalog.record_for(prerequisite)
+		if not passive.is_empty() and service.catalog.owned(passive): _mark = service.catalog.resolve(passive)
 	_name = str(skill.name)
 	_map = service.world.active_map_id
 	_elapsed = 0.0
@@ -58,10 +58,8 @@ func tick(service, delta: float) -> void:
 func _pulse(service, victims: Array, mark_due: bool) -> void:
 	for target: TwilightMonster in victims:
 		if not is_instance_valid(target) or target.dead or target.is_queued_for_deletion(): continue
-		if mark_due and _allow_mark:
-			# 70211 has no stat bonus. One mark per caster, no generic
-			# stacking armour-break proc or additional damage.
-			service.status.set_modifiers(target,MARK,16.0,{"lightning_mark":1})
+		if mark_due and not _mark.is_empty():
+			service.apply_thunder_mark(_mark,target,true)
 		# 107823 uses the existing local approximate skill resistance policy.
 		# The source level flag and coefficient alone do not specify a formula.
 		if service.status.can_affect(SLOW,target) and _roll.randf() < service.status.chance(SLOW,target,service.world):
