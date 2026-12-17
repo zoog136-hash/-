@@ -56,6 +56,13 @@ func instrument(old: bool) -> GDScript:
 	source=source.replace("extends Node2D\n","extends Node2D\nvar _test_decodes: int=0\n")
 	var indent: String="\t\t\t" if old else "\t\t\t\t"
 	source=source.replace("\n"+indent+"var value: Dictionary=_frame_value(raw)","\n"+indent+"_test_decodes+=1\n"+indent+"var value: Dictionary=_frame_value(raw)")
+	# Count all direct union decodes in configure, including a redundant
+	# second pass at texture/seek-index setup if it is reintroduced.
+	var start:=source.find("func configure(pack:")
+	var limit:=source.find("func _validate(",start)
+	check(start>0 and limit>start,"actual configuration body located")
+	source=source.left(start)+source.substr(start,limit-start).replace("_frame_value(","_count_load(")+source.substr(limit)
+	source+="\nvar _load_count: int=0\nfunc _count_load(raw: Dictionary) -> Dictionary:\n\t_load_count+=1\n\treturn _frame_value(raw)\n"
 	var script:=GDScript.new();script.source_code=source
 	check(script.reload()==OK,"instrumented actual scene compiles")
 	return script
@@ -98,6 +105,14 @@ func compare(players: Array[Node2D], tree: Dictionary, at: float) -> void:
 	check(int(players[1].get("_test_decodes"))==expected_new,"one actual decoder call per live frame")
 	decode_proofs+=1
 func failures_unchanged() -> void:
+	var frames: Array=[]
+	var decoded: Array=[]
+	for i: int in [5,9,5,2,7,2]:
+		var texture: Dictionary={"_type":"TextureFrame","frameIndex":i}
+		frames.append({"textureFrame":texture})
+		decoded.append(texture)
+	for at: int in [-1,2,4,5,6,7,9,10]:
+		check(SCENE._texture_key_at(decoded,at,true)==SCENE._texture_key_at(frames,at),"configured texture entry keeps clip tie order %d"%at)
 	for malformed: Dictionary in [{},{"pointFrame":{"_type":"PointFrame","frameIndex":0},"scaleFrame":{"_type":"ScaleFrame","frameIndex":0}}]:
 		var pack:=Pack.new()
 		pack.tree={"nodeTree":{"classname":"Node","options":{"rotationSkew":[0,0]}},"action":{"timeLines":[{"property":"Position","actionTag":10,"frames":[malformed]}]}}
@@ -123,6 +138,7 @@ func ordered_configuration(counted: Script) -> void:
 	var scan_result: Dictionary=scan.configure(source,"ordered",true)
 	check(configured.get("ok",false) and scan_result.get("ok",false),"ordered original shape configures")
 	if configured.get("ok",false) and scan_result.get("ok",false):
+		check(indexed.get("_load_count")==128,"configure resolves each key once across both ordered tracks")
 		check(indexed.get("_indexed_keyframes").size()==2,"both long ordered tracks indexed")
 		scan.set("_indexed_keyframes",{})
 		for at: float in [-1.0,0.0,0.2,1.0,11.5,31.0,32.0,INF,NAN,0.0]:
