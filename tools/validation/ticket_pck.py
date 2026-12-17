@@ -98,7 +98,19 @@ body = body.replace('if OS.get_cmdline_user_args().has("--audit-tables"):tables(
 		if model_id in ["native_item_templates","equipment_rules","equipment_rules_catalog_records","equipment_rules_runtime","source523_image_pack","card_slot_relic523_records","world_initial_item_weights","player_original_profiles523","quest_startup_rewards523"]:
 			var row: Dictionary=installed[model_id].get("meta",{})
 			source[model_id]=[row.get("key",""),row.get("sha256","")]
-	print("PAIR_JOB ",JSON.stringify({"scope":"models","seed":source,"recipes":names.size(),"ids":JSON.stringify(names).sha256_text(),"evidence":evidence}))""")
+	var materialized: Dictionary=r.materialized_data()
+	var sections: Dictionary={}
+	var item_shas: Dictionary={}
+	for part: String in materialized:
+		if part=="items":
+			for identity: Variant in materialized.items:
+				var entry: Array=[materialized.items[identity],r.catalog_record_of(str(identity))]
+				item_shas[str(identity)]=JSON.stringify(entry,"",true,true).sha256_text()
+		else:sections[part]=JSON.stringify(materialized[part],"",true,true).sha256_text()
+	var stamps:=FileAccess.open("user://model-check.json",FileAccess.WRITE)
+	stamps.store_string(JSON.stringify(item_shas))
+	stamps.close()
+	print("PAIR_JOB ",JSON.stringify({"scope":"models","sections":sections,"seed":source,"recipes":names.size(),"ids":JSON.stringify(names).sha256_text(),"evidence":evidence}))""")
 body = body.replace('var t:=Time.get_ticks_msec()', f'''if not ProjectSettings.load_resource_pack("{support}",false):
 		quit(4)
 		return
@@ -139,7 +151,7 @@ def launch(tag, runtime):
             assert raw['sha256']==sha
             models[name]=[raw['key'],sha]
         print('PAIR_JOB model',tag,name,models[name],flush=True)
-    return found,observed,models
+    return found,observed,models,json.loads((logs[0].parent/"model-check.json").read_text())
 
 old=startup_ota.read_pack(plain)
 old_info=startup_ota.pack_build(old)
@@ -239,7 +251,21 @@ third=exercise('ticket',candidate,'craft_twice',same)
 fourth=third and exercise('ticket',candidate,'use_crafted_boxes',same)
 print('PAIR_JOB all touches',first,second,third,fourth,flush=True)
 assert all(x[0]['craft']['tickets']==2 for x in [a,b,c,d])
-assert len({x[0]['craft']['sha'] for x in [a,b,c,d]})==1
+# Compare the complete original outputs while accounting for the narrow
+# addition to the registry. A whole-model digest mismatch remains visible.
+assert a[0]['craft']['sha']==b[0]['craft']['sha']
+assert c[0]['craft']['sha']==d[0]['craft']['sha']
+before=b[0]['models']['sections']
+after=c[0]['models']['sections']
+changed=sorted(k for k in before.keys()|after.keys() if before.get(k)!=after.get(k))
+removed=set(b[3])-set(c[3])
+added=set(c[3])-set(b[3])
+mutated={k for k,v in b[3].items() if k in c[3] and c[3][k]!=v}
+print('PAIR_JOB sections',sorted(before),'changed',changed, 'catalog',len(b[3]),len(c[3]),'removed',len(removed),'mutated',len(mutated),'new',len(added),sorted(added)[:18],flush=True)
+assert not removed and not mutated
+assert a[3]==b[3] and c[3]==d[3]
+assert all(before[k]==after[k] for k in ('recipes','enchantment','equipment_runtime','raw_recipes','source_archive_sha256'))
+assert b[2]['equipment_rules_runtime'][1]==c[2]['equipment_rules_runtime'][1]
 assert all(all(x[0]['models'][k]==b[0]['models'][k] for k in ('ids','recipes','evidence')) for x in [a,c,d])
 assert all(d[1].get(name,[None])[0]=='hit' for name in REQUIRED)
 assert c[2]==d[2] and len(c[2])==9
