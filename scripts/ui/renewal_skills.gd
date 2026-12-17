@@ -1,5 +1,6 @@
 extends VBoxContainer
 
+const Grade = preload("res://scripts/loot/current523_item_grade.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Browser = preload("res://scripts/ui/renewal_browser.gd")
 var browser: Browser
@@ -309,7 +310,7 @@ func refresh() -> void:
 		if source_image.handled:
 			original_images[str(record.get("id",""))] = Source523Images.evidence(source_image)
 		cards.set_item_tooltip(index,("원본 학습 · 실행 대기 · " if source_known else "미구현 · " if bool(record.get("runtime_blocked",false)) else "습득 · " if learned else "미습득 · ")+str(record.get("name",""))+" · "+subtitle)
-		var color: Color=UI.grade(str(record.get("grade","일반"))) if learned else Color("aaa7a1")
+		var color: Color=Grade.color(record,UI.grade(str(record.get("grade","일반")))) if learned else Color("aaa7a1")
 		cards.set_item_icon_modulate(index,Color.WHITE if source_image.handled or learned else Color(.68,.68,.68,.62))
 		cards.set_item_custom_fg_color(index,color)
 		cards.set_item_custom_bg_color(index,Color(color,.07))
@@ -404,7 +405,7 @@ func select(index: int) -> void:
 	var passive := RULES.is_passive(selected)
 	var owned: bool = str(selected.get("class","공용")) in ["공용",str(hud.character_state.get("job_class","기사"))] or bool(hud.get_parent().original_skills.catalog.permitted(selected))
 	var supported := RULES.is_supported(RULES.effect_kind(selected))
-	detail.text="[font_size=24][color=#%s]%s[/color][/font_size]\n%s · %s\n\nMP 소모  %d\n재사용 대기  %.1f초\n\n%s\n\n%s" % [UI.grade(str(selected.get("grade","일반"))).to_html(false),UI.safe(selected.get("name","")),UI.safe(selected.get("class","공용")),"패시브" if passive else "액티브",selected.get("mp",0),0.0 if passive else RULES.cooldown_seconds(selected),UI.safe(selected.get("desc","")),("현재 직업에서 사용 가능" if owned else "다른 직업 · 조회 전용")]
+	detail.text="[font_size=24][color=#%s]%s[/color][/font_size]\n%s · %s\n\nMP 소모  %d\n재사용 대기  %.1f초\n\n%s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.get("grade","일반")))).to_html(false),UI.safe(selected.get("name","")),UI.safe(selected.get("class","공용")),"패시브" if passive else "액티브",selected.get("mp",0),0.0 if passive else RULES.cooldown_seconds(selected),UI.safe(selected.get("desc","")),("현재 직업에서 사용 가능" if owned else "다른 직업 · 조회 전용")]
 	if passive:
 		detail.text+="\n"+("상시 적용" if RULES.passive_trigger(selected)=="always" else "조건부 발동: "+RULES.passive_trigger(selected))
 	if not supported: detail.text+="\n이 효과는 현재 게임 버전에서 미지원"
@@ -468,7 +469,7 @@ func select_original() -> void:
 	var base_cooldown: float = _n(skill.get("cooldown"))
 	var final_cooldown: float = base_cooldown*world._skill_cooldown_factor()
 	var weapons: String = "제한 없음" if skill.get("weapons",[]).is_empty() else " · ".join(skill.weapons)
-	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [UI.grade(str(selected.grade)).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),int(_n(skill.get("mp"))),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
+	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),int(_n(skill.get("mp"))),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
 	var fields: Dictionary = selected.get("fields",{})
 	var basic: Dictionary = fields.get("basic",{})
 	var learning: Dictionary = fields.get("learning",{})
