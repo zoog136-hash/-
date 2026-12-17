@@ -387,12 +387,27 @@ func tap_buyer(controller: Node) -> void:
 	world.field_map=PlayableField.new()
 	world.field_map.data={"npc_spawn":[{"id":"m523npc:qa-buyer","name":"[아이템 매입 상인] QA","role":"buyback","source523_earth_object_class_id":23,"source523_actions":["buyback"],"position":[at.x,at.y]}]}
 	world.hud.original_main_ui_controller=controller
+	if "--cold-store-names" in OS.get_cmdline_user_args():
+		if started_names==0:
+			Names.reset()
+			if "--trim-names" in OS.get_cmdline_user_args():
+				Names.SOURCE.release_caches()
+				# Cold stamp on this one source. Keep verification enabled.
+				var table: String="DescData_Korean"
+				var name: String="disk_"+table
+				var key:=Names.SOURCE._existing_store_key(name,table,Names.SOURCE._bake_key(table))
+				var entry:=Names.SOURCE.BAKE._checked_entry(name,key)
+				if not entry.is_empty():Names.SOURCE.BAKE.STAMPED.forget(entry.path)
+			print("SHOP_NAME_INPUT ",JSON.stringify({"items_disk":Names.SOURCE._tables.get("ItemClass",{}).has("disk"),"labels_disk":Names.SOURCE._tables.get("DescData_Korean",{}).has("disk"),"relation":Names.SOURCE._relations.has("DescData_Korean:ID")}))
+		Hitch.enabled=true
+		started_names=Time.get_ticks_usec()
 	for pressed: bool in [true,false]:
 		var event:=InputEventScreenTouch.new()
 		event.index=2
 		event.position=point
 		event.pressed=pressed
 		root.push_input(event,true)
+	opened_names=Time.get_ticks_usec()-started_names
 	world.hud.original_main_ui_controller=original
 	world.world_interactions.clear_selection()
 	world.player.global_position=player_position
@@ -593,6 +608,76 @@ func compare_icons(eager: bool, copies: int, staged: bool=false) -> void:
 	world.item_instances=items
 	world.hud._close_workspace()
 
+# Real controller and mounted Store_Inventory. The earlier NPC fixture
+# supplies only the position/action. Force the first name-only lookup at
+# touch, without fabricating any source identity or texture.
+const Names=preload("res://scripts/ui/source523_item_identity.gd")
+const Hitch=preload("res://scripts/boot/frame_hitch_log.gd")
+var started_names:=0
+var opened_names:=0
+
+func cold_names() -> void:
+	var controller: Node=world.hud.original_main_ui_controller
+	if controller==null or Names.SOURCE.not_installed():
+		check(false,"requires the original UI and definitions")
+		return
+	world.set_process(false)
+	world.player.set_physics_process(false)
+	world.field_population.set_process(false)
+	world.inventory={}
+	world.item_instances={}
+	for name: String in ["각인 장비 상자","마법 망토 (각인)"]:
+		world.inventory[name]=1
+		world.item_instances[name]={"name":name,"record":{"name":name}}
+	var old_grid: Array=[]
+	var reference: Dictionary={}
+	for attempt: int in 2:
+		await tap_buyer(controller)
+		var store: Object=window()
+		if store==null or not store.is_open():return
+		check(store.bag_rows().size()==2,"two legacy names reached the actual grid")
+		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
+			check(store._icons_pending and Names._by_name.is_empty(),"cold NPC input returned before name scan and icon binding")
+		var us: Array[int]=[]
+		var last:=started_names
+		var ready: int=-1
+		var elapsed: int=-1
+		var peak_owner:=0
+		var peak_icons:=0
+		var parts: Dictionary={}
+		for i: int in 600:
+			var now:=Time.get_ticks_usec()
+			peak_owner=maxi(peak_owner,int(Hitch._details.get("store.icon_owner",[0,0,0])[2]))
+			peak_icons=maxi(peak_icons,int(Hitch._details.get("store.bag_icons",[0,0,0])[2]))
+			for part: String in ["store.names_items","store.names_labels","store.icon_bind","store.icon_scene","store.names_check"]:
+				parts[part]=maxi(int(parts.get(part,0)),int(Hitch._details.get(part,[0,0,0])[2]))
+			if ready<0 and not store._icons_pending:
+				ready=i
+				elapsed=now-started_names
+			if i>=120 and ready>=0:break
+			await process_frame
+			now=Time.get_ticks_usec()
+			us.append(now-last)
+			last=now
+		us.sort()
+		print("SHOP_NAME_PHASES ",JSON.stringify(parts))
+		print("SHOP_NAME_BENCH ",JSON.stringify({"run":attempt,"input_us":opened_names,"frames":us.size(),"ready":ready,"ready_us":elapsed,"owner_peak_us":peak_owner,"icons_peak_us":peak_icons,"frame_max_us":us.back(),"p95_us":us[ceili(0.95*us.size())-1],"names":Names._by_name.size(),"pictures":store._line_pool.get(0,{}).get("pictures",-1)}))
+		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
+			check(ready>0 and peak_owner<100000 and peak_icons<100000,"cold owner binding never ran the synchronous full scan")
+		check(ready>=0 and not Names._by_name.is_empty(),"visible rows completed an exact original lookup")
+		check(int(store._line_pool.get(0,{}).get("pictures",0))>0,"the original owner supplied a visible icon")
+		if attempt==0:
+			reference=Names._by_name.duplicate()
+			old_grid=grid()
+		else:compare(grid(),old_grid,"verified synchronous owner versus cold store")
+		store.close()
+		store.discard_lines()
+		await frames()
+		if attempt==0:
+			Names.reset()
+			Names._ensure_index()
+			check(reference==Names._by_name and Names.by_name("각인 장비 상자")==6161,"every name, item ID, icon and ambiguity equals the original index")
+
 func run() -> void:
 	# Pack-free: the store reuses kept lines through the line key.
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
@@ -608,6 +693,10 @@ func run() -> void:
 	# build (an amount difference unrelated to the store grid).
 	for slot: Variant in world.quickslots:
 		if slot is Dictionary:(slot as Dictionary)["auto"]=false
+	if "--cold-store-names" in OS.get_cmdline_user_args():
+		await cold_names()
+		await finish(true)
+		return
 	for spawn: Variant in world.field_map.data.get("npc_spawn",[]) if world.field_map!=null else []:
 		if spawn is Dictionary and "shop" in spawn.get("source523_actions",[]):
 			merchant=str(spawn.get("id",""))

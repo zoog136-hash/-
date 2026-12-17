@@ -211,17 +211,45 @@ static func hotspot_bonus(land: int, territory: Dictionary, box: Rect2i, schedul
 	used[box]=[int(territory.ID),base,extra]
 	return extra
 
+## Only a verified generic Aden landing may use the controller's single entry.
+## catalog_for() has already checked the world-links selection on this visit.
+## The immutable program constants (including density and hotspot rules) live
+## exactly as long as this controller. Check the configurable inputs as well.
+static func _return_scope(field: Object, catalog: RefCounted, seconds: float) -> Array:
+	if int(catalog.land.get("ID",-1))!=ADEN_LAND_ID or not field.get_meta("current523_generic_field",false):return []
+	var terrain:=str(field.get("catalog_sha256"))
+	var source:=DEF.verified_key()
+	if terrain.is_empty() or source.is_empty() or catalog.manifest_sha256.is_empty():return []
+	var selection:=SELECTION.SOURCE.options()
+	if not selection.ok:return []
+	var path:=str(selection.options.manifest_path)
+	var sha:=str(selection.options.manifest_sha256)
+	if not SELECTION.BANK.BANK_INDEX.ready(path,sha,SELECTION.BANK.MAX_MANIFEST_JSON):return []
+	return [field.data.map_id,land_identity(field),field.get("source_bounds"),terrain,
+		catalog.root,catalog.manifest_sha256,source,DEF.cache_generation(),path,sha,seconds,
+		MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode,MAP_CONTEXT.OFFLINE_PROFILE.WorldNo]
+
 ## Rebuilds the field's monster regions. Returns a summary for the HUD notice.
-static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
+static func apply(field: Object, catalog: RefCounted = null, memo: Variant = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "regions": 0, "bosses": 0, "slots": 0, "relations": 0, "skipped": {}, "placement_policy": PLACEMENT_POLICY}
 	if field == null: summary.reason = "no_field"; return summary
 	field.data.monster_spawn = []
+	var remember: bool = catalog==null and memo is Dictionary and int(field.data.get("source_land_id",-1))==ADEN_LAND_ID
 	if catalog == null: catalog = catalog_for(field)
 	if catalog == null or not catalog.loaded:
 		summary.reason = "definition_pack_unavailable"
 		field.set_meta("current523_spawn_summary", summary)
 		return summary
 	var boss_seconds: float = boss_respawn_seconds(int(catalog.land.get("ID", -1)))
+	var scope: Array = _return_scope(field,catalog,boss_seconds) if remember else []
+	if not scope.is_empty() and memo.get("scope")==scope:
+		# The population owns all subsequent edits. Its summary is also
+		# extended with live metrics by the controller after this call.
+		memo.reuses=int(memo.get("reuses",0))+1
+		field.data.monster_spawn = memo.regions.duplicate(true)
+		var restored: Dictionary = memo.summary.duplicate(true)
+		field.set_meta("current523_spawn_summary",restored)
+		return restored
 	var server_sets: Dictionary = {}
 	for row: Dictionary in catalog.context_rows("ServerLimit"):
 		if str(row.get("ServiceRegionCode", "")) == str(MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(MAP_CONTEXT.OFFLINE_PROFILE.WorldNo):
@@ -332,5 +360,11 @@ static func apply(field: Object, catalog: RefCounted = null) -> Dictionary:
 	summary.skipped = skipped
 	summary.ok = true
 	summary.manifest_sha256 = catalog.manifest_sha256
+	if remember and not regions.is_empty():
+		var after:=_return_scope(field,catalog,boss_seconds)
+		if not after.is_empty() and (scope.is_empty() or scope==after):
+			memo.scope=after
+			memo.summary=summary.duplicate(true)
+			memo.regions=regions.duplicate(true)
 	field.set_meta("current523_spawn_summary", summary)
 	return summary
