@@ -33,6 +33,18 @@ func run() -> void:
 	var catalog: Variant = shop.get("catalog") if shop != null else null
 	var ready: bool = catalog != null and CP.available() and CP.NATIVE_FIELDS._store != null
 	if ready:
+		var projected: Dictionary = {}
+		var complete: Dictionary = {}
+		shop._bind_inven(projected, true)
+		shop._bind_inven(complete, false)
+		check(not complete.is_empty() and projected.keys() == complete.keys(), "same ordered inventory bindings")
+		var mismatches: int = 0
+		for key: String in complete:
+			var expected: Dictionary = complete[key]
+			var actual: Dictionary = projected.get(key, {})
+			if expected != actual or not is_same(expected.get("record"), actual.get("record")):
+				mismatches += 1
+		check(mismatches == 0, "same labels, duplicate exclusions and original record references")
 		var seen: Dictionary = {}
 		for key: String in CP.CashMarket.data().entries:
 			for item_id: int in CP._install_products(catalog, int(key), false): _reach(item_id, seen, 0)

@@ -203,6 +203,38 @@ func release_catalog() -> void:
 	_catalog_released = true
 	Catalog.release()
 
+## The installed shop shares the entire verified ItemClass table. During this
+## synchronous pass keep its numeric column, not 30k full row dictionaries.
+## Selected subsets, alternate catalogs and non-column inputs keep record().
+## label() still enforces the shop's selected Korean descriptions.
+const BindingRows = preload("res://scripts/resources/current523_definition_rows.gd")
+func _bind_inven(bindings: Dictionary, during_boot: bool) -> void:
+	var descriptions := PackedFloat64Array()
+	if during_boot and catalog.get_script() == Catalog and is_same(catalog._shared.get("ItemClass"), true):
+		var column: Variant = BindingRows.column("ItemClass", "DescID")
+		if column is PackedFloat64Array and column.size() == BindingRows.row_count("ItemClass"):
+			descriptions = column
+	for row: Dictionary in world.catalog_db.get("아이템", []):
+		var raw_id: String = str(row.get("sourceId", ""))
+		if row.get("source") != "inven" or not raw_id.is_valid_int(): continue
+		var id: int = int(raw_id)
+		var desc_id: int
+		if descriptions.is_empty():
+			var original: Dictionary = catalog.record("ItemClass", id)
+			if original.is_empty(): continue
+			desc_id = int(original.DescID)
+		else:
+			var positions: PackedInt32Array = BindingRows.related_indices("ItemClass", "ID", id)
+			if id < 0 or positions.size() != 1: continue
+			desc_id = int(descriptions[positions[0]])
+		if catalog.label(desc_id) != str(row.get("name", "")): continue
+		var key: String = "4:%d" % id
+		if bindings.has(key): bindings[key] = {}; continue
+		# The catalog row itself, not a deep copy: ~30,000 rows were copied
+		# whole on every bind (100+ MB). Bindings only read it; an item made
+		# from it still gets its own copy (_grant).
+		bindings[key] = {"name":str(row.name),"record":row}
+
 func bind_source(source, during_boot: bool = false) -> void:
 	if catalog == source and not _bindings.is_empty(): return
 	catalog = source
@@ -211,18 +243,9 @@ func bind_source(source, during_boot: bool = false) -> void:
 	legacy_material_keys.clear()
 	legacy_restoration_keys.clear()
 	if catalog == null or not catalog.available(): return
-	for row: Dictionary in world.catalog_db.get("아이템", []):
-		var raw_id: String = str(row.get("sourceId", ""))
-		if row.get("source") != "inven" or not raw_id.is_valid_int(): continue
-		var id: int = int(raw_id)
-		var original: Dictionary = catalog.record("ItemClass", id)
-		if original.is_empty() or catalog.label(int(original.DescID)) != str(row.get("name", "")): continue
-		var key: String = "4:%d" % id
-		if _bindings.has(key): _bindings[key] = {}; continue
-		# The catalog row itself, not a deep copy: ~30,000 rows were copied
-		# whole on every bind (100+ MB). Bindings only read it; an item made
-		# from it still gets its own copy (_grant).
-		_bindings[key] = {"name":str(row.name),"record":row}
+	var inven_started: int = BOOT_LOG.begin("shop_inven_bind") if during_boot else 0
+	_bind_inven(_bindings, during_boot)
+	if during_boot: BOOT_LOG.end("shop_inven_bind", inven_started, {"rows":_bindings.size()})
 	for id: int in ITEM_BINDINGS:
 		var name: String = ITEM_BINDINGS[id]
 		var original: Dictionary = catalog.record("ItemClass", id)
