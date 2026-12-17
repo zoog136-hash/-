@@ -84,6 +84,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 	var diamond:=int(world.inventory.get("다이아",0))
 	var old_results:=grants(world,category)
 	var before_setup := reveal_calls("card.ticket_reveal_setup")
+	var before_skill := reveal_calls("card.skill_reveal_setup")
 	print("BAG_START ",category," ",id," ",world.inventory.get(key,0))
 	await tap(point)
 	if "--detail" in OS.get_cmdline_user_args():
@@ -102,6 +103,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 	await frames(20)
 	var window: RefCounted=controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==category,"real bag result "+category+" "+str(hud.original_main_ui_status.get("card_gacha_result_window",{}))):return
+	if physical and category==WINDOW.SKILL_CATEGORY:check(reveal_calls("card.skill_reveal_setup")==before_skill+1,"one common skill presentation")
 	if physical:check(reveal_calls("card.ticket_reveal_setup")==before_setup+1,"ticket samples include the skill deck once")
 	print("BAG_DEBIT ",category," ",world.inventory.get(key,0))
 	check(world.inventory.get(key,0)==(2 if physical else 1),"exactly one pack debited")

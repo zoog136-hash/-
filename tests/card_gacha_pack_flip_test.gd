@@ -277,9 +277,9 @@ func skill_pack_from_bag(world: Node) -> void:
 	var point: Vector2=await slot_point(hud,reference_of(world,pack_name))
 	if not check(point.is_finite(),"skill draw package is reachable in the real bag"):return
 	await tap(point)
-	var before_setup := reveal_calls("cash.reveal")
+	var before_setup := reveal_calls("card.skill_reveal_setup")
 	await tap(point)
-	check(reveal_calls("cash.reveal")==before_setup+1,"one cash skill reveal sample")
+	check(reveal_calls("card.skill_reveal_setup")==before_setup+1,"one cash skill reveal sample")
 	var window: RefCounted=hud.original_main_ui_controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==WINDOW.SKILL_CATEGORY,"using the skill pack opens the original skill draw layout"):return
 	check(str(window.last_result.filled.set).begins_with("Nd_SkillCardSet") and not hud.original_inventory_is_open(),"skill sets dealt above the closed bag")

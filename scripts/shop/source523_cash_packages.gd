@@ -1201,14 +1201,11 @@ static func open(world, item_name: String, rewards: Array) -> Dictionary:
 	# report 2026-12-02 "일부 상자류 오픈 시 카드 뽑기가 나옴").
 	if not card_results.is_empty() and card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method("present_card_reveal"):
 		var box_title: String = label(definition_id_of(world, item_name))
-		phase = FRAME_HITCH.now()
 		world.hud.present_card_reveal(str(card_categories.keys()[0]), {"ok":true, "results":card_results, "title":box_title if not box_title.is_empty() else item_name}, false)
 		FRAME_HITCH.detail("cash.reveal", phase)
 	elif skill_draw and world.hud.has_method("present_skill_card_draw"):
 		var box_title: String=label(definition_id_of(world,item_name))
-		phase = FRAME_HITCH.now()
 		world.hud.present_skill_card_draw(skill_results,box_title if not box_title.is_empty() else item_name)
-		FRAME_HITCH.detail("cash.reveal",phase)
 	return {"ok":true, "message":message, "received":received}
 
 ## The opened box's save: the next frame's general save (one per frame).
