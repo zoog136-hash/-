@@ -217,3 +217,66 @@ jobs:
           path: core-shard-results
       - name: 'Every check completed exactly once with "failures": []'
         run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --verify-shards core-shard-results
+
+  integrated_private:
+    if: github.head_ref == 'validation/523-private-replay' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
+            /docs/.gdignore
+            /docs/ci/
+            !/assets/
+            !/external_map_packs/
+      - name: Read six pinned game parts and approved A2
+        env:
+          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_part() {
+            local out="$RUNNER_TEMP/input-$3.zip"
+            for attempt in 1 2 3; do
+              if gh api "repos/zoog136-hash/twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out" && echo "$2  $out" | sha256sum --check --status; then return 0; fi
+              sleep 10
+            done
+            return 1
+          }
+          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
+          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
+          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
+          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
+          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
+          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
+          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
+      - name: Check every private member before cold reads
+        run: python3 tools/validation/game_inputs.py
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Prepare exact current map inputs
+        run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - name: Read public 1778 and 1779 packs and current feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/892793007" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1778.pck"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/893659172" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1779.pck"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/893659597" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/public-feed.json"
+      - name: Replay Android packs privately
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+        run: python3 tools/validation/startup_pair.py > "$RUNNER_TEMP/replay-pck.log" 2>&1 || { grep -E 'PAIR_JOB|^Traceback|^  File |Error:| exit [0-9]' "$RUNNER_TEMP/replay-pck.log" | tail -30; exit 1; }
+      - name: Report derived measurements
+        if: ${{ !cancelled() }}
+        run: grep 'PAIR_JOB' "$RUNNER_TEMP/replay-pck.log"
