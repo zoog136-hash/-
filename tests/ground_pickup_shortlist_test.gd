@@ -49,6 +49,7 @@ func spawn(w: Node,id:String,point:Vector2,grade:String,batch:String,dropped:boo
 
 func check_spatial_candidates(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
 	w._clear_drops()
+	ck(w.ground_loot.views.is_empty(), "fresh map before broad phase")
 	w.ground_loot.current_batch = "hunt"
 	for i: int in 280:
 		spawn(w, "distant%d" % i, Vector2(1100 + i * 64, -512), "영웅", "hunt", false)
@@ -68,6 +69,7 @@ func check_spatial_candidates(w: Node, live: TwilightLootPickupController, ref: 
 
 func check_map_buckets(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
 	var manager: TwilightGroundLootManager = w.ground_loot
+	ck(manager.views.is_empty(), "no previous drops in map test")
 	var first: String = manager.current_map
 	var second := "m523_land_918273"
 	w.player.global_position = Vector2.ZERO
@@ -131,6 +133,9 @@ func run()->void:
 	if w.current523_aden_play_active: w.close_current523_aden_play(false)
 	w.field_population.set_process(false);w.player.auto_enabled=false;w._clear_monsters();w._clear_drops()
 	w.field_map=null;w.astar=AStarGrid2D.new();w.astar.region=Rect2i(-40,-40,80,80);w.astar.update()
+	# The no-map Core route can leave current_map empty. Give this fixture
+	# an explicit land so the world's normal _clear_drops clears each sample.
+	w.ground_loot.activate("m523_land_918272")
 	w.player.global_position=Vector2.ZERO
 	var live:TwilightLootPickupController=w.loot_pickup
 	var ref:=Reference.new();ref.configure(w,w.ground_loot)
