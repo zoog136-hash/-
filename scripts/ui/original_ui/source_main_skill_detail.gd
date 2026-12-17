@@ -1,6 +1,7 @@
 extends RefCounted
 ## Original ToolTipScene's Skill_ToolTip_Layout (728 at 1008,345).
 ## Only the details with data in the selected TWILIGHT skill are shown.
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
@@ -53,7 +54,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	var rows: Array=readout(record,skill)
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
-		"Title/Label":{"role":"source_text","text":str(record.name)},
+		"Title/Label":GradeFx.name_spec(record,str(record.name)),
 		"ItemInfo/Text_1":{"exclude":true},
 		"ItemInfo/ListView_SetBuff":{"exclude":true},
 		"ItemInfo/Btn_Unlock":{"exclude":true},

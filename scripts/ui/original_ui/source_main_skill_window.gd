@@ -22,6 +22,7 @@ extends RefCounted
 ## the MagicMaster groups) open the existing 스킬 계열 전환 screen, which
 ## holds the original GameClassSpellGroup choice, cost and save.
 ## Every listed skill is reachable: rows are built only near the view.
+const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
@@ -638,11 +639,13 @@ func show_name(id: String) -> bool:
 	var host: Control=(canvas as WeakRef).get_ref() as Control if canvas is WeakRef else null
 	var area: Control=null
 	var title: String=""
+	var rgb: Array=[]
 	for index: int in _slots:
 		var slot: Dictionary=_slots[index]
 		if str(slot.get("id",""))==id and slot.get("area") is Control and is_instance_valid(slot.area):
 			area=slot.area
 			title=str(slot.get("name",""))
+			if index>=0 and index<_records.size():rgb=GradeFx.name_rgb(_records[index])
 	if host==null or area==null or title.is_empty() or not area.is_visible_in_tree():
 		_hide_name()
 		return false
@@ -653,7 +656,6 @@ func show_name(id: String) -> bool:
 		name_hint.focus_mode=Control.FOCUS_NONE
 		name_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		name_hint.add_theme_font_size_override("font_size",14)
-		name_hint.add_theme_color_override("font_color",Color(0.94,0.92,0.86))
 		name_hint.add_theme_color_override("font_outline_color",Color.BLACK)
 		name_hint.add_theme_constant_override("outline_size",4)
 		name_hint.z_as_relative=false
@@ -663,6 +665,7 @@ func show_name(id: String) -> bool:
 		host.add_child(name_hint)
 	var font: Variant=controller.call("original_ui_font",NAME_FONT) if controller.has_method("original_ui_font") else null
 	if font is Font:name_hint.add_theme_font_override("font",font)
+	name_hint.add_theme_color_override("font_color",Color8(rgb[0],rgb[1],rgb[2]) if rgb.size()==3 else Color(0.94,0.92,0.86))
 	name_hint.text=title
 	var inverse: Transform2D=host.get_global_transform_with_canvas().affine_inverse()
 	var slot_rect: Rect2=inverse*(area.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,area.size))
@@ -672,7 +675,7 @@ func show_name(id: String) -> bool:
 	name_hint.size=Vector2(width,0.0)
 	name_hint.size.y=name_hint.get_minimum_size().y
 	name_hint.position=Vector2(clampf(slot_rect.get_center().x-width*0.5,bounds.position.x+8.0,bounds.end.x-width-8.0),slot_rect.position.y-name_hint.size.y-NAME_GAP)
-	_line_desc.present(name_hint,controller)
+	_line_desc.present(name_hint,controller,rgb)
 	_line_desc.position_at(name_hint,controller,slot_rect,bounds,NAME_GAP)
 	name_hint.show()
 	name_shown=id

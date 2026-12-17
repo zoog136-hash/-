@@ -322,6 +322,19 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 ## Toggle modes that start no motion of their own (switching ON never waits for an attack).
 const TOGGLE_MODES: Array[String] = ["toggle_proc", "local_toggle"]
 
+## A safe village admits support for the caster only. Area damage can be
+## attached even to a buff, and local owners may have different targeting.
+static func village_support(skill: Dictionary) -> bool:
+	if skill.get("mode","") not in ["buff","heal","counter","stealth","convert","cleanse"]: return false
+	if _has_custom_cast_owner(skill) or skill.has("approx_pc_area_after_buff") or skill.get("reference_mark_nearest",false): return false
+	if skill.get("spell_move523",{}).get("ok",false) or skill.get("reference_dash",false): return false
+	for key: String in ["approx_self_child","source_next523"]:
+		var child: Dictionary = skill.get(key,{})
+		while not child.is_empty():
+			if child.get("dash",false) or child.get("effect","") not in ["self_buff","heal","cleanse","mana"]: return false
+			child = child.get("next",{})
+	return true
+
 func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true) -> bool:
 	var source_status: Dictionary=catalog.source_learning_status(skill)
 	if not source_status.is_empty():
@@ -339,7 +352,10 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
 		return catalog.enabled(skill) and world.hp > 0
 	# The three disable paths above only turn an existing toggle off.
-	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked(announce): return false
+	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():
+		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
+			if announce: world._skill_zone_blocked(true)
+			return false
 	var reason := ""
 	if world.halphas_star.combat.frozen(world.player) or not world.halphas_star.combat.charge.is_empty():reason="자체 동빙 또는 차징 중"
 	elif spell_move.busy(): reason = "원본 이동 효과 진행 중"

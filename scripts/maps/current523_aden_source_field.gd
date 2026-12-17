@@ -171,6 +171,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 		_raw_failures[member] = _raw.problem
 		problem = _raw.problem
 		return {}
+	if origin == BONFIRE_ORIGIN: row = _bonfire_navigation(row,member)
 	if _raw_recent.size() >= RAW_CACHE_LIMIT:
 		var retired: String = _raw_recent.pop_front()
 		_raw_cache.erase(retired)
@@ -180,6 +181,35 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 	_last_raw_origin = origin
 	_last_raw_chunk = row
 	return row
+
+## TWILIGHT ground-prop exception. One installed Aden tail placement of
+## sprite 764 (NpcClass 108, orcish bonfire). Its four blocked half tiles
+## form a separate island. Never infer passability from size or sprite ID.
+## Both readers already verify the entire source member including its tail.
+## Keep the original sections for the renderer, diagnostics and value_at.
+const BONFIRE_ORIGIN := Vector2i(33856, 32000)
+const BONFIRE_MEMBER := "Map/Aden/80117ff4.s32"
+const BONFIRE_SHA := "c096e10eaf01cf623a122ece873214c4e1f35e1549c62758a92236ca7c56d92b"
+
+func _bonfire_navigation(row: Dictionary, member: String) -> Dictionary:
+	if member != BONFIRE_MEMBER or row.get("source_sha256") != BONFIRE_SHA \
+			or definition.get("source_land_id") != 4 or policy.get("attribute_rule") != CLIENT_RULE:
+		return row
+	var attrs: PackedByteArray = row.sections.attributes
+	var floor_refs: PackedByteArray = row.sections.floor
+	if attrs.size() != 16384 or floor_refs.size() != 32768: return row
+	const CENTER := 38 * 64 + 22
+	const PAIRS := {CENTER - 1: 0x00050004, CENTER: 0x00050005, CENTER + 64: 0x00040005}
+	for cell: int in PAIRS:
+		if attrs.decode_u32(cell * 4) != PAIRS[cell] or floor_refs.decode_u32(cell * 8) >> 8 != 813 \
+				or floor_refs.decode_u32(cell * 8 + 4) >> 8 != 813:
+			return row
+	var nav := attrs.duplicate()
+	for cell: int in PAIRS:
+		nav.encode_u32(cell * 4, attrs.decode_u32(cell * 4) & ~0x00010001)
+	var result := row.duplicate()
+	result["walk_attributes"] = nav
+	return result
 
 ## Generic 523 may take fully verified floor/attribute bytes from a completed
 ## renderer job. Review/Aden and other sources keep their original read path.
@@ -215,6 +245,8 @@ func source_cell_info(source: Vector2i) -> Dictionary:
 	result.raw_pair = [attributes.decode_u16(index*2),attributes.decode_u16((index+1)*2)]
 	result.floor_pair = [floor_refs.decode_u32(index*4),floor_refs.decode_u32((index+1)*4)]
 	result.status = _pair_status(attributes,floor_refs,index)
+	if row.has("walk_attributes"):
+		result.status = _pair_status(row.walk_attributes,floor_refs,index)
 	result.walkable = result.status == "allowed"
 	return result
 
@@ -225,7 +257,7 @@ func _cell_allowed(cell: Vector2i) -> bool:
 	var row: Dictionary = _source_chunk(origin)
 	if row.is_empty(): return false
 	var index: int = (source.y-origin.y)*128+(source.x-origin.x)*2
-	var attrs: PackedByteArray = row.sections.attributes
+	var attrs: PackedByteArray = row.get("walk_attributes",row.sections.attributes)
 	var floor_refs: PackedByteArray = row.sections.floor
 	if policy.get("attribute_rule") != CLIENT_RULE:
 		return _pair_status(attrs,floor_refs,index) == "allowed"
@@ -290,7 +322,7 @@ func _route_verdict_chunk(origin: Vector2i) -> RouteVerdictChunk:
 	var existing: RouteVerdictChunk = _route_verdict_chunks.get(member)
 	if existing != null: return existing
 	var chunk := RouteVerdictChunk.new()
-	chunk.attributes = row.sections.attributes
+	chunk.attributes = row.get("walk_attributes",row.sections.attributes)
 	chunk.floor_refs = row.sections.floor
 	chunk.verdicts.resize(4096)
 	_route_verdict_chunks[member] = chunk

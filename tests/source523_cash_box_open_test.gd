@@ -97,12 +97,16 @@ func _run() -> void:
 	check(source.contains("card_categories.size() == 1 and card_rewards == rewards.size() and world.hud.has_method(\"present_card_reveal\")"), "the card draw screen needs every reward to be a card of one deck")
 	check(source.contains("present_card_reveal(str(card_categories.keys()[0])"), "the screen uses the granted cards' own deck, not the first reward's")
 	# The first three potions weigh 6. Three more would bring the final bag to 12.
-	host.capacity = 11
-	var unchanged: Dictionary = host.inventory.duplicate(true)
-	var too_heavy: Dictionary = CashPackages.open(host, "시험 상자", reward)
-	check(not too_heavy.get("ok",true) and str(too_heavy.get("reason","")).contains("12/11"), "cash box reports projected carry")
-	check(host.inventory == unchanged and host.saves.size() == 1 and host.general_requests == 1, "no cash debit, reward or save on overweight")
-	host.capacity = 100000
+	var heavy: Host = Host.new()
+	root.add_child(heavy)
+	heavy.capacity = 11
+	heavy.inventory = host.inventory.duplicate(true)
+	var accepted: Dictionary = CashPackages.open(heavy, "시험 상자", reward)
+	check(accepted.get("ok",false) and int(heavy.inventory.get("시험 물약",0)) == 6 and int(heavy.inventory.get("시험 상자",0)) == 0, "overweight opening debits once and grants all")
+	await process_frame
+	await process_frame
+	check(heavy.saves.size() == 1 and heavy.general_requests == 1, "overweight opening keeps validation and one save")
+	heavy.queue_free()
 	# A refused validation keeps the box and everything else.
 	host.refuse = true
 	var before: Dictionary = host.inventory.duplicate(true)

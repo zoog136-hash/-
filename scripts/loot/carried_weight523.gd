@@ -111,14 +111,7 @@ func points(units: int) -> int:
 
 ## Opening has already debited the box and staged every reward in this bag.
 ## Receipts identify physical units. Inventory counts already include them.
-func box_refusal(bag: Dictionary, index: Dictionary, capacity: int, openings: int) -> String:
-	var projected: int=total(bag,index)
-	if projected<=capacity*scale:return ""
-	# Keep sub-point overages visible without rounding them down to the cap.
-	@warning_ignore("integer_division")
-	var whole: int=projected/scale
-	var shown: String=str(whole)
-	if projected%scale!=0:
-		shown=String.num(float(projected)/float(scale),3)
-	var advice: String="수량을 줄여 주세요" if openings>1 else "가방을 비워 주세요"
-	return "무게 한도 초과 · %d개 개봉 시 %s/%d · %s" % [openings,shown,capacity,advice]
+func box_refusal(_bag: Dictionary, _index: Dictionary, _capacity: int, _openings: int) -> String:
+	# Shop package owner hook. Opening owned boxes is explicitly allowed
+	# above capacity. Acquisition, purchases and encumbrance still use total().
+	return ""

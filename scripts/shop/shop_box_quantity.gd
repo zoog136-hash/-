@@ -14,16 +14,8 @@ static func card_bag(spec: Dictionary) -> bool:
 
 static func quote(world: Node, item: String, spec: Dictionary) -> Dictionary:
 	if spec.get("kind") not in ["select","bag"] or card_bag(spec):return {}
-	var rows:=1
-	if spec.kind=="bag":
-		rows=0
-		var weighted:=false
-		for row: Dictionary in spec.entries:
-			if row.given:rows+=1
-			else:weighted=true
-		if weighted:rows+=1
 	var stock: int=int(world.inventory.get(item,0))
-	var maximum:=mini(stock,mini(Quantity.MAX_OPENINGS,floori(float(Quantity.MAX_ROWS)/maxi(1,rows))))
+	var maximum:=stock
 	if maximum<2:return {}
 	return {"uid":"","name":item,"cash_id":int(spec.item_class_id),"class_id":Cash.current_class(world),
 		"save":world.base_save_path(),"remaining":stock,"maximum":maximum}
@@ -39,7 +31,7 @@ static func activate(world: Node, item: String, record: Dictionary, uid: String,
 	var request: Dictionary=input.get("box_quote",{})
 	if request.has("cash_id"):
 		var count: Variant=input.get("box_count")
-		if item!=request.get("name") or not uid.is_empty() or not current_offer(world,request) or not count is int or count<1 or count>request.maximum:
+		if world.has_meta(Quantity.PENDING) or item!=request.get("name") or not uid.is_empty() or not current_offer(world,request) or not count is int or count<1 or count>request.maximum:
 			Cash.refuse(world,STALE_BOX)
 			return true
 		var spec: Dictionary=Cash.definition(request.cash_id)
@@ -48,16 +40,23 @@ static func activate(world: Node, item: String, record: Dictionary, uid: String,
 			return true
 		var candidate:=RandomNumberGenerator.new()
 		candidate.state=Cash.rng.state
-		var rewards: Array=[]
-		for opening in count:
-			var roll:=Cash.roll_bag(spec,request.class_id,candidate)
-			if not roll.ok:
-				Cash.refuse(world,roll.reason)
-				return true
-			rewards.append_array(roll.rewards)
-		var result:=commit(world,item,rewards,count)
-		if result.get("ok",false):Cash.rng.state=candidate.state
-		Cash.notify(world,result)
+		var state:int=candidate.state
+		var fixed:bool=spec.entries.all(func(row):return row.given)
+		var pick:=func() -> Dictionary:return Cash.roll_bag(spec,request.class_id,candidate)
+		var finish:=func(rewards: Array) -> void:
+			if not current_offer(world,request) or Cash.rng.state!=state:
+				Cash.refuse(world,STALE_BOX)
+				return
+			var result:=commit(world,item,rewards,count)
+			if result.get("ok",false):Cash.rng.state=candidate.state
+			Cash.notify(world,result)
+		if fixed:
+			var roll:Dictionary=pick.call()
+			var rewards:Array=[]
+			if not roll.ok or not Quantity.append_rewards(rewards,roll.rewards,{},count):Cash.refuse(world,str(roll.get("reason",STALE_BOX)))
+			else:finish.call(rewards)
+		else:
+			Quantity.prepare_random(world,count,pick,finish)
 		return true
 	if record.get("source")!=Cash.TAG:return false
 	if not request.is_empty():
@@ -99,8 +98,9 @@ static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary
 			Cash.refuse(world,STALE_BOX)
 			return
 		var rewards: Array=[]
-		rewards.resize(count)
-		rewards.fill(chosen)
+		if not Quantity.append_rewards(rewards,[chosen],{},count):
+			Cash.refuse(world,STALE_BOX)
+			return
 		Cash.notify(world,commit(world,offer.name,rewards,count))
 	var response:=Quantity.ask(world,offer,accept)
 	if not response.get("silent",false):Cash.refuse(world,response.reason)
@@ -110,10 +110,7 @@ static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary
 # count-1 debits already staged. The live inventory stays intact on failure.
 class Batch extends Cash.NATIVE_STACK.SupplierView:
 	var next_item_instance_id: int
-	var quantity: int
 	var problem: String=""
-	var carried_weight: Object:
-		get:return self
 
 	func _get(property: StringName) -> Variant:
 		return host.get(property)
@@ -129,9 +126,6 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 
 	func _carrying_capacity() -> int:
 		return host._carrying_capacity()
-
-	func box_refusal(bag: Dictionary, weights: Dictionary, capacity: int, _one: int) -> String:
-		return host.carried_weight.box_refusal(bag,weights,capacity,quantity)
 
 	func _save_game_durable(quiet: bool, staged: Dictionary) -> Error:
 		var bag: Variant=host.hud.get("lineage_inventory_ui")
@@ -150,14 +144,13 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 		host._update_hud()
 
 static func commit(world: Node, item: String, rewards: Array, count: int) -> Dictionary:
-	if count==1:return Cash.open(world,item,rewards)
+	if count==1 and not world.has_method("_save_game_durable"):return Cash.open(world,item,rewards)
 	var stock: int=int(world.inventory.get(item,0))
-	if count<2 or count>stock or rewards.is_empty():return {"ok":false,"reason":STALE_BOX}
+	if count<1 or count>stock or rewards.is_empty():return {"ok":false,"reason":STALE_BOX}
 	var view:=Batch.new()
 	view.host=world
 	view.inventory=world.inventory.duplicate()
 	view.inventory[item]=stock-count+1
-	view.quantity=count
 	view.gold=world.gold
 	view.next_item_instance_id=world.next_item_instance_id
 	view.item_instances=world.item_instances
