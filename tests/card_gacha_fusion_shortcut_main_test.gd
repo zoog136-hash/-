@@ -83,6 +83,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 	if not check(point.is_finite(),"bag slot "+category):return
 	var diamond:=int(world.inventory.get("다이아",0))
 	var old_results:=grants(world,category)
+	var before_setup := reveal_calls("card.ticket_reveal_setup")
 	print("BAG_START ",category," ",id," ",world.inventory.get(key,0))
 	await tap(point)
 	if "--detail" in OS.get_cmdline_user_args():
@@ -101,6 +102,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 	await frames(20)
 	var window: RefCounted=controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==category,"real bag result "+category+" "+str(hud.original_main_ui_status.get("card_gacha_result_window",{}))):return
+	if physical:check(reveal_calls("card.ticket_reveal_setup")==before_setup+1,"ticket samples include the skill deck once")
 	print("BAG_DEBIT ",category," ",world.inventory.get(key,0))
 	check(world.inventory.get(key,0)==(2 if physical else 1),"exactly one pack debited")
 	var guard: Node=hud.card_reveal_stage
@@ -134,6 +136,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 			check(initial!=old_results,"first draw registered")
 			await tap(again)
 			await tap(again)
+			check(reveal_calls("card.ticket_reveal_setup")==before_setup+2,"only the successful retry records a new presentation")
 			check(not old.call().get("ok",false) and world.inventory.get(key,0)==1 and FileAccess.get_sha256(world.save_path())!=prior and releases==before+1,"rapid second touch does not debit third pack")
 			check(initial!=grants(world,category),"next draw registered")
 			print("BAG_SECOND ",category," ",world.inventory.get(key,0))
