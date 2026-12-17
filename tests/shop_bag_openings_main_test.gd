@@ -96,7 +96,7 @@ func installed() -> void:
 	reload_inventory()
 	ck(world.inventory.get(choice)==1 and world.inventory.get(blue)==2 and world.inventory.get(black,0)==0,"choice reload")
 	completed_choices=true
-	for id: int in [2351,365383]:
+	for id: int in [365383,2351]:
 		var chest:=shop_key(id)
 		if not ck(not chest.is_empty(),"cash balance "+str(id)):return
 		var bulk:bool="--bulk-box" in OS.get_cmdline_user_args()

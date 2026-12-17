@@ -101,6 +101,20 @@ func boundary(qty: int,over: bool) -> bool:
 	var delta: int=2*(int(definitions.row("ItemClass",629).Weight)+8*int(definitions.row("ItemClass",320802).Weight)-int(definitions.row("ItemClass",NORMAL_BOX).Weight))
 	var target: int=cap*scale-delta*qty
 	var room: int=target-world._inventory_weight_units()
+	# #337 is delivered by this fixture as individual physical equipment.
+	# Hundreds of those arrows alone can already exceed all 312 bag slots.
+	# Use an original non-ammo grant for coarse adjustment before the final
+	# half-hundredth, leaving real room for every new earring.
+	for id: int in [320802,629,239,313,385,702]:
+		if room%702<200:break
+		var unit:=2*int(definitions.row("ItemClass",id).Weight)
+		if unit<=0:continue
+		for n in range(1,40):
+			if unit*n>room or (room-unit*n)%702>=200:continue
+			if not _issue(id,n):return false
+			room-=unit*n
+			break
+	if not ck(room%702<200,"room for actual reward slots"):return false
 	@warning_ignore("integer_division")
 	var potions: int=room/702
 	var silver: int=room%702+int(over)
@@ -319,7 +333,8 @@ func run() -> void:
 					var mode: String=""
 					for arg in OS.get_cmdline_user_args():
 						if arg.begins_with("--box-boundary="):mode=arg.get_slice("=",1)
-					if mode.is_empty():
+					if mode=="weighted":await weighted_max()
+					elif mode.is_empty():
 						await installed()
 						ck(completed_choices and completed_normal,"both installed bag paths completed")
 					else:
@@ -330,3 +345,42 @@ func run() -> void:
 	for err in logger.errors:ck(false,err)
 	print("BAG_BOX_QUANTITY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},mounted,"installed original bag and quantity touch")))
 	quit(0 if failures.is_empty() else 1)
+
+func weighted_max() -> void:
+	const BOX:=323843
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	world._clear_monsters()
+	world.level=85
+	DROP.rotate_ended_dates=true
+	if not _issue(BOX,40) or not await open_bag_button():return
+	var held:=_proof(BOX)
+	if not ck(not held.is_empty(),"weighted receipt"):return
+	var owned:Dictionary=STACK.proof(world,held.uid)
+	var spec:Dictionary=STACK.profile(owned.record).spec
+	if not ck(spec.kind in ["source_weighted_bag","mixed_rewards_bag"],"actual random pool"):return
+	var stream:=RandomNumberGenerator.new()
+	stream.seed=world.rng.seed
+	stream.state=world.rng.state
+	var expected:Dictionary={}
+	var job:int=STACK.current_class(world)
+	for i in 40:
+		var result:=USE_RULE.select_rewards(spec,job,stream,int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)))
+		if not ck(result.ok,"independent draw"):return
+		for row:Dictionary in result.rewards:
+			var key:int=row.item_class_id
+			expected[key]=expected.get(key,_amount(key))+int(row.amount)
+	await _bag_action(BOX)
+	var popup: RefCounted=_controller().drop_confirm_popup()
+	if not ck(popup!=null and popup.is_open(),"quantity for random box"):return
+	await key(popup,"Btn_Max")
+	ck(popup.count()==40,"full random stack")
+	await key(popup,"Btn_Select")
+	for i in 120:
+		if not world.has_meta(BATCH.PENDING):break
+		await process_frame
+	ck(_amount(BOX)==0 and world.rng.state==stream.state,"exact debit and RNG")
+	for id:int in expected:ck(_amount(id)==expected[id],"expected reward "+str(id))
+	reload_inventory()
+	ck(_amount(BOX)==0,"weighted reload")
+	for id:int in expected:ck(_amount(id)==expected[id],"persisted reward "+str(id))
