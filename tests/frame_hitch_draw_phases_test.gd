@@ -477,8 +477,41 @@ func _physics_steps() -> void:
 	check(HITCH.previous_line().contains("물리 3회 45ms(최대 20ms)"), "loading line names the slowest frame's catch-up physics steps")
 	_clean()
 
+func _window_events() -> void:
+	const Trace = preload("res://scripts/ui/original_ui/source_action_timing.gd")
+	var owner := preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd").new()
+	_reset()
+	var t := maxi(1, HITCH.now() - 4000)
+	HITCH.frame_at_for_test(t)
+	_pair(t+1, t+2)
+	var outer := Trace.button(Callable(owner, "_retry").bind(987654321))
+	var inner := Trace.window(owner, false)
+	Trace.finish(inner)
+	Trace.finish(outer)
+	for i: int in 9:
+		Trace.finish(Trace.button(Callable(self, "_window_events")))
+	var end := HITCH.now() + 200000
+	HITCH.scene_dispatch_at_for_test(false, end-1)
+	HITCH.frame_at_for_test(end)
+	var event := _latest()
+	var counts: Dictionary = event.get("counters", {})
+	var tap := "ui.trace.button.1.card_gacha.retry."
+	var window := "ui.trace.window.1.card_gacha.open."
+	check(int(counts.get("ui.trace.button", 0)) == 10 and counts.size() == 12, "only four callbacks plus one window retain timing fields")
+	check(counts.has(tap+"duration_us") and counts.has(window+"duration_us"), "independent callback and window duration")
+	var draw: Dictionary = event.diagnostics.draw_callbacks
+	var when: int = int(draw.probe_usec) + int(counts.get(window+"at_us", -10000))
+	check(when >= int(draw.post_usec) and when < int(event.diagnostics.next_scene_dispatch.dispatch_usec), "window start is comparable to the existing draw and signal clock")
+	check(counts.has("ui.trace.button.2.other.other.at_us") and not str(counts).contains("_window_events") and not str(counts).contains("987654321"), "no unlisted methods, bindings or caller names")
+	HITCH.frame_at_for_test(end+200000)
+	check(not _latest().has("counters"), "no interaction data in next interval")
+	HITCH.enabled = false
+	check(Trace.window(owner, true).is_empty(), "disabled logger ignores windows")
+	HITCH.enabled = true
+
 func _run() -> void:
 	_clean()
+	_window_events()
 	_physics_steps()
 	_ordered_boundaries()
 	_post_draw_dispatch()

@@ -15,6 +15,7 @@ const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
+const UI_TRACE = preload("res://scripts/ui/original_ui/source_action_timing.gd")
 const FRAME_HITCH_LOG=preload("res://scripts/boot/frame_hitch_log.gd")
 signal closed
 var _pack: RefCounted
@@ -94,7 +95,9 @@ func _stage() -> Dictionary:
 	# projects. Reuse those trees only during this synchronous build.
 	var previous: Variant=_stage_trees
 	_stage_trees={}
+	var timing := UI_TRACE.window(self, is_open())
 	var result: Dictionary=_build_stage()
+	UI_TRACE.finish(timing)
 	_stage_trees=previous
 	return result
 
