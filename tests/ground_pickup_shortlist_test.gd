@@ -66,6 +66,28 @@ func check_spatial_candidates(w: Node, live: TwilightLootPickupController, ref: 
 	ck(live._ranked_candidates(true, 8) == ref._ranked_candidates(true, 8), "removed drop never reappears")
 	w._clear_drops()
 
+func check_map_buckets(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
+	var manager: TwilightGroundLootManager = w.ground_loot
+	var first: String = manager.current_map
+	var second := "m523_land_918273"
+	w.player.global_position = Vector2.ZERO
+	# Use identical coordinates on both maps, with enough local views to
+	# exercise indexed lookup after each normal activation.
+	for active: String in [first, second]:
+		manager.activate(active)
+		for i: int in 270:
+			spawn(w, active + "-distant%d" % i, Vector2(520 + i % 15 * 7, (i / 15) * 7), "일반", "past", false)
+		spawn(w, active + "-near", Vector2(-16, -16), "일반", "hunt", false)
+		ck(live._ranked_candidates(false, 8) == [active + "-near"], "separate overlapping map floors")
+	for active: String in [first, second, first]:
+		manager.activate(active)
+		ck(manager.nearby_view_ids(Vector2.ZERO, live.SCAN_RADIUS).size() == 1, "only current-map bucket after re-entry")
+		for auto: bool in [false, true]:
+			var ranked := live._ranked_candidates(auto, 8)
+			ck(ranked == [active + "-near"] and ranked == ref._ranked_candidates(auto, 8), "map switch retains exact assignment")
+	manager.clear_map(second)
+	manager.clear_map(first)
+
 func check_auto_slices(w: Node) -> void:
 	w._clear_drops()
 	var field := SliceField.new()
@@ -153,6 +175,7 @@ func run()->void:
 		report[str(n)]=rs
 	w.loot_pickup=live
 	check_spatial_candidates(w, live, ref)
+	check_map_buckets(w, live, ref)
 	check_auto_slices(w)
 	w.queue_free();await process_frame
 	print("GROUND_PICKUP_SHORTLIST_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":report,"engine_cap":Engine.max_fps,"normal_cap":fps_cap}))
