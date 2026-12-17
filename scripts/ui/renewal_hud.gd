@@ -3381,6 +3381,14 @@ func _preview_card_reveal_grades() -> void:
 ## card is being opened.
 func present_skill_card_draw(results: Array, title: String = "스킬 카드 뽑기") -> void:
 	if is_card_reveal_busy(): return
+	# One common boundary for accepted skill results, including a cash box
+	# which does not pass through the native ticket owner. This interval is
+	# nested in a ticket / direct market handoff when one exists.
+	var started := FRAME_HITCH.now()
+	_present_skill_results(results,title)
+	FRAME_HITCH.detail("card.skill_reveal_setup",started)
+
+func _present_skill_results(results: Array, title: String) -> void:
 	var cards: Array[Dictionary] = []
 	var skill_cards: RefCounted = get_parent().skill_cards523
 	for result: Dictionary in results:
