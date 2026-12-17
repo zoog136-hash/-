@@ -1,0 +1,191 @@
+extends SceneTree
+const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
+## Opt in only with a disposable XDG_DATA_HOME and private extended UI.
+const QA=preload("res://tests/qa_class_selection.gd")
+const Supply=preload("res://scripts/loot/patch523_item_inventory.gd")
+var checks:=0
+var failures: Array[String]=[]
+var window: RefCounted
+var world: Node
+
+func _initialize() -> void:
+	if OS.get_environment("TWILIGHT_DISPOSABLE_DOMINATION_TEST")!="1":
+		printerr("Disposable profile required")
+		quit(2)
+		return
+	call_deferred("_run")
+
+func check(value: bool, what: String) -> bool:
+	checks+=1
+	if not value:
+		failures.append(what)
+		printerr("DOM_FAIL ",what)
+	return value
+
+func frames(n: int) -> void:
+	for i in n:await process_frame
+
+func tap(area: Control) -> void:
+	var at: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	await touch_point(at)
+
+func touch_point(at: Vector2) -> void:
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.position=at
+		event.pressed=pressed
+		root.push_input(event,true)
+		await process_frame
+	await frames(3)
+
+func button(method: String, args: Array=[]) -> Control:
+	for node: Node in window._scene.find_children("*","Node2D",true,false):
+		if not node.has_meta("source_button"):continue
+		var b: Variant=node.get_meta("source_button")
+		if b._activation.get_method()!=method or b._activation.get_bound_arguments()!=args or not b._input_available():continue
+		var a: Control=b._input_area
+		var point: Vector2=a.get_global_transform_with_canvas()*(a.size*0.5)
+		if root.get_visible_rect().has_point(point) and b._hit_viewport(point):return a
+	return null
+
+func click(method: String, args: Array=[]) -> bool:
+	var b:=button(method,args)
+	if not check(b!=null,method+str(args)):return false
+	await tap(b)
+	return true
+
+func grant(id: int, count: int) -> Dictionary:
+	return {"item_class_id":id,"amount":count,"bless_raw":1,"enchant":0}
+
+func snapshot() -> Array:
+	return [world.inventory.duplicate(true),world.item_instances.duplicate(true),world.gold,FileAccess.get_sha256(world.save_path())]
+
+func _run() -> void:
+	root.size=Vector2i(2048,919)
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.save_timer=-100000
+	if check(not FileAccess.file_exists(world.save_path()) and QA.enter_game(world),"empty profile"):
+		await frames(14)
+		world.player.set_physics_process(false)
+		world.field_population.set_process(false)
+		world._clear_monsters()
+		world.level=93
+		await exercise()
+	print("DOMINATION_DISMANTLE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
+
+func exercise() -> void:
+	var r: RefCounted=world.domination_stones
+	var h: Node=world.hud
+	var eligible:=0
+	var events:=0
+	for row: Dictionary in r.contract().items.values():
+		var amount:=Dismantle.fragments_for(row)
+		if str(row.name).begins_with("[디펜스]"):
+			if amount==0:events+=1
+		elif amount==int(row.merge_price) and amount>0:eligible+=1
+	check(eligible==45 and events==45,"normal and event rows")
+	var origin: Dictionary={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
+	check(not Supply.stage(world,[grant(338011,1)],origin).ok,"event variant not issued")
+	if not check(Supply.commit(world,[grant(323353,9),grant(323543,1),grant(323693,1)],origin),"grant stones"):return
+	var owned: Array=r.bag_stones()
+	if not check(owned.size()==11,"physical stone inputs"):return
+	var rare: Array=owned.filter(func(stone: Dictionary)->bool:return stone.info.grade==3)
+	if not check(rare.size()==9,"rare fixtures"):return
+	var equip: String=rare[0].instance_id
+	var locked: String=rare[1].instance_id
+	if not check(r.equip(equip,1).ok,"equip extra slot"):return
+	world.ui_preferences.get_or_add("item_locks",{})[rare[1].record.name+"@@@"+locked]=true
+	check(not Dismantle.commit(r,[equip]).ok and not Dismantle.commit(r,[locked]).ok,"equipped and locked rejected")
+	if not check(world._save_game(true)==OK,"baseline"):return
+	h.toggle_menu()
+	await frames(4)
+	var tile: Control=h.workspace.find_child("MenuTile_domination_stone",true,false)
+	if not check(tile!=null,"menu tile"):return
+	h.menu_scroll_view.ensure_control_visible(tile)
+	await frames(3)
+	await tap(tile)
+	window=h.original_main_ui_controller._domination_window
+	if not check(window!=null and window.is_open(),"open original stone window"):return
+	if not await click("_dismantle"):return
+	if not check(window._tab=="dismantle","tab mounted"):return
+	print("DOM_MOUNT ",window.last_result)
+	var before:=snapshot()
+	var lock_at: int=-1
+	var normal: Dictionary={}
+	for i: int in window._inventory_stones.size():
+		var item: Dictionary=window._inventory_stones[i]
+		check(item.instance_id!=equip,"no equipped slot")
+		if item.instance_id==locked:lock_at=i
+		else:normal[item.info.grade]=i
+	if not check(lock_at>=0 and normal.size()==3,"visible grades"):return
+	for i in 2:await click("_inventory_pressed",[lock_at])
+	check(window._materials.is_empty(),"locked taps ignored")
+	await click("_material_grade",[3])
+	await click("_bulk_materials")
+	if not check(window._materials.size()==6 and not locked in window._materials,"six maximum"):return
+	var six: Array=window._materials.duplicate()
+	var seventh: String=window._inventory_stones[normal[4]].instance_id
+	var seven: Array=six.duplicate()
+	seven.append(seventh)
+	check(Dismantle.quote(r,six).ok and not Dismantle.commit(r,seven).ok,"six/seven boundary")
+	for i in 2:await click("_inventory_pressed",[normal[4]])
+	check(window._materials==six,"seventh not registered")
+	await click("_clear_materials")
+	check(window._materials.is_empty() and snapshot()==before,"reset no transaction")
+	for grade: int in [3,4,5]:
+		await click("_inventory_pressed",[normal[grade]])
+		check(window._materials.size()==grade-3,"first touch only")
+		await click("_inventory_pressed",[normal[grade]])
+		check(window._materials.size()==grade-2,"second touch registers")
+	var mixed: Array=window._materials.duplicate()
+	if not check(int(Dismantle.quote(r,mixed).get("amount",0))==441,"preview 441"):return
+	print("DOM_PREVIEW ",window.last_result)
+	check(window.last_result.filled.pictures==4,"three stones and reward icon")
+	var start:=button("_commit_materials")
+	if not check(start!=null,"start enabled"):return
+	var at: Vector2=start.get_global_transform_with_canvas()*(start.size*0.5)
+	world.source_save_blocked=true
+	await click("_commit_materials")
+	world.source_save_blocked=false
+	check(snapshot()==before and window._materials==mixed,"rejection preserves disk and selection")
+	await click("_commit_materials")
+	print("DOM_RECEIVED ",window.last_result," ",h.message_label.text)
+	if not check(window._received==441 and window._materials.is_empty(),"settled once"):return
+	check(window.last_result.filled.clip=="Active" and window.last_result.filled.pictures==1,"original result effect")
+	var reward: String=world._catalog_item_from_source_id("m523:item:323853").name
+	check(int(world.inventory.get(reward,0))==441,"engraved fragments")
+	var after:=snapshot()
+	await touch_point(at)
+	check(button("_commit_materials")==null,"start disabled")
+	check(not Dismantle.commit(r,mixed).ok and snapshot()==after,"second tap and replay refused")
+	var box: Dictionary=window._locate(window._scene,window._last_out,"Nd_Dismantle/DominationStone_DismantleBox")
+	var fx: Variant=box.player.source_nodes[box.offset].get_meta("source_project_player")
+	var playback: Dictionary=fx.playback_status()
+	print("DOM_EFFECT ",playback)
+	check(playback.clip=="Active" and playback.frame>30 and fx.is_visible_in_tree(),"result clip advances")
+	var title: Variant=fx.source_nodes[9960].get_meta("source_text")
+	check(title.is_visible_in_tree() and title.original_options.text.contains("441"),"result amount drawn")
+	for item: Dictionary in owned:
+		check(world.item_instances.has(item.instance_id)==(not mixed.has(item.instance_id)),"selected IDs only")
+	await click("_close_requested")
+	world._load_game(true)
+	await frames(6)
+	check(int(world.inventory.get(reward,0))==441 and r.is_extra_equipped(equip) and world.item_instances.has(locked),"reload")
+	check(not Dismantle.commit(r,mixed).ok and int(world.inventory[reward])==441,"no replay")
+	h.open_domination_stone()
+	await frames(5)
+	if window._tab!="dismantle":await click("_dismantle")
+	await click("_material_grade",[3])
+	await click("_bulk_materials")
+	if not check(window._materials.size()==6,"remaining six selected"):return
+	await click("_commit_materials")
+	check(window._received==6 and int(world.inventory.get(reward,0))==447,"six more go to same stack")
+	await click("_close_requested")
+	world._load_game(true)
+	await frames(6)
+	check(int(world.inventory.get(reward,0))==447 and r.bag_stones().size()==1 and r.bag_stones()[0].locked,"six persisted, locked stone left")
