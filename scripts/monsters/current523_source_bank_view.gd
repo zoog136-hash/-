@@ -93,6 +93,14 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 		return false
 	return true
 
+## The field actor already interpolates its world position. Remove the
+## translation in a looping walk only, using the preview's cached per-facing
+## fit. Do not snap to player steps: shorter NPC tracks also occur in Aden.
+func follow_field_motion(field: Variant) -> void:
+	if not is_instance_valid(_preview): return
+	if preload("res://scripts/maps/source_walk_speed.gd").coordinates_of(field) == null: return
+	_preview.cancel_walk_root_motion = true
+
 ## Core roles a selection does not bind (absent from its bank actions).
 static func absent_roles(selected: Dictionary) -> Dictionary:
 	var out: Dictionary = {}

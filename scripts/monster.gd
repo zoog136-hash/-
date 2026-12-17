@@ -379,6 +379,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
 		var current_view := CURRENT523_SOURCE_M_VIEW.new()
 		if current_view.configure_admitted(source_record,admission):
+			current_view.follow_field_motion(world_ref.get("field_map") if world_ref != null else null)
 			record = source_record
 			source_m_view = current_view
 			add_child(source_m_view)
@@ -679,6 +680,7 @@ func retry_source_view() -> bool:
 		FRAME_HITCH.count("monster.view_recovery_failed")
 		if _source_view_retry_attempts == 1: push_warning("Source body view unavailable for NPC %d: %s" % [source_m_npc_id, str(status.get("reason", status.get("status", "")))])
 		return false
+	view.follow_field_motion(world_controller.get("field_map") if is_instance_valid(world_controller) else null)
 	_clear_source_m_view()
 	source_m_view = view
 	add_child(source_m_view)
