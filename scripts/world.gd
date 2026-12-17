@@ -3016,7 +3016,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 	player.velocity=Vector2.ZERO
 	hud.show_message("NPC에게 갈 수 있는 보행 경로가 없습니다.")
 
-func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
+func _set_click_destination(target: Vector2, town_npc_id: String = "", ground_only: bool = false) -> void:
 	if is_instance_valid(world_interactions): world_interactions.cancel_attack_once()
 	loot_pickup.cancel()
 	manual_route_pending_target=Vector2.INF
@@ -3025,8 +3025,8 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "") -> void:
 		var selected: Dictionary=TOWN_NPCS.record(self,town_npc_id)
 		if not selected.is_empty():_visit_placed_town_npc(selected)
 		return
-	if field_map != null:
-		for npc: Dictionary in field_map.data["npc_spawn"]:
+	if not ground_only and field_map != null:
+		for npc: Dictionary in field_map.data.get("npc_spawn",[]):
 			var npc_position: Vector2 = COORD.array_vector(npc["position"])
 			if target.distance_to(npc_position) >= 55:continue
 			if TOWN_NPCS.is_town_npc_id(str(npc.get("id",""))):
@@ -3884,6 +3884,25 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	auto_hunting_move_in_progress = false
 	return quote
 
+# Apply the normal attack's spend-free gates before an automatic damage
+# spell can quote materials. Do not equip anything or consume a projectile.
+func _auto_offense_ready(target: TwilightMonster) -> bool:
+	if not is_instance_valid(target) or target.dead or target.concealed523 or target.is_queued_for_deletion():return false
+	if _skill_zone_blocked() or (field_map != null and field_map.is_safe(target.global_position)):return false
+	var kind:=_current_attack_kind()
+	if _player_attack_refused(target,kind,true) or not POLYMORPH_WEAPON_LIMIT.attack_reason(self).is_empty():return false
+	if kind!="ranged":return true
+	var ammo:=_current_ammo_name()
+	if ammo.is_empty():return true
+	if int(inventory.get(ammo,0))<=0 or ammo_unequipped:return false
+	if _ammo_worn(ammo):return true
+	var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
+	return owner.call("_ammo_selection",self).is_empty() and not owner.call("native_ammo",owner.call("ammo_record",self,ammo))
+
+func _auto_attack_position(target: TwilightMonster) -> bool:
+	return is_instance_valid(target) and not target.dead and _target_in_current_weapon_range(target) \
+		and _has_line_of_sight_world(player.global_position,target.global_position) and _auto_offense_ready(target)
+
 func _run_auto_hunt(now_ms: int = -1) -> void:
 	if player.has_manual_movement():
 		_cancel_auto_roam()
@@ -3933,7 +3952,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if picked:
 		_cancel_auto_roam()
 		return
-	if _auto_area_sweep_due:
+	# A ready normal attack takes the first legal frame of a pursuit. Keep
+	# an overdue area pulse pending until the attack releases. Otherwise a
+	# succession of paid casts can keep postponing that first normal hit.
+	var closing:=is_instance_valid(auto_target) and auto_attack_timer<=0.0 and not player.manual_navigation \
+		and not player.auto_roaming_navigation and player.path_index<player.click_path.size()
+	if _auto_area_sweep_due and not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
 		_auto_area_sweep_due = false
 		var area_cast: bool = _run_auto_area_quickslots()
 		auto_stage = FRAME_HITCH.detail_next("auto.area_quickslots", auto_stage)
@@ -3969,14 +3993,23 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	selected_monster = auto_target
 	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
-	# A registered, ready skill uses its own range even when the equipped weapon
-	# cannot reach the monster. Offensive skills always precede normal attacks.
-	var cast: bool = can_see and _run_auto_combat_quickslots()
+	# Re-evaluate position every step, including along a ranged approach.
+	# A target in a protected cell cannot be made legal by walking closer.
+	if field_map != null and field_map.is_safe(auto_target.global_position):
+		player.clear_click_path()
+		if automatic:
+			_remember_auto_target_path_failure(auto_target)
+			auto_target=null
+			selected_monster=null
+			auto_target_next_search_ms=0
+		return
+	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
+	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
 	if cast:
 		player.clear_click_path()
 		return
-	if can_see and _target_in_current_weapon_range(auto_target):
+	if reachable:
 		player.clear_click_path()
 		if auto_attack_timer <= 0.0:
 			_attack(automatic)
@@ -3991,8 +4024,8 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not acquired_path.is_empty() or player.click_path.is_empty() or player.path_index >= player.click_path.size() or auto_repath_timer <= 0.0:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
+			_remember_auto_target_path_failure(auto_target)
 			if automatic:
-				_remember_auto_target_path_failure(auto_target)
 				_remember_auto_target_stuck(auto_target)
 			auto_target = null
 			selected_monster = null
@@ -4001,6 +4034,14 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			auto_stuck_time = 0.0
 			_stable_auto_route.clear()
 			return
+		if not automatic and not auto_target_failed_paths.is_empty() and int(auto_target_failed_paths.get(_auto_target_failure_key(auto_target),0))>now:
+			return
+		if auto_stuck_time>=0.12:
+			var side:=_nearby_attack_route(auto_target)
+			if not side.is_empty():
+				player.set_click_path(side,side[-1])
+				_stable_auto_route.clear()
+				return
 		# A neighboring source cell may be in combat sight even when the
 		# straight foot line grazes a blocked third cell.
 		var goal: Vector2 = auto_target.global_position
@@ -4039,15 +4080,14 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				path = _auto_pursuit_path(auto_target, direct_walk)
 		auto_stage = FRAME_HITCH.detail_next("auto.path", auto_stage)
 		if path.is_empty():
-			if locked != null:
-				player.clear_click_path()
-				return
 			if _native_route_pending():
 				auto_repath_timer=0.05
 				auto_stuck_time=0.0
 				return
-			if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty(): return
 			_remember_auto_target_path_failure(auto_target)
+			if locked != null or manual_priority != null:
+				player.clear_click_path()
+				return
 			# An obstructed pursuit already spent this frame's route search.
 			# Acquisition resumes next frame without starting a second route here.
 			auto_target = null
@@ -4182,6 +4222,40 @@ func _can_keep_stable_auto_route(target: TwilightMonster) -> bool:
 	if not field_map.line_clear(player.global_position, waypoint) or not player.can_resume_pursuit(waypoint): return false
 	_stable_auto_route["index"]=player.path_index
 	return true
+
+# A solid actor at a cell boundary can block the last step into weapon
+# range even on an open map. Only on a stalled local pursuit, probe the
+# eight neighbouring attack cells. Use the same swept body and terrain
+# checks as player steering for both legs. Never pathfind for each cell.
+func _nearby_attack_route(target: TwilightMonster) -> PackedVector2Array:
+	if field_map==null:return PackedVector2Array()
+	var start:=player.global_position
+	var goal:=target.global_position
+	var cell:=_world_to_cell(goal)
+	var from:=_world_to_cell(start)
+	var delta:=(from-cell).abs()
+	if maxi(delta.x,delta.y)>3:return PackedVector2Array()
+	var best:=PackedVector2Array()
+	var cost:=INF
+	for offset: Vector2i in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i(-1,-1),Vector2i(-1,1),Vector2i(1,-1),Vector2i(1,1)]:
+		var finish:=_cell_to_world(cell+offset)
+		if not _is_walkable_world(finish) or field_map.is_safe(finish) or not _has_line_of_sight_world(finish,goal):continue
+		var distance:=start.distance_to(finish)
+		if distance<6.0 or distance>=cost:continue
+		if player._detour_leg_clear(start,finish):
+			best=PackedVector2Array([finish])
+			cost=distance
+			continue
+		# A direct approach may graze the same body. Take the crosswise
+		# component first, preserving the current foot's sub-cell offset.
+		var corner:=Vector2i(from.x,cell.y+offset.y) if delta.x>=delta.y else Vector2i(cell.x+offset.x,from.y)
+		var via:=start+(_cell_to_world(corner)-_cell_to_world(from))
+		var total:=start.distance_to(via)+via.distance_to(finish)
+		if corner==from or total>=cost or not _is_walkable_world(via):continue
+		if player._detour_leg_clear(start,via) and player._detour_leg_clear(via,finish):
+			best=PackedVector2Array([via,finish])
+			cost=total
+	return best
 
 func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool = false) -> PackedVector2Array:
 	if not is_instance_valid(target) or target.dead:
@@ -4408,6 +4482,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if not _in_auto_target_range(cell, monster.global_position): continue
 		if monster == current:
+			if field_map != null and field_map.is_safe(monster.global_position):continue
 			auto_target = current
 			continue
 		# Later entries can have moved ahead of the incumbent since the list
@@ -4417,12 +4492,16 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		# M85 can stop before routing when its initial position check passes.
 		# AUTO uses the live weapon and sight gates used by the actual attack.
 		if _target_in_current_weapon_range(monster) and _has_line_of_sight_world(origin, monster.global_position):
+			if field_map != null and field_map.is_safe(monster.global_position):continue
 			_clear_auto_target_search()
 			auto_target = monster
 			return PackedVector2Array()
 		if _auto_target_stuck(monster, now): continue
 		var key: String = _auto_target_failure_key(monster)
 		if int(auto_target_failed_paths.get(key, 0)) > now: continue
+		# Only admitted route candidates need the source zone query. Failed
+		# or stalled actors must not delay trying the next reachable target.
+		if field_map != null and field_map.is_safe(monster.global_position):continue
 		var started: int = FRAME_HITCH.now()
 		var route: PackedVector2Array
 		if field_map is Current523AdenSourceField:
@@ -12013,7 +12092,10 @@ func _run_auto_area_quickslots() -> bool:
 		if not SKILL_RULES.can_auto_cast(skill) or not original_skills.is_area_quickslot(skill): continue
 		armed = true
 		if original_skills.cast_auto_area(skill): return true
-	if not armed: original_skills.clear_auto_area_targets()
+	# Body selection shares the tracker. Keep it until AUTO turns off or
+	# the scene exits so repeated taps never rebuild the whole actor list.
+	if not armed and (not is_instance_valid(world_interactions) or not world_interactions.using_actor_index):
+		original_skills.clear_auto_area_targets()
 	return false
 
 func _run_auto_combat_quickslots() -> bool:
@@ -12035,6 +12117,7 @@ func _run_auto_combat_quickslots() -> bool:
 		# prepare material checks or probe a whole self-centred area.
 		if player.global_position.distance_to(selected_monster.global_position) > SKILL_RULES.range_pixels(skill):
 			continue
+		if not _auto_offense_ready(selected_monster):return false
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			if original_skills.is_area_quickslot(skill): continue
 			if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty(): return false

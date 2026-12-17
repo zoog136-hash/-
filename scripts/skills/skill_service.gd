@@ -1010,6 +1010,11 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 			can_remember = false
 			continue
 		if first_only:
+			# Only the auto cast probe needs a reachable normal attack target.
+			# Manual casts and the paid area hit retain the full skill radius.
+			if not world._target_in_current_weapon_range(monster) or not world._auto_offense_ready(monster):
+				can_remember = false
+				continue
 			if not monster.permits_auto_selection() \
 				or (skill.get("mode") == "status" and not _has_status_damage(skill) and not status.can_affect(skill, monster)) \
 				or (skill.get("mode") == "turn_undead" and turn_undead_chance(skill, monster) <= 0.0):

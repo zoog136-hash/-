@@ -257,6 +257,38 @@ func run() -> void:
 	clear_cooldown(world)
 	world.quickslots[0] = {"kind":"skill", "id":str(single.id), "auto":true}
 	var auto_mp: int = world.mp
+	# This spell can reach, but normal melee cannot. Exercise the full hunt
+	# owner rather than just the skill helper, including a due area pulse.
+	var previous_pos:=primary.global_position
+	var inventory_before:=world.inventory.duplicate(true)
+	var quotes_before:=service.quotes
+	var prior_weapon: Variant=world.equipped_items.get("weapon")
+	world.equipped_items["weapon"]={"name":"reach_fixture","type":"한손검","attackRangeCells":1}
+	primary.global_position=origin+Vector2(0,unit*3)
+	world.world_interactions.select_monster(primary)
+	world._auto_area_sweep_due=true
+	world.quickslots.append({"kind":"skill","id":str(base.id),"auto":true})
+	world._run_auto_hunt()
+	check(not world.player.click_path.is_empty() and world.mp==auto_mp and world.inventory==inventory_before and world.pending_attack.is_empty() and quotes_before==service.quotes and world.skill_global_cooldown==0,"step toward a visible out-of-reach enemy without an offensive quote or debit")
+	var old_interval:=world.auto_attack_timer
+	primary.global_position=previous_pos
+	world.auto_attack_timer=0.0
+	world._run_auto_hunt()
+	check(world.pending_attack.get("normal",false) and world._auto_area_sweep_due and world.mp==auto_mp and world.inventory==inventory_before and service.quotes==quotes_before,"approach finishes in a normal strike before an overdue area slot")
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	world.auto_attack_timer=old_interval
+	primary.global_position=origin+Vector2(0,unit*3)
+	world.equipped_items["weapon"]={"name":"range_fixture","type":"활","attackRangeCells":6}
+	check(world._current_attack_kind()=="ranged" and world._target_in_current_weapon_range(primary),"ranged approach keeps the equipped range")
+	if prior_weapon==null:world.equipped_items.erase("weapon")
+	else:world.equipped_items["weapon"]=prior_weapon
+	world._auto_area_sweep_due=false
+	world.quickslots.pop_back()
+	world.world_interactions.clear_selection()
+	world.player.clear_click_path()
+	primary.global_position=previous_pos
+	world.selected_monster=primary
 	world.halphas_star.combat.charge = {"fixture_in_progress":true}
 	check(not world._run_auto_combat_quickslots() and world.mp == auto_mp and world.pending_attack.is_empty(),
 		"targeted original AUTO does not cast or pay while its separate charge is in progress")
