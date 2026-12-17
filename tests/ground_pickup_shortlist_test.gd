@@ -47,6 +47,49 @@ func spawn(w: Node,id:String,point:Vector2,grade:String,batch:String,dropped:boo
 	var view: Button=w.ground_loot._commit_spawn({"map_id":w.ground_loot.current_map,"id":id,"state":"ground","item_name":"HP 물약","position":[point.x,point.y],"grade":grade,"hunt_batch":batch,"quantity":1,"created_at":now,"expires_at":now+900,"player_dropped":dropped})
 	view.set("visible_since",Time.get_ticks_msec()-950)
 
+func check_spatial_candidates(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
+	w._clear_drops()
+	ck(w.ground_loot.views.is_empty(), "fresh map before broad phase")
+	w.ground_loot.current_batch = "hunt"
+	for i: int in 280:
+		spawn(w, "distant%d" % i, Vector2(1100 + i * 64, -512), "영웅", "hunt", false)
+	for i: int in 12:
+		spawn(w, "edge%d" % i, Vector2(-64 + (-460 if i % 2 else 460), -128), "일반", "hunt", i == 2)
+	spawn(w, "just_outside", Vector2(396.1, -128), "영웅", "hunt", false)
+	for off: Vector2 in [Vector2(-64, -128), Vector2(-64.25, -128), Vector2(1200, -512)]:
+		w.player.global_position = off
+		ck(w.ground_loot.nearby_view_ids(off, live.SCAN_RADIUS).size() < 32, "active-map broad phase excludes distant IDs")
+		for auto: bool in [true, false]:
+			for limit: int in [1, 8]:
+				ck(live._ranked_candidates(auto, limit) == ref._ranked_candidates(auto, limit), "exact ties, boundary, negative cells and moving origin")
+	w.ground_loot._remove("edge0")
+	w.player.global_position = Vector2(-64, -128)
+	ck(live._ranked_candidates(true, 8) == ref._ranked_candidates(true, 8), "removed drop never reappears")
+	w._clear_drops()
+
+func check_map_buckets(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
+	var manager: TwilightGroundLootManager = w.ground_loot
+	ck(manager.views.is_empty(), "no previous drops in map test")
+	var first: String = manager.current_map
+	var second := "m523_land_918273"
+	w.player.global_position = Vector2.ZERO
+	# Use identical coordinates on both maps, with enough local views to
+	# exercise indexed lookup after each normal activation.
+	for active: String in [first, second]:
+		manager.activate(active)
+		for i: int in 270:
+			spawn(w, active + "-distant%d" % i, Vector2(520 + i % 15 * 7, (i / 15) * 7), "일반", "past", false)
+		spawn(w, active + "-near", Vector2(-16, -16), "일반", "hunt", false)
+		ck(live._ranked_candidates(false, 8) == [active + "-near"], "separate overlapping map floors")
+	for active: String in [first, second, first]:
+		manager.activate(active)
+		ck(manager.nearby_view_ids(Vector2.ZERO, live.SCAN_RADIUS).size() == 1, "only current-map bucket after re-entry")
+		for auto: bool in [false, true]:
+			var ranked := live._ranked_candidates(auto, 8)
+			ck(ranked == [active + "-near"] and ranked == ref._ranked_candidates(auto, 8), "map switch retains exact assignment")
+	manager.clear_map(second)
+	manager.clear_map(first)
+
 func check_auto_slices(w: Node) -> void:
 	w._clear_drops()
 	var field := SliceField.new()
@@ -90,6 +133,9 @@ func run()->void:
 	if w.current523_aden_play_active: w.close_current523_aden_play(false)
 	w.field_population.set_process(false);w.player.auto_enabled=false;w._clear_monsters();w._clear_drops()
 	w.field_map=null;w.astar=AStarGrid2D.new();w.astar.region=Rect2i(-40,-40,80,80);w.astar.update()
+	# The no-map Core route can leave current_map empty. Give this fixture
+	# an explicit land so the world's normal _clear_drops clears each sample.
+	w.ground_loot.activate("m523_land_918272")
 	w.player.global_position=Vector2.ZERO
 	var live:TwilightLootPickupController=w.loot_pickup
 	var ref:=Reference.new();ref.configure(w,w.ground_loot)
@@ -133,6 +179,8 @@ func run()->void:
 		for key:String in rs:rs[key]=stats(rs[key])
 		report[str(n)]=rs
 	w.loot_pickup=live
+	check_spatial_candidates(w, live, ref)
+	check_map_buckets(w, live, ref)
 	check_auto_slices(w)
 	w.queue_free();await process_frame
 	print("GROUND_PICKUP_SHORTLIST_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":report,"engine_cap":Engine.max_fps,"normal_cap":fps_cap}))

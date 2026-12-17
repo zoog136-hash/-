@@ -336,7 +336,7 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	var origin: Vector2 = player.global_position
 	var grade_count: int = TwilightDropVisual.GRADES.size()
 	var other_batch: int = roundi(SCAN_RADIUS * 10.0) + 1
-	for id: String in manager.views:
+	for id: String in manager.nearby_view_ids(origin, SCAN_RADIUS):
 		if float(blocked.get(id, 0)) > clock: continue
 		var row: Dictionary = manager.records.get(id, {})
 		if row.is_empty() or (automatic and bool(row.get("player_dropped", false))): continue

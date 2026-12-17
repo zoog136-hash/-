@@ -148,8 +148,13 @@ func _window_trees() -> Dictionary:
 		_open_trees_pack=id
 	return _open_trees
 
+# Opt in only for owners whose binder treats all original records as
+# read-only. The renderer still projects each mounted instance separately.
+func _share_stage_records() -> bool:
+	return false
+
 func _read_stage_tree(member: String) -> Dictionary:
-	return StageReads.node_tree(_pack_for(member),member,_stage_trees if _stage_trees!=null else {})
+	return StageReads.node_tree(_pack_for(member),member,_stage_trees if _stage_trees!=null else {},_share_stage_records())
 
 ## {scope, bindings} for `member` mounted under `key`. `out` maps each node
 ## key to {chain, offset, kind, member}. `list_key` makes touch panels of a
@@ -390,7 +395,7 @@ func _scene_with_clip(member: String, spec: Dictionary, out: Dictionary, list_ke
 	var bound: Dictionary=_bind(member,"",[],spec,out,list_key)
 	phase=FRAME_HITCH_LOG.detail_next("ui.window_bind",phase)
 	var scene:=Scene.new()
-	var result: Dictionary=scene.configure_nodes(_pack_for(member),member,bound.scope,bound.bindings,clip)
+	var result: Dictionary=scene.configure_nodes(_pack_for(member),member,bound.scope,bound.bindings,clip,_stage_trees if _share_stage_records() else null)
 	FRAME_HITCH_LOG.detail("ui.window_configure",phase)
 	if not result.get("ok",false):
 		scene.free()
