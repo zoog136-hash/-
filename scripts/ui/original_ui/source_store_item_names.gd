@@ -35,9 +35,9 @@ static func ready(record: Dictionary, title: String) -> bool:
 	var phase:=HITCH.now()
 	var items:=_item_columns()
 	if HITCH.enabled:phase=HITCH.detail_next("store.names_items",phase)
-	var labels:=_label_reader()
+	var labels:=_label_input()
 	if HITCH.enabled:HITCH.detail("store.names_labels",phase)
-	if items.is_empty() or labels==null:return true
+	if items.is_empty() or labels.is_empty():return true
 	var result: Dictionary={}
 	_task=WorkerThreadPool.add_task(_build.bind(items,labels,relation,result),false,"NPC item names")
 	if _task<0:return true
@@ -62,31 +62,40 @@ static func _item_columns() -> Array:
 
 ## Tens of thousands of random description reads need an independent cursor.
 ## Keep the original verifier, including support for compressed seeds.
-static func _label_reader() -> Source.DiskTable:
+## Resolve selection on Main, then hash and open through the existing
+## mutex-protected verifier on the worker. Even a missing verification
+## stamp must not cause the touch handler to hash DescData_Korean.
+static func _label_input() -> Dictionary:
 	const table:="DescData_Korean"
 	var live: Source.DiskTable=Source._tables.get(table,{}).get("disk")
+	if live==null:return {}
 	var name:="disk_"+table
 	var key:=Source._existing_store_key(name,table,Source._bake_key(table))
-	if key.is_empty():return null
-	if live==null:return Source._open_disk(table,key).get("disk")
-	var file:=Source.BAKE.open_verified_file(name,key)
-	if file==null or file.get_length()!=live.file.get_length():return null
+	if key.is_empty():return {}
+	var entry:=Source.BAKE._checked_entry(name,key)
+	if entry.is_empty() or int(entry.meta.get("bytes",-1))!=live.file.get_length():return {}
 	var copy:=Source.DiskTable.new()
-	copy.file=file
 	copy.row_offsets=live.row_offsets
 	copy.column_offsets=live.column_offsets
 	copy.columns=live.columns
-	return copy
+	return {"disk":copy,"entry":entry.duplicate(true)}
 
-static func _label(labels: Source.DiskTable, relation: Dictionary, id: Variant) -> String:
+static func _label(labels: Source.DiskTable, relation: Dictionary, id: Variant, description: int) -> String:
 	if not Identity._integer(id):return ""
 	var at:=Source._unique_relation_row(relation,int(id))
 	if at<0:return ""
-	return str(labels.row(at).get("Description","")).strip_edges()
+	# Read only the required value of the same validated DiskTable row.
+	labels.file.seek(labels.row_offsets[at])
+	var values: Variant=labels.file.get_var()
+	if not values is Array or values.size()!=labels.columns.size():return ""
+	return str(values[description]).strip_edges()
 
 ## Preserve source order and all candidates. Identity.by_name still decides
 ## same-icon ties and rejects ambiguous names. Never publish a partial scan.
-static func _build(columns: Array, labels: Source.DiskTable, relation: Dictionary, result: Dictionary) -> void:
+static func _build(columns: Array, input: Dictionary, relation: Dictionary, result: Dictionary) -> void:
+	var labels: Source.DiskTable=input.disk
+	labels.file=Source.BAKE._open_storage("disk_DescData_Korean",input.entry)
+	if labels.file==null or labels.file.get_length()!=int(input.entry.meta.bytes):return
 	if relation.is_empty():
 		var id_pos:=labels.columns.find("ID")
 		if id_pos<0:return
@@ -95,11 +104,13 @@ static func _build(columns: Array, labels: Source.DiskTable, relation: Dictionar
 		# Pure column-to-index helper. Preserves duplicates and unsorted IDs.
 		relation=Source._npc_compact_relation(ids)
 		if relation.is_empty():return
+	var description:=labels.columns.find("Description")
+	if description<0:return
 	var names: Dictionary={}
 	for at: int in columns[0].size():
 		if columns[4][at]==true or not Identity._integer(columns[3][at]):continue
-		var text:=_label(labels,relation,columns[2][at])
-		if text.is_empty():text=_label(labels,relation,columns[1][at])
+		var text:=_label(labels,relation,columns[2][at],description)
+		if text.is_empty():text=_label(labels,relation,columns[1][at],description)
 		if text.is_empty():continue
 		if not names.has(text):names[text]=[]
 		names[text].append([int(columns[0][at]),int(columns[3][at])])

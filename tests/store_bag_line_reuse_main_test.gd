@@ -390,7 +390,14 @@ func tap_buyer(controller: Node) -> void:
 	if "--cold-store-names" in OS.get_cmdline_user_args():
 		if started_names==0:
 			Names.reset()
-			if "--trim-names" in OS.get_cmdline_user_args():Names.SOURCE.release_caches()
+			if "--trim-names" in OS.get_cmdline_user_args():
+				Names.SOURCE.release_caches()
+				# Cold stamp on this one source. Keep verification enabled.
+				var table: String="DescData_Korean"
+				var name: String="disk_"+table
+				var key:=Names.SOURCE._existing_store_key(name,table,Names.SOURCE._bake_key(table))
+				var entry:=Names.SOURCE.BAKE._checked_entry(name,key)
+				if not entry.is_empty():Names.SOURCE.BAKE.STAMPED.forget(entry.path)
 			print("SHOP_NAME_INPUT ",JSON.stringify({"items_disk":Names.SOURCE._tables.get("ItemClass",{}).has("disk"),"labels_disk":Names.SOURCE._tables.get("DescData_Korean",{}).has("disk"),"relation":Names.SOURCE._relations.has("DescData_Korean:ID")}))
 		Hitch.enabled=true
 		started_names=Time.get_ticks_usec()
@@ -656,7 +663,7 @@ func cold_names() -> void:
 		print("SHOP_NAME_PHASES ",JSON.stringify(parts))
 		print("SHOP_NAME_BENCH ",JSON.stringify({"run":attempt,"input_us":opened_names,"frames":us.size(),"ready":ready,"ready_us":elapsed,"owner_peak_us":peak_owner,"icons_peak_us":peak_icons,"frame_max_us":us.back(),"p95_us":us[ceili(0.95*us.size())-1],"names":Names._by_name.size(),"pictures":store._line_pool.get(0,{}).get("pictures",-1)}))
 		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
-			check(ready>0 and peak_owner<100000,"cold owner binding never ran the synchronous full scan")
+			check(ready>0 and peak_owner<100000 and peak_icons<100000,"cold owner binding never ran the synchronous full scan")
 		check(ready>=0 and not Names._by_name.is_empty(),"visible rows completed an exact original lookup")
 		check(int(store._line_pool.get(0,{}).get("pictures",0))>0,"the original owner supplied a visible icon")
 		if attempt==0:
