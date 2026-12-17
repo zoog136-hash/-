@@ -21,6 +21,9 @@ func run() -> void:
 	var hud: Node=w.hud
 	print("PLAY_VILLAGE ",w.field_map.is_safe(w.player.global_position)," ",w._source_combat_targets_hidden())
 	check(w.field_map.is_safe(w.player.global_position),"original village")
+	w.level=85
+	w._update_hud()
+	await frames(4)
 	await palette(w,hud)
 	await support(w,hud)
 	await test_zone(w,hud)
@@ -34,27 +37,32 @@ func palette(w: Node,hud: Node) -> void:
 	if not check(controller.skill_window_is_open(),"skill window touch"):return
 	var win: Object=controller.skill_window()
 	var seen: Dictionary={}
-	for index: int in win._slots:
-		var slot: Dictionary=win._slots[index]
-		var at:=center(slot.area)
-		if hud.original_skill_window_hit_at(at).get("id")!=slot.id:continue
-		var rec: Dictionary=win._records[index]
-		var original: Dictionary=preload("res://scripts/loot/current523_item_grade.gd").color_info(rec)
-		if not original.ok or seen.has(original.grade_id):continue
-		var mp_before:int=w.mp
-		await tap(at)
-		if not check(win.name_hint!=null and win.name_hint.text==str(rec.name),"specific skill selected"):continue
-		var expected: Color=original.color
-		check(win.name_hint.get_theme_color("font_color").to_html(false)==expected.to_html(false),"label palette")
-		var line: Object=win._line_desc
-		if is_instance_valid(line._scene):
-			var rgb: Array=line._scene.source_nodes[line.TITLE].get_meta("source_rgba")
-			check(rgb.slice(0,3)==[expected.r8,expected.g8,expected.b8],"authored line palette")
-		check(w.mp==mp_before,"name inspection never spends")
-		seen[original.grade_id]=expected.to_html(false)
-		if seen.size()>=3:break
+	for page in 7:
+		for index: int in win._slots:
+			var slot: Dictionary=win._slots[index]
+			var at:=center(slot.area)
+			var hit:Dictionary=hud.original_skill_window_hit_at(at)
+			if hit.get("id")!=slot.id:continue
+			var rec: Dictionary=win._records[index]
+			var original: Dictionary=preload("res://scripts/loot/current523_item_grade.gd").color_info(rec)
+			if not original.ok or seen.has(original.grade_id):continue
+			var mp_before:int=w.mp
+			await tap(at)
+			if not check(win.name_hint!=null and win.name_hint.text==str(rec.name),"specific skill selected"):continue
+			var expected: Color=original.color
+			check(win.name_hint.get_theme_color("font_color").to_html(false)==expected.to_html(false),"label palette")
+			var line: Object=win._line_desc
+			if is_instance_valid(line._scene):
+				var rgb: Array=line._scene.source_nodes[line.TITLE].get_meta("source_rgba")
+				check(rgb.slice(0,3)==[expected.r8,expected.g8,expected.b8],"authored line palette")
+			check(w.mp==mp_before,"name inspection never spends")
+			seen[original.grade_id]=expected.to_html(false)
+			if seen.size()>=3:break
+		if seen.size()>=3 or win._scroll<=win._scroll_min:break
+		var mid:Vector2=center(win._scroll_area())
+		await gesture(mid+Vector2(0,94),mid-Vector2(0,94),0.0,6)
 	print("PLAY_GRADE ",seen)
-	check(not seen.is_empty(),"visible original palette")
+	check(seen.size()>=2,"visible original palette")
 	controller.close_skill_window()
 	await frames(6)
 
