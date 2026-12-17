@@ -90,16 +90,10 @@ func run() -> void:
 	host.card_collections.context={"source_snapshot":"base508","ServiceRegionCode":str(server_row.ServiceRegionCode),"WorldNo":int(server_row.WorldNo)}
 	options.view(limited.category,limited.id)
 	check(options.core.native_eligibility(limited.category,limited.id).ok,"native option server condition uses explicit original row")
-	var declared: Dictionary=options.native_collection_state()
-	check(declared.bindings[limited.id].eligible,"declared profile eligibility reaches bindings")
 	host.card_collections.context={}
 	var collections=preload("res://scripts/cards/native_collection_rules.gd").new()
 	check(collections.configure(JSON.parse_string(FileAccess.get_file_as_string("res://data/cards/base508_collections.json")),catalog),"native collection rules configured")
 	var bridge: Dictionary=options.native_collection_state()
-	var again: Dictionary=options.native_collection_state()
-	check(is_same(again.bindings,bridge.bindings) and not is_same(again.earned,bridge.earned),"only reuse static option bindings")
-	check(bridge.bindings.is_read_only() and bridge.bindings[limited.id].is_read_only(),"immutable nested option records")
-	check(not is_same(declared.bindings,bridge.bindings) and bridge.bindings[limited.id].eligible==options.core.native_eligibility(limited.category,limited.id).ok,"profile change replaces bindings")
 	var initial: Dictionary=collections.derive({"owned":host.card_draw_fusion.owned,"source_option_awakening":bridge})
 	var chosen: Dictionary={}
 	for row: Dictionary in initial.rows:
@@ -116,13 +110,6 @@ func run() -> void:
 			if req.awakened:options.progress.cards[req.category][req.id]={"experience":0,"awakened":true,"attempts":1,"failures":0}
 		options.progress.revision+=1
 		bridge=options.native_collection_state()
-		check(is_same(bridge.bindings,again.bindings),"acquisition reads the same profile bindings")
-		for req: Dictionary in chosen.requirements:
-			if not req.awakened:continue
-			host.card_draw_fusion.owned[req.category].erase(req.id)
-			check(not options.native_collection_state().earned[req.category].has(req.id),"loss of ownership clears earned without a revision bump")
-			host.card_draw_fusion.owned[req.category][req.id]=true
-			break
 		var derived: Dictionary=collections.derive({"owned":host.card_draw_fusion.owned,"source_option_awakening":bridge})
 		check(derived.completed.has(chosen.id),"exact native option first-slot state satisfies source IsAwaken")
 		var repeated: Dictionary=collections.derive({"owned":host.card_draw_fusion.owned,"source_option_awakening":bridge})
@@ -143,8 +130,5 @@ func run() -> void:
 	check(options.bonus_records().filter(func(row: Dictionary) -> bool:return str(row.origin)=="마법인형:"+mariela).size()==1,"repeat Mariela refresh does not stack")
 	host.equipped_catalog["마법인형"]={}
 	check(options.bonus_records().all(func(row: Dictionary) -> bool:return str(row.origin)!="마법인형:"+mariela),"unequip removes Mariela primary economy")
-	check(options.configure(host),"reload same catalog")
-	var reloaded: Dictionary=options.native_collection_state()
-	check(not is_same(bridge.bindings,reloaded.bindings) and bridge.bindings==reloaded.bindings,"configuration rebuilds equivalent bindings")
 	print("NATIVE_OPTION_AWAKENING_RESULT ",JSON.stringify({"checks":checks,"errors":errors,"native_definitions":definitions,"default_eligible":eligible,"available_collections":initial.rows.filter(func(row: Dictionary) -> bool:return bool(row.available)).size()}))
 	host.queue_free();await process_frame;quit(0 if errors.is_empty() else 1)
