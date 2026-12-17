@@ -15,11 +15,28 @@ UI52의 `UI/DominationStone/DominationStone_All.csb`에서 프로젝트 15692를
 | DominationStone_Tab_Dismantle.csb | 39,104 | `42f2c79f1e253c38b09dd4cf2eaac67b7fe2acea1c6b10067d50d247f0e8c778` |
 | DominationStone_DismantleBox.csb | 405,908 | `de0b337b25dd951ff3d3b3071b362e1d411f83ade05ef271ad581274fb275caf` |
 
-기존 UI52 파일과 이 두 파일의 검증된 소스 인덱스를 사용하고 기존 매니페스트의 `entries`를 한 줄에 하나씩 유지한 재현 절차다.
+입력은 523의 UI148.dat (files_info 466)에서 추출해 해시를 확인한 두 원본과 기존 UI52의 의존성이다. 전체 소스 인덱스에서 1781 코드에 등장하는 모든 경로를 자동 수집하면 무관한 8개 장면도 추가된다. 분해 전용 검사는 빌더의 진입점 입력을 설치본으로 고정한다. 빈 디렉터리는 코드 자동 탐색 범위에만 쓰며 원본 검증과 하위 의존성 검사는 동일하다.
 
 ```sh
-python3 tools/ui/build_client523_main_ui_pack.py --source-index "$INDEX" \
-  --extra-members "$UI52_ENTRIES" --output "$PRIVATE_OUTPUT"
+python3 - "$INDEX" "$UI52/original_ui.json" "$PRIVATE_OUTPUT" <<'PY'
+import json, sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+sys.path.insert(0, "tools/ui")
+from build_client523_main_ui_pack import build
+index, installed, output = map(Path, sys.argv[1:])
+old = json.loads(installed.read_bytes())
+with TemporaryDirectory() as entries_only:
+    receipt = build(index, output, repo=Path(entries_only), extra_members=old["entries"])
+assert receipt["blockers"] == 0
+new = json.loads((output / "original_ui.json").read_bytes())
+for key in ("files", "atlases"):
+    assert all(new[key].get(k) == v for k, v in old[key].items())
+extra = {"UI/DominationStone/DominationStone_" + k + ".csb"
+         for k in ("Tab_Dismantle", "DismantleBox")}
+for key in ("scenes", "files"):
+    assert set(new[key]) == set(old[key]) | extra
+PY
 ```
 
 테스트한 입력에서 장면 843→845개, 파일 2,227→2,229개, 미해결 의존성 0개였다. 기존 파일과 아틀라스는 그대로다. 445,012바이트는 두 원본의 합계이며 매니페스트와 배포 압축 크기는 별도다. 새 팩을 정식 검증·지정하기 전에는 구형 팩에서 분해가 열리지 않는다. 기존 탭과 보유 재료는 유지된다. 이 변경에는 팩이나 배포 핀이 들어 있지 않다.
