@@ -38,11 +38,12 @@ func touch_point(at: Vector2) -> void:
 		await process_frame
 	await frames(3)
 
-func button(method: String, args: Array=[]) -> Control:
-	for node: Node in window._scene.find_children("*","Node2D",true,false):
+func button(method: String, args: Array=[], menu: Node=null) -> Control:
+	var scene: Node=menu if menu!=null else window._scene
+	for node: Node in scene.find_children("*","Node2D",true,false):
 		if not node.has_meta("source_button"):continue
 		var b: Variant=node.get_meta("source_button")
-		if b._activation.get_method()!=method or b._activation.get_bound_arguments()!=args or not b._input_available():continue
+		if b._activation.get_method()!=method or (menu==null and b._activation.get_bound_arguments()!=args) or not b._input_available():continue
 		var a: Control=b._input_area
 		var point: Vector2=a.get_global_transform_with_canvas()*(a.size*0.5)
 		if root.get_visible_rect().has_point(point) and b._hit_viewport(point):return a
@@ -78,6 +79,19 @@ func _run() -> void:
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
 
+func open_stones(h: Node) -> bool:
+	var opener:=button("open_menu",[],h.original_main_ui_controller._menu_scene)
+	if not check(opener!=null,"visible menu button"):return false
+	await tap(opener)
+	await frames(4)
+	var tile: Control=h.workspace.find_child("MenuTile_domination_stone",true,false)
+	if not check(tile!=null,"menu tile"):return false
+	h.menu_scroll_view.ensure_control_visible(tile)
+	await frames(3)
+	await tap(tile)
+	window=h.original_main_ui_controller._domination_window
+	return check(window!=null and window.is_open(),"open original stone window")
+
 func exercise() -> void:
 	var r: RefCounted=world.domination_stones
 	var h: Node=world.hud
@@ -102,15 +116,7 @@ func exercise() -> void:
 	world.ui_preferences.get_or_add("item_locks",{})[rare[1].record.name+"@@@"+locked]=true
 	check(not Dismantle.commit(r,[equip]).ok and not Dismantle.commit(r,[locked]).ok,"equipped and locked rejected")
 	if not check(world._save_game(true)==OK,"baseline"):return
-	h.toggle_menu()
-	await frames(4)
-	var tile: Control=h.workspace.find_child("MenuTile_domination_stone",true,false)
-	if not check(tile!=null,"menu tile"):return
-	h.menu_scroll_view.ensure_control_visible(tile)
-	await frames(3)
-	await tap(tile)
-	window=h.original_main_ui_controller._domination_window
-	if not check(window!=null and window.is_open(),"open original stone window"):return
+	if not await open_stones(h):return
 	if not await click("_dismantle"):return
 	if not check(window._tab=="dismantle","tab mounted"):return
 	print("DOM_MOUNT ",window.last_result)
@@ -177,7 +183,7 @@ func exercise() -> void:
 	await frames(6)
 	check(int(world.inventory.get(reward,0))==441 and r.is_extra_equipped(equip) and world.item_instances.has(locked),"reload")
 	check(not Dismantle.commit(r,mixed).ok and int(world.inventory[reward])==441,"no replay")
-	h.open_domination_stone()
+	if not await open_stones(h):return
 	await frames(5)
 	if window._tab!="dismantle":await click("_dismantle")
 	await click("_material_grade",[3])
