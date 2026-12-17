@@ -45,7 +45,35 @@ func _configuration_error(message: String) -> bool:
 	problem = message
 	return false
 
+# A collection binding depends on configured native definitions/limits and
+# the declared server profile. Ownership and awakening progress are separate.
+var _binding_context: Dictionary = {}
+var _collection_bindings: Dictionary = {}
+
+func native_collection_bindings() -> Dictionary:
+	if _collection_bindings.is_read_only() and source_server_context == _binding_context:
+		return _collection_bindings
+	var bindings: Dictionary = {}
+	for category: String in CATEGORIES:
+		for identity: String in definitions.get(category, {}):
+			var row: Dictionary = definitions[category][identity]
+			if not row.has("native_source"): continue
+			var available: Dictionary = native_eligibility(category, identity)
+			var binding: Dictionary = {
+				"group_id": int(row.native_source.group.ID),
+				"card_id": int(row.native_source.card.ID),
+				"eligible": bool(available.ok),
+				"reason": available.get("code", "")
+			}
+			binding.make_read_only()
+			bindings[identity] = binding
+	bindings.make_read_only()
+	_binding_context = source_server_context.duplicate(true)
+	_collection_bindings = bindings
+	return bindings
+
 func configure(data: Dictionary, settings: Dictionary, source_catalog: Dictionary) -> bool:
+	_collection_bindings = {}
 	problem = ""
 	native_mode=bool(data.get("native_mode",false))
 	native_conditions.configure(data.get("native_server_limits",[]))
