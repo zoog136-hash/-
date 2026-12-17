@@ -62,10 +62,18 @@ func _initialize() -> void:
 func frames(count: int = 6) -> void:
 	for frame: int in range(count): await process_frame
 
+# Hitch samples rotate every frame. Accumulate only the synchronous
+# deltas of real input, before tap() advances the presentation frames.
+var reveal_totals := {"card.ticket_reveal_setup":0, "card.skill_reveal_setup":0}
+
 func touch(at: Vector2, pressed: bool) -> void:
 	var event := InputEventScreenTouch.new()
 	event.index = 0; event.position = at; event.pressed = pressed
+	var previous := {}
+	for span: String in reveal_totals: previous[span] = _frame_calls(span)
 	root.push_input(event,true)
+	for span: String in reveal_totals:
+		reveal_totals[span] += _frame_calls(span) - int(previous[span])
 
 func tap(at: Vector2) -> void:
 	touch(at,true); await process_frame
@@ -252,6 +260,9 @@ func run() -> void:
 	await finish(world)
 
 func reveal_calls(span: String) -> int:
+	return int(reveal_totals[span])
+
+func _frame_calls(span: String) -> int:
 	var calls: Array = preload("res://scripts/boot/frame_hitch_log.gd")._details.get(span,[0,0])
 	return int(calls[1])
 
