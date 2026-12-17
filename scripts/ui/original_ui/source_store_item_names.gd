@@ -33,20 +33,37 @@ static func ready(record: Dictionary, title: String) -> bool:
 	# its verified column on the worker, never on the input frame.
 	var relation: Dictionary=Source._relations.get("DescData_Korean:ID",{})
 	var phase:=HITCH.now()
-	var items:=_reader("ItemClass")
+	var items:=_item_columns()
 	if HITCH.enabled:phase=HITCH.detail_next("store.names_items",phase)
-	var labels:=_reader("DescData_Korean")
+	var labels:=_label_reader()
 	if HITCH.enabled:HITCH.detail("store.names_labels",phase)
-	if items==null or labels==null:return true
+	if items.is_empty() or labels==null:return true
 	var result: Dictionary={}
 	_task=WorkerThreadPool.add_task(_build.bind(items,labels,relation,result),false,"NPC item names")
 	if _task<0:return true
 	_publish(generation,result)
 	return false
 
-## Never seek the shared main-thread handle. Reopen via the same storage
-## verifier (including compressed seeds), keeping immutable index arrays.
-static func _reader(table: String) -> Source.DiskTable:
+## The five input columns are the same verified columns Identity already
+## reads on Main. Copy their scalar values, never the shared file cursor.
+## Opening the large ItemClass file a second time repeated its verification.
+static func _item_columns() -> Array:
+	var items: Source.DiskTable=Source._tables.get("ItemClass",{}).get("disk")
+	if items==null:return []
+	var columns: Array=[]
+	for field: String in ["ID","DescID","IdentifiedDescID","IconID","TestItem"]:
+		var column: Variant=Source.column("ItemClass",field)
+		if column.size()!=items.row_offsets.size():
+			if field!="IdentifiedDescID" and field!="TestItem":return []
+			column=[]
+			column.resize(items.row_offsets.size())
+		columns.append(column.duplicate())
+	return columns
+
+## Tens of thousands of random description reads need an independent cursor.
+## Keep the original verifier, including support for compressed seeds.
+static func _label_reader() -> Source.DiskTable:
+	const table:="DescData_Korean"
 	var live: Source.DiskTable=Source._tables.get(table,{}).get("disk")
 	var name:="disk_"+table
 	var key:=Source._existing_store_key(name,table,Source._bake_key(table))
@@ -69,16 +86,7 @@ static func _label(labels: Source.DiskTable, relation: Dictionary, id: Variant) 
 
 ## Preserve source order and all candidates. Identity.by_name still decides
 ## same-icon ties and rejects ambiguous names. Never publish a partial scan.
-static func _build(items: Source.DiskTable, labels: Source.DiskTable, relation: Dictionary, result: Dictionary) -> void:
-	var columns: Array=[]
-	for field: String in ["ID","DescID","IdentifiedDescID","IconID","TestItem"]:
-		var position:=items.columns.find(field)
-		var column: Variant=items.column(position) if position>=0 else []
-		if column.size()!=items.row_offsets.size():
-			if field!="IdentifiedDescID" and field!="TestItem":return
-			column=[]
-			column.resize(items.row_offsets.size())
-		columns.append(column)
+static func _build(columns: Array, labels: Source.DiskTable, relation: Dictionary, result: Dictionary) -> void:
 	if relation.is_empty():
 		var id_pos:=labels.columns.find("ID")
 		if id_pos<0:return
@@ -88,14 +96,14 @@ static func _build(items: Source.DiskTable, labels: Source.DiskTable, relation: 
 		relation=Source._npc_compact_relation(ids)
 		if relation.is_empty():return
 	var names: Dictionary={}
-	for at: int in items.row_offsets.size():
+	for at: int in columns[0].size():
 		if columns[4][at]==true or not Identity._integer(columns[3][at]):continue
 		var text:=_label(labels,relation,columns[2][at])
 		if text.is_empty():text=_label(labels,relation,columns[1][at])
 		if text.is_empty():continue
 		if not names.has(text):names[text]=[]
 		names[text].append([int(columns[0][at]),int(columns[3][at])])
-	if items.file.get_error()==OK and labels.file.get_error()==OK:result.names=names
+	if labels.file.get_error()==OK:result.names=names
 
 static func _publish(generation: int, result: Dictionary) -> void:
 	while not WorkerThreadPool.is_task_completed(_task):
