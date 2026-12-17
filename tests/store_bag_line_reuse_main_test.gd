@@ -637,10 +637,13 @@ func cold_names() -> void:
 		var elapsed: int=-1
 		var peak_owner:=0
 		var peak_icons:=0
+		var parts: Dictionary={}
 		for i: int in 600:
 			var now:=Time.get_ticks_usec()
 			peak_owner=maxi(peak_owner,int(Hitch._details.get("store.icon_owner",[0,0,0])[2]))
 			peak_icons=maxi(peak_icons,int(Hitch._details.get("store.bag_icons",[0,0,0])[2]))
+			for part: String in ["store.names_items","store.names_labels","store.icon_bind","store.icon_scene","store.names_check"]:
+				parts[part]=maxi(int(parts.get(part,0)),int(Hitch._details.get(part,[0,0,0])[2]))
 			if ready<0 and not store._icons_pending:
 				ready=i
 				elapsed=now-started_names
@@ -650,6 +653,7 @@ func cold_names() -> void:
 			us.append(now-last)
 			last=now
 		us.sort()
+		print("SHOP_NAME_PHASES ",JSON.stringify(parts))
 		print("SHOP_NAME_BENCH ",JSON.stringify({"run":attempt,"input_us":opened_names,"frames":us.size(),"ready":ready,"ready_us":elapsed,"owner_peak_us":peak_owner,"icons_peak_us":peak_icons,"frame_max_us":us.back(),"p95_us":us[ceili(0.95*us.size())-1],"names":Names._by_name.size(),"pictures":store._line_pool.get(0,{}).get("pictures",-1)}))
 		if attempt==0 and "--require-async-names" in OS.get_cmdline_user_args():
 			check(ready>0 and peak_owner<100000,"cold owner binding never ran the synchronous full scan")

@@ -4,6 +4,7 @@ extends RefCounted
 ## this path. Nothing here holds a world, slot, scene or item instance.
 const Identity=preload("res://scripts/ui/source523_item_identity.gd")
 const Source=preload("res://scripts/resources/current523_definition_rows.gd")
+const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 
 static var _task: int=-1
@@ -28,11 +29,14 @@ static func ready(record: Dictionary, title: String) -> bool:
 	if publisher.is_valid_int() and int(publisher)>0 and Identity._bare_name(record,title)==Identity.original_name(int(publisher)):return true
 	if _task>=0:return false
 	# A memory trim can have evicted the description relation even when
-	# both tables are available. In that case derive only the needed IDs
-	# on the worker, without building a shared relation on the input frame.
+	# both tables are available. Build the same compact ID relation from
+	# its verified column on the worker, never on the input frame.
 	var relation: Dictionary=Source._relations.get("DescData_Korean:ID",{})
+	var phase:=HITCH.now()
 	var items:=_reader("ItemClass")
+	if HITCH.enabled:phase=HITCH.detail_next("store.names_items",phase)
 	var labels:=_reader("DescData_Korean")
+	if HITCH.enabled:HITCH.detail("store.names_labels",phase)
 	if items==null or labels==null:return true
 	var result: Dictionary={}
 	_task=WorkerThreadPool.add_task(_build.bind(items,labels,relation,result),false,"NPC item names")
@@ -79,18 +83,10 @@ static func _build(items: Source.DiskTable, labels: Source.DiskTable, relation: 
 		var id_pos:=labels.columns.find("ID")
 		if id_pos<0:return
 		var ids: Variant=labels.column(id_pos)
-		if ids.size()!=labels.row_offsets.size():return
-		var wanted: Dictionary={}
-		for field: int in [1,2]:
-			for value: Variant in columns[field]:
-				if Identity._integer(value):wanted[int(value)]=PackedInt32Array()
-		for index: int in ids.size():
-			var value: Variant=ids[index]
-			if Source._integer(value) and wanted.has(int(value)):
-				var matches: PackedInt32Array=wanted[int(value)]
-				matches.append(index)
-				wanted[int(value)]=matches
-		relation={"groups":wanted}
+		if not ids is PackedFloat64Array or ids.size()!=labels.row_offsets.size():return
+		# Pure column-to-index helper. Preserves duplicates and unsorted IDs.
+		relation=Source._npc_compact_relation(ids)
+		if relation.is_empty():return
 	var names: Dictionary={}
 	for at: int in items.row_offsets.size():
 		if columns[4][at]==true or not Identity._integer(columns[3][at]):continue

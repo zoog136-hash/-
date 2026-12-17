@@ -743,13 +743,19 @@ func _paint_slice(deadline: int, remaining: int) -> int:
 				if remaining<SET_SLOTS.size() and Time.get_ticks_usec()>=deadline:return painted
 				# Leave only this line pending. Other visible lines can
 				# still prepare and bind their own exact IDs this frame.
-				if _prepare_icons() and not StoreNames.ready(record,str(_bag_rows[at].get("name",""))):
-					waiting=true
-					break
+				var stage_icons:=_prepare_icons()
+				var native:=stage_icons and SourceImages.recognized_item(record)
+				if stage_icons and not native:
+					var by_name_start:=HITCH.now()
+					var blocked:=not StoreNames.ready(record,str(_bag_rows[at].get("name","")))
+					if HITCH.enabled:HITCH.detail("store.names_check",by_name_start)
+					if blocked:
+						waiting=true
+						break
 				if _preparing!=null and not _preparing.matches(scene,index):_cancel_icon_line()
 				# At most four bindings and one preparation per tick. After
 				# showing the previous row, use spare budget for the next.
-				if _preparing==null and _prepare_icons() and SourceImages.recognized_item(record):
+				if _preparing==null and native:
 					if prepared:return painted
 					_preparing=IconLine.new()
 					_preparing.prepare(scene,work.records,index,_bag_rows,line*SET_SLOTS.size(),deadline)
