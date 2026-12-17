@@ -74,6 +74,7 @@ static var _windows: Dictionary = {}
 ## ItemClass -> Dictionary of the ItemClasses its box delivers (every depth).
 static var _contents: Dictionary = {}
 ## Package box contents that no offer names itself (diagnostics, tests).
+static var _ticket_choices: Dictionary = {}
 static var _package_contents: Dictionary = {}
 ## Synthetic tests only: table -> Array of rows read instead of the pinned
 ## definitions (no pack). Empty in the game.
@@ -90,6 +91,7 @@ static func reset() -> void:
 	_windows = {}
 	_contents = {}
 	_package_contents = {}
+	_ticket_choices = {}
 
 static func _ensure() -> void:
 	if _built and _generation == (DEF.cache_generation() if fixture_rows.is_empty() else -2): return
@@ -101,6 +103,7 @@ static func _ensure() -> void:
 	_windows = {}
 	_contents = {}
 	_package_contents = {}
+	_ticket_choices = {}
 	var package_categories: Dictionary = {}
 	for row: Dictionary in _rows("MarketDisplayCategoryType"):
 		if str(row.get("Name", "")) == PACKAGE_CATEGORY_NAME: package_categories[int(row.get("ID", 0))] = true
@@ -147,6 +150,13 @@ static func _ensure() -> void:
 			_market_items[item_id].append(purchase_id)
 			if package: _package_items[item_id] = true
 	for item_id: int in direct: _package_contents.erase(item_id)
+	# Keep only direct item reward identities of the two ticket recipes.
+	# Period aliases must be recognized before canonical delivery too.
+	if PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(361032):
+		for box: int in [361052,361142]:
+			for choice: int in _direct_contents(box):
+				if not box_row_removed(choice):
+					_ticket_choices[choice]=true
 
 ## Every ItemClass the box `item_id` delivers, through nested boxes.
 static func _box_contents(item_id: int) -> Dictionary:
@@ -238,12 +248,12 @@ static func _id(value: Variant) -> int:
 
 ## Original KR1 ItemCraftView set 732, recipes 251312 / 251322. The
 ## package's ticket survives dated-item removal, but neither craft's box
-## is itself a package drop. Keep only their output identities available
+## is itself a package drop. Keep the outputs and their direct choices available
 ## when the ticket is in the package graph. Admission, cost, spend and
 ## grants are still owned by the original recipe compiler and validator.
 ## This adds no shop product, box reward, extra branch or date override.
 static func _ticket_result(id: int) -> bool:
-	return (id==361052 or id==361142) and PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(361032)
+	return (id==361052 or id==361142 or _ticket_choices.has(id)) and PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(361032)
 
 ## Date-independent: an original displayed offer (Package: any; other tabs:
 ## OnSale) names this ItemClass, or a Package offer's box delivers it (at any

@@ -1238,6 +1238,8 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # The craft test requires an empty profile and reloads its own receipts.
+    'world_tree_craft_main_test',
     'field_hotspot_landing_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
