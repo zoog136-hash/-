@@ -25,6 +25,61 @@ static func _ready(id: String, source: Dictionary) -> bool:
 		if doc._static_item_conditions.get(id,{}).has("admission"): return true
 	return false
 
+## World releases its table indexes after boot. Don't reopen all the item
+## joins AND the label index in one description. The population scheduler
+## checks the budget between units. Only inspect index residency here; all
+## reads, validation and publication still belong to Rows and Drops.
+const INPUTS := [
+	["ItemBonus", "ItemClassID", "ID"],
+	["ItemEquipSlot", "ItemClassID", "ID"],
+	["ItemClassLimit", "ItemClassID", "ID"],
+	["QuestFreePass", "ItemClassID", "ID"],
+	["ItemCategory", "ID", "CategoryID"],
+	["Grade", "ID", "GradeID"],
+	["DescData_Korean", "ID", "IdentifiedDescID"],
+]
+
+## Only the first uncached item needs the shared joins. A failed lookup
+## advances too: the normal reader must handle absent or malformed rows.
+## No pending owner entries, file handles or partial definitions survive
+## a map change or a real kill displacing this job.
+static func _prime_input(job: Dictionary, item_id: int, started: int) -> bool:
+	if item_id <= 0: return false
+	var cursor: int = job.get("input_cursor", 0)
+	if cursor < INPUTS.size() and Rows.identity() != job.identity.source_input_identity: return false
+	while cursor < INPUTS.size():
+		var spec: Array = INPUTS[cursor]
+		var table: String = spec[0]
+		var key: String = spec[1]
+		var cold := not Rows._relations.has(table + ":" + key)
+		if cold and key == "ID" and not job.has("input_item"):
+			job["input_item"] = Rows.row("ItemClass", item_id)
+			Hitch.detail("drop.idle_ItemClass", started)
+			return true
+		cursor += 1
+		job["input_cursor"] = cursor
+		if not cold: continue
+		var id := item_id
+		if key == "ID":
+			var raw: Dictionary = job.input_item
+			id = int(raw.get(spec[2], -1))
+			if table == "DescData_Korean" and id <= 0: id = int(raw.get("DescID", -1))
+		if id < 0: continue
+		Rows.related_indices(table, key, id)
+		Hitch.detail("drop.idle_" + table, started)
+		return true
+	job.erase("input_item")
+	# The first item with a bonus may be later in this NPC's list.
+	if not Rows._relations.has("Bonus:ID") and int(job.get("bonus_probe", -1)) != item_id:
+		job["bonus_probe"] = item_id
+		for link: Dictionary in Rows.related("ItemBonus", "ItemClassID", item_id):
+			var bonus := int(link.get("BonusID", -1))
+			if bonus < 0: continue
+			Rows.related_indices("Bonus", "ID", bonus)
+			Hitch.detail("drop.idle_Bonus", started)
+			return true
+	return false
+
 static func item(job: Dictionary, item_id: int, budget_usec: int) -> bool:
 	var started := Hitch.now()
 	var id := str(item_id)
@@ -33,7 +88,9 @@ static func item(job: Dictionary, item_id: int, budget_usec: int) -> bool:
 		Drops.warm_item(item_id)
 		Hitch.count("drop.idle_reused")
 	else:
-		var done := Drops.warm_item_step(item_id, budget_usec)
+		var done := false
+		if not _prime_input(job, item_id, started):
+			done = Drops.warm_item_step(item_id, maxi(1, budget_usec - (Hitch.now() - started)))
 		Hitch.detail("drop.idle_describe", started)
 		if not done: return false
 	# A sequential read of 65 distinct items through a 64 item LRU misses

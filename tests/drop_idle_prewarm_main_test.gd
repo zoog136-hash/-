@@ -19,6 +19,7 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -76,6 +77,32 @@ func _run() -> void:
 	for identity: Dictionary in identities:
 		_cold()
 		reference[int(identity.source_npc_id)] = DROPS.candidates(identity, world.loot_catalog, true)
+	# A released reader should open at most one cold join in the first
+	# item unit. Simulate a kill winning the race before the next unit.
+	var interrupted := false
+	for identity: Dictionary in identities:
+		var npc: int = int(identity.source_npc_id)
+		if DROPS.drop_item_ids(npc).is_empty(): continue
+		_cold()
+		population._idle_drop_queue.clear()
+		population._idle_drop_queue.append({"identity":identity, "items":null, "index":0})
+		population._idle_drop_unit(1)
+		var job: Dictionary = population._idle_drop_queue[0]
+		var first_id: int = job.items[0]
+		if first_id <= 0: continue
+		ROWS.release_caches()
+		var seed_before: int = world.rng.state
+		population._idle_drop_unit(1)
+		check(ROWS._relations.has("ItemBonus:ItemClassID") and not ROWS._relations.has("ItemClassLimit:ItemClassID"), "separate cold item joins")
+		check(job.index == 0 and not DROPS._definition_ids.has(str(first_id)) and not DROPS.membership_cached(npc), "no partially published item or membership")
+		var real: Dictionary = DROPS.candidates(identity, world.loot_catalog, true)
+		population._idle_drop_unit(1)
+		check(population._idle_drop_queue.is_empty() and var_to_str(real) == var_to_str(reference[npc]), "interrupted job yields to the ordinary kill owner")
+		check(world.rng.state == seed_before, "interruption does not draw")
+		interrupted = true
+		break
+	check(interrupted, "a real Aden drop item was exercised")
+	ROWS.release_caches()
 	# Cold caches, every kind queued as if the loading time had run out.
 	_cold()
 	population._idle_drop_queue.clear()
