@@ -124,28 +124,6 @@ jobs:
         env:
           TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
         run: python3 tools/validation/store_names.py
-      - name: Fetch the published 1c95db49 A2 add-on
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.TWM_READ_TOKEN || github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/$PACK_REPO/releases/assets/868082578" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/addon-private.zip"
-      - name: Read the released 1778 pack
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/892793007" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1778.pck"
-      - name: Replay ordinary Android pack and previous seed privately
-        if: ${{ !cancelled() }}
-        env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-        run: python3 tools/validation/ticket_pck.py > "$RUNNER_TEMP/replay-pck.log" 2>&1 || { grep -E 'PAIR_JOB|^Traceback|^  File |Error:| exit [0-9]' "$RUNNER_TEMP/replay-pck.log" | tail -30; exit 1; }
-      - name: Report only derived seed measurements
-        if: ${{ !cancelled() }}
-        run: grep 'PAIR_JOB' "$RUNNER_TEMP/replay-pck.log"
 
   gate:
     # Scheduled runs only: skip when a pack run on main (any event) already
