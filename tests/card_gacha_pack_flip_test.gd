@@ -257,6 +257,9 @@ func run() -> void:
 		if packs.has(category): await bag_use(world,str(packs[category]),category)
 	await shop_reveal(world)
 	await skill_pack_from_bag(world)
+	# Also exercise the RGB8 award (SpellClass 37841 on A2) uploaded as RGBA8.
+	CASH.rng.seed=1785
+	await skill_pack_from_bag(world)
 	await finish(world)
 
 func reveal_calls(span: String) -> int:
@@ -315,11 +318,22 @@ func skill_pack_from_bag(world: Node) -> void:
 	var icon: Dictionary=WINDOW.SkillCard.spell_icon(int(award.spell_class_id))
 	check(award.name==world.skill_cards523.card_name(int(award.source_buff_card_id)) and icon.get("texture") is Texture2D,"result label and picture use the BuffCard and SpellClass")
 	if face!=null and icon.get("texture") is Texture2D:
-		var expected: Image=icon.texture.get_image()
+		# The source icon has straight alpha, but the actual PNG slot uploads
+		# Cocos premultiplied RGBA. Compute expected bytes independently.
+		var expected: Image=icon.texture.get_image().duplicate()
+		if expected.is_compressed() and not check(expected.decompress()==OK,"read awarded icon"):return
+		var png: bool=icon.get("provenance",{}).get("member",{}).get("format","")=="PNG"
+		if png:expected.convert(Image.FORMAT_RGBA8)
+		var pixels:=expected.get_data()
+		if png and not icon.texture.get_meta("cocos_premultiplied",false):
+			for offset: int in range(0,pixels.size(),4):
+				var factor:=int(pixels[offset+3])+1
+				for component: int in 3:
+					pixels[offset+component]=(int(pixels[offset+component])*factor)>>8
 		var painted: bool=face.find_children("*","Sprite2D",true,false).any(func(sprite: Sprite2D) -> bool:
 			if sprite.texture==null or not sprite.is_visible_in_tree():return false
 			var actual: Image=sprite.texture.get_image()
-			return actual!=null and actual.get_size()==expected.get_size() and actual.get_data()==expected.get_data())
+			return actual!=null and actual.get_format()==expected.get_format() and actual.get_size()==expected.get_size() and actual.get_data()==pixels)
 		check(painted,"the visible slot uses the pixels of the awarded spell icon")
 	check(world.inventory==initial_bag,"revealing a skill card cannot debit or draw again")
 	await capture("skill_2_first_open")
