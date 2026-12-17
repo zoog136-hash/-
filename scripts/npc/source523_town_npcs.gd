@@ -49,7 +49,7 @@ static func actions_for_class(class_id: int) -> Array[String]:
 	return INPUTS.actions_for_class(class_id)
 
 ## Rebuilds field.data.npc_spawn from the original town NPC rows of its Land.
-static func apply(field: Object) -> Dictionary:
+static func apply(field: Object, memo: Variant = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "placed": 0, "skipped": {}, "placement_policy": PLACEMENT}
 	if field == null or not field.get("data") is Dictionary: summary.reason = "no_field"; return summary
 	field.data.npc_spawn = []
@@ -65,7 +65,23 @@ static func apply(field: Object) -> Dictionary:
 			summary.reason = "definition_unavailable"
 			field.set_meta("current523_town_npc_summary", summary)
 			return summary
-		candidates = INPUTS.project_regions(land_id).get(land_id, [])
+		# The prepared region always wins, including a valid empty region.
+		# Only the expensive direct projection is reusable. Bounds, occupied
+		# cells, world positions and the copied records belong to this field.
+		var scope: Array=[]
+		if memo is Dictionary and land_id==SPAWNS.ADEN_LAND_ID and field.get_meta("current523_generic_field",false):
+			var key:=INPUTS._selection()
+			var terrain:=str(field.get("catalog_sha256"))
+			if not key.is_empty() and not terrain.is_empty():
+				scope=[identity,key,terrain,DEF.cache_generation(),INPUTS.LOCAL_SERVER_REGION,INPUTS.LOCAL_SERVER_WORLD]
+		if not scope.is_empty() and memo.get("scope")==scope:
+			memo.reuses=int(memo.get("reuses",0))+1
+			candidates=memo.rows
+		else:
+			candidates = INPUTS.project_regions(land_id).get(land_id, [])
+			if not scope.is_empty() and not candidates.is_empty() and INPUTS.REQUIRED_TABLES.all(func(table: String) -> bool:return DEF.row_count(table)>0):
+				memo.scope=scope
+				memo.rows=candidates
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
 	var cells: Dictionary = {}
 	var placed: Array = []

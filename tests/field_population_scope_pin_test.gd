@@ -65,6 +65,11 @@ func with_pack() -> void:
 	var aden: Dictionary = world.orim_current_land()
 	world.level = 90
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["LandCondition", "CompetitionDungeonLand"]
+	if "--aden-round-trip" in OS.get_cmdline_user_args():
+		await return_bench(world,aden,waive)
+		world.queue_free()
+		await process_frame
+		return
 	for stop: Array in ROUTE:
 		var land: int = -1
 		var box: Array = stop[1]
@@ -87,3 +92,44 @@ func with_pack() -> void:
 	check(int(roster[1]) == 0, "the return to 아덴 after five other Lands builds no roster record: " + str(roster))
 	world.queue_free()
 	await process_frame
+
+func _elapsed(name: String) -> int:
+	return int(HITCH._details.get(name,[0])[0])
+
+func return_bench(world: Node, aden: Dictionary, waive: Array) -> void:
+	var original: Array=world.field_map.data.monster_spawn.duplicate(true)
+	var towns: Array=world.field_map.data.npc_spawn.duplicate(true)
+	var slots: int=world.field_population.slots.size()
+	var controller: Object=world._aden_play_controller()
+	var cell: Array=aden.get("cell",[33441,32813])
+	var box: Array=[int(cell[0])-2,int(cell[1])-2,int(cell[0])+2,int(cell[1])+2]
+	if not check(not original.is_empty() and not towns.is_empty() and slots>0,"verified original region and town inputs"):return
+	HITCH.enabled=true
+	for pass_id: int in 4:
+		var old: Array=world.field_map.data.monster_spawn
+		var old_towns: Array=world.field_map.data.npc_spawn
+		var stop: Array=ROUTE[pass_id%3]
+		var away: Dictionary=world.content523_enter_land(int(stop[0]),stop[1],waive)
+		if not check(away.get("ok",false) and world.orim_current_land().get("land_id")==stop[0],"outbound "+str(stop[0])+" "+str(away.get("reason",""))):return
+		for frame: int in 10:await process_frame
+		# Mutations on detached fields must not seed the next visit.
+		old[0].monster_types.append("test-detached")
+		old_towns[0].source523_actions.append("test-detached")
+		var monsters_before:=_elapsed("land.source_spawns")
+		var town_before:=_elapsed("land.town_npcs")
+		var pop_before:=_elapsed("land.population")
+		var started:=Time.get_ticks_usec()
+		var back: Dictionary=world.content523_enter_land(4,box,waive)
+		var total:=Time.get_ticks_usec()-started
+		if not check(back.get("ok",false) and world.orim_current_land().get("land_id")==4,"return "+str(back.get("reason",""))):return
+		var regions: Variant=controller.get("_aden_regions")
+		var inputs: Variant=controller.get("_aden_town")
+		var returns:=int(regions.get("reuses",0)) if regions is Dictionary else 0
+		var towns_used:=int(inputs.get("reuses",0)) if inputs is Dictionary else 0
+		print("ADEN_RETURN ",JSON.stringify({"pass":pass_id,"total":total,"spawn":_elapsed("land.source_spawns")-monsters_before,"town":_elapsed("land.town_npcs")-town_before,"population":_elapsed("land.population")-pop_before,"reused":[returns,towns_used],"counts":[original.size(),towns.size(),slots]}))
+		check(world.field_map.data.monster_spawn==original,"all regions and nested policy values equal")
+		check(world.field_map.data.npc_spawn==towns,"all fresh NPC coordinates, actions and ordering equal")
+		check(world.field_population.slots.size()==slots,"live slot count preserved")
+		if pass_id==3 and "--require-aden-reuse" in OS.get_cmdline_user_args():
+			check(returns>=3,"same verified Aden selection reused across visits")
+		for frame: int in 10:await process_frame

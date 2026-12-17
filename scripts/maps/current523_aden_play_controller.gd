@@ -22,6 +22,9 @@ var _town_npc_bodies: Node2D
 var _host_population: FieldPopulation
 var _host_monsters: Node2D
 var spawn_summary: Dictionary = {}
+## One return landing per controller. No references to fields or actors.
+var _aden_regions: Dictionary = {}
+var _aden_town: Dictionary = {}
 var problem: String = ""
 var settings: Dictionary = {}
 var _world_ref: WeakRef
@@ -766,10 +769,10 @@ func _attach_source_population(world: Node, field: OriginalPlayableField) -> voi
 	else:
 		_clear_source_actors(world)
 	var mark: int = FRAME_HITCH.now()
-	spawn_summary = SOURCE_SPAWNS.apply(field)
+	spawn_summary = SOURCE_SPAWNS.apply(field,null,_aden_regions)
 	mark = FRAME_HITCH.detail_next("land.source_spawns", mark)
 	# Original 523 town NPCs of this Land (talk: original NpcDialogue_All).
-	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field)
+	spawn_summary["town_npcs"] = TOWN_NPCS.apply(field,_aden_town)
 	set_npc_names_visible(world.get("npc_names_visible") != false)
 	if is_instance_valid(_town_npc_bodies): _town_npc_bodies.configure(world,field)
 	mark = FRAME_HITCH.detail_next("land.town_npcs", mark)
@@ -803,6 +806,8 @@ func _set_town_name_coverage(id: String, covered: bool) -> void:
 	if is_instance_valid(_renderer): _renderer.set_town_name_coverage(id,covered)
 
 func _detach_source_population(world: Node) -> void:
+	_aden_regions.clear()
+	_aden_town.clear()
 	if is_instance_valid(world) and is_instance_valid(_source_monsters):
 		_clear_source_actors(world)
 		if world.monsters_root == _source_monsters and is_instance_valid(_host_monsters): world.monsters_root = _host_monsters
