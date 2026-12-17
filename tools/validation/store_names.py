@@ -3,7 +3,7 @@ from replay_523 import stage, launch, cli, stages, work, pinned
 import shutil
 
 pinned['base']='769d8d0e92f2c0f011728124c6417279ccf019d5'
-pinned['candidate']='c6c364c246a63de9bd1c58c1e5ad337d1436b444'
+pinned['candidate']='639e7b883ee4422d60be0c55b040e105830c8098'
 for tag in pinned.keys() & {'candidate','base'}:
     stage(tag)
 name='store_bag_line_reuse_main_test'
@@ -12,7 +12,7 @@ checks=json.loads((work/'candidate-ref/tools/ci_source523_pack_checks.json').rea
 rel='tests/'+name+'.gd'
 shutil.copyfile(stages['candidate']/rel,stages['base']/rel)
 results={}
-for tag,trim in [('base',False),('candidate',False),('candidate',True)]:
+for tag,trim in [('base',False),('candidate',False),('candidate',True),('base',True)]:
     profile=tag+('-trim' if trim else '')
     args=['--cold-store-names']
     if trim:args.append('--trim-names')
