@@ -81,7 +81,7 @@ func _exercise() -> void:
 		var key: String = preload("res://scripts/skills/player_skills523.gd").inventory_keys(projected,item)[0]
 		world.inventory[key] = 300
 		budget[key] = 300 - int(projected.items[item])
-	world.mp = 1000
+	world.mp = 200
 	world.hp = 2000
 	if not check(service.ready(record,true), "skill ready: " + service.cost_reason(projected)): return
 	var slot: int = world.hud.quickslot_index(0)
@@ -94,10 +94,15 @@ func _exercise() -> void:
 	world.hud.quickslot_pressed.connect(func(index: int) -> void: uses.append(index))
 	var mobs: Array[TwilightMonster] = []
 	for i: int in 6:
-		var mob := spawn(1000000000,Vector2(32+i*5 if i<5 else 165,0))
+		var mob := spawn(1000000000,Vector2(3+i*2 if i<5 else 165,0))
 		mob.monster_level = world.level
 		mob.magic_resistance = 0
 		mobs.append(mob)
+	# Wait for the field's position index before checking the actual sight gate.
+	await process_frame
+	var area := {"shape":"self_circle","radius":144.0,"targets":4}
+	var before: Array = service.targets(area,null)
+	if not check(before == mobs.slice(0,4),"four visible before touch, got %d" % before.size()): return
 	world.rng.seed = 5
 	var started := Time.get_ticks_usec()
 	_tap(point)
@@ -110,9 +115,9 @@ func _exercise() -> void:
 	metrics.mp = world.mp
 	for item: String in budget:
 		check(world.inventory[item] == budget[item], "one material debit")
-	check(world.mp == 1000 - int(projected.mp),"one MP debit")
+	check(world.mp == 200 - int(projected.mp),"one MP debit")
 	check(uses == [slot], "one physical activation")
-	check(metrics.hits == [1,1,1,1,0,0], "nearest four once, fifth and outside untouched")
+	if not check(metrics.hits == [1,1,1,1,0,0], "nearest four once, fifth and outside untouched"): return
 	var plate = service._urakan
 	if not check(plate.active,"active status plate"): return
 	for i: int in 6:
@@ -120,6 +125,7 @@ func _exercise() -> void:
 		if i >= 4: check(not mobs[i].source_option_debuffs.has("skill:107823"),"unselected speed unchanged")
 	var affected: TwilightMonster
 	mobs[0].global_position += Vector2(400,0)
+	await process_frame
 	for n: int in 5:
 		for mob: TwilightMonster in mobs: mob.advance_source_option_debuffs(1.0)
 		service.status.tick(1.0)
