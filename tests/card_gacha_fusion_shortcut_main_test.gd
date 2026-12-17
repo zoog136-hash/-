@@ -107,6 +107,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 	if physical:check(reveal_calls("card.ticket_reveal_setup")==before_setup+1,"ticket samples include the skill deck once")
 	print("BAG_DEBIT ",category," ",world.inventory.get(key,0))
 	check(world.inventory.get(key,0)==(2 if physical else 1),"exactly one pack debited")
+	if physical:check(hud.lineage_inventory_ui.inventory==world.inventory,"first draw published the committed inventory")
 	var guard: Node=hud.card_reveal_stage
 	var before:=releases
 	guard.tree_exited.connect(func():releases+=1)
@@ -138,6 +139,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 			check(initial!=old_results,"first draw registered")
 			await tap(again)
 			await tap(again)
+			check(hud.lineage_inventory_ui.inventory==world.inventory,"retry published one remaining pack")
 			check(reveal_calls("card.ticket_reveal_setup")==before_setup+2,"only the successful retry records a new presentation")
 			check(not old.call().get("ok",false) and world.inventory.get(key,0)==1 and FileAccess.get_sha256(world.save_path())!=prior and releases==before+1,"rapid second touch does not debit third pack")
 			check(initial!=grants(world,category),"next draw registered")
@@ -200,6 +202,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 		if not check(window.is_open() and window.category==category and world.inventory.get(key,0)==0 and releases==before+1 and not window.page_open(),"one additional pack and fresh guard"):return
 		var saved:=FileAccess.get_sha256(world.save_path())
 		check(not saved.is_empty() and first_save!=saved and records!=grants(world,category),"second draw saved before reveal")
+		if physical:check(hud.lineage_inventory_ui.inventory==world.inventory,"last draw published the exhausted stack")
 		check(not retry.call().get("ok",false) and saved==FileAccess.get_sha256(world.save_path()),"stale callback cannot debit twice")
 		await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))
 		if not check(await settled(window),"retry face reveal"):return

@@ -407,7 +407,7 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		var names:PackedStringArray=[]
 		for result:Dictionary in results:names.append(str(result.name))
 		outcome.message="소지 티켓1개 소비 · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [results.size(),", ".join(names)]
-		# _update_hud above already sent the committed bag through refresh_inventory.
+		# Main already passed the committed bag to set_inventory via set_quickslot_state.
 		# Do not compare that bag or refresh an open production window again.
 		runtime.world.hud.append_log(str(outcome.message))
 		_present_skill_draw(results,name,"card.ticket_reveal_setup")
