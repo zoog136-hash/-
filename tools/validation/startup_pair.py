@@ -6,7 +6,7 @@ from pathlib import Path
 import hashlib
 import json
 from replay_523 import stage, engine, stages, work, temp, pack, pinned
-pinned['ticket']='a85a22422c754ec22c5334628c6c62126eb50e72'
+pinned['ticket']='93b77549f7531ae8743690b51b888be9d6d11d28'
 
 pinned['base']='769d8d0e92f2c0f011728124c6417279ccf019d5'
 sys.path[:0] = [str(Path('tools/boot').resolve()),str(Path('tools/android').resolve())]
@@ -97,25 +97,34 @@ body=body.replace('	w.queue_free()', '''	var shop: Object=w.source_shop
 	var labels: Dictionary={}
 	for key_id: Variant in shop._bindings:
 		var data: Dictionary=shop._bindings[key_id]
-		labels[key_id]=[data.get("name",""),data.get("record",{}).get("sourceId","")]
+		labels[key_id]=[data.get("name",""),data.get("record",{}).get("sourceId",""),data.get("record",{}).get("grade",""),data.get("record",{}).get("weight",-1),data.get("record",{}).get("desc","")]
 	print("PAIR_JOB ",JSON.stringify({"scope":"bindings","count":labels.size(),"sha":JSON.stringify(labels,"",false,true).sha256_text()}))
-	if shop.has_method("_bind_inven"):
-		var results: Array=[]
-		var projected: Dictionary={}
-		var references: Dictionary={}
-		for fast: bool in [false,true,true,false]:
-			var dest: Dictionary={}
-			var before:=Time.get_ticks_usec()
-			shop.call("_bind_inven",dest,fast)
-			results.append([fast,Time.get_ticks_usec()-before])
-			if fast:projected=dest
-			else:references=dest
-		var delta: int=0
-		for k: Variant in references:
-			if references[k]!=projected.get(k) or not is_same(references[k].get("record"),projected.get(k,{}).get("record")):delta+=1
-		var numeric: bool=SRC.column("ItemClass","DescID") is PackedFloat64Array
-		var shared: bool=is_same(shop.catalog._shared.get("ItemClass"),true)
-		print("PAIR_JOB ",JSON.stringify({"scope":"bind","count":references.size(),"times_us":results,"delta":delta,"keys":references.keys()==projected.keys(),"column":numeric,"shared":shared}))
+	var cp: Variant=load("res://scripts/shop/source523_cash_packages.gd")
+	var tables: Dictionary=cp._definitions
+	print("PAIR_JOB ",JSON.stringify({"scope":"definitions","count":tables.size(),"sha":JSON.stringify(tables,"",true,true).sha256_text()}))
+	if OS.get_cmdline_user_args().has("--verify-offers"):
+		var catalog: Variant=shop.catalog
+		var paths: Array=[null,cp._install_lookup(w,catalog,true)]
+		var reduced: Variant=load("res://scripts/shop/source523_shop_catalog.gd").new()
+		reduced._shared["ItemClass"]=PackedInt32Array([0])
+		var fallback: Variant=cp._install_lookup(w,reduced,true)
+		var baseline: Dictionary={}
+		var mismatch:=0
+		var measurements: Array=[]
+		for path: Variant in [null,paths[1],fallback,paths[1],null]:
+			var start:=Time.get_ticks_usec()
+			var fields: Dictionary={}
+			for num: int in tables:
+				fields[num]=[cp.label(num,path),cp._grade(num,path),cp._weight(num,path)]
+			measurements.append(Time.get_ticks_usec()-start)
+			if baseline.is_empty():baseline=fields
+			elif fields!=baseline:mismatch+=1
+		var actual: Variant=paths[1]
+		var subset: bool=fallback!=null and not fallback.has_method("fields")
+		var hits: int=actual.projected if actual!=null and actual.has_method("fields") else 0
+		print("PAIR_JOB ",JSON.stringify({"scope":"bind","count":baseline.size(),"times_us":measurements,"delta":mismatch,"subset":subset,"hits":hits}))
+		if actual!=null:actual.close()
+		if fallback!=null:fallback.close()
 	if OS.get_cmdline_user_args().has("--floor-check"):
 		var floor_status: Dictionary=await floor_replay(w)
 		print("PAIR_JOB ",JSON.stringify({"scope":"floor","results":floor_status}))
@@ -156,6 +165,7 @@ func floor_replay(w: Node) -> Dictionary:
 		var other: String=b if n==1 else a
 		result["isolation"+str(n)]=loot.views.has(own) and not loot.views.has(other) and (loot.records.has(other)==(n==1))
 		if not loot.views.has(own):return result
+		await create_timer(1.05).timeout
 		var where: Array=loot.records[own].position
 		w.player.global_position=Vector2(float(where[0]),float(where[1]))
 		result["claim"+str(n)]=w._collect_ground_drop(loot.views[own]) and not loot.records.has(own)
@@ -168,7 +178,7 @@ profile = work/'compare'
 
 from build_startup_bakes import REQUIRED
 def launch(tag, runtime):
-    found={row['scope']:row for row in play(tag,runtime,script,profile,['--floor-check'] if tag=='1779-2' else ())}
+    found={row['scope']:row for row in play(tag,runtime,script,profile,['--floor-check'] if tag=='1779-2' else ['--verify-offers'] if tag.startswith('candidate') else ())}
     observed={}
     times={}
     misses=[]
@@ -181,11 +191,19 @@ def launch(tag, runtime):
         if values.get('ev')=='end' and (name.startswith(('shop_','rules_','item_')) or name in ['world_ready','world_shop','world_patch523_equipment','world_load_data']):
             times.setdefault(name,[]).append(values.get('ms'))
         if values.get('ev')=='cache' and values.get('result')=='miss':misses.append([name,values.get('reason')])
+        if name=='shop_cash_bind' and values.get('ev')=='end':
+            found['stats']={k:int(values.get(k,0)) for k in ('projected','repeated','rows')}
+            print('PAIR_JOB applied',tag,found['stats'],flush=True)
         if name not in set(REQUIRED)|{'equipment_rules_cold','shop_skill_book_contracts523','source523_shop_input'}: continue
         if values.get('ev')=='cache':
             observed.setdefault(name,[values.get('result'),values.get('reason'),values.get('seed')])
         if values.get('ev')=='io' and values.get('op') in ('write','commit'):
             writes[name]=[values.get('op'),values.get('reason'),values.get('bytes')]
+    for key in ['native_item_templates','source523_shop_input','equipment_rules','equipment_rules_cold','world_initial_item_weights']:
+        path=logs[0].parent/'current523_bake'/(key+'.json')
+        if path.is_file():
+            meta=json.loads(path.read_bytes())
+            print('PAIR_JOB local',tag,key,meta['key'],meta['sha256'],meta['bytes'],flush=True)
     print('PAIR_JOB times',tag,times,misses,flush=True)
     print('PAIR_JOB timeline',tag,observed, 'rebuilt', writes,flush=True)
     models={}
@@ -255,11 +273,12 @@ d=launch('candidate-2',candidate)
 profile=work/'compare'
 e=launch('update',candidate)
 for sample in [a,b,ma,mb,c,d,e]:
-    assert sample[0]['bindings']==a[0]['bindings']
+    assert sample[0]['bindings']==a[0]['bindings'] and sample[0]['definitions']==a[0]['definitions']
     if sample[0].get('bind'):
         item=sample[0]['bind']
-        assert item['keys'] and item['delta']==0 and item['column'] and item['shared'] and item['count']>1000
+        assert item['delta']==0 and item['subset'] and item['hits']>500 and item['count']>500
     assert sample[0]['craft']['map'] and sample[0]['craft']['compiled'] and sample[0]['craft']['tickets']==2
     assert set(sample[2])==set(REQUIRED) and sample[2]==a[2] and sample[3]==a[3]
 assert b[0]['craft']['hit'] and d[0]['craft']['hit'] and e[0]['craft']['hit']
+assert all(x[0]['stats']['projected']>0 and x[0]['stats']['repeated']>0 for x in [c,d,e])
 print('PAIR_JOB verified 9 keys, 9 actual digests, every item all seven sessions',flush=True)
