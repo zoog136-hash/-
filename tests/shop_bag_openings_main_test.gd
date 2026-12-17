@@ -99,7 +99,9 @@ func installed() -> void:
 	for id: int in [2351,365383]:
 		var chest:=shop_key(id)
 		if not ck(not chest.is_empty(),"cash balance "+str(id)):return
-		world.inventory[chest]=3
+		var bulk:bool="--bulk-box" in OS.get_cmdline_user_args()
+		var qty:=40 if bulk else 2
+		world.inventory[chest]=qty if bulk else 3
 		goods=world.inventory.duplicate(true)
 		before=_save_hash()
 		var state: int=SHOP.rng.state
@@ -112,14 +114,19 @@ func installed() -> void:
 		ck(not denied.is_empty() and world.inventory==goods and before==_save_hash() and state==SHOP.rng.state,"failed save retains stock and stream")
 		var expected:=RandomNumberGenerator.new()
 		expected.state=state
-		for n in 2:SHOP.roll_bag(SHOP.definition(id),SHOP.current_class(world),expected)
+		for n in qty:SHOP.roll_bag(SHOP.definition(id),SHOP.current_class(world),expected)
 		popup=await prompt(chest)
 		if popup==null:return
+		if bulk:await key(popup,"Btn_Max")
+		if not ck(popup.count()==qty,"full requested stock"):return
 		await key(popup,"Btn_Select")
+		for tick in 240:
+			if not world.has_meta(BATCH.PENDING):break
+			await process_frame
 		print("SHOP_FIXED_RANDOM ",id," ",world.inventory.get(chest)," ",_amount(629)," ",_amount(320802))
-		ck(world.inventory.get(chest)==1 and _save_hash()!=before and SHOP.rng.state==expected.state,"two complete openings")
+		ck(world.inventory.get(chest,0)==(0 if bulk else 1) and _save_hash()!=before and SHOP.rng.state==expected.state,"all selected openings")
 		# Unlike the native receipt, this shop owner excludes scroll #320802.
-		if id==2351:ck(_amount(629)==2 and _amount(320802)==0 and SHOP.definition(id).removed_entries[0].item_class_id==320802,"shop-specific equipment rewards and exclusions")
+		if id==2351:ck(_amount(629)==qty and _amount(320802)==0 and SHOP.definition(id).removed_entries[0].item_class_id==320802,"shop-specific equipment rewards and exclusions")
 		else:ck(world.inventory.keys().any(func(k):return k!=chest and world.inventory[k]>goods.get(k,0)),"weighted grant received")
 		var granted: Dictionary=world.inventory.duplicate(true)
 		reload_inventory()
