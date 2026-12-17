@@ -47,6 +47,25 @@ func spawn(w: Node,id:String,point:Vector2,grade:String,batch:String,dropped:boo
 	var view: Button=w.ground_loot._commit_spawn({"map_id":w.ground_loot.current_map,"id":id,"state":"ground","item_name":"HP 물약","position":[point.x,point.y],"grade":grade,"hunt_batch":batch,"quantity":1,"created_at":now,"expires_at":now+900,"player_dropped":dropped})
 	view.set("visible_since",Time.get_ticks_msec()-950)
 
+func check_spatial_candidates(w: Node, live: TwilightLootPickupController, ref: Reference) -> void:
+	w._clear_drops()
+	w.ground_loot.current_batch = "hunt"
+	for i: int in 280:
+		spawn(w, "distant%d" % i, Vector2(1100 + i * 64, -512), "영웅", "hunt", false)
+	for i: int in 12:
+		spawn(w, "edge%d" % i, Vector2(-64 + (-460 if i % 2 else 460), -128), "일반", "hunt", i == 2)
+	spawn(w, "just_outside", Vector2(396.1, -128), "영웅", "hunt", false)
+	for off: Vector2 in [Vector2(-64, -128), Vector2(-64.25, -128), Vector2(1200, -512)]:
+		w.player.global_position = off
+		ck(w.ground_loot.nearby_view_ids(off, live.SCAN_RADIUS).size() < 32, "active-map broad phase excludes distant IDs")
+		for auto: bool in [true, false]:
+			for limit: int in [1, 8]:
+				ck(live._ranked_candidates(auto, limit) == ref._ranked_candidates(auto, limit), "exact ties, boundary, negative cells and moving origin")
+	w.ground_loot._remove("edge0")
+	w.player.global_position = Vector2(-64, -128)
+	ck(live._ranked_candidates(true, 8) == ref._ranked_candidates(true, 8), "removed drop never reappears")
+	w._clear_drops()
+
 func check_auto_slices(w: Node) -> void:
 	w._clear_drops()
 	var field := SliceField.new()
@@ -133,6 +152,7 @@ func run()->void:
 		for key:String in rs:rs[key]=stats(rs[key])
 		report[str(n)]=rs
 	w.loot_pickup=live
+	check_spatial_candidates(w, live, ref)
 	check_auto_slices(w)
 	w.queue_free();await process_frame
 	print("GROUND_PICKUP_SHORTLIST_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"samples":report,"engine_cap":Engine.max_fps,"normal_cap":fps_cap}))
