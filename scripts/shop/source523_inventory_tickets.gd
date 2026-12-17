@@ -407,9 +407,10 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		var names:PackedStringArray=[]
 		for result:Dictionary in results:names.append(str(result.name))
 		outcome.message="소지 티켓1개 소비 · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [results.size(),", ".join(names)]
-		runtime.world.hud.refresh_inventory(runtime.world.inventory)
+		# Main already passed the committed bag to set_inventory via set_quickslot_state.
+		# Do not compare that bag or refresh an open production window again.
 		runtime.world.hud.append_log(str(outcome.message))
-		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
+		_present_skill_draw(results,name,"card.ticket_reveal_setup")
 		return outcome
 	runtime.world.hud.set_card_draw_fusion_result(str(prepared.category),str(outcome.message))
 	measure=HITCH.now()
@@ -497,6 +498,13 @@ func stage_skill_cards(rows:Array) -> Dictionary:
 	for row:Dictionary in rows:ids.append(int(row.source_buff_card_id))
 	return runtime.world.skill_cards523.stage_cards(ids)
 
+## Both owners measure just the synchronous presentation call.
+func _present_skill_draw(results:Array,name:String,span:String) -> void:
+	if not runtime.world.hud.has_method("present_skill_card_draw"):return
+	var started:=HITCH.now()
+	runtime.world.hud.present_skill_card_draw(results,name)
+	HITCH.detail(span,started)
+
 ## After the shop saved a market draw: live card state, stream and the reveal.
 func market_draw_presented(plan:Dictionary,outcome:Dictionary,name:String) -> String:
 	random.state=int(outcome.rng_state)
@@ -508,11 +516,13 @@ func market_draw_presented(plan:Dictionary,outcome:Dictionary,name:String) -> St
 		for result:Dictionary in results:names.append(str(result.name))
 		var line:String="%s · 원본 스킬 카드 %d회 추첨 · 스킬 카드 획득: %s" % [name,results.size(),", ".join(names)]
 		runtime.world.hud.append_log(line)
-		if runtime.world.hud.has_method("present_skill_card_draw"): runtime.world.hud.present_skill_card_draw(results,name)
+		_present_skill_draw(results,name,"cash.market_reveal")
 		return line
 	var message:String="%s · 원본 가중치 %d회 추첨" % [name,results.size()]
 	runtime.world.hud.set_card_draw_fusion_result(str(plan.category),message)
+	var started:=HITCH.now()
 	runtime.world.hud.present_card_reveal(str(plan.category),{"ok":true,"category":plan.category,"results":results,"count":results.size(),"message":message},false)
+	HITCH.detail("cash.market_reveal",started)
 	return message
 
 ## Select the exact physical slot before staging a draw. A missing or locked

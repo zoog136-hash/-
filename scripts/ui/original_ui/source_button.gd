@@ -1,5 +1,6 @@
 extends Node2D
 ## Original state textures only. Inspection has no input or game callbacks.
+const UI_TRACE = preload("res://scripts/ui/original_ui/source_action_timing.gd")
 var states: Dictionary={}
 var current_state: String=""
 var _pressed_uses_normal: bool=false
@@ -253,7 +254,9 @@ static func _control_contains(control: Control, point: Vector2) -> bool:
 	return local.is_finite() and Rect2(Vector2.ZERO,control.size).has_point(local)
 
 func _dispatch_activation() -> Dictionary:
+	var timing := UI_TRACE.button(_activation)
 	var result: Variant=_activation.call()
+	UI_TRACE.finish(timing)
 	var response: Dictionary=result if result is Dictionary else {"ok":false,"error":"invalid_service_response"}
 	activation_result.emit(response)
 	return response

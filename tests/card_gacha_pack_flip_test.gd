@@ -62,10 +62,18 @@ func _initialize() -> void:
 func frames(count: int = 6) -> void:
 	for frame: int in range(count): await process_frame
 
+# Hitch samples rotate every frame. Accumulate only the synchronous
+# deltas of real input, before tap() advances the presentation frames.
+var reveal_totals := {"card.ticket_reveal_setup":0, "card.skill_reveal_setup":0}
+
 func touch(at: Vector2, pressed: bool) -> void:
 	var event := InputEventScreenTouch.new()
 	event.index = 0; event.position = at; event.pressed = pressed
+	var previous := {}
+	for span: String in reveal_totals: previous[span] = _frame_calls(span)
 	root.push_input(event,true)
+	for span: String in reveal_totals:
+		reveal_totals[span] += _frame_calls(span) - int(previous[span])
 
 func tap(at: Vector2) -> void:
 	touch(at,true); await process_frame
@@ -249,7 +257,17 @@ func run() -> void:
 		if packs.has(category): await bag_use(world,str(packs[category]),category)
 	await shop_reveal(world)
 	await skill_pack_from_bag(world)
+	# Also exercise the RGB8 award (SpellClass 37841 on A2) uploaded as RGBA8.
+	CASH.rng.seed=1785
+	await skill_pack_from_bag(world)
 	await finish(world)
+
+func reveal_calls(span: String) -> int:
+	return int(reveal_totals[span])
+
+func _frame_calls(span: String) -> int:
+	var calls: Array = preload("res://scripts/boot/frame_hitch_log.gd")._details.get(span,[0,0])
+	return int(calls[1])
 
 func skill_pack_from_bag(world: Node) -> void:
 	var class_id: int=CASH.current_class(world)
@@ -273,7 +291,9 @@ func skill_pack_from_bag(world: Node) -> void:
 	var point: Vector2=await slot_point(hud,reference_of(world,pack_name))
 	if not check(point.is_finite(),"skill draw package is reachable in the real bag"):return
 	await tap(point)
+	var before_setup := reveal_calls("card.skill_reveal_setup")
 	await tap(point)
+	check(reveal_calls("card.skill_reveal_setup")==before_setup+1,"one cash skill reveal sample")
 	var window: RefCounted=hud.original_main_ui_controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==WINDOW.SKILL_CATEGORY,"using the skill pack opens the original skill draw layout"):return
 	check(str(window.last_result.filled.set).begins_with("Nd_SkillCardSet") and not hud.original_inventory_is_open(),"skill sets dealt above the closed bag")
@@ -298,11 +318,22 @@ func skill_pack_from_bag(world: Node) -> void:
 	var icon: Dictionary=WINDOW.SkillCard.spell_icon(int(award.spell_class_id))
 	check(award.name==world.skill_cards523.card_name(int(award.source_buff_card_id)) and icon.get("texture") is Texture2D,"result label and picture use the BuffCard and SpellClass")
 	if face!=null and icon.get("texture") is Texture2D:
-		var expected: Image=icon.texture.get_image()
+		# The source icon has straight alpha, but the actual PNG slot uploads
+		# Cocos premultiplied RGBA. Compute expected bytes independently.
+		var expected: Image=icon.texture.get_image().duplicate()
+		if expected.is_compressed() and not check(expected.decompress()==OK,"read awarded icon"):return
+		var png: bool=icon.get("provenance",{}).get("member",{}).get("format","")=="PNG"
+		if png:expected.convert(Image.FORMAT_RGBA8)
+		var pixels:=expected.get_data()
+		if png and not icon.texture.get_meta("cocos_premultiplied",false):
+			for offset: int in range(0,pixels.size(),4):
+				var factor:=int(pixels[offset+3])+1
+				for component: int in 3:
+					pixels[offset+component]=(int(pixels[offset+component])*factor)>>8
 		var painted: bool=face.find_children("*","Sprite2D",true,false).any(func(sprite: Sprite2D) -> bool:
 			if sprite.texture==null or not sprite.is_visible_in_tree():return false
 			var actual: Image=sprite.texture.get_image()
-			return actual!=null and actual.get_size()==expected.get_size() and actual.get_data()==expected.get_data())
+			return actual!=null and actual.get_format()==expected.get_format() and actual.get_size()==expected.get_size() and actual.get_data()==pixels)
 		check(painted,"the visible slot uses the pixels of the awarded spell icon")
 	check(world.inventory==initial_bag,"revealing a skill card cannot debit or draw again")
 	await capture("skill_2_first_open")

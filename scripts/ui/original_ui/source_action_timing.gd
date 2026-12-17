@@ -1,0 +1,58 @@
+extends RefCounted
+## Bounded timing annotations on the existing slow-frame record. Read
+## at_us against diagnostics.draw_callbacks.probe_usec, not wall time.
+## Button callbacks can contain entire window builds. Never add spans.
+const Hitch = preload("res://scripts/boot/frame_hitch_log.gd")
+const KEEP_PER_KIND := 4
+const WINDOWS := [
+	"attendance", "awakening_result", "box_probability", "buff_info", "card_awakening", "card_change",
+	"card_collection", "card_dispatch", "card_fusion", "card_gacha", "change", "clan",
+	"craft_result", "currency", "death", "doll_explore", "domination_stone", "dungeon",
+	"emblem", "enchant_result", "enchant", "forge", "fusion_result", "gacha_craft_result",
+	"gacha_craft", "guardian_enchant", "guardian_find", "guardian", "half_elixir", "holy_altar",
+	"item_book", "mastery", "memory", "monsterbook", "mystery_card", "oman_tower",
+	"option_awakening", "option", "orim_skill", "pass", "post", "production",
+	"pvp_book", "quest", "quick_change", "quick_summon", "refine", "reward_select",
+	"schedule", "shop", "skill_card", "skill", "stat_detail", "stat",
+	"storage", "store", "symbol", "teleport", "title", "totem",
+	"trade", "trial_dungeon",
+]
+const ACTIONS := {
+	"_retry":"retry", "open_all":"open_all", "open_card":"card", "_next":"next",
+	"_go_to_fusion":"fusion", "_close_requested":"close", "close":"close",
+	"_confirm":"confirm", "_cancel":"cancel", "_buy_requested":"buy",
+	"_special_pressed":"special", "_sell_requested":"sell",
+}
+
+static func _screen(owner: Object) -> String:
+	if not is_instance_valid(owner): return "other"
+	var script: Script = owner.get_script() as Script
+	if script == null: return "other"
+	var base := script.resource_path.get_file().get_basename()
+	if not base.begins_with("source_main_") or not base.ends_with("_window"): return "other"
+	var screen := base.trim_prefix("source_main_").trim_suffix("_window")
+	return screen if screen in WINDOWS else "other"
+
+## Reserve the position before entering a callback. A nested action must
+## not replace or reorder its caller. Counts beyond the bound cost one int.
+static func _begin(kind: String, owner: Object, action: String) -> String:
+	if not Hitch.enabled or Hitch._last_frame <= 0 or OS.get_thread_caller_id() != OS.get_main_thread_id(): return ""
+	var key := "ui.trace." + kind
+	Hitch.count_untrailed(key)
+	var position: int = Hitch._counters[key]
+	if position > KEEP_PER_KIND: return ""
+	var prefix := "%s.%d.%s.%s." % [key, position, _screen(owner), action]
+	Hitch.count_untrailed(prefix + "at_us", Hitch.now() - Hitch._last_frame)
+	return prefix
+
+static func button(callback: Callable) -> String:
+	if not callback.is_valid(): return ""
+	return _begin("button", callback.get_object(), ACTIONS.get(callback.get_method(), "other"))
+
+static func window(owner: Object, replacing: bool) -> String:
+	return _begin("window", owner, "replace" if replacing else "open")
+
+static func finish(prefix: String) -> void:
+	if prefix.is_empty() or not Hitch._counters.has(prefix + "at_us"): return
+	var begin: int = Hitch._counters[prefix + "at_us"]
+	Hitch.count_untrailed(prefix + "duration_us", maxi(0, Hitch.now() - Hitch._last_frame - begin))

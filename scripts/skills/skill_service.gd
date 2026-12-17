@@ -69,6 +69,7 @@ func configure(owner: Node) -> void:
 	stackable.configure(self)
 
 func clear() -> void:
+	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
 	estimated_nodes.clear()
@@ -129,6 +130,7 @@ func tick(delta: float) -> void:
 		marks[key].remaining -= delta
 		var target: Node = marks[key].target.get_ref()
 		if not Status.same_life(marks[key], target) or target.dead or float(marks[key].remaining) <= 0: marks.erase(key)
+	if _urakan.active: _urakan.tick(self,delta)
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var id := str(buff.get("skill_id", ""))
@@ -1294,12 +1296,14 @@ func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster) -
 func approx_pc_area_after_buff(skill: Dictionary) -> void:
 	var area: Dictionary = skill.approx_pc_area_after_buff
 	var id: String = str(skill.get("id", ""))
+	var victims := targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null)
 	_approx_effects_deferred = true
-	for victim: TwilightMonster in targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null):
+	for victim: TwilightMonster in victims:
 		for node: Dictionary in area.nodes:
 			if not is_instance_valid(victim) or victim.dead: break
 			approx_cast_child(id, node, victim)
 	_flush_approx_target_effects()
+	if id == _urakan.OWNER: _urakan.start(self, skill, victims)
 
 static func presentation_id(skill: Dictionary) -> String:
 	return str(skill.get("visual_skill_id", skill.get("id", "")))
@@ -1563,6 +1567,41 @@ func stack(id: String, stats: Dictionary, limit: int, duration: float) -> void:
 	vfx.emit_skill(id, "impact", world.player.global_position)
 	_emit_verified_source_effect({"id":id}, "impact", world.player.global_position)
 
+## 70371 and Urakan's 107843 share one mark counter per monster life.
+## Both use the existing TWILIGHT passive's payoff, not another area hit.
+func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: bool = false) -> void:
+	if not is_instance_valid(target) or target.dead: return
+	var id := str(skill.id)
+	var key := target.get_instance_id()
+	var previous: Dictionary = marks.get(key, {})
+	var same := Status.same_life(previous,target)
+	var count := (int(previous.get("count",0)) if same else 0) + 1
+	var mixed := from_plate or (same and bool(previous.get("plate",false)))
+	var remaining := maxf(16.0 if from_plate else 10.0, float(previous.remaining) if same else 0.0)
+	var current := {"target":weakref(target),"life_id":target.life_id,"count":count,"remaining":remaining,"plate":mixed}
+	marks[key] = current
+	# BuffStackBonus for 70211 is a replacement, not a sum. Preserve the
+	# existing standalone passive path for casts unrelated to Urakan.
+	var ac := int(abs(target.armor_class) * .05) * count
+	if mixed: ac = int(abs(target.armor_class) * (.05 if count == 1 else .10))
+	var penalty := {"ac":ac,"dg":-3 * count}
+	status.set_modifiers(target,"mark:" + id,remaining,penalty)
+	vfx.emit_skill(id, "impact", target.combat_hit_position())
+	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+	if count < int(skill.get("stacks", 3)): return
+	# A pulse may reach here outside trigger(). Protect the existing payoff
+	# against recursion without changing its damage or control calculation.
+	proc_depth += 1
+	deal_damage(skill,target)
+	proc_depth -= 1
+	if Status.same_life(current,target):
+		var control := skill.duplicate(true)
+		control.merge({"status":"stun","status_chance":1.0,"duration":.5},true)
+		if mixed: control["debuff"] = penalty
+		status.apply(control,target,world)
+		status.remove_modifiers(target,"mark:" + id)
+	if is_same(marks.get(key),current): marks.erase(key)
+
 func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = {}, attack: Dictionary = {}) -> void:
 	if event == "on_hit" and str(source_skill.get("mode", "")) != "summon": summons.notify_attack(target)
 	# Extra hits, reflected damage, and procs do not recursively proc themselves.
@@ -1599,21 +1638,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 			"stack_defense": stack(id, {"damageReduction":skill.get("reduction_per_stack", 1)}, int(skill.get("max_stacks", 5)), float(skill.duration))
 			"stack_attack": stack(id, {"atk":skill.get("atk_per_stack", 1),"meleeHit":skill.get("hit_per_stack", 1)}, int(skill.get("max_stacks", 5)), float(skill.duration))
 			"mark":
-				if is_instance_valid(target) and not target.dead:
-					var key := target.get_instance_id()
-					var previous: Dictionary = marks.get(key, {})
-					var count := (int(previous.get("count", 0)) if Status.same_life(previous, target) else 0) + 1
-					marks[key] = {"target":weakref(target),"life_id":target.life_id,"count":count,"remaining":10.0}
-					status.set_modifiers(target, "mark:" + id, 10.0, {"ac":int(abs(target.armor_class) * .05) * count,"dg":-3 * count})
-					vfx.emit_skill(id, "impact", target.combat_hit_position())
-					_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
-					if count >= int(skill.get("stacks", 3)):
-						deal_damage(skill, target)
-						var control := skill.duplicate(true)
-						control.merge({"status":"stun","status_chance":1.0,"duration":.5},true)
-						status.apply(control, target, world)
-						status.remove_modifiers(target, "mark:" + id)
-						marks.erase(key)
+				apply_thunder_mark(skill,target)
 			"toggle_proc":
 				if not is_instance_valid(target) or target.dead: continue
 				if local_effect:
@@ -1840,6 +1865,7 @@ func _approx_dash(target: TwilightMonster) -> void:
 ## A chain's target-side sprites wait for the whole chain: a later self_buff
 ## child (플링 #이동 속도) refreshes speed, which may rebind the class body and
 ## clear the overlays it owns, so the AC 감소 sprite vanished the same frame.
+var _urakan := preload("res://scripts/skills/urakan523.gd").new()
 var _approx_effects_deferred: bool = false
 var _approx_effect_queue: Array = []
 
