@@ -237,6 +237,28 @@ func nested_contracts(pack: Pack, hud: Node) -> void:
 		check(left.get("ok",false) and right.get("ok",false) and left.player!=right.player,"separate mounted projects retain their own live nodes")
 		mounted.scene.free()
 
+func reveal_records() -> void:
+	var pack:=Pack.new()
+	setup_nested(pack,2,0)
+	var reveal:=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd").new()
+	reveal._pack=pack
+	for visit: int in 2:
+		reveal._stage_trees={}
+		var staged: Dictionary=reveal._scene_of(WINDOW,{"Borrow0/Marker":{"visible":false}}, {})
+		reveal._stage_trees=null
+		check(staged.get("ok",false),"gacha binder and actual renderer share source reads")
+		check(pack.counts.get(WINDOW)==visit+1 and pack.counts.get(ROW)==visit+1,"one read per member per draw")
+		if not staged.get("ok",false):continue
+		var scene: Node2D=staged.scene
+		var left: Node2D=scene.project_player([100]).player
+		var right: Node2D=scene.project_player([101]).player
+		check(not left.source_nodes[15].visible and right.source_nodes[15].visible,"project visibility is per cell")
+		left.source_tree.nodeTree.options["probe"]=visit
+		check(not right.source_tree.nodeTree.options.has("probe"),"mounted card options are independent")
+		left.source_tree.nodeTree.children[0].options.widgetOptions.name="changed"
+		check(right.source_tree.nodeTree.children[0].options.widgetOptions.name=="Marker","nested records are detached")
+		scene.free()
+
 func card_contracts(pack: Pack) -> void:
 	var window:=Cards.new()
 	window._pack=pack
@@ -275,6 +297,7 @@ func run() -> void:
 	hud.add_child(hud.lineage_inventory_ui)
 	hud_contracts(hud,pack)
 	nested_contracts(pack,hud)
+	if not legacy:reveal_records()
 	card_contracts(pack)
 	deferred_projects()
 	var evidence: Dictionary=benchmark(pack) if "--benchmark" in args else {}

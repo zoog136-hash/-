@@ -14,6 +14,14 @@ class FieldProbe extends Node2D:
 	var navigation: OriginalPlayableField
 	var field_map: Object
 	var combat_generation := 1
+	var weapon_radius:=INF
+	var can_attack:=true
+
+	func _target_in_current_weapon_range(target: TwilightMonster) -> bool:
+		return player.global_position.distance_to(target.global_position)<=weapon_radius
+
+	func _auto_offense_ready(_target: TwilightMonster) -> bool:
+		return can_attack
 
 	func _static_auto_route_epoch() -> int:
 		return field_map.static_pursuit_epoch() if field_map is OriginalPlayableField else 0
@@ -167,6 +175,13 @@ func run() -> void:
 	field.sight_checks = 0
 	check(service._has_area_target(auto_skill) and field.sight_checks == 2,
 		"auto probe skips the first blocked candidate and stops at the first visible one")
+	field.weapon_radius=1.0
+	check(not service._has_area_target(auto_skill),"no automatic cast when no candidate is in weapon range")
+	field.weapon_radius=INF
+	field.can_attack=false
+	check(not service._has_area_target(auto_skill),"attack prohibition blocks automatic area probe")
+	field.can_attack=true
+	check(service._has_area_target(auto_skill),"temporary range and status refusals are not terrain misses")
 	field.walls.merge({Vector2(10,0):true,Vector2(-10,0):true,Vector2(4,3):true}, true)
 	check(not service._has_area_target(auto_skill) and service.targets(auto_skill, null).is_empty(),
 		"auto probe rejects a blocked, hidden, dead or distant crowd")

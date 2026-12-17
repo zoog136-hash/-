@@ -237,13 +237,34 @@ func _create_view(record: Dictionary) -> Button:
 	FRAME_HITCH.detail("drop.spread", started)
 	return view
 
+# Reuse the active map's placement cells. Small piles are cheaper to walk
+# directly. During activate(), the cells can contain records whose buttons
+# haven't been attached yet. Never return those as interaction candidates.
+# The exact distance and eligibility checks still belong to each caller.
+var _views_awaiting_activation := false
+func nearby_view_ids(origin: Vector2, radius: float) -> Variant:
+	if views.size() < 40 or _views_awaiting_activation or not origin.is_finite(): return views
+	var extent := Vector2.ONE * radius
+	var low := Vector2i(((origin - extent) / OCCUPANCY_CELL).floor())
+	var high := Vector2i(((origin + extent) / OCCUPANCY_CELL).floor())
+	if views.size() <= (high.x - low.x + 1) * (high.y - low.y + 1): return views
+	var ids: Array[String] = []
+	for y: int in range(low.y, high.y + 1):
+		for x: int in range(low.x, high.x + 1):
+			var bucket: Variant = occupancy.get(Vector2i(x, y))
+			if bucket == null: continue
+			for id: String in bucket:
+				if views.has(id): ids.append(id)
+	return ids
+
 ## Names of drops within NAME_SPREAD_RADIUS that would overlap this one's.
 const NAME_SPREAD_RADIUS := 160.0
 func _spread_name(view: Button) -> void:
 	if not view.has_method("spread_name") or not view.is_visible_in_tree(): return
 	var origin: Vector2 = view.get_meta("world_position", Vector2.INF)
 	var others: Array = []
-	for id: Variant in views:
+	# spread_name tests for any overlap at each height, independent of order.
+	for id: String in nearby_view_ids(origin, NAME_SPREAD_RADIUS):
 		var other: Variant = views[id]
 		if other == view or not is_instance_valid(other) or not other.is_visible_in_tree(): continue
 		if (other.get_meta("world_position", Vector2.INF) as Vector2).distance_to(origin) > NAME_SPREAD_RADIUS: continue
@@ -368,6 +389,7 @@ func hide_map() -> void:
 
 func activate(map_id: String) -> void:
 	hide_map()
+	_views_awaiting_activation = false
 	current_map = map_id
 	prune()
 	_occupied_prefix = 0
@@ -401,7 +423,9 @@ func rebind_map(from_id: String, to_id: String, convert: Callable = Callable()) 
 		record["position"] = [point.x, point.y]
 		_index_record(record)
 		moved += 1
-	if moved > 0: revision += 1
+	if moved > 0:
+		if from_id == current_map: _views_awaiting_activation = true
+		revision += 1
 	return moved
 
 ## Original 523 field (current523_source_field.gd "m523_land_<LandID>"): its

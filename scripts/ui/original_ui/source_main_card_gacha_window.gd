@@ -93,6 +93,11 @@ func required_members() -> Array[String]:
 	for member: String in Page.GRADE_MEMBERS.values():members.append(member)
 	return members
 
+# The deal, its repeated ProjectNodes and the grade faces are staged
+# synchronously. Never keep these records across packs or retry callbacks.
+func _share_stage_records() -> bool:
+	return true
+
 func _root_member() -> String:
 	return ROOT
 

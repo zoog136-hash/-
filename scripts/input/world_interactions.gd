@@ -109,7 +109,7 @@ func ground_click(point: Vector2) -> void:
 	var clicked: Vector2 = COORD.screen_to_world(get_viewport(), point)
 	ground_click_count += 1
 	last_ground_click = {"screen": point, "world": clicked, "effect": play_click_effect(clicked)}
-	world._set_click_destination(clicked)
+	world._set_click_destination(clicked,"",true)
 
 func play_click_effect(world_point: Vector2) -> Dictionary:
 	var fx: Node2D = GROUND_CLICK_FX.new()
@@ -318,34 +318,99 @@ func _screen_center(entry: Dictionary) -> Vector2:
 	var point: Vector2 = entry.actor.get_ref().global_position if entry.kind == "monster" else COORD.array_vector(entry.record.position)
 	return COORD.world_to_screen(get_viewport(),point+Vector2(0,-28))
 
+const PICK=preload("res://scripts/input/displayed_body_pick.gd")
+const TARGET_INDEX=preload("res://scripts/skills/auto_area_targets.gd")
+var _local_index: RefCounted
+var using_actor_index:=false
+var _npc_records: Array=[]
+var _npc_count: int=-1
+var _npc_id_lookup: Dictionary={}
+var _npc_bins: Dictionary={}
+const NPC_BIN:=256.0
+
+func _index_npcs() -> void:
+	var records: Array=world.field_map.data.get("npc_spawn",[]) if world.field_map!=null else []
+	if is_same(records,_npc_records) and _npc_count==records.size():return
+	_npc_count=records.size()
+	_npc_records=records
+	_npc_id_lookup.clear()
+	_npc_bins.clear()
+	for i: int in records.size():
+		var row: Dictionary=records[i]
+		_npc_id_lookup[str(row.get("id",i))]=i
+		var cell:=Vector2i((COORD.array_vector(row.position)/NPC_BIN).floor())
+		_npc_bins.get_or_add(cell,[]).append(i)
+
+func _npc_at(i: int) -> Dictionary:
+	var row: Dictionary=_npc_records[i]
+	return {"kind":"npc","key":"n:%s:%s"%[str(world.active_map_id),str(row.get("id",i))],"map":str(world.active_map_id),"index":i,"record":row}
+
 func _target_at(point: Vector2) -> Dictionary:
-	# Only a tap builds the final weak-ref entry. Large bosses have a wider
-	# on-screen hit region while regular monsters keep their existing 44px radius.
-	var closest: Node = null
-	var nearest_fraction: float = 1.0
-	for node: Node in world.monsters_root.get_children():
-		if not node is TwilightMonster: continue
-		var monster: TwilightMonster = node
-		if monster.dead or monster.concealed523 or not monster.is_visible_in_tree() or monster.is_queued_for_deletion(): continue
-		var center: Vector2 = COORD.world_to_screen(get_viewport(), monster.global_position + Vector2(0, -28))
-		var radius: float = clampf(float(monster.visual_height) * 0.45, 44.0, 76.0)
-		var fraction: float = center.distance_squared_to(point) / (radius * radius)
-		if fraction < nearest_fraction:
-			nearest_fraction = fraction
-			closest = node
-	var npc_match: Dictionary = {}
+	_index_npcs()
 	var controller: Variant=world.get("_current523_aden_play_controller")
 	var bodies: Variant=controller.get("_town_npc_bodies") if controller!=null else null
 	var named: String=bodies.name_at(point) if is_instance_valid(bodies) else ""
-	for entry: Dictionary in npc_entries():
-		if not named.is_empty() and entry.record.get("id")==named:return entry
-		var npc_distance: float = _screen_center(entry).distance_squared_to(point) / (44.0 * 44.0)
-		if npc_distance < nearest_fraction:
-			nearest_fraction = npc_distance
-			npc_match = entry
-			closest = null
-	if closest != null: return monster_entry(closest)
-	return npc_match
+	if not named.is_empty() and _npc_id_lookup.has(named):return _npc_at(_npc_id_lookup[named])
+	var front: Node2D
+	var npc: int=-1
+	var nearest: TwilightMonster
+	var fraction:=1.0
+	var at: Vector2=COORD.screen_to_world(get_viewport(),point)
+	var inverse:=get_viewport().get_canvas_transform().affine_inverse()
+	var pad:=maxf(inverse.x.length(),inverse.y.length())*76.0
+	# The same position tracker owns movement notifications for touch and
+	# area spells. Never attach two trackers to a moving actor.
+	var index: RefCounted
+	if world.original_skills!=null:
+		index=world.original_skills._auto_area_targets
+		using_actor_index=true
+	else:
+		if _local_index==null:_local_index=TARGET_INDEX.new()
+		index=_local_index
+	var bounds:=Rect2(at,Vector2.ZERO).grow(maxf(1024.0,pad))
+	for monster: TwilightMonster in index.candidates(world.monsters_root,bounds):
+		if monster.dead or monster.concealed523 or not monster.is_visible_in_tree() or monster.is_queued_for_deletion():continue
+		if not PICK.front(monster,front):continue
+		var hit:=PICK.actor(monster,point)
+		if hit==PICK.HIT:
+			front=monster
+		elif hit==PICK.NONE and front==null:
+			# Legacy non-sprite fixtures and actors whose art is not mounted.
+			var center: Vector2=COORD.world_to_screen(get_viewport(),monster.global_position+Vector2(0,-28))
+			var radius:=clampf(float(monster.visual_height)*0.45,44.0,76.0)
+			var value:=center.distance_squared_to(point)/(radius*radius)
+			if value<fraction:
+				fraction=value
+				nearest=monster
+	if is_instance_valid(bodies):
+		# Use the same static spawn buckets for live NPCs and the legacy
+		# proximity fallback. Only admitted nearby holders have body art.
+		var first:=Vector2i((bounds.position/NPC_BIN).floor())
+		var last:=Vector2i((bounds.end/NPC_BIN).floor())
+		for x in range(first.x,last.x+1):
+			for y in range(first.y,last.y+1):
+				for i: int in _npc_bins.get(Vector2i(x,y),[]):
+					var id:=str(_npc_records[i].get("id",""))
+					var holder: Node2D=bodies.bodies.get(id)
+					if not is_instance_valid(holder) or not holder.is_visible_in_tree() or not PICK.front(holder,front):continue
+					if holder.has_meta("preview") and PICK.preview(holder.get_meta("preview"),point)==PICK.HIT:
+						front=holder
+						npc=i
+	if front!=null:return _npc_at(npc) if npc>=0 else monster_entry(front)
+	var small:=Rect2(at,Vector2.ZERO).grow(pad+32.0)
+	var lo:=Vector2i((small.position/NPC_BIN).floor())
+	var hi:=Vector2i((small.end/NPC_BIN).floor())
+	for x in range(lo.x,hi.x+1):
+		for y in range(lo.y,hi.y+1):
+			for i: int in _npc_bins.get(Vector2i(x,y),[]):
+				var entry:=_npc_at(i)
+				if is_instance_valid(bodies) and bodies.bodies.has(str(entry.record.get("id",""))):continue
+				var value:=_screen_center(entry).distance_squared_to(point)/(44.0*44.0)
+				if value<fraction:
+					fraction=value
+					npc=i
+	if npc>=0:return _npc_at(npc)
+	return monster_entry(nearest) if nearest!=null else {}
 
 func begin(event: InputEvent) -> void:
 	if pointer != -2 or event.device == InputEvent.DEVICE_ID_EMULATION: return
@@ -432,7 +497,7 @@ func _tap_target(target: Dictionary, point: Vector2) -> void:
 		var id: String=str(target.record.get("id",""))
 		var clicked: Vector2=COORD.screen_to_world(get_viewport(),point)
 		if TOWN_NPCS.is_town_npc_id(id):world._set_click_destination(clicked,id)
-		else:world._set_click_destination(clicked)
+		else:world._set_click_destination(COORD.array_vector(target.record.position))
 
 func _sweep(a: Vector2,b: Vector2) -> void:
 	var segment: Vector2 = b-a
