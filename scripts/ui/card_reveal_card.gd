@@ -102,6 +102,19 @@ class Face extends Control:
 					var candidate: Dictionary = candidates[(cell+j)%candidates.size()]
 					_draw_reel_card(candidate.artwork,candidate.layers,at)
 
+# The cache exists only inside a single Open All call. Different records
+# with the same ID still go through the original identity checks. Each
+# face makes its own evidence copy and keeps its own candidate order.
+static func _candidate_portrait(candidate: Dictionary, portraits: Variant) -> Dictionary:
+	if portraits==null:return SourceCard.detail(candidate,true,false)
+	var key: String=str(candidate.get("sourceId",""))
+	var hit: Variant=portraits.get(key)
+	if hit!=null and is_same(hit[0],candidate):return hit[1]
+	var detail: Dictionary=SourceCard.detail(candidate,true,false)
+	if detail.get("status")=="original" and detail.get("texture") is Texture2D:
+		portraits[key]=[candidate,detail]
+	return detail
+
 func configure(value: Dictionary, candidates: Array[Texture2D], category: String, source_candidate_records: Array = [],
 		fusion_pack: RefCounted = null, layers_by_grade: Dictionary = {}) -> void:
 	record = value.duplicate(true)
@@ -117,8 +130,9 @@ func configure(value: Dictionary, candidates: Array[Texture2D], category: String
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if SourceCard.native(record):
 		var candidate_assets: Array = []
+		var portraits: Variant=layers_by_grade.get("portraits") if fusion_pack==null and result_cell_illumination else null
 		for candidate: Variant in source_candidate_records:
-			var original_candidate: Dictionary = SourceCard.detail(candidate,true,false) if candidate is Dictionary else {"status":"missing","reason":"source_candidate_record_required","texture":null}
+			var original_candidate: Dictionary = _candidate_portrait(candidate,portraits) if candidate is Dictionary else {"status":"missing","reason":"source_candidate_record_required","texture":null}
 			var texture: Texture2D = original_candidate.get("texture") as Texture2D
 			if texture!=null or fusion_pack==null:
 				var layers: Dictionary = _reel_layers(fusion_pack,str(candidate.get("grade","")),layers_by_grade) if fusion_pack!=null else {}

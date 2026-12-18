@@ -79,6 +79,7 @@ var title: String=""
 var page: int=0
 var on_closed: Callable=Callable()
 var reveal_effect: Callable
+var _reel_data: Dictionary={}
 const FUSION_BUTTON="Nd_ButtonSet/Btn_Fusion"
 const RETRY_BUTTON="Nd_ButtonSet/Btn_Retry"
 const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
@@ -103,7 +104,7 @@ func _root_member() -> String:
 
 ## `views`: the granted cards (catalog record merged with the result: name,
 ## grade, ...); `done` runs when the window closes.
-func open(parent: Node, views: Array, category_name: String, box_title: String="", done: Callable=Callable(), effect: Callable=Callable()) -> Dictionary:
+func open(parent: Node, views: Array, category_name: String, box_title: String="", done: Callable=Callable(), effect: Callable=Callable(), reel_data: Dictionary={}) -> Dictionary:
 	if views.is_empty():return _fail("source_card_gacha_empty")
 	if category_name==SKILL_CATEGORY:
 		for member: String in [SkillCard.FUSION_CARD,SkillCard.SLOT,SkillCard.COMMON_SLOT]:
@@ -127,6 +128,7 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	page=0
 	on_closed=done
 	reveal_effect=effect
+	_reel_data=reel_data
 	opened.clear()
 	opened.resize(results.size())
 	opened.fill(false)
@@ -511,12 +513,17 @@ func _go_to_fusion(guard_id: int) -> Dictionary:
 
 ## 모두 확인: opens every closed card of the page.
 func open_all() -> Dictionary:
+	# Shuffled reels draw from the same candidate objects. Share their
+	# original portraits only while this synchronous tap opens the page.
+	var shared: Dictionary=_reel_data
+	shared["portraits"]={}
 	var count: int=0
 	var lit: int=0
 	for pair: Array in page_cells():
 		var result: Dictionary=open_card(int(pair[0]))
 		if result.get("opened",false):count+=1
 		if result.get("lit",false):lit+=1
+	shared.erase("portraits")
 	return {"ok":true,"opened":count,"lit":lit}
 
 ## Ends the set's dealing clip at its last frame, so every cell has entered
@@ -553,6 +560,7 @@ func close() -> void:
 	var done: Callable=on_closed
 	on_closed=Callable()
 	reveal_effect=Callable()
+	_reel_data={}
 	if done.is_valid():done.call()
 
 func _close_requested() -> Dictionary:
