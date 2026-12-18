@@ -478,27 +478,27 @@ static func _item_evidence_path(segments: Array) -> String:
 		path += "[%d]" % segment if segment is int else "." + str(segment)
 	return path
 
-static func _collect_item_reference_evidence(value: Variant, segments: Array, missing: Array, exclusions: Array) -> void:
+static func _collect_item_reference_evidence(value: Variant, segments: Array, missing: Array, exclusions: Array, allow_replay: bool = true) -> void:
 	# Collect both kinds in source traversal order. Only form a path for an
 	# actual diagnostic; most visited nodes have no blockers or exclusions.
 	if value is Dictionary:
 		# A kept GachaCraft graph (~8 MB for a crafting book) replays its
 		# walked evidence instead of being walked again (_replay_graph).
-		if value.has("gacha_craft_id") and value.get("groups") is Array and (value.groups as Array).is_read_only() \
+		if allow_replay and value.has("gacha_craft_id") and value.get("groups") is Array and (value.groups as Array).is_read_only() \
 				and _replay_graph(value, segments, missing, exclusions): return
 		_evidence_node(value, segments, missing, exclusions)
 		for key: Variant in value:
 			var child: Variant = value[key]
 			if not (child is Dictionary or child is Array): continue
 			segments.append(str(key))
-			_collect_item_reference_evidence(child,segments,missing,exclusions)
+			_collect_item_reference_evidence(child,segments,missing,exclusions,allow_replay)
 			segments.pop_back()
 	elif value is Array:
 		for index: int in value.size():
 			var child: Variant = value[index]
 			if not (child is Dictionary or child is Array): continue
 			segments.append(index)
-			_collect_item_reference_evidence(child,segments,missing,exclusions)
+			_collect_item_reference_evidence(child,segments,missing,exclusions,allow_replay)
 			segments.pop_back()
 
 ## Walked evidence of kept GachaCraft graphs (current523_gacha_craft_data
@@ -613,6 +613,19 @@ static func graph_evidence_step(gacha_craft_id: int, budget_usec: int) -> bool:
 ## then its entry (warm_item). True once the item is warmed.
 static var _warm_graph_ids: Dictionary = {}
 
+## Private worker input is the already resolved book alone. Traverse it in
+## original order without consulting the main thread's canonical graph cache.
+static func _inspect_book(graph: Dictionary) -> Dictionary:
+	var missing: Array = []
+	var exclusions: Array = []
+	_collect_item_reference_evidence(graph, [], missing, exclusions, false)
+	return {"missing":missing, "exclusions":exclusions}
+
+static func _remember_book(groups: Array, evidence: Dictionary) -> void:
+	if _graph_evidence_for(groups) != null: return
+	while _graph_evidence.size() >= GRAPH_EVIDENCE_LIMIT: _graph_evidence.pop_front()
+	_graph_evidence.append({"groups":groups,"missing":evidence.missing,"exclusions":evidence.exclusions})
+
 static func warm_item_step(item_id: int, budget_usec: int) -> bool:
 	if not _warm_graph_ids.has(item_id):
 		var reader: Script = load("res://scripts/resources/current523_item_data.gd") as Script
@@ -623,7 +636,9 @@ static func warm_item_step(item_id: int, budget_usec: int) -> bool:
 		_warm_graph_ids[item_id] = ids
 		return false
 	for gacha_id: Variant in _warm_graph_ids[item_id]:
-		if not GACHA_GRAPHS.build_step(int(gacha_id), budget_usec): return false
+		if not GACHA_GRAPHS.build_step(int(gacha_id), budget_usec):
+			GACHA_GRAPHS.finish_idle(int(gacha_id), _inspect_book, _remember_book)
+			return false
 		if not graph_evidence_step(int(gacha_id), budget_usec): return false
 	_warm_graph_ids.erase(item_id)
 	warm_item(item_id)

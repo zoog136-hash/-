@@ -50,7 +50,45 @@ static var _graphs: Dictionary = {}
 static var _graphs_key: String = ""
 static var _pending: Dictionary = {}
 
+## Once an idle builder has finished all archive reads, one worker may take
+## its private graph for the remaining read-only conversion and evidence
+## walk. No archive handles, source tables, live caches or game nodes cross
+## this boundary. Only the main thread can publish or consume the result.
+static var _finishing: Dictionary = {}
+
+static func finish_idle(id: int, inspect: Callable, publish: Callable) -> void:
+	if not _finishing.is_empty() or not _pending.has("freeze") or int(_pending.id) != id: return
+	if OS.get_thread_caller_id() != OS.get_main_thread_id() or OS.has_feature("web"): return
+	if str(_pending.key).is_empty() or str(_pending.key) != SOURCE.verified_key(): return
+	var answers: Array = []
+	var task := WorkerThreadPool.add_task(_finish_private.bind(_pending.result, inspect, answers), false, "Drop book references")
+	if task < 0: return
+	_finishing = {"id":id, "key":_pending.key, "task":task, "builder":_pending, "answers":answers, "publish":publish}
+	_pending = {}
+
+static func _finish_private(graph: Dictionary, inspect: Callable, answers: Array) -> void:
+	_freeze(graph)
+	answers.append(inspect.call(graph))
+	# Reap this task even if the player leaves the map. The callback can
+	# arrive after a synchronous read has already joined the very same task.
+	_reap.call_deferred(answers)
+
+static func _reap(answers: Array) -> void:
+	if _finishing.is_empty() or not is_same(_finishing.answers, answers): return
+	var job: Dictionary = _finishing
+	_finishing = {}
+	if WorkerThreadPool.wait_for_task_completion(job.task) != OK or answers.size() != 1: return
+	if not answers[0] is Dictionary or not job.builder.result.is_read_only(): return
+	if str(job.key) != SOURCE.verified_key(): return
+	var canonical := _keep(job.builder)
+	if is_same(canonical, job.builder.result):
+		job.publish.call(canonical.groups, answers[0])
+
+static func _finishing_here(id: int) -> bool:
+	return not _finishing.is_empty() and int(_finishing.id) == id and str(_finishing.key) == SOURCE.verified_key()
+
 static func describe(gacha_craft_id: int) -> Dictionary:
+	if _finishing_here(gacha_craft_id): _reap(_finishing.answers)
 	var cached: Variant = cached_graph(gacha_craft_id)
 	if cached is Dictionary: return (cached as Dictionary).duplicate(false)
 	var builder: Dictionary = _builder(gacha_craft_id)
@@ -66,6 +104,9 @@ static func cached_graph(gacha_craft_id: int) -> Variant:
 ## Builds the graph of `gacha_craft_id` for at most `budget_usec`, keeping
 ## the partial build between calls; true once it is kept (or needs no build).
 static func build_step(gacha_craft_id: int, budget_usec: int) -> bool:
+	if _finishing_here(gacha_craft_id):
+		if not WorkerThreadPool.is_task_completed(_finishing.task): return false
+		_reap(_finishing.answers)
 	if cached_graph(gacha_craft_id) != null: return true
 	if SOURCE.verified_key().is_empty(): return true
 	if _pending.is_empty() or int(_pending.id) != gacha_craft_id or str(_pending.key) != SOURCE.verified_key(): _pending = _builder(gacha_craft_id)
