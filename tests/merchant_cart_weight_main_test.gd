@@ -135,6 +135,23 @@ func play(w: Node) -> void:
 	check(w._inventory_weight_units()==expected_units and expected_units%int(w.carried_weight.scale)!=0,"fractional weight and preview agree")
 	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"combined.payment","ids":[a,b],"max":counts,"lots":[1,2],"paid":wallet-w.gold,"delta":delta,"units":w._inventory_weight_units(),"failures":failures.size()}))
 	if failures.is_empty():expected={"path":w.save_path(),"a":first.raw.name,"b":second.raw.name,"n":one,"m":two,"units":expected_units,"gold":wallet-fee,"revision":revision+1}
+	# Check the compact listing against the independent original lookup
+	# after settling the real purchase, including rejected rows.
+	var ids: Array[int]=[]
+	var shelf: Dictionary={}
+	var expected_rows: Dictionary={}
+	for entry: Dictionary in offers:
+		var id: int=entry.id
+		ids.append(id)
+		shelf[id]=runtime.catalog.merchant_offer(id)
+		var class_id: int=entry.class_id
+		check(runtime.catalog.shelf_identity(class_id).get("excluded",false)==runtime.catalog.item_identity(class_id).get("excluded",false),"same original exclusion "+str(id))
+		var full: Dictionary=runtime.preview_merchant(id)
+		if full.ok:check(full.source_reference.item.has("item_class"),"individual preview retains source item")
+		expected_rows[id]={"ok":true,"payment":full.payment} if full.ok else {"ok":false,"reason":str(full.get("reason",""))}
+		if full.has("owned_count"):expected_rows[id]["owned_count"]=full.owned_count
+		if full.get("physical_equipment",false):expected_rows[id]["physical_equipment"]=true
+	check(runtime.merchant_listing(ids,true,shelf)==expected_rows,"all prices, equipment flags and refusal reasons match individual quotes")
 	window.close()
 
 func stage(window: Object, index: int, count: int) -> bool:
