@@ -104,17 +104,51 @@ func warm_menu_pages(members: Array[String]) -> void:
 	if manifest_sha256.length()!=64 or not Engine.get_main_loop() is SceneTree: return
 	var plans: Array[Dictionary] = []
 	for member: String in members:
-		var entry: Dictionary = manifest.get("files",{}).get(member,{})
-		var length: int = int(entry.get("bytes",0))
-		var digest: String = str(entry.get("sha256",""))
-		if member.get_extension().to_lower()!="png" or not _safe_member(member) or digest.length()!=64 or length<33 or length>BUFFERED_PNG_MAX_BYTES: continue
-		var key: String = PAGE_CACHE.page_key(manifest_sha256,root,member,digest)
-		if PAGE_CACHE.page_leases(key)>=0: continue
-		var path: String = root.path_join("originals").path_join(member)
-		plans.append({"key":key,"path":path,"bytes":length,"sha":digest,"modified":FileAccess.get_modified_time(path)})
+		var plan := _cold_png_plan(member)
+		if not plan.is_empty(): plans.append(plan)
 		if plans.size()>=MENU_WARM_MAX_PAGES: break
 	_menu_warm_requested = true
 	if not plans.is_empty(): _warm_menu_pages(weakref(self),_menu_warm_generation,plans)
+
+func _cold_png_plan(member: String) -> Dictionary:
+	var entry: Dictionary = manifest.get("files",{}).get(member,{})
+	var length: int = int(entry.get("bytes",0))
+	var digest: String = str(entry.get("sha256",""))
+	if member.get_extension().to_lower()!="png" or not _safe_member(member) or digest.length()!=64 or length<33 or length>BUFFERED_PNG_MAX_BYTES: return {}
+	var key: String = PAGE_CACHE.page_key(manifest_sha256,root,member,digest)
+	if PAGE_CACHE.page_leases(key)>=0: return {}
+	var path: String = root.path_join("originals").path_join(member)
+	return {"key":key,"path":path,"bytes":length,"sha":digest,"modified":FileAccess.get_modified_time(path)}
+
+## Prepare the required pages alongside independent, synchronous main-thread work.
+## The workers only read and verify bytes and decode private Images. Join them
+## here, before the caller constructs any controls, even if the pack changed.
+func with_required_pages(members: Array[String], prepare: Callable) -> void:
+	var jobs: Array[Dictionary] = []
+	var generation := _menu_warm_generation
+	if not _scoped_loading_fx and PAGE_CACHE.enabled and manifest_sha256.length()==64:
+		for member: String in members:
+			if _pages.has(member): continue
+			var work := _cold_png_plan(member)
+			if work.is_empty() or (PAGE_COOK.enabled and FileAccess.file_exists(PAGE_COOK.path_for(work.sha))): continue
+			var task := WorkerThreadPool.add_task(_decode_menu_page.bind(work,false),true,"Decode required original UI page")
+			if task>=0: jobs.append({"task":task,"work":work})
+			if jobs.size()>=2: break
+	prepare.call()
+	if jobs.is_empty(): return
+	var started: int = FRAME_HITCH.now()
+	for job: Dictionary in jobs:
+		if WorkerThreadPool.wait_for_task_completion(job.task)!=OK: continue
+		var work: Dictionary = job.work
+		var image: Image = work.get("image")
+		if image==null or generation!=_menu_warm_generation or not PAGE_CACHE.enabled: continue
+		if PAGE_CACHE.page_leases(work.key)>=0 or image.get_data_size()>PAGE_CACHE.budget_bytes: continue
+		if FileAccess.get_modified_time(work.path)!=work.modified or FileAccess.get_size(work.path)!=work.bytes: continue
+		image.set_meta(PIXELS.OPAQUE_CROPS,{})
+		PAGE_COOK.submit(image,work.sha,work.path)
+		PAGE_CACHE.store_page(work.key,_lease_owner,image)
+		PAGE_CACHE.release(_lease_owner,[work.key])
+	FRAME_HITCH.detail("ui.page_join",started)
 
 func cancel_menu_warmup() -> void:
 	_menu_warm_generation += 1
@@ -161,7 +195,7 @@ static func _warm_menu_pages(pack_ref: WeakRef, generation: int, plans: Array[Di
 
 ## Each worker owns its input/result and never touches the pack, scene tree,
 ## verified-file memo, shared cache or rendering server.
-static func _decode_menu_page(work: Dictionary) -> void:
+static func _decode_menu_page(work: Dictionary, cook: bool=true) -> void:
 	var file := FileAccess.open(work.path,FileAccess.READ)
 	if file==null or file.get_length()!=work.bytes: return
 	var raw: PackedByteArray = file.get_buffer(work.bytes)
@@ -175,7 +209,7 @@ static func _decode_menu_page(work: Dictionary) -> void:
 	var image: Image = _decode_rgba_png(raw)
 	work["image"] = image
 	# Already off the main thread and verified: cook it here for later sessions.
-	if image!=null and PAGE_COOK.enabled:
+	if cook and image!=null and PAGE_COOK.enabled:
 		PAGE_COOK.cook_now(image.get_data(),image.get_width(),image.get_height(),bool(image.get_meta("cocos_png_pma",false)),work.sha,[work.bytes,work.modified])
 
 func _release_decoded_pages() -> void:

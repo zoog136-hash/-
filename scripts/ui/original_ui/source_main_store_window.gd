@@ -19,6 +19,8 @@ const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const ROOT="UI/Store/Store_All.csb"
+const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
+const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Texture2.png","UI/UI_Resource/Atlas_Texture4.png"]
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
 const ROW="UI/Store/Store_PurchaseAutoList.csb"
@@ -100,6 +102,7 @@ var calculator: RefCounted=Calculator.new()
 var order:=Order.new()
 var _manual: bool=false
 var _catalog_rows: Array=[]
+var _first_general: bool=true
 var weight_max:=preload("res://scripts/ui/original_ui/source_store_max.gd").new()
 var last_purchase: Dictionary={}
 
@@ -107,6 +110,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_store_window_member_missing","member":member}
 	_pack=pack
+	_first_general=true
 	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
 	discard_lines()
@@ -369,6 +373,10 @@ func _load_bag_rows(world: Node) -> void:
 
 ## --- Stage ------------------------------------------------------------------
 
+func _load_catalog(world: Node) -> void:
+	_catalog_rows=_merchant_goods(world)
+	_manual=not _catalog_rows.is_empty() and order.available(_pack)
+
 func _stage(filter_only: bool=false) -> Dictionary:
 	_cancel_icon_line()
 	var parent: Object=_parent.get_ref() if _parent!=null else null
@@ -377,8 +385,11 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	var world: Node=hud.get_parent()
 	var phase: int=Time.get_ticks_usec()
 	if not filter_only:
-		_catalog_rows=_merchant_goods(world)
-		_manual=not _catalog_rows.is_empty() and order.available(_pack)
+		if _first_general and _general_purchase() and _pack.has_method("with_required_pages") and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256:
+			_first_general=false
+			_pack.with_required_pages(ROOT_PAGES,_load_catalog.bind(world))
+		else:
+			_load_catalog(world)
 	_goods=_catalog_rows
 	if _manual and order.tab!="all":
 		_goods=_catalog_rows.filter(func(row: Dictionary) -> bool:return bool(row.equipment)==(order.tab=="equip"))
