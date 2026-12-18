@@ -362,7 +362,10 @@ func hud_native_handoff(hud: Node) -> void:
 	hud.original_main_ui_controller = probe
 	var result := {"id":"test_card", "name":"검증", "grade":"영웅"}
 	hud.present_card_reveal("변신", {"ok":true, "results":[result]}, false)
-	check(probe.key == "card_gacha_result" and probe.args.size() == 5 and probe.args[4].is_valid(), "Main HUD supplies the old reel to the native draw window")
+	check(probe.key == "card_gacha_result" and probe.args.size() == 6 and probe.args[4].is_valid() and probe.args[5] is Dictionary, "Main HUD supplies the old reel to the native draw window")
+	if probe.args.size() == 6 and probe.args[4].is_valid():
+		var bound: Array = probe.args[4].get_bound_arguments()
+		check(not bound.is_empty() and is_same(bound.back(), probe.args[5]), "the native window and the reel share one result-local dictionary")
 	check(hud.original_gacha_reveal_open() and not probe.bag_open, "native draw retains the guard and closes the bag")
 	if probe.args.size() >= 4: probe.args[3].call()
 	hud.present_card_reveal("성물", {"ok":true, "result":result, "success":true}, true)
