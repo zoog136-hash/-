@@ -23,6 +23,18 @@ func _item_class_unit(unit_id: int) -> bool:
 	# ClassID alone does not identify an item namespace.
 	return _definition_record("Unit",unit_id).get("Name") == "ItemClassID"
 
+func shelf_identity(item_id: int) -> Dictionary:
+	# ItemData._describe sets top-level exclusion only from TestItem and
+	# the original ItemClass declaration. A missing source must retain the
+	# same compiled-shop fallback as a full quote.
+	if item_id>0 and not ItemData.SOURCE.identity().is_empty():
+		var item: Dictionary=ItemData.SOURCE.row("ItemClass",item_id)
+		if not item.is_empty():
+			var test: Variant=item.get("TestItem")
+			var excluded: bool=typeof(test)==TYPE_BOOL and bool(test)
+			return {"excluded":excluded or not ItemData.SOURCE.declared_exclusion("ItemClass",item).is_empty()}
+	return item_identity(item_id)
+
 func item_identity(item_id: int) -> Dictionary:
 	var original: Dictionary = ItemData.describe(item_id)
 	var raw: Variant = original.get("item_class",{})

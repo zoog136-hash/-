@@ -274,9 +274,37 @@ func _menu_warm_done() -> void:
 		await process_frame
 	check(false,"menu PNG workers complete within the test budget")
 
+func _check_required_pages(pack: PACK, expected: Dictionary) -> void:
+	var cook: bool=PACK.PAGE_COOK.enabled
+	PACK.PAGE_COOK.enabled=false
+	var calls := [0]
+	var prepare := func() -> void:
+		calls[0]+=1
+		check(CACHE.stats().page_stores==0,"required pages unpublished while synchronous preparation runs")
+	pack.with_required_pages(["UI/a.png","UI/b.png"],prepare)
+	check(calls[0]==1 and CACHE.stats().idle_pages==2 and CACHE.stats().live_leases==0,"required pages joined and released before return")
+	pack.with_required_pages(["UI/a.png"],func() -> void: calls[0]+=1)
+	check(calls[0]==2 and CACHE.stats().page_stores==2,"warm page still runs preparation exactly once")
+	var result: Dictionary=_all(pack)
+	for ref: String in expected:
+		check(result[ref]!=null and _fingerprint(result[ref])==expected[ref],"joined page matches original "+ref)
+	result.clear()
+	pack.release_cache_leases()
+	CACHE.reset()
+	pack.with_required_pages(["UI/a.png"],pack.cancel_menu_warmup)
+	check(CACHE.stats().page_stores==0,"retired page is joined without publishing")
+	CACHE.enabled=false
+	pack.with_required_pages(["UI/a.png"],prepare)
+	CACHE.enabled=true
+	check(calls[0]==3 and CACHE.stats().page_stores==0,"disabled cache runs only the callback")
+	PACK.PAGE_COOK.enabled=cook
+
 func _check_menu_warmup(root1: String, sha1: String, root2: String, sha2: String, expected: Dictionary, key_a1: String) -> void:
 	var pack := PACK.new()
 	check(pack.open(root1,sha1).ok,"warmup opens its verified pack")
+	var required := PACK.new()
+	check(required.open(root1,sha1).ok,"joined page test opens an independent pack")
+	_check_required_pages(required,expected)
 	pack.warm_menu_pages(["UI/a.png","UI/b.png"])
 	check(PACK._warming_menu_pages and CACHE.stats().page_stores==0,"a menu hint returns before decode and publication")
 	await _menu_warm_done()
@@ -313,6 +341,11 @@ func _check_menu_warmup(root1: String, sha1: String, root2: String, sha2: String
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	file.store_buffer(damaged)
 	file.close()
+	var cook: bool=PACK.PAGE_COOK.enabled
+	PACK.PAGE_COOK.enabled=false
+	pack.with_required_pages(["UI/a.png"],func() -> void: pass)
+	check(CACHE.stats().page_stores==0,"required page with a wrong SHA cannot enter the cache")
+	PACK.PAGE_COOK.enabled=cook
 	pack.warm_menu_pages(["UI/a.png"])
 	await _menu_warm_done()
 	check(CACHE.stats().page_stores==0,"same-sized bytes that fail the pinned SHA are never published")
