@@ -717,7 +717,7 @@ func _process(delta: float) -> void:
 
 func _process_step(delta: float) -> void:
 	super._process(delta)
-	if _notice_left > 0.0: _tick_system_loot(delta)
+	if _notice_left > 0.0 or not _notice_fifo.is_empty(): _tick_system_loot(delta)
 	if not minimap_mounted:
 		var minimap: Control = $Root.get_node_or_null("FieldMinimap")
 		if minimap != null:
@@ -1893,6 +1893,9 @@ func _update_system_lines() -> void:
 	if window != null and window.is_open(): window.update_lines()
 
 func _tick_system_loot(delta: float) -> void:
+	# Chat can receive a committed grant during BM_Gacha. Hold its visual
+	# until the reel (including a chain of physical retries) releases input.
+	if original_gacha_reveal_open(): return
 	_notice_left -= delta
 	if _notice_left > 0.0: return
 	if not is_instance_valid(original_main_ui_controller): return
@@ -3659,6 +3662,9 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 	guard.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(guard)
 	card_reveal_stage = guard
+	if _notice_left > 0.0:
+		original_main_ui_controller.hide_loot_notice()
+		_notice_left = 0.0
 	# The window's on_closed runs this. It captures the guard's instance id,
 	# not the node: a guard already freed (HUD/world torn down while the
 	# result window was open) made the engine report "Lambda capture at index

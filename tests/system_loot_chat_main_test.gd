@@ -50,6 +50,10 @@ func run()->void:
 func exercise_chat(w:Node)->void:
 	var hud:Node=w.hud
 	var ctrl:Node=hud.original_main_ui_controller
+	for pair: Array in [[4,"Grade4"],[5,"Grade5"],[32,"Grade6"],[52,"Grade7"]]:
+		var grade: Dictionary=SOURCE.row("Grade",pair[0])
+		var rgb: Dictionary=SOURCE.row("ColorTable",grade.get("ColorID",0))
+		check(grade.get("Name")==pair[1] and not rgb.is_empty(),"original grade and colour "+str(pair[0]))
 	check(supply(w,308),"rare actual item")
 	await frames()
 	check(hud.system_loot.is_empty(),"no rare message")
