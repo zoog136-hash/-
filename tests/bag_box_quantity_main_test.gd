@@ -370,6 +370,25 @@ func weighted_max() -> void:
 		for row:Dictionary in result.rewards:
 			var key:int=row.item_class_id
 			expected[key]=expected.get(key,_amount(key))+int(row.amount)
+	# Preview the same independent rolls at a full bag. Even consuming
+	# the last box cannot accommodate multiple distinct new stone stacks.
+	var bag: Control=world.hud.lineage_inventory_ui
+	var limits:=preload("res://scripts/ui/lineage_inventory_ui.gd")
+	var initial:int=limits._slot_capacity_memo
+	var state:int=world.rng.state
+	var saved:=_save_hash()
+	var balances:Dictionary=world.inventory.duplicate()
+	limits._slot_capacity_memo=bag._project_entries(world.inventory,world.item_instances,world.ui_preferences.get("item_locks",{}),{},{}).size()
+	await _bag_action(BOX)
+	var rejected: RefCounted=_controller().drop_confirm_popup()
+	if not ck(rejected!=null and rejected.is_open(),"full bag still offers MAX"):return
+	await key(rejected,"Btn_Max")
+	await key(rejected,"Btn_Select")
+	for i in 120:
+		if not world.has_meta(BATCH.PENDING):break
+		await process_frame
+	limits._slot_capacity_memo=initial
+	ck(expected.size()>1 and saved==_save_hash() and balances==world.inventory and world.rng.state==state,"no partial rewards, charge or RNG on shortage")
 	await _bag_action(BOX)
 	var popup: RefCounted=_controller().drop_confirm_popup()
 	if not ck(popup!=null and popup.is_open(),"quantity for random box"):return

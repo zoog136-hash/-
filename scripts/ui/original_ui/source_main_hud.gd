@@ -2849,3 +2849,31 @@ static func _apply_legacy_chrome(record: Dictionary, owned: bool) -> void:
 	if control==null:return
 	if record.property=="visible":control.visible=false if owned else bool(record.value)
 	else:control.self_modulate.a=0.0 if owned else float(record.value)
+
+# Reuse the generic 523 notice, not the dedicated collection, siege or
+# defence announcements. TWILIGHT anchors its unchanged line at HUD centre.
+const LOOT_NOTICE := "UI/CommonUi/Common_SystemMessage.csb"
+var _loot_notice: Node2D
+
+func hide_loot_notice() -> void:
+	if is_instance_valid(_loot_notice): _loot_notice.hide()
+
+func show_loot_notice(value: String, color: Color) -> bool:
+	if not is_instance_valid(_coordinates) or _pack == null: return false
+	if not is_instance_valid(_loot_notice):
+		var scene := Scene.new()
+		var bindings := {668:{"role":"consume","touch_enabled":false},
+			180:{"role":"source_text","text":value}}
+		var result := scene.configure_nodes(_pack, LOOT_NOTICE, [124,668,180], bindings)
+		if not result.get("ok",false):
+			scene.free()
+			return false
+		scene.position = _design_size * Vector2(0.5,-0.5) - scene.source_nodes[124].position
+		scene.z_index = SYSTEM_MESSAGE_Z
+		_coordinates.add_child(scene)
+		_loot_notice = scene
+	elif not _loot_notice.set_bound_text(180,value).get("ok",false):
+		return false
+	if not _loot_notice.set_bound_color(180,[color.r8,color.g8,color.b8]).get("ok",false): return false
+	_loot_notice.show()
+	return true
