@@ -146,7 +146,19 @@ func _real_pack(pack_dir: String) -> void:
 		var opened: Dictionary=window.open(parent,case[0],"변신","크리스터의 영웅 변신 카드 선택 상자")
 		check(opened.get("handled",false) and opened.filled.set==case[1] and int(opened.filled.shown)==(case[0] as Array).size(),"BM_Gacha mounts %s: %s" % [case[1],str(opened).left(300)])
 		check(int(opened.get("filled",{}).get("lights",-1))==0 and int(opened.get("filled",{}).get("backs",-1))==(case[0] as Array).size(),"%s: dealt face down: %s" % [case[1],str(opened.get("filled",{}))])
+		var outlines: Dictionary={}
+		if pack.manifest_sha256==WINDOW.PackVersion.EXPECTED_SHA256:
+			for pair: Array in window.page_cells():
+				var grade: String=window.results[int(pair[0])].grade
+				if not GRADE_FX.OUTLINE.has(grade):continue
+				var path: String="%s/Card_%02d/Fx_Outline_Front" % [case[1],int(pair[1])]
+				var player: Node2D=GRADE_FX.project(window,window._scene,window._out,path)
+				check(player!=null and player.get("_playback_clip")==GRADE_FX.OUTLINE[grade],"the exact outline is ready before turning "+grade)
+				if player!=null:outlines[player]=GRADE_FX.OUTLINE[grade]
 		var turned: Dictionary=window.open_all()
+		for player: Node2D in outlines:
+			var state: Dictionary=player.playback_status()
+			check(state.playing and state.loop and state.clip==outlines[player],"the original grade clip loops on the same player")
 		check(int(turned.get("lit",-1))==int(case[2]),"%s: %d lit cards once turned: %s" % [case[1],int(case[2]),str(turned)])
 		await process_frame
 		window.close()

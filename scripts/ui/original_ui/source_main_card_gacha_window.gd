@@ -45,6 +45,7 @@ const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const ROOT="UI/BMShop/BM_Gacha.csb"
+const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const CARD="UI/Change/Change_Fusion_Card.csb"
 const PER_PAGE: int=10
 ## Set node, cells used, the set's own bonus cell left out.
@@ -251,6 +252,7 @@ func _spec() -> Dictionary:
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
 	var chosen: Array=_card_set()
+	var pinned: bool=_pack!=null and _pack.get("manifest_sha256")==PackVersion.EXPECTED_SHA256
 	for entry: Array in SETS+SKILL_SETS:
 		var node: String=str(entry[0])
 		if entry!=chosen:
@@ -282,6 +284,11 @@ func _spec() -> Dictionary:
 				spec[key+"Nd_Info"]={"visible":opened_card and bool(card.get("new",false))}
 			else:
 				GradeFx.cell_spec(self,spec,key,grade,not opened_card)
+				# This instance only ever plays the awarded grade's outline.
+				# Build it now with that clip's entry and timeline textures.
+				var outline: String=key+"Fx_Outline_Front"
+				if pinned and GradeFx.OUTLINE.has(grade) and not spec[outline].get("exclude",false):
+					spec[outline]["playback_clip"]=GradeFx.OUTLINE[grade]
 			if category!=SKILL_CATEGORY and not opened_card:
 				# Fx_Glow holds Card_Back; the outline lights only once open.
 				spec.erase(key+"Fx_Glow")
