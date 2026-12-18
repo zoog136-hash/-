@@ -131,7 +131,9 @@ func rules() -> void:
 	check(window.page == 0 and window.page_open(), "the full-screen tap opens the closed cards of the page first")
 	window._next()
 	check(window.page == 1 and not window.page_open(), "then turns the page (its cards closed)")
+	var shared: Dictionary=window._reel_data
 	check(int(window.open_all().get("opened",0)) == 2 and window.page_open(), "모두 확인 opens the rest of the page")
+	check(not shared.has("portraits") and not shared.has("skill_icons"),"the reveal releases candidate portraits and skill icons before the next frame")
 	window._next()
 	check(closed == [true], "the last tap closes and releases the reveal")
 	check(window.has_method("back_clip") and window.call("back_clip","변신") == "Fx_Start_Change" and window.call("back_clip","마법인형") == "Fx_Start_Doll" and window.call("back_clip","성물") == "Fx_Start_HolyStuff", "the card back clip of each category")
@@ -360,7 +362,10 @@ func hud_native_handoff(hud: Node) -> void:
 	hud.original_main_ui_controller = probe
 	var result := {"id":"test_card", "name":"검증", "grade":"영웅"}
 	hud.present_card_reveal("변신", {"ok":true, "results":[result]}, false)
-	check(probe.key == "card_gacha_result" and probe.args.size() == 5 and probe.args[4].is_valid(), "Main HUD supplies the old reel to the native draw window")
+	check(probe.key == "card_gacha_result" and probe.args.size() == 6 and probe.args[4].is_valid() and probe.args[5] is Dictionary, "Main HUD supplies the old reel to the native draw window")
+	if probe.args.size() == 6 and probe.args[4].is_valid():
+		var bound: Array = probe.args[4].get_bound_arguments()
+		check(not bound.is_empty() and is_same(bound.back(), probe.args[5]), "the native window and the reel share one result-local dictionary")
 	check(hud.original_gacha_reveal_open() and not probe.bag_open, "native draw retains the guard and closes the bag")
 	if probe.args.size() >= 4: probe.args[3].call()
 	hud.present_card_reveal("성물", {"ok":true, "result":result, "success":true}, true)

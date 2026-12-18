@@ -426,18 +426,18 @@ static func reel_spells(result_spell: int, others: Array) -> Array:
 
 ## Mounts and binds just the tapped card's candidate reel. It stays hidden
 ## until the original spin clip starts. A missing reel leaves the face path.
-static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell: String, spells: Array) -> int:
+static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell: String, spells: Array, icons: Dictionary={}) -> int:
 	var prefix: String=cell+"/" if not cell.is_empty() else ""
 	var located: Dictionary=window._locate(root,out,prefix+REEL_HOST)
 	if not located.get("ok",false) or not SkillImages.selected():return 0
-	var icons: Dictionary={}
+	# The caller may share verified spell descriptions for one synchronous
+	# Open All. The original slot binding and scene owner stay per instance.
 	var slots: int=mini(spells.size(),REEL_SIZE)
 	var has_picture: bool=false
 	for index: int in slots:
 		var id: int=int(spells[index])
-		if icons.has(id):continue
-		var info: Dictionary=spell_icon(id)
-		icons[id]=info
+		if not icons.has(id):icons[id]=spell_icon(id)
+		var info: Dictionary=icons[id]
 		has_picture=has_picture or info.get("ok",false) or info.get("reason")=="unsupported_csb"
 	if not has_picture or not located.player.set_bound_visible(int(located.offset),true).get("ok",false):return 0
 	var host: Node2D=located.player.source_nodes.get(located.offset) as Node2D

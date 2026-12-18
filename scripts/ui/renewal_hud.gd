@@ -3532,12 +3532,13 @@ func present_card_reveal(category: String, awarded: Dictionary, is_fusion: bool)
 	var success: bool = bool(awarded.get("success", false))
 	var pack: RefCounted=original_main_ui_controller.get("_pack") if is_instance_valid(original_main_ui_controller) else null
 	# Every tapped card in this result shares the same grade textures. Read
-	# them on demand so opening a sealed result does not decode any new art.
-	var layers_by_grade: Dictionary = {}
+	# them on demand. The gacha window also scopes its candidate portraits
+	# to a single synchronous Open All call through the same bound dictionary.
+	var reel_data: Dictionary = {}
 	var effect: Callable = CARD_REVEAL.play_result_cell.bind(category, is_fusion, success,
-		source_candidate_records, get_parent().presentation_settings,pack,layers_by_grade)
+		source_candidate_records, get_parent().presentation_settings,pack,reel_data)
 	if is_fusion and _present_original_fusion(views, category, success, effect): return
-	if not is_fusion and _present_original_gacha(views, category, str(awarded.get("title","")), effect): return
+	if not is_fusion and _present_original_gacha(views, category, str(awarded.get("title","")), effect, reel_data): return
 	# While the original UI is in use the TWILIGHT CardRevealStage never stands
 	# in for the original result window (user rule 2026-12-08); the result is
 	# already recorded, only its presentation is refused with the reason.
@@ -3645,7 +3646,7 @@ func retry_original_pack(reference: String, guard_id: int) -> bool:
 		return false
 	return true
 
-func _present_original_gacha(views: Array[Dictionary], category: String, title: String, effect: Callable) -> bool:
+func _present_original_gacha(views: Array[Dictionary], category: String, title: String, effect: Callable, reel_data: Dictionary={}) -> bool:
 	var refused: Dictionary = _original_card_window_refusal("card_gacha_result")
 	if not refused.is_empty():
 		_note_card_reveal_fallback("gacha", refused)
@@ -3678,7 +3679,7 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 		if is_instance_valid(card_reveal_stage) and card_reveal_stage.get_instance_id() == guard_id: card_reveal_stage = null
 		if is_instance_valid(stage): (stage as Node).queue_free()
 		_refresh_card_controls()
-	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect])
+	var native: Dictionary = original_main_ui_controller.try_open_overlay_window("card_gacha_result",[views,category,title,release,effect,reel_data])
 	original_main_ui_status["card_gacha_result_window"] = native
 	if native.get("handled",false):
 		CARD_REVEAL_FALLBACK.last = ""

@@ -45,6 +45,7 @@ const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const ROOT="UI/BMShop/BM_Gacha.csb"
+const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const CARD="UI/Change/Change_Fusion_Card.csb"
 const PER_PAGE: int=10
 ## Set node, cells used, the set's own bonus cell left out.
@@ -79,6 +80,7 @@ var title: String=""
 var page: int=0
 var on_closed: Callable=Callable()
 var reveal_effect: Callable
+var _reel_data: Dictionary={}
 const FUSION_BUTTON="Nd_ButtonSet/Btn_Fusion"
 const RETRY_BUTTON="Nd_ButtonSet/Btn_Retry"
 const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
@@ -103,7 +105,7 @@ func _root_member() -> String:
 
 ## `views`: the granted cards (catalog record merged with the result: name,
 ## grade, ...); `done` runs when the window closes.
-func open(parent: Node, views: Array, category_name: String, box_title: String="", done: Callable=Callable(), effect: Callable=Callable()) -> Dictionary:
+func open(parent: Node, views: Array, category_name: String, box_title: String="", done: Callable=Callable(), effect: Callable=Callable(), reel_data: Dictionary={}) -> Dictionary:
 	if views.is_empty():return _fail("source_card_gacha_empty")
 	if category_name==SKILL_CATEGORY:
 		for member: String in [SkillCard.FUSION_CARD,SkillCard.SLOT,SkillCard.COMMON_SLOT]:
@@ -127,6 +129,7 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	page=0
 	on_closed=done
 	reveal_effect=effect
+	_reel_data=reel_data
 	opened.clear()
 	opened.resize(results.size())
 	opened.fill(false)
@@ -249,6 +252,7 @@ func _spec() -> Dictionary:
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
 	var chosen: Array=_card_set()
+	var pinned: bool=_pack!=null and _pack.get("manifest_sha256")==PackVersion.EXPECTED_SHA256
 	for entry: Array in SETS+SKILL_SETS:
 		var node: String=str(entry[0])
 		if entry!=chosen:
@@ -280,6 +284,11 @@ func _spec() -> Dictionary:
 				spec[key+"Nd_Info"]={"visible":opened_card and bool(card.get("new",false))}
 			else:
 				GradeFx.cell_spec(self,spec,key,grade,not opened_card)
+				# This instance only ever plays the awarded grade's outline.
+				# Build it now with that clip's entry and timeline textures.
+				var outline: String=key+"Fx_Outline_Front"
+				if pinned and GradeFx.OUTLINE.has(grade) and not spec[outline].get("exclude",false):
+					spec[outline]["playback_clip"]=GradeFx.OUTLINE[grade]
 			if category!=SKILL_CATEGORY and not opened_card:
 				# Fx_Glow holds Card_Back; the outline lights only once open.
 				spec.erase(key+"Fx_Glow")
@@ -431,7 +440,7 @@ func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionar
 		_face_ready(cell)
 	if SkillCard.motion_allowed(world()):
 		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(index))
-		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settle):
+		if SkillCard.prepare_reel(self,scene,out,cell,spells,_reel_data.get("skill_icons",{}))>0 and SkillCard.spin(self,scene,out,cell,settle):
 			return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
 	_show_skill_face(scene,out,cell,card,false)
 	_face_ready(cell)
@@ -511,12 +520,19 @@ func _go_to_fusion(guard_id: int) -> Dictionary:
 
 ## 모두 확인: opens every closed card of the page.
 func open_all() -> Dictionary:
+	# Shuffled reels draw from the same candidate objects. Share their
+	# original portraits only while this synchronous tap opens the page.
+	var shared: Dictionary=_reel_data
+	shared["portraits"]={}
+	if category==SKILL_CATEGORY:shared["skill_icons"]={}
 	var count: int=0
 	var lit: int=0
 	for pair: Array in page_cells():
 		var result: Dictionary=open_card(int(pair[0]))
 		if result.get("opened",false):count+=1
 		if result.get("lit",false):lit+=1
+	shared.erase("portraits")
+	shared.erase("skill_icons")
 	return {"ok":true,"opened":count,"lit":lit}
 
 ## Ends the set's dealing clip at its last frame, so every cell has entered
@@ -553,6 +569,7 @@ func close() -> void:
 	var done: Callable=on_closed
 	on_closed=Callable()
 	reveal_effect=Callable()
+	_reel_data={}
 	if done.is_valid():done.call()
 
 func _close_requested() -> Dictionary:

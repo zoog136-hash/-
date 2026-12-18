@@ -41,6 +41,7 @@ func _check_effect_dispatch() -> void:
 	window._scene = scene
 	var requested: Array[String] = []
 	var callbacks: Array[Callable] = []
+	var batch: Dictionary = window._reel_data
 	for i: int in range(2):
 		var panel := Node2D.new()
 		panel.hide()
@@ -52,6 +53,7 @@ func _check_effect_dispatch() -> void:
 		window._out["Root/Nd_CardSet_Five/Card_%02d/Panel" % i] = {"chain":[], "offset":i, "member":"fixture"}
 	window.reveal_effect = func(host: Node2D, area: Rect2, result: Dictionary, settled: Callable) -> bool:
 		check(host.name == "SourceContentOrigin" and area == Rect2(0, -120, 90, 120), "reel uses the authored panel's bounds")
+		check(batch.has("portraits") == (result.name == "카드 1"), "only Open All shares portrait lookups")
 		requested.append(result.name)
 		callbacks.append(settled)
 		return true
@@ -62,6 +64,7 @@ func _check_effect_dispatch() -> void:
 	check(window.settled_cards == ["카드 0"], "reel completion plays the original result effect")
 	check(window.open_all().opened == 1 and requested == ["카드 0", "카드 1"] and window.page_open(),
 		"open-all starts only remaining reels and leaves paging available")
+	check(not batch.has("portraits"), "Open All releases all portrait references before returning")
 	window.close()
 	check(not window.is_open() and not window.reveal_effect.is_valid(), "closing releases the native window without waiting for a reel")
 
@@ -111,7 +114,7 @@ func _run() -> void:
 	GRADE_FX.cell_spec(window,spec,"Nd_CardSet_One/Card_00/","전설")
 	check(not spec.has("Nd_CardSet_One/Card_00/Fx_Glow") and spec.get("Nd_CardSet_One/Card_00/Fx_Glow/Fx_Greade",{}).get("exclude",false) and spec.get("Nd_CardSet_One/Card_00/Fx_Outline_Front",{}).get("visible",false),"with the scenes the glow stays and the light is mounted in place")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
-	check(renewal.contains("try_open_overlay_window(\"card_gacha_result\",[views,category,title,release,effect])") and renewal.contains("\"card_gacha_result\""),"the HUD routes card acquisitions to the original window")
+	check(renewal.contains("try_open_overlay_window(\"card_gacha_result\",[views,category,title,release,effect,reel_data])") and renewal.contains("\"card_gacha_result\""),"the HUD routes card acquisitions to the original window")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -143,7 +146,19 @@ func _real_pack(pack_dir: String) -> void:
 		var opened: Dictionary=window.open(parent,case[0],"변신","크리스터의 영웅 변신 카드 선택 상자")
 		check(opened.get("handled",false) and opened.filled.set==case[1] and int(opened.filled.shown)==(case[0] as Array).size(),"BM_Gacha mounts %s: %s" % [case[1],str(opened).left(300)])
 		check(int(opened.get("filled",{}).get("lights",-1))==0 and int(opened.get("filled",{}).get("backs",-1))==(case[0] as Array).size(),"%s: dealt face down: %s" % [case[1],str(opened.get("filled",{}))])
+		var outlines: Dictionary={}
+		if pack.manifest_sha256==WINDOW.PackVersion.EXPECTED_SHA256:
+			for pair: Array in window.page_cells():
+				var grade: String=window.results[int(pair[0])].grade
+				if not GRADE_FX.OUTLINE.has(grade):continue
+				var path: String="%s/Card_%02d/Fx_Outline_Front" % [case[1],int(pair[1])]
+				var player: Node2D=GRADE_FX.project(window,window._scene,window._out,path)
+				check(player!=null and player.get("_playback_clip")==GRADE_FX.OUTLINE[grade],"the exact outline is ready before turning "+grade)
+				if player!=null:outlines[player]=GRADE_FX.OUTLINE[grade]
 		var turned: Dictionary=window.open_all()
+		for player: Node2D in outlines:
+			var state: Dictionary=player.playback_status()
+			check(state.playing and state.loop and state.clip==outlines[player],"the original grade clip loops on the same player")
 		check(int(turned.get("lit",-1))==int(case[2]),"%s: %d lit cards once turned: %s" % [case[1],int(case[2]),str(turned)])
 		await process_frame
 		window.close()
