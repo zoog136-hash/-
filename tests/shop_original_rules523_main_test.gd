@@ -219,7 +219,7 @@ class ShelfRuntime:
 	func _now() -> int:
 		clock_checks+=1
 		return clock
-	func _quote_merchant_ready(id: int, quantity: int, _preview_only: bool=false) -> Dictionary:
+	func _quote_merchant_ready(id: int, quantity: int, _preview_only: bool=false, _listed: Dictionary={}) -> Dictionary:
 		if id%2==0:return fail("insufficient funds")
 		return {"ok":true,"payment":{"unit_id":4,"class_id":26,"amount":id*quantity},"goods":[id]}
 
