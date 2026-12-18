@@ -1419,7 +1419,11 @@ func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, lis
 	# A 혈맹 상인 box is a TestItem row only that shop sells (_clan_merchant_goods).
 	var clan_box: bool=int(target.binding.get(CLAN_GOODS_BOX,0))==int(row.ItemClassID)
 	if offer.item.get("TestItem",false) and not clan_box:return fail("NPC 기간제·테스트 상품 조건 미확정")
-	var identity: Dictionary=_source_item_identity(int(row.ItemClassID))
+	# A general-store shelf discards source_reference immediately. Only
+	# project the exclusion flag here. Individual previews, different
+	# catalog adapters, reservations and purchases keep the full graph.
+	var shelf_only: bool=preview_only and not listed.is_empty() and catalog.get_script()==Catalog
+	var identity: Dictionary=catalog.shelf_identity(int(row.ItemClassID)) if shelf_only else _source_item_identity(int(row.ItemClassID))
 	if identity.get("excluded")==true and not clan_box:return fail("원본 아이템 선언으로 제외된 NPC 상품입니다")
 	var quoted: Dictionary={"ok":true,"can_purchase":true,"offer_id":id,"quantity":quantity,"name":str(target.binding.name),"payment":payment,"payment_binding":binding,"goods":[token],"price_origin":str(price.origin)}
 	# Display only. Neither value is saved with the order or trusted at checkout.
