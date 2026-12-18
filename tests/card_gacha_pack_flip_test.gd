@@ -120,6 +120,19 @@ func rules() -> void:
 	var window = WINDOW.new()
 	if not check(window.has_method("open_card") and window.has_method("page_open"), "the window opens cards one by one"): return
 	window.results = cards(12)
+	var first: String="/Root/Nd_CardSet/Card_01"
+	var second: String="/Root/Nd_CardSet/Card_10"
+	var visible: Dictionary={}
+	visible[first]={"offset":1,"chain":[]}
+	visible[second]={"offset":10,"chain":[]}
+	visible[first+"/Panel"]={"offset":2,"chain":[1]}
+	visible["/Root/Nd_SkillCardSet/Card_01/Panel"]={"offset":3,"chain":[11]}
+	window._index_cells(visible,"Nd_CardSet")
+	var one: Dictionary=window._cell_bindings.get("Nd_CardSet/Card_01",{})
+	check(one.keys()==[first,first+"/Panel"] and is_same(one.get(first+"/Panel"),visible[first+"/Panel"]), "exact cell retains binding order and the original project chain")
+	check(window._cell_bindings.get("Nd_CardSet/Card_10",{}).keys()==[second], "bonus cell stays separate")
+	window._index_cells(visible,"Nd_SkillCardSet")
+	check(not window._cell_bindings.has("Nd_CardSet/Card_01") and window._cell_bindings.size()==1,"new deal replaces prior cell bindings")
 	window.opened.resize(12)
 	check(not window.page_open() and window.pages() == 2, "the cards start closed")
 	check(window.open_card(3).get("opened",false) and window.is_opened(3) and not window.is_opened(2), "a tap opens only that card")
@@ -134,6 +147,7 @@ func rules() -> void:
 	check(int(window.open_all().get("opened",0)) == 2 and window.page_open(), "모두 확인 opens the rest of the page")
 	window._next()
 	check(closed == [true], "the last tap closes and releases the reveal")
+	check(window._cell_bindings.is_empty(), "close releases the current page index")
 	check(window.has_method("back_clip") and window.call("back_clip","변신") == "Fx_Start_Change" and window.call("back_clip","마법인형") == "Fx_Start_Doll" and window.call("back_clip","성물") == "Fx_Start_HolyStuff", "the card back clip of each category")
 	check(constant("DEAL") == {"Nd_CardSet_One":"CardSet_One","Nd_CardSet_Five":"CardSet_Five","Nd_CardSet":"Fx_Start","Nd_SkillCardSet_One":"SkillCardSet_One","Nd_SkillCardSet_Five":"SkillCardSet_Five","Nd_SkillCardSet":"Skill_Fx_Start"}, "each set's own dealing clip")
 	check(int(constant("Z",0)) > 160 and int(constant("Z",0)) < 180, "the window lies over the bag and shop windows, under the system message")

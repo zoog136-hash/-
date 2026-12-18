@@ -287,9 +287,27 @@ func _spec() -> Dictionary:
 			spec[key+"Btn_Card"]={"activate":Callable(self,"open_card").bind(result_index)}
 	return spec
 
+# Keep the same ordered bindings and full projection chains. All lookups for
+# one result (including its reel and outline) start at that authored cell.
+# Do not retain node references or share a page between deals.
+var _cell_bindings: Dictionary={}
+
+func _index_cells(out: Dictionary, node: String) -> void:
+	_cell_bindings.clear()
+	if out.size()<2 or page_cells().size()<2:return
+	var prefix: String="/"+node+"/Card_"
+	for path: String in out:
+		var start: int=path.find(prefix)
+		if start<0:continue
+		var end: int=path.find("/",start+prefix.length())
+		var cell: String=path.substr(start+1) if end<0 else path.substr(start+1,end-start-1)
+		if not _cell_bindings.has(cell):_cell_bindings[cell]={}
+		_cell_bindings[cell][path]=out[path]
+
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var chosen: Array=_card_set()
 	var node: String=str(chosen[0])
+	_index_cells(out,node)
 	var pictures: int=0
 	var lights: int=0
 	var shown: int=0
@@ -303,22 +321,23 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var result_index: int=int(pair[0])
 		var card: Dictionary=results[result_index]
 		var cell: String="%s/Card_%02d" % [node,int(pair[1])]
+		var bindings: Dictionary=_cell_bindings.get(cell,out)
 		shown+=1
 		if category==SKILL_CATEGORY:
-			var skill_cell: Node2D=GradeFx.project(self,root,out,cell)
+			var skill_cell: Node2D=GradeFx.project(self,root,bindings,cell)
 			if skill_cell==null:return _fail("source_skill_gacha_cell_missing")
 			if is_opened(result_index):
-				if _show_skill_face(root,out,cell,card,false):pictures+=1
+				if _show_skill_face(root,bindings,cell,card,false):pictures+=1
 			else:
 				skill_cell.seek_frame(60)
 				backs+=1
 			continue
-		var face: Dictionary=GradeFx.prepare_face(self,root,out,cell,card,is_opened(result_index))
+		var face: Dictionary=GradeFx.prepare_face(self,root,bindings,cell,card,is_opened(result_index))
 		if not face.get("ok",false):return face
 		if face.picture:pictures+=1
 		if is_opened(result_index):
-			if _reveal(root,out,cell,card).get("lit",false):lights+=1
-		elif _show_back(root,out,cell,str(card.get("category",category))):backs+=1
+			if _reveal(root,bindings,cell,card).get("lit",false):lights+=1
+		elif _show_back(root,bindings,cell,str(card.get("category",category))):backs+=1
 	# The set deals its cells in; each cell then holds its card back.
 	var dealing: bool=backs>0 and root.play(str(DEAL[node]),false).get("ok",false)
 	return {"ok":true,"set":node,"page":page,"pages":pages(),"shown":shown,"bonus":has_bonus() and page==pages()-1,"pictures":pictures,"lights":lights,"backs":backs,"dealing":dealing,"deal_settled":settled}
@@ -420,10 +439,10 @@ func _page_spells(index: int) -> Array:
 ## A tap: the candidate reel spins (SkillCard.spin), then the face, the name and the
 ## grade light at the card's place. Reduced motion shows the face at once.
 func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionary:
-	var nested: Node2D=GradeFx.project(self,_scene,_out,cell)
+	var out: Dictionary=_cell_bindings.get(cell,_out)
+	var nested: Node2D=GradeFx.project(self,_scene,out,cell)
 	if not is_instance_valid(nested):return {"lit":false}
 	var scene: Node2D=_scene
-	var out: Dictionary=_out
 	var settle: Callable=func() -> void:
 		if not is_open() or _scene!=scene:return
 		_light_skill_cell(scene,out,cell,int(card.get("grade_id",0)))
@@ -461,9 +480,10 @@ func open_card(index: int) -> Dictionary:
 		_pending_faces[cell]=true
 		if category==SKILL_CATEGORY:lit=_reveal_skill_cell(index,cell,card)
 		else:
+			var bindings: Dictionary=_cell_bindings.get(cell,_out)
 			var settled: Callable = _settle_face.bind(_scene.get_instance_id(),cell,card)
-			if _play_card_effect(reveal_effect, _scene, _out, cell + "/Panel", card, settled):
-				GradeFx.start_reel(self,_scene,_out,cell)
+			if _play_card_effect(reveal_effect, _scene, bindings, cell + "/Panel", card, settled):
+				GradeFx.start_reel(self,_scene,bindings,cell)
 				lit = {"lit": GradeFx.available(self, str(card.get("grade", "")))}
 			else:
 				lit = settled.call()
@@ -474,7 +494,7 @@ func open_card(index: int) -> Dictionary:
 ## A late callback from a closed/replaced result cannot expose another one.
 func _settle_face(scene_id: int, cell: String, card: Dictionary) -> Dictionary:
 	if not is_open() or _scene.get_instance_id()!=scene_id or not _pending_faces.has(cell):return {}
-	var result:=_reveal(_scene,_out,cell,card)
+	var result:=_reveal(_scene,_cell_bindings.get(cell,_out),cell,card)
 	_face_ready(cell)
 	return result
 
@@ -549,6 +569,7 @@ func close() -> void:
 	_retry_key=""
 	_guard_id=0
 	_pending_faces.clear()
+	_cell_bindings.clear()
 	super.close()
 	var done: Callable=on_closed
 	on_closed=Callable()
