@@ -133,7 +133,7 @@ func rules() -> void:
 	check(window.page == 1 and not window.page_open(), "then turns the page (its cards closed)")
 	var shared: Dictionary=window._reel_data
 	check(int(window.open_all().get("opened",0)) == 2 and window.page_open(), "모두 확인 opens the rest of the page")
-	check(not shared.has("portraits"),"the reveal releases candidate portraits before the next frame")
+	check(not shared.has("portraits") and not shared.has("skill_icons"),"the reveal releases candidate portraits and skill icons before the next frame")
 	window._next()
 	check(closed == [true], "the last tap closes and releases the reveal")
 	check(window.has_method("back_clip") and window.call("back_clip","변신") == "Fx_Start_Change" and window.call("back_clip","마법인형") == "Fx_Start_Doll" and window.call("back_clip","성물") == "Fx_Start_HolyStuff", "the card back clip of each category")

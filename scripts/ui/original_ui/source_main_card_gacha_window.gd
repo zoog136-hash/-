@@ -433,7 +433,7 @@ func _reveal_skill_cell(index: int, cell: String, card: Dictionary) -> Dictionar
 		_face_ready(cell)
 	if SkillCard.motion_allowed(world()):
 		var spells: Array=SkillCard.reel_spells(int(card.get("spell_class_id",0)),_page_spells(index))
-		if SkillCard.prepare_reel(self,scene,out,cell,spells)>0 and SkillCard.spin(self,scene,out,cell,settle):
+		if SkillCard.prepare_reel(self,scene,out,cell,spells,_reel_data.get("skill_icons",{}))>0 and SkillCard.spin(self,scene,out,cell,settle):
 			return {"lit":_light_available(int(card.get("grade_id",0))),"turning":true}
 	_show_skill_face(scene,out,cell,card,false)
 	_face_ready(cell)
@@ -517,6 +517,7 @@ func open_all() -> Dictionary:
 	# original portraits only while this synchronous tap opens the page.
 	var shared: Dictionary=_reel_data
 	shared["portraits"]={}
+	if category==SKILL_CATEGORY:shared["skill_icons"]={}
 	var count: int=0
 	var lit: int=0
 	for pair: Array in page_cells():
@@ -524,6 +525,7 @@ func open_all() -> Dictionary:
 		if result.get("opened",false):count+=1
 		if result.get("lit",false):lit+=1
 	shared.erase("portraits")
+	shared.erase("skill_icons")
 	return {"ok":true,"opened":count,"lit":lit}
 
 ## Ends the set's dealing clip at its last frame, so every cell has entered
