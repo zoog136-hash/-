@@ -178,6 +178,13 @@ class PublicationGuardTests(PublishedArchiveFixture):
             },
             "producer_import": '[remap]\nuid="uid://fixed"\n',
         }
+        # Use the known ZIP inputs as the fixture's independent public pins.
+        entries = {name: [self.index["index_sha256"], row["key"], row["bytes"], row["sha256"]]
+                   for name, row in self.rows.items() if name in REQUIRED}
+        pins = patch.multiple(replay, PLAYTEST_RECEIPT=ota.digest(raw_pin),
+                             PLAYTEST_REQUIRED=ota.digest(ota.encode(entries)))
+        pins.start()
+        self.addCleanup(pins.stop)
         self.plain = plain.metadata
         self.members = {**self.plain, ota.SEED: raw_pin, ota.PROOF: ota.encode(self.ticket["proof"])}
         self.feed_fields = {"schema": "twilight-update-feed-v1", **ota.pack_build(plain),
@@ -212,6 +219,31 @@ class PublicationGuardTests(PublishedArchiveFixture):
                 zipped.writestr("assets/" + name, data)
         with self.assertRaisesRegex(ValueError, "APK is missing reviewed startup inputs"):
             self.verify_release(apks=[apk])
+
+    def test_an_internally_consistent_replacement_zip_is_blocked(self):
+        self.ticket["pin"]["archives"][0]["archive_sha256"] = "9" * 64
+        changed = ota.encode(self.ticket["pin"])
+        self.ticket["proof"]["pin_sha256"] = ota.digest(changed)
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+        self.write_release({**self.members, ota.SEED: changed, ota.PROOF: ota.encode(self.ticket["proof"])})
+        with self.assertRaisesRegex(ValueError, "approved startup ZIP receipt"):
+            self.verify_release()
+
+    def test_same_pin_cannot_rewrite_a_required_model_in_one_selection(self):
+        # Make the second selection independent of the first.
+        sources = self.ticket["proof"]["sources"]
+        sources["f" * 64] = copy.deepcopy(sources[self.source])
+        row = sources["f" * 64][self.index["index_sha256"]][sorted(REQUIRED)[0]]
+        row["key"] = "c" * 64
+        self.ticket_path.write_bytes(ota.encode(self.ticket))
+        self.write_release({**self.members, ota.PROOF: ota.encode(self.ticket["proof"])})
+        self.verify_release()
+        for field, bad in (("previous_key", "d" * 64), ("sha256", "e" * 64), ("bytes", row["bytes"] + 1)):
+            with self.subTest(field=field), patch.dict(row, {field: bad}):
+                self.ticket_path.write_bytes(ota.encode(self.ticket))
+                self.write_release({**self.members, ota.PROOF: ota.encode(self.ticket["proof"])})
+                with self.assertRaisesRegex(ValueError, "approved startup ZIP models"):
+                    self.verify_release()
 
     def test_blocks_ordinary_or_stale_approval_even_with_valid_feed(self):
         for members, reason in (
@@ -285,7 +317,7 @@ class PublicationGuardTests(PublishedArchiveFixture):
 
 
 class UnsealedPublicationTests(PublicationGuardTests):
-    """Development builds publish the ordinary OTA when the ticket is stale."""
+    """Development artifacts can still be inspected independently."""
 
     def setUp(self):
         super().setUp()
@@ -308,7 +340,16 @@ class UnsealedPublicationTests(PublicationGuardTests):
                 zipped.writestr("assets/" + name, data)
         return apk
 
-    def test_ordinary_ota_of_this_commit_is_published_unsealed(self):
+    def test_development_artifact_is_held_even_with_a_forged_sealed_flag(self):
+        self.write_unsealed(self.ordinary)
+        self.verify_unsealed()
+        for marker in (False, True):
+            with self.subTest(marker=marker):
+                self.write_release(self.ordinary, sealed=marker)
+                with self.assertRaisesRegex(ValueError, "missing its reviewed startup approval"):
+                    self.verify_release()
+
+    def test_ordinary_ota_of_this_commit_is_a_valid_dev_artifact(self):
         self.write_unsealed(self.ordinary)
         self.verify_unsealed(apks=[self.apk(self.ordinary)])
         self.assertEqual(replay.seal_state(self.root), "published")

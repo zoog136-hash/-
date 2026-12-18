@@ -321,6 +321,27 @@ def verify_apk_startup(apk, pack, pin, proof):
         raise ValueError("APK is missing reviewed startup inputs")
 
 
+# Public 523.1794, PCK cd64183dee7a802b9ca230a01bdde304d327d9a3b474dcb282bf531dcd1221e1.
+# The private ZIP was checked when this receipt was sealed. Pin its exact
+# receipt (source, release tag, ZIP SHA/size and index SHA) separately from
+# the per-build ticket. A deliberate archive rotation needs separate review.
+PLAYTEST_RECEIPT = "2ecec616a504ec8e8ec3e3330e7e3afeb9d7e4eaa129fa7a3196be4204073248"
+PLAYTEST_REQUIRED = "fece444e23cbbb3eb01710a8cce6ed59eca34bf68b8e356fff3312c8796014f5"
+
+
+def verify_playtest_archive(pin, proof):
+    """Check the exact final PCK metadata after the per-build proof check."""
+    if ota.digest(pin) != PLAYTEST_RECEIPT:
+        raise ValueError("Playtest requires the approved startup ZIP receipt")
+    for indexes in json.loads(proof)["sources"].values():
+        # Bind the ZIP-side rows for every selection. A reviewed producer
+        # may have a new key for these exact same bytes.
+        rows = {name: [index, row["previous_key"], row["bytes"], row["sha256"]]
+                for index, entries in indexes.items() for name, row in entries.items() if name in REQUIRED}
+        if rows.keys() != REQUIRED or ota.digest(ota.encode(rows)) != PLAYTEST_REQUIRED:
+            raise ValueError("Playtest requires the approved startup ZIP models")
+
+
 def verify_publication(root, update, feed_path, commit, base_url, apks):
     """Protect playtest-latest using the files actually about to be uploaded."""
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
@@ -329,6 +350,7 @@ def verify_publication(root, update, feed_path, commit, base_url, apks):
     ticket = ticket_from(root)
     published_startup.check_proof_selections(ticket["proof"])
     pack, pin, proof = reviewed_pack(root, update, ticket)
+    verify_playtest_archive(pack.metadata[ota.SEED], pack.metadata[ota.PROOF])
     build = ota.pack_build(pack)
     feed = json.loads(feed_path.read_bytes())
     filename = f"twilight-update-{build['version_code']}.pck"
@@ -346,7 +368,7 @@ def verify_publication(root, update, feed_path, commit, base_url, apks):
 
 
 def verify_unsealed(root, update, feed_path, commit, base_url, apks):
-    """Development publication without the reviewed startup approval.
+    """Inspect a development artifact. This cannot authorize playtest-latest.
 
     The OTA is the ordinary export of this commit (no startup receipt or proof);
     phones rebuild startup data whose producer changed and keep the rest. Every
