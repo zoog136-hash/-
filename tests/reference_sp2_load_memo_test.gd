@@ -196,6 +196,45 @@ func bytes_equal(left: Variant, right: Variant) -> bool:
 	# Dictionary insertion order (which is not part of the bank API).
 	return JSON.stringify(left, "", true).to_utf8_buffer() == JSON.stringify(right, "", true).to_utf8_buffer()
 
+func _class_preview(data: Dictionary, together: bool, hit: int, idle: int) -> Dictionary:
+	const Preview = preload("res://scripts/animation/original_source_preview.gd")
+	const Hitch = preload("res://scripts/boot/frame_hitch_log.gd")
+	Preview._optional_probe_memo.clear()
+	var preview := Preview.new()
+	preview.combine_class_roles = together
+	var selected := {"consumer":"class", "sprite_id":ACTOR, "manifest_path":data.path, "manifest_sha256":data.sha,
+		"role_actions":{"idle":idle}, "loop_policy":{"idle":true},
+		"optional_role_actions":{"run":0,"hit":hit}, "optional_role_actor_ids":{"run":ACTOR,"hit":ACTOR},
+		"optional_role_loop_policy":{"run":true,"hit":false}}
+	var loads := int(Hitch._details.get("sp2.bank_load",[0,0])[1])
+	var ok: bool = preview._configure_selected_roles(selected,"idle")
+	var result := {"ok":ok, "selection":selected, "tracks":preview._playback_tracks,
+		"status":preview.reference_bank_status, "memo":Preview._optional_probe_memo.duplicate(true),
+		"loads":int(Hitch._details.get("sp2.bank_load",[0,0])[1])-loads}
+	preview.free()
+	Preview._optional_probe_memo.clear()
+	return result
+
+func _check_class_roles() -> void:
+	const Store = preload("res://scripts/resources/cooked_actor_store.gd")
+	var previous: String = Store.root_override
+	Store.root_override = scratch.path_join("no_cooked")
+	var data: Dictionary = fixture(scratch.path_join("class_roles"))
+	for ids: Array in [[3,3],[99,3],[3,99]]:
+		var before := _class_preview(data,false,ids[0],ids[1])
+		var after := _class_preview(data,true,ids[0],ids[1])
+		if ids == [3,3]:
+			check(before.ok and after.ok and before.loads == 3 and after.loads == 1,"one bank validates every declared action in the same call")
+			check(after.selection.role_actions == {"idle":3,"run":0,"hit":3} and after.memo.size()==2,"both verdicts and roles are retained")
+		elif ids[0]==99:
+			check(after.ok and after.selection.role_actions == {"idle":3,"run":0},"missing HIT preserves a valid RUN")
+		else:
+			check(not after.ok,"the required class action must pass")
+		before.erase("loads")
+		after.erase("loads")
+		check(bytes_equal(before,after),"same role decisions, cache verdicts, status and playback for " + str(ids))
+	Store.root_override = previous
+
 func _initialize() -> void: call_deferred("run")
 
 func run() -> void:
@@ -280,5 +319,6 @@ func run() -> void:
 	var interrupted: Dictionary = open(during, during_data)
 	check(during.changed and during.member_calls == 4 and int(during.member_names.get("Sprite/9001-0.sp2", 0)) == 2, "during-load mutation rechecks the changed member once at the end; repeated tokens reuse the memo")
 	check(not interrupted.get("ok", true), "end-of-load identity check rejects a member changed during the memo")
+	_check_class_roles()
 	print("REFERENCE_SP2_LOAD_MEMO_RESULT " + JSON.stringify({"checks": checks, "failures": failures, "legacy_member_calls": legacy.member_calls, "optimized_member_calls": optimized_initial_calls, "legacy_pin_checks": legacy_initial_pins, "optimized_pin_checks": optimized_initial_pins, "scratch": scratch, "synthetic_only": true}))
 	quit(0 if failures.is_empty() else 1)
