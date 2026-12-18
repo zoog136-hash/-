@@ -348,6 +348,7 @@ func _window_script(path: String) -> Script:
 func _build_lineage_inventory_ui() -> void:
 	lineage_inventory_ui = Inventory.new() as TwilightInventoryUI
 	lineage_inventory_ui.new_items_notice_changed.connect(_refresh_inventory_notice)
+	lineage_inventory_ui.received_items.connect(_received_items)
 	lineage_inventory_ui.name = "LineageInventoryUI"
 	lineage_inventory_ui.set("controller",self)
 	lineage_inventory_ui.item_activate_requested.connect(activate_original_bag_slot)
@@ -716,6 +717,7 @@ func _process(delta: float) -> void:
 
 func _process_step(delta: float) -> void:
 	super._process(delta)
+	if _notice_left > 0.0: _tick_system_loot(delta)
 	if not minimap_mounted:
 		var minimap: Control = $Root.get_node_or_null("FieldMinimap")
 		if minimap != null:
@@ -1086,6 +1088,7 @@ func append_log(value: String) -> void:
 		log_history.pop_front()
 	super.append_log(value)
 	if active_section == "log" and is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and original_main_ui_controller.feature_window("combat_log").system_only: return
 		combat_log_view.text = "\n".join(log_history)
 
 func show_message(text: String) -> void:
@@ -1853,7 +1856,59 @@ func note_bag_acquisition(item_name: String, source_class: int) -> void:
 	if is_instance_valid(lineage_inventory_ui):
 		lineage_inventory_ui.note_bag_acquisition(item_name,source_class)
 
+## Kept only for this character session. No ownership or save changes.
+var system_loot: Array[Dictionary] = []
+var _notice_fifo: Array[Dictionary] = []
+var _notice_left := 0.0
+const LootSource = preload("res://scripts/resources/current523_definition_rows.gd")
+const LootText = preload("res://scripts/loot/loot_pickup_controller.gd")
+const LootIdentity = preload("res://scripts/ui/source523_item_identity.gd")
+
+func _received_items(receipts: Array[Dictionary]) -> void:
+	if not is_instance_valid(original_main_ui_controller): return
+	var changed := false
+	for receipt: Dictionary in receipts:
+		var grade := int(LootSource.row("ItemClass", int(receipt.id)).get("GradeID",0))
+		# Restrict to the four item grades, not special grades with larger IDs.
+		if GRADE_COLORS.row(grade).get("Name","") not in ["Grade4","Grade5","Grade6","Grade7"]: continue
+		var palette := GRADE_COLORS.color_info({"source_grade_id":grade})
+		if not palette.get("ok",false): continue
+		var label := LootIdentity.display_name(receipt.record, receipt.name)
+		var row := {"id":receipt.id, "amount":receipt.amount, "grade":grade,
+			"text":LootText.acquire_text(label, receipt.amount), "color":palette.color}
+		system_loot.append(row)
+		if system_loot.size() > 120: system_loot.pop_front()
+		_notice_fifo.append(row)
+		# Keep the same bounded history as the log. Only one passive
+		# notice is drawn, even when several different items arrive at once.
+		if _notice_fifo.size() > 120: _notice_fifo.pop_front()
+		changed = true
+	if not changed: return
+	_update_system_lines()
+	if _notice_left <= 0.0: _tick_system_loot(0.0)
+
+func _update_system_lines() -> void:
+	if active_section != "log" or not is_instance_valid(original_main_ui_controller): return
+	var window: Variant = original_main_ui_controller.feature_window("combat_log")
+	if window != null and window.is_open(): window.update_lines()
+
+func _tick_system_loot(delta: float) -> void:
+	_notice_left -= delta
+	if _notice_left > 0.0: return
+	if not is_instance_valid(original_main_ui_controller): return
+	if _notice_fifo.is_empty():
+		original_main_ui_controller.hide_loot_notice()
+		return
+	var row: Dictionary = _notice_fifo.pop_front()
+	original_main_ui_controller.show_loot_notice(row.text, row.color)
+	_notice_left = 1.8 if _notice_fifo.is_empty() else 0.65
+
 func reset_inventory_notice() -> void:
+	system_loot.clear()
+	_notice_fifo.clear()
+	_notice_left = 0.0
+	if is_instance_valid(original_main_ui_controller): original_main_ui_controller.hide_loot_notice()
+	_update_system_lines()
 	if is_instance_valid(lineage_inventory_ui):lineage_inventory_ui.reset_new_items_notice()
 	_fresh_collection_rows.card.clear()
 	_fresh_collection_rows.item.clear()
@@ -2071,11 +2126,11 @@ func open_macro_info() -> void:
 		routes.add_child(route)
 		workspace.register_scroll_drag(scroll,route)
 
-func open_combat_log() -> void:
+func open_combat_log(system: bool = false) -> void:
 	_open_window("log","전투 기록","오프라인 시스템 · 최근 120건")
-	if _open_original_feature("combat_log"):
+	if _open_original_feature("combat_log",[system]):
 		combat_log_view = original_main_ui_controller.feature_window("combat_log").history
-		combat_log_view.text = "\n".join(log_history) if not log_history.is_empty() else "아직 기록이 없습니다."
+		_update_system_lines()
 		return
 	var col: VBoxContainer = workspace.column()
 	col.add_child(UI.label("전투 / 시스템 로그",21,UI.GOLD))

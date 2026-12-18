@@ -36,6 +36,7 @@ var probability_button: Button
 var last_acquisition: Dictionary = {}
 var sort_mode: int = 0
 signal new_items_notice_changed
+signal received_items(receipts: Array[Dictionary])
 signal weight_display_changed
 var _weight_step := Vector2i(-1, -1)
 var new_items_pending: bool = false
@@ -878,10 +879,13 @@ func _update_item_notices() -> void:
 	# A committed transaction can publish counts before its full HUD state and
 	# fold native stacks in that same transaction. Compare the final inputs once.
 	var gains: Dictionary = {}
+	var notices: Array[Dictionary] = []
+	var grouped: Dictionary = {}
 	if _inventory_notice_seeded:
 		for name: String in inventory:
-			if not WALLET_ONLY.has(name) and int(inventory[name]) - int(_observed_inventory.get(name,0)) > _bag_return_counts.get(name,0):
-				gains[name] = true
+			if WALLET_ONLY.has(name): continue
+			var net := int(inventory[name]) - int(_observed_inventory.get(name,0)) - int(_bag_return_counts.get(name,0))
+			if net > 0: gains[name] = net
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
 	var instances: Dictionary = host.item_instances if is_instance_valid(host) and host.has_method("_sync_item_instances") else character_state.get("item_instances",{})
 	var physical_amounts: Dictionary = {}
@@ -901,12 +905,30 @@ func _update_item_notices() -> void:
 		physical_names[name] = true
 		var before: int = int(_observed_physical_amounts.get(reference,0))
 		var delta: int = amount - before - _bag_return_ids.get(id,0)
-		if delta <= 0 or before > 0: continue
+		if delta <= 0: continue
 		var acquired: bool = gains.has(name)
 		if _bag_acquired_classes.has(name):
 			var source_class: int = int(physical.get("record",{}).get("source_item_class_id",0))
 			acquired = _bag_acquired_classes[name].has(source_class)
-		if acquired: candidates.append(reference)
+		# This is the same post-commit publication that already knows the
+		# exact UID, old amount and returns. Include additions to existing
+		# piles, but never turn a lock change or receipt fold into loot.
+		if acquired and physical.get("record") is Dictionary:
+			var record: Dictionary = physical.get("record",{})
+			var item_id := int(record.get("source_item_class_id",0))
+			# An exact committed class may replace a different class with
+			# the same label and unchanged name total. Never infer that
+			# replacement from a receipt-ID change alone.
+			var units := int(gains.get(name, delta if _bag_acquired_classes.has(name) else 0))
+			if item_id > 0 and units > 0:
+				var count := mini(delta, units)
+				gains[name] = units - count
+				var key := [item_id, name]
+				if not grouped.has(key):
+					grouped[key] = {"id":item_id,"name":name,"record":record,"amount":0}
+					notices.append(grouped[key])
+				grouped[key].amount += count
+		if before == 0 and acquired: candidates.append(reference)
 	if not candidates.is_empty():
 		# A new receipt shown inside a row the bag already held (a grouped
 		# reward stack, or a book stack shown by name) is more of that row.
@@ -935,6 +957,7 @@ func _update_item_notices() -> void:
 	_observed_inventory = inventory
 	_observed_physical_amounts = physical_amounts
 	_inventory_notice_seeded = true
+	if not notices.is_empty(): received_items.emit(notices)
 	if changed:
 		_project_grouped_item_notices()
 		item_notice_revision += 1

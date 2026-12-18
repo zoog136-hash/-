@@ -23,6 +23,27 @@ var _hits: Dictionary={}
 var _pages: Array[Control]=[]
 var _identity: Array=[]
 var _busy: bool=false
+var _chat_button: Control
+
+# Bind only the original chat button and its icon in Hud_QuickSlot_All.
+# Keep both pages working if a smaller pack omits the chat components.
+func _mount_chat(root: Node2D) -> void:
+	_chat_button = null
+	if not _pack.manifest.get("scenes",{}).has("UI/FloatingUi/Chat_All.csb"): return
+	var chat := Scene.new()
+	var result := chat.configure_project(_pack, ROOT, PROJECT, {6632:{"role":"button","activate":_open_chat}}, [6632,6680])
+	if not result.get("ok",false) or not chat.source_nodes[6632].has_meta("source_button"):
+		chat.free()
+		return
+	root.add_child(chat)
+	_chat_button = chat.source_nodes[6632].get_meta("source_button")._input_area
+
+func _open_chat() -> Dictionary:
+	var owner: Node = _hud.get_ref()
+	if not is_instance_valid(owner) or owner.active_section != "": return {"ok":false}
+	owner.open_combat_log(true)
+	return {"ok":true}
+
 
 func configure(pack: RefCounted, hud: Node, image_provider: Callable) -> Dictionary:
 	if pack==null or not is_instance_valid(hud):return _fail("source_quickslot_existing_host_required")
@@ -122,6 +143,7 @@ func control_for(visible_index: int) -> Control:
 
 func blocks_point(viewport_point: Vector2) -> bool:
 	if not is_open():return false
+	if is_instance_valid(_chat_button) and _contains(_chat_button, viewport_point):return true
 	for control: Control in _pages:
 		if _contains(control,viewport_point):return true
 	return false
@@ -213,6 +235,7 @@ func _stage(parent: Node) -> Dictionary:
 		new_entry.erase("auto")
 		if old_entry!=new_entry:continue
 		hits[visible].native_slot_scene.reuse_bound_source_scene_from(ICON,old.native_slot_scene,ICON)
+	_mount_chat(next)
 	parent.add_child(next)
 	_scene=next
 	_hits=hits
