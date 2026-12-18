@@ -446,7 +446,10 @@ static func prepare_reel(window: RefCounted, root: Node2D, out: Dictionary, cell
 	var bound: int=0
 	for index: int in slots:
 		var key: String=prefix+REEL_SLOTS+str(index+1)+"/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
-		var target: Dictionary=window._locate(root,out,key)
+		# This icon is below the particular reel we resolved above. Keep the
+		# suffix lookup for packs that nest it below an extra authored node.
+		var path: String=located.key+key.substr((prefix+REEL_HOST).length())
+		var target: Dictionary=window._locate(root,{path:out[path]} if out.has(path) else out,key)
 		if target.get("ok",false) and window._show_item_icon(target.player,target.offset,icons[int(spells[index])]):bound+=1
 	host.set_meta("skill_reel_icons",bound)
 	return bound

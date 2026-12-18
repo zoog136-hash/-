@@ -351,6 +351,16 @@ func skill_pack_from_bag(world: Node) -> void:
 		hud.present_skill_card_draw(records.slice(0,WINDOW.PER_PAGE)+[records[0]])
 		check(window.is_open() and window.pages()==2 and window.last_result.filled.shown==10,"ten skill slots fit on the first page")
 		window.open_all()
+		check(window._skill_reel_plans.is_empty(),"reel binding plans end with staging")
+		var owners: Dictionary={}
+		for pair: Array in window.page_cells():
+			var prefix: String="%s/Card_%02d/Card_Roultte/" % [str(window._card_set()[0]),int(pair[1])]
+			for n: int in range(1,7):
+				var suffix: String=prefix+"Fx_Skill_Roultte/Panel/Change_Slot_Skill_%d/Panel/Panel_Slot/Common_Slot/Sp_IconSample" % n
+				var located: Dictionary=window._locate(window._scene,window._out,suffix)
+				if not check(located.get("ok",false),"each open skill reel projects every original slot"):continue
+				owners[located.player.get_instance_id()]=true
+		check(owners.size()==60,"the ten reels own sixty distinct projected slots")
 		window._next()
 		check(window.page==1 and not window.is_opened(WINDOW.PER_PAGE),"an eleventh skill result opens sealed on its own page")
 		window.close()

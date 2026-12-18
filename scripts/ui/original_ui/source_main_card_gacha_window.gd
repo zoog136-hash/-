@@ -229,6 +229,42 @@ func _card_set() -> Array:
 		if count<=int(entry[1]):return entry
 	return sets.back()
 
+## Each skill cell uses the same six authored slots for its result grade.
+## Share the binding plan only while binding this page. Relative paths are
+## projected into each cell's own chain, never another cell's renderer.
+var _skill_reel_plans: Dictionary={}
+
+func _bind_indexed(member: String, key: String, chain: Array, rules: Dictionary, out: Dictionary, list_key: String) -> Dictionary:
+	if member==ROOT and category==SKILL_CATEGORY and key.is_empty() and list_key.is_empty() and _pack!=null and _pack.get("manifest_sha256")==PackVersion.EXPECTED_SHA256:
+		var previous: Dictionary=_skill_reel_plans
+		_skill_reel_plans={}
+		var node: String=str(_card_set()[0])
+		var grades: Dictionary={}
+		for pair: Array in page_cells():
+			var card: Dictionary=results[int(pair[0])]
+			var grade: int=int(card.get("grade_id",1))
+			if not grades.has(grade):grades[grade]={}
+			var suffix: String="%s/Card_%02d/%s" % [node,int(pair[1]),SkillCard.REEL_HOST]
+			_skill_reel_plans[suffix]=grades[grade]
+		var page_binding: Dictionary=super._bind_indexed(member,key,chain,rules,out,list_key)
+		_skill_reel_plans=previous
+		return page_binding
+	if member==SkillCard.FUSION_REEL and not _skill_reel_plans.is_empty():
+		for suffix: String in _skill_reel_plans:
+			if not key.ends_with("/"+suffix):continue
+			var plan: Dictionary=_skill_reel_plans[suffix]
+			if plan.is_empty():
+				var local: Dictionary={}
+				plan["bound"]=super._bind_indexed(member,key,[],rules,local,list_key)
+				var paths: Dictionary={}
+				for path: String in local:paths[path.substr(key.length())]=local[path]
+				plan["paths"]=paths
+			for tail: String in plan.paths:
+				var entry: Dictionary=plan.paths[tail]
+				out[key+tail]={"chain":chain+entry.chain,"offset":entry.offset,"kind":entry.kind,"member":entry.member}
+			return plan.bound.duplicate(true)
+	return super._bind_indexed(member,key,chain,rules,out,list_key)
+
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["Btn_Close"]={"activate":Callable(self,"_next")}
