@@ -104,6 +104,27 @@ func _run() -> void:
 	DROPS._collect_item_reference_evidence(book, [], clear_b, clear_ex_b)
 	evidence["walk"] = {"missing": clear_a.size(), "exclusions": clear_ex_a.size(), "with_earlier_missing": missing_a.size(), "with_earlier_exclusions": excluded_a.size()}
 	check(var_to_str(clear_a) == var_to_str(clear_b) and var_to_str(clear_ex_a) == var_to_str(clear_ex_b), "without an earlier finding the replay equals the walk")
+	# Interrupt both reading and the combined post-order walk. Keep the
+	# identity of a partial graph as evidence that no second build ran.
+	for during_walk: bool in [false, true]:
+		_reset()
+		var prepare := DROPS._walk_graph.bind(true)
+		GRAPHS.build_step(id, 1, prepare)
+		if during_walk:
+			while not GRAPHS._pending.has("freeze") and not GRAPHS._pending.is_empty():
+				GRAPHS.build_step(id, 1200, prepare)
+		if not check(not GRAPHS._pending.is_empty(), "interrupted a private book"): break
+		var partial: Dictionary = GRAPHS._pending.result
+		check(GRAPHS.cached_graph(id) == null and DROPS._graph_evidence.is_empty(), "no partial result published")
+		var current := GRAPHS.describe(id)
+		check(is_same(current.groups, partial.groups) and GRAPHS._pending.is_empty(), "exact interrupted graph completed once")
+		check(var_to_bytes(current) == var_to_bytes(reference), "one walk preserves every original output and its order")
+		check(partial.is_read_only() and partial.groups[0].outputs[0].item_input.is_read_only(), "deeply frozen after resuming")
+		var findings: Variant = DROPS._graph_evidence_for(current.groups)
+		var miss: Array = []
+		var excl: Array = []
+		DROPS._collect_item_reference_evidence(current.duplicate(true), [], miss, excl)
+		check(findings != null and findings.missing == miss and findings.exclusions == excl, "resumed evidence equals a fresh ordered traversal")
 	# The warm-up: bounded slices, then the entry reads the kept graph.
 	_reset()
 	DROPS._definition_lru.erase(str(BOOK))

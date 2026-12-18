@@ -51,6 +51,11 @@ static var _graphs_key: String = ""
 static var _pending: Dictionary = {}
 
 static func describe(gacha_craft_id: int) -> Dictionary:
+	# A cold drop can interrupt its own book between any two idle slices.
+	# Finish that exact cursor here. The source tables, graph and walk
+	# always have one owner. A different source or ID is never adopted.
+	if _pending.has("book_step") and int(_pending.id) == gacha_craft_id and not str(_pending.key).is_empty() and str(_pending.key) == SOURCE.verified_key():
+		while not build_step(gacha_craft_id, 0x7fffffff): pass
 	var cached: Variant = cached_graph(gacha_craft_id)
 	if cached is Dictionary: return (cached as Dictionary).duplicate(false)
 	var builder: Dictionary = _builder(gacha_craft_id)
@@ -65,14 +70,25 @@ static func cached_graph(gacha_craft_id: int) -> Variant:
 
 ## Builds the graph of `gacha_craft_id` for at most `budget_usec`, keeping
 ## the partial build between calls; true once it is kept (or needs no build).
-static func build_step(gacha_craft_id: int, budget_usec: int) -> bool:
+static func build_step(gacha_craft_id: int, budget_usec: int, book_step: Callable = Callable()) -> bool:
 	if cached_graph(gacha_craft_id) != null: return true
 	if SOURCE.verified_key().is_empty(): return true
-	if _pending.is_empty() or int(_pending.id) != gacha_craft_id or str(_pending.key) != SOURCE.verified_key(): _pending = _builder(gacha_craft_id)
+	if _pending.is_empty() or int(_pending.id) != gacha_craft_id or str(_pending.key) != SOURCE.verified_key():
+		_pending = _builder(gacha_craft_id)
+		if book_step.is_valid(): _pending["book_step"] = book_step
 	var started: int = Time.get_ticks_usec()
 	while not bool(_pending.finished):
 		_builder_step(_pending, 8)
 		if Time.get_ticks_usec() - started >= budget_usec: return false
+	# The drop reader already visits every child while collecting ordered
+	# evidence. Freeze each private subtree on the way back from that walk.
+	if _pending.has("book_step"):
+		if not _pending.has("freeze"): _pending["freeze"] = {}
+		var remaining := maxi(1, budget_usec - (Time.get_ticks_usec() - started))
+		if not _pending.book_step.call(_pending.result, remaining, _pending.freeze): return false
+		_keep(_pending)
+		_pending = {}
+		return true
 	# The finished graph is frozen in slices too (post-order: a container is
 	# frozen after its children), then kept.
 	if not _pending.has("freeze"): _pending["freeze"] = [[_pending.result, 0]]
