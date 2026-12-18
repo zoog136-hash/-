@@ -19,6 +19,8 @@ const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const ROOT="UI/Store/Store_All.csb"
+const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
+const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Texture2.png","UI/UI_Resource/Atlas_Texture4.png"]
 const BAG="UI/Store/Store_Inventory.csb"
 const GOODS="UI/Store/Store_PurchaseAuto.csb"
 const ROW="UI/Store/Store_PurchaseAutoList.csb"
@@ -100,6 +102,7 @@ var calculator: RefCounted=Calculator.new()
 var order:=Order.new()
 var _manual: bool=false
 var _catalog_rows: Array=[]
+var _first_general: bool=true
 var weight_max:=preload("res://scripts/ui/original_ui/source_store_max.gd").new()
 var last_purchase: Dictionary={}
 
@@ -107,6 +110,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_store_window_member_missing","member":member}
 	_pack=pack
+	_first_general=true
 	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
 	discard_lines()
@@ -279,7 +283,6 @@ func _merchant_goods(world: Object) -> Array:
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
 	var general:=_general_purchase()
-	var shelf: Dictionary={}
 	var rows: Array=[]
 	var ids: Array[int]=[]
 	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
@@ -292,14 +295,13 @@ func _merchant_goods(world: Object) -> Array:
 		var item: Dictionary=catalog.record("ItemClass",class_id)
 		if not runtime.merchant_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
-		if general:shelf[id]={"goods":row,"item":item}
 		ids.append(id)
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
 			"bless":int(row.get("ItemBlessCodeID",1)),"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["restoration"]=true
 		rows.append(entry)
-	var quotes: Dictionary=runtime.call("merchant_listing",ids,true,shelf) if general else runtime.call("merchant_listing",ids)
+	var quotes: Dictionary=runtime.call("merchant_listing",ids,true) if general else runtime.call("merchant_listing",ids)
 	for entry: Dictionary in rows:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
@@ -369,6 +371,10 @@ func _load_bag_rows(world: Node) -> void:
 
 ## --- Stage ------------------------------------------------------------------
 
+func _load_catalog(world: Node) -> void:
+	_catalog_rows=_merchant_goods(world)
+	_manual=not _catalog_rows.is_empty() and order.available(_pack)
+
 func _stage(filter_only: bool=false) -> Dictionary:
 	_cancel_icon_line()
 	var parent: Object=_parent.get_ref() if _parent!=null else null
@@ -377,8 +383,11 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	var world: Node=hud.get_parent()
 	var phase: int=Time.get_ticks_usec()
 	if not filter_only:
-		_catalog_rows=_merchant_goods(world)
-		_manual=not _catalog_rows.is_empty() and order.available(_pack)
+		if _first_general and _general_purchase() and _pack.has_method("with_required_pages") and _pack.manifest_sha256==PackVersion.EXPECTED_SHA256:
+			_first_general=false
+			_pack.with_required_pages(ROOT_PAGES,_load_catalog.bind(world))
+		else:
+			_load_catalog(world)
 	_goods=_catalog_rows
 	if _manual and order.tab!="all":
 		_goods=_catalog_rows.filter(func(row: Dictionary) -> bool:return bool(row.equipment)==(order.tab=="equip"))
