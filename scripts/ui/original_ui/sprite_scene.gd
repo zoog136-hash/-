@@ -50,10 +50,12 @@ var _clip_entry_textures: Dictionary={}
 var _bindings: Dictionary={}
 var excluded_audio_events: Array[Dictionary]=[]
 var _entered_frames: Dictionary={}
-## Read-only frame references from a configured scene. Short or unordered
-## tracks use the live scan; larger ordered tracks can seek by index.
+## Read-only frame references from a configured scene. The repeated card
+## cells also seek short tracks during the deal. Unordered tracks always
+## use the live scan.
 var _indexed_keyframes: Dictionary={}
 const MIN_INDEXED_KEYS: int=8
+const CARD_DEAL_MEMBER: String="UI/BMShop/BM_Gacha.csb"
 const FRAME_KEYS=["pointFrame","scaleFrame","colorFrame","textureFrame","eventFrame","intFrame","boolFrame","innerActionFrame","blendFrame"]
 const NUMERIC_TRACKS={"Position":"PointFrame","AnchorPoint":"ScaleFrame","Scale":"ScaleFrame","RotationSkew":"ScaleFrame","Alpha":"IntFrame","CColor":"ColorFrame","BlendFunc":"BlendFrame"}
 var _audio_frame_offsets: Dictionary={}
@@ -238,6 +240,9 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		source_member=""
 		return {"ok":false,"error":"unsupported_source_scene","details":problems}
 	source_tree=tree
+	# Every cell seeks at frame zero and again as the deal plays. Keep
+	# its already validated values, scoped to this scene like long tracks.
+	var deal: bool=member==CARD_DEAL_MEMBER or CARD_DEAL_MEMBER in _project_ancestry
 	# Validate the texture dependencies of every playable frame before mounting.
 	for track_index: int in timelines.size():
 		var timeline: Dictionary=timelines[track_index]
@@ -246,7 +251,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		var entry_key: int=_texture_key_at(frames,_clip_start,true) if scoped_texture_track else -1
 		if entry_key>=0:
 			_clip_entry_textures[int(timeline.actionTag)]=frames[entry_key].textureFile
-		var ordered: bool=frames.size()>=MIN_INDEXED_KEYS
+		var ordered: bool=frames.size()>=MIN_INDEXED_KEYS or (deal and not frames.is_empty())
 		var previous: float=-INF
 		for frame_index: int in frames.size():
 			var value: Dictionary=frames[frame_index]

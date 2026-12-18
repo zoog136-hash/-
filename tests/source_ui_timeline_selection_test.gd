@@ -160,6 +160,27 @@ func ordered_configuration(counted: Script) -> void:
 	var unordered_result: Dictionary=unordered.configure(source,"unordered",true)
 	check(unordered_result.get("ok",false) and unordered.get("_indexed_keyframes").keys()==[1],"only the ordered track is indexed")
 	unordered.free()
+	# The deal and its ProjectNodes seek even the short tracks repeatedly.
+	source.tree=action([0,1,1,3],true)
+	source.tree["nodeTree"]=tree.nodeTree
+	for nested: bool in [false,true]:
+		var cell: Node2D=counted.new()
+		var reference: Node2D=counted.new()
+		if nested:cell._project_ancestry.append(SCENE.CARD_DEAL_MEMBER)
+		var member: String="card" if nested else SCENE.CARD_DEAL_MEMBER
+		if check_ready(cell,reference,source,member):
+			for at: float in [-1.0,0.0,0.5,1.0,1.5,3.0,4.0,0.0]:
+				cell.seek_frame(at)
+				reference.seek_frame(at)
+				check(cell.source_nodes[10].position==reference.source_nodes[10].position and cell._entered_frames==reference._entered_frames,"short deal track matches live scan "+str(at))
+			check(cell._test_decodes==0 and reference._test_decodes==64,"short deal reuses validated keys")
+		cell.free()
+		reference.free()
+
+func check_ready(cell: Node2D, reference: Node2D, source: Pack, member: String) -> bool:
+	var ready: bool=cell.configure(source,member,true).get("ok",false) and reference.configure(source,"control",true).get("ok",false)
+	check(ready and cell._indexed_keyframes.size()==2 and reference._indexed_keyframes.is_empty(),"short tracks scoped to the card deal")
+	return ready
 
 func held_texture() -> void:
 	var p: Node2D=player(SCENE)
