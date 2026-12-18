@@ -68,12 +68,17 @@ func new_stacks_only() -> void:
 
 func run() -> void:
 	var bag: Control=BAG.new()
+	var received: Array = []
+	bag.received_items.connect(func(rows: Array[Dictionary]) -> void:
+		for item: Dictionary in rows: received.append([item.id,item.amount]))
 	publish(bag,1,{"old":row(123)})
 	check(not bag.new_items_pending, "an existing original item is not an acquisition on initial load")
 	publish(bag,1,{"repaired":row(321)})
 	check(not bag.new_items_pending, "changing the instance at the same count in an ordinary publish does not create a notice")
+	check(received.is_empty(), "load and UID repair emit no acquisition")
 	bag.note_bag_acquisition(ITEM,456)
 	publish(bag,1,{"received":row(456)})
+	check(received == [[456,1]], "exact committed replacement is published once")
 	check(bag.new_items_pending and bag.is_bag_item_new(ITEM+"@@@received") and not bag.is_bag_item_new(ITEM+"@@@repaired"),
 		"the committed new original ItemClass is visible even at the same aggregate count")
 	bag.acknowledge_new_items()
@@ -81,9 +86,11 @@ func run() -> void:
 	publish(bag,0,{})
 	bag.note_bag_return(ITEM,1,"returned")
 	publish(bag,1,{"returned":row(456)})
+	check(received == [[456,1]], "no system notice for returned ownership")
 	check(not bag.new_items_pending and not bag.is_bag_item_new(ITEM+"@@@returned"), "warehouse or own-floor return does not flag the old item")
 	bag.note_bag_acquisition(ITEM,789)
 	publish(bag,2,{"unrelated":row(123),"new":row(789)})
+	check(received == [[456,1],[789,1]], "same display name cannot take a credit")
 	check(bag.new_items_pending and bag.is_bag_item_new(ITEM+"@@@new") and not bag.is_bag_item_new(ITEM+"@@@unrelated"),
 		"same displayed name is insufficient to mark another ItemClass")
 	bag.reset_new_items_notice()

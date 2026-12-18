@@ -84,8 +84,12 @@ func installed() -> void:
 	ck(not denied.is_empty() and world.inventory==goods and before==_save_hash(),"selected batch refuses failed save")
 	popup=await prompt(choice)
 	if popup==null:return
+	# Two identical packages need only one new displayed stack.
+	var bag: Control=world.hud.lineage_inventory_ui
+	SLOTS._slot_capacity_memo=bag._project_entries(world.inventory,world.item_instances,world.ui_preferences.get("item_locks",{}),{},{}).size()+1
 	var publishes: int=world.hud_publish_counts.full
 	await key(popup,"Btn_Select")
+	SLOTS._slot_capacity_memo=slots
 	var delta: int=world.hud_publish_counts.full-publishes
 	ck(delta<=1 and not _model().is_open(),"one HUD publish without repeated choice")
 	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"box.shop_choice","count":2,"hud_full":delta}))

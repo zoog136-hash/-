@@ -412,7 +412,7 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
-	if not world.hud.lineage_inventory_ui.purchase_fits_slots(payload.inventory,payload.item_instances,world.ui_preferences.get("item_locks",{})):
+	if not preload("res://scripts/loot/box_reward_slots.gd").fits(world,payload):
 		return _failure("가방 공간 부족 · 수량을 줄여 다시 선택하세요")
 	var state: Dictionary=paid.overrides.consumable_state if paid.overrides.has("consumable_state") else world.consumable_service.export_state()
 	# One opening id for this result (visual commit key); the result itself is

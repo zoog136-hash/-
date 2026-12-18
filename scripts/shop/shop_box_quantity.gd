@@ -128,8 +128,7 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 		return host._carrying_capacity()
 
 	func _save_game_durable(quiet: bool, staged: Dictionary) -> Error:
-		var bag: Variant=host.hud.get("lineage_inventory_ui")
-		if not is_instance_valid(bag) or not bag.purchase_fits_slots(staged.inventory,staged.item_instances,host.ui_preferences.get("item_locks",{})):
+		if not preload("res://scripts/loot/box_reward_slots.gd").fits(host,staged):
 			problem="가방 공간 부족 · 수량을 줄여 다시 선택하세요"
 			return ERR_UNAVAILABLE
 		var status: Error=host._save_game_durable(quiet,staged)
