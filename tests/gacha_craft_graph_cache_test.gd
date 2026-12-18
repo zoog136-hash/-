@@ -47,7 +47,47 @@ func _reset() -> void:
 	DROPS._graph_walk = {}
 	DROPS._warm_graph_ids.clear()
 
+func _private_walk_test() -> void:
+	if OS.has_feature("web"): return
+	var sample := {"gacha_craft_id":7, "groups":[{"outputs":[
+		{"excluded":true}, {"blockers":["missing_source_reference:ItemClass:1"]}, {"excluded":true}]}]}
+	var missing: Array = []
+	var excluded: Array = []
+	DROPS._collect_item_reference_evidence(sample, [], missing, excluded)
+	var answers: Array = []
+	var task := WorkerThreadPool.add_task(GRAPHS._finish_private.bind(sample, DROPS._inspect_book, answers))
+	check(WorkerThreadPool.wait_for_task_completion(task) == OK, "isolated graph walk completes")
+	check(sample.is_read_only() and sample.groups[0].outputs[0].is_read_only(), "the result is frozen through the leaves")
+	check(answers == [{"missing":missing,"exclusions":excluded}] and missing.size() == 1 and excluded.size() == 1, "ordered findings and first exclusion match a fresh walk")
+	check(GRAPHS._finishing.is_empty(), "a worker alone cannot publish a graph")
+
+func _first_live_read(id: int, reference: Dictionary) -> void:
+	if OS.has_feature("web"): return
+	for stale: bool in [true,false]:
+		_reset()
+		for unit: int in 2000:
+			if GRAPHS.build_step(id,2000): break
+			GRAPHS.finish_idle(id, DROPS._inspect_book, DROPS._remember_book)
+			if not GRAPHS._finishing.is_empty(): break
+		if not check(not GRAPHS._finishing.is_empty(), "the finished private book was handed off"): return
+		var answers: Array = GRAPHS._finishing.answers
+		check(GRAPHS.cached_graph(id) == null and DROPS._graph_evidence.is_empty(), "no partial work visible to item reads")
+		if stale:
+			GRAPHS._finishing.key = "different_archive"
+			GRAPHS._reap(answers)
+			check(GRAPHS.cached_graph(id) == null and DROPS._graph_evidence.is_empty(), "a changed archive cannot receive the result")
+		else:
+			var actual := GRAPHS.describe(id)
+			check(GRAPHS._finishing.is_empty() and var_to_str(actual) == var_to_str(reference), "an immediate read joins the exact book")
+			check(is_same(actual.groups,GRAPHS.cached_graph(id).groups) and DROPS._graph_evidence_for(actual.groups) != null, "same graph and evidence published together")
+			var detail := ITEMS.describe(BOOK,false)
+			check(var_to_str(DROPS._current_host_condition_admission(detail)) == var_to_str(DROPS._current_host_condition_admission(detail.duplicate(true))), "first read admission equals a fresh evidence walk")
+			GRAPHS._reap(answers)
+			check(DROPS._graph_evidence.size() == 1, "a later completion cannot publish a second time")
+	_reset()
+
 func _run() -> void:
+	_private_walk_test()
 	var source: String = FileAccess.get_file_as_string("res://scripts/resources/current523_gacha_craft_data.gd")
 	check(source.contains("static func build_step(") and source.contains("make_read_only()"), "graphs are kept frozen and can be built in slices")
 	if SOURCE.verified_key().is_empty() or SOURCE.row("ItemClass", BOOK).is_empty():
@@ -59,6 +99,7 @@ func _run() -> void:
 	if ids.is_empty(): _finish(); return
 	var id: int = ids[0]
 	var reference: Dictionary = _fresh_build(id, 0x7fffffff)
+	_first_live_read(id, reference)
 	var sliced: Dictionary = _fresh_build(id, 3)
 	var outputs: int = 0
 	for group: Dictionary in reference.groups: outputs += (group.outputs as Array).size()

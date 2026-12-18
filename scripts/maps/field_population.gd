@@ -474,7 +474,9 @@ func _idle_prewarm_step() -> void:
 		# Don't start the unsliced owner bind at the end of an item slice.
 		if binding and units > 1: break
 		_idle_drop_unit(maxi(1, IDLE_PREWARM_FRAME_USEC - (FRAME_HITCH.now() - started)))
-		if binding: break
+		# A pending worker owns this book until a main-thread join. Repeating
+		# the same nonblocking poll cannot advance it in this frame.
+		if binding or PATCH523_DROPS.GACHA_GRAPHS.idle_book_busy(): break
 	FRAME_HITCH.detail("drop.idle_prewarm", started)
 
 func _idle_drop_unit(budget_usec: int = IDLE_PREWARM_FRAME_USEC) -> void:

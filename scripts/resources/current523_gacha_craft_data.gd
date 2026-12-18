@@ -84,6 +84,9 @@ static func _reap(answers: Array) -> void:
 	if is_same(canonical, job.builder.result):
 		job.publish.call(canonical.groups, answers[0])
 
+static func idle_book_busy() -> bool:
+	return not _finishing.is_empty()
+
 static func _finishing_here(id: int) -> bool:
 	return not _finishing.is_empty() and int(_finishing.id) == id and str(_finishing.key) == SOURCE.verified_key()
 
