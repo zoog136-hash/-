@@ -279,6 +279,7 @@ func _merchant_goods(world: Object) -> Array:
 	for merchant: int in _merchants:
 		for id: Variant in runtime.npc_definitions.records.get(str(merchant),{}).get("goods_ids",[]):wanted[int(id)]=true
 	var general:=_general_purchase()
+	var shelf: Dictionary={}
 	var rows: Array=[]
 	var ids: Array[int]=[]
 	# Only the NPC's own goods rows, by ID (the whole MerchantGoods table was
@@ -291,13 +292,14 @@ func _merchant_goods(world: Object) -> Array:
 		var item: Dictionary=catalog.record("ItemClass",class_id)
 		if not runtime.merchant_class_problem(row, item).is_empty(): continue
 		var title: String=catalog.label(int(item.get("DescID",0)))
+		if general:shelf[id]={"goods":row,"item":item}
 		ids.append(id)
 		var entry: Dictionary={"id":int(row.ID),"class_id":class_id,"name":title if not title.is_empty() else str(item.get("Name","아이템 #%d" % class_id)),
 			"bless":int(row.get("ItemBlessCodeID",1)),"priority":int(row.get("DisplayPriority",0)),"bundle":int(row.get("Amount",0))}
 		if row.get("ItemBlessCodeID")==1 and row.get("Enchant")==0 and runtime.legacy_restoration_keys.has(class_id):
 			entry["restoration"]=true
 		rows.append(entry)
-	var quotes: Dictionary=runtime.call("merchant_listing",ids,true) if general else runtime.call("merchant_listing",ids)
+	var quotes: Dictionary=runtime.call("merchant_listing",ids,true,shelf) if general else runtime.call("merchant_listing",ids)
 	for entry: Dictionary in rows:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)

@@ -1252,13 +1252,13 @@ static func _day_text(date: Dictionary) -> String:
 ## order history once, then recheck the clock and all offer rules per row.
 ## Keep only display fields. Selection and both transaction quotes independently
 ## revalidate the current state, even if the shelf is still on screen.
-func merchant_listing(ids: Array[int], preview_only: bool=false) -> Dictionary:
+func merchant_listing(ids: Array[int], preview_only: bool=false, shelf: Dictionary={}) -> Dictionary:
 	var rows: Dictionary={}
 	if ids.is_empty():return rows
 	var state_check: Dictionary=_check_action_state(false,preview_only)
 	for id: int in ids:
 		var ready: Dictionary=_check_action_clock() if state_check.ok else state_check
-		var quote: Dictionary=_quote_merchant_ready(id,1,preview_only) if ready.ok else ready
+		var quote: Dictionary=_quote_merchant_ready(id,1,preview_only,shelf.get(id,{}) if preview_only else {}) if ready.ok else ready
 		rows[id]={"ok":true,"payment":quote.payment} if quote.ok else {"ok":false,"reason":str(quote.get("reason",""))}
 		if quote.has("owned_count"):rows[id]["owned_count"]=quote.owned_count
 		if quote.get("physical_equipment",false):rows[id]["physical_equipment"]=true
@@ -1281,8 +1281,10 @@ func preview_merchant(id: int) -> Dictionary:
 	if ready.ok:ready=_check_action_clock()
 	return _quote_merchant_ready(id,1,true) if ready.ok else ready
 
-func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false) -> Dictionary:
-	var offer: Dictionary=catalog.merchant_offer(id)
+func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, listed: Dictionary={}) -> Dictionary:
+	# Only a synchronous general-store preview can borrow the original shelf
+	# rows. All payment, reservation and revalidation paths read a fresh offer.
+	var offer: Dictionary=listed if preview_only and not listed.is_empty() else catalog.merchant_offer(id)
 	var row: Dictionary = offer.get("goods", {})
 	if RETIRED_ITEMS.item(row.get("ItemClassID")):return fail(RETIRED_ITEMS.REASON)
 	var class_problem: String = merchant_class_problem(row, offer.get("item", {}))
