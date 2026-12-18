@@ -50,6 +50,7 @@ func configure(body_context: Dictionary, frames_per_second: float) -> bool:
 	preview.name = "OriginalBody"
 	# As the town NPC bodies: cached, composited frame plans, few kept.
 	preview.cached_frames = true
+	preview.combine_class_roles = true
 	preview.frame_plan_max = FRAME_PLANS
 	preview.cancel_walk_root_motion = true
 	add_child(preview)

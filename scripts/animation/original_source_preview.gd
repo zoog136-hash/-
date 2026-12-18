@@ -226,11 +226,19 @@ func _configure_selected_roles(selected: Dictionary, initial_role: String) -> bo
 		reference_bank_status["run_status"] = selected.get("run_status",{}).duplicate(true)
 		reference_bank_status["optional_role_status"] = selected.get("optional_role_status",{}).duplicate(true)
 		return true
+	# The synchronous bank validates each role, including optional RUN/HIT,
+	# with the same actor, action, loop policy and pinned source inputs.
+	var together: bool = combine_class_roles and selected.consumer == "class" and not COOKED_STORE.available() \
+		and not REFERENCE_BANK.background_loading and REFERENCE_BANK.role_build_budget < 0 and REFERENCE_BANK.member_verify_budget < 0
+	return _configure_raw_roles(selected, initial_role, together)
+
+func _configure_raw_roles(selected: Dictionary, initial_role: String, together: bool) -> bool:
 	var actions: Dictionary = selected.role_actions.duplicate()
 	var loops: Dictionary = selected.loop_policy.duplicate()
 	var role_actors: Dictionary = selected.get("role_actor_ids",{}).duplicate()
 	var run_status: Dictionary = selected.get("run_status",{}).duplicate(true)
 	var optional_status: Dictionary = {}
+	var pending: Array[String] = []
 	for role: String in selected.get("optional_role_actions",{}):
 		if actions.has(role): continue
 		var loop: Variant = selected.get("optional_role_loop_policy",{}).get(role,true if role == "run" else null)
@@ -239,22 +247,32 @@ func _configure_selected_roles(selected: Dictionary, initial_role: String) -> bo
 			optional_status[role] = {"state":"optional_source_role_contract_missing"}
 			continue
 		var action: int = int(selected.optional_role_actions[role])
-		var loaded: Dictionary = _optional_role_probe(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),role,action,loop,str(selected.consumer),int(actor))
-		if loaded.get("error") == REFERENCE_BANK.ROLE_DEFERRED:
-			# The caller retries later; never record the optional role as missing.
-			# Background mode: prepare the combined bank's inputs meanwhile too.
-			if REFERENCE_BANK.background_loading: REFERENCE_BANK.new().prefetch(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),actions,role_actors)
-			reference_bank_status = {"ok":false,"error":REFERENCE_BANK.ROLE_DEFERRED}
-			return false
-		if not loaded.ok:
-			optional_status[role] = {"state":"optional_source_action_unavailable","bank_problem":loaded.get("error","")}
-			continue
+		var key: String = var_to_str([str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),role,action,loop,str(selected.consumer),int(actor)]) if together else ""
+		if together and not _optional_probe_memo.has(key):
+			pending.append(key)
+		else:
+			var loaded: Dictionary = _optional_role_probe(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),role,action,loop,str(selected.consumer),int(actor))
+			if loaded.get("error") == REFERENCE_BANK.ROLE_DEFERRED:
+				# The caller retries later; never record the optional role as missing.
+				# Background mode: prepare the combined bank's inputs meanwhile too.
+				if REFERENCE_BANK.background_loading: REFERENCE_BANK.new().prefetch(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),actions,role_actors)
+				reference_bank_status = {"ok":false,"error":REFERENCE_BANK.ROLE_DEFERRED}
+				return false
+			if not loaded.ok:
+				optional_status[role] = {"state":"optional_source_action_unavailable","bank_problem":loaded.get("error","")}
+				continue
 		actions[role] = action
 		loops[role] = loop
 		role_actors[role] = int(actor)
 		optional_status[role] = {"state":"selected_source_declared_optional_action","action_id":action,"source_actor_id":int(actor)}
 	var configured: bool = _configure_reference_bank(str(selected.manifest_path),str(selected.manifest_sha256),int(selected.sprite_id),actions,loops,initial_role,str(selected.consumer),role_actors)
 	if not configured and reference_bank_status.get("error") == REFERENCE_BANK.ROLE_DEFERRED: return false
+	if not configured and not pending.is_empty():
+		# Retry independently in this same call. A bad HIT must not cost RUN,
+		# and a failing required action must still fail the whole preview.
+		return _configure_raw_roles(selected, initial_role, false)
+	if configured:
+		for key: String in pending: _remember_optional_probe(key, {"ok":true,"error":""})
 	if not configured and not optional_status.is_empty():
 		var problem: String = str(reference_bank_status.get("error","optional_source_actions_unavailable"))
 		for role: String in optional_status:
@@ -296,12 +314,14 @@ static func _optional_role_probe(manifest_path: String, manifest_sha: String, sp
 	var probe := REFERENCE_BANK.new()
 	var loaded: Dictionary = probe.load_bank(manifest_path,manifest_sha,sprite_id,{role:action},{role:loop},consumer,{role:actor})
 	var verdict: Dictionary = {"ok":bool(loaded.get("ok",false)),"error":str(loaded.get("error",""))}
-	if verdict.error == REFERENCE_BANK.ROLE_DEFERRED: return verdict
+	if verdict.error != REFERENCE_BANK.ROLE_DEFERRED: _remember_optional_probe(key, verdict)
+	return verdict
+
+static func _remember_optional_probe(key: String, verdict: Dictionary) -> void:
 	_optional_probe_memo.erase(key)
 	while _optional_probe_memo.size() >= OPTIONAL_PROBE_MEMO_MAX: _optional_probe_memo.erase(_optional_probe_memo.keys()[0])
 	_optional_probe_memo[key] = verdict
 	FRAME_HITCH.count("view.optional_probe_miss")
-	return verdict
 
 func _configure_existing_source(key: String, manifest_path: String, context: Dictionary = {}) -> bool:
 	var source_request_key: String = key
@@ -1000,6 +1020,8 @@ static var cached_frames_enabled: bool = not "--twilight-actor-frame-cache-off" 
 ## Plans without compositing (every group keeps its nodes): diagnostics.
 static var composite_groups_enabled: bool = not "--twilight-actor-composite-off" in OS.get_cmdline_user_args()
 var cached_frames: bool = false
+## Nearby AI users build a synchronous raw class bank once per new body.
+var combine_class_roles: bool = false
 ## Plans this preview keeps. A plan holds every layer texture of its frame, so
 ## many actors each holding FRAME_PLAN_MAX plans keep that many frames of
 ## textures alive (523.652 in town: app memory 2,158 MB and still growing).
