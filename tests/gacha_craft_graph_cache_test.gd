@@ -104,6 +104,29 @@ func _run() -> void:
 	DROPS._collect_item_reference_evidence(book, [], clear_b, clear_ex_b)
 	evidence["walk"] = {"missing": clear_a.size(), "exclusions": clear_ex_a.size(), "with_earlier_missing": missing_a.size(), "with_earlier_exclusions": excluded_a.size()}
 	check(var_to_str(clear_a) == var_to_str(clear_b) and var_to_str(clear_ex_a) == var_to_str(clear_ex_b), "without an earlier finding the replay equals the walk")
+	# A real acquisition may request the exact graph during construction
+	# or halfway through the post-order freeze. It must finish that builder
+	# without publishing any of its still-mutable children.
+	for freezing: bool in [false,true]:
+		_reset()
+		check(not GRAPHS.build_step(id,0), "single unit leaves the book unfinished")
+		if freezing:
+			var limit: int = 10000
+			while not GRAPHS._pending.has("freeze") and limit > 0:
+				GRAPHS.build_step(id,0)
+				limit -= 1
+			if not check(limit > 0, "reached sliced freeze"): _finish(); return
+		var partial: Array = GRAPHS._pending.result.groups
+		check(GRAPHS.cached_graph(id) == null, "partial graph stays private")
+		var acquired: Dictionary = GRAPHS.describe(id)
+		check(GRAPHS._pending.is_empty() and is_same(acquired.groups,partial), "a synchronous drop continues its own builder")
+		check(partial.is_read_only() and partial[0].outputs.is_read_only() and var_to_bytes(acquired) == var_to_bytes(reference), "the interrupted graph is frozen and byte-identical")
+	_reset()
+	GRAPHS.build_step(id,0)
+	var other: Array = GRAPHS._pending.result.groups
+	GRAPHS._pending.key = "different"
+	var untouched: Dictionary = GRAPHS.describe(id)
+	check(not is_same(other,untouched.groups) and var_to_bytes(untouched) == var_to_bytes(reference), "never continue a builder from a different archive")
 	# The warm-up: bounded slices, then the entry reads the kept graph.
 	_reset()
 	DROPS._definition_lru.erase(str(BOOK))

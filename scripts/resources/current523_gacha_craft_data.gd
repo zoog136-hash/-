@@ -53,7 +53,15 @@ static var _pending: Dictionary = {}
 static func describe(gacha_craft_id: int) -> Dictionary:
 	var cached: Variant = cached_graph(gacha_craft_id)
 	if cached is Dictionary: return (cached as Dictionary).duplicate(false)
-	var builder: Dictionary = _builder(gacha_craft_id)
+	var builder: Dictionary
+	# A player can earn the book before its idle graph has finished.
+	# Continue the exact, private builder for this archive and ID. Partial
+	# freezes are post-order, so _keep safely skips completed subtrees.
+	if not _pending.is_empty() and int(_pending.id)==gacha_craft_id and not str(_pending.key).is_empty() and str(_pending.key)==SOURCE.verified_key():
+		builder=_pending
+		_pending={}
+	else:
+		builder=_builder(gacha_craft_id)
 	while not _builder_step(builder, 0x7fffffff): pass
 	return _keep(builder).duplicate(false)
 
@@ -75,16 +83,18 @@ static func build_step(gacha_craft_id: int, budget_usec: int) -> bool:
 		if Time.get_ticks_usec() - started >= budget_usec: return false
 	# The finished graph is frozen in slices too (post-order: a container is
 	# frozen after its children), then kept.
-	if not _pending.has("freeze"): _pending["freeze"] = [[_pending.result, 0]]
+	# Keep one values array per active dictionary. Rebuilding it for
+	# every field made a wide ItemClass row quadratic to freeze.
+	if not _pending.has("freeze"): _pending["freeze"] = [[_pending.result, 0, _pending.result.values()]]
 	var stack: Array = _pending.freeze
 	while not stack.is_empty():
 		var frame: Array = stack[-1]
 		var container: Variant = frame[0]
-		var values: Array = container.values() if container is Dictionary else container
+		var values: Array = frame[2]
 		if int(frame[1]) < values.size():
 			var child: Variant = values[int(frame[1])]
 			frame[1] = int(frame[1]) + 1
-			if (child is Dictionary or child is Array) and not child.is_read_only(): stack.append([child, 0])
+			if (child is Dictionary or child is Array) and not child.is_read_only(): stack.append([child, 0, child.values() if child is Dictionary else child])
 			continue
 		stack.pop_back()
 		container.make_read_only()
