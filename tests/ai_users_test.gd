@@ -37,6 +37,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	pure_rules()
+	village_placement()
 	await main_world()
 	print("AI_USERS_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
