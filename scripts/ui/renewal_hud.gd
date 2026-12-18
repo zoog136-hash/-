@@ -1873,7 +1873,10 @@ func _received_items(receipts: Array[Dictionary]) -> void:
 		if GRADE_COLORS.row(grade).get("Name","") not in ["Grade4","Grade5","Grade6","Grade7"]: continue
 		var palette := GRADE_COLORS.color_info({"source_grade_id":grade})
 		if not palette.get("ok",false): continue
+		const NativeStack = preload("res://scripts/loot/current523_native_stack.gd")
 		var label := LootIdentity.display_name(receipt.record, receipt.name)
+		label = "%s%s%s" % ["+%d " % receipt.enchant if receipt.enchant>0 else "",
+			NativeStack.REWARD_BLESSING.get(receipt.bless_raw,""),label]
 		var row := {"id":receipt.id, "amount":receipt.amount, "grade":grade,
 			"text":LootText.acquire_text(label, receipt.amount), "color":palette.color}
 		system_loot.append(row)

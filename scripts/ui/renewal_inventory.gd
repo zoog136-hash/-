@@ -923,9 +923,18 @@ func _update_item_notices() -> void:
 			if item_id > 0 and units > 0:
 				var count := mini(delta, units)
 				gains[name] = units - count
-				var key := [item_id, name]
+				const NativeStack = preload("res://scripts/loot/current523_native_stack.gd")
+				var source: Dictionary = physical.get(NativeStack.RECEIPT,{})
+				var bless := int(source.get("bless_raw",record.get("source_bless_raw",1)))
+				match physical.get("bless_state",""):
+					"blessed": bless=2
+					"cursed": bless=3
+					"normal": bless=1
+				var enchant := int(physical.get("level",0))
+				var key := [item_id, name, enchant, bless]
 				if not grouped.has(key):
-					grouped[key] = {"id":item_id,"name":name,"record":record,"amount":0}
+					grouped[key] = {"id":item_id,"name":name,"record":record,"amount":0,
+						"enchant":enchant,"bless_raw":bless}
 					notices.append(grouped[key])
 				grouped[key].amount += count
 		if before == 0 and acquired: candidates.append(reference)
