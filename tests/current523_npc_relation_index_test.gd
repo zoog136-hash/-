@@ -102,6 +102,19 @@ func _run() -> void:
 	huge.resize(ROWS.ENCOUNTER_INDEX_BYTES / 4 + 1)
 	ROWS._relations = {"NpcAttack:NpcClassID": {"keys": PackedInt64Array(), "starts": PackedInt32Array(), "rows": huge}}
 	check(ROWS._encounter_indexes().is_empty(), "bounded retention")
+	const FIELD_RELEASE = preload("res://scripts/resources/current523_field_release.gd")
+	var too_many := PackedInt32Array()
+	too_many.resize(FIELD_RELEASE.LIMIT_BYTES / 4 + 1)
+	var compact := {"keys": PackedInt64Array([1]), "starts": PackedInt32Array([0,1]), "rows": PackedInt32Array([0])}
+	ROWS._relations = {
+		"ItemClass:ID": compact,
+		"ItemBonus:ItemClassID": {"groups": {1: PackedInt32Array([0])}},
+		"DescData_Korean:ID": {"keys": PackedInt64Array(), "starts": PackedInt32Array(), "rows": too_many},
+		"Unrelated:ID": compact,
+	}
+	var report := FIELD_RELEASE.release()
+	check(report.loot_indexes == 1 and report.loot_index_bytes == 20 and report.relations == 3, "field release accounts only for bounded compact joins")
+	check(ROWS._relations.keys() == ["ItemClass:ID"] and is_same(ROWS._relations["ItemClass:ID"],compact), "never retain oversized, grouped or unrelated joins")
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT", "user://missing-npc-source.zip")
 	check(ROWS.related_indices("NpcAttack", "NpcClassID", 7).is_empty() and ROWS._relations.is_empty(), "source change rejects retained index")
 	ROWS.reset()

@@ -16151,7 +16151,7 @@ func set_source_card_visual_option(source_id: String, active_option_id: int) -> 
 func _release_idle_original_models() -> void:
 	# Original definition reader caches kept from start-up (rows stay on
 	# storage; a later query reads them again with the same values).
-	BOOT_LOG.mark("definition_caches_released", preload("res://scripts/resources/current523_definition_rows.gd").release_caches())
+	BOOT_LOG.mark("definition_caches_released", preload("res://scripts/resources/current523_field_release.gd").release())
 	# The shop model stays loaded (source523_shop_runtime `catalog`): about
 	# 4 MB, against ~0.9 s on the phone to read it again at each first use.
 	# The dungeon model is 64 MB and reloads in ~0.1 s on desktop: released.
