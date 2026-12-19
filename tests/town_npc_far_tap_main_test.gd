@@ -77,6 +77,10 @@ func _far_tap(npc: Dictionary, kind: String, offset: Vector2) -> Dictionary:
 		var safe: Vector2=world.field_map.nearest_safe_click_destination(start)
 		if safe.is_finite():start=safe
 	world.player.global_position=start
+	# Placed as the game's own moves do (teleports reset the follow camera);
+	# a smoothed camera still on the previous spot drew the NPC off screen
+	# or under the HUD after the 20 frames below.
+	world.player.camera.reset_smoothing()
 	world.player.clear_click_path()
 	await frames(20)
 	var out: Dictionary={"npc":str(npc.name),"start_distance":start.distance_to(at)}
@@ -133,6 +137,10 @@ func _route() -> void:
 	var at: Vector2=COORD.array_vector(keeper.position)
 	var start: Vector2=world.field_map.nearest_safe_click_destination(at+Vector2(260,0)) if world.field_map.has_method("nearest_safe_click_destination") else at+Vector2(260,0)
 	world.player.global_position=start
+	# Placed as the game's own moves do (teleports reset the follow camera);
+	# a smoothed camera still on the previous spot drew the NPC off screen
+	# or under the HUD after the 20 frames below.
+	world.player.camera.reset_smoothing()
 	world.player.clear_click_path()
 	await frames(20)
 	await tap(_npc_point(keeper))
