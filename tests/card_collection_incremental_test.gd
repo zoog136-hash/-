@@ -10,7 +10,13 @@ var failures: Array[String]=[]
 class FakeFusion extends RefCounted:
 	var owned: Dictionary={"변신":{},"마법인형":{},"성물":{}}
 
+class Profile extends RefCounted:
+	var number: int=1
+	func source_server_context() -> Dictionary:
+		return {"source_snapshot":"patch523","WorldNo":number,"ServiceRegionCode":"KR"}
+
 class FakeWorld extends Node:
+	var card_collections:=Profile.new()
 	var card_draw_fusion:=FakeFusion.new()
 
 func check(ok: bool, label: String) -> void:
@@ -57,7 +63,39 @@ func _same(a: Object, b: Object, label: String) -> void:
 	check(a._record==b._record,label+": stat record")
 	check(a.snapshot("변신")==b.snapshot("변신"),label+": every shown row")
 
+func _option_bindings() -> void:
+	var host:=FakeWorld.new()
+	var options=preload("res://scripts/cards/option_awakening_runtime.gd").new()
+	options.world=host
+	var card: String="source:test:1"
+	options.core.native_mode=true
+	options.core.definitions={"변신":{card:{"native_source":{
+		"group":{"ID":2},"card":{"ID":1,"StartDateTimeID":0,"EndDateTimeID":0},
+		"limits":[3],"slot_snapshot":"patch523"
+	}}}}
+	options.core.patch523_conditions.configure([{"ID":4,"ServerLimitSetID":3,"ServiceRegionCode":"KR","WorldNo":1}])
+	var first: Dictionary=options.native_collection_state()
+	check(first.bindings[card].eligible and first.bindings.is_read_only() and first.bindings[card].is_read_only(),"immutable eligible source bindings")
+	options.progress.cards["변신"][card]={"awakened":true}
+	options.progress.cards["변신"]["missing"]={"awakened":true}
+	host.card_draw_fusion.owned["변신"]={card:true,"missing":true}
+	var earned: Dictionary=options.native_collection_state()
+	check(is_same(first.bindings,earned.bindings) and first.earned["변신"].is_empty(),"acquisition shares bindings only")
+	check(earned.earned["변신"]=={card:true},"require native definition, ownership and live awakening")
+	options.progress.cards["변신"][card].awakened=false
+	check(options.native_collection_state().earned["변신"].is_empty(),"same revision progress replacement")
+	options.progress.cards["변신"][card].awakened=true
+	host.card_draw_fusion.owned["변신"].erase(card)
+	check(options.native_collection_state().earned["변신"].is_empty(),"lost ownership clears earned")
+	host.card_collections.number=2
+	var another: Dictionary=options.native_collection_state()
+	check(not another.bindings[card].eligible and first.bindings[card].eligible,"profile change replaces the bindings")
+	check(not options.core.configure({"native_mode":true},{},{}),"reject missing configuration")
+	check(options.native_collection_state().bindings.is_empty(),"reconfiguration discards the old bindings even on failure")
+	host.free()
+
 func _run() -> void:
+	_option_bindings()
 	var world:=FakeWorld.new()
 	var runtime=Runtime.new()
 	runtime.world=world
