@@ -79,6 +79,11 @@ func legacy_delete_quote(reference: String) -> void:
 
 func open_details(reference: String) -> bool:
 	if not h.original_inventory_is_open():h.toggle_inventory()
+	elif controller.has_method("inventory_covered_at"):
+		# The bag stays open under a window opened after it (it closes only by
+		# its X); its HUD button brings it back on top.
+		var slot: Variant=controller._inventory_view._hits.get(reference,{}).get("control")
+		if slot is Control and controller.inventory_covered_at((slot as Control).get_global_transform_with_canvas()*((slot as Control).size*.5)):h.toggle_inventory()
 	await frames()
 	view=controller._inventory_view
 	if not ck(h.original_inventory_is_open(),"original main bag is active"):return false

@@ -227,7 +227,7 @@ func draw_from_bag(pack: String, detail: bool) -> Dictionary:
 	if detail:
 		await create_timer(3.2).timeout
 		var set_name: String = str(window.last_result.filled.set)
-		check(set_name.begins_with("Nd_SkillCardSet") and not hud.original_inventory_is_open(), "the original skill card set is dealt over the closed bag")
+		check(set_name.begins_with("Nd_SkillCardSet") and hud.original_inventory_is_open() and window._scene.z_index > int(hud.original_main_ui_controller._inventory_view.presentation().scene.z_index), "the original skill card set is dealt over the bag, which stays open below")
 		await capture("1_backs")
 		var pick: int = 0
 		for i: int in results.size():
