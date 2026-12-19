@@ -12,36 +12,35 @@ extends RefCounted
 const COOKED_DIR := "cooked"
 ## Original pack the cooked pack was made from (informational: cooked actors
 ## are matched by content, the bank manifest SHA-256 below, so the same bank in
-## any pack with bank 91a136fd works). pack-4d97efbf is the rebuild-bank run
-## 48789099869 (Twm, code 2d927b7d) bank with the six dummy-shadow transforms.
-const SOURCE_PACK_ID := "4d97efbffc17e02c227449181e6886f9493faa37cd137a6db4854d11d94577c7"
-const SOURCE_BANK_MANIFEST_SHA256 := "91a136fd3ba93e186006f5fb7976271a179189cd349e5438a823ac26fe6ad6d1"
-## Release cooked-4d97efbf-v2-r10 (zoog136-hash/Twm), cook run 48809560616 from
-## game code a88162df, kinds npc,town,class,transform,effect,doll,relic,
-## lossless: 4,356 bundles / 9,998 entries, 4.06 GB. Over r9 it is cooked from
-## the rebuilt bank 91a136fd (transforms 16975, 18672, 18674, 18676, 18678,
-## 18692 now carry their actions). 3 bundles / 4 npc entries are not cooked
-## (original_sp2_layout_unsupported_by_decoder, as npc 3136 in r9; the runtime
-## cannot draw them from the original either). It also holds the ten combat
-## feedback overlays byte-identical to the r10-feedback add-on (run 48809603751).
+## any pack with bank 9c95ea69 works). pack-bdc7c281 is pack-4d97efbf with its
+## bank 91a136fd slimmed by slim_bank_candidates.py (Twm slim-bank run
+## 50484792588): the audit-only raw candidate bodies moved to bank/audit.
+const SOURCE_PACK_ID := "bdc7c281d74fa6ada9f6e8bf655a805e8e4fc56649f3cff293caabacb2a359bf"
+const SOURCE_BANK_MANIFEST_SHA256 := "9c95ea69d6f72beb841d7491c9416a7a273cc9903eaa721a05c8acaedbf018ed"
+## Release cooked-bdc7c281-v2-r11 (zoog136-hash/Twm), cook run 50489282748 from
+## game code ecc21be8, kinds npc,town,class,transform,effect,doll,relic,
+## lossless: 4,356 bundles / 9,998 entries, 4.06 GB, the same set as r10 on the
+## unslimmed bank. 3 bundles / 4 npc entries are not cooked
+## (original_sp2_layout_unsupported_by_decoder; the runtime cannot draw them
+## from the original either).
 ## Identity of the cooked pack (every part's source523_part.json pack_id).
-const COOKED_ID := "e69052649a4be0bdf5356c0d4976fb86e2387ee0f94ff97341f9f3874f2ce0d0"
+const COOKED_ID := "547617092b10ba9d44d78b5aa024d35552a4311f6c4b45e550b55287c455a820"
 ## SHA-256 of each cooked ZIP part -> [part, parts, file name].
 const PARTS := {
-	"d191cbdbeb5ba3d30585e2bf088a4248ec79024bb8345d45d95b42dfd2ea8b6a": [1, 3, "twilight523-cooked-1of3.zip"],
-	"9e7e7748c4e4e9bb1fb6811aff6da84c4c5e3a8bb53395e2077920879e8e347a": [2, 3, "twilight523-cooked-2of3.zip"],
-	"7fd09446c7c0078ecdaf8c455a773cc0ab7b6360d0dfe8c885d5c96832a48dc1": [3, 3, "twilight523-cooked-3of3.zip"],
+	"d52a08ed29cc36a3963c404071516608775c06ad86680d6a845bac2f0fb638b9": [1, 3, "twilight523-cooked-1of3.zip"],
+	"72d80735fffb76da9093f6e8adb4edcfe0786fea332964f27d42569259019093": [2, 3, "twilight523-cooked-2of3.zip"],
+	"59b7432e9cb235858b7edfa90c1e5bc2b45f61f43f84f5ab006ff10971fc3096": [3, 3, "twilight523-cooked-3of3.zip"],
 }
 ## Cooked add-on packs carried by the game pack next to the main cooked pack
-## (same format and bank, no file name overlap). None with r10.
+## (same format and bank, no file name overlap). None with r11.
 ## Cooked id -> {SHA-256 of each part -> [part, parts, file]}.
 const ADDON_PACKS := {}
 ## Game pack seal (tools/pack/build_game_pack.py): the same cooked members,
 ## carried inside the game pack parts instead of the ZIPs above, are accepted
 ## only when the installer's digest over their verified rows (sorted
-## "path\0bytes\0sha256\n" of r10 and every ADDON_PACKS member: 4,358 members,
-## 4,059,357,997 bytes, computed from the pinned parts) equals this pin.
-const MEMBERS_DIGEST := "9f78e67ef9ae85c3c3620c0162a48f9d0f37a31b7de1339688e73bdd34884978"
+## "path\0bytes\0sha256\n" of r11 and every ADDON_PACKS member: 4,358 members,
+## 4,059,316,633 bytes, computed from the pinned parts) equals this pin.
+const MEMBERS_DIGEST := "a7d0b8d56bd3167ddbf6d14bf8c346aa9cbbfd6a5d77af220085a3182c81914e"
 ## Tests substitute their fixture's pins.
 static var cooked_id: String = COOKED_ID
 static var parts: Dictionary = PARTS
