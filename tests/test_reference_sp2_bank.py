@@ -456,6 +456,65 @@ class ReferenceSP2BankTests(unittest.TestCase):
             self.assertFalse((output / "manifest.json").exists())
             self.assertFalse((output / "raw").exists())
 
+    def test_candidate_audit_split_keeps_runtime_identity_only(self):
+        record = {"actor": {"roles": {}}, "source_proof": {"root_sprite_id": 100, "raw_candidate_declarations": [
+            {"sprite_id": 100, "alias_target": None, "source_file": "list_fixture.spr", "source_line": 1,
+             "source_sha256": "a" * 64, "activation_inferred": False, "native_action_aliases": [],
+             "literal_directives": [{"code": 101}], "literal_references": [], "literal_actions": [{"raw": "0.idle"}],
+             "native_action_registration": [{"action_id": 0}], "native_literal_action_declarations": [{"descriptor": {}}]},
+            {"sprite_id": 101, "projection_status": "unavailable_or_ambiguous_declaration", "declaration_count": 0,
+             "activation_inferred": False}]}}
+        before = json.dumps(record, sort_keys=True)
+        slim, audit = bank.split_candidate_audit(record)
+        self.assertEqual(json.dumps(record, sort_keys=True), before, "input record is not mutated")
+        self.assertEqual(audit, record["source_proof"]["raw_candidate_declarations"])
+        rows = slim["source_proof"]["raw_candidate_declarations"]
+        self.assertEqual([row["sprite_id"] for row in rows], [100, 101])
+        self.assertFalse(any(key in row for row in rows for key in bank.CANDIDATE_AUDIT_KEYS))
+        # Every field scripts/resources/reference_sp2_bank.gd reads stays.
+        for key in ("sprite_id", "alias_target", "source_file", "source_line", "source_sha256"):
+            self.assertEqual(rows[0][key], audit[0][key])
+        self.assertEqual(rows[1], audit[1])
+        self.assertEqual({k: v for k, v in slim.items() if k != "source_proof"}, {k: v for k, v in record.items() if k != "source_proof"})
+        self.assertEqual(bank.split_candidate_audit(slim), (slim, None), "a slim record has nothing to split")
+
+    def test_compiled_action_writes_slim_record_and_one_audit_file(self):
+        metadata, request, text, raw = fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            requests = root / "requests.jsonl"
+            requests.write_text(json.dumps(request) + "\n")
+            spr_root = root / "spr"
+            spr_root.mkdir()
+            (spr_root / "list_fixture.spr").write_bytes(text.encode("cp949"))
+            original_root = root / "originals"
+            for member in metadata["identities"]:
+                path = original_root / member
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(raw)
+            args = bank.argparse.Namespace(metadata=root, requests=requests, output=root / "output", plan_only=False,
+                                           original_root=original_root, spr_root=spr_root, dependency_index=None)
+            with mock.patch.object(bank, "load_metadata", return_value=metadata), contextlib.redirect_stdout(io.StringIO()):
+                summary = bank.build(args)
+            self.assertEqual(summary["counts"]["compiled_actions"], 1)
+            manifest = json.loads((args.output / "manifest.json").read_text())
+            entry = next(iter(next(iter(manifest["actors"].values())).values()))
+            body = (args.output / entry["path"]).read_bytes()
+            self.assertEqual(bank.sha(body), entry["sha256"])
+            record = json.loads(body)
+            rows = record["source_proof"]["raw_candidate_declarations"]
+            self.assertTrue(rows)
+            self.assertFalse(any(key in row for row in rows for key in bank.CANDIDATE_AUDIT_KEYS))
+            index = json.loads((args.output / "audit" / "raw_candidates.json").read_text())
+            self.assertEqual(index["omitted_keys"], list(bank.CANDIDATE_AUDIT_KEYS))
+            (audit_sha,) = next(iter(index["actions"].values())).values()
+            audit_body = (args.output / "audit" / "raw_candidates" / (audit_sha + ".json")).read_bytes()
+            self.assertEqual(bank.sha(audit_body), audit_sha)
+            full = json.loads(audit_body)["raw_candidate_declarations"]
+            self.assertEqual([{k: v for k, v in row.items() if k not in bank.CANDIDATE_AUDIT_KEYS} for row in full], rows)
+            self.assertTrue(any(key in row for row in full for key in bank.CANDIDATE_AUDIT_KEYS))
+            self.assertNotIn("audit/raw_candidates.json", json.dumps(manifest), "the runtime manifest does not list audit files")
+
     def _check_emitted_dependency_coverage(self, actual):
         metadata, request, text, raw = fixture()
         child = "Sprite/102-0.sp2"
