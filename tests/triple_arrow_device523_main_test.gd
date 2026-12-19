@@ -492,6 +492,11 @@ func run() -> void:
 	if world.get("field_population") != null: world.field_population.set_process(false)
 	# The character enters in a safe village: fight on combat ground outside it.
 	preload("res://tests/active_source_test_positions.gd").leave_village(world, [Vector2(120,0)])
+	# Outside the village AI users may fight the player (ai_users.pvp_allowed);
+	# one killed the character mid-measurement on a loaded runner (hp 0, the
+	# death penalty popup, no casts). Turn them off with the game's own setting
+	# (user:// is restored at the end), as the field population is above.
+	world.ai_users.set_enabled(false)
 	for mob: Node in world.monsters_root.get_children(): mob.queue_free()
 	await process_frame
 	audit_log_lines()
