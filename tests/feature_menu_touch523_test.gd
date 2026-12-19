@@ -43,6 +43,18 @@ func _sample(section: String, panel: Node) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+func _tap_point(point: Vector2) -> bool:
+	if not root.get_visible_rect().has_point(point):return false
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.index=0
+		event.pressed=pressed
+		event.position=point
+		root.push_input(event,true)
+		await process_frame
+	await process_frame
+	return true
+
 func _tap(area: Control) -> bool:
 	if not is_instance_valid(area) or not area.is_visible_in_tree() or area.size.x<=0 or area.size.y<=0:return false
 	var point: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
@@ -93,7 +105,13 @@ func _round_trip(hud: Node, section: String) -> String:
 		return "closed/"+section
 	if opened=="menu" or opened.is_empty():return "not_open"
 	if not hud.workspace.visible:
-		if not await _tap(_native_close(hud)):return "no_close/"+opened
+		# The original 연금 choice (Refine_Popup_Select, c6d162cd 2026-12-14)
+		# has no close button: a touch outside the popup closes it, as in the
+		# original (source_chaos_catalog.gesture).
+		var choice: bool=str(hud.original_main_ui_status.get("refine_window",{}).get("member",""))=="UI/Refine/Refine_Popup_Select.csb"
+		if choice and _native_close(hud)==null:
+			if not await _tap_point(Vector2(root.get_visible_rect().size.x*0.04,root.get_visible_rect().size.y*0.5)):return "no_close/"+opened
+		elif not await _tap(_native_close(hud)):return "no_close/"+opened
 		for frame: int in 4:await process_frame
 		if not hud.active_section.is_empty():return "remains/"+opened
 		return "source_closed/"+opened
