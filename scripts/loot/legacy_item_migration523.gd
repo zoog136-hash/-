@@ -164,6 +164,7 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 	if known is Dictionary and (known as Dictionary).has(name_value): return int((known as Dictionary)[name_value])
 	if not world.has_method("_find_catalog_item_record") or not world.has_method("_catalog_item_from_source_id"): return 0
 	var record: Dictionary = world._find_catalog_item_record(name_value)
+	if record.is_empty() and REMOVED_ENCHANT_STAND_INS.has(name_value): return _removed_stand_in(world, name_value)
 	var same_item: int = _same_item_id(world, name_value, record)
 	if same_item > 0: return same_item
 	if known is Dictionary and not (known as Dictionary).is_empty(): return 0
@@ -189,6 +190,26 @@ static func native_twin_id(world: Node, name_value: String) -> int:
 ## 523 name matches, else (stand-ins without a source) the smallest ItemClass
 ## of the exact name (user decision 2026-11-13). Equipment, wallets, cash
 ## package items, held quest rewards and other snapshots are not included.
+## The Normal enchant scroll stand-ins 58f012ca (2026-12-10) removed from the
+## catalog, with the original ItemClass the enhancement rule aliases
+## (world._source_enhancement_rule) already map them to. Their record is gone,
+## so the stand-in reading above no longer saw them and an older save kept
+## "갑옷 마법 주문서 (각인)" 6 beside 원본#6411 3 (user save 523.1319, the
+## 2026-12-08 rule: no item under two bag keys). The blessed names keep their
+## bless-state alias and are not listed.
+const REMOVED_ENCHANT_STAND_INS: Dictionary = {"무기 마법 주문서 (각인)":6401, "갑옷 마법 주문서 (각인)":6411,
+	"장신구 마법 주문서 (각인)":226992, "장인의 무기 마법 주문서 (각인)":1184, "장인의 갑옷 마법 주문서 (각인)":271248,
+	"오림의 장신구 마법 주문서 (각인)":227002}
+
+static func _removed_stand_in(world: Node, name_value: String) -> int:
+	var id: int = int(REMOVED_ENCHANT_STAND_INS.get(name_value, 0))
+	if id <= 0 or not world.has_method("_catalog_item_from_source_id"): return 0
+	var native: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % id)
+	if native.get("source_m_native_item") != true or native.get("source_test_item", false) == true or D.equipment(native): return 0
+	var native_name: String = str(native.get("name", ""))
+	if _id_suffix(native_name) != id or normalize(native_name.substr(0, native_name.rfind(" · 원본#"))) != normalize(name_value): return 0
+	return id
+
 static func _same_item_id(world: Node, name_value: String, record: Dictionary) -> int:
 	if record.is_empty() or record.get("source_m_native_item", false) or D.equipment(record): return 0
 	if str(record.get("slot", "")) not in ["consumable", "material"]: return 0

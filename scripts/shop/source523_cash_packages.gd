@@ -16,6 +16,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
+const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
@@ -439,6 +440,10 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	var supply: String = str(NATIVE_STACK.supply_profile(record).get("kind", ""))
 	# Advanced powder already has a shared physical owner for hunting, shop
 	# claims, refinement and titles. Other plain storage owners stay in use.
+	# The original enchant scrolls (#6401, #6411, ...) are used from their
+	# own stack through the enhancement rule (58f012ca removed their name-only
+	# records): a box gives that stack, not a new bare-name record.
+	if supply == "storage" and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
 	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
