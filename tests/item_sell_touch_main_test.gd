@@ -113,7 +113,8 @@ func _open_by_touch(npc: Dictionary) -> RefCounted:
 	if not check(root.get_visible_rect().has_point(point),str(npc.name)+" is on screen"):return null
 	var tries: Array=[]
 	for attempt: int in 3:
-		point=COORD.world_to_screen(root,at+Vector2(0,-28))
+		# A drawn pixel of the NPC body (displayed_body_pick, 4b355077).
+		point=preload("res://tests/npc_touch_point.gd").screen_point(root,world,npc)
 		await tap(point)
 		await frames(6)
 		window=controller.get("_store_window")

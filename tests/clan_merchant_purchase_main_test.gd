@@ -82,7 +82,8 @@ func _open_by_touch(npc: Dictionary) -> Object:
 		var point: Vector2 = COORD.world_to_screen(root,at+Vector2(0,-28))
 		if root.get_visible_rect().grow(-60).has_point(point) and COORD.world_to_screen(root,world.player.global_position).distance_to(root.get_visible_rect().get_center()) < 260.0: break
 	for attempt: int in 3:
-		await tap(COORD.world_to_screen(root,at+Vector2(0,-28)))
+		# A drawn pixel of the NPC body (displayed_body_pick, 4b355077).
+		await tap(preload("res://tests/npc_touch_point.gd").screen_point(root,world,npc))
 		await frames(6)
 		var window: Object = ctl.get("_store_window")
 		if window != null and window.is_open(): return window
