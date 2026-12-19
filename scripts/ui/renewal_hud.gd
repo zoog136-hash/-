@@ -298,6 +298,7 @@ func _ready() -> void:
 	workspace.back_requested.connect(_go_back)
 	workspace.closed.connect(_close_workspace)
 	workspace.visibility_changed.connect(_sync_screen_focus)
+	workspace.visibility_changed.connect(func() -> void: _sync_original_bag_cover.call_deferred())
 	workspace.resized.connect(_fit_catalog_browser_layout)
 	workspace.content.resized.connect(_fit_catalog_browser_layout)
 	get_window().size_changed.connect(_fit_catalog_browser_layout)
@@ -1220,7 +1221,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _close_workspace() -> void:
 	quest_refresh_generation += 1
 	quest_refresh_pending = false
-	if original_inventory_is_open():original_main_ui_controller.close_inventory()
+	# The original bag closes only by its own X (and the back key with nothing
+	# else open): closing another window leaves it open (user report: the bag
+	# must not close when another window opens or closes).
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_character()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_npc_dialogue()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_enhance_action()
@@ -1303,7 +1306,7 @@ func _open_window(section: String,title: String,description: String) -> void:
 	# closed the moment the exchange was entered, 30 minutes into a run).
 	FRAME_HITCH.arm_trail(WINDOW_TRAIL_SECONDS)
 	FRAME_HITCH.trail("ui.open " + section)
-	if original_inventory_is_open():original_main_ui_controller.close_inventory()
+	# Another window opens over the original bag; the bag stays open.
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_character()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_npc_dialogue()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_enhance_action()
@@ -1801,7 +1804,6 @@ func open_gacha_craft523(book_id: int = 0, book_uid: String = "") -> bool:
 		# The original 비법서 제작 window (UI/ComposeScene.csb,
 		# source_main_gacha_craft_window) for the used bag stack.
 		if book_id > 0 and _open_original_feature("gacha_craft",[book_id,book_uid]):
-			if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_inventory"):original_main_ui_controller.close_inventory()
 			return true
 		if not original_main_ui_status.has("gacha_craft_window"):original_main_ui_status["gacha_craft_window"]={"ok":false,"code":"source_gacha_craft_window_unavailable"}
 		show_message("비법서 제작 원본 화면이 연결되지 않았습니다. 비법서는 그대로 보관됩니다.")
@@ -2151,6 +2153,15 @@ func open_combat_log(system: bool = false) -> void:
 
 func toggle_inventory() -> void:
 	if original_inventory_is_open():
+		# The bag stays open under other windows: its button first brings it
+		# back on top (a workspace window over it closes; an original window
+		# opened after it goes below it). Only a bag already on top closes.
+		if workspace != null and workspace.visible and active_section != "inventory":
+			_close_workspace()
+			return
+		if original_main_ui_controller.has_method("raise_inventory") and original_main_ui_controller.raise_inventory():
+			if pointer_transfer != null: pointer_transfer.cancel()
+			return
 		original_main_ui_controller.close_inventory()
 		_close_workspace()
 		return
@@ -2775,7 +2786,6 @@ func open_bag_item_collection(item_class_id: int, uid: String, register: bool=fa
 	var native: Dictionary=original_main_ui_controller.try_open_overlay_window("item_book",[item_class_id,uid,register])
 	original_main_ui_status["item_book_window"]=_inventory_status_summary(native)
 	if native.get("handled",false):
-		original_main_ui_controller.close_inventory()
 		if pointer_transfer != null: pointer_transfer.cancel()
 		workspace.hide()
 		active_section="item_book"
@@ -3653,10 +3663,9 @@ func _present_original_gacha(views: Array[Dictionary], category: String, title: 
 		return false
 	if _replacing_gacha:
 		original_main_ui_controller.feature_window("card_gacha_result").close()
-	# As the client: the draw screen replaces the bag (and its item popup)
-	# it was used from, and the toast of the grant is cleared.
-	if original_inventory_is_open():original_main_ui_controller.close_inventory()
-	elif original_main_ui_controller.has_method("close_item_tooltip"):original_main_ui_controller.close_item_tooltip()
+	# The draw screen opens over the bag it was used from; the bag stays open
+	# below it (only its item popup closes) and the toast of the grant is cleared.
+	if original_main_ui_controller.has_method("close_item_tooltip"):original_main_ui_controller.close_item_tooltip()
 	_clear_message()
 	var guard := Control.new()
 	guard.name = "OriginalGachaRevealGuard"
@@ -5215,9 +5224,26 @@ func reward_choice_blocks_pointer() -> bool:
 
 func original_inventory_hit_at(viewport_point: Vector2) -> Dictionary:
 	if not original_inventory_is_open() or _source_modal_owns_pointer():return {}
+	# A window opened over the open bag owns its own pixels.
+	if original_inventory_covered_at(viewport_point):return {}
 	var hit: Dictionary=original_main_ui_controller.inventory_hit_at(viewport_point)
 	if not hit.is_empty():hit["source_native"]=true
 	return hit
+
+## The original bag stays open under a TWILIGHT workspace window (전체 메뉴,
+## workspace screens). Those draw below the original bag's layer, so the bag
+## is hidden while one is shown and shown again when it closes; it still
+## closes only by its own X.
+func _sync_original_bag_cover() -> void:
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("set_inventory_shown"):return
+	original_main_ui_controller.set_inventory_shown(not (workspace != null and workspace.visible and active_section != "inventory"))
+
+## True when a window opened after the original bag (an original window above
+## it, or the TWILIGHT workspace) covers `viewport_point`.
+func original_inventory_covered_at(viewport_point: Vector2) -> bool:
+	if not original_inventory_is_open():return false
+	if workspace != null and workspace.is_visible_in_tree() and active_section != "inventory" and Rect2(Vector2.ZERO,workspace.size).has_point(workspace.get_global_transform_with_canvas().affine_inverse()*viewport_point):return true
+	return original_main_ui_controller.has_method("inventory_covered_at") and original_main_ui_controller.inventory_covered_at(viewport_point)
 
 func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 	if not is_instance_valid(original_main_ui_controller):return false

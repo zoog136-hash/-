@@ -298,7 +298,7 @@ func skill_pack_from_bag(world: Node) -> void:
 	check(reveal_calls("card.skill_reveal_setup")==before_setup+1,"one cash skill reveal sample")
 	var window: RefCounted=hud.original_main_ui_controller.feature_window("card_gacha_result")
 	if not check(window!=null and window.is_open() and window.category==WINDOW.SKILL_CATEGORY,"using the skill pack opens the original skill draw layout"):return
-	check(str(window.last_result.filled.set).begins_with("Nd_SkillCardSet") and not hud.original_inventory_is_open(),"skill sets dealt above the closed bag")
+	check(str(window.last_result.filled.set).begins_with("Nd_SkillCardSet") and hud.original_inventory_is_open() and window._scene.z_index > int(hud.original_main_ui_controller._inventory_view.presentation().scene.z_index),"skill sets dealt above the bag, which stays open below (closes only by its X)")
 	check(int(world.inventory.get(pack_name,0))==1,"the real pack debits once")
 	await create_timer(3.4).timeout
 	var set_name: String=window.last_result.filled.set
@@ -366,7 +366,7 @@ func hud_native_handoff(hud: Node) -> void:
 	if probe.args.size() == 6 and probe.args[4].is_valid():
 		var bound: Array = probe.args[4].get_bound_arguments()
 		check(not bound.is_empty() and is_same(bound.back(), probe.args[5]), "the native window and the reel share one result-local dictionary")
-	check(hud.original_gacha_reveal_open() and not probe.bag_open, "native draw retains the guard and closes the bag")
+	check(hud.original_gacha_reveal_open() and probe.bag_open, "native draw retains the guard and keeps the bag open below it (the bag closes only by its X)")
 	if probe.args.size() >= 4: probe.args[3].call()
 	hud.present_card_reveal("성물", {"ok":true, "result":result, "success":true}, true)
 	check(probe.key == "fusion_result" and probe.args.size() == 5 and probe.args[4].is_valid() and probe.args[2], "Main HUD supplies the old reel and preserves fusion success")
@@ -479,7 +479,7 @@ func bag_use(world: Node, name: String, category: String) -> void:
 	var label: String = "%s %s" % [category,name]
 	if not check(window != null and window.is_open(), "%s: the bag's 사용 opens the original card draw window" % label): return
 	check(reveal_open(hud), "%s: the HUD holds the reveal for it" % label)
-	check(not hud.original_inventory_is_open() and not controller.item_tooltip_is_open(), "%s: the bag and its item popup close" % label)
+	check(hud.original_inventory_is_open() and not controller.item_tooltip_is_open(), "%s: the bag stays open below the window (closes only by its X) and its item popup closes" % label)
 	check(hud.message_label.text.is_empty(), "%s: no toast over the window (%s)" % [label,hud.message_label.text])
 	check(window._scene.z_index == int(constant("Z",-1)), "%s: the window lies over the other windows" % label)
 	var filled: Dictionary = window.last_result.get("filled",{})

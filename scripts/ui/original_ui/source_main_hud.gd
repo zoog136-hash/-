@@ -500,7 +500,7 @@ func _input(event: InputEvent) -> void:
 		if is_instance_valid(character.get("scene")):_collect_native_buttons(character.scene,candidates)
 	elif item_tooltip_is_open() and _item_tooltip.blocks_point(point):
 		_collect_native_buttons(_item_tooltip.get("_scene"),candidates)
-	elif inventory_is_open() and inventory_blocks_point(point):
+	elif inventory_is_open() and inventory_blocks_point(point) and not inventory_covered_at(point):
 		# Explicit single selected detail control; the normal Common_Slot
 		# subtree remains outside this router and owned by PointerTransfer.
 		var detail_button: Node=_inventory_view.detail_button_at(point)
@@ -510,6 +510,13 @@ func _input(event: InputEvent) -> void:
 			if is_instance_valid(name_hint.get("scene")):_collect_native_buttons(name_hint.scene,candidates)
 		var inventory: Dictionary=_inventory_view.presentation()
 		if is_instance_valid(inventory.get("scene")):_collect_native_buttons(inventory.scene,candidates)
+	elif _native_button_candidates_needed(event) and inventory_covered_at(point):
+		# A window over the open bag: its buttons, never the bag's below it.
+		var bag: Variant=_inventory_view.presentation().get("scene")
+		var scenes: Array[Node]=_coordinates.get_children()
+		scenes.reverse()
+		for scene: Node in scenes:
+			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
@@ -1102,7 +1109,9 @@ func try_open_inventory() -> Dictionary:
 	if _inventory_result.get("handled",false):
 		var presented: Dictionary=_inventory_view.presentation()
 		var native_scene: Node2D=presented.get("scene")
-		if is_instance_valid(native_scene):native_scene.z_index=150
+		if is_instance_valid(native_scene):
+			native_scene.z_index=150
+			native_scene.visible=true
 		_inventory_signature=_inventory_model_signature()
 		_inventory_structure_signature=_inventory_model_signature(false)
 		_inventory_rows_signature=_inventory_model_signature(true,false)
@@ -1180,8 +1189,60 @@ func close_item_tooltip_for_slot_tap() -> bool:
 	close_item_tooltip()
 	return true
 
+## Shows or hides the open bag's scene without closing it (a TWILIGHT
+## workspace window lies over it).
+func set_inventory_shown(shown: bool) -> void:
+	if not inventory_is_open():return
+	var scene: Variant=_inventory_view.presentation().get("scene")
+	if scene is CanvasItem and is_instance_valid(scene) and (scene as CanvasItem).visible!=shown:
+		if not shown:_cancel_native_buttons()
+		(scene as CanvasItem).visible=shown
+
+## True when an original window opened after the bag (a later sibling drawn
+## over it) covers `viewport_point`: the bag stays open below other windows,
+## and the window on top owns the touch there.
+func inventory_covered_at(viewport_point: Vector2) -> bool:
+	if not inventory_is_open() or not is_instance_valid(_coordinates):return false
+	var bag: Variant=_inventory_view.presentation().get("scene")
+	if not bag is CanvasItem or not is_instance_valid(bag) or (bag as Node).get_parent()!=_coordinates:return false
+	var bag_z: int=(bag as CanvasItem).z_index
+	var after: bool=false
+	for scene: Node in _coordinates.get_children():
+		if scene==bag:
+			after=true
+			continue
+		if not scene is CanvasItem:continue
+		var z: int=(scene as CanvasItem).z_index
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
+	return false
+
+## Brings the open bag above the original windows opened after it (the HUD
+## bag button while another window covers it); false when nothing covered it.
+func raise_inventory() -> bool:
+	if not inventory_is_open() or not is_instance_valid(_coordinates):return false
+	var bag: Variant=_inventory_view.presentation().get("scene")
+	if not bag is CanvasItem or not is_instance_valid(bag) or (bag as Node).get_parent()!=_coordinates:return false
+	# Only a window lying over the bag's own frame counts (a window beside it,
+	# such as the character window, leaves the button closing the bag).
+	var bounds: Control=_inventory_view.gesture_bounds()
+	if not is_instance_valid(bounds):return false
+	var frame: Rect2=bounds.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,bounds.size)
+	var covered: bool=false
+	for at: Vector2 in [frame.get_center(),frame.position+frame.size*Vector2(0.2,0.2),frame.position+frame.size*Vector2(0.8,0.2),frame.position+frame.size*Vector2(0.2,0.8),frame.position+frame.size*Vector2(0.8,0.8)]:
+		if inventory_covered_at(at):covered=true
+	if not covered:return false
+	var top: int=(bag as CanvasItem).z_index
+	for scene: Node in _coordinates.get_children():
+		if scene!=bag and scene is CanvasItem and (scene as CanvasItem).is_visible_in_tree() and (scene as CanvasItem).z_index>=CHROME_Z_LIMIT:top=maxi(top,(scene as CanvasItem).z_index)
+	_cancel_native_buttons()
+	(bag as CanvasItem).z_index=top
+	_coordinates.move_child(bag,-1)
+	return true
+
 func inventory_blocks_point(viewport_point: Vector2) -> bool:
-	return (item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point)) or (inventory_is_open() and (_inventory_view.blocks_point(viewport_point) or _inventory_view.search_blocks_point(viewport_point)))
+	if item_tooltip_is_open() and _item_tooltip.blocks_point(viewport_point):return true
+	# Where a later window covers the bag, that window owns the point.
+	return inventory_is_open() and (_inventory_view.blocks_point(viewport_point) or _inventory_view.search_blocks_point(viewport_point)) and not inventory_covered_at(viewport_point)
 
 func inventory_lock_blocks_point(viewport_point: Vector2) -> bool:
 	if _inventory_lock_view==null:return false
