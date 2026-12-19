@@ -325,6 +325,11 @@ const TOGGLE_MODES: Array[String] = ["toggle_proc", "local_toggle"]
 ## A safe village admits support for the caster only. Area damage can be
 ## attached even to a buff, and local owners may have different targeting.
 static func village_support(skill: Dictionary) -> bool:
+	# User decision 2026-12-19: the common 텔레포트 (class 공용, SpellClass 80
+	# "[공통][1단] 텔레포트") may also be cast inside a safe village. Only that
+	# record; every other skill keeps the village list above unchanged.
+	if skill.get("mode","") == "teleport":
+		return str(skill.get("class","")) == "공용" and not _has_custom_cast_owner(skill) and not skill.get("spell_move523",{}).get("ok",false)
 	if skill.get("mode","") not in ["buff","heal","counter","stealth","convert","cleanse"]: return false
 	if _has_custom_cast_owner(skill) or skill.has("approx_pc_area_after_buff") or skill.get("reference_mark_nearest",false): return false
 	if skill.get("spell_move523",{}).get("ok",false) or skill.get("reference_dash",false): return false
