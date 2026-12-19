@@ -12,8 +12,9 @@ const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_b
 ## Banks whose feedback/potion action-0 outcomes are verified. 91a136fd (rebuild
 ## 2d927b7d) changes only layer-policy strings and additive native metadata in
 ## these 20 sprites' action JSON; their frames and SP2 members are byte-identical
-## to 587b419b.
-const FEEDBACK_BANK_SHAS = ["587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb", "91a136fd3ba93e186006f5fb7976271a179189cd349e5438a823ac26fe6ad6d1"]
+## to 587b419b. 9c95ea69 is 91a136fd with the audit-only raw candidate bodies
+## moved out (slim_bank_candidates.py, pack-bdc7c281); the runtime reads none of them.
+const FEEDBACK_BANK_SHAS = ["587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb", "91a136fd3ba93e186006f5fb7976271a179189cd349e5438a823ac26fe6ad6d1", "9c95ea69d6f72beb841d7491c9416a7a273cc9903eaa721a05c8acaedbf018ed"]
 # The published raw bank predates source_action_domains. Its action-outcomes
 # and family failures confirm exactly action 0 and a compiled track for these
 # feedback sprites. The renderer still validates the manifest, action JSON
