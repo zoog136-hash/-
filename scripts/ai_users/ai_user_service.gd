@@ -280,9 +280,14 @@ func wander_point(actor: TwilightAiUser) -> Vector2:
 func field_point(near: Vector2, min_distance: float, max_distance: float) -> Vector2:
 	var field: Object = world.field_map
 	if field == null: return Vector2.INF
+	# Village bounds in the 523 field come from TerritoriesVillage,
+	# independent of the raw terrain. Reject a safe cell before fetching
+	# collision for a point that can never be used. Preserve every draw.
+	var village_first := field is Current523AdenSourceField
 	for _attempt: int in range(40):
 		var point: Vector2 = near + Vector2.from_angle(world.rng.randf_range(0.0, TAU)) * world.rng.randf_range(min_distance, max_distance)
-		if field.walkable(point) and field.point_clear(point) and not field.is_safe(point): return point
+		if village_first and field.is_safe(point): continue
+		if field.walkable(point) and field.point_clear(point) and (village_first or not field.is_safe(point)): return point
 	if field is OriginalPlayableField: return Vector2.INF
 	for _attempt: int in range(4):
 		var point: Vector2 = world._random_walkable_position(near, min_distance, max_distance)
