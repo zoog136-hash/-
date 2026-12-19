@@ -22,7 +22,11 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const FOLD_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const LEATHER := 366 ## [재료] 가죽, MaxStackAmount 10000
 const HALPAS := 767 ## [재료] 할파스의 집념 (red flame icon), MaxStackAmount 10000
-const SIEGE_POINT := 195371 ## [화폐] 공성 포인트: the silver coin of the 2026-11-19 recording (Item/siege_point.png)
+## The 2026-11-19 recording's silver coin, [화폐] 공성 포인트 #195371, is a
+## siege-only item removed from every grant path since c7ef0555 (2026-12-10):
+## it has no drop row left. The same multi-monster stack check runs on another
+## plain drop material, #379 [재료] 철 (53 original drop rows).
+const SIEGE_POINT := 379
 const POTION := 237 ## [물약-회복] 고급 체력 회복제 (각인)
 const SCROLL := 313 ## [주문서-이동] 순간이동 주문서 (각인)
 const ARMOR := 377 ## [방어구-갑옷] 징박힌 가죽 갑옷, MaxStackAmount 1
@@ -397,7 +401,7 @@ func mixed_sources(world: Node) -> void:
 	var hides: Array = floor_entries(LEATHER, 2)
 	var fine: Array = floor_entries(FINE_LEATHER, 1)
 	evidence["mixed_npcs"] = {"siege_point":coins.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id)),"leather":hides.map(func(e: Dictionary) -> int: return int(e.source_m_drop_proof.source_npc_id))}
-	if not check(coins.size() >= 2 and hides.size() >= 2, "original drop rows of 공성 포인트/가죽 from at least two monsters"): return
+	if not check(coins.size() >= 2 and hides.size() >= 2, "original drop rows of 철/가죽 from at least two monsters"): return
 	var before_leather: int = int(world.inventory.get(str(record(LEATHER).name),0))
 	for entry: Dictionary in [coins[0], coins[0], hides[0], coins[1], hides[1], coins[coins.size()-1], coins[0]]:
 		if not floor_grant(world, entry): return
@@ -413,7 +417,7 @@ func mixed_sources(world: Node) -> void:
 			for key: Variant in left.record.keys() + right.record.keys():
 				if left.record.get(key) != right.record.get(key): keys.append("record." + str(key))
 		evidence["leather_identity_diff"] = keys
-	check(slots(world,SIEGE_POINT) == [5], "공성 포인트 from %d monsters -> one slot of 5 (%s)" % [coins.size(), str(slots(world,SIEGE_POINT))])
+	check(slots(world,SIEGE_POINT) == [5], "철 from %d monsters -> one slot of 5 (%s)" % [coins.size(), str(slots(world,SIEGE_POINT))])
 	check(slots(world,LEATHER).size() == 1 and slots(world,LEATHER)[0] == before_leather+2, "가죽 from 2 monsters joins the existing slot (%s)" % str(slots(world,LEATHER)))
 	# Shop/quest/debug grants (patch523_item_inventory.stage, no drop proof).
 	if grant(world, SIEGE_POINT, 3):
