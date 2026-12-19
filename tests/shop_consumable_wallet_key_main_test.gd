@@ -111,8 +111,12 @@ func _migration(w: Node) -> void:
 	for bare: String in BARE:
 		var id: int = int(BARE[bare][0])
 		var record: Dictionary = w._find_catalog_item_record(bare)
-		ck(not record.is_empty() and not record.get("source_m_native_item", false) and native_name(w, id) == "%s · 원본#%d" % [bare, id], "the bare key %s is a TWILIGHT record of 523 #%d (%s)" % [bare, id, str(record.get("source", ""))])
-		ck(MIG.shop_consumable_id(w, bare) == id, "the same-item reading maps %s to #%d" % [bare, id])
+		# a416329a / 92a0ad96 (2026-12-10) removed the name-only records of
+		# 순간이동 #313, 마나 #385, the foods #855-857 and the return scrolls
+		# #239/#126424: their items live only under the 523 key. A save that
+		# still holds the bare key moves onto it (the joins checks below).
+		ck(native_name(w, id) == "%s · 원본#%d" % [bare, id] and (record.is_empty() or not record.get("source_m_native_item", false)), "the bare key %s is a TWILIGHT record or a removed name of 523 #%d (%s)" % [bare, id, str(record.get("source", "removed"))])
+		ck(MIG.shop_consumable_id(w, bare) == id if not record.is_empty() else MIG.shop_consumable_id(w, bare) == 0, "the same-item reading maps %s to #%d" % [bare, id])
 	w.inventory = {}; w.item_instances = {}
 	var staged: Dictionary = INVENTORY.stage(w, [{"item_class_id":POTION, "amount":HELD_523_POTIONS, "bless_raw":1, "enchant":0}], ORIGIN)
 	if not ck(staged.get("ok", false), "523 potions through the original supply owner " + str(staged.get("error", ""))): return
