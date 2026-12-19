@@ -2,6 +2,7 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const QUANTITY_POPUP = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 var failures: Array[String] = []
 var checks: int = 0
 var capture_dir: String = ""
@@ -461,11 +462,13 @@ func original_seal_box(world: TwilightWorld) -> String:
 	world.source_save_blocked=true
 	world.hud.inventory_item_activated.emit(box)
 	await process_frame
+	await open_one_box(world, false)
 	check(int(world.inventory.get(box,0))==2 and world.item_instances.keys()==ids_before,"failed source box save consumes nothing and grants nothing")
 	world.source_save_blocked=false
 	world.hud.message_label.text = ""
 	world.hud.inventory_item_activated.emit(box)
 	await process_frame
+	await open_one_box(world)
 	var dialog: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
 	evidence["seal_box_message"] = str(world.hud.message_label.text)
 	# The original opener opens the box directly (no confirmation step).
@@ -482,6 +485,27 @@ func original_seal_box(world: TwilightWorld) -> String:
 	var seal_row: Array = given.filter(func(e: Dictionary) -> bool: return int(e.item_class_id) == 30671)
 	check(not seal_uid.is_empty() and not seal_row.is_empty() and int(world.item_instances.get(seal_uid,{}).get("level",-1))==int(seal_row[0].get("enchant",0)) and world.patch523_equipment.bless_code(world.item_instances.get(seal_uid,{}))==int(seal_row[0].get("bless",1)),"box creates distinct original Normal +0 physical seal")
 	return seal_uid
+
+## With two or more boxes in the bag the game first asks how many to open in
+## the original quantity window (box_open_quantity, 368741f27); it starts at
+## one. Presses its 확인 (Btn_Select) by touch so one box opens. While saving
+## is blocked the game may refuse before asking (nothing is consumed either way).
+func open_one_box(world: TwilightWorld, required: bool = true) -> void:
+	var controller: Variant = world.hud.get("original_main_ui_controller")
+	var popup: RefCounted = controller.drop_confirm_popup() if is_instance_valid(controller) else null
+	var opened: bool = popup != null and popup.is_open()
+	if not required and not opened: return
+	if not check(opened and popup.count() == 1, "bag box quantity window opens at one"): return
+	var found: Dictionary = QUANTITY_POPUP.NamedTree.locate(popup._scene, popup._out, "Btn_Select")
+	var base: Variant = found.player.source_nodes.get(found.offset) if found.get("ok", false) else null
+	var button: Control = base.get_meta("source_button")._input_area if is_instance_valid(base) and base.has_meta("source_button") else null
+	if not check(is_instance_valid(button), "original quantity 확인 button"): return
+	var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for down: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 15; event.position = at; event.pressed = down
+		root.push_input(event, true)
+	for frame: int in 4: await process_frame
 
 ## A physical original scroll stack of `class_id` (Normal, at least one left)
 ## proven by current523_native_stack, or "" when the bag has none.
