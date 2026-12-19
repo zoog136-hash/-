@@ -259,9 +259,12 @@ func bind_source(source, during_boot: bool = false) -> void:
 		for binding: Dictionary in ammo.values():world.carried_weight.register(binding.record)
 	_bindings.merge(Restoration.install(world,catalog))
 	var boxes_started: int = BOOT_LOG.begin("shop_cash_bind") if during_boot else 0
-	var boxes: Dictionary = CashPackages.install(world,catalog)
+	var box_stats: Dictionary = {}
+	var boxes: Dictionary = CashPackages.install(world,catalog,box_stats)
 	_bindings.merge(boxes)
-	if during_boot: BOOT_LOG.end("shop_cash_bind", boxes_started, {"rows":boxes.size()})
+	if during_boot:
+		box_stats["rows"] = boxes.size()
+		BOOT_LOG.end("shop_cash_bind", boxes_started, box_stats)
 	var tickets_started: int = BOOT_LOG.begin("shop_ticket_bind") if during_boot else 0
 	inventory_tickets.configure(self)
 	_bindings.merge(inventory_tickets.install())
