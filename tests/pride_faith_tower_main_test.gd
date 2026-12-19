@@ -27,6 +27,7 @@ extends SceneTree
 ## (PRIDE_FAITH_TOWER_LATENCY). Arrival readiness needs presented frames: run
 ## the pack route under a display (xvfb-run, gl_compatibility). Without the
 ## pack: SKIPPED (not a pass) after the source-text contract checks.
+const NPC_TOUCH = preload("res://tests/npc_touch_point.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
@@ -298,7 +299,10 @@ func _enter_first_floor() -> bool:
 	var body: Variant = bodies.bodies.get(str(portal.id)) if bodies != null else null
 	evidence["portal_body"] = {"drawn": is_instance_valid(body) and (body as Node2D).is_visible_in_tree(), "missing": bodies.missing.get(str(portal.id), "") if bodies != null else "no_body_layer"}
 	check(evidence.portal_body.drawn, "the 1층 포털 is drawn in the village: " + str(evidence.portal_body))
-	var point: Vector2 = COORD.world_to_screen(root, feet + Vector2(0, -28))
+	# Touch a drawn pixel of the portal body the HUD does not cover
+	# (displayed_body_pick, 4b355077): the point 28 px above its feet is
+	# not drawn by the portal effect, so that touch only walked there.
+	var point: Vector2 = NPC_TOUCH.screen_point(root, world, portal)
 	evidence["portal_point"] = str(point)
 	if not check(root.get_visible_rect().grow(-20).has_point(point), "the 1층 포털 is on screen from the arrival"): return false
 	var gold: int = int(world.gold)

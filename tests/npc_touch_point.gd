@@ -20,5 +20,22 @@ static func screen_point(root: Window, world: Node, npc: Dictionary) -> Vector2:
 	var r: Rect2 = preview.displayed_body_bounds()
 	for bias: Vector2 in [Vector2(0.5,0.5), Vector2(0.5,0.3), Vector2(0.5,0.65), Vector2(0.4,0.45), Vector2(0.6,0.45)]:
 		var actual: Vector2 = COORD.world_to_screen(root, r.position + bias * r.size)
-		if PICK.preview(preview, actual) == PICK.HIT: return actual
+		if PICK.preview(preview, actual) == PICK.HIT and not _covered(world, actual): return actual
+	# A sparse body (the placed portal's effect) may draw none of those
+	# points, or the HUD may cover them: take the drawn, uncovered pixel
+	# nearest the body centre on a fine grid.
+	var best: Vector2 = Vector2.INF
+	var centre: Vector2 = r.get_center()
+	for gy: int in range(1, 24):
+		for gx: int in range(1, 24):
+			var ground_at: Vector2 = r.position + Vector2(gx / 24.0, gy / 24.0) * r.size
+			var actual: Vector2 = COORD.world_to_screen(root, ground_at)
+			if PICK.preview(preview, actual) != PICK.HIT or _covered(world, actual): continue
+			if not best.is_finite() or ground_at.distance_to(centre) < best.distance_to(centre): best = ground_at
+	if best.is_finite(): return COORD.world_to_screen(root, best)
 	return fallback
+
+## A HUD control over the point takes the touch before the world does.
+static func _covered(world: Node, at: Vector2) -> bool:
+	var hud: Variant = world.get("hud")
+	return is_instance_valid(hud) and hud.has_method("blocks_world_input") and bool(hud.blocks_world_input(at))
