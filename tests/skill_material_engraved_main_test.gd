@@ -303,7 +303,10 @@ func cast(record: Dictionary) -> Dictionary:
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
 	if weapon_by_type.is_empty():
-		for rec: Variant in world.item_db:
+		# With the 523 pack the weapons are original catalog records
+		# (catalog_db 아이템), not legacy item_db rows: 사신 데스 레이븐 needs a
+		# 사이드 (WeaponType 84), which only the catalog holds.
+		for rec: Variant in world.item_db + world.catalog_db.get("아이템", []):
 			if rec is Dictionary and str(rec.get("slot","")) == "weapon" and not str(rec.get("name","")).is_empty():
 				var t: String = world._normalized_weapon_type(str(rec.get("type","")))
 				if not t.is_empty() and not weapon_by_type.has(t): weapon_by_type[t] = rec
@@ -557,8 +560,13 @@ func sweep(job: String) -> void:
 			if not metrics.has("bought"): metrics["bought"] = {}
 			metrics.bought[job + ":" + engraved] = [got, engraved_keys(engraved)]
 	world.player.global_position = home
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
 	setup_grid()
+	# A new character stands in an original village, a safe zone where casts
+	# are refused before payment (64598c78 / 8191b97e, 2026-12-10/12). With the
+	# source map, cast on its own clear combat ground outside the village, as
+	# reference_skills523_main_test does; the grid stays the no-pack fixture.
+	var combat_ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size*0.3,0)]) if world.current523_aden_source_active() else Vector2.INF
+	world.player.global_position = combat_ground if combat_ground.is_finite() else Vector2.ONE * world.tile_size * 0.5
 	for r: Dictionary in records:
 		var skill: Dictionary = c.resolve(r)
 		var row := {"job":job,"name":str(r.name),"materials":original_materials(skill),"mode":str(skill.get("mode",""))}
