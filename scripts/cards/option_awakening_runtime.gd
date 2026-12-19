@@ -288,15 +288,19 @@ func _sync_native_context() -> void:
 func native_collection_state() -> Dictionary:
 	_sync_native_context()
 	if not core.native_mode:return {}
-	var result: Dictionary={"source_snapshot":"base508","kind":"BuffCardOptionAwakenGroup.SlotIndex1","bindings":{},"earned":{}}
+	var result: Dictionary={"source_snapshot":"base508","kind":"BuffCardOptionAwakenGroup.SlotIndex1","bindings":core.native_collection_bindings(),"earned":{}}
+	# An absent progress row is never awakened. Read the live, usually sparse
+	# ledger on every call, including same-revision reloads and ownership loss.
+	var cards: Dictionary=progress.get("cards",{})
 	for category: String in Core.CATEGORIES:
 		result.earned[category]={}
-		for identity: String in core.definitions.get(category,{}):
-			var row: Dictionary=core.definitions[category][identity]
-			if not row.has("native_source"):continue
-			var available: Dictionary=core.native_eligibility(category,identity)
-			result.bindings[identity]={"group_id":int(row.native_source.group.ID),"card_id":int(row.native_source.card.ID),"eligible":bool(available.ok),"reason":available.get("code","")}
-			if bool(core.card_progress(progress,category,identity).awakened) and core.owned({"owned":world.card_draw_fusion.owned},category,identity):result.earned[category][identity]=true
+		var saved: Dictionary=cards.get(category,{})
+		var definitions: Dictionary=core.definitions.get(category,{})
+		for identity: String in saved:
+			if not bool(saved[identity].get("awakened",false)):continue
+			if not definitions.get(identity,{}).has("native_source"):continue
+			if core.owned({"owned":world.card_draw_fusion.owned},category,identity):
+				result.earned[category][identity]=true
 	return result
 
 func _world_property(name_value: String,fallback: Variant) -> Variant:
