@@ -98,9 +98,13 @@ func close_popups() -> void:
 		if dialog.name == "TwilightConfirmation" and dialog.has_method("dismiss"): dialog.dismiss()
 
 func open_bag() -> bool:
-	if hud.original_inventory_is_open() and hud.active_section == "inventory": return true
+	# Since 2c01decc (#1888) the original bag stays open below a window opened
+	# after it and closes only by its X: an open bag may lie under the previous
+	# case's window. Close it by its X and open it again on top.
 	close_popups()
-	if hud.original_inventory_is_open(): hud.toggle_inventory(); await frames(2)
+	if hud.original_inventory_is_open():
+		hud.original_main_ui_controller.close_inventory()
+		await frames(2)
 	if hud.workspace != null and hud.workspace.visible and hud.has_method("_close_workspace"): hud._close_workspace()
 	hud.toggle_inventory()
 	await frames(6)
@@ -134,6 +138,19 @@ func state() -> Dictionary:
 func accept(log: Array) -> void:
 	for round: int in 3:
 		var found: bool = false
+		# Two or more boxes held: the bag's second touch opens the original
+		# quantity window first (#1868 box MAX, box_open_quantity), where
+		# 선택 with the preset 1 opens one box as a single use does.
+		var controller: Variant = hud.get("original_main_ui_controller")
+		if is_instance_valid(controller) and controller.has_method("drop_confirm_is_open") and controller.drop_confirm_is_open():
+			var popup: RefCounted = controller.drop_confirm_popup()
+			var located: Dictionary = preload("res://scripts/ui/original_ui/source_main_drop_popup.gd").NamedTree.locate(popup._scene, popup._out, "Btn_Select")
+			var base: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+			var button: Variant = base.get_meta("source_button")._input_area if is_instance_valid(base) and base.has_meta("source_button") else null
+			if button is Control:
+				log.append("quantity:%d" % int(popup.count()))
+				await tap((button as Control).get_global_transform_with_canvas() * ((button as Control).size * 0.5))
+				found = true
 		for dialog: Node in hud.get_node("Root").get_children():
 			if dialog.name == "TwilightConfirmation" and not dialog.is_queued_for_deletion() and dialog.has_method("_accept"):
 				log.append("confirm"); dialog.call("_accept"); found = true; break
