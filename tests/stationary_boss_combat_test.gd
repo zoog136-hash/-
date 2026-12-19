@@ -156,7 +156,13 @@ func _spawn(region: Dictionary, key: String) -> Dictionary:
 	var slot: Dictionary = {"region":placed, "index":0, "slot_id":population.slots.size(), "monster":null, "remaining":0.0, "has_spawned":false}
 	population.slots.append(slot)
 	var started: int = Time.get_ticks_msec()
-	for attempt: int in 900:
+	# A cold original bank role is built off the main thread: the first
+	# attempt defers the view and the population's own retry queue
+	# (current523_source_population._drain_retry) spawns it once the inputs
+	# are ready. Under a loaded CI runner that took longer than the former
+	# 900 frames (about 16 s). Wait on the clock instead, up to 120 s.
+	var deadline: int = started + 120000
+	while Time.get_ticks_msec() < deadline:
 		if is_instance_valid(slot.monster): break
 		if not slot.has("patch523_spawn_hold") and float(slot.get("remaining", 0.0)) < 1000.0:
 			population._spawn_slot(slot)
