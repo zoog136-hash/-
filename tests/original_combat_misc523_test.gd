@@ -63,7 +63,7 @@ func pack_rows() -> void:
 	check(extra_scale.ok and BLOCK_FINAL.final_blow_extra_scale() >= 0.0 and BLOCK_FINAL.final_blow_extra_scale() <= 10.0 and BLOCK_FINAL.available(), "ConstantData 53021 (FinalBlowScale) reads as an extra scale of 0..x10 and keeps final blows available (got %s)" % str(BLOCK_FINAL.final_blow_extra_scale()))
 	var roll := RandomNumberGenerator.new(); roll.seed = 11
 	var blow: Dictionary = BLOCK_FINAL.final_blow(100, 100.0, 0, 0.0, roll)
-	check(blow.triggered and int(blow.damage) >= 100, "with the original constants a 100% final blow triggers and is not weaker than the hit (got %s)" % JSON.stringify(blow))
+	check(blow.triggered and int(blow.damage) >= 100, "with the original constants a 100%% final blow triggers and is not weaker than the hit (got %s)" % JSON.stringify(blow))
 	var rows: Array[Dictionary] = SOURCE.rows("ItemAdditionalWeaponTypeBonus")
 	var classes: Dictionary = {}; var pairs: Dictionary = {}
 	for row: Dictionary in rows:
