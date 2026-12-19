@@ -262,14 +262,20 @@ func bag_open() -> bool:
 	return hud.original_inventory_is_open() if native else bag.inventory_panel.is_visible_in_tree()
 
 func open_bag() -> bool:
-	if bag_open(): return true
+	# Since 2c01decc (#1888) the original bag stays open below a window opened
+	# after it and closes only by its X: an open bag may lie under a window an
+	# earlier item opened. Close it by its X and open it again on top.
+	if bag_open() and not native: return true
+	if bag_open(): await close_bag()
 	await close_windows()
 	hud.toggle_inventory()
 	await frames(6)
 	return bag_open()
 
 func close_bag() -> void:
-	if bag_open(): hud.toggle_inventory()
+	if bag_open():
+		if native: hud.original_main_ui_controller.close_inventory(); hud._close_workspace()
+		else: hud.toggle_inventory()
 	await close_windows()
 
 ## A screen point that the bag's own hit test gives to `ref`, scrolling the
