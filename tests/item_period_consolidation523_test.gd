@@ -6,6 +6,7 @@ const PACK = preload("res://tests/pack_profile.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const REMOVED = preload("res://scripts/loot/removed_items523.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const MARKET = preload("res://scripts/shop/market_removal_policy523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -83,7 +84,12 @@ func actual_main() -> void:
 		# User decision 2026-12-08 (removed_items523.gd, 51668ae80): a removed
 		# alias (deleted event item) is refused by every grant path with the
 		# original sentence instead of being remapped to its canonical item.
-		if REMOVED.item(source_id):
+		# Since 6f5af0d1 (2026-12-10, user decision "패키지는 다 판매해") a removed
+		# item an original displayed offer names stays usable while that offer
+		# sells it or its deletion date has not passed (market_removal_policy523
+		# kept_now, the runtime retired list): such an alias folds into its
+		# canonical item like any other below.
+		if REMOVED.item(source_id) and not MARKET.kept_now(source_id):
 			check(not ready.get("ok",false) and ready.get("error")==RETIRED.REASON and world._catalog_item_from_source_id("m523:item:"+str(source_id)).is_empty(),
 				"removed archived alias is not active and its grant is refused #%d %s" % [source_id,str(ready.get("error",""))])
 			continue
