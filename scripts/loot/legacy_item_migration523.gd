@@ -376,6 +376,13 @@ static func resolve(world: Node, index: Dictionary, name_value: String) -> Dicti
 		if supply_twin_id(world, name_value, {}, twin) == twin: return {"id":twin, "rule":"awakening_supply_523"}
 		return {"id":twin, "rule":"shop_consumable_523" if shop_consumable_id(world, name_value) == twin else "exact_name_source_id"}
 	var candidates: Array = index.get(normalize(name_value), [])
+	# Never onto an event row the game cannot use (f62f6a80). That guard ran
+	# only through a name's TWILIGHT record; a416329a (2026-12-10) removed the
+	# 순간이동 주문서 record, so the bare name fell to #187978 again. The same
+	# stand-in rule picks the usable original (#313 순간이동 주문서 (각인)).
+	if not candidates.is_empty() and no_use_event_row(world._catalog_item_from_source_id("m523:item:%d" % int(candidates[0]))):
+		var usable: int = _stand_in_target(world, name_value)
+		if usable > 0: return {"id":usable, "rule":"exact_name_usable_row"}
 	if candidates.size() == 1: return {"id":int(candidates[0]), "rule":"exact_name"}
 	if candidates.is_empty(): return {"reason":"no_exact_523_name", "candidates":[]}
 	# Candidates are sorted ascending (name_index).
