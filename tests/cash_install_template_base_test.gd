@@ -38,6 +38,20 @@ func run() -> void:
 			for item_id: int in CP._install_products(catalog, int(key), false): _reach(item_id, seen, 0)
 		for purchase_id: int in CP.displayed_purchases(catalog):
 			for item_id: int in CP._install_products(catalog, purchase_id, true): _reach(item_id, seen, 0)
+		var fast = CP._install_lookup(world, catalog, true)
+		var subset = preload("res://scripts/shop/source523_shop_catalog.gd").new()
+		subset._shared["ItemClass"] = PackedInt32Array([0])
+		var fallback = CP._install_lookup(world, subset, true)
+		check(fast is CP.OfferLookup and fallback != null and not (fallback is CP.OfferLookup), "complete and selected table dispatch")
+		var mismatch: int = 0
+		for item_id: int in seen:
+			var full: Array = [CP.label(item_id), CP._grade(item_id), CP._weight(item_id)]
+			for path in [fast, fallback]:
+				if [CP.label(item_id,path), CP._grade(item_id,path), CP._weight(item_id,path)] != full: mismatch += 1
+		check(mismatch == 0, "all reached item names, grades and weights match full rows")
+		check(fast is CP.OfferLookup and fast.projected > 500 and fast.repeated >= 2 * fast.projected, "real columns and repeated IDs used")
+		if fast != null: fast.close()
+		if fallback != null: fallback.close()
 		var equipment: int = 0
 		var natives: int = 0
 		var differing: Array = []

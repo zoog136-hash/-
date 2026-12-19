@@ -55,8 +55,49 @@ static func available() -> bool:
 static func integer(value: Variant) -> bool:
 	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) == floorf(float(value))
 
-static func label(item_id: int) -> String:
-	var item: Dictionary = SOURCE.row("ItemClass", item_id)
+## Borrow columns only for a single install from the complete, verified table.
+## No source model, name, or column survives that synchronous traversal.
+class OfferLookup extends LOOKUP.CashInstallScope:
+	var generation: int
+	var descriptions: PackedFloat64Array
+	var grades: PackedFloat64Array
+	var weights: PackedFloat64Array
+	var by_id: Dictionary = {}
+	var projected: int = 0
+	var repeated: int = 0
+	func _init(sources: Array) -> void:
+		super(sources)
+		generation = SOURCE.cache_generation()
+		var count: int = SOURCE.row_count("ItemClass")
+		var ids: Variant = SOURCE.column("ItemClass", "DescID")
+		var ranks: Variant = SOURCE.column("ItemClass", "GradeID")
+		var mass: Variant = SOURCE.column("ItemClass", "Weight")
+		if ids is PackedFloat64Array and ranks is PackedFloat64Array and mass is PackedFloat64Array \
+				and ids.size() == count and ranks.size() == count and mass.size() == count:
+			descriptions = ids
+			grades = ranks
+			weights = mass
+	func fields(id: int) -> Dictionary:
+		if not active or descriptions.is_empty() or generation != SOURCE.cache_generation():
+			return SOURCE.row("ItemClass", id)
+		if by_id.has(id):
+			repeated += 1
+			return by_id[id]
+		var positions: PackedInt32Array = SOURCE.related_indices("ItemClass", "ID", id)
+		if positions.size() != 1 or positions[0] < 0 or positions[0] >= descriptions.size():
+			return SOURCE.row("ItemClass", id)
+		var at: int = positions[0]
+		var row := {"DescID":descriptions[at], "GradeID":grades[at], "Weight":weights[at]}
+		projected += 1
+		by_id[id] = row
+		return row
+
+static func _offer_item(item_id: int, lookup: LOOKUP.CashInstallScope) -> Dictionary:
+	if lookup is OfferLookup: return lookup.fields(item_id)
+	return SOURCE.row("ItemClass", item_id)
+
+static func label(item_id: int, lookup: LOOKUP.CashInstallScope = null) -> String:
+	var item: Dictionary = _offer_item(item_id, lookup)
 	if item.is_empty(): return ""
 	var text: String = str(SOURCE.row("DescData_Korean", int(item.get("DescID", 0))).get("Description", "")).strip_edges()
 	return text
@@ -337,8 +378,8 @@ static func card_reference(item_id: int) -> Dictionary:
 ## current523_source_weight: ceil(raw * numerator / denominator)).
 ## The rules file is part of the build: read once.
 static var _weight_policy: Dictionary = {}
-static func _weight(item_id: int) -> int:
-	var raw: Variant = SOURCE.row("ItemClass", item_id).get("Weight", 0)
+static func _weight(item_id: int, lookup: LOOKUP.CashInstallScope = null) -> int:
+	var raw: Variant = _offer_item(item_id, lookup).get("Weight", 0)
 	if not integer(raw) or int(raw) <= 0: return 0
 	if _weight_policy.is_empty():
 		var rules: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/item_weight_rules.json"))
@@ -348,11 +389,11 @@ static func _weight(item_id: int) -> int:
 	var denominator: int = maxi(1, int(policy.get("source_units_denominator", 351)))
 	return int((int(raw) * numerator + denominator - 1) / denominator)
 
-static func _grade(item_id: int) -> String:
-	var grade: int = int(SOURCE.row("ItemClass", item_id).get("GradeID", 1))
+static func _grade(item_id: int, lookup: LOOKUP.CashInstallScope = null) -> String:
+	var grade: int = int(_offer_item(item_id, lookup).get("GradeID", 1))
 	return str({1:"일반", 2:"고급", 3:"희귀", 4:"영웅", 5:"전설", 6:"신화", 7:"유일"}.get(grade, "일반"))
 
-static func _summary(item_id: int) -> String:
+static func _summary(item_id: int, lookup: LOOKUP.CashInstallScope = null) -> String:
 	var spec: Dictionary = definition(item_id)
 	if spec.is_empty(): return RETIRED_ITEMS.REASON
 	var lines: Array[String] = []
@@ -368,7 +409,7 @@ static func _summary(item_id: int) -> String:
 		lines.append("구성품 모두 획득" if not weighted else "정해진 확률에 따라 구성품 획득")
 	var seen: Dictionary = {}
 	for entry: Dictionary in spec.entries:
-		var text: String = "- %s %d개" % [label(int(entry.item_class_id)), int(entry.amount)]
+		var text: String = "- %s %d개" % [label(int(entry.item_class_id), lookup), int(entry.amount)]
 		if seen.has(text): continue
 		seen[text] = true
 		if seen.size() > 12:
@@ -380,7 +421,7 @@ static func _summary(item_id: int) -> String:
 ## Inventory name for an original item. Keeps an existing different item intact.
 static func _box_name(world, item_id: int, lookup: LOOKUP.CashInstallScope = null) -> String:
 	if _names.has(item_id): return _names[item_id]
-	var name: String = label(item_id)
+	var name: String = label(item_id, lookup)
 	var existing: Dictionary = _find_record(world,name,"",lookup)
 	if not existing.is_empty() and not (existing.get("source") in [TAG, ITEM_TAG] and int(existing.get("source_item_class_id", 0)) == item_id):
 		name = "%s · 상점#%d" % [name, item_id]
@@ -407,9 +448,9 @@ static func _box_record(world, item_id: int, lookup: LOOKUP.CashInstallScope) ->
 	# Already registered: the record _register would return (no summary rebuild).
 	var existing: Dictionary = _find_record(world,name,"",lookup)
 	if not existing.is_empty(): return existing
-	return _register(world, {"name":name, "grade":_grade(item_id), "type":"상자", "slot":"consumable", "stackable":true,
-		"weight":_weight(item_id), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":TAG, "source_item_class_id":item_id,
-		"sourceId":"cash523:%d" % item_id, "cash_package":true, "desc":_summary(item_id)},lookup)
+	return _register(world, {"name":name, "grade":_grade(item_id, lookup), "type":"상자", "slot":"consumable", "stackable":true,
+		"weight":_weight(item_id, lookup), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":TAG, "source_item_class_id":item_id,
+		"sourceId":"cash523:%d" % item_id, "cash_package":true, "desc":_summary(item_id, lookup)},lookup)
 
 ## Where one original reward item goes in TWILIGHT.
 ## The registered native record of `item_id` as its definition gives it.
@@ -701,7 +742,7 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 		var water: Dictionary = world.source_symbol_reward_record(item_id,exact,SOURCE.row("ItemClass",item_id))
 		if not water.is_empty(): return {"kind":"symbol_material","name":water.name,"record":water}
 	if exact.is_empty():
-		var named: Dictionary = _find_record(world,label(item_id),"",lookup)
+		var named: Dictionary = _find_record(world,label(item_id, lookup),"",lookup)
 		if named.get("type") == "문양 재료" and named.get("source_item_class_id") != item_id: named = {}
 		if not named.is_empty() and not named.get("source") in [TAG, ITEM_TAG] and not bool(named.get("source_m_native_item", false)) and not str(named.get("name", "")).contains(" · 원본#"): exact = named
 	if not exact.is_empty():
@@ -746,8 +787,8 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 			return {"kind":"exact_native", "name":str(native_item.name), "record":native_item}
 		return {"kind":"item", "name":name, "record":registered}
 	var usable: bool = not mastery_spec(item_id).is_empty()
-	var record: Dictionary = _register(world, {"name":name, "grade":_grade(item_id), "type":"소모품" if usable else "재료", "slot":"consumable" if usable else "material", "stackable":true,
-		"weight":_weight(item_id), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":ITEM_TAG, "source_item_class_id":item_id,
+	var record: Dictionary = _register(world, {"name":name, "grade":_grade(item_id, lookup), "type":"소모품" if usable else "재료", "slot":"consumable" if usable else "material", "stackable":true,
+		"weight":_weight(item_id, lookup), "source_weight_origin":"current523_original_estimate", "droppable":false, "sellable":false, "source":ITEM_TAG, "source_item_class_id":item_id,
 		"sourceId":"cash523:%d" % item_id, "desc":_leaf_desc(item_id)},lookup)
 	return {"kind":"item", "name":name, "record":record} if not record.is_empty() else {}
 
@@ -782,10 +823,10 @@ static func _install_products(catalog, id: int, include_bonuses: bool) -> Packed
 		if int(product.get("UnitID", 0)) == 4: result.append(int(product.ClassID))
 	return result
 
-static func install(world, catalog) -> Dictionary:
+static func install(world, catalog, counts: Dictionary = {}) -> Dictionary:
 	var bindings: Dictionary = {}
 	if not available() or catalog == null: return bindings
-	var lookup: LOOKUP.CashInstallScope = _install_lookup(world,catalog)
+	var lookup: LOOKUP.CashInstallScope = _install_lookup(world,catalog,true)
 	var seen: Dictionary = {}
 	for key: String in CashMarket.data().entries:
 		for item_id: int in _install_products(catalog, int(key), false):
@@ -811,6 +852,9 @@ static func install(world, catalog) -> Dictionary:
 	# listed offer reaches (a box a player already holds still loads).
 	for emptied: int in BOX_REMOVED.EMPTIED_BOXES:
 		if not seen.has(emptied): _resolve(world,emptied,false,lookup)
+	if lookup is OfferLookup:
+		counts["projected"] = lookup.projected
+		counts["repeated"] = lookup.repeated
 	if lookup != null: lookup.close()
 	world._index_item_weights()
 	return bindings
@@ -1243,7 +1287,7 @@ static func _weight_of(world, inventory: Dictionary) -> int:
 ## lookup/install path. Only these exact synchronous owners use append-only
 ## install path with their default quest/mastery/template owners. Custom owners
 ## and fixtures keep public lookup; injected source data is still validated.
-static func _install_lookup(world, catalog) -> LOOKUP.CashInstallScope:
+static func _install_lookup(world, catalog, offers: bool = false) -> LOOKUP.CashInstallScope:
 	if not world is Node or world.get_script() == null or world.get_script().resource_path not in ["res://scripts/world.gd","res://scripts/potion_feedback_world.gd"]: return null
 	if not catalog is RefCounted or catalog.get_script() == null or catalog.get_script().resource_path != "res://scripts/shop/source523_shop_catalog.gd": return null
 	if world.quest_auto != null and (not world.quest_auto is Object or world.quest_auto.get_script() == null or world.quest_auto.get_script().resource_path != "res://scripts/quests/quest_auto_runner.gd"): return null
@@ -1253,7 +1297,10 @@ static func _install_lookup(world, catalog) -> LOOKUP.CashInstallScope:
 	var store: Object = preload("res://scripts/loot/current523_native_fields.gd")._store
 	if store != null and store.get_script() != DROPS.CURRENT_DTO.TemplateStore: return null
 	if is_same(world.catalog_db.get("아이템",[]),world.item_db): return null
-	return LOOKUP.CashInstallScope.new([world.catalog_db.get("아이템",[]),world.item_db])
+	var sources: Array = [world.catalog_db.get("아이템",[]),world.item_db]
+	if offers and is_same(catalog._shared.get("ItemClass"), true):
+		return OfferLookup.new(sources)
+	return LOOKUP.CashInstallScope.new(sources)
 
 static func _find_record(world, name: String, source_id: String, lookup: LOOKUP.CashInstallScope) -> Dictionary:
 	if lookup != null: return world._find_catalog_item_record_cash_install(name,source_id,lookup)

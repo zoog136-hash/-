@@ -58,6 +58,7 @@ func stacks(w: Node, name_value: String) -> Array:
 
 func _run() -> void:
 	if SOURCE.not_installed():
+		await _compare_main()
 		print("LEGACY_TWIN_COLLECTION SKIPPED: run with --source523-pack=<root>")
 		finish(true)
 		return
@@ -68,6 +69,8 @@ func _run() -> void:
 	w.field_population.set_process(false); w.player.set_physics_process(false); w.player.auto_enabled=false
 	# A shared profile may hold a dead hunter (its pending death blocks saves).
 	if w.death_recovery.blocked(): w.death_recovery.resurrect()
+	if "--compare-native-twins" in OS.get_cmdline_user_args():
+		_compare_installed(w)
 	var native: Dictionary=w._catalog_item_from_source_id("m523:item:%d" % SHARD)
 	var native_name: String=str(native.get("name",""))
 	ck(native_name=="이계의 파편 · 원본#%d" % SHARD,"the 523 item: "+native_name)
@@ -145,3 +148,74 @@ func _run() -> void:
 	w.queue_free()
 	await process_frame
 	finish()
+
+const TWIN_PROBE = preload("res://tests/support/twin_boot_probe.gd")
+
+func _compare_main() -> void:
+	var old := {"source":"inven","sourceId":"182244","name":"sample","slot":"material"}
+	var native := {"source_m_native_item":true,"sourceId":"m523:item:182244",
+		"name":"sample · 원본#182244","slot":"material"}
+	var wrong := native.duplicate()
+	wrong["source_test_item"] = true
+	var malformed := old.duplicate()
+	malformed["sourceId"] = "0182244"
+	var expected := {"sample":182244}
+	for rows: Array in [[old,native], [native,old], [wrong,old,native], [null,old,native,old]]:
+		ck(MIG.twin_rows(rows) == expected and TWIN_PROBE.previous(rows) == expected, "legacy match independent of input order")
+	for rows: Array in [[], [old], [native], [native,old,wrong], [malformed,native]]:
+		ck(MIG.twin_rows(rows).is_empty() and TWIN_PROBE.previous(rows).is_empty(), "missing, invalid and last duplicate are respected")
+	var fixture: Array = []
+	for id in range(1,30311):
+		fixture.append({"source":"lineagem_patch523","source_m_native_item":true,
+			"sourceId":"m523:item:%d" % id,"name":"sample%d" % id,"slot":"material"})
+	var lookup := [[],[]]
+	var startup := [[],[]]
+	var scene: PackedScene = load("res://Main.tscn")
+	var reference: PackedByteArray
+	# A warm-up followed by alternating order. Use the same subclass on both
+	# sides to leave script-identity guards unchanged between samples.
+	for mode: int in [1,0,1,1,0,0,1,1,0]:
+		var w: Node = scene.instantiate()
+		w.set_script(TWIN_PROBE)
+		w.potion_feedback_enabled = true
+		w.control = mode == 0
+		w.fixture = fixture
+		var start := Time.get_ticks_usec()
+		root.add_child(w)
+		var total := Time.get_ticks_usec() - start
+		w.set_process(false)
+		w.save_timer = -100000
+		ck(QA.enter_game(w), "Main entry after catalog scan")
+		w.process_mode = Node.PROCESS_MODE_DISABLED
+		ck(w.lookup_calls > 0 and w.legacy_twin_ids.is_empty(), "native-only scan, no legacy matches")
+		var result := var_to_bytes([w.legacy_twin_ids, w.item_weight_index, w.catalog_item_variant_count])
+		if reference.is_empty():
+			reference = result
+		else:
+			ck(result == reference, "catalog projections unchanged after Main startup")
+			lookup[mode].append(w.lookup_us)
+			startup[mode].append(total)
+		w.queue_free()
+		await process_frame
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.catalog_twins","extra_rows":fixture.size(),
+		"lookup_us":lookup,"main_ready_us":startup}))
+
+# Compare the actual private-pack projection before this test adds or grants
+# anything. Report only counts and timings, never original names or payloads.
+func _compare_installed(w: Node) -> void:
+	var rows: Array = w.catalog_db["아이템"]
+	ck(rows.size() > 10000, "full 523 catalog for installed lookup comparison")
+	var samples := [[], []]
+	var same := true
+	var before := var_to_bytes([w.item_weight_index, w.legacy_twin_ids, w.catalog_item_variant_count])
+	for trial in range(4):
+		for step in range(2):
+			var mode := (trial + step) % 2
+			var start := Time.get_ticks_usec()
+			var result := TWIN_PROBE.previous(rows) if mode == 0 else MIG.twin_rows(rows)
+			samples[mode].append(Time.get_ticks_usec() - start)
+			same = same and result == w.legacy_twin_ids
+	ck(same and before == var_to_bytes([w.item_weight_index, w.legacy_twin_ids, w.catalog_item_variant_count]),
+		"installed twin lookup equals pre-change mapping and leaves weight and catalog indexes intact")
+	print("SHOP_LIST_BENCH ", JSON.stringify({"scope":"boot.installed_twins","rows":rows.size(),
+		"same":same,"lookup_us":samples}))
