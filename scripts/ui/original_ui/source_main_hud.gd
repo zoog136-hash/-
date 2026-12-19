@@ -1207,11 +1207,15 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 	if not bag is CanvasItem or not is_instance_valid(bag) or (bag as Node).get_parent()!=_coordinates:return false
 	var bag_z: int=(bag as CanvasItem).z_index
 	var after: bool=false
+	# The bag's own item popup (ToolTipScene) is not a window over the bag: a
+	# touch off its buttons still reaches the bag slot below it, and its own
+	# blocks_point decides where it takes the touch (inventory_blocks_point).
+	var tip: Variant=_item_tooltip.get("_scene") if _item_tooltip!=null and _item_tooltip.is_open() else null
 	for scene: Node in _coordinates.get_children():
 		if scene==bag:
 			after=true
 			continue
-		if not scene is CanvasItem:continue
+		if not scene is CanvasItem or scene==tip:continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
 	return false
