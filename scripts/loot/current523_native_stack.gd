@@ -2502,17 +2502,20 @@ static func current_class(world: Node) -> int:
 		if entry.get("name")==world.job_class and raw is Dictionary and integer(raw.get("ID")) and raw.get("CanCreateClient")==true and SOURCE.row("Class",int(raw.ID))==raw:matches.append(int(raw.ID))
 	return int(matches[0]) if matches.size()==1 else 0
 
-static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary) -> Dictionary:
+## Every check use_bag makes before any roll, as the refusal it gives ("" when
+## the bag may open). The bag's quantity prompt (box_open_quantity) asks it
+## first, so an unusable box is refused instead of offering a count.
+static func bag_refusal(world: Node,spec: Dictionary) -> String:
 	var described: bool = spec.get("kind") == "source_event_box"
 	var weighted: bool = spec.get("kind") in ["source_weighted_bag","mixed_rewards_bag"]
-	if spec.get("activation_status")!="unrestricted" or (not described and not weighted and spec.get("kind")!="guaranteed_bag"):return _failure("원본 상자 실행 정의 연결 필요")
+	if spec.get("activation_status")!="unrestricted" or (not described and not weighted and spec.get("kind")!="guaranteed_bag"):return "원본 상자 실행 정의 연결 필요"
 	var requirements: Dictionary=spec.get("item_requirements",{})
-	if requirements.get("targetting_type_id")!=1 or not str(requirements.get("service_region_code","")).is_empty():return _failure("원본 상자 사용 대상·서비스 조건 미지원")
-	if weighted and not world.ui_preferences.get("patch523_source_reward_bags_enabled",true):return _failure("기존 원본 확률상자 선택 정책이 꺼져 있습니다 · 상자 보존")
+	if requirements.get("targetting_type_id")!=1 or not str(requirements.get("service_region_code","")).is_empty():return "원본 상자 사용 대상·서비스 조건 미지원"
+	if weighted and not world.ui_preferences.get("patch523_source_reward_bags_enabled",true):return "기존 원본 확률상자 선택 정책이 꺼져 있습니다 · 상자 보존"
 	var class_id: int=current_class(world);var needs_class: bool=weighted
 	for reward: Dictionary in spec.get("rewards",[]):
 		if not reward.get("class_ids",[]).is_empty():needs_class=true
-	if needs_class and class_id<=0:return _failure("정확한 현재 원본 직업 정체 연결 필요 · 클래스 풀을 합치지 않습니다")
+	if needs_class and class_id<=0:return "정확한 현재 원본 직업 정체 연결 필요 · 클래스 풀을 합치지 않습니다"
 	var executor: Script=load("res://scripts/loot/patch523_item_use.gd")
 	var supplier: Script=load("res://scripts/loot/patch523_item_inventory.gd")
 	# Every eligible positive candidate must have a real registered supplier.
@@ -2525,23 +2528,32 @@ static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary
 			if value is Dictionary and value.get("record") is Dictionary and int(value.record.get("source_item_class_id",0))==int(limit.item_class_id):
 				var stack: Dictionary=proof(world,str(key))
 				held+=int(stack.get("remaining",1)) if not stack.is_empty() else 1
-		if held>=int(limit.max):return _failure("원본 조건: 이미 보유한 아이템이라 열 수 없습니다 · 상자 보존 (TWILIGHT 근사)")
+		if held>=int(limit.max):return "원본 조건: 이미 보유한 아이템이라 열 수 없습니다 · 상자 보존 (TWILIGHT 근사)"
 	var quote_started: int = FRAME_HITCH.now()
 	for reward: Dictionary in spec.get("rewards",[]):
 		if not executor.call("class_matches",reward.get("class_ids",[]),class_id) and not class_id in spec.get("approx_class_pool",[]):continue
 		if reward.get("entity_type_id")==0 and int(reward.get("probability_raw",0))<=0:continue
-		if RETIRED_ITEMS.display_reward(reward): return _failure(RETIRED_ITEMS.REASON+" · 상자 보존")
+		if RETIRED_ITEMS.display_reward(reward): return RETIRED_ITEMS.REASON+" · 상자 보존"
 		if reward.has("approx_card"):
-			if card_binding(world,str(reward.approx_card.card_kind),int(reward.approx_card.card_id)).is_empty():return _failure("지급할 원본 카드 자료가 미설치 상태입니다 · 상자 보존")
+			if card_binding(world,str(reward.approx_card.card_kind),int(reward.approx_card.card_id)).is_empty():return "지급할 원본 카드 자료가 미설치 상태입니다 · 상자 보존"
 			continue
 		var definition: Dictionary=D.definition_id(str(PERIOD.canonical(int(reward.get("item_class_id",0)))))
 		var item: Dictionary=D.variant_item(definition.get("native_record",{}),int(reward.get("bless_raw",0)))
-		if item.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or definition.get("excluded",false) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():return _failure("전체 원본 보상 정체·사용 공급 조건 미연결 · 후보 제거 없이 상자 보존")
+		if item.is_empty() or definition.get("original_item",{}).get("TestItem")!=false or definition.get("excluded",false) or not NATIVE_FIELDS.field(item,"source_condition_pending",[]).is_empty():return "전체 원본 보상 정체·사용 공급 조건 미연결 · 후보 제거 없이 상자 보존"
 		var deadline: String=D.deadline_problem(item,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
-		if not deadline.is_empty():return _failure(deadline)
+		if not deadline.is_empty():return deadline
 		var ready: Dictionary=supplier.call("quote_grant",world,{"item_class_id":int(reward.item_class_id),"amount":int(reward.amount),"bless_raw":int(reward.bless_raw),"enchant":int(reward.enchant)})
-		if not ready.get("ok",false):return _failure(str(ready.get("error","전체 원본 보상 공급자 연결 대기")))
+		if not ready.get("ok",false):return str(ready.get("error","전체 원본 보상 공급자 연결 대기"))
 	FRAME_HITCH.detail("item.box_reward_preflight",quote_started)
+	return ""
+
+static func use_bag(world: Node,uid: String,owned: Dictionary,record: Dictionary,spec: Dictionary) -> Dictionary:
+	var described: bool = spec.get("kind") == "source_event_box"
+	var refused: String=bag_refusal(world,spec)
+	if not refused.is_empty():return _failure(refused)
+	var class_id: int=current_class(world)
+	var executor: Script=load("res://scripts/loot/patch523_item_use.gd")
+	var supplier: Script=load("res://scripts/loot/patch523_item_inventory.gd")
 	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
 	var selected: Dictionary=executor.call("select_rewards",spec,class_id,candidate_rng,clampi(int(world.ui_preferences.get("patch523_reward_bag_draw_count",1)),1,10))
 	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
