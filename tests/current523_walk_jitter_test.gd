@@ -19,6 +19,7 @@ const COORDS = preload("res://scripts/maps/source_coordinates.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const POS = preload("res://tests/active_source_test_positions.gd")
 const PATH_PROGRESS = preload("res://scripts/maps/walk_path_progress.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -228,13 +229,14 @@ func _open_cell(from: Vector2i, step: Vector2i, cells: int) -> bool:
 	return true
 
 func _find_open_spot(cells: int) -> bool:
-	# Somewhere on this Land with open ground in all 8 directions (scroll hops).
+	# Somewhere on this Land outside a safe zone with open ground in all 8
+	# directions (scroll hops).
 	var scroll: String = ""
 	for key: Variant in world.inventory.keys():
 		if str(key).contains("순간이동 주문서"): scroll = str(key); break
 	for attempt: int in 12:
 		var here: Vector2i = _cell()
-		var all_open: bool = true
+		var all_open: bool = not world.field_map.is_safe(world.player.global_position)
 		for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]:
 			all_open = all_open and _open_cell(here, step, cells)
 		if all_open: return true
@@ -262,6 +264,10 @@ func real_main(base: String) -> void:
 	p.set_auto_enabled(false)
 	evidence["start"] = {"land": world.field_map.native_land.get("ID"), "cell": [_cell().x, _cell().y], "actor_installed": p.original_source_preview.installed(), "speed_multiplier": p.walk_speed_multiplier()}
 	var field = world.field_map
+	# A new character starts in an original village, a safe zone where auto
+	# hunting does not attack (6fd700e2, 2026-12-10); the auto pursuit part
+	# needs field ground, so all parts run outside it.
+	POS.leave_village(world)
 	var open: bool = await _find_open_spot(4)
 	evidence["open_spot"] = {"ok": open, "cell": [_cell().x, _cell().y]}
 	# 1) Joystick, 8 directions (the HUD stick drives set_touch_vector).
@@ -310,6 +316,12 @@ func real_main(base: String) -> void:
 	# 3) Auto hunting pursuit (world._run_auto_hunt as played): explicit test
 	# fixtures (never original spawn records) placed around the player, one at
 	# a time, in the open and behind obstacles (A* pursuit routes).
+	# Outside the village the field's own monsters would draw the auto
+	# target away from the fixtures: stop the population and clear them, as
+	# the village around the fixtures was before it became a safe zone.
+	world.field_population.set_process(false)
+	world._clear_monsters()
+	for i: int in 3: await physics_frame
 	var spots: Array[Vector2i] = []
 	var origin_cell: Vector2i = _cell()
 	for offset: Vector2i in [Vector2i(0, 8), Vector2i(-7, -7), Vector2i(8, 0), Vector2i(7, -7), Vector2i(-8, 2), Vector2i(2, -8)]:
@@ -331,7 +343,11 @@ func real_main(base: String) -> void:
 	var reached: int = 0
 	var pursuit_frames: int = 0
 	var per_spot: Array = []
+	var origin_point: Vector2 = p.global_position
 	for cell: Vector2i in spots:
+		# Each fixture is placed around the player: start every pursuit from
+		# the same origin the spots were chosen from.
+		p.global_position = origin_point
 		var fixture: TwilightMonster = preload("res://scenes/Monster.tscn").instantiate()
 		fixture.position = world.monsters_root.to_local(field.coordinates.to_world(Vector2(cell)))
 		world.monsters_root.add_child(fixture)
