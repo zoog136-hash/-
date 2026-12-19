@@ -18,6 +18,14 @@ func tap(control: Control, point: Vector2=Vector2.INF) -> void:
 	for down: bool in [true,false]:
 		var event=InputEventScreenTouch.new();event.index=84;event.pressed=down;event.position=control.get_global_transform_with_canvas()*point;root.push_input(event,true)
 	await frames()
+## A real in-session reload: _load_game returns to the host map and the
+## original 523 play mode re-attaches deferred at the character's saved source
+## cursor (_restore_current523_aden_play), as the game does after a load.
+func reload() -> void:
+	world._load_game(true)
+	await frames()
+	world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
+	print("SYMBOL_TRAVEL_RELOADED ",JSON.stringify({"aden_play":world.current523_aden_play_active,"map":world.active_map_id,"position":[world.player.global_position.x,world.player.global_position.y]}))
 func screen():return world.hud.workspace.find_child("SymbolTravelView",true,false)
 ## With the installed 523 UI pack the game opens its 기억 장소 choice in the
 ## original 나의 기억장소 window (source_main_memory_window); without it, in
@@ -83,10 +91,22 @@ func run() -> void:
 		print("SYMBOL_TRAVEL_SETUP ",rt.validate(rt.state)," ",world.source_save_blocked," ",world.player.global_position)
 		world.queue_free();await process_frame;quit(1);return
 	check(travel.enabled() and rt.bonus("potion_flat:flat")==30 and rt.bonus("potion_percent:percent")==30,"full Eva source rewards now reachable")
-	var destination: Vector2=world.field_map.random_landing(world.rng,origin)
+	# A random landing can fall in a LandAttribute NoBookmark area, which
+	# the game refuses to remember; the second mark needs a point the player
+	# may remember. A NoBookmark landing met on the way checks that refusal.
+	var destination: Vector2=Vector2.INF
+	var areas: Variant=world.consumable_service._area_controller()
+	for attempt: int in range(64):
+		destination=world.field_map.random_landing(world.rng,origin)
+		if not destination.is_finite() or areas==null or not "NoBookmark" in areas.area_declarations(destination):break
+		world.player.global_position=destination
+		var refused: Dictionary=travel.remember("기억 금지",int(rt.state.revision))
+		check(not refused.ok and str(refused.get("message",""))=="이 지역은 기억할 수 없습니다" and travel.marks().size()==1,"a NoBookmark area is not remembered: "+str(refused))
+		world.player.global_position=origin
 	check(destination.is_finite() and world.field_map.point_clear(destination,4),"real current source-map second location")
 	world.player.global_position=destination
-	check(travel.remember("다음 위치",int(rt.state.revision)).ok,"remember second source-map point")
+	var second: Dictionary=travel.remember("다음 위치",int(rt.state.revision))
+	check(second.ok,"remember second source-map point: "+str(second)+" at "+str(destination))
 	# 이름 변경 (audit 2026-12-10 A14): validated save, same name rule.
 	var renamed: Dictionary=travel.rename(1,"  사냥터 입구  ",int(rt.state.revision))
 	check(renamed.ok and str(travel.marks()[1].name)=="사냥터 입구" and travel.marks().size()==2,"rename stores the trimmed name of the selected mark: "+str(renamed))
@@ -120,7 +140,7 @@ func run() -> void:
 	# until the save is loaded again (patch523_owner_state_problem), as the
 	# game tells the player; reload it as the player would.
 	if not str(world.patch523_owner_state_problem).is_empty():
-		world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
+		await reload()
 		print("SYMBOL_TRAVEL_RELOAD ",JSON.stringify({"problem":str(world.patch523_owner_state_problem),"position":[world.player.global_position.x,world.player.global_position.y],"destination":[destination.x,destination.y],"scrolls":world.inventory.get(scroll,0),"base":base,"marks":travel.marks().size()}))
 		check(str(world.patch523_owner_state_problem).is_empty(),"reloading after the failed original save restores original use")
 		check(int(world.inventory.get(scroll,0))==base and travel.marks().size()==2,"the reload keeps the scrolls and remembered marks")
@@ -155,7 +175,7 @@ func run() -> void:
 		check(screen().result.text.contains("순간이동했습니다") and screen().confirm.disabled,"result visible and repeat click cannot spend")
 	await capture("symbol523-remembered-result-1280x720")
 	var state: Dictionary=rt.state.duplicate(true)
-	world._load_game(true);world.set_process(false);world.field_population.set_process(false);world.player.set_physics_process(false)
+	await reload()
 	check(travel.marks().size()==2 and world.player.global_position.is_equal_approx(origin) and world.inventory[scroll]==base-1,"real save/reload preserves marks, destination and exact consumption")
 	check(rt.state.get("teleport_bookmarks",[])==state.teleport_bookmarks,"bookmark fields survive JSON round trip")
 	var record: Dictionary=world.original_skills.catalog.record_for("텔레포트")
