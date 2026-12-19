@@ -94,8 +94,13 @@ func tap(at: Vector2) -> void:
 	touch(at, false); await frames(4)
 
 func open_bag() -> bool:
-	if hud.original_inventory_is_open() and hud.active_section == "inventory": return true
-	if hud.original_inventory_is_open(): hud.toggle_inventory(); await frames(2)
+	# Since 2c01decc (2026-12-19, #1888) the original bag stays open below
+	# a window opened after it and closes only by its X, so an open bag may
+	# lie under the previous case's window (its slots then belong to that
+	# window). Close it by its X and open it again on top.
+	if hud.original_inventory_is_open():
+		hud.original_main_ui_controller.close_inventory()
+		await frames(2)
 	if hud.workspace != null and hud.workspace.visible and hud.has_method("_close_workspace"): hud._close_workspace()
 	hud.toggle_inventory()
 	await frames(6)
