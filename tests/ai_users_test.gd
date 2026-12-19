@@ -26,6 +26,48 @@ class OpenField extends PlayableField:
 	func path(_from: Vector2, to: Vector2) -> PackedVector2Array: return PackedVector2Array([to])
 	func region_at(p: Vector2) -> Dictionary: return {"id":"town" if town.has_point(p) else "field","type":"safe" if town.has_point(p) else "combat"}
 
+class VillageField extends Current523AdenSourceField:
+	var safe_points: Array[Vector2] = []
+	var full_village := false
+	var blocked_point := Vector2.INF
+	var obstructed_point := Vector2.INF
+	var terrain: Array[Vector2] = []
+	func is_safe(point: Vector2) -> bool: return full_village or safe_points.has(point)
+	func walkable(point: Vector2) -> bool:
+		terrain.append(point)
+		return point != blocked_point
+	func point_clear(p: Vector2, _padding: float = 24.0) -> bool: return p != obstructed_point
+
+class PlacementHost extends Node:
+	var rng := RandomNumberGenerator.new()
+	var field_map := VillageField.new()
+
+func village_placement() -> void:
+	var host := PlacementHost.new()
+	var service := SERVICE.new()
+	service.configure(host)
+	var comparison := RandomNumberGenerator.new()
+	comparison.seed = 1794
+	host.rng.seed = 1794
+	var points: Array[Vector2] = []
+	for sample_index: int in 4:
+		points.append(Vector2.from_angle(comparison.randf_range(0.0, TAU)) * comparison.randf_range(260.0, 1100.0))
+	var field := host.field_map
+	field.safe_points.append(points[0])
+	field.blocked_point = points[1]
+	field.obstructed_point = points[2]
+	check(service.field_point(Vector2.ZERO, 260.0, 1100.0) == points[3], "same first valid non-village position")
+	check(host.rng.state == comparison.state, "same placement draw order")
+	check(field.terrain == points.slice(1), "safe cell skips collision while blocked and obstructed samples are rejected")
+	field.full_village = true
+	field.terrain.clear()
+	for sample_index: int in 40:
+		comparison.randf_range(0.0, TAU)
+		comparison.randf_range(260.0, 1100.0)
+	check(service.field_point(Vector2.ZERO, 260.0, 1100.0) == Vector2.INF, "no AI landing inside the village")
+	check(host.rng.state == comparison.state and field.terrain.is_empty(), "all 40 samples consumed without a terrain read")
+	host.free()
+
 func check(value: bool, label: String) -> void:
 	checks += 1
 	if not value:
@@ -37,6 +79,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	pure_rules()
+	village_placement()
 	await main_world()
 	print("AI_USERS_RESULT " + JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
