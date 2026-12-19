@@ -37,6 +37,9 @@ const ITEM_STATE := [ERROR_TABLE, 16482, "디버프 등에 의해 아이템을 �
 const EQUIPMENT := [ERROR_TABLE, 1471, "필요 장비를 착용하지 않았습니다."]
 const PREREQUISITE := [ERROR_TABLE, 1571, "선행 스킬을 습득하지 않아 사용할 수 없습니다."]
 const LEVEL := [ERROR_TABLE, 571, "레벨이 부족하여 사용할 수 없습니다."]
+## An item whose ItemClass names other classes (patch523_item_use: "원본 사용
+## 직업 조건에 맞지 않습니다"): the original class restriction sentence.
+const CLASS_LEVEL := [ERROR_TABLE, 361, "사용할 수 있는 클래스나 레벨이 아닙니다."]
 const WEIGHT := [ERROR_TABLE, 471, "무거워서 사용할 수 없습니다."]
 const BAG_SPACE := [ERROR_TABLE, 982, "소지품 공간이 부족합니다. 슬롯 확장 및 정리 후 다시 시도해주세요."]
 const RANGE := [ERROR_TABLE, 1431, "사정거리가 부족합니다."]
@@ -116,6 +119,8 @@ static func scoped(text: String, kind: String) -> String:
 	var value: String = text.strip_edges()
 	if value.is_empty() or value.contains("\n"): return text
 	if _shortage_name(value) != "" or (kind == "skill" and SKILL_EXACT.has(value)) or _level_match(value): return _player(value, kind)
+	# The class restriction reads the same from the bag and the quick slot.
+	if kind == "item" and value.contains("직업") and refusal(value): return _player(value, kind)
 	if not developer(value): return text
 	# A line that reads well once its provenance words go stays (a success
 	# line, or a refusal that already says what to do).
@@ -158,6 +163,7 @@ static func _closest(text: String, kind: String) -> Array:
 	if text.contains("아데나"): return ADENA
 	if text.contains("무게"): return WEIGHT
 	if text.contains("공간") or text.contains("가방이 가득") or text.contains("슬롯 부족"): return BAG_SPACE
+	if kind == "item" and text.contains("직업"): return CLASS_LEVEL
 	if text.contains("레벨"): return LEVEL
 	if text.contains("선행"): return PREREQUISITE
 	if kind == "skill" and (text.contains("무기") or text.contains("장비")): return EQUIPMENT

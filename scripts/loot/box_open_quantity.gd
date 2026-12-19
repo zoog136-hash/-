@@ -174,7 +174,16 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	if not confirming and maximum==1 and profile.kind=="selection":return {}
 	if not _eligible(world,owned.record,spec):
 		if not confirming and maximum==1:return {}
-		return _failure("현재 상자를 사용할 수 없습니다 · 상자 보존")
+		# The item's own refusal (e.g. its ItemClass names other classes), as a
+		# single box and the quick slot give it; else the generic one.
+		var refused: String=USE.eligibility(world,owned.record)
+		return _failure(refused if not refused.is_empty() else "현재 상자를 사용할 수 없습니다 · 상자 보존")
+	# A bag the opening would refuse (an unusable reward left in its pool, a
+	# missing supplier, ...) says so now, as one tap and the quick slot do,
+	# instead of offering a count first.
+	if profile.kind=="bag":
+		var refused_bag: String=STACK.bag_refusal(world,spec)
+		if not refused_bag.is_empty():return _failure(refused_bag)
 	if profile.kind=="selection":
 		if confirming:return _failure(stale)
 		var pending: Dictionary=STACK.try_use(world,name_key,uid,false)
