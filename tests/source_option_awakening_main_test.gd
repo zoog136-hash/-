@@ -99,6 +99,20 @@ func _seed(w: Node, category: String) -> Dictionary:
 		w.card_draw_fusion.owned[category].erase(id)
 	return {}
 
+## The card's checkbox is mounted and is what a touch at its centre reaches
+## (a mounted overscan row can still sit under the list's clip).
+func _card_reachable(change: RefCounted, id: String) -> bool:
+	for row: Node in change._card_scenes.values():
+		if row.get_meta("source_change_card",{}).get("id")!=id:continue
+		for node: Node2D in row.source_nodes.values():
+			if not node.has_meta("source_checkbox"):continue
+			var area: Control=_hit(node)
+			if not is_instance_valid(area) or not area.is_visible_in_tree():return false
+			var motion:=InputEventMouseMotion.new();motion.position=_point(area)
+			root.push_input(motion,true)
+			return root.gui_get_hovered_control()==area
+	return false
+
 func _choose_catalog_card(w: Node, category: String, id: String) -> RefCounted:
 	var h: Node=w.hud
 	h.open_catalog(category)
@@ -108,6 +122,14 @@ func _choose_catalog_card(w: Node, category: String, id: String) -> RefCounted:
 	if change==null:
 		print("SOURCE_OPTION_AWAKENING_CATALOG_DIAG ",h.original_main_ui_status)
 	if not check(change!=null and change.is_open(),"original "+category+" catalog is mounted"):return null
+	# The original card list mounts only the rows in view (visible_card_range);
+	# scroll it with the wheel, as a player would, until the card's row is in.
+	for step: int in range(400):
+		if _card_reachable(change,id):break
+		var wheel:=InputEventMouseButton.new()
+		wheel.pressed=true;wheel.button_index=MOUSE_BUTTON_WHEEL_DOWN
+		change._list_input(wheel)
+		await process_frame
 	for row: Node in change._card_scenes.values():
 		if row.get_meta("source_change_card",{}).get("id")!=id:continue
 		for node: Node2D in row.source_nodes.values():
