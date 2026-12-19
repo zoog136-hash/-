@@ -15,6 +15,20 @@ static var last: String = ""
 ## Sprite reached the screen. "" until a cell was opened.
 static var cell: String = ""
 static var _probing: bool = false
+## Result cells whose card front (Nd_Character/CardSample) was still empty
+## when their reel stopped (user 523.1728: one card stayed a black frame after
+## its reel had stopped), and how many were bound again then (heartbeat
+## "card_face": "<rebound>/<empty>.<last cell:reason>", "-" while none).
+static var face: Dictionary = {"empty": 0, "rebound": 0, "last": ""}
+
+static func note_face(cell_path: String, rebound: bool, reason: String) -> void:
+	face.empty = int(face.empty) + 1
+	if rebound: face.rebound = int(face.rebound) + 1
+	face.last = (cell_path.get_file() + ":" + reason).replace(" ", "_").replace("=", "_").replace(":", ".").left(80)
+
+static func face_field() -> String:
+	if int(face.empty) == 0: return "-"
+	return "%d/%d.%s" % [int(face.rebound), int(face.empty), str(face.last)]
 ## Screen rectangle of the last described frame (render-target pixels).
 static var last_bounds: Rect2 = Rect2()
 const SPRITE_BACK_BUFFER = preload("res://scripts/ui/original_ui/source_sprite_back_buffer.gd")
