@@ -457,6 +457,11 @@ func _prebuild_targets(runtime: Object) -> Array:
 func _prebuild(generation: int) -> void:
 	var tree: SceneTree=Engine.get_main_loop() as SceneTree
 	if tree==null:return
+	# The window is RefCounted: a caller that drops its last reference while
+	# a prebuild frame is pending freed it under the suspended run ("Resumed
+	# function '_prebuild()' after await, but class instance is gone"). The
+	# run holds the window until its next frame check, which then stops it.
+	var _held: RefCounted=self
 	await tree.process_frame
 	while generation==_prebuild_generation and is_open() and not _graph_parked and not MEMORY_PRESSURE.low:
 		var runtime: Object=_runtime()
