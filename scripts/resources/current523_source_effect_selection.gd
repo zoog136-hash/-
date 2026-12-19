@@ -47,6 +47,15 @@ static func _reject(key: String, result: Dictionary) -> Dictionary:
 	_rejected = result.duplicate()
 	return result
 
+## The actor reader already checked the bytes and retained every top-level
+## field except actors/members. Reuse only negative evidence for this exact
+## pin and stamp. A cold or complete bank still takes the normal reader.
+static func _indexed_without_domains(path: String, expected: String) -> bool:
+	if OS.get_thread_caller_id() != OS.get_main_thread_id(): return false
+	if not BANK.BANK_INDEX.ready(path, expected, BANK.MAX_MANIFEST_JSON): return false
+	var index = BANK.MANIFEST_INDEX._shared[expected]
+	return not index.top.get("source_action_domains") is Dictionary
+
 static func _bank(options: Dictionary) -> Dictionary:
 	var path: String = str(options.get("manifest_path",""))
 	var expected: String = str(options.get("manifest_sha256",""))
@@ -85,6 +94,9 @@ static func _bank(options: Dictionary) -> Dictionary:
 			if FileAccess.get_sha256(path) != expected: return fail("current523_effect_bank_pin_changed")
 			_manifest_stamp = stamp
 			return {"ok":true,"manifest":_manifest}
+		if _indexed_without_domains(path, expected):
+			file.close()
+			return _reject(rejected_key, fail("current523_effect_original_action_domain_required"))
 		var input: Dictionary = CHECKED_BYTES.read_json(file, file.get_length(), expected)
 		file.close()
 		if not input.verified: return fail("current523_effect_bank_pin_changed")

@@ -47,10 +47,25 @@ func _run() -> void:
 	check(not first.get("ok", true) and first.get("reason") == "current523_effect_original_action_domain_required", "the manifest without action domains is rejected: " + str(first.get("reason")))
 	check(EFFECT.known_rejected(path, sha), "the rejected unchanged manifest is known as rejected")
 	check(EFFECT._bank({"manifest_path":path, "manifest_sha256":sha}) == first, "the next request answers with the same rejection")
+	# The independent actor reader may have opened this file before any effect.
+	check(not EFFECT._indexed_without_domains(path, sha), "a cold probe never opens a bank")
+	check(BANK.BANK_INDEX.open(path, sha, BANK.MAX_MANIFEST_JSON, true).ok, "open the same verified actor bank")
+	check(EFFECT._indexed_without_domains(path, sha), "the verified header can reject a missing domain")
+	EFFECT._rejected_key = ""
+	check(EFFECT._bank({"manifest_path":path, "manifest_sha256":sha}) == first, "shared and cold reads agree")
+	check(not EFFECT._indexed_without_domains(path + ".absent", sha), "same SHA on another path is not enough")
 	# A changed file is a new manifest again.
 	var changed_sha: String = _write(path, text + " ")
 	check(not EFFECT.known_rejected(path, changed_sha), "a changed manifest is read again")
 	check(not EFFECT.known_rejected(path + ".absent", sha), "a missing file is not known as rejected")
+	check(not EFFECT._indexed_without_domains(path, sha), "changing the length invalidates the actor header")
+	check(EFFECT._bank({"manifest_path":path, "manifest_sha256":sha}).reason == "current523_effect_bank_pin_changed", "the old pin still fails")
+	var complete := JSON.stringify({"kind":"current523_reference_sp2_action_bank","source_snapshot":"patch523",
+		"actors":{},"members":{},"source_action_domains":{},"source_dummy_exclusion_policy":BANK.SOURCE_DUMMY_EXCLUSION_POLICY,"excluded_source_actors":{}})
+	var full_sha := _write(path, complete)
+	check(BANK.BANK_INDEX.open(path, full_sha, BANK.MAX_MANIFEST_JSON, true).ok, "actor index with domains")
+	check(not EFFECT._indexed_without_domains(path, full_sha), "a complete domain must not be rejected")
+	check(EFFECT._bank({"manifest_path":path, "manifest_sha256":full_sha}).ok, "the original full reader still admits it")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	EFFECT._rejected_key = saved[0]
 	EFFECT._rejected = saved[1]
