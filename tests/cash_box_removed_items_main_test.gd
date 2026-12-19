@@ -22,6 +22,7 @@ const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
 const REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
+const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## System wallets and existing owners that stay in the boxes.
 const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754]
 var checks: int = 0
@@ -84,8 +85,13 @@ func _run() -> void:
 		seen[id] = true
 		var spec: Dictionary = CASH.definition(id)
 		if not spec.get("removed_entries", []).is_empty():
-			if spec.kind == "bag" and shrunk_bag == 0: shrunk_bag = id
-			if spec.kind == "select" and shrunk_select == 0: shrunk_select = id
+			# The opening samples need a box the game still opens: a box that
+			# is itself a dated removal (e.g. #374698 잭의 행운 카드 상자, no
+			# keeping offer) has no record, and a bag still listing an unusable
+			# entry is refused before any roll (roll_bag keeps the box).
+			var usable: bool = not RUNTIME_RETIRED.item(id) and (spec.get("entries", []) as Array).all(func(e: Dictionary) -> bool: return not ((bool(e.get("given", false)) or int(e.get("probability", 0)) > 0) and RETIRED.item(e.get("item_class_id"))))
+			if spec.kind == "bag" and shrunk_bag == 0 and usable: shrunk_bag = id
+			if spec.kind == "select" and shrunk_select == 0 and usable: shrunk_select = id
 		for e: Dictionary in spec.get("removed_entries", []):
 			if int(e.get("item_class_id", 0)) in KEPT_WALLETS: wallets_removed.append([id, int(e.item_class_id)])
 		for e: Dictionary in spec.get("entries", []):
