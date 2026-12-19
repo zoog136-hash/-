@@ -168,6 +168,12 @@ func real_main(base: String) -> void:
 		var count: int = int(world.inventory.get(scroll, 0))
 		world.portal_cooldown = 0.0
 		world._use_quick_item(scroll)
+		# The scroll's travel runs through the teleport preparation (map
+		# loading) first: on the pack run it lands after 20-60 frames. Wait
+		# for the move itself (bounded), then let the arrival settle.
+		for i: int in 600:
+			await process_frame
+			if _cell() != before: break
 		for i: int in 20: await process_frame
 		evidence["scroll"] = {"name": scroll, "from": [before.x, before.y], "to": [_cell().x, _cell().y], "msg": str(world.hud.message_label.text)}
 		check(_cell() != before and bool(world.current523_aden_play_active), "순간이동 주문서 moves on the current 523 Land")
