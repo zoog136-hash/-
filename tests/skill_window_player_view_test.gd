@@ -273,19 +273,24 @@ func audit_job(job: String) -> void:
 	for pass_i: int in 4:
 		for index: int in listed.size():
 			var record: Dictionary = listed[index]
-			if record.has("equipment_spell523") or routes.has(str(record.id)): continue
+			if record.has("equipment_spell523") or record.has("map_spell523") or routes.has(str(record.id)): continue
 			var route: String = learn_through_window(panel, index, record)
 			if not route.is_empty(): routes[str(record.id)] = route
 	var unlearnable: Array[String] = []
 	for index: int in listed.size():
 		var record: Dictionary = listed[index]
-		if record.has("equipment_spell523") or c.owned(record): continue
+		# A map skill (GivenSpellClassID, df1750bb / e748ccf1) is owned through
+		# its Land, never learned, like an equipment spell through its item.
+		if record.has("equipment_spell523") or record.has("map_spell523") or c.owned(record): continue
 		var view: Dictionary = read_view(panel, index, record)
 		unlearnable.append("%s %s(%s): learn=%s book=%s %s" % [job, str(record.name), str(record.id), str(view.learn.tooltip), str(view.book.tooltip), str(route_notes.get(str(record.id), ""))])
 	metrics[job]["learned"] = routes.size()
 	metrics[job]["unlearnable"] = unlearnable.size()
 	for line: String in unlearnable: flag(line + " · 습득 경로 없음")
-	# 3. Learned view: buttons and texts of an owned skill.
+	# 3. Learned view: buttons and texts of an owned skill. Read on the field's
+	# combat ground: inside the safe starting village (64598c78 / 8191b97e)
+	# 스킬 사용 is refused for every attack skill by design.
+	place_player()
 	for index: int in listed.size():
 		var record: Dictionary = listed[index]
 		if not c.owned(record): continue
