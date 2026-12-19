@@ -25,7 +25,7 @@ func check(value: bool,label: String) -> void:
 	if not value:failures.append(label);printerr("HALPHAS_TRANSACTION_FAIL: ",label)
 func settle() -> void:
 	for i: int in range(4):await process_frame
-func tap(button: Button) -> void:
+func tap(button: Control) -> void:
 	check(button!=null,"button exists")
 	if button==null:return
 	var point: Vector2=button.get_global_rect().get_center()
@@ -34,6 +34,23 @@ func tap(button: Button) -> void:
 		root.push_input(event,true);await process_frame
 	await settle()
 func button(name_value: String) -> Button:return world.hud.find_child(name_value,true,false)
+## The HUD's fixed review (FixedReview.request): with the 523 UI pack the
+## original common message box (source_main_awakening_review, 4ec813e71),
+## else the TWILIGHT confirmation. Both expose confirm_button/cancel_button.
+func review() -> Control:
+	var modal: Node=world.hud.get_node_or_null("Root/TwilightConfirmation")
+	return modal as Control if modal!=null and not modal.is_queued_for_deletion() else null
+func review_button(confirm: bool) -> Control:
+	var modal: Control=review()
+	if modal==null:return null
+	return modal.get("confirm_button") if confirm else modal.get("cancel_button")
+## Accepts every page of the review (the original box pages a long body).
+func accept_review() -> void:
+	var modal: Control=review()
+	check(modal!=null,"confirmation opened for acceptance")
+	var pages: int=maxi(1,(modal.get("_pages") as PackedStringArray).size()) if modal!=null and modal.get("_pages") is PackedStringArray else 1
+	for page: int in range(pages):
+		if review()!=null:await tap(review_button(true))
 func scroll_to(control: Control) -> void:
 	var scroll: ScrollContainer=world.hud.find_child("HalphasStarEnchantScroll",true,false)
 	scroll.ensure_control_visible(control);await settle()
@@ -218,9 +235,9 @@ func run() -> void:
 	world.hud.open_halphas_star_enchant("변신",ID);await settle()
 	await scroll_to(button("HalphasAutoSelect"));await tap(button("HalphasAutoSelect"))
 	await scroll_to(button("HalphasStarEnchantAttempt"));check(not button("HalphasStarEnchantAttempt").disabled,"fixture UI enables exact selected material")
-	await tap(button("HalphasStarEnchantAttempt"));check(button("CancelTransaction")!=null,"confirmation opened by actual input")
-	await tap(button("CancelTransaction"));check(FileAccess.get_sha256(path)==before and runtime.progress.level==0,"confirmation cancel preserves bytes and level")
-	await tap(button("HalphasStarEnchantAttempt"));await tap(button("ConfirmTransaction"))
+	await tap(button("HalphasStarEnchantAttempt"));check(review_button(false)!=null,"confirmation opened by actual input")
+	await tap(review_button(false));check(review()==null and FileAccess.get_sha256(path)==before and runtime.progress.level==0,"confirmation cancel preserves bytes and level")
+	await tap(button("HalphasStarEnchantAttempt"));await accept_review()
 	check(runtime.progress.level==1 and world.gold==94500000 and int(world.card_draw_fusion.spare["변신"][ID])==98,"real UI stage1 charges exact source cost and one duplicate")
 	check(world.source_card_visual_options["m508:1:24504"]==24,"upgrade does not overwrite legacy cosmetic choice")
 	var status: Label=world.hud.find_child("HalphasStarEnchantStatus",true,false)
