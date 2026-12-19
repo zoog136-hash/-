@@ -338,11 +338,7 @@ static func _supply_grant(id: int, amount: int) -> Dictionary:
 ## that is exactly one registered 523 item (native_twin_id's rule, on rows).
 static func twin_rows(rows: Array) -> Dictionary:
 	var natives: Dictionary = {}
-	for row: Variant in rows:
-		if row is Dictionary and row.get("source_m_native_item") == true and str(row.get("sourceId", "")).begins_with("m523:item:"):
-			natives[str(row.sourceId)] = row
 	var twins: Dictionary = {}
-	if natives.is_empty(): return twins
 	for row: Variant in rows:
 		if not row is Dictionary or row.get("source") != "inven" or row.get("source_m_native_item", false) or D.equipment(row): continue
 		var name_value: String = str(row.get("name", ""))
@@ -351,6 +347,14 @@ static func twin_rows(rows: Array) -> Dictionary:
 		if str(row.get("slot", "")) == "currency" or not source_id.is_valid_int() or str(int(source_id)) != source_id or int(source_id) <= 0: continue
 		var id: int = int(source_id)
 		if id in PATCH523_ITEMS.SHARED_SHOP_MATERIAL_IDS: continue
+		# The current 523 catalog has no legacy name rows. Build the lookup
+		# only when an eligible Inven ID needs it, still scanning the entire
+		# array so earlier rows and the last duplicate retain their priority.
+		if natives.is_empty():
+			for native_row: Variant in rows:
+				if native_row is Dictionary and native_row.get("source_m_native_item") == true and str(native_row.get("sourceId", "")).begins_with("m523:item:"):
+					natives[str(native_row.sourceId)] = native_row
+			if natives.is_empty(): return twins
 		var native: Variant = natives.get("m523:item:%d" % id)
 		if not native is Dictionary or native.get("source_test_item", false) == true or D.equipment(native): continue
 		var native_name: String = str(native.get("name", ""))

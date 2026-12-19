@@ -1,6 +1,12 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "legacy_twin_collection_main_test": {
+   "args": [
+    "--compare-native-twins"
+   ],
+   "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
+  },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
