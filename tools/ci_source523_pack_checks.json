@@ -19,6 +19,10 @@
    "args": ["--verify-bag-units"],
    "reason": "Check the actual Weight display denominator and the bound potion, fractional and zero-weight catalog entries alongside the original merchant route."
   },
+  "shop_all_items523_test": {
+   "timeout": 1800,
+   "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
+  },
   "world_tree_craft_main_test": {
    "args":["--require-ticket-ui"],
    "reason":"Require both pinned KR1 ticket recipes, touch, payment, cancellation, blocked save and reload on the actual pack."
