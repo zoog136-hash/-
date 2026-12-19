@@ -246,6 +246,13 @@ func run() -> void:
 	w = load("res://Main.tscn").instantiate()
 	root.add_child(w)
 	check(QA.enter_game(w),"Main entry")
+	# With the original pack Main opens the 523 field deferred after entry; a
+	# fixture field swapped in first made that open fail and print
+	# CURRENT523_SESSION_OPEN_FAILED ("복귀할 지도와 캐릭터를 확인하지 못했습니다",
+	# which the core runner counts as a failure). Let it finish, then close the
+	# session so the fixture is the only field, as ai_users_test does.
+	await QA.wait_for_aden_source(self, w)
+	if w.current523_aden_play_active: w.close_current523_aden_play(false)
 	w.set_process(false)
 	w.player.set_physics_process(false)
 	w.player.set_auto_enabled(false)
