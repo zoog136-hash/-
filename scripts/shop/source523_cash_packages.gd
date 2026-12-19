@@ -16,6 +16,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
+const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
@@ -440,6 +441,11 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	var supply: String = str(NATIVE_STACK.supply_profile(record).get("kind", ""))
 	# Advanced powder already has a shared physical owner for hunting, shop
 	# claims, refinement and titles. Other plain storage owners stay in use.
+	# The return scrolls (#239, #126424, ...) are used from their exact
+	# original Normal stack through their own ItemBonus return contract
+	# (92a0ad96, 2026-12-10, which removed their name-only records): a box
+	# gives that stack, not a new bare-name record of the same item.
+	if supply == "storage" and not ITEM_EFFECTS.return_contract(record).is_empty(): return _native_variant_matches(world, record)
 	# The original enchant scrolls (#6401, #6411, ...) are used from their
 	# own stack through the enhancement rule (58f012ca removed their name-only
 	# records): a box gives that stack, not a new bare-name record.
