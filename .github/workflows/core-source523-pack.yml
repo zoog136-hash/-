@@ -51,7 +51,10 @@ jobs:
   gate:
     # Scheduled runs only: skip when a pack run on main (any event) already
     # started in the last 20 hours and was not cancelled. Manual and pull
-    # request runs always proceed.
+    # request runs always proceed. A run this gate skipped ran no pack: its
+    # plan job is skipped although the run concludes "success". Counting it
+    # made every later slot skip itself (no pack shard ran on a schedule
+    # after 2026-12-09), so only runs whose plan job was not skipped count.
     name: Pack run gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -66,9 +69,16 @@ jobs:
         run: |
           if [ "$EVENT" != schedule ]; then echo run=true >> "$GITHUB_OUTPUT"; exit 0; fi
           since=$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          recent=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/core-source523-pack.yml/runs?branch=main&per_page=20" \
-            --jq "[.workflow_runs[] | select(.id != $RUN_ID and .created_at > \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\")] | length")
-          echo "pack runs on main since $since: $recent"
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/core-source523-pack.yml/runs?branch=main&per_page=20" \
+            --jq ".workflow_runs[] | select(.id != $RUN_ID and .created_at > \"$since\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\") | .id")
+          recent=0
+          for id in $ids; do
+            plan=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=50" \
+              --jq '[.jobs[] | select(.name == "Pack run plan") | (.conclusion // .status)] | first // ""')
+            echo "run $id: plan ${plan:-not started}"
+            if [ "$plan" != skipped ]; then recent=$((recent + 1)); fi
+          done
+          echo "pack runs on main since $since that ran the pack: $recent"
           if [ "$recent" -gt 0 ]; then echo run=false >> "$GITHUB_OUTPUT"; else echo run=true >> "$GITHUB_OUTPUT"; fi
 
   plan:
