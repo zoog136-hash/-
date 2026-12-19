@@ -24,6 +24,13 @@ func exact(_archive: String) -> void:
 	w.gold=100000000
 	w._clear_monsters()
 	w._clear_drops()
+	var policy: Script=preload("res://scripts/shop/market_removal_policy523.gd")
+	var runtime: Script=preload("res://scripts/loot/retired_runtime_items523.gd")
+	for box: int in [361052,361142]:
+		var choices: Array=policy._direct_contents(box)
+		ck(choices.size()==(12 if box==361052 else 3),"original direct choice count")
+		for option: int in choices:
+			ck(not policy.box_row_removed(option) and not runtime.item(option),"deliverable original ticket choice "+str(option))
 	var links:=LINKS.connected_crafts(TICKET,w.crafting.recipes,true)
 	var expected: Array=[]
 	for id: int in RECIPES:

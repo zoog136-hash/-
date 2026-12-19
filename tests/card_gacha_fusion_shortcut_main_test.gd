@@ -25,29 +25,32 @@ func run() -> void:
 	world._clear_monsters()
 	await frames(20)
 	world.hud.card_fusion_requested.connect(func(_category,_grade,_count):fusion_requests+=1)
-	var only:=""
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--only="):only=arg.trim_prefix("--only=")
-	check(only in ["","변신","마법인형","성물","스킬"],"known isolated pack")
-	var packs:=draw_packs(world)
-	for category in ["변신","마법인형","성물"]:
-		if not only.is_empty() and category!=only:continue
-		if not check(packs.has(category),"draw pack "+category):continue
-		var key: String=packs[category]
-		if "--card-box" in OS.get_cmdline_user_args():
-			var id: int={"변신":364941,"마법인형":364951}.get(category,0)
-			key=str(CASH.box_record(world,id).get("name",""))
-			if not check(not key.is_empty() and preload("res://scripts/shop/shop_box_quantity.gd").card_bag(CASH.definition(id)),"original weighted card box"):continue
-		if physical:
-			var item_id:=int(world._find_catalog_item_record(key).source_item_class_id)
-			key=str(CASH.shared_draw_pack(world,item_id).get("name",""))
-			if not check(not key.is_empty() and issue(world,item_id,3),"supply actual stack "+category):continue
-		await exercise(world,key,category)
-		world.hud._close_workspace()
-		await frames()
-	if "--retry-pack" in OS.get_cmdline_user_args() and only in ["","스킬"]:
-		if check(issue(world,176972,3 if physical else 2),"issue original knight packs"):
-			await exercise(world,"스킬 카드 뽑기팩 (기사) · 원본#176972",WINDOW.SKILL_CATEGORY)
+	if "--ticket-choices" in OS.get_cmdline_user_args():
+		await ticket_choices(world)
+	else:
+		var only:=""
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--only="):only=arg.trim_prefix("--only=")
+		check(only in ["","변신","마법인형","성물","스킬"],"known isolated pack")
+		var packs:=draw_packs(world)
+		for category in ["변신","마법인형","성물"]:
+			if not only.is_empty() and category!=only:continue
+			if not check(packs.has(category),"draw pack "+category):continue
+			var key: String=packs[category]
+			if "--card-box" in OS.get_cmdline_user_args():
+				var id: int={"변신":364941,"마법인형":364951}.get(category,0)
+				key=str(CASH.box_record(world,id).get("name",""))
+				if not check(not key.is_empty() and preload("res://scripts/shop/shop_box_quantity.gd").card_bag(CASH.definition(id)),"original weighted card box"):continue
+			if physical:
+				var item_id:=int(world._find_catalog_item_record(key).source_item_class_id)
+				key=str(CASH.shared_draw_pack(world,item_id).get("name",""))
+				if not check(not key.is_empty() and issue(world,item_id,3),"supply actual stack "+category):continue
+			await exercise(world,key,category)
+			world.hud._close_workspace()
+			await frames()
+		if "--retry-pack" in OS.get_cmdline_user_args() and only in ["","스킬"]:
+			if check(issue(world,176972,3 if physical else 2),"issue original knight packs"):
+				await exercise(world,"스킬 카드 뽑기팩 (기사) · 원본#176972",WINDOW.SKILL_CATEGORY)
 	world.queue_free()
 	await frames()
 	print("GACHA_SHORTCUT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"releases":releases,"fusion_requests":fusion_requests,"categories":evidence}))
@@ -260,3 +263,21 @@ func settled(window: RefCounted) -> bool:
 			return true
 		await process_frame
 	return false
+
+## --retry-pack --native-retry --quick --detail --ticket-choices
+## Use actual inventory receipts, including the two canonical period aliases.
+func ticket_choices(world: Node) -> void:
+	if not check(physical and "--retry-pack" in OS.get_cmdline_user_args(),"requires physical retry mode"): return
+	for pair: Array in [[361152,"변신"],[361162,"마법인형"],[361172,"성물"],[181043,"변신"],[181063,"마법인형"]]:
+		var id: int=pair[0]
+		var previous: Dictionary=world.item_instances.duplicate()
+		if not check(issue(world,id,3),"grant top-grade pack "+str(id)): continue
+		var added: Array=[]
+		for uid: String in world.item_instances:
+			if not previous.has(uid): added.append(uid)
+		if not check(added.size()==1,"one physical receipt "+str(id)): continue
+		var key: String=world.item_instances[added[0]].name
+		await exercise(world,key,pair[1])
+		check(world.inventory.get(key,0)==0,"exhausted on reload "+str(id))
+		world.hud._close_workspace()
+		await frames()
