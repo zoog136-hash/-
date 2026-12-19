@@ -280,11 +280,31 @@ func verify_bound_unit_spent() -> void:
 
 ## Enchant scrolls open the same target chooser as the bag's use.
 func verify_target_scroll() -> void:
-	var row: Dictionary = plain_row(func(r: Dictionary) -> bool: return not world._scroll_kind(str(r.get("name", ""))).is_empty())
+	# With the 523 pack the scroll is the original #6401 row: 58f012ca
+	# (2026-12-10) removed the name-only TWILIGHT enchant scrolls, and the
+	# first plain scroll record left is a protection scroll (no target).
+	var row: Dictionary = world._catalog_item_from_source_id("m523:item:6401")
+	var original: bool = not row.is_empty() and not world._scroll_kind(str(row.name), row).is_empty()
+	if not original:
+		row = plain_row(func(r: Dictionary) -> bool: return not world._scroll_kind(str(r.get("name", ""))).is_empty())
 	if not check(not row.is_empty(), "an enchant scroll definition"): return
-	world.inventory[row.name] = 2
-	world.mark_ownership_changed()
-	await bag_activate(row.name)
+	if original:
+		# An original stack is a receipted physical stack (the HUD test scroll
+		# grant gives exactly this row), used from the original bag by the
+		# reference its slot carries, as its own second touch does.
+		world.inventory.erase(row.name)
+		world._grant_playtest_catalog_item("무기 마법 주문서 (각인)", 2)
+		world.mark_ownership_changed()
+		var reference: String = row.name
+		for uid: Variant in world.item_instances:
+			if str(world.item_instances[uid].get("name", "")) == str(row.name): reference = str(row.name) + "@@@" + str(uid); break
+		await reset_ui()
+		hud.activate_original_bag_slot(reference)
+		for i: int in range(3): await process_frame
+	else:
+		world.inventory[row.name] = 2
+		world.mark_ownership_changed()
+		await bag_activate(row.name)
 	var bag_section: String = str(hud.active_section)
 	var bag_scroll: String = str(hud.get("enhancement_scroll_name"))
 	world.quickslots[SLOT] = {}
