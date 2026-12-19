@@ -239,6 +239,10 @@ func _focus_main() -> void:
 	check(preload("res://tests/qa_class_selection.gd").enter_game(world),"actual Main entry")
 	world.save_timer=-100000
 	world.set_process(false)
+	# RenewalHUD._ready binds the selected original UI deferred: let it run
+	# first, or it replaces (frees) the probe controller installed below.
+	await process_frame
+	await process_frame
 	var hud: Node=world.hud
 	var original: Node=hud.original_main_ui_controller
 	var controller:=preload("res://scripts/ui/original_ui/source_main_hud.gd").new()
