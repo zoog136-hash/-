@@ -438,7 +438,10 @@ func main_world() -> void:
 	check(RAID.key_count(world, 8102) == 1, "one key is debited (Cost 1)")
 	var boss: TwilightMonster = service.raid.target()
 	if check(boss != null and boss.get_parent() == world.monsters_root, "the raid boss is on the field"):
-		check(boss.max_hp == 200000 and boss.armor_class == -82 and boss.is_boss, "original NpcClass HP / AC")
+		# NpcClass 44733: HP 200000, AC -82. #1820 (11e6ef34, 2026-12-16, 보스 체력
+		# 조정) halves a boss's HP in the TWILIGHT hunt balance
+		# (monster.apply_hunt_balance); the raid applies it like any boss.
+		check(boss.max_hp == (200000 >> 1) and boss.armor_class == -82 and boss.is_boss, "original NpcClass HP (with the #1820 boss balance) / AC: %d / %d" % [boss.max_hp, boss.armor_class])
 		var member: Variant = service.actors.get(id)
 		check(member != null and member.global_position.distance_to(boss.global_position) < 900.0, "the clan member comes to the raid")
 		if member != null:
