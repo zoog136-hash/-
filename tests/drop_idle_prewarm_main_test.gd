@@ -76,6 +76,24 @@ func _run() -> void:
 	for identity: Dictionary in identities:
 		_cold()
 		reference[int(identity.source_npc_id)] = DROPS.candidates(identity, world.loot_catalog, true)
+	# The World release may retain already-read joins. No first-time read
+	# should happen here. Check the actual installed data and cold rebuilds.
+	const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+	const FIELD_RELEASE = preload("res://scripts/resources/current523_field_release.gd")
+	var prior := {}
+	for key: String in FIELD_RELEASE.JOIN_KEYS:
+		if ROWS._relations.has(key): prior[key] = ROWS._relations[key]
+	var initial_reads := ROWS.relation_disk_reads
+	world._release_idle_original_models()
+	check(initial_reads == ROWS.relation_disk_reads, "World release does not fetch new joins")
+	var retained: Array[String] = []
+	for key: String in FIELD_RELEASE.JOIN_KEYS:
+		if not ROWS._relations.has(key): continue
+		retained.append(key)
+		check(is_same(prior.get(key),ROWS._relations[key]), "preserve reader's original index: "+key)
+	check("DescData_Korean:ID" in retained and "ItemBonus:ItemClassID" in retained and "NpcItemDropView:NpcClassID" in retained, "original drop, bonus and description joins survive")
+	evidence["retained"] = retained
+	var diamond_state: int = world._hunt_diamond_rng.state
 	# Cold caches, every kind queued as if the loading time had run out.
 	_cold()
 	population._idle_drop_queue.clear()
@@ -109,6 +127,7 @@ func _run() -> void:
 		if not DROPS.membership_cached(npc): all_cached = false
 		var warmed: Dictionary = DROPS.candidates(identity, world.loot_catalog, true)
 		if var_to_str(warmed) != var_to_str(reference[npc]): same = false; evidence["mismatch"] = npc
+	check(world._hunt_diamond_rng.state == diamond_state, "idle work never advances diamond RNG")
 	check(all_cached, "every queued kind's membership is cached after the idle steps")
 	check(DROPS.membership_builds == builds, "the first kill after the idle steps builds no membership")
 	check(same, "warmed candidates equal a cold build of each kind")
