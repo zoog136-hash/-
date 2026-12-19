@@ -80,14 +80,17 @@ class OutsideCloser extends Node:
 	func _input(event: InputEvent) -> void:
 		var touch: bool=event is InputEventScreenTouch or (event is InputEventMouseButton and (event as InputEventMouseButton).button_index==MOUSE_BUTTON_LEFT)
 		if not touch:return
-		var viewport: Viewport=get_viewport()
-		var to_canvas: Transform2D=viewport.get_final_transform().affine_inverse() if viewport!=null else Transform2D.IDENTITY
-		var outside: bool=not panel_rect().has_point(to_canvas*(event as InputEvent).position)
-		if event.pressed:
-			_pressed_outside=outside
-			return
-		if outside and _pressed_outside:_close.call_deferred()
-		_pressed_outside=false
+		# An input event's position is already in the root canvas coordinates
+		# the panel rect uses (the HUD's own hit tests read it the same way);
+		# applying the viewport's final transform again moved every touch, so
+		# a touch on the panel read as outside it.
+		var outside: bool=not panel_rect().has_point((event as InputEvent).position)
+		# The press decides: the release of a touch outside the panel can be
+		# taken by the world below (a tap on open ground), which left the
+		# popup open after a tap outside the bag and the popup.
+		if not event.pressed:return
+		_pressed_outside=outside
+		if outside:_close.call_deferred()
 	## The popup's Bg panel in canvas coordinates (empty when gone).
 	func panel_rect() -> Rect2:
 		var node: Variant=panel.get_ref() if panel!=null else null
