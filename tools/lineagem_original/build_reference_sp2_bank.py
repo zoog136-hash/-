@@ -843,6 +843,30 @@ def verified_raw(root, members, identities):
     return raw
 
 
+# Literal declaration bodies kept for audit only. The runtime reads just the
+# declaration identity (sprite_id, alias_target, source_file, source_line,
+# source_sha256: scripts/resources/reference_sp2_bank.gd
+# _native_action_identity/_native_declaration_valid) of each raw candidate.
+# The same bodies were copied into every action of a sprite (up to ~350 KB
+# each), so they move to one content-addressed audit file per distinct list.
+CANDIDATE_AUDIT_KEYS = ("literal_directives", "literal_references", "literal_actions",
+                        "native_action_registration", "native_literal_action_declarations")
+CANDIDATE_AUDIT_SCHEMA = "twilight.bank.raw-candidate-audit.v1"
+
+
+def split_candidate_audit(record):
+    """(record without the audit-only candidate bodies, full candidate list or None)."""
+    proof = record.get("source_proof")
+    candidates = proof.get("raw_candidate_declarations") if isinstance(proof, dict) else None
+    if not isinstance(candidates, list) or not any(
+            isinstance(row, dict) and any(key in row for key in CANDIDATE_AUDIT_KEYS) for row in candidates):
+        return record, None
+    slim = {**record, "source_proof": {**proof, "raw_candidate_declarations": [
+        {key: value for key, value in row.items() if key not in CANDIDATE_AUDIT_KEYS} if isinstance(row, dict) else row
+        for row in candidates]}}
+    return slim, candidates
+
+
 def json_bytes(value):
     return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
 
@@ -908,6 +932,7 @@ def build(args):
     output.mkdir(parents=True, mode=0o700)
     per_member = defaultdict(list)
     action_results, effective_requests, scan_failures, compiled, written_members = [], [], [], {}, {}
+    candidate_audit, candidate_audit_index = {}, {}
     expansion_statistics = Counter()
     parsed = {}
     for request, prepared in expanded_requests(seed_requests, planning, metadata, scan_failures, expansion_statistics):
@@ -952,7 +977,15 @@ def build(args):
                           "source_layer_declarations": source_layer_declarations(proof, original),
                           "action_key": request["action_key"], "selection_semantics": request["selection_semantics"]}
                 name = f"actors/{request['actor_id']}/action-{request['action_id']}.json"
+                record, audit_candidates = split_candidate_audit(record)
                 body = json_bytes(record)
+                if audit_candidates is not None:
+                    audit_body = json_bytes({"schema": CANDIDATE_AUDIT_SCHEMA, "raw_candidate_declarations": audit_candidates})
+                    audit_sha = sha(audit_body)
+                    if audit_sha not in candidate_audit:
+                        write_file(output, f"audit/raw_candidates/{audit_sha}.json", audit_body)
+                        candidate_audit[audit_sha] = len(audit_body)
+                    candidate_audit_index.setdefault("sprite:" + str(request["actor_id"]), {})[str(request["action_id"])] = audit_sha
                 for member, raw_record in raw.items():
                     if member in written_members:
                         require(written_members[member]["sha256"] == raw_record["proof"]["sha256"], "original SP2 changed during build")
@@ -1039,6 +1072,11 @@ def build(args):
         "actual_original_spr_files_verified": original is not None and not source_inputs["missing"],
         "original_resource_delivery_complete": False, "installed_this_run": False, "played_this_run": False,
         "active_installation": None, "playback_evidence": None}
+    if candidate_audit_index:
+        write_file(output, "audit/raw_candidates.json", json_bytes({
+            "schema": CANDIDATE_AUDIT_SCHEMA, "omitted_keys": list(CANDIDATE_AUDIT_KEYS),
+            "files": {key: {"path": f"audit/raw_candidates/{key}.json", "bytes": size} for key, size in sorted(candidate_audit.items())},
+            "actions": candidate_audit_index}))
     write_file(output, "summary.json", json_bytes(summary))
     if compiled_count:
         manifest = {"schema": 1, "kind": summary["kind"], "source_snapshot": "patch523",

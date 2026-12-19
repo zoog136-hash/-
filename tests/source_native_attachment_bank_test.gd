@@ -103,7 +103,26 @@ func native_source() -> Dictionary:
 	var activation: Dictionary = {"policy":BANK.NATIVE_ACTIVATION_POLICY,"original_actor_sprite_id":REQUEST,"body_request_sprite_id":ALIAS_SOURCE,"shadow_metadata_owner_sprite_id":ALIAS_SOURCE,"clothes_metadata_owner_sprite_id":REQUEST,"auxiliary_recursion":false,"runtime_activation_verified":false}
 	return {"schema":1,"source_snapshot":"patch523","consumer_contract":native_contract(),"native_selector_policy":BANK.NATIVE_SELECTOR_POLICY,"native_activation_policy":BANK.NATIVE_ACTIVATION_POLICY,"action_key":"list_9.spr:B10:A3","actor":{"source_sprite_id":REQUEST,"roles":{ROLE:track}},"compact_roles":{ROLE:compact},"source_layer_declarations":evidence,"source_reference_instances":instances,"source_reference_instance_policy":BANK.SOURCE_REFERENCE_INSTANCE_POLICY,"independent_source_layers":[],"source_proof":{"root_sprite_id":REQUEST,"body_sprite_id":FILE_BODY,"declarations":proofs,"roles":{ROLE:action},"native_selector_policy":BANK.NATIVE_SELECTOR_POLICY,"native_activation_policy":BANK.NATIVE_ACTIVATION_POLICY,"native_request_declaration":root,"native_activation_by_role":{ROLE:activation},"raw_candidate_declarations":[root.duplicate(true),source_owner.duplicate(true),body_file.duplicate(true),own(UNUSED_REMAP),own(CLOTHES_A,FILE_CLOTHES),own(CLOTHES_B,FILE_CLOTHES),cloth_file.duplicate(true),own(SHADOW)]}}
 
+## The bank builder moves these literal declaration bodies of every raw
+## candidate to bank/audit (tools/lineagem_original/build_reference_sp2_bank.py
+## CANDIDATE_AUDIT_KEYS); the runtime reads none of them.
+const CANDIDATE_AUDIT_KEYS: Array[String] = ["literal_directives","literal_references","literal_actions","native_action_registration","native_literal_action_declarations"]
+
+func with_candidate_audit_bodies(source: Dictionary) -> void:
+	for candidate: Dictionary in source.source_proof.raw_candidate_declarations:
+		candidate["literal_directives"] = [{"code":101,"body":"7","line":int(candidate.source_line)+1}]
+		candidate["literal_references"] = [{"code":105,"targets":[int(candidate.sprite_id)]}]
+		candidate["literal_actions"] = [{"action_id":3,"raw":"3.audit(1 1,0.0:2)"}]
+		candidate["native_action_registration"] = [{"action_id":3,"registration_status":"registered"}]
+		candidate["native_literal_action_declarations"] = [{"action_id":3,"descriptor":{"frames":[[0,0,1]]}}]
+
+func comparable(loaded: Dictionary, directory: String, sha: String) -> String:
+	return JSON.stringify(loaded,"",true).replace(directory,"<dir>").replace(sha,"<sha>")
+
 func mutate_native(source: Dictionary, mutation: String) -> void:
+	if mutation == "candidate_audit_bodies":
+		with_candidate_audit_bodies(source)
+		return
 	match mutation:
 		"alias_whitespace": source.source_proof.roles[ROLE].native_action_alias_chain[0].raw = "3 = "+str(ALIAS_SOURCE)
 		"partial_marker": source.source_proof.erase("native_selector_policy")
@@ -191,6 +210,16 @@ func run() -> void:
 		clothes[0].source_attribute_owner_declarations[0].literal_attribute_directives[0].body = "changed"
 		check(bytes_equal(other,saved),"per-frame owner evidence and projections are deep independent values")
 	check(JSON.stringify(native_source(),"",true) == source_before,"fixture source declarations remain unchanged")
+	# Same load with and without the audit-only candidate bodies: the runtime
+	# result is identical, so the bank may ship the slim record.
+	var full_dir: String = scratch.path_join("candidate_audit_bodies")
+	var full_data: Dictionary = native_fixture(full_dir,"candidate_audit_bodies")
+	var full_loaded: Dictionary = load_native(NativeMetadataBank.new(),full_data)
+	var slim_dir: String = scratch.path_join("candidate_audit_slim")
+	var slim_data: Dictionary = native_fixture(slim_dir)
+	var slim_loaded: Dictionary = load_native(NativeMetadataBank.new(),slim_data)
+	check(full_loaded.get("ok",false) and slim_loaded.get("ok",false),"records load with and without the candidate audit bodies")
+	check(comparable(full_loaded,full_dir,full_data.sha) == comparable(slim_loaded,slim_dir,slim_data.sha),"candidate audit bodies do not change the loaded bank")
 	var spaced: Dictionary = load_native(NativeMetadataBank.new(),native_fixture(scratch.path_join("alias_whitespace"),"alias_whitespace"))
 	check(spaced.get("ok",false),"source action alias permits original lexical spaces around equals")
 	for mutation: String in ["partial_marker","numeric_marker","unknown_policy","origin_action_key","descriptor_file_pin","wrong_alias_target","wrong_alias_origin","frame_request","compact_request","duplicate_binding","wrong_body_owner","wrong_clothes_owner","wrong_file_link","wrong_owner_pin","duplicate_evidence","invalid_directive","wrong_instance","wrong_shadow_owner","body_binding_rewrite","missing_occurrence_binding","fractional_target_index"]:
