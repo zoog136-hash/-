@@ -166,7 +166,12 @@ func runtime() -> void:
 			if path.begins_with(clock) or clock.begins_with(path): covered = true
 		if not covered: unexplained.append(path)
 	evidence["clock_paths"] = noise.keys()
-	check(unexplained.is_empty() and (against.is_empty() or not noise.is_empty() or background_text == direct_text), "background file == direct file apart from clock ticks (%s)" % str(unexplained))
+	evidence["background_vs_direct"] = against.keys()
+	# When the only differences are the named wall-clock stamps, the two direct
+	# saves may still match each other (no second tick between them): that is
+	# no evidence against the background file (pack run 50498197553, '([])').
+	var stamps_only: bool = against.keys().all(func(path: String) -> bool: return path.ends_with("/latest_at") or path.ends_with("_elapsed"))
+	check(unexplained.is_empty() and (against.is_empty() or not noise.is_empty() or background_text == direct_text or stamps_only), "background file == direct file apart from clock ticks (%s)" % str(unexplained))
 	check(int(JSON.parse_string(background_text).get("gold",-1)) == world.gold, "background file holds the change")
 	# 2. Give the second worker different bytes, then queue another change.
 	var path: String = world.save_path()
