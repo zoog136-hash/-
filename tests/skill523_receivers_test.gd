@@ -46,7 +46,10 @@ func runtime() -> void:
 			if text.contains("\"taken\""): opened[name] = ["taken"]
 			elif text.contains("\"magicCrit\"") or text.contains("\"magicHit\""): opened[name] = ["magic"]
 			elif text.contains("\"speed\""): opened[name] = ["speed"]
-		elif stats.has("receivedReductionPct") or stats.has("meleeHit") or stats.has("rangedHit") or stats.has("magicCrit") or stats.has("magicHit") or stats.has("moveSpeedPct"):
+		# Pierce*Evasion: since 7d6c733c (2026-12-10) an evasion ignore at its
+		# own step (meleeEvasionIgnore / rangedEvasionIgnore), not accuracy.
+		elif stats.has("receivedReductionPct") or stats.has("meleeHit") or stats.has("rangedHit") or stats.has("magicCrit") or stats.has("magicHit") or stats.has("moveSpeedPct") \
+				or stats.has("meleeEvasionIgnore") or stats.has("rangedEvasionIgnore") or stats.has("magicEvasionIgnore"):
 			opened[name] = stats
 	evidence["blocked"] = blocked
 	evidence["opened"] = opened
