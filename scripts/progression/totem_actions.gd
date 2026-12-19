@@ -22,7 +22,9 @@ func add_material_aliases(item_row: Callable) -> void:
 		if not world._catalog_item_from_source_id(str(id)).is_empty(): continue
 		var source: Dictionary = item_row.call(id)
 		if source.is_empty(): continue
-		var record := {"name":aliases[id],"sourceId":str(id),"source":"lineagem_523_totem","type":"재료","slot":"material","grade":"일반","totem_source_item":source,"desc":"원본 토템 제작·초기화 재료 · 기존 자체 제작 주문서와 별도"}
+		# source_item_class_id: the original ItemClass identity every catalog
+		# record names (catalog_original_identity_test, 2026-12-10).
+		var record := {"name":aliases[id],"sourceId":str(id),"source_item_class_id":id,"source":"lineagem_523_totem","type":"재료","slot":"material","grade":"일반","totem_source_item":source,"desc":"원본 토템 제작·초기화 재료 · 기존 자체 제작 주문서와 별도"}
 		world.catalog_db["아이템"].append(record)
 		world.loot_catalog.by_name[record.name] = record
 	world._index_catalog_item_sources()
