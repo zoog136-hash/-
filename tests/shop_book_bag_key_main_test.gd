@@ -97,6 +97,12 @@ func _run() -> void:
 	w._clear_monsters()
 	w.level = 80
 	w.gold = 1000000000
+	# The core runner shares one profile between checks: an earlier check can
+	# leave a bag at its weight limit, and the purchase is then refused
+	# ("무게 한도 초과 · 구매하지 않았습니다"). Buy into an empty bag.
+	w.inventory = {}
+	w.item_instances = {}
+	w.mark_ownership_changed()
 	var runtime = w.source_shop
 	if not ck(runtime != null and runtime.catalog != null and runtime.catalog.available(), "the original shop model is loaded"):
 		finish(); return
