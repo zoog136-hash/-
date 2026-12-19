@@ -1334,8 +1334,22 @@ func _enchant_requested() -> Dictionary:
 	# 강화 시작 rolls at once: the original window has no confirmation step.
 	return {"ok":Forge.request_target(hud,_scroll,entry),"request_owner":"renewal_forge.request_target"}
 
+## After 축복 부여 the window stays open like the client's EnchantScene after
+## 강화 (user report: "축복 부여 시 꺼짐"): it lists the scroll's remaining
+## unblessed targets again (the blessed one leaves the list). It closes only
+## when the scroll is used up or no target is left.
 func _finish_blessing(reference: String, target: String) -> void:
-	if is_open() and _blessing and _scroll_row.get("reference")==reference and _selected==target:_close_requested()
+	if not (is_open() and _blessing and _scroll_row.get("reference")==reference and _selected==target):return
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var service: Variant=hud.get_parent().get("consumable_service") if is_instance_valid(hud) and is_instance_valid(hud.get_parent()) else null
+	var listed: Dictionary={}
+	if service is Object and (service as Object).has_method("bless_scroll_targets"):
+		var uid: String=reference.get_slice("@@@",1) if reference.contains("@@@") else ""
+		listed=service.bless_scroll_targets(_scroll,uid)
+		if listed.has("error") and not uid.is_empty():listed=service.bless_scroll_targets(_scroll)
+	var views: Variant=listed.get("views",[])
+	if views is Array and not (views as Array).is_empty():update(_scroll,views,true)
+	else:_close_requested()
 
 ## --- Result presentation ---------------------------------------------------
 

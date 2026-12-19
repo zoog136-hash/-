@@ -676,11 +676,23 @@ func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, exp
 	return true
 
 func _use_bless_scroll(scroll_name: String, selected_uid: String = "") -> void:
+	var listed: Dictionary = bless_scroll_targets(scroll_name, selected_uid)
+	if listed.has("error"):
+		_message(str(listed.error))
+		return
+	if (listed.views as Array).is_empty():
+		_message("축복 부여가 가능한 미축복 장비가 없습니다")
+		return
+	world.hud.call("open_blessing_targets", scroll_name, listed.views)
+
+## The unblessed equipment a held 축복 부여 scroll can target: {views}
+## ({error} when the scroll is not held). The original enchant window reads
+## it again after each 축복 부여 so it stays open on the remaining targets.
+func bless_scroll_targets(scroll_name: String, selected_uid: String = "") -> Dictionary:
 	world.call("_sync_item_instances")
 	var owned: Dictionary = NATIVE_STACK.bless_scroll_owned(world,scroll_name,selected_uid)
 	if owned.has("error"):
-		_message(str(owned.error))
-		return
+		return {"error": str(owned.error)}
 	var scroll_reference: String = scroll_name
 	if owned.has("uid"):scroll_reference += "@@@" + str(owned.uid)
 	var instances: Dictionary = world.get("item_instances") as Dictionary
@@ -703,11 +715,8 @@ func _use_bless_scroll(scroll_name: String, selected_uid: String = "") -> void:
 		views.append({"name":item_name, "target_id":item_name+"@@@"+id, "instance_id":id, "scroll_reference":scroll_reference,
 			"level":int(physical.get("level",0)), "success_chance":chance, "success_basis":BLESSING.success_basis(grade,record,guaranteed),
 			"bonus_text":BLESSING.effect_text(grade,kind,record), "equipped":world._is_instance_equipped(id)})
-	if views.is_empty():
-		_message("축복 부여가 가능한 미축복 장비가 없습니다")
-		return
 	views.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return str(a.target_id)<str(b.target_id))
-	world.hud.call("open_blessing_targets", scroll_name, views)
+	return {"views": views}
 
 # The physical instance ID is mandatory: two copies of the same weapon can
 # have different blessings, enchants, pinned catalog variants and equip state.
