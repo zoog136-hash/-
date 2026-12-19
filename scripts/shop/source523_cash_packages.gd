@@ -449,7 +449,10 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# The original enchant scrolls (#6401, #6411, ...) are used from their
 	# own stack through the enhancement rule (58f012ca removed their name-only
 	# records): a box gives that stack, not a new bare-name record.
-	if supply == "storage" and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
+	# Not for the entries the 2026-12-08 box removal took out (cash_box_removed523:
+	# e.g. #320802 빛나는 장비 강화 주문서): their held stacks keep loading
+	# through their own cash523 record.
+	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
 	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
