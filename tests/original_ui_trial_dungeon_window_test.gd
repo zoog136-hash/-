@@ -153,10 +153,11 @@ func _real_pack(pack_dir: String) -> void:
 	host.world.add_child(view)
 	dungeon._parent=weakref(parent)
 	dungeon._view=weakref(view)
+	# 시련의 탑 is closed (사용자 결정 2026-12-10, trial_tower_closed.gd, 74ed373d):
+	# the 시련 tab holds only that tower, so the tab refuses and mounts nothing.
 	var trial: Dictionary=dungeon._set_tab("tower")
-	check(trial.get("handled",false) and trial.get("trial_list",false),"the 시련 tab mounts Mission_Dungeon_Trial: "+str(trial).left(300))
-	var rows: Variant=dungeon._list_content(dungeon._scene,dungeon._last_out,dungeon.P_TRIAL+"ListView_Daily")
-	check(rows is Node2D and rows.get_child_count()==1,"the authored 시련 tab contains only one tower row")
+	check(not trial.get("handled",true) and str(trial.get("code",""))=="source_dungeon_window_trial_tower_closed" and not dungeon.is_open(),"the closed 시련 tab refuses and mounts nothing: "+str(trial).left(300))
+	check(not DUNGEON.shown_tabs().any(func(t: Array) -> bool: return str(t[0])=="tower"),"the closed 시련 tab is not among the shown tabs")
 	dungeon.close()
 	await process_frame
 	parent.queue_free()

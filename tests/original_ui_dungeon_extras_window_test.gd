@@ -101,6 +101,17 @@ class FakeView extends Node:
 	var notice:=Label.new()
 	func _refresh() -> void:
 		pass
+	## source_dungeon_view.bind_native_family: the authored window binds the
+	## family it shows; this fixture's rows stand for that family's rows.
+	func bind_native_family(index: int) -> void:
+		family.select(index)
+		selected=-1 if rows.is_empty() else 0
+	## Its controls are not in the tree: free them with the fixture, or their
+	## viewport and text RIDs are reported leaked at exit.
+	func _notification(what: int) -> void:
+		if what==NOTIFICATION_PREDELETE:
+			if is_instance_valid(orim_hero):orim_hero.free()
+			if is_instance_valid(notice):notice.free()
 
 func check(ok: bool, label: String) -> void:
 	checks+=1
@@ -171,14 +182,13 @@ func _real_pack(pack_dir: String) -> void:
 	check(bought.get("handled",false) and bought.get("buy",{}).get("ok",false),"buying restages the tab")
 	var story: Dictionary=dungeon._toggle_story()
 	check(story.get("handled",false) and story.get("story_open",false),"the chapter story opens: "+str(story).left(200))
-	dungeon._set_tab("tower")
-	dungeon.trial_list=false
-	var tower: Dictionary=dungeon.refresh()
-	check(tower.get("handled",false) and int(tower.get("buffs",0))==2,"the 시련의 탑 tab mounts its buff rows: "+str(tower).left(300))
-	var ranking: Dictionary=dungeon._toggle_ranking()
-	check(ranking.get("handled",false) and ranking.get("ranking_open",false) and int(ranking.get("ranks",0))==2,"the ranking popup lists this floor's records: "+str(ranking).left(300))
-	var closed: Dictionary=dungeon._toggle_ranking()
-	check(closed.get("handled",false) and not closed.get("ranking_open",true),"the popup closes")
+	# 시련의 탑 is closed (사용자 결정 2026-12-10, trial_tower_closed.gd, 74ed373d):
+	# its tab, buff rows and floor ranking popup are no longer reachable. The
+	# tab refuses and the open 오림 page stays as it was.
+	var tower: Dictionary=dungeon._set_tab("tower")
+	check(not tower.get("handled",true) and str(tower.get("code",""))=="source_dungeon_window_trial_tower_closed","the closed 시련의 탑 tab refuses: "+str(tower).left(300))
+	var kept: Dictionary=dungeon.refresh()
+	check(kept.get("handled",false) and kept.get("tab","")=="orim" and int(kept.get("buffs",0))==4 and not kept.get("ranking_open",true),"the 오림 page stays open without a tower ranking: "+str(kept).left(300))
 	dungeon.close()
 	await process_frame
 	parent.queue_free()
