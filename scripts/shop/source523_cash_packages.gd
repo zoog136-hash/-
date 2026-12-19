@@ -17,6 +17,7 @@ const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
@@ -486,6 +487,13 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# (92a0ad96, 2026-12-10, which removed their name-only records): a box
 	# gives that stack, not a new bare-name record of the same item.
 	if supply == "storage" and not ITEM_EFFECTS.return_contract(record).is_empty(): return _native_variant_matches(world, record)
+	# The original enchant scrolls (#6401, #6411, ...) are used from their
+	# own stack through the enhancement rule (58f012ca removed their name-only
+	# records): a box gives that stack, not a new bare-name record.
+	# Not for the entries the 2026-12-08 box removal took out (cash_box_removed523:
+	# e.g. #320802 빛나는 장비 강화 주문서): their held stacks keep loading
+	# through their own cash523 record.
+	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
 	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
