@@ -3216,7 +3216,29 @@ func _build_catalog_panel() -> void:
 		playtest_scroll_buttons.append(grant)
 	old.queue_free()
 
+## Owned cards already listed by the card window (변신/마법인형/성물) or held
+## when the game loaded: card_unseen() is an owned card acquired since.
+var _seen_cards: Dictionary = {}
+var _seen_cards_seeded: bool = false
+
+func card_unseen(category: String, id: String) -> bool:
+	return _seen_cards_seeded and card_collection_state.get("owned",{}).get(category,{}).get(id,false) == true and not (_seen_cards.get(category,{}) as Dictionary).has(id)
+
+func acknowledge_cards(category: String, ids: Array) -> void:
+	if not _seen_cards.has(category): _seen_cards[category] = {}
+	for id: Variant in ids: _seen_cards[category][str(id)] = true
+
 func set_card_collection_state(value: Dictionary) -> void:
+	if not _seen_cards_seeded:
+		# The cards held when the game loads are not new.
+		_seen_cards_seeded = true
+		for category: Variant in value.get("owned",{}):
+			var owned: Variant = value.owned[category]
+			if owned is Dictionary:
+				var seen: Dictionary = {}
+				for id: Variant in owned:
+					if owned[id] == true: seen[str(id)] = true
+				_seen_cards[str(category)] = seen
 	if card_collection_state == value: return
 	var previous_owned: Dictionary=card_collection_state.get("owned",{}).get(catalog_category,{})
 	var next_owned: Dictionary=value.get("owned",{}).get(catalog_category,{})

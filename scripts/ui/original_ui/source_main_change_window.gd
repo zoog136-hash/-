@@ -261,6 +261,10 @@ func refresh() -> Dictionary:
 	return _stage() if is_open() else {"ok":true,"handled":false}
 
 func close() -> void:
+	# The NEW marks this window showed are seen now.
+	var hud_ref: Object=_hud.get_ref() if _hud!=null else null
+	if hud_ref!=null and hud_ref.has_method("acknowledge_cards") and not _shown_fresh.is_empty():hud_ref.acknowledge_cards(_category,_shown_fresh.keys())
+	_shown_fresh.clear()
 	_apply_scroll=Callable()
 	_release_field()
 	var previous: Node2D=_scene
@@ -321,6 +325,15 @@ func _listed_cards(owned: Array[Dictionary]) -> Array[Dictionary]:
 	for grade: String in grades:
 		for record: Dictionary in by_grade.get(grade,[]):result.append(record)
 	return result
+
+## Cards that showed the NEW mark while this window was open.
+var _shown_fresh: Dictionary={}
+
+## True when the owned card `id` was acquired since the window last listed it.
+func _is_fresh(id: String) -> bool:
+	if _scroll_mode or not _is_owned(id):return false
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	return hud!=null and hud.has_method("card_unseen") and hud.card_unseen(_category,id)
 
 ## True when the category's card `id` is owned.
 func _is_owned(id: String) -> bool:
@@ -680,6 +693,11 @@ func _card(record: Dictionary) -> Dictionary:
 	var result: Dictionary=scene.configure_nodes(_pack,member,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
 	var marked: bool=AwakenMark.add_mark(_pack,scene) if awakened else false
+	# The NEW mark (Change_Card_A_Amount Icon_New) on a card acquired since this
+	# window last listed it; it clears when the window closes.
+	var fresh: bool=_is_fresh(id)
+	var new_marked: bool=AwakenMark.add_new_mark(_pack,scene) if fresh else false
+	if fresh:_shown_fresh[id]=true
 	var owner: Dictionary=_picture(Presentation.detail(record,true,false))
 	var picture: bool=false
 	if owner.get("ok",false):
@@ -688,7 +706,7 @@ func _card(record: Dictionary) -> Dictionary:
 	var owned: bool=_is_owned(id)
 	var grayed: int=0 if owned else _gray(scene)
 	scene.set_meta("source_change_card",{"id":id,"member":member,"picture":picture,"status":str(owner.get("status","")),"reason":str(owner.get("reason","")),
-		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked,"owned":owned,"grayed":grayed})
+		"awakened":awakened,"awaken_fx":not fx.is_empty(),"awaken_mark":marked,"owned":owned,"grayed":grayed,"new":fresh,"new_mark":new_marked})
 	return {"ok":true,"scene":scene,"picture":picture}
 
 ## An unowned card: every picture of its prefab in the client's gray UI
@@ -1051,11 +1069,17 @@ func _fill_classes(detail: Node2D, owned: Array[Dictionary], reads: Dictionary={
 	var extent:=Vector2(float(row_size[0]),float(row_size[1]))
 	var origin:=Vector2(float(row_position[0])-float(anchor[0])*extent.x,float(row_position[1])-float(anchor[1])*extent.y)
 	var counts: Dictionary=_grade_counts(owned)
+	# Change_WinTotal_Class Icon_New: a grade (and 전체) holding a NEW card.
+	var fresh_grades: Dictionary={}
+	for record: Dictionary in owned:
+		if _is_fresh(Cards.card_id(record)):
+			fresh_grades[str(record.get("grade",""))]=true
+			fresh_grades["전체"]=true
 	var y: float=size.y
 	var rows: int=0
 	for grade: String in SIDEBAR:
 		var count: Array=counts.get(grade,[0,0])
-		var built: Dictionary=_grade_row(grade,"( %d / %d )" % [int(count[0]),int(count[1])],grade==_grade,reads)
+		var built: Dictionary=_grade_row(grade,"( %d / %d )" % [int(count[0]),int(count[1])],grade==_grade,reads,fresh_grades.has(grade))
 		if not built.get("ok",false):return built
 		# Rows run top-down; a row's root panel lower-left sits on the line.
 		var at: Vector2=Vector2((size.x-extent.x)*0.5,y-extent.y)-origin
@@ -1065,7 +1089,7 @@ func _fill_classes(detail: Node2D, owned: Array[Dictionary], reads: Dictionary={
 		rows+=1
 	return {"ok":true,"rows":rows,"content":content,"min":minf(0.0,size.y-(size.y-y-gap))}
 
-func _grade_row(grade: String, count_text: String, on: bool, reads: Dictionary={}) -> Dictionary:
+func _grade_row(grade: String, count_text: String, on: bool, reads: Dictionary={}, fresh: bool=false) -> Dictionary:
 	# The client spaces two-letter grade names ("등 급").
 	var label: String=grade.substr(0,1)+" "+grade.substr(1,1) if grade.length()==2 else grade
 	var scope: Array[int]=_subtree(GRADE_ROW,[ROW_PANEL],reads)
@@ -1075,7 +1099,7 @@ func _grade_row(grade: String, count_text: String, on: bool, reads: Dictionary={
 		ROW_PRESSED:{"role":"button","visible":on,"activate":activate},
 		ROW_NORMAL_TEXT[0]:{"role":"source_text","text":label},ROW_NORMAL_TEXT[1]:{"role":"source_text","text":count_text},
 		ROW_PRESSED_TEXT[0]:{"role":"source_text","text":label},ROW_PRESSED_TEXT[1]:{"role":"source_text","text":count_text},
-		ROW_EVENT:{"visible":false},ROW_NEW:{"visible":false}}
+		ROW_EVENT:{"visible":false},ROW_NEW:{"visible":fresh}}
 	for name: String in ROW_IMAGES:bindings[int(ROW_IMAGES[name])]={"visible":name==grade}
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,GRADE_ROW,scope,bindings)

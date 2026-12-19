@@ -70,6 +70,38 @@ static func mark(pack: RefCounted) -> Node2D:
 	scene.position=AMOUNT_ALIGN
 	return scene
 
+## Change_Card_A_Amount Panel/Icon_New (Hud_IconNew.png): the client's NEW
+## mark on a card cell. Which cards the client marks and when it clears is not
+## in the tables: a card acquired since the window last listed it is TWILIGHT
+## 근사 (docs/original_ui523_approx.md).
+const NEW_MARK=5268
+const NEW_MARK_NAME="SourceCardNewMark"
+
+## The Change_Card_A_Amount scene with only Icon_New shown, placed on a
+## Change_Card_A cell; null when the pack lacks the scene or its texture.
+static func new_mark(pack: RefCounted) -> Node2D:
+	if pack==null or not pack.manifest.get("scenes",{}).has(AMOUNT):return null
+	var tree: Dictionary=pack.scene(AMOUNT).get("nodeTree",{})
+	var panel: Dictionary=Scene._node_at_offset(tree,AMOUNT_PANEL)
+	var icon: Dictionary=Scene._node_at_offset(tree,NEW_MARK)
+	if _name(panel)!="Panel" or _name(icon)!="Icon_New" or icon.get("classname")!="Sprite":return null
+	if pack.texture(icon.get("options",{}).get("fileNameData",{}))==null:return null
+	var scene:=Scene.new()
+	var built: Dictionary=scene.configure_nodes(pack,AMOUNT,[AMOUNT_PANEL,NEW_MARK],{NEW_MARK:{"visible":true}})
+	if not built.get("ok",false):
+		scene.free()
+		return null
+	scene.name=NEW_MARK_NAME
+	scene.position=AMOUNT_ALIGN
+	return scene
+
+static func add_new_mark(pack: RefCounted, card: Node2D) -> bool:
+	if card==null:return false
+	var badge: Node2D=new_mark(pack)
+	if badge==null:return false
+	card.add_child(badge)
+	return true
+
 ## Adds the awakened mark to a built card cell; true when it was mounted.
 static func add_mark(pack: RefCounted, card: Node2D) -> bool:
 	if card==null:return false

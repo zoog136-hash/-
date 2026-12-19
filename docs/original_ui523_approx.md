@@ -124,3 +124,11 @@
 - 버튼: 스킬 카드는 스킬 카드 창을 연다. 속성 변경(요정, Elemental 계열)과 디버프(마법사, MagicMaster 계열)는 원본 GameClassSpellGroup을 다루는 기존 스킬 계열 전환 화면을 연다. 다른 직업에는 계열 버튼이 없다(원본 Skill_All에 그 직업 버튼이 없음).
 - 슬롯: Label_CoolTime은 world.skill_cooldowns의 남은 재사용 시간이다. Text_Amount는 남은 사용 횟수로, 퀵슬롯과 같은 탄약 수를 쓰고 탄약이 없으면 가방 재료로 시전할 수 있는 횟수를 쓴다. 착용 스킬에는 원본 장비 스킬 표시(Sp_Item_Equip_Spell_Icon)를 켠다. 0.25초마다 갱신한다.
 - 160개 고정 절단을 없앴다. 보이는 줄 근처만 노드로 만들기 때문에 200개가 넘어도 마지막 스킬까지 스크롤하고 선택할 수 있다.
+
+## 새로 얻은 카드 NEW 표시 (Change_Card_A_Amount / Change_WinTotal_Class)
+
+사용자 요청("새로 획득한 카드에 레드닷, 원본대로"). `scripts/ui/original_ui/source_main_card_awaken_mark.gd`(new_mark), `source_main_change_window.gd`(_is_fresh), `renewal_hud.gd`(card_unseen / acknowledge_cards).
+
+- 원본 노드: `Change_Card_A_Amount`의 `Panel/Icon_New`(`Hud_IconNew.png`)를 카드 칸에, `Change_WinTotal_Class`의 `Panel/Icon_New`(ROW_NEW)를 등급 줄(그 등급, 전체)에 켠다. 그림을 만들지 않는다. 팩에 장면이나 텍스처가 없으면 표시하지 않는다.
+- TWILIGHT 근사(근거 약함) · 표시·해제 규칙: 어떤 카드에 언제 켜고 끄는지는 523 표에 없다. 게임을 불러올 때 이미 가진 카드는 새 카드가 아니다. 그 뒤 새로 얻은 카드에 켜고, 그 창이 목록에 보인 뒤 닫히면 끈다. 기록은 세션 안에서만 유지한다(저장 파일을 바꾸지 않음). 변신 주문서 목록에는 켜지 않는다.
+- 근거 없음으로 바꾸지 않은 것: 전체 탭에서 보유 카드를 먼저 놓는 정렬. 523 표(BuffCard 등)와 UI에 목록 정렬 규칙이 없어 기존 순서(높은 등급 먼저, 등급 안에서 보유 먼저)를 유지한다.
