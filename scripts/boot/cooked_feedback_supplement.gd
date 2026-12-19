@@ -9,22 +9,22 @@ const FORMAT = preload("res://scripts/resources/cooked_actor_format.gd")
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const PINS = preload("res://scripts/boot/cooked_actor_pins.gd")
 ## Identity of the published sidecar the files were taken from (Twm release
-## cooked-4d97efbf-v2-r10-feedback, cook run 48809603751 on bank 91a136fd; the
-## same ten files are byte-identical in cooked r10); also the install folder name.
-const ARCHIVE_SHA := "e045827c9a99ae6ebe1b138f30378b3b6044e3c7be16cfc55fc49e3813d9000a"
-const PACK_ID := "619455e640f45399a594ca95544e6b18a3cc8780a76a827e42a989cecbf6ac30"
+## cooked-bdc7c281-v2-r11-feedback, cook run 50489299921 on bank 9c95ea69; the
+## same ten files are byte-identical in cooked r11); also the install folder name.
+const ARCHIVE_SHA := "80a6b8e572b536bcd0831b892deed800642a823168f68edd72fe6b09ecc23991"
+const PACK_ID := "ae1b011d8218d7abaa031f5e9bc4198dbf374bd62af53901b49338179815ddfc"
 const DIR := "cooked-feedback"
 const FILES := {
-	"overlay_8132.twca": [11581, "38b187a4e5a03afaf4ef9c2ab99612177c3163a4f5bef13d1ec33466fa3b60ef"],
-	"overlay_10770.twca": [1724, "00e2864139e11e6286a05246f38ae9ed6f2d92b9ccd4fdb7478b77dec8c6d837"],
-	"overlay_13409.twca": [85661, "5ca527021e2ab0fb24f886286e20bbcc0641baaecd42ec3971660136d50a393c"],
-	"overlay_13410.twca": [98894, "52ed622f468cb6dbe4c96da22a6e8388856d3befc3f603c3b600ebe76453b75c"],
-	"overlay_13411.twca": [70154, "ebdbb912b7ec311956917e4bd50d57ba9636524a11fc984d68fc20643ff1a3f9"],
-	"overlay_16019.twca": [69297, "62654eea1405dcf706ca5dc371f1619901404f1fdc01861647d492ac17b6dcc9"],
-	"overlay_16023.twca": [36069, "933c83678ec2fd183ecf97caf5e9b5a6fb2e28f828c84fee63846206ae0459cb"],
-	"overlay_16404.twca": [146987, "00730b09c9932a829cbb8a8be61ad1edb2b8cc51f1db1738d3fe57c8d5f45121"],
-	"overlay_21831.twca": [59395, "0f5775ae753d9f57866fe66247a1b65b25173fefb99633025a80e3525d52b7b4"],
-	"overlay_24259.twca": [766800, "c2d059fdfe3b240effdef2c155300996a12c30b9ecf71c87c9009031ff205f59"],
+	"overlay_8132.twca": [11581, "9262f0d481bd1800cb75ac4bf67edecd0bc5c1c4d608a3900a4240a208f1e87b"],
+	"overlay_10770.twca": [1726, "f9206cabaded795de1264622e73d9e277c177098226b3cb32ccaa9571c081720"],
+	"overlay_13409.twca": [85660, "fb2e5a0b8163eaa6eb5659ad67384a1d939e4cc26ee6f2346dd38eeb97f233d2"],
+	"overlay_13410.twca": [98892, "7023a086b5f2e743bbe98a1dc711a4a910d3bde70b06dbd36c5c05bae3841dd5"],
+	"overlay_13411.twca": [70152, "fa34c1704302ca0cd2bc5be54249c389b4dd91dec425a4c4a70d3b9e2beb4fcf"],
+	"overlay_16019.twca": [69294, "b727cb69b25ed33bccc4c752c4e68c4cf623b1fb226ba13e0cc395a3b45d8ca0"],
+	"overlay_16023.twca": [36065, "06741c5e03735ea18c16c828a884ac02981f43454809e93041a485d96c10d9e1"],
+	"overlay_16404.twca": [146986, "d6058b6522720dd1d5dea09c1e898622d40b691529fd3ae5c53a164a57d5fb8a"],
+	"overlay_21831.twca": [59392, "56f5390380d2ae52c123d8056f9c2529b4dddf93f76c3d35d2c56acc01966964"],
+	"overlay_24259.twca": [766802, "fc46bdaaaebda03ae1e32deb4e1c0adbf5a13348897bc64348e3d26b726d28f5"],
 }
 
 static func folder(base: String) -> String:
