@@ -139,6 +139,15 @@ func _main() -> void:
 	var hud: Node=w.hud
 	hud.toggle_menu()
 	await _frames(3)
+	# Two HUD-owned pieces are built on their first use and then kept for
+	# reuse, whatever window caused it: the original loot/system notice line
+	# (Common_SystemMessage, shown for the purchase grant) and the buff row's
+	# "활성 효과 없음" label (the first HUD stat publish; World processing is
+	# off here). Build both now so the count measures only the exchange.
+	var ui: Variant=hud.original_main_ui_controller
+	if is_instance_valid(ui) and ui.show_loot_notice(" ",Color.WHITE):ui.hide_loot_notice()
+	hud._publish_active_buffs(w.active_skill_buffs)
+	await _frames(3)
 	var nodes_before: int=_nodes()
 	var hud_before: Dictionary=_subtree_counts(hud)
 	var icons_before: int=_icon_cache_bytes()
