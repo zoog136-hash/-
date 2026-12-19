@@ -150,7 +150,8 @@ func _open_by_npc() -> bool:
 	if not check(root.get_visible_rect().has_point(point),"the 창고지기 is on screen"):return false
 	var tries: Array=[]
 	for attempt: int in 3:
-		point=COORD.world_to_screen(root,at+Vector2(0,-28))
+		# A drawn pixel of the NPC body (displayed_body_pick, 4b355077).
+		point=preload("res://tests/npc_touch_point.gd").screen_point(root,world,npc)
 		await tap(point)
 		await frames(6)
 		tries.append({"point":point,"blocked":hud.blocks_world_input(point),"player":world.player.global_position.distance_to(at),"message":str(hud.message_label.text),"workspace":hud.workspace.visible})
