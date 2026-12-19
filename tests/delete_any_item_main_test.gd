@@ -22,7 +22,10 @@ const NORMAL: int=366 ## 가죽
 const WEAPON: int=326 ## 오크족 단검
 const BOUND: int=233 ## 체력 회복제 (각인)
 const NOT_DELETABLE: int=289062 ## 카탈리스트, original IsDeletable=false
-const PERIOD: int=19543 ## 국왕의 하사품(백작), original DeleteTime 2024-02-14
+## 스냅퍼의 반지 교환 증서, original DeleteTime 2018-05-30. The earlier
+## #19543 국왕의 하사품(백작) is a siege-only item removed from every grant path
+## since c7ef0555 (2026-12-10), so the supply refused the fixture.
+const PERIOD: int=33733
 const CARD_COIN: int=3252 ## [화폐] 마법인형 제작 코인
 ## Held quest rewards ("[원본 보상] …", quest_item, receipt): 9811 issues
 ## 은장검 (각인) to keep; 59912 issues use-immediately rewards.
