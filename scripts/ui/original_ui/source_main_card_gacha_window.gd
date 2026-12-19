@@ -43,6 +43,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## are the client's.
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
+const FallbackNote=preload("res://scripts/ui/card_reveal_fallback_note.gd")
 const SkillCard=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const ROOT="UI/BMShop/BM_Gacha.csb"
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
@@ -484,8 +486,48 @@ func open_card(index: int) -> Dictionary:
 func _settle_face(scene_id: int, cell: String, card: Dictionary) -> Dictionary:
 	if not is_open() or _scene.get_instance_id()!=scene_id or not _pending_faces.has(cell):return {}
 	var result:=_reveal(_scene,_out,cell,card)
+	ensure_face(cell,card)
 	_face_ready(cell)
 	return result
+
+## The portrait slot (Nd_Character/CardSample) of the cell's award face:
+## {player, offset} or {} when the cell has no face scene.
+func _face_slot(cell: String) -> Dictionary:
+	var panel: Node2D=GradeFx.cell_node(self,_scene,_out,cell+"/Panel")
+	var face: Node2D=panel.get_node_or_null(GradeFx.FACE_NAME) if panel!=null else null
+	if face==null or not face.has_meta("face_out"):return {}
+	var located: Dictionary=_locate(face,face.get_meta("face_out"),"Nd_Character/CardSample")
+	return located if located.get("ok",false) else {}
+
+## True when the cell's card front shows its portrait.
+func face_drawn(cell: String) -> bool:
+	var slot: Dictionary=_face_slot(cell)
+	if slot.is_empty():return false
+	var node: Variant=slot.player.source_nodes.get(slot.offset)
+	if not node is Node2D or not (node as Node2D).visible:return false
+	if node.has_meta("source_asset_scene") and is_instance_valid(node.get_meta("source_asset_scene")):return true
+	var sprite: Variant=node.get_meta("source_sprite") if node.has_meta("source_sprite") else null
+	return sprite is Sprite2D and is_instance_valid(sprite) and (sprite as Sprite2D).texture!=null
+
+## Once a cell's reel has stopped its card front must be drawn. The portrait is
+## bound when the window is built; when its original picture was not ready
+## then (the cell stayed an empty frame on the phone), bind it again now and
+## note it for the phone report. A card without an original picture stays as
+## it is (no substitute art).
+func ensure_face(cell: String, card: Dictionary) -> bool:
+	if face_drawn(cell):return true
+	var slot: Dictionary=_face_slot(cell)
+	if slot.is_empty():
+		FallbackNote.note_face(cell,false,"no_face_slot")
+		return false
+	var detail: Dictionary=Presentation.detail(card,true,false)
+	if detail.get("status")!="original" or not detail.get("texture") is Texture2D:
+		FallbackNote.note_face(cell,false,str(detail.get("reason",detail.get("status","no_picture"))))
+		return false
+	detail["ok"]=true
+	var drawn: bool=_show_picture(slot.player,slot.offset,detail) and face_drawn(cell)
+	FallbackNote.note_face(cell,drawn,"rebound" if drawn else "bind_failed")
+	return drawn
 
 func _face_ready(cell: String) -> void:
 	_pending_faces.erase(cell)

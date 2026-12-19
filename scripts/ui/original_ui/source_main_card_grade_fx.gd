@@ -155,6 +155,8 @@ static func prepare_face(window: Object, root: Node2D, out: Dictionary, cell: St
 	if not face.get("ok",false):return face
 	face.scene.name=FACE_NAME
 	face.scene.visible=shown
+	# The result window re-checks this face's portrait slot once the reel stops.
+	face.scene.set_meta("face_out",face_out)
 	panel.add_child(face.scene)
 	var target: Dictionary=window._locate(face.scene,face_out,"Nd_Character/CardSample")
 	if not target.get("ok",false):return {"ok":true,"picture":false}
