@@ -1,6 +1,7 @@
 extends SceneTree
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
+const HUNT_ADENA = preload("res://scripts/loot/hunt_adena523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const AWAKENING_SUPPLY = preload("res://scripts/cards/native_awakening_supply.gd")
@@ -331,11 +332,14 @@ func world_checks() -> void:
 		groups = spawned.groups
 		world._clear_drops(); before = world.inventory.duplicate(true)
 		# Find a successful deterministic seed with the unchanged production roll.
-		# A 20-kill sample can legitimately contain no rare equipment.
+		# A 20-kill sample can legitimately contain no rare equipment. Adena is
+		# paid as the kill amount, never placed on the floor (hunt_adena523),
+		# so the seed must roll an entry the World places as ground loot.
 		var successful_seed: int = -1
 		for seed_value: int in range(1000):
-			rng.seed = seed_value
-			if not LOOT.roll_patch523(groups, true, rng).is_empty(): successful_seed = seed_value; break
+			world.rng.seed = seed_value
+			var rolled: Array = LOOT.roll_detailed(monster.drop_items, monster.rolls_boss_drops(), world.loot_catalog, world.rng, monster.monster_name, monster.loot_source_identity, world._kill_map_id())
+			if rolled.any(func(entry: Dictionary) -> bool: return not HUNT_ADENA.is_adena_drop(entry)): successful_seed = seed_value; break
 		check(successful_seed >= 0, "deterministic seed exercises a real configured drop")
 		world.rng.seed = maxi(0, successful_seed)
 		world._roll_drop(monster)
