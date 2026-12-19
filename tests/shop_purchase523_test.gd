@@ -429,7 +429,9 @@ func npc_store(world: Node, ctl: Object) -> void:
 		world.player.camera.reset_smoothing()
 		world.player.camera.force_update_scroll()
 		for frame: int in 3:await process_frame
-		var point: Vector2=root.get_canvas_transform()*(position+Vector2(0,-28))
+		# A drawn pixel of this merchant's body (displayed_body_pick, 4b355077):
+		# 28 px above the feet can land on a neighbour (the 혈맹 상인).
+		var point: Vector2=preload("res://tests/npc_touch_point.gd").screen_point(root,world,candidate)
 		if not root.get_visible_rect().has_point(point):continue
 		merchant_point=point
 		evidence["npc_touch"]=[candidate.id,str(point)]
