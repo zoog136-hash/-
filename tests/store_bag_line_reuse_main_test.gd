@@ -13,6 +13,7 @@ var checks: int=0
 var failures: Array[String]=[]
 var world: Node
 var merchant: String=""
+var icon_frames: int=0
 ## Engine-generated node names (@Node2D@1568) differ between builds.
 static var AUTO_NAME: RegEx=RegEx.create_from_string("@(\\w+)@\\d+")
 
@@ -54,9 +55,16 @@ func open_store() -> void:
 		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"bag_us":Time.get_ticks_usec()-started,"work":store.line_stats}))
 		await frames()
 	if store!=null and store.is_open():
-		for i: int in 40:
+		# The bag paints its icons in per-frame time slices (BAG_ICON_US); a
+		# cold first open with the original pack took 55 frames headless
+		# (2026-12-19), past the former 40. Only completeness is checked
+		# here; how many frames it takes is not this test's subject.
+		var waited: int=0
+		for i: int in 600:
 			if not store._icons_pending:break
+			waited+=1
 			await process_frame
+		icon_frames=maxi(icon_frames,waited)
 		check(not store._icons_pending,"every visible original slot has been visited before comparing grids")
 
 func close_store() -> void:
@@ -105,7 +113,7 @@ func compare(reopened: Array, cold: Array, label: String) -> void:
 	check(true,"%s: every line equals a cold build" % label)
 
 func finish(mounted: bool, extra: Dictionary={}) -> void:
-	var result: Dictionary={"checks":checks,"failures":failures,"mounted":mounted}
+	var result: Dictionary={"checks":checks,"failures":failures,"mounted":mounted,"icon_frames_max":icon_frames}
 	result.merge(extra)
 	print("STORE_LINE_REUSE_RESULT ",JSON.stringify(PRESENCE.partial(result,mounted,"original store window and its town merchant")))
 	if is_instance_valid(world):world.queue_free()
