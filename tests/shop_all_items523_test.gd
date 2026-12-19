@@ -313,6 +313,11 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 			window.calculator.select()
 			await preload("res://tests/shop_purchase523_test.gd").confirm_cart(self,window)
 			var bought: Dictionary = window.get("last_purchase")
+			# Since #1813 (6aef410f, 2026-12-14) a purchase shows the original
+			# result window, and the shop takes no other purchase while it is
+			# open ("purchase_result_open"): its 확인 closes it, as a player does.
+			var receipt: Variant = window.get("_receipt")
+			if is_instance_valid(receipt) and receipt.has_method("_close"): receipt.call("_close")
 			if not bought.get("ok", false): classify(label, "error", str(bought.get("reason", ""))); continue
 			var paid: int = paid_before - wallet(world, binding)
 			var got: int = gained(world, bag_before, str(binding.get("name", "")))
@@ -411,6 +416,11 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			# The reveal stage is gone only after the frame (is_card_reveal_busy).
 			for frame: int in 2: await process_frame
 			var bought: Dictionary = window.get("last_purchase")
+			# Since #1813 (6aef410f, 2026-12-14) a purchase shows the original
+			# result window, and the shop takes no other purchase while it is
+			# open ("purchase_result_open"): its 확인 closes it, as a player does.
+			var receipt: Variant = window.get("_receipt")
+			if is_instance_valid(receipt) and receipt.has_method("_close"): receipt.call("_close")
 			if not bought.get("ok", false): classify(label, "error", str(bought.get("reason", ""))); continue
 			if not bought.get("delivered", false): classify(label, "grant", "가방 미지급(보관함)"); continue
 			var paid: int = paid_before - wallet(world, binding)
