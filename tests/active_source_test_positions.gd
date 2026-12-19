@@ -49,3 +49,17 @@ static func input_corridor(world: Node, offsets: Array) -> Vector2:
 			return _fits(field, point, offsets))
 		if found.get("ok",false): return found.position
 	return combat(world, offsets)
+
+## A new character stands in an original village, a safe zone since 64598c78
+## (2026-12-10) where casts and attacks are refused before payment (8191b97e).
+## A check that fights where the character entered moves it to the field's own
+## clear combat ground outside the village first. Outside a village, or
+## without a field, the position is kept as it is.
+static func leave_village(world: Node, offsets: Array = [Vector2(30,0)]) -> Vector2:
+	var player: Node2D = world.get("player") as Node2D
+	var f: PlayableField = world.get("field_map") as PlayableField
+	if player == null: return Vector2.INF
+	if f == null or not f.is_safe(player.global_position): return player.global_position
+	var p: Vector2 = combat(world, offsets)
+	if p.is_finite(): player.global_position = p
+	return player.global_position

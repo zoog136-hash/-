@@ -344,7 +344,12 @@ func setup_grid() -> void:
 	grid.cell_size = Vector2.ONE * w.tile_size
 	grid.update()
 	w.astar = grid
-	w.player.global_position = Vector2.ONE * w.tile_size * 0.5
+	# A new character stands in an original village, a safe zone where casts
+	# are refused before payment (64598c78 / 8191b97e, 2026-12-10/12). With the
+	# source map, use its own clear combat ground outside the village, as
+	# reference_skills523_main_test does.
+	var combat_ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(w, [Vector2(w.tile_size*0.3,0)]) if w.current523_aden_source_active() else Vector2.INF
+	w.player.global_position = combat_ground if combat_ground.is_finite() else Vector2.ONE * w.tile_size * 0.5
 
 func press(window: RefCounted, suffix: String) -> bool:
 	var located: Dictionary = window._locate(window._scene, window._out, suffix)

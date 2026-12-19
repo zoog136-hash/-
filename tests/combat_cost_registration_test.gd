@@ -87,6 +87,11 @@ func run() -> void:
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main class confirmation")
 	world.player.set_physics_process(false)
+	# A new character stands in an original village, a safe zone where casts
+	# are refused before payment (64598c78 / 8191b97e, 2026-12-10/12). With the
+	# source map, use its own clear combat ground outside the village, as
+	# reference_skills523_main_test does.
+	preload("res://tests/active_source_test_positions.gd").leave_village(world, [Vector2(40,0)])
 	# Without the installed 523 map (CI) the world has no field and no grid, so
 	# nothing is ever visible: give the fixture an open grid around the player.
 	if world.field_map == null and world.astar == null:

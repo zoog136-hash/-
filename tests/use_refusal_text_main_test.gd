@@ -215,7 +215,12 @@ func material_press(job: String) -> void:
 	grid.cell_size = Vector2.ONE * world.tile_size
 	grid.update()
 	world.astar = grid
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	# A new character stands in an original village, a safe zone where casts
+	# are refused before payment (64598c78 / 8191b97e, 2026-12-10/12). With the
+	# source map, cast on its own clear combat ground outside the village, as
+	# reference_skills523_main_test does; the grid stays the no-pack fixture.
+	var combat_ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size*0.3,0)]) if world.current523_aden_source_active() else Vector2.INF
+	world.player.global_position = combat_ground if combat_ground.is_finite() else Vector2.ONE * world.tile_size * 0.5
 	var c = service.catalog
 	var pressed: int = 0
 	for r: Dictionary in c.records:

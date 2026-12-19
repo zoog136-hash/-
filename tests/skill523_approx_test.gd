@@ -230,6 +230,8 @@ func run() -> void:
 		world.set_process(false)
 		world.save_timer = -100000.0
 		check(QA.enter_game(world, "기사"), "actual Main class confirmation (기사)")
+		# The character enters in a safe village: fight on combat ground outside it.
+		preload("res://tests/active_source_test_positions.gd").leave_village(world)
 		var catalog = world.original_skills.catalog
 		var adapter = catalog.source523
 		var public: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ADAPTER.BINDINGS_PATH))

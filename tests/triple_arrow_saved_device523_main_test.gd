@@ -46,6 +46,8 @@ func boot() -> bool:
 	await QA.wait_for_aden_source(self, world)
 	for i: int in 6: await process_frame
 	if world.get("field_population") != null: world.field_population.set_process(false)
+	# The character enters in a safe village: fight on combat ground outside it.
+	preload("res://tests/active_source_test_positions.gd").leave_village(world, [Vector2(120,0)])
 	for mob: Node in world.monsters_root.get_children(): mob.queue_free()
 	await process_frame
 	return entered

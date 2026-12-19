@@ -161,7 +161,14 @@ func _pack_route() -> void:
 	world.skill_global_cooldown = 0.0
 	var origin: Vector2 = world.player.global_position
 	if world._skill_zone_blocked():
-		check(not world.original_skills.cast(water_record,true) and world.hud.message_label.text == "이 지역에서는 스킬을 사용할 수 없습니다","village refusal has priority")
+		# A safe village admits the caster's own support (heal/buff) since
+		# #1868 (approved #1864, skill_service.village_support): the locked
+		# water heal then meets the school lock first. Any other skill still
+		# gets the village refusal first.
+		var village_support: bool = world.original_skills.village_support(catalog.resolve(water_record)) and world._village_support_allowed()
+		var village_text: String = "속성이 맞지않아 스킬을 사용할 수 없습니다." if village_support else "이 지역에서는 스킬을 사용할 수 없습니다"
+		check(not world.original_skills.cast(water_record,true) and world.hud.message_label.text == village_text,"village refusal has priority over everything but the caster's own support (%s: %s)" % [str(village_support),world.hud.message_label.text])
+		world.hud.message_label.text = ""
 		var field = world.field_map
 		var cell = field.coordinates.origin + world._world_to_cell(origin)
 		for village in field._villages():

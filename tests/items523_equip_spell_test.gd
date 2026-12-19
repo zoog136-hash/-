@@ -34,6 +34,8 @@ func runtime() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main map entry")
+	# The character enters in a safe village: fight on combat ground outside it.
+	preload("res://tests/active_source_test_positions.gd").leave_village(world)
 	var catalog = world.original_skills.catalog
 	var records: Dictionary = {}
 	for record: Dictionary in catalog.records:
