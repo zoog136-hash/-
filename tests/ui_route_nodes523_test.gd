@@ -61,6 +61,13 @@ func run() -> void:
 		rows[section]=_inspect(hud) if hud.active_section!="menu" or not hud.workspace.visible else ["unchecked",0,0]
 		hud._close_workspace()
 		await process_frame
+		# Two first openings write the save by design; every other menu
+		# inspection must leave it as it was:
+		# - 출석체크 receives the day's attendance reward, as in the original
+		#   (no receive button, c6c0dd49 2026-12-10);
+		# - 반신의 영약 picks the default server context KR:1 once while
+		#   nothing is invested (TWILIGHT 근사, apply_default_context).
+		if section in ["attendance","half_elixir"]:saved=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
 	var after: String=FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""
 	if after!=saved:failures.append("menu inspection changed the save")
 	print("UI_ROUTE_NODES ",JSON.stringify({"pack":not files.is_empty(),"rows":rows}))
