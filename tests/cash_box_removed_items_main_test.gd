@@ -47,7 +47,14 @@ func finish(skipped: bool = false) -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func _run() -> void:
-	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 77, "the decision lists 12 + 77 items (+2 kept by substitute)")
+	# 77 -> 76 (user decision 2026-12-20): 빛나는 장비 강화 주문서 #320802 left
+	# NO_OWNER. Original basis: the diamond accessory selection boxes (인장
+	# 선택 상자 #195264, 스냅퍼 반지 선택 상자 #313544, 빛나는 팔찌 선택 상자
+	# #264431, 룸티스 귀걸이 선택 상자 #346903) open inner boxes whose
+	# LuckyBag fixed rows are the accessory ×1 and #320802 ×8 (e.g. 수호의 인장
+	# 상자 #30701, 스냅퍼의 용사 반지 상자 #2471, 룸티스의 푸른빛 귀걸이 상자
+	# #2361), and its 523 stack has a supply route since 08985dffc.
+	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 76, "the decision lists 12 + 76 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a

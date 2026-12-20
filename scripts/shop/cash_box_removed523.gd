@@ -24,7 +24,12 @@ const INVEN_ONLY: Dictionary = {
 	289072:true, # 민첩의 카탈리스트
 	289322:true, # 지식의 카탈리스트
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (77). 드래곤의 다이아몬드
+## C: no 523 owner at all, issued as "cash523:<id>" (76). 빛나는 장비 강화
+## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
+## original stack has a 523 supply route (source523_cash_packages
+## _native_supply_matches, the enchant-scroll branch), so the diamond
+## accessory boxes give it as the original does (e.g. 수호의 인장 상자 #30701:
+## 수호의 인장 ×1 + #320802 ×8). 드래곤의 다이아몬드
 ## (각인) #113892 and 드래곤의 고급 다이아몬드 (각인) #113902 are not here: the
 ## user's 2026-12-08 decision ("다이아는 유지", #1414) keeps them through the
 ## substitutes below (원본#549 and 원본#124342), which the boxes now give
@@ -104,7 +109,6 @@ const NO_OWNER: Dictionary = {
 	293102:true, # 무기 수련의 서 룬소드(각인)
 	293122:true, # 최상급 수련의 서 룬소드(각인)
 	293132:true, # 상급 무기 수련의 서 룬소드(각인)
-	320802:true, # 빛나는 장비 강화 주문서
 	352344:true, # 그랑카인의 신탁서
 	374678:true, # 할로윈 영웅 카드 선택 상자
 }
