@@ -678,6 +678,11 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 		next.z_index=previous.z_index
 		if is_instance_valid(_scroll_content):kept_scroll=_scroll_content.position.y
 	parent.add_child(next)
+	# The bag stays open below windows opened after it (#1888): the rebuilt
+	# scene takes the old scene's place among its siblings, never the top
+	# (user report "강화할 때 가방 화면이 전환됐다 돌아왔다": every roll's count
+	# refresh drew the new bag over the open enchant window).
+	if is_instance_valid(previous) and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 	_scene=next
 	_inventory_scene=inventory_scene
 	_hits=hits
