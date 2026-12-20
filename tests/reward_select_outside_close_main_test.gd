@@ -13,6 +13,8 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 const L = preload("res://scripts/ui/reference_layout.gd")
+const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const CONTROLLER = preload("res://scripts/ui/original_ui/source_main_hud.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -122,6 +124,59 @@ class ChoiceFixture extends "res://scripts/ui/original_ui/source_main_reward_sel
 			_parent.get_ref().add_child(_scene)
 		return {"ok":true,"handled":true}
 
+class CashHost extends Node:
+	var hud: Node
+	var inventory: Dictionary={"first":2,"second":2}
+	func _find_catalog_item_record(_item: String, _source: String="") -> Dictionary:
+		return {"source_item_class_id":900100}
+
+class CashHud extends Node:
+	var original_main_ui_controller: Node
+
+# CashPackages replaces its selector without explicitly closing the window.
+# Exercise that actual owner -> HUD -> window route; only the layout is a
+# fixture. The old owner's deferred tree exit must not cancel the new owner.
+func _cash_replace() -> void:
+	var host:=CashHost.new()
+	root.add_child(host)
+	var hud:=CashHud.new()
+	host.hud=hud
+	host.add_child(hud)
+	var controller:=CONTROLLER.new()
+	hud.add_child(controller)
+	controller.set_process(false)
+	controller._hud=weakref(hud)
+	controller._coordinates=Node2D.new()
+	hud.add_child(controller._coordinates)
+	hud.original_main_ui_controller=controller
+	var window:=ChoiceFixture.new()
+	window._hud=weakref(hud)
+	controller._feature_windows["reward_select"]=window
+	var before: PackedByteArray=var_to_bytes(host.inventory)
+	var rows: Array=[{"entity_id":71,"item_class_id":900001,"amount":1,"bless":1}]
+	var first: Node=CASH._choose(host,"first",rows)
+	check(window.is_open() and window.dialog()==first,"cash owner opens through the real HUD route")
+	check(window.open(controller._coordinates,first).get("handled",false),"the same owner may reopen its window")
+	await frames(2)
+	check(is_instance_valid(first) and window.is_open() and window.dialog()==first,"same-owner reopen does not cancel its owner")
+	var second: Node=CASH._choose(host,"second",rows)
+	check(window.is_open() and window.dialog()==second,"cash replacement is displayed before the old owner exits")
+	await frames(2)
+	var survived: bool=window.is_open() and is_instance_valid(second) and window.dialog()==second
+	evidence["cash_replacement_survives_old_exit"]=survived
+	check(not is_instance_valid(first) and survived,"the replaced cash owner's exit preserves the new selector")
+	# A caller can also supply a new owner before queuing the old one.
+	var third:=FakeDialog.new()
+	hud.add_child(third)
+	check(window.open(controller._coordinates,third).get("handled",false),"a new dialog can replace the cash owner")
+	await frames(2)
+	check(not is_instance_valid(second) and is_instance_valid(third) and window.is_open() and window.dialog()==third,"direct replacement disposes only its previous owner")
+	window._cancel()
+	await frames(2)
+	check(not window.is_open() and not is_instance_valid(third),"cancel closes the replacement and releases its owner")
+	check(before==var_to_bytes(host.inventory),"reopen, replacement and cancel keep both boxes")
+	host.free()
+
 func _reopen() -> void:
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -153,6 +208,7 @@ func _reopen() -> void:
 	await frames(2)
 
 func run() -> void:
+	await _cash_replace()
 	var ran: bool = false
 	for argument: String in OS.get_cmdline_user_args(): ran = ran or argument.begins_with("--source523-pack=")
 	if ran: await live()
