@@ -10,6 +10,7 @@ extends SceneTree
 ## Effect samples per type: damage, buff, heal; passives change stats.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 var checks: int = 0
@@ -131,7 +132,7 @@ func cast(record: Dictionary) -> Dictionary:
 	await frames(1)
 	await tap(center(slot_control()))
 	var result := {"pending":not world.pending_attack.is_empty(),"cooldown":float(world.skill_cooldowns.get(str(record.name),0)),
-		"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text)}
+		"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text),"cast_state":POSITIONS.casting_state(world)}
 	if result.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
 		world._release_player_attack(id)
@@ -216,20 +217,6 @@ func equip_for(record: Dictionary) -> void:
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
 
-## The reference skill test's open combat ground: line of sight holds.
-func setup_grid() -> void:
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-17, -17, 38, 38)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
-	# A new character stands in an original village, a safe zone where casts
-	# are refused before payment (64598c78 / 8191b97e, 2026-12-10/12). With the
-	# source map, cast on its own clear combat ground outside the village, as
-	# reference_skills523_main_test does; the grid stays the no-pack fixture.
-	var combat_ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size*0.3,0)]) if world.current523_aden_source_active() else Vector2.INF
-	world.player.global_position = combat_ground if combat_ground.is_finite() else Vector2.ONE * world.tile_size * 0.5
-
 func sweep(job: String) -> void:
 	check(QA.enter_game(world, job), "enter " + job)
 	await frames(4)
@@ -243,7 +230,9 @@ func sweep(job: String) -> void:
 	world.active_skill_buffs.clear()
 	world.level = 80
 	world.gold = 100000000
-	setup_grid()
+	var ground: Dictionary = await POSITIONS.prepare_casting(world, [Vector2(world.tile_size*0.3,0)])
+	if not check(ground.get("ok",false), job + " clear casting ground outside the village: " + str(ground)):
+		metrics[job] = {"casting_ground":ground}; return
 	var records := job_records(job)
 	var stat_before: Dictionary = c.static_stat_totals.duplicate(true)
 	var learned := 0
@@ -255,7 +244,7 @@ func sweep(job: String) -> void:
 	for r: Dictionary in records:
 		if c.owned(r) and RULES.is_passive(c.resolve(r)) and str(c.resolve(r).get("mode","")) == "stats": passives += 1
 	if passives > 0: check(c.static_stat_totals != stat_before, job + " learned stat passives change the character")
-	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[]}
+	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[],"casting_ground":ground}
 	for r: Dictionary in records:
 		# 텔레포트 starts a map loading that this stopped-world test never finishes.
 		if not c.owned(r) or RULES.is_passive(c.resolve(r)) or str(c.resolve(r).get("mode","")) == "teleport": continue
