@@ -324,6 +324,9 @@ func _open_all() -> Dictionary:
 	return {"ok":true}
 
 func _open_all_on_frames(scene_id: int, first: int, end: int) -> void:
+	# A deferred coroutine does not retain its RefCounted receiver. Keep it
+	# alive until the next frame can notice the closed or replaced card page.
+	var _lifetime: RefCounted=self
 	var tree: SceneTree=Engine.get_main_loop()
 	for index: int in range(first,end):
 		await tree.process_frame

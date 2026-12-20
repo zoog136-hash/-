@@ -16,6 +16,16 @@ const CATALOG=preload("res://scripts/lineagem_base508.gd")
 const ART=preload("res://scripts/ui/source_card_presentation.gd")
 var checks: int=0
 var failures: Array[String]=[]
+var lifetime_evidence: Array=[]
+
+class ScriptErrors extends Logger:
+	var guard:=Mutex.new()
+	var errors: Array[String]=[]
+	func _log_error(fn: String, file: String, line: int, code: String, reason: String, _editor: bool, kind: int, _traces: Array[ScriptBacktrace]) -> void:
+		if kind==ERROR_TYPE_WARNING:return
+		guard.lock()
+		errors.append("%s:%d %s: %s" % [file,line,fn,reason if not reason.is_empty() else code])
+		guard.unlock()
 
 class FakeHud extends Node:
 	var messages: Array[String]=[]
@@ -126,6 +136,45 @@ func _check_open_all_dispatch() -> void:
 	check(order.size() == 4, "closing the result cancels unopened card jobs")
 	replaced.free()
 
+func _check_open_all_lifetime() -> void:
+	# Keep the real deferred Open All runner. Only the authored cell layout
+	# and an unfinished reveal's child node are fixtures; no pack art is used.
+	for begin_reveal: bool in [false,true]:
+		var window:=EffectWindow.new()
+		window.results=_views(4)
+		window._scene=Node2D.new()
+		root.add_child(window._scene)
+		window._fill(window._scene,{})
+		var scene_ref: WeakRef=weakref(window._scene)
+		var cells_ref: WeakRef=weakref(window._cells)
+		var window_ref: WeakRef=weakref(window)
+		var metrics: Dictionary={"started":0,"closed":0,"effect":null}
+		window.on_closed=func() -> void:metrics.closed+=1
+		window.reveal_effect=func(host: Node2D, _area: Rect2, _card: Dictionary, _done: Callable) -> bool:
+			var effect:=Node2D.new()
+			host.add_child(effect)
+			metrics.started+=1
+			metrics.effect=weakref(effect)
+			return true
+		window._open_all()
+		await process_frame
+		if begin_reveal:
+			for frame: int in 4:
+				if int(metrics.started)>0:break
+				await process_frame
+		var started: int=int(metrics.started)
+		check(started==(1 if begin_reveal else 0),"deferred Open All reaches the requested await before teardown")
+		window.close()
+		window=null
+		for frame: int in 3:await process_frame
+		var released: bool=window_ref.get_ref()==null
+		var cleared: bool=scene_ref.get_ref()==null and cells_ref.get_ref()==null
+		var effect_cleared: bool=metrics.effect==null or metrics.effect.get_ref()==null
+		lifetime_evidence.append({"started":started,"owner_released":released,"scene_cleared":cleared,"partial_effect_cleared":effect_cleared,"closed":metrics.closed})
+		check(released,"cancelled deferred Open All releases its RefCounted owner")
+		check(cleared and effect_cleared,"teardown removes the result page and any unfinished reveal")
+		check(int(metrics.started)==started and int(metrics.closed)==1,"teardown starts no later cards and releases the HUD guard once")
+
 func check(ok: bool, label: String) -> bool:
 	checks+=1
 	if not ok:failures.append(label)
@@ -141,9 +190,12 @@ func _views(count: int) -> Array:
 	return views
 
 func _run() -> void:
+	var logger:=ScriptErrors.new()
+	OS.add_logger(logger)
 	_check_effect_dispatch()
 	_check_outline_entry_key()
 	await _check_open_all_dispatch()
+	await _check_open_all_lifetime()
 	var hud:=FakeHud.new()
 	root.add_child(hud)
 	var window=WINDOW.new()
@@ -166,7 +218,10 @@ func _run() -> void:
 		if value=="--fixed-blend":BLEND.screen_copy_available=false
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	hud.queue_free()
-	print("ORIGINAL_UI_FUSION_RESULT_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
+	for frame: int in 3:await process_frame
+	OS.remove_logger(logger)
+	for error: String in logger.errors:check(false,error)
+	print("ORIGINAL_UI_FUSION_RESULT_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"lifetime":lifetime_evidence,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
 func _check_outline_entry_key() -> void:
