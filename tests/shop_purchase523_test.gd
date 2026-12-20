@@ -29,6 +29,8 @@ const CALCULATOR = preload("res://scripts/ui/original_ui/source_main_calculator.
 const SHOP_WINDOW = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 const STORE_WINDOW = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
+const SLOT_BAG = preload("res://scripts/ui/lineage_inventory_ui.gd")
+const SLOT_WRITER = preload("res://scripts/skills/save_writer.gd")
 const GIRAN := Vector2i(33441, 32813)
 var checks: int = 0
 var failures: Array[String] = []
@@ -36,6 +38,53 @@ var evidence: Dictionary = {}
 
 class FakePack extends RefCounted:
 	var manifest: Dictionary = {"scenes": {}}
+
+## Only the offer and bag capacity are fixtures. The transaction, physical
+## grants, inventory-row projection and disk writer are the real owners.
+class SlotBag extends SLOT_BAG:
+	var capacity: int = 1
+	func _slot_capacity() -> int: return capacity
+
+class SlotHud extends Node:
+	var lineage_inventory_ui: Control = SlotBag.new()
+
+class SlotCatalog extends RefCounted:
+	var loaded_sha256: String = "a".repeat(64)
+	var model_input_identity: Dictionary = {}
+	func available() -> bool: return true
+	func record(_table: String, id: int) -> Dictionary:
+		return {"ID":id,"TestItem":false,"Name":"slot fixture","DescID":1}
+
+class SlotHost extends Node:
+	var inventory: Dictionary = {"occupied":1}
+	var gold: int = 1000
+	var item_instances: Dictionary = {}
+	var next_item_instance_id: int = 1
+	var pending_map_save_record: Dictionary = {}
+	var patch523_owner_state_problem: String = ""
+	var item_weight_index: Dictionary = {"occupied":0,"stack":0,"gear":0}
+	var ui_preferences: Dictionary = {"item_locks":{}}
+	var hud: SlotHud = SlotHud.new()
+	var source_shop: RefCounted
+	var writes: int = 0
+	var path: String = "user://shop-slot-boundary-%d.json" % OS.get_process_id()
+	func _enhancement_kind_for_record(record: Dictionary) -> String:
+		return "weapon" if record.get("slot")=="weapon" else ""
+	func _carrying_capacity() -> int: return 1000
+	func _save_game(_quiet: bool, overrides: Dictionary = {}) -> Error:
+		var result: Error = SLOT_WRITER.write(path,overrides)
+		if result==OK: writes+=1
+		return result
+
+class SlotRuntime extends RUNTIME:
+	var goods: Array = [{"unit_id":4,"class_id":549,"amount":2}]
+	var payment: Dictionary = {"unit_id":4,"class_id":26,"amount":10}
+	var payment_binding: Dictionary = {"gold":true,"name":"아데나"}
+	func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
+		var ready: Dictionary = _ready_for_action(internal)
+		if not ready.ok: return ready
+		return {"ok":true,"offer_id":id,"quantity":quantity,"name":"slot fixture",
+			"payment":payment.duplicate(),"payment_binding":payment_binding.duplicate(),"goods":goods.duplicate(true)}
 
 func check(value: bool, label: String) -> bool:
 	checks += 1
@@ -50,12 +99,126 @@ func run() -> void:
 	await router_forwarding()
 	calculator_rules()
 	cart_rules()
+	market_slot_transactions()
+	market_overfull_transactions()
 	sources()
 	await real_main()
 	print("SHOP_PURCHASE523_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, not str(evidence.get("real_main","")).ends_with("skipped"), "town merchant Store_All purchase with real touches on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 ## --- Synthetic -------------------------------------------------------------
+
+func slot_host() -> SlotHost:
+	var host := SlotHost.new()
+	var runtime := SlotRuntime.new()
+	host.source_shop = runtime
+	runtime.world = host
+	runtime.catalog = SlotCatalog.new()
+	runtime._bindings = {
+		"4:26":{"gold":true,"name":"아데나"},
+		"4:549":{"name":"stack","record":{"name":"stack","slot":"consumable"}},
+		"4:8941":{"name":"gear","record":{"name":"gear","slot":"weapon"}},
+		"34:1":{"name":"마일리지","record":{"name":"마일리지","slot":"currency"}}
+	}
+	return host
+
+func free_slot_host(host: SlotHost) -> void:
+	DirAccess.remove_absolute(host.path)
+	host.hud.lineage_inventory_ui.free()
+	host.hud.free()
+	host.free()
+
+func market_slot_transactions() -> void:
+	var host := slot_host()
+	var runtime: RefCounted = host.source_shop
+	var bag: Control = host.hud.lineage_inventory_ui
+	check(bag.purchase_fits_slots(host.inventory,host.item_instances,{}) and bag._project_entries(host.inventory,host.item_instances,{},{},{}).size()==bag.capacity,"market fixture starts exactly full")
+	var before: Dictionary = host.inventory.duplicate(true)
+	var bought: Dictionary = runtime.buy(1001,1,RUNTIME.Delivery.BAG_OR_BOX)
+	check(bought.ok and not bought.get("delivered",true) and runtime.orders().size()==1,"full market bag keeps a paid pending order")
+	check(host.gold==990 and host.inventory==before and host.item_instances.is_empty() and host.writes==1,"deferred purchase charges once and grants nothing")
+	var pending: String = str(bought.get("order_id",""))
+	var snapshot: String = FileAccess.get_sha256(host.path)
+	var received: Dictionary = runtime.claim(pending)
+	check(not received.ok and str(received.get("reason","")).contains("가방 공간") and runtime.orders().size()==1,"full bag refuses inbox claim without consuming the order")
+	check(host.inventory==before and host.gold==990 and host.writes==1 and FileAccess.get_sha256(host.path)==snapshot,"refused inbox claim preserves balances and disk")
+	host.inventory.erase("occupied")
+	received = runtime.claim(pending)
+	check(received.ok and host.inventory.get("stack",0)==2 and host.gold==990 and host.writes==2,"one freed slot receives the paid stack once")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(host.path))
+	runtime.accept_load(saved)
+	check(not runtime.claim(pending).ok and runtime.orders().is_empty() and host.inventory.get("stack",0)==2 and host.writes==2,"reload cannot replay a claimed order")
+	free_slot_host(host)
+	# A full bag can still add to the same stack; wallets never add rows.
+	host = slot_host(); runtime = host.source_shop; bag = host.hud.lineage_inventory_ui
+	host.inventory = {"stack":5}
+	bought = runtime.buy(1001,1,RUNTIME.Delivery.BAG_OR_BOX)
+	check(bought.ok and bought.get("delivered",false) and host.inventory.stack==7 and runtime.orders().is_empty(),"existing stack receives immediately at slot capacity")
+	bought = runtime.buy(1001,1,RUNTIME.Delivery.BOX)
+	received = runtime.claim(str(bought.get("order_id","")))
+	check(received.ok and host.inventory.stack==9 and host.gold==980 and bag.purchase_fits_slots(host.inventory,host.item_instances,{}),"existing stack inbox claim needs no extra slot or payment")
+	free_slot_host(host)
+	# Two physical units need two rows even when they share an item name.
+	host = slot_host(); runtime = host.source_shop; bag = host.hud.lineage_inventory_ui
+	bag.capacity = 2
+	host.inventory = {"gear":1}
+	host.item_instances = {"7":{"name":"gear","level":6,"record":{"name":"gear","slot":"weapon"}}}
+	host.next_item_instance_id = 8
+	runtime.goods = [{"unit_id":4,"class_id":8941,"amount":2}]
+	before = host.item_instances.duplicate(true)
+	bought = runtime.buy(1002,1,RUNTIME.Delivery.BAG_OR_BOX)
+	pending = str(bought.get("order_id",""))
+	check(bought.ok and not bought.get("delivered",true) and runtime.orders().size()==1,"two physical items cannot fit one free slot")
+	check(host.item_instances==before and host.next_item_instance_id==8 and host.inventory.gear==1,"rejected physical grant cannot leak provisional IDs")
+	snapshot = FileAccess.get_sha256(host.path)
+	check(not runtime.claim(pending).ok and FileAccess.get_sha256(host.path)==snapshot and host.item_instances==before,"physical inbox claim preserves pending goods at one free slot")
+	bag.capacity = 3
+	received = runtime.claim(pending)
+	check(received.ok and host.inventory.gear==3 and host.item_instances.size()==3 and host.next_item_instance_id==10 and host.gold==990,"physical claim succeeds once at the exact slot boundary")
+	check(host.item_instances["7"].level==6 and bag.purchase_fits_slots(host.inventory,host.item_instances,{}) and not runtime.claim(pending).ok,"existing enhancement survives and physical order cannot replay")
+	free_slot_host(host)
+
+func market_overfull_transactions() -> void:
+	# Pickups may already exceed the slot readout. Existing stacks and wallets
+	# must retain their prior purchase/claim behavior without adding a row.
+	for sample: Dictionary in [
+		{"label":"stack","goods":[{"unit_id":4,"class_id":549,"amount":2}],"bag":{"occupied":1,"stack":7},"twice":{"occupied":1,"stack":9},"gold":990,"twice_gold":980},
+		{"label":"adena","goods":[{"unit_id":4,"class_id":26,"amount":20}],"bag":{"occupied":1,"stack":5},"twice":{"occupied":1,"stack":5},"gold":1010,"twice_gold":1020},
+		{"label":"wallet","goods":[{"unit_id":34,"class_id":1,"amount":3}],"bag":{"occupied":1,"stack":5,"마일리지":3},"twice":{"occupied":1,"stack":5,"마일리지":6},"gold":990,"twice_gold":980}]:
+		var host := slot_host()
+		var runtime: RefCounted = host.source_shop
+		var bag: Control = host.hud.lineage_inventory_ui
+		host.inventory = {"occupied":1,"stack":5}
+		runtime.goods = sample.goods
+		var before: int = bag._project_entries(host.inventory,host.item_instances,{},{},{}).size()
+		check(before>bag.capacity,"overfull fixture "+str(sample.label))
+		var bought: Dictionary = runtime.buy(1001,1,RUNTIME.Delivery.BAG_OR_BOX)
+		check(bought.ok and bought.get("delivered",false) and runtime.orders().is_empty() and host.inventory==sample.bag and host.gold==sample.gold,"overfull bag accepts row-neutral purchase: "+str(sample.label))
+		bought = runtime.buy(1001,1,RUNTIME.Delivery.BOX)
+		var received: Dictionary = runtime.claim(str(bought.get("order_id","")))
+		check(received.ok and runtime.orders().is_empty() and host.inventory==sample.twice and host.gold==sample.twice_gold and bag._project_entries(host.inventory,host.item_instances,{},{},{}).size()==before,"overfull bag accepts row-neutral inbox claim: "+str(sample.label))
+		free_slot_host(host)
+	var host := slot_host()
+	var runtime: RefCounted = host.source_shop
+	var bag: Control = host.hud.lineage_inventory_ui
+	host.inventory = {"occupied":1,"other":1}
+	var before: Dictionary = host.inventory.duplicate()
+	var bought: Dictionary = runtime.buy(1001,1,RUNTIME.Delivery.BAG_OR_BOX)
+	check(bought.ok and not bought.get("delivered",true) and runtime.orders().size()==1 and host.inventory==before and host.gold==990,"already overfull bag still defers a new row")
+	var snapshot: String = FileAccess.get_sha256(host.path)
+	check(not runtime.claim(str(bought.get("order_id",""))).ok and host.inventory==before and runtime.orders().size()==1 and FileAccess.get_sha256(host.path)==snapshot,"already overfull bag cannot claim another row")
+	free_slot_host(host)
+	# Spending an entire inventory currency stack may reduce the row count
+	# even while the final bag is still above the displayed capacity.
+	host = slot_host(); runtime = host.source_shop; bag = host.hud.lineage_inventory_ui
+	host.inventory = {"cost":10,"occupied":1,"stack":5}
+	runtime.payment = {"unit_id":4,"class_id":137,"amount":10}
+	runtime.payment_binding = {"name":"cost","record":{"name":"cost","slot":"consumable"}}
+	var rows: int = bag._project_entries(host.inventory,host.item_instances,{},{},{}).size()
+	bought = runtime.buy(1001,1,RUNTIME.Delivery.BAG_OR_BOX)
+	check(bought.ok and bought.get("delivered",false) and runtime.orders().is_empty() and host.inventory=={"occupied":1,"stack":7} and host.gold==1000,"payment can free a row in an already overfull bag")
+	check(bag._project_entries(host.inventory,host.item_instances,{},{},{}).size()==rows-1 and not bag.purchase_fits_slots(host.inventory,host.item_instances,{}),"row-reducing purchase need not clear all preexisting overflow")
+	free_slot_host(host)
 
 func _button(host: Node2D, at: Vector2, activations: Array) -> Node2D:
 	var button: Node2D = BUTTON.new()
