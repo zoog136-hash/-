@@ -175,6 +175,16 @@ func _run() -> void:
 	for rect: Rect2i in by_rect:
 		if int(by_rect[rect]) > int(by_rect.get(busiest,0)): busiest = rect
 	check(busiest.has_area() and _stand_near(busiest.get_center() - world.field_map.coordinates.origin),"moved into the busiest territory")
+	# AI users hunt the same field monsters: their hits reach the same
+	# monster_combat_feedback the sample counts as the player's hits (mostly
+	# not critical), so the crits of 30 "player" hits varied 1-15 with the
+	# monster critical resistance forced below. Keep them off for this test
+	# and restore the player's setting at the end.
+	var ai_key: String = world.ai_users.SETTING_ENABLED
+	var ai_had: bool = world.ui_preferences.has(ai_key)
+	var ai_value: Variant = world.ui_preferences.get(ai_key)
+	world.ui_preferences[ai_key] = false
+	world.ai_users.clear_actors()
 	for i: int in 240: await process_frame
 	equip("양손검")
 	var button: Node = world.hud.find_child("AutoHunt", true, false)
@@ -183,6 +193,7 @@ func _run() -> void:
 	check(world.player.auto_enabled,"AUTO on through the HUD")
 	# 1. Auto-hunt melee criticals against field monsters, phone-slow frames.
 	var field: Dictionary = await crits_in(25.0,"auto-hunt melee (field)",Callable(),30,120.0)
+	check(world.ai_users.actors.is_empty(),"no AI user hits enter the player's field sample")
 	check(int(field.crits) >= 3,"auto-hunt lands criticals on field monsters: %d of %d hits" % [int(field.crits),int(field.events)])
 	check(int(field.original) == int(field.crits),"every auto-hunt critical reports its original effect drawn: %d/%d" % [int(field.original),int(field.crits)])
 	check(not world.death_recovery.blocked(),"the hunter is alive after the field hunt: %s" % JSON.stringify(field.get("death",{})))
@@ -283,6 +294,9 @@ func _run() -> void:
 		check(int(world.critical_effect_undrawn) == 1,"the hidden critical is counted as not drawn: %d" % int(world.critical_effect_undrawn))
 		check(str(world.hud.message_label.text).begins_with(NOTICE),"the HUD names the critical that was not drawn: " + str(world.hud.message_label.text))
 	print("ANDROID_CRITICAL_EFFECT_FIELD_MAIN_WARMUP ", JSON.stringify(world.critical_effect_warmup))
+	if ai_had: world.ui_preferences[ai_key] = ai_value
+	else: world.ui_preferences.erase(ai_key)
+	world._save_game(true)
 	world.queue_free()
 	await process_frame
 	finish(0 if failures.is_empty() else 1)
