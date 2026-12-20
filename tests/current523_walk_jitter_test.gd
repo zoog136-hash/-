@@ -268,6 +268,22 @@ func real_main(base: String) -> void:
 	# hunting does not attack (6fd700e2, 2026-12-10); the auto pursuit part
 	# needs field ground, so all parts run outside it.
 	POS.leave_village(world)
+	# Off the village the field's own monsters and the AI users that populate
+	# the hunting field around the player can fight it (ai_users.pvp_allowed)
+	# and draw the auto target away from the fixtures. On a loaded runner the
+	# character was dead before the auto part (hp 0, five AI users nearby;
+	# walk_frames 0 at every spot). Stop the population, clear its monsters
+	# and keep AI users off for the real-Main parts; the player's AI user
+	# setting is restored after the auto part.
+	world.field_population.set_process(false)
+	var ai_key: String = world.ai_users.SETTING_ENABLED
+	var ai_had: bool = world.ui_preferences.has(ai_key)
+	var ai_value: Variant = world.ui_preferences.get(ai_key)
+	var ai_before: int = world.ai_users.actors.size()
+	world.ui_preferences[ai_key] = false
+	world.ai_users.clear_actors()
+	world._clear_monsters()
+	for i: int in 3: await physics_frame
 	var open: bool = await _find_open_spot(4)
 	evidence["open_spot"] = {"ok": open, "cell": [_cell().x, _cell().y]}
 	# 1) Joystick, 8 directions (the HUD stick drives set_touch_vector).
@@ -316,12 +332,8 @@ func real_main(base: String) -> void:
 	# 3) Auto hunting pursuit (world._run_auto_hunt as played): explicit test
 	# fixtures (never original spawn records) placed around the player, one at
 	# a time, in the open and behind obstacles (A* pursuit routes).
-	# Outside the village the field's own monsters would draw the auto
-	# target away from the fixtures: stop the population and clear them, as
-	# the village around the fixtures was before it became a safe zone.
-	world.field_population.set_process(false)
-	world._clear_monsters()
-	for i: int in 3: await physics_frame
+	evidence["auto_start"] = {"hp": int(world.hp), "ai_users_before": ai_before, "ai_users": world.ai_users.actors.size(), "monsters": world.monsters_root.get_child_count()}
+	check(int(world.hp) > 0, "the character is alive before the auto pursuit: " + str(evidence.auto_start))
 	var spots: Array[Vector2i] = []
 	var origin_cell: Vector2i = _cell()
 	for offset: Vector2i in [Vector2i(0, 8), Vector2i(-7, -7), Vector2i(8, 0), Vector2i(7, -7), Vector2i(-8, 2), Vector2i(2, -8)]:
@@ -397,7 +409,12 @@ func real_main(base: String) -> void:
 		world.selected_monster = null
 		fixture.queue_free()
 		for i: int in 3: await physics_frame
+	if ai_had: world.ui_preferences[ai_key] = ai_value
+	else: world.ui_preferences.erase(ai_key)
+	# A save made meanwhile would keep the temporary value: save the restored one.
+	world._save_game(true)
 	var auto_summary: Dictionary = pursuit.summary()
+	auto_summary["hp_end"] = int(world.hp)
 	auto_summary["stuck_drops"] = drops
 	auto_summary["reached"] = reached
 	auto_summary["pursuit_frames"] = pursuit_frames
