@@ -132,7 +132,7 @@ func cast(record: Dictionary) -> Dictionary:
 	await frames(1)
 	await tap(center(slot_control()))
 	var result := {"pending":not world.pending_attack.is_empty(),"cooldown":float(world.skill_cooldowns.get(str(record.name),0)),
-		"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text),"cast_state":POSITIONS.casting_state(world)}
+		"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text),"cast_state":POSITIONS.casting_state(world, center(slot_control()))}
 	if result.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
 		world._release_player_attack(id)

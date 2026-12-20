@@ -104,13 +104,20 @@ static func prepare_casting(world: Node, offsets: Array = []) -> Dictionary:
 	return result
 
 ## Evidence only: never announce a refusal or change game state while reading.
-static func casting_state(world: Node) -> Dictionary:
+## input_point: the screen point that was tapped (e.g. the quick slot), if any.
+static func casting_state(world: Node, input_point: Vector2 = Vector2.INF) -> Dictionary:
 	var point: Vector2 = world.player.global_position
 	var field: PlayableField = world.get("field_map") as PlayableField
 	var state: Dictionary = {"position":[point.x, point.y], "source_active":world.current523_aden_source_active(),
 		"zone_blocked":world._skill_zone_blocked(), "targets_hidden":world._source_combat_targets_hidden(),
 		"safe":field != null and field.is_safe(point), "walkable":field != null and field.walkable(point),
 		"clear":field != null and field.point_clear(point), "message":str(world.hud.message_label.text)}
+	# The silent early returns of world._on_quickslot_pressed/_cast_job_skill_input.
+	state["hp"] = int(world.hp)
+	state["death_blocked"] = world.death_recovery.blocked()
+	state["map_loading"] = world.MAP_LOADING.busy(world)
+	if input_point.is_finite() and world.hud.has_method("blocks_world_input"):
+		state["hud_blocks_input"] = world.hud.blocks_world_input(input_point)
 	if field is Current523AdenSourceField:
 		var cell: Vector2i = field.coordinates.origin + field.world_to_cell(point)
 		state["source_cell"] = [cell.x, cell.y]

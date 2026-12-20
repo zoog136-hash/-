@@ -288,7 +288,7 @@ func cast(record: Dictionary) -> Dictionary:
 	world._update_hud()
 	await frames(1)
 	await tap(center(slot_control()))
-	var result := {"pending":not world.pending_attack.is_empty(),"msg":str(world.hud.message_label.text),"casting_state":POSITIONS.casting_state(world)}
+	var result := {"pending":not world.pending_attack.is_empty(),"msg":str(world.hud.message_label.text),"casting_state":POSITIONS.casting_state(world, center(slot_control()))}
 	if result.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
 		world._release_player_attack(id)
