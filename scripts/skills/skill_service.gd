@@ -797,8 +797,28 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		if visual_options.is_empty() and not ammo.is_empty(): visual_options=AMMO_FLIGHT.spell_ammo_options(world,origin,target,ammo)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
 		if not ammo.is_empty(): visual_options["source_spell_ammo_id"]=ammo.item_class_id
-		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":world._has_line_of_sight_world})
+		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":_flight_clear.bind(origin, world.player.global_position, weakref(target))})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
+
+## A spell flight travels from the caster's release point (above the feet)
+## to the target's hit point; the map's sight and obstruction geometry is on
+## the ground. Check the flight's ground track instead: the same fraction of
+## the way from the caster's feet to the target's feet, as monster projectiles
+## check their ground projection (monster._projectile_clear). The raised
+## points themselves fell on cells beside the caster, so on the original
+## terrain a flight next to a wall was retired silently after its MP was
+## spent (에너지 볼트 beside its target: no damage, no message).
+func _flight_clear(from: Vector2, to: Vector2, origin: Vector2, ground_start: Vector2, target_ref: WeakRef) -> bool:
+	var target: Node2D = target_ref.get_ref() as Node2D
+	if not is_instance_valid(target): return false
+	var end: Vector2 = target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
+	var span: Vector2 = end - origin
+	var length: float = span.length_squared()
+	var ground_end: Vector2 = target.global_position
+	var at := func(point: Vector2) -> Vector2:
+		var t: float = clampf((point - origin).dot(span) / length, 0.0, 1.0) if length > 0.0 else 1.0
+		return ground_start.lerp(ground_end, t)
+	return world._has_line_of_sight_world(at.call(from), at.call(to))
 
 ## Spell 350 links to repeat 120712. Its action 0 is a non-looping
 ## eight-way burst with the motion already drawn relative to the shooter.
