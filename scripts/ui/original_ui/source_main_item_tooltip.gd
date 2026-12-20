@@ -36,6 +36,12 @@ const DETAIL_LIST_OFFSET: int=39440
 const DETAIL_BUTTONS_OFFSET: int=1640
 const DETAIL_PROBABILITY_OFFSET: int=50568
 const DETAIL_ROW_STEP: float=20.0
+## ItemInfo/ListView_SetBuff (210x269, authored hidden) and its 20-high
+## Panel_set with one Text_Desc: the 세트효과 page of the bag detail.
+const DETAIL_SET_LIST_OFFSET: int=38380
+## Text_Desc of a set bonus not reached yet: the same popup's ListView_BasicInfo
+## text color (the authored SetBuff gold stays for the reached ones).
+const SET_INACTIVE_COLOR: Array=[209,201,184]
 const DETAIL_MAX_ROWS: int=13
 ## Controls that have no local owner or are handled by a different member.
 const DETAIL_HIDDEN: Array[String]=["ItemInfo/ListView_SetBuff",
@@ -69,6 +75,10 @@ var _detail_available: bool=false
 var _detail_probability_available: bool=false
 ## Each shown Panel_set row of the bag detail: [row root, its bound names].
 var _row_parts: Array=[]
+## 세트효과 page shown instead of the basic information (ToolTip_Button
+## SetBuff_On / BasicInfo toggle); reset when another item opens.
+var _set_view: bool=false
+var _open_args: Array=[]
 
 ## The client's popup has no X: a tap outside its panel closes it. The tap
 ## is not consumed (the input is never marked handled), so the button, item or slot
@@ -236,6 +246,62 @@ static func native_record(item_class_id: int) -> Dictionary:
 	var definition: Variant=drops.call("definition_id",str(item_class_id))
 	return definition.get("native_record",{}) if definition is Dictionary else {}
 
+## 세트효과 rows of an original ItemClass (user report "세트 아이템 옵션도
+## 없다": the bag detail hid its SetBuff page). Original rows only: each
+## ItemForItemSet set of the item (test sets left out), its ItemSet name
+## (DescID), the distinct worn members against the highest CompletionDegree,
+## then every ItemSetBonus line by CompletionDegree through the tooltip's own
+## UIBonusTypeView names and prefixes (OPTIONS.line_of). The "n세트:" line
+## form and the worn count wording are TWILIGHT formatting (the 523 tables
+## hold no format string for them). `worn`: equipped ItemClass IDs -> true.
+## [[text, reached], ...]; [] when the item is in no set.
+static func set_rows(item_class_id: int, worn: Dictionary={}) -> Array:
+	var rows: Array=[]
+	if item_class_id<=0:return rows
+	var SOURCE: Script=IDENTITY.SOURCE
+	for link: Dictionary in SOURCE.related("ItemForItemSet","ItemClassID",item_class_id):
+		var set_id: int=int(link.get("ItemSetID",0))
+		var definition: Dictionary=SOURCE.row("ItemSet",set_id)
+		if definition.is_empty() or str(definition.get("Name","")).contains("[테스트]"):continue
+		var count: int=0
+		for member: Dictionary in SOURCE.related("ItemForItemSet","ItemSetID",set_id):
+			var member_id: int=int(member.get("ItemClassID",0))
+			if worn.has(member_id) and IDENTITY.row(member_id).get("TestItem")!=true:count+=1
+		var bonuses: Array=SOURCE.related("ItemSetBonus","ItemSetID",set_id)
+		bonuses.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("CompletionDegree",0))<int(b.get("CompletionDegree",0)) or (int(a.get("CompletionDegree",0))==int(b.get("CompletionDegree",0)) and int(a.get("ID",0))<int(b.get("ID",0))))
+		var lines: Array=[]
+		var full: int=0
+		for bonus_link: Dictionary in bonuses:
+			var degree: int=int(bonus_link.get("CompletionDegree",0))
+			var line: Dictionary=OPTIONS.line_of(SOURCE.row("Bonus",int(bonus_link.get("BonusID",0))))
+			if degree<=0 or line.is_empty():continue
+			full=maxi(full,degree)
+			lines.append(["%d세트: %s %s" % [degree,str(line.name),str(line.value)],count>=degree])
+		if lines.is_empty():continue
+		var name: String=_desc(definition.get("DescID"))
+		rows.append(["%s (착용 %d/%d)" % [name if not name.is_empty() else str(definition.get("Name","")),count,full],count>0])
+		rows.append_array(lines)
+	return rows
+
+## Equipped original ItemClass IDs of the HUD's world ({} without one).
+static func worn_item_classes(hud: Node) -> Dictionary:
+	var worn: Dictionary={}
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	if world==null or not world.get("equipped_items") is Dictionary:return worn
+	for value: Variant in (world.equipped_items as Dictionary).values():
+		if not value is Dictionary:continue
+		var physical: Variant=world.item_instances.get(str(value.get("instance_id",""))) if world.get("item_instances") is Dictionary else null
+		var record: Variant=physical.get("record") if physical is Dictionary else value.get("record")
+		var id: Variant=record.get("source_item_class_id") if record is Dictionary else null
+		if (id is int or id is float) and int(id)>0:worn[int(id)]=true
+	return worn
+
+func _toggle_set_view() -> Dictionary:
+	if not is_open() or _open_args.is_empty():return {"ok":false}
+	_set_view=not _set_view
+	var result: Dictionary=callv("open",_open_args.duplicate())
+	return {"ok":result.get("ok",false),"set_view":_set_view}
+
 ## Opens the popup for a bag entry. `title` is the shown name (enhancement
 ## prefix and blessing included), `item_class_id` its original ItemClass.
 ## `bag_item`: the selected bag entry (the original bag tooltip when admitted).
@@ -300,6 +366,10 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 				spec["Nd_Btn/ItemDrop_On/Label"]={"role":"source_text","text":"퀵슬롯"}
 				spec["Nd_Btn/ItemDrop_On/Button"]={"activate":quick_common,"touch_enabled":true}
 			else:spec["Nd_Btn/ItemDrop_On"]={"exclude":true}
+	if item_reference!=reference or not detail:_set_view=false
+	var set_lines: Array=set_rows(item_class_id,worn_item_classes(hud)) if detail else []
+	if set_lines.is_empty():_set_view=false
+	_open_args=[parent,item_reference,title,item_class_id,grade_id,record,actions,hud,bag_item]
 	if detail:
 		var lock_action: Callable = actions.get("lock", Callable())
 		var locked: bool = actions.get("locked", false) == true
@@ -315,6 +385,19 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		if acquisition.is_valid():spec["ToolTip_Button/ItemDrop_On/Button"]={"activate":acquisition}
 		else:spec["ToolTip_Button/ItemDrop_On"]={"exclude":true}
 		var craft: Callable=actions.get("craft",Callable())
+		var collection: Callable=actions.get("collection",Callable())
+		var registration_action: Callable=actions.get("registration",Callable())
+		# A set item's bottom face is the original 세트효과 (SetBuff_On) or,
+		# on its set page, 기본정보 (BasicInfo) back. The 제작 shortcut then
+		# takes the registration face when that is free (or on the set page),
+		# and 컬렉션 the registration face (등록 and 컬렉션 never both apply).
+		var set_face: bool=not set_lines.is_empty()
+		var craft_on_registration: bool=set_face and craft.is_valid() and (_set_view or not (collection.is_valid() or registration_action.is_valid()))
+		if set_face:
+			var face: String="ToolTip_Button/BasicInfo" if _set_view else "ToolTip_Button/SetBuff_On"
+			spec[face]={"visible":true}
+			spec[face+"/Button"]={"activate":Callable(self,"_toggle_set_view")}
+			craft=Callable()
 		if craft.is_valid():
 			# TWILIGHT shortcut on the original generic button face. The authored
 			# BasicInfo icon describes a different action and stays out.
@@ -343,18 +426,22 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 			spec[use_path+"/Icon"]={"exclude":true}
 			spec[use_path+"/Label"]={"role":"source_text","text":USE_LABELS.get(str(actions.get("use_kind","사용")),"사 용")}
 			spec[use_path+"/Button"]={"activate":use}
-		var collection: Callable=actions.get("collection",Callable())
 		# Collection_On and the 제작 face share one authored position
 		# (BasicInfo, 109.92/-131.24). With both, the registration face
 		# (등록 and 컬렉션 never both apply) shows 컬렉션 instead of covering 제작.
-		var collection_on_registration: bool=collection.is_valid() and craft.is_valid()
+		var collection_on_registration: bool=collection.is_valid() and (craft.is_valid() or set_face)
+		if craft_on_registration:collection=Callable()
 		if collection.is_valid() and not collection_on_registration:
 			spec["ToolTip_Button/Collection_On"]={"visible":true}
 			spec["ToolTip_Button/Collection_On/Button"]={"activate":collection}
 		for group: Array in [["Enchant","enhance"],["Solution","dissolve"],["Registration","registration"]]:
 			var action: Callable = actions.get(group[1],Callable())
 			var path: String = "ToolTip_Button/"+group[0]+"_On"
-			if group[0]=="Registration" and collection_on_registration:
+			if group[0]=="Registration" and craft_on_registration:
+				action=actions.get("craft",Callable())
+				spec[path+"/Icon"]={"exclude":true}
+				spec[path+"/Label"]={"role":"source_text","text":"제작"}
+			elif group[0]=="Registration" and collection_on_registration:
 				action=collection
 				spec[path+"/Icon"]={"exclude":true}
 				spec[path+"/Label"]={"role":"source_text","text":"컬렉션"}
@@ -386,6 +473,11 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var invokes: String = str(actions.get("accessory_invoke_text", ""))
 	var rows: Array = enhancements + values + text_rows(invokes, 28 if detail else 20) + text_rows(story, 28 if detail else 20)
 	rows=rows.slice(0,DETAIL_MAX_ROWS if detail else MAX_ROWS)
+	var set_page: Array=set_lines.slice(0,DETAIL_MAX_ROWS) if _set_view else []
+	if _set_view:
+		spec["ItemInfo/ListView_BasicInfo"]={"visible":false}
+		spec["ItemInfo/ListView_SetBuff"]={"visible":true}
+		spec["ListView_SetBuff/Panel_set/Text_Desc"]=_set_text(set_page[0])
 	var body: String=story
 	spec["ListView_BasicInfo/Panel_set/Text_Compare"]={"visible":false}
 	spec["ListView_BasicInfo/Panel_set"]={"visible":not rows.is_empty()}
@@ -410,10 +502,10 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	_scene=next
 	_out=out
 	reference=item_reference
-	_row_parts=[[_scene,_out]] if not rows.is_empty() else []
-	var extra: int=_add_rows(rows.slice(1))
+	_row_parts=[[_scene,_out]] if (not set_page.is_empty() if _set_view else not rows.is_empty()) else []
+	var extra: int=_add_set_rows(set_page.slice(1)) if _set_view else _add_rows(rows.slice(1))
 	# Both popups: CommonType's Text_Title is 92 wide, the bag detail's 60.
-	var column: Dictionary=_align_value_column(rows)
+	var column: Dictionary=_align_value_column(rows) if not _set_view else {}
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
@@ -421,7 +513,7 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 		if located.get("ok",false):
 			picture=NativeIcons.show_item(located.player,located.offset,info,hud)
 	var closer: bool=_attach_outside_closer()
-	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture,"category":category,"value_column":column}
+	last_result={"ok":true,"handled":true,"outside_close":closer,"member":member,"reference":item_reference,"title":title,"item_class_id":item_class_id,"grade_color":color.get("hex",""),"description":body,"rows":rows,"extra_rows":extra,"rows_problem":last_rows_problem,"picture":picture,"category":category,"value_column":column,"set_rows":set_lines,"set_view":_set_view}
 	return last_result
 
 func _attach_outside_closer() -> bool:
@@ -471,6 +563,30 @@ func _add_rows(rows: Array) -> int:
 		_scene.add_child(row)
 		_row_parts.append([row,out])
 		row.position=Vector2(0.0,(DETAIL_ROW_STEP if detail else ROW_STEP)*float(index+1))
+		added+=1
+	return added
+
+static func _set_text(row: Array) -> Dictionary:
+	var spec: Dictionary={"role":"source_text","text":str(row[0])}
+	if not bool(row[1]):spec["color"]=SET_INACTIVE_COLOR
+	return spec
+
+## Further 세트효과 rows: the original ListView_SetBuff Panel_set, stacked
+## like the basic rows.
+func _add_set_rows(rows: Array) -> int:
+	if rows.is_empty() or not is_open():return 0
+	var row_tree: RefCounted=NamedTree.new(_pack,{member:[DETAIL_SET_LIST_OFFSET]})
+	var added: int=0
+	for index: int in rows.size():
+		var out: Dictionary={}
+		var built: Dictionary=row_tree.scene_of(member,{"ItemInfo/ListView_SetBuff":{"visible":true},"ListView_SetBuff/Panel_set/Text_Desc":_set_text(rows[index])},out)
+		if not built.get("ok",false):
+			last_rows_problem=str(built.get("error",built.get("code","")))+str(built.get("details",""))
+			break
+		var row: Node2D=built.scene
+		_scene.add_child(row)
+		_row_parts.append([row,out])
+		row.position=Vector2(0.0,DETAIL_ROW_STEP*float(index+1))
 		added+=1
 	return added
 
