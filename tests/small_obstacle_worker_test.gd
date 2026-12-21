@@ -23,7 +23,11 @@ func argument(prefix: String) -> String:
 
 func _initialize() -> void:
 	var pack: String = argument("--source523-pack=")
-	check(not pack.is_empty(), "--source523-pack is required")
+	if pack.is_empty():
+		# CI has no private pack: reported as skipped.
+		print("SMALL_OBSTACLE_WORKER_RESULT ", JSON.stringify({"result":"SKIPPED","skipped":true,"skip_reason":"needs --source523-pack","checks":0,"failures":[]}))
+		quit(0)
+		return
 	if not pack.is_empty():
 		var root: String = pack.path_join("maps")
 		var pin: String = FileAccess.get_sha256(root.path_join(PACK.MANIFEST_NAME))
@@ -34,9 +38,9 @@ func _initialize() -> void:
 	var compact: PackedStringArray = []
 	for land: String in report:
 		var e: Dictionary = report[land]
-		compact.append("%s: before main %.1f/%.1fms n%d | after main %.3f/%.3fms worker %.1f/%.1fms n%d | %d chunks" % [land,
+		compact.append("%s: before main %.1f/%.1fms n%d | after main %.3f/%.3fms worker %.1f/%.1fms n%d | revisit hits %d/%d cache %d/%d %.3fMB" % [land,
 			e.before_main_avg_ms, e.before_main_max_ms, e.before_neighbour_reads, e.after_main_avg_ms, e.after_main_max_ms,
-			e.worker_avg_ms, e.worker_max_ms, e.worker_neighbour_reads, e.chunks])
+			e.worker_avg_ms, e.worker_max_ms, e.worker_neighbour_reads, e.revisit_cache_hits, e.chunks, e.cache_entries, e.cache_limit, e.cache_mb])
 	print("SMALL_OBSTACLE_WORKER_LANDS_OK ", " ; ".join(compact))
 	print("SMALL_OBSTACLE_WORKER_RESULT ", JSON.stringify({"checks":checks,"failures":failures,"lands":report}))
 	quit(0 if failures.is_empty() else 1)
@@ -70,6 +74,7 @@ func _land(catalog, pin: String, land: int) -> void:
 	var orders: Dictionary = _orders(members)
 	# Reference: V2 as merged, every chunk computed on the main thread.
 	var reference: Dictionary = {}
+	FIELD.clear_small_obstacle_cache()
 	var ref = _open(catalog, pin, land)
 	var reads0: int = ref._raw_reads
 	var ref_max: int = 0
@@ -81,8 +86,23 @@ func _land(catalog, pin: String, land: int) -> void:
 		"before_main_avg_ms": float(ref.small_obstacle_metrics.main_usec) / 1000.0 / maxf(1.0, members.size()),
 		"before_main_max_ms": ref_max / 1000.0, "before_neighbour_reads": ref._raw_reads - reads0 - members.size()}
 	ref.close()
-	# Main-thread fallback in other load orders.
+	# Revisit in another session field: served by the bytes-keyed cache.
+	var cache_metrics: Dictionary = FIELD.small_obstacle_cache_metrics()
+	var revisit = _open(catalog, pin, land)
+	var revisit_differ: int = 0
+	for member: String in orders.shuffled:
+		var row: Dictionary = revisit._source_chunk(revisit.source_origins[member])
+		if _walk(row) != reference[member]: revisit_differ += 1
+	var hits: int = int(revisit.small_obstacle_metrics.cache_hits)
+	check(revisit_differ == 0, "land %d cached grids equal V2 (%d differ)" % [land, revisit_differ])
+	check(hits + int(revisit.small_obstacle_metrics.main_computes) == members.size(), "land %d every revisit chunk is a cache hit or a computation" % land)
+	check(members.size() > FIELD.SMALL_OBSTACLE_CACHE_LIMIT or hits == members.size(), "land %d every revisit chunk is a cache hit (%d/%d)" % [land, hits, members.size()])
+	entry.merge({"revisit_cache_hits": hits, "revisit_main_computes": int(revisit.small_obstacle_metrics.main_computes),
+		"cache_entries": int(cache_metrics.entries), "cache_limit": int(cache_metrics.limit), "cache_mb": snappedf(float(cache_metrics.bytes) / 1048576.0, 0.001)})
+	revisit.close()
+	# Main-thread fallback in other load orders (no cache).
 	for order: String in ["reverse", "shuffled"]:
+		FIELD.clear_small_obstacle_cache()
 		var fallback = _open(catalog, pin, land)
 		var differ: int = 0
 		for member: String in orders[order]:
@@ -98,6 +118,7 @@ func _land(catalog, pin: String, land: int) -> void:
 	var main_total: int = 0
 	var payload_bytes: int = 0
 	for order: String in orders:
+		FIELD.clear_small_obstacle_cache()
 		var field = _open(catalog, pin, land)
 		var differ: int = 0
 		var cells_differ: int = 0
@@ -131,6 +152,7 @@ func _land(catalog, pin: String, land: int) -> void:
 		check(int(field.small_obstacle_metrics.worker_results) == members.size(), "land %d every chunk used its worker result (%s)" % [land, order])
 		field.close()
 	# A result whose key no longer names the bytes is ignored (main fallback).
+	FIELD.clear_small_obstacle_cache()
 	var stale = _open(catalog, pin, land)
 	var member0: String = members[0]
 	var decoded0: Dictionary = stale._raw.read_member_job(member0)

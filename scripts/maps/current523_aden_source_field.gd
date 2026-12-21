@@ -470,8 +470,55 @@ static func small_obstacle_job(sources: Object, sections: Dictionary, inputs: Di
 	return {"rule": SMALL_OBSTACLE_RULE, "key": str(inputs.get("key", "")), "cells": cells,
 		"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
 
+## Chunk origins within `radius` chunks of a source cell, nearest first, that
+## this field can read. Used to prepare the arrival under the loading cover.
+func navigation_chunk_origins_near(source_cell: Vector2i, radius: int = 1) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not loaded: return out
+	var center: Vector2i = _source_origin(source_cell)
+	for ring: int in range(radius + 1):
+		for dy: int in range(-ring, ring + 1):
+			for dx: int in range(-ring, ring + 1):
+				if maxi(absi(dx), absi(dy)) != ring: continue
+				var origin: Vector2i = center + Vector2i(dx, dy) * 64
+				if _source_chunks.has(origin): out.append(origin)
+	return out
+
+## Reads (or takes from the renderer mailbox) one chunk's navigation row,
+## exactly as the first navigation query would. True when it is held.
+func prepare_navigation_chunk(origin: Vector2i) -> bool:
+	return not _source_chunk(origin).is_empty()
+
 ## Main-thread cost counters (tests and diagnostics).
-var small_obstacle_metrics: Dictionary = {"worker_results": 0, "main_computes": 0, "main_usec": 0, "main_max_usec": 0, "apply_usec": 0}
+var small_obstacle_metrics: Dictionary = {"worker_results": 0, "main_computes": 0, "main_usec": 0, "main_max_usec": 0, "apply_usec": 0, "cache_hits": 0, "main_origins": []}
+
+## Freed cells by small_obstacle_inputs key: the key names the rule, the chunk
+## and its 8 neighbours with their pinned SHA-256, so an entry is valid for
+## exactly those bytes in any field of this session. It lets a chunk that the
+## 48-chunk navigation LRU dropped (or a revisit after travel) skip the rule.
+## Written and read only on the main thread (worker jobs never touch it).
+## Entries are small (cells + ~1 KB key); the oldest goes past the cap.
+const SMALL_OBSTACLE_CACHE_LIMIT: int = 512
+static var _small_obstacle_cache: Dictionary = {}
+static var _small_obstacle_cache_order: Array[String] = []
+
+static func _small_obstacle_cache_put(key: String, cells: PackedInt32Array) -> void:
+	if key.is_empty() or _small_obstacle_cache.has(key): return
+	while _small_obstacle_cache_order.size() >= SMALL_OBSTACLE_CACHE_LIMIT:
+		_small_obstacle_cache.erase(_small_obstacle_cache_order.pop_front())
+	_small_obstacle_cache[key] = cells
+	_small_obstacle_cache_order.append(key)
+
+## {"entries","limit","bytes"}: bytes counts keys (UTF-8) and cells (4 each).
+static func small_obstacle_cache_metrics() -> Dictionary:
+	var bytes: int = 0
+	for key: String in _small_obstacle_cache:
+		bytes += key.to_utf8_buffer().size() + (_small_obstacle_cache[key] as PackedInt32Array).size() * 4
+	return {"entries": _small_obstacle_cache.size(), "limit": SMALL_OBSTACLE_CACHE_LIMIT, "bytes": bytes}
+
+static func clear_small_obstacle_cache() -> void:
+	_small_obstacle_cache.clear()
+	_small_obstacle_cache_order.clear()
 
 func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 	if not small_obstacle_pass or policy.get("attribute_rule") != CLIENT_RULE: return row
@@ -484,17 +531,24 @@ func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary
 	var cells: PackedInt32Array
 	var done: Variant = row.get("small_obstacle_job")
 	var member: String = _source_chunks.get(origin, "")
+	var key: String = str(small_obstacle_inputs(member).get("key", "")) if not member.is_empty() else ""
 	if done is Dictionary and done.get("rule") == SMALL_OBSTACLE_RULE and done.get("cells") is PackedInt32Array \
-			and not member.is_empty() and done.get("key") == small_obstacle_inputs(member).get("key"):
+			and not key.is_empty() and done.get("key") == key:
 		# The renderer's worker already ran the rule on exactly these bytes.
 		cells = done.cells
 		small_obstacle_metrics.worker_results += 1
+		_small_obstacle_cache_put(key, cells)
+	elif not key.is_empty() and _small_obstacle_cache.has(key):
+		cells = _small_obstacle_cache[key]
+		small_obstacle_metrics.cache_hits += 1
 	else:
 		cells = small_obstacle_local_cells(origin, attrs, floor_refs)
 		var spent: int = Time.get_ticks_usec() - started
 		small_obstacle_metrics.main_computes += 1
 		small_obstacle_metrics.main_usec += spent
 		small_obstacle_metrics.main_max_usec = maxi(int(small_obstacle_metrics.main_max_usec), spent)
+		if (small_obstacle_metrics.main_origins as Array).size() < 64: small_obstacle_metrics.main_origins.append(origin)
+		_small_obstacle_cache_put(key, cells)
 		started = Time.get_ticks_usec()
 	if row.has("small_obstacle_job"):
 		row = row.duplicate()

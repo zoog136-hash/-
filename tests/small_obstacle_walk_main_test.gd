@@ -69,7 +69,31 @@ func cross(name: String, spot: Array, manual: bool) -> void:
 	check(direct, key + ": straight route through the obstacle")
 	check(crossed and arrived and deviation < 3.0, key + ": player walks through the obstacle")
 
+## Every navigation row the field holds (worker result, arrival preparation or
+## main-thread fallback) against V2's main-thread computation of the same bytes.
+func _identical(field: Variant, counts: Array[int]) -> void:
+	for member: String in field._raw_cache:
+		var row: Dictionary = field._raw_cache[member]
+		var origin: Vector2i = field.source_origins.get(member, Vector2i(-1,-1))
+		var cells: PackedInt32Array = field.small_obstacle_local_cells(origin, row.sections.attributes, row.sections.floor)
+		var expected: PackedByteArray = (row.sections.attributes as PackedByteArray).duplicate()
+		for cell: int in cells: expected.encode_u32(cell * 4, expected.decode_u32(cell * 4) & ~0x00010001)
+		var walk: PackedByteArray = row.get("walk_attributes", row.sections.attributes)
+		counts[1] += 1
+		if walk == expected: counts[0] += 1
+		else: print("SMALL_OBSTACLE_WALK_FAIL differs from V2: ", member)
+
+func _pack_given() -> bool:
+	for value: String in OS.get_cmdline_user_args():
+		if value.begins_with("--source523-pack="): return true
+	return false
+
 func run() -> void:
+	if not _pack_given():
+		# CI has no private pack: reported as skipped.
+		print("SMALL_OBSTACLE_WALK_RESULT ", JSON.stringify({"result":"SKIPPED","skipped":true,"skip_reason":"needs --source523-pack","failures":[]}))
+		quit(0)
+		return
 	preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
 	preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
 	preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
@@ -83,19 +107,53 @@ func run() -> void:
 	for i in 120: await process_frame
 	world.rng.seed = 1783
 	seed(1783)
-	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel","LandCondition","CompetitionDungeonLand"]
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel","LandCondition","CompetitionDungeonLand","NoSpell"]
 	world.hud.workspace.hide()
 	world.player.set_physics_process(true)
+	var after_arrival: Dictionary = {"landings":0,"main_computes":0,"main_usec":0,"main_max_usec":0,"worker_results":0,"prepared_chunks":0}
+	var identical: Array[int] = [0, 0]
 	for name: String in SPOTS:
 		var anchor: Vector2i = SPOTS[name][0]
-		world.content523_enter_land(4,[anchor.x-2,anchor.y-2,anchor.x,anchor.y+2],waive)
+		# The loading entry, as teleports, scrolls and map moves use it.
+		var entered: Dictionary = await world.content523_enter_land_loading(4,[anchor.x-2,anchor.y-2,anchor.x,anchor.y+2],waive,{})
+		if not bool(entered.get("ok",false)):
+			# Not a landing (the walk below still places the player directly):
+			# kept out of the after-arrival counts.
+			after_arrival["not_landed"] = (after_arrival.get("not_landed",[]) as Array) + [[name, str(entered.get("reason",""))]]
+		var field_now: Variant = world.field_map
+		check(field_now != null and field_now.has_method("source_cell_info"), name + ": Aden source field is active")
+		if field_now == null or not field_now.has_method("source_cell_info"): continue
+		var prepared: Variant = world._aden_play_controller().get("last_arrival_navigation")
+		if prepared is Dictionary:
+			after_arrival.prepared_chunks += int(prepared.get("chunks",0))
+			after_arrival["prepared_usec"] = int(after_arrival.get("prepared_usec",0)) + int(prepared.get("usec",0))
+			after_arrival["prepared_frames"] = int(after_arrival.get("prepared_frames",0)) + int(prepared.get("frames",0))
+		var start_metrics: Dictionary = (field_now.get("small_obstacle_metrics") as Dictionary).duplicate(true)
+		var landing_origin: Vector2i = field_now._source_origin(anchor)
 		for i in 300:
 			world.hp = world.max_hp
 			await process_frame
-		check(world.field_map != null and world.field_map.has_method("source_cell_info"), name + ": Aden source field is active")
-		if world.field_map == null or not world.field_map.has_method("source_cell_info"): continue
 		await cross(name, SPOTS[name], true)
 		await cross(name, SPOTS[name], false)
+		var end_metrics: Dictionary = field_now.get("small_obstacle_metrics")
+		if not bool(entered.get("ok",false)):
+			_identical(field_now, identical)
+			continue
+		after_arrival.landings += 1
+		after_arrival.main_computes += int(end_metrics.main_computes) - int(start_metrics.main_computes)
+		after_arrival.main_usec += int(end_metrics.main_usec) - int(start_metrics.main_usec)
+		after_arrival.worker_results += int(end_metrics.worker_results) - int(start_metrics.worker_results)
+		after_arrival.main_max_usec = maxi(int(after_arrival.main_max_usec), int(end_metrics.main_max_usec))
+		var late: Array = []
+		var seen_origins: Array = start_metrics.get("main_origins", [])
+		for o: Variant in end_metrics.get("main_origins", []):
+			if not seen_origins.has(o): late.append([(o.x - landing_origin.x) / 64, (o.y - landing_origin.y) / 64])
+		after_arrival[name + "_late_chunk_offsets"] = late
+		_identical(field_now, identical)
+	results["after_arrival"] = after_arrival
+	results["held_chunks_identical_to_v2"] = identical
+	print("SMALL_OBSTACLE_WALK_ARRIVAL_OK ", JSON.stringify({"after_arrival":after_arrival,"identical":identical}))
+	check(identical[0] == identical[1] and identical[1] > 0, "every held navigation chunk equals V2's main-thread grid")
 	var field: Variant = world.field_map
 	if field != null and field.has_method("source_cell_info"):
 		var wall: Vector2 = field.coordinates.to_world(Vector2(WALL))
