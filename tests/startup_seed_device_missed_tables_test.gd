@@ -4,13 +4,13 @@ extends SceneTree
 ## 523.1854 (card level-up / merge, blessing powder, elixir craft, item use
 ## refusal text, Icon) and 523.1868 (the bag detail 세트효과 page of #1950:
 ## ItemForItemSet / ItemSet / ItemSetBonus, and the awakening body effect:
-## BuffCardAwakenEffect). The seed build (benchmark_full_startup.gd) stores
-## SEED_DEFINITION_TABLES and SEED_RELATIONS; every reported store must be one
-## of them, listed once.
+## BuffCardAwakenEffect). The seed build (tools/boot/benchmark_full_startup.gd)
+## stores the tables and relation indexes of SEED (its SEED_DEFINITION_TABLES /
+## SEED_RELATIONS); every reported store must be one of them, listed once.
 ## With the original 523 installed (--source523-pack) each reported table is
 ## also absent on this fresh profile and stored by the seed build step, and
 ## each reported relation index is built (the same calls the build makes).
-const BOOT = preload("res://tools/boot/benchmark_full_startup.gd")
+const SEED := "res://data/config/startup_seed_definitions.json"
 const REPORTED_TABLES: Array[String] = [
 	# 523.1854 (T111050Z)
 	"UIErrorTextData_Korean", "BuffCardRuleMergeView", "ItemConsumeRate", "ElixirCraft",
@@ -28,14 +28,23 @@ func check(ok: bool, label: String) -> void:
 		printerr("STARTUP_SEED_DEVICE_MISSED_FAIL ", label)
 
 func _initialize() -> void:
+	var document: Variant = JSON.parse_string(FileAccess.get_file_as_string(SEED))
+	check(document is Dictionary and document.get("schema") == "twilight.startup-seed-definitions.v1", "seed list readable: " + SEED)
+	if not document is Dictionary: document = {}
+	var tables: Array[String] = []
+	var relations: Array = []
+	for group: Variant in document.get("tables", []):
+		for table: Variant in (group as Dictionary).get("tables", []): tables.append(str(table))
+	for group: Variant in document.get("relations", []):
+		for relation: Variant in (group as Dictionary).get("relations", []): relations.append([str(relation[0]), str(relation[1])])
 	var seen: Dictionary = {}
-	for table: String in BOOT.SEED_DEFINITION_TABLES:
+	for table: String in tables:
 		check(table.is_valid_identifier() and not seen.has(table), "seed table listed once: " + table)
 		seen[table] = true
 	for table: String in REPORTED_TABLES:
 		check(seen.has(table), "reported table is seeded: " + table)
 	for relation: Array in REPORTED_RELATIONS:
-		check(BOOT.SEED_RELATIONS.has(relation), "reported relation is seeded: " + ".".join(relation))
+		check(relations.has(relation), "reported relation is seeded: " + ".".join(relation))
 	var rows := load("res://scripts/resources/current523_definition_rows.gd") as Script
 	var pack: bool = rows != null and not rows._not_installed and rows._open()
 	var timings: Dictionary = {}

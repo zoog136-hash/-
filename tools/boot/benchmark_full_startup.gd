@@ -2,34 +2,27 @@ extends SceneTree
 const LOADER_PATH = "res://scripts/boot/loading_screen.gd"
 ## Feature windows whose first opening builds device bakes (Twm diag bag sweep).
 const PREPARED_WINDOWS: Array[String] = ["inventory","equipment_collections","card_collections","monsterbook523","map","skills","status_board","quests","crafting","growth96","titles","guardians"]
-## Original definition tables first read after boot by a feature, not by a
-## window opening above: half_elixir_source.gd (HalfElixir*, Elixir*,
-## ConstantDataByServer) and item_appellation523.gd (AppellationTitle).
-const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBonus", "HalfElixirBonusExtend", "HalfElixirExtendCost", "ConstantDataByServer", "ElixirExtendCost", "ElixirStatExtend",
-	# 1719 device report: converted after start (lobby, shop, craft, field
-	# population, combat feedback) instead of coming from the seed.
-	"UISpine", "SpecialSprite", "PolymorphSet", "PolymorphEntityWeaponLimit", "NpcRace", "NpcSpecialResistance",
-	"ItemInvokeReplacementEntityView", "ItemInvokeReplacementBonus", "ItemAdditionalWeaponTypeBonus", "BlessSuccessRate",
-	"UITextData_Korean", "SpellMoveEffect", "SkipDamageMotionSprite", "ItemDropEffectInvisible", "UIItemDropEffect",
-	"HideToolTipBonus", "UIBonusTypeView", "ConsumeTerritories",
-	# 1728 device report: competition dungeons and weekly land opening.
-	"CompetitionDungeonAsset", "UIDungeonCategory", "LandWeeklyOpenTime",
-	# 1854 device report: converted on the phone after the first opening of
-	# the card level-up / merge, blessing powder, elixir craft and item use
-	# refusal paths.
-	"UIErrorTextData_Korean", "BuffCardRuleMergeView", "ItemConsumeRate", "ElixirCraft",
-	"BuffCardLevelUpMapping", "UIBuffCardLevelUpDesc", "BuffCardLevelUp", "BlessPowderAmount", "Icon",
-	# 1868 device report (boot.missed): the bag detail 세트효과 page (#1950,
-	# source_main_item_tooltip.set_rows) and the awakening body effect
-	# (current523_source_awakening_selection) read these first in play.
-	"ItemForItemSet", "ItemSet", "ItemSetBonus", "BuffCardAwakenEffect"]
-## Relation indexes (definitions_index_<table>_<key>) the 1719 report found
-## built on the phone; tables under RELATION_SAVE_ROWS rows store none.
-const SEED_RELATIONS: Array = [["MerchantGoods", "ID"], ["ItemCraftInput", "ItemClassID"], ["NpcAttack", "ID"],
-	["NpcSpecialResistance", "ID"], ["NpcItemDropView", "NpcClassID"], ["ItemBookItem", "ItemClassID"],
-	["LandAttribute", "LandID"],
-	# 1854 device report: built four times on the phone (Icon rows by ID).
-	["Icon", "ID"]]
+## Original definition stores read first after boot by a feature, not by a
+## window opening above (half elixir, appellation titles, the stores device
+## reports found converted on the phone): data/config/startup_seed_definitions.json,
+## also read by tests/startup_seed_device_missed_tables_test.gd (core stage).
+const SEED_DEFINITIONS_PATH := "res://data/config/startup_seed_definitions.json"
+static var SEED_DEFINITION_TABLES: Array[String] = _seed_tables()
+## Relation indexes (definitions_index_<table>_<key>) built on the phone.
+static var SEED_RELATIONS: Array = _seed_relations()
+static func _seed_document() -> Dictionary:
+	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(SEED_DEFINITIONS_PATH))
+	return value if value is Dictionary and value.get("schema") == "twilight.startup-seed-definitions.v1" else {}
+static func _seed_tables() -> Array[String]:
+	var out: Array[String] = []
+	for group: Variant in _seed_document().get("tables", []):
+		for table: Variant in (group as Dictionary).get("tables", []): out.append(str(table))
+	return out
+static func _seed_relations() -> Array:
+	var out: Array = []
+	for group: Variant in _seed_document().get("relations", []):
+		for relation: Variant in (group as Dictionary).get("relations", []): out.append([str(relation[0]), str(relation[1])])
+	return out
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
