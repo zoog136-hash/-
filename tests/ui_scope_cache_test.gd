@@ -43,6 +43,16 @@ func _initialize() -> void:
 	var third: Node2D = _scoped(pack, [2] as Array[int])
 	var handed: Variant = third.get("source_tree")
 	check(pack.reads == 2 and not (handed is Dictionary and is_same(handed, tree)), "still served from the cache, as a copy")
+	# A scene reads the shared projection; a project root's outer options are
+	# written into the scene's own copy (before validation, so also for this
+	# fake member), never into the cached projection.
+	var snapshot: PackedByteArray = var_to_bytes(tree)
+	var projected = SCENE.new()
+	projected._requested_source_nodes = [2] as Array[int]
+	projected._project_root_options = {"name": "outer"}
+	projected.configure(pack, "UI/Test.csb", true)
+	check(pack.reads == 2 and var_to_bytes(tree) == snapshot and tree.nodeTree.options.name == "root", "a project root's options do not reach the cached projection")
+	projected.free()
 	pack.manifest_sha256 = "b".repeat(64)
 	var fourth: Node2D = _scoped(pack, [2] as Array[int])
 	check(pack.reads == 3, "a different pinned manifest is read again")

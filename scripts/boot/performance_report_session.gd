@@ -29,6 +29,8 @@ const TOP_ROWS: int = 8
 ## although the build measured them (phone report 2026-12-08).
 const CRITICAL := ["crit_n", "crit_fx", "crit_undrawn", "crit_off", "crit_blank", "crit_covered", "crit_probe"]
 const CRITICAL_ROWS: int = 4
+## UI trace counters kept per exported hitch row (window/button annotations).
+const UI_TRACE_KEYS: int = 16
 const CRITICAL_SPRITES: int = 4
 static var _latest_metrics: Dictionary = {}
 static var _latest_critical: Dictionary = {}
@@ -396,6 +398,19 @@ static func _hitch(entry: Dictionary) -> Dictionary:
 			diag[row[0]] = part
 		diag["detail_spans"] = _rows(diagnostics.get("detail_spans"), 6, 3)
 		result["diagnostics"] = diag
+	# Which window or button the slow frame was in (source_action_timing:
+	# "ui.trace.<window|button>.<n>.<screen>.<action>.<at_us|duration_us>",
+	# renewal_hud "ui.trace.open.<section>"). 523.1870's 7.2 s frame at
+	# t=2047 s named only record reads and page decodes, not the window.
+	var counters: Variant = entry.get("counters")
+	if counters is Dictionary:
+		var trace: Dictionary = {}
+		for key: Variant in counters:
+			if trace.size() >= UI_TRACE_KEYS: break
+			if not key is String or not (key as String).begins_with("ui.trace."): continue
+			var label: String = _label((key as String).trim_prefix("ui.trace."))
+			if not label.is_empty(): trace[label] = _number(counters[key])
+		if not trace.is_empty(): result["ui_trace"] = trace
 	var spawn: Variant = entry.get("slow_spawn")
 	if spawn is Dictionary:
 		var detail: Dictionary = _numbers(spawn, ["usec", "npc", "sprite", "start_offset_usec"])
