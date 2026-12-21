@@ -16,6 +16,15 @@ static func _invalidate(reference: WeakRef) -> void:
 	var shader: Shader = reference.get_ref() as Shader
 	if shader != null: shader.set_meta(COPY_FREE,false)
 
+## An exact original blend reading destination alpha draws with the variant
+## for its target (source_blend.for_target: the opaque root reads it as 1).
+static var _blend: Script
+static func match_target(item: CanvasItem) -> void:
+	if item == null or not item.material is ShaderMaterial: return
+	if _blend == null: _blend = load("res://scripts/ui/original_ui/source_blend.gd")
+	var wanted: Material = _blend.for_target(item.material, item)
+	if wanted != item.material: item.material = wanted
+
 static func requires_copy(item: CanvasItem) -> bool:
 	# An inherited or unknown material may still sample the destination.
 	if item == null or item.use_parent_material or not item.material is ShaderMaterial: return true
@@ -40,6 +49,7 @@ func _exit_tree() -> void:
 
 func _sync_copy() -> void:
 	var item: CanvasItem = _target.get_ref() as CanvasItem if _target != null else null
+	if item != null and item.is_inside_tree(): match_target(item)
 	var needed: bool = item == null or (item.is_visible_in_tree() and requires_copy(item))
 	var wanted: int = COPY_MODE_VIEWPORT if needed else COPY_MODE_DISABLED
 	if copy_mode != wanted: copy_mode = wanted
