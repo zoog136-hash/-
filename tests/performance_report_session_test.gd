@@ -99,7 +99,9 @@ func _spool_and_privacy() -> void:
 		"hitch_log":{"frames":32,"over_16ms":31,"over_16667us":29,"over_33ms":12,"over_50ms":6,"at_least_4s":1,"build":{"version_name":"523.813","commit":"56f5843f","token":"secret_build"},
 			"worst":[{"ms":11076,"map":"aden_world","private":"/sdcard/secret",
 				"sections":[["other",11057],["/data/private",12]],
-				"details":[["save.write",193,3,76]], "diagnostics":{
+				"details":[["save.write",193,3,76]],
+				"counters":{"ui.trace.window":1, "ui.trace.window.1.card_collection.open.at_us":1200, "ui.trace.window.1.card_collection.open.duration_us":7100000,
+					"ui.trace.open.inventory":1, "ui.trace.open./sdcard/secret":1, "save.journal_rows":9}, "diagnostics":{
 				"logger_usec":27,"private":"/tmp/path","detail_spans":[["save.write",40,900]],
 				"next_scene_dispatch":{"signal":"physics","status":"ordered_signal","post_to_dispatch_usec":11063000}}}]}}
 	var cleaned: Dictionary = REPORT.clean_snapshot(raw)
@@ -123,6 +125,8 @@ func _spool_and_privacy() -> void:
 	check(cleaned.hitch_log.worst[0].diagnostics.detail_spans[0][0] == "save.write"
 		and cleaned.hitch_log.worst[0].diagnostics.next_scene_dispatch.post_to_dispatch_usec == 11063000,
 		"public report retains detailed hitch and boundary data")
+	check(cleaned.hitch_log.worst[0].get("ui_trace") == {"window":1, "window.1.card_collection.open.at_us":1200, "window.1.card_collection.open.duration_us":7100000, "open.inventory":1},
+		"the slow frame names its window (ui.trace counters only, labels only): " + str(cleaned.hitch_log.worst[0].get("ui_trace")))
 	check(cleaned.clock_sync.start.size()==3 and cleaned.clock_sync.start.realtime_usec==1795500000000000 and cleaned.clock_sync.capture.ticks_before_usec==140,
 		"bounded clock anchors retained; no arbitrary fields")
 	var malformed: Dictionary = raw.duplicate(true)
