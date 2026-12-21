@@ -22,8 +22,19 @@ extends RefCounted
 ## turn): bag taps pick up to MULTI_MAX targets, Nd_Btn_01..10 choose the goal
 ## +N, 강화 시작 starts World.attempt_enhancement_series, which rolls each
 ## target up to the goal; the series stops at the first failure (유지 / 하락),
-## a destroyed target or too few scrolls. Label_Num shows the fewest scrolls
-## the goal needs; the picked list (ListView_Item) stays empty.
+## a destroyed target or too few scrolls (stop order: TWILIGHT 근사, the 523
+## tables carry no multi-enchant rule). Per level, World.enhancement_series_quote
+## reads the same rule owner as the single roll: Label_Num "주문서 필요 수량"
+## (the fewest scrolls), Nd_Money Text_Price (수수료, the smallest fee) and
+## Text_0 "안전 인챈트 구간이 아닌 아이템이 있습니다." (a roll at or past a
+## target's safe level). The client's 48892 confirmation for such a roll is
+## not asked: 강화 시작 starts at once (user decision 2026-11-22 "강화 확인창
+## 없애", enchant_direct_result_test). No pick / goal says UITextData_Korean
+## 48942, a series stopped by the scroll running out says 49011, and each
+## target that reached the goal logs 48902 "다중 강화로 %param%(을)(를)
+## 획득했습니다.".
+## The picked list (ListView_Item) stays empty (its row layout is not in the
+## UI pack).
 ## 다중 강화 bag tools: 강화 단계 선택 opens Nd_SelectMode (+0..+9 / 전체, 확 인
 ## picks the listed targets at those levels) and 동일 장비 선택 picks every
 ## target named like the first picked one (both up to MULTI_MAX).
@@ -96,6 +107,17 @@ const TEXT_PITCH: float=30.0
 const TEXT_TAIL: float=20.0
 ## Enchant_All pages with no rule here, kept out of the scene.
 const MULTI_MAX: int=10
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+const ITEM_IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
+## UITextData_Korean rows of the client's 다중 강화 (text read from the
+## installed tables; the literal is the same row, used without them).
+const MULTI_TEXTS: Dictionary={
+	48902:"다중 강화로 %param%(을)(를) 획득했습니다.",
+	48942:"강화할 아이템과 강화 단계를 선택해 주세요.",
+	49011:"강화 주문서를 사용할 수 없는 상태로 인해 다중 강화가 중단되었습니다."}
+const MULTI_ACQUIRED: int=48902
+const MULTI_PICK: int=48942
+const MULTI_HALTED: int=49011
 const P_MULTI="Enchant_All_Layout/Nd_Enchant_Multi/"
 const OTHER_PAGES: Array[String]=["Nd_Enchant_Bless","Nd_Enchant_Smelt","Nd_Enchant_Grace","Nd_ChangeProperty","Nd_Enchant_Properties_Smelt","Nd_Enchant_Skill","Nd_Dissolve","Nd_Delete",
 	"Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt"]
@@ -125,6 +147,9 @@ var select_mode: bool=false
 var select_levels: Array[int]=[]
 var _picked: Array[String]=[]
 var _goal: int=0
+## World.enhancement_series_quote for the current picks (cached per key).
+var _quote_key: Array=[]
+var _quote: Dictionary={}
 ## 자동 강화 (Nd_Btn_Auto on the 다중 강화 tab) and its pending confirmation.
 var auto: bool=false
 var _confirm: Dictionary={}
@@ -1076,7 +1101,13 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 	# Nd_Enchant_Multi is authored hidden: the 다중 강화 tab shows it.
 	spec[P_ALL+"Nd_Enchant_Multi"]={"visible":true}
 	spec[P_MULTI+"Nd_Fx_Enchant_Sound"]={"exclude":true}
-	spec[P_MULTI+"Nd_Money"]={"visible":false}
+	var quote: Dictionary=series_quote()
+	var priced: bool=not quote.is_empty() and not _picked.is_empty() and _goal>0
+	spec[P_MULTI+"Nd_Money"]={"visible":priced}
+	if priced:
+		spec[P_MULTI+"Nd_Money/Sp_Icon_Bless"]={"visible":false}
+		spec[P_MULTI+"Nd_Money/Text_Price"]={"role":"source_text","text":_number(int(quote.get("cost",0)))}
+		spec[P_MULTI+"Nd_Money/Text_0"]={"visible":bool(quote.get("unsafe",false))}
 	spec[P_MULTI+"Label_Num"]={"role":"source_text","text":"주문서 필요 수량 %s" % _number(scrolls_needed())}
 	spec[P_MULTI+"Btn_Reset"]={"activate":Callable(self,"_reset_multi"),"displaystate":not _picked.is_empty()}
 	spec[P_MULTI+"Btn_Reset/Normal"]={"visible":not _picked.is_empty()}
@@ -1094,9 +1125,30 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 		spec[key+"Btn_Off"]={"visible":n!=_goal,"activate":Callable(self,"_set_goal").bind(n)}
 		spec[key+"Nd_Gauge"]={"visible":false}
 
-## The fewest scrolls the picked targets need for the goal (one roll per level
-## at the entry's scroll count, every roll a success).
+## The world's per-level quote of the picked targets ({} without that owner).
+func series_quote() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	if world==null or not world.has_method("enhancement_series_quote") or _picked.is_empty() or _goal<=0:return {}
+	var levels: Array=[]
+	for entry: Variant in _candidates:
+		if entry is Dictionary and str(entry.get("target_id","")) in _picked:levels.append([str(entry.target_id),int(entry.get("level",0)),int(entry.get("count",1)),int(entry.get("cost",0))])
+	var key: Array=[_scroll,_picked.duplicate(),_goal,levels]
+	if key!=_quote_key:
+		_quote_key=key
+		_quote=world.call("enhancement_series_quote",_scroll,_picked.duplicate(),_goal)
+	return _quote
+
+## A client 다중 강화 text (UITextData_Korean), from the installed tables.
+static func multi_text(id: int) -> String:
+	var text: String="" if DEF.not_installed() else str(DEF.row("UITextData_Korean",id).get("Description","")).strip_edges()
+	return (text if not text.is_empty() else str(MULTI_TEXTS.get(id,""))).replace("\r\n","\n")
+
+## The fewest scrolls the picked targets need for the goal (every roll a
+## success): the world's per-level quote, else the entry's scroll count per level.
 func scrolls_needed() -> int:
+	var quote: Dictionary=series_quote()
+	if not quote.is_empty():return int(quote.get("scrolls",0))
 	var total: int=0
 	for entry: Variant in _candidates:
 		if entry is Dictionary and str(entry.get("target_id","")) in _picked:
@@ -1209,7 +1261,7 @@ func _set_auto(value: bool) -> Dictionary:
 ## 자동 강화 시작: asks first (Common_MessageBox), then runs the series.
 func _auto_requested() -> Dictionary:
 	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
-	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
+	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
 	if not _pack.manifest.get("scenes",{}).has(MESSAGE):return _multi_requested(true)
 	_confirm={"title":"자동 강화","top":"선택한 장비 %d개를 +%d까지 자동으로 강화합니다." % [_picked.size(),_goal],
 		"bottom":"실패해도 반복하며 소실·주문서 부족 시 멈춥니다 (주문서 최소 %s개)" % _number(scrolls_needed()),
@@ -1281,7 +1333,7 @@ func _reset_multi() -> Dictionary:
 func _multi_requested(auto_series: bool=false) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_enchant_window_host_unavailable")
-	if _picked.is_empty() or _goal<=0:return _notice("강화할 장비와 목표 단계를 고르세요")
+	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
 	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
 	var targets: Array[String]=_picked.duplicate()
 	var goal_level: int=_goal
@@ -1297,11 +1349,26 @@ func _multi_requested(auto_series: bool=false) -> Dictionary:
 	last_series=outcome
 	var stop: String=str(outcome.get("stop",""))
 	var label: String="자동 강화" if auto_series else "다중 강화"
+	if not auto_series:_multi_messages(hud,before,goal_level,stop)
 	if int(outcome.get("rolls",0))>0:
 		var detail: Dictionary=_multi_detail(hud,before,stop)
 		if auto_series:detail["rows"]=auto_rows(outcome)
 		present("success" if stop.is_empty() else "fail","+%d %s 완료" % [goal_level,label] if stop.is_empty() else label+" 중단",detail)
 	return {"ok":true,"started":"auto" if auto_series else "multi","targets":targets.size(),"goal":goal_level,"series":outcome}
+
+## The client's 다중 강화 log lines: 48902 for each target now at the goal,
+## 49011 when the series stopped because the scroll ran out.
+func _multi_messages(hud: Node, before: Array, goal_level: int, stop: String) -> void:
+	if not hud.has_method("append_log"):return
+	for entry: Dictionary in before:
+		var id: String=str(entry.get("target_id",""))
+		for row: Variant in _candidates:
+			if row is Dictionary and str(row.get("target_id",""))==id and int(row.get("level",0))>=goal_level and int(entry.get("level",0))<goal_level:
+				var word: String="+%d %s" % [int(row.level),ITEM_IDENTITY.plain_text(str(row.get("name","")).get_slice(" · 원본#",0))]
+				hud.call("append_log",ITEM_IDENTITY.particles(multi_text(MULTI_ACQUIRED).replace("%param%",word),word))
+	if stop=="scroll":
+		hud.call("append_log",multi_text(MULTI_HALTED))
+		if hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_HALTED))
 
 ## 자동 강화 result lines: the totals, then the last rolls (+from -> +to).
 static func auto_rows(outcome: Dictionary) -> Array:
