@@ -78,7 +78,8 @@ func _spec() -> Dictionary:
 	spec[P+"Btn_Skip"]={"exclude":true}
 	spec[P+"Btn_Ok"]={"activate":Callable(self,"_close_requested")}
 	spec[P+"Nd_Floating_Result/Img_Touchable"]={"role":"consume"}
-	for fx: String in ["Fx_LineGlow","Fx_LineGlow_1","Fx_LineGlow_1_0"]:spec[P+"Nd_Info/"+fx]={"exclude":true}
+	# Nd_Info's Fx_LineGlow / _1 / _1_0 (authored alpha 0) are the sweeps
+	# Fx_Font_Active draws under each count as it comes in (_play_info).
 	var found: Dictionary=counts(result)
 	for index: int in range(LABELS.size()):
 		spec[P+"Nd_Info/Fx_Text_%02d/Text_Info_%d_Value" % [index+1,index+1]]={"role":"source_text","text":"%d회" % int(found[LABELS[index]])}
@@ -116,19 +117,60 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 
 ## The layout clip that opened the window ("" when Fx_Active is hidden).
 var opening_clip: String=""
+## Production_Result's clips in the order they played ("Fx_Fade_Active",
+## "Fx_Font_Active", "Fx_Loop"), or ["Fx_Loop@55"] when reduced motion
+## entered the settled pose directly.
+var info_clips: Array[String]=[]
+var _layout: Node2D
 
-## Production_Result's own opening clip: Fx_Fade_Active fades Fx_Active's
-## flash out over the window. Without the clip the flash is hidden (its
-## first keyframe would cover the window).
+## Production_Result's own clips (its animationList; frames from its
+## timeline):
+## - Fx_Fade_Active 5-50: Fx_Active's flash fades out over the window; the
+##   three Nd_Info counts (Fx_Text_01..03) are at alpha 0 (keys 4 and 51);
+## - Fx_Font_Active 205-237: they come in one after another, Fx_Text_01
+##   alpha 0 -> 255 at 207-217 (FrameEvent UI_PRODUCTION_RESULT_LIST at
+##   207), Fx_Text_02 at 215-227, Fx_Text_03 at 225-238, each with its
+##   Fx_LineGlow sweep (210 / 217 / 225 at full alpha);
+## - Fx_Loop 55-200: all three at 255 while Nd_Title's Sp_Light_13 pulses
+##   (alpha 46 -> 97 -> 46).
+## TWILIGHT 해석: the client's order of the clips is code, not data; the
+## layout reads as Fade -> Font -> Loop (repeating), the only order in which
+## no count pops in or out. Without the flash clip the flash is hidden (its
+## first keyframe would cover the window) and the layout enters Fx_Loop's
+## first frame, so the counts are still shown.
 func _play_opening(root: Node2D, out: Dictionary) -> String:
+	info_clips=[]
+	_layout=null
 	var located: Dictionary=_locate(root,out,P+"Fx_Active")
 	if not located.get("ok",false):return ""
 	var flash: Variant=located.player.source_nodes.get(located.offset)
 	var owner: Object=world()
 	var reduced: bool=owner!=null and owner.get("presentation_settings") is Dictionary and owner.get("presentation_settings").get("reduced_motion",false)
-	if not reduced and located.player.play("Fx_Fade_Active",false).get("ok",false):return "Fx_Fade_Active"
+	var layout: Node2D=located.player
+	if not reduced and layout.play("Fx_Fade_Active",false).get("ok",false):
+		_layout=layout
+		info_clips.append("Fx_Fade_Active")
+		layout.clip_finished.connect(_play_info)
+		return "Fx_Fade_Active"
 	if flash is Node2D:(flash as Node2D).hide()
+	var loop: Dictionary=_clip_span(layout,"Fx_Loop")
+	if not loop.is_empty():
+		layout.seek_frame(float(loop.startIndex))
+		layout.stop()
+		info_clips.append("Fx_Loop@%d" % int(loop.startIndex))
 	return ""
+
+func _play_info(clip: String) -> void:
+	if not is_instance_valid(_layout) or not is_open():return
+	var next: String={"Fx_Fade_Active":"Fx_Font_Active","Fx_Font_Active":"Fx_Loop"}.get(clip,"")
+	if next.is_empty():return
+	if _layout.play(next,next=="Fx_Loop").get("ok",false):info_clips.append(next)
+	if next=="Fx_Loop" and _layout.clip_finished.is_connected(_play_info):_layout.clip_finished.disconnect(_play_info)
+
+static func _clip_span(player: Node2D, name: String) -> Dictionary:
+	for clip: Dictionary in player.source_tree.get("animationList",[]):
+		if clip.name==name:return clip
+	return {}
 
 ## Where the last outcome stamp played: "row" (the result row's Fx_Point) or
 ## "window" (no result row: a craft that produced nothing).
