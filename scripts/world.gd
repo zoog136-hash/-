@@ -470,6 +470,22 @@ var equip_group_marker: Dictionary = {}
 var auto_item_clock: float = 0.0
 var _manual_item_use_frame: int = -1
 var _auto_item_use_frame: int = -1
+## Manual item-use pacing (523.1870: 7-9 bag/quickslot uses in one frame,
+## single frames of 3.3-4.1 s: each use is ~430 ms on the phone, so the taps
+## made during one long frame all ran in the next one, which was as long
+## again). In a frame that processed real touch/mouse/key input, at most
+## MANUAL_ITEM_USES_PER_INPUT_FRAME bag or quickslot item uses run at once;
+## later taps of that frame wait in _manual_use_queue and run on the
+## following frames, one per frame, in tap order. Each runs the same entry
+## point with the same guards as a tap at that moment would; none is dropped
+## or run twice. Uses requested without real input in the frame (code,
+## tests) and automatic uses (AUTO, potions) are not paced.
+const MANUAL_ITEM_USES_PER_INPUT_FRAME: int = 1
+var _input_event_frame: int = -1
+var _manual_use_queue: Array = []
+var _manual_use_frame: int = -1
+var _manual_use_count: int = 0
+var _manual_use_pacer: Node = null
 var _auto_item_used_name: String = ""
 var _automatic_charge_ready_at_usec: int = 0
 ## M81: the auto heal sweep runs on the original 0.5 s main timer (strict >, single subtraction).
@@ -5993,7 +6009,61 @@ func _item_requests_map_loading(reference: String) -> bool:
 
 ## Only the bag asks for quantity. Quickslots (including AUTO) keep using one.
 func _activate_bag_input(reference: String) -> void:
+	if _pace_manual_item_use("bag", reference): return
 	_activate_inventory_input(reference,false,{"ask_box_count":true})
+
+class ManualUsePacer extends Node:
+	var world: Node
+	func _process(_delta: float) -> void:
+		if is_instance_valid(world): world._drain_manual_item_uses()
+
+## Real input marks its frame for the manual item-use pacing.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey:
+		_input_event_frame = Engine.get_process_frames()
+
+## True when this manual use waits for a later frame (queued in order).
+func _pace_manual_item_use(kind: String, reference: String) -> bool:
+	var frame: int = Engine.get_process_frames()
+	if _manual_use_frame != frame:
+		_manual_use_frame = frame
+		_manual_use_count = 0
+	if _manual_use_queue.is_empty() and (_input_event_frame != frame or _manual_use_count < MANUAL_ITEM_USES_PER_INPUT_FRAME):
+		_manual_use_count += 1
+		return false
+	# The original bag slot a draw pack was opened from (renewal_hud
+	# activate_original_bag_slot) is scoped to the synchronous tap; a queued
+	# tap keeps it for its own turn (the draw window's 다음 팩 retry).
+	var bag_slot: Variant = hud.get("_active_bag_slot") if is_instance_valid(hud) else null
+	_manual_use_queue.append([kind, reference, bag_slot if bag_slot is String else ""])
+	if not is_instance_valid(_manual_use_pacer):
+		var pacer := ManualUsePacer.new()
+		pacer.name = "ManualItemUsePacer"
+		pacer.world = self
+		_manual_use_pacer = pacer
+		add_child(pacer)
+	FRAME_HITCH.count_untrailed("item.paced_uses")
+	return true
+
+## Runs the waiting manual uses, at most MANUAL_ITEM_USES_PER_INPUT_FRAME a
+## frame, oldest first.
+func _drain_manual_item_uses() -> void:
+	if _manual_use_queue.is_empty(): return
+	var frame: int = Engine.get_process_frames()
+	if _manual_use_frame != frame:
+		_manual_use_frame = frame
+		_manual_use_count = 0
+	while not _manual_use_queue.is_empty() and _manual_use_count < MANUAL_ITEM_USES_PER_INPUT_FRAME:
+		var entry: Array = _manual_use_queue.pop_front()
+		_manual_use_count += 1
+		if str(entry[0]) == "quickslot":
+			_use_quickslot_item_now(str(entry[1]))
+			continue
+		var restore_slot: bool = is_instance_valid(hud) and hud.get("_active_bag_slot") is String
+		var previous_slot: String = str(hud.get("_active_bag_slot")) if restore_slot else ""
+		if restore_slot: hud.set("_active_bag_slot", str(entry[2]))
+		_activate_inventory_input(str(entry[1]),false,{"ask_box_count":true})
+		if restore_slot: hud.set("_active_bag_slot", previous_slot)
 
 func _activate_inventory_input(reference: String, automatic: bool = false, observed: Variant = null) -> void:
 	if MAP_LOADING.busy(self): return
@@ -11309,6 +11379,10 @@ func _quickslot_item_record(selection: Dictionary) -> Dictionary:
 	return _find_catalog_item_record(selection.name) if record.is_empty() else record
 
 func _use_quickslot_item(reference: String) -> void:
+	if _pace_manual_item_use("quickslot", reference): return
+	_use_quickslot_item_now(reference)
+
+func _use_quickslot_item_now(reference: String) -> void:
 	if MAP_LOADING.busy(self) or death_recovery.blocked(): return
 	var reason: String = _quickslot_registration_error("item",reference)
 	if not reason.is_empty():
