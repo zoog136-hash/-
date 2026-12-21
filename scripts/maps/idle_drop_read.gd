@@ -33,8 +33,13 @@ static func item(job: Dictionary, item_id: int, budget_usec: int) -> bool:
 		Drops.warm_item(item_id)
 		Hitch.count("drop.idle_reused")
 	else:
+		# Which part of the step ran (523.1884: one step was 1.7 s): the
+		# first call reads the item's gacha craft graph IDs and, with none,
+		# describes the item at once; later calls build the graph in slices.
+		var first: bool = not Drops._warm_graph_ids.has(item_id)
 		var done := Drops.warm_item_step(item_id, budget_usec)
 		Hitch.detail("drop.idle_describe", started)
+		Hitch.detail(("drop.idle_describe_item" if done else "drop.idle_describe_graph_ids") if first else ("drop.idle_describe_graph_end" if done else "drop.idle_describe_graph"), started)
 		if not done: return false
 	# A sequential read of 65 distinct items through a 64 item LRU misses
 	# all 65 again during assembly. Retain references only for this one
