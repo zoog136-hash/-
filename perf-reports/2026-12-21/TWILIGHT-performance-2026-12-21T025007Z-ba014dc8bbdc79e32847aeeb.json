@@ -1,0 +1,2800 @@
+{
+	"boot": {
+		"cache_hits": 426.0,
+		"cache_misses": 23.0,
+		"last_end_msec": 2274842.0,
+		"memory": {
+			"hwm_kb": 1131660.0,
+			"memavailable_kb_min": 184724.0,
+			"rss_last_kb": 917144.0,
+			"rss_peak_kb": 1122968.0,
+			"rss_peak_stage": "gap-----"
+		},
+		"missed": [
+			[
+				"card_collection523_projection",
+				"missing"
+			],
+			[
+				"source523_town_npc_regions",
+				"missing"
+			],
+			[
+				"disk_ViewNpcSpellAttack",
+				"missing"
+			],
+			[
+				"definitions_index_ViewNpcSpellAttack_ID",
+				"missing"
+			],
+			[
+				"definitions_index_ViewNpcSpellAttack_ID",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneGroup",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneItemClass",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneMergeInput",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneMergeOutputGrade",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneMergeOutputGroup",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneQuest",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneQuestGroup",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneQuestRerollCost",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneSet",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneSetBonus",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneSetGroup",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneTower",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneFloor",
+				"missing"
+			],
+			[
+				"definitions_DominationStoneConstant",
+				"missing"
+			],
+			[
+				"definitions_UIDominationStoneMergeDivinationProb",
+				"missing"
+			],
+			[
+				"definitions_UIDominationStoneSet",
+				"missing"
+			],
+			[
+				"definitions_BuffCardRuleSwap",
+				"missing"
+			],
+			[
+				"definitions_BuffCardRuleSwapCost",
+				"missing"
+			]
+		],
+		"rss_growth": [
+			[
+				"gap-----",
+				7735512
+			],
+			[
+				"gap-main_scene_load--main_scene_load",
+				453648
+			],
+			[
+				"world_services",
+				170676
+			],
+			[
+				"world_shop",
+				128612
+			],
+			[
+				"gap-definitions_index_N--definitions_UIBossN",
+				103576
+			],
+			[
+				"gap-definitions_Cumulat--definitions_Cumulat",
+				73064
+			],
+			[
+				"gap----disk_ViewNpcSpellAt",
+				60188
+			],
+			[
+				"main_scene_change",
+				55948
+			],
+			[
+				"gap-source_dungeon_cand---",
+				48232
+			],
+			[
+				"world_load_data",
+				40288
+			],
+			[
+				"gap----definitions_Polymor",
+				32080
+			],
+			[
+				"loading_tables_check",
+				30136
+			]
+		],
+		"slowest": [
+			[
+				"world_ready",
+				27862,
+				"-"
+			],
+			[
+				"main_scene_prepare",
+				11167,
+				"-"
+			],
+			[
+				"main_scene_resource",
+				11156,
+				"main_scene_prepare"
+			],
+			[
+				"loading_tables_check",
+				9837,
+				"-"
+			],
+			[
+				"loading_tables_check",
+				9486,
+				"-"
+			],
+			[
+				"world_load_data",
+				8615,
+				"world_ready"
+			],
+			[
+				"main_scene_change",
+				5619,
+				"-"
+			],
+			[
+				"world_load_game",
+				4542,
+				"world_ready"
+			],
+			[
+				"world_shop",
+				4108,
+				"world_ready"
+			],
+			[
+				"world_cards",
+				2542,
+				"world_ready"
+			],
+			[
+				"item_register",
+				2512,
+				"world_load_data"
+			],
+			[
+				"world_awakening",
+				2226,
+				"world_ready"
+			],
+			[
+				"shop_cash_bind",
+				2091,
+				"world_shop"
+			],
+			[
+				"world_original_skills",
+				1707,
+				"world_load_data"
+			],
+			[
+				"world_field_services",
+				1443,
+				"world_ready"
+			],
+			[
+				"world_patch523_equipment",
+				1392,
+				"world_ready"
+			],
+			[
+				"world_equipment523",
+				1073,
+				"world_ready"
+			],
+			[
+				"def_table",
+				972,
+				"-"
+			],
+			[
+				"shop_ticket_bind",
+				702,
+				"world_shop"
+			],
+			[
+				"main_scene_change",
+				676,
+				"-"
+			],
+			[
+				"shop_model",
+				608,
+				"world_shop"
+			],
+			[
+				"shop_npc_bind",
+				566,
+				"world_shop"
+			],
+			[
+				"card_collection523_projection",
+				558,
+				"world_cards"
+			],
+			[
+				"world_quest_items",
+				492,
+				"world_field_services"
+			]
+		]
+	},
+	"capture": "recovered_checkpoint",
+	"captured_unix_utc": 1797824086.0,
+	"clock_sync": {
+		"capture": {
+			"realtime_usec": 1797824086183959.0,
+			"ticks_after_usec": 2681161552.0,
+			"ticks_before_usec": 2681161543.0
+		},
+		"start": {
+			"realtime_usec": 1797821407616713.0,
+			"ticks_after_usec": 2594304.0,
+			"ticks_before_usec": 2594261.0
+		}
+	},
+	"critical": {
+		"crit_blank": 0.0,
+		"crit_fx": 324.0,
+		"crit_n": 324.0,
+		"crit_off": 24.0,
+		"crit_probe": 2.0,
+		"crit_undrawn": 0.0,
+		"crit_warm": "cooked",
+		"rows": [
+			{
+				"adapter": "Adreno (TM) 660",
+				"area": 513890.0,
+				"changed": 178189.0,
+				"consumer": "combat_result",
+				"control_changed": 0.0,
+				"cooked": 1,
+				"first_drawn_frame": 1.0,
+				"render_scale": 1,
+				"renderer": "opengl3",
+				"sprite": 16019.0,
+				"sprites": [
+					{
+						"a": 1.0,
+						"back_buffer": 0,
+						"clip": 0.0,
+						"layer": 0.0,
+						"light_mask": 1.0,
+						"material": "canvas_blend_1",
+						"region": 1,
+						"root_draws": 0,
+						"scaled_draws": 1,
+						"texture": "ImageTexture",
+						"top_level": 1,
+						"vis": 1.0,
+						"z": 0.0,
+						"z_rel": 1
+					},
+					{
+						"a": 1.0,
+						"back_buffer": 0,
+						"clip": 0.0,
+						"layer": 0.0,
+						"light_mask": 1.0,
+						"material": "shader_blend_mul",
+						"region": 1,
+						"root_draws": 0,
+						"scaled_draws": 1,
+						"texture": "ImageTexture",
+						"top_level": 1,
+						"vis": 1.0,
+						"z": 1.0,
+						"z_rel": 1
+					}
+				],
+				"verdict": "on_screen"
+			},
+			{
+				"adapter": "Adreno (TM) 660",
+				"area": 513890.0,
+				"changed": 131490.0,
+				"consumer": "combat_result",
+				"control_changed": 2369.0,
+				"cooked": 1,
+				"first_drawn_frame": 1.0,
+				"render_scale": 1,
+				"renderer": "opengl3",
+				"sprite": 16019.0,
+				"sprites": [
+					{
+						"a": 1.0,
+						"back_buffer": 0,
+						"clip": 0.0,
+						"layer": 0.0,
+						"light_mask": 1.0,
+						"material": "canvas_blend_1",
+						"region": 1,
+						"root_draws": 0,
+						"scaled_draws": 1,
+						"texture": "ImageTexture",
+						"top_level": 1,
+						"vis": 1.0,
+						"z": 0.0,
+						"z_rel": 1
+					},
+					{
+						"a": 1.0,
+						"back_buffer": 0,
+						"clip": 0.0,
+						"layer": 0.0,
+						"light_mask": 1.0,
+						"material": "shader_blend_mul",
+						"region": 1,
+						"root_draws": 0,
+						"scaled_draws": 1,
+						"texture": "ImageTexture",
+						"top_level": 1,
+						"vis": 1.0,
+						"z": 1.0,
+						"z_rel": 1
+					}
+				],
+				"verdict": "on_screen"
+			}
+		]
+	},
+	"hitch_log": {
+		"at_least_4s": 6.0,
+		"budget_examples": [
+			[
+				{
+					"detail": "ai.act",
+					"detail_usec": 917.0,
+					"frame": 64151.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 3632.0,
+					"total_usec": 17595.0,
+					"unattributed_usec": 10971.0
+				},
+				{
+					"detail": "preview.layers",
+					"detail_usec": 1361.0,
+					"frame": 64406.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 3732.0,
+					"total_usec": 20755.0,
+					"unattributed_usec": 12940.0
+				},
+				{
+					"detail": "preview.layers",
+					"detail_usec": 1395.0,
+					"frame": 64702.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 1813.0,
+					"total_usec": 17765.0,
+					"unattributed_usec": 14262.0
+				},
+				{
+					"detail": "ai.act",
+					"detail_usec": 665.0,
+					"frame": 64971.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 2750.0,
+					"total_usec": 16950.0,
+					"unattributed_usec": 11562.0
+				}
+			],
+			[
+				{
+					"detail": "preview.layers",
+					"detail_usec": 1731.0,
+					"frame": 63859.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 14716.0,
+					"total_usec": 40847.0,
+					"unattributed_usec": 11102.0
+				},
+				{
+					"detail": "ui.window_configure",
+					"detail_usec": 7903.0,
+					"frame": 64280.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 2009.0,
+					"total_usec": 34019.0,
+					"unattributed_usec": 30389.0
+				},
+				{
+					"detail": "ai.act",
+					"detail_usec": 691.0,
+					"frame": 64580.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 42080.0,
+					"total_usec": 60822.0,
+					"unattributed_usec": 9113.0
+				},
+				{
+					"detail": "preview.layers",
+					"detail_usec": 958.0,
+					"frame": 64909.0,
+					"map": "aden_world",
+					"section": "world",
+					"section_usec": 2844.0,
+					"total_usec": 72550.0,
+					"unattributed_usec": 68034.0
+				}
+			]
+		],
+		"build": {
+			"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+			"version_name": "523.1870"
+		},
+		"frames": 65214.0,
+		"hitches": 3388.0,
+		"over_16667us": 44367.0,
+		"over_16ms": 50699.0,
+		"over_33ms": 13720.0,
+		"over_50ms": 8184.0,
+		"schema": 1.0,
+		"threshold_ms": 100.0,
+		"worst": [
+			{
+				"at_s": 78.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"boot.load_game",
+						4543.0,
+						1.0,
+						4543.0
+					],
+					[
+						"land.population",
+						2397.0,
+						1.0,
+						2397.0
+					],
+					[
+						"pop.slots",
+						1485.0,
+						1.0,
+						1485.0
+					],
+					[
+						"pop.roster",
+						1453.0,
+						1366.0,
+						414.0
+					],
+					[
+						"boss.prewarm_entry",
+						748.0,
+						2.0,
+						737.0
+					],
+					[
+						"boss.requests",
+						636.0,
+						2.0,
+						625.0
+					],
+					[
+						"map.set_load_field",
+						554.0,
+						1.0,
+						554.0
+					],
+					[
+						"hud.publish_stats",
+						552.0,
+						2.0,
+						483.0
+					],
+					[
+						"land.source_spawns",
+						525.0,
+						1.0,
+						525.0
+					],
+					[
+						"map.set_finish",
+						500.0,
+						1.0,
+						500.0
+					],
+					[
+						"map.set_minimap",
+						315.0,
+						1.0,
+						315.0
+					],
+					[
+						"sp2.bank_load",
+						291.0,
+						2.0,
+						238.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"boot.load_game",
+							6143.0,
+							4549485.0
+						],
+						[
+							"land.population",
+							7477962.0,
+							9875540.0
+						],
+						[
+							"pop.slots",
+							7478556.0,
+							8964107.0
+						],
+						[
+							"pop.roster",
+							7478622.0,
+							7893071.0
+						],
+						[
+							"boss.prewarm_entry",
+							8967312.0,
+							9704973.0
+						],
+						[
+							"boss.requests",
+							8967372.0,
+							9593112.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 78394138.0,
+						"post_count": 1.0,
+						"post_usec": 67968878.0,
+						"pre_count": 1.0,
+						"pre_usec": 67966870.0,
+						"probe_usec": 67966296.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 10425260.0,
+							"pre_to_post": 2008.0,
+							"probe_to_pre": 574.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 27.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 10424695.0,
+						"dispatch_usec": 67969443.0,
+						"post_to_dispatch_usec": 565.0,
+						"process_to_probe_usec": 10424631.0,
+						"process_usec": 67969507.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 18.0,
+						"sections_usec": 0.0,
+						"steps": 1.0,
+						"usec": 18.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 291.0,
+						"usec": 67966579.0,
+						"wall_usec": {
+							"probe_to_tail": 283.0,
+							"tail_to_probe": 10427559.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 2893.0,
+						"objects": 8491.0,
+						"sampled_usec": 78394332.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 6.0,
+				"map": "aden_world",
+				"ms": 10427.0,
+				"sections": [
+					[
+						"other",
+						10413.0
+					],
+					[
+						"ui_text_draw",
+						14.0
+					]
+				]
+			},
+			{
+				"at_s": 2047.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"ui.scene_record_read",
+						1124.0,
+						42.0,
+						214.0
+					],
+					[
+						"ui.page_verified_decode",
+						1085.0,
+						18.0,
+						249.0
+					],
+					[
+						"ui.texture_new",
+						131.0,
+						250.0,
+						6.0
+					],
+					[
+						"ui.scene_scope",
+						20.0,
+						21.0,
+						3.0
+					],
+					[
+						"ui.text_draw",
+						10.0,
+						15.0,
+						3.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"ui.scene_record_read",
+							4440349.0,
+							4655212.0
+						],
+						[
+							"ui.page_verified_decode",
+							2617307.0,
+							2867043.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2047452979.0,
+						"post_count": 1.0,
+						"post_usec": 2040225267.0,
+						"pre_count": 1.0,
+						"pre_usec": 2040219972.0,
+						"probe_usec": 2040211182.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 7227712.0,
+							"pre_to_post": 5295.0,
+							"probe_to_pre": 8790.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 283.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 24313.0,
+						"dispatch_usec": 2047428666.0,
+						"post_to_dispatch_usec": 7203399.0,
+						"process_to_probe_usec": 71.0,
+						"process_usec": 2047452908.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 865.0,
+						"sections_usec": 1238.0,
+						"steps": 2.0,
+						"usec": 1333.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 423.0,
+						"usec": 2040219549.0,
+						"wall_usec": {
+							"probe_to_tail": 8367.0,
+							"tail_to_probe": 7233430.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 11104.0,
+						"objects": 28271.0,
+						"sampled_usec": 2047453227.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 44228.0,
+				"map": "aden_world",
+				"ms": 7241.0,
+				"sections": [
+					[
+						"other",
+						7223.0
+					],
+					[
+						"ui_text_draw",
+						10.0
+					],
+					[
+						"world",
+						3.0
+					],
+					[
+						"hud",
+						2.0
+					],
+					[
+						"player",
+						1.0
+					]
+				]
+			},
+			{
+				"at_s": 61.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"boot.shop",
+						4109.0,
+						1.0,
+						4109.0
+					],
+					[
+						"boot.patch523_equipment",
+						1355.0,
+						1.0,
+						1355.0
+					],
+					[
+						"boot.equipment523",
+						1073.0,
+						1.0,
+						1073.0
+					],
+					[
+						"boot.monsterbook",
+						232.0,
+						1.0,
+						232.0
+					],
+					[
+						"boot.catalog_titles",
+						158.0,
+						1.0,
+						158.0
+					],
+					[
+						"boot.protection",
+						145.0,
+						1.0,
+						145.0
+					],
+					[
+						"boot.dungeons",
+						56.0,
+						1.0,
+						56.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"boot.shop",
+							1668983.0,
+							5778237.0
+						],
+						[
+							"boot.patch523_equipment",
+							5778247.0,
+							7133592.0
+						],
+						[
+							"boot.equipment523",
+							2349.0,
+							1075582.0
+						],
+						[
+							"boot.monsterbook",
+							1290913.0,
+							1523098.0
+						],
+						[
+							"boot.catalog_titles",
+							1132247.0,
+							1290904.0
+						],
+						[
+							"boot.protection",
+							1523110.0,
+							1668974.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 61159070.0,
+						"post_count": 1.0,
+						"post_usec": 54016250.0,
+						"pre_count": 1.0,
+						"pre_usec": 54015130.0,
+						"probe_usec": 54014556.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 7142820.0,
+							"pre_to_post": 1120.0,
+							"probe_to_pre": 574.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 81.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 7142273.0,
+						"dispatch_usec": 54016797.0,
+						"post_to_dispatch_usec": 547.0,
+						"process_to_probe_usec": 7142232.0,
+						"process_usec": 54016838.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 10.0,
+						"sections_usec": 0.0,
+						"steps": 1.0,
+						"usec": 10.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 249.0,
+						"usec": 54014881.0,
+						"wall_usec": {
+							"probe_to_tail": 325.0,
+							"tail_to_probe": 7144189.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 1411.0,
+						"objects": 6241.0,
+						"sampled_usec": 61159336.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 2.0,
+				"map": "aden_world",
+				"ms": 7144.0,
+				"sections": [
+					[
+						"other",
+						7144.0
+					]
+				]
+			},
+			{
+				"at_s": 67.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"boot.cards",
+						2542.0,
+						1.0,
+						2542.0
+					],
+					[
+						"boot.awakening",
+						2226.0,
+						1.0,
+						2226.0
+					],
+					[
+						"boot.field_services",
+						1411.0,
+						1.0,
+						1411.0
+					],
+					[
+						"boot.quests",
+						451.0,
+						1.0,
+						451.0
+					],
+					[
+						"boot.expedition",
+						122.0,
+						1.0,
+						122.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"boot.cards",
+							577447.0,
+							3119560.0
+						],
+						[
+							"boot.awakening",
+							3119572.0,
+							5346425.0
+						],
+						[
+							"boot.field_services",
+							5346434.0,
+							6757480.0
+						],
+						[
+							"boot.quests",
+							3911.0,
+							455021.0
+						],
+						[
+							"boot.expedition",
+							455032.0,
+							577437.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 67958596.0,
+						"post_count": 1.0,
+						"post_usec": 61184631.0,
+						"pre_count": 1.0,
+						"pre_usec": 61182476.0,
+						"probe_usec": 61181493.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 6773965.0,
+							"pre_to_post": 2155.0,
+							"probe_to_pre": 983.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 198.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 6773286.0,
+						"dispatch_usec": 61185310.0,
+						"post_to_dispatch_usec": 679.0,
+						"process_to_probe_usec": 6773225.0,
+						"process_usec": 61185371.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 16.0,
+						"sections_usec": 0.0,
+						"steps": 1.0,
+						"usec": 16.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 386.0,
+						"usec": 61182090.0,
+						"wall_usec": {
+							"probe_to_tail": 597.0,
+							"tail_to_probe": 6776506.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 1460.0,
+						"objects": 6366.0,
+						"sampled_usec": 67958685.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 4.0,
+				"map": "aden_world",
+				"ms": 6777.0,
+				"sections": [
+					[
+						"other",
+						6776.0
+					]
+				]
+			},
+			{
+				"at_s": 1794.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"ui.page_verified_decode",
+						130.0,
+						5.0,
+						47.0
+					],
+					[
+						"ui.texture_new",
+						65.0,
+						28.0,
+						7.0
+					],
+					[
+						"ui.scene_record_read",
+						62.0,
+						4.0,
+						22.0
+					],
+					[
+						"ui.scene_scope",
+						26.0,
+						4.0,
+						14.0
+					],
+					[
+						"ui.text_draw",
+						10.0,
+						36.0,
+						3.0
+					],
+					[
+						"auto.quickslots",
+						2.0,
+						1.0,
+						2.0
+					],
+					[
+						"monster.ai",
+						1.0,
+						10.0,
+						0.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"ui.page_verified_decode",
+							3602767.0,
+							3649911.0
+						],
+						[
+							"ui.scene_record_read",
+							3552900.0,
+							3575814.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 1794304853.0,
+						"post_count": 1.0,
+						"post_usec": 1789969918.0,
+						"pre_count": 1.0,
+						"pre_usec": 1789963633.0,
+						"probe_usec": 1789953485.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 4334935.0,
+							"pre_to_post": 6285.0,
+							"probe_to_pre": 10148.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 355.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 30687.0,
+						"dispatch_usec": 1794274166.0,
+						"post_to_dispatch_usec": 4304248.0,
+						"process_to_probe_usec": 104.0,
+						"process_usec": 1794304749.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 4089.0,
+						"sections_usec": 6122.0,
+						"steps": 2.0,
+						"usec": 6495.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 507.0,
+						"usec": 1789963126.0,
+						"wall_usec": {
+							"probe_to_tail": 9641.0,
+							"tail_to_probe": 4341727.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 12087.0,
+						"objects": 27914.0,
+						"sampled_usec": 1794305091.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 36670.0,
+				"map": "aden_world",
+				"ms": 4351.0,
+				"sections": [
+					[
+						"other",
+						4326.0
+					],
+					[
+						"ui_text_draw",
+						10.0
+					],
+					[
+						"monsters",
+						5.0
+					],
+					[
+						"auto_hunt",
+						2.0
+					],
+					[
+						"world",
+						2.0
+					],
+					[
+						"ui_animation",
+						2.0
+					]
+				]
+			},
+			{
+				"at_s": 2568.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1817.0,
+						9.0,
+						241.0
+					],
+					[
+						"item.use_native",
+						1637.0,
+						9.0,
+						187.0
+					],
+					[
+						"hud.publish_stats",
+						1467.0,
+						9.0,
+						205.0
+					],
+					[
+						"save.trim",
+						273.0,
+						9.0,
+						33.0
+					],
+					[
+						"save.check_native_stack",
+						163.0,
+						9.0,
+						19.0
+					],
+					[
+						"save.freeze",
+						153.0,
+						9.0,
+						18.0
+					],
+					[
+						"save.snapshot",
+						119.0,
+						9.0,
+						14.0
+					],
+					[
+						"save.trim_file",
+						118.0,
+						9.0,
+						14.0
+					],
+					[
+						"save.trim_records",
+						108.0,
+						9.0,
+						13.0
+					],
+					[
+						"hud.publish_sheet",
+						102.0,
+						9.0,
+						14.0
+					],
+					[
+						"save.trim_copy",
+						91.0,
+						9.0,
+						13.0
+					],
+					[
+						"save.check_death",
+						67.0,
+						9.0,
+						9.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							253114.0,
+							494604.0
+						],
+						[
+							"item.use_native",
+							2771527.0,
+							2958639.0
+						],
+						[
+							"hud.publish_stats",
+							263401.0,
+							468980.0
+						],
+						[
+							"save.trim",
+							1107316.0,
+							1140840.0
+						],
+						[
+							"save.check_native_stack",
+							2856520.0,
+							2876366.0
+						],
+						[
+							"save.freeze",
+							3815102.0,
+							3833132.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2568794633.0,
+						"post_count": 1.0,
+						"post_usec": 2564753022.0,
+						"pre_count": 1.0,
+						"pre_usec": 2564738143.0,
+						"probe_usec": 2564695984.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 4041611.0,
+							"pre_to_post": 14879.0,
+							"probe_to_pre": 42159.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 1684.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 3747.0,
+						"dispatch_usec": 2568790886.0,
+						"post_to_dispatch_usec": 4037864.0,
+						"process_to_probe_usec": 97.0,
+						"process_usec": 2568794536.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1568.0,
+						"sections_usec": 1479.0,
+						"steps": 2.0,
+						"usec": 2711.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 465.0,
+						"usec": 2564737678.0,
+						"wall_usec": {
+							"probe_to_tail": 41694.0,
+							"tail_to_probe": 4056955.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10428.0,
+						"objects": 27219.0,
+						"sampled_usec": 2568794739.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 59953.0,
+				"map": "aden_world",
+				"ms": 4098.0,
+				"sections": [
+					[
+						"other",
+						4060.0
+					],
+					[
+						"world",
+						18.0
+					],
+					[
+						"hud_main",
+						16.0
+					]
+				]
+			},
+			{
+				"at_s": 2564.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1640.0,
+						8.0,
+						223.0
+					],
+					[
+						"item.use_native",
+						1460.0,
+						8.0,
+						194.0
+					],
+					[
+						"hud.publish_stats",
+						1313.0,
+						8.0,
+						175.0
+					],
+					[
+						"save.trim",
+						235.0,
+						8.0,
+						33.0
+					],
+					[
+						"save.check_native_stack",
+						150.0,
+						8.0,
+						21.0
+					],
+					[
+						"save.freeze",
+						135.0,
+						8.0,
+						18.0
+					],
+					[
+						"save.trim_file",
+						103.0,
+						8.0,
+						14.0
+					],
+					[
+						"save.snapshot",
+						103.0,
+						8.0,
+						13.0
+					],
+					[
+						"hud.publish_sheet",
+						99.0,
+						8.0,
+						16.0
+					],
+					[
+						"save.trim_records",
+						94.0,
+						8.0,
+						13.0
+					],
+					[
+						"save.trim_copy",
+						73.0,
+						8.0,
+						9.0
+					],
+					[
+						"hud.publish_titles",
+						66.0,
+						8.0,
+						17.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							3442751.0,
+							3665816.0
+						],
+						[
+							"item.use_native",
+							2360714.0,
+							2555001.0
+						],
+						[
+							"hud.publish_stats",
+							2566057.0,
+							2741818.0
+						],
+						[
+							"save.trim",
+							1118791.0,
+							1151953.0
+						],
+						[
+							"save.check_native_stack",
+							1556866.0,
+							1578070.0
+						],
+						[
+							"save.freeze",
+							1152370.0,
+							1170920.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2564695984.0,
+						"post_count": 1.0,
+						"post_usec": 2561041740.0,
+						"pre_count": 1.0,
+						"pre_usec": 2561028410.0,
+						"probe_usec": 2560986483.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 3654244.0,
+							"pre_to_post": 13330.0,
+							"probe_to_pre": 41927.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 3694.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 3731.0,
+						"dispatch_usec": 2564692253.0,
+						"post_to_dispatch_usec": 3650513.0,
+						"process_to_probe_usec": 72.0,
+						"process_usec": 2564695912.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1649.0,
+						"sections_usec": 1395.0,
+						"steps": 2.0,
+						"usec": 2728.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 474.0,
+						"usec": 2561027936.0,
+						"wall_usec": {
+							"probe_to_tail": 41453.0,
+							"tail_to_probe": 3668048.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10428.0,
+						"objects": 27219.0,
+						"sampled_usec": 2564696084.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 59952.0,
+				"map": "aden_world",
+				"ms": 3709.0,
+				"sections": [
+					[
+						"other",
+						3674.0
+					],
+					[
+						"world",
+						16.0
+					],
+					[
+						"hud_main",
+						14.0
+					]
+				]
+			},
+			{
+				"at_s": 2326.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1466.0,
+						7.0,
+						257.0
+					],
+					[
+						"item.use_native",
+						1328.0,
+						7.0,
+						206.0
+					],
+					[
+						"hud.publish_stats",
+						1180.0,
+						7.0,
+						210.0
+					],
+					[
+						"save.trim",
+						217.0,
+						7.0,
+						34.0
+					],
+					[
+						"save.check_native_stack",
+						136.0,
+						7.0,
+						23.0
+					],
+					[
+						"save.freeze",
+						126.0,
+						7.0,
+						19.0
+					],
+					[
+						"save.trim_file",
+						95.0,
+						7.0,
+						16.0
+					],
+					[
+						"save.snapshot",
+						94.0,
+						7.0,
+						14.0
+					],
+					[
+						"save.trim_records",
+						88.0,
+						7.0,
+						14.0
+					],
+					[
+						"hud.publish_sheet",
+						85.0,
+						7.0,
+						16.0
+					],
+					[
+						"save.trim_copy",
+						71.0,
+						7.0,
+						11.0
+					],
+					[
+						"save.check_death",
+						55.0,
+						7.0,
+						10.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							344141.0,
+							601458.0
+						],
+						[
+							"item.use_native",
+							678692.0,
+							884792.0
+						],
+						[
+							"hud.publish_stats",
+							352811.0,
+							563162.0
+						],
+						[
+							"save.trim",
+							809818.0,
+							844542.0
+						],
+						[
+							"save.check_native_stack",
+							771442.0,
+							794720.0
+						],
+						[
+							"save.freeze",
+							845081.0,
+							864653.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2326275738.0,
+						"post_count": 1.0,
+						"post_usec": 2322992427.0,
+						"pre_count": 1.0,
+						"pre_usec": 2322974379.0,
+						"probe_usec": 2322924081.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 3283311.0,
+							"pre_to_post": 18048.0,
+							"probe_to_pre": 50298.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 4298.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 4908.0,
+						"dispatch_usec": 2326270830.0,
+						"post_to_dispatch_usec": 3278403.0,
+						"process_to_probe_usec": 64.0,
+						"process_usec": 2326275674.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1967.0,
+						"sections_usec": 1776.0,
+						"steps": 2.0,
+						"usec": 3252.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 462.0,
+						"usec": 2322973917.0,
+						"wall_usec": {
+							"probe_to_tail": 49836.0,
+							"tail_to_probe": 3301821.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10440.0,
+						"objects": 25458.0,
+						"sampled_usec": 2326275840.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 52229.0,
+				"map": "aden_world",
+				"ms": 3351.0,
+				"sections": [
+					[
+						"other",
+						3307.0
+					],
+					[
+						"world",
+						20.0
+					],
+					[
+						"hud_main",
+						19.0
+					],
+					[
+						"monsters",
+						1.0
+					]
+				]
+			},
+			{
+				"at_s": 2557.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1473.0,
+						7.0,
+						222.0
+					],
+					[
+						"item.use_native",
+						1276.0,
+						7.0,
+						190.0
+					],
+					[
+						"hud.publish_stats",
+						1200.0,
+						7.0,
+						189.0
+					],
+					[
+						"save.trim",
+						206.0,
+						7.0,
+						31.0
+					],
+					[
+						"save.check_native_stack",
+						122.0,
+						7.0,
+						19.0
+					],
+					[
+						"save.freeze",
+						120.0,
+						7.0,
+						18.0
+					],
+					[
+						"save.snapshot",
+						96.0,
+						7.0,
+						14.0
+					],
+					[
+						"save.trim_file",
+						89.0,
+						7.0,
+						13.0
+					],
+					[
+						"save.trim_records",
+						82.0,
+						7.0,
+						12.0
+					],
+					[
+						"hud.publish_sheet",
+						81.0,
+						7.0,
+						15.0
+					],
+					[
+						"save.trim_copy",
+						67.0,
+						7.0,
+						10.0
+					],
+					[
+						"save.trim_lock",
+						49.0,
+						7.0,
+						7.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							261814.0,
+							484181.0
+						],
+						[
+							"item.use_native",
+							2814243.0,
+							3005063.0
+						],
+						[
+							"hud.publish_stats",
+							269758.0,
+							458858.0
+						],
+						[
+							"save.trim",
+							2936822.0,
+							2968480.0
+						],
+						[
+							"save.check_native_stack",
+							2453402.0,
+							2473146.0
+						],
+						[
+							"save.freeze",
+							223361.0,
+							241781.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2557769676.0,
+						"post_count": 1.0,
+						"post_usec": 2554600663.0,
+						"pre_count": 1.0,
+						"pre_usec": 2554586037.0,
+						"probe_usec": 2554544497.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 3169013.0,
+							"pre_to_post": 14626.0,
+							"probe_to_pre": 41540.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 3625.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 4356.0,
+						"dispatch_usec": 2557765320.0,
+						"post_to_dispatch_usec": 3164657.0,
+						"process_to_probe_usec": 62.0,
+						"process_usec": 2557769614.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1594.0,
+						"sections_usec": 1375.0,
+						"steps": 2.0,
+						"usec": 2800.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 476.0,
+						"usec": 2554585561.0,
+						"wall_usec": {
+							"probe_to_tail": 41064.0,
+							"tail_to_probe": 3184115.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10428.0,
+						"objects": 27219.0,
+						"sampled_usec": 2557769854.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 59950.0,
+				"map": "aden_world",
+				"ms": 3225.0,
+				"sections": [
+					[
+						"other",
+						3187.0
+					],
+					[
+						"world",
+						16.0
+					],
+					[
+						"hud_main",
+						16.0
+					]
+				]
+			},
+			{
+				"at_s": 2560.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1426.0,
+						7.0,
+						223.0
+					],
+					[
+						"item.use_native",
+						1281.0,
+						7.0,
+						188.0
+					],
+					[
+						"hud.publish_stats",
+						1165.0,
+						7.0,
+						190.0
+					],
+					[
+						"save.trim",
+						212.0,
+						7.0,
+						33.0
+					],
+					[
+						"save.check_native_stack",
+						127.0,
+						7.0,
+						19.0
+					],
+					[
+						"save.freeze",
+						120.0,
+						7.0,
+						18.0
+					],
+					[
+						"save.snapshot",
+						95.0,
+						7.0,
+						14.0
+					],
+					[
+						"save.trim_file",
+						92.0,
+						7.0,
+						14.0
+					],
+					[
+						"save.trim_records",
+						84.0,
+						7.0,
+						13.0
+					],
+					[
+						"hud.publish_sheet",
+						78.0,
+						7.0,
+						14.0
+					],
+					[
+						"save.trim_copy",
+						71.0,
+						7.0,
+						12.0
+					],
+					[
+						"save.check_death",
+						57.0,
+						7.0,
+						8.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							318299.0,
+							542262.0
+						],
+						[
+							"item.use_native",
+							599609.0,
+							787698.0
+						],
+						[
+							"hud.publish_stats",
+							328633.0,
+							518638.0
+						],
+						[
+							"save.trim",
+							717467.0,
+							750978.0
+						],
+						[
+							"save.check_native_stack",
+							2029004.0,
+							2048542.0
+						],
+						[
+							"save.freeze",
+							751416.0,
+							769806.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2560986483.0,
+						"post_count": 1.0,
+						"post_usec": 2557833769.0,
+						"pre_count": 1.0,
+						"pre_usec": 2557818595.0,
+						"probe_usec": 2557769676.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 3152714.0,
+							"pre_to_post": 15174.0,
+							"probe_to_pre": 48919.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 1837.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 3852.0,
+						"dispatch_usec": 2560982631.0,
+						"post_to_dispatch_usec": 3148862.0,
+						"process_to_probe_usec": 51.0,
+						"process_usec": 2560986432.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1597.0,
+						"sections_usec": 1169.0,
+						"steps": 2.0,
+						"usec": 2528.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 799.0,
+						"usec": 2557817796.0,
+						"wall_usec": {
+							"probe_to_tail": 48120.0,
+							"tail_to_probe": 3168687.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10428.0,
+						"objects": 27219.0,
+						"sampled_usec": 2560986568.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 59951.0,
+				"map": "aden_world",
+				"ms": 3216.0,
+				"sections": [
+					[
+						"other",
+						3174.0
+					],
+					[
+						"world",
+						18.0
+					],
+					[
+						"hud_main",
+						17.0
+					],
+					[
+						"hud",
+						2.0
+					]
+				]
+			},
+			{
+				"at_s": 2064.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"ui.page_verified_decode",
+						138.0,
+						5.0,
+						50.0
+					],
+					[
+						"ui.scene_record_read",
+						82.0,
+						4.0,
+						39.0
+					],
+					[
+						"map.object_refresh",
+						22.0,
+						1.0,
+						22.0
+					],
+					[
+						"ui.scene_scope",
+						19.0,
+						4.0,
+						7.0
+					],
+					[
+						"ui.texture_new",
+						8.0,
+						16.0,
+						0.0
+					],
+					[
+						"ui.text_draw",
+						6.0,
+						35.0,
+						0.0
+					],
+					[
+						"preview.layers",
+						2.0,
+						1.0,
+						2.0
+					],
+					[
+						"sp2.bank_load",
+						1.0,
+						1.0,
+						1.0
+					],
+					[
+						"map.object_sprite_load",
+						1.0,
+						1.0,
+						1.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"ui.page_verified_decode",
+							2513646.0,
+							2563711.0
+						],
+						[
+							"ui.scene_record_read",
+							2171344.0,
+							2210757.0
+						],
+						[
+							"map.object_refresh",
+							11747.0,
+							33960.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2064154780.0,
+						"post_count": 1.0,
+						"post_usec": 2061227375.0,
+						"pre_count": 1.0,
+						"pre_usec": 2061222341.0,
+						"probe_usec": 2061184806.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 2927405.0,
+							"pre_to_post": 5034.0,
+							"probe_to_pre": 37535.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 265.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 29092.0,
+						"dispatch_usec": 2064125688.0,
+						"post_to_dispatch_usec": 2898313.0,
+						"process_to_probe_usec": 2369.0,
+						"process_usec": 2064152411.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 1290.0,
+						"sections_usec": 1205.0,
+						"steps": 2.0,
+						"usec": 2126.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 452.0,
+						"usec": 2061221889.0,
+						"wall_usec": {
+							"probe_to_tail": 37083.0,
+							"tail_to_probe": 2932891.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 9730.0,
+						"objects": 26731.0,
+						"sampled_usec": 2064155027.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 44468.0,
+				"map": "aden_world",
+				"ms": 2969.0,
+				"sections": [
+					[
+						"other",
+						2931.0
+					],
+					[
+						"map_objects",
+						25.0
+					],
+					[
+						"ui_text_draw",
+						6.0
+					],
+					[
+						"world",
+						3.0
+					],
+					[
+						"player",
+						1.0
+					]
+				]
+			},
+			{
+				"at_s": 2329.0,
+				"build": {
+					"commit": "f002ee0a309083fd492e5e475175cf3942526d36",
+					"version_name": "523.1870"
+				},
+				"details": [
+					[
+						"item.consume_hud",
+						1231.0,
+						6.0,
+						226.0
+					],
+					[
+						"item.use_native",
+						1154.0,
+						6.0,
+						197.0
+					],
+					[
+						"hud.publish_stats",
+						995.0,
+						6.0,
+						181.0
+					],
+					[
+						"save.trim",
+						194.0,
+						6.0,
+						33.0
+					],
+					[
+						"save.check_native_stack",
+						119.0,
+						6.0,
+						23.0
+					],
+					[
+						"save.freeze",
+						112.0,
+						6.0,
+						19.0
+					],
+					[
+						"save.snapshot",
+						89.0,
+						6.0,
+						15.0
+					],
+					[
+						"save.trim_file",
+						86.0,
+						6.0,
+						15.0
+					],
+					[
+						"save.trim_records",
+						79.0,
+						6.0,
+						14.0
+					],
+					[
+						"hud.publish_sheet",
+						74.0,
+						6.0,
+						15.0
+					],
+					[
+						"save.trim_copy",
+						62.0,
+						6.0,
+						10.0
+					],
+					[
+						"save.check_death",
+						51.0,
+						6.0,
+						9.0
+					]
+				],
+				"diagnostics": {
+					"detail_spans": [
+						[
+							"item.consume_hud",
+							1726436.0,
+							1952775.0
+						],
+						[
+							"item.use_native",
+							139158.0,
+							336542.0
+						],
+						[
+							"hud.publish_stats",
+							345804.0,
+							527659.0
+						],
+						[
+							"save.trim",
+							1193430.0,
+							1227031.0
+						],
+						[
+							"save.check_native_stack",
+							1615488.0,
+							1638956.0
+						],
+						[
+							"save.freeze",
+							2631021.0,
+							2650663.0
+						]
+					],
+					"draw_callbacks": {
+						"delivery": "main_thread",
+						"next_probe_usec": 2329228960.0,
+						"post_count": 1.0,
+						"post_usec": 2326336988.0,
+						"pre_count": 1.0,
+						"pre_usec": 2326322104.0,
+						"probe_usec": 2326275738.0,
+						"status": "ordered_synchronous_pair",
+						"wall_usec": {
+							"post_to_probe": 2891972.0,
+							"pre_to_post": 14884.0,
+							"probe_to_pre": 46366.0
+						}
+					},
+					"lifecycle": {
+						"counts_pause_resume_out_in": [
+							0.0,
+							0.0,
+							0.0,
+							0.0
+						],
+						"first_usec": 0.0,
+						"focused_end": -1.0,
+						"focused_start": -1.0,
+						"last_usec": 0.0,
+						"paused_end": -1.0,
+						"paused_start": -1.0
+					},
+					"logger_usec": 1624.0,
+					"next_scene_dispatch": {
+						"dispatch_to_probe_usec": 4723.0,
+						"dispatch_usec": 2329224237.0,
+						"post_to_dispatch_usec": 2887249.0,
+						"process_to_probe_usec": 58.0,
+						"process_usec": 2329228902.0,
+						"signal": "physics",
+						"status": "ordered_signal"
+					},
+					"physics": {
+						"max_step_usec": 2577.0,
+						"sections_usec": 2031.0,
+						"steps": 2.0,
+						"usec": 3809.0
+					},
+					"process_tail": {
+						"count": 1.0,
+						"status": "ordered_marker",
+						"tail_to_pre_usec": 576.0,
+						"usec": 2326321528.0,
+						"wall_usec": {
+							"probe_to_tail": 45790.0,
+							"tail_to_probe": 2907432.0
+						}
+					},
+					"record_snapshot": {
+						"nodes": 10440.0,
+						"objects": 25458.0,
+						"sampled_usec": 2329229063.0,
+						"static_memory_bytes": 0.0
+					}
+				},
+				"frame": 52230.0,
+				"map": "aden_world",
+				"ms": 2953.0,
+				"sections": [
+					[
+						"other",
+						2912.0
+					],
+					[
+						"world",
+						19.0
+					],
+					[
+						"hud_main",
+						17.0
+					],
+					[
+						"monsters",
+						1.0
+					]
+				]
+			}
+		]
+	},
+	"last_sample": {
+		"actors": 8.0,
+		"at_usec": 2676701461.0,
+		"available_kb": -1.0,
+		"cook_mb": 47.0,
+		"draw_calls": 371.0,
+		"field_chunks": 0.0,
+		"fps": 54.0,
+		"frame_ms": 18.0,
+		"inv_builds": 9.0,
+		"inv_nodes": 1253.0,
+		"inv_nodes_max": 1253.0,
+		"inv_tex_kb": 0.0,
+		"inv_tex_kb_max": 2374.0,
+		"inv_uipage_kb": 0.0,
+		"inv_uipage_kb_max": 20480.0,
+		"max_fps": 60.0,
+		"memavailable_kb": 215900.0,
+		"nodes": 8252.0,
+		"objects": 24197.0,
+		"r_blocks": 15.0,
+		"r_chunk_rects": 677.0,
+		"r_frame_atlases": 0.0,
+		"r_frame_commands": 12.0,
+		"r_raw_chunks": 35.0,
+		"r_static_tails": 35.0,
+		"render_ms": 4.8,
+		"resources": 994.0,
+		"sp2_parsed_mb": 17.0,
+		"sp2_parsed_n": 217.0,
+		"sp2_texture_mb": 3.0,
+		"sp2_texture_n": 416.0,
+		"static_kb": 0.0,
+		"static_max_kb": 0.0,
+		"tables": 161.0,
+		"tex_kb": 361341.0,
+		"uipage_mb": 16.0,
+		"vmhwm_kb": 1131660.0,
+		"vmrss_kb": 917144.0
+	},
+	"pid": 23714,
+	"previous_exit": {
+		"android_exits": [
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400.0,
+				"importance_name": "cached",
+				"pid": 22366.0,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0.0,
+				"reason": 10.0,
+				"reason_name": "user_requested",
+				"rss_kb": 0.0,
+				"status": 0.0,
+				"timestamp_ms": 1797821402609.0
+			},
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400.0,
+				"importance_name": "cached",
+				"pid": 18058.0,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0.0,
+				"reason": 10.0,
+				"reason_name": "user_requested",
+				"rss_kb": 990632.0,
+				"status": 0.0,
+				"timestamp_ms": 1797820194977.0
+			},
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400.0,
+				"importance_name": "cached",
+				"pid": 16369.0,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0.0,
+				"reason": 10.0,
+				"reason_name": "user_requested",
+				"rss_kb": 565756.0,
+				"status": 0.0,
+				"timestamp_ms": 1797819838326.0
+			}
+		],
+		"android_exits_counts": {
+			"array_size": 3.0,
+			"converted": 3.0,
+			"reported": 3,
+			"returned": 3.0
+		},
+		"android_exits_status": "ok_3",
+		"errors": [
+			"600755 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600755 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600755 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600755 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600755 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600756 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600757 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon",
+			"600758 ERROR: Invalid polygon data, triangulation failed. @ servers/rendering/renderer_canvas_cull.cpp:1770 canvas_item_add_polygon"
+		],
+		"previous_log_tail": [
+			"seq=53 t=24761 ev=begin stage=main_scene_change cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 static_kb=0 static_max_kb=0 stack_kb=8192 objects=2696 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=54 t=24777 ev=cache stage=definitions_Class cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=4604 seed=false reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2701 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=55 t=24795 ev=cache stage=definitions_ClassAssets cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=4836 seed=false reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2701 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=56 t=24826 ev=cache stage=definitions_Gender cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=264 seed=false reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2701 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=57 t=24828 ev=cache stage=definitions_AccountSlot cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=192 seed=false reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2701 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=58 t=24834 ev=cache stage=definitions_BuffCardDeck cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=936 seed=false reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2701 tex_kb=39047 buf_kb=6329 vid_kb=45377",
+			"seq=59 t=24849 ev=cache stage=original_ui_lobby_5cfa18bb592e9aea cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 bytes=1302020 seed=true reused=false result=hit reason=hit static_kb=0 static_max_kb=0 stack_kb=8192 objects=2742 tex_kb=39051 buf_kb=6329",
+			"seq=60 t=25813 ev=original_lobby_scope stage=- cur=main_scene_change vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 ok=true scenes=9 static_kb=0 static_max_kb=0 stack_kb=8192 objects=2744 tex_kb=39051 buf_kb=6329 vid_kb=45381",
+			"seq=61 t=26270 ev=end stage=main_scene_change cur=- vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 ok=true ms=1509 static_kb=0 static_max_kb=0 stack_kb=8192 objects=4382 tex_kb=47814 buf_kb=6329 vid_kb=54144",
+			"seq=62 t=26271 ev=loading_ready stage=- cur=- vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 scene=res.//scenes/boot/Characters.tscn completed=5 total=5 static_kb=0 static_max_kb=0 stack_kb=8192 objects=4382 tex_kb=47814 buf_kb=6329 vid_kb=54144",
+			"seq=63 t=26755 ev=title_shown stage=- cur=- vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 scene=res.//scenes/boot/Characters.tscn static_kb=0 static_max_kb=0 stack_kb=8192 objects=4414 tex_kb=49354 buf_kb=6343 vid_kb=55698",
+			"seq=64 t=46988 ev=title_closed stage=- cur=- vmhwm_kb=1065936 vmrss_kb=761492 rssanon_kb=663524 memavailable_kb=686984 run=1797821352-22366 scene=res.//scenes/boot/Characters.tscn static_kb=0 static_max_kb=0 stack_kb=8192 objects=4340 tex_kb=31186 buf_kb=14678 vid_kb=45865"
+		],
+		"previous_unfinished": ""
+	},
+	"recovery_exit_history": {
+		"android_exits": [
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400,
+				"importance_name": "cached",
+				"pid": 23714,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0,
+				"reason": 10,
+				"reason_name": "user_requested",
+				"rss_kb": 1351508,
+				"status": 0,
+				"timestamp_ms": 1797824086711
+			},
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400,
+				"importance_name": "cached",
+				"pid": 22366,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0,
+				"reason": 10,
+				"reason_name": "user_requested",
+				"rss_kb": 0,
+				"status": 0,
+				"timestamp_ms": 1797821402609
+			},
+			{
+				"description": "[REMOVE TASK] remove task",
+				"importance": 400,
+				"importance_name": "cached",
+				"pid": 18058,
+				"process_name": "org.twilightoffline.playtest",
+				"pss_kb": 0,
+				"reason": 10,
+				"reason_name": "user_requested",
+				"rss_kb": 990632,
+				"status": 0,
+				"timestamp_ms": 1797820194977
+			}
+		],
+		"android_exits_counts": {
+			"array_size": 3,
+			"converted": 3,
+			"reported": 3,
+			"returned": 3
+		},
+		"android_exits_status": "ok_3",
+		"attribution": "unverified",
+		"observed_unix_utc": 1797824249,
+		"observer_session": "2026-12-21T033729Z-6294387f3373abb7f8226e0e"
+	},
+	"schema": 1,
+	"session": "2026-12-21T025007Z-ba014dc8bbdc79e32847aeeb",
+	"started_unix_utc": 1797821407.0
+}
