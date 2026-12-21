@@ -127,6 +127,17 @@ func _trail_strip() -> Array:
 	return [path, normals, fades]
 
 func _draw_strip(target: CanvasItem, strip: Array, layers: Array) -> void:
+	for quad: Array in strip_quads(strip, layers):
+		target.draw_polygon(quad[0], quad[1])
+
+## The strip's quads as [points, colors]. Where the drag turns back on itself
+## (a zigzag or a reversal), the two edges of a segment cross and its quad
+## has no triangulation: the renderer draws nothing for it and logged
+## "Invalid polygon data, triangulation failed" (523.1884: 20+ lines a burst,
+## 150 for a 30-point zigzag on PC). Those quads are left out; every quad that
+## draws is unchanged.
+func strip_quads(strip: Array, layers: Array) -> Array:
+	var out: Array = []
 	var path: PackedVector2Array = strip[0]
 	var normals: PackedVector2Array = strip[1]
 	var fades: PackedFloat32Array = strip[2]
@@ -135,9 +146,10 @@ func _draw_strip(target: CanvasItem, strip: Array, layers: Array) -> void:
 			var quad_a: Array = _strip_edge(path[index - 1], normals[index - 1], fades[index - 1], layer)
 			var quad_b: Array = _strip_edge(path[index], normals[index], fades[index], layer)
 			for side: int in [0, 1]:
-				target.draw_polygon(
-					PackedVector2Array([quad_a[0], quad_a[side + 1], quad_b[side + 1], quad_b[0]]),
-					PackedColorArray([quad_a[3], quad_a[4], quad_b[4], quad_b[3]]))
+				var points := PackedVector2Array([quad_a[0], quad_a[side + 1], quad_b[side + 1], quad_b[0]])
+				if Geometry2D.triangulate_polygon(points).is_empty(): continue
+				out.append([points, PackedColorArray([quad_a[3], quad_a[4], quad_b[4], quad_b[3]])])
+	return out
 
 func _draw_shade() -> void:
 	if trail.size() < 2: return
