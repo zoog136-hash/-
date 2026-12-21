@@ -4353,6 +4353,13 @@ func _nearest_monster(max_distance: float) -> TwilightMonster:
 				best = monster
 	return best
 
+## Projectile and spell-flight obstruction. The original client's ray test
+## (rayAllow40=1) lets attribute 0x40 half tiles through; walking and the
+## target/melee sight gates below keep _has_line_of_sight_world.
+func _has_ray_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
+	if _has_line_of_sight_world(from_position, to_position): return true
+	return field_map != null and field_map.has_method("ray_clear") and bool(field_map.call("ray_clear", from_position, to_position))
+
 func _has_line_of_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
 	if field_map is OriginalPlayableField:
 		# Same or neighbouring source cell joined by a legal step: in sight, as

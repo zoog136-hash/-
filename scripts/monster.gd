@@ -1766,7 +1766,7 @@ func _projectile_clear(from: Vector2, to: Vector2) -> bool:
 	# Projectiles draw at torso height; map obstruction checks use their ground
 	# projection, the same navigational/physical geometry as walking actors.
 	var offset: Vector2 = motion.profile.hit_position
-	return world_controller._has_line_of_sight_world(from-offset,to-offset)
+	return world_controller._has_ray_sight_world(from-offset,to-offset)
 
 func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., context: Dictionary = {}) -> void:
 	if dead or (born!=-1 and born!=life_id) or not _target_attackable(): return
