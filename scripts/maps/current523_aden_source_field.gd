@@ -430,6 +430,49 @@ func small_obstacle_local_cells(origin: Vector2i, attrs: PackedByteArray, floor_
 		return other.get("sections", {}) if not other.is_empty() else {}
 	return small_obstacle_cells(attrs, floor_refs, reader)
 
+func small_obstacle_active() -> bool:
+	return loaded and small_obstacle_pass and policy.get("attribute_rule") == CLIENT_RULE
+
+## The bytes a chunk's grid depends on, named for a worker job: its own and
+## its 8 neighbours' members with their pinned SHA-256 (catalog metadata).
+## "key" ties a worker result to exactly these inputs and this rule.
+func small_obstacle_inputs(member: String) -> Dictionary:
+	if not small_obstacle_active() or not source_origins.has(member): return {}
+	var origin: Vector2i = source_origins[member]
+	var neighbours: Dictionary = {}
+	var parts: PackedStringArray = [SMALL_OBSTACLE_RULE, member, str(_raw.source_metadata(member).get("sha256", ""))]
+	for dy: int in [-1, 0, 1]:
+		for dx: int in [-1, 0, 1]:
+			if dx == 0 and dy == 0: continue
+			var other: String = _source_chunks.get(origin + Vector2i(dx, dy) * 64, "")
+			var sha: String = str(_raw.source_metadata(other).get("sha256", "")) if not other.is_empty() else ""
+			if not other.is_empty(): neighbours[Vector2i(dx, dy)] = {"member": other, "sha256": sha}
+			parts.append("%d,%d:%s:%s" % [dx, dy, other, sha])
+	return {"key": "|".join(parts), "neighbours": neighbours}
+
+## Worker-thread form of small_obstacle_local_cells. Reads only immutable
+## inputs: the verified sections of the chunk, the neighbour members and
+## SHA-256 named by small_obstacle_inputs, and `sources`' worker-safe
+## read_member_job (which never writes the reader). It touches no field,
+## cache or scene state. Same ObstacleScan, so the same cells.
+static func small_obstacle_job(sources: Object, sections: Dictionary, inputs: Dictionary) -> Dictionary:
+	var started: int = Time.get_ticks_usec()
+	var reads: Array[int] = [0]
+	var neighbours: Dictionary = inputs.get("neighbours", {})
+	var reader := func(offset: Vector2i) -> Dictionary:
+		var named: Dictionary = neighbours.get(offset, {})
+		if named.is_empty(): return {}
+		reads[0] += 1
+		var other: Dictionary = sources.call("read_member_job", str(named.member))
+		if other.has("_problem") or other.get("source_sha256") != named.sha256: return {}
+		return other.get("sections", {})
+	var cells: PackedInt32Array = small_obstacle_cells(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader)
+	return {"rule": SMALL_OBSTACLE_RULE, "key": str(inputs.get("key", "")), "cells": cells,
+		"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
+
+## Main-thread cost counters (tests and diagnostics).
+var small_obstacle_metrics: Dictionary = {"worker_results": 0, "main_computes": 0, "main_usec": 0, "main_max_usec": 0, "apply_usec": 0}
+
 func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 	if not small_obstacle_pass or policy.get("attribute_rule") != CLIENT_RULE: return row
 	var sections: Variant = row.get("sections")
@@ -437,7 +480,25 @@ func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary
 	var attrs: Variant = sections.get("attributes")
 	var floor_refs: Variant = sections.get("floor")
 	if not attrs is PackedByteArray or not floor_refs is PackedByteArray: return row
-	var cells: PackedInt32Array = small_obstacle_local_cells(origin, attrs, floor_refs)
+	var started: int = Time.get_ticks_usec()
+	var cells: PackedInt32Array
+	var done: Variant = row.get("small_obstacle_job")
+	var member: String = _source_chunks.get(origin, "")
+	if done is Dictionary and done.get("rule") == SMALL_OBSTACLE_RULE and done.get("cells") is PackedInt32Array \
+			and not member.is_empty() and done.get("key") == small_obstacle_inputs(member).get("key"):
+		# The renderer's worker already ran the rule on exactly these bytes.
+		cells = done.cells
+		small_obstacle_metrics.worker_results += 1
+	else:
+		cells = small_obstacle_local_cells(origin, attrs, floor_refs)
+		var spent: int = Time.get_ticks_usec() - started
+		small_obstacle_metrics.main_computes += 1
+		small_obstacle_metrics.main_usec += spent
+		small_obstacle_metrics.main_max_usec = maxi(int(small_obstacle_metrics.main_max_usec), spent)
+		started = Time.get_ticks_usec()
+	if row.has("small_obstacle_job"):
+		row = row.duplicate()
+		row.erase("small_obstacle_job")
 	if cells.is_empty(): return row
 	var nav: PackedByteArray = (attrs as PackedByteArray).duplicate()
 	for cell: int in cells:
@@ -445,6 +506,7 @@ func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary
 	var result := row.duplicate()
 	result["walk_attributes"] = nav
 	result["small_obstacle_cells"] = cells.size()
+	small_obstacle_metrics.apply_usec += Time.get_ticks_usec() - started
 	return result
 
 ## Drop every navigation verdict derived from cached chunks (used when the

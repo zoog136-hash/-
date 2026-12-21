@@ -105,6 +105,8 @@ func run() -> void:
 		print("SMALL_OBSTACLE_WALK wall ", JSON.stringify(results["wall"]))
 		check(not field.walkable(wall) and info.get("status") == "policy_blocked", "large-structure cell stays blocked")
 		check(world.find_world_path(before,wall).is_empty() and not field.line_clear(before,wall), "no route into the large structure")
+	var metrics: Variant = field.get("small_obstacle_metrics") if field != null else null
+	if metrics is Dictionary: print("SMALL_OBSTACLE_WALK_METRICS_OK ", JSON.stringify(metrics))
 	print("SMALL_OBSTACLE_WALK_RESULT ",JSON.stringify({"results":results,"failures":failures.slice(0,12)}))
 	world.queue_free()
 	await process_frame

@@ -660,6 +660,10 @@ func _prefetch_chunk(member: String) -> bool:
 		job["field_id"] = field.get_instance_id()
 		var cached: Dictionary = field.verified_navigation_chunk_for_renderer(member,job.catalog_root,job.catalog_pin,job.asset_path)
 		if not cached.is_empty(): job["verified_navigation"] = cached
+		elif field.has_method("small_obstacle_inputs"):
+			# Run the small-obstacle rule on the worker too (main thread: 0).
+			var inputs: Dictionary = field.small_obstacle_inputs(member)
+			if not inputs.is_empty(): job["small_obstacle_inputs"] = inputs
 	_chunk_tasks[member] = WorkerThreadPool.add_task(_chunk_job.bind(job), false, "S32 chunk read")
 	_chunk_jobs[member] = job
 	return false
@@ -703,6 +707,8 @@ static func _chunk_job(job: Dictionary) -> void:
 	if job.has("field_id") and not job.has("verified_navigation"):
 		job["verified_collision"] = {"member":decoded.member,"asset_path":decoded.asset_path,"source_sha256":decoded.source_sha256,
 			"sections":{"floor":decoded.sections.floor,"attributes":decoded.sections.attributes}}
+		if job.has("small_obstacle_inputs"):
+			job.verified_collision["small_obstacle_job"] = Current523AdenSourceField.small_obstacle_job(job.sources, decoded.sections, job.small_obstacle_inputs)
 	job.merge(_decode_chunk(job, decoded), true)
 	job.erase("verified_navigation")
 
