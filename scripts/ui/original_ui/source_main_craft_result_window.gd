@@ -35,11 +35,26 @@ func _root_member() -> String:
 func _root_position() -> Vector2:
 	return Vector2.ZERO
 
+## ProductionResultScene is its own scene over the 제작 window
+## (Production_Main), which stays open beneath it. Both windows sat at the
+## kit's 150, so the 제작 window's nodes with an authored zOrder (Cocos:
+## an order among siblings only; here z_index relative to the window, e.g.
+## the category labels 전체 / 무기 / 방어구 at zOrder 1 -> 151) were drawn over
+## the result's opaque Img_BG, opening flash and row. The result goes above
+## the whole 제작 window and below the item information popup its row
+## opens (source_main_item_tooltip Z_INDEX 165).
+const Z: int=160
+
 ## `craft`: {name, quantity, batch, label (대성공 / 성공 / 실패 or ""),
 ## item_class_id}.
 func open(parent: Node, craft: Dictionary) -> Dictionary:
 	result=craft.duplicate(true)
 	return open_window(parent)
+
+func _stage() -> Dictionary:
+	var staged: Dictionary=super._stage()
+	if is_open():_scene.z_index=Z
+	return staged
 
 ## {대성공, 성공, 실패} counts of one craft.
 static func counts(craft: Dictionary) -> Dictionary:
