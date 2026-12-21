@@ -223,7 +223,19 @@ def verify_delivery(godot, runtime, source, work, bundle, launch, required, time
         "first_bag_two_frames_ms": boot["phases_us"]["bag_two_frames_us"] // 1000,
         "original_bag": boot["bag_probe"]["original_inventory_route"], "smoke_process_ms": elapsed_ms,
         "verified_world_hits": sorted(WORLD_HITS), "scope": "desktop headless Godot, compiled Android PCK",
+        "phases_us": {k: v for k, v in sorted(boot.get("phases_us", {}).items()) if isinstance(v, int)},
+        "boot_stages_ms": boot_stage_ms(messages),
     }
+
+
+def boot_stage_ms(messages):
+    """Total ms per BOOT_PROGRESS stage (ev=end lines, scripts/boot/boot_progress_log.gd).
+    Stage names and times only: tells a cold disk cache (loading_tables_check
+    and per-table checks grow) from a code regression in the smoke record."""
+    totals = {}
+    for stage, ms in re.findall(r"\bev=end stage=(\S+)[^\n]*?\bms=(\d+)", messages):
+        totals[stage] = totals.get(stage, 0) + int(ms)
+    return dict(sorted(totals.items()))
 
 
 def prepare(godot, source, output, timeout, compact=False):
@@ -247,7 +259,7 @@ def prepare(godot, source, output, timeout, compact=False):
                  "XDG_CONFIG_HOME": str(profile / "config"), "XDG_CACHE_HOME": str(profile / "cache"),
                  "TWILIGHT_ENTRY_OPTIONS": str(settings), "TWILIGHT_ENTRY_RESULT": str(receipt),
                  "TWILIGHT_BUILD_PREPARED_STARTUP": "1", "TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE": "1"}
-        run_game(godot, runtime, ROOT / "tools/boot/benchmark_full_startup.gd", source, work, build, timeout)
+        unprepared_messages, _ = run_game(godot, runtime, ROOT / "tools/boot/benchmark_full_startup.gd", source, work, build, timeout)
         result = json.loads(receipt.read_bytes())
         source_key = result.get("startup_source_key", "")
         unprepared_movement_us = result.get("phases_us", {}).get("first_movement_engine_us", 0)
@@ -271,6 +283,8 @@ def prepare(godot, source, output, timeout, compact=False):
         summary["verification"] = verify_delivery(godot, work / "pinned.pck", source, work,
                                                   bundle, launch, required, timeout)
         summary["verification"]["unprepared_first_move_ms"] = unprepared_movement_us // 1000
+        summary["verification"]["unprepared_phases_us"] = {k: v for k, v in sorted(result.get("phases_us", {}).items()) if isinstance(v, int)}
+        summary["verification"]["unprepared_boot_stages_ms"] = boot_stage_ms(unprepared_messages)
         summary["exports"] = {}
         for existing, name in (("pinned.pck", "twilight-private-android.pck"),
                                ("update.pck", "twilight-private-update.pck")):
