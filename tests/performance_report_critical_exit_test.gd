@@ -134,11 +134,11 @@ func _initialize() -> void:
 	check_android_history()
 	REPORT.force = true
 	var row: Dictionary = {"sprite":13410, "consumer":"weapon_critical", "cooked":false, "verdict":"blank", "changed":12,
-		"control_changed":0, "area":7176, "first_drawn_frame":1, "render_scale":true, "renderer":"opengl3",
+		"control_changed":0, "area":7176, "world_changed":9, "world_control_changed":0, "world_area":4593, "first_drawn_frame":1, "render_scale":true, "renderer":"opengl3",
 		"adapter":"Adreno (TM) 650", "draw":"canvas_blend_1 · SubViewport",
 		"sprites":[{"material":"canvas_blend_1", "texture":"ImageTexture", "tex_size":[51,89], "z":0, "z_rel":true, "layer":0,
 			"vis":1, "top_level":true, "root_draws":false, "scaled_draws":true, "back_buffer":false, "a":1.0, "region":false, "light_mask":1, "clip":0}]}
-	REPORT.sample({"fps":58, "crit_n":5, "crit_fx":5, "crit_undrawn":0, "crit_off":1, "crit_blank":1, "crit_probe":2,
+	REPORT.sample({"fps":58, "crit_n":5, "crit_fx":5, "crit_undrawn":0, "crit_off":1, "crit_blank":1, "crit_covered":1, "crit_probe":2,
 		"crit_warm":"raw", "crit_probe_last":"blank 12/7176 canvas_blend_1 · SubViewport", "crit_rows":[row]}, "vmrss_kb=1000 memavailable_kb=69000")
 	var tail_path: String = "user://performance_report_critical_exit_prev.log"
 	var file := FileAccess.open(tail_path, FileAccess.WRITE)
@@ -151,7 +151,8 @@ func _initialize() -> void:
 		"critical":REPORT._latest_critical, "previous_exit":previous})
 	# 1. Critical counters and samples.
 	var critical: Dictionary = clean.get("critical", {})
-	ck(int(critical.get("crit_n", -1)) == 5 and int(critical.get("crit_blank", -1)) == 1 and int(critical.get("crit_probe", -1)) == 2 and int(critical.get("crit_off", -1)) == 1, "critical counters exported: " + str(critical))
+	ck(int(critical.get("crit_n", -1)) == 5 and int(critical.get("crit_blank", -1)) == 1 and int(critical.get("crit_probe", -1)) == 2 and int(critical.get("crit_off", -1)) == 1 and int(critical.get("crit_covered", -1)) == 1, "critical counters exported: " + str(critical))
+	ck(not critical.get("rows", []).is_empty() and int(critical.rows[0].get("world_changed", -1)) == 9 and int(critical.rows[0].get("world_area", -1)) == 4593, "world picture pixels of the sample exported: " + str(critical.get("rows", [])))
 	ck(critical.get("crit_warm") == "raw", "warm result exported")
 	var rows: Array = critical.get("rows", [])
 	ck(rows.size() == 1 and rows[0].get("verdict") == "blank" and int(rows[0].get("changed", -1)) == 12 and int(rows[0].get("area", -1)) == 7176, "probe sample exported: " + str(rows))

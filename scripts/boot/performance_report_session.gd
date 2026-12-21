@@ -27,7 +27,7 @@ const TOP_ROWS: int = 8
 ## Critical-effect counters of the world heartbeat (world.critical_fields):
 ## the export kept only METRICS, so 523.1380's report carried none of them
 ## although the build measured them (phone report 2026-12-08).
-const CRITICAL := ["crit_n", "crit_fx", "crit_undrawn", "crit_off", "crit_blank", "crit_probe"]
+const CRITICAL := ["crit_n", "crit_fx", "crit_undrawn", "crit_off", "crit_blank", "crit_covered", "crit_probe"]
 const CRITICAL_ROWS: int = 4
 const CRITICAL_SPRITES: int = 4
 static var _latest_metrics: Dictionary = {}
@@ -444,7 +444,7 @@ static func _critical(value: Variant) -> Dictionary:
 	if value.get("rows") is Array:
 		for row: Variant in (value.rows as Array).slice(0, CRITICAL_ROWS):
 			if not row is Dictionary: continue
-			var clean: Dictionary = _numbers(row, ["sprite", "changed", "control_changed", "area", "first_drawn_frame"])
+			var clean: Dictionary = _numbers(row, ["sprite", "changed", "control_changed", "area", "first_drawn_frame", "world_changed", "world_control_changed", "world_area"])
 			for key: String in ["verdict", "consumer", "renderer"]: clean[key] = _label(row.get(key))
 			clean["adapter"] = PREVIOUS_EXIT.ascii(row.get("adapter"), 80)
 			for key: String in ["cooked", "render_scale"]: clean[key] = _critical_flag(row.get(key))
