@@ -184,6 +184,11 @@ func offer_renderer_collision(member: String, root: String, pin: String, asset: 
 	_render_collision.erase(member)
 	while _render_collision.size()>=RENDER_COLLISION_LIMIT: _render_collision.erase(_render_collision.keys()[0])
 	_render_collision[member]={"source_sha256":candidate.source_sha256,"sections":{"floor":floor_bytes,"attributes":attributes}}
+	# The worker's small-obstacle result; _small_obstacle_navigation uses it
+	# only when its key still names exactly these bytes and this rule.
+	var job: Variant = candidate.get("small_obstacle_job")
+	if job is Dictionary and (job as Dictionary).get("cells") is PackedInt32Array:
+		_render_collision[member]["small_obstacle_job"] = job
 	return true
 
 func _take_renderer_collision(member: String) -> Dictionary:
