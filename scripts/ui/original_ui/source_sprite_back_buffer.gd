@@ -61,6 +61,7 @@ func _sync_copy() -> void:
 	if sprite == null or not sprite.is_inside_tree():
 		_set_mode(COPY_MODE_VIEWPORT)
 		return
+	DESTINATION_COPY.match_target(sprite)
 	if sprite.texture == null or not sprite.is_visible_in_tree():
 		_set_mode(COPY_MODE_DISABLED)
 		return

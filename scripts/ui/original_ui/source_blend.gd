@@ -51,8 +51,86 @@ void fragment() {
 	var result:=ShaderMaterial.new()
 	result.shader=shader
 	result.set_shader_parameter("source_pma",pma)
+	result.set_meta(PAIR_META,pair)
+	result.set_meta(KEY_META,key)
 	_cache[key]=result
 	return result
+
+## Destination alpha on the opaque root framebuffer.
+## Cocos draws with glBlendFunc (one factor pair for colour and alpha), so an
+## opaque sprite leaves alpha 1 under it and DST_ALPHA (772) / DST_COLOR's
+## alpha (774) read 1 under any opaque UI. Godot's canvas blends on an opaque
+## render target leave the destination's alpha untouched instead, and World
+## canvas text leaves alpha 0 under its glyphs (measured: Label nodes in the
+## World canvas, not in a CanvasLayer), so an exact 772/774 shader read 0
+## there through a window's opaque background: e.g. ProductionResultScene's
+## Sp_Light_13 (772:771) drew dark boxes over the 펌킨 nameplate under the
+## 제작 결과 title. On the opaque root viewport those pairs read the
+## destination's alpha as 1, as the original framebuffer holds it; SubViewports
+## and transparent targets keep the copied alpha. (Android, without the copy,
+## already draws the fixed blends, which do not read destination alpha.)
+const PAIR_META := &"source_blend_pair"
+const KEY_META := &"source_blend_key"
+const BASE_META := &"source_blend_base"
+## false draws every exact material with its copied destination alpha, as
+## before (kept for the GL comparison in ui_blend_root_destination_alpha_main_test).
+static var opaque_root_destination_alpha_one: bool=true
+
+static func reads_destination_alpha(pair: String) -> bool:
+	var factors: PackedStringArray=pair.split(":")
+	return "772" in factors or "774" in factors
+
+## True when `item` draws straight into the opaque root window.
+static func on_opaque_root(item: CanvasItem) -> bool:
+	if item==null or not item.is_inside_tree():return false
+	var viewport: Viewport=item.get_viewport()
+	return viewport!=null and viewport==item.get_tree().root and not viewport.transparent_bg
+
+## The material `item` should draw with for its target: the exact material
+## itself, or on the opaque root its twin reading destination alpha as 1.
+## Any other material is returned unchanged.
+static func for_target(material: Material, item: CanvasItem) -> Material:
+	if not material is ShaderMaterial:return material
+	var copied: ShaderMaterial=material.get_meta(BASE_META,material)
+	var pair: String=str(copied.get_meta(PAIR_META,""))
+	if pair.is_empty() or str(copied.get_meta(KEY_META,"")).ends_with(":fixed") or not reads_destination_alpha(pair):return material
+	return _opaque_root_twin(copied) if opaque_root_destination_alpha_one and on_opaque_root(item) else copied
+
+## Exact material (or its display-colour variant) -> the same material with
+## the destination's alpha read as 1. Display parameters are kept.
+static var _twins: Dictionary={}
+static var _twin_shaders: Dictionary={}
+const TWIN_LIMIT: int=4096
+static func _opaque_root_twin(copied: ShaderMaterial) -> ShaderMaterial:
+	var id: int=copied.get_instance_id()
+	var cached: Variant=_twins.get(id)
+	if cached is ShaderMaterial and (cached as ShaderMaterial).get_meta(BASE_META,null)==copied:return cached
+	var shader: Shader=_twin_shader(copied.shader)
+	if shader==null:return copied
+	if _twins.size()>=TWIN_LIMIT:_twins.clear()
+	# A fresh material with the twin shader first, then the parameters (a
+	# duplicate whose shader is swapped afterwards drew without source_pma).
+	var twin:=ShaderMaterial.new()
+	twin.shader=shader
+	for parameter: String in ["source_pma","source_display_bound","source_display_color"]:
+		var value: Variant=copied.get_shader_parameter(parameter)
+		if value!=null:twin.set_shader_parameter(parameter,value)
+	for meta: StringName in copied.get_meta_list():twin.set_meta(meta,copied.get_meta(meta))
+	twin.set_meta(BASE_META,copied)
+	_twins[id]=twin
+	return twin
+
+const DESTINATION_SAMPLE := "    vec4 destination = textureLod(original_destination, SCREEN_UV, 0.0);\n"
+static func _twin_shader(shader: Shader) -> Shader:
+	if shader==null:return null
+	var id: int=shader.get_instance_id()
+	if _twin_shaders.has(id):return _twin_shaders[id]
+	var twin: Shader=null
+	if shader.code.contains(DESTINATION_SAMPLE):
+		twin=Shader.new()
+		twin.code=shader.code.replace(DESTINATION_SAMPLE,DESTINATION_SAMPLE+"    destination.a = 1.0;\n")
+	_twin_shaders[id]=twin
+	return twin
 
 ## Same modulation/premultiply handling as the exact shader, written straight
 ## to the canvas with a fixed blend. 1:1 and the other additive pairs keep the
