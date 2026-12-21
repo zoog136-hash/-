@@ -233,6 +233,17 @@ func _boot_summary() -> void:
 	var staged: int = BOOT_LOG.begin("world_load_game")
 	check(BOOT_LOG._growth_label("definitions_Experience") == "world_load_game", "a rise inside an open stage stays with that stage")
 	BOOT_LOG.end("world_load_game", staged)
+	# A one-off event (mark) names the gap by its event: 523.1868 summed
+	# every rise between marks, heartbeats included, as "gap-----" (1.26 GB).
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
+	BOOT_LOG.mark("title_shown")
+	BOOT_LOG.mark("alive")
+	check(BOOT_LOG._last_sample_name == "alive", "a mark is its own sample name: " + BOOT_LOG._last_sample_name)
+	check(BOOT_LOG._growth_label("touch") == "gap-alive--touch", "a gap after a mark names that mark")
+	var mark_staged: int = BOOT_LOG.begin("world_shop")
+	check(BOOT_LOG._last_sample_name == "world_shop", "a stage event still names its stage: " + BOOT_LOG._last_sample_name)
+	BOOT_LOG.end("world_shop", mark_staged)
+	BOOT_LOG.reset_for_test(DIR.path_join("boot"))
 	var labelled: Dictionary = REPORT.clean_snapshot({"session":ACTIVE, "boot":{"rss_growth":[[gap_label, 185000]]}})
 	check(labelled.boot.get("rss_growth") == [[gap_label, 185000]], "gap labels pass the public report's label rule")
 	var cleaned_memory: Dictionary = REPORT.clean_snapshot({"session":ACTIVE, "boot":{"memory":{"rss_peak_kb":760000, "rss_peak_stage":"item_register", "hwm_kb":770000, "token":"secret", "static_peak_stage":"/data/secret"},

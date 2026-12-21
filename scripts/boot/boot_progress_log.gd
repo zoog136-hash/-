@@ -336,7 +336,12 @@ static func _emit(event: String, stage: String, fields: Dictionary, memory: bool
 	var memory_fields: String = _memory() if memory else ""
 	if memory:
 		parts.append(memory_fields)
-		_note_memory(memory_fields, _growth_label(_clean(stage)))
+		# A stage event names its stage; a one-off event (mark: "alive",
+		# "title_shown", "crit_probe", ...) has stage "-" and names itself.
+		# Before, every mark was "-", so all rises between two marks (the
+		# whole play session's heartbeats included) were summed as
+		# "gap-----" (523.1868: 1.26 GB with no name).
+		_note_memory(memory_fields, _growth_label(_clean(stage) if stage != "-" and not stage.is_empty() else _clean(event)))
 	var line: String = " ".join(parts)
 	_store(line)
 	_mutex.unlock()
