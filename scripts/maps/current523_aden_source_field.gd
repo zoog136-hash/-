@@ -171,6 +171,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 		_raw_failures[member] = _raw.problem
 		problem = _raw.problem
 		return {}
+	row = _small_obstacle_navigation(row)
 	if origin == BONFIRE_ORIGIN: row = _bonfire_navigation(row,member)
 	if _raw_recent.size() >= RAW_CACHE_LIMIT:
 		var retired: String = _raw_recent.pop_front()
@@ -204,12 +205,99 @@ func _bonfire_navigation(row: Dictionary, member: String) -> Dictionary:
 		if attrs.decode_u32(cell * 4) != PAIRS[cell] or floor_refs.decode_u32(cell * 8) >> 8 != 813 \
 				or floor_refs.decode_u32(cell * 8 + 4) >> 8 != 813:
 			return row
-	var nav := attrs.duplicate()
+	# Keep cells the small-obstacle rule already freed in this chunk.
+	var nav: PackedByteArray = (row.get("walk_attributes", attrs) as PackedByteArray).duplicate()
 	for cell: int in PAIRS:
 		nav.encode_u32(cell * 4, attrs.decode_u32(cell * 4) & ~0x00010001)
 	var result := row.duplicate()
 	result["walk_attributes"] = nav
 	return result
+
+## TWILIGHT small-obstacle pass. NOT an original rule: the client rejects every
+## bit0 half tile. User decision 2026-12-20 ("맵에 작은 장애물들은 충돌 무시하자",
+## then "추천대로"): a single-tile island becomes passable. This is a documented,
+## user-approved terrain-shape rule; it never infers passability from a sprite
+## ID, an S32 object footprint or a map name (the bonfire rule above stays).
+## Single-tile island: exactly four blocked half tiles over three cells, the
+## only shape such an island has in the 523 pack: (x,y) second half only,
+## (x+1,y) both halves, (x+1,y+1) first half only. Every other cell within
+## Chebyshev distance 2 must be open with real floor, which excludes islands
+## next to a large structure (wall, building, cliff, water, map edge) and
+## islands next to other islands (palisades, colonnades). The whole window must
+## lie in the same chunk, so a chunk's grid never depends on which neighbouring
+## chunk happens to be loaded; islands near chunk borders stay blocked.
+## Reachability cannot change: the open ring around such an island is already
+## one 4-connected region, so the pass only shortens routes.
+## Fixed spots (NPC spawns, portals, siege points) are not consulted: their
+## tables load independently of chunk reads, so the grid would depend on load
+## order. Every such spot keeps an open 2-cell ring around a freed island.
+## value_at, raw_pair and the renderer keep the original bytes.
+const SMALL_OBSTACLE_RULE := "TWILIGHT_SINGLE_TILE_ISLAND_PASS_V1"
+## Off restores the original grid for fields read afterwards (revert switch).
+static var small_obstacle_pass: bool = true
+
+static func _half_blocked(attrs: PackedByteArray, floor_refs: PackedByteArray, cell: int) -> bool:
+	return ((attrs.decode_u16(cell * 4) | attrs.decode_u16(cell * 4 + 2)) & 1) != 0 \
+		or floor_refs.decode_u32(cell * 8) == 4294967295 or floor_refs.decode_u32(cell * 8 + 4) == 4294967295
+
+## Local cell indices (y*64+x) of the three cells of every qualifying island.
+static func small_obstacle_cells(attrs: PackedByteArray, floor_refs: PackedByteArray) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if attrs.size() != 16384 or floor_refs.size() != 32768: return out
+	for y: int in range(2, 60):
+		for x: int in range(2, 61):
+			var a: int = y * 64 + x
+			if (attrs.decode_u16(a * 4) & 1) != 0 or (attrs.decode_u16(a * 4 + 2) & 1) == 0: continue
+			var b: int = a + 1
+			var c: int = a + 65
+			if (attrs.decode_u16(b * 4) & attrs.decode_u16(b * 4 + 2) & 1) == 0: continue
+			if (attrs.decode_u16(c * 4) & 1) == 0 or (attrs.decode_u16(c * 4 + 2) & 1) != 0: continue
+			var valid: bool = true
+			for cell: int in [a, b, c]:
+				if attrs.decode_u16(cell * 4) == 65535 or attrs.decode_u16(cell * 4 + 2) == 65535 \
+						or floor_refs.decode_u32(cell * 8) == 4294967295 or floor_refs.decode_u32(cell * 8 + 4) == 4294967295:
+					valid = false
+					break
+			if not valid: continue
+			# Window x-2..x+3, y-2..y+3 minus the island and (x-2,y+3), the one
+			# cell farther than 2 from all three island cells.
+			for dy: int in range(-2, 4):
+				for dx: int in range(-2, 4):
+					if (dx == 0 and dy == 0) or (dx == 1 and (dy == 0 or dy == 1)) or (dx == -2 and dy == 3): continue
+					if _half_blocked(attrs, floor_refs, (y + dy) * 64 + x + dx):
+						valid = false
+						break
+				if not valid: break
+			if valid: out.append_array([a, b, c])
+	return out
+
+func _small_obstacle_navigation(row: Dictionary) -> Dictionary:
+	if not small_obstacle_pass or policy.get("attribute_rule") != CLIENT_RULE: return row
+	var sections: Variant = row.get("sections")
+	if not sections is Dictionary: return row
+	var attrs: Variant = sections.get("attributes")
+	var floor_refs: Variant = sections.get("floor")
+	if not attrs is PackedByteArray or not floor_refs is PackedByteArray: return row
+	var cells: PackedInt32Array = small_obstacle_cells(attrs, floor_refs)
+	if cells.is_empty(): return row
+	var nav: PackedByteArray = (attrs as PackedByteArray).duplicate()
+	for cell: int in cells:
+		nav.encode_u32(cell * 4, nav.decode_u32(cell * 4) & ~0x00010001)
+	var result := row.duplicate()
+	result["walk_attributes"] = nav
+	result["small_obstacle_cells"] = cells.size()
+	return result
+
+## Drop every navigation verdict derived from cached chunks (used when the
+## small-obstacle switch changes on an open field, e.g. by a test or revert).
+func reset_navigation_cache() -> void:
+	_hunt_field_epoch += 1
+	_hunt_complete_component = {}
+	_raw_cache.clear()
+	_raw_recent.clear()
+	_route_verdict_chunks.clear()
+	_last_raw_chunk = {}
+	_last_raw_origin = Vector2i(2147483647, 2147483647)
 
 ## Generic 523 may take fully verified floor/attribute bytes from a completed
 ## renderer job. Review/Aden and other sources keep their original read path.
@@ -406,6 +494,50 @@ class Verified523Search extends OriginalSourceNavigation:
 
 func line_clear(from: Vector2, to: Vector2) -> bool:
 	return loaded and super.line_clear(from,to)
+
+## Ray rule of the original client (01C0E470 callers, rayAllow40=1): a half
+## tile with bit0 set still lets a ray through when it also has 0x40. Rays
+## only: walking keeps rejecting every bit0 half tile (allow40 false).
+static func _ray_word_open(word: int) -> bool: return (word & 1) == 0 or (word & 0x40) != 0
+
+func _ray_cell_allowed(cell: Vector2i) -> bool:
+	if _cell_allowed(cell): return true
+	if not loaded or policy.get("attribute_rule") != CLIENT_RULE or not in_bounds(cell): return false
+	var source: Vector2i = coordinates.origin+cell
+	var row: Dictionary = _source_chunk(_source_origin(source))
+	if row.is_empty(): return false
+	var origin: Vector2i = _source_origin(source)
+	var index: int = (source.y-origin.y)*128+(source.x-origin.x)*2
+	var attrs: PackedByteArray = row.get("walk_attributes",row.sections.attributes)
+	var floor_refs: PackedByteArray = row.sections.floor
+	if floor_refs.decode_u32(index*4) == 4294967295 or floor_refs.decode_u32(index*4+4) == 4294967295: return false
+	return _ray_word_open(attrs.decode_u16(index*2)) and _ray_word_open(attrs.decode_u16(index*2+2))
+
+func _ray_can_step(cell: Vector2i, heading: int) -> bool:
+	if heading<0 or heading>=8 or not _ray_cell_allowed(cell): return false
+	var offset: Vector2i = DIRECTIONS[heading]
+	if not _ray_cell_allowed(cell+offset): return false
+	if offset.x != 0 and offset.y != 0:
+		return _ray_cell_allowed(cell+Vector2i(offset.x,0)) or _ray_cell_allowed(cell+Vector2i(0,offset.y))
+	return true
+
+var _ray_line: bool = false
+func _line_can_step(cell: Vector2i, heading: int) -> bool:
+	return _ray_can_step(cell,heading) if _ray_line else can_step(cell,heading)
+
+## Straight ray (projectiles, spell flights). Same DDA as line_clear.
+func ray_clear(from: Vector2, to: Vector2) -> bool:
+	if not loaded or policy.get("attribute_rule") != CLIENT_RULE: return line_clear(from,to)
+	if not from.is_finite() or not to.is_finite(): return false
+	var a: Array = coordinates.grid_components(from)
+	var b: Array = coordinates.grid_components(to)
+	var start: Vector2i = coordinates.world_to_cell(from,a)
+	var goal: Vector2i = coordinates.world_to_cell(to,b)
+	if not _ray_cell_allowed(start) or not _ray_cell_allowed(goal): return false
+	_ray_line = true
+	var clear: bool = _line_between_validated_cells(a,b,start,goal)
+	_ray_line = false
+	return clear
 
 func path(from: Vector2, to: Vector2) -> PackedVector2Array:
 	# Validate exact endpoints only once. Unlike generic source fields, 523

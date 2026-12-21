@@ -818,7 +818,7 @@ func _flight_clear(from: Vector2, to: Vector2, origin: Vector2, ground_start: Ve
 	var at := func(point: Vector2) -> Vector2:
 		var t: float = clampf((point - origin).dot(span) / length, 0.0, 1.0) if length > 0.0 else 1.0
 		return ground_start.lerp(ground_end, t)
-	return world._has_line_of_sight_world(at.call(from), at.call(to))
+	return world._has_ray_sight_world(at.call(from), at.call(to))
 
 ## Spell 350 links to repeat 120712. Its action 0 is a non-looping
 ## eight-way burst with the motion already drawn relative to the shooter.

@@ -24,7 +24,12 @@ const INVEN_ONLY: Dictionary = {
 	289072:true, # 민첩의 카탈리스트
 	289322:true, # 지식의 카탈리스트
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (77). 드래곤의 다이아몬드
+## C: no 523 owner at all, issued as "cash523:<id>" (76). 빛나는 장비 강화
+## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
+## original stack has a 523 supply route (source523_cash_packages
+## _native_supply_matches, the enchant-scroll branch), so the diamond
+## accessory boxes give it as the original does (e.g. 수호의 인장 상자 #30701:
+## 수호의 인장 ×1 + #320802 ×8). 드래곤의 다이아몬드
 ## (각인) #113892 and 드래곤의 고급 다이아몬드 (각인) #113902 are not here: the
 ## user's 2026-12-08 decision ("다이아는 유지", #1414) keeps them through the
 ## substitutes below (원본#549 and 원본#124342), which the boxes now give
@@ -104,9 +109,17 @@ const NO_OWNER: Dictionary = {
 	293102:true, # 무기 수련의 서 룬소드(각인)
 	293122:true, # 최상급 수련의 서 룬소드(각인)
 	293132:true, # 상급 무기 수련의 서 룬소드(각인)
-	320802:true, # 빛나는 장비 강화 주문서
 	352344:true, # 그랑카인의 신탁서
 	374678:true, # 할로윈 영웅 카드 선택 상자
+}
+
+## Items that left the lists above. A box now gives them as their original
+## 523 stack; the "cash523:<id>" record they were issued under before stays
+## registered (source523_cash_packages.install), so a held stack still loads,
+## and the load migrates it to that original stack with the same quantity
+## (source523_cash_packages.reconcile_package_stock).
+const RETURNED: Dictionary = {
+	320802:true, # 빛나는 장비 강화 주문서 (user decision 2026-12-20)
 }
 
 ## Substitute grant (user decision 2026-12-08 "다이아는 유지"): a box row of a
@@ -124,12 +137,15 @@ const KEPT_SUBSTITUTES: Dictionary = {
 static func item(item_class_id: int) -> bool:
 	return INVEN_ONLY.has(item_class_id) or NO_OWNER.has(item_class_id)
 
-## The original boxes the removal leaves without any entry (in cascade:
-## 카탈리스트 선택 상자 held only the three 카탈리스트 상자). Fixed by the
+## The original boxes the removal leaves without any entry. Fixed by the
 ## pinned definitions and the lists above; cash_box_removed_items_main_test
 ## recomputes it from every box definition. They are not sold or given by
 ## other boxes; a box a player already holds is kept, refused on use and
-## deletable.
+## deletable. 지식/민첩/힘의 카탈리스트 상자 (#292882, #292892, #292902) and
+## the 카탈리스트 선택 상자 that hold them (#292662, #328068, #367202) are not
+## here since #320802 left NO_OWNER (user decision 2026-12-20, option (a)):
+## they give their remaining original rows (#320802 ×8; the catalyst stays
+## removed) and are sold only where an original MarketDisplay row lists them.
 const EMPTIED_BOXES: Dictionary = {
 	168703:true, # 수련의 서 선택 상자(각인)
 	175632:true, # 속성 무기 강화 주문서 선택 상자(2개입)
@@ -142,12 +158,6 @@ const EMPTIED_BOXES: Dictionary = {
 	261718:true, # 아덴 성의 전리품(전투)
 	267844:true, # 상급 수련의 서 선택 상자(각인)
 	267854:true, # 최상급 수련의 서 선택 상자(각인)
-	292662:true, # 카탈리스트 선택 상자
-	292882:true, # 지식의 카탈리스트 상자
-	292892:true, # 민첩의 카탈리스트 상자
-	292902:true, # 힘의 카탈리스트 상자
 	327918:true, # 수련의 서 선택 상자 (이벤트)
-	328068:true, # 카탈리스트 선택 상자 (이벤트)
 	365071:true, # 기사단의 증표 행운 상자
-	367202:true, # 카탈리스트 선택 상자 (이벤트)
 }
