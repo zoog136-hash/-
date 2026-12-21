@@ -1306,6 +1306,9 @@ func _open_window(section: String,title: String,description: String) -> void:
 	# closed the moment the exchange was entered, 30 minutes into a run).
 	FRAME_HITCH.arm_trail(WINDOW_TRAIL_SECONDS)
 	FRAME_HITCH.trail("ui.open " + section)
+	# The opened section on this frame's slow-frame record (exported as
+	# hitch ui_trace "open.<section>").
+	FRAME_HITCH.count_untrailed("ui.trace.open." + section)
 	# Another window opens over the original bag; the bag stays open.
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_character()
 	if is_instance_valid(original_main_ui_controller):original_main_ui_controller.close_npc_dialogue()
