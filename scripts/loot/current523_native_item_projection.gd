@@ -1130,7 +1130,8 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 			if not FIELDS.lazy(records[index]):records[index]=FIELDS.slim(records[index])
 	# TWILIGHT 근사 2026-11-17 (patch523_craft_approx.BLESSED_STACK_OUTPUTS): the blessed
 	# stack of each 세공 주문서 that an original craft gives blessed is registered too.
-	for blessed_id: int in preload("res://scripts/crafting/patch523_craft_approx.gd").BLESSED_STACK_OUTPUTS:
+	# Also every other stackable an original craft names blessed (BLESSED_STACK_CRAFT_ITEMS).
+	for blessed_id: int in preload("res://scripts/crafting/patch523_craft_approx.gd").BLESSED_STACK_OUTPUTS+BLESSED_STACK_CRAFT_ITEMS:
 		if not admitted.has(str(blessed_id)):continue
 		var base: Dictionary=owner.call("definition_id",str(blessed_id)).get("native_record",{})
 		var variant: Dictionary=owner.call("variant_item",base,2) if not base.is_empty() else {}
@@ -1140,6 +1141,19 @@ static func _register_logged(owner: Script,catalog: Dictionary,document: Diction
 	catalog["patch523_crafting_catalog_contract"]={"mode":"current_original_native_projection","source_definition_archive":identity,"registered_definition_ids":admitted.duplicate(),"normal_ids":admitted.size(),"pending":pending.duplicate(),"full_native_coverage_observed":false}
 	document["native_item_ids"]=admitted.duplicate();document["current_registration_pending"]=pending.duplicate();document["current_native_registered_count"]=admitted.size()
 	return {"ok":true,"registered_count":admitted.size(),"pending":pending,"source_definition_archive":identity,"ownership_changed":false,"executed_gameplay":false}
+
+## 축복 재료·결과 (2026-12-20): the stackable items, besides
+## patch523_craft_approx.BLESSED_STACK_OUTPUTS, that an original craft names
+## blessed (ItemBlessCodeID 2 in ItemCraftInput / ItemCraftOutputView of an
+## ItemCraftView craft, TestItem false). Without their blessed stack in the
+## catalog 9 crafts were refused as stack_state_cannot_be_represented; the craft
+## now takes and pays them as written (original rows, no state substitution).
+##   inputs  137 / 6401 무기 마법 주문서 (각인): 100224, 131602, 252898 (태고의
+##           무기 마법 주문서, the only source of #362518); 138 / 6411 갑옷 마법
+##           주문서 (각인): 183648
+##   outputs 227002 오림의 장신구 마법 주문서 (각인): 146002; 372058 / 372068 /
+##           372078 / 372088 속성 코어(휘장): 259918 / 259928 / 259938 / 259948
+const BLESSED_STACK_CRAFT_ITEMS := [137,138,6401,6411,227002,372058,372068,372078,372088]
 
 ## Runtime-only numeric rows. Never cache a physical record, its provenance,
 ## a character total, or a mutable dictionary returned to a caller.
