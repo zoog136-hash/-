@@ -129,8 +129,11 @@ func installed() -> void:
 			await process_frame
 		print("SHOP_FIXED_RANDOM ",id," ",world.inventory.get(chest)," ",_amount(629)," ",_amount(320802))
 		ck(world.inventory.get(chest,0)==(0 if bulk else 1) and _save_hash()!=before and SHOP.rng.state==expected.state,"all selected openings")
-		# Unlike the native receipt, this shop owner excludes scroll #320802.
-		if id==2351:ck(_amount(629)==qty and _amount(320802)==0 and SHOP.definition(id).removed_entries[0].item_class_id==320802,"shop-specific equipment rewards and exclusions")
+		# User decision 2026-12-20: #320802 is no longer excluded. Original
+		# basis: 룸티스의 붉은빛 귀걸이 상자 #2351 (an option of 룸티스 귀걸이
+		# 선택 상자 #346903) has the LuckyBag fixed rows #629 ×1 and 빛나는 장비
+		# 강화 주문서 #320802 ×8, given as its original 523 stack.
+		if id==2351:ck(_amount(629)==qty and _amount(320802)==8*qty and SHOP.definition(id).get("removed_entries",[]).is_empty(),"shop-specific equipment rewards with the original scrolls")
 		else:ck(world.inventory.keys().any(func(k):return k!=chest and world.inventory[k]>goods.get(k,0)),"weighted grant received")
 		var granted: Dictionary=world.inventory.duplicate(true)
 		reload_inventory()
