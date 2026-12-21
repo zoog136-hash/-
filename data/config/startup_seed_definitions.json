@@ -91,6 +91,24 @@
     "BuffCardRuleSwapCost",
     "ViewNpcSpellAttack"
    ]
+  },
+  {
+   "report": "523.1884 device report (T105928Z boot.missed): 연금술 (Alchemy*, disk AlchemyResult) and 제련 (Refine*) windows",
+   "tables": [
+    "AlchemyRecipeType",
+    "RefineItem",
+    "RefineItemGroup",
+    "RefineInput",
+    "RefineOutput",
+    "RefineConstants",
+    "AlchemyItem",
+    "AlchemyConstants",
+    "AlchemyConstantByRecipeGroup",
+    "AlchemyElementalEnchantPriceGroup",
+    "AlchemyBlessPriceGroup",
+    "AlchemyEnchantPriceGroup",
+    "AlchemyResult"
+   ]
   }
  ],
  "relations": [
