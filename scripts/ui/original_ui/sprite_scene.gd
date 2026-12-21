@@ -136,7 +136,6 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	for offset: Variant in pack.manifest.get("externally_bound_texture_nodes",{}).get(member,[]):_external_texture_nodes.append(int(offset))
 	if _bindings.has("frame_events") and not _bindings.frame_events is Dictionary:return {"ok":false,"error":"source_frame_event_binding_shape"}
 	var tree: Dictionary={}
-	var shared_projection: bool=false
 	var scope_key: String=""
 	var pack_sha: Variant=pack.get("manifest_sha256")
 	# Only a pinned pack (its manifest SHA in the key) is cached.
@@ -145,16 +144,8 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		var hit: Variant=_scoped_trees.get(scope_key)
 		if hit is Array and (hit[0] as WeakRef).get_ref()==pack:
 			# The same pack's same member and node scope: the projection that
-			# already passed the checks below. Its records are only read by a
-			# scene (the renderer and the window kits never write into them),
-			# so this scene gets its own top-level dictionary over the shared
-			# records instead of a deep copy (phone 523.1868: the card draw
-			# window configured 11 scenes per reveal, ui.window_configure
-			# 0.2-0.3 s; the deep copies were about a third of it on PC). The
-			# only writes, clearing this scene's source_tree and a project
-			# root's options below, touch the copied levels.
-			tree=(hit[1] as Dictionary).duplicate(false)
-			shared_projection=true
+			# already passed the checks below, as a fresh copy for this scene.
+			tree=(hit[1] as Dictionary).duplicate(true)
 	if tree.is_empty():
 		var owned_record: bool=false
 		if not _requested_source_nodes.is_empty() and _stage_records is Dictionary:
@@ -184,7 +175,6 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		# the outer NodeReader properties to that same root. Do not double the
 		# transform by wrapping the original root in another transformed node.
 		if tree.nodeTree.classname!="Node":return {"ok":false,"error":"unsupported_project_root_class"}
-		if shared_projection:tree.nodeTree=(tree.nodeTree as Dictionary).duplicate(false)
 		tree.nodeTree.options=_project_root_options.duplicate(true)
 	if not _playback_clip.is_empty():
 		var clip: Dictionary={}
