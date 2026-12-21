@@ -20,6 +20,16 @@ extends RefCounted
 ## Results: world.critical_effect_probe_rows, logcat/boot log "crit_probe",
 ## and the heartbeat fields of critical_fields(). A blank sample is told on the
 ## HUD like any other missing critical effect.
+## Covered (523.1868 report, crit_blank 2/2 against 0 on 1854/1856): the root
+## picture is the world under every CanvasLayer, so an effect drawn under an
+## opaque window or HUD panel changes no root pixel and was told "blank" like
+## an effect the GPU never drew. With the Android render scale the world is
+## its own SubViewport picture (the effect sprites draw there, scaled_draws):
+## the same shown/hidden pair is also read from it. Drawn in the world but not
+## visible in the root picture = "covered": the effect was drawn, the UI hid
+## it. It is counted apart (critical_effect_covered), says nothing on the HUD
+## and gives its sample back (like off_screen). Blank now means the world
+## picture lacks it as well.
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SAMPLES: int = 2
@@ -79,6 +89,11 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 	var best_noise: int = 0
 	var best_box := Rect2i()
 	var size := Vector2i.ZERO
+	# The same pair read from the world's own picture (render scale only).
+	var world_view: Viewport = _world_viewport(world)
+	var world_best: int = -1
+	var world_noise: int = 0
+	var world_area: int = 0
 	for pair: int in PAIRS:
 		if pair > 0:
 			for i: int in FRAMES_APART: await RenderingServer.frame_post_draw
@@ -90,6 +105,7 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 		if not box.has_area():
 			FRAME_HITCH.detail("diag.crit_probe", started)
 			continue
+		var world_shown: Image = world_view.get_texture().get_image() if world_view != null else null
 		var hidden_sprites: Array = []
 		for sprite: Sprite2D in _sprites(overlay):
 			sprite.visible = false
@@ -98,6 +114,7 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 		await RenderingServer.frame_post_draw
 		started = FRAME_HITCH.now()
 		var without: Image = root.get_texture().get_image() if is_instance_valid(world) else null
+		var world_without: Image = world_view.get_texture().get_image() if world_shown != null and is_instance_valid(world_view) else null
 		for sprite: Variant in hidden_sprites:
 			if is_instance_valid(sprite): (sprite as Sprite2D).visible = true
 		FRAME_HITCH.detail("diag.crit_probe", started)
@@ -109,6 +126,16 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 			best = hit
 			best_noise = noise
 			best_box = box
+		if world_without != null and world_without.get_size() == world_shown.get_size():
+			var world_box: Rect2i = scaled_box(box, size, world_shown.get_size())
+			if world_box.has_area():
+				var world_control: Rect2i = control_box(world_box, world_shown.get_size())
+				var world_hit: int = changed(world_shown, world_without, world_box)
+				var world_off: int = changed(world_shown, world_without, world_control) if world_control.has_area() else 0
+				if world_hit - world_off > world_best - world_noise:
+					world_best = world_hit
+					world_noise = world_off
+					world_area = world_box.get_area()
 	if not is_instance_valid(world): return
 	if not best_box.has_area():
 		row["verdict"] = "off_screen"
@@ -119,15 +146,46 @@ static func _sample(world: Node, overlay: Node2D) -> void:
 	row["changed"] = best
 	row["control_changed"] = best_noise
 	row["area"] = best_box.get_area()
-	var on_screen: bool = best - best_noise >= maxi(MIN_CHANGED, int(best_box.get_area() * MIN_SHARE))
-	row["verdict"] = "on_screen" if on_screen else "blank"
+	var on_screen: bool = drawn(best, best_noise, best_box.get_area())
+	if world_best >= 0:
+		row["world_changed"] = world_best
+		row["world_control_changed"] = world_noise
+		row["world_area"] = world_area
+	if on_screen: row["verdict"] = "on_screen"
+	elif world_best >= 0 and drawn(world_best, world_noise, world_area): row["verdict"] = "covered"
+	else: row["verdict"] = "blank"
 	_finish(world, row)
+
+## The on-screen rule of one readback pair: changed pixels above the control
+## box, at least MIN_CHANGED and MIN_SHARE of the effect box.
+static func drawn(hit: int, noise: int, area: int) -> bool:
+	return hit - noise >= maxi(MIN_CHANGED, int(area * MIN_SHARE))
+
+## The world SubViewport of the render scale while it draws the world (the
+## effect sprites draw there, not in the root picture), else null.
+static func _world_viewport(world: Node) -> Viewport:
+	var scale: Node = world.get_node_or_null("WorldRenderScale")
+	if scale == null or not bool(scale.get("active")): return null
+	var view: Variant = scale.get("viewport")
+	return view as Viewport if view is Viewport and is_instance_valid(view) else null
+
+## `box` of a root picture of `from` pixels in a picture of `to` pixels: the
+## world SubViewport is the root render target scaled by RENDER_SCALE
+## (TwilightWorldRenderScale.sync), shown full size under the UI layers.
+static func scaled_box(box: Rect2i, from: Vector2i, to: Vector2i) -> Rect2i:
+	if from.x <= 0 or from.y <= 0: return Rect2i()
+	var factor := Vector2(to) / Vector2(from)
+	var start := Vector2i((Vector2(box.position) * factor).floor())
+	var end := Vector2i((Vector2(box.end) * factor).ceil())
+	return Rect2i(start, end - start).intersection(Rect2i(Vector2i.ZERO, to))
 
 static func _finish(world: Node, row: Dictionary) -> void:
 	if not is_instance_valid(world): return
 	world.set("_critical_probe_running", false)
-	if row.verdict in ["no_drawn_frame", "off_screen"]:
+	if row.verdict in ["no_drawn_frame", "off_screen", "covered"]:
 		world.set("critical_effect_probe_started", int(world.get("critical_effect_probe_started")) - 1)
+	if row.verdict == "covered":
+		world.set("critical_effect_covered", int(world.get("critical_effect_covered")) + 1)
 	var rows: Array = world.get("critical_effect_probe_rows")
 	rows.append(row)
 	BOOT_LOG.mark("crit_probe", row)

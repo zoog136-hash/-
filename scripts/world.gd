@@ -15679,6 +15679,8 @@ var critical_effect_probe_rows: Array = []
 var critical_effect_probe_started: int = 0
 var critical_effect_probe_attempts: int = 0
 var critical_effect_gpu_blank: int = 0
+## Samples drawn in the world picture but hidden on screen by the UI above it.
+var critical_effect_covered: int = 0
 var _critical_probe_running: bool = false
 
 ## Critical effect counters for the performance heartbeat: struck, spawned,
@@ -15687,7 +15689,7 @@ var _critical_probe_running: bool = false
 func critical_fields() -> Dictionary:
 	var fields: Dictionary = {"crit_n": critical_effect_count, "crit_fx": critical_effect_played,
 		"crit_undrawn": critical_effect_undrawn, "crit_off": critical_effect_offscreen,
-		"crit_blank": critical_effect_gpu_blank, "crit_probe": critical_effect_probe_rows.size()}
+		"crit_blank": critical_effect_gpu_blank, "crit_covered": critical_effect_covered, "crit_probe": critical_effect_probe_rows.size()}
 	if not critical_effect_probe_rows.is_empty():
 		var last: Dictionary = critical_effect_probe_rows.back()
 		fields["crit_probe_last"] = "%s %d/%d %s" % [str(last.get("verdict","")), int(last.get("changed",-1)), int(last.get("area",-1)), str(last.get("draw",""))]
