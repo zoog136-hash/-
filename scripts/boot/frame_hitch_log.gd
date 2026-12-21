@@ -53,18 +53,6 @@ const BUDGET_KEEP:=4 # per band
 const BUDGET_SAMPLE_USEC:=5000000
 static var _budget_next: Array[int]=[0,0]
 static var _budget_rows: Array=[[],[]]
-## Whole-session totals of every slow frame, so a report ranks what repeats
-## and not only the last examples. Bands: over 16.667, 33, 50 and 100 ms. The
-## first band is most frames of a session and keeps the wall phases only.
-const BANDS_USEC: Array[int] = [16667, 33000, 50000, THRESHOLD_USEC]
-const BAND_ROWS: int = 10
-## Consecutive wall phases of one frame, probe to probe: process callbacks,
-## then deferred calls and _draw up to the draw, the draw itself, buffer swap
-## and pacing up to the first input event, input handlers, physics steps, and
-## what is left. "rest" holds the whole frame when its markers are unusable.
-const PHASES: Array[String] = ["process","deferred","render","swap","input","physics","rest"]
-static var _bands: Array = []
-static var _first_input_usec: int = 0
 static var _last_frame: int = 0
 static var _dirty: bool = false
 static var _last_flush: int = 0
@@ -258,7 +246,6 @@ static func _close_frame(at: int, map_id: String) -> void:
 		elif total>16000:
 			var band: int=int(total>33000)
 			if at>=_budget_next[band]:_sample_budget_frame(band,total,at,map_id)
-		if total > BANDS_USEC[0]: _add_band(total, at)
 		_window_frames += 1
 		_window_usec += total
 		if _pre_draw_count > 0 and _post_draw_count > 0 and _post_draw_usec >= _pre_draw_usec: _window_render_usec += _post_draw_usec - _pre_draw_usec
@@ -370,7 +357,6 @@ static func _clear_draw_callbacks() -> void:
 	_post_draw_usec = 0
 	_pre_draw_count = 0
 	_post_draw_count = 0
-	_first_input_usec = 0
 	_dispatch_usec = 0
 	_dispatch_was_physics = false
 	_process_dispatch_usec = 0
@@ -448,89 +434,6 @@ static func _dispatch_sample(at: int, draw: Dictionary) -> Dictionary:
 	if _dispatch_usec <= _process_dispatch_usec and _process_dispatch_usec <= at:
 		result["process_usec"] = _process_dispatch_usec
 		result["process_to_probe_usec"] = at - _process_dispatch_usec
-	return result
-
-## First input event after the draw of the open frame. Its handlers run before
-## the next scene callback; the time before it is swap, pacing or OS delay.
-static func input_event() -> void:
-	_mark_input(Time.get_ticks_usec())
-
-static func _mark_input(at: int) -> void:
-	if not enabled or _first_input_usec != 0 or _post_draw_count != 1 or _dispatch_usec != 0: return
-	_first_input_usec = at
-
-## Wall time of each PHASES entry. The entries always add up to `total`.
-static func _phases(total: int, at: int) -> PackedInt64Array:
-	var result := PackedInt64Array()
-	result.resize(PHASES.size())
-	var ordered: bool = _draw_delivery == "main_thread" and _pre_draw_count == 1 and _post_draw_count == 1 \
-		and _process_tail_count == 1 and _last_frame <= _process_tail_usec and _process_tail_usec <= _pre_draw_usec \
-		and _pre_draw_usec <= _post_draw_usec and _post_draw_usec <= _dispatch_usec and _dispatch_usec <= at
-	if ordered:
-		result[0] = _process_tail_usec - _last_frame
-		result[1] = _pre_draw_usec - _process_tail_usec
-		result[2] = _post_draw_usec - _pre_draw_usec
-		var input_at: int = _first_input_usec if _first_input_usec >= _post_draw_usec and _first_input_usec <= _dispatch_usec else _dispatch_usec
-		result[3] = input_at - _post_draw_usec
-		result[4] = _dispatch_usec - input_at
-		result[5] = mini(_physics_usec, at - _dispatch_usec)
-	var known: int = 0
-	for value: int in result: known += value
-	result[6] = total - known
-	return result
-
-static func _add_band(total: int, at: int) -> void:
-	if _bands.is_empty():
-		for floor_usec: int in BANDS_USEC:
-			var empty := PackedInt64Array()
-			empty.resize(PHASES.size())
-			_bands.append({"over_usec":floor_usec, "frames":0, "usec":0, "unattributed_usec":0, "phases":empty, "sections":{}, "details":{}})
-	var index: int = BANDS_USEC.size() - 1
-	while total <= BANDS_USEC[index] and index > 0: index -= 1
-	var band: Dictionary = _bands[index]
-	band.frames += 1
-	band.usec += total
-	var phases: PackedInt64Array = _phases(total, at)
-	for position: int in phases.size(): phases[position] += band.phases[position]
-	band.phases = phases
-	if index == 0: return
-	var known: int = 0
-	var lead: String = ""
-	var lead_usec: int = 0
-	for key: String in _sections:
-		var usec: int = int(_sections[key])
-		known += usec
-		_band_row(band.sections, key, usec)
-		if usec > lead_usec: lead = key; lead_usec = usec
-	if not lead.is_empty(): band.sections[lead][2] += 1
-	band.unattributed_usec += maxi(0, total - known)
-	lead = ""
-	lead_usec = 0
-	for key: String in _details:
-		var usec: int = int(_details[key][0])
-		_band_row(band.details, key, usec)
-		if usec > lead_usec: lead = key; lead_usec = usec
-	if not lead.is_empty(): band.details[lead][2] += 1
-
-## name -> [total usec, longest frame usec, frames it was the largest entry of].
-static func _band_row(rows: Dictionary, key: String, usec: int) -> void:
-	if not rows.has(key): rows[key] = [0, 0, 0]
-	var row: Array = rows[key]
-	row[0] += usec
-	if usec > int(row[1]): row[1] = usec
-
-## The session bands with their BAND_ROWS largest sections and details.
-static func band_summary() -> Array:
-	var result: Array = []
-	for band: Dictionary in _bands:
-		var row: Dictionary = {"over_usec":band.over_usec, "frames":band.frames, "usec":band.usec, "phases":Array(band.phases)}
-		if band.over_usec != BANDS_USEC[0]:
-			row["unattributed_usec"] = band.unattributed_usec
-			for kind: String in ["sections", "details"]:
-				var top: Array = []
-				for key: String in _top_keys(band[kind], BAND_ROWS, true): top.append([key] + band[kind][key])
-				row[kind] = top
-		result.append(row)
 	return result
 
 static func _sample_budget_frame(band: int,total: int,at: int,map_id: String) -> void:
@@ -638,7 +541,7 @@ static func _top_keys(values: Dictionary, count: int, rows: bool) -> Array[Strin
 static func summary() -> Dictionary:
 	return {"schema":1, "build":_build.duplicate(), "frames":_frames, "hitches":_hitches, "threshold_ms":THRESHOLD_USEC / 1000,
 		"worst":_worst.duplicate(true), "budget_examples":_budget_rows.duplicate(true), "over_16ms":_over_16ms, "over_16667us":_over_16667us,
-		"over_33ms":_over_33ms, "at_least_4s":_at_least_4s, "bands":band_summary()}
+		"over_33ms":_over_33ms, "at_least_4s":_at_least_4s}
 
 static func flush() -> void:
 	var at: int = Time.get_ticks_usec()
@@ -798,7 +701,6 @@ static func reset_for_test(directory: String) -> void:
 	_at_least_4s = 0
 	_worst.clear()
 	_budget_next=[0,0];_budget_rows=[[],[]]
-	_bands.clear()
 	_last_frame = 0
 	_dirty = false
 	_last_flush = 0
@@ -834,9 +736,6 @@ static func draw_at_for_test(is_pre: bool, at: int) -> void:
 
 static func process_tail_at_for_test(at: int) -> void:
 	_mark_process_tail(at)
-
-static func input_at_for_test(at: int) -> void:
-	_mark_input(at)
 
 static func physics_at_for_test(is_head: bool, at: int) -> void:
 	_mark_physics(is_head, at)
