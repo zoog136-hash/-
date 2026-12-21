@@ -742,6 +742,19 @@ func _show_boot_stage(completed: int, status: String) -> bool:
 	await tree.process_frame
 	return is_inside_tree() and not is_queued_for_deletion()
 
+## A frame boundary inside a stage (same status, same order of work): the
+## phone reports (523.1854-1868) showed three boot frames of 6-10 s each,
+## boot.shop + equipment523 + patch523_equipment, boot.quests + cards +
+## awakening + field_services, and load_game. Each long step now ends its
+## frame, so Loading renders and the system sees a responding app between
+## them. Only with the real paused overlay (the tree is paused: World does
+## not process); Main instantiated directly stays synchronous.
+func _boot_frame() -> bool:
+	if not _boot_overlay_active: return true
+	_boot_step_close()
+	await get_tree().process_frame
+	return is_inside_tree() and not is_queued_for_deletion()
+
 ## BOOT_LOG.step, also recorded as a frame hitch detail ("boot.<step>"), so a
 ## long boot frame (phone 523.1250: 7.5 s, 6.6 s and 15.1 s frames with no
 ## detail at all) names its stage in the performance log. A stage is closed
@@ -811,6 +824,7 @@ func _ready() -> void:
 	if _boot_overlay_active and not await _show_boot_stage(1, "상점과 장비 규칙을 준비하는 중…"): return
 	_boot_step("world_equipment523")
 	equipment523.startup(self)
+	if not await _boot_frame(): return
 	_boot_step("world_dungeons")
 	source_dungeon_runs.configure(self,source_dungeons)
 	source_dungeon_runs.changed.connect(_refresh_source_dungeon_panel)
@@ -843,8 +857,10 @@ func _ready() -> void:
 	monsterbook523_runtime.configure(self)
 	_boot_step("world_protection")
 	protection523.setup(self)
+	if not await _boot_frame(): return
 	_boot_step("world_shop")
 	source_shop.configure(self)
+	if not await _boot_frame(): return
 	_boot_step("world_patch523_equipment")
 	_load_patch523_equipment()
 	if _boot_overlay_active and not await _show_boot_stage(2, "퀘스트와 필드 기능을 준비하는 중…"): return
@@ -853,6 +869,7 @@ func _ready() -> void:
 		push_warning("퀘스트 데이터 검증 실패: " + quest_service.problem)
 	_boot_step("world_expedition")
 	preload("res://scripts/expedition/reward_cards.gd").supplement(catalog_db,get_expedition_catalog())
+	if not await _boot_frame(): return
 	_boot_step("world_cards")
 	card_draw_fusion.configure(catalog_db)
 	combinations.configure(self)
@@ -861,6 +878,7 @@ func _ready() -> void:
 	if not card_collections.configure(self):
 		if CURRENT523_DEFINITION_ROWS.not_installed():print("CURRENT523_DEFINITIONS_NOT_INSTALLED card_collections: "+card_collections.problem)
 		else:push_error(card_collections.problem)
+	if not await _boot_frame(): return
 	_boot_step("world_awakening")
 	option_awakening.configure(self)
 	halphas_star.configure(self)
@@ -869,6 +887,7 @@ func _ready() -> void:
 		else:push_error(skill_awakening.problem)
 	if not card_deck_bonus.configure(self):print("CARD_DECK_BONUS523_HELD "+card_deck_bonus.problem)
 	preload("res://scripts/expedition/reward_cards.gd").register_profiles(self,get_expedition_catalog())
+	if not await _boot_frame(): return
 	_boot_step("world_field_services")
 	expedition_local.world = self
 	consumable_service = CONSUMABLE_SERVICE.new()
@@ -905,6 +924,7 @@ func _ready() -> void:
 	# entered only for a new character, or when loading did not enter a map.
 	_boot_step("world_set_map")
 	if creating_character: _set_map(active_map_id, false)
+	if not await _boot_frame(): return
 	_boot_step("world_load_game")
 	var map_entries_before_load: int = _set_map_entries
 	_load_game(true)
