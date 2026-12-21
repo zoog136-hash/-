@@ -115,6 +115,42 @@ func collect(owner: Fixture,holders: Dictionary,layers: Dictionary,materials: Di
 		for child: Sprite2D in holder.get_children():
 			layers[child.get_instance_id()]=true
 			if child.material!=null:materials[child.material.get_instance_id()]=true
+## A refresh with a load budget (the field renderer): records of a waiting
+## sprite stay out until it arrives, and records already shown keep holder,
+## layers and frame while others arrive, leave or repeat at the same point.
+class Waiting extends Fixture:
+	var waiting: Dictionary={}
+	func _load_sprite(id: int) -> Dictionary:
+		loads.append(id)
+		return {"ok":false,"error":"wait","background_pending":true} if waiting.has(id) else catalog.get(id,{"ok":false,"error":"fixture_absent"})
+func _waiting_and_kept(a: Texture2D,b: Texture2D) -> void:
+	var owner:=Waiting.new()
+	owner.catalog=catalog(a,b);owner.coordinates=Mapping.new();owner._mode="compatible";owner.sprite_load_budget_usec=1000000
+	owner.waiting={2:true};root.add_child(owner);owner.set_process(false)
+	var at:=func(id: int,x: float) -> Dictionary: return {"sprite_id":id,"raw_x":x,"raw_y":3.0}
+	var list: Array[Dictionary]=[at.call(1,0.0),at.call(2,4.0),at.call(3,8.0),at.call(2,12.0),at.call(1,0.0),at.call(9,1.0)]
+	owner.refresh(list)
+	var first: Array[Node2D]=owner._nodes.duplicate()
+	var stats: Dictionary=owner.metrics()
+	check(first.size()==3 and stats.deferred_records==2 and stats.unresolved_records==1 and stats.unresolved_source_ids=={"9":"fixture_absent"},"waiting and absent records are counted per record: "+str(stats))
+	check(owner.loads==[1,2,3,9] and owner._pending_refresh,"a waiting sprite is asked for once per refresh")
+	first[0].set_meta("frame",1)
+	var calls: int=owner.texture_calls
+	owner.refresh(list)
+	check(owner._nodes==first and owner.texture_calls==calls and first[0].get_meta("frame")==1,"a repeated refresh keeps holders, layers and frames")
+	owner.waiting.clear()
+	owner.refresh(list)
+	check(owner._nodes.size()==5 and owner._nodes[0]==first[0] and owner._nodes[2]==first[1] and owner._nodes[4]==first[2] and owner.get_children()==owner._nodes,"arrived records take their place in source order")
+	check(owner._nodes.map(func(n: Node2D) -> Vector2: return n.position)==[Vector2(0,3),Vector2(4,3),Vector2(8,3),Vector2(12,3),Vector2(0,3)] and not owner._pending_refresh,"positions follow the records")
+	# One of two equal records leaves: one holder of the pair stays.
+	var short: Array[Dictionary]=[at.call(3,8.0),at.call(1,0.0)]
+	owner.refresh(short)
+	check(owner._nodes==([first[1],first[0]] as Array[Node2D]) and owner.get_child_count()==2 and owner._holders.size()==2,"records that stay keep their holder in a new order")
+	# A holder freed by someone else is replaced, not reused.
+	first[1].free()
+	owner.refresh(short)
+	check(owner._nodes.size()==2 and is_instance_valid(owner._nodes[0]) and owner._nodes[0].position==Vector2(8,3) and owner._nodes[1]==first[0],"a freed holder is made anew")
+	owner.free()
 func run() -> void:
 	render="--render" in OS.get_cmdline_user_args() or DisplayServer.get_name()!="headless"
 	if render and (DisplayServer.get_name()=="headless" or RenderingServer.get_current_rendering_method()!="gl_compatibility"):
@@ -189,6 +225,7 @@ func run() -> void:
 	await compare(old,current,"full sprite cache")
 	check(current.owner.loads.size()==old_calls and current.owner.metrics().unresolved_source_ids["1"]=="map_object_sprite_cache_full","full cache rejection unchanged")
 	old.viewport.queue_free();current.viewport.queue_free();await process_frame;await process_frame
+	_waiting_and_kept(a,b)
 	# Diagnostic counts have bounded keys; cold loads are a subset of refresh.
 	HITCH.reset_for_test("user://map_refresh_hitch_fixture");HITCH.frame("fixture")
 	var probe:=Fixture.new();probe.catalog=catalog(a,b);probe.coordinates=Mapping.new();probe._mode="compatible"
