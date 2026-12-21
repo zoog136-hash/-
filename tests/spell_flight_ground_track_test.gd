@@ -17,6 +17,9 @@ class StubWorld extends Node:
 		asked.append([a, b])
 		# Everything north of y = blocked_rows_above is a wall.
 		return a.y >= blocked_rows_above and b.y >= blocked_rows_above
+	# Flights use the ray check (0x40 half tiles let rays through); the stub
+	# has no such tiles, so it answers like the sight check.
+	func _has_ray_sight_world(a: Vector2, b: Vector2) -> bool: return _has_line_of_sight_world(a, b)
 
 class StubTarget extends Node2D:
 	func combat_hit_position() -> Vector2: return global_position + Vector2(0, -30)
