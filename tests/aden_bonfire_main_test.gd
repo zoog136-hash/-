@@ -71,10 +71,15 @@ func run() -> void:
 	check(not field._bonfire_navigation(altered,info.member).has("walk_attributes"), "wrong member identity")
 	check(not field._bonfire_navigation(raw,"other").has("walk_attributes"), "wrong map path")
 	var nav: Variant = field._new_path_navigator()
-	# The general small-obstacle pass (TWILIGHT_SINGLE_TILE_ISLAND_PASS_V1)
-	# may free other single-tile islands of this chunk; the bonfire stays its
-	# own reviewed footprint on top of it.
-	var islands: PackedInt32Array = FIELD.small_obstacle_cells(raw.sections.attributes, raw.sections.floor)
+	# The general small-obstacle pass (TWILIGHT_ISOLATED_OBSTACLE_PASS_V2)
+	# may free other isolated components of this chunk, the bonfire's own
+	# island included; the bonfire stays its reviewed footprint on top of it.
+	var islands: PackedInt32Array = field.small_obstacle_local_cells(FIELD.BONFIRE_ORIGIN, raw.sections.attributes, raw.sections.floor)
+	var expected_changed: Dictionary = {}
+	for i: int in islands: expected_changed[i] = true
+	for c: Vector2i in [FIRE,FIRE+Vector2i.LEFT,FIRE+Vector2i.DOWN]:
+		var local: Vector2i = c - FIELD.BONFIRE_ORIGIN
+		expected_changed[local.y*64+local.x] = true
 	var changed := 0
 	for i in 4096:
 		var cell: Vector2i = FIELD.BONFIRE_ORIGIN + Vector2i(i%64, i>>6)
@@ -84,7 +89,7 @@ func run() -> void:
 			changed += 1
 			check(status.walkable and (cell in [FIRE,FIRE+Vector2i.LEFT,FIRE+Vector2i.DOWN] or islands.has(i)), "only the reviewed footprint")
 		check(status.walkable == field.walkable(field.coordinates.to_world(Vector2(cell))), "manual matches diagnostic")
-	check(changed == 3 + islands.size(), "three cells from four half tiles")
+	check(changed == expected_changed.size(), "three cells from four half tiles plus the general pass")
 	var start: Vector2i = FIRE - field.coordinates.origin
 	for h: int in [0,2,4,6]:
 		check(nav.can_step(start,h) and field.can_step(start,h), "pathfinder agrees at fire")
