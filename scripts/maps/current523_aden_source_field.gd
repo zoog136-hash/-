@@ -171,7 +171,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 		_raw_failures[member] = _raw.problem
 		problem = _raw.problem
 		return {}
-	row = _small_obstacle_navigation(row)
+	row = _small_obstacle_navigation(row, origin)
 	if origin == BONFIRE_ORIGIN: row = _bonfire_navigation(row,member)
 	if _raw_recent.size() >= RAW_CACHE_LIMIT:
 		var retired: String = _raw_recent.pop_front()
@@ -214,71 +214,230 @@ func _bonfire_navigation(row: Dictionary, member: String) -> Dictionary:
 	return result
 
 ## TWILIGHT small-obstacle pass. NOT an original rule: the client rejects every
-## bit0 half tile. User decision 2026-12-20 ("맵에 작은 장애물들은 충돌 무시하자",
-## then "추천대로"): a single-tile island becomes passable. This is a documented,
-## user-approved terrain-shape rule; it never infers passability from a sprite
-## ID, an S32 object footprint or a map name (the bonfire rule above stays).
-## Single-tile island: exactly four blocked half tiles over three cells, the
-## only shape such an island has in the 523 pack: (x,y) second half only,
-## (x+1,y) both halves, (x+1,y+1) first half only. Every other cell within
-## Chebyshev distance 2 must be open with real floor, which excludes islands
-## next to a large structure (wall, building, cliff, water, map edge) and
-## islands next to other islands (palisades, colonnades). The whole window must
-## lie in the same chunk, so a chunk's grid never depends on which neighbouring
-## chunk happens to be loaded; islands near chunk borders stay blocked.
-## Reachability cannot change: the open ring around such an island is already
-## one 4-connected region, so the pass only shortens routes.
+## bit0 half tile. User decisions 2026-12-20 ("맵에 작은 장애물들은 충돌 무시하자",
+## then "추천대로") and 2026-12-21 (V2, "추천대로": A + B + C, 4-tile cap). A
+## documented, user-approved terrain-shape rule; it never infers passability
+## from a sprite ID, an S32 object footprint or a map name (the bonfire rule
+## above stays as its own reviewed exception).
+## V2: an isolated blocked component becomes passable. Component: blocked cells
+## (bit0 in either half, or a missing floor) joined through all 8 neighbours,
+## the same contact that seals a diagonal step. It qualifies when it
+## - touches no missing chunk or map edge (walls, cliffs, water and buildings
+##   are larger groups, or reach the edge);
+## - has at most 16 blocked half tiles (4 tiles) over at most 16 cells;
+## - has real floor and known attributes in every cell;
+## - encloses no open cell (no pocket can become newly reachable).
+## Every 8-neighbour of such a component is open by definition, and that ring
+## is one 4-connected region, so freeing it only shortens routes.
+## Components crossing a chunk border read the neighbour chunk's verified
+## original bytes (a fresh read, or the original sections of a row already
+## held: never its walk_attributes), so a chunk's grid is the same whatever
+## was loaded before it.
 ## Fixed spots (NPC spawns, portals, siege points) are not consulted: their
-## tables load independently of chunk reads, so the grid would depend on load
-## order. Every such spot keeps an open 2-cell ring around a freed island.
-## value_at, raw_pair and the renderer keep the original bytes.
-const SMALL_OBSTACLE_RULE := "TWILIGHT_SINGLE_TILE_ISLAND_PASS_V1"
+## tables load independently of chunk reads. value_at, raw_pair and the
+## renderer keep the original bytes.
+const SMALL_OBSTACLE_RULE := "TWILIGHT_ISOLATED_OBSTACLE_PASS_V2"
+const SMALL_OBSTACLE_MAX_HALVES := 16
+const SMALL_OBSTACLE_MAX_CELLS := 16
 ## Off restores the original grid for fields read afterwards (revert switch).
 static var small_obstacle_pass: bool = true
 
-static func _half_blocked(attrs: PackedByteArray, floor_refs: PackedByteArray, cell: int) -> bool:
-	return ((attrs.decode_u16(cell * 4) | attrs.decode_u16(cell * 4 + 2)) & 1) != 0 \
-		or floor_refs.decode_u32(cell * 8) == 4294967295 or floor_refs.decode_u32(cell * 8 + 4) == 4294967295
+## Local cell indices (y*64+x) of this chunk that belong to a qualifying
+## component. `neighbour` (optional) maps a chunk offset Vector2i(-1..1,-1..1)
+## to that chunk's {"attributes","floor"} sections, or {} when it is missing.
+static func small_obstacle_cells(attrs: PackedByteArray, floor_refs: PackedByteArray, neighbour: Callable = Callable()) -> PackedInt32Array:
+	var scan := ObstacleScan.new()
+	return scan.run(attrs, floor_refs, neighbour)
 
-## Local cell indices (y*64+x) of the three cells of every qualifying island.
-static func small_obstacle_cells(attrs: PackedByteArray, floor_refs: PackedByteArray) -> PackedInt32Array:
-	var out := PackedInt32Array()
-	if attrs.size() != 16384 or floor_refs.size() != 32768: return out
-	for y: int in range(2, 60):
-		for x: int in range(2, 61):
-			var a: int = y * 64 + x
-			if (attrs.decode_u16(a * 4) & 1) != 0 or (attrs.decode_u16(a * 4 + 2) & 1) == 0: continue
-			var b: int = a + 1
-			var c: int = a + 65
-			if (attrs.decode_u16(b * 4) & attrs.decode_u16(b * 4 + 2) & 1) == 0: continue
-			if (attrs.decode_u16(c * 4) & 1) == 0 or (attrs.decode_u16(c * 4 + 2) & 1) != 0: continue
-			var valid: bool = true
-			for cell: int in [a, b, c]:
-				if attrs.decode_u16(cell * 4) == 65535 or attrs.decode_u16(cell * 4 + 2) == 65535 \
-						or floor_refs.decode_u32(cell * 8) == 4294967295 or floor_refs.decode_u32(cell * 8 + 4) == 4294967295:
-					valid = false
-					break
-			if not valid: continue
-			# Window x-2..x+3, y-2..y+3 minus the island and (x-2,y+3), the one
-			# cell farther than 2 from all three island cells.
-			for dy: int in range(-2, 4):
-				for dx: int in range(-2, 4):
-					if (dx == 0 and dy == 0) or (dx == 1 and (dy == 0 or dy == 1)) or (dx == -2 and dy == 3): continue
-					if _half_blocked(attrs, floor_refs, (y + dy) * 64 + x + dx):
-						valid = false
-						break
-				if not valid: break
-			if valid: out.append_array([a, b, c])
-	return out
+class ObstacleScan extends RefCounted:
+	const N8: Array[Vector2i] = [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1),Vector2i(1,1),Vector2i(1,-1),Vector2i(-1,1),Vector2i(-1,-1)]
+	const N4: Array[Vector2i] = [Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
+	var attrs: PackedByteArray
+	var floors: PackedByteArray
+	var neighbour: Callable
+	var others: Dictionary = {}
+	## 0 open, 1 blocked (bit0 in either half or a missing floor).
+	var state := PackedByteArray()
 
-func _small_obstacle_navigation(row: Dictionary) -> Dictionary:
+	func run(a: PackedByteArray, f: PackedByteArray, n: Callable) -> PackedInt32Array:
+		var out := PackedInt32Array()
+		if a.size() != 16384 or f.size() != 32768: return out
+		attrs = a; floors = f; neighbour = n
+		state.resize(4096)
+		for i: int in 4096:
+			state[i] = 1 if (attrs.decode_u32(i*4) & 0x00010001) != 0 or floors.decode_u32(i*8) == 4294967295 or floors.decode_u32(i*8+4) == 4294967295 else 0
+		# One scan-line labelling pass (8-connected) over this chunk; only
+		# small groups get the detailed checks below.
+		var label := PackedInt32Array(); label.resize(4096)
+		var parent := PackedInt32Array(); parent.resize(4097)
+		var count: int = 0
+		for i: int in 4096:
+			if state[i] == 0: continue
+			var x: int = i & 63
+			var y: int = i >> 6
+			var l: int = 0
+			if x > 0 and state[i-1] != 0: l = _find(parent, label[i-1])
+			if y > 0:
+				# Up-left, up, up-right: unrolled, no per-cell allocation.
+				for k: int in 3:
+					var dx: int = k - 1
+					if (x == 0 and dx < 0) or (x == 63 and dx > 0): continue
+					var j: int = i - 64 + dx
+					if state[j] == 0: continue
+					var r: int = _find(parent, label[j])
+					if l == 0: l = r
+					elif r != l:
+						var low: int = mini(l, r)
+						parent[maxi(l, r)] = low
+						l = low
+			if l == 0:
+				count += 1
+				parent[count] = count
+				l = count
+			label[i] = l
+		var size := PackedInt32Array(); size.resize(count + 1)
+		var halves := PackedInt32Array(); halves.resize(count + 1)
+		var edge := PackedByteArray(); edge.resize(count + 1)
+		var first := PackedInt32Array(); first.resize(count + 1); first.fill(-1)
+		var chain := PackedInt32Array(); chain.resize(4096)
+		for i: int in 4096:
+			if label[i] == 0: continue
+			var r: int = _find(parent, label[i])
+			label[i] = r
+			size[r] += 1
+			var pair: int = attrs.decode_u32(i*4)
+			halves[r] += (pair & 1) + ((pair >> 16) & 1)
+			var x: int = i & 63
+			var y: int = i >> 6
+			if x == 0 or y == 0 or x == 63 or y == 63: edge[r] = 1
+			chain[i] = first[r]
+			first[r] = i
+		for r: int in range(1, count + 1):
+			if first[r] < 0 or size[r] > SMALL_OBSTACLE_MAX_CELLS or halves[r] > SMALL_OBSTACLE_MAX_HALVES: continue
+			var members: Array[Vector2i] = []
+			var seen: Dictionary = {}
+			var i: int = first[r]
+			while i >= 0:
+				var c := Vector2i(i & 63, i >> 6)
+				members.append(c); seen[c] = true
+				i = chain[i]
+			if edge[r] == 1 and not _extend_across(members, seen): continue
+			if not _qualifies(members, seen): continue
+			for c: Vector2i in members:
+				if c.x >= 0 and c.y >= 0 and c.x < 64 and c.y < 64: out.append(c.y*64 + c.x)
+		out.sort()
+		return out
+
+	static func _find(parent: PackedInt32Array, l: int) -> int:
+		var root: int = l
+		while parent[root] != root: root = parent[root]
+		while parent[l] != root:
+			var up: int = parent[l]
+			parent[l] = root
+			l = up
+		return root
+
+	## Follow a group that reaches the chunk edge into the neighbour chunks
+	## (their verified original bytes). False when it touches a missing chunk
+	## or grows past the cap.
+	func _extend_across(members: Array[Vector2i], seen: Dictionary) -> bool:
+		var head: int = 0
+		while head < members.size():
+			var at: Vector2i = members[head]; head += 1
+			for d: Vector2i in N8:
+				var next: Vector2i = at + d
+				if seen.has(next): continue
+				var s: int = _state(next)
+				if s == 0: continue
+				if s < 0: return false
+				seen[next] = true
+				members.append(next)
+				if members.size() > SMALL_OBSTACLE_MAX_CELLS: return false
+		return true
+
+	## -1 missing chunk, 0 open, 1 blocked.
+	func _state(c: Vector2i) -> int:
+		if c.x >= 0 and c.y >= 0 and c.x < 64 and c.y < 64:
+			return state[c.y*64+c.x]
+		var w: Array = _words(c)
+		if w.is_empty(): return -1
+		return 1 if ((int(w[0]) | int(w[1])) & 1) != 0 or int(w[2]) == 4294967295 or int(w[3]) == 4294967295 else 0
+
+	## [first word, second word, first floor, second floor], [] if missing.
+	func _words(c: Vector2i) -> Array:
+		var a: PackedByteArray = attrs
+		var f: PackedByteArray = floors
+		var local: Vector2i = c
+		if c.x < 0 or c.y < 0 or c.x > 63 or c.y > 63:
+			var offset := Vector2i(floori(c.x / 64.0), floori(c.y / 64.0))
+			if not others.has(offset):
+				var row: Variant = neighbour.call(offset) if neighbour.is_valid() else {}
+				others[offset] = row if row is Dictionary else {}
+			var other: Dictionary = others[offset]
+			if other.is_empty() or not other.get("attributes") is PackedByteArray or not other.get("floor") is PackedByteArray \
+					or (other.attributes as PackedByteArray).size() != 16384 or (other.floor as PackedByteArray).size() != 32768: return []
+			a = other.attributes; f = other.floor
+			local = c - offset * 64
+		var i: int = local.y*64 + local.x
+		return [a.decode_u16(i*4), a.decode_u16(i*4+2), f.decode_u32(i*8), f.decode_u32(i*8+4)]
+
+	func _qualifies(members: Array[Vector2i], seen: Dictionary) -> bool:
+		var halves: int = 0
+		var low := Vector2i(2147483647, 2147483647)
+		var high := Vector2i(-2147483647, -2147483647)
+		for c: Vector2i in members:
+			var w: Array = _words(c)
+			if w.is_empty() or int(w[0]) == 65535 or int(w[1]) == 65535 or int(w[2]) == 4294967295 or int(w[3]) == 4294967295: return false
+			halves += (int(w[0]) & 1) + (int(w[1]) & 1)
+			low = low.min(c); high = high.max(c)
+		if halves > SMALL_OBSTACLE_MAX_HALVES: return false
+		# No enclosed open cell: flood the box one cell around the component
+		# from its rim through open cells (4-connected, as walking moves).
+		low -= Vector2i.ONE; high += Vector2i.ONE
+		var reached: Dictionary = {}
+		var stack: Array[Vector2i] = []
+		for y: int in range(low.y, high.y + 1):
+			for x: int in range(low.x, high.x + 1):
+				var p := Vector2i(x, y)
+				if (x == low.x or x == high.x or y == low.y or y == high.y) and not seen.has(p) and _state(p) == 0:
+					reached[p] = true; stack.append(p)
+		while not stack.is_empty():
+			var at: Vector2i = stack.pop_back()
+			for d: Vector2i in N4:
+				var p: Vector2i = at + d
+				if p.x < low.x or p.y < low.y or p.x > high.x or p.y > high.y or reached.has(p) or seen.has(p): continue
+				if _state(p) != 0: continue
+				reached[p] = true; stack.append(p)
+		for y: int in range(low.y + 1, high.y):
+			for x: int in range(low.x + 1, high.x):
+				var p := Vector2i(x, y)
+				if not seen.has(p) and not reached.has(p) and _state(p) == 0: return false
+		return true
+
+## This chunk's freed local cells, reading neighbour chunks' verified original
+## bytes (never another chunk's walk grid).
+func small_obstacle_local_cells(origin: Vector2i, attrs: PackedByteArray, floor_refs: PackedByteArray) -> PackedInt32Array:
+	var reader := func(offset: Vector2i) -> Dictionary:
+		var member: String = _source_chunks.get(origin + offset * 64, "")
+		if member.is_empty(): return {}
+		# A cached row's "sections" are the same verified original bytes as a
+		# fresh read (walk changes live only in walk_attributes), so using them
+		# never makes the result depend on load order.
+		var cached: Dictionary = _raw_cache.get(member, {})
+		if not cached.is_empty(): return cached.sections
+		var other: Dictionary = _raw.read_member(member)
+		_raw_reads += 1
+		return other.get("sections", {}) if not other.is_empty() else {}
+	return small_obstacle_cells(attrs, floor_refs, reader)
+
+func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 	if not small_obstacle_pass or policy.get("attribute_rule") != CLIENT_RULE: return row
 	var sections: Variant = row.get("sections")
 	if not sections is Dictionary: return row
 	var attrs: Variant = sections.get("attributes")
 	var floor_refs: Variant = sections.get("floor")
 	if not attrs is PackedByteArray or not floor_refs is PackedByteArray: return row
-	var cells: PackedInt32Array = small_obstacle_cells(attrs, floor_refs)
+	var cells: PackedInt32Array = small_obstacle_local_cells(origin, attrs, floor_refs)
 	if cells.is_empty(): return row
 	var nav: PackedByteArray = (attrs as PackedByteArray).duplicate()
 	for cell: int in cells:
