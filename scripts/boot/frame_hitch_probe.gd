@@ -43,6 +43,7 @@ func _enter_tree() -> void:
 		RenderingServer.frame_post_draw.connect(_on_post_draw)
 	get_tree().physics_frame.connect(_on_physics_dispatch)
 	get_tree().process_frame.connect(_on_process_dispatch)
+	get_tree().root.window_input.connect(_on_window_input)
 
 func _ready() -> void:
 	FRAME_HITCH.start()
@@ -60,9 +61,14 @@ func _exit_tree() -> void:
 		RenderingServer.frame_post_draw.disconnect(_on_post_draw)
 	get_tree().physics_frame.disconnect(_on_physics_dispatch)
 	get_tree().process_frame.disconnect(_on_process_dispatch)
+	get_tree().root.window_input.disconnect(_on_window_input)
 
 func _on_physics_dispatch() -> void:
 	FRAME_HITCH.scene_dispatch(true)
+
+## Emitted before the event reaches the scene, so it starts the handlers' time.
+func _on_window_input(_event: InputEvent) -> void:
+	FRAME_HITCH.input_event()
 
 func _on_process_dispatch() -> void:
 	FRAME_HITCH.scene_dispatch(false)

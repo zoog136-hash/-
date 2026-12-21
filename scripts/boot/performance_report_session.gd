@@ -300,7 +300,34 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 				for key: String in ["map","section","detail"]:row[key]=_label(sample.get(key))
 				clean[index].append(row)
 		log["budget_examples"]=clean
+	var totals: Array = _bands(raw_log.get("bands"))
+	if not totals.is_empty(): log["bands"] = totals
 	result.hitch_log = log
+	return result
+
+## Session totals of slow frames (frame_hitch_log.band_summary()): numbers and
+## operation names that pass _label; anything else is dropped.
+static func _bands(value: Variant) -> Array:
+	var result: Array = []
+	if not value is Array: return result
+	for band: Variant in (value as Array).slice(0, HITCH.BANDS_USEC.size()):
+		if not band is Dictionary: continue
+		var row: Dictionary = _numbers(band, ["over_usec", "frames", "usec", "unattributed_usec"])
+		var phases: Variant = band.get("phases")
+		if phases is Array and phases.size() == HITCH.PHASES.size():
+			row["phases"] = {}
+			for position: int in phases.size(): row.phases[HITCH.PHASES[position]] = _number(phases[position])
+		# A recovered file holds the names already.
+		elif phases is Dictionary: row["phases"] = _numbers(phases, HITCH.PHASES)
+		for kind: String in ["sections", "details"]:
+			var entries: Variant = band.get(kind)
+			if not entries is Array: continue
+			row[kind] = []
+			for entry: Variant in (entries as Array).slice(0, HITCH.BAND_ROWS):
+				if not entry is Array or entry.size() != 4: continue
+				var label: String = _label(entry[0])
+				if not label.is_empty(): row[kind].append([label, _number(entry[1]), _number(entry[2]), _number(entry[3])])
+		result.append(row)
 	return result
 
 ## Boot stage summary (boot_progress_log.summary()): stage and bake names

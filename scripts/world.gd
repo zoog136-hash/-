@@ -1058,7 +1058,10 @@ var _slow_tick_delta: float = 0.0
 var _hud_refresh_clock: float = 0.0
 var _target_hud_clock: float = 0.0
 
+## The world section's own time had no names in the phone report (523.1884:
+## 39.7 ms of a 61 ms frame): "world.<step>" and "tick.<step>" details name it.
 func _process_frame(delta: float) -> void:
+	var step: int = FRAME_HITCH.now()
 	EQUIPMENT523_INVOKE_DEBUFF.tick(self,delta)
 	equipment523.tick(self,delta)
 	if death_recovery.blocked(): return
@@ -1072,6 +1075,7 @@ func _process_frame(delta: float) -> void:
 	# The full craft index is no longer needed by play (see
 	# _patch523_craft_items_for_ids): no background warm build.
 	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
+	step = FRAME_HITCH.detail_next("world.begin", step)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
@@ -1082,6 +1086,7 @@ func _process_frame(delta: float) -> void:
 		# class change swaps the body), read in a standing or moving pose.
 		if is_instance_valid(player) and player.motion.state in ["idle", "walk", "run"]: _layout_player_overhead()
 		_process_slow(slow_delta)
+		step = FRAME_HITCH.detail_next("world.tick", step)
 	_hud_refresh_clock -= delta
 	if stat_hud_refresh_pending and _hud_refresh_clock <= 0.0:
 		_hud_refresh_clock = HUD_REFRESH_SECONDS
@@ -1111,6 +1116,7 @@ func _process_frame(delta: float) -> void:
 	var hitch_6: int = FRAME_HITCH.now()
 	loot_pickup.tick(delta)
 	FRAME_HITCH.add("loot", hitch_6)
+	step = FRAME_HITCH.detail_next("world.field", step)
 	auto_attack_timer = maxf(0.0, auto_attack_timer - delta)
 	var skill_effect_expired: bool = _tick_skill_buffs(delta,false)
 	_tick_skill_cooldowns(delta)
@@ -1118,6 +1124,7 @@ func _process_frame(delta: float) -> void:
 	var skill_refreshed: bool = _run_auto_buff_quickslots(delta)
 	if skill_effect_expired and not skill_refreshed: _publish_timed_buff_hud()
 	FRAME_HITCH.add("skills", buff_started)
+	step = FRAME_HITCH.detail_next("world.skills", step)
 	item_life523.tick(delta)
 	item_invoke523.tick(delta)
 	dungeon_extras523.tick()
@@ -1129,7 +1136,9 @@ func _process_frame(delta: float) -> void:
 	if not TOTEMS_REMOVED523: totem_combat.tick(delta)
 	ENCHANT_AURA523.tick(self, delta)
 	_advance_skill_charge(delta)
+	step = FRAME_HITCH.detail_next("world.effects", step)
 	_tick_automatic_save(delta)
+	step = FRAME_HITCH.detail_next("world.save", step)
 	# M81: the timer advances every frame; a fire runs the manager callback (enable gate, then
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
@@ -1137,6 +1146,7 @@ func _process_frame(delta: float) -> void:
 	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
+		FRAME_HITCH.detail("world.auto_slots", step)
 	if auto_active:
 		# Hold one due sweep until the next legal action, including when a
 		# normal attack is still in its windup on the timer frame.
@@ -1215,10 +1225,13 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	var step: int = FRAME_HITCH.now()
 	_warm_critical_effects()
+	step = FRAME_HITCH.detail_next("tick.crit_warm", step)
 	option_awakening.refresh_summon_timers()
 	_expire_primary_card_scrolls()
 	inventory_automation.maintenance.tick()
+	FRAME_HITCH.detail("tick.maintenance", step)
 	var hitch_0: int = FRAME_HITCH.now()
 	monsterbook523_runtime.tick()
 	FRAME_HITCH.add("monsterbook", hitch_0)
@@ -1232,8 +1245,11 @@ func _process_slow(delta: float) -> void:
 	content523.tick(delta)
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
+	step = FRAME_HITCH.now()
 	expedition_local.tick(delta)
+	step = FRAME_HITCH.detail_next("tick.expedition", step)
 	var item_buff_update: ItemBuffTick = _tick_item_buffs(delta, false)
+	step = FRAME_HITCH.detail_next("tick.item_buffs", step)
 	ain_refresh_clock -= delta
 	if ain_refresh_clock <= 0.0:
 		ain_refresh_clock = 1.0
@@ -1243,9 +1259,13 @@ func _process_slow(delta: float) -> void:
 		unconfirmed523.advance_time()
 		LOCAL_TOWER.tick(self)
 		if not source_dungeon_runs.state.active.is_empty(): _refresh_source_dungeon_panel()
+		step = FRAME_HITCH.detail_next("tick.ain", step)
 		_update_ain_hud()
+		step = FRAME_HITCH.detail_next("tick.ain_hud", step)
 	_tick_catalog_recovery(delta)
+	step = FRAME_HITCH.detail_next("tick.recovery", step)
 	combinations.tick(delta)
+	FRAME_HITCH.detail("tick.combinations", step)
 	var ai_users_started: int = FRAME_HITCH.now()
 	ai_users.tick(delta)
 	FRAME_HITCH.detail("ai.tick", ai_users_started)

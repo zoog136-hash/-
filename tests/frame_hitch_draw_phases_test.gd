@@ -509,10 +509,94 @@ func _window_events() -> void:
 	check(Trace.window(owner, true).is_empty(), "disabled logger ignores windows")
 	HITCH.enabled = true
 
+## One frame from `at`, lasting `total` µs, with every marker in order.
+func _phase_frame(at: int, total: int, input_offset: int = -1) -> void:
+	HITCH.process_tail_at_for_test(at + 4000)
+	HITCH.draw_at_for_test(true, at + 5000)
+	HITCH.draw_at_for_test(false, at + 8000)
+	if input_offset >= 0:
+		HITCH.input_at_for_test(at + input_offset)
+		HITCH.input_at_for_test(at + input_offset + 10)
+	HITCH.scene_dispatch_at_for_test(false, at + total - 1000)
+	HITCH.frame_at_for_test(at + total)
+
+func _bands() -> void:
+	_reset()
+	HITCH.configure_draw_delivery(true)
+	var at: int = maxi(1, HITCH.now() - 10000000)
+	HITCH.frame_at_for_test(at)
+	check(HITCH.band_summary().is_empty(), "no slow frame, no band")
+	_phase_frame(at, 16667)
+	at += 16667
+	check(HITCH.band_summary().is_empty(), "16.667 ms is on budget")
+	_phase_frame(at, 20000)
+	at += 20000
+	HITCH.add("world", HITCH.now() - 9000)
+	HITCH.detail("world.tick", HITCH.now() - 7000)
+	HITCH.detail("tick.ain_hud", HITCH.now() - 3000)
+	_phase_frame(at, 33001, 20000)
+	at += 33001
+	HITCH.add("monsters", HITCH.now() - 6000)
+	HITCH.add("world", HITCH.now() - 2000)
+	_phase_frame(at, 50000)
+	at += 50000
+	_phase_frame(at, 50001)
+	at += 50001
+	# Exactly 100 ms belongs to the band below, one more to the hitch band.
+	_phase_frame(at, 100000)
+	at += 100000
+	_phase_frame(at, 100001)
+	at += 100001
+	var bands: Array = HITCH.band_summary()
+	check(bands.map(func(b: Dictionary) -> Array: return [int(b.over_usec), int(b.frames), int(b.usec)])
+		== [[16667, 1, 20000], [33000, 2, 83001], [50000, 2, 150001], [100000, 1, 100001]], "each slow frame is in exactly one band: " + str(bands))
+	check(bands[0].phases == [4000, 1000, 3000, 11000, 0, 0, 1000] and not bands[0].has("sections"), "phases of a frame without input: " + str(bands[0].phases))
+	check(bands[1].phases == [8000, 2000, 6000, 12000 + 41000, 12001, 0, 2000], "the first input event splits swap from input handlers: " + str(bands[1].phases))
+	for band: Dictionary in bands:
+		var sum: int = 0
+		for value: int in band.phases: sum += value
+		check(sum == int(band.usec), "phases add up to the band's wall time")
+	var rows: Dictionary = {}
+	for row: Array in bands[1].sections: rows[row[0]] = row
+	check(rows.world[1] >= 11000 and rows.world[2] >= 9000 and rows.world[2] < rows.world[1] and rows.world[3] == 1 and rows.monsters[3] == 1, "section total, longest frame and frames it led: " + str(rows))
+	check(bands[1].details[0][0] == "world.tick" and bands[1].details[0][3] == 1 and bands[1].details[1][3] == 0, "details are ranked by total time")
+	check(int(bands[1].unattributed_usec) <= 83001 - 17000, "time outside sections stays unattributed")
+	check(bands[2].sections.is_empty(), "sections of one frame do not leak into the next")
+	# Unusable markers keep the frame, all of it as "rest".
+	HITCH.frame_at_for_test(at + 40000)
+	at += 40000
+	check(HITCH.band_summary()[1].phases[6] == 2000 + 40000, "a frame without draw markers is kept as rest")
+	# Bounded output, and input outside the swap-to-callback span is ignored.
+	HITCH.input_at_for_test(at + 10)
+	check(HITCH._first_input_usec == 0, "input before the draw is part of its own phase")
+	for i: int in 40: HITCH.detail("op.%d" % i, HITCH.now() - 1000 - i)
+	HITCH.frame_at_for_test(at + 40000)
+	check(HITCH.band_summary()[1].details.size() == HITCH.BAND_ROWS, "ten rows per band")
+	const REPORT = preload("res://scripts/boot/performance_report_session.gd")
+	var raw: Dictionary = HITCH.summary()
+	raw.bands[1].sections.append(["/sdcard/secret", 1, 1, 1])
+	raw.bands[1].details.append("secret")
+	raw.bands[1]["private"] = "secret"
+	var first: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":raw})
+	var second: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify(first)))
+	check(first.hitch_log.bands[1].phases.keys() == HITCH.PHASES and int(first.hitch_log.bands[1].phases.input) == 12001, "the report names every phase")
+	check(not JSON.stringify(first).contains("secret"), "the report keeps labels and numbers only")
+	check(JSON.stringify(JSON.parse_string(JSON.stringify(first.hitch_log.bands))) == JSON.stringify(second.hitch_log.bands), "a recovered report keeps its bands")
+	# Worst case size: every row full with the longest labels.
+	var row: Array = ["m".repeat(48), 9999999999, 999999999, 999999]
+	for band: Dictionary in raw.bands:
+		for kind: String in ["sections", "details"]:
+			band[kind] = []
+			for i: int in 50: band[kind].append(row)
+	check(JSON.stringify(REPORT.clean_snapshot({"session":"x", "hitch_log":raw}).hitch_log.bands).length() < 10000, "bands stay far below the report limit")
+	_reset()
+	check(HITCH.band_summary().is_empty(), "reset clears the bands")
+
 func _run() -> void:
 	_clean()
 	_window_events()
 	_physics_steps()
+	_bands()
 	_ordered_boundaries()
 	_post_draw_dispatch()
 	_invalid_boundaries()
