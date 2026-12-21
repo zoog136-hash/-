@@ -30,6 +30,10 @@
    "args": ["--verify-bag-units"],
    "reason": "Check the actual Weight display denominator and the bound potion, fractional and zero-weight catalog entries alongside the original merchant route."
   },
+  "growth_package_once_per_character_main_test": {
+   "timeout": 1800,
+   "reason": "Require the installed 523 tables and original UI pack: the once-per-character 빛나는 성장 패키지 (110853) is bought by touch in the original shop window on actual Main at 2000x897, refused a second time without a debit, and checked over save, reload, two more characters and an earlier save. Six Main starts, so it may take longer than the 900 s default."
+  },
   "shop_all_items523_test": {
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
