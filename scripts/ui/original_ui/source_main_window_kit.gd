@@ -98,6 +98,7 @@ func _stage() -> Dictionary:
 	var timing := UI_TRACE.window(self, is_open())
 	var result: Dictionary=_build_stage()
 	UI_TRACE.finish(timing)
+	UI_TRACE.contents(timing,_scene)
 	_stage_trees=previous
 	return result
 
