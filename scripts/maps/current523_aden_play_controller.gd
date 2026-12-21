@@ -1619,6 +1619,39 @@ func prepare_same_land(destination: Vector2) -> bool:
 
 var arrival_timeout_msec: int = 60000
 
+## Chunks around the arrival (2 chunks around the landing chunk) whose
+## navigation rows are made while the loading cover is still up, a few per
+## frame within ARRIVAL_NAVIGATION_FRAME_BUDGET_USEC. The renderer's worker has usually already
+## run the small-obstacle rule on them (its mailbox result is taken here);
+## otherwise the main-thread fallback runs now, behind the cover, instead of on
+## the first moves after arrival. Same _source_chunk path, so the same grid.
+const ARRIVAL_NAVIGATION_RADIUS_CHUNKS: int = 2
+const ARRIVAL_NAVIGATION_FRAME_BUDGET_USEC: int = 8000
+var last_arrival_navigation: Dictionary = {}
+
+func _prepare_arrival_navigation(world: Node, proposed: OriginalPlayableField, destination: Vector2i) -> bool:
+	last_arrival_navigation = {}
+	if not proposed.has_method("navigation_chunk_origins_near"): return true
+	var tree: SceneTree = world.get_tree()
+	var origins: Array = proposed.call("navigation_chunk_origins_near",destination,ARRIVAL_NAVIGATION_RADIUS_CHUNKS)
+	var started: int = Time.get_ticks_usec()
+	var held: int = 0
+	var frame_started: int = Time.get_ticks_usec()
+	var frames: int = 0
+	for origin: Vector2i in origins:
+		if bool(proposed.call("prepare_navigation_chunk",origin)): held += 1
+		# Several chunks per loading frame, up to a small budget.
+		if Time.get_ticks_usec() - frame_started < ARRIVAL_NAVIGATION_FRAME_BUDGET_USEC: continue
+		await tree.process_frame
+		frames += 1
+		frame_started = Time.get_ticks_usec()
+		if not is_instance_valid(world) or not world.is_inside_tree() or world.is_queued_for_deletion():
+			problem = "도착 화면 준비가 취소되었습니다."
+			return false
+	last_arrival_navigation = {"chunks":origins.size(),"held":held,"usec":Time.get_ticks_usec()-started,"frames":frames,
+		"metrics":(proposed.get("small_obstacle_metrics") as Dictionary).duplicate() if proposed.get("small_obstacle_metrics") is Dictionary else {}}
+	return true
+
 ## No save/fee/map ownership change until visible ground has actually rendered.
 ## Only the loading UI opts into yielding; synchronous fixtures/API stay intact.
 func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dictionary, destination: Vector2i, catalog: RefCounted, prioritize_atlases: bool=false, arrival_waive: Array=[]) -> Node:
@@ -1676,6 +1709,7 @@ func _prepare_arrival(world: Node, proposed: OriginalPlayableField, options: Dic
 			and is_instance_valid(departure) and departure.visible
 		if hide_departure: departure.hide()
 		valid = await _wait_arrival(world,candidate)
+		if valid: valid = await _prepare_arrival_navigation(world,proposed,destination)
 		if hide_departure and is_instance_valid(departure) and not departure.is_queued_for_deletion(): departure.show()
 	else:
 		problem = "도착 화면 확인 실패: " + str(candidate.arrival_readiness().get("reason",""))
