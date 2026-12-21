@@ -13,12 +13,23 @@ const SEED_DEFINITION_TABLES: Array[String] = ["AppellationTitle", "HalfElixirBo
 	"UITextData_Korean", "SpellMoveEffect", "SkipDamageMotionSprite", "ItemDropEffectInvisible", "UIItemDropEffect",
 	"HideToolTipBonus", "UIBonusTypeView", "ConsumeTerritories",
 	# 1728 device report: competition dungeons and weekly land opening.
-	"CompetitionDungeonAsset", "UIDungeonCategory", "LandWeeklyOpenTime"]
+	"CompetitionDungeonAsset", "UIDungeonCategory", "LandWeeklyOpenTime",
+	# 1854 device report: converted on the phone after the first opening of
+	# the card level-up / merge, blessing powder, elixir craft and item use
+	# refusal paths.
+	"UIErrorTextData_Korean", "BuffCardRuleMergeView", "ItemConsumeRate", "ElixirCraft",
+	"BuffCardLevelUpMapping", "UIBuffCardLevelUpDesc", "BuffCardLevelUp", "BlessPowderAmount", "Icon",
+	# 1868 device report (boot.missed): the bag detail 세트효과 page (#1950,
+	# source_main_item_tooltip.set_rows) and the awakening body effect
+	# (current523_source_awakening_selection) read these first in play.
+	"ItemForItemSet", "ItemSet", "ItemSetBonus", "BuffCardAwakenEffect"]
 ## Relation indexes (definitions_index_<table>_<key>) the 1719 report found
 ## built on the phone; tables under RELATION_SAVE_ROWS rows store none.
 const SEED_RELATIONS: Array = [["MerchantGoods", "ID"], ["ItemCraftInput", "ItemClassID"], ["NpcAttack", "ID"],
 	["NpcSpecialResistance", "ID"], ["NpcItemDropView", "NpcClassID"], ["ItemBookItem", "ItemClassID"],
-	["LandAttribute", "LandID"]]
+	["LandAttribute", "LandID"],
+	# 1854 device report: built four times on the phone (Icon rows by ID).
+	["Icon", "ID"]]
 var PROFILE: Script
 var OPTIONS: Script
 var failures: Array[String] = []
