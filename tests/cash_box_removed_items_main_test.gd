@@ -12,9 +12,10 @@ extends SceneTree
 ## 3. a bag box that lost entries rolls only kept entries (seeded rolls) and
 ##    an actual bag opening lands no removed item; a selection box offers only
 ##    kept entries;
-## 4. an already held removed item (also from an emptied box) keeps its
-##    catalog record after a reload
-##    (save preserved) and is deletable through the bag (#1370 scope).
+## 4. an old save holding "cash523:320802" (빛나는 장비 강화 주문서, issued
+##    under that record before it left the removal on 2026-12-20) loads as the
+##    original #320802 stack with the same quantity, keeps it through a
+##    save/reload (save preserved) and is deletable through the bag (#1370).
 ## Without the pack: SKIPPED (not a pass for the phone scene).
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -142,6 +143,34 @@ func _run() -> void:
 	evidence["emptied_nested"] = nested
 	ck(sold.is_empty(), "no emptied box is sold: %s" % str(sold))
 	ck(nested.is_empty(), "no emptied box is left inside another box (cascade): %s" % str(nested))
+	# 2b. User decision 2026-12-20 (option (a)): with #320802 kept, the three
+	# 카탈리스트 상자 keep their original row #320802 ×8 (the catalyst itself
+	# stays removed, INVEN_ONLY) and the 카탈리스트 선택 상자 keep their three
+	# sub-boxes, so none of the 6 is emptied. Each is sold only where an
+	# original MarketDisplay row lists a purchase delivering it.
+	var displayed: Array[int] = CASH.displayed_purchases(shop.catalog)
+	var catalyst_rows: Dictionary = {292882:[289322], 292892:[289072], 292902:[289062]}
+	var catalyst_sale: Array = []
+	for box: int in [292882, 292892, 292902, 292662, 328068, 367202]:
+		var spec: Dictionary = CASH.definition(box)
+		var rows: Array = spec.get("entries", []).map(func(e: Dictionary) -> Array: return [int(e.item_class_id), int(e.amount)])
+		var removed_rows: Array = spec.get("removed_entries", []).map(func(e: Dictionary) -> int: return int(e.item_class_id))
+		ck(CASH.is_package(box) and not REMOVED.EMPTIED_BOXES.has(box) and not CASH.emptied_boxes().has(box), "catalyst box %d is a box again (not emptied)" % box)
+		if catalyst_rows.has(box): ck(rows == [[320802, 8]] and removed_rows == catalyst_rows[box], "catalyst box %d gives only its remaining original row #320802 ×8: %s removed %s" % [box, str(rows), str(removed_rows)])
+		else: ck(rows == [[292902, 1], [292892, 1], [292882, 1]] and removed_rows.is_empty(), "catalyst selection box %d keeps its three sub-boxes: %s" % [box, str(rows)])
+		var display_purchases: Array = []
+		for purchase: int in displayed:
+			if box in Array(CASH._install_products(shop.catalog, purchase, true)): display_purchases.append(purchase)
+		var cash_market: Array = []
+		for key: String in CASH.CashMarket.data().entries:
+			if box in Array(CASH._install_products(shop.catalog, int(key), false)): cash_market.append(int(key))
+		var bound: bool = shop._bindings.has("4:%d" % box)
+		# A listed box can still be out of sale by the earlier rules (an
+		# "(이벤트)" display item, a dated removal: retired_runtime_items523).
+		var retired: bool = RUNTIME_RETIRED.item(box)
+		catalyst_sale.append({"id":box, "name":CASH.label(box), "sold":bound, "market_display_purchases":display_purchases, "cash_market_purchases":cash_market, "retired":retired, "retired_display":RETIRED.item(box)})
+		ck(bound == (not display_purchases.is_empty() and not retired) and cash_market.all(func(id: int) -> bool: return id in display_purchases), "catalyst box %d is sold exactly when an original MarketDisplay row lists it (and no earlier rule retires it): %s" % [box, str(catalyst_sale.back())])
+	evidence["catalyst_sale"] = catalyst_sale
 	# A held emptied box: kept, refused with the original sentence, deletable.
 	var held_box: int = 197541 # 수호석 상자 (특수던전): only 수호석 (removed)
 	if ck(emptied.has(held_box), "수호석 상자 (특수던전) is emptied"):
@@ -212,24 +241,49 @@ func _run() -> void:
 			for frame: int in 3: await process_frame
 			evidence["diamond_%d" % box] = {"before":held, "after":int(w.inventory.get("드래곤의 다이아몬드 · 원본#549", 0)), "given_rows_amount":amount, "message":str(w.hud.message_label.text)}
 			ck(int(w.inventory.get("드래곤의 다이아몬드 · 원본#549", 0)) > held and not w.inventory.has("드래곤의 다이아몬드 (각인)"), "opening box %d lands the 523 diamond: %s" % [box, str(evidence["diamond_%d" % box])])
-	# 4. A held removed item: kept through a reload, deletable.
-	# 빛나는 장비 강화 주문서: only in boxes the removal emptied or shrank
-	# (e.g. the listed 카탈리스트 상자), so its record must still be registered.
+	# 4. A held "cash523:320802" stack (user decision 2026-12-20). Before
+	# #320802 left NO_OWNER, boxes issued 빛나는 장비 강화 주문서 under that
+	# plain record. Its record stays registered (an old save loads) and the
+	# load migrates the stack to the original 523 stack #320802 with the same
+	# quantity; a save/reload round-trip then keeps it (save preserved).
 	var held_id: int = 320802
+	var held_count: int = 7
 	var held: Dictionary = {}
 	for record: Variant in w.catalog_db.get("아이템", []):
 		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:%d" % held_id: held = record; break
-	if ck(not held.is_empty(), "the removed item #%d keeps its catalog record (held stacks load)" % held_id):
+	var native: Dictionary = CASH.native_record(w, held_id)
+	evidence["held_legacy"] = {"name":held.get("name"), "source":held.get("source"), "native":native.get("name")}
+	if ck(not held.is_empty() and held.get("source") == CASH.ITEM_TAG and int(held.get("source_item_class_id", 0)) == held_id, "the old record cash523:%d stays registered (held stacks load): %s" % [held_id, str(evidence.held_legacy)]) \
+			and ck(not native.is_empty() and str(native.name) != str(held.name), "#%d has its original 523 stack: %s" % [held_id, str(evidence.held_legacy)]):
 		var name: String = str(held.name)
-		w.inventory[name] = 3
-		ck(w._save_game(true) == OK, "a save holding #%d commits" % held_id)
+		var native_name: String = str(native.name)
+		for key: String in w.inventory.keys():
+			if key == native_name: w.inventory.erase(key)
+		for uid: Variant in w.item_instances.keys():
+			if w.item_instances[uid] is Dictionary and str(w.item_instances[uid].get("name", "")) == native_name: w.item_instances.erase(uid)
+		w.inventory[name] = held_count
+		ck(w._save_game(true) == OK, "an old save holding cash523:%d ×%d commits" % [held_id, held_count])
 		w.inventory.erase(name)
 		w._load_game(true)
 		w.field_population.set_process(false); w.player.set_physics_process(false)
-		ck(int(w.inventory.get(name, 0)) == 3, "the held stack survives the reload unchanged")
-		var quote: Dictionary = DELETE.quote(w, name)
-		evidence["delete_quote"] = quote
-		ck(quote.get("ok", false), "the held stack is deletable: %s" % str(quote))
+		var native_units: int = 0
+		for uid: Variant in w.item_instances:
+			if w.item_instances[uid] is Dictionary and str(w.item_instances[uid].get("name", "")) == native_name: native_units += 1
+		evidence["held_migrated"] = {"legacy":w.inventory.get(name), "native":w.inventory.get(native_name), "native_units":native_units}
+		ck(not w.inventory.has(name) and int(w.inventory.get(native_name, 0)) == held_count and native_units > 0, "the load migrates cash523:%d ×%d to the original stack ×%d: %s" % [held_id, held_count, held_count, str(evidence.held_migrated)])
+		ck(w._save_game(true) == OK, "a save after the migration commits")
+		w.inventory.erase(native_name)
+		w._load_game(true)
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		evidence["held_round_trip"] = {"legacy":w.inventory.get(name), "native":w.inventory.get(native_name)}
+		ck(not w.inventory.has(name) and int(w.inventory.get(native_name, 0)) == held_count, "the migrated stack survives a save/reload unchanged: %s" % str(evidence.held_round_trip))
+		# A native stack is deleted by its receipted unit (name@@@uid).
+		var unit: String = ""
+		for uid: Variant in w.item_instances:
+			if w.item_instances[uid] is Dictionary and str(w.item_instances[uid].get("name", "")) == native_name: unit = native_name + "@@@" + str(uid)
+		var quote: Dictionary = DELETE.quote(w, unit)
+		evidence["delete_quote"] = {"unit":unit, "quote":quote}
+		ck(not unit.is_empty() and quote.get("ok", false), "the migrated stack is deletable: %s" % str(evidence.delete_quote))
 	w.queue_free()
 	await process_frame
 	finish()

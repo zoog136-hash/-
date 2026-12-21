@@ -591,7 +591,11 @@ static func shared_inventory_package(world: Node, item_id: int) -> Dictionary:
 
 ## Old cash packages used a name-keyed balance before the native owner
 ## existed. Rebind exact registered cash IDs with equivalent rules. Validate
-## as one inventory change before publishing it.
+## as one inventory change before publishing it. The same applies to a plain
+## "cash523:<id>" item that left the 2026-12-08 removal (cash_box_removed523
+## RETURNED, e.g. 빛나는 장비 강화 주문서 #320802): its stack becomes the
+## original 523 stack with the same quantity. A locked stack is left as it is
+## (it still loads under its own record), as for the boxes.
 static func reconcile_package_stock(world: Node) -> void:
 	if SOURCE.identity().is_empty() or NATIVE_STACK.busy or world.source_item_save_blocked or world.quest_service.save_blocked: return
 	var separate: Dictionary = {}
@@ -607,9 +611,11 @@ static func reconcile_package_stock(world: Node) -> void:
 		if separate.has(key) or world.enhancement_levels.has(key) or not integer(bag[key]) or int(bag[key]) < 1: continue
 		var saved: Dictionary = world._find_catalog_item_record(key)
 		var id: int = int(saved.get("source_item_class_id",0))
-		if saved.get("source") != TAG or saved.get("sourceId") != "cash523:%d" % id or saved.get("name") != key: continue
+		if saved.get("sourceId") != "cash523:%d" % id or saved.get("name") != key: continue
 		if saved.has("expires_at") or saved.has("source_expires_at"): continue
-		var native: Dictionary = shared_inventory_package(world,id)
+		var returned: bool = saved.get("source") == ITEM_TAG and BOX_REMOVED.RETURNED.has(id)
+		if saved.get("source") != TAG and not returned: continue
+		var native: Dictionary = native_record(world,id) if returned else shared_inventory_package(world,id)
 		if native.is_empty() or world._item_locked(native.name): continue
 		var amount: int = int(bag[key])
 		var before: Variant = bag.get(native.name,0)
@@ -867,6 +873,10 @@ static func install(world, catalog, counts: Dictionary = {}) -> Dictionary:
 	# listed offer reaches (a box a player already holds still loads).
 	for emptied: int in BOX_REMOVED.EMPTIED_BOXES:
 		if not seen.has(emptied): _resolve(world,emptied,false,lookup)
+	# An item that left the removal (cash_box_removed523 RETURNED) keeps the
+	# "cash523:<id>" record it was issued under (an old save's stack loads;
+	# reconcile_package_stock moves it to the original stack).
+	for returned: int in BOX_REMOVED.RETURNED: _resolve(world,returned,false,lookup)
 	if lookup is OfferLookup:
 		counts["projected"] = lookup.projected
 		counts["repeated"] = lookup.repeated
