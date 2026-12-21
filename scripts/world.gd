@@ -7689,6 +7689,46 @@ func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, 
 	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
 	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
 
+## 다중 강화 page quote (Enchant_All Nd_Enchant_Multi: Label_Num "주문서 필요
+## 수량", Nd_Money Text_Price 수수료 and Text_0 "안전 인챈트 구간이 아닌 아이템이
+## 있습니다."): for every picked target, each level from its current one up
+## to `goal`-1 is quoted by the same rule owner the single roll and the
+## candidate list use (_source_enhancement_rule, else _enhancement_chance),
+## summing that level's scroll count and fee. These are the fewest scrolls and
+## the smallest fee (every roll a success). `unsafe`: a roll from a level at
+## or past the target's safe level. `blocked`: a level with no enchant rule.
+func enhancement_series_quote(scroll_name: String, targets: Array, goal: int) -> Dictionary:
+	var out: Dictionary={"scrolls":0,"cost":0,"unsafe":false,"rolls":0,"blocked":[]}
+	if goal<=0 or targets.is_empty():return out
+	var stock: Dictionary=_enhancement_stock(scroll_name,1)
+	var physical_scroll: Dictionary=stock.proof.record if stock.get("ok",false) else {}
+	var kind: String=_scroll_kind(scroll_name,physical_scroll)
+	var mode: String=_scroll_mode(scroll_name)
+	var elemental: bool=kind=="elemental"
+	for raw: Variant in targets:
+		var target: Dictionary=_parse_enhancement_target(str(raw))
+		var id: String=str(target.get("id",""))
+		if not item_instances.has(id):continue
+		var receipt: Dictionary=item_instances[id]
+		var item_name: String=str(receipt.get("name",target.get("name","")))
+		var record: Dictionary=_find_catalog_item_record(item_name)
+		var pinned: Variant=receipt.get("record",{})
+		if pinned is Dictionary and not (pinned as Dictionary).is_empty():record=pinned
+		var token: bool=stock.get("proof",{}).has("receipt") and receipt.has(PATCH523_TOKEN_STOCK.RECEIPT) and PATCH523_TOKEN_STOCK.is_enhancement_token(record)
+		var level: int=int(receipt.get(PATCH523_TOKEN_STOCK.TOKEN_RANK,0)) if token else _item_instance_level(id,item_name)
+		if elemental:level=int(receipt.get("element_level",0))
+		for at: int in range(level,goal):
+			var rule: Dictionary=_source_enhancement_rule(record,at,mode,scroll_name,receipt,physical_scroll,token)
+			var chance: Dictionary=rule if not rule.is_empty() else _enhancement_chance(kind,at,mode,record)
+			if float(chance.get("success",0.0))+float(chance.get("decrease",0.0))<=0.0:
+				out.blocked.append(str(raw))
+				break
+			out.scrolls=int(out.scrolls)+maxi(1,int(chance.get("count",1)))
+			out.cost=int(out.cost)+int(chance.get("cost",0))
+			out.rolls=int(out.rolls)+1
+			if at>=int(chance.get("safe_level",_safe_enhancement_level(kind))):out.unsafe=true
+	return out
+
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
 
