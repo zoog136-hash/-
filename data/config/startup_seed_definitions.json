@@ -1,0 +1,116 @@
+{
+ "schema": "twilight.startup-seed-definitions.v1",
+ "about": "Original 523 definition stores the startup seed build (tools/boot/benchmark_full_startup.gd) stores because a feature reads them first after boot; device reports (boot.missed) showed the phone converting them. Relation indexes: definitions_index_<table>_<key>; tables under RELATION_SAVE_ROWS rows store none.",
+ "tables": [
+  {
+   "report": "feature-only tables (half_elixir_source.gd HalfElixir*, Elixir*, ConstantDataByServer; item_appellation523.gd AppellationTitle)",
+   "tables": [
+    "AppellationTitle",
+    "HalfElixirBonus",
+    "HalfElixirBonusExtend",
+    "HalfElixirExtendCost",
+    "ConstantDataByServer",
+    "ElixirExtendCost",
+    "ElixirStatExtend"
+   ]
+  },
+  {
+   "report": "523.1719 device report: converted after start (lobby, shop, craft, field population, combat feedback)",
+   "tables": [
+    "UISpine",
+    "SpecialSprite",
+    "PolymorphSet",
+    "PolymorphEntityWeaponLimit",
+    "NpcRace",
+    "NpcSpecialResistance",
+    "ItemInvokeReplacementEntityView",
+    "ItemInvokeReplacementBonus",
+    "ItemAdditionalWeaponTypeBonus",
+    "BlessSuccessRate",
+    "UITextData_Korean",
+    "SpellMoveEffect",
+    "SkipDamageMotionSprite",
+    "ItemDropEffectInvisible",
+    "UIItemDropEffect",
+    "HideToolTipBonus",
+    "UIBonusTypeView",
+    "ConsumeTerritories"
+   ]
+  },
+  {
+   "report": "523.1728 device report: competition dungeons and weekly land opening",
+   "tables": [
+    "CompetitionDungeonAsset",
+    "UIDungeonCategory",
+    "LandWeeklyOpenTime"
+   ]
+  },
+  {
+   "report": "523.1854 device report (T111050Z boot.missed): card level-up / merge, blessing powder, elixir craft, item use refusal text, Icon",
+   "tables": [
+    "UIErrorTextData_Korean",
+    "BuffCardRuleMergeView",
+    "ItemConsumeRate",
+    "ElixirCraft",
+    "BuffCardLevelUpMapping",
+    "UIBuffCardLevelUpDesc",
+    "BuffCardLevelUp",
+    "BlessPowderAmount",
+    "Icon"
+   ]
+  },
+  {
+   "report": "523.1868 device report (T232641Z boot.missed): bag detail set page (#1950, source_main_item_tooltip.set_rows) and the awakening body effect (current523_source_awakening_selection)",
+   "tables": [
+    "ItemForItemSet",
+    "ItemSet",
+    "ItemSetBonus",
+    "BuffCardAwakenEffect"
+   ]
+  }
+ ],
+ "relations": [
+  {
+   "report": "523.1719 / 1728 device reports: relation indexes built on the phone",
+   "relations": [
+    [
+     "MerchantGoods",
+     "ID"
+    ],
+    [
+     "ItemCraftInput",
+     "ItemClassID"
+    ],
+    [
+     "NpcAttack",
+     "ID"
+    ],
+    [
+     "NpcSpecialResistance",
+     "ID"
+    ],
+    [
+     "NpcItemDropView",
+     "NpcClassID"
+    ],
+    [
+     "ItemBookItem",
+     "ItemClassID"
+    ],
+    [
+     "LandAttribute",
+     "LandID"
+    ]
+   ]
+  },
+  {
+   "report": "523.1854 device report (T111050Z boot.missed): card level-up / merge, blessing powder, elixir craft, item use refusal text, Icon",
+   "relations": [
+    [
+     "Icon",
+     "ID"
+    ]
+   ]
+  }
+ ]
+}
