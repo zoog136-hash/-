@@ -43,6 +43,34 @@ const ACTIONS: Dictionary = {"SellList": "shop", "BuyList": "buyback", "CraftLis
 	"QuestAccept": "quest", "QuestRewardGet": "quest", "QuestLvAchievement": "quest",
 	"RestoreItemsAndExps": "restore"}
 
+## 원본 스폰 행 누락 보충(사용자 결정, 2026-12-21): the 523 pack 63fb1355 has
+## no EarthObjectSpawn row for EarthObjectClass 5091 "[오만과 신념의 탑 입구]
+## 신념의 탑 1층 포털" (SpriteID 19099; EarthObjectUnit 6231 UnitID 32 ->
+## LandTeleport 14051, 300,000 아데나 -> LandTeleportTerritories 4901 ->
+## Territories 199524 "[신념의 탑] 입구"; EarthObjectDialogActions 5191
+## RequestTeleport; EarthObjectAttribute 5471 Range 5), although its own
+## Territories 200341 "[오만과 신념의 탑 입구] 신념의 탑 입구포탈" (Land 46952,
+## 32805,32729) is there. One row is supplied at that territory in the format
+## of its 오만 counterpart EarthObjectSpawn 27323 (class 4103 @ Territories
+## 161173: Name "", DirectionID 6, UIMapAreaID 0, taxes off, not manual,
+## ServerLimitSetID 0, LinkUIMapAreaID 0). The ID 30401 has no original basis
+## (the unused slot between the village rows 30391 and 30411). Skipped when
+## the pack already spawns that class at that territory, or uses the ID.
+const SUPPLEMENT_SPAWNS: Array[Dictionary] = [
+	{"ID": 30401, "Name": "", "EarthObjectClassID": 5091, "DirectionID": 6, "UIMapAreaID": 0, "TerritoriesID": 200341,
+		"WarTaxOn": false, "SiegeTaxOn": false, "SpawnManually": false, "ServerLimitSetID": 0, "LinkUIMapAreaID": 0},
+]
+
+## The supplement rows the installed tables still lack.
+static func supplement_spawns() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for extra: Dictionary in SUPPLEMENT_SPAWNS:
+		if not DEF.related("EarthObjectSpawn", "ID", int(extra.ID)).is_empty(): continue
+		if DEF.related("EarthObjectSpawn", "EarthObjectClassID", int(extra.EarthObjectClassID)).any(
+				func(row: Dictionary) -> bool: return int(row.get("TerritoriesID", -1)) == int(extra.TerritoriesID)): continue
+		result.append(extra)
+	return result
+
 static func _first(table: String, id: int) -> Dictionary:
 	# related() does not record a missing-ID problem in the shared reader.
 	var found: Array[Dictionary] = DEF.related(table, "ID", id)
@@ -87,8 +115,10 @@ static func project_regions(only_land: int = -1) -> Dictionary:
 	for row: Dictionary in DEF.rows("EarthObjectCategory"): categories[int(row.ID)] = str(row.Name)
 	var action_names: Dictionary = _action_names()
 	var groups: Dictionary = {}
-	for index: int in DEF.row_count("EarthObjectSpawn"):
-		var spawn: Dictionary = DEF.row_at("EarthObjectSpawn", index)
+	var count: int = DEF.row_count("EarthObjectSpawn")
+	var extra: Array[Dictionary] = supplement_spawns() if count > 0 else []
+	for index: int in count + extra.size():
+		var spawn: Dictionary = DEF.row_at("EarthObjectSpawn", index) if index < count else extra[index - count]
 		var territory: Dictionary = _first("Territories", int(spawn.get("TerritoriesID", -1)))
 		if territory.is_empty(): continue
 		var land_id: int = int(territory.get("LandID", -1))
