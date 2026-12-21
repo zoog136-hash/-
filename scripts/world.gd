@@ -943,7 +943,8 @@ func _ready() -> void:
 	if not await _boot_frame(): return
 	_boot_step("world_load_game")
 	var map_entries_before_load: int = _set_map_entries
-	_load_game(true)
+	await _load_game(true, true)
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	if _set_map_entries == map_entries_before_load: _set_map(active_map_id, false)
 	if creating_character:
 		var starter: Dictionary = preload("res://scripts/loot/current523_starter_kit.gd").stage(self)
@@ -10238,7 +10239,14 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		hud.show_message("저장 완료")
 	return OK
 
-func _load_game(quiet: bool) -> void:
+## `boot_frames`: World._ready under the paused Loading overlay. The save's
+## state import, the saved map entry and the rest each end their own frame
+## (523.1884: boot.load_game was one 8.2 s frame: the import, then
+## land.population 1.4 s, boss prewarm 0.5 s, map field/minimap). The tree is
+## paused, so nothing else runs between them; the same steps run in the
+## same order. Every other caller (불러오기, character switch) stays
+## synchronous.
+func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
@@ -10852,6 +10860,9 @@ func _load_game(quiet: bool) -> void:
 	var map_id: String = str(data.get("map_id", active_map_id))
 	if not maps_by_id.has(map_id):
 		map_id = active_map_id
+	if boot_frames and _boot_overlay_active:
+		if not await _boot_frame(): return
+		_boot_step("world_load_game_map")
 	# Capture outgoing actors before importing; otherwise map teardown could
 	# overwrite the loaded boss snapshot with the pre-load HP/cooldown.
 	field_population.configure(self,null)
@@ -10861,6 +10872,9 @@ func _load_game(quiet: bool) -> void:
 	unentered_saved_location.clear()
 	_set_map(map_id, false)
 	loading_source_door_state=false
+	if boot_frames and _boot_overlay_active:
+		if not await _boot_frame(): return
+		_boot_step("world_load_game_finish")
 	if field_map == null:
 		for key: String in UNENTERED_LOCATION_KEYS:
 			if data.has(key): unentered_saved_location[key] = data[key]
