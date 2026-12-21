@@ -17,6 +17,20 @@ import build_startup_bakes as builder
 import prepare_private_startup as prepare
 
 
+class BootStageRecordTest(unittest.TestCase):
+    def test_sums_end_stages_and_ignores_other_events(self):
+        messages = "\n".join([
+            "BOOT_PROGRESS run=1 seq=1 t=1 ev=begin stage=loading_tables_check cur=-",
+            "BOOT_PROGRESS run=1 seq=2 t=9 ev=end stage=loading_tables_check rows=3 ms=197 cur=- static_kb=1",
+            "BOOT_PROGRESS run=1 seq=3 t=9 ev=end stage=loading_table_check:Bonus ms=60 cur=loading_tables_check",
+            "BOOT_PROGRESS run=1 seq=4 t=9 ev=cache stage=native_item_templates result=hit seed=true",
+            "BOOT_PROGRESS run=1 seq=5 t=9 ev=end stage=loading_tables_check ms=3 cur=-",
+            "unrelated ms=99 line"])
+        self.assertEqual(prepare.boot_stage_ms(messages),
+                         {"loading_table_check:Bonus": 60, "loading_tables_check": 200})
+        self.assertEqual(prepare.boot_stage_ms(""), {})
+
+
 class PreparePrivateStartupTest(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
