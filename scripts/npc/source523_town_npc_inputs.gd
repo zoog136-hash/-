@@ -16,6 +16,14 @@ const ID_PREFIX: String = "m523npc:"
 const PLACEMENT: String = "EARTH_OBJECT_SPAWN_TERRITORY_CELL_V1"
 ## Test and unused rows stay out.
 const EXCLUDED_NAME_TAGS: Array[String] = ["[테스트]", "[미사용]"]
+## Territories rows the original names "[특수던전전용] ..." (special dungeon
+## only): the special dungeon's own copies of a town's NPCs, on the same Land
+## cells next to the town's own spawn. Placed on the field they stood a few
+## cells beside the real 잡화상인/아덴상단 of 오렌 and 기란 (user 523.1883
+## screenshot: "[잡화상인] 세린" twice in 오렌, a selection ring on empty
+## ground). 4 rows in the 523 tables (EarthObjectSpawn 23982, 23992, 24752,
+## 24762).
+const SPECIAL_DUNGEON_TERRITORY_TAG: String = "[특수던전전용]"
 ## Event, rotating, fishing, clan and hideout NPCs: the user asked for them to
 ## be placed too (2026-11-16 "근사치로 다 넣어"); recorded as TWILIGHT 근사.
 const APPROX_NAME_TAGS: Array[String] = ["[이벤트]", "[랜덤]", "[낚시]", "혈맹", "아지트", "할로윈"]
@@ -96,6 +104,7 @@ static func _project(spawn: Dictionary, territory: Dictionary, land_id: int, cat
 	var full_name: String = str(description.get("Description", ""))
 	var approximations: Array[String] = []
 	if object_class.is_empty() or full_name.is_empty(): reason = "class_or_name_missing"
+	elif str(territory.get("Name", "")).begins_with(SPECIAL_DUNGEON_TERRITORY_TAG): reason = "special_dungeon_only"
 	elif _tagged(str(spawn.get("Name", ""))) or _tagged(str(object_class.get("Name", ""))) or _tagged(full_name): reason = "excluded_content"
 	elif int(spawn.get("ServerLimitSetID", 0)) != 0:
 		if local_server_set(int(spawn.ServerLimitSetID)): approximations.append("server_set_kr_world1")
