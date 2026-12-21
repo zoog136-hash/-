@@ -4,8 +4,7 @@ extends SceneTree
 ## 523.1854 (card level-up / merge, blessing powder, elixir craft, item use
 ## refusal text, Icon) and 523.1868 (the bag detail 세트효과 page of #1950:
 ## ItemForItemSet / ItemSet / ItemSetBonus, and the awakening body effect:
-## BuffCardAwakenEffect), 523.1870 (지배석 DominationStone* of #1943, the card
-## swap BuffCardRuleSwap*, ViewNpcSpellAttack and its ID index). The seed build (tools/boot/benchmark_full_startup.gd)
+## BuffCardAwakenEffect). The seed build (tools/boot/benchmark_full_startup.gd)
 ## stores the tables and relation indexes of SEED (its SEED_DEFINITION_TABLES /
 ## SEED_RELATIONS); every reported store must be one of them, listed once.
 ## With the original 523 installed (--source523-pack) each reported table is
@@ -17,12 +16,8 @@ const REPORTED_TABLES: Array[String] = [
 	"UIErrorTextData_Korean", "BuffCardRuleMergeView", "ItemConsumeRate", "ElixirCraft",
 	"BuffCardLevelUpMapping", "UIBuffCardLevelUpDesc", "BuffCardLevelUp", "BlessPowderAmount", "Icon",
 	# 523.1868 (T232641Z)
-	"ItemForItemSet", "ItemSet", "ItemSetBonus", "BuffCardAwakenEffect",
-	# 523.1870 (T025007Z)
-	"DominationStoneGroup", "DominationStoneItemClass", "DominationStoneMergeInput", "DominationStoneMergeOutputGrade", "DominationStoneMergeOutputGroup", "DominationStoneQuest",
-	"DominationStoneQuestGroup", "DominationStoneQuestRerollCost", "DominationStoneSet", "DominationStoneSetBonus", "DominationStoneSetGroup", "DominationStoneTower",
-	"DominationStoneFloor", "DominationStoneConstant", "UIDominationStoneMergeDivinationProb", "UIDominationStoneSet", "BuffCardRuleSwap", "BuffCardRuleSwapCost", "ViewNpcSpellAttack"]
-const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
+	"ItemForItemSet", "ItemSet", "ItemSetBonus", "BuffCardAwakenEffect"]
+const REPORTED_RELATIONS: Array = [["Icon", "ID"]]
 var checks: int = 0
 var failures: Array[String] = []
 

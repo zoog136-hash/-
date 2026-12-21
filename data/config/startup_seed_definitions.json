@@ -67,30 +67,6 @@
     "ItemSetBonus",
     "BuffCardAwakenEffect"
    ]
-  },
-  {
-   "report": "523.1870 device report (T025007Z boot.missed): 지배석 (#1943 DominationStone*), card swap (BuffCardRuleSwap*), NPC spell attack view (ViewNpcSpellAttack, disk table)",
-   "tables": [
-    "DominationStoneGroup",
-    "DominationStoneItemClass",
-    "DominationStoneMergeInput",
-    "DominationStoneMergeOutputGrade",
-    "DominationStoneMergeOutputGroup",
-    "DominationStoneQuest",
-    "DominationStoneQuestGroup",
-    "DominationStoneQuestRerollCost",
-    "DominationStoneSet",
-    "DominationStoneSetBonus",
-    "DominationStoneSetGroup",
-    "DominationStoneTower",
-    "DominationStoneFloor",
-    "DominationStoneConstant",
-    "UIDominationStoneMergeDivinationProb",
-    "UIDominationStoneSet",
-    "BuffCardRuleSwap",
-    "BuffCardRuleSwapCost",
-    "ViewNpcSpellAttack"
-   ]
   }
  ],
  "relations": [
@@ -132,15 +108,6 @@
    "relations": [
     [
      "Icon",
-     "ID"
-    ]
-   ]
-  },
-  {
-   "report": "523.1870 device report: ViewNpcSpellAttack.ID built twice on the phone",
-   "relations": [
-    [
-     "ViewNpcSpellAttack",
      "ID"
     ]
    ]
