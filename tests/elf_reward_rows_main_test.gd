@@ -51,6 +51,12 @@ func tap_at(point: Vector2) -> void:
 		await process_frame
 	await frames(8)
 
+## The row with its QuestView title and goal amount, as the page builds it.
+func viewed(row: Dictionary) -> Dictionary:
+	var merged: Dictionary=row.duplicate()
+	merged.merge(ROWS.quest_view(int(row.win_no)))
+	return merged
+
 func headless() -> bool:
 	return DisplayServer.get_name()=="headless"
 
@@ -163,11 +169,11 @@ func main() -> void:
 		shown.append(found)
 		var unpictured: Array=cell.get_meta("unpictured",[])
 		if unpictured.is_empty():
-			check(str(found.get("Label_1","")).begins_with("요정 숲 방어전") and found.get("Label_2","")==ROWS.goal_text(row,0),"row %d: title and goal %s" % [int(row.win_no),str(found)])
+			check(str(found.get("Label_1","")).begins_with("요정 숲 방어전") and found.get("Label_2","")==ROWS.goal_text(viewed(row),0),"row %d: title and goal %s" % [int(row.win_no),str(found)])
 		else:
 			# A reward without a pack picture is named in Label_1 (TWILIGHT text).
 			var names: Array=(row.rewards as Array).map(func(rw: Dictionary) -> String:return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
-			check(found.get("Label_1","")==", ".join(unpictured) and unpictured.all(func(text: String) -> bool:return names.has(text)) and found.get("Label_2","")==ROWS.goal_text(row,0),"row %d: the unpictured reward is named %s" % [int(row.win_no),str(found)])
+			check(found.get("Label_1","")==", ".join(unpictured) and unpictured.all(func(text: String) -> bool:return names.has(text)) and found.get("Label_2","")==ROWS.goal_text(viewed(row),0),"row %d: the unpictured reward is named %s" % [int(row.win_no),str(found)])
 			var clear: Dictionary=label_clear_of_slot(cell)
 			check(bool(clear.get("ok",false)),"row %d: the name ends left of the slot %s" % [int(row.win_no),str(clear)])
 			evidence["named_rows"]=int(evidence.get("named_rows",0))+1

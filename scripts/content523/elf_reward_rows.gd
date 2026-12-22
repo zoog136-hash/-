@@ -12,6 +12,7 @@ const SLOT="UI/CommonUi/Common_Slot.csb"
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Content=preload("res://scripts/content523/content523.gd")
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 ## Common_Slot keeps its button, frame, picture and amount.
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 
@@ -20,6 +21,18 @@ func required_members() -> Array[String]:
 
 func _root_member() -> String:
 	return ROW
+
+## The row's quest (ElfForestDefenseRewardGroup.QuestID) for `win_no`, from
+## the existing model: its QuestView title and its goal amount. Read here,
+## not added to the model (content523 / elfforest523 key the phone's bakes).
+static func quest_view(win_no: int) -> Dictionary:
+	for win: Dictionary in Content.models().get("elf",{}).get("wins",[]):
+		if int(win.get("win_no",0))!=win_no:continue
+		var view: Dictionary=DEF.row("QuestView",int(win.get("quest",0)))
+		var title: String=str(DEF.row("DescData_Korean",int(view.get("TitleDescID",0))).get("Description","")).strip_edges()
+		var goals: Array=win.get("goals",[])
+		return {"title":title,"goal_amount":int(goals[0].get("amount",win_no)) if not goals.is_empty() else win_no}
+	return {"title":"","goal_amount":win_no}
 
 ## "요정 숲 방어전 승리 1회 (0/1)": the goal text and this week's wins
 ## against its amount, as the authored "… (0/1)".
@@ -51,7 +64,9 @@ func _slot_spec(reward: Dictionary) -> Dictionary:
 	return spec
 
 ## One row scene with its reward slots; {ok, scene, button, origin, size}.
-func row_scene(row: Dictionary, week_wins: int, claim: Callable) -> Dictionary:
+func row_scene(source_row: Dictionary, week_wins: int, claim: Callable) -> Dictionary:
+	var row: Dictionary=source_row.duplicate()
+	row.merge(quest_view(int(row.get("win_no",0))))
 	var out: Dictionary={}
 	var built: Dictionary=_scene_of(ROW,_row_spec(row,week_wins,claim),out)
 	if not built.get("ok",false):return built
