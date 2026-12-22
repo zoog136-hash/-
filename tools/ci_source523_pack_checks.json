@@ -224,6 +224,9 @@
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
+  "ui_navigation_preservation_test": {
+   "reason": "Needs the original UI pack: on actual Main, real touches open 설정, 호칭, 전투 기록 and the menu over the open bag, and each X or Escape closes only the topmost window while the bag keeps its selected item; a second Escape closes the bag. The navigation memory and safe area run without the pack."
+  },
   "skill_costs_summon_certificate_main_test": {
    "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
   },

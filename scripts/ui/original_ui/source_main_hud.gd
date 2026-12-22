@@ -1241,6 +1241,24 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
 	return false
 
+## True while no other original window lies above the open bag.
+func inventory_is_topmost() -> bool:
+	if not inventory_is_open() or not is_instance_valid(_coordinates):return false
+	var bag: Variant=_inventory_view.presentation().get("scene")
+	if not bag is CanvasItem or not is_instance_valid(bag) or (bag as Node).get_parent()!=_coordinates:return true
+	var bag_z: int=(bag as CanvasItem).z_index
+	var after: bool=false
+	for scene: Node in _coordinates.get_children():
+		if scene==bag:
+			after=true
+			continue
+		# Passing notices are drawn over every window and are not windows.
+		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice):continue
+		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
+		var z: int=(scene as CanvasItem).z_index
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
+	return true
+
 ## Brings the open bag above the original windows opened after it (the HUD
 ## bag button while another window covers it); false when nothing covered it.
 func raise_inventory() -> bool:
