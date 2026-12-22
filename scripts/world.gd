@@ -14312,6 +14312,8 @@ func _source_enchantment_extra(excluded_slots: Array, stat: String) -> int:
 ## lookup below resolves the physical receipt, and keeps its own entry.
 func _native_enchantment_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if _stat_memo_depth == 0:
+		# In one hit the worn rows are already checked; read their kept value.
+		if _worn_hold_depth > 0: return _kept_native_enchantment(slot, worn, _equipment_enhancement_level(slot))
 		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
 	var key: String = "native_enchant_slot:" + slot
 	if not _stat_memo.has(key):
@@ -14330,6 +14332,16 @@ func _kept_native_enchantment(slot: String, worn: Dictionary, level: int) -> Dic
 	var native: Dictionary = checked[1].native
 	if not native.has(level): native[level] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
 	return native[level]
+
+## A place for values derived from exactly this worn item (its record, rank,
+## blessing, the definition archive and the equipment model): kept as long as
+## its checked row is, {} (read only) when the item has no such row.
+const NO_WORN_DERIVED: Dictionary = {}
+func _worn_derived(slot: String, worn: Dictionary) -> Dictionary:
+	_equipment_record_for_stats(slot, worn)
+	var checked: Variant = _worn_checked_rows.get(slot)
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return NO_WORN_DERIVED
+	return checked[1].get_or_add("derived", {})
 
 func _enhancement_weapon_stat(stat: String) -> int:
 	var record_value: Variant = equipped_items.get("weapon", {})
