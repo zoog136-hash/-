@@ -216,6 +216,9 @@
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
   },
+  "menu_original_routes_main_test": {
+   "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
+  },
   "ui_overlaid_text_main_test": {
    "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."
   },

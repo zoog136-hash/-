@@ -2406,6 +2406,16 @@ const MENU_EXTRA_GROUPS: Array = [
 ## map. They leave the original full menu; the pack-free menu keeps them.
 const HUD_DUPLICATE_TILES: Array[String]=["inventory","skills","shop","quests","character","map"]
 
+## TWILIGHT-only tiles whose screen another original route already opens
+## (user decision 2026-12-22: keep only the extra tiles whose destination the
+## original menu or another original screen cannot reach). Each route was
+## checked by real taps on Main with the UI pack: 카드 교체 (the HUD's 카드
+## 교체 button), 전투 기록 (the HUD chat button), 인형 탐험 (마법인형 > 탐험),
+## 용해·질서의 연금 (연금술 > 질서), 쿠폰 코드 (설정 > 정보), 장비 강화
+## (가방 > 아이템 > 강화). They leave the original full menu; the pack-free
+## menu keeps them, and their sections still open from those routes.
+const ORIGINAL_ROUTE_TILES: Array[String]=["card_swap523","log","expedition","bless_refine523","promo_code","enhance"]
+
 ## Category of a menu section (the pack-free filter, and the extra groups).
 static func menu_category_of(section_id: String) -> String:
 	for group: Array in MENU_EXTRA_GROUPS:
@@ -2546,7 +2556,7 @@ func _build_menu_page() -> void:
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
-		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and id in HUD_DUPLICATE_TILES))
+		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and (id in HUD_DUPLICATE_TILES or id in ORIGINAL_ROUTE_TILES)))
 	menu_pairs = place_menu_pairs(menu_pairs)
 	menu_original_spaces.clear()
 	for index: int in menu_pairs.size():
@@ -4954,7 +4964,7 @@ func open_memory_places(source: Dictionary = {}) -> bool:
 	_open_window("teleport","기억 장소","")
 	return _open_original_feature("memory_places",[source])
 
-## 메뉴 카드 다시 뽑기: the original 523 CardChange_All window
+## 카드 다시 뽑기 (the HUD's 카드 교체 button; the pack-free menu tile): the original 523 CardChange_All window
 ## (source_main_card_change_window) over the existing card swap feature.
 func open_card_change() -> void:
 	_open_window("card_swap523","카드 다시 뽑기","")

@@ -32,7 +32,13 @@ func run()->void:
 		await click(ui._menu_scene,"open_menu")
 		await frames(3)
 		var tile=h.workspace.find_child("MenuTile_"+key,true,false)
-		if check(is_instance_valid(tile) and tile.is_visible_in_tree(),"menu button "+key):
+		if key in h.ORIGINAL_ROUTE_TILES:
+			# The tile left the original menu: the HUD's own 카드 교체 button opens it.
+			check(tile==null,"no menu tile beside the original route: "+key)
+			h._close_workspace()
+			await frames(3)
+			if await click(h,"_change_card_pressed"):check(h.active_section==key,"HUD 카드 교체 opens "+key)
+		elif check(is_instance_valid(tile) and tile.is_visible_in_tree(),"menu button "+key):
 			h.menu_scroll_view.ensure_control_visible(tile)
 			await frames(3)
 			if not check(root.get_visible_rect().has_point(center(tile)),"visible "+key):continue
