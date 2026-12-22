@@ -330,6 +330,22 @@ func _swipes() -> void:
 				continue
 			slide(tile+Vector2(0,-2),tile)
 			await end_swipe(label,await travel(tile+Vector2(0,-2),up,speed))
+	# A finger that leaves just before 0.30 s at 30 frames per second: its first
+	# move arrives after 0.30 s, already past the threshold. The frame it took to
+	# arrive is no part of the hold.
+	for wait: int in [262,274,286]:
+		await start_swipe()
+		await wait_ms(wait-33)
+		await process_frame
+		while Time.get_ticks_msec()-int(pointer.pressed_at) < wait: OS.delay_msec(1)
+		if Time.get_ticks_msec()-int(pointer.pressed_at) > 295:
+			observed["left at %d ms" % wait] = "not measurable: frames too slow"
+			finger(tile,false); await frames(2)
+			continue
+		OS.delay_msec(310-(Time.get_ticks_msec()-int(pointer.pressed_at)))
+		slide(tile+Vector2(0,-14),tile)
+		await process_frame
+		await end_swipe("a finger that left at %d ms" % wait,await travel(tile+Vector2(0,-14),up,300.0))
 	# The same swipe at 8 frames per second.
 	await start_swipe()
 	var slow: Vector2 = tile

@@ -364,10 +364,15 @@ func _skill_finger_rests(until: int) -> bool:
 ## stall proves no rest for a finger already on its way, whose moves may still
 ## have been queued: only processed frames (down_seen_at) count then. A finger
 ## last seen at the touch-down point counts when the stall is a whole hold.
+## In an ordinary frame the hold ends where the finger was last seen: a swipe
+## that left just before 0.30 s must not be given the frame it took to arrive.
 func _track_skill_hold(distance: float) -> void:
 	var now: int = Time.get_ticks_msec()
-	var unseen: bool = skill_hold_extent <= SKILL_HOLD_UNSEEN_PX and now-skill_hold_extent_at >= L.DETAIL_HOLD_SECONDS*1000.0
-	if elapsed >= L.DETAIL_HOLD_SECONDS and (unseen or _skill_finger_rests(down_seen_at)): skill_hold_done = true
+	var limit: float = L.DETAIL_HOLD_SECONDS*1000.0
+	var stalled: bool = now-down_seen_at >= SKILL_HOLD_REST_MS
+	var held: int = now-pressed_at if stalled else _observed_held_ms()
+	var unseen: bool = stalled and skill_hold_extent <= SKILL_HOLD_UNSEEN_PX and now-skill_hold_extent_at >= limit
+	if unseen or (held >= limit and _skill_finger_rests(down_seen_at)): skill_hold_done = true
 	if distance > skill_hold_extent+SKILL_HOLD_NOISE_PX:
 		skill_hold_extent = distance
 		skill_hold_extent_at = now
