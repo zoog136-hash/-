@@ -69,6 +69,9 @@
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
   },
+  "world_load_split_states_main_test": {
+   "reason": "Needs the original 523 Lands: one saved state per run (--state= gludin, other, dungeon, special, hotspot, dead, blocked) is opened by the synchronous and by the split Loading load of the same account character; both reopen in the same place and save the same, leaf by leaf, except leaves two synchronous loads also change (time stamps, elapsed game time, the account write counter)."
+  },
   "login_saved_spot_main_test": {
    "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
   },
