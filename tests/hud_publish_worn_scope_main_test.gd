@@ -169,7 +169,85 @@ func live_values() -> void:
 	world.level = level
 	world._update_hud()
 
+## Every worn item's prepared record, enchant values and blessing against a
+## preparation that keeps nothing.
+func same_as_unkept(label: String) -> void:
+	var read := func() -> PackedByteArray:
+		var rows: Array = []
+		for slot: String in world.EQUIPMENT_SLOT_ORDER:
+			var worn: Dictionary = world.equipped_items[slot]
+			if worn.is_empty(): continue
+			rows.append([slot, world._physical_enhancement_record(worn), world._equipment_enchantment_for_stats(slot, worn)])
+		for key: String in BLESSES: rows.append(world._equipped_bless_bonus(key))
+		return var_to_bytes(rows)
+	var kept: PackedByteArray = read.call()
+	var again: PackedByteArray = read.call()
+	var plain: Array = []
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = world.equipped_items[slot]
+		if worn.is_empty(): continue
+		var kind: String = "weapon" if slot == "weapon" else ("armor" if world.ARMOR_EQUIPMENT_SLOTS.has(slot) else "accessory")
+		var prepared: Dictionary = world._prepare_physical_enhancement_uncached(worn)
+		plain.append([slot, prepared, world.ENCHANT.stats(kind, world._equipment_enhancement_level(slot), prepared)])
+	world._locked_enhancement_rows.clear()
+	for key: String in BLESSES:
+		var sum: int = 0
+		for slot: String in world.EQUIPMENT_SLOT_ORDER:
+			var worn: Dictionary = world.equipped_items[slot]
+			var physical: Dictionary = world.item_instances.get(worn.get("instance_id", ""), {})
+			if physical.is_empty() or not world.EQUIPMENT_BLESSING.is_blessed(physical, physical.record): continue
+			sum += int(world.EQUIPMENT_BLESSING.bonus_for("", "", world.PATCH523_ENHANCE.prepare(world.patch523_equipment, physical.record, 2)).get(key, 0))
+		plain.append(sum)
+	ck(kept == var_to_bytes(plain) and again == kept, label + ": kept tables equal a fresh preparation")
+
+func locked_rows() -> void:
+	var book: Object = world.patch523_equipment
+	var uid: String = world.equipped_items.weapon.instance_id
+	var owned: Dictionary = world.item_instances[uid]
+	ck(owned.record.is_read_only(), "fixture receipts are locked as after a save")
+	world._physical_enhancement_record(world.equipped_items.weapon)
+	var row: Dictionary = world._locked_enhancement_rows[uid]
+	ck(is_same(row, world._locked_enhancement_row(world.equipped_items.weapon)), "an unchanged locked item keeps its row")
+	same_as_unkept("unchanged")
+	owned.level = 6
+	same_as_unkept("rank")
+	owned["bless_state"] = "blessed"
+	same_as_unkept("blessing beside the record")
+	owned.erase("bless_state")
+	var locked: Dictionary = owned.record
+	var open: Dictionary = locked.duplicate(true)
+	owned.record = open
+	same_as_unkept("an unlocked record")
+	ck(world._locked_enhancement_row(world.equipped_items.weapon).is_empty(), "a record that can still change is never kept")
+	open.enhancement_options["6"]["damage"] = 500
+	same_as_unkept("edited while unlocked")
+	ck(world._enhancement_weapon_stat("damage") == 500, "the edit is read at once")
+	owned.record = open.duplicate(true)
+	TRIM.lock_records(world.item_instances)
+	same_as_unkept("locked again as another record")
+	var plain: Dictionary = locked.duplicate(true)
+	for key: String in ["patch523_effect_basis", "enhancement_options", "enhancement_extra_options"]: plain.erase(key)
+	owned.record = plain
+	TRIM.lock_records(world.item_instances)
+	same_as_unkept("locked without tables")
+	ck(world._locked_enhancement_row(world.equipped_items.weapon).is_empty(), "a receipt without its tables is prepared as before")
+	owned.record = locked
+	owned.level = 1
+	same_as_unkept("the first record again")
+	var digest: String = book.digest
+	book.digest = "another-rules-model"
+	same_as_unkept("another rules model")
+	book.digest = digest
+	DEFINITIONS._cache_generation += 1
+	same_as_unkept("definitions opened again")
+	for i: int in 80:
+		world.item_instances["bag-%d" % i] = {"name":owned.name, "record":locked, "level":i % 20}
+		world._physical_enhancement_record({"instance_id":"bag-%d" % i})
+	ck(world._locked_enhancement_rows.size() <= world.LOCKED_ENHANCEMENT_LIMIT, "kept rows are bounded")
+	for i: int in 80: world.item_instances.erase("bag-%d" % i)
+
 func behavior() -> void:
+	locked_rows()
 	live_values()
 	same("worn set")
 	reference_sums()
@@ -234,6 +312,8 @@ func bench() -> void:
 	installed_definitions()
 	for i: int in 10: world._update_hud()
 	var publish: Dictionary = timed(300, func() -> void: world._update_hud())
+	for i: int in 5: world._process_slow(1.0)
+	var tick: Dictionary = timed(200, func() -> void: world._process_slow(1.0))
 	world.set_process(true)
 	for i: int in 120: await process_frame
 	# A publish every 30 frames, the pace of the pending stat refresh (0.5 s).
@@ -243,7 +323,7 @@ func bench() -> void:
 		if i % 30 == 15: world._update_hud()
 		await process_frame
 		frames.append((Time.get_ticks_usec() - started) / 1000.0)
-	print("HUD_PUBLISH_WORN_BENCH ", JSON.stringify({"publish":publish, "frame":stat(frames)}))
+	print("HUD_PUBLISH_WORN_BENCH ", JSON.stringify({"slow_tick":tick, "publish":publish, "frame":stat(frames)}))
 
 func state_digest() -> void:
 	var state: Dictionary = world.hud.character_state.duplicate()
