@@ -1,6 +1,114 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "acceleration523_potion_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "audited_held_item_uses_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "audited_remaining_items_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "counter_magic_scroll523_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "current523_bless_rate_test": {
+   "args": ["--runtime-weapons=250,251,248,249,27"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "current523_buff_effect_test": {
+   "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "current523_card_item_test": {
+   "args": ["--runtime-ids=166764,158323,147132,197771,244388,303342,352084,307901", "--runtime-sample=8", "--mercenary-card"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "current523_draw_ticket_test": {
+   "args": ["--runtime-ids=166744,254088,342064,133573,133583,134633,254078,302121,198644", "--runtime-sample=9"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "current523_item_use_numeric_test": {
+   "args": ["--runtime-ids=2451,138433,142443,144353,142982,134554,259513,162513,155163,167614,192713,274782,280,955,186914,214251", "--runtime-sample=4"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "current523_mastery_points_test": {
+   "args": ["--mastery-ids=168713,168743,171593,171723,171893,189054,189264", "--runtime"],
+   "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "grant_path_item_use_matrix_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_box_remainders_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_boxes_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_buffs_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_card_scrolls_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_hp_class_interval_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_infinite_buffs_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_scrolls_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "item_use523_stored_experience_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "native_complex_card_boxes_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "native_primary_card_scroll_main_test": {
+   "args": ["--owned-conditions", "--runtime"],
+   "reason": "The owned-condition and actual Main parts run only with these arguments; without them the check reports SKIPPED."
+  },
+  "native_secondary_summon_scroll_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "quest_reward_cards523_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "retired_item_consumers523_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "selected_solvent523_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "source_spell_ammo_main_test": {
+   "args": ["--actual-source"],
+   "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
+  },
+  "weapon_enchant_scroll523_main_test": {
+   "args": ["--runtime"],
+   "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
   "box_substitute_retired_main_test": {
    "reason": "Opening boxes whose pool names a test card needs the original 523 box and card tables."
   },

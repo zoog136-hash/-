@@ -4,7 +4,7 @@ extends SceneTree
 ## weapon type (BonusApplicationType 22 WeaponType) through the existing
 ## mastery owner, with a one-unit physical debit. Without the pinned 523
 ## tables only the projection rules run. With TWILIGHT_PATCH523_CONTENT and
-## --mastery-ids=<file> every listed item is checked; with --runtime two are
+## --mastery-ids=<IDs or file> every listed item is checked; with --runtime two are
 ## used in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -26,6 +26,11 @@ func argument(prefix: String) -> String:
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
 
+## The IDs of a list argument: a file with one ID per line, or "1,2,3".
+func listed_ids(prefix: String) -> PackedStringArray:
+	var value: String = argument(prefix)
+	return FileAccess.get_file_as_string(value).split("\n", false) if FileAccess.file_exists(value) else value.split(",", false)
+
 func _initialize() -> void: call_deferred("run")
 
 func row(name_value: String, unit: String, value: float, type_id: float = 0.0, target: float = 0.0) -> Dictionary:
@@ -46,7 +51,7 @@ func rules() -> void:
 
 func table() -> void:
 	var listed: int = 0; var opened: int = 0; var weapons: Dictionary = {}
-	for line: String in FileAccess.get_file_as_string(argument("--mastery-ids=")).split("\n", false):
+	for line: String in listed_ids("--mastery-ids="):
 		if not line.strip_edges().is_valid_int(): continue
 		listed += 1
 		var spec: Dictionary = FIELDS.full(D.definition_id(line.strip_edges()).get("native_record", {})).get("source_use_spec", {})
@@ -62,7 +67,7 @@ func runtime() -> void:
 	world.field_population.set_process(false); world.player.set_physics_process(false)
 	world._clear_monsters(); world._clear_drops()
 	var used: Dictionary = {}; var count: int = 0
-	for line: String in FileAccess.get_file_as_string(argument("--mastery-ids=")).split("\n", false):
+	for line: String in listed_ids("--mastery-ids="):
 		if count >= 2 or not line.strip_edges().is_valid_int(): continue
 		var id: int = int(line)
 		var spec: Dictionary = FIELDS.full(D.definition_id(str(id)).get("native_record", {})).get("source_use_spec", {})

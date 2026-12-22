@@ -19,10 +19,17 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LABELS = preload("res://scripts/ui/source523_item_identity.gd")
-## 축복의 성수(소), 축복의 성수(대), 축복의 성수(대) (지배의 탑), 이벤트 성수,
-## [변신 카드] 거대 미노타우르스, [미스터리 변신 카드] 영웅, 군왕&대법관 변신
-## 카드 상자 (이벤트), 컬렉션 변신 카드 선택 상자, 상급 변신 뽑기권 (이벤트).
-const ITEMS = [117284, 117304, 163744, 155593, 6521, 123461, 119312, 170734, 122784]
+## 축복의 성수(소), 축복의 성수(대), 축복의 성수(대) (지배의 탑), 축복의
+## 성수(중), [변신 카드] 거대 미노타우르스, [미스터리 변신 카드] 영웅, 군왕&
+## 대법관 변신 카드 상자, 컬렉션 변신 카드 선택 상자, 상급 변신 뽑기권(시즌패스).
+const ITEMS = [117284, 117304, 163744, 117294, 6521, 123461, 123513, 170734, 203284]
+## User decision 2026-12-02 (#1139, item_label_exclusions523.gd): items whose
+## original label ends in "(이벤트)" are neither supplied nor used. 축복의
+## 성수(소), 군왕&대법관 변신 카드 상자, 상급 변신 뽑기권: the "(이벤트)" copies
+## of three items above. A stack of an old save is kept.
+const EXCLUDED = [155593, 119312, 122784]
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const FORMS = ["supply", "test_name", "test_variant", "plain", "mixed", "floor"]
 var checks: int = 0
 var failures: Array[String] = []
@@ -148,6 +155,50 @@ func use(id: int) -> Dictionary:
 	out["ok"] = kind == "사용" and out.consumed == 1 and (out.points > 0 or out.card or out.gained > 0)
 	return out
 
+## Every grant path refuses an excluded item, and the bag keeps an old one.
+func excluded(id: int) -> void:
+	await reset()
+	check(RETIRED.DISPLAY_IDS.item(id) and RETIRED.display_name(LABELS.original_name(id)), "#%d is excluded for its original (이벤트) label" % id)
+	var before: Dictionary = snapshot()
+	var grant: Dictionary = {"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}
+	check(INV.quote_grant(w, grant).get("error") == RETIRED.REASON and not INV.commit(w, [grant], {"kind":"grant_path_matrix"}) and snapshot() == before, "#%d supply is refused" % id)
+	check(native(id).is_empty(), "#%d has no catalog entry to grant" % id)
+	var name: String = LABELS.original_name(id)
+	w._grant_playtest_catalog_item(name, 2)
+	w._grant_playtest_catalog_variant("m523:item:" + str(id), 2)
+	check(snapshot() == before, "#%d test grants by name and variant give nothing" % id)
+	var original: Dictionary = DROPS.variant_item(DROPS.definition_id(str(id)).get("native_record", {}), 1)
+	check(int(original.get("source_item_class_id", 0)) == id, "#%d has its original record" % id)
+	var view: Button = w.ground_loot.spawn(str(original.get("name", name)), w.player.global_position, 2, "", {"item_record":original})
+	check(is_instance_valid(view), "#%d lies on the floor" % id)
+	if not is_instance_valid(view): return
+	while Time.get_ticks_msec()-view.visible_since < w.ground_loot.MIN_VISIBLE_MS: await process_frame
+	w.hud.message_label.text = ""
+	check(not w._collect_ground_drop(view) and w.hud.message_label.text == RETIRED.REASON, "#%d floor pickup is refused: %s" % [id, w.hud.message_label.text])
+	w._clear_drops()
+	check(snapshot() == before, "#%d the floor gives nothing" % id)
+	for held: String in [name, name + " · 원본#" + str(id)]:
+		w.inventory = {held: 2}
+		w.hud.message_label.text = ""
+		w._activate_inventory_input(held)
+		await process_frame
+		var after: Dictionary = snapshot()
+		check(after.inv == {held: 2} and after.points == before.points and after.cards == before.cards and w.hud.message_label.text == RETIRED.REASON,
+			"#%d a stack of an old save is refused and kept: %s" % [id, w.hud.message_label.text])
+
+## The quest that gave the excluded holy water still completes; its plan names
+## the withheld reward (source_quest523.gd "user_display_label_item_retirement").
+func quest_withheld(id: int) -> void:
+	await reset()
+	var before: Dictionary = snapshot()
+	var held: Dictionary = await quest_held(id)
+	check(held.get("why") == "no held unit" and snapshot().inv == before.inv, "a quest no longer issues #%d: %s" % [id, JSON.stringify(held)])
+	if not held.has("quest"): return
+	var svc = w.quest_service
+	check(svc.claimed.has(str(held.quest)), "that quest is still completed")
+	var withheld: Array = svc.source.reward_plan(svc.index[held.quest], w.quest_auto.context).get("source_retired_rewards", []).filter(func(row: Dictionary) -> bool: return row.item_class_id == id)
+	check(withheld.size() == 1 and withheld[0].reason == "user_display_label_item_retirement", "the withheld reward is named by the label decision: " + JSON.stringify(withheld))
+
 func quest_held(id: int) -> Dictionary:
 	var svc = w.quest_service
 	var now: int = int(Time.get_unix_time_from_system())
@@ -210,18 +261,21 @@ func runtime() -> void:
 	var shared: Dictionary = await use(117304)
 	check(shared.ok and shared.points == 1000, "old name-only 축복의 성수(대) pays 1,000 points: " + JSON.stringify(shared))
 	table["117304:old_label"] = "ok" if shared.ok else "fail"
-	# Quest completion (common quest) issuing a held event holy water.
+	for id: int in EXCLUDED: await excluded(id)
+	await quest_withheld(155593)
+	# Quest completion (common quest) issuing a held 축복의 성수(대).
 	await reset()
-	var held: Dictionary = await quest_held(155593)
-	check(held.get("ok",false), "a quest issues the held event holy water: " + JSON.stringify(held))
+	var held: Dictionary = await quest_held(117304)
+	check(held.get("ok",false), "a quest issues the held holy water: " + JSON.stringify(held))
 	if held.get("ok",false):
 		var before_points: int = int(w.growth.state.points)
 		w.hud.message_label.text = ""
 		w._activate_inventory_input(str(held.name) + "@@@" + str(held.uid))
 		await process_frame
 		check(not w.item_instances.has(str(held.uid)) or int(w.item_instances[str(held.uid)].get("source_reward_quantity",0)) < int(held.quantity), "the held holy water is consumed once")
-		check(int(w.growth.state.points) == before_points + int(amounts[155593]), "the held holy water charges its original points: " + w.hud.message_label.text)
-		table["155593:quest_held"] = "ok" if int(w.growth.state.points) == before_points + int(amounts[155593]) else "fail"
+		check(int(w.growth.state.points) == before_points + int(amounts[117304]), "the held holy water charges its original points: " + w.hud.message_label.text)
+		table["117304:quest_held"] = "ok" if int(w.growth.state.points) == before_points + int(amounts[117304]) else "fail"
+	check(table.size() == ITEMS.size() * FORMS.size() + 2 and table.values().all(func(value: String) -> bool: return value == "ok"), "every supplied item works in every form: %d" % table.size())
 	evidence["runtime"] = table
 	await reset()
 	w.queue_free()

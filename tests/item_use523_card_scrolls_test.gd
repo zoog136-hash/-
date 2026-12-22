@@ -4,7 +4,10 @@ extends SceneTree
 ## - 미스터리 카드 ("[미스터리 변신 카드] 영웅" …: BuffDeckID + GradeID) give
 ##   one card of that deck and grade (TWILIGHT 근사: equal draw over the deck's
 ##   catalog cards of the grade without date/server/test/exclusion), through
-##   the fixed card owner;
+##   the fixed card owner. Most of them are "(이벤트)" label items (retired
+##   2026-12-02, item_label_exclusions523, #1139) or carry a deletion date
+##   (사용자 결정 2026-12-08, docs/ITEMS523_REMOVAL.md); those are refused at
+##   the grant with the removed-item reason, the others are still used;
 ## - the other rows of these categories were TJ 쿠폰 (PlayerValueReturn). The
 ##   TJ coupon system and the coupons themselves were removed (사용자 결정
 ##   2026-12-08 "쿠폰 자체를 삭제해"): a new grant is refused with the removed-item
@@ -50,7 +53,7 @@ func runtime() -> void:
 	var categories: Dictionary = {}
 	for row: Dictionary in SOURCE.rows("ItemCategory"):
 		if str(row.get("Name","")) in CATEGORIES: categories[int(row.ID)] = true
-	var mystery: Dictionary = {"used":0,"empty_pool":0,"refused":{}}
+	var mystery: Dictionary = {"used":0,"removed":0,"label":0,"empty_pool":0,"refused":{},"decks":{}}
 	var tj: Dictionary = {"kept":0,"blocked":0,"refused":{}}
 	for row: Dictionary in SOURCE.rows("ItemClass"):
 		if row.get("TestItem", true) != false or not categories.has(int(row.get("CategoryID", 0))): continue
@@ -65,7 +68,11 @@ func runtime() -> void:
 			if str(child.name).begins_with("CardRevealLayer"): world.hud.remove_child(child); child.free()
 		var staged: Dictionary = INV.stage(world, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
 		if not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK:
-			if is_mystery: mystery.refused[str(id)] = "stage:" + str(staged.get("error",""))
+			if is_mystery:
+				# Only the two removal lists may refuse one, with their own reason.
+				if str(staged.get("error","")) == RUNTIME.REASON and RUNTIME.DISPLAY_IDS.item(id): mystery.label += 1
+				elif str(staged.get("error","")) == RUNTIME.REASON and RUNTIME.removed(id): mystery.removed += 1
+				else: mystery.refused[str(id)] = "stage:" + str(staged.get("error",""))
 			elif str(staged.get("error","")) == RUNTIME.REASON and RUNTIME.removed(id): tj.blocked += 1
 			else: tj.refused[str(id)] = "stage:" + str(staged.get("error",""))
 			continue
@@ -82,17 +89,20 @@ func runtime() -> void:
 			if pool.is_empty():
 				mystery.empty_pool += 1
 				if int(world.inventory.get(name, 0)) != 2: mystery.refused[str(id)] = "consumed without a pool"
-			elif int(world.inventory.get(name, 0)) == 1 and JSON.stringify(world.card_draw_fusion.export_state()) != cards_before: mystery.used += 1
+			elif int(world.inventory.get(name, 0)) == 1 and JSON.stringify(world.card_draw_fusion.export_state()) != cards_before:
+				mystery.used += 1
+				mystery.decks[int(STACK.mystery_card_rule(record).deck_id)] = true
 			else: mystery.refused[str(id)] = message
 		else:
 			if int(world.inventory.get(name, 0)) == 2 and str(world.hud.active_section) != "tj_coupons": tj.kept += 1
 			else: tj.refused[str(id)] = message + " / " + str(world.hud.active_section)
 		world.patch523_owner_state_problem = ""
-	check(mystery.refused.is_empty(), "every mystery card with a pool gives one card: " + JSON.stringify(mystery.refused).left(800))
+	check(mystery.refused.is_empty(), "every mystery card that is not a removed item and has a pool gives one card: " + JSON.stringify(mystery.refused).left(800))
 	check(tj.refused.is_empty() and tj.kept == 0 and int(tj.blocked) > 0, "every former TJ coupon is refused as a removed item before it reaches the bag (%d blocked): " % int(tj.blocked) + JSON.stringify(tj.refused).left(800))
 	check(world.get("tj_coupons") == null, "the TJ coupon runtime is removed")
-	check(int(mystery.used) > 0, "mystery cards were used")
-	evidence["mystery"] = {"used":mystery.used,"empty_pool":mystery.empty_pool,"refused":mystery.refused.size()}
+	check(int(mystery.used) >= 10 and mystery.decks.has(1) and mystery.decks.has(2), "mystery cards of the 변신 and 마법인형 decks were used: %d %s" % [int(mystery.used), str(mystery.decks.keys())])
+	check(int(mystery.removed) > 0 and int(mystery.label) > 0, "the dated and (이벤트) mystery cards are refused as removed items: %d, %d" % [int(mystery.removed), int(mystery.label)])
+	evidence["mystery"] = {"used":mystery.used,"removed":mystery.removed,"label":mystery.label,"decks":mystery.decks.keys(),"empty_pool":mystery.empty_pool,"refused":mystery.refused.size()}
 	evidence["former_tj_coupons"] = {"kept":tj.kept,"blocked":tj.blocked,"refused":tj.refused.size()}
 	world.queue_free()
 	await process_frame
