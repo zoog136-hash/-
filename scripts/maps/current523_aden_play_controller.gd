@@ -1155,8 +1155,18 @@ var _content_entry_land: int=-1
 var _content_entry_waive: Array=[]
 ## Resuming at the character's saved spot in this Land (see resume_saved_spot).
 var _resume_land: int=-1
-## A saved point can be inside a NoTeleportCome territory.
-const RESUME_WAIVE := ["NoTeleportCome"]
+## A character's own saved spot is not an arrival: the in-Land rules that every
+## way into a Land already passes (world.gd DUNGEON523_ENTRY_WAIVE,
+## ITEM523_SCROLL_ARRIVAL_WAIVE, MAP523_ARRIVAL_WAIVE, WALK_IN_WAIVE and
+## CONTENT_ENTRY_WAIVE) do not send it to Giran either. With NoTeleportCome
+## alone, closing the game inside a paid 특수 던전, 클라우디아 or 말하는 섬 던전
+## 2층 lost the place. Still held: BlockLoginEnter (the original login rule,
+## e.g. 이계의 균열), MinLevel / MaxLevel, CloseTime and any undeclared rule.
+const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTeleport","CannotEscape","TurnOffAutoForTeleport",
+	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
+	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
+	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
+	"GivenSpellClassID","NoReusableSoloLand"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
