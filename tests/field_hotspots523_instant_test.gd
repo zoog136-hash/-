@@ -150,6 +150,9 @@ func queue() -> void:
 	kill(pop,2)
 	check(pop._instant_due.is_empty() and float(pop.slots[2].remaining)>=60.0,"a scheduled slot keeps its delay")
 	kill(pop,3)
+	# Only this fixture owns the actors; nothing may outlive the check.
+	for slot: Dictionary in pop.slots:
+		if is_instance_valid(slot.monster): slot.monster.free()
 	pop.configure(world,null)
 	check(pop._instant_due.is_empty() and pop.pending_spawn_ids.is_empty(),"a map change clears the queue")
 	pop.free();world.monsters_root.free();world.free()
