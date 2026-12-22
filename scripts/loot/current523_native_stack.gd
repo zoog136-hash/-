@@ -1359,20 +1359,23 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	# A checked recovery item changes the same one ledger row as a timed buff.
 	# Stage and publish that row through the existing single-debit path.
 	var selective_journal: bool = (checked_only or is_blessing) and not reusable and world.consumable_service.has_method("publish_native_stack_use")
-	var retained_debit: bool=selective_journal and int(owned.remaining)>1 and not world.item_instances[uid].has(TOKEN_RANK)
+	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
+	if prepared.has("patch523_transaction_rng"):candidate_rng.state=int(prepared.patch523_transaction_rng.state)
+	# 더블 포션 may drink two of the same stack in one use.
+	var units: int=int(world._dual_potion_count(int(record.source_item_class_id),int(owned.remaining),candidate_rng)) if effect.kind=="hp" and world.has_method("_dual_potion_count") else 1
+	var retained_debit: bool=selective_journal and int(owned.remaining)>units and not world.item_instances[uid].has(TOKEN_RANK)
 	var state: Dictionary=_validation_consumables(world) if selective_journal or reusable_buff else world.consumable_service.export_state()
 	var ledger: Variant=state.get(USES,{})
 	if not ledger is Dictionary:return _failure("기존 원본 물리 소비 장부 형식 보존")
 	if int(owned.used)+int(owned.transferred)==0 and ledger.has(uid):return _failure("물리 공급 영수증과 기존 사용 장부 불일치")
 	if int(owned.used)+int(owned.transferred)>0 and not _ledger_row_matches(ledger.get(uid),owned,int(owned.used),int(owned.remaining)):return _failure("물리 잔량과 원본 사용 장부 불일치")
-	var candidate_rng:=RandomNumberGenerator.new();candidate_rng.seed=world.rng.seed;candidate_rng.state=world.rng.state
-	if prepared.has("patch523_transaction_rng"):candidate_rng.state=int(prepared.patch523_transaction_rng.state)
 	var amount: int=0
 	var parameters: Dictionary={}
 	if effect.kind=="hp":
-		amount=D.healing_amount(record,candidate_rng,0)
-		parameters=world._source_hp_potion_parameters(amount)
-		amount=world.patch523_npc_spells.extensions.healing(int(parameters.heal_amount),true)
+		for potion: int in units:
+			parameters=world._source_hp_potion_parameters(D.healing_amount(record,candidate_rng,0))
+			amount+=int(parameters.heal_amount)
+		amount=world.patch523_npc_spells.extensions.healing(amount,true)
 	elif effect.kind=="mp":
 		amount=int(spec.base)
 		for die: int in range(int(spec.dice_number)):amount+=candidate_rng.randi_range(1,int(spec.dice_spot_count))
@@ -1386,19 +1389,23 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	var instances: Dictionary=world.item_instances.duplicate() if scalar_use else SNAPSHOT.copy_sharing_locked(world.item_instances)
 	# InfiniteAmount keeps the existing physical stack and its consumption ledger.
 	if not reusable:
-		bag[item_name]=int(bag[item_name])-1
+		bag[item_name]=int(bag[item_name])-units
 		if int(bag[item_name])==0:bag.erase(item_name)
-		if owned.remaining==1:instances.erase(uid)
+		if int(owned.remaining)==units:instances.erase(uid)
 		else:
 			if scalar_use:instances[uid]=(instances[uid] as Dictionary).duplicate()
-			instances[uid][QUANTITY]=int(owned.remaining)-1
-			instances[uid].source_native_stack_used_quantity=int(owned.used)+1
+			instances[uid][QUANTITY]=int(owned.remaining)-units
+			instances[uid].source_native_stack_used_quantity=int(owned.used)+units
 		# Validation borrows the live ledger. Copy its map before staging a debit.
 		if selective_journal:ledger=ledger.duplicate()
-		ledger[uid]=ledger_row(owned,int(owned.used)+1,int(owned.remaining)-1)
+		ledger[uid]=ledger_row(owned,int(owned.used)+units,int(owned.remaining)-units)
 		state[USES]=ledger
 	var cooldowns: Dictionary=world.item_use_cooldowns.duplicate(true)
-	var delay: float=maxf(float(details.get("source_consume_delay_ms",spec.get("consume_delay_ms",0)))/1000.0,reuse_delay)
+	var consume_delay: float=float(details.get("source_consume_delay_ms",spec.get("consume_delay_ms",0)))/1000.0
+	# The item's own use delay is what a potion cooldown bonus shortens; left at
+	# the full second it hid the shorter shared cooldown.
+	if effect.kind=="hp":consume_delay*=minf(1.0,float(parameters.cooldown_seconds)/world.HP_POTION_COOLDOWN_SECONDS)
+	var delay: float=maxf(consume_delay,reuse_delay)
 	if delay>0:cooldowns[cooldown_key]=delay;cooldowns[item_name]=delay
 	if effect.kind=="hp":cooldowns[str(parameters.cooldown_key)]=float(parameters.cooldown_seconds)
 	var payload: Dictionary={"inventory":bag,"item_instances":instances,"consumable_state":state,"item_use_cooldowns":cooldowns,"patch523_transaction_rng":{"schema":1,"seed":str(candidate_rng.seed),"state":str(candidate_rng.state)}}
@@ -1482,7 +1489,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if potion_deferred or (counted_save and before_save_sync_key==world._instance_sync_key):
 		# A committed save can keep the same one-stack delta when saving kept
 		# the normalized state and the selected physical still has units.
-		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > 1,
+		world._commit_native_play_use_items(bag, instances, not reusable and int(owned.remaining) > units,
 			item_name if speed_only or is_blessing or recovery else "",uid)
 	else:
 		world.inventory=bag;world.item_instances=instances
@@ -1508,7 +1515,7 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 		world.option_awakening.combat.emit_committed_item_sprite(sprite,world.player,D.item_definition(record).get("original_item",{}))
 	var message: String=str(prepared.get("message","")) if not prepared.is_empty() else "%s · 원본 버프 %s" % [str(NATIVE_FIELDS.field(record,"source_display_name")),world._format_seconds_short(float(spec.get("duration_seconds",0)))] if effect.kind=="buff" else "%s · %s %d 회복" % [str(NATIVE_FIELDS.field(record,"source_display_name")),"HP" if effect.kind=="hp" else "MP",after-before]
 	if is_buff:FRAME_HITCH.detail("item.buff_apply",buff_phase)
-	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else 1,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-1,"message":message,"effect_kind":str(effect.kind)}
+	var result: Dictionary={"handled":true,"ok":true,"saved":true,"consumed":0 if reusable else units,"physical_id":uid,"remaining_quantity":int(owned.remaining) if reusable else int(owned.remaining)-units,"message":message,"effect_kind":str(effect.kind)}
 	if speed_only:result["speed_only"]=true
 	if blessing_only:result["blessing_only"]=true
 	elif is_blessing and not leveled_up:result["blessing_experience"]=true
@@ -1610,12 +1617,21 @@ static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
 	if world.has_method("current523_land_rule"):
 		var banned: Array=world.current523_land_rule("NoBuffGroup")
 		if not banned.is_empty() and int(spec.get("source_buff_class",{}).get("BuffGroupID",-1)) in banned:return "이 지역에서는 사용할 수 없는 효과입니다 · 아이템 보존"
+	var outranked: String=speed_buff_problem(world,spec)
+	if not outranked.is_empty():return outranked
 	var groups: Array=spec.get("cannot_use_buff_groups",[])
 	for value: Variant in world.active_item_buffs.values():
 		if not value is Dictionary or not value.get("source_buff_class") is Dictionary:continue
 		var active: Dictionary=value.source_buff_class
 		if spec.get("ignore_use_during_buff",false) and int(active.get("ID",0))==own:return "이미 같은 효과가 적용 중입니다 · 아이템 보존"
 		if int(active.get("BuffGroupID",0)) in groups:return "함께 사용할 수 없는 효과가 적용 중입니다 · 아이템 보존"
+	return ""
+
+## A 2단 가속 potion under a stronger speed passive is refused and kept, by hand
+## and by AUTO: the original item-use protocol (210) answers error 74
+## "우선순위가 높은 버프가 이미 적용 중입니다." (UIErrorTextData 22791).
+static func speed_buff_problem(world: Node,spec: Dictionary) -> String:
+	if world.has_method("speed_buff_outranked") and world.speed_buff_outranked(spec.get("source_buff_class")):return "우선순위가 높은 버프가 이미 적용 중입니다 · 아이템 보존"
 	return ""
 
 ## Runtime fields of an applied original item buff: regeneration ticks on

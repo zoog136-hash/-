@@ -191,6 +191,10 @@ static func _flat_buff(world: Node, record: Dictionary, spec: Dictionary) -> voi
 	if spec.has("source_trial_tower_territory_id"):
 		var issue:String=load("res://scripts/loot/current523_native_stack.gd").call("_trial_tower_problem",world,spec)
 		if not issue.is_empty():world.hud.show_message(issue);return
+	var outranked: String = load("res://scripts/loot/current523_native_stack.gd").call("speed_buff_problem", world, spec)
+	if not outranked.is_empty():
+		world.hud.show_message(outranked)
+		return
 	if spec.has("source_buff_weapon_types"):
 		var issue: String = load("res://scripts/loot/current523_native_stack.gd").call("buff_rule_problem", world, spec)
 		if not issue.is_empty():

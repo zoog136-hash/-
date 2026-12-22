@@ -32,10 +32,15 @@ static func tick(world: Node, delta: float) -> void:
 	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
 	var hp_gain: int = int(effects.get("AbsoluteRegenHP",0))+(int(effects.get("RegenHP",0)) if permitted else 0)
 	var mp_gain: int = int(effects.get("AbsoluteRegenMP",0))+(int(effects.get("RegenMP",0)) if permitted else 0)
+	# 멘탈 포커스 (MPRegenOverWeightProbability): this share of the MP the
+	# weight penalty takes away comes back.
+	var kept_mp: int = 0
+	if not permitted and world.get("original_skills") != null:
+		kept_mp = int(floor(cycles*maxi(0,int(effects.get("RegenMP",0)))*clampf(float(world.original_skills.stat("mpRegenOverWeightPct")),0.0,100.0)/100.0+0.0001))
 	var before_hp: int = world.hp
 	var before_mp: int = world.mp
 	world.hp = clampi(world.hp+cycles*hp_gain,0,world._effective_max_hp())
-	world.mp = clampi(world.mp+cycles*mp_gain,0,world._effective_max_mp())
+	world.mp = clampi(world.mp+cycles*mp_gain+kept_mp,0,world._effective_max_mp())
 	if world.hp != before_hp or world.mp != before_mp:
 		world.hud.append_log("원본 장비 회복 · HP %+d / MP %+d · 간격은 TWILIGHT 설정" % [world.hp-before_hp,world.mp-before_mp])
 		world._refresh_combat_hud();world._request_deferred_save()

@@ -20,5 +20,5 @@ func _initialize() -> void:
 		checks.append(not COMBAT.valid(malformed))
 	checks.append(COMBAT.level_effects({"patch523_invoke_options":[]},0).is_empty())
 	checks.append(COMBAT.level_effects({"patch523_invoke_options":{"0":[12,"bad",{"option":false}]}},0).is_empty())
-	print("PATCH523_ENHANCEMENT_GUARDS ",JSON.stringify({"checks":checks.size(),"passed":checks.count(true),"scope":"synthetic rejection paths only"}))
+	print("PATCH523_ENHANCEMENT_GUARDS ",JSON.stringify({"checks":checks.size(),"passed":checks.count(true),"failures":range(checks.size()).filter(func(i: int) -> bool: return not checks[i]),"scope":"synthetic rejection paths only"}))
 	quit(0 if checks.count(true)==checks.size() else 1)

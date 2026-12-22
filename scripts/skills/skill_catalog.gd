@@ -35,6 +35,10 @@ var static_speed: float = 1.0
 var approx_invokes: Array = []
 ## TWILIGHT 근사 "스킬 대체": replaced record id -> transform of a learned approximated passive.
 var approx_transforms: Dictionary = {}
+## Original WeaponType IDs a shield may be worn with (어스 실드).
+var two_handed_shield_types: Array = []
+## Non-overlap BuffGroup ID -> priority of the passive whose speed counts in it.
+var _speed_priorities: Dictionary = {}
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
@@ -647,6 +651,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 			result.official["mp_cost"]=result.mp
 	if result.has("bow_range") and world._current_weapon_type() == "활": result["range"] = float(result.bow_range)
 	result = source523.apply_to(result, job, native_upgrade)
+	_replace_cost_and_mana(result)
 	for patch: Dictionary in public_upgrades:
 		result.merge(patch, true)
 		result["reference_upgrade523"] = true
@@ -684,6 +689,8 @@ func _ensure_stat_index() -> void:
 	static_speed=1.0
 	approx_invokes.clear()
 	approx_transforms.clear()
+	two_handed_shield_types.clear()
+	_speed_priorities.clear()
 	stat_rebuild_count+=1
 	# TWILIGHT 근사 passives (data/skills/source_approx523.json): a non-overlap
 	# original BuffGroup keeps only its highest-priority learned passive.
@@ -713,8 +720,17 @@ func _ensure_stat_index() -> void:
 				if int(transform.get("level",0))>int(world.level):continue
 				var current: Dictionary=approx_transforms.get(str(transform.record),{})
 				if current.is_empty() or int(transform.level)>int(current.level):approx_transforms[str(transform.record)]=transform
-			var projected: Dictionary = SOURCE523.approx_values(spec,int(world.level),approx_weapon)
+			var projected: Dictionary = SOURCE523.approx_values(_owned_part(spec),int(world.level),approx_weapon)
+			for row: Dictionary in spec.get("rows",[]):
+				if row.stat == "canEquipWithTwoHanded": two_handed_shield_types.append_array(row.weapons if not row.weapons.is_empty() else spec.weapons)
 			projected.merge(resolved.get("reference_upgrade_stats", {}), true)
+			# A basic passive's own `stats` hold only the relic / skill card
+			# increments over the base rows (relic_spell_effects.project).
+			if record.has("basic_original523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
+				for key: String in resolved.get("stats",{}):
+					# `speed` is a multiplier (1.0 + increment), the rows are percents.
+					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0
+					else: projected[key] = float(projected.get(key,0.0)) + float(resolved.stats[key])
 			var entry: Dictionary={"id":str(record.id),"stats":projected,
 				"invokes":SOURCE523.approx_level_rows(spec.get("invokes",[]),int(world.level),approx_weapon,spec.get("weapons",[]))}
 			var group: Dictionary=spec.get("group",{})
@@ -744,6 +760,8 @@ func _ensure_stat_index() -> void:
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
+		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
+			_speed_priorities[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
 		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
@@ -752,6 +770,36 @@ func _ensure_stat_index() -> void:
 			var copy: Dictionary=invoke.duplicate(true)
 			copy["skill_id"]=str(chosen.id)
 			approx_invokes.append(copy)
+
+## A passive whose rows have their own prerequisites or an upgrade
+## (basic_passives.direct), narrowed to what the character has learned.
+func _owned_part(spec: Dictionary) -> Dictionary:
+	var rows: Array = SOURCE523.approx_owned_rows(spec, learned)
+	if is_same(rows, spec.rows): return spec
+	var part: Dictionary = spec.duplicate(false)
+	part["rows"] = rows
+	return part
+
+## BuffGroupPriority of the learned passive that gives speed now in this
+## original BuffGroup, 0 when none does.
+func speed_passive_priority(group_id: int) -> int:
+	_ensure_stat_index()
+	return int(_speed_priorities.get(group_id, 0))
+
+## Original WeaponType IDs a learned passive lets a shield be worn with
+## (어스 실드: the bow).
+func shield_with_two_handed(weapon_type_id: int) -> bool:
+	_ensure_stat_index()
+	return weapon_type_id in two_handed_shield_types
+
+## 엘리멘탈 마스터 → 블러드 투 소울 (349 → 71368): the replacing spell's HP cost
+## and MP recovery (basic_passives.replaced_cast), before card increments.
+func _replace_cost_and_mana(result: Dictionary) -> void:
+	var entry: Dictionary = source523.approx_rules().get("basic_passives",{}).get("replaced_cast",{}).get(str(result.get("id","")),{})
+	if entry.is_empty() or int(learned.get(entry.skill,0)) <= 0 or not by_id.has(entry.skill) or not enabled(by_id[entry.skill]): return
+	var values: Dictionary = source523.cost_and_mana(int(entry.spell_id))
+	if values.is_empty(): return
+	result.merge(values, true)
 
 ## Original WeaponType ID of the equipped weapon (native row first, then the
 ## existing local weapon-type mapping; -1 when unknown, 0 unarmed).

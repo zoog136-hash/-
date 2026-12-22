@@ -1264,6 +1264,7 @@ func load_shared_bank(manifest_path: String, expected_sha: String, source_actor_
 	if not loaded.ok: return loaded
 	var frozen_started: int = FRAME_HITCH.now()
 	snapshot = PREPARED.new()
+	snapshot.effect = consumer_scope == "overlay"
 	snapshot.result = loaded
 	snapshot.manifest = _manifest
 	snapshot.index = _index

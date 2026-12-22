@@ -84,6 +84,7 @@ func run() -> void:
 	world.queue_free()
 	for _frame: int in range(3):
 		await process_frame
+	print("ORIGINAL_SKILL_RESTORE_GUARD_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	if failures.is_empty():
 		print("ORIGINAL_SKILL_RESTORE_GUARD_OK checks=", checks)
 	quit(0 if failures.is_empty() else 1)

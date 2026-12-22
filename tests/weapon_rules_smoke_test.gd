@@ -85,6 +85,7 @@ func _run() -> void:
 	_finish()
 
 func _finish() -> void:
+	print("WEAPON_RULES_RESULT ", JSON.stringify({"failures":failures}))
 	if failures.is_empty():
 		print("WEAPON_RULE_SMOKE_OK: class limits, weapon range, attack type and ammo validated")
 		quit(0)
