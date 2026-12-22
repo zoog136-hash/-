@@ -381,6 +381,14 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
+	var probability: Node2D=_skill_probability_scene()
+	if probability!=null:
+		var modal: Array=[]
+		_collect_native_buttons(probability,modal)
+		if _native_buttons.route(event,event.position,modal).get("handled",false):
+			get_viewport().set_input_as_handled()
+		# The popup's own GUI areas scroll its list and stop every other press.
+		return
 	if _refine_window!=null and _refine_window.chaos!=null:
 		if hud.get_node_or_null("Root/TwilightConfirmation")!=null:
 			_cancel_native_buttons()
@@ -1718,6 +1726,17 @@ func feature_window_available(key: String) -> bool:
 
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
+
+## The 합성 확률 popup over the skill card window, null while it is closed.
+func _skill_probability_scene() -> Node2D:
+	var cards: Variant=_feature_windows.get("skill_cards")
+	return cards.probability_scene() if cards!=null and cards.has_method("probability_scene") else null
+
+## The back key closes that popup before the window under it.
+func close_skill_probability() -> bool:
+	if _skill_probability_scene()==null:return false
+	_cancel_native_buttons()
+	return _feature_windows["skill_cards"].close_probability()
 
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")

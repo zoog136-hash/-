@@ -111,6 +111,7 @@ static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary
 class Batch extends Cash.NATIVE_STACK.SupplierView:
 	var next_item_instance_id: int
 	var problem: String=""
+	var openings: int=1
 
 	func _get(property: StringName) -> Variant:
 		return host.get(property)
@@ -129,7 +130,7 @@ class Batch extends Cash.NATIVE_STACK.SupplierView:
 
 	func _save_game_durable(quiet: bool, staged: Dictionary) -> Error:
 		if not preload("res://scripts/loot/box_reward_slots.gd").fits(host,staged):
-			problem="가방 공간 부족 · 수량을 줄여 다시 선택하세요"
+			problem=preload("res://scripts/loot/box_open_quantity.gd").NO_SPACE_ONE if openings==1 else "가방 공간 부족 · 수량을 줄여 다시 선택하세요"
 			return ERR_UNAVAILABLE
 		var status: Error=host._save_game_durable(quiet,staged)
 		if status==OK:
@@ -148,6 +149,7 @@ static func commit(world: Node, item: String, rewards: Array, count: int) -> Dic
 	if count<1 or count>stock or rewards.is_empty():return {"ok":false,"reason":STALE_BOX}
 	var view:=Batch.new()
 	view.host=world
+	view.openings=count
 	view.inventory=world.inventory.duplicate()
 	view.inventory[item]=stock-count+1
 	view.gold=world.gold

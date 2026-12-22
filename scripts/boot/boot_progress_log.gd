@@ -88,7 +88,21 @@ static func cache(name: String, reason: String, fields: Dictionary = {}) -> void
 	_emit("cache", name, with_reason, true)
 
 ## A bake write/commit/rename/verify outcome ("ok" or a failure reason).
+## Bake store events per bake name this process (every write, commit and
+## failed publish of current523_bake_cache.gd reports here). The loading
+## screen's table check reuses a first-pass result only while this count is
+## unchanged (loading_tables_memo.gd), so it never relies on mtime alone.
+static var _io_counts: Dictionary = {}
+static func io_count(name: String) -> int:
+	_mutex.lock()
+	var count: int = int(_io_counts.get(name, 0))
+	_mutex.unlock()
+	return count
+
 static func io(name: String, op: String, reason: String, fields: Dictionary = {}) -> void:
+	_mutex.lock()
+	_io_counts[name] = int(_io_counts.get(name, 0)) + 1
+	_mutex.unlock()
 	var with_reason: Dictionary = fields.duplicate()
 	with_reason["op"] = op
 	with_reason["reason"] = normalize_reason(reason)
@@ -146,7 +160,8 @@ static var _last_file_kb: int = -1
 static var _worker_open: Dictionary = {}
 ## loading_tables_check passes of this run (at most 4): open / loop timing.
 static var _summary_tables: Array = []
-const TABLES_CHECK_FIELDS: Array[String] = ["open_ms", "loop_ms", "checked", "tables", "lookups_est", "slowest_table_ms"]
+## "reused": tables whose first-pass result this pass reused (loading_tables_memo.gd).
+const TABLES_CHECK_FIELDS: Array[String] = ["open_ms", "loop_ms", "checked", "reused", "tables", "lookups_est", "slowest_table_ms"]
 
 ## One loading_tables_check pass, kept for the performance report.
 static func note_tables_check(fields: Dictionary) -> void:

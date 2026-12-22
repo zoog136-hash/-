@@ -80,6 +80,16 @@ func run() -> void:
 	for c: Vector2i in [FIRE,FIRE+Vector2i.LEFT,FIRE+Vector2i.DOWN]:
 		var local: Vector2i = c - FIELD.BONFIRE_ORIGIN
 		expected_changed[local.y*64+local.x] = true
+	# Edge rule (s32_edge_walk.gd): the general grid is this chunk's own walk
+	# bytes; the bonfire is one of its small obstacles, not an exception.
+	if FIELD.edge_rule:
+		var bits: PackedByteArray = FIELD.EDGE.build(raw.sections.attributes, raw.sections.floor, field._neighbour_reader(FIELD.BONFIRE_ORIGIN), true).bits
+		islands = PackedInt32Array()
+		for i: int in 4096:
+			if (bits[i] & FIELD.EDGE.OPEN) and field._pair_status(raw.sections.attributes,raw.sections.floor,i*2) != "allowed": islands.append(i)
+		for i: int in expected_changed: check(i in islands, "the bonfire and the V2 islands stay open")
+		expected_changed = {}
+		for i: int in islands: expected_changed[i] = true
 	var changed := 0
 	for i in 4096:
 		var cell: Vector2i = FIELD.BONFIRE_ORIGIN + Vector2i(i%64, i>>6)
@@ -89,11 +99,11 @@ func run() -> void:
 			changed += 1
 			check(status.walkable and (cell in [FIRE,FIRE+Vector2i.LEFT,FIRE+Vector2i.DOWN] or islands.has(i)), "only the reviewed footprint")
 		check(status.walkable == field.walkable(field.coordinates.to_world(Vector2(cell))), "manual matches diagnostic")
-	check(changed == expected_changed.size(), "three cells from four half tiles plus the general pass")
+	check(changed == expected_changed.size(), "exactly the cells the general pass opens")
 	var start: Vector2i = FIRE - field.coordinates.origin
 	for h: int in [0,2,4,6]:
 		check(nav.can_step(start,h) and field.can_step(start,h), "pathfinder agrees at fire")
-	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(4,2)))
+	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(5,2)))
 	check(not field.walkable(wall) and world.find_world_path(world.player.global_position,wall).is_empty(), "neighbor barrier")
 	var seen := false
 	for holder in world.find_children("*","Node2D",true,false):

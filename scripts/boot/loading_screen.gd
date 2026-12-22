@@ -14,6 +14,7 @@ const HANDOFF := preload("res://scripts/boot/source523_prebake_handoff.gd")
 const JOB := preload("res://scripts/boot/source523_prebake_job.gd")
 const PROGRESS := preload("res://scripts/boot/loading_progress.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
+const TABLES_MEMO := preload("res://scripts/boot/loading_tables_memo.gd")
 const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -591,21 +592,27 @@ func _tables_to_prepare() -> PackedStringArray:
 	var loop_started: int = Time.get_ticks_usec()
 	var checked: int = 0
 	var slowest_ms: int = 0
+	var reused_tables: int = 0
+	# The second pass of a process reuses the first pass's result for a table
+	# whose bake, files and ZIP are unchanged (loading_tables_memo.gd).
+	TABLES_MEMO.begin_pass()
 	for table: String in used:
 		if DEFINITIONS.PREPARE_ON_DEMAND_ONLY.has(table): continue
 		# A stage marker already identifies an interrupted scan. Keep the
 		# expensive memory snapshot and log flush for slow lookups only.
 		var table_started: int = Time.get_ticks_msec()
 		checked += 1
-		if not DEFINITIONS.stored_current(table): missing.append(table)
+		var result: Dictionary = TABLES_MEMO.check(table)
+		if result.reused: reused_tables += 1
+		if not result.stored: missing.append(table)
 		var elapsed: int = Time.get_ticks_msec() - table_started
 		slowest_ms = maxi(slowest_ms, elapsed)
 		if elapsed >= 50: BOOT_LOG.mark("loading_table_check", {"table": table, "ms": elapsed})
 	# Bake lookups the loop made: one per stored table, and for a missing one
 	# the current key plus three code keys per compatible store format.
-	var lookups: int = (checked - missing.size()) + missing.size() * (1 + 3 * DEFINITIONS.COMPATIBLE_STORE_FORMATS.size())
+	var lookups: int = (checked - missing.size() - reused_tables) + missing.size() * (1 + 3 * DEFINITIONS.COMPATIBLE_STORE_FORMATS.size())
 	var timing: Dictionary = {"tables": missing.size(), "open": true, "open_ms": open_ms, "archive_reused": reused,
-		"loop_ms": (Time.get_ticks_usec() - loop_started) / 1000, "checked": checked, "lookups_est": lookups, "slowest_table_ms": slowest_ms}
+		"loop_ms": (Time.get_ticks_usec() - loop_started) / 1000, "checked": checked, "reused": reused_tables, "lookups_est": lookups, "slowest_table_ms": slowest_ms}
 	BOOT_LOG.end("loading_tables_check", started, timing)
 	BOOT_LOG.note_tables_check(timing)
 	return missing
