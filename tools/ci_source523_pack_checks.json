@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "skill_card_original_texts_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
+  },
   "small_obstacle_pass_test": {
    "timeout": 1800,
    "reason": "Checks the small-obstacle rule on six original Lands across chunk borders, including a full open-component count on Aden (local pack run: about 3 min); 1800 s leaves room for a slower shared runner."
@@ -37,6 +40,9 @@
   "source523_cash_market_main_test": {
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
+  },
+  "shop_currency_icon_main_test": {
+   "reason": "Require the installed 523 tables, original UI and image packs: every product card of the paid shop shows its payment currency's own original picture (Currency.AssetID), compared pixel by pixel with the installed PNG."
   },
   "shop_all_items523_test": {
    "timeout": 1800,
@@ -108,6 +114,12 @@
   },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
+  },
+  "card_release_message_main_test": {
+   "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
+  },
+  "death_levelup_save_main_test": {
+   "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."
   }
  }
 }

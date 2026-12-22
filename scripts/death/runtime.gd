@@ -145,7 +145,10 @@ static func ownership(data: Dictionary) -> Dictionary:
 func check_load(data: Dictionary) -> String:
 	var raw: Variant = data.get(KEY,fresh())
 	var problem: String = validate(raw,ownership(data))
-	if problem.is_empty() and not str(raw.dead_id).is_empty() and int(data.get("hp",0)) != 0: problem = "사망 저장 HP 불일치"
+	# An older build could save HP won by a level-up beside an open death, and
+	# then refused the whole character here. The death record is the truth: the
+	# character loads dead and revives as usual.
+	if problem.is_empty() and not str(raw.dead_id).is_empty() and int(data.get("hp",0)) != 0: data["hp"] = 0
 	return problem
 
 func prepare_load(data: Dictionary, path: String) -> bool:

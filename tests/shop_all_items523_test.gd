@@ -387,6 +387,10 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			var count: int = 2
 			for r: Dictionary in offer.restrictions:
 				if int(r.MarketRestrictionTypeId) == 3 and int(r.Value) <= 1: count = 1
+			# 사용자 결정 2026-12-21 (#1985): 빛나는 성장 패키지 is bought once per
+			# character; not an original restriction row, so it is named here.
+			var once: bool = CASH.once_per_character(id)
+			if once: count = 1
 			fund(world, binding, int(price.total) * count + 7)
 			var paid_before: int = wallet(world, binding)
 			var bag_before: Dictionary = world.inventory.duplicate(true)
@@ -435,6 +439,11 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 			var got: int = gained(world, bag_before, str(binding.get("name", "")))
 			if draws > 0 and bought.get("draw_results", []).size() < draws: classify(label, "grant", "추첨 %d < %d" % [bought.get("draw_results", []).size(), draws]); continue
 			if got < expected: classify(label, "grant", "지급 %d < %d" % [got, expected]); continue
+			if once:
+				fund(world, binding, int(price.total) * 2 + 7)
+				var held: int = wallet(world, binding)
+				var again: Dictionary = window.call("_buy", id)
+				check(str(again.get("refused", "")) == CASH.PURCHASED_REASON and not window.calculator.is_open() and wallet(world, binding) == held, "%s is refused a second time without a debit" % label)
 			classify(label, "ok", "")
 	window.close()
 	hud.call("_close_workspace")
