@@ -64,9 +64,9 @@ func run() -> void:
 
 ## Pure rules (no original files).
 func _rules() -> void:
-	var seasons: Array=[{"start":202605130500,"end":202606100500},{"start":202609230500,"end":202610210500}]
-	ck(SHOP.event_notice(202612070000,seasons)=="진행 중인 상점 이벤트가 없습니다 · 누적 구매 보상 10월 21일 종료 · 데일리 상품 / 랭킹 / 판도라 빙고 미개최","the shop event notice names the last ended season")
-	ck(SHOP.event_notice(202610010000,seasons).contains("단계별 구매 기준") and SHOP.event_notice(1,[]).begins_with("진행 중인 상점 이벤트가 없습니다 · 데일리"),"a live season needs its missing step amounts")
+	# Opening the shop posts no event status line (Shop_All has none; 2026-12-22).
+	var shop_script: Script=load("res://scripts/ui/original_ui/source_main_shop_window.gd")
+	ck(not shop_script.get_script_method_list().any(func(m: Dictionary)->bool:return m.name=="event_notice") and not shop_script.get_script_property_list().any(func(p: Dictionary)->bool:return p.name=="event_notice_shown"),"the shop has no event status line")
 	# The saved 강화 실패 이력 was removed with the attempt histories (2026-12-08).
 	ck(not ResourceLoader.exists("res://scripts/enhancement_fail_log523.gd") and not ENCHANT.new().has_method("_history"),"the 강화 실패 이력 log and its 실패이력 조회 action are gone")
 	var rows: Array=[{"key":"a","bundle_price":300,"unit_price":3.0},{"key":"b","bundle_price":100,"unit_price":10.0},{"key":"c","bundle_price":200,"unit_price":1.0}]
@@ -411,7 +411,7 @@ func _shop() -> void:
 	# 상점 이벤트 panels: CumulativePurchase seasons with their six steps, all ended.
 	var seasons: Array=SHOP.cumulative_seasons()
 	ck(seasons.size()==3 and seasons.all(func(s: Dictionary)->bool:return int(s.steps)==6 and int(s.end)>int(s.start) and int(s.end)<SHOP.now_stamp()),"누적 구매 보상: three ended seasons of six steps: "+str(seasons))
-	ck(shop.event_notice_shown and str(h.message_label.text).begins_with("진행 중인 상점 이벤트가 없습니다"),"the first shop opening says no shop event runs: "+str(h.message_label.text))
+	ck(not str(h.message_label.text).contains("상점 이벤트"),"opening the shop posts no event status line over its cards: "+str(h.message_label.text))
 	var runtime: Object=w.source_shop
 	var bought: Dictionary={}
 	for entry: Dictionary in shop.products:

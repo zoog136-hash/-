@@ -62,6 +62,7 @@ CHECKS = [
     ('current523_npc_actor_projection_cache_test', []),
     ('current523_npc_relation_index_test', []),
     ('source523_town_npc_bodies_test', []),
+    ('town_npc_regions_store_test', []),
     ('npc_direct_open_test', []),
     ('town_npc_far_tap_main_test', []),
     ('current523_card_subslot_summon_test', []),
@@ -849,6 +850,7 @@ CHECKS = [
     ('source_material_display_updates_test', []),
     ('source_ui_timeline_selection_test', []),
     ('source_death_popup_main_test', []),
+    ('death_stat_native_items_main_test', []),
     ('source_ui_display_sync_test', []),
     ('source_monsterbook_grade_monsters_main_test', []),
     ('source_ui_process_lifecycle_test', []),
@@ -1655,6 +1657,122 @@ def check_log_name(name, user_args):
     suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
     return name + '__' + suffix if suffix else name
 
+class PackGuard:
+    """Original-pack run only: no check may change the pack the others read.
+
+    The game links the pack's tables/source.zip into every profile, so a check
+    that writes user://growth96_definitions/source.zip writes the pack. On
+    2026-12-22 one replaced the 25 MB original with a 135 byte archive and every
+    later check of that runner ran without the original tables, some reported
+    as passed. The workflow makes the pack read-only; this finds a change that
+    gets through anyway (a root runner, a changed mode), names the checks that
+    were running, fails them and puts the original bytes back.
+
+    After every check: size and time of the pack's own top-level files (tables
+    and manifests). At the end of the shard: every file of the pack, and the
+    SHA-256 of the top-level ones."""
+    KEEP_BYTES = 1024 * 1024 * 1024
+
+    def __init__(self, root: Path, keep: Path):
+        self.root = root.resolve()
+        self.lock = Lock()
+        self.running: list = []
+        self.changed: list = []
+        self.files = self._scan()
+        top = [path for path in self.files if path.count('/') <= 1]
+        if not top or sum(self.files[path][0] for path in top) > self.KEEP_BYTES:
+            raise ValueError(f'original pack: no usable top-level files in {self.root}')
+        self.kept = {}
+        for number, path in enumerate(sorted(top)):
+            copy = keep / str(number)
+            shutil.copyfile(self.root / path, copy)
+            self.kept[path] = (copy, sha256_file(copy))
+
+    @staticmethod
+    def _state(path: Path):
+        try:
+            info = path.lstat()
+            return (info.st_size, info.st_mtime_ns, info.st_ino)
+        except FileNotFoundError:
+            return None
+
+    def _scan(self) -> dict:
+        found = {}
+        pending = ['']
+        while pending:
+            folder = pending.pop()
+            with os.scandir(self.root / folder) as entries:
+                for entry in entries:
+                    path = folder + entry.name
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(path + '/')
+                    else:
+                        info = entry.stat(follow_symlinks=False)
+                        found[path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+        return found
+
+    def begin(self, name: str) -> None:
+        with self.lock:
+            self.running.append(name)
+
+    def end(self, name: str) -> None:
+        """Raises when the pack changed; every check then running is named."""
+        with self.lock:
+            suspects = sorted(set(self.running))
+            self.running.remove(name)
+            paths = [path for path in self.kept if self._state(self.root / path) != self.files[path]]
+            if paths:
+                self._report(paths, suspects)
+
+    def finish(self) -> None:
+        with self.lock:
+            now = self._scan()
+            paths = sorted(path for path in set(now) | set(self.files) if now.get(path) != self.files.get(path))
+            paths += [path for path, (_, digest) in self.kept.items() if path not in paths and sha256_file(self.root / path) != digest]
+            if paths:
+                self._report(paths, ['unknown: found at the end of the shard'])
+
+    def _report(self, paths: list, suspects: list) -> None:
+        restored = [path for path in paths if self._restore(path)]
+        self.changed.append({'files': paths[:20], 'count': len(paths), 'running': suspects, 'restored': restored[:20]})
+        print('CORE_PACK_CHANGED', json.dumps(self.changed[-1]), flush=True)
+        print(f'::error title=Original pack changed::{paths[:5]} while running {suspects}', flush=True)
+        raise RuntimeError(f'original pack changed: {paths[:5]} ({len(paths)}) while running {suspects}')
+
+    def _restore(self, path: str) -> bool:
+        """Later checks read the original again; the failure stays."""
+        if path not in self.kept:
+            return False
+        target = self.root / path
+        try:
+            folder_mode = target.parent.stat().st_mode
+            os.chmod(target.parent, folder_mode | 0o200)
+            part = target.with_name(target.name + '.restore')
+            shutil.copyfile(self.kept[path][0], part)
+            os.utime(part, ns=(self.files[path][1],) * 2)
+            os.chmod(part, 0o444)
+            os.replace(part, target)
+            os.chmod(target.parent, folder_mode)
+            self.files[path] = self._state(target)
+            return sha256_file(target) == self.kept[path][1]
+        except OSError as error:
+            print(f'::error title=Original pack::cannot restore {path}: {error}', flush=True)
+            return False
+
+
+def sha256_file(path: Path) -> str:
+    try:
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+    except OSError:
+        return ''
+
+
+def pack_root(user_args) -> Path | None:
+    roots = [Path(str(a).split('=', 1)[1]) for a in user_args if str(a).startswith('--source523-pack=')]
+    return roots[0] if roots else None
+
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1787,13 +1905,14 @@ def parse_check_names(text: str) -> list:
     return list(dict.fromkeys(names))
 
 
-def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
+def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800, reserved: int = 1) -> int:
     """Shards for a partial run: about half an hour a lane, never more than the
     full run. `checks` are the fresh-profile ones: shard 0 lane 0 is reserved for
-    the shared profile and never takes them, so it is counted on top."""
+    the shared profile and never takes them, so it is counted on top
+    (`reserved` 0 when every check has a fresh profile)."""
     default = unmeasured_seconds(weights)
     total = sum(weights.get(name, default) for name, _ in checks)
-    return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + 1) / int(lanes))))
+    return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + reserved) / int(lanes))))
 
 
 def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
@@ -1822,9 +1941,10 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     return prefix
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None) -> list:
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None, fresh=False) -> list:
     """Return shards x lanes, plus one single-lane solo shard when any solo check exists.
-    `prefix` fixes the shared-profile checks when `weights` only rebalance the others."""
+    `prefix` fixes the shared-profile checks when `weights` only rebalance the others.
+    `fresh` gives every check its own profile: no shared lane, all lanes balanced."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
@@ -1835,12 +1955,14 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
 
     solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    if fresh:
+        prefix = []
     if prefix is None:
         prefix = shared_prefix(checks, shards, lanes, weights, solo)
     plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
-    plan[0][0]['shared_profile'] = True
+    plan[0][0]['shared_profile'] = not fresh
     plan[0][0]['checks'] = list(prefix)
-    loads = {(s, l): 0.0 for s in range(shards) for l in range(lanes) if (s, l) != (0, 0)}
+    loads = {(s, l): 0.0 for s in range(shards) for l in range(lanes) if fresh or (s, l) != (0, 0)}
     taken = set(prefix)
     rest = sorted((i for i, _ in indexed if i not in taken), key=lambda i: (-weight(checks[i]), i))
     for index in rest:
@@ -1855,13 +1977,17 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
     return plan
 
 
-def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=()):
+def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=(), fresh=False):
     """(checks, plan, coverage) of a run. Other weights (the pack run's) only
     rebalance the fresh-profile checks: which checks share the first profile
     still comes from the core weights, so no check changes its conditions.
-    `only` selects a partial run; its coverage is the selection, not CHECKS."""
+    `only` selects a partial run; its coverage is the selection, not CHECKS.
+    `fresh` (the pack run): no check inherits the save of the one before it.
+    Which checks share a profile moves with every registered check, and two
+    failed only because of an inherited save (2026-12-22). No check needs an
+    earlier check's save: checks that restart do it inside one check."""
     weights = load_shard_weights(weights_path)
-    prefix = shared_prefix(checks, shards, lanes, load_shard_weights())
+    prefix = [] if fresh else shared_prefix(checks, shards, lanes, load_shard_weights())
     solo = SOLO_TIMING_CHECKS
     if only:
         shared = {checks[i][0] for i in prefix}
@@ -1869,9 +1995,9 @@ def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHT
         solo = solo & {name for name, _ in checks}
         prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
         shards = partial_shards([check for i, check in enumerate(checks) if i not in prefix and check[0] not in solo],
-                                shards, lanes, weights)
-    plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
-    return checks, plan, verify_plan(checks, plan, solo)
+                                shards, lanes, weights, reserved=0 if fresh else 1)
+    plan = plan_shards(checks, shards, lanes, weights, solo, prefix, fresh)
+    return checks, plan, verify_plan(checks, plan, solo, fresh)
 
 
 def plan_digest(checks, plan) -> str:
@@ -1879,7 +2005,7 @@ def plan_digest(checks, plan) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
+def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS, fresh=False) -> dict:
     """Fail closed unless the shard union is exactly CHECKS: no loss, no duplicate."""
     seen = []
     shared = []
@@ -1901,7 +2027,7 @@ def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
                 seen.append(index)
     missing = sorted(set(range(len(checks))) - set(seen))
     duplicated = sorted(i for i in set(seen) if seen.count(i) > 1)
-    if missing or duplicated or len(seen) != len(checks) or shared != [(0, 0)]:
+    if missing or duplicated or len(seen) != len(checks) or shared != ([] if fresh else [(0, 0)]):
         raise ValueError(f'core shard plan coverage: missing={missing} duplicated={duplicated} shared={shared}')
     return {'checks': len(checks), 'planned': len(seen), 'missing': 0, 'duplicated': 0,
             'shards': len(plan), 'lanes': len(plan[0]),
@@ -2063,6 +2189,8 @@ def main():
                         help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
                         help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--fresh-profiles', action='store_true',
+                        help='Sharded mode: every check starts with its own empty profile (optional pack run)')
     parser.add_argument('--only', default='',
                         help='Sharded mode: partial run of these checks only (never a full pack result)')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
@@ -2081,7 +2209,7 @@ def main():
         only = parse_check_names(args.only)
         if args.only and not only:
             raise ValueError('--only names no check')
-        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only)
+        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
         if only:
             print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
@@ -2143,6 +2271,12 @@ def main():
 
         skipped = []
         skipped_lock = Lock()
+        guard = None
+        if pack_root(args.user_arg) is not None:
+            kept = Path(profile) / 'pack-originals'
+            kept.mkdir()
+            guard = PackGuard(pack_root(args.user_arg), kept)
+            print('CORE_PACK_GUARD', len(guard.files), 'files', len(guard.kept), 'kept', flush=True)
 
         def execute(name, user_args, project, isolate=None):
             # A check listed twice with different arguments needs its own log:
@@ -2187,7 +2321,7 @@ def main():
                       'current523_npc_catalog_publish_test':'NPC_CATALOG_PUBLISH_RESULT',
                       'current523_npc_actor_projection_cache_test':'NPC_ACTOR_PROJECTION_CACHE_RESULT',
                       'current523_npc_relation_index_test':'NPC_RELATION_INDEX_RESULT',
-                      'source523_town_npc_bodies_test':'SOURCE523_TOWN_NPC_BODIES_RESULT',
+                      'source523_town_npc_bodies_test':'SOURCE523_TOWN_NPC_BODIES_RESULT', 'town_npc_regions_store_test':'TOWN_NPC_REGIONS_STORE_RESULT',
                       'npc_direct_open_test':'NPC_DIRECT_OPEN_RESULT',
                       'town_npc_far_tap_main_test':'TOWN_NPC_FAR_TAP_RESULT',
                       'current523_map_images_test':'CURRENT523_MAP_IMAGES_RESULT',
@@ -2975,6 +3109,7 @@ def main():
                       'source_material_display_updates_test':'SOURCE_MATERIAL_DISPLAY_UPDATES_RESULT',
                       'source_ui_timeline_selection_test':'SOURCE_UI_TIMELINE_SELECTION_RESULT',
                       'source_death_popup_main_test':'SOURCE_DEATH_POPUP_RESULT',
+                      'death_stat_native_items_main_test':'DEATH_STAT_NATIVE_RESULT',
                       'source_ui_display_sync_test':'SOURCE_UI_DISPLAY_SYNC_RESULT',
                       'source_monsterbook_grade_monsters_main_test':'SOURCE_MONSTERBOOK_GRADE_RESULT',
                       'source_ui_process_lifecycle_test':'SOURCE_UI_PROCESS_LIFECYCLE_RESULT',
@@ -3109,8 +3244,14 @@ def main():
                       'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
                       'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
                       'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
-                      isolate_profile=project != target if isolate is None else isolate)
+            if guard is not None:
+                guard.begin(name)
+            try:
+                outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
+                          isolate_profile=project != target if isolate is None else isolate)
+            finally:
+                if guard is not None:
+                    guard.end(name)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:
                     skipped.append([name, outcome['reason']])
@@ -3146,7 +3287,14 @@ def main():
                 done.append([index, name, list(user_args)])
 
         try:
-            run_shard_lanes(plan[args.shard], target, execute_planned)
+            try:
+                run_shard_lanes(plan[args.shard], target, execute_planned)
+            finally:
+                if guard is not None:
+                    try:
+                        guard.finish()
+                    except RuntimeError as error:
+                        failures.append(str(error))
             if failures:
                 raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
         except Exception as error:

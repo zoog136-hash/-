@@ -362,6 +362,9 @@ func timed(count: int, work: Callable) -> Dictionary:
 ## without it every identity read looks for eight files.
 func installed_definitions() -> void:
 	DirAccess.make_dir_recursive_absolute(DEFINITIONS.INSTALLED.get_base_dir())
+	# With a pack this path is a link to the pack's own table archive: writing
+	# through it would replace the original for every later check.
+	if FileAccess.file_exists(DEFINITIONS.INSTALLED): DirAccess.remove_absolute(DEFINITIONS.INSTALLED)
 	# A real, opened archive without any table: an unopened reader logs an
 	# engine error for every lookup.
 	var packer := ZIPPacker.new()
