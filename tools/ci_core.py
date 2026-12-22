@@ -12,6 +12,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -1608,8 +1609,32 @@ def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
     return {str(name): float(seconds) for name, seconds in data.items()}
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
-    """Return shards x lanes, plus one single-lane solo shard when any solo check exists."""
+def select_checks(checks, names) -> list:
+    """Partial pack run: every variant of the named checks, in CHECKS order.
+    An unknown or repeated name fails, so a typo never becomes a green run."""
+    names = [str(name) for name in names]
+    unknown = sorted(set(names) - {name for name, _ in checks})
+    if not names or unknown or len(set(names)) != len(names):
+        raise ValueError(f'partial run: empty, repeated or unknown checks: {unknown or names}')
+    return [check for check in checks if check[0] in set(names)]
+
+
+def parse_check_names(text: str) -> list:
+    """Names separated by spaces, commas or lines; a tests/ path or .gd suffix is accepted."""
+    names = [re.sub(r'^(res://)?tests/|\.gd$', '', part) for part in re.split(r'[\s,]+', text.strip()) if part]
+    return list(dict.fromkeys(names))
+
+
+def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
+    """Shards for a partial run: about half an hour a lane, never more than the full run."""
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+    total = sum(weights.get(name, default) for name, _ in checks)
+    return min(int(shards), max(1, math.ceil(total / (int(lanes) * lane_seconds))))
+
+
+def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
+    """Indexes of the leading checks that share one profile (shard 0 lane 0)."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
@@ -1620,7 +1645,6 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         return max(0.1, float(weights.get(check[0], default)))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
-    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
     # Size the shared-profile prefix from every check, as before the solo
     # shard existed, so the same leading checks keep the shared profile.
@@ -1633,6 +1657,25 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
             break
         prefix.append(index)
         used += weight(check)
+    return prefix
+
+
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None) -> list:
+    """Return shards x lanes, plus one single-lane solo shard when any solo check exists.
+    `prefix` fixes the shared-profile checks when `weights` only rebalance the others."""
+    shards, lanes = int(shards), int(lanes)
+    if shards < 1 or lanes < 1 or shards * lanes < 2:
+        raise ValueError('sharded core plan needs at least two lanes')
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+
+    def weight(check):
+        return max(0.1, float(weights.get(check[0], default)))
+
+    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
+    indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    if prefix is None:
+        prefix = shared_prefix(checks, shards, lanes, weights, solo)
     plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
     plan[0][0]['shared_profile'] = True
     plan[0][0]['checks'] = list(prefix)
@@ -1649,6 +1692,24 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         for lane in shard:
             lane['checks'] = [[i, checks[i][0], list(checks[i][1])] for i in sorted(lane['checks'])]
     return plan
+
+
+def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=()):
+    """(checks, plan, coverage) of a run. Other weights (the pack run's) only
+    rebalance the fresh-profile checks: which checks share the first profile
+    still comes from the core weights, so no check changes its conditions.
+    `only` selects a partial run; its coverage is the selection, not CHECKS."""
+    weights = load_shard_weights(weights_path)
+    prefix = shared_prefix(checks, shards, lanes, load_shard_weights())
+    solo = SOLO_TIMING_CHECKS
+    if only:
+        shared = {checks[i][0] for i in prefix}
+        checks = select_checks(checks, only)
+        solo = solo & {name for name, _ in checks}
+        prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
+        shards = partial_shards(checks, shards, lanes, weights)
+    plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
+    return checks, plan, verify_plan(checks, plan, solo)
 
 
 def plan_digest(checks, plan) -> str:
@@ -1838,6 +1899,10 @@ def main():
                         help='Optional pack run: fail a check silent this many seconds after a SCRIPT ERROR')
     parser.add_argument('--pack-check-config', type=Path, default=None,
                         help='Optional pack run: JSON of per-check time limits and extra user args')
+    parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
+                        help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--only', default='',
+                        help='Sharded mode: partial run of these checks only (never a full pack result)')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
@@ -1851,10 +1916,14 @@ def main():
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
     if args.shards:
-        plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
-        coverage = verify_plan(CHECKS, plan)
+        only = parse_check_names(args.only)
+        if args.only and not only:
+            raise ValueError('--only names no check')
+        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only)
+        if only:
+            print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
-            weights = load_shard_weights()
+            weights = load_shard_weights(args.weights)
             for s, shard in enumerate(plan):
                 print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
@@ -1863,7 +1932,7 @@ def main():
                     output.write('shards=%s\n' % json.dumps(list(range(len(plan)))))
             return
         if args.verify_shards is not None:
-            result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
+            result = verify_shard_results(checks, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
             report_skipped(result['skipped_checks'], result['checks'])
             if args.fail_on_skip is not None:
