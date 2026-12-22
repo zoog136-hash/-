@@ -124,6 +124,9 @@
   "held_passives_original_main_test": {
    "reason": "Original class passive effects on actual Main need the original 523 tables."
   },
+  "static_field_original_main_test": {
+   "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
+  },
   "basic_passives_original_main_test": {
    "reason": "basic class passives give the original BuffBonus numbers, once, and old saves with more HP load"
   },
