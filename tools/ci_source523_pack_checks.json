@@ -102,6 +102,9 @@
   },
   "card_release_message_main_test": {
    "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
+  },
+  "death_levelup_save_main_test": {
+   "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."
   }
  }
 }
