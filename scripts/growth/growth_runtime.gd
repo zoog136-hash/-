@@ -637,6 +637,15 @@ func _original_stack_debit(id: int, need: int, bless: int = 0) -> Array:
 		need -= take
 	return requests if need <= 0 else []
 
+## The exact guardian_cast transaction (growth, inventory, hp, mp) being
+## written. The save boundary (patch523_owner_transactions.nonquest_vital_owner)
+## refuses staged HP/MP without an owner; only this one, while it is being
+## saved, is this owner's.
+var _cast_save: Dictionary = {}
+
+func authorizes_vital_save(staged: Dictionary) -> bool:
+	return not _cast_save.is_empty() and staged == _cast_save
+
 func execute(action: String, id: String, count: int, revision: int, quote_day: int = -1) -> Dictionary:
 	if busy or revision != int(state.revision): return fail("중복 또는 오래된 요청 · 다시 확인하세요")
 	var offer: Dictionary = quote(action,id,count)
@@ -827,7 +836,9 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if int(offer.get("gold_cost",0))>0:payload.gold=world.gold-int(offer.gold_cost)
 	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty():payload["item_instances"]=instances
 	if not stack_state.is_empty():payload["consumable_state"]=stack_state
+	if action == "guardian_cast": _cast_save = payload
 	var error: Error = world._save_game(true,payload)
+	_cast_save = {}
 	started = FRAME_HITCH.detail_next("growth.action_save",started)
 	if error != OK:
 		busy = false

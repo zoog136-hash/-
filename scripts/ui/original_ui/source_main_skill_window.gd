@@ -14,11 +14,12 @@ extends RefCounted
 ## water / wind; ScrollView_Special), 전용 (the card-bound skills, original
 ## SpellLearnLimit.LimitBuffCardID -> record approx_required_card;
 ## ScrollView_MythSkill) and 특수 (the skills worn equipment gives, record
-## equipment_spell523; Nd_ItempEquip with its 착용 스킬 notice). The captions
+## equipment_spell523, and the opened 수호성 use skills, growth's
+## guardian_skill_record; Nd_ItempEquip with its 착용 스킬 notice). The captions
 ## are the original's; which skills a tab lists is a TWILIGHT approximation
 ## (미확인), but for one written rule: opened 수호성 use skills belong to 특수
-## (UIStaticTextData SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP); they are not listed
-## yet. A slot shows
+## (UIStaticTextData SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP). They are listed in
+## 전체 too, only while opened, and share one cooldown. A slot shows
 ## the remaining cooldown (world.skill_cooldowns, Label_CoolTime), the quick
 ## slot's original count (Text_Amount: ammo or stackable charges only) and
 ## the equipment mark of an equipment skill; times refresh four times a
@@ -164,18 +165,30 @@ func _skills(hud: Node) -> Array[Dictionary]:
 		var allowed: Array=record.get("classes",[record.get("class","공용")])
 		if not allowed.has(job) and not allowed.has("공용") and str(record.get("class",""))!="공용" and not source_for_job:continue
 		list.append(record)
+	list.append_array(guardian_records(world))
 	list.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		var ga: int=GRADES.find(str(a.get("grade","일반")))
 		var gb: int=GRADES.find(str(b.get("grade","일반")))
 		return str(a.get("name",""))<str(b.get("name","")) if ga==gb else ga<gb)
 	return list.filter(func(record: Dictionary) -> bool: return in_tab(record,tab))
 
+## The opened 수호성 use skills, each exactly growth's own record (its picture
+## is given only for an unchanged one).
+static func guardian_records(world: Node) -> Array[Dictionary]:
+	var found: Array[Dictionary]=[]
+	var growth: Variant=world.get("growth")
+	if not growth is Object or not (growth as Object).has_method("guardian_skill_record"):return found
+	for id: Variant in (growth.state as Dictionary).get("nodes",[]):
+		var record: Dictionary=growth.guardian_skill_record("guardian:"+str(id))
+		if not record.is_empty():found.append(record)
+	return found
+
 ## True when `record` belongs to tab `name`.
 static func in_tab(record: Dictionary, name: String) -> bool:
 	match name:
 		"spirit":return str(record.get("class",""))=="요정" and str(record.get("school","")) in SPIRIT_SCHOOLS
 		"myth":return int(record.get("approx_required_card",0))!=0
-		"equip":return record.has("equipment_spell523")
+		"equip":return record.has("equipment_spell523") or Detail.is_guardian(record)
 	return true
 
 ## The tabs the current job shows (정령 is the 요정's).
@@ -429,8 +442,10 @@ func _scroll_content(scroll_node: Variant) -> Node2D:
 func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 	var world: Node=hud.get_parent()
 	var catalog: Object=world.original_skills.catalog
-	var learned: bool=bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
-	var passive: bool=RULES.is_passive(catalog.resolve(record))
+	# A listed 수호성 skill is an opened one, and never a catalog record.
+	var guardian: bool=Detail.is_guardian(record)
+	var learned: bool=guardian or bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
+	var passive: bool=not guardian and RULES.is_passive(catalog.resolve(record))
 	var id: String=_id(record)
 	var amount: String=_amount_text(record)
 	var cool: String=cooldown_text(cooldown_of(record))
@@ -451,7 +466,7 @@ func _slot(hud: Node, record: Dictionary, reads: Dictionary) -> Dictionary:
 	var built: Dictionary=_tree.scene_of(SLOT,spec,out,reads)
 	if not built.get("ok",false):return built
 	var picture: bool=false
-	var image: Dictionary=Images.describe_skill(record)
+	var image: Dictionary=Images.describe_guardian_skill(record,world.get("growth")) if guardian else Images.describe_skill(record)
 	if image.get("handled",false) and image.get("texture") is Texture2D:
 		var located: Dictionary=NamedTree.locate(built.scene,out,"Nd_Skill_1/Sp_IconSample")
 		if located.get("ok",false):
@@ -653,7 +668,8 @@ func _open_existing_skill_actions() -> Dictionary:
 	if hud==null or _selected.is_empty():return _fail("source_skill_window_skill_unselected")
 	var focus: String=_selected
 	close()
-	hud.call("open_skills_workspace",focus)
+	# That workspace details catalog records only; its list has its own 수호성 tab.
+	hud.call("open_skills_workspace","" if focus.begins_with("guardian:") else focus)
 	return {"ok":true,"existing_skill_window":true,"skill":focus}
 
 func _close_requested() -> Dictionary:
