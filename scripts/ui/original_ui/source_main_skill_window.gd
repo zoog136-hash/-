@@ -14,7 +14,9 @@ extends RefCounted
 ## ScrollView_MythSkill) and 특수 (the skills worn equipment gives, record
 ## equipment_spell523; Nd_ItempEquip with its 착용 스킬 notice). The captions
 ## are the original's; which skills a tab lists is a TWILIGHT approximation
-## (no table states the rule: 미확인). A slot shows
+## (미확인), but for one written rule: opened 수호성 use skills belong to 특수
+## (UIStaticTextData SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP); they are not listed
+## yet. A slot shows
 ## the remaining cooldown (world.skill_cooldowns, Label_CoolTime), the quick
 ## slot's original count (Text_Amount: ammo or stackable charges only) and
 ## the equipment mark of an equipment skill; times refresh four times a
