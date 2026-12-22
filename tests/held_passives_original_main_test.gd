@@ -47,6 +47,7 @@ func run() -> void:
 			target.set_physics_process(false)
 			pack_ran = true
 			recovery_armor()
+			bash()
 			mental_focus()
 			saint_vital()
 			prime_order()
@@ -106,6 +107,17 @@ func recovery_armor() -> void:
 	var with: int = world._source_hp_potion_parameters(100).heal_amount
 	catalog.learned.clear()
 	check(with - int(world._source_hp_potion_parameters(100).heal_amount) == 35, "a 100 potion heals 20%% + 15 more: %d" % with)
+
+func bash() -> void:
+	reset("광전사")
+	reduce(30.0)
+	var plain: int = skills.target_damage(1000, target, "melee")
+	learn("배쉬")
+	same(catalog.stat("reductionIgnorePct"), original(61461, "IgnoreDamageReductionPercent") / 10000.0, "배쉬")
+	same(catalog.stat("meleeHit") + catalog.stat("referenceReductionIgnore"), 0.0, "배쉬: the made-up numbers are gone")
+	check(plain == 700 and skills.target_damage(1000, target, "melee") == 900, "30%% reduction becomes 10%%: %d -> %d" % [plain, skills.target_damage(1000, target, "melee")])
+	reduce(0.0)
+	check(skills.target_damage(1000, target, "melee") == 1000, "nothing extra without a percent reduction")
 
 func mental_focus() -> void:
 	const PASSIVE = preload("res://scripts/loot/patch523_passive_items.gd")
