@@ -8000,14 +8000,19 @@ func _equipped_items_snapshot() -> Dictionary:
 		var worn: Dictionary = value
 		var level: int = _item_instance_level(str(worn.get("instance_id", "")), str(worn.get("name", "")))
 		var kept: Variant = _published_worn.get(slot)
-		if kept is Array and kept[1].enhance_level == level and kept[0] == worn:
+		# This stat scope already compared the slot in full (_checked_worn_stat_row)
+		# and ended on the row this copy was last found equal to.
+		var checked: Variant = _worn_checked_rows.get(slot) if _stat_memo_depth > 0 and _stat_memo.has("equip_slot:" + slot) else null
+		var row: Variant = checked[1] if checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot)) else null
+		if kept is Array and kept[1].enhance_level == level and (row != null and is_same(kept[2], row) or kept[0] == worn):
+			kept[2] = row
 			result[slot] = kept[1]
 			continue
 		var copy: Dictionary = worn.duplicate(true)
 		var record: Dictionary = copy.duplicate(false)
 		record["enhance_level"] = level
 		result[slot] = record
-		_published_worn[slot] = [copy, record]
+		_published_worn[slot] = [copy, record, row]
 	return result
 
 ## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
@@ -12353,9 +12358,13 @@ func _passive_skill_speed_multiplier_uncached() -> float:
 		if not (value is Dictionary):
 			continue
 		var skill: Dictionary = value as Dictionary
+		# Only a row faster than the best so far can change the maximum; the
+		# pure ownership checks run for those alone.
+		var speed: float = float(skill.get("speed", 1.0))
+		if speed <= multiplier: continue
 		if not _is_passive_skill(skill) or not _skill_owned_for_current_job(skill) or SKILL_RULES.passive_trigger(skill) != "always":
 			continue
-		multiplier = maxf(multiplier, float(skill.get("speed", 1.0)))
+		multiplier = speed
 	return multiplier
 
 func _passive_skill_names() -> PackedStringArray:
