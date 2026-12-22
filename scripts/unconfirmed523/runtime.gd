@@ -107,6 +107,7 @@ func restore(data: Dictionary) -> void:
 	if not state.has("event_receipts"): state.event_receipts = {}
 	for key: String in domains:
 		if not state.domains.has(key): state.domains[key] = domains[key].initial_state()
+	_reissue_checked = false
 	# A missing original pack must never discard or re-interpret owned progress.
 	save_blocked = (not source.ready() or not _source_configured) and not _empty_progress(state)
 	if save_blocked: problem = "추가 콘텐츠 원본523 팩이 없어 기존 진행을 보존합니다"
@@ -126,6 +127,7 @@ func effective_now() -> int:
 
 func advance_time() -> void:
 	if world == null or not source.ready() or not _source_configured or save_blocked: return
+	if not _reissue_checked and not busy: _reissue_plain_rewards()
 	if state.domains.has("jade_grail"): state.domains.jade_grail.latest_at = effective_now()
 	# Called only by the live process loop; snapshot/restore never synthesize ticks.
 	if domains.has("challenge") and domains.challenge.has_method("event") and not state.domains.get("challenge",{}).get("active",{}).is_empty():
@@ -758,6 +760,7 @@ func stage_item(staged: Dictionary, id: int, amount: int, enchant: int = 0, bles
 	if not bool(eligibility.get("ok",false)): return str(eligibility.get("error","아이템 보상 제한"))
 	var life: Dictionary = _item_life(id)
 	if not str(life.get("error","")).is_empty(): return str(life.error)
+	if int(life.seconds) == 0 and _stage_native(staged,id,amount,enchant,bless_code): return ""
 	var issued_at: int = effective_now()
 	var label: String = "%s [523:%d]" % [str(item.get("Name","아이템")),id]
 	var grade_names: Dictionary = {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",6:"신화",7:"유일"}
@@ -780,6 +783,55 @@ func stage_item(staged: Dictionary, id: int, amount: int, enchant: int = 0, bles
 				scope["expires_at"] = issued_at+int(life.seconds)
 				scope["source_life_seconds"] = int(life.seconds)
 	return ""
+
+## The same original item the hunt, the shops and the boxes give: it joins the
+## held stack and every owner (use, craft, sale) knows it. The separate
+## "<이름> [523:번호]" piece below could not be used or crafted with; it stays
+## for timed items and for the boxes and 용옥 this service itself consumes.
+func _stage_native(staged: Dictionary, id: int, amount: int, enchant: int, bless_code: int) -> bool:
+	if world == null or not world.has_method("stage_source_item_grants") or _consumed_here(id): return false
+	var issued: Dictionary = world.stage_source_item_grants([{"item_class_id":id,"amount":amount,"bless_raw":bless_code,"enchant":enchant}],{"kind":"unconfirmed523_reward"},true)
+	if not issued.get("ok",false): return false
+	# The supplier stages against the live bag and only adds: carry what it
+	# added into this transaction, which may hold other rewards and costs.
+	for key: String in issued.overrides.inventory:
+		var added: int = int(issued.overrides.inventory[key])-int(world.inventory.get(key,0))
+		if added > 0: staged.inventory[key] = int(staged.inventory.get(key,0))+added
+	for uid: String in issued.overrides.item_instances:
+		if not world.item_instances.has(uid): staged.item_instances[uid] = issued.overrides.item_instances[uid]
+	staged.gold = int(staged.gold)+int(issued.overrides.gold)-int(world.gold)
+	return true
+
+func _consumed_here(id: int) -> bool:
+	return (domains.has("events") and domains.events.consumes_item(id)) or (domains.has("jade_grail") and domains.jade_grail.consumes_item(id))
+
+var _reissue_checked: bool = true
+
+## Rewards an older build stored as "[523:번호]" pieces become the original
+## item once after a load, in one save. A locked, timed or unsupplied piece
+## stays as it is.
+func _reissue_plain_rewards() -> void:
+	_reissue_checked = true
+	var staged: Dictionary = {}
+	for uid: String in world.item_instances:
+		var entry: Dictionary = world.item_instances[uid]
+		var item_name: String = str(entry.get("name",""))
+		if not item_name.contains(" [523:") or not entry.has("source_reward_quantity"): continue
+		var id: int = native_id(entry.get("record",{}))
+		var quantity: int = _quantity(entry)
+		if id <= 0 or quantity <= 0 or not item_name.ends_with(" [523:%d]" % id) or entry.has("expires_at") or entry.has("quest_reward_receipt"): continue
+		if RETIRED_ITEMS.item(id) or world._item_locked(item_name) or world._item_locked(item_name,uid) or world._is_instance_equipped(uid): continue
+		if staged.is_empty(): staged = _stage_world()
+		if int(staged.inventory.get(item_name,0)) < quantity: continue
+		if not _stage_native(staged,id,quantity,int(entry.get("level",0)),int(entry.get("bless_code",1))): continue
+		staged.item_instances.erase(uid)
+		staged.inventory[item_name] = int(staged.inventory[item_name])-quantity
+		if int(staged.inventory[item_name]) == 0: staged.inventory.erase(item_name)
+		staged[SAVE_KEY] = state.duplicate(true)
+	# A refused candidate leaves the bag as it was.
+	if staged.has(SAVE_KEY) and world._save_game(true,staged,{},true) == OK:
+		busy = true
+		_publish(staged)
 
 func _item_life(id: int) -> Dictionary:
 	var links: Array = source.find_rows("ItemBonus","ItemClassID",id) if source.has_method("find_rows") else source.rows("ItemBonus")
