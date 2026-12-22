@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TwilightOriginalSkillService
+const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -116,6 +117,8 @@ func tick(delta: float) -> void:
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
 	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog.source523):
 		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
+	elif catalog != null and _prepare_hit_step():
+		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
@@ -1695,6 +1698,44 @@ func owned_in_pass(record: Dictionary) -> bool:
 ## records that can run are ever projected, as before.
 func may_run_in_pass(record: Dictionary) -> bool:
 	return owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record))
+
+## After entering, a level-up or a weapon change, the next hit had to project
+## every learned skill and read every worn item's final blow at once (80-128 ms
+## on a PC, against 25 ms for the hit after it). One of them is prepared per
+## step instead, as soon as the change has been published. Only values the hit
+## would compute itself are kept, under the same checks; a hit that comes
+## earlier computes the rest as before.
+var _prepare_signature: String = ""
+var _prepare_records: Array[Dictionary] = []
+var _prepare_at: int = 0
+var _prepared_worn: int = -1
+const PREPARE_FRAMES: int = 2
+
+func _prepare_hit_step() -> bool:
+	if Engine.get_process_frames() % PREPARE_FRAMES != 0: return false
+	return _prepare_one()
+
+func _prepare_one() -> bool:
+	if catalog.resolved_signature != _prepare_signature:
+		_prepare_signature = catalog.resolved_signature
+		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else [] as Array[Dictionary]
+		_prepare_at = 0
+	if _prepare_at < _prepare_records.size():
+		begin_pass()
+		# Changed since: the next step starts over with the new state.
+		if catalog.resolved_signature != _prepare_signature: return true
+		while _prepare_at < _prepare_records.size():
+			var record: Dictionary = _prepare_records[_prepare_at]
+			_prepare_at += 1
+			if catalog.resolved_cache.has(str(record.get("id", ""))) or not may_run_in_pass(record): continue
+			reference_in_pass(record)
+			break
+		return true
+	# The worn rows are walked again only after the worn list was rebuilt.
+	if world.get("equipment_records_dirty") != false or _prepared_worn == int(world.equipment_record_rebuilds): return false
+	if FINAL_BLOW.prepare_step(world): return true
+	_prepared_worn = int(world.equipment_record_rebuilds)
+	return false
 
 func reference_in_pass(record: Dictionary) -> Dictionary:
 	return catalog._resolve_in_current_cache(record)

@@ -144,11 +144,54 @@ func run() -> void:
 	check(range(40).all(func(_i: int) -> bool: return service._amplify_multiplier(attack, false) == 1.0), "a forgotten skill stops at the next walk")
 	catalog.by_id["pass_scale_weapon"]["weapons"] = [world._current_weapon_type()]
 	check(service._amplify_multiplier(attack, false) == 9.0, "a weapon that fits starts at the next walk")
+	_prepared(attack)
 	_final_blow()
 	print("COMBAT_SKILL_PASS_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	world.queue_free()
 	await process_frame
 	quit(1 if not failures.is_empty() else 0)
+
+## After a change the next hit's skill projections and final blow rows are
+## prepared one per step: the hit then computes none itself, answers the same,
+## and preparing uses no random number.
+func _prepared(attack: Dictionary) -> void:
+	for id: String in ["pass_scale_a", "pass_scale_b"]: catalog.learned[id] = 1
+	world.level += 1
+	catalog._refresh_resolved_cache()
+	check(catalog.resolved_cache.is_empty(), "a level-up drops the projections")
+	world._all_equipped_records()
+	world.rng.seed = 77
+	var state: int = world.rng.state
+	var steps: int = 0
+	while service._prepare_one() and steps < 2000:
+		steps += 1
+	check(steps > 0 and steps < 2000 and world.rng.state == state, "preparing ends and rolls nothing (%d steps)" % steps)
+	check(not service._prepare_one(), "nothing is left to prepare")
+	var kept: Dictionary = catalog.resolved_cache.duplicate()
+	var rows: Array = world.get_meta("final_blow_rows", {}).get("rows", []).duplicate()
+	var got: Array = []
+	for seed_value: int in 40:
+		world.rng.seed = seed_value
+		got.append([service._amplify_multiplier(attack, false), world.rng.state])
+	FINAL.totals(world)
+	check(catalog.resolved_cache.keys() == kept.keys() and kept.keys().all(func(id: String) -> bool: return is_same(kept[id], catalog.resolved_cache[id])), "the hit projects nothing again")
+	var now: Array = world.get_meta("final_blow_rows").rows
+	check(now.size() == rows.size() and range(rows.size()).all(func(index: int) -> bool: return is_same(rows[index], now[index])), "the hit reads no worn row again")
+	catalog.resolved_signature = ""
+	world.remove_meta("final_blow_rows")
+	var again: Array = []
+	for seed_value: int in 40:
+		world.rng.seed = seed_value
+		again.append([amplify_before(attack, false), world.rng.state])
+	check(got == again, "prepared or not, the same scales and random sequence")
+	# A change while preparing starts over with the new state.
+	world.level += 1
+	catalog._refresh_resolved_cache()
+	service._prepare_one()
+	catalog.learned.erase("pass_scale_a"); catalog.learned.erase("pass_scale_b")
+	while service._prepare_one(): pass
+	while service._prepare_one(): pass
+	check(not catalog.resolved_cache.has("pass_scale_a") and service._amplify_multiplier(attack, false) == 9.0, "a skill forgotten while preparing is not kept")
 
 func _final_blow() -> void:
 	var host := FakeWorld.new()
