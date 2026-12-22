@@ -1019,6 +1019,17 @@ CHECKS = [
     ('item_buff_tick_publish_test', []),
     ('source523_shop_catalog_test', []),
     ('source523_cash_market_test', []),
+    ('card_draw_world_atomicity_test', []),
+    ('warehouse_native_stack_fold_main_test', []),
+    ('warehouse_own_stock_main_test', []),
+    ('source523_seal_scroll_bag_test', []),
+    ('chaos_trade_main_test', []),
+    ('mastery523_native_payment_main_test', []),
+    ('patch523_final_blow_main_test', []),
+    ('patch523_local_typed_hits_main_test', []),
+    ('system_loot_box_main_test', []),
+    ('expedition523_reward_inventory_test', []),
+    ('ui_consume_transfer_main_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1607,6 +1618,17 @@ ISOLATED_CHECKS = frozenset({
     'item_buff_tick_publish_test',
     'source523_shop_catalog_test',
     'source523_cash_market_test',
+    'card_draw_world_atomicity_test',
+    'warehouse_native_stack_fold_main_test',
+    'warehouse_own_stock_main_test',
+    'source523_seal_scroll_bag_test',
+    'chaos_trade_main_test',
+    'mastery523_native_payment_main_test',
+    'patch523_final_blow_main_test',
+    'patch523_local_typed_hits_main_test',
+    'system_loot_box_main_test',
+    'expedition523_reward_inventory_test',
+    'ui_consume_transfer_main_test',
 })
 
 # These cases construct their own inputs without reading or updating the
@@ -3115,7 +3137,18 @@ def main():
                       'equipment_collection_stats_test':'COLLECTION_STATS_RESULT',
                       'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
                       'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
-                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
+                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT',
+                      'card_draw_world_atomicity_test':'CARD_DRAW_WORLD_ATOMICITY_RESULT',
+                      'warehouse_native_stack_fold_main_test':'WAREHOUSE_OWN_STOCK_MAIN_RESULT',
+                      'warehouse_own_stock_main_test':'WAREHOUSE_OWN_STOCK_MAIN_RESULT',
+                      'source523_seal_scroll_bag_test':'SOURCE523_SEAL_SCROLL_BAG_RESULT',
+                      'chaos_trade_main_test':'CHAOS_MENU_RESULT',
+                      'mastery523_native_payment_main_test':'MASTERY_NATIVE_PAYMENT_RESULT',
+                      'patch523_final_blow_main_test':'PATCH523_FINAL_BLOW_MAIN_RESULT',
+                      'patch523_local_typed_hits_main_test':'PATCH523_LOCAL_TYPED_HITS_RESULT',
+                      'system_loot_box_main_test':'BAG_BOX_QUANTITY_RESULT',
+                      'expedition523_reward_inventory_test':'EXPEDITION523_REWARD_INVENTORY_RESULT',
+                      'ui_consume_transfer_main_test':'UI_CONSUME_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':

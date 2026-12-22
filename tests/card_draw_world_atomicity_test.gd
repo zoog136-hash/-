@@ -45,5 +45,6 @@ func _run() -> void:
 		check(generator.state == roll_before, "blocked fusion restores RNG state")
 	world.queue_free()
 	await process_frame
+	print("CARD_DRAW_WORLD_ATOMICITY_RESULT ", JSON.stringify({"failures":errors}))
 	if errors.is_empty(): print("CARD_DRAW_WORLD_ATOMICITY_OK")
 	quit(0 if errors.is_empty() else 1)
