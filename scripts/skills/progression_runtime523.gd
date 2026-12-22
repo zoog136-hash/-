@@ -4,6 +4,8 @@ const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const SPELLS = preload("res://scripts/resources/current523_spell_data.gd")
+const STATIC_FIELD = preload("res://scripts/skills/static_field523.gd")
+var static_field: RefCounted=STATIC_FIELD.new()
 var owner_ref: WeakRef
 var service: RefCounted:
 	get:return owner_ref.get_ref() if owner_ref!=null else null
@@ -17,7 +19,7 @@ var last_repeat_interval: float=0.0
 ## Why the last try_repeat fell back to a normal attack ("" after a cast).
 var last_repeat_refusal: String=""
 
-func configure(owner: RefCounted) -> void:owner_ref=weakref(owner)
+func configure(owner: RefCounted) -> void:owner_ref=weakref(owner);static_field.configure(owner)
 
 func source() -> RefCounted:return service.catalog.source523
 
@@ -55,19 +57,20 @@ func export_state() -> Dictionary:
 	return staged.duplicate(true) if staged is Dictionary else on.duplicate(true)
 
 func restore(value: Variant) -> void:
-	on.clear();clocks.clear();staged=null;attack_buff={}
+	on.clear();clocks.clear();staged=null;attack_buff={};static_field.clear()
 	if value is Dictionary:
 		for id: String in value:
 			if value[id] is bool:on[id]=value[id]
 
 func suspend() -> void:
-	clocks.clear();attack_buff={}
+	clocks.clear();attack_buff={};static_field.clear()
 	if is_instance_valid(light):light.hide()
 
 func tick(delta: float) -> void:
 	for id: String in clocks:clocks[id]=maxf(0,float(clocks[id])-delta)
 	var world: Node=service.world
 	_drop_converted_passives(world)
+	static_field.tick(delta)
 	update_light()
 	if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced():return
 	for id: String in on:
@@ -579,6 +582,12 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 		skill.power+=int((int(sides[0])+1)/2.0) if policy.value(id,"average_dice")>=.5 else service.world.rng.randi_range(1,int(sides[0]))
 	clocks[id]=maxf(.1,policy.value(id,"interval"))
 	skill = _apply_reviewed_child_element_input(skill,record,detail,effect)
-	for victim: TwilightMonster in service.targets(skill,null):service.deal_damage(skill,victim)
+	# 기가 드라이브 replaces the effect: the same damage row, its own sprites and a field.
+	var original: Dictionary=STATIC_FIELD.spec(source().transformed_effect(STATIC_FIELD.EFFECT,_owns,service.catalog.possible_owned_records()))
+	if int(original.get("id",STATIC_FIELD.EFFECT))!=STATIC_FIELD.EFFECT:skill["source523_effect_row"]=original.row
+	for victim: TwilightMonster in service.targets(skill,null):
+		service.deal_damage(skill,victim)
+		static_field.weaken(victim,original.get("debuff",{}))
+	static_field.open(skill,original)
 	fired[id]=int(fired.get(id,0))+1
 	service.world.hud.show_message("스태틱 필드 발동 · 번개석 "+str(int(option.MaterialAmount))+"개")

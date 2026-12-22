@@ -1946,6 +1946,14 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 		result=maxi(1,int(round(result*(1-percentage/100.0))))
 	return result
 
+## Original AttackedMeleeDamageScale of a debuff (스태틱 필드 70671): the target
+## takes that much more from melee attacks and melee spells. It is no
+## reduction, so a hit that ignores reductions gets it too.
+func received_damage(amount: int, target: TwilightMonster, kind: String) -> int:
+	if kind != "melee": return amount
+	var percent: float = status.modifier(target, "source_melee_taken_pct")
+	return maxi(1, int(round(amount * (1.0 + percent / 100.0)))) if percent != 0.0 else amount
+
 func reference_npc_healing(target: TwilightMonster, amount: int) -> int:
 	var fraction: float = status.modifier(target, "healing_taken")
 	if fraction == -1.0:
@@ -2431,6 +2439,9 @@ func _row_has_original_effect(row: Dictionary) -> bool:
 ## listed linked row of the same skill that selects an original effect
 ## (linked_effect_rows523.gd: 데몰리션, 트리플 애로우, 스태틱 필드 ...).
 func _current_source_effect_row(skill: Dictionary) -> Dictionary:
+	# The effect an owned passive puts in this skill's place (기가 드라이브).
+	var replaced: Dictionary = skill.get("source523_effect_row", {})
+	if _row_has_original_effect(replaced): return replaced
 	var row: Dictionary = _own_source_effect_row(skill)
 	var id: String = str(skill.get("id", ""))
 	if row.is_empty() or not LINKED_ROWS.has(id): return row
