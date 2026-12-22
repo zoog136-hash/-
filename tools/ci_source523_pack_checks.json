@@ -258,6 +258,9 @@
   "ui_overlaid_text_main_test": {
    "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."
   },
+  "hud_wallet_long_amount_main_test": {
+   "reason": "Needs the original UI pack on actual Main: measures the HUD wallet's Text_Money / Text_Jewel against their authored boxes and the Btn_Info arrow for short and long adena / diamond amounts (the HUD short form from 1억, user decision 2026-12-22) and checks the bag keeps the full amount. Without the pack it checks the short-form table and reports skipped."
+  },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
