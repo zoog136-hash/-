@@ -13,7 +13,7 @@ extends SceneTree
 ## Walk: the player's and a monster's own steps along routes, without actors.
 ## The walls themselves are asserted: no attack lands without sight.
 ##   --stall-jobs=기사,요정,마법사  --stall-duels=N  --stall-areas=N  --stall-hunt=SECONDS
-##   --stall-walk=ROUTES  --stall-chosen=N (a tapped monster without a route)
+##   --stall-walk=ROUTES  --stall-chosen=N (a monster without a route: tapped, then AUTO's own)
 ##   --stall-pick=0,2 (only these areas)  --stall-only=3 (only this duel)  --stall-trace
 ##   --stall-report-only (print the numbers of a base commit without asserting)
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -276,7 +276,7 @@ func monster_in_reach(rect: Rect2i, monster: TwilightMonster) -> Dictionary:
 	if service == null: return {}
 	var random := RandomNumberGenerator.new()
 	random.seed = 31 + rect.position.x
-	var result: Dictionary = {"owned":false, "cases":0, "stood":0}
+	var result: Dictionary = {"owned":false, "cases":0, "stood":0, "beyond_chase":0}
 	var before: bool = service.host_enabled
 	service.host_enabled = true
 	result.owned = service.owns_actor(monster)
@@ -287,6 +287,14 @@ func monster_in_reach(rect: Rect2i, monster: TwilightMonster) -> Dictionary:
 		var foe: Vector2 = field.coordinates.to_world(a + Vector2(random.randf_range(-3, 3), random.randf_range(-3, 3)))
 		if not body_fits(start) or not body_fits(foe) or start.distance_to(foe) > monster.current_attack_range() or start.distance_to(foe) < 40.0: continue
 		if world._has_line_of_sight_world(start, foe) or world.find_world_path(start, foe).is_empty(): continue
+		# Beyond the chase's own bounded search (a long wall between them) the
+		# monster has no route to walk; such pairs are counted apart.
+		field.path_search_limit_override = TwilightMonster.PATH_SEARCH_NODES
+		var chase: PackedVector2Array = world.find_world_path(start, foe)
+		field.path_search_limit_override = -1
+		if chase.is_empty():
+			result.beyond_chase += 1
+			continue
 		result.cases += 1
 		await physics_frame
 		world.player.global_position = foe
@@ -369,7 +377,9 @@ func duel(random: RandomNumberGenerator, rect: Rect2i, monster: TwilightMonster,
 
 ## AUTO is on and the player tapped a monster no route leads to; the rest of
 ## the population is untouched.
-func chosen_unreachable(rect: Rect2i, turn: int) -> Dictionary:
+## A monster in a closed pocket. `tapped`: the player chose it, AUTO keeps it
+## and says why it stands. Otherwise it is AUTO's own target, which it leaves.
+func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 	var field: Object = world.field_map
 	var p: TwilightPlayer = world.player
 	var random := RandomNumberGenerator.new()
@@ -394,16 +404,25 @@ func chosen_unreachable(rect: Rect2i, turn: int) -> Dictionary:
 		monster.set_physics_process(false)
 		await physics_frame
 		p.set_auto_enabled(true)
-		world.world_interactions.select_monster(monster)
+		if tapped: world.world_interactions.select_monster(monster)
+		else: world.auto_target = monster
+		var began: int = Time.get_ticks_msec()
 		var before: int = landed
+		hunted_ids = {}
 		var row: Dictionary = await observe(20.0, false, landed)
 		row["landed"] = landed - before
+		row["others_hunted"] = hunted_ids.keys().filter(func(id: int) -> bool: return id != monster.get_instance_id()).size()
+		row["left"] = world.auto_target != monster
+		row["told"] = int(world._auto_stall_watch._noticed_ms) >= began
 		row["still_chosen"] = world.world_interactions.primary_monster() == monster
 		p.set_auto_enabled(false)
 		world.world_interactions.clear_selection()
 		if is_instance_valid(monster): monster.set_physics_process(true)
 		return row
 	return {}
+
+## Instance ids AUTO aimed at while observe() ran.
+var hunted_ids: Dictionary[int, bool] = {}
 
 ## Runs play; returns the longest time without movement or a landed attack.
 func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
@@ -427,6 +446,7 @@ func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
 		if not until_hit and live(world.auto_target) and world.auto_target.hp > KILL_ASSIST_HP: world.auto_target.hp = KILL_ASSIST_HP
 		auto_usec.append(int(FRAME_HITCH._sections.get("auto_hunt", 0)))
 		watch_attacks()
+		if live(world.auto_target): hunted_ids[world.auto_target.get_instance_id()] = true
 		if tracing and frames % 6 == 0: trace()
 		var now: int = Time.get_ticks_msec()
 		var idle_on_purpose: bool = str(world.loot_pickup.get("mode")) == "auto"
@@ -490,6 +510,14 @@ func enter(rect: Rect2i) -> bool:
 		await process_frame
 	return true
 
+## The first walking field monster, waited for up to `frames` frames.
+func first_monster(frames: int) -> TwilightMonster:
+	for frame: int in frames:
+		for node: Node in world.monsters_root.get_children():
+			if live(node) and not node.is_boss and not node.source_host_stationary and not node.walkless_body(): return node
+		await process_frame
+	return null
+
 func _run() -> void:
 	Engine.max_fps = 60
 	var given: bool = false
@@ -545,6 +573,11 @@ func play() -> Dictionary:
 			if job == jobs[0]:
 				report["geometry|" + key] = [geometry(rect, 1), geometry(rect, 6)]
 				print("AUTO_HUNT_OBSTACLE_GEOMETRY ", key, " ", JSON.stringify(report["geometry|" + key]))
+			# A cold first visit still loads its monsters' pictures.
+			var arrival: Vector2 = world.player.global_position
+			var waited: int = Time.get_ticks_msec()
+			var present: bool = await first_monster(1800) != null
+			print("AUTO_HUNT_OBSTACLE_PRESENT ", key, " ", present, " ", Time.get_ticks_msec() - waited, " ms")
 			var routes: int = int(option("walk", "80"))
 			if routes > 0:
 				var away := Node2D.new()
@@ -569,17 +602,31 @@ func play() -> Dictionary:
 					report["monster_reach|" + key] = await monster_in_reach(rect, walker)
 					print("AUTO_HUNT_OBSTACLE_MONSTER_REACH ", key, " ", JSON.stringify(report["monster_reach|" + key]))
 					walker.queue_free()
+				# Give the field its monsters and its population back: the hunt
+				# and the duels below need them.
+				away.position = Vector2.ZERO
+				for node: Node in away.get_children(): node.reparent(world.monsters_root, true)
+				world.field_population.set_process(true)
+				world.original_population.set_process(true)
+				# The monster stage parked the player 40 cells away.
+				world.player.global_position = arrival
 				world.player.set_physics_process(true)
 				away.queue_free()
 			for turn: int in int(option("chosen", "1")):
-				var row: Dictionary = await chosen_unreachable(rect, turn)
-				if row.is_empty(): continue
-				var total: Dictionary = report.get_or_add("chosen|" + key, {"runs":0, "stalls":0, "stalled_seconds":0.0, "landed":0})
-				total.runs += 1
-				total.stalls += int(row.stalls)
-				total.stalled_seconds += float(row.stalled_seconds)
-				total.landed += int(row.landed)
-				print("AUTO_HUNT_OBSTACLE_CHOSEN ", key, " ", JSON.stringify(row))
+				for tapped: bool in [true, false]:
+					var row: Dictionary = await chosen_unreachable(rect, turn, tapped)
+					if row.is_empty(): continue
+					var kind: String = "chosen|" if tapped else "own|"
+					var total: Dictionary = report.get_or_add(kind + key, {"runs":0, "stalls":0, "stalled_seconds":0.0, "landed":0, "others_hunted":0, "kept":0, "left":0, "told":0})
+					total.runs += 1
+					total.stalls += int(row.stalls)
+					total.stalled_seconds += float(row.stalled_seconds)
+					total.landed += int(row.landed)
+					total.others_hunted += int(row.others_hunted)
+					total.kept += int(row.still_chosen)
+					total.left += int(row.left)
+					total.told += int(row.told)
+					print("AUTO_HUNT_OBSTACLE_CHOSEN ", kind, key, " ", JSON.stringify(row))
 			casts = {}
 			if hunt > 0.0:
 				landed = 0
@@ -593,12 +640,7 @@ func play() -> Dictionary:
 				print("AUTO_HUNT_OBSTACLE_HUNT ", key, " ", JSON.stringify(hunted))
 				casts = {}
 			if duels <= 0: continue
-			var monster: TwilightMonster = null
-			for frame: int in 600:
-				for node: Node in world.monsters_root.get_children():
-					if live(node) and not node.is_boss and not node.source_host_stationary and not node.walkless_body(): monster = node; break
-				if monster != null: break
-				await process_frame
+			var monster: TwilightMonster = await first_monster(600)
 			if not check(monster != null, key + ": a field monster"): continue
 			# The rest of the population waits outside the scene.
 			var paused := Node2D.new()
@@ -644,6 +686,7 @@ func judge(report: Dictionary) -> void:
 			"walk": check(int(row.routes) > 0 and int(row.halted) == 0, key + ": every route is walked to its end " + str(row.halted))
 			"monster_walk": check(int(row.routes) > 0 and row.examples.all(func(e: Dictionary) -> bool: return int(e.left) == 0), key + ": no monster stands before an open step")
 			"monster_reach": check(row.is_empty() or int(row.stood) * 5 <= int(row.cases), key + ": monsters in reach without sight walk %s" % str(row))
-			"chosen": check(float(row.stalled_seconds) <= 5.0 * float(row.runs), key + ": AUTO leaves an unreachable choice %s" % str(row))
+			"chosen": check(int(row.others_hunted) == 0 and int(row.kept) == int(row.runs) and int(row.told) == int(row.runs), key + ": AUTO keeps the player's unreachable choice and says so %s" % str(row))
+			"own": check(int(row.left) == int(row.runs) and float(row.stalled_seconds) <= 5.0 * float(row.runs), key + ": AUTO leaves its own unreachable target %s" % str(row))
 			"duel": check(int(row.casts.get("flight_obstructed", 0)) * 4 <= int(row.duels) and int(row.no_hit) * 2 <= int(row.duels), key + ": duels end in hits %s" % str(row))
 			"hunt": check(float(row.still) < 10.0, key + ": no standing hunter %.1f s" % float(row.still))
