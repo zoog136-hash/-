@@ -103,5 +103,6 @@ func run() -> void:
 	check(DirAccess.remove_absolute(backup_path) == OK, "remove only the fixture's empty directory")
 	world.queue_free()
 	await process_frame
+	print("ORIGINAL_SKILL_WAREHOUSE_MIGRATION_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	if failures.is_empty(): print("ORIGINAL_SKILL_WAREHOUSE_MIGRATION_OK checks=", checks)
 	quit(0 if failures.is_empty() else 1)

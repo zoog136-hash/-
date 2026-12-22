@@ -1001,6 +1001,25 @@ CHECKS = [
     ('schedule_time_limit_test', []),
     ('schedule_option_tab_test', []),
     ('schedule_option_tab_main_test', []),
+    # Losses a player would notice: saves, enchanting, fusion, combat and shops
+    # (tests/ survey 2026-12-22: they passed but ran in no CI).
+    ('general_save_reservation_test', []),
+    ('original_skill_warehouse_migration_test', []),
+    ('original_skill_restore_guard_test', []),
+    ('card_selection_save_test', []),
+    ('warehouse_persistence_test', []),
+    ('death523_clock_floor_test', []),
+    ('protection523_clock_floor_test', []),
+    ('boot_guard_test', []),
+    ('patch523_enhancement_guard_test', []),
+    ('card_draw_fusion_test', []),
+    ('combat_resolution_equivalence_test', []),
+    ('weapon_size_damage_test', []),
+    ('weapon_rules_smoke_test', []),
+    ('equipment_collection_stats_test', []),
+    ('item_buff_tick_publish_test', []),
+    ('source523_shop_catalog_test', []),
+    ('source523_cash_market_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1572,6 +1591,24 @@ ISOLATED_CHECKS = frozenset({
     'source_option_awakening_main_test',
     'source_skill_scroll_drag_main_test',
     'skill_navigation_focus_main_test',
+    # Each expects a fresh profile or writes its own saves (registered 2026-12-22).
+    'general_save_reservation_test',
+    'original_skill_warehouse_migration_test',
+    'original_skill_restore_guard_test',
+    'card_selection_save_test',
+    'warehouse_persistence_test',
+    'death523_clock_floor_test',
+    'protection523_clock_floor_test',
+    'boot_guard_test',
+    'patch523_enhancement_guard_test',
+    'card_draw_fusion_test',
+    'combat_resolution_equivalence_test',
+    'weapon_size_damage_test',
+    'weapon_rules_smoke_test',
+    'equipment_collection_stats_test',
+    'item_buff_tick_publish_test',
+    'source523_shop_catalog_test',
+    'source523_cash_market_test',
 })
 
 # These cases construct their own inputs without reading or updating the
@@ -1713,9 +1750,25 @@ SOLO_TIMING_CHECKS = frozenset({
 SHARD_RESULT = 'shard-result.json'
 
 
+class ShardWeights(dict):
+    """Seconds per check, plus what a check without a measured time counts as."""
+    default = 0.0
+
+
 def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
-    data = json.loads(path.read_text())['seconds']
-    return {str(name): float(seconds) for name, seconds in data.items()}
+    data = json.loads(path.read_text())
+    weights = ShardWeights({str(name): float(seconds) for name, seconds in data['seconds'].items()})
+    weights.default = float(data.get('unmeasured', 0))
+    return weights
+
+
+def unmeasured_seconds(weights: dict) -> float:
+    """The file's own `unmeasured` value, else the median. The pack run needs its
+    own: most checks there are short ones that never touch the pack, so the
+    median (15 s) hid that a new Main check takes two minutes (2026-12-22: 77
+    checks were planned as one shard and hit the 120 minute limit)."""
+    known = sorted(weights.values())
+    return getattr(weights, 'default', 0.0) or (known[len(known) // 2] if known else 1.0)
 
 
 def select_checks(checks, names) -> list:
@@ -1735,11 +1788,12 @@ def parse_check_names(text: str) -> list:
 
 
 def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
-    """Shards for a partial run: about half an hour a lane, never more than the full run."""
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+    """Shards for a partial run: about half an hour a lane, never more than the
+    full run. `checks` are the fresh-profile ones: shard 0 lane 0 is reserved for
+    the shared profile and never takes them, so it is counted on top."""
+    default = unmeasured_seconds(weights)
     total = sum(weights.get(name, default) for name, _ in checks)
-    return min(int(shards), max(1, math.ceil(total / (int(lanes) * lane_seconds))))
+    return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + 1) / int(lanes))))
 
 
 def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
@@ -1747,8 +1801,7 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+    default = unmeasured_seconds(weights)
 
     def weight(check):
         return max(0.1, float(weights.get(check[0], default)))
@@ -1775,8 +1828,7 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+    default = unmeasured_seconds(weights)
 
     def weight(check):
         return max(0.1, float(weights.get(check[0], default)))
@@ -1816,7 +1868,8 @@ def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHT
         checks = select_checks(checks, only)
         solo = solo & {name for name, _ in checks}
         prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
-        shards = partial_shards(checks, shards, lanes, weights)
+        shards = partial_shards([check for i, check in enumerate(checks) if i not in prefix and check[0] not in solo],
+                                shards, lanes, weights)
     plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
     return checks, plan, verify_plan(checks, plan, solo)
 
@@ -2033,8 +2086,11 @@ def main():
             print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
             weights = load_shard_weights(args.weights)
+            default = unmeasured_seconds(weights)
             for s, shard in enumerate(plan):
-                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, default) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+            unmeasured = sorted({name for name, _ in checks} - set(weights))
+            print('CORE_SHARD_UNMEASURED', json.dumps({'seconds_each': default, 'checks': unmeasured}), flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
             if os.environ.get('GITHUB_OUTPUT'):
                 with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -3035,7 +3091,24 @@ def main():
                       'schedule_return_test':'SCHEDULE_RETURN_RESULT',
                       'schedule_time_limit_test':'SCHEDULE_TIME_LIMIT_RESULT',
                       'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
-                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT'}[name]
+                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT',
+                      'general_save_reservation_test':'GENERAL_SAVE_RESERVATION_RESULT',
+                      'original_skill_warehouse_migration_test':'ORIGINAL_SKILL_WAREHOUSE_MIGRATION_RESULT',
+                      'original_skill_restore_guard_test':'ORIGINAL_SKILL_RESTORE_GUARD_RESULT',
+                      'card_selection_save_test':'CARD_SELECTION_SAVE_RESULT',
+                      'warehouse_persistence_test':'WAREHOUSE_PERSISTENCE_RESULT',
+                      'death523_clock_floor_test':'DEATH523_CLOCK_FLOOR_RESULT',
+                      'protection523_clock_floor_test':'PROTECTION523_CLOCK_FLOOR_RESULT',
+                      'boot_guard_test':'BOOT_GUARD_RESULT',
+                      'patch523_enhancement_guard_test':'PATCH523_ENHANCEMENT_GUARDS',
+                      'card_draw_fusion_test':'CARD_DRAW_FUSION_RESULT',
+                      'combat_resolution_equivalence_test':'COMBAT_RESOLUTION_RESULT',
+                      'weapon_size_damage_test':'WEAPON_SIZE_DAMAGE_RESULT',
+                      'weapon_rules_smoke_test':'WEAPON_RULES_RESULT',
+                      'equipment_collection_stats_test':'COLLECTION_STATS_RESULT',
+                      'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
+                      'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
+                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
