@@ -1,4 +1,10 @@
 name: Core with original 523 pack (optional)
+# A manual run of named checks only is never a full pack result: its title,
+# job names and summary all say 일부 (partial).
+run-name: >-
+  ${{ inputs.checks && format('일부 팩 검사 (partial, not the full pack run): {0}', inputs.checks)
+  || github.event_name == 'pull_request' && format('팩 도구 검사만 (no pack): {0}', github.event.pull_request.title)
+  || 'Core with original 523 pack' }}
 
 # Optional, never a required merge gate. Runs every core check with the
 # published original 523 pack (Twm release) given as --source523-pack, so the
@@ -11,6 +17,9 @@ name: Core with original 523 pack (optional)
       release:
         description: Twm release tag of the original 523 pack
         default: pack-63fb1355
+      checks:
+        description: '일부만 실행: 테스트 이름을 띄어쓰기로 구분 (비우면 전체). Partial run of these checks only; empty = every check'
+        default: ''
   # GitHub's scheduler is best effort: on 2026-12-08 the 17:37 run started
   # 9 h late, on 2026-12-09 it never started, and on 2026-12-10/11 the 17:37
   # and 05:41 slots were both dropped. Four slots 6 h apart; the gate job
@@ -21,6 +30,12 @@ name: Core with original 523 pack (optional)
     - cron: '43 23 * * *'
     - cron: '41 5 * * *'
     - cron: '47 11 * * *'
+  # A pull request that changes the pack tools runs their unit tests and the
+  # shard plan only, never the pack shards (2026-12-22: five pull requests at
+  # once held 18 of the 20 runners for hours). The shards run once a day on
+  # main and on demand. Registering a pack check in
+  # tools/ci_source523_pack_checks.json starts nothing here: the required core
+  # gate already validates that file (tests/test_ci_core.py).
   pull_request:
     branches: [main]
     paths:
@@ -28,14 +43,15 @@ name: Core with original 523 pack (optional)
       - tools/ci_source523_pack.py
       - tools/ci_source523_addons.json
       - tools/ci_source523_allowed_skips.json
+      - tools/ci_source523_pack_weights.json
       - tools/ci_core_failure_summary.py
-      - tools/ci_source523_pack_checks.json
 
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: core-source523-pack-${{ github.event_name }}-${{ github.ref }}
+  # A partial run has its own group: it must never replace a waiting full run.
+  group: core-source523-pack-${{ github.event_name }}-${{ github.ref }}-${{ inputs.checks && github.run_id || 'full' }}
   # Only a newer PR push replaces a running PR run. A second scheduled slot
   # waits for a running pack run instead of cancelling it, then the gate
   # skips it.
@@ -46,6 +62,11 @@ env:
   PACK_RELEASE: ${{ inputs.release || 'pack-63fb1355' }}
   CORE_SHARDS: '8'
   CORE_SHARD_LANES: '2'
+  # Balanced with times measured with the pack; ci_core_weights.json was
+  # measured without it (shard 1 took up to 104 min beside a 45 min shard 3).
+  CORE_WEIGHTS: tools/ci_source523_pack_weights.json
+  # Passed as data only (environment), never pasted into a script.
+  PARTIAL_CHECKS: ${{ inputs.checks }}
 
 jobs:
   gate:
@@ -55,7 +76,8 @@ jobs:
     # plan job is skipped although the run concludes "success". Counting it
     # made every later slot skip itself (no pack shard ran on a schedule
     # after 2026-12-09), so only runs whose plan job was not skipped count.
-    name: Pack run gate
+    # A partial run does not count either: it is not that day's full run.
+    name: ${{ inputs.checks && 'Partial pack run gate (일부)' || 'Pack run gate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -74,15 +96,15 @@ jobs:
           recent=0
           for id in $ids; do
             plan=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=50" \
-              --jq '[.jobs[] | select(.name == "Pack run plan") | (.conclusion // .status)] | first // ""')
+              --jq 'if any(.jobs[]; .name | startswith("Partial pack")) then "partial" else ([.jobs[] | select(.name == "Pack run plan") | (.conclusion // .status)] | first // "") end')
             echo "run $id: plan ${plan:-not started}"
-            if [ "$plan" != skipped ]; then recent=$((recent + 1)); fi
+            if [ "$plan" != skipped ] && [ "$plan" != partial ]; then recent=$((recent + 1)); fi
           done
           echo "pack runs on main since $since that ran the pack: $recent"
           if [ "$recent" -gt 0 ]; then echo run=false >> "$GITHUB_OUTPUT"; else echo run=true >> "$GITHUB_OUTPUT"; fi
 
   plan:
-    name: Pack run plan
+    name: ${{ inputs.checks && 'Partial pack run plan (일부)' || 'Pack run plan' }}
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-24.04
@@ -102,11 +124,12 @@ jobs:
           python3 tests/test_ci_core.py
       - name: Plan shards (union must equal the full check list)
         id: plan
-        run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --plan-only
+        run: python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --weights "$CORE_WEIGHTS" --only "$PARTIAL_CHECKS" --plan-only
 
   shard:
-    name: Pack shard ${{ matrix.shard }}
+    name: ${{ inputs.checks && 'Partial pack shard (일부)' || 'Pack shard' }} ${{ matrix.shard }}
     needs: plan
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -198,6 +221,7 @@ jobs:
           python3 tools/ci_core.py --stage "$RUNNER_TEMP/core-project"
           --godot "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64" --logs core-results
           --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES" --shard ${{ matrix.shard }}
+          --weights "$CORE_WEIGHTS" --only "$PARTIAL_CHECKS"
           --check-timeout 900 --stall-after-error 60
           --pack-check-config tools/ci_source523_pack_checks.json --keep-going --user-arg="--source523-pack=$RUNNER_TEMP/source523"
       - name: Preserve check logs and shard receipt (no pack bytes)
@@ -210,9 +234,10 @@ jobs:
           retention-days: 7
 
   result:
-    name: Core with original 523 pack
+    # Skipped on a pull request: without shards there is no pack result.
+    name: ${{ inputs.checks && 'Partial pack checks (일부, not the full pack run)' || 'Core with original 523 pack' }}
     needs: [gate, plan, shard]
-    if: always() && needs.gate.outputs.run == 'true'
+    if: always() && needs.gate.outputs.run == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -227,16 +252,17 @@ jobs:
         with:
           pattern: core-source523-${{ github.sha }}-shard-*
           path: core-shard-results
-      - name: 'Every check completed once, no failure, no skip outside the allowlist'
+      - name: 'Every planned check completed once, no failure, no skip outside the allowlist'
         run: >-
           python3 tools/ci_core.py --shards "$CORE_SHARDS" --shard-lanes "$CORE_SHARD_LANES"
+          --weights "$CORE_WEIGHTS" --only "$PARTIAL_CHECKS"
           --verify-shards core-shard-results --fail-on-skip tools/ci_source523_allowed_skips.json
       - name: Summary of every failed, timed-out and skipped check
         if: always()
         run: >-
           python3 tools/ci_core_failure_summary.py core-shard-results
           --markdown "$GITHUB_STEP_SUMMARY" --json pack-run-summary.json
-          --title "Core with original 523 pack (${{ github.sha }})"
+          --title "${PARTIAL_CHECKS:+일부 검사(partial), NOT the full pack run - }Core with original 523 pack (${{ github.sha }})"
       - name: Keep the summary (check names and log lines only, no pack bytes)
         if: always()
         uses: actions/upload-artifact@v4
