@@ -1020,24 +1020,73 @@ func _fill_bag(hud: Node, root: Node2D, out: Dictionary, listing: Array) -> Dict
 	if lines>1:
 		var row: Variant=_row(root,out,P_INV+"ScrollView_Item/Inventory_Slot_Set")
 		if not row is Node2D or row.get_parent()==null:return _fail("source_enchant_window_slot_row_missing")
+		_later_lines=[]
+		var first: int=_first_line()
 		for line: int in range(1,lines):
-			var row_out: Dictionary={}
-			var spec: Dictionary=_row_spec(listing,line,"Nd_Slot/")
-			spec["Nd_Slot/Fx_Slot_UnLock"]={"exclude":true}
-			spec["Nd_Slot_Extension"]={"exclude":true}
-			spec["Nd_Slot_Extension_Lock"]={"exclude":true}
-			var built: Dictionary=_tree.scene_of(SET,spec,row_out)
+			if hud.is_inside_tree() and (line<first or line>=first+lines_at_once):
+				_later_lines.append(line)
+				continue
+			var built: Dictionary=_fill_line(hud,row,listing,line)
 			if not built.get("ok",false):return built
-			var scene: Node2D=built.scene
-			scene.position=row.position+Vector2(0.0,ROW_PITCH*float(line))
-			row.get_parent().add_child(scene)
-			for index: int in range(SET_SLOTS.size()):
-				_tint_basis(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Img_Enchant")
-				_forward(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",_bag)
-				var at: int=line*SET_SLOTS.size()+index
-				if at<listing.size():_keep_level_text(scene,row_out,"Nd_Slot/"+SET_SLOTS[index],listing[at])
-				if at<listing.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",Forge.image_record_of(hud,listing[at]),str(listing[at].get("name",""))):pictures+=1
+			pictures+=int(built.pictures)
+		if not _later_lines.is_empty():_schedule_lines(root,row,listing.size())
 	return {"ok":true,"bag_pictures":pictures,"pictures":pictures}
+
+func _fill_line(hud: Node, row: Node2D, listing: Array, line: int) -> Dictionary:
+	var pictures: int=0
+	var row_out: Dictionary={}
+	var spec: Dictionary=_row_spec(listing,line,"Nd_Slot/")
+	spec["Nd_Slot/Fx_Slot_UnLock"]={"exclude":true}
+	spec["Nd_Slot_Extension"]={"exclude":true}
+	spec["Nd_Slot_Extension_Lock"]={"exclude":true}
+	var built: Dictionary=_tree.scene_of(SET,spec,row_out)
+	if not built.get("ok",false):return built
+	var scene: Node2D=built.scene
+	scene.position=row.position+Vector2(0.0,ROW_PITCH*float(line))
+	row.get_parent().add_child(scene)
+	for index: int in range(SET_SLOTS.size()):
+		_tint_basis(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Img_Enchant")
+		_forward(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",_bag)
+		var at: int=line*SET_SLOTS.size()+index
+		if at<listing.size():_keep_level_text(scene,row_out,"Nd_Slot/"+SET_SLOTS[index],listing[at])
+		if at<listing.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",Forge.image_record_of(hud,listing[at]),str(listing[at].get("name",""))):pictures+=1
+	return {"ok":true,"pictures":pictures}
+
+## The bag list is rebuilt when the window opens and on every selection. Only
+## the lines in and next to the view are built at once; the others follow one
+## per frame, the nearest to the view first (a drag is met by its next lines).
+var lines_at_once: int=9
+var _later_lines: Array=[]
+
+func _first_line() -> int:
+	return maxi(0,floori((_bag.top-float(_bag.y))/ROW_PITCH)-1) if _bag.y!=null else 0
+
+## [page, its first line, listed items] the later lines belong to.
+var _later_page: Array=[]
+
+func _schedule_lines(root: Node2D, row: Node2D, listed: int) -> void:
+	_later_page=[weakref(root),weakref(row),listed]
+	_next_line()
+
+func _next_line() -> void:
+	var tree: SceneTree=(_hud.get_ref() as Node).get_tree()
+	if not tree.process_frame.is_connected(_fill_later):tree.process_frame.connect(_fill_later,CONNECT_ONE_SHOT)
+
+func _fill_later() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	# A closed window or a page without later lines has nothing to fill.
+	if hud==null or not hud.is_inside_tree() or _later_lines.is_empty() or not is_open() or _later_page[0].get_ref()!=_scene or _later_page[1].get_ref()==null:return
+	var listing: Array=_listing(hud)
+	if listing.size()!=int(_later_page[2]):return
+	var middle: float=float(_first_line())+float(lines_at_once)*0.5
+	var next: int=0
+	for index: int in _later_lines.size():
+		if absf(float(_later_lines[index])-middle)<absf(float(_later_lines[next])-middle):next=index
+	var built: Dictionary=_fill_line(hud,_later_page[1].get_ref(),listing,int(_later_lines.pop_at(next)))
+	if built.get("ok",false) and last_result.has("pictures"):
+		last_result.pictures=int(last_result.pictures)+int(built.pictures)
+		last_result.bag_pictures=int(last_result.get("bag_pictures",0))+int(built.pictures)
+	if not _later_lines.is_empty():_next_line()
 
 ## ListView_Item of the 다중 강화 page: the picked items in pick order.
 func _fill_picks(hud: Node, root: Node2D, out: Dictionary) -> Dictionary:

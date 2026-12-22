@@ -7303,12 +7303,15 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		if not token and record.get("source_m_native_item",false) and not LOOT_DROP.PATCH523_DROPS.equipment(record):
 			return {"source_rule":true,"success":0.0,"reason":"원본 착용 슬롯 없는 강화용 아이템 · 전용 수량/강화 소유자 필요 · 주문서 보존"}
 		var native: RefCounted=PATCH523_ENHANCE_SOURCE.new()
-		if not native.bind(record,target_id,scroll,source_id,patch523_equipment,legacy_equip):
+		if not native.bind(record,target_id,scroll,source_id,patch523_equipment,legacy_equip,_kept_enhancement_target(target_id,record)):
 			return {"source_rule":true,"success":0.0,"reason":"원본 장비·주문서 정체 또는 지역·조건을 검증하지 못했습니다 · 아이템 보존"}
 		for original: Dictionary in [native.target,native.scroll]:
 			var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original.get("native_record",{}),int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 			if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
 			if _enhancement_dated(original.get("native_record",{})):dated.append(original.native_record)
+		if not kept_key.is_empty() and record.is_read_only() and not _enhancement_targets.has(target_id):
+			if _enhancement_targets.size()>=ENHANCEMENT_RULES_MAX:_enhancement_targets.clear()
+			_enhancement_targets[target_id]=[record,PATCH523_ENHANCE_SOURCE.target_facts(native.target,_enhancement_dated(native.target.get("native_record",{})))]
 		book=native
 	var rule: Dictionary=PATCH523_ENHANCE.cursed_rule(book,record,source_id,current_level,bless) if scroll_bless==3 else PATCH523_ENHANCE.rule(book,record,source_id,current_level,bless,scroll_bless)
 	if rule.is_empty() and exact_required:return {"source_rule":true,"success":0.0,"reason":"원본 장비·주문서의 강화 규칙을 검증하지 못했습니다 · 아이템 보존"}
@@ -7333,6 +7336,9 @@ func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary)
 		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
 		and _enhancement_rule_inputs[5]==scroll
 	if not same:
+		# Another scroll asks for other rules of the same verified items.
+		if _enhancement_rule_inputs.size()!=6 or _enhancement_rule_inputs[2]!=CURRENT523_DEFINITION_ROWS.cache_generation() \
+				or _enhancement_rule_inputs[3]!=CURRENT523_DEFINITION_ROWS.verified_key():_enhancement_targets.clear()
 		_enhancement_rules.clear()
 		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
 			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
@@ -7343,6 +7349,18 @@ func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary)
 		var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 		if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
 	return (kept[1] as Dictionary).duplicate(true)
+
+## target item -> [locked record, target_facts]: items already matched to the
+## definition archive, whatever the scroll. Valid for that archive only
+## (_kept_enhancement_rule drops them with it).
+var _enhancement_targets: Dictionary={}
+
+func _kept_enhancement_target(target_id: String, record: Dictionary) -> Dictionary:
+	var kept: Variant=_enhancement_targets.get(target_id)
+	if not kept is Array:return {}
+	if is_same(kept[0],record) or kept[0]==record:return kept[1]
+	_enhancement_targets.erase(target_id)
+	return {}
 
 static func _enhancement_dated(item: Dictionary) -> bool:
 	if item.get("source_delete_time_unresolved",false):return true

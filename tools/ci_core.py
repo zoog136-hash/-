@@ -316,6 +316,7 @@ CHECKS = [
     ('enchant_multi_test', []),
     ('enchant_multi_original_screen_main_test', []),
     ('enhancement_roll_reuse_main_test', []),
+    ('enchant_window_lines_main_test', []),
     ('enchant_screen_rule_main_test', []),
     ('enchant_scroll_use_main_test', []),
     ('accessory_enchant_stats_test', []),
@@ -1290,6 +1291,7 @@ ISOLATED_CHECKS = frozenset({
     'growth_package_once_per_character_main_test',
     'enchant_multi_original_screen_main_test',
     'enhancement_roll_reuse_main_test',
+    'enchant_window_lines_main_test',
     'enchant_screen_rule_main_test',
     'enchant_scroll_use_main_test',
     # Saves a bag filled with diamonds and every cash offer's contents.
@@ -2199,6 +2201,7 @@ def main():
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
                       'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
                       'enhancement_roll_reuse_main_test':'ENHANCEMENT_ROLL_REUSE_RESULT',
+                      'enchant_window_lines_main_test':'ENCHANT_WINDOW_LINES_RESULT',
                       'enchant_screen_rule_main_test':'ENCHANT_SCREEN_RULE_RESULT',
                       'enchant_scroll_use_main_test':'ENCHANT_SCROLL_USE_RESULT',
                       'accessory_enchant_stats_test':'ACCESSORY_ENCHANT_STATS_RESULT',

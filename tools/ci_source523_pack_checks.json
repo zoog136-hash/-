@@ -112,6 +112,9 @@
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
   },
+  "enchant_window_lines_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: the enchant window with 80 original rings on actual Main builds the bag lines in view first. The finished page equals one built at once, a page replaced or closed half-way is left alone, and the list of each scroll equals one built without reused items. Without the pack only the kept item facts run (partial)."
+  },
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
   },

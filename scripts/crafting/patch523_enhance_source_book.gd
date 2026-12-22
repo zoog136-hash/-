@@ -18,6 +18,8 @@ var target_id: String
 var scroll_id: String
 var compiled: Object
 var _legacy_equip: Dictionary={}
+## The record bound with an already verified target (bind).
+var _verified: Variant=null
 
 static func checked_native(record: Dictionary) -> Dictionary:
 	if record.get("source_m_native_item")!=true or record.get("source_definition_archive")!=SOURCE.identity():return {}
@@ -61,12 +63,13 @@ static func scroll_element(record: Dictionary) -> String:
 			if element.is_empty():return ""
 	return element if group else ""
 
-func bind(detached_target: Dictionary, exact_target_id: String, detached_scroll: Dictionary, exact_scroll_id: String, compiled_book: Object, registered_legacy: Dictionary={}) -> bool:
+func bind(detached_target: Dictionary, exact_target_id: String, detached_scroll: Dictionary, exact_scroll_id: String, compiled_book: Object, registered_legacy: Dictionary={}, verified_target: Dictionary={}) -> bool:
 	var identity: Dictionary=SOURCE.identity()
 	if identity.is_empty():return false
 	if not exact_target_id.is_valid_int() or not exact_scroll_id.is_valid_int():return false
-	target=checked_native(detached_target) if detached_target.get("source_m_native_item",false) else DROPS.definition_id(exact_target_id)
+	target=verified_target if not verified_target.is_empty() else checked_native(detached_target) if detached_target.get("source_m_native_item",false) else DROPS.definition_id(exact_target_id)
 	scroll=checked_native(detached_scroll) if detached_scroll.get("source_m_native_item",false) else DROPS.definition_id(exact_scroll_id)
+	_verified=detached_target if not verified_target.is_empty() else null
 	if target.is_empty() or scroll.is_empty() or target.get("excluded",false) or scroll.get("excluded",false):return false
 	for row: Dictionary in [target,scroll]:
 		var raw: Dictionary=row.get("original_item",{})
@@ -103,6 +106,7 @@ func bind(detached_target: Dictionary, exact_target_id: String, detached_scroll:
 
 func catalog_identity_matches(record: Dictionary, id: String) -> bool:
 	if id!=target_id:return false
+	if _verified!=null and is_same(_verified,record):return true
 	if record.get("source_m_native_item",false):return not checked_native(record).is_empty()
 	if not _legacy_equip.is_empty():return _legacy_equip_matches(record,_legacy_equip,id)
 	return compiled!=null and compiled.catalog_identity_matches(record,id)
@@ -116,6 +120,12 @@ func _legacy_equip_matches(record: Dictionary, registered: Dictionary, id: Strin
 		var text: String=str(SOURCE.row("DescData_Korean",int(raw.get(field,0))).get("Description","")).strip_edges()
 		if not text.is_empty() and text==registered.get("name"):return true
 	return false
+
+## What the rules read of a verified native target, without its whole
+## definition: another scroll can be bound to the same item with it.
+static func target_facts(definition: Dictionary, dated: bool) -> Dictionary:
+	var groups: Array=definition.get("item_bonus",[]).filter(func(row: Dictionary) -> bool: return int(row.get("bonus",{}).get("BonusTypeID",0))==2032)
+	return {"original_item":definition.get("original_item",{}),"item_bonus":groups,"native_record":definition.get("native_record",{}) if dated else {}}
 
 func item_entry(id: String) -> Dictionary:
 	var row: Dictionary=target if id==target_id else scroll if id==scroll_id else {}
