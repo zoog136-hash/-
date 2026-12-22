@@ -97,6 +97,10 @@ const Source523SkillImages = preload("res://scripts/ui/source523_skill_buff_imag
 var _buff_view_context: Array = []
 var _buff_views: Dictionary = {}
 var _empty_buff_label: Label
+## The original HUD strip while the pack provides it (buff_row is its list
+## then), else null and buff_row is the TWILIGHT row.
+var _buff_strip: RefCounted
+var _own_buff_row: HBoxContainer
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -878,9 +882,13 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	var images: Script = preload("res://scripts/ui/source523_image_assets.gd")
 	var source_images_selected: bool = Source523SkillImages.selected()
 	var image_pack: RefCounted = images.active() if source_images_selected else null
-	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected]
+	var strip: RefCounted = original_main_ui_controller.buff_strip() if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("buff_strip") else null
+	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected, strip.get_instance_id() if strip != null else 0]
 	if context != _buff_view_context:
-		_clear_children(buff_row)
+		if is_instance_valid(buff_row): _clear_children(buff_row)
+		if _buff_strip == null: _own_buff_row = buff_row
+		_buff_strip = strip
+		buff_row = strip.row if strip != null else _own_buff_row
 		_buff_views.clear()
 		_empty_buff_label = null
 		_buff_view_context = context
@@ -893,7 +901,7 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 		buff_row.remove_child(button)
 		button.queue_free()
 		_buff_views.erase(key)
-	if keys.is_empty():
+	if keys.is_empty() and _buff_strip == null:
 		if not is_instance_valid(_empty_buff_label):
 			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
 			buff_row.add_child(_empty_buff_label)
@@ -919,7 +927,8 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 		if row.button.get_index() != index: buff_row.move_child(row.button, index)
 		if not row.has("time") or row.time != time:
 			row.time = time
-			row.remaining.text = "" if passive else "%ds" % time
+			if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
+			else: row.remaining.text = "" if passive else "%ds" % time
 			var label: String = str(effect.get("display_name", key))
 			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
 	_buff_view_context[1] = images.original_ui_revision()
@@ -945,11 +954,15 @@ func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	icon.size = Vector2(26, 25)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(icon)
-	var remaining := UI.label("", 10, UI.GOLD)
-	remaining.position = Vector2(0, 27)
-	remaining.size = Vector2(36, 15)
-	remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.add_child(remaining)
+	var remaining: CanvasItem
+	if _buff_strip != null:
+		remaining = _buff_strip.dress(button, icon)
+	else:
+		remaining = UI.label("", 10, UI.GOLD)
+		remaining.position = Vector2(0, 27)
+		remaining.size = Vector2(36, 15)
+		remaining.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.add_child(remaining)
 	button.add_theme_font_size_override("font_size", 10)
 	var missing_hint: String = ""
 	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
@@ -1126,7 +1139,8 @@ func show_source_system_message(text: String, explicit_priority: int) -> Diction
 func _unhandled_key_input(event: InputEvent) -> void:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		_go_back()
+		# Like its X: only this window closes, an open bag stays under it.
+		_close_workspace()
 		get_viewport().set_input_as_handled()
 		return
 	if source_awakening_result_is_open() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -1166,6 +1180,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if original_inventory_is_open():
 			if original_inventory_move_pending() or original_main_ui_controller.inventory_multi_pending():
 				original_main_ui_controller.cancel_inventory_move()
+				get_viewport().set_input_as_handled()
+				return
+			# One press closes one window: the bag stays open under others.
+			if workspace != null and workspace.visible:
+				_go_back()
+				get_viewport().set_input_as_handled()
+				return
+			if not original_main_ui_controller.inventory_is_topmost():
+				if original_main_ui_controller.world_map_is_open(): original_main_ui_controller.close_world_map()
+				else: _close_workspace()
 				get_viewport().set_input_as_handled()
 				return
 			original_main_ui_controller.close_inventory()

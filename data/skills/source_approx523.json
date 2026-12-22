@@ -51,7 +51,8 @@
     "MagicDamageReductionPercent": {"stat": "receivedMagicReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "마법 공격에만 적용."},
     "MeleeCritical": {"stat": "meleeCrit", "unit": "ValuePercent", "scale": 1},
     "RangeCritical": {"stat": "rangedCrit", "unit": "ValuePercent", "scale": 1},
-    "HPPlusPercent": {"stat": "hpPct", "unit": "ValuePercent", "scale": 1},
+    "HPPlusPercent": {"stat": "hpPct", "unit": "ValuePercent", "scale": 0.01, "note": "원본 10 = 최대 HP +10%. world._effective_max_hp는 hpPct를 비율(0.10)로 읽는다."},
+    "KarmaLife": {"stat": "lfe", "unit": "Value", "scale": 1, "note": "원본 카르마 라이프 = LFE(active_card_options523과 같은 연결). 룬 마스터리와 상위 단계만 이 행을 가진다."},
     "LargeSwordDamageBonus": {"stat": "meleeDamage", "unit": "Value", "scale": 1, "weapon_types": [7], "note": "양손검 추가 대미지 = 양손검 착용 시 근거리 대미지"},
     "OneHandSwordDamageBonus": {"stat": "meleeDamage", "unit": "Value", "scale": 1, "weapon_types": [1]},
     "SpearDamageBonus": {"stat": "meleeDamage", "unit": "Value", "scale": 1, "weapon_types": [4]},
@@ -63,6 +64,377 @@
     "FixedMoveSpeedBonus": {"stat": "moveSpeedPct", "unit": "Percentage", "scale": 0.0001, "note": "TWILIGHT 근사(근거 약함) 2026-11-17: 고정 이동 속도 보너스(1000000 = 100%) → 이동 속도 %. 같은 버프의 CannotLoot(줍기 불가)는 패시브에도 같은 받는 곳을 쓰게 되므로 연결하지 않음."},
     "MeleeDamageReductionPercent": {"stat": "receivedMeleeReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "원본 의미(2026-12-10): 근거리 공격에만 적용한다(원거리·마법 제외)."},
     "SpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "BonusApplicationType 2 + SpecialResistanceType(6 Stun …). 인벤 '스턴 내성 +5%' = 원본 50000/10000."}
+  },
+  "basic_passives": {
+    "decision": "사용자 결정 2026-12-22 \"모두 원본대로\": 직업 기본 패시브의 임시 수치(balance.json, original number unconfirmed)를 원본 BuffBonus 행으로 바꾼다. 원본 정의가 없으면 기존 수치를 쓴다.",
+    "receivers": {
+      "HPPotionIncreasePercent": {
+        "stat": "potionPct",
+        "unit": "Percentage",
+        "scale": 0.0001,
+        "note": "물약 회복량 % (30000 = 3%)."
+      },
+      "MPRegenOverWeightProbability": {
+        "stat": "mpRegenOverWeightPct",
+        "unit": "Percentage",
+        "scale": 0.0001,
+        "note": "무게 50% 이상에서 막히는 MP 자연 회복 가운데 이 비율을 회복(원본 설명 'MP회복량 중 일부 회복'). 소수점은 버린다(TWILIGHT)."
+      },
+      "PotionConsumeDelayDecreasePercent": {
+        "stat": "potionCooldownPct",
+        "unit": "Percentage",
+        "scale": 0.0001
+      },
+      "DualPotionProbability": {
+        "stat": "dualPotionPct",
+        "unit": "Percentage",
+        "scale": 0.0001
+      },
+      "DualPotion": {
+        "unit": "Value",
+        "scale": 1,
+        "application_type": 5,
+        "targets": {
+          "233": "dualPotion233",
+          "236": "dualPotion236",
+          "237": "dualPotion237",
+          "4241": "dualPotion4241",
+          "35201": "dualPotion35201",
+          "150973": "dualPotion150973",
+          "154183": "dualPotion154183",
+          "164453": "dualPotion164453",
+          "173003": "dualPotion173003"
+        },
+        "note": "목록의 물약만 확률(DualPotionProbability)에 따라 이 개수를 한 번에 사용한다."
+      },
+      "ChangeWeaponAttackRange": {
+        "unit": "Value",
+        "scale": 1,
+        "application_type": 22,
+        "targets": {
+          "8": "weaponRange8",
+          "9": "weaponRange9"
+        },
+        "note": "그 WeaponType의 사거리가 이 칸 수가 된다(더하기가 아님)."
+      },
+      "PVPMeleeEvasion": {
+        "stat": "pvpDg",
+        "unit": "Value",
+        "scale": 1,
+        "note": "AI 유저(플레이어 전투원)의 근거리 공격에만."
+      },
+      "PVPRangeEvasion": {
+        "stat": "pvpEr",
+        "unit": "Value",
+        "scale": 1,
+        "note": "AI 유저(플레이어 전투원)의 원거리 공격에만."
+      },
+      "CanEquipWithTwoHanded": {
+        "stat": "canEquipWithTwoHanded",
+        "unit": "TrueFalse",
+        "scale": 1
+      }
+    },
+    "ids": {
+      "lm_027e64c9f1bac62b": {
+        "name": "브레이브 스피드",
+        "class": "군주"
+      },
+      "lm_cd78ab3abe724dd9": {
+        "name": "브레이브 바이탈",
+        "class": "군주"
+      },
+      "lm_557685a136a4e076": {
+        "name": "브레이브 크리티컬",
+        "class": "군주"
+      },
+      "lm_b9e5decfe11eb2aa": {
+        "name": "브레이브 아머",
+        "class": "군주"
+      },
+      "lm_02f61be31e7d1953": {
+        "name": "브레이브 웨폰",
+        "class": "군주"
+      },
+      "lm_8d11f90e2d104a0a": {
+        "name": "리덕션 아머",
+        "class": "기사"
+      },
+      "lm_65f006389e02d9fe": {
+        "name": "바이탈 아머",
+        "class": "기사"
+      },
+      "lm_166e70cf3dd74e26": {
+        "name": "솔리드 아머",
+        "class": "기사"
+      },
+      "lm_d274a7aba69c1486": {
+        "name": "네이쳐스 터치",
+        "class": "요정"
+      },
+      "lm_53daff6929e9ebb1": {
+        "name": "아이언 스킨",
+        "class": "요정"
+      },
+      "lm_9c43d699f7956f55": {
+        "name": "홀리 스위프트",
+        "class": "마법사"
+      },
+      "lm_50ae0cb7d44b7546": {
+        "name": "무빙 악셀레이션",
+        "class": "다크엘프"
+      },
+      "lm_888a50500b32fd03": {
+        "name": "쉐도우 팽",
+        "class": "다크엘프"
+      },
+      "lm_973b29c604744901": {
+        "name": "언케니 이베이젼",
+        "class": "다크엘프"
+      },
+      "lm_6dd9dff05d36d6fd": {
+        "name": "쉐도우 콤비네이션",
+        "class": "다크엘프"
+      },
+      "lm_a3f1da232ab333b5": {
+        "name": "드래곤 실드",
+        "class": "투사"
+      },
+      "lm_cbed42cb19ad70d5": {
+        "name": "리플렉팅 실드",
+        "class": "투사"
+      },
+      "lm_bb653bb8ca9e587d": {
+        "name": "다크 아머",
+        "class": "암흑기사"
+      },
+      "lm_898a1396425611d9": {
+        "name": "다크 가드",
+        "class": "암흑기사"
+      },
+      "lm_79c6d115ab78c4f0": {
+        "name": "다크 크리티컬",
+        "class": "암흑기사"
+      },
+      "lm_53156d9253e5ff70": {
+        "name": "기간틱",
+        "class": "광전사"
+      },
+      "lm_c7ca41d471a6b497": {
+        "name": "퀵 스피드",
+        "class": "광전사"
+      },
+      "lm_b0fcd0837af62d0e": {
+        "name": "애로우 가드",
+        "class": "광전사"
+      },
+      "lm_4d801bcff76fbaa1": {
+        "name": "세인트 브레이브",
+        "class": "신성검사"
+      },
+      "lm_7be766a6d31b4ac1": {
+        "name": "고스트 바이탈",
+        "class": "사신"
+      },
+      "lm_86d332ddfb0de110": {
+        "name": "데스 크리티컬",
+        "class": "사신"
+      },
+      "lm_0f572c008c5be944": {
+        "name": "고스트 이베이젼",
+        "class": "사신"
+      },
+      "lm_9833c88190974e17": {
+        "name": "플라즈마 부스트",
+        "class": "뇌신"
+      },
+      "lm_4732c18977938cdb": {
+        "name": "라이트닝 어택",
+        "class": "뇌신"
+      },
+      "lm_cb0375ba9c238726": {
+        "name": "썬더 가드",
+        "class": "뇌신"
+      },
+      "lm_8009dbbae892b539": {
+        "name": "썬더 바이탈",
+        "class": "뇌신"
+      },
+      "lm_236e004c8ab51043": {
+        "name": "썬더 프로텍션",
+        "class": "뇌신"
+      },
+      "lm_d838833181972fc2": {
+        "name": "룬 마스터리",
+        "class": "마검사"
+      },
+      "lm_595fcc13ff154a41": {
+        "name": "에테르 부스트",
+        "class": "마검사"
+      },
+      "lm_ae1f5ae2a470e772": {
+        "name": "에테르 바이탈",
+        "class": "마검사"
+      },
+      "lm_4746a9b100e660f3": {
+        "name": "에테르 아머",
+        "class": "마검사",
+        "keep": {
+          "damageReduction": 3
+        },
+        "keep_why": "원본 EquipSlotBonusGroupID 572의 수치가 표에 없어 기존 피해 감소 3을 유지"
+      },
+      "lmref_4f3e1bf0dbfafd49": {
+        "name": "엘리멘탈 스피드",
+        "class": "요정"
+      },
+      "lmref_a61edbc42b1b9323": {
+        "name": "다크 러쉬",
+        "class": "암흑기사"
+      },
+      "lmref_775f853e2f653605": {
+        "name": "고스트 스텝",
+        "class": "사신"
+      },
+      "lm_caa09311e43909ab": {
+        "name": "멘탈 포커스",
+        "class": "마법사",
+        "keep": {
+          "magicPenetration": 5
+        },
+        "keep_why": "원본 '마법 관통' 1~5%가 무엇을 관통하는지 표와 설명에 없어 기존 값을 유지"
+      },
+      "lm_1f56e0b2accb39f2": {
+        "name": "세인트 바이탈",
+        "class": "신성검사",
+        "keep": {
+          "hpFlat": 80
+        },
+        "keep_why": "장비 등급별 HP(EquipSlotBonusGroupID 322~392)의 수치가 원본 자료에 없어 기존 HP 80을 유지. 무게 +300은 원본"
+      }
+    },
+    "held": {
+      "lm_a1e31e333a2b59f0": {
+        "name": "라이트닝 크리티컬",
+        "class": "뇌신",
+        "why": "무기 등급별 근거리 치명타(EquipSlotBonusGroupID 242)의 수치가 원본 자료 전체에 없음"
+      },
+      "lmref_7f1ab791e72c3bdd": {
+        "name": "아머 가드",
+        "class": "광전사",
+        "why": "방패 등급별 AC·대미지 리덕션(EquipSlotBonusGroupID 62)의 수치가 원본 자료 전체에 없음"
+      },
+      "lmref_b7a467506e54569f": {
+        "name": "차징 스턴",
+        "class": "기사",
+        "why": "충전 2단계(사거리·대미지·스턴 내성 무시) 기능이 필요. 대미지 125%·150%의 적용 방식이 표에 없음"
+      },
+      "lmref_69fb13a1129b8bcf": {
+        "name": "발키리",
+        "class": "뇌신",
+        "why": "원본은 % 대미지 감소 무시 10%p, 창 3칸, 스턴 적중 5%, 썬더 스턴 +1칸. 배쉬와 한 묶음으로 유지(결정 2026-12-22)"
+      },
+      "lmref_f3504ee11753d2b0": {
+        "name": "페어리",
+        "class": "요정",
+        "why": "HP 50% 이하 흡수(15~30%, 3000)·회복 2000. 흡수 한도를 넘는 피해와 죽을 때 최종 HP가 표에 없음"
+      },
+      "lmref_144fb704600651a0": {
+        "name": "엘리멘탈 마스터",
+        "class": "요정",
+        "why": "두 번째 속성 선택 방법·비용과 엘리멘탈 큐어 회복량이 원본에 없음. 블러드 투 소울 강화는 적용(replaced_cast)"
+      },
+      "lmref_b9c1b5ad3fb3ac47": {
+        "name": "다크 나이트",
+        "class": "암흑기사",
+        "why": "DarkAttack의 명중 비례 대미지 계산식이 원본에 없음"
+      },
+      "lmref_c92955afa1bfc843": {
+        "name": "다크 아이",
+        "class": "암흑기사",
+        "why": "원본은 치명타의 90%가 % 대미지 감소를 무시하고, HP 50% 이하 감지 시 치명 +40%(감지 간격이 원본에 없음). 배쉬와 한 묶음으로 유지(결정 2026-12-22)"
+      },
+      "lmref_5dc1371bd06ba01e": {
+        "name": "세인트 블레스",
+        "class": "신성검사",
+        "why": "부위별 '강화 효과 +1'이 AC만인지 강화 단계 전체인지 표에 없음"
+      },
+      "lmref_2d97d266428fdb1c": {
+        "name": "워리어",
+        "class": "광전사",
+        "why": "STR 비례 공식(num1 10)의 식 자체가 원본에 없음"
+      },
+      "lmref_f1e0ef25c417c840": {
+        "name": "마그네틱 핸드",
+        "class": "뇌신",
+        "why": "획득 거리 +2의 기준 거리와 단위가 원본에 없음"
+      },
+      "lmref_835bb6e25209ce5c": {
+        "name": "배쉬",
+        "class": "광전사",
+        "why": "원본은 대상의 % 대미지 감소를 20%p 무시. 그 감소를 가진 필드 몬스터가 게임에 없어 지금 수치를 유지(결정 2026-12-22)"
+      },
+      "lmref_32fab3b95ec26e3d": {
+        "name": "썬더 프로텍션(미스틱)",
+        "class": "뇌신",
+        "why": "BuffClass 70221에 근·원거리 대미지 -10%, 실드 확률 30~100%가 있으나 주문과 잇는 행이 없고(이름·설명문만 일치) 실드 흡수량이 없음. 유지 결정 2026-12-22"
+      }
+    },
+    "direct_note": "lmref_ 기록의 원본 연결. 위 receivers를 함께 쓰고 일반 근사 경로(_open_approx_passive)로 연다. aura: 원본 설명이 '패시브'인 파티 오라를 자신에게 항상 적용. transform_only: 수치 없이 스킬 교체만 있음. upgrade: 다른 스킬을 배우면 같은 종류의 행을 대체.",
+    "direct": {
+      "lmref_9930bf269660edf4": {
+        "name": "리커버리 아머",
+        "class": "기사"
+      },
+      "lmref_8e796eb7f32cab1b": {
+        "name": "프라임 오더",
+        "class": "군주",
+        "aura": true,
+        "skip_spell_bonus": [
+          "SpellBuffDuration",
+          "IgnoreLandIdleTime"
+        ]
+      },
+      "lmref_6060b5a44642f287": {
+        "name": "더블 포션",
+        "class": "광전사"
+      },
+      "lmref_9b2cf5bae0790360": {
+        "name": "어쌔신",
+        "class": "다크엘프"
+      },
+      "lmref_4fe770218e6caefa": {
+        "name": "어스 실드",
+        "class": "요정",
+        "upgrade": {
+          "skill": "lmref_55d14b18db11893e",
+          "spell_id": 121142,
+          "why": "피닉스 습득 시 같은 비중첩 그룹(5842·5852)의 우선순위 2 행이 대체"
+        }
+      },
+      "lmref_1e59dae8f1623c13": {
+        "name": "기가 드라이브",
+        "class": "뇌신",
+        "transform_only": true
+      }
+    },
+    "same": {
+      "lmref_35d2b9f657ded45c": {
+        "name": "유니티",
+        "class": "신성검사",
+        "stat": "xpBonus",
+        "value": 5,
+        "why": "원본 1인 경험치 +5%와 이미 같음(SpellBonus 498402)"
+      }
+    },
+    "replaced_cast": {
+      "lm_0fa8b37f33c7f9d6": {
+        "name": "블러드 투 소울",
+        "skill": "lmref_144fb704600651a0",
+        "spell_id": 71368,
+        "why": "엘리멘탈 마스터(BuffBonus 218698: 349 → 71368) 습득 시 HP 비용 90 → 120, MP 회복 96 → 130"
+      }
+    }
   },
   "receiver_units_note": "Percentage = 원본 UIUnit Denominator 10000 (50000 → 5%). ValuePercent = 이미 % 값. 받는 피해 % 감소는 공격 종류별(receivedMelee/Ranged/MagicReductionPct)·일반(receivedReductionPct)·몬스터 전용(receivedPveReductionPct)으로 나눠 그 공격에 해당하는 것만 더한다. 합계 상한 80%는 기존 값이며 원본 MaxBonusByCharacterClass 연결(전투 감사 C)로 교체 대상이다. moveSpeedPct는 이동 속도 배수.",
   "invokes": {

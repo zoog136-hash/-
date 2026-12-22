@@ -49,12 +49,19 @@ static func use(world: Node, saved: Dictionary) -> bool:
 	if float(world.item_use_cooldowns.get(parameters.cooldown_key,0))>0:
 		world.hud.show_message("HP 물약 재사용 대기");return true
 	var before_rng: int=world.rng.state
-	var rolled: int=D.healing_amount(record,world.rng,0)
-	parameters=world._source_hp_potion_parameters(rolled)
-	var healed: int=world.patch523_npc_spells.extensions.healing(int(parameters.heal_amount),true)
+	# 더블 포션 may drink two; a quest-held use stays one (its view has no such method).
+	var units: int=int(world._dual_potion_count(233,int(world.inventory.get(key,0)),world.rng)) if world.has_method("_dual_potion_count") else 1
+	var drunk: int=0
+	for potion: int in units:
+		parameters=world._source_hp_potion_parameters(D.healing_amount(record,world.rng,0))
+		drunk+=int(parameters.heal_amount)
+	var healed: int=world.patch523_npc_spells.extensions.healing(drunk,true)
 	var old_hp: int=int(world.hp)
 	var hp: int=mini(maximum,old_hp+healed)
 	var inventory: Dictionary=USE.debit(world,key)
+	if units>1:
+		inventory[key]=int(inventory.get(key,0))-units+1
+		if int(inventory[key])<=0:inventory.erase(key)
 	var cooldowns: Dictionary=world.item_use_cooldowns.duplicate(true)
 	cooldowns[str(parameters.cooldown_key)]=float(parameters.cooldown_seconds)
 	if world._save_game(true,{"inventory":inventory,"item_use_cooldowns":cooldowns,"hp":hp})!=OK:

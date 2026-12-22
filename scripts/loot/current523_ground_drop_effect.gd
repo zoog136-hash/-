@@ -43,6 +43,7 @@ func play(effect: Dictionary, context: Dictionary, mode_override: String) -> boo
 	visual = VIEW.new()
 	var mode: String = mode_override if mode_override in ["strict","compatible"] else POLICY.mode(str(options.manifest_path).get_base_dir())
 	visual.playback_mode_override = mode
+	visual.share_effect_bank = true
 	add_child(visual)
 	if not visual._configure_reference_bank(str(options.manifest_path),str(options.manifest_sha256),int(effect.sprite_id),{"drop":ACTION},{"drop":true},"drop","overlay"):
 		var problem: String = str(visual.reference_bank_status.get("error","source_drop_effect_unavailable"))

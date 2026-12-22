@@ -40,6 +40,7 @@ const SYSTEM_MESSAGE_Z: int=180
 signal world_image_clicked(payload: Dictionary)
 signal inventory_return_to_current_requested(reason: Dictionary)
 signal inventory_closed
+const BuffStrip=preload("res://scripts/ui/original_ui/source_main_buff_strip.gd")
 const DeathAlarm=preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
 const MAIN="UI/MainScene.csb"
 const MAIN_SHA="80c174a87caf5cfbf910336b64616334ac560ed477f7a663aec58ada70d4285f"
@@ -735,6 +736,23 @@ func _process_step(_delta: float) -> void:
 		_target_scene=_target_result.scene
 		_target_result.erase("scene")
 
+## The original HUD buff strip (source_main_buff_strip), mounted on the first
+## request; null when the pack lacks its records.
+var _buff_strip: RefCounted
+var _buff_strip_tried: bool=false
+func buff_strip() -> RefCounted:
+	if not _buff_strip_tried and _pack!=null and is_instance_valid(_coordinates):
+		_buff_strip_tried=true
+		var strip:=BuffStrip.new()
+		if strip.mount(_pack,_coordinates,Callable(self,"_open_buff_info")):_buff_strip=strip
+	return _buff_strip if _buff_strip!=null and is_instance_valid(_buff_strip.row) else null
+
+func _open_buff_info() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_buff_info"):return _fail("source_buff_info_unavailable")
+	hud.call("open_buff_info")
+	return {"ok":true}
+
 func source_map_label_availability() -> bool:
 	return _legacy_map_name_visible
 
@@ -1240,6 +1258,24 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
 	return false
+
+## True while no other original window lies above the open bag.
+func inventory_is_topmost() -> bool:
+	if not inventory_is_open() or not is_instance_valid(_coordinates):return false
+	var bag: Variant=_inventory_view.presentation().get("scene")
+	if not bag is CanvasItem or not is_instance_valid(bag) or (bag as Node).get_parent()!=_coordinates:return true
+	var bag_z: int=(bag as CanvasItem).z_index
+	var after: bool=false
+	for scene: Node in _coordinates.get_children():
+		if scene==bag:
+			after=true
+			continue
+		# Passing notices are drawn over every window and are not windows.
+		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice):continue
+		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
+		var z: int=(scene as CanvasItem).z_index
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
+	return true
 
 ## Brings the open bag above the original windows opened after it (the HUD
 ## bag button while another window covers it); false when nothing covered it.
@@ -2884,6 +2920,10 @@ func _remember(result: Dictionary) -> Dictionary:
 	return result
 
 func _exit_tree() -> void:
+	# The World is going: a result window only lets go of its guard and does
+	# not have the HUD's card controls refreshed on the way out.
+	for window: RefCounted in _feature_windows.values():
+		if "on_closed" in window:window.on_closed=Callable()
 	release(_restore_legacy)
 
 func _notification(what: int) -> void:
@@ -2918,6 +2958,7 @@ func release(restore_legacy: bool=true) -> void:
 	close_quest_window()
 	close_shop_window()
 	close_change_window()
+	close_feature_windows()
 	if _inventory_lock_view!=null:_inventory_lock_view.close()
 	close_inventory()
 	if _inventory_view!=null:_inventory_view.invalidate_parked_cache()

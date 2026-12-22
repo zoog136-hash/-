@@ -7,7 +7,8 @@ const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const SCENE=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const BASE=preload("res://tests/original_ui_card_gacha_window_test.gd")
 const REEL=preload("res://scripts/ui/card_reveal_stage.gd")
-const PIN="5263d92594e8f44248ad799d6b56ba7816fc5f30bdc4ead0bafaf0bf2dd0b94c"
+## The add-on this code expects (ui44 when the comparison was first measured).
+const PIN: String=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd").EXPECTED_SHA256
 class CountingPack extends PACK:
 	var count: int=0
 	func scene(member: String)->Dictionary:
@@ -62,7 +63,7 @@ func _thread_ns()->int:
 func _real(path: String)->void:
 	var pack:=CountingPack.new()
 	var loaded: Dictionary=pack.open(path,PIN)
-	check(loaded.get("ok",false) and pack._records!=null,"exact privately installed UI44")
+	check(loaded.get("ok",false) and pack._records!=null,"the UI pack this code expects")
 	if not loaded.get("ok",false):return
 	var hud:=BASE.FakeHud.new();root.add_child(hud)
 	var host:=Node2D.new();root.add_child(host)
@@ -114,7 +115,9 @@ func _real(path: String)->void:
 					opening[arm].append(open_usec);ready[arm].append(elapsed);interval[arm].append(whole);reads[arm].append(read_count)
 				check(shown.opened==n and shown.lit==lit and w.open_all().opened==0,"same grants/grades, no second activation")
 				var effects: Array=w._scene.find_children("CardRevealEffect","Control",true,false)
-				check(effects.size()==n and read_count==(n if arm==0 else 0),"all actual reels mounted; per-card scene reads removed")
+				# The earlier lookup read the scene once per card; since one deal
+				# shares each source it may read none. The game's own never does.
+				check(effects.size()==n and read_count<=(n if arm==0 else 0),"all actual reels mounted; no per-card scene read: %d of %d reels, %d reads"%[effects.size(),n,read_count])
 				var state: Array=[]
 				for card: Variant in effects:
 					if not exact.is_empty():check(card.face.artwork is Texture2D and card.face.candidates.size()==1 and card.face.candidates[0].artwork==card.face.artwork,"real award portrait and reel candidate match")

@@ -10,6 +10,7 @@ import io
 import os
 import sys
 import json
+import os
 import time
 import re
 from threading import Barrier
@@ -552,8 +553,8 @@ class CoreShardTest(unittest.TestCase):
         self.assertEqual(plan[-1], core[-1])
         weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
         self.assertFalse(set(weights) - {name for name, _ in CORE.CHECKS})
-        middle = sorted(weights.values())[len(weights) // 2]
-        loads = [sum(weights.get(entry[1], middle) for entry in lane['checks'])
+        default = CORE.unmeasured_seconds(weights)
+        loads = [sum(weights.get(entry[1], default) for entry in lane['checks'])
                  for shard in plan[:-1] for lane in shard if not lane['shared_profile']]
         self.assertLess(max(loads), 1.1 * min(loads))
 
@@ -587,6 +588,233 @@ class CoreShardTest(unittest.TestCase):
             self.assertEqual(CORE.verify_shard_results(checks, plan, Path(directory))['failures'], [])
             self.assertNotEqual(CORE.verify_shard_results(CORE.CHECKS, full, Path(directory))['failures'], [])
 
+    def test_unmeasured_pack_checks_count_as_a_main_check(self):
+        weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
+        self.assertGreaterEqual(CORE.unmeasured_seconds(weights), 40)
+        # The required gate keeps the median of its own file.
+        core = CORE.load_shard_weights()
+        self.assertEqual(CORE.unmeasured_seconds(core), sorted(core.values())[len(core) // 2])
+
+    def test_partial_run_is_split_by_its_fresh_profile_checks(self):
+        weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
+        shared = {entry[1] for entry in CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS)[1][0][0]['checks']}
+        fresh = [n for n in dict.fromkeys(name for name, _ in CORE.CHECKS) if n not in shared | CORE.SOLO_TIMING_CHECKS]
+        slow = sorted(fresh, key=lambda n: -weights.get(n, CORE.unmeasured_seconds(weights)))[5:80]
+        for names in (slow, slow[:3], slow[:1], sorted(shared)[:4] + slow):
+            with self.subTest(count=len(names)):
+                checks, plan, _ = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, names)
+                minutes = [sum(weights.get(entry[1], CORE.unmeasured_seconds(weights)) for entry in lane['checks']) / 60
+                           for shard in plan for lane in shard]
+                # Far below the workflow's 120 minutes, and small runs stay one shard.
+                self.assertLess(max(minutes), 45)
+                self.assertEqual(len(plan) == 1, len(names) < 5)
+
+    def test_fresh_profiles_leave_no_shared_lane(self):
+        for only in ((), [CORE.CHECKS[i][0] for i in (0, 40, 41, 300)]):
+            with self.subTest(only=only):
+                checks, plan, coverage = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, only, fresh=True)
+                self.assertEqual((coverage['planned'], coverage['missing'], coverage['duplicated']), (len(checks), 0, 0))
+                self.assertFalse(any(lane['shared_profile'] for shard in plan for lane in shard))
+                with self.assertRaises(ValueError):
+                    CORE.verify_plan(checks, plan, CORE.SOLO_TIMING_CHECKS & {name for name, _ in checks})
+        weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
+        plan = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, fresh=True)[1]
+        loads = [sum(weights.get(entry[1], CORE.unmeasured_seconds(weights)) for entry in lane['checks'])
+                 for shard in plan[:-1] for lane in shard]
+        self.assertLess(max(loads), 1.1 * min(loads))
+        # The timing checks still run alone, and the required gate keeps its shared lane.
+        self.assertEqual(plan[-1], CORE.core_plan(CORE.CHECKS, 8, 2)[1][-1])
+        self.assertTrue(CORE.core_plan(CORE.CHECKS, 5, 3)[1][0][0]['shared_profile'])
+        core = (Path(__file__).parents[1] / '.github/workflows/core-transition-validate.yml').read_text()
+        self.assertNotIn('--fresh-profiles', core)
+
+    # Files the prepared profile holds, or a first start on a new device.
+    COLD_WORDS = re.compile(r'current523_bake|startup_seed|verified_stamps|source_rules|sp2_manifest|growth96_definitions|original_ui_pages'
+                            r'|title523/|bake_cache|prebake|fresh[ _-](install|profile|device)|first (boot|launch|start)', re.I)
+
+    def test_checks_of_the_prepared_files_start_from_an_empty_profile(self):
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= cold)
+        root = Path(__file__).parents[1]
+        missing = sorted(name for name in {name for name, _ in CORE.CHECKS} - cold
+                         if self.COLD_WORDS.search((root / 'tests' / (name + '.gd')).read_text(encoding='utf-8', errors='replace')))
+        self.assertEqual(missing, [], 'add these to tools/ci_source523_cold_checks.json (with their reason group)')
+
+    def test_prepared_profile_reaches_only_the_other_checks(self):
+        cold = sorted(CORE.load_cold_checks())[0]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            (source / 'current523_bake/table.bin').write_bytes(b'built')
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': {cold}, 'copies': []}, clear=True):
+                for name in ('warm_test', cold):
+                    CORE.fill_profile(name, Path(directory) / name)
+                copy = Path(directory) / 'warm_test/godot/app_userdata/Game/current523_bake/table.bin'
+                self.assertEqual(copy.read_bytes(), b'built')
+                # A check that damages its copy cannot reach the next one.
+                copy.write_bytes(b'damaged')
+                self.assertEqual((source / 'current523_bake/table.bin').read_bytes(), b'built')
+                self.assertFalse((Path(directory) / cold).exists())
+            CORE.fill_profile('warm_test', Path(directory) / 'none')
+            self.assertFalse((Path(directory) / 'none').exists())
+
+    def test_checks_of_both_profiles_run_twice_in_the_pack_run_only(self):
+        both = CORE.load_both_checks()
+        self.assertTrue(both)
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        added = checks[len(CORE.CHECKS):]
+        self.assertEqual(checks[:len(CORE.CHECKS)], CORE.CHECKS)
+        self.assertEqual({name for name, _ in added}, both)
+        self.assertTrue(all(args[-1] == CORE.EMPTY_PROFILE for _, args in added))
+        self.assertFalse(any(CORE.EMPTY_PROFILE in args for _, args in CORE.CHECKS))
+        for only in ((), sorted(both)[:2]):
+            chosen, plan, coverage = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, only, fresh=True)
+            entries = [entry for shard in plan for lane in shard for entry in lane['checks']]
+            self.assertEqual((len(entries), coverage['missing'], coverage['duplicated']), (len(chosen), 0, 0))
+            for name in only or both:
+                states = [CORE.EMPTY_PROFILE in args for _, found, args in entries if found == name]
+                self.assertEqual((states.count(True), states.count(False) >= 1), (1, True), name)
+        # Each entry writes its own log, and only the marked one starts empty.
+        name = sorted(both)[0]
+        self.assertNotEqual(CORE.check_log_name(name, [CORE.EMPTY_PROFILE]), CORE.check_log_name(name, []))
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.starts_empty(name, [CORE.EMPTY_PROFILE], cold))
+        self.assertFalse(CORE.starts_empty(name, [], cold))
+        # The required gate runs each once: its workflow never asks for fresh profiles.
+        self.assertIs(CORE.core_plan(CORE.CHECKS, 5, 3)[0], CORE.CHECKS)
+
+    def test_an_empty_profile_entry_gets_no_prepared_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            seen = {}
+            def record(command, target, log, env, timeout, marker=''):
+                seen[log.stem] = (Path(env['XDG_DATA_HOME']) / 'godot/app_userdata/Game/current523_bake').is_dir()
+                return {}
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': set(), 'copies': []}, clear=True), \
+                 mock.patch.object(CORE, 'run', record):
+                for log, args in (('prepared', []), ('empty', [CORE.EMPTY_PROFILE])):
+                    CORE.run_check('both_test', [], Path(directory), Path(directory) / (log + '.txt'), {}, '', isolate_profile=True, profile_args=args)
+            self.assertEqual(seen, {'prepared': True, 'empty': False})
+
+    def test_both_profiles_reject_a_check_that_always_starts_empty(self):
+        data = json.loads(CORE.COLD_CHECKS.read_text())
+        for wrong in (sorted(CORE.load_cold_checks())[0], 'no_such_test'):
+            with self.subTest(wrong), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'cold.json'
+                path.write_text(json.dumps({**data, 'both': {'reason': 'x', 'checks': [wrong]}}))
+                with self.assertRaises(ValueError):
+                    CORE.load_both_checks(path)
+
+    def test_the_timing_shard_needs_no_prepared_tables(self):
+        # Every check of the solo shard starts empty, so main() skips its preparing boot.
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        plan = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, fresh=True)[1]
+        cold = CORE.load_cold_checks()
+        empty = [all(CORE.starts_empty(name, args, cold) for lane in shard for _, name, args in lane['checks']) for shard in plan]
+        self.assertEqual(empty, [False] * 8 + [True])
+
+    def test_an_unfinished_preparing_boot_is_not_used(self):
+        script = "import pathlib,os,sys;p=pathlib.Path(os.environ['XDG_DATA_HOME'],'godot/app_userdata/Game/current523_bake');p.mkdir(parents=True);print('SCRIPT ERROR: x' if sys.argv[1]=='error' else 'BOOT', flush=True)"
+        for mode in ('error', 'exit'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertFalse(CORE.prepare_profile([sys.executable, '-c', script, mode], directory, Path(directory), Path(directory) / 'log.txt', dict(os.environ), limit=10))
+                self.assertIn('every check starts empty', output.getvalue())
+                self.assertEqual(CORE.PREPARED_PROFILE, {})
+
+    def test_the_preparing_boot_keeps_tables_only_from_an_unchanged_pack(self):
+        script = """import os, pathlib, sys, time
+home = pathlib.Path(os.environ['XDG_DATA_HOME'], 'godot/app_userdata/Game')
+(home / 'current523_bake').mkdir(parents=True)
+(home / 'current523_bake/table.bin').write_bytes(b'built')
+(home / 'twilight_v20_save.json').write_text('{}')
+(home / 'growth96_definitions').mkdir()
+(home / 'growth96_definitions/source.zip').symlink_to(sys.argv[2])
+if sys.argv[1] == 'writes_pack': (home / 'growth96_definitions/source.zip').write_bytes(b'fake')
+print('BOOT_PROGRESS ev=loading_ready stage=-', flush=True)
+time.sleep(60)
+"""
+        for mode, used in (('clean', True), ('writes_pack', False)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.dict(CORE.PREPARED_PROFILE, {}, clear=True):
+                root = self.pack(directory)
+                guard = CORE.PackGuard(root, Path(directory) / 'keep')
+                failures = []
+                command = [sys.executable, '-c', script, mode, str(root / 'tables/source.zip')]
+                self.assertEqual(CORE.prepare_profile(command, directory, Path(directory), Path(directory) / 'log.txt', dict(os.environ), guard, failures, limit=30, quiet=1), used)
+                self.assertEqual((root / 'tables/source.zip').read_bytes(), b'original tables')
+                if used:
+                    # Tables only: no save, no link to the pack.
+                    self.assertEqual([path.name for path in CORE.PREPARED_PROFILE['source'].iterdir()], ['current523_bake'])
+                    self.assertEqual(failures, [])
+                else:
+                    self.assertEqual(CORE.PREPARED_PROFILE, {})
+                    self.assertIn('prepared profile boot', failures[0])
+
+    def pack(self, directory) -> Path:
+        root = Path(directory) / 'pack'
+        (root / 'tables').mkdir(parents=True)
+        (root / 'bank/actors').mkdir(parents=True)
+        (root / 'tables/source.zip').write_bytes(b'original tables')
+        (root / 'bank/manifest.json').write_text('{}')
+        (root / 'bank/actors/action-1.json').write_text('[]')
+        (Path(directory) / 'keep').mkdir()
+        return root
+
+    def test_a_check_that_writes_the_pack_through_a_link_fails_by_name(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+            root = self.pack(directory)
+            guard = CORE.PackGuard(root, Path(directory) / 'keep')
+            guard.begin('clean_test')
+            guard.end('clean_test')
+            # The game's own link into the profile, as source523_pack.gd makes it.
+            link = Path(directory) / 'source.zip'
+            link.symlink_to(root / 'tables/source.zip')
+            guard.begin('other_lane_test')
+            guard.begin('writes_test')
+            link.write_bytes(b'fake')
+            with self.assertRaisesRegex(RuntimeError, r"tables/source.zip.*other_lane_test.*writes_test"):
+                guard.end('writes_test')
+            self.assertIn('CORE_PACK_CHANGED', output.getvalue())
+            # Later checks read the original again, and nobody else is blamed.
+            self.assertEqual(link.read_bytes(), b'original tables')
+            guard.end('other_lane_test')
+            guard.finish()
+
+    def test_other_pack_files_are_compared_at_the_end(self):
+        changes = {'changed': lambda root: (root / 'bank/actors/action-1.json').write_text('[1]'),
+                   'removed': lambda root: (root / 'bank/actors/action-1.json').unlink(),
+                   'added': lambda root: (root / 'bank/actors/new.json').write_text('x')}
+        for label, change in changes.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+                root = self.pack(directory)
+                guard = CORE.PackGuard(root, Path(directory) / 'keep')
+                guard.begin('a_test')
+                change(root)
+                guard.end('a_test')
+                with self.assertRaisesRegex(RuntimeError, 'bank/actors'):
+                    guard.finish()
+
+    def test_same_size_and_time_is_found_by_its_bytes(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            root = self.pack(directory)
+            guard = CORE.PackGuard(root, Path(directory) / 'keep')
+            path = root / 'tables/source.zip'
+            before = path.stat().st_mtime_ns
+            path.write_bytes(b'modified tables')
+            os.utime(path, ns=(before, before))
+            with self.assertRaisesRegex(RuntimeError, 'tables/source.zip'):
+                guard.finish()
+            self.assertEqual(path.read_bytes(), b'original tables')
+
+    def test_pack_is_read_only_before_any_check(self):
+        text = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        lock = text.index('chmod -R a-w "$RUNNER_TEMP/source523"')
+        self.assertLess(text.index('python3 tools/ci_source523_pack.py --zips'), lock)
+        self.assertLess(lock, text.index('--pack-check-config'))
+        self.assertEqual(CORE.pack_root(['--x', '--source523-pack=/p/a']), Path('/p/a'))
+        self.assertIsNone(CORE.pack_root(['--x']))
+
     def test_partial_run_rejects_unknown_and_empty_names(self):
         for names in ([], ['no_such_test'], [CORE.CHECKS[0][0], 'no_such_test'], [CORE.CHECKS[0][0]] * 2):
             with self.subTest(names=names), self.assertRaises(ValueError):
@@ -611,6 +839,8 @@ class CoreShardTest(unittest.TestCase):
         self.assertNotIn('inputs.checks', re.sub(r'^(run-name|    name|  group|  PARTIAL_CHECKS):.*$', '', text.split('\nenv:\n', 1)[1], flags=re.M))
         self.assertEqual(text.count('--only "$PARTIAL_CHECKS"'), 3)
         self.assertEqual(text.count('--weights "$CORE_WEIGHTS"'), 3)
+        # Plan, shards and the final count must agree on the profiles.
+        self.assertEqual(text.count('--fresh-profiles'), 3)
 
     def test_shard_lane_failure_stops_and_raises(self):
         lanes = [{'shared_profile': True, 'checks': [[0, 'a', []], [2, 'c', []]]},
@@ -726,9 +956,12 @@ class CorePackOptionsTest(unittest.TestCase):
 
     def test_user_arg_and_timeout_reach_every_check(self):
         with tempfile.TemporaryDirectory() as temporary:
+            pack = Path(temporary) / 'pack'
+            (pack / 'tables').mkdir(parents=True)
+            (pack / 'tables/source.zip').write_bytes(b'original tables')
             arguments = ['ci_core.py', '--stage', str(Path(temporary) / 's'), '--godot', 'g',
                          '--logs', str(Path(temporary) / 'logs'), '--check-timeout', '900',
-                         '--user-arg=--source523-pack=/pack']
+                         f'--user-arg=--source523-pack={pack}']
             with mock.patch.object(sys, 'argv', arguments), \
                  mock.patch.object(CORE, 'stage', return_value={'files': []}), \
                  mock.patch.object(CORE, 'run', return_value={'status': 'passed', 'reason': ''}) as launch, \
@@ -740,7 +973,7 @@ class CorePackOptionsTest(unittest.TestCase):
         scripts = [c for c in launch.call_args_list if '--script' in c.args[0]]
         self.assertEqual(len(scripts), len(CORE.CHECKS))
         for call in scripts:
-            self.assertEqual(call.args[0][-1], '--source523-pack=/pack')
+            self.assertEqual(call.args[0][-1], f'--source523-pack={pack}')
             self.assertEqual(call.args[4], 900)
         cached = [c.args[0] for c in scripts if c.args[0][-2] == '--cached-frames']
         self.assertTrue(cached)
@@ -789,6 +1022,48 @@ class CorePackCheckConfigTest(unittest.TestCase):
                 path.write_text(json.dumps({'checks': checks}))
                 with self.subTest(checks=checks), self.assertRaises(ValueError):
                     CORE.load_pack_check_config(path)
+
+
+class CorePackCheckInputsTest(unittest.TestCase):
+    CONFIG = Path(__file__).parents[1] / 'tools/ci_source523_pack_checks.json'
+
+    def config(self, directory, entry):
+        path = Path(directory) / 'c.json'
+        path.write_text(json.dumps({'checks': {'loading_screen_test': {'reason': 'x', **entry}}}))
+        return path
+
+    def test_paths_name_the_extracted_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'source523'
+            (root / 'ui').mkdir(parents=True)
+            env, display = CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}, 'display': True}), root)
+            self.assertEqual((env, display), ({'loading_screen_test': {'TWILIGHT_X': str(root / 'ui')}}, {'loading_screen_test'}))
+            # A path the pack lacks would only skip the check: it fails instead.
+            for wrong in ({'TWILIGHT_X': '{pack}/missing'}, {'PATH': '{pack}/ui'}):
+                with self.subTest(wrong), self.assertRaises(ValueError):
+                    CORE.load_pack_check_inputs(self.config(directory, {'env': wrong}), root)
+            # Without a pack (the verify job) nothing is resolved.
+            self.assertEqual(CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}}), None), ({}, set()))
+
+    def test_every_variable_is_read_by_its_check(self):
+        root = Path(__file__).parents[1]
+        for name, entry in json.loads(self.CONFIG.read_text())['checks'].items():
+            source = (root / 'tests' / (name + '.gd')).read_text(encoding='utf-8')
+            for key in entry.get('env', {}):
+                self.assertIn(key, source, name)
+
+    def test_only_display_checks_leave_headless(self):
+        self.assertEqual(CORE.check_command('godot', Path('/p'), 'a_test', False)[:2], ['godot', '--headless'])
+        command = CORE.check_command('godot', Path('/p'), 'a_test', True)
+        self.assertNotIn('--headless', command)
+        self.assertIn('gl_compatibility', command)
+        # A check that now gets a display may not stay on the list of accepted skips.
+        display = CORE.load_pack_check_inputs(self.CONFIG, None)[1]
+        allowed = json.loads((Path(__file__).parents[1] / 'tools/ci_source523_allowed_skips.json').read_text())['allowed']
+        self.assertTrue(display)
+        self.assertFalse(display & set(allowed))
+        workflow = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        self.assertIn('DISPLAY=:99', workflow)
 
 
 class CoreLogNameTest(unittest.TestCase):

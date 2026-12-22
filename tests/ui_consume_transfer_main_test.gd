@@ -3,6 +3,7 @@ extends "res://tests/bag_box_quantity_main_test.gd"
 const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 var h:Node
 func run()->void:
+	if preload("res://tests/pack_presence.gd").absent(self,"UI_CONSUME_RESULT","original bag, candle and blessing windows"):return
 	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
 		quit(2)
 		return

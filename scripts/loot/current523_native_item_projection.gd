@@ -1668,7 +1668,8 @@ static func _approx_bag_rows(rows: Array, spec: Dictionary) -> void:
 	if not limits.is_empty():spec["approx_possession_limits"]=limits
 
 ## A non-test ItemClass whose functional row (SUBSTITUTE_TYPES) equals the test
-## item's, or the card itself for a test card item (BuffCardDrawer, deck 1/2/98).
+## item's and that the game still has, or the card itself for a test card item
+## (BuffCardDrawer, deck 1/2/98).
 static func _substitute_for(item: Dictionary) -> Dictionary:
 	var identity: String=str(SOURCE.identity().get("source_sha256",""))
 	if identity.is_empty() or not integer(item.get("ID")):return {}
@@ -1693,11 +1694,15 @@ static func _substitute_for(item: Dictionary) -> Dictionary:
 	for key: String in _substitutes:
 		var entry: Dictionary=_substitutes[key]
 		if not entry.test.has(int(item.ID)):continue
-		if not entry.items.is_empty():return {"item_class_id":int(entry.items[0]),"by":key}
+		# A removed item (event label, deletion date) would keep the whole box
+		# closed; the original pool names an ordinary card, not that item.
+		for id: int in entry.items:
+			if not RETIRED_ITEMS.item(id) and not RETIRED_ITEMS.REMOVED.item(id):return {"item_class_id":id,"by":key}
 		if key.begins_with("BuffCardID:"):
 			var card: Dictionary=SOURCE.row("BuffCard",int(key.get_slice(":",1)))
 			var deck: Variant=whole(card.get("BuffCardDeckID"))
 			if CARD_DECKS.has(deck) and SOURCE.declared_exclusion("BuffCard",card).is_empty():return {"card_id":int(card.ID),"card_kind":CARD_DECKS[deck][1],"deck_id":deck,"by":key}
+		if not entry.items.is_empty():return {"item_class_id":int(entry.items[0]),"by":key}
 	return {}
 
 ## How many entries the item's own original description says are chosen

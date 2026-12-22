@@ -1,4 +1,5 @@
 extends RefCounted
+const ZIP_SHA_CHECK := preload("res://scripts/io/definitions_zip_sha.gd")
 ## Reads an owner-held source ZIP. No source tables or original art are embedded.
 const SHA = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const INSTALLED = "user://title523/source.zip"
@@ -75,7 +76,7 @@ static func sequence(definitions: Dictionary, links: Array, previous: String, fo
 func load_zip(path: String) -> String:
 	# Remember an attempted explicit input even when its existing guards reject it.
 	input_selected = true
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != SHA: return "작위 원본523 SHA 불일치·누락"
+	if not ZIP_SHA_CHECK.matches(path, SHA): return "작위 원본523 SHA 불일치·누락"
 	var zip := ZIPReader.new()
 	if zip.open(path) != OK: return "작위 원본 ZIP 열기 실패"
 	# Same verified bytes as the common reader: its large tables are looked up

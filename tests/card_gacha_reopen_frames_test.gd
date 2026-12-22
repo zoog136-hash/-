@@ -17,6 +17,7 @@ extends SceneTree
 ## built fingerprint on every reveal, and the cached scene
 ## projections are byte-identical before and after the ten reveals.
 ## Without the original files: SKIPPED.
+const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -31,6 +32,8 @@ func check(ok: bool, label: String) -> bool:
 		failures.append(label)
 		printerr("CARD_GACHA_REOPEN_FAIL ", label)
 	return ok
+
+var aside: Dictionary = {}
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -84,6 +87,7 @@ func _finish(report: Dictionary, skipped: bool = false) -> void:
 	report["checks"] = checks
 	report["failures"] = failures
 	report["skipped"] = skipped
+	FRESH.restore(aside)
 	print("CARD_GACHA_REOPEN_RESULT ", JSON.stringify(report))
 	quit(0 if failures.is_empty() else 1)
 
@@ -95,11 +99,16 @@ static func shape(filled: Dictionary) -> Dictionary:
 	return out
 
 func _run() -> void:
+	# A new character, not whatever save an earlier check of the lane left.
+	aside = FRESH.set_aside()
+	check(not aside.has("error"), "the profile's earlier save is set aside: %s" % str(aside.get("error", "")))
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main map entry")
 	world._clear_monsters()
 	await frames(30)
+	var start: String = FRESH.start_problem(world)
+	check(start.is_empty(), "the check starts with a new living character in the start village: %s" % start)
 	var hud: Node = world.hud
 	var controller: Node = hud.get("original_main_ui_controller")
 	if DEF.not_installed() or not is_instance_valid(controller) or not controller.feature_window_available("card_gacha_result"):

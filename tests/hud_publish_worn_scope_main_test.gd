@@ -133,8 +133,9 @@ func reference_sums() -> void:
 	ck(world._equipment_inven_sum("scope_value") == field, "field sum over the slots")
 	ck(bless > 0 and world._equipped_bless_bonus("mr") == bless, "blessing sum over the slots")
 
-func published(label: String) -> Dictionary:
-	world._update_hud()
+func published(label: String, buff: bool = false) -> Dictionary:
+	if buff: world._publish_timed_buff_hud()
+	else: world._update_hud()
 	var shown: Dictionary = world.hud.character_state.equipped_items
 	for slot: String in world.EQUIPMENT_SLOT_ORDER:
 		var expected: Dictionary = (world.equipped_items.get(slot, {}) as Dictionary).duplicate(true)
@@ -251,8 +252,64 @@ func locked_rows() -> void:
 	ck(world._locked_enhancement_rows.size() <= world.LOCKED_ENHANCEMENT_LIMIT, "kept rows are bounded")
 	for i: int in 80: world.item_instances.erase("bag-%d" % i)
 
+## The publish of one buff start or end keeps the checked worn rows, so an
+## unchanged slot is compared once in it. Every edit still shows at once.
+func buff_publish() -> void:
+	var weapon: Dictionary = world.equipped_items.weapon
+	var original: Dictionary = weapon.duplicate(true)
+	published("before a buff")
+	var first: Dictionary = published("buff", true)
+	var second: Dictionary = published("another buff", true)
+	ck(is_same(first.weapon, second.weapon) and is_same(first.body, second.body), "a buff copies no worn item")
+	for turn: int in 2:
+		weapon["atk"] = 60 + turn
+		weapon.source_mapped_bonuses[1].value = 80 + turn
+		ck(int(published("field under a buff", true).weapon.atk) == 60 + turn, "an edited item shows with the buff")
+		published("unchanged under a buff", true)
+	weapon["atk"] = original.atk
+	weapon.source_mapped_bonuses[1].value = original.source_mapped_bonuses[1].value
+	published("edited back under a buff", true)
+	world.item_instances[weapon.instance_id].level += 1
+	published("rank under a buff", true)
+	world.item_instances[weapon.instance_id].level -= 1
+	var worn: Dictionary = world.equipped_items.body
+	world.equipped_items.body = {}
+	published("unequipped under a buff", true)
+	world.equipped_items.body = worn.duplicate(true)
+	published("worn again under a buff", true)
+	world.equipped_items.body = worn
+	published("the first object under a buff", true)
+	ck(second.weapon.atk == original.atk, "earlier states keep their values")
+
+## The fastest owned, always active passive decides; the checks may be asked in
+## any order. The reference is the former loop.
+func passive_speed() -> void:
+	var reference := func() -> float:
+		var fastest: float = world.original_skills.catalog.speed()
+		for skill: Dictionary in world._current_job_skill_rows():
+			if not world._is_passive_skill(skill) or not world._skill_owned_for_current_job(skill) or world.SKILL_RULES.passive_trigger(skill) != "always": continue
+			fastest = maxf(fastest, float(skill.get("speed", 1.0)))
+		return fastest
+	var skills: Variant = world.skills_db
+	var seen: Dictionary = {}
+	for rows: Array in [[], [["공용","passive",1.3]], [["공용","passive",1.3],["공용","passive",1.7],["공용","passive",1.5]], [["공용","active",1.9],["공용","passive",1.2]],
+			[["다른직업","passive",1.9]], [["공용","passive",0.4]], [["공용","on_hit",1.8],["공용","passive",1.1]]]:
+		var added: Array = []
+		for row: Array in rows:
+			var skill: Dictionary = {"name":"시험 %s %s" % [row[1], row[2]], "class":row[0], "speed":row[2], "activation":"active" if row[1] == "active" else "passive"}
+			if row[1] == "on_hit": skill["trigger"] = "on_hit"
+			added.append(skill)
+		world.skills_db = skills.duplicate() + added
+		var expected: float = reference.call()
+		seen[expected] = true
+		ck(world._passive_skill_speed_multiplier_uncached() == expected, "passive speed of %s is %s" % [rows, expected])
+	world.skills_db = skills
+	ck(seen.size() >= 3, "the cases reach different speeds: %s" % [seen.keys()])
+
 func behavior() -> void:
 	locked_rows()
+	passive_speed()
+	buff_publish()
 	live_values()
 	same("worn set")
 	reference_sums()
@@ -305,6 +362,9 @@ func timed(count: int, work: Callable) -> Dictionary:
 ## without it every identity read looks for eight files.
 func installed_definitions() -> void:
 	DirAccess.make_dir_recursive_absolute(DEFINITIONS.INSTALLED.get_base_dir())
+	# With a pack this path is a link to the pack's own table archive: writing
+	# through it would replace the original for every later check.
+	if FileAccess.file_exists(DEFINITIONS.INSTALLED): DirAccess.remove_absolute(DEFINITIONS.INSTALLED)
 	# A real, opened archive without any table: an unopened reader logs an
 	# engine error for every lookup.
 	var packer := ZIPPacker.new()

@@ -146,15 +146,18 @@ func pull_down(visible: int) -> void:
 	var control: Control = hud.original_quickslot_control(visible)
 	if not check(is_instance_valid(control), "visible quickslot control"): return
 	var point: Vector2 = center(control)
+	# A quick pull leaves the slot (over 10 px) within 0.30 s of real time
+	# (pointer_transfer.gd DETAIL_HOLD_SECONDS); later it is a hold and changes
+	# nothing. The finger leaves in the frame of the press, so that a slow
+	# frame on a busy machine cannot turn this pull into a hold.
 	touch(point, true)
-	await process_frame
 	for step: int in range(1, 6):
 		var event := InputEventScreenDrag.new()
 		event.index = 6
 		event.position = point + Vector2(0, step * 9)
 		event.relative = Vector2(0, 9)
 		root.push_input(event, true)
-		await process_frame
+		if step >= 2: await process_frame
 	touch(point + Vector2(0, 45), false)
 	await process_frame
 

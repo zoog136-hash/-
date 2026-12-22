@@ -25,6 +25,9 @@ func forget() -> void:
 func synthetic() -> void:
 	ck(not INDEX.ensure() and INDEX.OWNER._substitutes_identity.is_empty(), "without definitions the owner stays untouched")
 	DirAccess.make_dir_recursive_absolute(SOURCE.INSTALLED.get_base_dir())
+	# With a pack this path is a link to the pack's own table archive: writing
+	# through it would replace the original for every later check.
+	if FileAccess.file_exists(SOURCE.INSTALLED): DirAccess.remove_absolute(SOURCE.INSTALLED)
 	var packer := ZIPPacker.new()
 	ck(packer.open(SOURCE.INSTALLED) == OK and packer.start_file("synthetic.txt") == OK, "synthetic archive written")
 	packer.write_file("synthetic".to_utf8_buffer())

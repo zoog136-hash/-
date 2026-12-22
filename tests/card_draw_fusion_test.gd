@@ -274,6 +274,7 @@ func _run() -> void:
 	_finish()
 
 func _finish() -> void:
+	print("CARD_DRAW_FUSION_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	if failures.is_empty():
 		print("CARD_DRAW_FUSION_OK %d checks" % checks)
 		quit(0)

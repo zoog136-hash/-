@@ -5,10 +5,23 @@ extends "res://tests/item_use523_ui_grant_matrix_test.gd"
 ## Runtime (pack + --runtime): the catalog grant button, two real touches on
 ## the original bag slot, then the quick slot, as the player does. A row whose
 ## own name/story names another EXP amount stays a storage stack.
+## #187172, #266968 ("(이벤트)" label, item_label_exclusions523) and #187412,
+## #200002 ("(YY/MM/DD 삭제)" name, removed_items523, user decision 2026-12-08)
+## are removed items: they are checked as refused, and their original rows still
+## give the stored rule. The same doses still in the game are used instead:
+## #216103 (356454638, Lv.70), #181273 (Lv.45) and #328188 (Lv.40), each at its
+## own lowest level.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const ITEM_USE = preload("res://scripts/loot/patch523_item_use.gd")
 ## ItemClassID: original Experience value (ItemBonus).
-const CONNECTED := {171184:300000000, 187172:175000, 187412:356454638, 200002:356454638, 266968:6000000}
+const CONNECTED := {171184:300000000, 216103:356454638, 181273:2000000, 328188:4000000}
+const LOWEST_LEVEL := {216103:70, 181273:45, 328188:40}
+## ItemClassID: [original Experience value, LevelLimitMin].
+const REMOVED := {187172:[175000, 45], 187412:[356454638, 70], 200002:[356454638, 70], 266968:[6000000, 60]}
 ## 경험의 열매 (4위): story 1,000,000 vs value 500000; 아인하사드의 축복 (EXP 10만).
 const CONTRADICTED := [170214, 3062]
 
@@ -18,8 +31,25 @@ func stored_rules() -> void:
 	check(text.contains("if text.contains(\"EXP\") and digits and not text.replace(\",\",\"\").contains(str(amount)):return {}"), "a contradicting EXP amount in the text keeps the item stored")
 	check(STACK.stored_experience_rule({}, {}).is_empty(), "an empty record has no rule")
 
+func original_record(id: int) -> Dictionary:
+	return DROPS.variant_item(DROPS.definition_id(str(id)).get("native_record", {}), 1)
+
+## A removed item: its original label names the reason, the catalog has no row
+## for the grant button, no supplier issues it and a held copy is not used.
+func check_removed(id: int) -> void:
+	reset()
+	var row: Dictionary = SOURCE.row("ItemClass", id)
+	var label: String = str(SOURCE.row("DescData_Korean", int(row.get("IdentifiedDescID", 0))).get("Description", "")).strip_edges()
+	var event: bool = RETIRED.DISPLAY_IDS.item(id) and label.ends_with("(이벤트)")
+	var deleted: bool = RETIRED.removed(id) and str(row.get("Name", "")).contains("삭제")
+	check(event or deleted, "#%d the original label names the removal: %s" % [id, label])
+	check(w._catalog_item_from_source_id("m523:item:%d" % id).is_empty(), "#%d has no catalog row to grant" % id)
+	var staged: Dictionary = SUPPLY.stage(w, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	check(not staged.get("ok", true) and staged.get("error") == RETIRED.REASON and w.inventory.is_empty(), "#%d no supplier issues it: %s" % [id, staged.get("error", "")])
+	check(ITEM_USE.eligibility(w, original_record(id)) == RETIRED.REASON, "#%d a held copy is not used" % id)
+
 func level_for(id: int) -> int:
-	return 85 if id != 187172 else 60
+	return int(LOWEST_LEVEL.get(id, 85))
 
 func stored_runtime() -> void:
 	snapshot_user("user://")
@@ -64,12 +94,17 @@ func stored_runtime() -> void:
 		var kept: Dictionary = await use_from_bag(name)
 		table[str(id)] = {"kept":check(STACK.profile(record).is_empty() and STACK.supply_profile(record).get("kind") == "storage" and kept.get("used") == 0 \
 			and [w.level, w.experience] == before_exp and not str(kept.get("message", "")).is_empty(), "#%d contradicting EXP text stays a storage stack: %s" % [id, kept])}
-	# Below LevelLimitMin (60) the original level gate refuses and keeps it.
-	reset()
-	w.level = 59; w.experience = 0
-	var gated: String = grant_button(266968, 1)
-	var low: Dictionary = await use_from_bag(gated)
-	table["266968_lv59"] = check(low.get("used") == 0 and w.experience == 0 and w.level == 59, "LevelLimitMin 60 refuses Lv.59: %s" % low)
+	for id: int in REMOVED:
+		check_removed(id)
+		var rule: Dictionary = STACK.stored_experience_rule(original_record(id), DROPS.item_definition(original_record(id)))
+		check(rule.get("source_exp") == REMOVED[id][0] and rule.get("minimum_level") == REMOVED[id][1], "#%d the stored rule still reads its original EXP and level: %s" % [id, rule])
+	# One level below LevelLimitMin the original level gate refuses and keeps it.
+	for id: int in LOWEST_LEVEL:
+		reset()
+		w.level = level_for(id) - 1; w.experience = 0
+		var gated: String = grant_button(id, 1)
+		var low: Dictionary = await use_from_bag(gated)
+		table["%d_low" % id] = check(low.get("used") == 0 and w.experience == 0 and w.level == level_for(id) - 1 and int(w.inventory.get(gated, 0)) == 1, "#%d LevelLimitMin %d refuses one level below: %s" % [id, level_for(id), low])
 	evidence["cases"] = table
 	reset()
 	w.queue_free()
