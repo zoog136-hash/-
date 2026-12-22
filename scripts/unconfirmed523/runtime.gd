@@ -790,9 +790,16 @@ func stage_item(staged: Dictionary, id: int, amount: int, enchant: int = 0, bles
 ## for timed items and for the boxes and 용옥 this service itself consumes.
 func _stage_native(staged: Dictionary, id: int, amount: int, enchant: int, bless_code: int) -> bool:
 	if world == null or not world.has_method("stage_source_item_grants") or _consumed_here(id): return false
-	var issued: Dictionary = preload("res://scripts/loot/patch523_item_inventory.gd").stage(world,[{"item_class_id":id,"amount":amount,"bless_raw":bless_code,"enchant":enchant}],{"kind":"unconfirmed523_reward"},true,staged)
+	var issued: Dictionary = world.stage_source_item_grants([{"item_class_id":id,"amount":amount,"bless_raw":bless_code,"enchant":enchant}],{"kind":"unconfirmed523_reward"},true)
 	if not issued.get("ok",false): return false
-	for key: String in issued.overrides: staged[key] = issued.overrides[key]
+	# The supplier stages against the live bag and only adds: carry what it
+	# added into this transaction, which may hold other rewards and costs.
+	for key: String in issued.overrides.inventory:
+		var added: int = int(issued.overrides.inventory[key])-int(world.inventory.get(key,0))
+		if added > 0: staged.inventory[key] = int(staged.inventory.get(key,0))+added
+	for uid: String in issued.overrides.item_instances:
+		if not world.item_instances.has(uid): staged.item_instances[uid] = issued.overrides.item_instances[uid]
+	staged.gold = int(staged.gold)+int(issued.overrides.gold)-int(world.gold)
 	return true
 
 func _consumed_here(id: int) -> bool:

@@ -30,9 +30,8 @@ static func coin_wallet(id: int) -> String:
 ## (it only adds or replaces entries). The staged table is then a new
 ## dictionary sharing the existing entries with `world` instead of a deep copy
 ## of the whole bag; this supplier itself only adds entries.
-## `from`: a transaction's already staged inventory / item_instances / gold.
-static func stage(world: Node, grants: Array, origin: Dictionary, shared_entries: bool = false, from: Dictionary = {}) -> Dictionary:
-	return _prepare(world, grants, origin, true, shared_entries, from)
+static func stage(world: Node, grants: Array, origin: Dictionary, shared_entries: bool = false) -> Dictionary:
+	return _prepare(world, grants, origin, true, shared_entries)
 
 ## Check one possible box outcome against live balances. Each outcome is
 ## checked independently and only the drawn rewards create physical items.
@@ -52,12 +51,11 @@ static func period_record(world: Object, id: int, bless: int = 1) -> Dictionary:
 	if not D.matches(registered,base):return {}
 	return D.variant_item(base,bless)
 
-static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool, shared_entries: bool = false, from: Dictionary = {}) -> Dictionary:
+static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool, shared_entries: bool = false) -> Dictionary:
 	if grants.is_empty() or (issue and origin.is_empty()): return {"ok":false,"error":"원본 지급 출처·명세 필요"}
-	var bag: Dictionary = from.get("inventory", world.inventory)
-	var inventory: Dictionary = bag.duplicate(true) if issue else bag
-	var instances: Dictionary = (from.get("item_instances", world.item_instances) as Dictionary).duplicate(not shared_entries) if issue else {}
-	var gold: int = int(from.get("gold", world.gold))
+	var inventory: Dictionary = world.inventory.duplicate(true) if issue else world.inventory
+	var instances: Dictionary = world.item_instances.duplicate(not shared_entries) if issue else {}
+	var gold: int = world.gold
 	var acquired_classes: Dictionary = {}
 	for grant: Dictionary in grants:
 		for field: String in ["item_class_id","amount","bless_raw","enchant"]:
