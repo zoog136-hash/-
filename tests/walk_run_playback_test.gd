@@ -70,7 +70,7 @@ func _run() -> void:
 	# source direction 0 (frame 0's box sits ~20 px off the line).
 	var dir0: Array[Vector2] = [Vector2(20.5, -10), Vector2(0, -11), Vector2(-4.5, -14), Vector2(-7, -14.5), Vector2(-8.5, -15.5), Vector2(-12.5, -16.5), Vector2(-16.5, -20), Vector2(-19.5, -20.5)]
 	var fitted: Vector2 = PREVIEW.fit_root_motion(dir0)
-	var snapped: Vector2 = PREVIEW.snap_root_motion(fitted, dir0.size(), steps)
+	var snapped: Vector2 = PREVIEW.loop_root_motion(dir0, PREVIEW.facing_cell_step(0, steps))
 	evidence["dir0_fit_travel"] = str(fitted * 8.0)
 	evidence["dir0_snapped_travel"] = str(snapped * 8.0)
 	check((fitted * 8.0).distance_to(Vector2(-24, -12)) > 8.0, "the least-squares travel alone is off by the odd frame (%s)" % str(fitted * 8.0))
@@ -79,12 +79,16 @@ func _run() -> void:
 	check(_residual(dir0, snapped) < _residual(dir0, fitted) and _residual(dir0, snapped) <= 6.0, "the cancelled walk sways less (%s)" % str(evidence["dir0_residual_px"]))
 	# Sideways (direction 3, measured): already one cell, stays one cell.
 	var dir3: Array[Vector2] = [Vector2(52.5, -10.5), Vector2(58.5, -10.5), Vector2(65, -10.5), Vector2(71, -10), Vector2(76.5, -10.5), Vector2(83, -10), Vector2(89.5, -10.5), Vector2(95, -10.5)]
-	var side: Vector2 = PREVIEW.snap_root_motion(PREVIEW.fit_root_motion(dir3), 8, steps)
+	var side: Vector2 = PREVIEW.loop_root_motion(dir3, PREVIEW.facing_cell_step(3, steps))
 	check((side * 8.0).is_equal_approx(Vector2(48, 0)), "sideways walk: one 48 px cell per loop (%s)" % str(side * 8.0))
-	# Far from any cell step, or no steps known: the fit is kept.
-	check(PREVIEW.snap_root_motion(Vector2(1.5, 0), 8, steps) == Vector2(1.5, 0), "a 12 px travel is not forced to a cell")
-	check(PREVIEW.snap_root_motion(fitted, 8, [] as Array[Vector2]) == fitted, "no field steps: least-squares fit unchanged")
-	check(PREVIEW.snap_root_motion(Vector2.ZERO, 8, steps) == Vector2.ZERO, "an in-place cycle stays in place")
+	# Far from the cell step: what the frames travel, not a forced cell.
+	var short: Array[Vector2] = []
+	var still: Array[Vector2] = []
+	for k: int in 8:
+		short.append(Vector2(1.5 * k, 0))
+		still.append(Vector2(k % 2, -40))
+	check((PREVIEW.loop_root_motion(short, Vector2(48, 0)) * 8.0).is_equal_approx(Vector2(12, 0)), "a 12 px travel is not forced to a cell")
+	check(PREVIEW.loop_root_motion(still, Vector2(48, 0)) == Vector2.ZERO, "an in-place cycle stays in place")
 
 	# 3) RunSpritePoint combination (rows as in the original tables).
 	RUN_POINTS._memo_generation = DEF.cache_generation()

@@ -49,6 +49,18 @@ var _hunt_clock: float = 0.0
 var _hunt_due: Dictionary = {}
 var _hunt_head: int = 0
 var _hunt_tail: int = 0
+## Dead monsters of a listed hunting spot (region "hotspot",
+## field_hotspots523) wait here for the next frame instead of the delay above;
+## the empty slots of a spot the player comes to, SPOT_FILL_SECONDS apart.
+## One leaves per frame at most; a spot the player left hands its slot back to
+## the ordinary sweep, which parks it.
+## A spot out of spawning reach is not tried at all. One without a free point
+## asks INSTANT_TRIES times, then like any failed search, SPOT_RETRY_MAX at most.
+const INSTANT_RETRY_SECONDS: float = 0.25
+const INSTANT_TRIES: int = 3
+const SPOT_RETRY_MAX: float = 4.0
+const SPOT_FILL_SECONDS: float = 0.2
+var _instant_due: Array[Dictionary] = []
 const INITIAL_SPAWNS_PER_FRAME: int = 3
 # A slot whose spawn search fails (full or unreachable region) retried every
 # 2 s. On aden_world 27 such slots each ran up to 64x96 floor probes in the
@@ -112,6 +124,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	pending_initial_spawns.clear()
 	pending_spawn_ids.clear()
 	_hunt_due.clear()
+	_instant_due.clear()
 	_hunt_clock = 0.0
 	_hunt_head = 0
 	_hunt_tail = 0
@@ -805,6 +818,8 @@ var _build_clock_usec: int = -1
 
 func _take_build_token(slot: Dictionary) -> bool:
 	if str(slot.region.get("mode","normal")) == "boss" or _fill_remaining > 0.0: return true
+	# One build per kill, spread by _drain_instant.
+	if slot.get("instant_due") == true: return true
 	var now: int = Time.get_ticks_usec()
 	if _build_clock_usec >= 0: _build_tokens = minf(BUILD_BURST, _build_tokens + float(now - _build_clock_usec) / 1000000.0 * BUILDS_PER_SECOND)
 	_build_clock_usec = now
@@ -878,34 +893,37 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		for i: int in range(names.size()):
 			choice -= maxf(0.,float(weights[i]))
 			if choice <= 0.: name_value = str(names[i]); break
-	var resolved: Dictionary = _patch523_resolved_admission(records.get(name_value,{}))
-	if not resolved.ok:
-		if boss:
-			if had_boss: boss_director.states[boss_key] = prior_boss
-			else: boss_director.states.erase(boss_key)
-		slot.patch523_spawn_hold = resolved.reason
-		slot.remaining = INF
-		return
-	var record: Dictionary = SOURCE_M_PORT.apply(resolved.record, str(field.data.map_id))
+	var record: Dictionary = _kept_admission(slot, name_value)
 	if record.is_empty():
-		if resolved.applied:
+		var resolved: Dictionary = _patch523_resolved_admission(records.get(name_value,{}))
+		if not resolved.ok:
 			if boss:
 				if had_boss: boss_director.states[boss_key] = prior_boss
 				else: boss_director.states.erase(boss_key)
-			slot.patch523_spawn_hold = "patch523_original_pixels_not_ready"
+			slot.patch523_spawn_hold = resolved.reason
 			slot.remaining = INF
 			return
-		push_error("Unknown field monster: "+name_value)
-		return
-	var admission: Dictionary = preload("res://scripts/monsters/patch523_spawn_policy.gd").admit(record, str(field.data.map_id))
-	if not admission.ok:
-		if boss:
-			if had_boss: boss_director.states[boss_key] = prior_boss
-			else: boss_director.states.erase(boss_key)
-		slot.patch523_spawn_hold = admission.reason
-		slot.remaining = INF # Immutable session pack: hold, without inventing a respawn period.
-		return
-	record = admission.record
+		record = SOURCE_M_PORT.apply(resolved.record, str(field.data.map_id))
+		if record.is_empty():
+			if resolved.applied:
+				if boss:
+					if had_boss: boss_director.states[boss_key] = prior_boss
+					else: boss_director.states.erase(boss_key)
+				slot.patch523_spawn_hold = "patch523_original_pixels_not_ready"
+				slot.remaining = INF
+				return
+			push_error("Unknown field monster: "+name_value)
+			return
+		var admission: Dictionary = preload("res://scripts/monsters/patch523_spawn_policy.gd").admit(record, str(field.data.map_id))
+		if not admission.ok:
+			if boss:
+				if had_boss: boss_director.states[boss_key] = prior_boss
+				else: boss_director.states.erase(boss_key)
+			slot.patch523_spawn_hold = admission.reason
+			slot.remaining = INF # Immutable session pack: hold, without inventing a respawn period.
+			return
+		record = admission.record
+		_keep_admission(slot, name_value, record)
 	if region.has("source_game_id"):
 		record=record.duplicate(true)
 		record["ai"]={"aggressive":str(record.get("source_raw_fields",{}).get("agro","0"))=="1"}
@@ -1020,6 +1038,21 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		boss_director.capture(str(field.data.map_id),region,monster)
 	_update_activity(monster)
 
+## A hunting spot slot respawns one kind again and again within one visit. Its
+## record passed the original admission at its first life; the same definition
+## selection gives the same answer, so later lives reuse that record (monster
+## setup still runs its own admission). Slots are rebuilt by configure().
+func _admission_key(name_value: String) -> Array:
+	var policy: Dictionary = SPAWN_POLICY.settings()
+	return [name_value, policy.get("enabled"), policy.get("root"), policy.get("sha"), SOURCE_DEFINITIONS.cache_generation()]
+
+func _kept_admission(slot: Dictionary, name_value: String) -> Dictionary:
+	var kept: Dictionary = slot.get("admission_kept", {})
+	return kept.record if not kept.is_empty() and kept.key == _admission_key(name_value) else {}
+
+func _keep_admission(slot: Dictionary, name_value: String, record: Dictionary) -> void:
+	if slot.region.has("hotspot"): slot.admission_kept = {"key": _admission_key(name_value), "record": record}
+
 func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
 	var map_id: String = str(field.data.map_id)
 	var incoming: Dictionary = SPAWN_POLICY.admit(record, map_id)
@@ -1084,10 +1117,54 @@ func release(monster: TwilightMonster) -> void:
 			and not slot.region.has("source_open_windows") and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
 			and not _active_elf_clear():
 		# Keep the source delay draw above in the same RNG position as before.
+		if slot.region.has("hotspot"):
+			_queue_instant(slot, 0.0)
+			return
 		slot.remaining = HUNT_RESPAWN_SECONDS
 		pending_spawn_ids[id] = true
 		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
 		_hunt_tail += 1
+
+func _queue_instant(slot: Dictionary, delay: float) -> void:
+	slot.remaining = 0.0
+	slot.instant_due = true
+	slot.instant_at = _hunt_clock + delay
+	pending_spawn_ids[int(slot.slot_id)] = true
+	_instant_due.append(slot)
+
+## At most one hunting spot monster per frame. The spawn itself is the ordinary
+## one (admission, floor search, pooled actor, setup).
+func _drain_instant() -> void:
+	if _instant_due.is_empty() or not _instant_open(): return
+	for index: int in _instant_due.size():
+		var slot: Dictionary = _instant_due[index]
+		if float(slot.instant_at) > _hunt_clock: continue
+		_instant_due.remove_at(index)
+		pending_spawn_ids.erase(int(slot.slot_id))
+		if not _zone_active(slot.region) or not _spot_in_reach(slot.region):
+			slot.erase("instant_due")
+			return
+		_spawn_slot(slot)
+		if is_instance_valid(slot.monster) or slot.has("patch523_spawn_hold"):
+			slot.erase("instant_due")
+			slot.spawn_failures = 0
+		elif not slot.has("budget_deferred"):
+			# No free floor point (or the field's actor limit): look again soon.
+			slot.search_failed = false
+			if int(slot.get("spawn_failures", 0)) < INSTANT_TRIES:
+				slot.spawn_failures = int(slot.get("spawn_failures", 0)) + 1
+				_queue_instant(slot, INSTANT_RETRY_SECONDS)
+			else:
+				slot.erase("instant_due")
+				slot.remaining = minf(SPOT_RETRY_MAX, _spawn_retry_delay(slot))
+		return
+
+func _instant_open() -> bool:
+	return true
+
+## Whether a spawn point of this spot can lie near enough to the player.
+func _spot_in_reach(_region: Dictionary) -> bool:
+	return true
 
 # The live Elf defence is won only when these slots are clear at the same
 # tick. Keep their already drawn authored delays, even before target capture.
@@ -1253,6 +1330,9 @@ func _process_step(delta: float) -> void:
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)
 	var drain_started: int = FRAME_HITCH.now()
 	_hunt_clock += delta
+	# Never in the frame of a sweep: the sweep's ordinary spawns would find the
+	# frame closed after paying their respawn tokens.
+	if not _instant_due.is_empty() and wake_clock > delta: _drain_instant()
 	if _hunt_head != _hunt_tail: _queue_due_hunts()
 	_drain_initial_spawns()
 	FRAME_HITCH.detail("population.drain", drain_started)
@@ -1291,6 +1371,12 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 				if str(slot.region.get("mode",""))!="boss":to_park.append(slot)
 				continue
 			if float(slot.remaining)<=0. and (refresh or str(slot.region.get("mode",""))=="boss"):
+				if slot.region.has("hotspot"):
+					# A spot the player comes to fills on its own pace. In the
+					# shared one (tokens, slot order) it was still short after a
+					# minute beside a busy field.
+					if not slot.has("retry_queued") and _spot_in_reach(slot.region): _queue_instant(slot, SPOT_FILL_SECONDS * _instant_due.size())
+					continue
 				if slot.region.has("source_game_id") or slot.region.has("local_habitat"):
 					pending_initial_spawns.append(slot)
 					pending_spawn_ids[int(slot.slot_id)]=true

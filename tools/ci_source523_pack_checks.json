@@ -80,6 +80,18 @@
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
   },
+  "field_hotspots523_instant_test": {
+   "args": ["--verify-hotspots"],
+   "reason": "Require the listed spots, their added counts and unchanged other regions on the installed original Territories."
+  },
+  "field_hotspots523_beside_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require the same ordinary and boss monsters beside a hunting spot with the list on and off."
+  },
+  "field_hotspots523_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require immediate refill of real original monsters in view on the original terrain."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
@@ -123,6 +135,9 @@
   },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
+  },
+  "quantity_review_original_main_test": {
+   "reason": "Needs the original UI pack on actual Main: the original Common_Calculator / Common_MessageBox quantity confirmation at every routed confirm_action call site against the TWILIGHT dialog, and the buy / sell / warehouse saves through both. Without the pack only the TWILIGHT dialog part runs and the marker reports skipped; the pixel comparison also needs a GL display."
   },
   "shop_bag_openings_main_test": {
    "args": [
