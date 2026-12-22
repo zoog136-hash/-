@@ -234,6 +234,9 @@
   "loading_tables_memo_test": {
    "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
   },
+  "definitions_zip_sha_test": {
+   "reason": "Needs the installed 523 definitions ZIP: readers reuse the shared reader's measured SHA only for its path and size, never after a reset; without the pack only the verified-stamps part for another path runs (reported as skipped)."
+  },
   "boot_index_once_test": {
    "args": [
     "--verify-native-weights"

@@ -1,4 +1,5 @@
 extends RefCounted
+const ZIP_SHA_CHECK := preload("res://scripts/io/definitions_zip_sha.gd")
 ## Reads the pinned, private original archive. No original rows are vendored.
 const SHA: String = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const PATH: String = "user://source_rules/death523.zip"
@@ -45,7 +46,7 @@ func load_default_source() -> bool:
 	return load_pack(existing) if not existing.is_empty() else false
 
 func load_pack(path: String = PATH) -> bool:
-	if not FileAccess.file_exists(path) or FileAccess.get_sha256(path) != SHA: return false
+	if not ZIP_SHA_CHECK.matches(path, SHA): return false
 	var archive := ZIPReader.new()
 	if archive.open(path) != OK: return false
 	var tables: Dictionary = {}
