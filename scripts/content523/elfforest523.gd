@@ -52,7 +52,9 @@ static func build(src: Variant) -> Dictionary:
 		for link: Dictionary in src.related("QuestReward","QuestID",quest):
 			var reward: Dictionary = ESCAROS._one(src,"Reward",_i(link.get("RewardID")))
 			rewards.append({"id":_i(reward.get("ID")),"type":str(reward_types.get(_i(reward.get("RewardTypeID")),"")),"class_id":_i(reward.get("RewardClassID")),"amount":_i(reward.get("Amount")),"bless":_i(reward.get("ItemBlessCodeID"))})
-		data.wins.append({"win_no":int(sets.get(_i(row.get("RewardGroupSetID")),0)),"quest":quest,"goals":goals,"rewards":rewards})
+		# QuestView.TitleDescID: the quest row's title ("요정 숲 방어전 I").
+		var view: Dictionary = ESCAROS._one(src,"QuestView",quest)
+		data.wins.append({"win_no":int(sets.get(_i(row.get("RewardGroupSetID")),0)),"quest":quest,"title":ESCAROS._text(src,_i(view.get("TitleDescID"))),"goals":goals,"rewards":rewards})
 	data.wins.sort_custom(func(a: Dictionary,b: Dictionary)->bool: return int(a.win_no)<int(b.win_no))
 	data.counts = {"grades":data.grades.size(),"blessings":data.blessings.size(),"wins":data.wins.size()}
 	if data.grades.is_empty() or int(data.grades[0].route.get("land_id",0))==0:

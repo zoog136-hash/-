@@ -599,6 +599,7 @@ func elf_rewards() -> Array:
 	var view: Dictionary = _weekly(state.duplicate(true))
 	for win: Dictionary in models().elf.get("wins",[]):
 		out.append({"win_no":int(win.win_no),"rewards":win.rewards,"goal":str(win.goals[0].text) if not win.goals.is_empty() else "",
+			"title":str(win.get("title","")),"goal_amount":int(win.goals[0].amount) if not win.goals.is_empty() else int(win.win_no),
 			"reached":int(view.elf.get("week_wins",0))>=int(win.win_no),"claimed":int(win.win_no) in view.elf.get("claimed",[])})
 	return out
 
