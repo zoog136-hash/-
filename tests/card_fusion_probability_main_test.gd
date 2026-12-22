@@ -31,11 +31,25 @@ func run() -> void:
 			if full.get_file().begins_with("twilight_v20_save"):DirAccess.remove_absolute(full)
 		await main_flow()
 		if is_instance_valid(w):
-			w.queue_free()
-			await process_frame
+			await release_world()
 		restore_user("user://")
 	print("CARD_FUSION_PROBABILITY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},ran,"합성 확률 of the card fusion window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+## Every way to the character list closes the window first (메뉴, 설정). After
+## that and without this test's own references nothing holds the window, its
+## popup or the pack's pictures.
+func release_world() -> void:
+	var left: Dictionary={}
+	if window!=null:
+		left={"window":weakref(window),"popup":weakref(window._probability_popup),"controller":weakref(hud.original_main_ui_controller)}
+		hud._close_workspace()
+		await process_frame
+	window=null
+	hud=null
+	w.queue_free()
+	for frame: int in 2:await process_frame
+	for name: String in left:ck(left[name].get_ref()==null,"the %s is gone with the World" % name)
 
 func popup() -> RefCounted:
 	return window._probability_popup
