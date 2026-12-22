@@ -30,7 +30,7 @@ func run() -> void:
 			await process_frame
 	if "--runtime" in args:
 		var previous: bool = "--pre-upgrade" in args
-		if "--owned-conditions" in args: _fresh_profile()
+		if "--owned-conditions" in args: _new_account()
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and FileAccess.file_exists(ACCOUNT.DEFAULT_PATH)==previous,
 				"isolated fresh or old-purchase test account") \
 				and check(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and IMAGES.selection_status().get("ready",false),
@@ -47,7 +47,7 @@ func run() -> void:
 
 ## Both scenarios in one run: the second starts as a new account, as in its
 ## own run. Removes only the disposable profile that the first one wrote.
-func _fresh_profile() -> void:
+func _new_account() -> void:
 	ACCOUNT.session.clear()
 	ACCOUNT.forget_durable()
 	if not check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and FileAccess.file_exists(ACCOUNT.DEFAULT_PATH),

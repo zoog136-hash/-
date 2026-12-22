@@ -254,7 +254,8 @@ func giga_drive_in_use() -> void:
 		var damage: Dictionary = {false:0, true:0}
 		for reduced: bool in [false, true]:
 			for index: int in 400:
-				skills.status.debuffs[target.get_instance_id()] = {"life_id":int(target.life_id), "target":target, "remaining":600.0, "sources":{}, "values":({"reduction":10, "source_melee_reduction_pct":40} if reduced else {})}
+				var values: Dictionary = {"reduction":10, "source_melee_reduction_pct":40} if reduced else {}
+				skills.status.debuffs[target.get_instance_id()] = {"life_id":int(target.life_id), "target":weakref(target), "remaining":600.0, "sources":{"qa":{"remaining":600.0, "values":values}}, "values":values}
 				world.skill_cooldowns.clear()
 				world.rng.seed = 1000 + index
 				target.hp = 100000000

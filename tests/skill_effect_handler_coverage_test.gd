@@ -118,7 +118,7 @@ func replaces_a_cast_effect(id: String) -> bool:
 	for base_id: String in source523.REFERENCE_SOURCE_EFFECTS:
 		var from: int = int(source523.REFERENCE_SOURCE_EFFECTS[base_id])
 		var base: Dictionary = service.catalog.record_for(base_id)
-		if base.is_empty() or not effect_problem(base).is_empty(): continue
+		if base_id == id or base.is_empty() or bool(base.get("runtime_blocked", false)): continue
 		for entry: Dictionary in transforms.get(from, []):
 			if str(entry.skill) != id: continue
 			if source523.source_attack_multiple(int(entry.to)) != source523.source_attack_multiple(from) \
