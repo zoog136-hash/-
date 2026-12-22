@@ -942,7 +942,10 @@ func migrate_slots() -> void:
 		var entry: Dictionary = world.quickslots[index]
 		if str(entry.get("kind", "")) != "skill": continue
 		var key: String = str(entry.get("skill_id", entry.get("id", "")))
-		if _guardian_slot_kept(key): continue
+		if _guardian_slot_kept(key):
+			# Never automatic (world._quickslot_auto_allowed).
+			if bool(entry.get("auto", false)): entry["auto"] = false
+			continue
 		var record := record_for(key)
 		if record.is_empty() or not owned(record) or (str(record.activation) == "passive" and not (world.original_skills != null and world.original_skills.stackable.handles(record))):
 			archived["slot_%d" % index] = entry.duplicate(true)
@@ -955,7 +958,7 @@ func migrate_slots() -> void:
 
 ## An opened 수호성 use skill ("guardian:<node>") is no catalog record: the
 ## growth runtime owns it (world._load_game restores it before import_state).
-## Its slot stays exactly as saved while the node is open, or while there is no
+## Its slot stays as saved (but for AUTO, which it cannot have) while the node is open, or while there is no
 ## growth owner to ask; one that is not open is archived like any unowned skill.
 func _guardian_slot_kept(key: String) -> bool:
 	if not key.begins_with("guardian:"): return false

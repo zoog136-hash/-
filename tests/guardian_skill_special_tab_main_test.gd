@@ -193,6 +193,7 @@ func _leave_village() -> void:
 
 func _cast(coins: int) -> void:
 	_leave_village()
+	check(not world.death_recovery.blocked(),"the knight is alive")
 	world.hp = 1
 	world.mp = 0
 	await _tap_slot()
@@ -211,7 +212,29 @@ func _cast(coins: int) -> void:
 	window._close_requested()
 	await frames(3)
 
+## The original gives these six spells IsAuto false: no AUTO, and one saved
+## with it neither casts nor stops the heals behind it.
+func _no_auto() -> void:
+	hud.quickslot_edit_requested.emit("auto_on",SLOT,-1)
+	check(not bool(_slot(SLOT).get("auto",false)) and hud.message_label.text.begins_with("자동사용을 지원하지 않는"),"AUTO is refused: "+hud.message_label.text)
+	var coins: int = int(world.inventory[COINS])
+	var until: Dictionary = world.growth.state.guardian_cast_until
+	world.growth.state.guardian_cast_until = {}
+	world.growth.sync_guardian_cooldowns()
+	world.quickslots[SLOT]["auto"] = true
+	hud.show_message("그대로")
+	var health: int = world.hp
+	world.hp = 1
+	world._run_auto_heal_quickslots()
+	check(int(world.inventory[COINS]) == coins and hud.message_label.text == "그대로","an AUTO mark left in a save does nothing: "+hud.message_label.text)
+	# Saved with 1 HP, a field monster could kill the knight right after the
+	# load, and a dead one casts nothing.
+	world.hp = health
+	world.growth.state.guardian_cast_until = until
+	world.growth.sync_guardian_cooldowns()
+
 func _second_main() -> void:
+	await _no_auto() # leaves the mark on: the load takes it off
 	var saved: Array = world.quickslots.duplicate(true)
 	check(world._save_game(true) == OK,"the character is saved")
 	world.queue_free()
@@ -238,12 +261,38 @@ func _second_main() -> void:
 	# The other caller: learning from an original skill book imports the catalog.
 	service.catalog.import_state({"original_skill_state":service.catalog.export_state()})
 	check(str(_slot(SLOT).get("id","")) == KEY,"learning from a skill book keeps the slot")
+	await _ended_cooldown()
 	# Not open any more: archived, as any skill that is not owned.
 	var nodes: Array = world.growth.state.nodes
 	world.growth.state.nodes = nodes.filter(func(id: String) -> bool: return id != BODY)
 	service.catalog.migrate_slots()
 	check(_slot(SLOT).is_empty() and str(service.catalog.archived["slot_%d" % SLOT].id) == KEY,"a node that is not open keeps no slot")
 	world.growth.state.nodes = nodes
+
+## The 15 minutes are real time: one that ended while the game was closed is
+## over after the load. A second tap in the window then uses the skill.
+func _ended_cooldown() -> void:
+	world.hp = world._effective_max_hp()
+	for group: Variant in world.growth.state.guardian_cast_until: world.growth.state.guardian_cast_until[group] = Time.get_unix_time_from_system()-300.0
+	check(float(world.skill_cooldowns.get(KEY,0.0)) > 800.0 and world._save_game(true) == OK,"saved with an old countdown")
+	world.queue_free()
+	await frames(4)
+	await _main()
+	await frames(20)
+	check(float(world.skill_cooldowns.get(KEY,0.0)) == 0.0 and bool(world.growth.quote("guardian_cast",BODY).ok),"a cooldown that ended meanwhile is not shown: %.1f" % float(world.skill_cooldowns.get(KEY,0.0)))
+	if not pack_mode or not await _open_window(hud.original_main_ui_controller): return
+	await _tab("equip")
+	_leave_village()
+	world.hp = 1
+	var coins: int = int(world.inventory[COINS])
+	var at: Vector2 = center(_shown(KEY).area)
+	await _quick_tap(at)
+	check(window.name_shown == KEY and int(world.inventory[COINS]) == coins,"one tap names it")
+	await _quick_tap(at)
+	await frames(6)
+	check(int(world.inventory[COINS]) == coins-10 and world.hp > 1,"the second uses it from the window: HP %d" % world.hp)
+	window._close_requested()
+	await frames(3)
 
 ## skill_catalog.migrate_slots as it was before 수호성 slots were kept.
 func _old_migrate(slots: Array, archived: Dictionary) -> void:

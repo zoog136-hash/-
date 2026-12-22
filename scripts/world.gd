@@ -10902,6 +10902,9 @@ func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	active_skill_buffs = skill_buffs_value as Dictionary if skill_buffs_value is Dictionary else {}
 	var skill_cooldowns_value: Variant = data.get("skill_cooldowns", {})
 	skill_cooldowns = skill_cooldowns_value as Dictionary if skill_cooldowns_value is Dictionary else {}
+	# 수호성 cooldowns run in real time (guardian_cast_until, restored above);
+	# the saved countdown would show one that ended while the game was closed.
+	if growth != null: growth.sync_guardian_cooldowns()
 	skill_cooldown_totals.clear()
 	skill_global_cooldown = maxf(0.0, float(data.get("skill_global_cooldown", 0.0)))
 	if original_skills != null:
@@ -11704,6 +11707,9 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 	if entry.get("kind","") == "skill":
 		var skill: Dictionary=_skill_record(str(entry.get("skill_id",entry.get("id",""))))
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
+		# The 수호성 use skills are manual: IsAuto is false in all six original
+		# SpellClass rows (CastGroupID 311), and each use pays 명예 코인.
+		if skill.get("origin","")=="TWILIGHT_GUARDIAN523": return false
 		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
 		# down switches it ON and keeps it ON; pulling again switches it OFF.
 		if _quickslot_toggle_state(skill) >= 0: return true
@@ -12344,7 +12350,7 @@ func _run_auto_heal_quickslots() -> void:
 		if not bool(entry.get("auto", false)) or str(entry.get("kind", "")) != "skill":
 			continue
 		var skill: Dictionary = _skill_record(str(entry.get("skill_id", entry.get("id", ""))))
-		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal":
+		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal" or skill.get("origin","")=="TWILIGHT_GUARDIAN523":
 			continue
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			if original_skills.auto_wants(skill): _cast_job_skill(str(skill.name), false)
