@@ -24,6 +24,7 @@ func finish() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"MASTERY_NATIVE_PAYMENT_RESULT","original mastery tables"):return
 	var world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false); world.save_timer = -100000.0

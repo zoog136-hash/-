@@ -3,16 +3,19 @@ extends SceneTree
 ## verifies that neither tickets nor permanent/duplicate cards are lost.
 const Cards = preload("res://scripts/card_draw_fusion.gd")
 var errors: Array[String] = []
+var checks: int = 0
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func check(ok: bool, reason: String) -> void:
+	checks += 1
 	if not ok:
 		errors.append(reason)
 		printerr("CARD_DRAW_WORLD_ATOMICITY_FAIL: " + reason)
 
 func _run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"CARD_DRAW_WORLD_ATOMICITY_RESULT","fusion material from the original card catalog"):return
 	var world: Node = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
 	await process_frame
@@ -45,5 +48,5 @@ func _run() -> void:
 		check(generator.state == roll_before, "blocked fusion restores RNG state")
 	world.queue_free()
 	await process_frame
-	if errors.is_empty(): print("CARD_DRAW_WORLD_ATOMICITY_OK")
+	print("CARD_DRAW_WORLD_ATOMICITY_RESULT ", JSON.stringify({"checks":checks,"failures":errors}))
 	quit(0 if errors.is_empty() else 1)
