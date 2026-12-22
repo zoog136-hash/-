@@ -1232,7 +1232,10 @@ func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	var changes: Dictionary={"inventory":inventory,"item_instances":instances}
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes);world.hud.show_message(str(result.reason))
-	else:world.hud.show_enhancement_result(outcome,str(target.name),level,after)
+	else:
+		# 오림의 장신구 마법 주문서 is the original group 642, its blessed one 652.
+		world._present_enhancement(outcome,str(target.name),level,after,0,{"group":652 if mode=="blessed_orim" else 642},
+			("강화 성공! +%d %s" if outcome=="success" else "강화 실패 · +%d %s") % [after,str(target.name)])
 	return true
 
 func stop(now: int = -1, return_home: bool = true) -> Dictionary:
