@@ -65,7 +65,7 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	var places: Dictionary={}
 	for zone: Dictionary in HOTSPOTS.document().zones: places.get_or_add(int(zone.land),[]).append(zone)
-	var waive: Array=world.ITEM523_TELEPORT_WAIVE.duplicate()+["LandCondition","CompetitionDungeonLand"]
+	var waive: Array=world.MAP523_ARRIVAL_WAIVE+world.DUNGEON523_ENTRY_WAIVE+["OkPVPRevengeTeleport","NoHellKillCount"]
 	for key: String in arg("lands","22792").split(","):
 		var land: int=int(key)
 		var row: Dictionary={"land":land,"spots":places[land].size()}
@@ -89,9 +89,14 @@ func run() -> void:
 		world.player.global_position=landing.position
 		world.player.camera.reset_smoothing()
 		world.refresh_map_after_jump()
-		await idle(15000)
 		var ids: Array=spot.territories.map(func(t: Dictionary) -> int:return int(t.id))
 		var slots: Array=pop.slots.filter(func(slot: Dictionary) -> bool:return int(slot.region.source_territory_id) in ids and slot.region.mode=="normal")
+		# Cold original banks are prepared first; then the neighbours settle.
+		var arrived: int=Time.get_ticks_msec()
+		await idle(8000)
+		while Time.get_ticks_msec()-arrived<60000 and not slots.all(living): await idle(500)
+		row.filled_s=snappedf((Time.get_ticks_msec()-arrived)/1000.0,0.1)
+		await idle(4000)
 		var extent: Vector2=root.get_visible_rect().size/world.player.camera.zoom
 		var view:=Rect2(world.player.camera.get_screen_center_position()-extent*0.5,extent)
 		var on_screen: int=0;var awake: int=0;var alive: int=0
