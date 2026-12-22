@@ -269,6 +269,15 @@ staged PCK, feed and any APKs and verifies the build commit, artifact identity
 and approval for both source selections. A failed check preserves the existing
 public release.
 
+Only a sealed build with a startup ticket the public feed does not have yet
+replaces `playtest-latest` (`update.json`, the OTA pack and both APKs). An
+unsealed main build, or a sealed one that repeats the published ticket, keeps
+its files as workflow artifacts and changes nothing public. Installed games
+wait for the next sealed build; its higher version code also updates a phone
+that took an unsealed build earlier. When the compatibility key changes,
+installed APKs are asked to install the new APK once the first sealed build of
+that line is published.
+
 Within the publication lock, the job compares the candidate against the current
 GitHub release feed and its referenced PCK digest before uploading. A lower
 version and a repeat with the same version and PCK digest leave the release

@@ -2,6 +2,7 @@
 from dataclasses import replace
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -129,6 +130,64 @@ class PlaytestVersionOrderTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already uses different PCK bytes"):
             order.publication_order(replace(candidate, sha="e" * 64), release, get_asset)
         self.assertEqual(order.publication_order(self.current, release, get_asset), "already_current")
+
+    def feed_bytes(self, version, **fields):
+        return json.dumps({**json.loads(self.raw), "version_code": version, "version_name": f"523.{version}",
+                           "file": f"twilight-update-{version}.pck", **fields}).encode()
+
+    def live(self, **fields):
+        """The public release while its feed names version 1225 with these fields."""
+        raw = self.feed_bytes(1225, **fields)
+        feed = {**self.feed, "size": len(raw), "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+        return {**self.release, "assets": [feed, self.pack]}, Mock(return_value=raw)
+
+    def test_only_a_sealed_build_with_a_new_ticket_reaches_players(self):
+        old = Mock(return_value=b"old ticket")
+        sealed = self.feed_bytes(1226, sealed=True)
+        release, get_asset = self.live(sealed=True)
+        self.assertEqual(order.player_action(sealed, b"new ticket", release, get_asset, old), "advance")
+        old.assert_called_once_with("a" * 40)
+        self.assertEqual(order.player_action(sealed, b"old ticket", release, get_asset, old), "held_same_ticket")
+        # Phones that took an unsealed build get the next sealed one, whatever its ticket.
+        release, get_asset = self.live(sealed=False)
+        for ticket in (b"new ticket", b"old ticket"):
+            self.assertEqual(order.player_action(sealed, ticket, release, get_asset, old), "advance")
+        # A new APK line is published the same way; updater.gd then asks for its APK.
+        self.assertEqual(order.player_action(self.feed_bytes(1226, sealed=True, compat_key="c" * 64), b"new ticket",
+                                             release, get_asset, old), "advance")
+
+    def test_unsealed_builds_never_reach_players(self):
+        never = Mock()
+        for fields in ({"sealed": False}, {}, {"sealed": "true"}, {"sealed": 1},
+                       {"sealed": False, "new_apk_line": True, "compat_key": "c" * 64}):
+            for release in (None, {**self.release, "assets": []}, self.release):
+                with self.subTest(fields=fields, release=release):
+                    self.assertEqual(order.player_action(self.feed_bytes(1226, **fields), b"new ticket", release,
+                                                         never, never), "held_unsealed")
+        never.assert_not_called()
+
+    def test_sealed_publication_keeps_the_order_and_restart_rules(self):
+        same = Mock(return_value=b"ticket")
+        release, get_asset = self.live(sealed=True)
+        self.assertEqual(order.player_action(self.feed_bytes(1224, sealed=True), b"ticket", release, get_asset, same), "superseded")
+        # Running the publish job again after the feed went out finishes it.
+        self.assertEqual(order.player_action(self.feed_bytes(1225, sealed=True), b"ticket", release, get_asset, same), "already_current")
+        same.assert_not_called()
+        staged = {**release, "assets": [*release["assets"], {**self.pack, "name": "twilight-update-1226.pck"}]}
+        sealed = self.feed_bytes(1226, sealed=True)
+        self.assertEqual(order.player_action(sealed, b"new ticket", staged, get_asset, same), "resume")
+        for empty in (None, {**self.release, "assets": []}):
+            self.assertIn(order.player_action(sealed, b"ticket", empty, Mock(), same), {"create", "advance"})
+        # An unreadable published ticket stops the publication.
+        with self.assertRaises(subprocess.CalledProcessError):
+            order.player_action(sealed, b"ticket", release, get_asset, Mock(side_effect=subprocess.CalledProcessError(1, "gh")))
+
+    def test_workflow_publishes_on_no_held_action(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/twilight-android-playtest-apk.yml").read_text()
+        condition = text.split("- name: Publish to playtest-latest\n", 1)[1].split("        env:\n", 1)[0]
+        self.assertEqual(re.findall(r"action == '(\w+)'", condition), ["create", "advance", "resume", "already_current"])
+        # Every write to the public release is in that one step.
+        self.assertEqual(text.count("gh release "), text.split("- name: Publish to playtest-latest\n", 1)[1].count("gh release "))
 
     def test_release_lookup_distinguishes_not_found_from_api_errors(self):
         def response(status, returncode, body):

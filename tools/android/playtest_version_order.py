@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Compare the candidate with the live Playtest feed before any release writes."""
+"""Compare the candidate with the live Playtest feed before any release writes.
+
+Phones install whatever the public feed names, so only a sealed build with a
+startup ticket the feed does not have yet may replace it. An unsealed main
+build made phones rebuild their startup tables on the next start (2026-12-22,
+523.2006: 129 s). Such a build prints "held_...": nothing public changes and
+its files stay workflow artifacts.
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +17,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from startup_ota import build_fields, is_sha
+from replay_published_startup import TICKET
+from startup_ota import ROOT, build_fields, is_sha
 
 TAG = "playtest-latest"
 UPDATE_NAME = re.compile(r"twilight-update-([1-9][0-9]*)\.pck")
@@ -125,15 +133,39 @@ def publication_order(candidate, release, get_asset):
     return advance_or_resume(candidate, assets) if action == "advance" else action
 
 
+def read_ticket(repository, commit):
+    return subprocess.check_output(["gh", "api", "-H", "Accept: application/vnd.github.raw+json",
+                                    f"repos/{repository}/contents/{TICKET}?ref={commit}"], timeout=30)
+
+
+def player_action(raw, ticket, release, get_asset, get_ticket):
+    """publication_order(), or "held_..." for a build that must not reach players."""
+    candidate = read_feed(raw)
+    if json.loads(raw).get("sealed") is not True:
+        return "held_unsealed"
+    action = publication_order(candidate, release, get_asset)
+    if action not in {"advance", "resume"}:
+        return action
+    feed = next((asset for asset in release["assets"] if asset["name"] == "update.json"), None)
+    if feed is None:
+        return action
+    live = json.loads(get_asset(feed["id"]))
+    # The same ticket seals the same game. A sealed build may still replace an
+    # unsealed feed with it: that is a return to a sealed tree.
+    if live.get("sealed") is True and get_ticket(build_fields(live)["commit"]) == ticket:
+        return "held_same_ticket"
+    return action
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     args = parser.parse_args()
     try:
-        candidate = read_feed(args.candidate.read_bytes())
-        live = read_release(args.repository)
-        print(publication_order(candidate, live, lambda asset_id: read_asset(args.repository, asset_id)))
+        print(player_action(args.candidate.read_bytes(), (ROOT / TICKET).read_bytes(), read_release(args.repository),
+                            lambda asset_id: read_asset(args.repository, asset_id),
+                            lambda commit: read_ticket(args.repository, commit)))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Playtest version order: {error}\n")
 
