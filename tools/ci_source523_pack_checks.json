@@ -12,6 +12,9 @@
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
   },
+  "s32_edge_walk_test": {
+   "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
+  },
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
   },

@@ -70,11 +70,16 @@ func cross(name: String, spot: Array, manual: bool) -> void:
 	check(crossed and arrived and deviation < 3.0, key + ": player walks through the obstacle")
 
 ## Every navigation row the field holds (worker result, arrival preparation or
-## main-thread fallback) against V2's main-thread computation of the same bytes.
+## main-thread fallback) against the main-thread computation of the same bytes.
 func _identical(field: Variant, counts: Array[int]) -> void:
 	for member: String in field._raw_cache:
 		var row: Dictionary = field._raw_cache[member]
 		var origin: Vector2i = field.source_origins.get(member, Vector2i(-1,-1))
+		if field.EDGE != null and field.edge_rule:
+			counts[1] += 1
+			if row.get("walk_bits") == field.EDGE.build(row.sections.attributes, row.sections.floor, field._neighbour_reader(origin), true).bits: counts[0] += 1
+			else: print("SMALL_OBSTACLE_WALK_FAIL differs from the edge rule: ", member)
+			continue
 		var cells: PackedInt32Array = field.small_obstacle_local_cells(origin, row.sections.attributes, row.sections.floor)
 		var expected: PackedByteArray = (row.sections.attributes as PackedByteArray).duplicate()
 		for cell: int in cells: expected.encode_u32(cell * 4, expected.decode_u32(cell * 4) & ~0x00010001)
@@ -151,9 +156,9 @@ func run() -> void:
 		after_arrival[name + "_late_chunk_offsets"] = late
 		_identical(field_now, identical)
 	results["after_arrival"] = after_arrival
-	results["held_chunks_identical_to_v2"] = identical
+	results["held_chunks_identical"] = identical
 	print("SMALL_OBSTACLE_WALK_ARRIVAL_OK ", JSON.stringify({"after_arrival":after_arrival,"identical":identical}))
-	check(identical[0] == identical[1] and identical[1] > 0, "every held navigation chunk equals V2's main-thread grid")
+	check(identical[0] == identical[1] and identical[1] > 0, "every held navigation chunk equals the main-thread grid")
 	var field: Variant = world.field_map
 	if field != null and field.has_method("source_cell_info"):
 		var wall: Vector2 = field.coordinates.to_world(Vector2(WALL))
