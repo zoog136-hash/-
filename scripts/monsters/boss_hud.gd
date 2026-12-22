@@ -1,4 +1,5 @@
 extends CanvasLayer
+const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 var panel: PanelContainer
 var title: Label
@@ -59,12 +60,16 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if not is_instance_valid(controller): return
 	var nearest: TwilightMonster = null
+	var near: int = 0
 	var distance: float = 1000.0
 	for slot: Dictionary in _boss_slots():
 		var monster: TwilightMonster = slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null
 		if not is_instance_valid(monster) or monster.dead: continue
 		var d: float = monster.global_position.distance_to(controller.world.player.global_position)
+		if d < 1000.0: near += 1
 		if d < distance: distance = d; nearest = monster
+	# Read by the frame record of a slow frame; nothing is written otherwise.
+	if near > 0: FRAME_HITCH.count_untrailed("boss.near", near)
 	panel.visible = is_instance_valid(nearest)
 	if not panel.visible: return
 	panel.position = Vector2((get_viewport().get_visible_rect().size.x-492)*.5,98)

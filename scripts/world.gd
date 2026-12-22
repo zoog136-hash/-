@@ -1809,12 +1809,23 @@ func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, cr
 	_deal_held_player_hit(target, normal_damage, critical, attack_kind, main_target, by_spell, context, ordinary_attack, relic_attack_context)
 	_worn_hold_end()
 
+## Frame record only: the first hit on a body and hits on a boss are named in
+## a slow frame's counters.
+var _noted_hit: String = ""
+func _note_hit(target: TwilightMonster) -> void:
+	var life: String = "%d:%d" % [target.get_instance_id(), target.life_id]
+	if life != _noted_hit:
+		_noted_hit = life
+		FRAME_HITCH.count_untrailed("hit.first_on_target")
+	if target.shows_boss_marker(): FRAME_HITCH.count_untrailed("hit.on_boss")
+
 func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical: bool = false, attack_kind: String="", main_target: bool=true, by_spell: bool=false, context: Dictionary={}, ordinary_attack: bool=false, relic_attack_context: Dictionary={}) -> void:
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
 	if main_target and not equipment523_can_detect(target): return
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if main_target and locked != null and target != locked: return
+	_note_hit(target)
 	if ordinary_attack and job_class == "기사" and target.is_stunned() and original_skills != null:
 		normal_damage += int(float(normal_damage) * original_skills.stat("referenceVsStunned") / 100.0)
 	var deal_stage: int = FRAME_HITCH.now()
@@ -1951,7 +1962,7 @@ func _tick_catalog_recovery(delta: float) -> void:
 		source_deadline_check_elapsed = 0.0
 		if _enforce_patch523_equipment_requirements():
 			hp = mini(hp,_effective_max_hp());mp = mini(mp,_effective_max_mp())
-			_refresh_speed_modifiers();_update_hud();_request_deferred_save()
+			_refresh_speed_modifiers();_update_hud();_request_deferred_save("tick_catalog_recovery")
 	var elapsed: float = maxf(0.0, delta)
 	_refresh_equipment_effects()
 	preload("res://scripts/loot/patch523_passive_items.gd").tick(self,elapsed)
@@ -4858,11 +4869,11 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	var clan_leveled: bool = clan523.on_hunt_experience(gained_experience) > 0 and clan523.level() != clan_level_before
 	if clan_leveled:
 		hud.show_message("혈맹 레벨 %d" % clan523.level())
-		_request_deferred_save()
+		_request_deferred_save("on_monster_died_timed")
 	var card_growth: Dictionary=skill_awakening.on_hunt_experience(gained_experience)
 	var card_leveled: bool=card_growth.get("grants",[]).any(func(grant: Dictionary) -> bool:return int(grant.get("levels_gained",0))>0)
 	if bool(card_growth.get("changed",false)):
-		_request_deferred_save()
+		_request_deferred_save("on_monster_died_timed")
 		if hud.has_method("refresh_card_skill_awakening_growth"):hud.call_deferred("refresh_card_skill_awakening_growth")
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
 	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
@@ -4903,7 +4914,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	if blessing_spent>0:unconfirmed523.record_event("blessing_use",{"amount":blessing_spent,"event_id":"blessing:%s:%d:%d"%[active_map_id,monster.get_instance_id(),monster.life_id]})
 	if totem_changed:
 		if hud.has_method("refresh_totems"): hud.call("refresh_totems")
-		_request_deferred_save()
+		_request_deferred_save("on_monster_died_timed")
 	FRAME_HITCH.detail("kill.events", phase)
 	call_deferred("_ensure_monster_count")
 
@@ -5067,7 +5078,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	# queued quickslot redraw above); no full character-sheet rebuild.
 	if not wallet_item.is_empty(): _refresh_combat_hud()
 	_perf_log("습득 HUD 갱신", pickup_hud_started_usec)
-	if bool(record.get("player_dropped",false)): _request_deferred_save()
+	if bool(record.get("player_dropped",false)): _request_deferred_save("collect_ground_drop_timed")
 	return true
 
 func _present_ground_pickup(drop: Button, shown_name: String, quantity: int) -> void:
@@ -5306,7 +5317,7 @@ func _merge_native_stacks() -> int:
 		quickslots=Pearl.MIGRATION._rename_refs(quickslots,renamed)
 		if ui_preferences.has("quickslot_pages"):
 			ui_preferences["quickslot_pages"]=Pearl.MIGRATION._rename_refs(ui_preferences.quickslot_pages,renamed)
-	_request_deferred_save()
+	_request_deferred_save("merge_native_stacks")
 	return int(planned.merged_slots)
 
 func _on_ground_drop_clicked(drop: Button) -> void:
@@ -5863,7 +5874,7 @@ func _on_stat_increase_requested(stat_name: String) -> void:
 	hud.show_message("%s +1 · 남은 포인트 %d" % [stat_name, stat_points])
 	hud.append_log("스탯 투자 · %s +1" % stat_name)
 	_update_hud()
-	_request_deferred_save()
+	_request_deferred_save("on_stat_increase_requested")
 
 ## The original overhead art for an actor already admitted as a boss.
 func original_boss_overhead(npc_class_id: int) -> Node2D:
@@ -8105,7 +8116,7 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 	hud.show_message("%s ×%d 구매 · %d 아데나" % [item_name, quantity, total])
 	hud.append_log("상점 구매 · %s ×%d (-%d)" % [item_name, quantity, total])
 	_update_hud()
-	_request_deferred_save()
+	_request_deferred_save("buy_shop_bulk")
 	if hud.has_method("refresh_shop"):
 		hud.call("refresh_shop")
 
@@ -9154,7 +9165,7 @@ func select_hud_potion(item_name: String) -> bool:
 		return false
 	ui_preferences[HUD_POTION_KEY] = item_name
 	hud.set_quick_items(inventory)
-	_request_deferred_save()
+	_request_deferred_save("select_hud_potion")
 	return true
 
 func _begin_use_refusal(kind: String) -> String:
@@ -9740,6 +9751,16 @@ func _request_play_save() -> void:
 	if deferred_save_enabled: deferred_save.request()
 	else: _request_general_save()
 
+var _save_asked: Dictionary = {}
+
+## Counters only: kept by the frame record for slow frames, dropped otherwise.
+func _note_save(background: bool, changed: Dictionary) -> void:
+	FRAME_HITCH.count_untrailed("save.run.background" if background else "save.run.sync")
+	if not changed.is_empty(): FRAME_HITCH.count_untrailed("save.changes." + ",".join(changed.keys()).left(48))
+	elif _save_asked.is_empty(): FRAME_HITCH.count_untrailed("save.why.direct")
+	for why: String in _save_asked: FRAME_HITCH.count_untrailed("save.why." + why)
+	_save_asked.clear()
+
 func _tick_automatic_save(delta: float) -> void:
 	_finish_background_save(false)
 	if not _queued_native_blessing.is_empty() and not background_save_pending() and not MAP_LOADING.busy(self):
@@ -9944,10 +9965,13 @@ func redeem_promo_code(raw_code: String) -> Dictionary:
 	hud.show_message("쿠폰 코드 보상 · 다이아 %d · 아데나 %d" % [int(result.diamond_gain), int(result.gold_gain)])
 	hud.append_log("쿠폰 코드 %s · 다이아 +%d · 아데나 +%d" % [str(result.code), int(result.diamond_gain), int(result.gold_gain)])
 	_update_hud()
-	_request_deferred_save()
+	_request_deferred_save("redeem_promo_code")
 	return result
 
-func _request_deferred_save() -> void:
+## `why` names what asked (a function of this file, or "other"): the frame
+## record of a slow frame then tells which event a save belongs to.
+func _request_deferred_save(why: String = "other") -> void:
+	_save_asked[why] = true
 	if not deferred_save_enabled:
 		_save_game(true)
 		return
@@ -10111,7 +10135,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			var wait_started: int = FRAME_HITCH.now()
 			_finish_background_save(true)
 			FRAME_HITCH.detail("save.wait", wait_started)
-	if not validate_only: _writes_before_save = equipment_collections.save_writes
+	if not validate_only:
+		_writes_before_save = equipment_collections.save_writes
+		_note_save(want_background, collection_override)
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
@@ -11622,7 +11648,7 @@ func _on_quickslot_assignment_requested(slot_index: int, entry_kind: String, ent
 			quickslots[slot_index]["skill_id"] = str(slotted.id)
 			quickslots[slot_index]["id"] = str(slotted.name)
 	_publish_player_quickslot_hud()
-	_request_deferred_save()
+	_request_deferred_save("on_quickslot_assignment_requested")
 
 func _on_quickslot_pressed(slot_index: int) -> void:
 	if death_recovery.blocked(): return
@@ -11843,7 +11869,7 @@ func _set_item_locked(reference: String, locked: bool) -> void:
 	else: ui_preferences.item_locks.erase(reference)
 	_quickslot_rebind_revision = -1
 	_update_hud()
-	_request_deferred_save()
+	_request_deferred_save("set_item_locked")
 
 func _item_locked(item_name: String, instance_id: String = "") -> bool:
 	return bool(ui_preferences.get("item_locks",{}).get(item_name+("@@@"+instance_id if not instance_id.is_empty() else ""),false))
@@ -11874,7 +11900,7 @@ func _unequip_item_reference(reference: String) -> void:
 		_refresh_speed_modifiers()
 		_update_hud()
 		hud.refresh_inventory(inventory)
-		_request_deferred_save()
+		_request_deferred_save("unequip_item_reference")
 		return
 
 func _quickslot_pages() -> Array:
@@ -12052,12 +12078,12 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 				auto_buff_check_timer = 0.0
 				auto_item_clock = 0.0
 				_refresh_regional_return_slots()
-				_request_deferred_save()
+				_request_deferred_save("on_quickslot_edit_requested")
 				return
 			_: return
 		ui_preferences.edited_quickslots[job_class] = true
 	_publish_player_quickslot_hud()
-	_request_deferred_save()
+	_request_deferred_save("on_quickslot_edit_requested")
 
 func get_consumable_auto_settings() -> Dictionary:
 	return CONSUMABLE_AUTO.normalize(ui_preferences.get("consumable_auto", {}))
@@ -12066,7 +12092,7 @@ func set_consumable_auto_settings(settings: Dictionary) -> void:
 	ui_preferences["consumable_auto"] = CONSUMABLE_AUTO.normalize(settings)
 	auto_item_clock = 0.0
 	_emit_consumable_auto_settings()
-	_request_deferred_save()
+	_request_deferred_save("set_consumable_auto_settings")
 
 func _emit_consumable_auto_settings() -> void:
 	if is_instance_valid(hud) and hud.has_signal("consumable_auto_settings_updated"):
@@ -12272,7 +12298,7 @@ func _on_self_mode_changed(enabled: bool) -> void:
 	self_mode_enabled = enabled
 	auto_buff_check_timer = 0.0
 	_update_hud()
-	_request_deferred_save()
+	_request_deferred_save("on_self_mode_changed")
 
 func _skill_activation(skill: Dictionary) -> String:
 	var activation: String = str(skill.get("activation", "")).strip_edges().to_lower()
@@ -13582,7 +13608,7 @@ func _expire_primary_card_scrolls() -> void:
 	_refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	mp = mini(mp, _effective_max_mp())
-	_request_deferred_save()
+	_request_deferred_save("expire_primary_card_scrolls")
 	_update_hud()
 
 
@@ -13728,7 +13754,7 @@ func switch_equipment_set(index: int) -> Dictionary:
 		var worn_now: Variant = equipped_items.get(pair[0])
 		if not worn_now is Dictionary or str(worn_now.get("instance_id",""))!=str(pair[1]): missing += 1
 	equipment_sets["active"] = index
-	_request_deferred_save()
+	_request_deferred_save("switch_equipment_set")
 	_update_hud()
 	hud.show_message("%dSET 장비로 변경했습니다." % (index+1) + ("" if missing == 0 else " (장착하지 못한 장비 %d개)" % missing))
 	return {"ok":true,"active":index,"changed":true,"missing":missing}
@@ -13742,7 +13768,7 @@ func _equip_reference_in_slot(reference: String, target: String) -> void:
 	if RETIRED_ITEMS.record(record):hud.show_message(RETIRED_ITEMS.REASON);return
 	if quest_item_provider.equipment_owner.activate(self,parts[1],target):return
 	_equip_or_acquire_item(record,false,parts[1],target)
-	_request_deferred_save()
+	_request_deferred_save("equip_reference_in_slot")
 
 func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, requested_id: String = "", requested_slot: String = "") -> void:
 	if RETIRED_ITEMS.record(record) or (not requested_id.is_empty() and RETIRED_ITEMS.record(item_instances.get(requested_id,{}).get("record",{}))):hud.show_message(RETIRED_ITEMS.REASON);return
@@ -14892,7 +14918,7 @@ func _ammo_worn(ammo_name: String, allow_auto: bool = false) -> bool:
 		equipped_ammo = ammo_name
 		hud.append_log("%s 자동 착용" % ammo_name)
 		stat_hud_refresh_pending = true
-		_request_deferred_save()
+		_request_deferred_save("ammo_worn")
 		return true
 	return false
 
@@ -16960,7 +16986,7 @@ func source_dungeon_action(action: String, stage_id: int = 0) -> Dictionary:
 	if result.get("ok",false):
 		var level_before: int = level
 		_check_level_up()
-		if level != level_before: _request_deferred_save()
+		if level != level_before: _request_deferred_save("source_dungeon_action")
 		_update_hud()
 		hud.show_message("던전 기록을 저장했습니다.")
 	else: hud.show_message(str(result.get("reason"," ".join(result.get("reasons",[])))))
@@ -17136,7 +17162,7 @@ func set_regional_return_enabled(enabled: bool) -> void:
 	if get_regional_return_enabled() == enabled: return
 	ui_preferences[REGIONAL_RETURN.SETTING] = enabled
 	_refresh_regional_return_slots()
-	_request_deferred_save()
+	_request_deferred_save("set_regional_return_enabled")
 
 func _regional_return_land() -> int:
 	var context: Dictionary = field_map.data if field_map != null else {}
