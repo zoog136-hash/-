@@ -3026,8 +3026,8 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 	if not TOWN_NPCS.allowed_action(self,npc_id,node_id,action):
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
-	if action=="teleport" and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
+	if action=="teleport" and TOWN_NPCS.has_own_destination(TOWN_NPCS.record(self,npc_id)):
+		await _open_npc_destination(npc_id)
 		return
 	match action:
 		"shop": hud.open_npc_shop(npc_id)
@@ -3045,10 +3045,11 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
-	if TOWN_NPCS.is_placed_portal(npc):
-		await _open_placed_portal(npc_id)
+	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
+		await _open_npc_destination(npc_id)
 		return
-	match TOWN_NPCS.primary_action(self,npc_id):
+	match function:
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
 		"teleport": hud.call("open_npc_teleport")
@@ -3058,15 +3059,37 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+## A placed portal takes the player at once. A teleport NPC names its
+## destination and price first and asks; the refusals come before the question,
+## and the accepted trip is judged and priced again.
+func _open_npc_destination(npc_id: String) -> void:
+	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
+	var offer: Dictionary = _npc_travel_quote(npc_id)
+	if not offer.get("ok",false):
+		hud.show_message(str(offer.reason))
+		return
+	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
+	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
+
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
 
-func _use_placed_portal(npc_id: String) -> Dictionary:
+func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
 	if death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
 		return {"ok":false,"reason":"현재 이동 상태에서는 포털을 사용할 수 없습니다."}
 	var quote: Dictionary = TOWN_NPCS.portal_quote(self,npc_id)
+	if quote.get("ok",false) and not TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		# The destination's own rules (its level is often above the NPC's).
+		var held: String = _aden_play_controller().call("entry_refusal",int(quote.route.land_id),quote.route.box,MAP523_ARRIVAL_WAIVE+CURRENT523_ADEN_PLAY.WALK_IN_WAIVE)
+		if not held.is_empty(): return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(held)}
+	return quote
+
+func _use_placed_portal(npc_id: String) -> Dictionary:
+	var quote: Dictionary = _npc_travel_quote(npc_id)
 	if not quote.get("ok",false): return quote
 	var route: Dictionary = quote.route
 	var controller: RefCounted = _aden_play_controller()
@@ -3078,7 +3101,7 @@ func _use_placed_portal(npc_id: String) -> Dictionary:
 	return {"ok":true,"reason":"포털 이동 · %s" % str(route.land_name)}
 
 func _near_placed_town_npc(npc: Dictionary) -> bool:
-	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.is_placed_portal(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
+	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.has_own_destination(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
 
 ## Opens the visited town NPC's window once the walk brings the player within
 ## its interaction distance; a walk that ends (or was replaced) farther away
@@ -3106,7 +3129,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 		# Some feet lie on a blocked tile. The service needs a reachable
 		# spot within interaction distance, not a route through that tile.
 		var toward: Vector2=feet.direction_to(player.global_position)*TOWN_NPCS.INTERACT_DISTANCE*0.75
-		var portal: bool = TOWN_NPCS.is_placed_portal(npc)
+		var portal: bool = TOWN_NPCS.has_own_destination(npc)
 		for scale: float in ([1.0,0.5] if portal else [1.0]):
 			for angle: float in [0.0,-PI/4.0,PI/4.0]:
 				destination=feet+toward.rotated(angle)*scale
@@ -15655,7 +15678,7 @@ func _update_field_triggers() -> void:
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
 		if not walked.is_empty():
 			current523_aden_play_active = bool(_aden_play_controller().get("active"))
-			if not bool(walked.get("ok",false)): hud.show_message("포탈 이동 보류: "+str(walked.get("reason","")))
+			if not bool(walked.get("ok",false)): hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
 			return
 	if portal_cooldown > 0.0 or player.auto_enabled:
 		return
