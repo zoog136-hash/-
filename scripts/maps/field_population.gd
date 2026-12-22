@@ -1151,7 +1151,7 @@ func release(monster: TwilightMonster) -> void:
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
-			and not slot.region.has("source_open_windows") and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
+			and (not slot.region.has("source_open_windows") or slot.region.has("hotspot")) and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
 			and not _active_elf_clear():
 		# Keep the source delay draw above in the same RNG position as before.
 		if slot.region.has("hotspot"):
@@ -1185,6 +1185,9 @@ func _drain_instant() -> void:
 		if is_instance_valid(slot.monster) or slot.has("patch523_spawn_hold"):
 			slot.erase("instant_due")
 			slot.spawn_failures = 0
+		elif slot.region.has("source_open_windows") and float(slot.remaining) >= 1.0:
+			# Its weekly window is closed: the sweep looks again when it opens.
+			slot.erase("instant_due")
 		elif not slot.has("budget_deferred"):
 			# No free floor point (or the field's actor limit): look again soon.
 			slot.search_failed = false

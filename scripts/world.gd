@@ -8919,7 +8919,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
-	if item_name == "아데나" or item_name.is_empty():
+	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
 		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
 		return
 	var record: Dictionary = _find_catalog_item_record(item_name)
@@ -8952,7 +8952,9 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		return
-	if record.is_empty():
+	# A wallet balance has no item record; one stored by an older build still
+	# comes out.
+	if record.is_empty() and not item_name in inventory_automation.maintenance.WALLET_ONLY:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	if direction=="deposit" and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,record,item_instances):
@@ -10481,7 +10483,28 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 ## paused, so nothing else runs between them; the same steps run in the
 ## same order. Every other caller (불러오기, character switch) stays
 ## synchronous.
+## A load holds the 523 play restore until it has restored the saved
+## position. _set_map queues _restore_current523_aden_play; the split boot load
+## (fbebff9db) then yields frames before it applies `original_position`, so the
+## queued restore opened play at the saved spot first and the stale host
+## position (Giran start village for most characters) was applied over it,
+## and the next save kept it. The synchronous load always ran the restore
+## after the whole load; held calls are queued again when the load ends, on
+## every exit path.
+var _play_restore_held_by_load: int = 0
+var _play_restore_after_load: bool = false
+## Restores held this way (tests/world_load_game_frames_test.gd).
+var _play_restore_held_total: int = 0
+
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
+	_play_restore_held_by_load += 1
+	await _load_game_steps(quiet, boot_frames)
+	_play_restore_held_by_load -= 1
+	if _play_restore_held_by_load == 0 and _play_restore_after_load:
+		_play_restore_after_load = false
+		_restore_current523_aden_play.call_deferred()
+
+func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
@@ -11321,6 +11344,8 @@ func _quickbar_job_skills() -> Array:
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): continue
 		if _is_passive_skill(skill):
 			continue
+		# 라이트 and others are passive only in the resolved original row.
+		if original_skills != null and str(original_skills.catalog.resolve(skill).get("activation","")) == "passive": continue
 		var effect: String = str(skill.get("effect", ""))
 		if effect not in ["damage", "turnUndead", "charge", "heal", "atkBuff", "defBuff", "hpBuff", "speedBuff", "teleport", "invisibility", "stun", "silence", "poison", "bleed", "hold", "fear"]:
 			continue
@@ -17097,8 +17122,14 @@ func orim_enter_land_loading(land_id: int, bounds: Array, save_changes: Dictiona
 func _orim_enter_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool) -> Dictionary:
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
-	else: moved = controller.call("enter_source_land", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
+	var waive: Array = CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE
+	# Back to where the run was started: the player stood there, so the place's
+	# own in-Land rules (NoSpell in 숨겨진 결계의 숲, a 월드 던전 lobby's …) do not
+	# refuse the way back, as for a saved spot.
+	if dungeon_play != null and int(dungeon_play.state.get("active", {}).get("home", {}).get("land_id", -1)) == land_id:
+		waive = CURRENT523_ADEN_PLAY.RESUME_WAIVE + ["BlockLoginEnter"]
+	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, waive, save_changes)
+	else: moved = controller.call("enter_source_land", land_id, bounds, waive, save_changes)
 	var transition: Dictionary=controller.call("last_source_transition")
 	return {"ok":moved,"reason":str(controller.get("problem")),"saved":transition.get("saved",false),"uncertain":transition.get("uncertain",false)}
 
@@ -17507,6 +17538,10 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	return result
 
 func _restore_current523_aden_play() -> void:
+	if _play_restore_held_by_load > 0:
+		_play_restore_after_load = true
+		_play_restore_held_total += 1
+		return
 	if not is_inside_tree() or is_queued_for_deletion() or current523_aden_play_active or current523_aden_review_active or CURRENT523_ADEN_REVIEW.requested(): return
 	var options: Dictionary = CURRENT523_ADEN_PLAY_OPTIONS.read()
 	if not CHARACTER_ACCOUNT.session.is_empty():

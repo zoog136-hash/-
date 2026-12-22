@@ -358,7 +358,10 @@ func show_inventory() -> void:
 func hide_inventory() -> void:
 	inventory_panel.visible = false
 
+## A category tab also lets go of the selected item: nothing else did, and
+## 일괄 용해 (shown only with no selection) stayed out of reach.
 func _set_category(category: String) -> void:
+	selected_item = ""
 	category_filter = category
 	_refresh_tabs()
 	_refresh_inventory_grid()
@@ -653,7 +656,7 @@ func _display_item_name(record: Dictionary, item_reference: String) -> String:
 	# Any other entry with an original identity (held "[원본 보상]" keys,
 	# legacy rows) shows the original DescData name, never an internal key.
 	var identity: Script = preload("res://scripts/ui/source523_item_identity.gd")
-	if record.get("source_m_native_item") != true or base.contains(" · 원본#"): base = identity.display_name(record, base)
+	if record.get("source_m_native_item") != true or base.contains(" · 원본#") or base.contains("\n"): base = identity.display_name(record, base)
 	if base.ends_with(" · 저주") or _base_item_name(item_reference).ends_with(" · 저주"):
 		base = base.trim_suffix(" · 저주")
 		return base if base.begins_with("저주받은 ") else "저주받은 " + base

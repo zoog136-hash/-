@@ -842,7 +842,7 @@ func _orim_spec(world: Node, view: Object) -> Dictionary:
 
 func _special_spec() -> Dictionary:
 	var spec: Dictionary={}
-	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"오프라인 원본 입구 이동 · 서버 던전 입장 아님" if not rows.is_empty() else "원본 523 던전 정의를 설치하세요."} if _competition_page() else {"exclude":true}
+	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"던전 입구로 이동합니다" if not rows.is_empty() else "원본 523 던전 정의를 설치하세요."} if _competition_page() else {"exclude":true}
 	spec[P_SPECIAL+"Nd_Touchable"]={"exclude":true}
 	spec[P_SPECIAL+"Fx_HighLight"]={"exclude":true}
 	spec[P_SPECIAL+"ListView_Daily"]={"input":Callable(_special,"input")}

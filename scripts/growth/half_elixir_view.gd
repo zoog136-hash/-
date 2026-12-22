@@ -115,7 +115,7 @@ func refresh() -> void:
 		var rule: Dictionary = selected[id]
 		var count: int = int(state.allocations.get(id, 0))
 		var effect: Dictionary = source.effect(id, 1)
-		var target: String = " · " + str(rule.target) if not str(rule.target).is_empty() else ""
+		var target: String = " · " + target_label(str(rule.target)) if not str(rule.target).is_empty() else ""
 		var label: String = "%s%s · +%s · 비용 %d · 투자 %d/%d" % [rule.label, target, effect.value, rule.raw.Cost, count * int(rule.raw.Cost), source.cap(id, int(state.extension))]
 		text(label)
 		button("HalfInvest_" + id, "이 능력치에 투자 · %d포인트" % rule.raw.Cost, func() -> void: quote(runtime.request("invest", id), label + "\n미사용 포인트를 차감하고 능력치 1회분을 투자합니다."))
@@ -159,3 +159,8 @@ func pick_source() -> void:
 func offer_item(name_value: String) -> void:
 	var action: Dictionary = runtime.item_action(name_value)
 	if not action.is_empty(): quote(runtime.request(action.action, action.id), name_value + " 1개를 사용합니다. 실제 소유권과 원본 레벨 조건을 다시 확인합니다.")
+
+## SpecialResistanceType names as the equipment window words them; the rule
+## keeps the original name its owner matches on.
+static func target_label(name: String) -> String:
+	return str({"Stun":"스턴", "Hold":"홀드", "Fear":"공포", "Poison":"독", "Silence":"침묵", "Dark":"암흑"}.get(name, name))
