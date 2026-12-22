@@ -6445,6 +6445,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var ticket_id: String=str(selected.get("id","")) if selected_source.get("source_m_native_item",false) else ""
 	if source_shop.try_use_inventory_ticket(item_name,ticket_id):return
 	if preload("res://scripts/shop/source523_skill_books.gd").try_use(self,item_name): return
+	if preload("res://scripts/shop/host_skill_books523.gd").try_use(self,item_name): return
 	if loading:
 		if await consumable_service.try_use_regional_return_loading(item_name): return
 	elif consumable_service.try_use_regional_return(item_name): return

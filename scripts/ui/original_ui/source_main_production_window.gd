@@ -34,6 +34,7 @@ const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
 const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const UI_TRACE=preload("res://scripts/ui/original_ui/source_action_timing.gd")
 ## Receipted-stack scan shared by every recipe quote of one build.
 const STOCK_MEMO=preload("res://scripts/crafting/quest_material_inputs.gd")
 const RULES_MEMO=preload("res://scripts/crafting/patch523_rules.gd")
@@ -513,7 +514,12 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	_building=true
 	STOCK_MEMO.memo_begin()
 	RULES_MEMO.names_memo_begin()
+	# The bounded window trace (open / replace) and, after it, the built
+	# window's node and texture counts (source_action_timing.contents).
+	var timing: String=UI_TRACE.window(self,is_open())
 	var result: Dictionary=_stage_built(quantity_only)
+	UI_TRACE.finish(timing)
+	UI_TRACE.contents(timing,_scene)
 	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false

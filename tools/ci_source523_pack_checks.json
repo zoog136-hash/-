@@ -21,6 +21,9 @@
    ],
    "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
   },
+  "skill_merchant_host_books_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: a 스킬 교본 is bought by touch at the placed skill merchant on actual Main, learned from the bag and kept over reload, with every refusal free of charge."
+  },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
@@ -59,6 +62,18 @@
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
   },
+  "field_hotspots523_instant_test": {
+   "args": ["--verify-hotspots"],
+   "reason": "Require the listed spots, their added counts and unchanged other regions on the installed original Territories."
+  },
+  "field_hotspots523_beside_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require the same ordinary and boss monsters beside a hunting spot with the list on and off."
+  },
+  "field_hotspots523_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require immediate refill of real original monsters in view on the original terrain."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
@@ -91,6 +106,9 @@
     "--require-box-ui"
    ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
+  },
+  "quantity_review_original_main_test": {
+   "reason": "Needs the original UI pack on actual Main: the original Common_Calculator / Common_MessageBox quantity confirmation at every routed confirm_action call site against the TWILIGHT dialog, and the buy / sell / warehouse saves through both. Without the pack only the TWILIGHT dialog part runs and the marker reports skipped; the pixel comparison also needs a GL display."
   },
   "shop_bag_openings_main_test": {
    "args": [
