@@ -94,9 +94,21 @@ func _earn(quests: Array[String], level: int, item_id: int, reward_id: int) -> b
 	check(not world.quest_auto.complete(world,quests) and _held(item_id).is_empty(), "no reward below level " + str(level))
 	world.level = level
 	if not check(world.quest_auto.complete(world,quests), "Main level reward owner claims " + quests[0]): return false
-	var receipt: Dictionary = _physical(_held(item_id)).get("quest_reward_receipt",{})
-	check(receipt.get("quest_id") == quests[0] and receipt.get("reward_id") == reward_id and receipt.get("quantity") == 1,
-		"original acquisition receipt " + str(reward_id))
+	var uid: String = _held(item_id).get_slice("@@@",1)
+	if item_id == AURAKIA_BOX: # Awakening supply keeps the held quest form and receipt.
+		var receipt: Dictionary = _physical(_held(item_id)).get("quest_reward_receipt",{})
+		check(receipt.get("quest_id") == quests[0] and receipt.get("reward_id") == reward_id and receipt.get("quantity") == 1 \
+			and SUPPLY.proof(world,uid,item_id).get("quantity") == 1, "original acquisition receipt " + str(reward_id))
+	else:
+		# An ordinary original stack: the quest ledger keeps the reward row and
+		# the box has a plain receipt (user decision 2026-12-05, _resolve_bag_stack).
+		var paid: Array = world.quest_service.export_state().get("item_grants",{}).get(quests[0],[]).filter(
+			func(row: Dictionary) -> bool: return row.get("item_class_id") == item_id)
+		check(paid.size() == 1 and paid[0].get("reward_id") == reward_id and paid[0].get("quantity") == 1 and paid[0].get("bless_raw") == 1,
+			"original acquisition receipt " + str(reward_id))
+		var proof: Dictionary = STACK.proof(world,uid)
+		check(proof.get("remaining") == 1 and proof.receipt.get("item_class_id") == item_id and proof.receipt.get("granted_quantity") == 1 \
+			and proof.receipt.get("origin") == {"kind":SAVE_TRIM.GRANT_KIND}, "one proven physical box " + str(item_id))
 	check(not world.quest_auto.complete(world,quests), "repeated achievement does not issue a new box")
 	return true
 
@@ -189,8 +201,11 @@ func _exercise_scroll(unlock_id: int, item_id: int, relic: bool) -> bool:
 	world._set_item_locked(reference,true)
 	if relic: hud.secondary_relic_requested.emit(identity)
 	else: hud.secondary_doll_requested.emit(identity)
-	if not check(world.option_awakening.progress.get(SCROLL.IDENTITIES[item_id]) == identity and not _active(relic),
-			"HUD selection persists while its exact scroll is locked"): return false
+	# An unlocked doll slot summons without a scroll, untimed; the relic slot
+	# needs its scroll (option_awakening_runtime._stage_summon_selection).
+	if not check(world.option_awakening.progress.get(SCROLL.IDENTITIES[item_id]) == identity and _active(relic) == (not relic) \
+			and world.option_awakening.progress.has(timer_key) == relic and _has_summon_bonus(bonus_origin) == (not relic) \
+			and _physical(reference) == snapshot, "HUD selection persists while its exact scroll is locked"): return false
 	check(not world.option_awakening.source_scroll_supported(reference.get_slice("@@@",0),item_id,reference.get_slice("@@@",1)),
 		"selected locked scroll is unavailable to auto use")
 	world._set_item_locked(reference,false)

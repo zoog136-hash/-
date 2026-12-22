@@ -130,7 +130,7 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	var before: String = FileAccess.get_sha256(world.save_path())
 	if not await bag_use(reference): return
 	check(_icon(reference, SCROLL), "visible bag binds original ItemClass icon 106643")
-	check(hud.message_label.text.contains("무기를 장착") and active_buff().is_empty() and quantity(reference) == 4 \
+	check(hud.message_label.text == "필요 장비를 착용하지 않았습니다." and active_buff().is_empty() and quantity(reference) == 4 \
 		and FileAccess.get_sha256(world.save_path()) == before, "unarmed bag use preserves scrolls and save")
 	world.equipped_items["weapon"] = weapon
 	world._invalidate_equipment_static()
