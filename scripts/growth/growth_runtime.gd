@@ -521,6 +521,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if not blocked.is_empty():return fail(blocked)
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
 			if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():return fail("이 지역에서는 스킬을 사용할 수 없습니다")
+			if world.has_method("_skill_state_blocked") and world._skill_state_blocked():return fail(REFUSAL.original(REFUSAL.SPELL_STATE))
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()
@@ -838,7 +839,8 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if int(offer.get("gold_cost",0))>0:payload.gold=world.gold-int(offer.gold_cost)
 	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty():payload["item_instances"]=instances
 	if not stack_state.is_empty():payload["consumable_state"]=stack_state
-	if action == "guardian_cast": _cast_save = payload
+	# A copy: a change made to the payload itself on the way would not match.
+	if action == "guardian_cast": _cast_save = payload.duplicate(true)
 	var error: Error = world._save_game(true,payload)
 	_cast_save = {}
 	started = FRAME_HITCH.detail_next("growth.action_save",started)

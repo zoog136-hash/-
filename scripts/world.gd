@@ -12341,6 +12341,14 @@ func quickslot_skill_cooldown_ratio(entry: Dictionary) -> float:
 	var remaining: float = float(skill_cooldowns.get(key,0.0))
 	return remaining/maxf(remaining,float(skill_cooldown_totals.get(key,remaining))) if remaining>0.0 else 0.0
 
+## The states in which no skill can be cast, whatever its cost (a silence
+## stops only skills that cost MP): growth.quote asks for a 수호성 use skill,
+## from the quick slot, the skill window and the guardian window alike.
+func _skill_state_blocked() -> bool:
+	if patch523_npc_spells.blocks("CannotCastSkill"): return true
+	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty(): return true
+	return not charge_skill.is_empty() or player.is_stunned() or player.is_feared()
+
 func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill"): return false
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return false
@@ -16394,6 +16402,10 @@ func _notification(what: int) -> void:
 		# movement/attack does not stay stuck (Android background, alt-tab). Keys the
 		# engine already released, or a second focus notification, release nothing.
 		FOCUS_INPUT_RELEASE.release_game_input()
+	if what == NOTIFICATION_APPLICATION_RESUMED and growth != null and is_instance_valid(player):
+		# No frame counted the countdown down while the app was suspended;
+		# the 수호성 cooldown is real time.
+		growth.sync_guardian_cooldowns()
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(player):
 		# A window can now pause between initialization stages. The selected
 		# save still belongs to the loader until the complete world is ready.
