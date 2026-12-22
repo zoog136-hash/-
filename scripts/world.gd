@@ -13347,6 +13347,10 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			return false
 		record = record.duplicate()
 		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
+	if record.is_empty() and (equipped_catalog[category] as Dictionary).is_empty():
+		# 해제 with nothing worn: say so, no save and no redraw.
+		hud.show_message("변신 중이 아닙니다" if category == "변신" else "소환 중이 아닙니다")
+		return false
 	var source_transaction: bool=BASE508.native(record) or (record.is_empty() and BASE508.native(equipped_catalog[category]))
 	if expedition_local.reserved(CARD_DRAW_FUSION.card_id(record)):
 		hud.show_message("탐험·정산 대기 기록에 사용 중인 카드는 소환할 수 없습니다.")
@@ -13404,9 +13408,15 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	if not rule.is_empty() and int(rule.sprite_id) > 0:
 		option_awakening.combat.emit_sprite(int(rule.sprite_id), player, PRIMARY_CARD_SCROLL.SOURCE.row("ItemClass", int(scroll.item_class_id)))
 	var message := "%s 장착: %s" % [category, str(record.get("name", ""))]
+	var log_line := "%s 적용 · %s" % [category, str(record.get("name", ""))]
+	if record.is_empty():
+		# 해제: the client's own words (UITextData_Korean 변신 해제 / 소환 해제);
+		# the equip line without a card read "변신 장착: ".
+		message = "변신 해제" if category == "변신" else "소환 해제"
+		log_line = message if category == "변신" else "%s %s" % [category, message]
 	if not scroll.is_empty():message += " · 30분"
 	hud.show_message(message)
-	hud.append_log("%s 적용 · %s" % [category, str(record.get("name", ""))])
+	hud.append_log(log_line)
 	_update_hud()
 	return true
 
