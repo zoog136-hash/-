@@ -1561,24 +1561,51 @@ func confirm_equipment_blessing(body: String, callback: Callable) -> Control:
 
 func confirm_source_action(title: String, body: String, action: String, callback: Callable, original_only: bool=false) -> Control:
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return null
-	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("awakening_review"):
-		if pointer_transfer != null: pointer_transfer.cancel()
-		var identity := preload("res://scripts/ui/source523_item_identity.gd")
-		var dialog: Control = original_main_ui_controller.awakening_review($Root,identity.clean_message(title),identity.clean_message(body),callback)
-		if dialog != null: return dialog
+	var dialog: Control = original_review(title,body,callback)
+	if dialog != null: return dialog
 	if original_only or requires_original_inventory_ui():
 		_report_original_window_unavailable(title,{"ok":false,"code":"source_action_review_unavailable"})
 		return null
 	return _local_review(title,body,action,callback,0)
 
+## The original UI's checked Common_MessageBox review (null without it); its
+## 확인 calls `callback(1)`. No modal guard: confirm_source_action has it.
+func original_review(title: String, body: String, callback: Callable) -> Control:
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"): return null
+	if pointer_transfer != null: pointer_transfer.cancel()
+	var identity := preload("res://scripts/ui/source523_item_identity.gd")
+	return original_main_ui_controller.awakening_review($Root,identity.clean_message(title),identity.clean_message(body),callback)
+
 ## Legacy callers include the inventory-use owners. Keep them outside the
-## startup producer dependency graph. An order/payment button needs its
-## actual image, which the two-button text message does not contain.
+## startup producer dependency graph. With the original UI a count (maximum
+## above 1) opens the original keypad (Common_Calculator) and then the
+## original review (Common_MessageBox); a maximum of 1 and a payment row
+## open the review directly (count 1). The price stays in the body text: the
+## original two-button box has no payment picture, so a caller's button icon
+## is not drawn there. Without the original UI: the TWILIGHT dialog.
 func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false) -> Control:
-	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
 		return _local_review(title,body,action,callback,maximum)
 	var release_text=preload("res://scripts/ui/release_text.gd")
-	return confirm_source_action(release_text.line(title),release_text.body(body),action,callback)
+	var shown_title: String=release_text.line(title)
+	if not (maximum > 0 or payment_icon): return confirm_source_action(shown_title,release_text.body(body),action,callback)
+	# The TWILIGHT dialog's title fallback: never an empty title.
+	if shown_title.is_empty(): shown_title=title.replace("TWILIGHT", "").strip_edges()
+	if maximum > 1: return _original_quantity_review(shown_title,release_text.body(body),callback,maximum)
+	return confirm_source_action(shown_title,release_text.body(body),action,callback)
+
+func _original_quantity_review(title: String, body: String, callback: Callable, maximum: int) -> Control:
+	for open_dialog: Node in $Root.get_children():
+		if open_dialog.name == "TwilightConfirmation" and not open_dialog.is_queued_for_deletion(): return open_dialog
+	if pointer_transfer != null: pointer_transfer.cancel()
+	var dialog: Control = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd").new()
+	$Root.add_child(dialog)
+	var opened: Dictionary = dialog.open(self,title,body,maximum,callback)
+	if opened.get("handled",false): return dialog
+	dialog.name = "CancelledConfirmation"
+	dialog.queue_free()
+	_report_original_window_unavailable(title,opened)
+	return null
 
 func _local_review(title: String, body: String, action: String, callback: Callable, maximum: int) -> Control:
 	for dialog: Node in $Root.get_children():
