@@ -46,7 +46,8 @@ func _run() -> void:
 	renderer._member_origins=field.source_origins.duplicate()
 	var first: String=members[0]
 	var job: Dictionary=renderer._chunk_params(first)
-	job.merge({"field_id":field.get_instance_id(),"catalog_root":ROOT,"catalog_pin":PIN,"asset_path":ASSET})
+	# As _prefetch_chunk builds it: the walk bytes are the worker's work too.
+	job.merge({"field_id":field.get_instance_id(),"catalog_root":ROOT,"catalog_pin":PIN,"asset_path":ASSET,"small_obstacle_inputs":field.small_obstacle_inputs(first)})
 	var task: int=WorkerThreadPool.add_task(RENDER._chunk_job.bind(job))
 	WorkerThreadPool.wait_for_task_completion(task)
 	check(job.has("verified_collision") and not job.has("problem"),"production worker verifies fixture sections")

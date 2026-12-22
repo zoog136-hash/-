@@ -11,10 +11,15 @@ const OWN_PROFILE: String = "CURRENT523_S32_OWN_ALLOWLIST_V1"
 ## Client rule (LineageM 1.10.22.0 static analysis, movement edge test RVA
 ## 0x01CC95C0): an S32 attribute word rejects movement when bit0 is set; a
 ## diagonal step is rejected only when both orthogonal sides reject
-## ((r0||r1)&&(r2||r3)). Applied per TWILIGHT cell (one S32 word pair).
+## ((r0||r1)&&(r2||r3)). The words are cell edges (s32_edge_walk.gd); with
+## `edge_rule` off they are applied per TWILIGHT cell (one S32 word pair).
 const CLIENT_PROFILE: String = "CURRENT523_S32_CLIENT_ATTR_BIT0_V1"
 const CLIENT_RULE: String = "client523_attr_bit0"
 const OWN_RULE: String = "own_allowlist"
+const EDGE = preload("res://scripts/maps/s32_edge_walk.gd")
+## Off restores the per-cell grid and its V2 obstacle pass for fields read
+## afterwards (revert switch; reset_navigation_cache() for an open field).
+static var edge_rule: bool = true
 const OWN_LAYOUT_REVISION: int = 5230001
 const DEFAULT_ALLOWED_RAW_WORDS: Array[int] = [0, 4, 8, 12, 32]
 var loaded: bool = false
@@ -193,6 +198,8 @@ const BONFIRE_MEMBER := "Map/Aden/80117ff4.s32"
 const BONFIRE_SHA := "c096e10eaf01cf623a122ece873214c4e1f35e1549c62758a92236ca7c56d92b"
 
 func _bonfire_navigation(row: Dictionary, member: String) -> Dictionary:
+	# The edge rule leaves its four edges out as any other small obstacle.
+	if row.has("walk_bits"): return row
 	if member != BONFIRE_MEMBER or row.get("source_sha256") != BONFIRE_SHA \
 			or definition.get("source_land_id") != 4 or policy.get("attribute_rule") != CLIENT_RULE:
 		return row
@@ -417,7 +424,10 @@ class ObstacleScan extends RefCounted:
 ## This chunk's freed local cells, reading neighbour chunks' verified original
 ## bytes (never another chunk's walk grid).
 func small_obstacle_local_cells(origin: Vector2i, attrs: PackedByteArray, floor_refs: PackedByteArray) -> PackedInt32Array:
-	var reader := func(offset: Vector2i) -> Dictionary:
+	return small_obstacle_cells(attrs, floor_refs, _neighbour_reader(origin))
+
+func _neighbour_reader(origin: Vector2i) -> Callable:
+	return func(offset: Vector2i) -> Dictionary:
 		var member: String = _source_chunks.get(origin + offset * 64, "")
 		if member.is_empty(): return {}
 		# A cached row's "sections" are the same verified original bytes as a
@@ -428,10 +438,14 @@ func small_obstacle_local_cells(origin: Vector2i, attrs: PackedByteArray, floor_
 		var other: Dictionary = _raw.read_member(member)
 		_raw_reads += 1
 		return other.get("sections", {}) if not other.is_empty() else {}
-	return small_obstacle_cells(attrs, floor_refs, reader)
 
 func small_obstacle_active() -> bool:
-	return loaded and small_obstacle_pass and policy.get("attribute_rule") == CLIENT_RULE
+	return loaded and (edge_rule or small_obstacle_pass) and policy.get("attribute_rule") == CLIENT_RULE
+
+## Names the grid the switches ask for (part of every cache and job key).
+static func walk_rule() -> String:
+	if not edge_rule: return SMALL_OBSTACLE_RULE
+	return EDGE.RULE if small_obstacle_pass else EDGE.RULE + "_ALL_EDGES"
 
 ## The bytes a chunk's grid depends on, named for a worker job: its own and
 ## its 8 neighbours' members with their pinned SHA-256 (catalog metadata).
@@ -440,7 +454,8 @@ func small_obstacle_inputs(member: String) -> Dictionary:
 	if not small_obstacle_active() or not source_origins.has(member): return {}
 	var origin: Vector2i = source_origins[member]
 	var neighbours: Dictionary = {}
-	var parts: PackedStringArray = [SMALL_OBSTACLE_RULE, member, str(_raw.source_metadata(member).get("sha256", ""))]
+	var rule: String = walk_rule()
+	var parts: PackedStringArray = [rule, member, str(_raw.source_metadata(member).get("sha256", ""))]
 	for dy: int in [-1, 0, 1]:
 		for dx: int in [-1, 0, 1]:
 			if dx == 0 and dy == 0: continue
@@ -448,7 +463,7 @@ func small_obstacle_inputs(member: String) -> Dictionary:
 			var sha: String = str(_raw.source_metadata(other).get("sha256", "")) if not other.is_empty() else ""
 			if not other.is_empty(): neighbours[Vector2i(dx, dy)] = {"member": other, "sha256": sha}
 			parts.append("%d,%d:%s:%s" % [dx, dy, other, sha])
-	return {"key": "|".join(parts), "neighbours": neighbours}
+	return {"key": "|".join(parts), "neighbours": neighbours, "rule": rule}
 
 ## Worker-thread form of small_obstacle_local_cells. Reads only immutable
 ## inputs: the verified sections of the chunk, the neighbour members and
@@ -466,6 +481,11 @@ static func small_obstacle_job(sources: Object, sections: Dictionary, inputs: Di
 		var other: Dictionary = sources.call("read_member_job", str(named.member))
 		if other.has("_problem") or other.get("source_sha256") != named.sha256: return {}
 		return other.get("sections", {})
+	var rule: String = str(inputs.get("rule", SMALL_OBSTACLE_RULE))
+	if rule != SMALL_OBSTACLE_RULE:
+		var built: Dictionary = EDGE.build(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader, rule == EDGE.RULE)
+		return {"rule": rule, "key": str(inputs.get("key", "")), "cells": PackedInt32Array(), "bits": built.get("bits", PackedByteArray()),
+			"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
 	var cells: PackedInt32Array = small_obstacle_cells(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader)
 	return {"rule": SMALL_OBSTACLE_RULE, "key": str(inputs.get("key", "")), "cells": cells,
 		"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
@@ -502,7 +522,8 @@ const SMALL_OBSTACLE_CACHE_LIMIT: int = 512
 static var _small_obstacle_cache: Dictionary = {}
 static var _small_obstacle_cache_order: Array[String] = []
 
-static func _small_obstacle_cache_put(key: String, cells: PackedInt32Array) -> void:
+## Holds the freed cells (V2) or the 4 KB walk bytes (edge rule) of a chunk.
+static func _small_obstacle_cache_put(key: String, cells: Variant) -> void:
 	if key.is_empty() or _small_obstacle_cache.has(key): return
 	while _small_obstacle_cache_order.size() >= SMALL_OBSTACLE_CACHE_LIMIT:
 		_small_obstacle_cache.erase(_small_obstacle_cache_order.pop_front())
@@ -513,7 +534,8 @@ static func _small_obstacle_cache_put(key: String, cells: PackedInt32Array) -> v
 static func small_obstacle_cache_metrics() -> Dictionary:
 	var bytes: int = 0
 	for key: String in _small_obstacle_cache:
-		bytes += key.to_utf8_buffer().size() + (_small_obstacle_cache[key] as PackedInt32Array).size() * 4
+		var held: Variant = _small_obstacle_cache[key]
+		bytes += key.to_utf8_buffer().size() + (held.size() if held is PackedByteArray else held.size() * 4)
 	return {"entries": _small_obstacle_cache.size(), "limit": SMALL_OBSTACLE_CACHE_LIMIT, "bytes": bytes}
 
 static func clear_small_obstacle_cache() -> void:
@@ -521,6 +543,7 @@ static func clear_small_obstacle_cache() -> void:
 	_small_obstacle_cache_order.clear()
 
 func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
+	if edge_rule and policy.get("attribute_rule") == CLIENT_RULE: return _edge_navigation(row, origin)
 	if not small_obstacle_pass or policy.get("attribute_rule") != CLIENT_RULE: return row
 	var sections: Variant = row.get("sections")
 	if not sections is Dictionary: return row
@@ -562,6 +585,46 @@ func _small_obstacle_navigation(row: Dictionary, origin: Vector2i) -> Dictionary
 	result["small_obstacle_cells"] = cells.size()
 	small_obstacle_metrics.apply_usec += Time.get_ticks_usec() - started
 	return result
+
+## Adds this chunk's walk bytes (s32_edge_walk.gd) to its row: from the
+## renderer's worker, the session cache, or computed here from the same bytes.
+func _edge_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
+	var sections: Variant = row.get("sections")
+	if not sections is Dictionary or not sections.get("attributes") is PackedByteArray or not sections.get("floor") is PackedByteArray: return row
+	var started: int = Time.get_ticks_usec()
+	var bits: Variant = null
+	var done: Variant = row.get("small_obstacle_job")
+	var member: String = _source_chunks.get(origin, "")
+	var key: String = str(small_obstacle_inputs(member).get("key", "")) if not member.is_empty() else ""
+	if done is Dictionary and done.get("bits") is PackedByteArray and done.bits.size() == 4096 and not key.is_empty() and done.get("key") == key:
+		bits = done.bits
+		small_obstacle_metrics.worker_results += 1
+		_small_obstacle_cache_put(key, bits)
+	elif not key.is_empty() and _small_obstacle_cache.has(key):
+		bits = _small_obstacle_cache[key]
+		small_obstacle_metrics.cache_hits += 1
+	else:
+		bits = EDGE.build(sections.attributes, sections.floor, _neighbour_reader(origin), small_obstacle_pass).get("bits")
+		var spent: int = Time.get_ticks_usec() - started
+		small_obstacle_metrics.main_computes += 1
+		small_obstacle_metrics.main_usec += spent
+		small_obstacle_metrics.main_max_usec = maxi(int(small_obstacle_metrics.main_max_usec), spent)
+		if (small_obstacle_metrics.main_origins as Array).size() < 64: small_obstacle_metrics.main_origins.append(origin)
+		if bits != null: _small_obstacle_cache_put(key, bits)
+		started = Time.get_ticks_usec()
+	var result: Dictionary = row.duplicate()
+	result.erase("small_obstacle_job")
+	if bits != null: result["walk_bits"] = bits
+	small_obstacle_metrics.apply_usec += Time.get_ticks_usec() - started
+	return result
+
+## This cell's walk byte (EDGE.*), -1 where the edge rule does not apply.
+func _cell_bits(cell: Vector2i) -> int:
+	if not loaded or not in_bounds(cell): return -1
+	var source: Vector2i = coordinates.origin+cell
+	var origin: Vector2i = _source_origin(source)
+	var bits: Variant = _source_chunk(origin).get("walk_bits")
+	return bits[(source.y-origin.y)*64+source.x-origin.x] if bits != null else -1
 
 ## Drop every navigation verdict derived from cached chunks (used when the
 ## small-obstacle switch changes on an open field, e.g. by a test or revert).
@@ -610,6 +673,9 @@ func source_cell_info(source: Vector2i) -> Dictionary:
 	result.status = _pair_status(attributes,floor_refs,index)
 	if row.has("walk_attributes"):
 		result.status = _pair_status(row.walk_attributes,floor_refs,index)
+	if row.has("walk_bits"):
+		var bits: int = row.walk_bits[index >> 1]
+		result.status = "allowed" if bits & EDGE.OPEN else ("policy_blocked" if bits & EDGE.FLOOR else "floor_sentinel")
 	result.walkable = result.status == "allowed"
 	return result
 
@@ -619,6 +685,8 @@ func _cell_allowed(cell: Vector2i) -> bool:
 	var origin: Vector2i = _source_origin(source)
 	var row: Dictionary = _source_chunk(origin)
 	if row.is_empty(): return false
+	var bits: Variant = row.get("walk_bits")
+	if bits != null: return (bits[(source.y-origin.y)*64+source.x-origin.x] & EDGE.OPEN) != 0
 	var index: int = (source.y-origin.y)*128+(source.x-origin.x)*2
 	var attrs: PackedByteArray = row.get("walk_attributes",row.sections.attributes)
 	var floor_refs: PackedByteArray = row.sections.floor
@@ -660,8 +728,22 @@ func nearest_clear_point(point: Vector2, radius_cells: int = 24, accept: Callabl
 	return {"ok":false,"reason":"no_clear_cell_within_%d" % radius_cells}
 
 func can_step(cell: Vector2i, heading: int) -> bool:
-	if heading<0 or heading>=8 or not _cell_allowed(cell): return false
+	if heading<0 or heading>=8: return false
 	var offset: Vector2i = DIRECTIONS[heading]
+	var bits: int = _cell_bits(cell)
+	if bits >= 0:
+		# Own edges first: they need no other cell.
+		var mask_x: int = 0 if offset.x == 0 else (EDGE.UP_X if offset.x > 0 else EDGE.DOWN_X)
+		var mask_y: int = 0 if offset.y == 0 else (EDGE.DOWN_Y if offset.y > 0 else EDGE.UP_Y)
+		var by_x: bool = (bits & mask_x) == 0
+		var by_y: bool = (bits & mask_y) == 0
+		if not (bits & EDGE.OPEN) or not (by_x or by_y): return false
+		var to: int = _cell_bits(cell+offset)
+		if to < 0 or not (to & EDGE.OPEN): return false
+		if offset.x == 0 or offset.y == 0: return by_x and by_y
+		if by_x and (maxi(_cell_bits(cell+Vector2i(offset.x,0)), 0) & (EDGE.OPEN | mask_y)) == EDGE.OPEN: return true
+		return by_y and (maxi(_cell_bits(cell+Vector2i(0,offset.y)), 0) & (EDGE.OPEN | mask_x)) == EDGE.OPEN
+	if not _cell_allowed(cell): return false
 	if not _cell_allowed(cell+offset): return false
 	if offset.x != 0 and offset.y != 0:
 		if policy.get("attribute_rule") == CLIENT_RULE:
@@ -687,6 +769,7 @@ func _route_verdict_chunk(origin: Vector2i) -> RouteVerdictChunk:
 	var chunk := RouteVerdictChunk.new()
 	chunk.attributes = row.get("walk_attributes",row.sections.attributes)
 	chunk.floor_refs = row.sections.floor
+	chunk.bits = row.get("walk_bits",PackedByteArray())
 	chunk.verdicts.resize(4096)
 	_route_verdict_chunks[member] = chunk
 	return chunk
@@ -696,11 +779,12 @@ func _route_verdict_chunk(origin: Vector2i) -> RouteVerdictChunk:
 class RouteVerdictChunk extends RefCounted:
 	var attributes: PackedByteArray
 	var floor_refs: PackedByteArray
+	var bits: PackedByteArray
 	var verdicts := PackedByteArray()
 	var decoded: int = 0
 
 	func decode(index: int) -> bool:
-		var open: bool = ((attributes.decode_u16(index*4) | attributes.decode_u16(index*4+2)) & 1) == 0 \
+		var open: bool = (bits[index] & EDGE.OPEN) != 0 if not bits.is_empty() else ((attributes.decode_u16(index*4) | attributes.decode_u16(index*4+2)) & 1) == 0 \
 			and floor_refs.decode_u32(index*8) != 4294967295 and floor_refs.decode_u32(index*8+4) != 4294967295
 		verdicts[index] = 2 if open else 1
 		decoded += 1
@@ -722,6 +806,7 @@ class Source523Search extends OriginalSourceNavigation:
 	func can_step(cell: Vector2i, heading: int) -> bool:
 		# Same endpoint and diagonal rules as Current523AdenSourceField.can_step.
 		if heading < 0 or heading >= 8 or not _allowed(cell): return false
+		if source._cell_bits(cell) >= 0: return source.can_step(cell, heading)
 		var offset: Vector2i = DIRECTIONS[heading]
 		if not _allowed(cell + offset): return false
 		if offset.x == 0 or offset.y == 0: return true
@@ -740,17 +825,43 @@ class Verified523Search extends OriginalSourceNavigation:
 	var last_chunk: RouteVerdictChunk
 	var last_from := Vector2i(-1,-1)
 	var last_from_open: bool = false
+	var last_from_bits: int = -1
 
 	func can_step(cell: Vector2i, heading: int) -> bool:
 		if heading < 0 or heading >= 8: return false
 		if cell != last_from:
 			last_from = cell
 			last_from_open = _allowed(cell)
+			last_from_bits = _bits(cell) if last_from_open else -1
 		if not last_from_open: return false
 		var offset: Vector2i = DIRECTIONS[heading]
+		if last_from_bits >= 0:
+			# EDGE.step_open, own edges first: they need no other cell.
+			var mask_x: int = 0 if offset.x == 0 else (EDGE.UP_X if offset.x > 0 else EDGE.DOWN_X)
+			var mask_y: int = 0 if offset.y == 0 else (EDGE.DOWN_Y if offset.y > 0 else EDGE.UP_Y)
+			var by_x: bool = (last_from_bits & mask_x) == 0
+			var by_y: bool = (last_from_bits & mask_y) == 0
+			if offset.x == 0 or offset.y == 0: return by_x and by_y and (_bits(cell + offset) & EDGE.OPEN) != 0
+			if not (by_x or by_y) or not (_bits(cell + offset) & EDGE.OPEN): return false
+			if by_x and (_bits(cell + Vector2i(offset.x, 0)) & (EDGE.OPEN | mask_y)) == EDGE.OPEN: return true
+			return by_y and (_bits(cell + Vector2i(0, offset.y)) & (EDGE.OPEN | mask_x)) == EDGE.OPEN
 		if not _allowed(cell + offset): return false
 		return offset.x == 0 or offset.y == 0 \
 			or _allowed(cell + Vector2i(offset.x, 0)) or _allowed(cell + Vector2i(0, offset.y))
+
+	## Walk byte of a cell: 0 outside, -1 without the edge rule.
+	func _bits(cell: Vector2i) -> int:
+		if cell.x < 0 or cell.y < 0 or cell.x >= grid_size.x or cell.y >= grid_size.y: return 0
+		var local: Vector2i = cell - last_cell_origin
+		if last_chunk == null or local.x < 0 or local.x >= 64 or local.y < 0 or local.y >= 64:
+			var point: Vector2i = cell + origin_offset
+			var origin := Vector2i(point.x & -64, point.y & -64)
+			var chunk: RouteVerdictChunk = source._route_verdict_chunk(origin)
+			if chunk == null: return 0
+			last_chunk = chunk
+			last_cell_origin = origin - origin_offset
+			local = point - origin
+		return last_chunk.bits[local.y*64 + local.x] if not last_chunk.bits.is_empty() else -1
 
 	func _allowed(cell: Vector2i) -> bool:
 		if cell.x < 0 or cell.y < 0 or cell.x >= grid_size.x or cell.y >= grid_size.y: return false
@@ -776,6 +887,8 @@ func line_clear(from: Vector2, to: Vector2) -> bool:
 static func _ray_word_open(word: int) -> bool: return (word & 1) == 0 or (word & 0x40) != 0
 
 func _ray_cell_allowed(cell: Vector2i) -> bool:
+	var bits: int = _cell_bits(cell)
+	if bits >= 0: return (bits & EDGE.FLOOR) != 0
 	if _cell_allowed(cell): return true
 	if not loaded or policy.get("attribute_rule") != CLIENT_RULE or not in_bounds(cell): return false
 	var source: Vector2i = coordinates.origin+cell
@@ -792,9 +905,21 @@ func _ray_can_step(cell: Vector2i, heading: int) -> bool:
 	if heading<0 or heading>=8 or not _ray_cell_allowed(cell): return false
 	var offset: Vector2i = DIRECTIONS[heading]
 	if not _ray_cell_allowed(cell+offset): return false
+	if _cell_bits(cell) >= 0:
+		if offset.x == 0 or offset.y == 0: return _ray_edge_open(cell, offset)
+		var by_x := Vector2i(offset.x, 0)
+		var by_y := Vector2i(0, offset.y)
+		return (_ray_edge_open(cell, by_x) and _ray_cell_allowed(cell+by_x) and _ray_edge_open(cell+by_x, by_y)) \
+			or (_ray_edge_open(cell, by_y) and _ray_cell_allowed(cell+by_y) and _ray_edge_open(cell+by_y, by_x))
 	if offset.x != 0 and offset.y != 0:
 		return _ray_cell_allowed(cell+Vector2i(offset.x,0)) or _ray_cell_allowed(cell+Vector2i(0,offset.y))
 	return true
+
+## A ray crosses one straight edge (0x40 edges stop walking only).
+func _ray_edge_open(cell: Vector2i, offset: Vector2i) -> bool:
+	# The lower edges are the upper edges of the cell beyond them.
+	var owner: Vector2i = cell if offset.x > 0 or offset.y < 0 else cell + offset
+	return (_cell_bits(owner) & (EDGE.RAY_UP_X if offset.x != 0 else EDGE.RAY_UP_Y)) == 0
 
 var _ray_line: bool = false
 func _line_can_step(cell: Vector2i, heading: int) -> bool:

@@ -34,7 +34,10 @@ func _initialize() -> void:
 		var catalog = PACK.new()
 		check(catalog.load_catalog(root, pin), "catalog loads: " + str(catalog.problem))
 		if catalog.catalog_loaded:
-			for land: int in LANDS: _land(catalog, pin, land)
+			# The edge rule in use, then V2 behind the revert switch.
+			for edges: bool in [true, false]:
+				FIELD.edge_rule = edges
+				for land: int in LANDS: _land(catalog, pin, land)
 	var compact: PackedStringArray = []
 	for land: String in report:
 		var e: Dictionary = report[land]
@@ -51,7 +54,7 @@ func _open(catalog, pin: String, land: int):
 	return field
 
 static func _walk(row: Dictionary) -> PackedByteArray:
-	return row.get("walk_attributes", row.sections.attributes) if not row.is_empty() else PackedByteArray()
+	return row.get("walk_bits", row.get("walk_attributes", row.sections.attributes)) if not row.is_empty() else PackedByteArray()
 
 func _orders(members: Array) -> Dictionary:
 	var reverse: Array = members.duplicate(); reverse.reverse()
@@ -130,11 +133,12 @@ func _land(catalog, pin: String, land: int) -> void:
 			var task: int = WorkerThreadPool.add_task(_run_job.bind(box), false, "small obstacle test job")
 			WorkerThreadPool.wait_for_task_completion(task)
 			var job: Dictionary = box.result
-			var main_cells: PackedInt32Array = field.small_obstacle_local_cells(field.source_origins[member], decoded.sections.attributes, decoded.sections.floor)
-			if job.cells != main_cells: cells_differ += 1
+			if FIELD.edge_rule:
+				if job.bits != reference[member]: cells_differ += 1
+			elif job.cells != field.small_obstacle_local_cells(field.source_origins[member], decoded.sections.attributes, decoded.sections.floor): cells_differ += 1
 			if order == "forward":
 				worker_usec += int(job.worker_usec); worker_max = maxi(worker_max, int(job.worker_usec))
-				worker_reads += int(job.neighbour_reads); payload_bytes += job.cells.size() * 4 + str(job.key).length()
+				worker_reads += int(job.neighbour_reads); payload_bytes += job.cells.size() * 4 + (job.get("bits", PackedByteArray()) as PackedByteArray).size() + str(job.key).length()
 			var candidate: Dictionary = {"member": member, "asset_path": decoded.asset_path, "source_sha256": decoded.source_sha256,
 				"sections": {"floor": decoded.sections.floor, "attributes": decoded.sections.attributes}, "small_obstacle_job": job}
 			check(field.offer_renderer_collision(member, field.catalog_root, field.catalog_sha256, field.source_asset, candidate), "mailbox accepts %s" % member)
@@ -156,7 +160,7 @@ func _land(catalog, pin: String, land: int) -> void:
 	var stale = _open(catalog, pin, land)
 	var member0: String = members[0]
 	var decoded0: Dictionary = stale._raw.read_member_job(member0)
-	var forged: Dictionary = {"rule": FIELD.SMALL_OBSTACLE_RULE, "key": "stale", "cells": PackedInt32Array([0, 1, 2])}
+	var forged: Dictionary = {"rule": FIELD.walk_rule(), "key": "stale", "cells": PackedInt32Array([0, 1, 2]), "bits": FIELD.EDGE.build(decoded0.sections.attributes, decoded0.sections.floor, Callable(), false).bits}
 	stale.offer_renderer_collision(member0, stale.catalog_root, stale.catalog_sha256, stale.source_asset,
 		{"member": member0, "asset_path": decoded0.asset_path, "source_sha256": decoded0.source_sha256,
 		"sections": {"floor": decoded0.sections.floor, "attributes": decoded0.sections.attributes}, "small_obstacle_job": forged})
@@ -165,5 +169,5 @@ func _land(catalog, pin: String, land: int) -> void:
 	entry.merge({"after_main_avg_ms": main_total / 1000.0 / maxf(1.0, members.size()), "after_main_max_ms": main_max / 1000.0,
 		"worker_avg_ms": worker_usec / 1000.0 / maxf(1.0, members.size()), "worker_max_ms": worker_max / 1000.0,
 		"worker_neighbour_reads": worker_reads, "job_payload_bytes": payload_bytes, "orders": orders.keys()})
-	report[str(land)] = entry
+	report[str(land) + ("" if FIELD.edge_rule else "_cells")] = entry
 	print("SMALL_OBSTACLE_WORKER_LAND ", land, " ", JSON.stringify(entry))
