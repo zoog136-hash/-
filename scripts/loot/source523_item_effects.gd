@@ -550,6 +550,14 @@ static func charge_refusal(contract: Dictionary, level: int) -> String:
 
 ## Checks a teleport/Ainhasad use and computes its effect without changing
 ## anything: {"ok", "reason"} plus "destination" or "ainhasad_state".
+## A Land's name without its leading tags ("[오만의 탑 리뉴얼] 오만의 탑 2층"), as
+## the map list shows it (current523_map_teleport._strip_tags). Not loaded from
+## there: this file's sources are bake cache keys, and the map list is not.
+static func _land_label(name: String) -> String:
+	var label: String = name
+	while label.begins_with("[") and label.contains("]"): label = label.substr(label.find("]") + 1).strip_edges()
+	return label if not label.is_empty() else name
+
 static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary:
 	var display: String = str(NATIVE_FIELDS.field(record,"source_display_name",record.get("name","")))
 	if kind=="teleport":
@@ -579,7 +587,7 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		if minimum>0 and world.level<minimum:return {"ok":false,"reason":"%d레벨 이상부터 사용할 수 있습니다 · 주문서 보존" % minimum}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or int(world.hp)<=0 or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0: return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
 		var land_rows: Array[Dictionary] = SOURCE.rows_matching("Land","ID",{int(contract.land_id):true})
-		var moving: Dictionary = {"ok":true,"travel":{"land_id":int(contract.land_id),"bounds":contract.bounds},"consume_delay_ms":int(contract.consume_delay_ms),"consume_sprite_id":int(contract.consume_sprite_id),"message":"%s · %s(으)로 이동" % [display, str(land_rows[0].get("Name","")) if land_rows.size()==1 else str(contract.land_id)]}
+		var moving: Dictionary = {"ok":true,"travel":{"land_id":int(contract.land_id),"bounds":contract.bounds},"consume_delay_ms":int(contract.consume_delay_ms),"consume_sprite_id":int(contract.consume_sprite_id),"message":"%s · %s(으)로 이동" % [display, _land_label(str(land_rows[0].get("Name",""))) if land_rows.size()==1 else str(contract.land_id)]}
 		if bool(contract.get("reusable",false)):
 			moving["reusable"] = true
 			moving.message += " (부적은 소모되지 않음 · TWILIGHT 근사)"

@@ -22,6 +22,7 @@ const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const CashMarket=preload("res://scripts/shop/source523_cash_market.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
+const Tickets=preload("res://scripts/shop/source523_inventory_tickets.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const Store=preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const ROOT="UI/Shop/Shop_All.csb"
@@ -591,6 +592,7 @@ func _buy(id: int) -> Dictionary:
 		return {"ok":true,"refused":reason}
 	var limit: int=purchasable(runtime,id,Store.affordable(quote,hud.get_parent()))
 	if CashMarket.once_per_character(id):limit=mini(limit,1)
+	limit=mini(limit,draw_limit(quote))
 	if limit<1:
 		var short: String=shortage_text(id)
 		hud.call("show_message",short)
@@ -599,6 +601,18 @@ func _buy(id: int) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested":id,"calculator":true,"maximum":limit}
 	hud.call("_report_original_window_unavailable","구매 수량 입력",opened)
 	return opened
+
+## How many of a draw offer one purchase may hold (`quote` is of one): MAX on
+## the keypad entered what the wallet pays, which the draw owner then refused
+## ("한 번에 110회까지 뽑을 수 있습니다"). Other offers are not limited here.
+static func draw_limit(quote: Dictionary) -> int:
+	var plan: Variant=quote.get("draw",{})
+	var draws: int=0
+	if plan is Dictionary:
+		for grant: Variant in plan.get("grants",[]):draws+=int(grant.get("count",0))
+	if draws<=0:return 1000000000
+	@warning_ignore("integer_division")
+	return maxi(1,Tickets.MAX_MARKET_DRAWS/draws)
 
 ## The refusal of an offer the wallet cannot pay: the client's own line for
 ## 다이아 (DescData 268491); other game currencies use the same sentence with

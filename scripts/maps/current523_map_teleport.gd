@@ -116,8 +116,20 @@ static func arrival_refusal(problem: String) -> String:
 	if problem.contains("no_confirmed_clear_cell"):
 		return "목적지에 확인된 보행 위치가 없습니다."
 	if problem.contains("actor_level_requirement_not_met"):
-		return "이 지역의 입장 레벨 조건에 맞지 않습니다."
+		return _refusal_text(LEVEL_REFUSAL_TEXT_ID, "캐릭터 레벨이 낮아 입장할 수 없습니다.")
+	# The code of a rule the Land still holds is for the log, not the player.
+	if problem.contains("native_"):
+		print("CURRENT523_ARRIVAL_REFUSED ", problem.left(400))
+		return _refusal_text(TELEPORT_REFUSAL_TEXT_ID, "텔레포트 할 수 없습니다.")
 	return "이동 보류: "+problem
+
+## Original entry refusals: ErrorMessage ProtocolID 1803, ErrorCode 4 and 3 ->
+## UIErrorTextData_Korean. The fallback is the same sentence for a missing row.
+const LEVEL_REFUSAL_TEXT_ID: int = 4671
+const TELEPORT_REFUSAL_TEXT_ID: int = 4661
+static func _refusal_text(id: int, fallback: String) -> String:
+	var text: String = str(DEF.row("UIErrorTextData_Korean", id).get("Description", "")).strip_edges()
+	return text if not text.is_empty() else fallback
 
 ## {"ok", "reason", "price", "changes"} for the move to `id` now.
 static func quote(world: Node, id: String) -> Dictionary:

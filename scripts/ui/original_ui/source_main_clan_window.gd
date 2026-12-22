@@ -514,7 +514,7 @@ func _release_name_field() -> void:
 	_name_field=null
 
 static func _leader(world: Node) -> String:
-	var name: Variant=world.get("character_name")
+	var name: Variant=world.get("character_display_name")
 	if name is String and not (name as String).is_empty():return name
 	return str(world.get("job_class"))
 

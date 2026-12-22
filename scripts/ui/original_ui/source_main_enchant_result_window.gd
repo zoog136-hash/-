@@ -59,6 +59,9 @@ var _banner_held: bool=false
 var _tree_ref: WeakRef
 var _pressed: bool=false
 var _drag: float=0.0
+var _lines: Node2D
+var _lines_top: float=0.0
+var _lines_bottom: float=0.0
 var pictures: int=0
 
 func required_members() -> Array[String]:
@@ -253,7 +256,8 @@ func _play_project(suffix: String, clip: String, repeat: bool) -> bool:
 func _fill_rows() -> void:
 	var source: Variant=result.get("rows")
 	var rows: Array=source.call() if source is Callable and (source as Callable).is_valid() else (source if source is Array else [])
-	rows=rows.slice(0,TEXT_LINES)
+	# 다중 강화 has one line per item (up to 35): all of them, dragged below.
+	if not result.get("multi",false):rows=rows.slice(0,TEXT_LINES)
 	var first: Dictionary=rows[0] if not rows.is_empty() else {}
 	for pair: Array in [["Text_List_1","label"],["Text_List_1_0","now"],["Text_List_1_Value","next"]]:
 		var located: Dictionary=_locate(_scene,_out,P_TEXT+"/"+str(pair[0]))
@@ -274,6 +278,25 @@ func _fill_rows() -> void:
 		var scene: Node2D=built.scene
 		scene.position=row.position+Vector2(0.0,TEXT_PITCH*float(index))
 		row.get_parent().add_child(scene)
+	_bind_lines(row,rows.size())
+
+## The ScrollView content the lines are in, and how far it can be dragged:
+## until the last line stands where the view ends.
+func _bind_lines(row: Node2D, lines: int) -> void:
+	var offset: float=row.position.y
+	var node: Node=row.get_parent()
+	while node!=null and node!=_scene and node.name!="SourceOriginalScrollContent":
+		if node is Node2D:offset+=(node as Node2D).position.y
+		node=node.get_parent()
+	if node is Node2D and node.name=="SourceOriginalScrollContent":
+		_lines=node
+		_lines_top=_lines.position.y
+		_lines_bottom=minf(_lines_top,-(offset+TEXT_PITCH*float(lines-1)+TEXT_PITCH*0.5))
+
+func _drag_lines(pixels: float) -> void:
+	if not is_instance_valid(_lines):return
+	var scale_y: float=absf(_lines.get_global_transform_with_canvas().get_scale().y)
+	if scale_y>0.0:_lines.position.y=clampf(_lines.position.y+pixels/scale_y,_lines_bottom,_lines_top)
 
 ## Records why an outcome layer could not play (result.problems).
 func _problem(suffix: String, why: Dictionary) -> bool:
@@ -301,6 +324,7 @@ static func _settle(player: Node, name: String, end: bool=true) -> void:
 func _touch(event: InputEvent, input: Control) -> void:
 	if _pressed and (event is InputEventScreenDrag or event is InputEventMouseMotion):
 		_drag+=absf(event.relative.y)
+		_drag_lines(event.relative.y)
 		input.accept_event()
 		return
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
@@ -323,6 +347,7 @@ func _stop_checking() -> void:
 func close() -> void:
 	_stop_checking()
 	_banner=null
+	_lines=null
 	super.close()
 
 func _close_requested() -> Dictionary:
