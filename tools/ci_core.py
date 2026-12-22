@@ -1076,6 +1076,9 @@ def stage(root: Path, destination: Path) -> dict:
     # NPC filter is checked against the runtime selection rule.
     if exists('tools/cook/cook_actors.gd'):
         selected.add('tools/cook/cook_actors.gd')
+    # bag_substitute_index_test checks the seed build's own store step.
+    if exists('tools/boot/benchmark_full_startup.gd'):
+        selected.add('tools/boot/benchmark_full_startup.gd')
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
