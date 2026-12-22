@@ -319,7 +319,7 @@ func _merchant_goods(world: Object) -> Array:
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
-	# 스킬 교본 follow the merchant's original goods.
+	# The host-priced skill books follow the merchant's original goods.
 	if _merchants.has(HostBooks.MERCHANT_ID):rows.append_array(HostBooks.offers(world))
 	return rows
 
@@ -875,7 +875,7 @@ func _class_picture(root: Node2D, out: Dictionary, suffix: String, class_id: int
 	var info: Dictionary=SourceImages.describe_item_class(class_id)
 	return NativeIcons.show_item(located.player,located.offset,info,_hud.get_ref())
 
-## A goods row's picture: a 스킬 교본 has no ItemClass and shows its skill's.
+## A goods row's picture: a host skill book has no ItemClass and shows its skill's.
 func _goods_picture(root: Node2D, out: Dictionary, suffix: String, entry: Dictionary) -> bool:
 	if not entry.has("host_skill_id"):return _class_picture(root,out,suffix,int(entry.class_id))
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
@@ -1048,7 +1048,7 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
 
-## One 스킬 교본: its refusal, or the original confirmation, then the catalog's
+## One host skill book: its refusal, or the original confirmation, then the catalog's
 ## own purchase (one book, 아데나, one save).
 func _buy_host_book(hud: Node, world: Object, entry: Dictionary) -> Dictionary:
 	var skill_id: String=str(entry.host_skill_id)
@@ -1056,7 +1056,7 @@ func _buy_host_book(hud: Node, world: Object, entry: Dictionary) -> Dictionary:
 	if not refusal.is_empty():
 		hud.show_message(refusal)
 		return {"ok":true,"refused":refusal}
-	Review.request(hud,"스킬 교본","%s\n아데나 %s" % [str(entry.name),price_text(int(entry.price))],"구매",func(_count: int) -> void:
+	Review.request(hud,"스킬북 구매","%s\n아데나 %s" % [str(entry.name),price_text(int(entry.price))],"구매",func(_count: int) -> void:
 		if not is_open():return
 		_finish_purchase(hud,world,HostBooks.buy(world,skill_id)))
 	return {"ok":true,"requested_book":skill_id}

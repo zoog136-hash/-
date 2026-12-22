@@ -10,7 +10,8 @@ func run() -> void:
 	snapshot_user("user://")
 	var book: Dictionary = {"book_name":BOOKS.PREFIX+"가 (기사)","book_cost":1450}
 	check(BOOKS.is_book(book), "a priced 교본 is a merchant row")
-	for change: Dictionary in [{"book_name":"마법서 (가)"},{"book_cost":null},{"reference_original_book523":true},{"source_bag_book":true},{"runtime_blocked":true}]:
+	check(BOOKS.is_book({"book_name":"마법서 (가)","book_cost":3000}) and BOOKS.title({"book_name":"마법서 (가)","name":"가"}) == "마법서 (가)", "a fixed-price 마법서 is a merchant row under its own name")
+	for change: Dictionary in [{"book_name":""},{"book_name":null},{"book_cost":null},{"reference_original_book523":true},{"source_bag_book":true},{"runtime_blocked":true}]:
 		check(not BOOKS.is_book(book.merged(change,true)), "not a 교본 row: "+str(change))
 	root.size = Vector2i(2000,897)
 	for full: String in user_files:
@@ -54,8 +55,11 @@ func _tap_row(store: Object, index: int) -> bool:
 				await tap(at, 3)
 				await frames(3)
 				return true
-		var start: Vector2 = Vector2(first.x, top_y + row_h * 2.0)
-		await drag(start, start + Vector2(0, -row_h * 2.5))
+		# Rows below the built ones, or this row's own distance either way.
+		var step: float = -row_h * 2.5
+		if index < content.get_child_count(): step = clampf(top_y + row_h - button_point(routable_button(_slot_root(content.get_child(index)))).y, -row_h * 2.5, row_h * 2.5)
+		var start: Vector2 = Vector2(first.x, top_y + row_h * (2.0 if step < 0.0 else 0.2))
+		await drag(start, start + Vector2(0, step))
 	return false
 
 func _answer(accept: bool) -> bool:
@@ -82,7 +86,13 @@ func _merchant() -> void:
 		var rows: Array = BOOKS.offers(world)
 		per_job[job] = rows.size()
 		check(not rows.is_empty() and rows.all(func(row: Dictionary) -> bool: return catalog.permitted(catalog.record_for(row.host_skill_id))), job+" sees only its own 교본")
-		check(rows.all(func(row: Dictionary) -> bool: return (int(row.price)-1000)%450 == 0 and int(row.price) > 1000), job+" 교본 keep 1000 + 450 x level")
+		check(rows.all(func(row: Dictionary) -> bool: return int(row.price) == int(catalog.record_for(row.host_skill_id).book_cost) and (not str(row.book_name).begins_with(BOOKS.PREFIX) or (int(row.price)-1000)%450 == 0)), job+" books keep their price")
+		var original: Dictionary = BOOKS.Original.original_book_skill_ids()
+		check(not original.is_empty() and rows.all(func(row: Dictionary) -> bool: return not original.has(row.host_skill_id)), job+" has no second copy of an original merchant book")
+		# Every book the self-made window could sell to this class is a row or an original good.
+		var missing: Array = catalog.records.filter(func(r: Dictionary) -> bool: return BOOKS.is_book(r) and catalog.permitted(r) and catalog.original_chain_bound(r) and not original.has(str(r.id)) and not rows.any(func(row: Dictionary) -> bool: return row.host_skill_id == str(r.id)))
+		check(missing.is_empty(), job+" misses no purchasable book")
+		check(rows.any(func(row: Dictionary) -> bool: return not str(row.book_name).begins_with(BOOKS.PREFIX)), job+" also sees fixed-price books")
 	metrics["rows"] = per_job
 	world.gold = 10000000
 	await frames(4)
@@ -95,7 +105,7 @@ func _merchant() -> void:
 	var host: Array = _host_rows(store)
 	check(host.size() == per_job["기사"] and store.goods().size() > host.size(), "교본 follow the original goods")
 	var index_of: Callable = func(want: Callable) -> int:
-		return store.goods().find_custom(func(row: Dictionary) -> bool: return row.has("host_skill_id") and want.call(row))
+		return store.goods().find_custom(func(row: Dictionary) -> bool: return row.has("host_skill_id") and str(row.book_name).begins_with(BOOKS.PREFIX) and want.call(row))
 	var index: int = index_of.call(func(row: Dictionary) -> bool: return row.ok)
 	if not check(index >= 0, "a 교본 this knight can buy"): return
 	var row: Dictionary = store.goods()[index]
@@ -126,5 +136,23 @@ func _merchant() -> void:
 	world.hud._close_workspace()
 	if not check(await _read_book(row.book_name) and int(catalog.learned.get(row.host_skill_id,0)) == 1 and int(world.inventory.get(row.book_name,0)) == 0, "the bag 교본 teaches the skill: "+str(metrics.get("read_problem_"+str(row.book_name),""))): return
 	check(BOOKS.reason(world,catalog.record_for(row.host_skill_id)) == "이미 습득함" and not BOOKS.buy(world,row.host_skill_id).ok and int(world.gold) == 10000000-int(row.price), "a learned skill is refused")
+	# A fixed-price book: an unsaved purchase costs nothing, then the same route.
+	world.level = 80
+	var fixed: Dictionary = BOOKS.offers(world).filter(func(entry: Dictionary) -> bool: return entry.ok and not str(entry.book_name).begins_with(BOOKS.PREFIX)).front()
+	metrics["fixed_book"] = [fixed.name,fixed.price]
+	before = _state()
+	world.equipment_collections.test_save_writer = _refuse_save
+	check(not BOOKS.buy(world,fixed.host_skill_id).ok and _state() == before, "an unsaved 마법서 purchase costs nothing")
+	world.equipment_collections.test_save_writer = Callable()
+	store = await _open_by_touch(merchant)
+	if not check(store != null, "touch the skill merchant again"): return
+	var gold: int = int(world.gold)
+	await _tap_row(store,store.goods().find_custom(func(entry: Dictionary) -> bool: return entry.get("host_skill_id","") == fixed.host_skill_id))
+	check(await _answer(true) and int(world.gold) == gold-int(fixed.price), "one 마법서 for its fixed price: "+str(world.hud.message_label.text))
+	store.close()
+	world.hud._close_workspace()
+	check(await _read_book(fixed.book_name) and int(catalog.learned.get(fixed.host_skill_id,0)) == 1, "the bag 마법서 teaches the skill")
+	gold = int(world.gold)
 	world._load_game(true)
-	check(int(world.original_skills.catalog.learned.get(row.host_skill_id,0)) == 1 and int(world.gold) == 10000000-int(row.price), "재로드 keeps the skill and the payment")
+	check(int(world.original_skills.catalog.learned.get(fixed.host_skill_id,0)) == 1 and int(world.gold) == gold, "재로드 keeps the 마법서 skill")
+	check(int(world.original_skills.catalog.learned.get(row.host_skill_id,0)) == 1, "재로드 keeps the 교본 skill")

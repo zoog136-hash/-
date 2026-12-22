@@ -17,6 +17,7 @@ class FakeWorld extends Node:
 	var item_instances: Dictionary={}
 	var calls: Array=[]
 	var merge_result: Dictionary={"ok":true,"saved":true,"success":false,"consumed":8,"target_grade_id":4,"result":{}}
+	var levelup_result: Dictionary={"ok":true,"message":"강화 성공"}
 	func skill_card523_deck() -> Array:
 		return [{"card_id":4101,"name":"아이스 스파이크","grade_id":1,"grade":"일반","spell_class_id":0,"level":1,"max_level":3,"exp":20,"required_exp":100,"enhanceable":true,"stage_descriptions":{1:"피해 +5",2:"피해 +10\r\n지속 시간 증가",3:"피해 +15",4:"피해 +20"}},
 			{"card_id":4401,"name":"헬 사이드","grade_id":4,"grade":"영웅","spell_class_id":0,"level":3,"max_level":3,"exp":0,"required_exp":0,"enhanceable":false,"stage_descriptions":{}}]
@@ -44,7 +45,7 @@ class FakeWorld extends Node:
 		return {"ok":true,"token":"l%d" % calls.size(),"name":"아이스 스파이크","level":1,"exp":20,"exp_after_feed":after,"required_exp":100,"probability_percent":66.7,"attempt":attempt and after>=100,"cost":{"amount":100000*(1+fed/20)},"wasted_exp":0}
 	func skill_card523_levelup_execute(token: String) -> Dictionary:
 		calls.append(["levelup_execute",token])
-		return {"ok":true,"message":"강화 성공"}
+		return levelup_result
 
 class FakeHud extends Node:
 	var messages: Array[String]=[]
@@ -127,13 +128,28 @@ func _run() -> void:
 	window._clear_feed()
 	check(window.feed.is_empty(),"취소 clears the books")
 	window._enchant_probability()
-	check(host.hud.messages[-1].contains("Lv.1 → Lv.2 강화 성공 확률 66.7%"),"성공 확률 shows the quote's chance: "+host.hud.messages[-1])
+	check(host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_LEVELUP_CHANCE,"66.7") and host.hud.messages[-1].contains("66.7%") and not host.hud.messages[-1].contains("%%"),"성공 확률 shows the quote's chance in the client's sentence (50024): "+host.hud.messages[-1])
+	# 강화 result: the client's sentence for an attempt, the feature's own
+	# message when cards were only fed or the attempt was refused.
+	for outcome: Array in [[{"ok":true,"attempted":true,"success":true,"message":"x"},WINDOW.original_text(WINDOW.TEXT_LEVELUP_SUCCESS)],[{"ok":true,"attempted":true,"success":false,"message":"x"},WINDOW.original_text(WINDOW.TEXT_LEVELUP_FAILURE)],[{"ok":true,"attempted":false,"success":false,"message":"경험치 +20"},"경험치 +20"],[{"ok":false,"reason":"저장 실패"},"저장 실패"]]:
+		world.levelup_result=outcome[0]
+		window._auto_feed()
+		window._levelup()
+		check(host.hud.messages[-1]==outcome[1],"강화 result message: "+host.hud.messages[-1])
+	window.feed.clear()
+	window.tab="compose"
+	window._merge_probability()
+	check(host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_MERGE_CHANCE,"1"),"합성 확률 shows the quote's chance in the client's sentence (49984): "+host.hud.messages[-1])
+	window._slot_tap(0)
+	window._merge()
+	check(host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_MERGE_SHORT) and window.registered=={"b1":1},"합 성 short of cards: the client's sentence, the registration stays")
+	window.registered.clear()
 	var books: Array=[{"name":"B","remaining":2},{"name":"A","remaining":5},{"name":"C","remaining":2}]
 	check(WINDOW.ordered_books(books,0)==books and WINDOW.ordered_books(books,1).map(func(e: Dictionary) -> String:return e.name)==["A","B","C"] and WINDOW.ordered_books(books,2).map(func(e: Dictionary) -> String:return e.name)==["A","B","C"],"the popup's book orders")
 	window.selected=0
 	window.grade=4
 	window.tab="skill"
-	check(not window._enchant().get("ok",true) and host.hud.messages[-1]=="최고 강화 단계입니다","a maxed card stays on MAX")
+	check(not window._enchant().get("ok",true) and host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_MAX_LEVEL),"a maxed card stays on MAX with the client's sentence (47184)")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(renewal.contains("[\"skill_card523\",\"스킬 카드\"]") and renewal.contains("_open_original_feature(\"skill_cards\")"),"the menu opens the original window")
 	var pack_dir: String=""
