@@ -546,8 +546,10 @@ func _real_main() -> void:
 		if not window.running():break
 		await process_frame
 	check(_confirmations(hud)==0 and int(world.inventory.get(scroll,0))<scrolls_before,"다중 강화 시작 rolls at once without a confirmation")
-	check(window.is_presenting() and not is_instance_valid(hud.enhancement_reveal),"the 다중 강화 result plays in the window")
-	evidence["multi"]={"levels":[world.item_instances.get("90001",{}).get("level"),world.item_instances.get("90002",{}).get("level")],"text":window._presentation.get("text","")}
+	# Below the group's ShowEnchnatEffectLevel the window's banner tells it
+	# (enchant_screen_rule_main_test), from it on the 강화 결과 screen.
+	check((window.is_presenting() or window.banner_text().contains("목표 달성")) and not is_instance_valid(hud.enhancement_reveal),"the 다중 강화 result plays in the window: "+window.banner_text())
+	evidence["multi"]={"levels":[world.item_instances.get("90001",{}).get("level"),world.item_instances.get("90002",{}).get("level")],"text":window._presentation.get("text",window.banner_text())}
 	window.end_presentation()
 	ctl.close_enchant_window()
 	world.queue_free()

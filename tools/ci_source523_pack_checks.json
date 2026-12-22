@@ -97,6 +97,9 @@
    ],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "enchant_screen_rule_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
+  },
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
   },

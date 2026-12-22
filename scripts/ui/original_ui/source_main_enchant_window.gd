@@ -85,6 +85,8 @@ const P_TAB="Enchant_All_Layout/Nd_Common/Tab"
 ## Fx_Enchant_Start's clip (frames 5..115) at the Cocos 60 fps timeline: the
 ## longer of the two clips (Success 0..80, Fail 100..165).
 const PRESENT_SECONDS: float=110.0/60.0
+## Enchant_Popup_Message Success (0..80) at 60 fps; Fail is a little shorter.
+const BANNER_SECONDS: float=80.0/60.0
 ## Fx_Enchant_Start's own clip: the 주문서 -> 대상 light streak.
 const BEAM_CLIP="Fx_Enchant_Start"
 const P_ALL="Enchant_All_Layout/"
@@ -131,6 +133,8 @@ const MULTI_TEXTS: Dictionary={
 	48942:"강화할 아이템과 강화 단계를 선택해 주세요.",
 	49011:"강화 주문서를 사용할 수 없는 상태로 인해 다중 강화가 중단되었습니다.",
 	59094:"강화 중지"}
+## TWILIGHT 근사: the client's sentence is not in the tables.
+const MULTI_BARRED="이 주문서는 다중 강화에 사용할 수 없습니다."
 const MULTI_NO_ADENA: int=31
 const MULTI_LIMIT: int=48882
 const MULTI_NO_SCROLL: int=48912
@@ -196,6 +200,13 @@ var _pending_result_refresh: Dictionary = {}
 ## The committed by-product of the next presented roll ({label, amount}):
 ## 소실 pays 축복의 가루. Consumed by present_result.
 var _result_reward: Dictionary = {}
+## {kind, text, message} waiting for the streak and the refreshed list, then
+## {scene, token} while the in-window banner plays.
+var _banner_next: Dictionary = {}
+var _banner: Dictionary = {}
+## A 소실 told by the banner leaves nothing selected: the next tap on 강화 시작
+## must not roll another item the player did not pick.
+var _deselect: bool = false
 var _last_presentation_problem: String = ""
 var _blocker: Control
 var _token: int=0
@@ -360,13 +371,24 @@ func update(scroll: String, candidates: Array, blessing: bool=false) -> Dictiona
 	_candidates=candidates.duplicate(true)
 	_prune_picked()
 	if scroll.is_empty():multi=false
+	if multi and not _multi_allowed():
+		multi=false
+		_notice(MULTI_BARRED)
 	_tab="equip" if not scroll.is_empty() else "scroll"
-	if _entry().is_empty():_selected=str(_candidates[0].get("target_id","")) if not _candidates.is_empty() else ""
-	return _restage()
+	if _entry().is_empty():_selected=str(_candidates[0].get("target_id","")) if not _candidates.is_empty() and not _deselect else ""
+	_deselect=false
+	var staged: Dictionary=_restage()
+	_start_banner()
+	return staged
 
 func close() -> void:
 	# Leaving stops a running 다중 강화; the rolls made so far are saved.
 	_end_series(true)
+	# Closed under the streak: the result is still told.
+	if not _banner_next.is_empty() and not str(_banner_next.message).is_empty():_notice(str(_banner_next.message))
+	_banner_next={}
+	_banner={}
+	_deselect=false
 	if _screen!=null and _screen.is_open():_screen.close()
 	_blessing=false
 	_grace.clear()
@@ -411,6 +433,7 @@ func _entry() -> Dictionary:
 func _listing(hud: Node) -> Array:
 	if _tab=="equip":return _candidates
 	var scrolls: Array=Forge.owned_scrolls(hud)
+	if multi:scrolls=scrolls.filter(func(row: Dictionary) -> bool: return _multi_allowed(str(row.name)))
 	if _bag_target.is_empty():return scrolls
 	var world: Node=hud.get_parent()
 	return scrolls.filter(func(row: Dictionary) -> bool:
@@ -1011,7 +1034,7 @@ func _fill_bag(hud: Node, root: Node2D, out: Dictionary, listing: Array) -> Dict
 ## ListView_Item of the 다중 강화 page: the picked items in pick order.
 func _fill_picks(hud: Node, root: Node2D, out: Dictionary) -> Dictionary:
 	var node: Variant=_row(root,out,P_MULTI+"ListView_Item")
-	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) else null
+	var content: Variant=node.get_meta("source_list_content") if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_enchant_window_pick_list_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,ALL,P_MULTI+"ListView_Item")
 	var index: int=0
@@ -1372,11 +1395,17 @@ func _confirm_yes() -> Dictionary:
 func _set_multi(value: bool) -> Dictionary:
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
 	if value and _scroll.is_empty():return _notice("강화 주문서를 먼저 선택하세요")
+	if value and not _multi_allowed():return _notice(MULTI_BARRED)
 	_confirm={}
 	select_mode=false
 	multi=value
 	_tab="equip"
 	return _restage()
+
+func _multi_allowed(scroll: String="") -> bool:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	return world==null or not world.has_method("enhancement_multi_allowed") or bool(world.call("enhancement_multi_allowed",scroll if not scroll.is_empty() else _scroll))
 
 func _toggle_pick(target_id: String) -> Dictionary:
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
@@ -1515,6 +1544,13 @@ func _series_ended(run: Dictionary, outcome: Dictionary) -> void:
 	var won: bool=(outcome.get("steps",[]) as Array).any(func(step: Dictionary) -> bool: return str(step.result)=="success") if outcome.has("steps") else stop.is_empty()
 	var text: String="다중 강화 완료" if stop.is_empty() else "다중 강화 중단"
 	if outcome.has("reached"):text+=" · 목표 달성 %d/%d" % [int(outcome.reached),(run.before as Array).size()]
+	# 추론 (the client's 다중 result rule is not in the data): the single roll's
+	# own rule. The full screen comes once, only when an item was rolled from
+	# its group's screen level; else the banner, each item's line in the log.
+	if outcome.has("steps") and not (outcome.steps as Array).any(func(step: Dictionary) -> bool: return bool(step.get("screen",true))):
+		_banner_next={"kind":"success" if won else "fail","text":text,"message":""}
+		_start_banner()
+		return
 	present("success" if won else "fail",text,_multi_detail(hud,run.before,outcome))
 
 ## The item's level now (-1: gone). Read from the item, not from the list:
@@ -1696,6 +1732,57 @@ func play_beam() -> bool:
 	_presentation={}
 	return false
 
+## A roll below the result-screen level: the streak (touches wait for it),
+## then Enchant_All's own banner clip Success / Fail, which fades by itself.
+## The banner takes no touch, so the next 강화 시작 may follow at once.
+func present_banner(result: String, from_level: int, to_level: int, message: String) -> bool:
+	if not _presents or not is_open() or is_presenting():return false
+	_end_banner()
+	_banner_next={"kind":"success" if result=="success" else "fail","text":result_text(result,from_level,to_level),"message":message}
+	_deselect=result=="destroy"
+	# Without the streak (축소 연출) the refreshed list that follows starts it,
+	# or the next idle frame when no list follows.
+	if not play_beam():_start_banner.call_deferred()
+	return true
+
+func _start_banner() -> void:
+	if _banner_next.is_empty() or not is_open() or is_presenting():return
+	var next: Dictionary=_banner_next
+	_banner_next={}
+	if not str(next.message).is_empty():_notice(str(next.message))
+	_end_banner()
+	var success: bool=next.kind=="success"
+	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_POPUP)
+	var label: Dictionary=NamedTree.locate(_scene,_last_out,P_POPUP+"/Set/"+("EnChant_Success" if success else "EnChant_Fail")+"/Text_Item")
+	if not located.get("ok",false) or not label.get("ok",false):return
+	var projected: Dictionary=located.player.project_player([located.offset])
+	var clip: String="Success" if success else "Fail"
+	if not projected.get("ok",false) or not label.player.set_bound_text(label.offset,str(next.text)).get("ok",false) or not projected.player.play(clip,false).get("ok",false):return
+	located.player.set_bound_visible(located.offset,true)
+	# The banner lies on the tab row.
+	var tab: Dictionary=NamedTree.locate(_scene,_last_out,P_TAB)
+	if tab.get("ok",false):tab.player.set_bound_visible(tab.offset,false)
+	var hud: Node=_hud.get_ref()
+	var settings: Variant=hud.get_parent().get("presentation_settings")
+	if settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0):
+		projected.player.seek_frame(40.0 if success else 145.0)
+		projected.player.stop()
+	_token+=1
+	_banner={"scene":_scene,"token":_token,"text":next.text,"clip":clip}
+	hud.get_tree().create_timer(BANNER_SECONDS,true).timeout.connect(_end_banner.bind(_token))
+
+func banner_text() -> String:
+	return str(_banner.get("text","")) if _banner.get("scene")==_scene and is_open() else ""
+
+func _end_banner(token: int=-1) -> void:
+	if _banner.is_empty() or (token>=0 and token!=int(_banner.token)):return
+	var scene: Variant=_banner.scene
+	_banner={}
+	if not is_open() or scene!=_scene:return
+	for pair: Array in [[P_POPUP,false],[P_TAB,true]]:
+		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
+		if located.get("ok",false):located.player.set_bound_visible(located.offset,bool(pair[1]))
+
 func presentation_problem() -> String:
 	return _last_presentation_problem
 
@@ -1846,6 +1933,7 @@ func end_presentation(token: int=-1) -> void:
 	var pending: Dictionary = _pending_result_refresh
 	_pending_result_refresh={}
 	if not pending.is_empty():update(pending.scroll,pending.candidates,bool(pending.get("blessing",false)))
+	else:_start_banner()
 
 func _play_presentation() -> bool:
 	var played: Array[String]=[]

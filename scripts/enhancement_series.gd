@@ -118,7 +118,7 @@ func _roll(world: Node, raw: String, name: String, level: int) -> void:
 	var result: String=str(last.get("result",""))
 	rolls+=1
 	powder+=int(last.get("powder",0))
-	steps.append({"name":name,"target":raw,"result":result,"from":int(last.get("from",level)),"to":int(last.get("to",level))})
+	steps.append({"name":name,"target":raw,"result":result,"from":int(last.get("from",level)),"to":int(last.get("to",level)),"screen":bool(last.get("screen",true))})
 	if result!="success":
 		failed+=1
 		_done(raw,result)
