@@ -143,7 +143,7 @@ func monster_hits() -> void:
 		ck(kept == kept_values(), name + ": kept values equal new ones")
 	# Counters need original definitions to fire; their lists are compared above.
 	ck(logs["enhanced"].contains("시험 장비 body · 피격 리덕션 7") and not logs["taken off"].contains("시험 장비 body"), "defence invokes fire, and end when the item is taken off")
-	ck(logs["enhanced"] != logs["plain"] and logs["edited in place"] != logs["plain"], "the changes between hits are real")
+	ck(logs["enhanced"] != logs["plain"], "an enhancement between hits is real")
 	restore(1)
 	world._stat_memo_begin()
 	ck(world.PATCH523_EQUIPMENT_COMBAT.active(world, "defence_fixed_counter").size() > 0, "fixed counters are listed")
@@ -153,6 +153,12 @@ func monster_hits() -> void:
 	var worn: Dictionary = world.equipped_items.body
 	ck(world._worn_checked_rows.has("body") and world._worn_stat_rows.body.native.has(world._equipment_enhancement_level("body"))
 		and world._locked_enhancement_rows[worn.instance_id].has("invokes"), "an unchanged item is kept")
+	var row: Dictionary = world._worn_checked_rows.body[1]
+	kept_values()
+	ck(is_same(world._worn_checked_rows.body[1], row), "the next hit reads the same row")
+	worn["bless_state"] = "cursed"
+	kept_values()
+	ck(not is_same(world._worn_checked_rows.body[1], row) and is_same(world._worn_checked_rows.body[1], world._worn_stat_rows.body), "an edit in place starts a new row")
 
 func behavior() -> void:
 	install_definitions()
