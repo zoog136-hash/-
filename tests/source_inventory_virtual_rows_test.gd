@@ -4,7 +4,8 @@ extends SceneTree
 ## place, scrolling builds the rows that come in and frees the far ones,
 ## and a count/marker/selection change over the same rows patches the built
 ## slots in place (no new scene, no icon re-applied, scroll kept). A changed
-## row order or item record still rebuilds.
+## row order, item or number of items builds only the lines it touches, and the
+## window then shows exactly what a full rebuild shows.
 ## Synthetic geometry always; with TWILIGHT_SOURCE_UI_PACK=<pack root holding
 ## source523_addons.json> the real original CSB rows are staged and counted.
 ##   godot --headless --path <repo> --script res://tests/source_inventory_virtual_rows_test.gd
@@ -150,6 +151,110 @@ func _fixture(pack: RefCounted, count: int) -> Dictionary:
 	var configured: Dictionary=view.configure(pack,hud,func(_entry: Dictionary,_context: Dictionary) -> Dictionary:return {"ok":false,"code":"test_no_picture"})
 	return {"host":host,"bag":bag,"hud":hud,"view":view,"configured":configured}
 
+## Everything the open bag draws, in drawing order, and what a touch hits.
+func _picture(node: Node, out: Array) -> void:
+	if node is CanvasItem:
+		if not node.visible or node.is_queued_for_deletion():return
+		var row: Array=[node.get_class(),node.get_global_transform_with_canvas(),node.modulate,node.self_modulate,node.z_index]
+		if node is Sprite2D:row.append_array([node.texture,node.offset,node.region_rect,node.flip_h,node.flip_v])
+		if node is Label:row.append_array([node.text,node.size])
+		if node.get_class()!="Node2D" or node.get_child_count()==0:out.append(row)
+	for child: Node in node.get_children():_picture(child,out)
+
+func _shown(view: RefCounted) -> Dictionary:
+	var drawn: Array=[]
+	_picture(view._scene,drawn)
+	var hits: Dictionary={}
+	for reference: String in view._hits:
+		var hit: Dictionary=view._hits[reference]
+		var control: Control=hit.control
+		hits[reference]=[control.get_global_transform_with_canvas(),control.size,control.is_visible_in_tree(),hit.owned_row,hit.shown_selected]
+	return {"drawn":drawn,"hits":hits,"scroll":view._scroll_content.position.y,"range":[view._scroll_top,view._scroll_bottom],"lines":view._lines.duplicate(true),"first":view._authored_assignments.duplicate()}
+
+## One change of the owner: the patched window against a full rebuild of it.
+func _same_as_rebuilt(view: RefCounted, label: String) -> void:
+	var stages: int=int(view.stats.stages)
+	var builds: int=int(view.stats.line_builds)
+	var scene: Node2D=view._scene
+	var result: Dictionary=view.refresh_rows()
+	check(result.get("rows_only",false) and int(view.stats.stages)==stages and view._scene==scene,label+": the window is kept")
+	samples["lines "+label]=int(view.stats.line_builds)-builds
+	var patched: Dictionary=_shown(view)
+	check(view.refresh().get("handled",false) and int(view.stats.stages)==stages+1,label+": reference rebuild")
+	var full: Dictionary=_shown(view)
+	# The rebuild builds only near the view; lines kept beyond it are not drawn differently.
+	for reference: String in patched.hits.keys():
+		if not full.hits.has(reference):patched.hits.erase(reference)
+	check(patched.hits==full.hits,label+": the same items at the same places")
+	for key: String in ["scroll","range","lines","first"]:check(patched[key]==full[key],label+": same "+key)
+	check(full.drawn.size()>50 and full.drawn.all(func(row: Array) -> bool:return patched.drawn.has(row)),label+": everything a rebuild draws is drawn (%d)" % full.drawn.size())
+	var order: Array=patched.drawn.filter(func(row: Array) -> bool:return full.drawn.has(row))
+	check(order==full.drawn,label+": in the same order")
+
+func _changed_lines(f: Dictionary, view: RefCounted) -> void:
+	var bag: FakeBag=f.bag
+	for place: String in ["top","middle"]:
+		view._scroll_content.position.y=view._scroll_top if place=="top" else view._scroll_top-76.0*30.0
+		check(view._sync_scrolled_lines().get("ok",false) and view.refresh().get("handled",false),place+": rows in view")
+		var mid: int=view.line_range(0).x*4+2
+		var add: Callable=func(at: int,name: String) -> void:
+			bag.offered.append({"name":name,"reference":name,"amount":7});bag.inventory[name]=7
+			bag.sorted_references.insert(at,name)
+		var drop: Callable=func(at: int) -> void:
+			var name: String=bag.sorted_references.pop_at(at)
+			for index: int in bag.offered.size():
+				if bag.offered[index].reference==name:bag.offered.remove_at(index);break
+		add.call(bag.sorted_references.size(),place+" last")
+		_same_as_rebuilt(view,place+" item joins the end")
+		add.call(0,place+" first")
+		_same_as_rebuilt(view,place+" item joins the front")
+		add.call(mid,place+" middle")
+		_same_as_rebuilt(view,place+" item joins in view")
+		for entry: Dictionary in bag.offered:
+			if entry.reference==bag.sorted_references[mid]:entry["enhance"]=3
+		_same_as_rebuilt(view,place+" one item in view changes")
+		for entry: Dictionary in bag.offered:
+			if entry.reference==bag.sorted_references[1]:entry["enhance"]=int(entry.get("enhance",0))+1
+		_same_as_rebuilt(view,place+" one item of the first line changes")
+		# Twice without a rebuild between: the first line is replaced again.
+		var stages: int=int(view.stats.stages)
+		for turn: int in 2:
+			for entry: Dictionary in bag.offered:
+				if entry.reference==bag.sorted_references[2]:entry["enhance"]=int(entry.get("enhance",0))+1
+			check(view.refresh_rows().get("rows_only",false) and view._line_scenes.has(0) and int(view.stats.stages)==stages,place+" first line replaced, turn %d" % turn)
+		bag.selected_item=bag.sorted_references[2]
+		_same_as_rebuilt(view,place+" selection after it")
+		drop.call(mid)
+		_same_as_rebuilt(view,place+" item in view leaves")
+		drop.call(0)
+		_same_as_rebuilt(view,place+" first item leaves")
+		drop.call(bag.sorted_references.size()-1)
+		_same_as_rebuilt(view,place+" last item leaves")
+		var moved: String=bag.sorted_references.pop_back()
+		bag.sorted_references.insert(0,moved)
+		_same_as_rebuilt(view,place+" the order changes")
+	# Nothing left: the bag is built as before.
+	var kept: Array=[bag.offered.duplicate(),bag.sorted_references.duplicate()]
+	bag.offered.clear();bag.sorted_references.clear()
+	view.refresh_rows()
+	check(view.is_open() and view._hits.is_empty(),"an emptied bag shows no item")
+	bag.offered.assign(kept[0]);bag.sorted_references.assign(kept[1])
+	view.refresh_rows()
+	check(view._hits.has(bag.sorted_references[0]),"and its items again")
+	# A replaced first line survives closing and opening the bag.
+	for entry: Dictionary in bag.offered:
+		if entry.reference==bag.sorted_references[1]:entry["enhance"]=9
+	view.refresh_rows()
+	check(view._line_scenes.has(0),"first line replaced before closing")
+	view.close()
+	check(view.open(f.host).get("reused_scene",false),"the parked bag opens again")
+	# The opening clip and the lines mounted one per frame finish first.
+	for frame: int in 60:await process_frame
+	var reopened: Dictionary=_shown(view)
+	view.refresh()
+	var rebuilt: Dictionary=_shown(view)
+	check(rebuilt.first==reopened.first and rebuilt.drawn.all(func(row: Array) -> bool:return reopened.drawn.has(row)) and reopened.drawn.filter(func(row: Array) -> bool:return rebuilt.drawn.has(row))==rebuilt.drawn,"and shows the same items")
+
 func _nodes(node: Node) -> int:
 	var total: int=1
 	for child: Node in node.get_children():total+=_nodes(child)
@@ -254,12 +359,7 @@ func _real_ui(ui_dir: String, manifest_sha256: String) -> void:
 	var full: Dictionary=view.refresh()
 	samples["full_refresh_ms"]=float(Time.get_ticks_usec()-started)/1000.0
 	check(full.get("handled",false) and is_equal_approx(view._scroll_content.position.y,scroll_before),"a full refresh keeps the scroll")
-	# A changed order rebuilds.
-	var moved: String=f.bag.sorted_references.pop_back()
-	f.bag.sorted_references.insert(0,moved)
-	stages=int(view.stats.stages)
-	var reordered: Dictionary=view.refresh_rows()
-	check(not reordered.get("rows_only",false) and int(view.stats.stages)==stages+1,"a changed order rebuilds")
+	await _changed_lines(f,view)
 	# Reopen must use the retained authored shell, never a fake or legacy row.
 	var open_identity: Node2D=view._scene
 	view.close()
