@@ -14,6 +14,7 @@ const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
 const CELLS_PER_ACTOR: int = 800
@@ -226,7 +227,7 @@ static func _return_scope(field: Object, catalog: RefCounted, seconds: float) ->
 	var sha:=str(selection.options.manifest_sha256)
 	if not SELECTION.BANK.BANK_INDEX.ready(path,sha,SELECTION.BANK.MAX_MANIFEST_JSON):return []
 	return [field.data.map_id,land_identity(field),field.get("source_bounds"),terrain,
-		catalog.root,catalog.manifest_sha256,source,DEF.cache_generation(),path,sha,seconds,
+		catalog.root,catalog.manifest_sha256,source,DEF.cache_generation(),path,sha,seconds,HOTSPOTS.signature(),
 		MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode,MAP_CONTEXT.OFFLINE_PROFILE.WorldNo]
 
 ## Rebuilds the field's monster regions. Returns a summary for the HUD notice.
@@ -317,7 +318,16 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		if normal.size()==views.size() and budget<=MAX_PER_RELATION-4:
 			budget+=hotspot_bonus(int(catalog.land.get("ID",-1)),territory,box,not schedule.is_empty(),normal.size(),budget,hotspots)
-		for index: int in range(mini(budget, normal.size() * MAX_PER_VIEW)):
+		# A listed hunting spot (field_hotspots523) adds to the count above. A
+		# spot whose pack has one kind needs more than MAX_PER_VIEW of it.
+		var hotspot: Dictionary = HOTSPOTS.entry_for_pack(int(catalog.land.get("ID",-1)),int(territory.ID),schedule.get("windows",[])) if not normal.is_empty() else {}
+		var per_view: int = MAX_PER_VIEW
+		if not hotspot.is_empty():
+			budget = mini(budget, normal.size() * MAX_PER_VIEW) + int(hotspot.extra)
+			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
+			summary.hotspot_zones = summary.get("hotspot_zones", {})
+			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
+		for index: int in range(mini(budget, normal.size() * per_view)):
 			if normal.is_empty(): break
 			var chosen: Dictionary = normal[(index + int(relation.ID)) % normal.size()]
 			counts[int(chosen.ID)] = int(counts.get(int(chosen.ID), 0)) + 1
@@ -332,7 +342,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			var region: Dictionary = {"id": "m523:" + key, "source_m_key": key, "monster_types": [key],
 				"source_rect": box, "source_territory_id": int(territory.ID), "source_spawn_pack_id": pack_id,
 				"source_npc_level": int(view.get("NpcLevel", 0)), "mode": "boss" if boss else "normal",
-				"max_count": 1 if boss else mini(count, MAX_PER_VIEW),
+				"max_count": 1 if boss else mini(count, per_view),
 				"respawn_time": boss_seconds if boss else float(NORMAL_RESPAWN_WINDOW[0]),
 				"roaming_radius": 160.0 if boss else 120.0, "min_spacing": 24.0,
 				"placement_policy": PLACEMENT_POLICY}
@@ -346,6 +356,11 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false
+				if hotspot.get("instant") == true:
+					# The spot is smaller than the screen: an off-screen rule
+					# never lets a monster return while the player hunts there.
+					region.hotspot = hotspot.key
+					region.respawn_on_screen = true
 			if not schedule.is_empty():
 				region.source_open_windows = schedule.windows.duplicate(true)
 				region.source_naturally_disappear = bool(schedule.disappear)

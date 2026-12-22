@@ -12,6 +12,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -63,6 +64,9 @@ CHECKS = [
     ('world_tree_craft_main_test', []),
     ('field_hotspots523_test', []),
     ('field_hotspot_landing_main_test', []),
+    ('field_hotspots523_instant_test', []),
+    ('field_hotspots523_main_test', []),
+    ('field_hotspots523_beside_main_test', []),
     ('kent_siege_main_test', []),
     ('target_body_main_test', []),
     ('current523_spawn_frame_budget_test', []),
@@ -90,6 +94,7 @@ CHECKS = [
     ('craft_button_reason_main_test', []),
     ('selection_trail_polygon_test', []),
     ('town_npc_special_dungeon_main_test', []),
+    ('npc_own_destination_main_test', []),
     ('world_load_game_frames_test', []),
     ('login_saved_spot_main_test', []),
     ('card_gacha_reopen_frames_test', []),
@@ -122,6 +127,7 @@ CHECKS = [
     ('player_notice_names_test', []),
     ('orim_return_home_main_test', []),
     ('death_levelup_save_main_test', []),
+    ('floor_expiry_save_main_test', []),
     ('card_release_message_main_test', []),
     ('shop_draw_keypad_max_main_test', []),
     ('shop_book_bag_key_main_test', []),
@@ -167,6 +173,7 @@ CHECKS = [
     ('small_obstacle_pass_test', []),
     ('small_obstacle_worker_test', []),
     ('small_obstacle_walk_main_test', []),
+    ('original_actor_cell_origin_test', []),
     ('walk_exact_diagonal_leg_test', []),
     ('critical_effect_undrawn_notice_test', []),
     ('content_window_actions_main_test', []),
@@ -334,6 +341,9 @@ CHECKS = [
     ('craft_awakening_fragment_autofill_main_test', []),
     ('original_ui_buff_info_window_test', []),
     ('enchant_multi_test', []),
+    ('enchant_multi_original_screen_main_test', []),
+    ('enhancement_roll_reuse_main_test', []),
+    ('enchant_screen_rule_main_test', []),
     ('accessory_enchant_stats_test', []),
     ('accessory_dedicated_scroll_source_test', []),
     ('current523_map_retirement_test', []),
@@ -454,6 +464,7 @@ CHECKS = [
     ('craft_result_window_layer_main_test', []),
     ('craft_result_info_counts_main_test', []),
     ('ui_blend_root_destination_alpha_main_test', []),
+    ('quantity_review_original_main_test', []),
     ('original_ui_menu_tiles_test', []),
     ('original_ui_enchant_window_test', []),
     ('original_ui_skill_window_test', []),
@@ -686,6 +697,9 @@ CHECKS = [
     ('quest_reward_cards523_test', []),
     ('clan_merchant_purchase_main_test', []),
     ('skill_merchant_host_books_main_test', []),
+    ('skill_detail_original_route_test', []),
+    ('skill_detail_original_main_test', []),
+    ('summon_command_window_main_test', []),
     ('clan_merchant_goods_main_test', []),
     ('einasad523_test', []),
     ('items523_einasad_experience_test', []),
@@ -1065,6 +1079,9 @@ def stage(root: Path, destination: Path) -> dict:
     # NPC filter is checked against the runtime selection rule.
     if exists('tools/cook/cook_actors.gd'):
         selected.add('tools/cook/cook_actors.gd')
+    # bag_substitute_index_test checks the seed build's own store step.
+    if exists('tools/boot/benchmark_full_startup.gd'):
+        selected.add('tools/boot/benchmark_full_startup.gd')
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
@@ -1304,11 +1321,16 @@ ISOLATED_CHECKS = frozenset({
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'field_hotspot_landing_main_test',
+    'field_hotspots523_main_test',
+    'field_hotspots523_beside_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
+    'enchant_multi_original_screen_main_test',
+    'enhancement_roll_reuse_main_test',
+    'enchant_screen_rule_main_test',
     # Saves a bag filled with diamonds and every cash offer's contents.
     'source523_cash_market_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
@@ -1456,11 +1478,13 @@ ISOLATED_CHECKS = frozenset({
     'source_bag_detail_entry_main_test',
     'shop_keypad_purchase_limit_main_test',
     'delete_any_item_main_test',
+    'quantity_review_original_main_test',
     'pride_faith_tower_main_test',
     'belief_tower_portal_main_test',
     'player_notice_names_test',
     'orim_return_home_main_test',
     'death_levelup_save_main_test',
+    'floor_expiry_save_main_test',
     'card_release_message_main_test',
     'inventory_multi_dissolve_test',
     'skill_costs_summon_certificate_main_test',
@@ -1624,8 +1648,32 @@ def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
     return {str(name): float(seconds) for name, seconds in data.items()}
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
-    """Return shards x lanes, plus one single-lane solo shard when any solo check exists."""
+def select_checks(checks, names) -> list:
+    """Partial pack run: every variant of the named checks, in CHECKS order.
+    An unknown or repeated name fails, so a typo never becomes a green run."""
+    names = [str(name) for name in names]
+    unknown = sorted(set(names) - {name for name, _ in checks})
+    if not names or unknown or len(set(names)) != len(names):
+        raise ValueError(f'partial run: empty, repeated or unknown checks: {unknown or names}')
+    return [check for check in checks if check[0] in set(names)]
+
+
+def parse_check_names(text: str) -> list:
+    """Names separated by spaces, commas or lines; a tests/ path or .gd suffix is accepted."""
+    names = [re.sub(r'^(res://)?tests/|\.gd$', '', part) for part in re.split(r'[\s,]+', text.strip()) if part]
+    return list(dict.fromkeys(names))
+
+
+def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
+    """Shards for a partial run: about half an hour a lane, never more than the full run."""
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+    total = sum(weights.get(name, default) for name, _ in checks)
+    return min(int(shards), max(1, math.ceil(total / (int(lanes) * lane_seconds))))
+
+
+def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
+    """Indexes of the leading checks that share one profile (shard 0 lane 0)."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
@@ -1636,7 +1684,6 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         return max(0.1, float(weights.get(check[0], default)))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
-    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
     # Size the shared-profile prefix from every check, as before the solo
     # shard existed, so the same leading checks keep the shared profile.
@@ -1649,6 +1696,25 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
             break
         prefix.append(index)
         used += weight(check)
+    return prefix
+
+
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None) -> list:
+    """Return shards x lanes, plus one single-lane solo shard when any solo check exists.
+    `prefix` fixes the shared-profile checks when `weights` only rebalance the others."""
+    shards, lanes = int(shards), int(lanes)
+    if shards < 1 or lanes < 1 or shards * lanes < 2:
+        raise ValueError('sharded core plan needs at least two lanes')
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+
+    def weight(check):
+        return max(0.1, float(weights.get(check[0], default)))
+
+    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
+    indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    if prefix is None:
+        prefix = shared_prefix(checks, shards, lanes, weights, solo)
     plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
     plan[0][0]['shared_profile'] = True
     plan[0][0]['checks'] = list(prefix)
@@ -1665,6 +1731,24 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         for lane in shard:
             lane['checks'] = [[i, checks[i][0], list(checks[i][1])] for i in sorted(lane['checks'])]
     return plan
+
+
+def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=()):
+    """(checks, plan, coverage) of a run. Other weights (the pack run's) only
+    rebalance the fresh-profile checks: which checks share the first profile
+    still comes from the core weights, so no check changes its conditions.
+    `only` selects a partial run; its coverage is the selection, not CHECKS."""
+    weights = load_shard_weights(weights_path)
+    prefix = shared_prefix(checks, shards, lanes, load_shard_weights())
+    solo = SOLO_TIMING_CHECKS
+    if only:
+        shared = {checks[i][0] for i in prefix}
+        checks = select_checks(checks, only)
+        solo = solo & {name for name, _ in checks}
+        prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
+        shards = partial_shards(checks, shards, lanes, weights)
+    plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
+    return checks, plan, verify_plan(checks, plan, solo)
 
 
 def plan_digest(checks, plan) -> str:
@@ -1854,6 +1938,10 @@ def main():
                         help='Optional pack run: fail a check silent this many seconds after a SCRIPT ERROR')
     parser.add_argument('--pack-check-config', type=Path, default=None,
                         help='Optional pack run: JSON of per-check time limits and extra user args')
+    parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
+                        help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--only', default='',
+                        help='Sharded mode: partial run of these checks only (never a full pack result)')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
@@ -1867,10 +1955,14 @@ def main():
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
     if args.shards:
-        plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
-        coverage = verify_plan(CHECKS, plan)
+        only = parse_check_names(args.only)
+        if args.only and not only:
+            raise ValueError('--only names no check')
+        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only)
+        if only:
+            print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
-            weights = load_shard_weights()
+            weights = load_shard_weights(args.weights)
             for s, shard in enumerate(plan):
                 print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
@@ -1879,7 +1971,7 @@ def main():
                     output.write('shards=%s\n' % json.dumps(list(range(len(plan)))))
             return
         if args.verify_shards is not None:
-            result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
+            result = verify_shard_results(checks, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
             report_skipped(result['skipped_checks'], result['checks'])
             if args.fail_on_skip is not None:
@@ -1969,6 +2061,9 @@ def main():
                       'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
+                      'field_hotspots523_instant_test':'FIELD_HOTSPOT_INSTANT_RESULT',
+                      'field_hotspots523_main_test':'FIELD_HOTSPOT_MAIN_RESULT',
+                      'field_hotspots523_beside_main_test':'FIELD_HOTSPOT_BESIDE_RESULT',
                       'kent_siege_main_test':'KENT_SIEGE_RESULT',
                       'target_body_main_test':'BODY_TARGET_RESULT',
                       'current523_spawn_frame_budget_test':'CURRENT523_SPAWN_FRAME_BUDGET_RESULT',
@@ -1994,6 +2089,7 @@ def main():
                       'startup_seed_device_missed_tables_test':'STARTUP_SEED_DEVICE_MISSED_RESULT',
                       'world_boot_frames_test':'WORLD_BOOT_FRAMES_RESULT',
                       'selection_trail_polygon_test':'SELECTION_TRAIL_POLYGON_RESULT',
+                      'npc_own_destination_main_test':'NPC_OWN_DESTINATION_RESULT',
                       'town_npc_special_dungeon_main_test':'TOWN_NPC_SPECIAL_DUNGEON_RESULT',
                       'world_load_game_frames_test':'WORLD_LOAD_GAME_FRAMES_RESULT',
                       'login_saved_spot_main_test':'LOGIN_SAVED_SPOT_RESULT',
@@ -2041,6 +2137,7 @@ def main():
                       'small_obstacle_pass_test':'SMALL_OBSTACLE_PASS_RESULT',
                       'small_obstacle_worker_test':'SMALL_OBSTACLE_WORKER_RESULT',
                       'small_obstacle_walk_main_test':'SMALL_OBSTACLE_WALK_RESULT',
+                      'original_actor_cell_origin_test':'ORIGINAL_ACTOR_CELL_ORIGIN_RESULT',
                       'walk_exact_diagonal_leg_test':'WALK_EXACT_DIAGONAL_RESULT',
                       'critical_effect_undrawn_notice_test':'CRITICAL_UNDRAWN_NOTICE_RESULT',
                       'critical_effect_pixels_gl_test':'CRITICAL_EFFECT_PIXELS_RESULT',
@@ -2239,6 +2336,7 @@ def main():
                       'player_notice_names_test':'PLAYER_NOTICE_NAMES_RESULT',
                       'orim_return_home_main_test':'ORIM_RETURN_RESULT',
                       'death_levelup_save_main_test':'DEATH_LEVELUP_RESULT',
+                      'floor_expiry_save_main_test':'FLOOR_EXPIRY_RESULT',
                       'card_release_message_main_test':'CARD_RELEASE_MESSAGE_RESULT',
                       'shop_book_bag_key_main_test':'SHOP_BOOK_BAG_KEY_RESULT',
                       'shop_consumable_wallet_key_main_test':'SHOP_CONSUMABLE_WALLET_KEY_RESULT',
@@ -2253,6 +2351,9 @@ def main():
                       'craft_awakening_fragment_autofill_main_test':'CRAFT_FRAGMENT_AUTOFILL_RESULT',
                       'original_ui_buff_info_window_test':'ORIGINAL_UI_BUFF_INFO_WINDOW_RESULT',
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
+                      'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
+                      'enhancement_roll_reuse_main_test':'ENHANCEMENT_ROLL_REUSE_RESULT',
+                      'enchant_screen_rule_main_test':'ENCHANT_SCREEN_RULE_RESULT',
                       'accessory_enchant_stats_test':'ACCESSORY_ENCHANT_STATS_RESULT',
                       'accessory_dedicated_scroll_source_test':'ACCESSORY_DEDICATED_SCROLL_RESULT',
                       'current523_map_retirement_test':'MAP_RETIREMENT_RESULT',
@@ -2371,6 +2472,7 @@ def main():
                       'craft_result_window_layer_main_test':'CRAFT_RESULT_LAYER_RESULT',
                       'craft_result_info_counts_main_test':'CRAFT_RESULT_INFO_RESULT',
                       'ui_blend_root_destination_alpha_main_test':'UI_BLEND_ROOT_ALPHA_RESULT',
+                      'quantity_review_original_main_test':'QUANTITY_REVIEW_ORIGINAL_RESULT',
                       'original_ui_menu_tiles_test':'ORIGINAL_UI_MENU_TILES_RESULT',
                       'original_ui_enchant_window_test':'ORIGINAL_UI_ENCHANT_WINDOW_RESULT',
                       'original_ui_skill_window_test':'ORIGINAL_UI_SKILL_WINDOW_RESULT',
@@ -2602,6 +2704,9 @@ def main():
                       'quest_reward_cards523_test':'QUEST_REWARD_CARDS523_RESULT',
                       'clan_merchant_purchase_main_test':'CLAN_MERCHANT_PURCHASE_RESULT',
                       'skill_merchant_host_books_main_test':'SKILL_MERCHANT_HOST_BOOKS_RESULT',
+                      'skill_detail_original_route_test':'SKILL_DETAIL_ORIGINAL_ROUTE_RESULT',
+                      'skill_detail_original_main_test':'SKILL_DETAIL_ORIGINAL_MAIN_RESULT',
+                      'summon_command_window_main_test':'SUMMON_COMMAND_WINDOW_RESULT',
                       'clan_merchant_goods_main_test':'CLAN_MERCHANT_GOODS_RESULT',
                       'einasad523_test':'EINASAD523_RESULT',
                       'items523_einasad_experience_test':'ITEMS523_EINASAD_EXP_RESULT',

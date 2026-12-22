@@ -6,6 +6,7 @@ extends SceneTree
 const INDEX = preload("res://scripts/loot/bag_substitute_index.gd")
 const SOURCE = INDEX.SOURCE
 const BAKE = INDEX.BAKE
+const SEED_BUILD = preload("res://tools/boot/benchmark_full_startup.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -59,6 +60,12 @@ func original() -> void:
 	forget()
 	INDEX.OWNER._substitute_for({"ID":0})
 	ck(var_to_bytes(INDEX.OWNER._substitutes) == built and INDEX.OWNER._substitutes.size() > 100, "equal to the owner's own build")
+	# The seed build: a bag read before leaves the index in memory only, where
+	# ensure() alone stores nothing; the build step must still store it.
+	var key: String = INDEX._key(str(SOURCE.identity().source_sha256))
+	BAKE.clear(INDEX.NAME)
+	ck(INDEX.ensure() and not BAKE.present(INDEX.NAME, key), "an index already in memory is not stored by ensure()")
+	ck(SEED_BUILD.store_bag_index(INDEX) and var_to_bytes(BAKE.read(INDEX.NAME, key)) == built, "the seed build stores it")
 
 func run() -> void:
 	var pack: bool = not SOURCE.identity().is_empty()

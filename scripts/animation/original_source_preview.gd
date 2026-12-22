@@ -568,6 +568,7 @@ func _configure_source_effect_node(effect: Dictionary, candidate: Dictionary) ->
 		effect_node.name += "_Instance" + str(_effect_nodes.size())
 		effect_node.set_meta("source_layer_instance_key",effect.source_layer_instance_key)
 	effect_node.centered = false
+	effect_node.offset = cell_origin
 	effect_node.z_index = 1
 	var style: Dictionary = POLICY.effect(effect.get("source_attributes", []), _playback_mode)
 	if bool(effect.get("source_attributes_unresolved", false)): style = {"enabled":false,"reason":"source_attribute_inheritance_unverified"}
@@ -638,6 +639,7 @@ func _configure_source_nodes(candidate: Dictionary, tracks: Dictionary, layer_co
 	for index: int in range(layer_count):
 		var sprite: Sprite2D = Sprite2D.new()
 		sprite.centered = false
+		sprite.offset = cell_origin
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		add_child(sprite)
 		_layers.append(sprite)
@@ -767,6 +769,20 @@ func role_direction_seconds(role: String, direction: int) -> float:
 		if item is Dictionary: total += PRESENTATION.duration(item)
 	return total
 
+## --- Cell origin -----------------------------------------------------------
+## An original frame's offsets start at the upper left corner of its cell's
+## 48x24 box, as the original floor tiles do, not at the cell centre: standing
+## bodies are centred at x 24.0 (classes), 24.5 (NPCs) and 24.5 (transforms) in
+## all eight directions, and the floor item pictures at (24, 11) (cooked r11 and
+## the original bank, 2026-12-22). This node stands on the cell centre (the foot point),
+## so drawn unshifted every body stood (24, 12) px beside its own name, ring,
+## touch point and blocked cells (user 2026-12-21: "이미지 위치와 실제위치가 달라").
+## The offset is on the sprites, not on this node: nested effects are not
+## shifted twice and every node position keeps its meaning.
+const CELL_ORIGIN := Vector2(-24, -12)
+## Vector2.ZERO for a host that lays the picture out itself (settings window).
+var cell_origin: Vector2 = CELL_ORIGIN
+
 ## --- Walk root motion ------------------------------------------------------
 ## The original walk/run frames carry the step itself: across one cycle the
 ## body's frame offsets advance about one cell (523 elf 15282 walking up: body
@@ -807,9 +823,10 @@ var root_motion_cell_steps: Array[Vector2] = []:
 var root_motion_endpoint_fit: bool = false
 ## A field monster can have a partial stride. No change to player/follower loops.
 var measure_field_stride: bool = false
-## A fitted travel snaps to a step within this fraction of the step length.
-const ROOT_MOTION_SNAP_FRACTION: float = 0.6
 const ROOT_MOTION_MIN_R2: float = 0.6
+## How far from one facing step (share of its length) a loop's travel may read
+## and still be that step: the box of a moving body is not its exact foot.
+const ROOT_MOTION_STEP_TOLERANCE: float = 0.35
 
 ## `index` is the loop position in frames, fractional inside a frame: the
 ## body's cell origin (host position minus the travel the loop has covered)
@@ -838,16 +855,9 @@ func _walk_anchor_points(frames: Array, source_direction: int) -> Array[Vector2]
 			var state: int = COOKED_STORE.state_for(_cooked_entry, _role, source_direction, int(frame.get("cooked_index", k)), 0.0, false)
 			if state < 0 or state >= _cooked.index.states.size(): return []
 			var items: PackedInt32Array = _cooked.index.states[state]
-			var images: PackedInt32Array = _cooked.index.images
-			var box: Rect2 = Rect2()
-			var first: bool = true
-			for at: int in range(0, items.size(), COOKED_STORE.FORMAT.ITEM_STRIDE):
-				var image: int = items[at] * 5
-				var rect := Rect2(items[at + 1], items[at + 2], images[image + 3], images[image + 4])
-				box = rect if first else box.merge(rect)
-				first = false
-			if first: return []
-			points.append(box.get_center())
+			var body: Rect2 = cooked_body_box(items, _cooked.index.images)
+			if not body.has_area(): return []
+			points.append(body.get_center())
 			continue
 		var found: bool = false
 		for layer: Variant in frame.get("layers", []):
@@ -858,21 +868,32 @@ func _walk_anchor_points(frames: Array, source_direction: int) -> Array[Vector2]
 		if not found: return []
 	return points
 
+## The box of a cooked state's body and shadow. Glow layers (ADD, or drawn over
+## the body) are left out: a transform's aura that stands still or swings hid
+## the body's one-cell travel inside the common box, so nothing was cancelled
+## and the body ran one cell ahead and jumped back at every loop (user video
+## 2026-12-22; 563 of 12752 walk/run directions of the cooked transforms).
+static func cooked_body_box(items: PackedInt32Array, images: PackedInt32Array) -> Rect2:
+	var boxes: Array[Rect2] = [Rect2(), Rect2(), Rect2()]
+	for at: int in range(0, items.size(), COOKED_STORE.FORMAT.ITEM_STRIDE):
+		var image: int = items[at] * 5
+		var rect := Rect2(items[at + 1], items[at + 2], images[image + 3], images[image + 4])
+		var solid: bool = items[at + 3] != CanvasItemMaterial.BLEND_MODE_ADD
+		for kind: int in 3:
+			if (kind == 0 and (not solid or items[at + 4] > 0)) or (kind == 1 and not solid): continue
+			boxes[kind] = rect if not boxes[kind].has_area() else boxes[kind].merge(rect)
+	for box: Rect2 in boxes:
+		if box.has_area(): return box
+	return Rect2()
+
 ## Linear drift per frame of the body anchor, or ZERO for an in-place cycle.
 func _fit_walk_root_motion(frames: Array, source_direction: int) -> Vector2:
 	var points: Array[Vector2] = _walk_anchor_points(frames, source_direction)
-	var slope: Vector2 = endpoint_root_motion(points) if root_motion_endpoint_fit else fit_root_motion(points)
-	var snapped: Vector2 = snap_root_motion(slope, points.size(), root_motion_cell_steps)
-	if points.size() < 3 or root_motion_cell_steps.is_empty(): return snapped
-	var facing := facing_cell_step(source_direction, root_motion_cell_steps)
-	if measure_field_stride:
-		# Keep the existing facing and travel guards. Project on that axis
-		# only, retaining the authored lateral sway and in-place animation.
-		var step := facing_step_root_motion(points, facing, Vector2.ZERO)
-		if step == Vector2.ZERO: return Vector2.ZERO
-		var axis := step.normalized()
-		return axis * minf(step.length(), endpoint_root_motion(points).dot(axis))
-	return facing_step_root_motion(points, facing, snapped)
+	if points.size() < 3: return Vector2.ZERO
+	if root_motion_cell_steps.is_empty():
+		return endpoint_root_motion(points) if root_motion_endpoint_fit else fit_root_motion(points)
+	var facing: Vector2 = facing_cell_step(source_direction, root_motion_cell_steps)
+	return loop_root_motion(points, facing, measure_field_stride)
 
 ## The one-cell step (of `steps`) this stored direction walks: the host faces
 ## source_direction - 3 (source_direction_for), eight 45° headings from E.
@@ -887,25 +908,44 @@ static func facing_cell_step(source_direction: int, steps: Array[Vector2]) -> Ve
 			best = step
 	return best
 
-## A loop whose body anchor sways (capes, wings, a bobbing head) missed the
-## fit quality or snapped to the nearest step of another heading, so its
-## travel stayed in the frames: the body crossed a cell inside every loop on
-## top of the host's own move and jumped back (or sideways) at the seam (user
-## report 2026-12-10, 달의 질리언 and "제법 있는" transforms; audit of the 402
-## original transforms: 137 had such a direction, e.g. 흑장로 walk N 17 px of a
-## 24 px step at R² < 0.6, 발록 run SE snapped to E). The original draws the
+## Per-frame travel to cancel in one walk/run loop. The original draws the
 ## actor at its cell plus the frame offset and advances one cell per loop in
-## the facing direction, so a loop whose own first-to-last travel goes forward
-## at least half a step (and at most one step and a snap fraction) cancels
-## exactly the facing step. In-place cycles and longer (dash) loops keep
-## `fallback`, the fitted drift as before.
-static func facing_step_root_motion(points: Array[Vector2], step: Vector2, fallback: Vector2) -> Vector2:
+## the facing direction; the host here moves the actor by itself, so what the
+## frames travel along that heading has to go or the body jumps back by it at
+## the seam. Sideways sway is authored and stays. The travel is read twice:
+## first to last frame (keeps a float, but one odd frame spoils it) and as the
+## median over all frame pairs (ignores odd frames, but not a long sway). A
+## loop that either reading puts within ROOT_MOTION_STEP_TOLERANCE of one step
+## cancels exactly that step (a field monster, up to half a step off, at most
+## its own stride). Any other reading is the box, not the walk: spread wings,
+## a long weapon or a raised arm pull its middle by up to five steps, forward
+## or backward, while the legs still travel one (cooked 523 transforms,
+## 2026-12-22: median 0.92 over the 204 loops that read otherwise). So a loop
+## that clearly travels cancels one step and never more; one that reads small
+## or slightly backward is an in-place cycle.
+static func loop_root_motion(points: Array[Vector2], step: Vector2, own_stride: bool = false) -> Vector2:
 	var n: int = points.size()
-	if n < 3 or step == Vector2.ZERO: return fallback
-	var travel: Vector2 = (points[n - 1] - points[0]) * float(n) / float(n - 1)
 	var length: float = step.length()
-	if travel.dot(step) / length < length * 0.5 or travel.length() > length * (1.0 + ROOT_MOTION_SNAP_FRACTION): return fallback
-	return step / float(n)
+	if n < 3 or length <= 0.0: return Vector2.ZERO
+	var axis: Vector2 = step / length
+	var ends: float = (points[n - 1] - points[0]).dot(axis) * float(n) / float(n - 1)
+	var median: float = median_travel(points, axis)
+	var near: float = length * (0.5 if own_stride else ROOT_MOTION_STEP_TOLERANCE)
+	if minf(absf(ends - length), absf(median - length)) <= near:
+		if not own_stride: return step / float(n)
+		return axis * minf(length, ends if absf(ends - length) <= near else median) / float(n)
+	if maxf(ends, median) > near or median < -near: return step / float(n)
+	return axis * minf(length, median) / float(n) if median >= ROOT_MOTION_MIN_TRAVEL else Vector2.ZERO
+
+## Travel along `axis` over one loop: the median slope of all frame pairs.
+static func median_travel(points: Array[Vector2], axis: Vector2) -> float:
+	var n: int = points.size()
+	var slopes: Array[float] = []
+	for i: int in n:
+		for j: int in range(i + 1, n): slopes.append((points[j] - points[i]).dot(axis) / float(j - i))
+	slopes.sort()
+	var middle: int = slopes.size() / 2
+	return (slopes[middle] if slopes.size() % 2 == 1 else (slopes[middle - 1] + slopes[middle]) * 0.5) * float(n)
 
 ## Per-frame travel of a loop from its first to its last frame, or ZERO for an
 ## in-place cycle (see root_motion_endpoint_fit).
@@ -915,21 +955,6 @@ static func endpoint_root_motion(points: Array[Vector2]) -> Vector2:
 	var slope: Vector2 = (points[n - 1] - points[0]) / float(n - 1)
 	if slope.length() * float(n) < ROOT_MOTION_MIN_TRAVEL: return Vector2.ZERO
 	return slope
-
-## `slope` (per frame) replaced by the nearest one-cell step over `count`
-## frames when the loop's fitted travel is close to it; unchanged otherwise.
-static func snap_root_motion(slope: Vector2, count: int, steps: Array[Vector2]) -> Vector2:
-	if slope == Vector2.ZERO or count <= 0 or steps.is_empty(): return slope
-	var travel: Vector2 = slope * float(count)
-	var best: Vector2 = Vector2.ZERO
-	var best_distance: float = INF
-	for step: Vector2 in steps:
-		var distance: float = travel.distance_to(step)
-		if distance < best_distance:
-			best_distance = distance
-			best = step
-	if best_distance > best.length() * ROOT_MOTION_SNAP_FRACTION: return slope
-	return best / float(count)
 
 static func fit_root_motion(points: Array[Vector2]) -> Vector2:
 	var n: int = points.size()
@@ -1222,6 +1247,7 @@ func _composite_node(group: String) -> Sprite2D:
 	sprite = Sprite2D.new()
 	sprite.name = "SourceComposite_" + group
 	sprite.centered = false
+	sprite.offset = cell_origin
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.z_index = 0 if group == "body" else 1
 	sprite.hide()
@@ -1651,6 +1677,7 @@ func _advance_reference_children(delta: float, stored_direction: int, parent_att
 		var child: Variant = _reference_source_children.get(key)
 		if child == null:
 			child = get_script().new()
+			child.cell_origin = cell_origin
 			child.playback_mode_override = _playback_mode
 			child.cached_frames = cached_frames
 			child.frame_plan_max = frame_plan_max
@@ -1959,6 +1986,7 @@ func _spawn_reference_overlay(binding: Dictionary, parent_track: Dictionary, tok
 	# Existing ]SpriteID host compatibility: one supplied action, snapshotted anchor
 	# and stored facing, one shot. No native signal, sound, damage or nested dispatch.
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = _playback_mode
 	var parent: Node = get_parent() if get_parent() != null else self
 	parent.add_child(overlay)
@@ -2049,6 +2077,7 @@ func _spawn_source_overlay(sprite_id: int, facing: int, world_point: Vector2 = V
 		ancestor = ancestor.get_parent()
 	if selected_id != sprite_id and not _overlay_files_available(selected_id,sprite_id): selected_id = sprite_id
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = _playback_mode
 	var parent: Node = get_parent() if get_parent() != null else self
 	parent.add_child(overlay)
@@ -2403,6 +2432,7 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		source_effect_status["reason"] = "current523_source_effect_texture_budget_invalid"
 		return null
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = playback_mode_override
 	var configured:bool
 	# Without the cooked frames, Android would decode this effect's raw SP2

@@ -160,6 +160,8 @@ var _system_message_priority: int=0
 var _system_message_rendered_priority: int=0
 var _system_message_routing: Dictionary={}
 var _system_message_scene: Node2D
+var _system_message_home: Vector2=Vector2.ZERO
+const ENCHANT_MESSAGE_DROP: float=84.0
 var _collection_notice: Node2D
 var _system_message_result: Dictionary={}
 var _system_message_model: Dictionary={}
@@ -970,7 +972,9 @@ func refresh_system_message() -> Dictionary:
 	if not current.get("ok",false):return _system_message_failed(current)
 	var model: Dictionary={"priority":_system_message_priority,"text":current.text}
 	if model==_system_message_model:
-		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):_system_message_scene.show()
+		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):
+			_place_system_message()
+			_system_message_scene.show()
 		_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 		return _system_message_result.duplicate(true)
 	_system_message_model=model
@@ -988,6 +992,7 @@ func refresh_system_message() -> Dictionary:
 		var previous: Node2D=_system_message_scene
 		_coordinates.add_child(next)
 		_system_message_scene=next
+		_system_message_home=next.position
 		_system_message_rendered_priority=_system_message_priority
 		if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 			previous.hide()
@@ -997,11 +1002,19 @@ func refresh_system_message() -> Dictionary:
 	# Store_All, Map_All ... at z 150-170 here); under them a refusal such as
 	# 다이아 부족 was invisible (TWILIGHT 근사: one layer above every window).
 	_system_message_scene.z_index=SYSTEM_MESSAGE_Z
+	_place_system_message()
 	_system_message_scene.show()
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=false
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return _system_message_result.duplicate(true)
+
+## The authored bottom line (600,140) crosses EnchantScene's 강화 시작 button
+## (600,150). TWILIGHT 근사: over that window it is drawn below the window's
+## last text line (the 안전 인챈트 경고 at y 103) instead.
+func _place_system_message() -> void:
+	var drop: float=ENCHANT_MESSAGE_DROP if _system_message_rendered_priority==2 and enchant_window_is_open() else 0.0
+	_system_message_scene.position=_system_message_home+Vector2(0.0,drop)
 
 func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
@@ -2306,6 +2319,18 @@ func has_world_map_binding() -> bool:
 func any_window_open() -> bool:
 	return character_is_open() or npc_dialogue_is_open() or shop_window_is_open() or change_window_is_open() \
 		or quest_window_is_open() or inventory_is_open() or domination_window_is_open() or world_map_is_open() or refine_window_is_open() or enchant_window_is_open() or clan_window_is_open() or storage_window_is_open() or store_window_is_open() or dungeon_window_is_open() or production_window_is_open() or teleport_window_is_open() or stat_detail_window_is_open() or death_window_is_open() or skill_window_is_open() or feature_window_is_open()
+
+## The open original window's name for the performance report ("" = none); a
+## window opened over another is named first.
+func open_window_name() -> String:
+	for name: String in _feature_windows:
+		if _feature_windows[name].is_open():return name
+	for name: String in ["enchant","refine","production","store","shop","storage","domination","skill","change","dungeon","teleport","clan","quest","stat_detail","death"]:
+		if call(name+"_window_is_open"):return name
+	if npc_dialogue_is_open():return "npc_dialogue"
+	if world_map_is_open():return "world_map"
+	if character_is_open():return "character"
+	return "inventory" if inventory_is_open() else ""
 
 func world_map_is_open() -> bool:
 	return is_instance_valid(_world_map) and _world_map.is_open()

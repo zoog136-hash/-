@@ -6,7 +6,9 @@ extends RefCounted
 ## inside ScrollView_All; each shows the skill's original picture
 ## (Source523SkillBuffImages), the authored Img_Disabled cover while the
 ## skill is not learned and the authored passive mark. Tapping a slot selects
-## it (Sp_slot_select). 상세 보기는 the existing focused skill actions.
+## it (Sp_slot_select). 상세 보기 opens the original detail
+## (ToolTip_HudType_Skill, source_main_skill_detail); the self-made workspace
+## stays only for packs without that scene.
 ## The tab strip is one Skill_Tab_Btn per tab: 전체 (every listed skill),
 ## 정령 (요정 only: the elemental school skills, record school fire / earth /
 ## water / wind; ScrollView_Special), 전용 (the card-bound skills, original
@@ -28,6 +30,7 @@ extends RefCounted
 ## Every listed skill is reachable: rows are built only near the view.
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const SummonCommands=preload("res://scripts/ui/original_ui/source_main_summon_command_window.gd")
 const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const RULES=preload("res://scripts/skill_rules.gd")
@@ -124,6 +127,7 @@ func open(parent: Node) -> Dictionary:
 
 func close() -> void:
 	_hide_name()
+	_close_companion()
 	if _detail!=null:_detail.close()
 	_detail=null
 	_detail_restore=Callable()
@@ -501,16 +505,33 @@ func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, deta
 		return {"ok":false,"handled":false}
 	# This pointer never delivered a press to the native slot's GUI handler.
 	_moved=0.0
-	var selected: Dictionary = _slot_pressed(skill_id)
 	var hud: Node = _hud.get_ref() if _hud!=null else null
+	if detail_parent == null and _use_requested(skill_id,hud):
+		return {"ok":true,"handled":true,"used":skill_id}
+	var selected: Dictionary = _slot_pressed(skill_id)
 	if not selected.get("ok",false) or not is_instance_valid(hud): return selected
 	var record: Dictionary = hud.get_parent()._skill_record(skill_id)
 	if record.is_empty(): return selected
 	if detail_parent == null:
 		hud.show_message(str(record.name))
 		return selected
-	var detail: Dictionary = open_original_detail(detail_parent,record,Callable(hud,"_sync_screen_focus"))
+	var detail: Dictionary = _open_detail_and_commands(detail_parent,record,hud)
 	return detail if detail.get("ok",false) else _open_existing_skill_actions()
+
+## A second tap on the selected skill, while its name shows, uses it. The
+## original tutorial points at one slot for both steps: Tutorial_Scene_18_3
+## "실드 마법을 선택하세요." and Tutorial_Scene_18 "실드 마법을 사용하세요."
+## (70 / 71 the same). The name as the armed mark is the bag's rule here
+## (user list 2026-11-21 #22/#23); how long the original waits is 미확인.
+## A passive or unlearned skill only shows its name again.
+func _use_requested(skill_id: String, hud: Node) -> bool:
+	if skill_id!=_selected or name_shown!=skill_id or not is_instance_valid(hud) or not hud.has_signal("job_skill_pressed"):return false
+	var world: Node=hud.get_parent()
+	if not is_instance_valid(world) or not world.has_method("_quickslot_registration_error") or not str(world._quickslot_registration_error("skill",skill_id)).is_empty():return false
+	# Disarm first: a third tap starts over with the name.
+	_hide_name()
+	hud.job_skill_pressed.emit(skill_id)
+	return true
 
 func scroll_from_pointer(epoch: int, viewport_delta_y: float) -> void:
 	if not gesture_is_live(epoch) or not is_finite(viewport_delta_y):return
@@ -562,8 +583,51 @@ func _move_highlight() -> bool:
 		(node as CanvasItem).visible=str(slot.id)==_selected
 	return true
 
+## 상세 보기: the original detail over this window's own canvas. The list
+## scene is only hidden, so closing shows the same scroll and selection.
 func _detail_requested() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var parent: Node=_parent.get_ref() as Node if _parent!=null else null
+	var at: int=_records.find_custom(func(row: Dictionary) -> bool:return _id(row)==_selected) if not _selected.is_empty() else -1
+	if is_instance_valid(hud) and is_instance_valid(parent) and at>=0 and original_detail_available():
+		var opened: Dictionary=_open_detail_and_commands(parent,_records[at],hud)
+		if opened.get("ok",false):return opened
 	return _open_existing_skill_actions()
+
+## Both ways from the list to the detail (상세 보기 and a held slot). A summon
+## skill whose command panel cannot be drawn fails as a whole: the caller then
+## opens the self-made workspace, which still has the same commands.
+func _open_detail_and_commands(parent: Node, record: Dictionary, hud: Node) -> Dictionary:
+	var opened: Dictionary=open_original_detail(parent,record,Callable(hud,"_sync_screen_focus"))
+	if not opened.get("ok",false):return opened
+	var commands: Dictionary=_open_companion(parent,record,hud)
+	if commands.get("ok",false):return opened
+	close_detail()
+	return commands
+
+static func _catalog(hud: Node) -> Object:
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	var service: Variant=world.get("original_skills") if is_instance_valid(world) else null
+	return service.get("catalog") if service is Object else null
+
+## The summon commands (source_main_summon_command_window) beside the detail
+## of a learned summon skill; close_detail and close end them with it.
+var _companion: RefCounted
+
+## ok without a panel for every other skill.
+func _open_companion(parent: Node, record: Dictionary, hud: Node) -> Dictionary:
+	_close_companion()
+	var catalog: Object=_catalog(hud)
+	if catalog==null or not Detail.is_learned(record,catalog) or str(catalog.resolve(record).get("mode",""))!="summon":return {"ok":true}
+	var panel:=SummonCommands.new()
+	var result: Dictionary=panel.open(_pack,parent,hud.get_parent(),hud)
+	if result.get("ok",false):_companion=panel
+	return result
+
+func _close_companion() -> void:
+	var previous: RefCounted=_companion
+	_companion=null
+	if previous!=null:previous.close()
 
 func original_detail_available() -> bool:
 	return _original_detail_pack()!=null
@@ -582,6 +646,8 @@ func open_original_detail(parent: Node, record: Dictionary, restore: Callable) -
 	if result.get("ok",false):
 		_detail=detail
 		_detail_restore=restore
+		# The tapped name belongs to the list slot that is now covered.
+		_hide_name()
 		if is_open():_scene.hide()
 	return result
 
@@ -589,6 +655,7 @@ func detail_is_open() -> bool:
 	return _detail!=null and _detail.is_open()
 
 func close_detail() -> void:
+	_close_companion()
 	if _detail==null:return
 	_detail.close()
 	_detail=null
@@ -597,7 +664,7 @@ func close_detail() -> void:
 	if is_open():_scene.show()
 	if restore.is_valid():restore.call()
 
-## The existing skill actions stay reachable and are also the older-pack fallback.
+## The self-made workspace: packs without the original detail.
 func _open_existing_skill_actions() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or _selected.is_empty():return _fail("source_skill_window_skill_unselected")

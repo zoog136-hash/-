@@ -64,6 +64,8 @@ static func _labels() -> Dictionary:
 		"mp_recovery":"MP 회복 옵션", "xp_pct":"경험치 획득량", "ain_saving_pct":"아인하사드 축복 소모량 감소",
 		"potion_cooldown_pct":"물약 재사용 대기 감소", "stun_resistance":"스턴 내성",
 		"str":"STR", "dex":"DEX", "con":"CON", "int":"INT", "wis":"WIS", "cha":"CHA"}
+	# The pvp_* and *_evasion_ignore names are UIBonusTypeView 301, 311, 341,
+	# 351, 4052 and 3752.
 	labels.merge({"strFlat":"STR","dexFlat":"DEX","intFlat":"INT","er":"ER","dg":"DG",
 		"strPercent":"STR(%)","dexPercent":"DEX(%)","intPercent":"INT(%)","conPercent":"CON(%)","wisPercent":"WIS(%)","chaPercent":"CHA(%)",
 		"source_elemental_flat_fire":"불 속성 추가 피해","source_elemental_flat_water":"물 속성 추가 피해","source_elemental_flat_wind":"바람 속성 추가 피해","source_elemental_flat_earth":"땅 속성 추가 피해",
@@ -77,7 +79,8 @@ static func _labels() -> Dictionary:
 		"damage_amp_pct":"대미지 증가(%)","adena_drop_pct":"아데나 드롭량(%)",
 		"reduction_ignore_pct":"대미지 감소 무시(%)","melee_reduction_ignore_pct":"근거리 대미지 감소 무시(%)","ranged_reduction_ignore_pct":"원거리 대미지 감소 무시(%)","magic_reduction_ignore_pct":"마법 대미지 감소 무시(%)","pve_damage_amp_pct":"PVE 대미지 증가(%)",
 		"mpRecoveryTick":"MP 회복","magicDamage":"마법 대미지","attackSpeed":"공격 속도(%)",
-		"speedBonusPct":"이동 속도(%)","pve_damage_reduction":"PVE 리덕션","pve_damage_reduction_pct":"PVE 리덕션(%)",
+		"speedBonusPct":"이동 속도(%)","pvp_damage_reduction":"PVP 대미지 리덕션","pvp_melee_damage":"PVP 근거리 추가 대미지","pvp_ranged_damage":"PVP 원거리 추가 대미지","pvp_magic_damage":"PVP 마법 추가 대미지",
+		"melee_evasion_ignore":"근거리 회피력 무시","ranged_evasion_ignore":"원거리 회피력 무시","pve_damage_reduction":"PVE 리덕션","pve_damage_reduction_pct":"PVE 리덕션(%)",
 		"source_pvp_flat_reduction_ignore":"PVP 리덕션 무시(PvP 전용 · 대상의 대미지 감소에서 차감(0 미만 없음))","source_pvp_status_success_level":"PVP 스킬 성공 레벨(가상 레벨 해석)","source_fear_flat_reduction_ignore":"공포8 조건 리덕션 무시(공포 조건 · 대상의 대미지 감소에서 차감(0 미만 없음))",
 		"source_melee_flat_reduction_ignore":"근거리 대미지 감소 무시","source_ranged_flat_reduction_ignore":"원거리 대미지 감소 무시","source_magic_flat_reduction_ignore":"마법 대미지 감소 무시",
 		"damage_reduction_ignore":"대미지 감소 무시","pve_melee_damage":"PVE 근거리 대미지","pve_ranged_damage":"PVE 원거리 대미지",
