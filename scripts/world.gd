@@ -10543,6 +10543,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	var trim_started: int = FRAME_HITCH.now()
 	SAVE_TRIM.lock_records(item_instances)
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
+	if staged_instances: SAVE_TRIM.share_unchanged(collection_override.item_instances, item_instances)
 	trim_started = FRAME_HITCH.detail_next("save.trim_lock", trim_started)
 	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
 	trim_started = FRAME_HITCH.detail_next("save.trim_file", trim_started)
