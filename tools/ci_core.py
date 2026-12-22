@@ -420,6 +420,7 @@ CHECKS = [
     ('shop_all_items523_test', []),
     ('shop_original_rules523_main_test', []),
     ('growth_package_once_per_character_main_test', []),
+    ('source523_cash_market_main_test', []),
     ('cash_box_removed_items_main_test', []),
     ('diamond_accessory_box_scroll_main_test', []),
     ('original_ui_craft_result_window_test', []),
@@ -879,6 +880,7 @@ CHECKS = [
     ('skill_material_engraved_main_test', []),
     ('skill_area_target_scan_test', []),
     ('skill_area_combat_main_test', []),
+    ('hud_publish_worn_scope_main_test', []),
     ('normal_hit_roll_scope_test', []),
     ('compiled_record_cache_main_test', []),
     ('skill_usage_sweep_main_test', []),
@@ -1274,6 +1276,8 @@ ISOLATED_CHECKS = frozenset({
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
+    # Saves a bag filled with diamonds and every cash offer's contents.
+    'source523_cash_market_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
@@ -1392,6 +1396,7 @@ ISOLATED_CHECKS = frozenset({
     'monster_hit_critical_vfx_main_test',
     'normal_card_draw_budget_test',
     'save_sync_paths_background_test',
+    'hud_publish_worn_scope_main_test',
     'normal_hit_roll_scope_test',
     'compiled_record_cache_main_test',
     'promo_code_menu_main_test',
@@ -2002,6 +2007,7 @@ def main():
                       'use_refusal_text_main_test':'USE_REFUSAL_TEXT_RESULT',
                       'skill_area_target_scan_test':'SKILL_AREA_TARGET_SCAN_RESULT',
                       'skill_area_combat_main_test':'SKILL_AREA_COMBAT_MAIN_RESULT',
+                      'hud_publish_worn_scope_main_test':'HUD_PUBLISH_WORN_RESULT',
                       'normal_hit_roll_scope_test':'NORMAL_HIT_SCOPE_RESULT',
                       'compiled_record_cache_main_test':'COMPILED_RECORD_CACHE_RESULT',
                       'protection_owner_contract_test':'PROTECTION_OWNER_CONTRACT_RESULT',
@@ -2273,6 +2279,7 @@ def main():
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'shop_original_rules523_main_test':'SHOP_ORIGINAL_RULES523_RESULT',
                       'growth_package_once_per_character_main_test':'GROWTH_PACKAGE_ONCE_RESULT',
+                      'source523_cash_market_main_test':'CASH_MARKET_MAIN_RESULT',
                       'cash_box_removed_items_main_test':'CASH_BOX_REMOVED_RESULT',
                       'diamond_accessory_box_scroll_main_test':'DIAMOND_ACCESSORY_SCROLL_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
