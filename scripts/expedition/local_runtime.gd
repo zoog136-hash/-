@@ -226,7 +226,7 @@ func prepare(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionar
 	result.profile = profile; result.buffs = buffs; result.entry_cost = int(result.cost)
 	result.cost = int(result.cost)+int(buffs.cost)
 	if int(world.gold) < int(result.cost): return _fail("입장비·선택 버프 아데나 부족")
-	if diamond_balance()<int(buffs.diamonds):return _fail("TWILIGHT 탐험 로컬다이아 부족 · 원본 버프 비용은10다이아입니다.")
+	if diamond_balance()<int(buffs.diamonds):return _fail("TWILIGHT 탐험 로컬다이아 부족 · 원본 버프 비용은10다이아입니다.").merged({"diamonds_needed":int(buffs.diamonds)})
 	return result
 
 func _commit(next: Dictionary, overrides: Dictionary = {}) -> bool:
@@ -323,7 +323,7 @@ func resurrection_preview(job_id: int) -> Dictionary:
 		var dispatch: bool = int(job.deck_id) == 1
 		var adena: int = 0 if dispatch else int(job.cost)*int(job.sim.policy.resurrection_cost_multiplier_permyriad)/10000
 		var diamonds: int = 50 if dispatch else 0
-		if diamond_balance() < diamonds: return _fail("원본 파견 부활50다이아 · TWILIGHT 탐험 로컬다이아 부족")
+		if diamond_balance() < diamonds: return _fail("원본 파견 부활50다이아 · TWILIGHT 탐험 로컬다이아 부족").merged({"diamonds_needed":diamonds})
 		if int(world.gold) < adena: return _fail("부활 아데나 부족")
 		return {"ok":true,"dispatch":dispatch,"adena":adena,"diamonds":diamonds,"max_hp":int(job.sim.max_hp),
 			"hp":maxi(1,int(job.sim.max_hp)*int(job.sim.policy.resurrection_hp_permyriad)/10000)}

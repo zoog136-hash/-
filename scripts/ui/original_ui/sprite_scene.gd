@@ -721,6 +721,13 @@ func _build(source: Dictionary) -> Node2D:
 		var text_value: String=str(text_binding.text) if text_binding.get("role")=="source_text" else str(options.text)
 		for index: int in range(text_value.length()):
 			if not text_value[index].strip_edges().is_empty() and not font_value.has_char(text_value.unicode_at(index)):
+				# A bound text can hold what the player typed (a name with 한자, é or
+				# an emoji): the game's own font draws it whole, and what that font
+				# lacks too reads "?". The window used to be lost to one glyph.
+				if text_binding.get("role")=="source_text":
+					font_value=preload("res://assets/fonts/NotoSansKR.ttf")
+					text_value=_drawable(font_value,text_value)
+					break
 				_build_error="original_font_glyph_missing:"+str(widget.name); node.free(); return null
 		var label=preload("res://scripts/ui/original_ui/source_text.gd").new()
 		label.name="OriginalText"
@@ -1609,3 +1616,9 @@ func set_bound_selected_state(source_offset: int, value: bool) -> Dictionary:
 	var binding: Dictionary=_bindings.get(source_offset,{})
 	if node==null or binding.get("role")!="checkbox" or not binding.has("selected") or not node.has_meta("source_checkbox"):return {"ok":false,"error":"source_selection_binding_missing"}
 	return node.get_meta("source_checkbox").set_selected(value)
+
+static func _drawable(font: FontFile, value: String) -> String:
+	var shown: String=""
+	for index: int in value.length():
+		shown+=value[index] if value[index].strip_edges().is_empty() or font.has_char(value.unicode_at(index)) else "?"
+	return shown
