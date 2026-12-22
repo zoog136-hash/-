@@ -255,6 +255,12 @@
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
+  "ui_pointer_transfer_test": {
+   "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
+  },
+  "original_bag_linked_actions_main_test": {
+   "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
   "ui_navigation_preservation_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 설정, 호칭, 전투 기록 and the menu over the open bag, and each X or Escape closes only the topmost window while the bag keeps its selected item; a second Escape closes the bag. The navigation memory and safe area run without the pack."
   },
