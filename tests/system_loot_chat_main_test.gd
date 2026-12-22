@@ -91,11 +91,9 @@ func exercise_chat(w:Node)->void:
 		if not await click_node(chat._filters,pair[0]):return
 		if not await click_node(chat._filters,pair[1]):return
 		check(chat.system_only==pair[2],"filter cancel/confirm")
-	check(chat.history.get_parsed_text().contains("캔슬레이션"),"visible system item text")
-	var history: RichTextLabel=chat.history
-	var bar:=history.get_v_scroll_bar()
-	var initial:float=bar.value
-	var at:=history.get_global_transform_with_canvas()*(history.size*.5)
+	check(chat.transcript().contains("캔슬레이션"),"visible system item text")
+	var initial:float=chat.scroll_offset()
+	var at:Vector2=chat._scene.source_nodes[51016].get_global_transform_with_canvas()*Vector2(158,-187)
 	var touch:=InputEventScreenTouch.new()
 	touch.index=7
 	touch.pressed=true
@@ -112,8 +110,8 @@ func exercise_chat(w:Node)->void:
 	touch.position=drag.position
 	root.push_input(touch,true)
 	await frames()
-	print("PLAY_SCROLL ",initial," ",bar.value," ",bar.max_value," ",bar.page)
-	check(bar.value<initial,"drag scroll")
+	print("PLAY_SCROLL ",initial," ",chat.scroll_offset())
+	check(chat.scroll_offset()<initial,"drag scroll")
 	await click_node(chat._scene,65088)
 	check(not chat.is_open(),"chat closed")
 	w._load_game(true)

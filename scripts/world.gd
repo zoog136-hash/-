@@ -9728,6 +9728,21 @@ func _save_game_durable(quiet: bool, staged: Dictionary = {}) -> Error:
 	_save_sync_required = false
 	return result
 
+## After a save returned an error: true when nothing of it reached the disk. The
+## file is still, byte for byte, the last one this process confirmed, no write
+## finished during that save, and no owner found the result uncertain. The
+## caller then only refuses its transaction; saving goes on. Anything else is an
+## uncertain write: it keeps blocking until a deliberate reload
+## (docs/CURRENT523_NATIVE_ITEM_OWNER.md). Hashes the file; failures only.
+var _writes_before_save: int = -1
+func failed_save_left_file_unchanged() -> bool:
+	if background_save_pending() or not patch523_owner_state_problem.is_empty(): return false
+	if equipment_collections.save_blocked or not equipment_collections.problem.is_empty() or equipment_collections.save_writes != _writes_before_save: return false
+	var path: String = save_path()
+	var confirmed: String = str(equipment_collections.get("_disk_hash")) if str(equipment_collections.get("_disk_path")) == path else ""
+	if not FileAccess.file_exists(path): return confirmed.is_empty()
+	return not confirmed.is_empty() and FileAccess.get_sha256(path) == confirmed
+
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
@@ -10038,6 +10053,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			var wait_started: int = FRAME_HITCH.now()
 			_finish_background_save(true)
 			FRAME_HITCH.detail("save.wait", wait_started)
+	if not validate_only: _writes_before_save = equipment_collections.save_writes
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
@@ -10483,7 +10499,28 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 ## paused, so nothing else runs between them; the same steps run in the
 ## same order. Every other caller (불러오기, character switch) stays
 ## synchronous.
+## A load holds the 523 play restore until it has restored the saved
+## position. _set_map queues _restore_current523_aden_play; the split boot load
+## (fbebff9db) then yields frames before it applies `original_position`, so the
+## queued restore opened play at the saved spot first and the stale host
+## position (Giran start village for most characters) was applied over it,
+## and the next save kept it. The synchronous load always ran the restore
+## after the whole load; held calls are queued again when the load ends, on
+## every exit path.
+var _play_restore_held_by_load: int = 0
+var _play_restore_after_load: bool = false
+## Restores held this way (tests/world_load_game_frames_test.gd).
+var _play_restore_held_total: int = 0
+
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
+	_play_restore_held_by_load += 1
+	await _load_game_steps(quiet, boot_frames)
+	_play_restore_held_by_load -= 1
+	if _play_restore_held_by_load == 0 and _play_restore_after_load:
+		_play_restore_after_load = false
+		_restore_current523_aden_play.call_deferred()
+
+func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
@@ -17535,6 +17572,10 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	return result
 
 func _restore_current523_aden_play() -> void:
+	if _play_restore_held_by_load > 0:
+		_play_restore_after_load = true
+		_play_restore_held_total += 1
+		return
 	if not is_inside_tree() or is_queued_for_deletion() or current523_aden_play_active or current523_aden_review_active or CURRENT523_ADEN_REVIEW.requested(): return
 	var options: Dictionary = CURRENT523_ADEN_PLAY_OPTIONS.read()
 	if not CHARACTER_ACCOUNT.session.is_empty():
