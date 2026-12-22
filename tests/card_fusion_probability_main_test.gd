@@ -43,8 +43,42 @@ func popup() -> RefCounted:
 func list_path() -> String:
 	return POPUP.LIST if popup().half==POPUP.INFO else POPUP.TRY_LIST
 
-## fusion_target is the draw: seeded fusions give the card of that list which
-## the two documented rolls (success, then one equal pick) point at.
+## The listed cards are the draw: seeded fusions give the card of that list which
+## the two documented rolls (success, then one equal pick) point at. `rules` is
+## this test's own instance; its duplicates are spent.
+func draws_from_list(rules: RefCounted, category: String, grade: String, count: int, where: String) -> Dictionary:
+	var before: int=rules.rng.state
+	var target: Dictionary=FUSION.fusion_target(rules,category,grade)
+	ck(rules.rng.state==before,"reading the target rolls nothing")
+	if grade=="유일":
+		ck(target.is_empty(),"유일 has no fusion")
+		return target
+	var cards: Array=target.cards
+	var rows: Array=POPUP.card_shares(cards)
+	ck(not rows.is_empty() and rows.size()==cards.size() and absf(total(rows)-100.0)<0.0000001,"%s %s %s: the shares of a success sum to 100%%" % [where,category,grade])
+	var materials: Array=rules.pools[category][grade].filter(func(card: Dictionary) -> bool:return not rules.source_merge_blocked.has(category+":"+str(card.id)))
+	if not ck(not materials.is_empty(),"%s %s %s: a material" % [where,category,grade]):return target
+	var material: String=str(materials[0].id)
+	rules.owned[category][material]=true
+	rules.spare[category][material]=count*4
+	var probe:=RandomNumberGenerator.new()
+	var same: bool=true
+	var wins: Dictionary={}
+	for value: int in count:
+		probe.seed=value
+		rules.rng.seed=value
+		var success: bool=probe.randi_range(0,9999)<int(target.chance)
+		var pool: Array=cards if success else rules.pools[category][grade]
+		var picked: String=str(pool[probe.randi_range(0,pool.size()-1)].id)
+		var done: Dictionary=rules.fuse(category,grade)
+		if not done.get("ok",false):
+			same=false
+			break
+		same=same and done.success==success and done.result.id==picked and rules.rng.state==probe.state
+		if success:wins[picked]=true
+	ck(same and not wins.is_empty(),"%s %s %s: %d seeded fusions are two rolls into the listed cards" % [where,category,grade,count])
+	return target
+
 func rule_checks() -> void:
 	var catalog: Dictionary={}
 	for category: String in CARDS.CATEGORIES:
@@ -54,33 +88,11 @@ func rule_checks() -> void:
 			catalog[category].append({"name":"대기","grade":grade,"sourceId":grade+"p","source_draw_pool_pending":true})
 	var rules:=CARDS.new()
 	rules.configure(catalog)
-	var probe:=RandomNumberGenerator.new()
 	for category: String in CARDS.CATEGORIES:
 		for grade: String in CARDS.GRADES:
-			var before: int=rules.rng.state
-			var target: Dictionary=rules.fusion_target(category,grade)
-			ck(rules.rng.state==before,"reading the target rolls nothing")
-			if grade=="유일":
-				ck(target.is_empty(),"유일 has no fusion")
-				continue
-			var cards: Array=target.cards
-			ck(target.grade==CARDS.FUSION_NEXT[grade] and target.chance==CARDS.FUSION_WEIGHTS[grade] and cards.size()==3+CARDS.GRADES.find(target.grade),"%s %s: every drawable %s card, the cards barred as material too, no pending one" % [category,grade,target.grade])
-			var rows: Array=POPUP.card_shares(cards)
-			ck(rows.size()==cards.size() and absf(total(rows)-100.0)<0.0000001,"%s %s: the shares of a success sum to 100%%" % [category,grade])
-			var material: String=str(rules.grade_cards(category,grade)[0].id)
-			rules.owned[category][material]=true
-			rules.spare[category][material]=1000
-			var same: bool=true
-			for value: int in 60:
-				probe.seed=value
-				rules.rng.seed=value
-				var success: bool=probe.randi_range(0,9999)<int(target.chance)
-				var pool: Array=cards if success else rules.grade_cards(category,grade)
-				var picked: String=str(pool[probe.randi_range(0,pool.size()-1)].id)
-				var done: Dictionary=rules.fuse(category,grade)
-				same=same and done.success==success and done.result.id==picked and rules.rng.state==probe.state
-			ck(same,"%s %s: sixty seeded fusions are two rolls into the listed cards" % [category,grade])
-	ck(rules.fusion_target("스킬","고급").is_empty() and rules.fusion_target("변신","없음").is_empty(),"unknown category and grade")
+			var target: Dictionary=draws_from_list(rules,category,grade,60,"rule")
+			if grade!="유일":ck(target.grade==CARDS.FUSION_NEXT[grade] and target.chance==CARDS.FUSION_WEIGHTS[grade] and target.cards.size()==3+CARDS.GRADES.find(target.grade),"%s %s: every drawable %s card, the cards barred as material too, no pending one" % [category,grade,target.grade])
+	ck(FUSION.fusion_target(rules,"스킬","고급").is_empty() and FUSION.fusion_target(rules,"변신","없음").is_empty() and FUSION.fusion_target(null,"변신","고급").is_empty(),"unknown category and grade")
 	var weighted: Array=POPUP.weighted_shares([{"record":{"name":"가","source_card_id":85},"chance":58000},{"record":{"name":"나"},"chance":942000}],POINTS.WEIGHT)
 	ck(is_equal_approx(weighted[0].percent,5.8) and is_equal_approx(weighted[1].percent,94.2) and weighted[0].card_id==85,"the reward rows keep their own weights")
 	ck(POPUP.chance_value(35.0)=="35" and POPUP.chance_value(100.0)=="100" and POPUP.chance_value(66.7)=="66.7","the chance as the sentence writes it")
@@ -129,6 +141,13 @@ func main_flow() -> void:
 	window=hud.original_main_ui_controller.feature_window("card_fusion")
 	if not ck(window!=null and window.is_open(),"the original card fusion window"):return
 	ran=true
+	# The game's own cards, in an instance of their own.
+	var real:=CARDS.new()
+	real.configure(w.catalog_db)
+	for category: String in CARDS.CATEGORIES:
+		for grade: String in CARDS.GRADES:
+			var target: Dictionary=draws_from_list(real,category,grade,400,"real")
+			ck(target.get("cards",[]).map(func(card: Dictionary) -> String:return card.id)==FUSION.fusion_target(w.card_draw_fusion,category,grade).get("cards",[]).map(func(card: Dictionary) -> String:return card.id),"%s %s: the running game lists the same cards" % [category,grade])
 	var before: Dictionary=state()
 	for category: String in CARDS.CATEGORIES:
 		if category!="변신":hud.open_card_fusion(category)
@@ -159,8 +178,9 @@ func check_card_grade(category: String, value: String, index: int) -> void:
 	var sentence: String=str(DEF.row("UITextData_Korean",49984).Description).replace("{0}",str(CARDS.FUSION_WEIGHTS[value]/100))
 	ck(bound_text(POPUP.CHANCE)==sentence and merge.size()==1 and int(merge[0].SuccessProbability)==CARDS.FUSION_WEIGHTS[value]*100,name+": the game's own chance, also the original rule's: "+bound_text(POPUP.CHANCE))
 	ck(shown()=="",name+": no message line beside the popup")
+	ck(gauges_shown()==0,name+": no point gauge under the red notice")
 	ck(not popup()._locate(popup()._scene,popup()._out,"Nd_TryInfo/Label_Title").get("ok",false) and bound_text("Nd_Info/Label_Title")==DEF.row("UITextData_Korean",53924).Description,name+": one half at a time")
-	var pool: Array=w.card_draw_fusion.fusion_target(category,value).cards
+	var pool: Array=FUSION.fusion_target(w.card_draw_fusion,category,value).cards
 	ck(popup().rows.map(func(row: Dictionary) -> int:return row.card_id)==pool.map(func(card: Dictionary) -> int:return int(card.record.get("source_card_id",0))),"%s: the rows are the %d cards fuse() draws from" % [name,pool.size()])
 	ck(absf(total(popup().rows)-100.0)<0.0000001 and popup().rows.all(func(row: Dictionary) -> bool:return is_equal_approx(row.percent,100.0/pool.size())),name+": equal shares, 100% together")
 	evidence["cards_"+name]=pool.size()
@@ -177,6 +197,12 @@ func scroll_all(name: String) -> void:
 	var view: Dictionary=popup()._scrolls[list_key()]
 	var lines: Array=view.rows
 	var seen: Dictionary={}
+	# The list follows the finger one to one, both ways.
+	if float(view.min)<=-200.0:
+		var scale: float=((view.content as Node2D).get_parent() as Node2D).get_global_transform_with_canvas().get_scale().y
+		for step: Array in [[-60.0,-60.0],[-120.0,-180.0],[45.0,-135.0],[135.0,0.0]]:
+			await drag(step[0]*scale)
+			ck(absf(float(view.value)-step[1])<0.5,"%s: a finger move of %s puts the list at %s: %s" % [name,step[0],step[1],view.value])
 	for step: int in 60:
 		for i: int in view.mounted:
 			if seen.has(i):continue
@@ -213,6 +239,14 @@ func block_and_close(name: String, by_button: bool) -> void:
 	if by_button:await press(popup(),"Btn_Cancel")
 	else:await back_key()
 	ck(not popup_open() and window.is_open() and window.grade==held[1] and hud.active_section=="card_fusion",name+": only the popup closes")
+	ck(gauges_shown()==3,name+": the point gauges are back")
+
+func gauges_shown() -> int:
+	var count: int=0
+	for index: int in 4:
+		var located: Dictionary=window._locate(window._scene,window._out,FUSION.P+"Nd_Mileage/Nd_Gauge_0%d" % (index+1))
+		if located.get("ok",false) and (located.player.source_nodes.get(located.offset) as CanvasItem).is_visible_in_tree():count+=1
+	return count
 
 ## The ? beside 합성 시도 보상: one title per reward the game pays, its cards and
 ## weights those of claim_source_fusion_reward's draw.
@@ -271,7 +305,7 @@ func parent_changes() -> void:
 	window._probability()
 	ck(popup_open(),"open before the refresh")
 	hud.original_main_ui_controller.refresh_feature_window("card_fusion")
-	ck(not popup_open() and window.is_open(),"a refresh of the window closes the popup")
+	ck(not popup_open() and window.is_open() and gauges_shown()==3,"a refresh of the window closes the popup")
 	window._probability()
 	hud._close_workspace()
 	await process_frame
@@ -281,8 +315,8 @@ func parent_changes() -> void:
 func fusion_still_works() -> void:
 	var cards: RefCounted=w.card_draw_fusion
 	for category: String in CARDS.CATEGORIES:
-		var pool: Array=cards.fusion_target(category,"고급").cards
-		var material: Dictionary=cards.grade_cards(category,"고급").filter(func(card: Dictionary) -> bool:return FUSION._eligible(card.record))[0]
+		var pool: Array=FUSION.fusion_target(cards,category,"고급").cards
+		var material: Dictionary=cards.pools[category]["고급"].filter(func(card: Dictionary) -> bool:return FUSION._eligible(card.record))[0]
 		cards.owned[category][material.id]=true
 		cards.spare[category][material.id]=4
 		w._update_hud()

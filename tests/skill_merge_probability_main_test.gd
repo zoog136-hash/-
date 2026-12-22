@@ -111,7 +111,7 @@ func back_key() -> void:
 		await process_frame
 
 func capture(label: String) -> void:
-	if capture_dir.is_empty():return
+	if capture_dir.is_empty() or DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	root.get_texture().get_image().save_png(capture_dir.path_join(label+".png"))

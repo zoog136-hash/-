@@ -135,14 +135,9 @@ func _roll_draw_grade() -> String:
 			return grade
 	return "" # The weights must total 10,000; a bad table fails closed.
 
-## The cards one draw of `grade` picks from, each with the same share:
-## [{id, record}, ...]. Every draw and fusion result comes from this list, and
-## the 합성 확률 window shows it. Read only.
-func grade_cards(category: String, grade: String) -> Array:
-	return (pools.get(category, {}) as Dictionary).get(grade, []) as Array
-
 func _sample_card(category: String, grade: String) -> Dictionary:
-	var cards: Array = grade_cards(category, grade)
+	var grade_pools: Dictionary = pools.get(category, {}) as Dictionary
+	var cards: Array = grade_pools.get(grade, []) as Array
 	if cards.is_empty():
 		return {}
 	return cards[rng.randi_range(0, cards.size() - 1)] as Dictionary
@@ -278,28 +273,21 @@ func _valid_fusion_selection(category: String, grade: String, material_ids: Arra
 		if int(used[identity]) > int(spare[category].get(identity, 0)): return false
 	return true
 
-## What a successful fusion of `grade` gives (fuse() draws one of `cards`), {}
-## when the grade has no fusion. `chance` is out of 10,000. Rolls nothing.
-func fusion_target(category: String, grade: String) -> Dictionary:
-	if not CATEGORIES.has(category) or not FUSION_NEXT.has(grade): return {}
-	var target_grade: String = str(FUSION_NEXT[grade])
-	return {"grade": target_grade, "chance": int(FUSION_WEIGHTS[grade]), "cards": grade_cards(category, target_grade)}
-
 ## A failed fusion of an original fail-point grade always earns one original
 ## point; the reward itself is only paid by claim_source_fusion_reward from the
 ## verified original purchase lane. `_original_points` is kept for callers.
 func fuse(category: String, grade: String, _original_points:bool=false, selection: Array[String]=[]) -> Dictionary:
-	var target: Dictionary = fusion_target(category, grade)
-	if target.is_empty():
+	if not CATEGORIES.has(category) or not FUSION_NEXT.has(grade):
 		return {"ok": false, "error": "지원하지 않는 합성입니다"}
-	var target_grade: String = str(target.grade)
-	if grade_cards(category, grade).is_empty() or (target.cards as Array).is_empty():
+	var target_grade: String = str(FUSION_NEXT[grade])
+	var grade_pools: Dictionary = pools[category] as Dictionary
+	if (grade_pools.get(grade, []) as Array).is_empty() or (grade_pools.get(target_grade, []) as Array).is_empty():
 		return {"ok": false, "error": "합성 재료 또는 결과 등급 카드가 없습니다"}
 	var required: int = int(FUSION_MATERIALS[grade])
 	var material_ids: Array[String] = selection.duplicate()
 	var extras: Dictionary = spare[category] as Dictionary
 	if selection.is_empty():
-		for raw_card: Dictionary in grade_cards(category, grade):
+		for raw_card: Dictionary in grade_pools[grade]:
 			var identity: String = str(raw_card.id)
 			if source_merge_blocked.has(category + ":" + identity): continue
 			var available: int = maxi(0, int(extras.get(identity, 0)))
@@ -310,7 +298,7 @@ func fuse(category: String, grade: String, _original_points:bool=false, selectio
 		return {"ok":false,"error":"등록한 중복 카드의 종류 또는 수량이 변경되었습니다"}
 	if material_ids.size() < required:
 		return {"ok": false, "error": "%s 중복 카드 %d장이 필요합니다" % [grade, required]}
-	var success: bool = rng.randi_range(0, 9999) < int(target.chance)
+	var success: bool = rng.randi_range(0, 9999) < int(FUSION_WEIGHTS[grade])
 	var outcome_grade: String = target_grade if success else grade
 	var selected: Dictionary = _sample_card(category, outcome_grade)
 	if selected.is_empty():

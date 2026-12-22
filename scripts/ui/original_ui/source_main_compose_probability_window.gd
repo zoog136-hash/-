@@ -14,7 +14,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   pack. The game pack on the phones keeps that manifest whole, but not the
 ##   three .csb files: nothing here may ask for them.
 ## - It shows what the owner of the draw returns (skill_card523.merge_preview,
-##   card_draw_fusion.fusion_target, source_fusion_points523.reward). Nothing is
+##   the pools of card_draw_fusion.fuse, source_fusion_points523.reward). Nothing is
 ##   quoted, rolled, spent or saved.
 ## - Shares: skill_card523.merge_execute and card_draw_fusion.fuse roll the
 ##   success first and then take one candidate with randi_range(0, size - 1), so
@@ -59,6 +59,8 @@ var half: String=INFO
 var sections: Array=[]
 ## The card rows of every section, in list order.
 var rows: Array=[]
+## Nodes of the window behind that are hidden until this popup closes.
+var _covered: Array[CanvasItem]=[]
 
 func required_members() -> Array[String]:
 	return [ROOT,TITLE_ROW,CARD_ROW]
@@ -232,6 +234,17 @@ func _stage() -> Dictionary:
 	# The kit puts every window at 150.
 	if result.get("ok",false) and is_open():_scene.z_index=Z_INDEX
 	return result
+
+## Hides `nodes` of the window behind until this popup closes.
+func cover(nodes: Array[CanvasItem]) -> void:
+	_covered=nodes
+	for node: CanvasItem in _covered:node.hide()
+
+func close() -> void:
+	for node: Variant in _covered:
+		if is_instance_valid(node):node.show()
+	_covered=[]
+	super.close()
 
 func input_scene() -> Node2D:
 	return _scene if is_open() else null

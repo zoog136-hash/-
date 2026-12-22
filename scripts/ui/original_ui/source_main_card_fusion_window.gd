@@ -12,7 +12,7 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## showing results. Not connected (no TWILIGHT rule): 확정 합성, the
 ## fourth mileage gauge (no verified point lane).
 ## 합성 확률 opens the original Common_Compose popup over this window with the
-## chance and the cards of card_draw_fusion.fusion_target. The ? beside 합성
+## chance and the cards card_draw_fusion.fuse draws from. The ? beside 합성
 ## 시도 보상 opens its other half with the reward's real cards and shares
 ## (source_fusion_points523.reward); which button shows that half is 미확인.
 ## The page's own content sits under its Nd_Card_Change node.
@@ -308,10 +308,12 @@ func _probability() -> Dictionary:
 	if not Cards.FUSION_NEXT.has(grade):
 		_message(Probability.original_text(TEXT_NO_FUSION))
 		return {"ok":false,"code":"card_fusion_grade_unsupported"}
-	var target: Dictionary=_fusion_rules().fusion_target(category,grade) if _fusion_rules()!=null else {}
+	var target: Dictionary=fusion_target(_fusion_rules(),category,grade)
 	if not target.is_empty() and _popup_ready():
 		var sentence: String=Probability.original_text(Probability.TEXT_CHANCE,Probability.chance_value(float(target.chance)/100.0))
-		if _probability_popup.open(_parent.get_ref(),sentence,0,grade,Probability.card_shares(target.cards)).get("ok",false):return {"ok":true,"window":true}
+		if _probability_popup.open(_parent.get_ref(),sentence,0,grade,Probability.card_shares(target.cards)).get("ok",false):
+			_clear_notice()
+			return {"ok":true,"window":true}
 	_message("현재 게임 합성 성공률 %.2f%% · 처음 획득한 카드 1장은 영구 보관되며 중복만 소비됩니다" % (float(Cards.FUSION_WEIGHTS.get(grade,0))/100.0))
 	return {"ok":true}
 
@@ -319,10 +321,28 @@ func _probability() -> Dictionary:
 func _fusion_rules() -> Object:
 	var owner: Object=world()
 	var rules: Variant=owner.get("card_draw_fusion") if owner!=null else null
-	return rules if rules is Object and rules.has_method("fusion_target") else null
+	return rules if rules is Object and rules.get("pools") is Dictionary else null
+
+## What a successful fuse() of `material` gives: the grade, the chance out of
+## 10,000 and the cards it draws one of ({id, record}); {} without a fusion.
+## Reads the pools fuse() draws from and rolls nothing.
+static func fusion_target(rules: Object, category_name: String, material: String) -> Dictionary:
+	if rules==null or not Cards.FUSION_NEXT.has(material) or not (rules.pools as Dictionary).has(category_name):return {}
+	var target: String=Cards.FUSION_NEXT[material]
+	return {"grade":target,"chance":int(Cards.FUSION_WEIGHTS[material]),"cards":(rules.pools[category_name] as Dictionary).get(target,[])}
+
+## The popup's red notice lies on this window's point gauges, as both scenes
+## are authored; the gauges are hidden while it is open (TWILIGHT approximation).
+func _clear_notice() -> void:
+	var gauges: Array[CanvasItem]=[]
+	for index: int in range(4):
+		var located: Dictionary=_locate(_scene,_out,P+"Nd_Mileage/Nd_Gauge_0%d" % (index+1))
+		var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		if node is CanvasItem and node.visible:gauges.append(node)
+	_probability_popup.cover(gauges)
 
 func _popup_ready() -> bool:
-	if not is_open():return false
+	if not is_open() or _covered_by_reveal:return false
 	_probability_popup=Probability.ready_for(_probability_popup,_pack,hud())
 	return _probability_popup!=null
 
@@ -337,7 +357,9 @@ func _open_reward_shares() -> bool:
 	for current: String in Cards.ORIGINAL_POINT_GRADES:
 		var reward: Dictionary=Points.reward(owner,category,current)
 		if reward.get("ok",false):lanes.append({"grade_name":reward.lane.result_name,"rows":Probability.weighted_shares(reward.draw,Points.WEIGHT)})
-	return not lanes.is_empty() and _popup_ready() and _probability_popup.open_rewards(_parent.get_ref(),lanes).get("ok",false)
+	if lanes.is_empty() or not _popup_ready() or not _probability_popup.open_rewards(_parent.get_ref(),lanes).get("ok",false):return false
+	_clear_notice()
+	return true
 
 ## The popup's scene while it is open (it owns every press), else null.
 func probability_scene() -> Node2D:
