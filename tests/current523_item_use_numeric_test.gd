@@ -3,7 +3,7 @@ extends SceneTree
 ## are type-strict. Integral values are compared as ints (whole()); anything
 ## else still fails. Without the pinned 523 tables only these rules run.
 ## With TWILIGHT_PATCH523_CONTENT, --runtime-sample=<n per kind> and
-## --runtime-ids=<file of ItemClass IDs>, real boxes, selection boxes and skill
+## --runtime-ids=<IDs or file>, real boxes, selection boxes and skill
 ## books from that list are granted, used and saved in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -24,6 +24,11 @@ func argument(prefix: String) -> String:
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
+
+## The IDs of a list argument: a file with one ID per line, or "1,2,3".
+func listed_ids(prefix: String) -> PackedStringArray:
+	var value: String = argument(prefix)
+	return FileAccess.get_file_as_string(value).split("\n", false) if FileAccess.file_exists(value) else value.split(",", false)
 
 func _initialize() -> void: call_deferred("run")
 
@@ -51,11 +56,19 @@ func eligible_class(spec: Dictionary, classes: Dictionary) -> String:
 		else: return str(classes[class_id])
 	return ""
 
+## Every registered card copy: a box row naming an original test card item
+## credits that card itself instead of a bag item (approx_card).
+func card_total(world: Node) -> int:
+	var total: int = 0
+	for category: String in world.card_draw_fusion.known_ids:
+		for identity: String in world.card_draw_fusion.known_ids[category]: total += int(world.card_draw_fusion.total_count(category, identity))
+	return total
+
 func runtime(per_kind: int) -> void:
 	# Candidates come from a list (one ItemClass ID per line); scanning every
 	# ItemClass definition here would hold all projections in memory.
 	var samples: Dictionary = {"guaranteed_bag":[],"source_weighted_bag":[],"mixed_rewards_bag":[],"source_selectable_reward":[],"source_skill_book":[]}
-	for line: String in FileAccess.get_file_as_string(argument("--runtime-ids=")).split("\n", false):
+	for line: String in listed_ids("--runtime-ids="):
 		if not line.strip_edges().is_valid_int(): continue
 		var record: Dictionary = D.definition_id(line.strip_edges()).get("native_record", {})
 		if record.is_empty() or record.get("source_test_item", true): continue
@@ -85,12 +98,17 @@ func runtime(per_kind: int) -> void:
 			world.inventory = granted.overrides.inventory; world.item_instances = granted.overrides.item_instances; world.gold = int(granted.overrides.gold)
 			var name_value: String = str(record.name)
 			var before: Dictionary = world.inventory.duplicate(true)
+			var cards_before: int = card_total(world)
 			var result: Dictionary = STACK.try_use(world, name_value)
 			if result.get("requires_original_selection", false):
 				var choice: Dictionary = result.choices[0]
 				result = STACK.claim_original_selection(world, result.original_item, result.ownership_request, int(choice.source_entity_id))
 			var consumed: bool = int(world.inventory.get(name_value, 0)) == int(before.get(name_value, 0)) - 1
 			var gained: bool = world.inventory.keys().any(func(key: String) -> bool: return key != name_value and int(world.inventory[key]) > int(before.get(key, 0))) or world.gold > 0
+			# Cards only count when the box reports exactly the copies registered.
+			var cards: Array = result.get("cards", []) if result.get("cards") is Array else []
+			check(card_total(world) == cards_before + cards.size(), "registered cards match the reported cards " + str(id))
+			gained = gained or not cards.is_empty()
 			if kind == "source_skill_book": gained = consumed
 			if result.get("ok", false) and consumed and gained: outcome.used += 1
 			else:
@@ -100,9 +118,10 @@ func runtime(per_kind: int) -> void:
 				# A refused use keeps the item: nothing is half-applied.
 				check(int(world.inventory.get(name_value, 0)) == int(before.get(name_value, 0)), "refused " + kind + " keeps the item " + str(id))
 		evidence[kind] = outcome
-		# Boxes and selection boxes open through the numeric checks once their
-		# rewards have an owner; other refusals are reported by reason.
-		if kind in ["guaranteed_bag","source_selectable_reward"]: check(outcome.sampled > 0 and outcome.used > 0, "sampled unrestricted " + kind + " opens, saves and rewards")
+		# Every sampled item is one the game still supplies, so each of them
+		# must open or teach; removed items do not belong in the ID list.
+		check(outcome.failed.is_empty() and outcome.used == outcome.sampled, "every sampled " + kind + " is used, saved and rewards")
+		if kind in ["guaranteed_bag","source_weighted_bag","source_selectable_reward","source_skill_book"]: check(outcome.sampled > 0, "a " + kind + " was sampled")
 	world.queue_free()
 	await process_frame
 
@@ -112,5 +131,5 @@ func run() -> void:
 	if per_kind > 0:
 		check(not SOURCE.not_installed(), "pinned 523 tables installed for the runtime sample")
 		if not SOURCE.not_installed(): await runtime(per_kind)
-	print("CURRENT523_ITEM_USE_NUMERIC_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"runtime":evidence}, per_kind > 0 and not SOURCE.not_installed(), "sampled original item uses on actual Main", "-- --runtime-sample=N")))
+	print("CURRENT523_ITEM_USE_NUMERIC_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"runtime":evidence}, per_kind > 0 and not SOURCE.not_installed(), "sampled original item uses on actual Main", "-- --runtime-ids=<ids> --runtime-sample=N")))
 	quit(0 if failures.is_empty() else 1)

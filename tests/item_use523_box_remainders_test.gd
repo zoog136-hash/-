@@ -18,6 +18,8 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const LABELS = preload("res://scripts/ui/source523_item_identity.gd")
 const CARD_GAIN = preload("res://tests/helpers/card_gain.gd")
 const BOX_KINDS = ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","source_selectable_reward","source_selectable_bag"]
 ## 영웅 스킬북 선택 상자(각인): a test choice is omitted.
@@ -25,9 +27,22 @@ const BOX_KINDS = ["guaranteed_bag","source_weighted_bag","mixed_rewards_bag","s
 ## 포노스 오크 변신 카드 선택 상자: three audited wrapper-to-card choices.
 const PARTLY_TEST := 167624
 const ONLY_TEST := 189404
-const PHONOS := 172943
+## (the 01/27 box is removed by its deletion date; the undated copy opens the
+## same original reward 142443).
+const PHONOS := 222653
+const PHONOS_REMOVED := 172943
 const PHONOS_CARDS := {5963: 11984, 5973: 11994, 6033: 11974}
-const BLESSED_REWARDS := 19543
+## 강화의 전리품 상자: blessed and cursed enchant scrolls among six rewards.
+## 축복받은 무기 마법 주문서 상자 (각인): exactly one blessed scroll #6401.
+const BLESSED_REWARDS := 9271
+const BLESSED_ONLY := 123004
+const BLESSED_SCROLL := 6401
+## 무너지는 섬 3등 보상 상자: still supplied, its only reward is a test row.
+const CLOSED_BOX := 126682
+## User decision 2026-12-08 (removed_items523.gd, docs/ITEMS523_REMOVAL.md):
+## items with a dated deletion note, and 2026-12-10 the [공성전] items, are no
+## longer supplied or used. ID -> its documented original marker.
+const REMOVED_BOXES := {ONLY_TEST: "dated", PHONOS_REMOVED: "dated", 19543: "siege"}
 ## The 성장 보상 아이템 keys the growth96 owner grants (m523-growth-item:<ID>),
 ## as found in the bag audit; 371128 is the token that opens growth96.
 const GROWTH_ITEMS = [123383, 146422, 146432, 146552, 146562, 146572, 146582, 147152, 175962, 200753, 245738, 254268, 328274, 95954]
@@ -68,13 +83,16 @@ func table() -> Dictionary:
 	var excluded: Dictionary = spec_of(ONLY_TEST)
 	check(excluded.get("activation_status") == "blocked" and excluded.get("rewards", []).is_empty()
 		and excluded.get("dropped_source_entity_ids", []).size() == 4, "unsupported test choices stay closed")
-	var phonos: Dictionary = spec_of(PHONOS)
-	var cards: Dictionary = {}
-	for option: Dictionary in phonos.get("rewards", []):
-		if option.get("exact_choice_card", {}).get("card_kind") == "변신":
-			cards[int(option.source_entity_id)] = int(option.exact_choice_card.card_id)
-	check(phonos.get("activation_status") == "unrestricted" and phonos.get("reward_id") == 142443
-		and phonos.get("select_reward_id") == 873 and cards == PHONOS_CARDS, "the exact Phonos wrappers resolve to the three original collection cards")
+	var closed: Dictionary = spec_of(CLOSED_BOX)
+	check(closed.get("activation_status") == "blocked" and closed.get("rewards", []).is_empty(), "a box whose only reward is a test row stays closed")
+	for id: int in [PHONOS, PHONOS_REMOVED]:
+		var phonos: Dictionary = spec_of(id)
+		var cards: Dictionary = {}
+		for option: Dictionary in phonos.get("rewards", []):
+			if option.get("exact_choice_card", {}).get("card_kind") == "변신":
+				cards[int(option.source_entity_id)] = int(option.exact_choice_card.card_id)
+		check(phonos.get("activation_status") == "unrestricted" and phonos.get("reward_id") == 142443
+			and phonos.get("select_reward_id") == 873 and cards == PHONOS_CARDS, "#%d: the exact Phonos wrappers resolve to the three original collection cards" % id)
 	return {"growth":growth}
 
 var baseline: Dictionary = {}
@@ -90,6 +108,23 @@ func stage(world: Node, id: int) -> String:
 	world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 	for key: Variant in world.inventory: return str(key)
 	return ""
+
+## A removed box is refused by the game's own removal rule: no grant, and a
+## stack kept in an old save ("이름 · 원본#ID") is not opened or lost.
+func removed_box(world: Node, id: int) -> void:
+	reset(world)
+	var text: String = RETIRED.MARKET._item_text(id)
+	var marked: bool = text.contains("[공성전]") if REMOVED_BOXES[id] == "siege" else RETIRED.MARKET.deletion_marker(text) != Vector3i.ZERO
+	check(marked and RETIRED.REMOVED.item(id) and not RETIRED.MARKET.kept_now(id), "#%d is removed for its original %s marker" % [id, REMOVED_BOXES[id]])
+	var grant: Dictionary = {"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}
+	check(INV.quote_grant(world, grant).get("error") == RETIRED.REASON and not INV.commit(world, [grant], {"kind":"twilight_debug_catalog"})
+		and world.inventory.is_empty(), "removed box #%d is refused by the supplier" % id)
+	var held: String = LABELS.original_name(id) + " · 원본#%d" % id
+	world.inventory = {held: 2}
+	world.hud.message_label.text = ""
+	world._on_inventory_item_activated(held)
+	check(world.inventory == {held: 2} and world.hud.message_label.text == RETIRED.REASON
+		and not world.hud.has_meta("patch523_reward_choice"), "a held removed box #%d stays closed: %s" % [id, world.hud.message_label.text])
 
 func claim(world: Node) -> bool:
 	var choice: Variant = world.hud.get_meta("patch523_reward_choice") if world.hud.has_meta("patch523_reward_choice") else null
@@ -117,7 +152,9 @@ func runtime() -> void:
 	var rows: int = (world.hud.get_meta("patch523_reward_choice").call("original_rows") as Array).size() if world.hud.has_meta("patch523_reward_choice") else 0
 	check(claim(world) and int(world.inventory.get(partly, 0)) == 1, "the selection box opens its window without the test choice and is used (%d rows)" % rows)
 	reset(world)
-	var only: String = stage(world, ONLY_TEST)
+	for id: int in REMOVED_BOXES: removed_box(world, id)
+	reset(world)
+	var only: String = stage(world, CLOSED_BOX)
 	world._on_inventory_item_activated(only)
 	check(int(world.inventory.get(only, 0)) == 2 and world.hud.message_label.text.contains("열 수 없습니다"), "a box that cannot open says so: " + world.hud.message_label.text)
 	reset(world)
@@ -148,6 +185,14 @@ func runtime() -> void:
 	for key: Variant in world.inventory:
 		if str(key) != blessed: received += 1
 	check(int(world.inventory.get(blessed, 0)) == 1 and received > 0, "a box with blessed/cursed scroll rewards opens: " + world.hud.message_label.text)
+	reset(world)
+	var sure: String = stage(world, BLESSED_ONLY)
+	world._on_inventory_item_activated(sure)
+	var scrolls: int = 0
+	for uid: Variant in world.item_instances:
+		var record: Dictionary = world.item_instances[uid].get("record", {})
+		if int(record.get("source_item_class_id", 0)) == BLESSED_SCROLL and int(record.get("source_bless_raw", 0)) == 2: scrolls += 1
+	check(int(world.inventory.get(sure, 0)) == 1 and world.inventory.size() == 2 and scrolls == 1, "the blessed scroll box gives the blessed variant itself: " + world.hud.message_label.text)
 	evidence["blessed_rewards"] = received
 	# 성장 보상 상자: every m523-growth-item whose ItemClass is an original box.
 	var opened: int = 0; var refused: Dictionary = {}
