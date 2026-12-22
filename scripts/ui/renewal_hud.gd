@@ -1172,7 +1172,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			if not original_main_ui_controller.inventory_is_topmost():
-				_close_workspace()
+				if original_main_ui_controller.world_map_is_open(): original_main_ui_controller.close_world_map()
+				else: _close_workspace()
 				get_viewport().set_input_as_handled()
 				return
 			original_main_ui_controller.close_inventory()

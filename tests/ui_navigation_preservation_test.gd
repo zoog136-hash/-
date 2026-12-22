@@ -135,6 +135,22 @@ func _original_windows() -> void:
 	check(hud.active_section == "menu" and hud.workspace.visible, "the HUD menu button opens the menu")
 	check(not hud.workspace.teleport_button.is_visible_in_tree() and hud.workspace.find_child("MenuTile_memory_places", true, false) != null, "the original menu has 기억 장소, not our 지역 이동 shortcut")
 	hud._close_workspace()
+
+	# A notch and a bottom bar injected into the safe area.
+	var full: Rect2 = root.get_visible_rect()
+	var inset := Rect2(full.position + Vector2(48,24), full.size - Vector2(96,56))
+	root.set_meta("twilight_test_safe_rect", inset)
+	hud.toggle_menu()
+	await frames()
+	var panel := Rect2(hud.workspace.position, hud.workspace.size * hud.workspace.scale)
+	check(hud.workspace.visible and inset.grow(.5).encloses(panel), "menu fits injected notch and bottom safe area")
+	hud.workspace.position = Vector2(-1000,-1000)
+	hud.workspace._keep_title_visible()
+	panel = Rect2(hud.workspace.position, hud.workspace.size * hud.workspace.scale)
+	check(inset.grow(.5).encloses(panel), "dragged inset window remains usable")
+	root.remove_meta("twilight_test_safe_rect")
+	hud._close_workspace()
+
 	hud.open_npc_teleport()
 	await frames(8)
 	check(ui.teleport_window_is_open() and hud.active_section == "teleport" and not hud.workspace.visible, "a teleport NPC opens the original teleport window")
@@ -149,6 +165,7 @@ func _original_windows() -> void:
 			check(hud.original_inventory_is_open(), "the bag opens")
 			if bag.selected_item != reference: await tap(ui._inventory_view._hits.get(reference, {}).get("control"), "bag item")
 			check(bag.selected_item == reference, "a tap selects the item")
+			check(ui.inventory_is_topmost(), "the bag alone is the topmost window")
 			await tap(original(ui._menu_scene, TOP.ALL), "HUD menu button")
 			var tile: Control = hud.workspace.find_child("MenuTile_" + name, true, false)
 			if tile != null:
@@ -177,6 +194,17 @@ func _original_windows() -> void:
 	check(not hud.workspace.visible and hud.original_inventory_is_open(), "Escape closes the menu and leaves the bag open")
 	await escape()
 	check(not hud.original_inventory_is_open(), "and then the bag")
+	# The world map has its own close and opens over the bag too.
+	await tap(original(ui._menu_scene, TOP.INVENTORY), "HUD bag button")
+	ui.toggle_world_map()
+	await frames(8)
+	check(ui.world_map_is_open() and hud.original_inventory_is_open() and not ui.inventory_is_topmost(), "the world map opens over the bag")
+	await escape()
+	check(not ui.world_map_is_open() and hud.original_inventory_is_open(), "Escape closes the world map and leaves the bag open")
+	# A notice drawn over every window is not a window.
+	check(ui.show_loot_notice("알림", Color.WHITE) and ui._loot_notice.is_visible_in_tree(), "a notice is on the screen")
+	await escape()
+	check(not hud.original_inventory_is_open(), "Escape under a notice closes the bag")
 	hud._close_workspace()
 	check(not hud.navigation_memory.has_history(), "explicit close resets navigation stack")
 	check(world.inventory == before[2] and world.quickslots == before[3] and world.original_skills.catalog.schools == before[4], "navigation preserves inventory, quickslots and elemental schools")

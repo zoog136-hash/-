@@ -1244,6 +1244,8 @@ func inventory_is_topmost() -> bool:
 		if scene==bag:
 			after=true
 			continue
+		# Passing notices are drawn over every window and are not windows.
+		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
