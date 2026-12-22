@@ -1142,6 +1142,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_skill_probability") and original_main_ui_controller.close_skill_probability():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.crafting_search_is_open():
 			original_main_ui_controller.close_crafting_search()
 			get_viewport().set_input_as_handled()
