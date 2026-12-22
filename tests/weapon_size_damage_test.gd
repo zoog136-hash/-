@@ -89,6 +89,7 @@ func _run() -> void:
 	finish()
 
 func finish() -> void:
+	print("WEAPON_SIZE_DAMAGE_RESULT ", JSON.stringify({"failures":failures}))
 	if failures.is_empty():
 		print("WEAPON_SIZE_DAMAGE_OK")
 		quit(0)

@@ -38,6 +38,7 @@ func _run() -> void:
 	_check(damage == 90,"incoming raw 100 with reduction 8+2 -> 90")
 	_check(RESOLVE.physical_hit_chance(100,-70,10) < RESOLVE.physical_hit_chance(100,-10,10),"AC affects hit chance, not damage")
 	_check(damage == 90,"changing only AC must not double-deduct attack damage")
+	print("COMBAT_RESOLUTION_RESULT ", JSON.stringify({"checks":compared, "failures":issues}))
 	if issues.is_empty():
 		print("COMBAT_RESOLUTION_OK: %d exact formula comparisons, separate AC/MR hit and one reduction stage" % compared)
 		quit(0)

@@ -140,14 +140,20 @@ func exact(_source: String) -> void:
 	if not await receive("single",1,true):return
 	ck(int(w.inventory.get(dragon,0))==int(inventory.get(dragon,0))+10,"single delivery")
 	var writes: Array[int]=[0]
+	var first: Array[String]=[""]
 	w.equipment_collections.test_save_writer=func(path: String,data: Dictionary)->Error:
 		writes[0]+=1
-		if writes[0]>1:return ERR_CANT_CREATE
+		if writes[0]>1:
+			first[0]=FileAccess.get_sha256(path)
+			return ERR_CANT_CREATE
 		return Writer.write_text(path,SaveJSON.stringify(data))
 	var partial:=await receive("second write fails",1)
 	w.equipment_collections.test_save_writer=Callable()
 	if not partial:return
-	ck(writes[0]==2 and w.source_shop.save_blocked,"stop at failed second save")
+	ck(writes[0]==2,"stop at failed second save")
+	# The second write left the file as the first one made it: a refusal, so the
+	# shop goes on (save_refusal_recovers_main_test).
+	ck(FileAccess.get_sha256(w.save_path())==first[0] and not w.source_shop.save_blocked,"the refused second save changes and blocks nothing")
 	var after: Dictionary=w.inventory.duplicate(true)
 	if not await leave():return
 	w._load_game(true)

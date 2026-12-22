@@ -197,6 +197,36 @@ static func _description(id: Variant) -> String:
 	var matches: Array[Dictionary] = CommonSource.related("DescData_Korean","ID",int(id))
 	return str(matches[-1].Description) if not matches.is_empty() else ""
 
+## The original ItemClass ID whose death stat (ItemBonus BonusType 3103,
+## KarmaDeath) a worn item carries, or "" when it carries none we can name.
+## Separate from matches_item(): 523 items are projected with the source ID
+## "m523:item:<ItemClass ID>" and the name "<original name> · 원본#<ID>", which
+## matches_item() (exact numeric ID and name) never accepts, so the death stat
+## of every 523 item was read as 0. matches_item() also decides item loss on
+## death (runtime._select_loss), which stays as it is: only this lookup reads
+## the ID inside that exact form, and still requires the original name.
+func death_stat_item_id(record: Dictionary, id: String) -> String:
+	if matches_item(record, id): return id
+	if not ready or not id.begins_with(NATIVE_ITEM_PREFIX): return ""
+	var number: String = id.trim_prefix(NATIVE_ITEM_PREFIX)
+	if number.is_empty() or not number.is_valid_int() or number != str(int(number)) or int(number) <= 0: return ""
+	if item(number).is_empty(): return ""
+	var name_value: String = str(record.get("name", ""))
+	var suffix: String = NATIVE_NAME_SUFFIX + number
+	if not name_value.ends_with(suffix): return ""
+	var display: String = name_value.trim_suffix(suffix)
+	if display.is_empty() or (record.has("source_display_name") and str(record.source_display_name) != display): return ""
+	if record.has("source_item_class_id") and str(record.source_item_class_id) != number and int(record.source_item_class_id) != int(number): return ""
+	# The projection trims the original description (label()); two original
+	# names end in a space (오시리스의 단검/양손검 246898, 246988).
+	var original: String = display.strip_edges()
+	for name: Variant in item_names.get(number, []):
+		if str(name).strip_edges() == original: return number
+	return ""
+
+const NATIVE_ITEM_PREFIX := "m523:item:"
+const NATIVE_NAME_SUFFIX := " · 원본#"
+
 func matches_item(record: Dictionary, id: String) -> bool:
 	# Inven/community and native IDs are never joined by number alone. Keep
 	# blessing/variant words intact; missing or differing names are ineligible.

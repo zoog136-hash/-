@@ -70,7 +70,8 @@ func accept_catalog(value: Dictionary) -> bool:
 func install_source(path: String) -> Dictionary:
 	if _busy:return fail("busy","이전 조합 작업 처리 중")
 	_busy=true
-	var imported: Dictionary=Catalog.from_zip(path)
+	# An install hashes the selected file's own bytes.
+	var imported: Dictionary=Catalog.from_zip(path,true)
 	if not imported.ok:_busy=false;return imported
 	# Validate with an isolated adapter before replacing an existing private cache.
 	var probe=get_script().new();probe.world=world;probe.policy=policy.duplicate(true)
