@@ -67,6 +67,9 @@ func _rules() -> void:
 	check(rows.size() > 2 and rows.slice(2).all(func(row: Array) -> bool: return row[0] == "" and str(row[1]).length() <= DETAIL.ROW_LETTERS), "a long condition continues on untitled rows: "+str(rows))
 	var long: Dictionary = {"name":"가","desc":"긴 설명 ".repeat(200)}
 	check(DETAIL.readout(long,long,rows).size() == DETAIL.MAX_ROWS and rows.all(func(row: Array) -> bool: return row in DETAIL.readout(long,long,rows)), "the row limit cuts the description, never the learning rows")
+	var note: String = "언데드 NPC에 확률적 즉사를 시도합니다. 원작 수치 미확인: 보스 제외는 자체 밸런스입니다."
+	check(DETAIL.player_text(note,false) == "언데드 NPC에 확률적 즉사를 시도합니다." and DETAIL.player_text(note,true) == note, "a release screen drops the developer sentence and keeps what the skill does")
+	check(DETAIL.player_text("위력38 · 총알 소모는 자체 설정 · 원본 노드 복원 아님",false) == "위력38", "and drops a developer part of a line")
 	catalog.learned = {"a":1,"b":1}
 	check(not WINDOW._purchase_only_in_workspace(fixed,catalog) and DETAIL.learning_rows(book,catalog).is_empty(), "a learned skill has neither")
 

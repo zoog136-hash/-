@@ -4,6 +4,7 @@ extends RefCounted
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
+const Scrub=preload("res://scripts/ui/release_screen_scrub.gd")
 const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
 const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
@@ -180,10 +181,28 @@ static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 	if is_learned(record,catalog):return []
 	var rows: Array=[]
 	if HostBooks.is_book(record) or OriginalBooks.original_book_skill_ids().has(str(record.get("id",""))):rows.append(["획득처","마법 상인"])
-	var unmet: String=preload("res://scripts/ui/release_text.gd").body(str(catalog.reason(record,true)))
+	var unmet: String=player_text(str(catalog.reason(record,true)))
 	for part: String in _wrapped(unmet):
 		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
 	return rows
+
+## Release and playtest builds: whole lines through the screen filter, before
+## wrapping would part a developer note ("… 자체 밸런스입니다") from the words
+## that mark it. When a line is dropped for one such sentence, its other
+## sentences (what the skill does) stay.
+static func player_text(text: String,developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
+	if developer:return text
+	var kept: PackedStringArray=[]
+	for paragraph: String in text.split("\n",false):
+		var shown: String=Scrub.line(paragraph)
+		if shown.is_empty():
+			var sentences: PackedStringArray=[]
+			for sentence: String in paragraph.split(". ",false):
+				var part: String=Scrub.line(sentence)
+				if not part.is_empty():sentences.append(part.trim_suffix(".")+".")
+			shown=" ".join(sentences)
+		if not shown.is_empty():kept.append(shown)
+	return "\n".join(kept)
 
 static func _wrapped(text: String) -> PackedStringArray:
 	var parts: PackedStringArray=[]
@@ -210,7 +229,7 @@ static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> 
 	rows.append_array(learning)
 	var description: String=str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n")
 	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
-	description=preload("res://scripts/ui/release_text.gd").body(description)
+	description=player_text(description)
 	var damage: String = preload("res://scripts/skills/player_skills523.gd").damage_summary(skill)
 	if not passive and not damage.is_empty(): description = damage + "\n" + description
 	for part: String in _wrapped(description):
