@@ -242,7 +242,8 @@ static var _build_tag: RegEx = null
 
 static func developer_wording(text: String) -> bool:
 	for word: String in DEVELOPER_WORDS:
-		if text.contains(word): return true
+		# 마트 영수증 (이벤트) and four more are original items.
+		if text.contains(word) and (word != "영수증" or text.replace("영수증 (이벤트)", "").contains(word)): return true
 	if not text.contains("523"): return false
 	if _version_word == null: _version_word = RegEx.create_from_string(VERSION_WORD)
 	return _version_word.search(text) != null

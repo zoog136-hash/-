@@ -53,8 +53,8 @@ const PART_WORDS: Array[String] = ["추정", "근사", "정책", "우선하", "�
 const PROVENANCE_PART := "^\\s*(원본\\s*(실행\\s*)?\\+\\s*)?TWILIGHT(\\s*(설정|설계|자체 설정|밸런스|확정 규칙))?\\s*$"
 const PROVENANCE_PARENS := "\\s*\\([^()]*(TWILIGHT|추정|근사|원작 확인|원본|설정)[^()]*\\)"
 ## A table identifier or file hash in parentheses: "(MaxDonateCount)",
-## "(BuyList)", "(1a2b3c4d)".
-const KEY_PARENS := "\\s*\\((?:[0-9a-f]{8}|(?:[A-Z][a-z]+){2,})\\)"
+## "(1a2b3c4d)". Two humps are left alone: 마법 주문서(ComeOn) is an item.
+const KEY_PARENS := "\\s*\\((?:[0-9a-f]{8}|(?:[A-Z][a-z]+){3,})\\)"
 static var _keys: RegEx = null
 static var _parens: RegEx = null
 static var _pure: RegEx = null
@@ -124,11 +124,33 @@ const NOTICE_LINES := {"매입 대상이 아닙니다": "판매할 수 없는 �
 const NOTICE_SWAPS := [["같은 이름의 523 원본으로", "같은 이름의 새 아이템으로"], ["같은 이름의 원본이 없는", "같은 이름이 없는"], ["원문 학습", "학습"], ["원본 물리 ", ""], ["물리 묶음", "묶음"], ["물리 개체", "개체"], ["실제 원본 ", ""], ["실제 소지 개체", "개체"], ["실제 개체", "개체"], ["아이템 개체", "개체"], ["아이템은 개체를", "아이템은 하나를"], ["개체나", "아이템이나"], ["개체를", "아이템을"], ["개체의", "아이템의"], ["개체로", "아이템으로"], ["개체는", "아이템은"], ["개체가", "아이템이"], ["개체와", "아이템과"], ["개체", "아이템"]]
 const OWNER_WORDS: Array[String] = ["영수증", "증명", "소유자", "장부", "견적", "정체", "잔량", "미연결", "연결 대기", "연결 필요", "연결 확인", "미해석", "미매핑", "채택", "명세", "바인딩", "응답 오류", "receipt", "owner", "policy"]
 const KEPT_PART := "(아이템|주문서|재료|소지|보유|소유|상자|스킬서|스킬북|카드|회복제|보상|상태|요청)( 상태)? ?보존$|[a-z]_[a-z]"
+## Original names that hold one of the words above (every ItemClass, SpellClass,
+## BuffClass and BuffCard name was put through notice(); player_notice_names_test).
+const ORIGINAL_NAMES: Array[String] = ["결정체", "증명의 코인", "영웅의 증명", "용기의 증명", "신성검사의 증명", "용자의 증명", "상인의 증명서", "영수증 (이벤트)"]
 static var _kept: RegEx = null
+static var _suspect: RegEx = null
+
+## One search decides whether a text has anything for the steps below to change:
+## most combat and pickup lines do not.
+static func _suspect_pattern() -> String:
+	var words: Array[String] = ["523", "원본", "원작", "보존", "[a-z]_[a-z]", KEY_PARENS.trim_prefix("\\s*"), "\\([^()]*설정"]
+	var plain: Array = OWNER_WORDS + IDENTITY.DEVELOPER_WORDS + PART_WORDS + NOTE_WORDS + NOTICE_LINES.keys() + NOTICE_SWAPS.map(func(swap: Array) -> String: return swap[0])
+	for word: String in plain:
+		if not words.has(word): words.append(word)
+	# A first-letter test spares most positions the whole list.
+	var first: String = "a-z("
+	for word: String in words:
+		if not word[0] in "[\\(" and not first.contains(word[0]): first += word[0]
+	return "(?=[%s])(?:%s)" % [first, "|".join(words)]
 
 static func notice(text: String, developer: bool = FLAGS.developer_ui()) -> String:
 	if developer: return text
-	if _kept == null: _kept = RegEx.create_from_string(KEPT_PART)
+	if _kept == null:
+		_kept = RegEx.create_from_string(KEPT_PART)
+		_suspect = RegEx.create_from_string(_suspect_pattern())
+	if _suspect.search(text) == null: return text
+	# The names step aside while the sentence around them is read.
+	for index: int in ORIGINAL_NAMES.size(): text = text.replace(ORIGINAL_NAMES[index], char(0xE000 + index))
 	for known: String in NOTICE_LINES:
 		if text.contains(known): return NOTICE_LINES[known]
 	var lines: Array[String] = []
@@ -143,4 +165,6 @@ static func notice(text: String, developer: bool = FLAGS.developer_ui()) -> Stri
 			parts.append(part)
 		if not parts.is_empty(): lines.append(" · ".join(parts))
 	var shown: String = body("\n".join(lines), false)
-	return shown if not shown.is_empty() else IDENTITY.unavailable()
+	if shown.is_empty(): return IDENTITY.unavailable()
+	for index: int in ORIGINAL_NAMES.size(): shown = shown.replace(char(0xE000 + index), ORIGINAL_NAMES[index])
+	return shown

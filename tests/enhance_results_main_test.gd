@@ -147,3 +147,10 @@ func multi_dissolve() -> void:
 	if not source_buttons(hud, "_close_pressed", "", []).is_empty(): await press("_close_pressed")
 	await press("select_category", "장비")
 	check(hud.lineage_inventory_ui.selected_item.is_empty() and not source_buttons(hud, "start_multi", "", []).is_empty(), "a category tab lets go of it and 일괄 용해 is back")
+	# Nothing is checked for the player, and the confirmation names blessed gear.
+	if not await press("start_multi"): return
+	if not await press("select_reference", owned(SWORD)[0]) or not await press("dissolve_checked"): return
+	var shown: Array = texts(hud, [])
+	evidence["confirm"] = shown.filter(func(text: String) -> bool: return text.contains("용해하시겠습니까") or text.contains("축복받은 장비"))
+	check("1개의 아이템을 용해하시겠습니까?" in shown and "축복받은 장비 1개 포함" in shown, "the confirmation lists only the tapped blessed sword and says so: " + str(evidence.confirm))
+	check(owned(SWORD).size() == 1, "nothing is dissolved before 확인")

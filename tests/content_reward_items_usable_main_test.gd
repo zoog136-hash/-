@@ -8,6 +8,8 @@ extends SceneTree
 ## and a piece an older build stored is exchanged once, unit for unit.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const POTION := 233
 const JEWEL := 549
 const PIECE := 98454
@@ -101,25 +103,40 @@ func original() -> void:
 		check(units(id) == before[id] + added, "#%d arrives once: %d + %d = %d" % [id, before[id], added, units(id)])
 	check(pieces().is_empty(), "they join the ordinary stacks: " + str(pieces()))
 
+	exact("a mail beside held stacks")
+	await same_item_twice(runtime)
 	await use_jewel()
 	var kept: Array = [units(POTION), units(JEWEL), units(PIECE)]
 	# What an older build left in the bag.
 	world.inventory["각성서 조각 [523:%d]" % PIECE] = 4
 	world.item_instances["900001"] = {"name":"각성서 조각 [523:%d]" % PIECE, "level":0, "source_reward_quantity":4, "bless_code":1, "blessed":false, "bless_state":"normal",
 		"record":{"name":"각성서 조각 [523:%d]" % PIECE, "type":"원본 아이템", "slot":"", "grade":"일반", "source":"lineagem_patch523", "source_snapshot":"patch523", "sourceId":"m523:item:%d" % PIECE, "source_item_class_id":PIECE, "source_reward_quantity":4}}
+	world.item_instances["900002"] = world.item_instances["900001"].duplicate(true)
+	world.item_instances["900002"].source_reward_quantity = 2
+	world.item_instances["900002"].record.source_reward_quantity = 2
+	world.inventory["각성서 조각 [523:%d]" % PIECE] = 6
 	world.mark_ownership_changed()
-	if not check(world._save_game(true) == OK, "saved with an older build's piece"): return
+	full_bag()
+	var bag: Dictionary = world.inventory.duplicate(true)
+	var owned: Dictionary = world.item_instances.duplicate(true)
+	if not check(world._save_game(true) == OK, "saved with an older build's two pieces in a full bag"): return
+	# The exchange itself cannot be saved: nothing changes, and it waits.
+	world.unconfirmed523._reissue_checked = false
+	world.equipment_collections.test_save_writer = func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
+	world.unconfirmed523.advance_time()
+	world.equipment_collections.test_save_writer = Callable()
+	check(world.inventory == bag and world.item_instances.keys() == owned.keys() and pieces().size() == 1, "a failed save leaves the pieces as they were")
 	world.queue_free()
 	await frames()
 	await start()
 	world.unconfirmed523.advance_time()
-	check([units(POTION), units(JEWEL), units(PIECE)] == [kept[0], kept[1], kept[2] + 4] and pieces().is_empty(), "after a reload the old piece is the original item, unit for unit: %s %s" % [[units(POTION), units(JEWEL), units(PIECE)], pieces()])
+	check([units(POTION), units(JEWEL), units(PIECE)] == [kept[0], kept[1], kept[2] + 6] and pieces().is_empty(), "after a reload the old piece is the original item, unit for unit: %s %s" % [[units(POTION), units(JEWEL), units(PIECE)], pieces()])
 	world.unconfirmed523.advance_time()
-	check(units(PIECE) == kept[2] + 4, "only once")
+	check(units(PIECE) == kept[2] + 6, "only once")
 	world.queue_free()
 	await frames()
 	await start()
-	check(units(PIECE) == kept[2] + 4 and pieces().is_empty(), "and stays so after another reload: %d %s" % [units(PIECE), pieces()])
+	check(units(PIECE) == kept[2] + 6 and pieces().is_empty(), "and stays so after another reload: %d %s" % [units(PIECE), pieces()])
 
 func use_jewel() -> void:
 	hud._close_workspace()
@@ -134,3 +151,32 @@ func use_jewel() -> void:
 		check(units(JEWEL) == held - 1 and int(world.ain_service.export_state().blessing) > blessing, "it is used by touch: %d left, blessing %d -> %d (%s)" % [units(JEWEL), blessing, int(world.ain_service.export_state().blessing), hud.message_label.text])
 	hud.toggle_inventory()
 	await frames(4)
+
+## Every stack's units and its bag count agree.
+func exact(label: String) -> void:
+	for id: int in [POTION, JEWEL, PIECE]:
+		var sum: int = 0
+		for uid: String in world.item_instances:
+			var entry: Dictionary = world.item_instances[uid]
+			if int(entry.get("record", {}).get("source_item_class_id", 0)) != id: continue
+			var stack: Dictionary = STACK.proof_entry(entry, uid)
+			sum += int(stack.get("remaining", entry.get("source_awakening_quantity", 0)))
+		check(sum == units(id), "%s: #%d has %d units in its stacks and %d in the bag" % [label, id, sum, units(id)])
+
+## One transaction that pays with an item and gives the same item twice.
+func same_item_twice(runtime: RefCounted) -> void:
+	var before: int = units(JEWEL)
+	var staged: Dictionary = runtime._stage_world()
+	check(runtime._cost({"kind":"item", "id":JEWEL, "amount":2}, staged, runtime.context()) == "", "two are paid")
+	check(runtime.stage_item(staged, JEWEL, 7) == "" and runtime.stage_item(staged, JEWEL, 11) == "", "seven and eleven are given")
+	staged[runtime.SAVE_KEY] = runtime.state.duplicate(true)
+	runtime.busy = true
+	check(runtime._publish(staged).get("ok", false), "saved: " + str(runtime.problem))
+	check(units(JEWEL) == before + 16, "two rewards of one item both count: %d -> %d" % [before, units(JEWEL)])
+	exact("two rewards and a cost")
+	await frames()
+
+func full_bag() -> void:
+	var bag: Object = hud.lineage_inventory_ui
+	var room: int = bag._slot_capacity() - bag._project_entries(world.inventory, world.item_instances, {}, {}, {}).size()
+	if room > 0: check(INV.commit(world, [{"item_class_id":248, "amount":room, "bless_raw":1, "enchant":0}], {"kind":"full_bag_test"}), "%d swords fill the bag" % room)

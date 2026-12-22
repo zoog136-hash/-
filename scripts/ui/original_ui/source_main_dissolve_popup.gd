@@ -54,9 +54,14 @@ func open(parent: Node, world: Node, uids: Array, solvent_reference: String="") 
 		"Btn_Cancel":{"activate":Callable(self,"_close_requested")},
 		"Btn_Yes":{"activate":Callable(self,"_confirm")},
 	}
+	var info: Array[String]=[]
+	# Blessed gear is only ever here because the player tapped it: say so.
+	var blessed: int=(quote.items as Array).filter(func(item: Dictionary) -> bool: return int(item.get("bless",1))==2).size()
+	if blessed>0:info.append("축복받은 장비 %d개 포함" % blessed)
 	if not solvent_reference.is_empty():
 		var solvent_name: String=str(SERVICE.D.definition_id(str(int(quote.solvent.item_class_id))).get("native_record",{}).get("name","용해제")).get_slice(" · 원본#",0)
-		spec["Text_Info"]={"role":"source_text","visible":true,"text":"%s %d개 소모" % [solvent_name,int(quote.solvent_used)]}
+		info.append("%s %d개 소모" % [solvent_name,int(quote.solvent_used)])
+	if not info.is_empty():spec["Text_Info"]={"role":"source_text","visible":true,"text":" · ".join(info)}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
 	if not built.get("ok",false):
@@ -66,8 +71,8 @@ func open(parent: Node, world: Node, uids: Array, solvent_reference: String="") 
 	var picture: bool=false
 	var located: Dictionary=NamedTree.locate(next,out,"Nd_Result/Nd_Slot/Common_Slot/Sp_IconSample")
 	if located.get("ok",false):
-		var info: Dictionary=SourceImages.describe_item_class(int(quote.output_item_class_id),name)
-		picture=NativeIcons.show_item(located.player, located.offset, info, _hud.get_ref() if _hud!=null else null)
+		var icon: Dictionary=SourceImages.describe_item_class(int(quote.output_item_class_id),name)
+		picture=NativeIcons.show_item(located.player, located.offset, icon, _hud.get_ref() if _hud!=null else null)
 	close()
 	_world=weakref(world)
 	_uids=uids.duplicate()

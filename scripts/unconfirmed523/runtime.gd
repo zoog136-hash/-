@@ -271,6 +271,8 @@ static func native_id(record: Dictionary) -> int:
 	return 0
 
 static func _quantity(physical: Dictionary) -> int:
+	# An ordinary original stack: its owner's own count, not one item.
+	if physical.has("source_native_stack_receipt"): return int(physical.get("source_native_stack_quantity",0))
 	var record: Dictionary = physical.get("record",{})
 	var amount: Variant = physical.get("source_reward_quantity",record.get("source_reward_quantity",1))
 	return int(amount) if _integer(amount,1) and int(amount) <= 1000000000 else 0
@@ -460,6 +462,7 @@ func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) 
 	world.inventory = staged.inventory
 	world.item_instances = staged.item_instances
 	world.gold = staged.gold
+	if staged.has("consumable_state"): world.consumable_service.import_state(staged.consumable_state)
 	world.ain_service.import_state(staged.ainhasad_state)
 	world.experience = staged.experience; world.level = staged.level; world.exp_need = staged.exp_need; world.stat_points = staged.stat_points
 	world.next_item_instance_id = staged.next_item_instance_id
@@ -700,6 +703,12 @@ func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, inst
 			pending -= take
 			if pending == 0: return ""
 			continue
+		if item.has("source_native_stack_receipt"):
+			var stack_error: String = _stage_stack_debit(uid,take,staged)
+			if not stack_error.is_empty(): return stack_error
+			pending -= take
+			if pending == 0: return ""
+			continue
 		staged.inventory[name_value] = int(staged.inventory[name_value])-take
 		if int(staged.inventory[name_value]) == 0: staged.inventory.erase(name_value)
 		if take == quantity: staged.item_instances.erase(uid)
@@ -721,6 +730,30 @@ func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, inst
 		pending -= take
 		if pending == 0: return ""
 	return "정확한 원본 ID의 사용 가능한 보유 아이템 부족"
+
+## Pays with units of an ordinary original stack: its count, its use record and
+## the bag change together (current523_native_stack.stage_debit), inside this
+## transaction. Taking the entry apart as one item made the save refuse it.
+func _stage_stack_debit(uid: String, take: int, staged: Dictionary) -> String:
+	var stock: Script = load("res://scripts/loot/current523_native_stack.gd")
+	var entry: Dictionary = staged.item_instances[uid]
+	var owned: Dictionary = stock.proof_entry(entry,uid)
+	if owned.is_empty() or take > int(owned.remaining) or entry.has(stock.TOKEN_RANK): return "원본 아이템 수량 확인 필요"
+	if not staged.has("consumable_state"): staged["consumable_state"] = world.consumable_service.export_state().duplicate(true)
+	var ledger: Variant = staged.consumable_state.get(stock.USES,{})
+	if not ledger is Dictionary: return "원본 아이템 사용 기록 확인 필요"
+	var used: int = int(owned.used)+take
+	var remaining: int = int(owned.remaining)-take
+	ledger[uid] = stock.ledger_row(owned,used,remaining)
+	staged.consumable_state[stock.USES] = ledger
+	var name_value: String = str(entry.name)
+	staged.inventory[name_value] = int(staged.inventory[name_value])-take
+	if int(staged.inventory[name_value]) == 0: staged.inventory.erase(name_value)
+	if remaining == 0: staged.item_instances.erase(uid)
+	else:
+		entry[stock.QUANTITY] = remaining
+		entry["source_native_stack_used_quantity"] = used
+	return ""
 
 func _reward(reward: Dictionary, staged: Dictionary, next: Dictionary, ctx: Dictionary) -> String:
 	var amount: int = int(reward.get("amount",0)); var id: int = int(reward.get("id",0))
