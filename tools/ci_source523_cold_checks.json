@@ -82,6 +82,7 @@
     "native_smelt_inventory_main_test",
     "new_game_legacy_marker_main_test",
     "no_twilight_only_grants_main_test",
+    "original_character_lobby_test",
     "startup_optional_ui_test",
     "world_boot_frames_test"
    ]
@@ -102,5 +103,15 @@
     "trade_box_hitch_budget_test"
    ]
   }
+ },
+ "both": {
+  "reason": "Runs twice: with the prepared profile, as on a phone that has played before, and from an empty one, as on the first start after an install. tutorial523_removal_test failed only with the prepared tables (full run 51137486945, 2026-12-22); the others decide from the same item, box, craft and shop records, which the game holds in two forms (rebuilt whole or read row by row).",
+  "checks": [
+   "box_substitute_retired_main_test",
+   "grant_path_item_use_matrix_test",
+   "shop_purchase523_test",
+   "tutorial523_removal_test",
+   "world_tree_craft_main_test"
+  ]
  }
 }

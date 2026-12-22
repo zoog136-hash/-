@@ -1691,9 +1691,15 @@ PREPARED_FILES = ('current523_bake', 'original_ui_pages', 'verified_stamps.json'
 PREPARED_LOG = 'prepared-profile.txt'
 COLD_CHECKS = Path(__file__).with_name('ci_source523_cold_checks.json')
 PREPARED_PROFILE: dict = {}
+# Marks the second, empty-profile entry of a check that runs in both states.
+# Read by this runner only, never passed to the game.
+EMPTY_PROFILE = '--empty-profile'
+# What building the tables adds to one check (129 s to 38 s with them, 27 checks, 2026-12-22).
+EMPTY_PROFILE_SECONDS = 91.0
 
 
 def load_cold_checks(path: Path = COLD_CHECKS) -> set:
+    """Checks that only ever start from an empty profile."""
     names = set()
     known = {name for name, _ in CHECKS}
     for group, entry in json.loads(path.read_text())['groups'].items():
@@ -1701,6 +1707,27 @@ def load_cold_checks(path: Path = COLD_CHECKS) -> set:
             raise ValueError(f'cold checks: missing reason or unknown check in {group}: {sorted(set(entry["checks"]) - known)}')
         names |= set(entry['checks'])
     return names
+
+
+def load_both_checks(path: Path = COLD_CHECKS) -> set:
+    """Checks that run twice: with the prepared profile and from an empty one."""
+    entry = json.loads(path.read_text())['both']
+    names = set(entry['checks'])
+    wrong = (names - {name for name, _ in CHECKS}) | (names & load_cold_checks(path))
+    if not str(entry.get('reason', '')).strip() or wrong:
+        raise ValueError(f'both profiles: missing reason, unknown or already empty-only check: {sorted(wrong)}')
+    return names
+
+
+def with_empty_profile_entries(checks) -> list:
+    """The pack run's check list: CHECKS plus one empty-profile entry for each check of
+    the `both` group. The plan, the shards and the result job all use this list."""
+    both = load_both_checks()
+    return [*checks, *[(name, [*args, EMPTY_PROFILE]) for name, args in checks if name in both]]
+
+
+def starts_empty(name: str, user_args, cold) -> bool:
+    return name in cold or EMPTY_PROFILE in user_args
 
 
 def prepare_profile(command, target, workspace: Path, log: Path, env, guard=None, failures=None,
@@ -1760,8 +1787,8 @@ def prepare_profile(command, target, workspace: Path, log: Path, env, guard=None
     return True
 
 
-def fill_profile(name: str, data: Path) -> None:
-    if not PREPARED_PROFILE or name in PREPARED_PROFILE['cold']:
+def fill_profile(name: str, data: Path, user_args=()) -> None:
+    if not PREPARED_PROFILE or starts_empty(name, user_args, PREPARED_PROFILE['cold']):
         return
     started = time.monotonic()
     shutil.copytree(PREPARED_PROFILE['source'], data / PREPARED_PROFILE['home'])
@@ -1884,7 +1911,7 @@ def pack_root(user_args) -> Path | None:
     return roots[0] if roots else None
 
 
-def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
+def run_check(name, command, target, log, env, marker, *, isolate_profile=False, profile_args=()):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
     # fixtures; never delete previous data or weaken a gameplay assertion.
@@ -1892,7 +1919,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            fill_profile(name, Path(profile) / 'data')
+            fill_profile(name, Path(profile) / 'data', profile_args)
             return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
     return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
@@ -2001,6 +2028,11 @@ def unmeasured_seconds(weights: dict) -> float:
     return getattr(weights, 'default', 0.0) or (known[len(known) // 2] if known else 1.0)
 
 
+def check_seconds(weights: dict, check, default: float) -> float:
+    """Planned seconds of one entry; its empty-profile entry also builds the tables."""
+    return float(weights.get(check[0], default)) + (EMPTY_PROFILE_SECONDS if EMPTY_PROFILE in check[1] else 0.0)
+
+
 def select_checks(checks, names) -> list:
     """Partial pack run: every variant of the named checks, in CHECKS order.
     An unknown or repeated name fails, so a typo never becomes a green run."""
@@ -2023,7 +2055,7 @@ def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds:
     the shared profile and never takes them, so it is counted on top
     (`reserved` 0 when every check has a fresh profile)."""
     default = unmeasured_seconds(weights)
-    total = sum(weights.get(name, default) for name, _ in checks)
+    total = sum(check_seconds(weights, check, default) for check in checks)
     return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + reserved) / int(lanes))))
 
 
@@ -2035,7 +2067,7 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     default = unmeasured_seconds(weights)
 
     def weight(check):
-        return max(0.1, float(weights.get(check[0], default)))
+        return max(0.1, check_seconds(weights, check, default))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
@@ -2063,7 +2095,7 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
     default = unmeasured_seconds(weights)
 
     def weight(check):
-        return max(0.1, float(weights.get(check[0], default)))
+        return max(0.1, check_seconds(weights, check, default))
 
     solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
@@ -2325,14 +2357,14 @@ def main():
         only = parse_check_names(args.only)
         if args.only and not only:
             raise ValueError('--only names no check')
-        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
+        checks, plan, coverage = core_plan(with_empty_profile_entries(CHECKS) if args.fresh_profiles else CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
         if only:
-            print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
+            print(f'::notice title=Partial run::{len({name for name, _ in checks})} of {len({name for name, _ in CHECKS})} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
             weights = load_shard_weights(args.weights)
             default = unmeasured_seconds(weights)
             for s, shard in enumerate(plan):
-                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, default) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(check_seconds(weights, check[1:], default) for check in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
             unmeasured = sorted({name for name, _ in checks} - set(weights))
             print('CORE_SHARD_UNMEASURED', json.dumps({'seconds_each': default, 'checks': unmeasured}), flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
@@ -2398,6 +2430,8 @@ def main():
             # A check listed twice with different arguments needs its own log:
             # sharded lanes can run both variants at once in one directory.
             log_name = check_log_name(name, user_args)
+            profile_args = user_args
+            user_args = [arg for arg in user_args if arg != EMPTY_PROFILE]
             command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
@@ -3380,7 +3414,7 @@ def main():
                 guard.begin(name)
             try:
                 outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
-                          isolate_profile=project != target if isolate is None else isolate)
+                          isolate_profile=project != target if isolate is None else isolate, profile_args=profile_args)
             finally:
                 if guard is not None:
                     guard.end(name)
@@ -3390,7 +3424,7 @@ def main():
                 print('CORE_CHECK_SKIPPED', name, outcome['reason'], flush=True)
                 print('::warning title=Core skipped::' + (name + ': ' + outcome['reason']).replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
             else:
-                print('CORE_CHECK_OK', name, flush=True)
+                print('CORE_CHECK_OK', name, *[EMPTY_PROFILE] * (EMPTY_PROFILE in profile_args), flush=True)
 
         if not args.shards:
             try:
@@ -3410,8 +3444,9 @@ def main():
                     execute(name, user_args, project, isolate)
                 except Exception as error:
                     with done_lock:
-                        failures.append(str(error))
-                    print('CORE_CHECK_FAILED', name, flush=True)
+                        # A timeout names the command only, which both entries share.
+                        failures.append(str(error) + (f' (log {check_log_name(name, user_args)}.txt)' if isinstance(error, subprocess.TimeoutExpired) else ''))
+                    print('CORE_CHECK_FAILED', name, *[EMPTY_PROFILE] * (EMPTY_PROFILE in user_args), flush=True)
                     return
             else:
                 execute(name, user_args, project, isolate)
@@ -3419,7 +3454,10 @@ def main():
                 done.append([index, name, list(user_args)])
 
         try:
-            if args.prepared_profile:
+            cold = load_cold_checks()
+            if args.prepared_profile and all(starts_empty(name, user_args, cold) for lane in plan[args.shard] for _, name, user_args in lane['checks']):
+                print('CORE_PREPARED_PROFILE not needed: every check of this shard starts empty', flush=True)
+            elif args.prepared_profile:
                 prepare_profile([args.godot, '--headless', '--path', str(target), '--', *args.user_arg], target,
                                 Path(profile), logs / PREPARED_LOG, env, guard, failures)
             try:

@@ -36,6 +36,16 @@ class CoreFailureSummaryTest(unittest.TestCase):
         self.assertEqual(first['a_test'][0], 'A_FAIL: the bag keeps 2')
         self.assertEqual((summary['planned'], summary['completed'], summary['shards']), (5, 2, 1))
 
+    def test_a_timeout_reads_the_log_of_its_own_entry(self):
+        # A check that runs twice (prepared and empty profile) has two logs.
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'b_test.txt').write_text('B_RESULT {"checks":9,"failures":[]}\n')
+            (Path(d) / 'b_test__empty_profile.txt').write_text('B_FAIL: still waiting\n')
+            message = "Command '['godot', '--script', 'res://tests/b_test.gd']' timed out after 900 seconds (log b_test__empty_profile.txt)"
+            (Path(d) / 'shard-result.json').write_text(json.dumps({'shard': 1, 'failures': [message]}))
+            row, = SUMMARY.summarize(Path(d))['rows']
+        self.assertEqual((row['check'], row['kind'], row['first']), ('b_test', 'timeout', ['B_FAIL: still waiting']))
+
     def test_markdown_lists_every_non_passing_check(self):
         with tempfile.TemporaryDirectory() as d:
             self.fixture(Path(d))
