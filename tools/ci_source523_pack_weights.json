@@ -1,5 +1,6 @@
 {
- "_comment": "Measured seconds per check in the original-pack run (median of 154 shard jobs of core-source523-pack.yml, 2026-12-20..22, 2 lanes on ubuntu-24.04). Used only to balance its shards; never to skip or select checks. Missing names use the median. The required core gate uses ci_core_weights.json.",
+ "_comment": "Measured seconds per check in the original-pack run (median of 154 shard jobs of core-source523-pack.yml, 2026-12-20..22, 2 lanes on ubuntu-24.04). Used only to balance its shards; never to skip or select checks. A name without a time counts as `unmeasured` (the usual time of a check that enters Main with the pack). The required core gate uses ci_core_weights.json.",
+ "unmeasured": 130,
  "seconds": {
   "acceleration523_potion_test": 9.1,
   "accessory_dedicated_scroll_source_test": 144.0,
