@@ -18,20 +18,44 @@ static func data() -> Dictionary:
 			for row: Dictionary in value.get("source_id_records", []): _by_npc[int(row.npc_id)] = row
 	return _data
 static func _current_record(source_key: String,host: Dictionary) -> Dictionary:
+	return _current_lookup(source_key,host).record
+
+## Context failures that read the loaded definitions and find that the tuple
+## has no roster (the data says so). Every other empty result - definitions
+## not open yet, a row or table that cannot be read - may still change and is
+## never treated as final by a caller.
+const CONFIRMED_CONTEXT_EMPTY: Array[String]=["spawn_view_npc_mismatch","source_spawn_inactive","source_spawn_flag_unsupported",
+	"server_limit_set_context_required","source_spawn_level_not_positive","source_test_or_dummy_npc","territory_link_pack_mismatch"]
+
+## {"record": the roster record or {}, "reason": why it is empty ("" when not),
+##  "confirmed": true only when the loaded definitions themselves give no
+##  roster for this exact tuple}.
+static func _current_lookup(source_key: String,host: Dictionary) -> Dictionary:
 	var ids: Dictionary=FULL.parse_key(source_key)
-	if ids.is_empty() or SOURCE.identity().is_empty():return {}
+	if ids.is_empty():return _empty("source_key_unparsed",true)
+	if SOURCE.identity().is_empty():return _empty("definitions_unavailable",false)
 	var raw: Dictionary=SOURCE.row("NpcClass",int(ids.npc_id))
-	if raw.get("TestNPC")!=false or not SOURCE.declared_exclusion("NpcClass",raw).is_empty():return {}
+	if raw.is_empty():return _empty("npc_row_missing",false)
+	if raw.get("TestNPC")!=false:return _empty("source_test_npc",true) if raw.get("TestNPC")==true else _empty("npc_test_flag_unreadable",false)
+	if not SOURCE.declared_exclusion("NpcClass",raw).is_empty():return _empty("declared_exclusion",true)
 	var category: Dictionary=SOURCE.row("NpcCategory",int(raw.get("Category",-1)))
-	if category.get("IsAttackable")!=true or category.get("Name")=="Citizen":return {}
+	if category.is_empty():return _empty("npc_category_missing",false)
+	if category.get("IsAttackable")!=true or category.get("Name")=="Citizen":return _empty("not_attackable",true)
 	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),host)
-	if result.is_empty():return {}
+	if result.is_empty():
+		# The context's own reason for the empty record (read only on this
+		# path; base508_monster_context stays unchanged, a sealed producer input).
+		var reason: String=str(CONTEXT.context(int(ids.npc_id),int(ids.view_id),int(ids.link_id)).get("reason","context_record_empty"))
+		return _empty(reason,CONFIRMED_CONTEXT_EMPTY.has(reason))
 	result["sourceId"]=source_key;result["source_m_catalog_key"]=source_key
 	# Empty old visual path is deliberate: it cannot select the old actor pack.
 	result["source_m_asset_manifest_path"]=""
 	result["source_m_host_placement"]="Existing explicit host region; current original source tuple"
 	result["source_m_current523_final"]=true
-	return result
+	return {"record":result,"reason":"","confirmed":false}
+
+static func _empty(reason: String,confirmed: bool) -> Dictionary:
+	return {"record":{},"reason":reason,"confirmed":confirmed}
 
 static func record(source_key: String, _manifest_path: String="",compatibility: Dictionary={}) -> Dictionary:
 	var host: Dictionary={"atk":8,"speed":70.0,"attack_interval":1.25,"attack_range":58.0,"collision_radius":19.0,"grade":"일반"}
@@ -40,13 +64,22 @@ static func record(source_key: String, _manifest_path: String="",compatibility: 
 	return _current_record(source_key,host)
 
 static func for_spawn(source_key: String,host_map_id: String,_manifest_path: String="",allow_contextual: bool=false) -> Dictionary:
-	if host_map_id.is_empty():return {}
+	return for_spawn_lookup(source_key,host_map_id,allow_contextual).record
+
+## for_spawn() with _current_lookup's reason and "confirmed" (a confirmed
+## empty roster may be remembered by a caller; any other empty must be asked
+## again).
+static func for_spawn_lookup(source_key: String,host_map_id: String,allow_contextual: bool=false) -> Dictionary:
+	if host_map_id.is_empty():return _empty("host_map_missing",false)
 	# A host region requests this exact key; this never chooses a location,
 	# population, respawn period, source attack or a different visual identity.
-	var result: Dictionary=record(source_key,"",{"source_m_allow_contextual":allow_contextual})
-	if result.is_empty():return {}
-	result["catalog_only"]=false;result["source_m_runtime_host_map"]=host_map_id
-	return result
+	var host: Dictionary={"atk":8,"speed":70.0,"attack_interval":1.25,"attack_range":58.0,"collision_radius":19.0,"grade":"일반"}
+	host.merge({"source_m_allow_contextual":allow_contextual},true)
+	host["source_m_default_basic_attack"]=true
+	var looked: Dictionary=_current_lookup(source_key,host)
+	if looked.record.is_empty():return looked
+	looked.record["catalog_only"]=false;looked.record["source_m_runtime_host_map"]=host_map_id
+	return looked
 static func primary_keys() -> Array:
 	var result: Array = []
 	for row: Dictionary in data().get("source_id_records", []): result.append(str(row.key))

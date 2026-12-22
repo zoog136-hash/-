@@ -103,7 +103,7 @@ func _confirm(id: String, kind: String, mode: String) -> void:
 	var request: Dictionary = service.quote(id,kind,mode)
 	if not request.ok: result.text = str(request.message); return
 	var currency: String = {"free":"무료 횟수 1회","certificate":"%s %d개 (자체 소모량)" % [str(request.certificate.get("name","구호증서")),int(request.cost)],"adena":"%d 아데나" % int(request.cost),"gem":"%d 다이아" % int(request.cost)}[mode]
-	FixedReview.request(service.world.hud,"사망 복구 확인","#%s %s을 복구합니다.\n소모: %s\n%s" % [id,"경험치" if kind == "exp" else "원래 장비",currency,"자체 복구비/환산/소모 정책 적용" if kind == "item" or mode in ["gem","certificate"] or not service.source.ready else "원본 레벨별 비용 · 로컬 아데나 연결"],"복구",func(_amount: int) -> void:
+	FixedReview.request(service.world.hud,"사망 복구 확인","#%s %s 복구합니다.\n소모: %s\n%s" % [id,"경험치를" if kind == "exp" else "원래 장비를",currency,"자체 복구비/환산/소모 정책 적용" if kind == "item" or mode in ["gem","certificate"] or not service.source.ready else "원본 레벨별 비용 · 로컬 아데나 연결"],"복구",func(_amount: int) -> void:
 		var response: Dictionary = service.recover(request)
 		refresh()
 		result.text = str(response.message)

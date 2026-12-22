@@ -7,8 +7,12 @@ signal center_tapped
 
 # The same short/hold boundary as other field detail gestures. Never use
 # the two-second item pickup timer to recognize a pad tap.
-const TAP_MS = int(preload("res://scripts/ui/reference_layout.gd").DETAIL_HOLD_SECONDS * 1000.0)
-var _center_since: int = -1
+const TAP_SECONDS: float = preload("res://scripts/ui/reference_layout.gd").DETAIL_HOLD_SECONDS
+## Seconds of frames the centre press has lasted; -1 when it cannot be a tap.
+## Counted per frame, not by the wall clock: a release that waited behind one
+## long frame is handled before that frame's delta is added, so a quick tap
+## during a hitch stays a tap (the wall clock read it as a hold and dropped it).
+var _center_held: float = -1.0
 
 const ORIGINAL_INPUT = preload("res://scripts/original_client/oc_m84_m87_world_input.gd")
 const DEAD_ZONE: float = 0.16
@@ -21,6 +25,7 @@ var mouse_active: bool = false
 var draw_visual: bool = true
 
 func _ready() -> void:
+	set_process(false)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
 
@@ -56,20 +61,27 @@ func _inside_center(point: Vector2) -> bool:
 	var radius: float = minf(size.x, size.y) * 0.38
 	return radius > 1.0 and point.distance_to(size * 0.5) < radius * DEAD_ZONE
 
+func _set_center_held(seconds: float) -> void:
+	_center_held = seconds
+	set_process(seconds >= 0.0)
+
+func _process(delta: float) -> void:
+	if _center_held >= 0.0: _center_held += delta
+
 func _begin_pointer(point: Vector2) -> void:
-	_center_since = -1
+	_set_center_held(-1.0)
 	if _inside_center(point):
-		_center_since = Time.get_ticks_msec()
+		_set_center_held(0.0)
 		center_pressed.emit()
 	_update_value(point)
 
 func _end_pointer(point: Vector2, canceled: bool) -> void:
-	var tap := not canceled and _center_since >= 0 and Time.get_ticks_msec() - _center_since < TAP_MS and _inside_center(point)
+	var tap := not canceled and _center_held >= 0.0 and _center_held < TAP_SECONDS and _inside_center(point)
 	_release_pointer()
 	if tap: center_tapped.emit()
 
 func _release_pointer() -> void:
-	_center_since = -1
+	_set_center_held(-1.0)
 	active_touch = -1
 	mouse_active = false
 	_set_value(Vector2.ZERO)
@@ -122,7 +134,7 @@ func _update_value(local_pos: Vector2) -> void:
 		_set_value(Vector2.ZERO)
 		return
 
-	_center_since = -1 # a drag back to neutral is never a tap
+	_set_center_held(-1.0) # a drag back to neutral is never a tap
 	# Player movement uses a normalized vector, so snap the stick angle to
 	# 45-degree increments. This gives reliable 8-direction movement including
 	# all four diagonals on touch and mouse.

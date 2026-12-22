@@ -20,7 +20,7 @@ var failures: Array[String]=[]
 var touched: int=0
 
 class FakeWorld extends Node:
-	var character_name: String="시험기사"
+	var character_display_name: String="시험기사"
 	var job_class: String="기사"
 	var consumable: Dictionary={}
 	var quickslots: Array=[{"kind":"item","id":"a","auto":true},{},{"kind":"skill","id":"b"}]

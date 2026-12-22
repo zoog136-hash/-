@@ -97,6 +97,49 @@ func numbers_since(serial: int) -> Array:
 func nodes() -> int:
 	return int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 
+## Live one-shot critical effects (original Critical / weapon critical). With the
+## original art a critical spawns one per hit (5 nodes for the shared Critical)
+## and frees it when it has played: a random critical is not a stacked node.
+func critical_overlays() -> Array:
+	return world.player.original_source_preview._overlay_nodes.filter(func(overlay: Variant) -> bool:
+		return is_instance_valid(overlay) and not overlay.is_queued_for_deletion() and overlay._reference_overlay_parent.get("consumer") in ["weapon_critical","combat_result"])
+
+func tree_size(node: Node) -> int:
+	var count: int = 1
+	for child: Node in node.get_children(true): count += tree_size(child)
+	return count
+
+## One 4-hit cast: the nodes it added besides its critical effects, those
+## effects, and the criticals it struck.
+func cast_nodes(owner: String, target: TwilightMonster) -> Dictionary:
+	var before_overlays: Array = critical_overlays()
+	var criticals: int = world.critical_effect_count
+	var before: int = nodes()
+	world.original_skills.approx_cast_child(owner, {"effect":"damage","base":40,"number":2,"sides":6,"attack_type":"magic","hits":4}, target)
+	var total: int = nodes()
+	var spawned: Array = critical_overlays().filter(func(overlay: Node) -> bool: return overlay not in before_overlays)
+	var overlay_nodes: int = 0
+	for overlay: Node in spawned: overlay_nodes += tree_size(overlay)
+	return {"before":before, "total":total, "own":total - before - overlay_nodes, "overlays":spawned.size(), "overlay_nodes":overlay_nodes,
+		"criticals":world.critical_effect_count - criticals}
+
+## A critical is rare (about 1.5 % a hit), so the first cast seldom shows one:
+## cast until one is struck and hold it to the same node budget.
+func audit_critical_nodes(target: TwilightMonster) -> void:
+	var cast: Dictionary = {}
+	var casts: int = 0
+	while casts < 1000 and int(cast.get("criticals", 0)) == 0:
+		cast = cast_nodes("multi_hit_critical", target)
+		casts += 1
+		if int(cast.own) > 0: break
+	check(int(cast.criticals) > 0, "a critical is struck within 1000 casts (%d)" % casts)
+	check(int(cast.own) <= 0, "4 hits with a critical add no nodes besides its effect (%d)" % int(cast.own))
+	check(int(cast.overlays) <= int(cast.criticals), "a critical spawns at most one effect: %s" % str(cast))
+	var deadline: int = Time.get_ticks_msec() + 10000
+	while not critical_overlays().is_empty() and Time.get_ticks_msec() < deadline: await process_frame
+	check(critical_overlays().is_empty(), "every critical effect is freed after it played (%d left)" % critical_overlays().size())
+	metrics["critical_cast"] = cast.merged({"casts":casts})
+
 ## Pack-free: the approximated child path deals one hit per original hit.
 func audit_child_hits() -> void:
 	var service = world.original_skills
@@ -108,10 +151,8 @@ func audit_child_hits() -> void:
 	await process_frame
 	var before_hits: int = target.damage_hit_count
 	var serial: int = world.combat_vfx.emitted
-	var nodes_before: int = nodes()
 	var memory_before: int = OS.get_static_memory_usage()
-	service.approx_cast_child(owner, {"effect":"damage","base":40,"number":2,"sides":6,"attack_type":"magic","hits":4}, target)
-	var nodes_cast: int = nodes()
+	var cast: Dictionary = cast_nodes(owner, target)
 	check(target.damage_hit_count - before_hits == 4, "4 original hits land 4 separate hits, got %d" % (target.damage_hit_count - before_hits))
 	check(int(service.event_counts.get("approx_spell:" + owner, 0)) == 4, "each hit is its own damage event")
 	check(numbers_since(serial).size() == 4, "one damage number per hit, got %d" % numbers_since(serial).size())
@@ -123,10 +164,12 @@ func audit_child_hits() -> void:
 	check(doomed.dead and doomed.damage_hit_count == 1, "a target that dies on hit 1 takes no further hits (%d)" % doomed.damage_hit_count)
 	for i: int in 90: await process_frame
 	var nodes_after: int = nodes()
-	metrics["child_cast"] = {"hits":4, "nodes_before":nodes_before, "nodes_during_cast":nodes_cast, "nodes_after_90_frames":nodes_after,
+	metrics["child_cast"] = {"hits":4, "nodes_before":cast.before, "nodes_during_cast":cast.total, "critical_effect_nodes":cast.overlay_nodes, "nodes_after_90_frames":nodes_after,
 		"static_memory_delta_bytes":OS.get_static_memory_usage() - memory_before, "number_records_active":world.combat_vfx.active.size(),
 		"number_record_capacity":world.combat_vfx.CAPACITY}
-	check(nodes_cast - nodes_before <= 0, "4 hits add no nodes (%d)" % (nodes_cast - nodes_before))
+	check(int(cast.own) <= 0, "4 hits add no nodes (%d)" % int(cast.own))
+	check(int(cast.overlays) <= int(cast.criticals), "only a critical spawns its one-shot effect: %s" % str(cast))
+	await audit_critical_nodes(target)
 	check(world.combat_vfx.active.size() <= world.combat_vfx.CAPACITY, "damage numbers stay inside the bounded record pool")
 	target.queue_free()
 	if is_instance_valid(doomed): doomed.queue_free()

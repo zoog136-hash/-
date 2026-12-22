@@ -30,7 +30,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - 알림: 체력 / 무게 / 피격 알림 (their slider thresholds, 진동, 알림음) warn
 ##   on the HUD (source_option_warnings).
 ## - 정보: 캐릭터 이름, 버전, 쿠폰, 캐릭터 선택 / 로그아웃 (lobby), 계정 탈퇴's
-##   place = TWILIGHT 세부 설정, 결제 / 만든 사람들 answer with a notice.
+##   place = TWILIGHT 세부 설정, 만든 사람들 answers with a notice.
 ## Every other row (party / trade / push / signal settings of the online
 ## client) is stored in source_option_prefs and shown as chosen.
 const ROOT="UI/Option/Option_All.csb"
@@ -280,6 +280,12 @@ func row_value(key: String, fallback: Variant="") -> String:
 		FRAME_SKIP_KEY:return "on" if bool(_visual("limit_effect_count",false)) else "off"
 		FLASH_KEY:return "on" if bool(_visual("reduced_motion",false)) else "off"
 		UI_SCALE_KEY:return "100%"
+		# Nothing chosen yet: show what the game does, not the authored mark.
+		Prefs.FPS_KEY:fallback="Normal"
+		Prefs.PAD_KEY:fallback="on"
+		_:
+			# One setting on two pages reads the same on both.
+			if canonical!=key:fallback=_control(canonical).get("default",fallback)
 	return str(Prefs.value(canonical,fallback))
 
 func _control(key: String) -> Dictionary:
@@ -449,7 +455,7 @@ func _notice_spec(spec: Dictionary, p: String) -> void:
 func _info_spec(spec: Dictionary) -> void:
 	var p: String="Option_Tab_Info/"
 	var owner: Object=world()
-	var name: String=str(owner.get("character_name")) if owner!=null and owner.get("character_name") is String and not str(owner.get("character_name")).is_empty() else str(owner.get("job_class") if owner!=null else "")
+	var name: String=str(owner.get("character_display_name")) if owner!=null and owner.get("character_display_name") is String and not str(owner.get("character_display_name")).is_empty() else str(owner.get("job_class") if owner!=null else "")
 	spec[p+"LeftContents/CharacterName/Text_Desc"]={"role":"source_text","text":name}
 	spec[p+"LeftContents/Current_Account/Text_Desc"]={"role":"source_text","text":"이 기기 로컬 저장"}
 	spec[p+"LeftContents/Login_Account"]={"exclude":true}
@@ -460,24 +466,20 @@ func _info_spec(spec: Dictionary) -> void:
 	# of the authored 500x45 text).
 	var pack_info: Dictionary=PackVersion.describe(str(_pack.get("manifest_sha256")) if _pack!=null else "",_pack.get("manifest").get("scenes",{}) if _pack!=null and _pack.get("manifest") is Dictionary else null)
 	spec[p+"RightContents/Version/Text_Desc"]={"role":"source_text","text":version_text(version,pack_info,preload("res://scripts/ui/item_icon_resource_status.gd").check(true))}
-	# Option_Tab_Info authors two rows in each of two slots: Logo (y 176) over
-	# Coupon (y 191), and Google (결제, y -9) over Contact (접속 종료, y -9).
-	# The client shows one row per slot; drawing both overlapped them (the
-	# logo over the coupon field, 캐릭터 선택 over GOOGLE 결제 계정 변경).
-	# This game keeps the rows it has a function for: 쿠폰 (redeem) and
-	# 접속 종료 (캐릭터 선택, the restart path). There is no payment account,
-	# so the 결제 row and its button are left out with the logo.
-	spec[p+"RightContents/Logo"]={"exclude":true}
-	spec[p+"RightContents/Google"]={"exclude":true}
 	spec[p+"RightContents/Coupon/TextField"]={"role":"source_text_field","editor":_editor()}
 	spec[p+"RightContents/Coupon/Btn_Confirm"]={"activate":Callable(self,"_coupon_requested")}
 	# 업적 (Google achievements) is authored hidden.
 	spec[p+"RightContents/Achievement"]={"exclude":true}
+	# 결제 (Google payment account) is authored in the same place as 접속 종료;
+	# this game has no payment account.
+	spec[p+"RightContents/Google"]={"exclude":true}
+	# The authored logo lies over the coupon field.
+	spec[p+"RightContents/Logo"]={"exclude":true}
 	spec[p+"RightContents/Contact/Btn_Select"]={"activate":Callable(self,"_lobby_requested")}
 	# 로그아웃 and 캐릭터 선택 share one place in the authored row; 로그아웃
 	# is the same return to the character lobby (no account to sign out of).
 	spec[p+"RightContents/Contact/Btn_Logout"]={"exclude":true}
-	spec[p+"RightContents/Btn_Credit"]={"activate":Callable(self,"_say").bind("TWILIGHT · 원작 Lineage M 523 리소스 기반 오프라인 RPG")}
+	spec[p+"RightContents/Btn_Credit"]={"activate":Callable(self,"_say").bind("원작 리니지M의 리소스를 사용한 오프라인 RPG입니다")}
 
 ## --- Fill: the left menu, the sliders and the list scrolls -----------------------
 

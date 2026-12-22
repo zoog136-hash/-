@@ -203,7 +203,24 @@ func _run() -> void:
 			rows.related(relation[0], relation[1], 0)
 			_check(rows._relations.has(relation[0] + ":" + relation[1]), "prepared_seed_relation:" + relation[0] + "." + relation[1] + " " + str(rows.problem()))
 		phases.build_seed_definition_tables_us = Time.get_ticks_usec() - seed_tables_begin
+		# The lucky bag substitute index. ensure() stores it only when it builds
+		# it itself, so drop an index some earlier bag read left in memory.
+		var bag_begin: int = Time.get_ticks_usec()
+		var bag_index := load("res://scripts/loot/bag_substitute_index.gd") as Script
+		if not _check(bag_index != null, "mounted_bag_substitute_index_available"): _write();return
+		_check(store_bag_index(bag_index), "prepared_bag_substitute_index")
+		phases.build_bag_substitute_index_us = Time.get_ticks_usec() - bag_begin
 	_write()
+
+## Leaves the current index in the bake store; true only when it is there.
+static func store_bag_index(index: Script) -> bool:
+	var key: String = index._key(str(index.SOURCE.identity().get("source_sha256", "")))
+	if key.is_empty(): return false
+	if not index.BAKE.present(index.NAME, key):
+		index.OWNER._substitutes = {}
+		index.OWNER._substitutes_identity = ""
+		if not index.ensure(): return false
+	return index.BAKE.present(index.NAME, key)
 
 func _probe_movement(world: Node) -> void:
 	var before: Vector2 = world.player.global_position

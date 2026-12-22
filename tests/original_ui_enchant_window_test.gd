@@ -80,6 +80,19 @@ func _texts() -> void:
 	check(window._stat_rows({}).is_empty(),"no stat fields -> no rows")
 	# No original ItemEnchantBonus row -> no value (the plaync rank formula was
 	# removed 2026-12-10); the label still comes from original_enhancement.
+	# Every stat an enchant row can project has a name (user report 2026-12-22:
+	# the window showed "pvp_damage_reduction").
+	var projection: Script=preload("res://scripts/crafting/patch523_enchantment_projection.gd")
+	var unnamed: Array=[]
+	for source: Dictionary in [projection.FIELDS,projection.EXTRA]:
+		for field: String in source:
+			if ENCHANT.stat_label(str(source[field][0]))==str(source[field][0]):unnamed.append(source[field][0])
+	check(unnamed.is_empty(),"every projected enchant stat has a display name: "+str(unnamed))
+	var definitions: Script=preload("res://scripts/resources/current523_definition_rows.gd")
+	if not definitions.not_installed():
+		for pair: Array in [["pvp_damage_reduction",301],["pvp_melee_damage",311],["pvp_ranged_damage",341],["pvp_magic_damage",351],["melee_evasion_ignore",4052],["ranged_evasion_ignore",3752]]:
+			var original: String=str(definitions.row("DescData_Korean",int(definitions.row("UIBonusTypeView",pair[1]).get("DescID",0))).get("Description","")).strip_edges()
+			check(ENCHANT.stat_label(pair[0])==original,"%s is the original %s" % [pair[0],original])
 	check(ENCHANT.stat_label("damage")=="추가 대미지" and ENCHANT.stat_values("weapon",3).is_empty(),"stat labels and values come from original_enhancement")
 	check(ENCHANT.summary("weapon",3)=="추가 강화 옵션 없음","a record without original rows shows no enhancement value")
 	check(WINDOW._number(1000)=="1,000" and WINDOW._number(0)=="0","the fee is grouped like the client's amount text")
