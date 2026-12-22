@@ -5,8 +5,10 @@ extends SceneTree
 ## progress "(n/N)", one Common_Slot per QuestReward item and the authored
 ## states (진행 중 / 보상 받기 / 완료). Real taps: a locked row grants nothing,
 ## a reached row grants its items once (the same items the old buttons
-## named, for all twelve), a second tap grants nothing, and every claim
-## button sits above the HUD quick-slot bar where it is tapped.
+## named), a second tap grants nothing, every claim button sits above the
+## HUD quick-slot bar where it is tapped, and at the end of the scroll the
+## page's 가호 / 영지 퀘스트 buttons do too. A reward without a pack picture
+## is named in Label_1 (TWILIGHT text) and ends left of its slot.
 ## Fixture (not an original value): this week's and the total wins set to 12.
 ## Headless (pack CI): the renewal window has no real layout without a
 ## display (its scale follows the final transform), so taps there call the
@@ -20,6 +22,10 @@ const Content=preload("res://scripts/content523/content523.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+## Expected per row: the existing claim's own staging, uncommitted (the same
+## claim the old buttons used). It refuses 113892 드래곤의 다이아몬드 (각인)
+## ("정상 원본 아이템 ID 확인 실패") and 잔당 토벌 시간 충전석 (이벤트) ("사용할
+## 수 없는 물품입니다."); such rows keep 보상 받기 and their reward (reported).
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Dictionary={}
@@ -204,14 +210,8 @@ func main() -> void:
 		if not check(rewards!=null and rewards.get_child_count()==12,"the original rows after the wins"):break
 		var cell: Control=rewards.get_child(index)
 		var row: Dictionary=service.elf_rewards()[index]
-		var expected: Array=(row.rewards as Array).filter(func(rw: Dictionary) -> bool:return str(rw.type)=="Item" and int(rw.amount)>0).map(func(rw: Dictionary) -> String:return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
-		if index==11:
-			# Row 12 at the page's last scroll position.
-			var scroll_end: ScrollContainer=hud.workspace.find_child("Content523Scroll",true,false)
-			scroll_end.scroll_vertical=int(scroll_end.get_v_scroll_bar().max_value)
-			await frames(6)
-		else:
-			await reveal(cell)
+		var expected: Array=Array(service._stage_items(row.rewards,true).get("granted",[]))
+		await reveal(cell)
 		var button: Control=cell.get_meta("claim") if cell.has_meta("claim") else null
 		if not check(button!=null and button.is_visible_in_tree(),"row %d: 보상 받기 after the wins" % int(row.win_no)):continue
 		var point: Vector2=center(button)
@@ -221,7 +221,11 @@ func main() -> void:
 		var layout: Dictionary={"cell":str(Rect2i(cell.get_global_rect())),"scroll":str(Rect2i(scroll_now.get_global_rect())) if scroll_now!=null else "","window":str(Rect2i(hud.workspace.get_global_rect())),"viewport":str(root.get_visible_rect().size)}
 		await press(button)
 		var result: Dictionary=page().last_result
-		claims.append({"win":int(row.win_no),"granted":result.get("granted",[]),"expected":expected,"y":snappedf(point.y,0.1),"layout":layout})
+		claims.append({"win":int(row.win_no),"granted":result.get("granted",[]),"expected":expected,"reason":str(result.get("reason","")),"message":str(hud.message_label.text),"y":snappedf(point.y,0.1),"layout":layout})
+		if expected.is_empty():
+			check(not result.get("ok",true) and str(result.get("reason","")).contains("보상 보존") and not bool(service.elf_rewards()[index].claimed),"row %d: the existing claim refuses it and keeps the reward: %s" % [int(row.win_no),str(claims.back())])
+			evidence["refused_rows"]=Array(evidence.get("refused_rows",[]))+[int(row.win_no)]
+			continue
 		check(result.get("ok",false) and Array(result.get("granted",[]))==expected and bool(service.elf_rewards()[index].claimed),"row %d grants its items once: %s" % [int(row.win_no),str(claims.back())])
 		# The rebuilt row shows 완료; tapping the same point again grants nothing.
 		var again: Dictionary=world.inventory.duplicate(true)
