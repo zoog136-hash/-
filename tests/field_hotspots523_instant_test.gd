@@ -70,7 +70,7 @@ func listed() -> void:
 			ids[int(territory.id)]=true;extra+=int(territory.extra)
 		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324]),"+5 once per place: %s %d"%[zone.key,extra])
 		added.append(extra)
-	check(document.zones.size()==27 and added.count(5)==19 and added.count(0)==8,"19 field spots gain five, the 8 tower spots keep their count")
+	check(document.zones.size()==127 and added.count(5)==119 and added.count(0)==8,"19 field and 100 dungeon spots gain five, the 8 tower spots that had more keep their count")
 	# Two zones of a Land are different places.
 	for a: Dictionary in document.zones:
 		for b: Dictionary in document.zones:
@@ -124,6 +124,28 @@ func queue() -> void:
 	check(pop.spawned==[0,1,2,3] and pop._instant_due.is_empty(),"all four return in death order")
 	check(range(4).all(func(id: int) -> bool:return not pop.pending_spawn_ids.has(id) and not pop.slots[id].has("instant_due")),"their slots are settled")
 	check(pop.slots[4].monster==null and pop.pending_spawn_ids.has(4),"the ordinary slot still waits")
+	# The player's strike frame and the next one start no spawn, for a bounded time.
+	kill(pop,0)
+	await process_frame
+	pop._note_strike(1)
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"no spawn in a strike frame")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"nor in the one after it")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"then it returns")
+	kill(pop,0)
+	var waited: int=0
+	while pop.slots[0].monster==null and waited<30:
+		await process_frame
+		pop._note_strike(1)
+		pop._drain_instant()
+		waited+=1
+	check(waited==pop.STRIKE_WAIT_FRAMES+1,"strikes without a pause cannot hold it back: %d"%waited)
+	pop._strike_frame=-10
+	pop.spawned.clear()
 	# No room: ask again after INSTANT_RETRY_SECONDS, not every frame.
 	pop.room=false
 	kill(pop,0)

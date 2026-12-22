@@ -113,9 +113,27 @@ func _budget_open(frame: int) -> bool:
 		_budget_usec = 0
 	return _budget_used < SPAWNS_PER_FRAME and _budget_usec < FRAME_BUDGET_USEC and frame > _rest_until_frame
 
+## Frames that already carry the player's strike (damage, kill, drops, effects)
+## and the one after start no hunting spot spawn. Bounded: strikes that never
+## pause delay one by STRIKE_WAIT_FRAMES at most.
+const STRIKE_WAIT_FRAMES: int = 6
+var _strike_frame: int = -10
+var _strike_waited: int = 0
+
+func _note_strike(_sequence: int) -> void:
+	_strike_frame = Engine.get_process_frames()
+
+func _strike_clear(frame: int) -> bool:
+	if frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES:
+		_strike_waited = 0
+		return true
+	_strike_waited += 1
+	return false
+
 ## A hunting spot monster is the only spawn of its frame.
 func _instant_open() -> bool:
-	return _budget_open(Engine.get_process_frames()) and _budget_used == 0
+	var frame: int = Engine.get_process_frames()
+	return _budget_open(frame) and _budget_used == 0 and _strike_clear(frame)
 
 func _drain_instant() -> void:
 	super._drain_instant()
@@ -149,11 +167,15 @@ func configure(controller: Node, value: PlayableField) -> void:
 	for slot: Dictionary in _retry: slot.erase("retry_queued")
 	_retry.clear()
 	super.configure(controller, value)
+	var player: Variant = controller.get("player") if value != null and controller != null else null
+	if player is TwilightPlayer and not player.attack_strike.is_connected(_note_strike): player.attack_strike.connect(_note_strike)
 	# The first effect of the session would otherwise read/hash/parse the whole
 	# bank manifest inside a hit (current523_source_effect_selection.prewarm).
 	if value != null and background_loading: EFFECT_SELECTION.prewarm()
 
 func _exit_tree() -> void:
+	var player: Variant = world.get("player") if is_instance_valid(world) else null
+	if player is TwilightPlayer and player.attack_strike.is_connected(_note_strike): player.attack_strike.disconnect(_note_strike)
 	# No actor owns pending results. Leaving a field invalidates its admission
 	# tickets without waiting for I/O; a subsequent pump reaps finished jobs.
 	preload("res://scripts/resources/cooked_actor_store.gd").cancel_prepared_pages()
