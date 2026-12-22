@@ -739,23 +739,6 @@
   "warehouse_item_forms_main_test": 13.0,
   "weapon_enchant_scroll523_main_test": 10.7,
   "world_render_scale_test": 0.8,
-  "zip_table_rows_test": 2.0,
-  "original_skill_warehouse_migration_test": 19.2,
-  "original_skill_restore_guard_test": 21.7,
-  "warehouse_persistence_test": 0.8,
-  "patch523_enhancement_guard_test": 1.1,
-  "card_draw_fusion_test": 2.3,
-  "combat_resolution_equivalence_test": 1.1,
-  "weapon_size_damage_test": 21.3,
-  "weapon_rules_smoke_test": 20.5,
-  "source523_shop_catalog_test": 3.0,
-  "source523_cash_market_test": 4.3,
-  "general_save_reservation_test": 21.4,
-  "card_selection_save_test": 3.4,
-  "death523_clock_floor_test": 3.8,
-  "protection523_clock_floor_test": 0.9,
-  "boot_guard_test": 0.9,
-  "equipment_collection_stats_test": 19.5,
-  "item_buff_tick_publish_test": 18.4
+  "zip_table_rows_test": 2.0
  }
 }
