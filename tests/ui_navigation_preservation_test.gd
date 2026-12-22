@@ -166,12 +166,16 @@ func _original_windows() -> void:
 			if bag.selected_item != reference: await tap(ui._inventory_view._hits.get(reference, {}).get("control"), "bag item")
 			check(bag.selected_item == reference, "a tap selects the item")
 			check(ui.inventory_is_topmost(), "the bag alone is the topmost window")
-			await tap(original(ui._menu_scene, TOP.ALL), "HUD menu button")
-			var tile: Control = hud.workspace.find_child("MenuTile_" + name, true, false)
-			if tile != null:
-				hud.menu_scroll_view.ensure_control_visible(tile)
-				await frames()
-			await tap(tile, name + " tile")
+			if name == "log":
+				# The original menu has no 전투 기록 tile; the HUD chat button opens it.
+				await tap(ui._quickslot_view._chat_button, "HUD chat button")
+			else:
+				await tap(original(ui._menu_scene, TOP.ALL), "HUD menu button")
+				var tile: Control = hud.workspace.find_child("MenuTile_" + name, true, false)
+				if tile != null:
+					hud.menu_scroll_view.ensure_control_visible(tile)
+					await frames()
+				await tap(tile, name + " tile")
 			var window: RefCounted = ui.feature_window(route[1])
 			var label: String = "%s by %s" % [name, way]
 			if window == null or not window.is_open():
