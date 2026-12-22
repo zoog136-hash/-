@@ -1,0 +1,89 @@
+extends RefCounted
+## Same-process reuse of the loading screen's per-table bake check.
+##
+## Every launch runs the check twice (the roster pass and the Main pass); the
+## second pass repeated each table's bake lookup in full (metadata read and
+## parsed, data file opened), 346-382 ms on desktop with all 287 tables
+## stored. A table is reused only when:
+## - the first pass of this process found its bake stored (a missing table is
+##   always checked in full: preparation writes it between the passes);
+## - this process wrote, committed or failed to publish nothing for that bake
+##   since (BOOT_LOG.io_count, reported by every current523_bake_cache.gd
+##   write path), so a rewrite within the same second and the same size is
+##   still checked again;
+## - its metadata and data files still exist with the same size and mtime
+##   (catches a removal, e.g. BAKE.clear(), which reports no io event);
+## - the definitions ZIP, its path, size and mtime and the table's current
+##   bake key are unchanged.
+## An mtime that reads 0 (missing or unreadable) never matches: the table is
+## checked in full as before.
+const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
+const BAKE := preload("res://scripts/resources/current523_bake_cache.gd")
+const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
+
+static var _entries: Dictionary = {}
+static var _archive_state: String = ""
+
+## Forgets every recorded table (tests; the next check of each is full).
+static func reset() -> void:
+	_entries.clear()
+	_archive_state = ""
+
+## Starts a pass, once after DEFINITIONS._open() succeeded: a changed (or
+## unreadable) definitions ZIP drops every record.
+static func begin_pass() -> void:
+	var state: String = _archive_identity()
+	if state.is_empty() or state != _archive_state: _entries.clear()
+	_archive_state = state
+
+## {"stored": bool, "reused": bool}: what DEFINITIONS.stored_current(table)
+## returns, from the first pass's record when nothing it depends on changed.
+static func check(table: String) -> Dictionary:
+	if DEFINITIONS._archive == null: return {"stored": DEFINITIONS.stored_current(table), "reused": false}
+	var state: String = _archive_state
+	if not DEFINITIONS._archive.file_exists("content/" + table + ".json"):
+		_entries.erase(table)
+		return {"stored": true, "reused": false}
+	var on_disk: bool = int(DEFINITIONS.table_metadata(table).get("row_count", 0)) >= DEFINITIONS.DISK_ROWS
+	var name: String = ("disk_" if on_disk else "definitions_") + table
+	var current: String = DEFINITIONS._bake_key(table)
+	var recorded: Variant = _entries.get(table)
+	if recorded is Dictionary and _unchanged(recorded, name, current): return {"stored": true, "reused": true}
+	_entries.erase(table)
+	var writes: int = BOOT_LOG.io_count(name)
+	var stored: bool = not DEFINITIONS._existing_store_key(name, table, current).is_empty()
+	if stored and not state.is_empty(): _record(table, name, current, writes)
+	return {"stored": stored, "reused": false}
+
+static func _record(table: String, name: String, current: String, writes: int) -> void:
+	var meta_path: String = BAKE._meta(name)
+	var meta_stat: Array = _stat(meta_path)
+	if meta_stat.is_empty(): return
+	var data_path: String = BAKE._data_for(name, BAKE._meta_value(name))
+	var data_stat: Array = _stat(data_path)
+	if data_stat.is_empty(): return
+	_entries[table] = {"name": name, "key": current, "writes": writes, "meta": meta_path, "meta_stat": meta_stat, "data": data_path, "data_stat": data_stat}
+
+static func _unchanged(entry: Dictionary, name: String, current: String) -> bool:
+	if entry.get("name") != name or entry.get("key") != current: return false
+	if BOOT_LOG.io_count(name) != int(entry.get("writes", -1)): return false
+	var meta_stat: Array = _stat(str(entry.get("meta", "")))
+	if meta_stat.is_empty() or meta_stat != entry.get("meta_stat"): return false
+	var data_stat: Array = _stat(str(entry.get("data", "")))
+	return not data_stat.is_empty() and data_stat == entry.get("data_stat")
+
+static func _archive_identity() -> String:
+	if DEFINITIONS._archive == null: return ""
+	var path: String = DEFINITIONS._archive_path
+	var stat: Array = _stat(path)
+	if stat.is_empty(): return ""
+	return "%s|%d|%d|%s" % [path, stat[0], stat[1], DEFINITIONS._verified_sha]
+
+## [size, mtime]; [] when the file is missing, unreadable or its mtime is 0.
+static func _stat(path: String) -> Array:
+	if path.is_empty() or not FileAccess.file_exists(path): return []
+	var modified: int = FileAccess.get_modified_time(path)
+	if modified <= 0: return []
+	var size: int = FileAccess.get_size(path)
+	if size < 0: return []
+	return [size, modified]
