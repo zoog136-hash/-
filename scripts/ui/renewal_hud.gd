@@ -1124,7 +1124,8 @@ func show_source_system_message(text: String, explicit_priority: int) -> Diction
 func _unhandled_key_input(event: InputEvent) -> void:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		_go_back()
+		# Like its X: only this window closes, an open bag stays under it.
+		_close_workspace()
 		get_viewport().set_input_as_handled()
 		return
 	if source_awakening_result_is_open() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -1161,6 +1162,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if original_inventory_is_open():
 			if original_inventory_move_pending() or original_main_ui_controller.inventory_multi_pending():
 				original_main_ui_controller.cancel_inventory_move()
+				get_viewport().set_input_as_handled()
+				return
+			# One press closes one window: the bag stays open under others.
+			if workspace != null and workspace.visible:
+				_go_back()
+				get_viewport().set_input_as_handled()
+				return
+			if not original_main_ui_controller.inventory_is_topmost():
+				_close_workspace()
 				get_viewport().set_input_as_handled()
 				return
 			original_main_ui_controller.close_inventory()

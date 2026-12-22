@@ -76,6 +76,9 @@ func _combat_log(hud: Node, installed: bool) -> void:
 	hud._close_workspace()
 
 func _confirmations(hud: Node, installed: bool) -> void:
+	if installed:
+		await _original_confirmations(hud)
+		return
 	var result: Array[int] = []
 	var modal: Control = hud.confirm_action("수량 확인","확인할 수량을 정하세요.","확인",func(count: int) -> void: result.append(count),5)
 	check(_original_style(modal.panel.get_theme_stylebox("panel"),8940) == installed,"quantity dialog uses the original frame where available")
@@ -90,6 +93,41 @@ func _confirmations(hud: Node, installed: bool) -> void:
 	modal.confirm_button.pressed.emit()
 	modal.confirm_button.pressed.emit()
 	await frames(2)
+	check(result == [3],"one confirmation adopts the chosen quantity once")
+
+## With the pack a counted confirmation is the original keypad followed by the
+## original message box (source_main_quantity_review, #2020).
+const NamedTree = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+
+func _keypad(hud: Node, path: String) -> Control:
+	var popup: RefCounted = hud.original_main_ui_controller.drop_confirm_popup()
+	var located: Dictionary = NamedTree.locate(popup._scene,popup._out,path)
+	return located.player.source_nodes[located.offset].get_meta("source_button")._input_area if located.get("ok",false) else null
+
+func _original_confirmations(hud: Node) -> void:
+	var controller: Node = hud.original_main_ui_controller
+	var result: Array[int] = []
+	var ask: Callable = func() -> void: hud.confirm_action("수량 확인","확인할 수량을 정하세요.","확인",func(count: int) -> void: result.append(count),5)
+	ask.call()
+	await frames(2)
+	if not check(controller.drop_confirm_is_open() and controller.drop_confirm_popup()._scene.source_member == "UI/CommonUi/Common_Calculator.csb","quantity dialog is the original keypad"): return
+	for path: String in ["Btn_Cancel","Btn_Select","Btn_No_3"]:
+		var button: Control = _keypad(hud,path)
+		check(is_instance_valid(button) and button.is_visible_in_tree(),"the original keypad button is on the screen: "+path)
+	await tap(center(_keypad(hud,"Btn_Cancel")))
+	await frames(4)
+	check(not controller.drop_confirm_is_open() and hud.get_node_or_null("Root/TwilightConfirmation") == null and result.is_empty(),"cancelling never calls the selected action")
+	ask.call()
+	await frames(2)
+	await tap(center(_keypad(hud,"Btn_No_3")))
+	await tap(center(_keypad(hud,"Btn_Select")))
+	await frames(4)
+	var review: Control = hud.get_node_or_null("Root/TwilightConfirmation")
+	if not check(is_instance_valid(review) and review.get("_scene") != null and review._scene.source_member == "UI/CommonUi/Common_MessageBox.csb" and result.is_empty(),"the chosen count is asked once more in the original message box"): return
+	var accept: Vector2 = center(review.confirm_button)
+	await tap(accept)
+	await tap(accept)
+	await frames(4)
 	check(result == [3],"one confirmation adopts the chosen quantity once")
 
 func _half_elixir(world: TwilightWorld, hud: Node) -> void:
