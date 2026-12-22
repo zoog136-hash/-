@@ -1024,6 +1024,48 @@ class CorePackCheckConfigTest(unittest.TestCase):
                     CORE.load_pack_check_config(path)
 
 
+class CorePackCheckInputsTest(unittest.TestCase):
+    CONFIG = Path(__file__).parents[1] / 'tools/ci_source523_pack_checks.json'
+
+    def config(self, directory, entry):
+        path = Path(directory) / 'c.json'
+        path.write_text(json.dumps({'checks': {'loading_screen_test': {'reason': 'x', **entry}}}))
+        return path
+
+    def test_paths_name_the_extracted_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'source523'
+            (root / 'ui').mkdir(parents=True)
+            env, display = CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}, 'display': True}), root)
+            self.assertEqual((env, display), ({'loading_screen_test': {'TWILIGHT_X': str(root / 'ui')}}, {'loading_screen_test'}))
+            # A path the pack lacks would only skip the check: it fails instead.
+            for wrong in ({'TWILIGHT_X': '{pack}/missing'}, {'PATH': '{pack}/ui'}):
+                with self.subTest(wrong), self.assertRaises(ValueError):
+                    CORE.load_pack_check_inputs(self.config(directory, {'env': wrong}), root)
+            # Without a pack (the verify job) nothing is resolved.
+            self.assertEqual(CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}}), None), ({}, set()))
+
+    def test_every_variable_is_read_by_its_check(self):
+        root = Path(__file__).parents[1]
+        for name, entry in json.loads(self.CONFIG.read_text())['checks'].items():
+            source = (root / 'tests' / (name + '.gd')).read_text(encoding='utf-8')
+            for key in entry.get('env', {}):
+                self.assertIn(key, source, name)
+
+    def test_only_display_checks_leave_headless(self):
+        self.assertEqual(CORE.check_command('godot', Path('/p'), 'a_test', False)[:2], ['godot', '--headless'])
+        command = CORE.check_command('godot', Path('/p'), 'a_test', True)
+        self.assertNotIn('--headless', command)
+        self.assertIn('gl_compatibility', command)
+        # A check that now gets a display may not stay on the list of accepted skips.
+        display = CORE.load_pack_check_inputs(self.CONFIG, None)[1]
+        allowed = json.loads((Path(__file__).parents[1] / 'tools/ci_source523_allowed_skips.json').read_text())['allowed']
+        self.assertTrue(display)
+        self.assertFalse(display & set(allowed))
+        workflow = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        self.assertIn('DISPLAY=:99', workflow)
+
+
 class CoreLogNameTest(unittest.TestCase):
     def test_every_check_variant_writes_its_own_log(self):
         # Sharded lanes can run two argument variants of one test at once;

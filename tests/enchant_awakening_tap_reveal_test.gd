@@ -351,13 +351,20 @@ func _actual(ui: String) -> void:
 		world.queue_free()
 		return
 	var hud: Node=world.hud
-	var controller: Node=load("res://scripts/ui/original_ui/source_main_hud.gd").new()
-	hud.add_child(controller)
-	controller._pack=pack
-	controller._hud=weakref(hud)
-	controller._coordinates=Node2D.new()
-	hud.get_node("Root").add_child(controller._coordinates)
-	hud.original_main_ui_controller=controller
+	# With the pack installed Main mounts its own controller a few frames later
+	# and frees any other one, so that one is used; without it, one is made here.
+	for i: int in range(600):
+		if is_instance_valid(hud.original_main_ui_controller) or OS.get_environment("TWILIGHT_SOURCE_UI_SHA256").is_empty():break
+		await process_frame
+	var controller: Node=hud.original_main_ui_controller if is_instance_valid(hud.original_main_ui_controller) else null
+	if controller==null:
+		controller=load("res://scripts/ui/original_ui/source_main_hud.gd").new()
+		hud.add_child(controller)
+		controller._pack=pack
+		controller._hud=weakref(hud)
+		controller._coordinates=Node2D.new()
+		hud.get_node("Root").add_child(controller._coordinates)
+		hud.original_main_ui_controller=controller
 	world.presentation_settings["reduced_motion"]=false
 	world.presentation_settings["impact_intensity"]=1.0
 	await _enchant(world,hud,controller)
@@ -368,16 +375,23 @@ func _actual(ui: String) -> void:
 	await _frames(3)
 
 func _enchant(world: Node, hud: Node, controller: Node) -> void:
-	var scroll:="무기 마법 주문서 (각인)"
-	var item:="낡은 장검"
-	world.inventory={item:3,scroll:30}
+	# Original items with their receipts: the older name-only sword and scroll of
+	# this fixture are no items of the installed tables, so the window had no target.
+	world.inventory={}
 	world.item_instances={}
 	world.enhancement_levels={}
 	world.equipped_items={}
 	world.gold=10000000
 	world._sync_item_instances()
+	if not check(preload("res://scripts/loot/patch523_item_inventory.gd").commit(world,[{"item_class_id":27,"amount":3,"bless_raw":1,"enchant":0},{"item_class_id":137,"amount":30,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"original swords and weapon scrolls issued"):return
+	var scroll:=""
+	var scroll_ref:=""
+	for uid: String in world.item_instances:
+		if int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))==137:
+			scroll=str(world.item_instances[uid].name)
+			scroll_ref=scroll+"@@@"+uid
 	world._update_hud()
-	world._on_inventory_item_activated(scroll)
+	world._on_inventory_item_activated(scroll_ref)
 	await _frames(4)
 	var window: Variant=controller.enchant_window()
 	if not check(window!=null and controller.enchant_window_is_open() and window.result_screen()!=null,"the enchant window opens with the original result screen: "+str(hud.original_main_ui_status.get("enchant_window",{}))):return
@@ -408,7 +422,7 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	var safe: int=int(target_row.get("safe_level",6))
 	world.item_instances[id]["level"]=safe
 	world._update_hud()
-	world._on_inventory_item_activated(scroll)
+	world._on_inventory_item_activated(scroll_ref)
 	await _frames(4)
 	window=controller.enchant_window()
 	window.select_target(chosen)
@@ -458,7 +472,14 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	await _tap(_center(input))
 	await _frames(4)
 	check(not screen.is_open() and not window.is_presenting() and world.rng.state==rng,"the second touch closes it without another roll")
-	# 다중 강화 by touches.
+	# 다중 강화 by touches, from the 안전 구간's last level: only then does it
+	# end on the result screen (the single roll's own rule).
+	for uid: String in world.item_instances:
+		if int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))==27:world.item_instances[uid]["level"]=safe
+	world._update_hud()
+	world._on_inventory_item_activated(scroll_ref)
+	await _frames(4)
+	window=controller.enchant_window()
 	var NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 	for suffix: String in ["Tab/Nd_Multi/Btn_Multi_Off","ScrollView_Item/Inventory_Slot_Set/Nd_Slot/Slot_1/Btn","ScrollView_Item/Inventory_Slot_Set/Nd_Slot/Slot_2/Btn"]:
 		var hit: Dictionary=NamedTree.locate(window._scene,window._last_out,suffix)
@@ -480,9 +501,14 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	scrolls=int(world.inventory.get(scroll,0))
 	await _tap(_center(button.get("_input_area")))
 	await _frames(6)
-	check(_confirmations(hud)==0 and int(world.inventory.get(scroll,0))<scrolls,"다중 강화 시작 rolls at once")
-	await _beam(window,screen,"다중: ")
-	check(screen.is_open() and screen.is_waiting() and screen.result.get("multi",false),"다중 강화 opens the same screen on its touch prompt")
+	check(_confirmations(hud)==0 and window.running(),"다중 강화 시작 starts the rolls at once")
+	# One roll at a time, each after its gauge; the streak is the single roll's.
+	for i: int in range(3600):
+		if not window.running():break
+		await process_frame
+	await _frames(4)
+	check(not window.running() and int(world.inventory.get(scroll,0))<scrolls,"다중 강화 rolls to its end and spends scrolls")
+	if not check(screen.is_open() and screen.is_waiting() and screen.result.get("multi",false),"다중 강화 opens the same screen on its touch prompt: "+str(window.last_series).left(300)):return
 	await _frames(120)
 	check(screen.is_waiting(),"다중 강화 result waits for the touch")
 	input=screen._scene.get_node("EnchantResultScreenTouch")
