@@ -57,6 +57,7 @@ func _run() -> void:
 			if raw is Dictionary and str((raw as Dictionary).get("id","")) == "warehouse_keeper":
 				found = str((raw as Dictionary).get("role","")) == "warehouse"
 		_check(found, "Aden warehouse keeper must be an actual NPC")
+	print("WAREHOUSE_PERSISTENCE_RESULT ", JSON.stringify({"failures":problems}))
 	if problems.is_empty():
 		print("WAREHOUSE_OK: exact physical IDs, enchantment, persistence, stack transfer, weight and NPC")
 		quit(0)

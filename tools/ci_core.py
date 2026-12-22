@@ -1000,6 +1000,25 @@ CHECKS = [
     ('schedule_time_limit_test', []),
     ('schedule_option_tab_test', []),
     ('schedule_option_tab_main_test', []),
+    # Losses a player would notice: saves, enchanting, fusion, combat and shops
+    # (tests/ survey 2026-12-22: they passed but ran in no CI).
+    ('general_save_reservation_test', []),
+    ('original_skill_warehouse_migration_test', []),
+    ('original_skill_restore_guard_test', []),
+    ('card_selection_save_test', []),
+    ('warehouse_persistence_test', []),
+    ('death523_clock_floor_test', []),
+    ('protection523_clock_floor_test', []),
+    ('boot_guard_test', []),
+    ('patch523_enhancement_guard_test', []),
+    ('card_draw_fusion_test', []),
+    ('combat_resolution_equivalence_test', []),
+    ('weapon_size_damage_test', []),
+    ('weapon_rules_smoke_test', []),
+    ('equipment_collection_stats_test', []),
+    ('item_buff_tick_publish_test', []),
+    ('source523_shop_catalog_test', []),
+    ('source523_cash_market_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1570,6 +1589,24 @@ ISOLATED_CHECKS = frozenset({
     'source_option_awakening_main_test',
     'source_skill_scroll_drag_main_test',
     'skill_navigation_focus_main_test',
+    # Each expects a fresh profile or writes its own saves (registered 2026-12-22).
+    'general_save_reservation_test',
+    'original_skill_warehouse_migration_test',
+    'original_skill_restore_guard_test',
+    'card_selection_save_test',
+    'warehouse_persistence_test',
+    'death523_clock_floor_test',
+    'protection523_clock_floor_test',
+    'boot_guard_test',
+    'patch523_enhancement_guard_test',
+    'card_draw_fusion_test',
+    'combat_resolution_equivalence_test',
+    'weapon_size_damage_test',
+    'weapon_rules_smoke_test',
+    'equipment_collection_stats_test',
+    'item_buff_tick_publish_test',
+    'source523_shop_catalog_test',
+    'source523_cash_market_test',
 })
 
 # These cases construct their own inputs without reading or updating the
@@ -3032,7 +3069,24 @@ def main():
                       'schedule_return_test':'SCHEDULE_RETURN_RESULT',
                       'schedule_time_limit_test':'SCHEDULE_TIME_LIMIT_RESULT',
                       'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
-                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT'}[name]
+                      'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT',
+                      'general_save_reservation_test':'GENERAL_SAVE_RESERVATION_RESULT',
+                      'original_skill_warehouse_migration_test':'ORIGINAL_SKILL_WAREHOUSE_MIGRATION_RESULT',
+                      'original_skill_restore_guard_test':'ORIGINAL_SKILL_RESTORE_GUARD_RESULT',
+                      'card_selection_save_test':'CARD_SELECTION_SAVE_RESULT',
+                      'warehouse_persistence_test':'WAREHOUSE_PERSISTENCE_RESULT',
+                      'death523_clock_floor_test':'DEATH523_CLOCK_FLOOR_RESULT',
+                      'protection523_clock_floor_test':'PROTECTION523_CLOCK_FLOOR_RESULT',
+                      'boot_guard_test':'BOOT_GUARD_RESULT',
+                      'patch523_enhancement_guard_test':'PATCH523_ENHANCEMENT_GUARDS',
+                      'card_draw_fusion_test':'CARD_DRAW_FUSION_RESULT',
+                      'combat_resolution_equivalence_test':'COMBAT_RESOLUTION_RESULT',
+                      'weapon_size_damage_test':'WEAPON_SIZE_DAMAGE_RESULT',
+                      'weapon_rules_smoke_test':'WEAPON_RULES_RESULT',
+                      'equipment_collection_stats_test':'COLLECTION_STATS_RESULT',
+                      'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
+                      'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
+                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
             outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
                       isolate_profile=project != target if isolate is None else isolate)
             if outcome.get('status') == 'skipped':
