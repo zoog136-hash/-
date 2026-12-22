@@ -5,6 +5,7 @@ extends SceneTree
 ## level reads as the original sentence. Levels and prices still decide.
 ## Travel to the NPC's own Land is scripted; the NPC function itself, the
 ## portal and the charge are the game's.
+const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const PROFILE=preload("res://tests/pack_profile.gd")
@@ -33,10 +34,15 @@ func check(ok: bool,label: String) -> bool:
 func _initialize() -> void: run.call_deferred()
 
 func run() -> void:
+	# Its trips end in a dungeon: the save it makes there is removed at the
+	# end and whatever the profile held before is put back.
+	var aside: Dictionary = FRESH.set_aside()
+	check(not aside.has("error"), "the profile's earlier save is set aside: %s" % str(aside.get("error", "")))
 	texts()
 	var installed: bool=PROFILE.pack_configured()
 	if installed: await play()
 	else: check(not "--own-destination" in OS.get_cmdline_user_args(),"the original pack is required")
+	FRESH.restore(aside)
 	print("NPC_OWN_DESTINATION_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},installed,"NPC and stair travel on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -87,6 +93,7 @@ func play() -> void:
 	world.save_timer=-100000
 	if check(QA.enter_game(world),"enter Main"):
 		await QA.wait_for_aden_source(self,world)
+		check(world.current523_aden_source_active(),"the original map opens for the new character before its trips")
 		world.player.set_auto_enabled(false)
 		world.player.set_physics_process(false)
 		names()

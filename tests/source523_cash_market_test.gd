@@ -188,6 +188,7 @@ func _run() -> void:
 	_contract()
 	if not SOURCE.not_installed(): _skill_draw_contract()
 	_integration()
+	print("SOURCE523_CASH_MARKET_RESULT ", JSON.stringify({"checks":checks, "failures":[] if failures == 0 else ["%d failed checks" % failures]}))
 	print("source523_cash_market_test: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 

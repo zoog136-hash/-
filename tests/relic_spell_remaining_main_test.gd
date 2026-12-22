@@ -211,7 +211,8 @@ func run() -> void:
 	var protection: Dictionary = catalog.record_for("썬더 프로텍션"); catalog.learned[str(protection.id)] = 1
 	relic(21518)
 	var monster_with: int = service.incoming_damage(dummy,"magic",100)
-	check(service.stat("pvpDamageReduction") == 1, "Thunder Protection exact native PvP delta")
+	# Original rows at level 90: PVPDamageReduction 10, the relic's level adds 1.
+	check(service.stat("pvpDamageReduction") == 10 + 1, "Thunder Protection exact native PvP base and delta: %s" % service.stat("pvpDamageReduction"))
 	relic(0); var monster_without: int = service.incoming_damage(dummy,"magic",100)
 	# Original meaning since 2026-12-10 (skill_service.incoming_damage, guardian_combat):
 	# a PvP reduction works against AI users only, never against monsters.

@@ -100,7 +100,7 @@ class RunnerContractTests(unittest.TestCase):
         self.engine.write_text(f'''#!{sys.executable}
 import json,os,pathlib,sys
 print('ARGS='+json.dumps(sys.argv[1:]),flush=True)
-print('ENV='+json.dumps({{k:os.environ.get(k) for k in ['XDG_DATA_HOME','APPDATA','LOCALAPPDATA','TWILIGHT_PR100_REPORT','TWILIGHT_PR100_BATCH_ISOLATED','TWILIGHT_PR100_BATCH_REPORT']}}),flush=True)
+print('ENV='+json.dumps({{k:os.environ.get(k) for k in ['XDG_DATA_HOME','APPDATA','LOCALAPPDATA']}}),flush=True)
 if '--import' in sys.argv:
     if os.environ.get('CONTROL_IMPORT_FAIL')=='1': print('ERROR: controlled import failure');sys.exit(1)
 elif any('bake_hunting_navigation.gd' in x for x in sys.argv):
@@ -123,7 +123,6 @@ elif '--script' in sys.argv:
         (self.root/'tests'/(name+'.gd')).write_text(source)
     def run_checks(self,*arguments,extra_env=None):
         env=os.environ.copy();env['GITHUB_ACTIONS']='true';env['DISPLAY']='controlled-unit-display'
-        env.pop('TWILIGHT_PR100_REPORT',None);env.pop('TWILIGHT_PR100_BATCH_REPORT',None)
         env.update(extra_env or {})
         p=subprocess.run([sys.executable,str(self.root/'tools/test_project.py'),
             '--godot',str(self.engine),'--logs',str(self.root/'logs'),
@@ -188,25 +187,19 @@ elif '--script' in sys.argv:
         self.assertEqual(report['not_run'], ['boot', 'case_test'])
 
     def test_retired_legacy_layout_is_reported_never_passed(self):
-        # field_world_test asserted the pre-remake Aden layout, which the game
+        # world_structure_test asserted the pre-remake Aden layout, which the game
         # no longer serves (RETIRED_LEGACY_MAP_TESTS); it must not run or pass.
-        self.add('field_world_test');p,d=self.run_checks()
+        self.add('world_structure_test');p,d=self.run_checks()
         self.assertEqual(p.returncode,0,p.stderr)
-        self.assertIn('LEGACY_MAP_RETIRED',self.log('field_world_test'))
-        self.assertNotIn('--legacy-map-layouts',self.log('field_world_test'))
-        self.assertIn('field_world_test',d['skipped'])
+        self.assertIn('LEGACY_MAP_RETIRED',self.log('world_structure_test'))
+        self.assertNotIn('--legacy-map-layouts',self.log('world_structure_test'))
+        self.assertIn('world_structure_test',d['skipped'])
         self.assertEqual(d['passed'],len(PREPARATION))
-        self.assertEqual(d['validation_scopes']['field_world_test'],'EXISTING_TWILIGHT_GEOMETRY')
+        self.assertEqual(d['validation_scopes']['world_structure_test'],'EXISTING_TWILIGHT_GEOMETRY')
     def test_active_map_does_not_get_legacy_flag(self):
         self.add('aden_faith_png_monster_spawns_test');p,_=self.run_checks()
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertNotIn('--legacy-map-layouts',self.log('aden_faith_png_monster_spawns_test'))
-    def test_temporal_context_preserved(self):
-        self.add('original_based_transform_temporal_main_test');p,_=self.run_checks()
-        self.assertEqual(p.returncode,0,p.stderr)
-        text=self.log('original_based_transform_temporal_main_test')
-        self.assertIn('"TWILIGHT_PR100_BATCH_ISOLATED": "1"',text)
-        self.assertIn('.batch.json',text);self.assertIn('.gameplay.json',text)
     def test_region_child_uses_existing_sharding(self):
         self.add('world_regions_test');p,_=self.run_checks()
         self.assertEqual(p.returncode,0,p.stderr)
@@ -217,7 +210,7 @@ elif '--script' in sys.argv:
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertIn('opengl3',self.log('visual_test'))
     def test_optional_renderer_remains_optional(self):
-        self.add('optional_test','# TWILIGHT_OPTIONAL_RENDER_ENV: TWILIGHT_PR100_REPORT\nawait RenderingServer.frame_post_draw\n')
+        self.add('optional_test','# TWILIGHT_OPTIONAL_RENDER_ENV: TWILIGHT_CONTROLLED_CAPTURE\nawait RenderingServer.frame_post_draw\n')
         p,_=self.run_checks();self.assertEqual(p.returncode,0,p.stderr)
         self.assertIn('--headless',self.log('optional_test'))
     def test_failed_test_is_failure_not_omitted(self):

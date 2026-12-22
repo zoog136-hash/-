@@ -173,10 +173,13 @@ func run() -> void:
 			break
 	var shield: Dictionary = catalog.record_for("드래곤 실드")
 	catalog.learned[str(shield.id)] = 1
+	# Its original buff holds WeaponType 11: base and increment need a 체인소드.
+	world.equipped_items["weapon"] = {"name":"검증 무기", "slot":"weapon", "type":"체인소드"}; world._invalidate_equipment_static()
 	var reduction_on: int = service.incoming_damage(dummy, "magic", 100)
 	world.equipped_catalog["성물"] = {}
 	var reduction_off: int = service.incoming_damage(dummy, "magic", 100)
 	check(reduction_on == reduction_off - 1, "actual monster damage consumes PvE-only increment")
+	world.equipped_items.clear(); world._invalidate_equipment_static()
 	world.job_class = "군주"
 	var excalibur: Dictionary = catalog.record_for("엑스칼리버")
 	catalog.learned[str(excalibur.id)] = 1

@@ -15,6 +15,7 @@ extends SceneTree
 ## 3. both give the same EXP, the same remaining stack, and the saved file
 ##    holds the same EXP and stack as the live world.
 ## Recorded: the longest frame and the frames used for each case.
+const FRESH = preload("res://tests/support/fresh_start.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -32,11 +33,14 @@ func ck(ok: bool, label: String) -> bool:
 		printerr("MANUAL_ITEM_USE_PACING_FAIL ", label)
 	return ok
 
+var aside: Dictionary = {}
+
 func _initialize() -> void: _run.call_deferred()
 
 func _finish(report: Dictionary, ran: bool) -> void:
 	report["checks"] = checks
 	report["failures"] = failures
+	FRESH.restore(aside)
 	print("MANUAL_ITEM_USE_PACING_RESULT ", JSON.stringify(PRESENCE.partial(report, ran, "paced manual item uses on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -83,10 +87,15 @@ func _taps(w: Node, uid: String, with_input: bool) -> Dictionary:
 		"exp_delta": int(w.experience) - exp_before, "remaining": int(_stack(w)[1])}
 
 func _run() -> void:
+	# A new character, not whatever save an earlier check of the lane left.
+	aside = FRESH.set_aside()
+	ck(not aside.has("error"), "the profile's earlier save is set aside: %s" % str(aside.get("error", "")))
 	var w: Node = load("res://Main.tscn").instantiate()
 	root.add_child(w); w.save_timer = -100000
 	ck(QA.enter_game(w), "actual Main enters")
 	for i: int in 30: await process_frame
+	var start: String = FRESH.start_problem(w)
+	ck(start.is_empty(), "the check starts with a new living character in the start village: %s" % start)
 	w.field_population.set_process(false); w.player.set_physics_process(false)
 	var item: Dictionary = D.variant_item(D.definition_id(str(ID)).get("native_record", {}), 1)
 	if item.is_empty() or STACK.profile(item).get("kind") != "exact_experience":

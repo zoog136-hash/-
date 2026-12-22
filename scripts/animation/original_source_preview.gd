@@ -64,6 +64,9 @@ var _reference_child_problem: Dictionary = {}
 var _reference_capture_lineage: Dictionary = {}
 var reference_bank_status: Dictionary = {}
 var playback_mode_override: String = ""
+## The same effect is shown again and again (floor drop effects): use one
+## validated read-only bank for all of its views, as NPC bodies do.
+var share_effect_bank: bool = false
 var source_selection_status: Dictionary = {}
 var _current523_source_only: bool = false
 var _playback_tracks: Dictionary = {}
@@ -421,7 +424,8 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	var bank := REFERENCE_BANK.new()
 	var shared_npc: bool = card_consumer == "npc"
-	var loaded: Dictionary = bank.load_shared_bank(manifest_path, expected_manifest_sha, source_actor_id, explicit_role_action_bindings, caller_loop_policy,card_consumer,role_actor_ids) if shared_npc else bank.load_bank(manifest_path, expected_manifest_sha, source_actor_id, explicit_role_action_bindings, caller_loop_policy,card_consumer,role_actor_ids)
+	var shared_effect: bool = share_effect_bank and card_consumer == "overlay"
+	var loaded: Dictionary = bank.load_shared_bank(manifest_path, expected_manifest_sha, source_actor_id, explicit_role_action_bindings, caller_loop_policy,card_consumer,role_actor_ids) if shared_npc or shared_effect else bank.load_bank(manifest_path, expected_manifest_sha, source_actor_id, explicit_role_action_bindings, caller_loop_policy,card_consumer,role_actor_ids)
 	reference_bank_status = {"ok":loaded.ok,"error":loaded.get("error", ""),"purpose":"diagnostic_reference_preview","source_actor_id":source_actor_id,"manifest_sha256":expected_manifest_sha}
 	reference_bank_status["source_dummy_exclusion_policy"] = loaded.get("source_dummy_exclusion_policy")
 	reference_bank_status["map_consumer_contract_dependency"] = loaded.get("map_consumer_contract_dependency")
@@ -442,7 +446,9 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		layout = bank._prepared_snapshot.layout()
 		tracks = bank._prepared_snapshot.npc_timing_tracks(_playback_mode)
 		_prepared_direction_totals = bank._prepared_snapshot.npc_timing_totals(_playback_mode, tracks)
-	elif shared_npc:
+	elif shared_npc or shared_effect:
+		# Layers and provenance are the shared read-only record; tracks, frames,
+		# clock and nodes stay this view's own.
 		tracks = POLICY.tracks_from_prepared(loaded.record,card_consumer,_playback_mode)
 	else:
 		tracks = POLICY.tracks(loaded.record,card_consumer,_playback_mode) if not card_consumer.is_empty() else loaded.tracks
