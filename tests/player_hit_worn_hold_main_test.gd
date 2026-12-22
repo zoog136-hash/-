@@ -68,6 +68,98 @@ func outcome(seed_value: int, kind: String, hold: bool, during: Callable) -> Arr
 		world.active_skill_buffs.duplicate(true), world.skill_cooldowns.duplicate(true), world.equipped_items.weapon.get("name", ""),
 		world._equipment_inven_sum("atk"), world._enhancement_weapon_stat("damage"), world._equipped_bless_bonus("damage"), world.hud.log_history.duplicate()]
 
+## Also a defence invoke (flat reduction) and a fixed counter on every item.
+func runtime_row() -> Dictionary:
+	var result: Dictionary = super.runtime_row()
+	for bless: String in result.invokes:
+		for level: String in result.invokes[bless]:
+			var option: Dictionary = result.invokes[bless][level][0].option.duplicate(true)
+			var chance: int = 20000 * int(level)
+			result.invokes[bless][level].append({"row_id":2000 + int(level), "kind":"defence_flat_reduction", "probability":chance, "option":option.merged({"ID":78, "InvokeOptionTypeID":5, "Param1":7}, true)})
+			result.invokes[bless][level].append({"row_id":3000 + int(level), "kind":"defence_fixed_counter", "probability":chance,
+				"option":option.merged({"ID":79, "InvokeOptionTypeID":61, "Param1":500000, "Param2":100000, "Param3":40, "Param4":true}, true)})
+	return result
+
+const KINDS := ["attack_source_spell", "defence_fixed_counter", "attack_fixed_damage", "defence_flat_reduction", "attack_weapon_scale"]
+
+## Every value a monster's hit reads from the kept rows, as the owner answers
+## without them.
+func kept_values() -> Array:
+	var result: Array = []
+	world._stat_memo_begin()
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = world.equipped_items.get(slot, {})
+		if not worn.is_empty(): result.append(world._native_enchantment_for_stats(slot, worn).duplicate(true))
+	for kind: String in KINDS: result.append(world.PATCH523_EQUIPMENT_COMBAT.active(world, kind))
+	world._stat_memo_end()
+	return result
+
+func forget_rows() -> void:
+	world._worn_stat_rows.clear()
+	world._worn_checked_rows.clear()
+	world._locked_enhancement_rows.clear()
+
+func incoming(seed_value: int, kind: String, warm: bool, change: Callable) -> Array:
+	restore(seed_value)
+	forget_rows()
+	if warm: kept_values()
+	world.max_hp = 9000000; world.hp = 9000000
+	change.call()
+	world.hud.log_history.clear()
+	for i: int in 3: world._on_player_hit(target, 400, kind)
+	return [world.rng.state, world.hp, world.mp, target.hp, world.hud.log_history.duplicate()]
+
+func monster_hits() -> void:
+	target.armor_class = 10
+	var changes: Dictionary = {
+		"plain":func() -> void: pass,
+		"enhanced":func() -> void: for uid: String in world.item_instances: world.item_instances[uid].level = 15,
+		"edited in place":func() -> void:
+			for slot: String in world.EQUIPMENT_SLOT_ORDER:
+				world.equipped_items[slot]["stat_dex"] = 50
+				world.equipped_items[slot]["bless_state"] = "cursed",
+		"receipt replaced":func() -> void:
+			for uid: String in world.item_instances:
+				var record: Dictionary = world.item_instances[uid].record.duplicate(true)
+				record.erase("patch523_invoke_options")
+				world.item_instances[uid].record = record
+			TRIM.lock_records(world.item_instances),
+		"taken off":func() -> void:
+			for slot: String in ["body", "helmet", "ring1"]: world.equipped_items.erase(slot),
+	}
+	var logs: Dictionary = {}
+	for name: String in changes:
+		for kind: String in ["melee", "ranged", "magic"]:
+			for seed_value: int in range(1, 7):
+				var cold: Array = incoming(seed_value, kind, false, changes[name])
+				var warm: Array = incoming(seed_value, kind, true, changes[name])
+				ck(var_to_bytes(warm) == var_to_bytes(cold), "monster hit, %s, %s, seed %d: same rolls and result\n%s\n%s" % [name, kind, seed_value, warm, cold])
+				logs[name] = str(logs.get(name, "")) + str(cold)
+		restore(1)
+		kept_values()
+		changes[name].call()
+		var kept: Array = kept_values()
+		forget_rows()
+		ck(kept == kept_values(), name + ": kept values equal new ones")
+	# Counters need original definitions to fire; their lists are compared above.
+	ck(logs["enhanced"].contains("시험 장비 body · 피격 리덕션 7") and not logs["taken off"].contains("시험 장비 body"), "defence invokes fire, and end when the item is taken off")
+	ck(logs["enhanced"] != logs["plain"], "an enhancement between hits is real")
+	restore(1)
+	world._stat_memo_begin()
+	ck(world.PATCH523_EQUIPMENT_COMBAT.active(world, "defence_fixed_counter").size() > 0, "fixed counters are listed")
+	world._stat_memo_end()
+	restore(1)
+	kept_values()
+	var worn: Dictionary = world.equipped_items.body
+	ck(world._worn_checked_rows.has("body") and world._worn_stat_rows.body.native.has(world._equipment_enhancement_level("body"))
+		and world._locked_enhancement_rows[worn.instance_id].has("invokes"), "an unchanged item is kept")
+	var row: Dictionary = world._worn_checked_rows.body[1]
+	kept_values()
+	ck(is_same(world._worn_checked_rows.body[1], row), "the next hit reads the same row")
+	worn["bless_state"] = "cursed"
+	kept_values()
+	ck(not is_same(world._worn_checked_rows.body[1], row) and is_same(world._worn_checked_rows.body[1], world._worn_stat_rows.body), "an edit in place starts a new row")
+
 func behavior() -> void:
 	install_definitions()
 	ck(world._source_catalog_record("아이템", world.equipped_items.body).get("source_m_native_item", false), "worn records resolve from the definitions")
@@ -133,6 +225,7 @@ func behavior() -> void:
 	world._worn_hold_end()
 	ck(world._worn_hold_depth == 1, "a nested hit keeps the outer hold")
 	world._worn_hold_end()
+	monster_hits()
 	target.queue_free()
 
 func bench() -> void:
