@@ -41,6 +41,15 @@ static func build(pack: RefCounted, node: String) -> Dictionary:
 	if not built.get("ok",false):return built
 	var scene: Node2D=built.scene
 	scene.name="SourceBossOverhead"
+	# The three other ranks stay hidden for the mark's whole life; their share
+	# of the clip (three quarters of its tracks) was still computed every frame
+	# for every boss near the player.
+	var hidden: Array[Node]=[]
+	for level: String in LEVELS:
+		var entry: Dictionary=out.get("/"+level,{})
+		var other: Variant=scene.source_nodes.get(int(entry.get("offset",-1))) if level!=node and not entry.is_empty() else null
+		if other is Node:hidden.append(other)
+	scene.skip_unshown(hidden)
 	var played: Dictionary=scene.play("Fx_On",false)
 	if not played.get("ok",false):
 		scene.free()

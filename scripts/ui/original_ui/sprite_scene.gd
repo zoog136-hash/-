@@ -56,6 +56,8 @@ var _entered_frames: Dictionary={}
 var _indexed_keyframes: Dictionary={}
 const MIN_INDEXED_KEYS: int=8
 const CARD_DEAL_MEMBER: String="UI/BMShop/BM_Gacha.csb"
+## Every boss near the player loops this card's mark (source_main_boss_overhead.gd).
+const BOSS_CARD_MEMBER: String="UI/Overhead/NameCardLayout_BossMonster.csb"
 const FRAME_KEYS=["pointFrame","scaleFrame","colorFrame","textureFrame","eventFrame","intFrame","boolFrame","innerActionFrame","blendFrame"]
 const NUMERIC_TRACKS={"Position":"PointFrame","AnchorPoint":"ScaleFrame","Scale":"ScaleFrame","RotationSkew":"ScaleFrame","Alpha":"IntFrame","CColor":"ColorFrame","BlendFunc":"BlendFrame"}
 var _audio_frame_offsets: Dictionary={}
@@ -253,7 +255,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	source_tree=tree
 	# Every cell seeks at frame zero and again as the deal plays. Keep
 	# its already validated values, scoped to this scene like long tracks.
-	var deal: bool=member==CARD_DEAL_MEMBER or CARD_DEAL_MEMBER in _project_ancestry
+	var deal: bool=member in [CARD_DEAL_MEMBER,BOSS_CARD_MEMBER] or CARD_DEAL_MEMBER in _project_ancestry
 	# Validate the texture dependencies of every playable frame before mounting.
 	for track_index: int in timelines.size():
 		var timeline: Dictionary=timelines[track_index]
@@ -1019,6 +1021,27 @@ static func _texture_key_at(frames: Array, frame_number: float, decoded: bool=fa
 			following_frame=at
 	return previous if previous>=0 else following
 
+## Tracks that never need applying: their node lies under a part of the scene
+## its owner built hidden and never shows (the three other rank marks of the
+## boss card). Frame events and nested clips keep running.
+var _unshown_tracks: Dictionary={}
+
+func skip_unshown(hidden: Array[Node]) -> int:
+	_unshown_tracks.clear()
+	var action: Dictionary=source_tree.get("action",{}) if source_tree.get("action") is Dictionary else {}
+	var index: int=-1
+	for timeline: Dictionary in action.get("timeLines",[]):
+		index+=1
+		if timeline.property in ["FrameEvent","ActionValue"]:continue
+		var target: Node2D=_tags.get(int(timeline.actionTag))
+		if target==null:continue
+		for root_node: Node in hidden:
+			# The hidden node's own tracks stay: one of them could show it.
+			if root_node!=target and root_node.is_ancestor_of(target):
+				_unshown_tracks[index]=true
+				break
+	return _unshown_tracks.size()
+
 func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	_frame=frame_number
 	var color_changed: bool=false
@@ -1029,6 +1052,9 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	var use_index: bool=not _indexed_keyframes.is_empty() and not is_nan(frame_number)
 	var track_index: int=0
 	for timeline: Dictionary in action.get("timeLines",[]):
+		if _unshown_tracks.has(track_index):
+			track_index+=1
+			continue
 		var selected: Dictionary={}
 		var following: Dictionary={}
 		var keys: Variant=_indexed_keyframes.get(track_index) if use_index else null
@@ -1270,6 +1296,7 @@ func _clear() -> void:
 	_deferred_projects.clear()
 	source_tree.clear()
 	_indexed_keyframes.clear()
+	_unshown_tracks.clear()
 	_presented_file_frames.clear()
 	_last_parent_display=UNBOUND_DISPLAY
 	source_nodes.clear()
