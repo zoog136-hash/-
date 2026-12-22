@@ -81,8 +81,79 @@ func original() -> void:
 	await use("138:1")
 	window=world.hud.original_main_ui_controller.enchant_window()
 	check(not window.use_all,"a new opening starts with 개별 사용")
+	await locked_stacks()
 	world.queue_free()
 	await frames()
+
+## 일괄 사용 with the 각인 stack locked: it is neither counted nor used, and the
+## rolls go on with the unlocked 비각인 stack. Once with a stack that has its
+## receipt, once with a name-only balance (old saves, 테스트 지급).
+func locked_stacks() -> void:
+	var engraved: String=stacks["6411:1"][0]
+	for name_only: bool in [true,false]:
+		var label: String="name-only" if name_only else "receipted"
+		window._close_requested()
+		await frames()
+		if name_only:
+			world.inventory[engraved]=int(world.inventory.get(engraved,0))+2
+			await refused_first(engraved)
+		else:
+			world.ui_preferences.item_locks.erase(engraved)
+			world.inventory.erase(engraved)
+			if not check(SUPPLY.commit(world,[{"item_class_id":6411,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"qa_scroll_lock"}),"engraved supply"):return
+		if not check(SUPPLY.commit(world,[{"item_class_id":138,"amount":3,"bless_raw":1,"enchant":0}],{"kind":"qa_scroll_lock_%s" % label}),"plain supply"):return
+		for uid: String in world.item_instances:
+			var id: int=int(STACK.proof(world,uid).get("record",{}).get("source_item_class_id",0))
+			if id==6411 or (id==138 and int(STACK.proof(world,uid).receipt.bless_raw)==1):stacks["%d:1" % id][1]=uid
+		var reference: String=engraved if name_only else engraved+"@@@"+str(stacks["6411:1"][1])
+		world.ui_preferences.item_locks[reference]=true
+		await use("138:1")
+		window=world.hud.original_main_ui_controller.enchant_window()
+		window._set_multi(true)
+		window._set_use_all(true)
+		var held: int=count_of("138:1")
+		check(window._scrolls_held()==held,"%s: the locked 각인 stack is not counted: %d of %d" % [label,window._scrolls_held(),held])
+		check(not window._pool.any(func(row: Dictionary) -> bool: return str(row.name)==engraved),label+": nor listed for use")
+		window._set_tab("equip")
+		var fresh: Array=window._candidates.filter(func(row: Dictionary) -> bool: return world._item_instance_level(str(row.target_id).get_slice("@@@",1),"")==0).slice(0,2)
+		for row: Dictionary in fresh:window._toggle_pick(str(row.target_id))
+		window._set_goal(1)
+		check(fresh.size()==2 and fresh.all(func(row: Dictionary) -> bool: return row.target_id in window.picked()),label+": two fresh items are picked")
+		var before: int=int(world.inventory.get(engraved,0))
+		window._multi_requested()
+		hold()
+		for ignored: int in 6:
+			if window.running():roll(lucky)
+		var ended: String="" if window.running() else str(window.last_series.stop)
+		var rolls: int=int(window._series.rolls) if window.running() else int(window.last_series.rolls)
+		if window.running():window._stop_series()
+		await frames(10)
+		check(rolls==2 and ended=="","%s: both rolls ran on the unlocked stack: %d, stop '%s'" % [label,rolls,ended])
+		check(int(world.inventory.get(engraved,0))==before and before==2,"%s: the locked stack is whole: %d" % [label,int(world.inventory.get(engraved,0))])
+		check(count_of("138:1")==held-2,"%s: two 비각인 scrolls were used: %d of %d" % [label,held-count_of("138:1"),held])
+
+## A first roll the world refuses (here: the scroll is locked after 강화 시작):
+## the next one is still scheduled and the series ends by itself.
+func refused_first(engraved: String) -> void:
+	world._on_inventory_item_activated(engraved)
+	await frames(12)
+	window=world.hud.original_main_ui_controller.enchant_window()
+	window._set_multi(true)
+	window._set_tab("equip")
+	for row: Dictionary in window._candidates.filter(func(value: Dictionary) -> bool: return int(value.get("level",0))==0).slice(0,2):window._toggle_pick(str(row.target_id))
+	window._set_goal(1)
+	window._multi_requested()
+	if not check(window.running(),"개별 사용 runs on the name-only stack"):return
+	world.ui_preferences.item_locks[engraved]=true
+	hold()
+	var token: int=int(window._run.token)
+	window._roll_series(token)
+	check(window.running() and int(window._run.token)>token,"a refused first roll schedules the next")
+	if window.running():window._roll_series(int(window._run.token))
+	check(not window.running() and str(window.last_series.stop)=="refused" and int(world.inventory.get(engraved,0))==2,"two refusals end the series and take no scroll")
+	if window.running():window._stop_series()
+	window._close_requested()
+	await frames(10)
 
 func use(key: String) -> void:
 	world._on_inventory_item_activated(str(stacks[key][0])+"@@@"+str(stacks[key][1]))
