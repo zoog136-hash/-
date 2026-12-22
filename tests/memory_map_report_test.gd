@@ -53,6 +53,31 @@ func sums() -> void:
 		OS.delay_msec(5)
 	check(MAP.heartbeat(9000.0, path).is_empty() and MAP._task < 0 and MAP._maps.size() == 2, "two samples a run")
 
+## The process that ends while a reading runs must end normally. The real probe
+## is in the tree, as in the game, and the source is long enough to be read.
+func closing() -> void:
+	var path: String = "user://memory_map_test/long_smaps"
+	write(path, mapping("[anon:scudo:primary]", 1, 1).repeat(60000))
+	if "--memory-map-quit" in OS.get_cmdline_user_args():
+		root.add_child(PROBE.new())
+		await process_frame
+		MAP.reset_for_tests()
+		MAP.heartbeat(61.0, path)
+		print("MEMORY_MAP_QUIT running=", MAP._task >= 0 and not WorkerThreadPool.is_task_completed(MAP._task))
+		quit(0)
+		return
+	var output: Array = []
+	var code: int = OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://tests/memory_map_report_test.gd", "--", "--memory-map-quit"], output, true)
+	check(code == 0 and "MEMORY_MAP_QUIT running=true" in str(output), "closing during a reading ends normally: exit %d" % code)
+	MAP.reset_for_tests()
+	MAP.heartbeat(61.0, path)
+	var started: int = Time.get_ticks_msec()
+	MAP.finish()
+	check(MAP._task < 0 and MAP._sampled == 0 and MAP._maps.is_empty() and Time.get_ticks_msec() - started < 200, "the reading stops at once: %d ms" % (Time.get_ticks_msec() - started))
+	MAP.heartbeat(70.0, "user://memory_map_test/smaps")
+	check(MAP._task >= 0, "and is taken again when play goes on")
+	MAP.reset_for_tests()
+
 func thread(faults: int, cpu_ms: int, schedstat: bool = true) -> String:
 	var folder: String = "user://memory_map_test/thread"
 	write(folder + "/stat", "77 (Godot (main) x) S 1 77 0 0 -1 4194560 5000 0 %d 0 %d %d 0 0 20 0 60 0 1 2 3\n" % [faults, cpu_ms / 10, 0])
@@ -130,8 +155,12 @@ func live() -> void:
 	check(seen[2] == 0 and MAP._loop_is_first == 1, "and the record says which thread it was")
 
 func run() -> void:
+	if "--memory-map-quit" in OS.get_cmdline_user_args():
+		await closing()
+		return
 	groups()
 	sums()
+	await closing()
 	slow_frames()
 	report()
 	await live()

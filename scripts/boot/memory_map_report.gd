@@ -25,6 +25,7 @@ static var _result: Dictionary = {}
 ## How long the worker read: the kernel holds this app's memory map meanwhile,
 ## which can delay other threads that ask for memory.
 static var _read_msec: int = 0
+static var _stop: bool = false
 ## The finished samples of this run, for the performance report.
 static var _maps: Array[Dictionary] = []
 
@@ -41,7 +42,7 @@ static func measure(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null: return totals
 	var row: Array = []
-	while true:
+	while not _stop:
 		var line: String = file.get_line()
 		if line.is_empty(): break
 		var first: String = line.get_slice(" ", 0)
@@ -81,6 +82,18 @@ static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps") 
 		_result = measure(path)
 		_read_msec = Time.get_ticks_msec() - started, false, "memory map")
 	return {}
+
+## The game closes (or the world is replaced) while a reading runs: the engine
+## aborts when it ends with a script task still on a worker. The reading stops
+## at its next line; the sample is taken again if play goes on.
+static func finish() -> void:
+	if _task < 0: return
+	_stop = true
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_stop = false
+	_task = -1
+	_result = {}
+	_sampled -= 1
 
 # --- Slow frames ---------------------------------------------------------------
 ## Frames over this are judged. Reading the thread's counters costs a file read,

@@ -58,6 +58,7 @@ func _ready() -> void:
 		add_child(_tail)
 
 func _exit_tree() -> void:
+	MEMORY_MAP.finish()
 	if RenderingServer.frame_pre_draw.is_connected(_on_pre_draw):
 		RenderingServer.frame_pre_draw.disconnect(_on_pre_draw)
 	if RenderingServer.frame_post_draw.is_connected(_on_post_draw):
