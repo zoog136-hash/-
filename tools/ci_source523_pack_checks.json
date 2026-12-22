@@ -103,6 +103,9 @@
    ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
   },
+  "quantity_review_original_main_test": {
+   "reason": "Needs the original UI pack on actual Main: the original Common_Calculator / Common_MessageBox quantity confirmation at every routed confirm_action call site against the TWILIGHT dialog, and the buy / sell / warehouse saves through both. Without the pack only the TWILIGHT dialog part runs and the marker reports skipped; the pixel comparison also needs a GL display."
+  },
   "shop_bag_openings_main_test": {
    "args": [
     "--require-box-ui"
