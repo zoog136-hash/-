@@ -26,8 +26,9 @@ extends RefCounted
 ## A complete legacy collection keeps its guide effect until one original
 ## collection linked to it is complete; from then the original one counts and
 ## the legacy one does not (effect_totals().suppressed_legacy), so one
-## collection is never applied twice. Bonus types without a TWILIGHT stat
-## (PvP, 내성 증폭, 물약 ...) are listed as 미적용.
+## collection is never applied twice. PvP rows act only between the player
+## and AI users (world._pvp_stat, 2026-12-07). Bonus types not connected here
+## (PvP 리덕션 무시 %, PvP 회피, 내성 증폭, 물약 ...) are listed as 미적용.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
@@ -48,7 +49,9 @@ const STAT_KEYS: Dictionary = {"HPPlus":"max_hp:flat","MPPlus":"max_mp:flat","Me
 	"CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat",
 	"PVEMeleeHit":"pve_melee_hit:flat","PVERangeHit":"pve_ranged_hit:flat","PVEMagicHit":"pve_magic_hit:flat",
 	"PVEMeleeAdditionDamage":"pve_melee_damage:flat","PVERangeAdditionDamage":"pve_ranged_damage:flat","PVEMagicAdditionDamage":"pve_magic_damage:flat",
-	"PVEDamageReduction":"pve_damage_reduction:flat"}
+	"PVEDamageReduction":"pve_damage_reduction:flat",
+	"PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat",
+	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat"}
 ## Bonuses aimed at one SpecialResistanceType (2) / ElementalType (3) target.
 const TARGETED_KEYS: Dictionary = {"HitSpecialResistance:2:6":"stun_hit:percent","SpecialResistance:2:6":"stun_resistance:percent","SpecialResistance:2:7":"hold_resistance:percent",
 	"ElementalResistance:3:1":"fire_resistance:percent","ElementalResistance:3:2":"water_resistance:percent","ElementalResistance:3:3":"wind_resistance:percent","ElementalResistance:3:4":"earth_resistance:percent"}
@@ -764,7 +767,10 @@ static func match_key(text: String) -> String:
 	if at >= 0: value = value.substr(0, at)
 	for roman: String in ROMAN: value = value.replace(roman, str(ROMAN[roman]))
 	for marker: String in ["(각인)","[각인]","（각인）"]: value = value.replace(marker, "")
-	return value.replace(" ", "").strip_edges()
+	value = value.replace(" ", "").strip_edges()
+	# Some original names write the numeral with small L ("생사의 균형 l", 37262).
+	var base: String = value.rstrip("Il")
+	return base + "I".repeat(value.length() - base.length())
 
 static func engraved(text: String) -> bool:
 	return text.contains("각인")
