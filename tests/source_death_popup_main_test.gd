@@ -7,9 +7,22 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const DeathPopup=preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
+const FRESH=preload("res://tests/support/fresh_start.gd")
+## Time the original map and main UI get to open in the background (the
+## reference run opens both in a few seconds; a stalled boot fails instead of
+## skipping).
+const OPEN_MSEC: int=180000
 var failures: Array[String]=[]
 var checks: int=0
 var evidence: Dictionary={}
+var aside: Dictionary={}
+var pack_ran: bool=false
+## Item loss on death: the death rules' item match (source_rules.matches_item)
+## accepts no 523 item ("m523:item:<ID>"), so no item can be lost and the
+## item part of the popup cannot be shown. Reported as a partial, not a pass;
+## whether item loss is switched on is left to the user.
+var item_part: bool=false
 
 func _initialize() -> void:run.call_deferred()
 
@@ -55,18 +68,28 @@ func run() -> void:
 	check(DeathPopup.TEXT_DEFENSE % 5.0=="손실 방어 5.0%","UIText 43432 손실 방어 {0:.1f}% format")
 	check(DeathPopup._loss_text(335623,6000000)=="-335623 (5.6%)","loss text follows the original sample -N (x.x%)")
 	root.size=Vector2i(1280,720)
+	# A new living character, not whatever save an earlier check left.
+	aside=FRESH.set_aside()
+	check(not aside.has("error"),"the profile's earlier save is set aside: %s" % str(aside.get("error","")))
 	var world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
+	world.save_timer=-100000
 	if not check(QA.enter_game(world),"real Main class confirmation"):await finish(world);return
+	var service=world.death_recovery
+	print("SOURCE_DEATH_POPUP_STAGE entered")
+	# With the original pack, the original map and main UI open in the
+	# background: wait (bounded) until both are there.
+	var open_started: int=Time.get_ticks_msec()
+	if PRESENCE.definitions():
+		while Time.get_ticks_msec()-open_started<OPEN_MSEC and not (is_instance_valid(world.hud.get("original_main_ui_controller")) and world.current523_aden_source_active()):
+			await process_frame
+		check(is_instance_valid(world.hud.get("original_main_ui_controller")) and world.current523_aden_source_active(),"with the pack the original map and main UI open within %d s (controller %s, map %s, %s)" % [OPEN_MSEC/1000,is_instance_valid(world.hud.get("original_main_ui_controller")),world.current523_aden_source_active(),str(world.loading_readiness())])
+	evidence["open_ms"]=Time.get_ticks_msec()-open_started
+	check(FRESH.start_problem(world).is_empty(),"starts with a new living character in the start village: %s" % FRESH.start_problem(world))
 	world.set_process(false)
 	world.player.set_physics_process(false)
 	for actor: Node in get_nodes_in_group("monsters"):actor.set_physics_process(false);actor.set_process(false)
 	if world.get("field_population")!=null:world.field_population.set_process(false)
-	var service=world.death_recovery
-	print("SOURCE_DEATH_POPUP_STAGE entered")
-	for i: int in range(240):
-		if is_instance_valid(world.hud.get("original_main_ui_controller")) or not "--source-ui" in " ".join(OS.get_cmdline_user_args()):break
-		await process_frame
 	var controller: Variant=world.hud.get("original_main_ui_controller")
 	var installed: bool=is_instance_valid(controller) and service._original_popup_available()
 	evidence["ui_pack"]=installed
@@ -75,20 +98,38 @@ func run() -> void:
 	evidence["scope_pack"]=DeathPopup.pack()!=null
 	check(DeathPopup.show_delay()==2.0 or not service.source.ready,"ConstantData 11091 DeathPenaltyPopupShowDelay is 2000 ms")
 	if not installed:
-		evidence["actual"]="no original UI pack given: actual Main popup part skipped"
+		check(not PRESENCE.definitions(),"with the pack the original death popup is available")
+		evidence["actual"]="no original pack: actual Main popup part skipped"
 		await finish(world);return
+	pack_ran=true
 	check(service.source.ready,"real pinned523 source rules")
 	world.level=35;world.exp_need=world.EXP_PROGRESSION.table_requirement(35);world.experience=int(world.exp_need/2)
 	# An eligible original equipment item to lose (as death523_main_test).
 	var record: Dictionary={}
+	var stages: Dictionary={"rows":0,"source":0,"droppable":0,"not_test":0,"equipment":0,"single_variant":0,"not_held":0}
 	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
 		var sid: String=str(candidate.get("sourceId",""))
 		var item_name: String=str(candidate.get("name",""))
-		if service.source.matches_item(candidate,sid) and bool(service.source.items[sid].IsDroppable) and not bool(service.source.items[sid].TestItem) and not world._enhancement_kind_for_record(candidate).is_empty() and int(world.catalog_item_variant_count.get(item_name,0))==1 and not world.inventory.has(item_name):record=candidate;break
-	if not check(not record.is_empty(),"source-eligible equipment fixture exists"):await finish(world);return
+		stages.rows+=1
+		if not service.source.matches_item(candidate,sid):continue
+		stages.source+=1
+		if not bool(service.source.items[sid].IsDroppable):continue
+		stages.droppable+=1
+		if bool(service.source.items[sid].TestItem):continue
+		stages.not_test+=1
+		if world._enhancement_kind_for_record(candidate).is_empty():continue
+		stages.equipment+=1
+		if int(world.catalog_item_variant_count.get(item_name,0))!=1:continue
+		stages.single_variant+=1
+		if world.inventory.has(item_name):continue
+		stages.not_held+=1
+		record=candidate;break
+	evidence["fixture_search"]=stages
+	item_part=not record.is_empty()
 	for id: String in world.item_instances:world.item_instances[id].locked=true
-	world.inventory[str(record.name)]=1
-	world.item_instances["910001"]={"name":str(record.name),"record":record.duplicate(true),"level":0}
+	if item_part:
+		world.inventory[str(record.name)]=1
+		world.item_instances["910001"]={"name":str(record.name),"record":record.duplicate(true),"level":0}
 	world.next_item_instance_id=910002
 	service.policy.item_loss_percent=100.0 # Explicit deterministic fixture.
 	service.item_loss_override=100.0 # Also over the original Experience.DropRate.
@@ -130,8 +171,11 @@ func run() -> void:
 	check(int(m.exp_lost)==int(entry.exp) and int(entry.exp)>0 and world.experience==experience_before-int(entry.exp),"experience row is the recorded loss")
 	check(text_of(popup,"Desc/Text_Before/Text_Result")==DeathPopup._loss_text(int(entry.exp),world.exp_need),"Text_Before shows -N (x.x%%) of the recorded loss: %s" % text_of(popup,"Desc/Text_Before/Text_Result"))
 	check(not shown(popup,"Desc/Text_After") and not shown(popup,"Desc/Txt_Defrnse") and not shown(popup,"Desc/Txt_Loss"),"no reduction: no after value, 손실 방어 or 추가 손실")
-	check(str(entry.item.get("id",""))=="910001" and shown(popup,"ItemInfo/DP_Slot01") and popup.last_result.picture,"lost item fills DP_Slot01 with its original picture")
-	check(not shown(popup,"DP_Slot01/Fx_Item_Defense_Layout") and node_of(popup,"DP_Slot02")==null,"plain loss: no Fx layer, unused slots absent")
+	if item_part:
+		check(str(entry.item.get("id",""))=="910001" and shown(popup,"ItemInfo/DP_Slot01") and popup.last_result.picture,"lost item fills DP_Slot01 with its original picture")
+		check(not shown(popup,"DP_Slot01/Fx_Item_Defense_Layout") and node_of(popup,"DP_Slot02")==null,"plain loss: no Fx layer, unused slots absent")
+	else:
+		check(entry.get("item",{}).is_empty() and node_of(popup,"DP_Slot01")==null,"no item is lost: the popup shows no item slot")
 	check(not shown(popup,"Restart/Opponent"),"PvE death hides 공격한 대상")
 	check(shown(popup,"Btn_Restart_Center") and not shown(popup,"Btn_Restart") and not shown(popup,"Btn_Request") and not shown(popup,"Btn_Observer_Center"),"only the centre 재시작 is offered")
 	check(shown(popup,"Text_Info") and not shown(popup,"Text_Info_Exception") and not shown(popup,"Text_Info_Ziggurat"),"24시간 보관 notice; no safety-zone or ziggurat line")
@@ -198,18 +242,24 @@ func _death_stat_fixture(world: Node, service: Object) -> bool:
 	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
 		var sid: String=str(candidate.get("sourceId",""))
 		var item_name: String=str(candidate.get("name",""))
-		if not service.source.matches_item(candidate,sid) or bool(service.source.items[sid].TestItem) or world._enhancement_kind_for_record(candidate).is_empty() or int(world.catalog_item_variant_count.get(item_name,0))!=1 or world.inventory.has(item_name):continue
+		var key: String=service.source.death_stat_item_id(candidate,sid)
+		if key.is_empty() or bool(service.source.items[key].TestItem) or world._enhancement_kind_for_record(candidate).is_empty() or int(world.catalog_item_variant_count.get(item_name,0))!=1 or world.inventory.has(item_name):continue
 		world.inventory[item_name]=1
 		world.item_instances["910002"]={"name":item_name,"record":candidate.duplicate(true),"level":0,"locked":true}
 		world.equipped_items["death_popup_fixture"]={"name":item_name,"instance_id":"910002"}
-		service.source.item_death_stats[sid]=10
+		service.source.item_death_stats[key]=10
 		break
 	var stats: Dictionary=service.death_stats()
 	evidence["death_stats"]=stats
 	return float(stats.get("exp_reduction",0.0))>0.0
 
 func finish(world: Node) -> void:
-	print("SOURCE_DEATH_POPUP_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	if is_instance_valid(world):world.queue_free()
 	await process_frame
+	FRESH.restore(aside)
+	var result: Dictionary=PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"original death popup on actual Main")
+	if pack_ran and not item_part:
+		result["skipped"]=true
+		result["skip_reason"]="partial: item loss part not run (the death rules match no 523 item ID, so no item can be lost; switching item loss on is the user's decision)"
+	print("SOURCE_DEATH_POPUP_RESULT ",JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
