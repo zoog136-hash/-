@@ -10,12 +10,30 @@ extends SceneTree
 ##    Every built slot of the job's list has a picture.
 ## 3. A tap shows the skill's name over the slot (the bag's single-tap name)
 ##    for three seconds; a scroll hides it.
+## The window opens from a real touch on the HUD's 스킬 button, and the tab and
+## button captions are UIStaticTextData_Korean's (2026-12-22: 전용 / 특수 /
+## 스킬카드, not the self-made 착용) for 기사 and 요정.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
+const TABS_TEST=preload("res://tests/original_ui_skill_window_tabs_test.gd")
+const SKILL_BUTTON: int=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd").SKILL
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Dictionary={}
 var world: Node
+var kept_saves: Dictionary={}
+
+## The job change writes a save: start from none and put the profile's own back.
+func take_saves(restore: bool) -> void:
+	for file: String in DirAccess.get_files_at("user://"):
+		if not file.begins_with("twilight_v20_save"):continue
+		var path: String="user://"+file
+		if not restore:kept_saves[path]=FileAccess.get_file_as_bytes(path)
+		DirAccess.remove_absolute(path)
+	if not restore:return
+	for path: String in kept_saves:
+		var out: FileAccess=FileAccess.open(path,FileAccess.WRITE)
+		if out!=null:out.store_buffer(kept_saves[path])
 
 func check(ok: bool, label: String) -> bool:
 	checks+=1
@@ -29,10 +47,30 @@ func _initialize() -> void: call_deferred("run")
 func frames(count: int) -> void:
 	for i: int in range(count):await process_frame
 
+## Touch the original Hud_TopMenu 스킬 button.
+func touch_skill_button(controller: Object) -> bool:
+	var top: Variant=controller.get("_menu_scene") if controller!=null else null
+	var node: Variant=top.source_nodes.get(SKILL_BUTTON) if is_instance_valid(top) else null
+	var button: Variant=node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
+	var area: Control=button.get("_input_area") as Control if is_instance_valid(button) else null
+	if area==null or not area.is_visible_in_tree():return false
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.index=7;event.pressed=pressed
+		event.position=area.get_global_transform_with_canvas()*(area.size*0.5)
+		root.push_input(event,true)
+		await process_frame
+	return true
+
+func captions_are(w: Object, wanted: Array, absent: Array, label: String) -> void:
+	var texts: Array[String]=TABS_TEST.captions(w._scene)
+	check(wanted.all(func(t: String) -> bool:return texts.count(t)==1) and absent.all(func(t: String) -> bool:return not texts.has(t)),label+": "+str(texts))
+
 func finish(mounted: bool) -> void:
 	print("SKILL_SLOTS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":mounted,"evidence":evidence},mounted,"original skill window")))
 	if is_instance_valid(world):world.queue_free()
 	await process_frame
+	take_saves(true)
 	quit(0 if failures.is_empty() else 1)
 
 func run() -> void:
@@ -40,6 +78,7 @@ func run() -> void:
 	check(source.contains("QUICK.amount_presentation(") and not source.contains("func uses_of(") and source.contains("func show_name("),"Text_Amount uses the quick slot's count rule and a tap shows the name")
 	var images: String=FileAccess.get_file_as_string("res://scripts/ui/source523_skill_buff_images.gd")
 	check(images.contains('record.get("equipment_spell523",0)'),"an equipment skill's picture is its SpellClass row's")
+	take_saves(false)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	check(QA.enter_game(world),"actual Main entry")
@@ -52,12 +91,17 @@ func run() -> void:
 	world._update_hud()
 	await frames(3)
 	var controller: Object=world.hud.original_main_ui_controller
-	var opened: Dictionary=controller.try_open_skill_window() if controller!=null and controller.has_method("try_open_skill_window") else {}
-	await frames(5)
-	var w: Object=controller.get("_skill_window") if controller!=null else null
-	if w==null or not opened.get("ok",false):
+	if controller==null or controller.get("_pack")==null:
 		await finish(false)
 		return
+	check(await touch_skill_button(controller),"the HUD's 스킬 button takes the touch")
+	await frames(5)
+	var w: Object=controller.skill_window()
+	if not check(w!=null and w.is_open(),"the touch opens the original skill window: "+str(world.hud.original_main_ui_status.get("skill_window",{})).left(300)):
+		await finish(true)
+		return
+	evidence["nodes"]=w._scene.find_children("*","",true,false).size()
+	captions_are(w,["전체","전용","특수","스킬카드","상세 보기"],["정령","착용","스킬 카드","속성 변경"],"기사 captions")
 	var missing: Array=[]
 	var counted: Array=[]
 	var equipment: int=0
@@ -109,4 +153,15 @@ func run() -> void:
 	controller.close_skill_window() if controller.has_method("close_skill_window") else w.close()
 	await frames(2)
 	check(not is_instance_valid(w.name_hint) or not w.name_hint.is_visible_in_tree(),"closing the window hides the name")
+	world.hud._close_workspace()
+	check(QA.enter_game(world,"요정"),"요정 entry")
+	world.max_hp=999999;world.hp=999999
+	await frames(10)
+	world.hud._close_workspace()
+	await frames(3)
+	check(await touch_skill_button(controller),"요정: the 스킬 button takes the touch")
+	await frames(5)
+	if check(w.is_open(),"요정: the touch opens the window"):
+		captions_are(w,["전체","정령","전용","특수","스킬카드","상세 보기","속성 변경"],["착용","스킬 카드"],"요정 captions")
+	controller.close_skill_window()
 	await finish(true)

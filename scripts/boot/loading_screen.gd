@@ -576,20 +576,38 @@ func _tables_to_prepare() -> PackedStringArray:
 		return missing
 	var started: int = BOOT_LOG.begin("loading_tables_check")
 	BOOT_LOG.mark("loading_tables_open", {})
+	# Diagnostics (no behaviour change): the archive open, which measures the
+	# definitions ZIP's SHA-256 unless this process already opened it, and the
+	# per-table loop are timed apart; device reports showed both passes of a
+	# launch costing about the same (5-17 s each).
+	var reused: bool = DEFINITIONS._archive != null
+	var open_started: int = Time.get_ticks_usec()
 	if DEFINITIONS._not_installed or not DEFINITIONS._open():
-		BOOT_LOG.end("loading_tables_check", started, {"tables": 0, "open": false})
+		BOOT_LOG.end("loading_tables_check", started, {"tables": 0, "open": false, "open_ms": (Time.get_ticks_usec() - open_started) / 1000, "archive_reused": reused})
 		return missing
+	var open_ms: int = (Time.get_ticks_usec() - open_started) / 1000
 	var used: PackedStringArray = DEFINITIONS.used_tables()
 	BOOT_LOG.mark("loading_tables_used", {"used": used.size()})
+	var loop_started: int = Time.get_ticks_usec()
+	var checked: int = 0
+	var slowest_ms: int = 0
 	for table: String in used:
 		if DEFINITIONS.PREPARE_ON_DEMAND_ONLY.has(table): continue
 		# A stage marker already identifies an interrupted scan. Keep the
 		# expensive memory snapshot and log flush for slow lookups only.
 		var table_started: int = Time.get_ticks_msec()
+		checked += 1
 		if not DEFINITIONS.stored_current(table): missing.append(table)
 		var elapsed: int = Time.get_ticks_msec() - table_started
+		slowest_ms = maxi(slowest_ms, elapsed)
 		if elapsed >= 50: BOOT_LOG.mark("loading_table_check", {"table": table, "ms": elapsed})
-	BOOT_LOG.end("loading_tables_check", started, {"tables": missing.size(), "open": true})
+	# Bake lookups the loop made: one per stored table, and for a missing one
+	# the current key plus three code keys per compatible store format.
+	var lookups: int = (checked - missing.size()) + missing.size() * (1 + 3 * DEFINITIONS.COMPATIBLE_STORE_FORMATS.size())
+	var timing: Dictionary = {"tables": missing.size(), "open": true, "open_ms": open_ms, "archive_reused": reused,
+		"loop_ms": (Time.get_ticks_usec() - loop_started) / 1000, "checked": checked, "lookups_est": lookups, "slowest_table_ms": slowest_ms}
+	BOOT_LOG.end("loading_tables_check", started, timing)
+	BOOT_LOG.note_tables_check(timing)
 	return missing
 
 func _mount_original_loading_fx(selected: Dictionary) -> bool:

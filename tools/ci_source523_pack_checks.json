@@ -27,6 +27,9 @@
    ],
    "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
   },
+  "skill_merchant_host_books_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: a 스킬 교본 is bought by touch at the placed skill merchant on actual Main, learned from the bag and kept over reload, with every refusal free of charge."
+  },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
@@ -62,6 +65,9 @@
   "shop_all_items523_test": {
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
+  },
+  "shop_keypad_purchase_limit_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: in the original shop window on actual Main, the quantity keypad of offers with an original 구매 한도 (파아그리오의 특별한 보급 상자 111444, 할파스의 성장 스톤 보급 상자 111693) ends at what is left of the limit, MAX buys it, and a small wallet still limits it. Without the pack it reports skipped."
   },
   "world_tree_craft_main_test": {
    "args":["--require-ticket-ui"],

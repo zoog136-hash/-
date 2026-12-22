@@ -13,6 +13,18 @@ var origin: Vector2
 var position: Vector2
 var elapsed: float = 0
 var pressed_at: int = 0
+## A touch end is only read at the next frame's input flush, so the time to
+## a release includes any stalled frame in between (369 ms and 1089 ms in
+## the 523 skill sweep): a one-frame quick slot tap became a 0.3-2 s
+## stationary hold below pickup, which does nothing and says nothing. The
+## release and the hold timer therefore use the time the finger is known to
+## have been down: `down_seen_at` is the end of the last frame that finished
+## while it was still captured (set from _process; `_frame_end_at` is noted
+## once a frame's processing is done). A real hold whose release lands in a
+## stalled frame may read up to that frame shorter, so it may act as a tap:
+## a tap uses the slot or says why, a misread hold is silently dropped.
+var down_seen_at: int = 0
+var _frame_end_at: int = 0
 var mode: String = ""
 var preview: TextureRect
 var hint: Label
@@ -156,6 +168,8 @@ func _input(event: InputEvent) -> void:
 		position = origin
 		elapsed = 0
 		pressed_at = Time.get_ticks_msec()
+		down_seen_at = pressed_at
+		_frame_end_at = pressed_at
 		mode = "pending"
 		set_process(true)
 		suppress_click = false
@@ -186,6 +200,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if move:
+		# A move after a busy frame keeps the wall-clock hold: a real
+		# stationary hold must not need a timer tick (skill scroll drag test).
 		elapsed = float(Time.get_ticks_msec()-pressed_at)/1000.0
 		var previous: Vector2 = position
 		position = event.position
@@ -239,7 +255,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif release:
 		position = event.position
-		var held_ms: int = Time.get_ticks_msec() - pressed_at
+		var held_ms: int = _observed_held_ms()
 		var moved: bool = position.distance_to(origin) > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE)
 		if source.from in ["quick","inventory"]:
 			# Some devices deliver only the endpoint. A missed process tick
@@ -262,7 +278,7 @@ func _input(event: InputEvent) -> void:
 			mode = "drag" if source.from == "skill" and destination >= 0 and not source.entry.is_empty() else "cancel"
 		var stationary_skill_hold: bool = skill_window and mode in ["pending", "drag"] \
 			and not skill_hold_moved and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE \
-			and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0
+			and held_ms >= L.DETAIL_HOLD_SECONDS * 1000.0
 		if stationary_skill_hold: _tap(true)
 		elif mode == "pending": _tap()
 		elif mode in ["detail","drag"] and source.from == "inventory" and pointer >= 0 and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE*2.0 and hud.lineage_inventory_ui.has_method("open_item_info") and not _native_inventory_move():
@@ -284,7 +300,7 @@ func _quick_pull_at_touch_end(at: Vector2) -> void:
 	if source.get("from") != "quick" or mode not in ["pending", "pull"]: return
 	# A short swipe can arrive as a press and an end position on Android.
 	# A stationary hold still belongs to the slot transfer gesture.
-	if mode == "pending" and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0:return
+	if mode == "pending" and _observed_held_ms() >= L.DETAIL_HOLD_SECONDS * 1000.0:return
 	_quick_pull(at - origin)
 
 ## A short vertical pull on a filled quick slot: down switches AUTO (on, or
@@ -314,11 +330,22 @@ func _native_inventory_multi() -> bool:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	return controller is Object and is_instance_valid(controller) and controller.has_method("inventory_multi_pending") and controller.inventory_multi_pending()
 
+## Milliseconds the finger is known to have been held (see down_seen_at).
+func _observed_held_ms() -> int:
+	return down_seen_at - pressed_at
+
+func _mark_frame_end() -> void:
+	if pointer != -2: _frame_end_at = Time.get_ticks_msec()
+
 func _process(_delta: float) -> void:
 	if pointer == -2:
 		set_process(false)
 		return
-	elapsed = float(Time.get_ticks_msec()-pressed_at)/1000.0
+	# Captured at this frame's start: the finger was down at least until the
+	# previous frame ended.
+	down_seen_at = maxi(down_seen_at,_frame_end_at)
+	_mark_frame_end.call_deferred()
+	elapsed = float(_observed_held_ms())/1000.0
 	var inventory_visible: bool=hud.original_inventory_is_open() if bool(source.get("source_native",false)) else hud.lineage_inventory_ui.is_visible_in_tree()
 	var native_skill: bool=bool(source.get("source_skill_window",false))
 	var skill_visible: bool = _native_skill_gesture_is_live() if native_skill else hud.workspace.visible and hud.active_section == "skills"

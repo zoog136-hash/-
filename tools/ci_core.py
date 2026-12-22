@@ -94,6 +94,7 @@ CHECKS = [
     ('card_gacha_reopen_frames_test', []),
     ('manual_item_use_pacing_main_test', []),
     ('boot_rss_attribution_test', []),
+    ('boot_rss_detail_tables_check_test', []),
     ('boot_loading_path_memory_main_test', []),
     ('startup_seed_pack_adoption_test', []),
     ('built_in_startup_data_test', []),
@@ -113,6 +114,7 @@ CHECKS = [
     ('hot_checks_test', []),
     ('kill_path_test', []),
     ('hud_potion_slot_auto_use_main_test', []),
+    ('shop_keypad_purchase_limit_main_test', []),
     ('delete_any_item_main_test', []),
     ('pride_faith_tower_main_test', []),
     ('belief_tower_portal_main_test', []),
@@ -682,6 +684,7 @@ CHECKS = [
     ('item_use523_card_scrolls_test', []),
     ('quest_reward_cards523_test', []),
     ('clan_merchant_purchase_main_test', []),
+    ('skill_merchant_host_books_main_test', []),
     ('clan_merchant_goods_main_test', []),
     ('einasad523_test', []),
     ('items523_einasad_experience_test', []),
@@ -904,6 +907,7 @@ CHECKS = [
     ('skill_area_target_scan_test', []),
     ('skill_area_combat_main_test', []),
     ('hud_publish_worn_scope_main_test', []),
+    ('player_hit_worn_hold_main_test', []),
     ('bag_substitute_index_test', []),
     ('normal_hit_roll_scope_test', []),
     ('compiled_record_cache_main_test', []),
@@ -1292,6 +1296,10 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # The player's loading route from the title through the lobby: a save
+    # left by an earlier check makes the lobby offer MigrateLegacy instead of
+    # its roster (pack CI 50938428624), so it needs its own empty profile.
+    'boot_loading_path_memory_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'field_hotspot_landing_main_test',
@@ -1433,6 +1441,7 @@ ISOLATED_CHECKS = frozenset({
     'save_sync_paths_background_test',
     'hud_publish_worn_scope_main_test',
     'chance_craft_owned_result_main_test',
+    'player_hit_worn_hold_main_test',
     'bag_substitute_index_test',
     'normal_hit_roll_scope_test',
     'compiled_record_cache_main_test',
@@ -1443,6 +1452,7 @@ ISOLATED_CHECKS = frozenset({
     'content_window_actions_main_test',
     'source523_shop_startup_scope_test',
     'source_bag_detail_entry_main_test',
+    'shop_keypad_purchase_limit_main_test',
     'delete_any_item_main_test',
     'pride_faith_tower_main_test',
     'belief_tower_portal_main_test',
@@ -1988,6 +1998,7 @@ def main():
                       'manual_item_use_pacing_main_test':'MANUAL_ITEM_USE_PACING_RESULT',
                       'craft_button_reason_main_test':'CRAFT_BUTTON_REASON_RESULT',
                       'boot_rss_attribution_test':'BOOT_RSS_ATTRIBUTION_RESULT',
+                      'boot_rss_detail_tables_check_test':'BOOT_RSS_DETAIL_RESULT',
                       'boot_loading_path_memory_main_test':'BOOT_LOADING_MEMORY_RESULT',
                       'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
@@ -2065,6 +2076,7 @@ def main():
                       'skill_area_target_scan_test':'SKILL_AREA_TARGET_SCAN_RESULT',
                       'skill_area_combat_main_test':'SKILL_AREA_COMBAT_MAIN_RESULT',
                       'hud_publish_worn_scope_main_test':'HUD_PUBLISH_WORN_RESULT',
+                      'player_hit_worn_hold_main_test':'PLAYER_HIT_WORN_HOLD_RESULT',
                       'bag_substitute_index_test':'BAG_SUBSTITUTE_INDEX_RESULT',
                       'content_window_actions_main_test':'CONTENT_WINDOW_RESULT',
                       'normal_hit_roll_scope_test':'NORMAL_HIT_SCOPE_RESULT',
@@ -2217,6 +2229,7 @@ def main():
                       'original_ui_guardian_find_window_test':'ORIGINAL_UI_GUARDIAN_FIND_WINDOW_RESULT',
                       'item_book523_test':'ITEM_BOOK523_RESULT',
                       'hud_potion_slot_auto_use_main_test':'HUD_POTION_AUTO_RESULT',
+                      'shop_keypad_purchase_limit_main_test':'SHOP_KEYPAD_LIMIT_RESULT',
                       'delete_any_item_main_test':'DELETE_ANY_ITEM_RESULT',
                       'pride_faith_tower_main_test':'PRIDE_FAITH_TOWER_RESULT',
                       'belief_tower_portal_main_test':'BELIEF_TOWER_PORTAL_RESULT',
@@ -2585,6 +2598,7 @@ def main():
                       'item_use523_card_scrolls_test':'ITEM_USE523_CARD_SCROLLS_RESULT',
                       'quest_reward_cards523_test':'QUEST_REWARD_CARDS523_RESULT',
                       'clan_merchant_purchase_main_test':'CLAN_MERCHANT_PURCHASE_RESULT',
+                      'skill_merchant_host_books_main_test':'SKILL_MERCHANT_HOST_BOOKS_RESULT',
                       'clan_merchant_goods_main_test':'CLAN_MERCHANT_GOODS_RESULT',
                       'einasad523_test':'EINASAD523_RESULT',
                       'items523_einasad_experience_test':'ITEMS523_EINASAD_EXP_RESULT',
