@@ -432,7 +432,7 @@ func check_lazy_page_recovery(render: bool) -> void:
 		background.color=Color.BLACK
 		background.size=Vector2(CANVAS,CANVAS)
 		viewport.add_child(background)
-		view.position=Vector2(2,2)
+		view.position=Vector2(2,2)-view.cell_origin
 		viewport.add_child(view)
 	else:
 		root.add_child(view)
@@ -740,7 +740,7 @@ func gpu_compare(data: Dictionary, _actor: Dictionary) -> void:
 			STORE.disabled = not cooked
 			var view: Node2D = PREVIEW.new()
 			view.cached_frames = true
-			view.position = Vector2(CANVAS / 2, CANVAS / 2)
+			view.position = Vector2(CANVAS / 2, CANVAS / 2) - view.cell_origin
 			viewport.add_child(view)
 			view._configure_selected_roles(selection(data), "idle")
 			check(view.cooked_actor() == cooked, "GPU view source " + str(cooked))

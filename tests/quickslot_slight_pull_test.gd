@@ -178,6 +178,25 @@ func run() -> void:
 	touch(point,false); await frames(6)
 	evidence["tap"] = [str(pressed),slot,auto(world,slot),hud.pointer_transfer.pointer,hud.pointer_transfer.mode]
 	check(pressed == [slot] and not auto(world,slot), "a tap uses the slot and does not switch AUTO")
+	# A stalled frame between press and release (the release is only read at
+	# the next frame) is not a hold: a one-frame tap still uses the slot.
+	pressed.clear()
+	touch(point,true)
+	OS.delay_msec(int(L.DETAIL_HOLD_SECONDS*1000.0)+200)
+	await process_frame
+	touch(point,false); await frames(6)
+	evidence["stalled_tap"] = [str(pressed),hud.pointer_transfer.pointer,hud.pointer_transfer.mode]
+	check(pressed == [slot] and not auto(world,slot), "a tap across a stalled frame still uses the slot")
+	# Frames that keep running while the finger stays down still make a hold:
+	# a stationary 0.3 s+ hold below pickup uses nothing.
+	pressed.clear()
+	var held_before: Array = world.quickslots.duplicate(true)
+	touch(point,true)
+	var held_from := Time.get_ticks_msec()
+	while Time.get_ticks_msec()-held_from < int(L.DETAIL_HOLD_SECONDS*1000.0)+200: await process_frame
+	await process_frame
+	touch(point,false); await frames(6)
+	check(pressed.is_empty() and world.quickslots == held_before, "a stationary hold below pickup still uses nothing")
 	for canceled: bool in [false,true]:
 		pressed.clear()
 		touch(point,true)

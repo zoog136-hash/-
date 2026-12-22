@@ -59,6 +59,9 @@ var native_quantity_revision: int = 0
 var native_quantity_reference: String = ""
 var _published_ownership_revision: int = -1
 var _published_instance_sync_key: int = 0
+## Digest of the physical items at the last state publish.
+var _bag_digest: int = 0
+var _bag_digest_held: bool = false
 var _prepared_inventory_order: Array = []
 var _prepared_inventory_search: String = ""
 var _prepared_inventory_category: String = ""
@@ -803,6 +806,19 @@ func set_inventory(value: Dictionary) -> void:
 		_published_ownership_revision = host.ownership_revision
 		_published_instance_sync_key = host._instance_sync_key
 
+## A repeat-skill shot debited only a counted arrow stack: `before` is the
+## owner's revision right before that debit. When this bag was published at
+## that revision, the physical items are the published ones and their digest
+## (a walk over the whole bag per shot) is kept for the coming publish.
+## Every other edit moves the revision, and the digest is taken again.
+func hold_bag_digest(before: int) -> void:
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	_bag_digest_held = is_instance_valid(host) and before >= 0 and _published_ownership_revision == before \
+		and _published_instance_sync_key == host._instance_sync_key and is_same(character_state.get("item_instances"), host.item_instances)
+
+func release_bag_digest() -> void:
+	_bag_digest_held = false
+
 ## The native owner just debited one unit from a retained, ungrouped row.
 ## Reuse the current order and notice inputs only from the preceding publish.
 func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Dictionary, change: Dictionary) -> bool:
@@ -1022,7 +1038,9 @@ func reset_new_items_notice() -> void:
 	acknowledge_new_items()
 
 func set_character_state(value: Dictionary) -> void:
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{})),value.get("item_locks",{})])
+	if not (_bag_digest_held and is_same(value.get("item_instances"), character_state.get("item_instances"))):
+		_bag_digest = preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{}))
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{})])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()

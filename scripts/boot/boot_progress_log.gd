@@ -47,6 +47,9 @@ static var _android_needs_exec: bool = false
 static func begin(stage: String, fields: Dictionary = {}) -> int:
 	_mutex.lock()
 	_stack.append(_clean(stage))
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		var opened: String = _clean(stage)
+		_worker_open[opened] = int(_worker_open.get(opened, 0)) + 1
 	_mutex.unlock()
 	_emit("begin", stage, fields, true)
 	return Time.get_ticks_msec()
@@ -55,6 +58,9 @@ static func begin(stage: String, fields: Dictionary = {}) -> int:
 static func end(stage: String, started_msec: int, fields: Dictionary = {}) -> void:
 	_mutex.lock()
 	var name: String = _clean(stage)
+	if _worker_open.has(name) and OS.get_thread_caller_id() != OS.get_main_thread_id():
+		_worker_open[name] = int(_worker_open[name]) - 1
+		if int(_worker_open[name]) <= 0: _worker_open.erase(name)
 	for position: int in range(_stack.size() - 1, -1, -1):
 		if _stack[position] == name:
 			_stack.remove_at(position)
@@ -127,6 +133,28 @@ const SUMMARY_GROWTH: int = 12
 static var _summary_memory: Dictionary = {}
 static var _summary_growth: Array = []
 static var _last_rss_kb: int = -1
+## Diagnostics for the VmRSS rows (523.1884: 334 MB credited to
+## shop_cash_bind, which allocates ~21 MB on the desktop harness): per
+## credited stage, the anonymous and file-backed parts of the same samples
+## (RssAnon / RssFile; a page-in of a mapped file is not an allocation) and
+## the worker-thread stages that were open at those samples.
+## [stage, rss_kb, anon_kb, file_kb, [open worker stages]]
+static var _summary_detail: Array = []
+static var _last_anon_kb: int = -1
+static var _last_file_kb: int = -1
+## Stages begun on a worker thread and not yet ended -> open count.
+static var _worker_open: Dictionary = {}
+## loading_tables_check passes of this run (at most 4): open / loop timing.
+static var _summary_tables: Array = []
+const TABLES_CHECK_FIELDS: Array[String] = ["open_ms", "loop_ms", "checked", "tables", "lookups_est", "slowest_table_ms"]
+
+## One loading_tables_check pass, kept for the performance report.
+static func note_tables_check(fields: Dictionary) -> void:
+	var row: Dictionary = {"archive_reused": bool(fields.get("archive_reused", false))}
+	for key: String in TABLES_CHECK_FIELDS: row[key] = int(fields.get(key, -1))
+	_mutex.lock()
+	if _summary_tables.size() < 4: _summary_tables.append(row)
+	_mutex.unlock()
 ## Name of the previous memory sample's own event (for gap labels).
 static var _last_sample_name: String = "-"
 
@@ -148,15 +176,21 @@ static func _note_memory(memory: String, stage: String) -> void:
 	var values: Dictionary = {}
 	for item: String in memory.split(" ", false):
 		var pair: PackedStringArray = item.split("=", false, 1)
-		if pair.size() == 2 and pair[0] in ["vmrss_kb", "vmhwm_kb", "static_kb", "available_kb", "memavailable_kb"] and pair[1].is_valid_int():
+		if pair.size() == 2 and pair[0] in ["vmrss_kb", "vmhwm_kb", "static_kb", "available_kb", "memavailable_kb", "rssanon_kb", "rssfile_kb"] and pair[1].is_valid_int():
 			values[pair[0]] = int(pair[1])
 	var rss: int = int(values.get("vmrss_kb", -1))
 	if rss > 0:
 		if rss > int(_summary_memory.get("rss_peak_kb", 0)):
 			_summary_memory["rss_peak_kb"] = rss
 			_summary_memory["rss_peak_stage"] = stage
-		if _last_rss_kb > 0 and rss > _last_rss_kb: _note_growth(stage, rss - _last_rss_kb)
+		if _last_rss_kb > 0 and rss > _last_rss_kb:
+			_note_growth(stage, rss - _last_rss_kb)
+			var anon: int = int(values.get("rssanon_kb", -1))
+			var mapped: int = int(values.get("rssfile_kb", -1))
+			_note_detail(stage, rss - _last_rss_kb, anon - _last_anon_kb if anon >= 0 and _last_anon_kb >= 0 else 0, mapped - _last_file_kb if mapped >= 0 and _last_file_kb >= 0 else 0)
 		_last_rss_kb = rss
+		if int(values.get("rssanon_kb", -1)) >= 0: _last_anon_kb = int(values.rssanon_kb)
+		if int(values.get("rssfile_kb", -1)) >= 0: _last_file_kb = int(values.rssfile_kb)
 		_summary_memory["rss_last_kb"] = rss
 	if int(values.get("vmhwm_kb", -1)) > 0: _summary_memory["hwm_kb"] = int(values.vmhwm_kb)
 	var static_kb: int = int(values.get("static_kb", -1))
@@ -179,6 +213,26 @@ static func _note_growth(stage: String, delta_kb: int) -> void:
 	_summary_growth.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
 	if _summary_growth.size() > SUMMARY_GROWTH: _summary_growth.resize(SUMMARY_GROWTH)
 
+## Caller holds _mutex. Summed per stage like _note_growth, with the worker
+## stages open at any of its credited samples (at most 4 names).
+static func _note_detail(stage: String, rss_kb: int, anon_kb: int, file_kb: int) -> void:
+	var workers: Array = _worker_open.keys()
+	workers.sort()
+	for row: Array in _summary_detail:
+		if row[0] == stage:
+			row[1] = int(row[1]) + rss_kb
+			row[2] = int(row[2]) + anon_kb
+			row[3] = int(row[3]) + file_kb
+			for worker: Variant in workers:
+				if not (row[4] as Array).has(worker) and (row[4] as Array).size() < 4: (row[4] as Array).append(str(worker).left(48))
+			_summary_detail.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+			return
+	var names: Array = []
+	for worker: Variant in workers.slice(0, 4): names.append(str(worker).left(48))
+	_summary_detail.append([stage, rss_kb, anon_kb, file_kb, names])
+	_summary_detail.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+	if _summary_detail.size() > SUMMARY_GROWTH: _summary_detail.resize(SUMMARY_GROWTH)
+
 ## Caller holds _mutex.
 static func _note_slow(stage: String, elapsed: int, parent: String) -> void:
 	_summary_last_end_msec = Time.get_ticks_msec()
@@ -193,7 +247,8 @@ static func summary() -> Dictionary:
 	_mutex.lock()
 	var result: Dictionary = {"slowest":_summary_slowest.duplicate(true), "cache_hits":_summary_hits, "cache_misses":_summary_misses,
 		"missed":_summary_missed.duplicate(true), "last_end_msec":_summary_last_end_msec,
-		"memory":_summary_memory.duplicate(), "rss_growth":_summary_growth.duplicate(true)}
+		"memory":_summary_memory.duplicate(), "rss_growth":_summary_growth.duplicate(true),
+		"rss_detail":_summary_detail.duplicate(true), "tables_check":_summary_tables.duplicate(true)}
 	_mutex.unlock()
 	return result
 
@@ -320,6 +375,11 @@ static func reset_for_test(directory: String, cap: int = CAP_BYTES, echo: bool =
 	_summary_memory = {}
 	_summary_growth = []
 	_last_rss_kb = -1
+	_summary_detail = []
+	_last_anon_kb = -1
+	_last_file_kb = -1
+	_worker_open = {}
+	_summary_tables = []
 	_last_sample_name = "-"
 	_mutex.unlock()
 
@@ -487,7 +547,7 @@ static func marked_number(line: String, key: String) -> int:
 			return value.to_int() if value.is_valid_int() else -1
 	return -1
 
-## VmRSS/VmHWM/RssAnon/VmSwap and major page faults of this process and, when present, MemAvailable.
+## VmRSS/VmHWM/RssAnon/RssFile/VmSwap and major page faults of this process and, when present, MemAvailable.
 static func _status_fields(text: String) -> PackedStringArray:
 	var parts: PackedStringArray = []
 	for row: String in text.split("\n"):
@@ -495,7 +555,7 @@ static func _status_fields(text: String) -> PackedStringArray:
 		if not row.is_empty() and row[0] in "0123456789" and row.contains(") "):
 			var counters: PackedStringArray = row.substr(row.rfind(") ") + 2).split(" ", false)
 			if counters.size() > 9 and counters[9].is_valid_int(): parts.append("majflt=" + counters[9])
-		for field: String in ["VmRSS:", "VmHWM:", "RssAnon:", "VmSwap:"]:
+		for field: String in ["VmRSS:", "VmHWM:", "RssAnon:", "RssFile:", "VmSwap:"]:
 			if row.begins_with(field):
 				parts.append(field.trim_suffix(":").to_lower() + "_kb=" + row.trim_prefix(field).strip_edges().get_slice(" ", 0))
 		if row.begins_with("MemAvailable:"):

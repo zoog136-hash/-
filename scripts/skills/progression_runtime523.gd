@@ -502,8 +502,9 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var kept: Dictionary=service.world._break_on_attack_buffs()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))
-		var payment: Dictionary={}
+		var payment: Dictionary={"revision_before":int(service.world.get("ownership_revision")) if "ownership_revision" in service.world else -1}
 		if not service.spend(skill,payment):service.world._withdraw_player_attack(registered,kept);last_repeat_refusal="spend";return false
+		payment["revision_paid"]=int(service.world.get("ownership_revision")) if "ownership_revision" in service.world else -1
 		service.world.pending_attack["original_skill"]=skill
 		service.world.pending_attack["original_target_life_id"]=target.life_id
 		service.world.pending_attack["range_cells"]=int(skill.range_cells)
@@ -537,7 +538,13 @@ static func _publish_counted_arrows(world: Node,skill: Dictionary,payment: Dicti
 	var previous: Dictionary=world.hud.character_state
 	if previous.get("weapon_ammo")!=ammo or previous.get("equipped_ammo")!=ammo:return false
 	if preload("res://scripts/shop/source523_ammo.gd").selected(world,"화살").is_empty():return false
-	return world._try_publish_skill_material_hud()
+	# Nothing but this arrow debit moved the ownership since the last publish.
+	var bag: Variant=world.hud.get("lineage_inventory_ui")
+	var hold: bool=is_instance_valid(bag) and bag.has_method("hold_bag_digest") and int(payment.get("revision_paid",-1))==int(world.get("ownership_revision")) and int(payment.revision_paid)==int(payment.get("revision_before",-1))+1
+	if hold:bag.hold_bag_digest(int(payment.revision_before))
+	var published: bool=world._try_publish_skill_material_hud()
+	if hold:bag.release_bag_digest()
+	return published
 
 func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if not source_skill.is_empty() or not is_instance_valid(target) or target.dead:return
