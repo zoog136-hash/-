@@ -44,13 +44,34 @@ static func conditional_magic_damage(world: Node,target: Node,by_spell: bool) ->
 	if scope!="all_successful_hits" and not (by_spell and scope=="spell_hits_only"):return 0
 	return maxi(0,int(world._equipment_inven_sum("source_stun_magic_damage"))) if conditional_stun_active(world,target) else 0
 
+## base() reads only the record, its blessing and the original tables. Every
+## hit asked it again for each worn item (a rule lookup, an identity check and
+## the item's bonus rows). The world keeps one row per entry of the same worn
+## record list it already reuses between equipment changes; another record,
+## another blessing, other tables or a rebuilt list computes it anew.
+static func _kept_rows(world: Node) -> Array:
+	if not world.has_meta("final_blow_rows"):world.set_meta("final_blow_rows",{})
+	var kept: Dictionary=world.get_meta("final_blow_rows")
+	var key: Array=[world.equipment_record_rebuilds,world.patch523_equipment.digest,world.CURRENT523_DEFINITION_ROWS.cache_generation()]
+	if kept.get("key")!=key or not is_same(kept.get("book"),world.patch523_equipment):
+		kept.clear();kept.key=key;kept.book=world.patch523_equipment;kept.rows=[]
+	return kept.rows
+
 static func totals(world: Node,target: Node=null) -> Dictionary:
 	var out: Dictionary={"chance_pct":world._equipment_inven_sum("source_final_blow_chance_pct"),"amp_pct":world._equipment_inven_sum("source_final_blow_amp_pct")}
 	if conditional_stun_active(world,target):out.chance_pct+=world._equipment_inven_sum("source_final_blow_stun_chance_pct")
+	var kept: Array=_kept_rows(world)
+	var index: int=-1
 	for record: Dictionary in world._all_equipped_records():
+		index+=1
 		var physical: Dictionary=world.item_instances.get(str(record.get("instance_id","")),{})
 		var bless: int=world.patch523_equipment.bless_code(physical) if not physical.is_empty() else 1
-		var extra: Dictionary=base(world.patch523_equipment,record,bless)
+		var row: Variant=kept[index] if index<kept.size() else null
+		if not (row is Array and is_same(row[0],record) and row[1]==bless):
+			row=[record,bless,base(world.patch523_equipment,record,bless)]
+			if index<kept.size():kept[index]=row
+			elif index==kept.size():kept.append(row)
+		var extra: Dictionary=row[2]
 		out.chance_pct+=float(extra.get("source_final_blow_chance_pct",0))
 		out.amp_pct+=float(extra.get("source_final_blow_amp_pct",0))
 	return out

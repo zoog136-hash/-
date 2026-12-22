@@ -9728,6 +9728,21 @@ func _save_game_durable(quiet: bool, staged: Dictionary = {}) -> Error:
 	_save_sync_required = false
 	return result
 
+## After a save returned an error: true when nothing of it reached the disk. The
+## file is still, byte for byte, the last one this process confirmed, no write
+## finished during that save, and no owner found the result uncertain. The
+## caller then only refuses its transaction; saving goes on. Anything else is an
+## uncertain write: it keeps blocking until a deliberate reload
+## (docs/CURRENT523_NATIVE_ITEM_OWNER.md). Hashes the file; failures only.
+var _writes_before_save: int = -1
+func failed_save_left_file_unchanged() -> bool:
+	if background_save_pending() or not patch523_owner_state_problem.is_empty(): return false
+	if equipment_collections.save_blocked or not equipment_collections.problem.is_empty() or equipment_collections.save_writes != _writes_before_save: return false
+	var path: String = save_path()
+	var confirmed: String = str(equipment_collections.get("_disk_hash")) if str(equipment_collections.get("_disk_path")) == path else ""
+	if not FileAccess.file_exists(path): return confirmed.is_empty()
+	return not confirmed.is_empty() and FileAccess.get_sha256(path) == confirmed
+
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
@@ -10038,6 +10053,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			var wait_started: int = FRAME_HITCH.now()
 			_finish_background_save(true)
 			FRAME_HITCH.detail("save.wait", wait_started)
+	if not validate_only: _writes_before_save = equipment_collections.save_writes
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE

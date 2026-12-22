@@ -901,8 +901,12 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	if result != OK:
 		# A response error may follow an atomic disk commit or map-pointer
 		# write. Do not issue another purchase from stale live order balances.
-		save_blocked=true
+		# A write that left the file as it was is no such case: the order is
+		# refused, and the player goes on.
 		_busy = false
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return fail("저장에 실패해 거래하지 않았습니다. 재화는 그대로입니다.")
+		save_blocked=true
 		return fail("상점 저장 응답 확인 필요 · 라이브 재화 보존, 정상 저장을 다시 불러온 뒤 거래하세요")
 	state = next
 	world.inventory = inventory
