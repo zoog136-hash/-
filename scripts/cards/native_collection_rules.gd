@@ -13,9 +13,19 @@ const NATIVE_RECORD_FIELDS: Dictionary = {
 const NATIVE_CATALOG_FIELDS: Dictionary={"pve_damage_reduction_pct":"pve_damage_reduction:percent","damage_reduction_ignore":"damage_reduction_ignore:flat","melee_reduction_ignore":"melee_reduction_ignore:flat","ranged_reduction_ignore":"ranged_reduction_ignore:flat","magic_reduction_ignore":"magic_reduction_ignore:flat"}
 const RUNTIME_EFFECT_CODES: Array[String]=["melee_evasion_ignore:flat","ranged_evasion_ignore:flat","damage_reduction_ignore:percent","melee_reduction_ignore:percent","ranged_reduction_ignore:percent","magic_reduction_ignore:percent","pve_damage_amplification:percent","melee_critical_resistance:percent","ranged_critical_resistance:percent","magic_critical_resistance:percent","elemental_critical_resistance:percent","magic_heal:percent","weapon_block:percent","absolute_mp_regeneration:flat","blessing_charge:percent","final_blow_damage:flat","final_blow_probability:percent","final_blow_amplification:percent","while_stun_damage_reduction:flat","while_fear_damage_reduction:flat","stacked_damage_reduction:percent"]
 const LOCAL_POLICY_CODES: Array[String]=["life:flat","death:flat","magic_penetration:percent","reduction_efficiency:percent","physical_magic_defense:percent","final_blow_resistance:percent","ranged_burst_reduction:flat","spell_63_damage:flat","spell_37921_damage:flat","spell_77761_damage:flat","spell_120712_damage:flat","spell_17564_hit:percent"]
+## Original PvP rows keep their pvp_* names (user decision 2026-12-07) and
+## world._pvp_stat reads these against AI users only. An AI user has no percent
+## PvP reduction, so the percent ignore finds nothing to lower there.
+const PVP_EFFECT_CODES: Array[String]=["pvp_reduction_ignore:flat","pvp_reduction_ignore:percent","pvp_damage_reduction:percent"]
 const TYPED_DAMAGE_CODES: Array[String]=["melee_damage_reduction:flat","ranged_damage_reduction:flat","magic_damage_reduction:flat","melee_damage_reduction:percent","ranged_damage_reduction:percent","magic_damage_reduction:percent","critical_damage_reduction:flat","poison_damage_reduction:flat","poison_damage_reduction:percent"]
 static func supports_extra_code(code: String) -> bool:
-	return NATIVE_RECORD_FIELDS.has(code) or NATIVE_CATALOG_FIELDS.values().has(code) or TYPED_DAMAGE_CODES.has(code) or RUNTIME_EFFECT_CODES.has(code) or LOCAL_POLICY_CODES.has(code)
+	return NATIVE_RECORD_FIELDS.has(code) or NATIVE_CATALOG_FIELDS.values().has(code) or TYPED_DAMAGE_CODES.has(code) or RUNTIME_EFFECT_CODES.has(code) or LOCAL_POLICY_CODES.has(code) or PVP_EFFECT_CODES.has(code)
+
+## Rows without a receiver: PvP evasion codes (absent from the list above) and
+## PVPPierceDamageReductionPercent, DescData "PVP 대미지 증가" (a damage
+## increase, although it shares the ignore code).
+static func pvp_receiver_missing(effect: Dictionary) -> bool:
+	return str(effect.get("source_original",{}).get("bonus_type",{}).get("Name",""))=="PVPPierceDamageReductionPercent"
 
 # Existing World readers consume these exact record fields. They are kept
 # separate from equipment-collection policy and never flattened across scopes.
@@ -95,7 +105,7 @@ func configure(data: Dictionary, catalog: Dictionary) -> bool:
 		for effect: Dictionary in row.effects:
 			var code: String = effect_code(effect)
 			if code=="stacked_damage_reduction:percent" and not local_damp_supported(effect):problems.append("native_source_target_missing:DamageDampOption:unapproved_local_policy")
-			if not interval_supported(effect) and (not bool(effect.get("native_supported", false)) or (not ExistingStats.SUPPORTED.has(code) and not EXTRA_EFFECTS.has(code) and not supports_extra_code(code))):
+			if not interval_supported(effect) and (not bool(effect.get("native_supported", false)) or (not ExistingStats.SUPPORTED.has(code) and not EXTRA_EFFECTS.has(code) and not supports_extra_code(code)) or pvp_receiver_missing(effect)):
 				var native: Dictionary = effect.get("source_original",{})
 				var target: Dictionary = native.get("application_target",{})
 				if target.get("resolved",true)==false:
