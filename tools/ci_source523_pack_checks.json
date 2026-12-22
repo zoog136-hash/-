@@ -8,7 +8,7 @@
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },
   "summon_command_window_main_test": {
-   "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언."
+   "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
   },
   "small_obstacle_pass_test": {
    "timeout": 1800,

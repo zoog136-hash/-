@@ -26,6 +26,7 @@ extends RefCounted
 ## Every listed skill is reachable: rows are built only near the view.
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const SummonCommands=preload("res://scripts/ui/original_ui/source_main_summon_command_window.gd")
 const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const RULES=preload("res://scripts/skill_rules.gd")
@@ -492,7 +493,7 @@ func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, deta
 	if detail_parent == null:
 		hud.show_message(str(record.name))
 		return selected
-	var detail: Dictionary = open_original_detail(detail_parent,record,Callable(hud,"_sync_screen_focus"))
+	var detail: Dictionary = _open_detail_and_commands(detail_parent,record,hud)
 	return detail if detail.get("ok",false) else _open_existing_skill_actions()
 
 func scroll_from_pointer(epoch: int, viewport_delta_y: float) -> void:
@@ -552,11 +553,20 @@ func _detail_requested() -> Dictionary:
 	var parent: Node=_parent.get_ref() as Node if _parent!=null else null
 	var at: int=_records.find_custom(func(row: Dictionary) -> bool:return _id(row)==_selected) if not _selected.is_empty() else -1
 	if is_instance_valid(hud) and is_instance_valid(parent) and at>=0 and original_detail_available() and not _purchase_only_in_workspace(_records[at],_catalog(hud)):
-		var opened: Dictionary=open_original_detail(parent,_records[at],Callable(hud,"_sync_screen_focus"))
-		if opened.get("ok",false):
-			_open_companion(_records[at])
-			return opened
+		var opened: Dictionary=_open_detail_and_commands(parent,_records[at],hud)
+		if opened.get("ok",false):return opened
 	return _open_existing_skill_actions()
+
+## Both ways from the list to the detail (상세 보기 and a held slot). A summon
+## skill whose command panel cannot be drawn fails as a whole: the caller then
+## opens the self-made workspace, which still has the same commands.
+func _open_detail_and_commands(parent: Node, record: Dictionary, hud: Node) -> Dictionary:
+	var opened: Dictionary=open_original_detail(parent,record,Callable(hud,"_sync_screen_focus"))
+	if not opened.get("ok",false):return opened
+	var commands: Dictionary=_open_companion(parent,record,hud)
+	if commands.get("ok",false):return opened
+	close_detail()
+	return commands
 
 static func _catalog(hud: Node) -> Object:
 	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
@@ -573,18 +583,19 @@ static func _purchase_only_in_workspace(record: Dictionary, catalog: Object) -> 
 	if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name","")).is_empty():return false
 	return not HostBooks.is_book(record) and not OriginalBooks.original_book_skill_ids().has(_id(record))
 
-## INTEGRATION POINT, the only place that opens a panel beside the detail:
-## the summon commands of a learned summon skill
-## (source_main_summon_command_window.gd: open(pack,parent,world,hud),
-## close(), is_open()). Until that script is in the tree nothing opens. Set
-## _companion to the opened window; close_detail and close end it.
+## The summon commands (source_main_summon_command_window) beside the detail
+## of a learned summon skill; close_detail and close end them with it.
 var _companion: RefCounted
 
-func _open_companion(record: Dictionary) -> Dictionary:
+## ok without a panel for every other skill.
+func _open_companion(parent: Node, record: Dictionary, hud: Node) -> Dictionary:
 	_close_companion()
-	var catalog: Object=_catalog(_hud.get_ref() if _hud!=null else null)
-	if catalog==null or not Detail.is_learned(record,catalog) or str(catalog.resolve(record).get("mode",""))!="summon":return {}
-	return {}
+	var catalog: Object=_catalog(hud)
+	if catalog==null or not Detail.is_learned(record,catalog) or str(catalog.resolve(record).get("mode",""))!="summon":return {"ok":true}
+	var panel:=SummonCommands.new()
+	var result: Dictionary=panel.open(_pack,parent,hud.get_parent(),hud)
+	if result.get("ok",false):_companion=panel
+	return result
 
 func _close_companion() -> void:
 	var previous: RefCounted=_companion

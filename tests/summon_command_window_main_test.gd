@@ -1,15 +1,19 @@
-extends "res://tests/skill_material_engraved_main_test.gd"
+extends "res://tests/skill_detail_original_main_test.gd"
 ## 소환수 명령 창 (source_main_summon_command_window) on actual Main: a learned
 ## 서먼 가디언 is really cast, then every order of summon_service.command() is
 ## given by touch on the original Set_T_Cen_TargetLayout_Summon buttons.
 ## Without a summon, and for 공격 without a living target, the existing refusal
 ## is shown and nothing changes. The panel lies clear of the original skill
-## detail and the quick slots. Without the pack the window must decline.
+## detail and the quick slots. Then the player's own way: HUD 스킬 -> slot ->
+## 상세 보기 (and a held slot) opens the panel beside the detail, each order is
+## touched there, and X, the back key and closing the window end both. Without
+## the panel's record 상세 보기 opens the workspace that has the commands.
+## Without the pack the window must decline.
 ## Screens: -- --capture-dir=<dir>
-const WINDOW := preload("res://scripts/ui/original_ui/source_main_summon_command_window.gd")
+const PANEL := preload("res://scripts/ui/original_ui/source_main_summon_command_window.gd")
 const POSITIONS := preload("res://tests/active_source_test_positions.gd")
 var capture_dir: String = ""
-var window: RefCounted
+var panel: RefCounted
 
 func run() -> void:
 	for arg: String in OS.get_cmdline_user_args():
@@ -25,13 +29,13 @@ func run() -> void:
 	if check(QA.enter_game(world,"마법사"),"normal Main entry"):
 		await frames(10)
 		var ctl: Variant = world.hud.get("original_main_ui_controller")
-		pack_mode = is_instance_valid(ctl) and ctl.get("_pack") != null and not WINDOW.read_record().is_empty()
-		window = WINDOW.new()
+		pack_mode = is_instance_valid(ctl) and ctl.get("_pack") != null and not PANEL.read_record().is_empty()
+		panel = PANEL.new()
 		if pack_mode: await _orders(ctl)
 		else:
-			var refused: Dictionary = window.open(null,root,world,world.hud)
-			check(not refused.ok and not refused.handled and not window.is_open(), "no pack: the window declines")
-		window.close()
+			var refused: Dictionary = panel.open(null,root,world,world.hud)
+			check(not refused.ok and not refused.handled and not panel.is_open(), "no pack: the window declines")
+		panel.close()
 	print("SUMMON_COMMAND_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"metrics":metrics}, pack_mode, "original summon order buttons")))
 	world.queue_free()
 	await frames(2)
@@ -46,22 +50,22 @@ func _capture(label: String) -> void:
 
 func _press(order: String) -> void:
 	world.hud.message_label.text = ""
-	await tap(button_point(window._marks[order].button))
+	await tap(button_point(panel._marks[order].button))
 
 func _refused() -> bool:
 	return str(world.hud.message_label.text) == "소환수 또는 공격 대상 없음"
 
 func _covered(order: String) -> bool:
-	var mark: Dictionary = window._marks[order]
+	var mark: Dictionary = panel._marks[order]
 	return (mark.player.source_nodes[mark.block] as CanvasItem).visible
 
 func _ringed() -> Array:
-	return window._marks.keys().filter(func(order: String) -> bool: return window._marks[order].ring.is_visible_in_tree())
+	return panel._marks.keys().filter(func(order: String) -> bool: return panel._marks[order].ring.is_visible_in_tree())
 
 ## The ring and the walking picture sit on their own buttons.
 func _centred(order: String) -> bool:
-	var ring: Vector2 = window._marks[order].ring.get_global_transform_with_canvas().origin
-	return ring.distance_to(button_point(window._marks[order].button)) < 2.0
+	var ring: Vector2 = panel._marks[order].ring.get_global_transform_with_canvas().origin
+	return ring.distance_to(button_point(panel._marks[order].button)) < 2.0
 
 ## Screen rectangle of everything `node` takes touches on.
 func _touch_rect(node: Node) -> Rect2:
@@ -72,7 +76,7 @@ func _touch_rect(node: Node) -> Rect2:
 		result = rect if not result.has_area() else result.merge(rect)
 	return result
 
-func _texts(node: Node) -> Array:
+func _visible_texts(node: Node) -> Array:
 	var result: Array = []
 	for child: Node in node.find_children("*","Node2D",true,false):
 		if child.has_meta("source_text") and child.is_visible_in_tree(): result.append(str(child.get_meta("source_text").original_options.text))
@@ -82,7 +86,7 @@ func _settle() -> void:
 	# Btn_On runs 41 frames at 60/s.
 	for step: int in 240:
 		await process_frame
-		if not window._scene._playing: break
+		if not panel._scene._playing: break
 	await frames(4)
 
 func _cast(guardian: Dictionary) -> void:
@@ -94,6 +98,15 @@ func _cast(guardian: Dictionary) -> void:
 	var items: Dictionary = service.catalog.resolve(guardian).get("items",{})
 	for item: String in items: world.inventory[item] = int(items[item])*10
 	check(world._cast_job_skill(str(guardian.name)),"서먼 가디언 is cast")
+
+func _enemy(arena: Vector2) -> Node:
+	var dummy: Node = MONSTER.instantiate()
+	world.monsters_root.add_child(dummy)
+	dummy.setup({"name":"소환 명령 검증 NPC","hp":1000000,"lv":1,"ac":0,"mr":0,"atk":1},world.player,world,null)
+	dummy.global_position = arena+Vector2(30,0)
+	dummy.set_physics_process(false)
+	world.selected_monster = dummy
+	return dummy
 
 func _orders(ctl: Node) -> void:
 	var parent: Node = ctl._coordinates
@@ -113,13 +126,13 @@ func _orders(ctl: Node) -> void:
 	await frames(30)
 	# --- no summon: every button is covered and refuses.
 	var t0: int = Time.get_ticks_usec()
-	var opened: Dictionary = window.open(ctl._pack,parent,world,world.hud)
+	var opened: Dictionary = panel.open(ctl._pack,parent,world,world.hud)
 	metrics["open_ms"] = snappedf((Time.get_ticks_usec()-t0)/1000.0,0.1)
-	if not check(opened.ok and opened.handled and window.is_open() and not opened.active,"the original scene opens without a summon: "+str(opened)): return
-	metrics["nodes"] = window._scene.find_children("*","",true,false).size()
+	if not check(opened.ok and opened.handled and panel.is_open() and not opened.active,"the original scene opens without a summon: "+str(opened)): return
+	metrics["nodes"] = panel._scene.find_children("*","",true,false).size()
 	await _settle()
 	await _capture("1_no_summon")
-	for order: String in window._marks:
+	for order: String in panel._marks:
 		await _press(order)
 		check(_refused() and _covered(order) and not summons.active(),"without a summon "+order+" is refused")
 	check(_ringed().is_empty(),"no order is marked without a summon")
@@ -131,8 +144,8 @@ func _orders(ctl: Node) -> void:
 		await process_frame
 		if _ringed() == ["guard"]: break
 	check(_ringed() == ["guard"] and not _covered("guard") and _covered("attack"),"the panel follows the new summon: guard marked, 공격 covered without a target")
-	check(window._marks.keys().all(_centred),"each ring lies on its own button")
-	var texts: Array = _texts(window._scene)
+	check(panel._marks.keys().all(_centred),"each ring lies on its own button")
+	var texts: Array = _visible_texts(panel._scene)
 	for text: String in ["공격","방어","휴식","해제","따라오기","서먼 가디언",str(world.character_display_name)]:
 		check(text in texts,"the panel shows "+text+": "+str(texts))
 	await _press("attack")
@@ -140,12 +153,7 @@ func _orders(ctl: Node) -> void:
 	for order: String in ["follow","stay","guard"]:
 		await _press(order)
 		check(summons.order == order and _ringed() == [order] and str(world.hud.message_label.text).is_empty(),"touch gives "+order)
-	var dummy: Node = MONSTER.instantiate()
-	world.monsters_root.add_child(dummy)
-	dummy.setup({"name":"소환 명령 검증 NPC","hp":1000000,"lv":1,"ac":0,"mr":0,"atk":1},world.player,world,null)
-	dummy.global_position = arena+Vector2(30,0)
-	dummy.set_physics_process(false)
-	world.selected_monster = dummy
+	var dummy: Node = _enemy(arena)
 	await _press("attack")
 	check(summons.order == "attack" and _ringed() == ["attack"] and not _covered("attack") and summons.choose_target() == dummy,"공격 sends it at the selected monster")
 	await _capture("2_attack")
@@ -159,13 +167,13 @@ func _orders(ctl: Node) -> void:
 	if check(skill_window.get("ok",false) and ctl.show_original_skill_detail(guardian),"the original skill detail opens"):
 		await _settle()
 		await frames(20)
-		var panel: Rect2 = _touch_rect(window._scene)
+		var area: Rect2 = _touch_rect(panel._scene)
 		var detail: Rect2 = _touch_rect(ctl.skill_window()._detail._scene)
-		metrics["panel"] = str(panel); metrics["detail"] = str(detail)
-		check(panel.has_area() and detail.has_area() and panel.end.x < detail.position.x and root.get_visible_rect().encloses(panel),"the panel lies left of the detail")
+		metrics["panel"] = str(area); metrics["detail"] = str(detail)
+		check(area.has_area() and detail.has_area() and area.end.x < detail.position.x and root.get_visible_rect().encloses(area),"the panel lies left of the detail")
 		for index: int in world.hud.v20_quickslot_buttons.size():
 			var slot: Control = world.hud.original_quickslot_control(index)
-			if slot != null: check(not panel.intersects(slot.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,slot.size)),"quick slot %d stays free" % index)
+			if slot != null: check(not area.intersects(slot.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,slot.size)),"quick slot %d stays free" % index)
 		await _capture("3_with_detail")
 		await _press("stay")
 		check(summons.order == "stay" and ctl.skill_window().detail_is_open(),"an order leaves the detail open")
@@ -176,9 +184,89 @@ func _orders(ctl: Node) -> void:
 	await _press("attack")
 	check(_refused() and summons.order == "stay","a removed target is refused")
 	await _press("dismiss")
-	check(not summons.active() and window.is_open() and _ringed().is_empty() and _covered("dismiss"),"해제 dismisses the summon")
+	check(not summons.active() and panel.is_open() and _ringed().is_empty() and _covered("dismiss"),"해제 dismisses the summon")
 	await _press("dismiss")
 	check(_refused(),"a second 해제 is refused")
-	window.close()
-	check(not window.is_open(),"close removes the panel")
+	panel.close()
+	check(not panel.is_open(),"close removes the panel")
 	await _capture("4_closed")
+	await _from_skill_window(ctl,guardian,arena)
+
+## Both are open and belong to the skill window.
+func _paired() -> bool:
+	return window.detail_is_open() and window._companion != null and window._companion.is_open() and not hud.workspace.visible
+
+## Neither is left and the list shows the same selection.
+func _back_on_list(scene: Variant, id: String) -> bool:
+	return not is_instance_valid(scene) and window._companion == null and not window.detail_is_open() and window.is_open() and window._scene.visible and window.selected() == id
+
+func _from_skill_window(ctl: Object, guardian: Dictionary, arena: Vector2) -> void:
+	hud = world.hud
+	# The section above returned from a detail that the workspace had opened.
+	hud._close_workspace()
+	await frames(2)
+	var summons: Object = service.summons
+	var id: String = str(guardian.id)
+	var tile: Node = ctl.get("_menu_scene").source_nodes.get(MENU.SKILL)
+	await tap(center(tile.get_meta("source_button")._input_area))
+	await frames(8)
+	window = ctl.skill_window()
+	if not check(window != null and window.is_open(),"the HUD 스킬 button opens the skill window"): return
+	_cast(guardian)
+	var dummy: Node = _enemy(arena)
+	if not await _open_by_touch(guardian): return
+	metrics["from_window"] = last_open
+	if not check(_paired(),"상세 보기 opens the commands beside the detail"): return
+	panel = window._companion
+	await _settle()
+	await frames(20)
+	check(_ringed() == ["guard"] and _touch_rect(panel._scene).end.x < _touch_rect(window._detail._scene).position.x,"the panel shows the live order left of the detail")
+	for order: String in ["follow","stay","guard","attack"]:
+		await _press(order)
+		check(summons.order == order and _ringed() == [order] and _paired(),"touch in the skill window gives "+order)
+	check(summons.choose_target() == dummy,"공격 there sends it at the selected monster")
+	await _capture("5_from_skill_window")
+	await _press("dismiss")
+	check(not summons.active() and _ringed().is_empty() and _paired(),"해제 there dismisses it and leaves both open")
+	var scene: Variant = panel._scene
+	await tap(center(_button(window._detail._scene,&"_close_pressed")))
+	await frames(2)
+	check(_back_on_list(scene,id),"X closes the detail with its commands")
+	await _capture("6_closed_to_list")
+	# --- a held slot is the other way to the detail; the back key ends it.
+	var at: Vector2 = await _slot_point(id)
+	touch(at,true)
+	await create_timer(1.2).timeout
+	touch(at,false)
+	await frames(4)
+	if check(_paired(),"a held slot opens the detail with its commands"):
+		scene = window._companion._scene
+		for pressed: bool in [true,false]:
+			var key := InputEventKey.new()
+			key.keycode = KEY_ESCAPE; key.pressed = pressed
+			root.push_input(key,true)
+		await frames(2)
+		check(_back_on_list(scene,id),"the back key closes both")
+	# --- only a learned summon skill has commands.
+	var plain: Dictionary = _pick(func(row: Dictionary) -> bool: return service.catalog.owned(row) and str(service.catalog.resolve(row).get("mode","")) != "summon")
+	if check(not plain.is_empty(),"a learned skill of another kind") and await _open_by_touch(plain):
+		check(window.detail_is_open() and window._companion == null,"it has no commands: "+str(plain.name))
+		window.close_detail()
+	var foreign: Dictionary = service.catalog.record_for("엘리멘탈 가디언")
+	check(str(service.catalog.resolve(foreign).get("mode","")) == "summon" and window._open_companion(ctl._coordinates,foreign,hud).ok and window._companion == null,"an unlearned summon skill has no commands")
+	# --- closing everything, then a pack without the panel's scene.
+	if await _open_by_touch(guardian) and check(_paired(),"the detail opens again"):
+		scene = window._companion._scene
+		hud._close_workspace()
+		await frames(2)
+		check(not is_instance_valid(scene) and window._companion == null and not window.is_open() and not window.detail_is_open(),"closing the skill window ends all three")
+	await tap(center(tile.get_meta("source_button")._input_area))
+	await frames(8)
+	var icons: String = OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
+	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","")
+	if await _open_by_touch(guardian):
+		var view: Variant = hud.skills_view
+		check(hud.workspace.visible and not window.detail_is_open() and window._companion == null and is_instance_valid(view) and str(view.selected.get("id","")) == id,"without the panel's scene the workspace keeps the commands")
+	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",icons)
+	hud._close_workspace()
+	dummy.queue_free()
