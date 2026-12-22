@@ -454,6 +454,8 @@ static func _read_status_file() -> String:
 	while not status.eof_reached() and rows.size() < 80:
 		rows.append(status.get_line())
 	status.close()
+	var counters := FileAccess.open("/proc/self/stat", FileAccess.READ)
+	if counters != null: rows.append(counters.get_line())
 	return "\n".join(rows)
 
 static func _exec_status() -> String:
@@ -472,16 +474,28 @@ static func _exec_status() -> String:
 static func _collect_status() -> void:
 	var output: Array = []
 	# Own pid: /proc/self in a child would describe cat itself.
-	var succeeded: bool = OS.execute("/system/bin/cat", ["/proc/%d/status" % OS.get_process_id(), "/proc/meminfo"], output, true) == 0
+	var succeeded: bool = OS.execute("/system/bin/cat", ["/proc/%d/status" % OS.get_process_id(), "/proc/meminfo", "/proc/%d/stat" % OS.get_process_id()], output, true) == 0
 	_exec_result_lock.lock()
 	if succeeded and not output.is_empty(): _exec_text = str(output[0])
 	_exec_result_lock.unlock()
 
-## VmRSS/VmHWM/RssAnon of this process and, when present, MemAvailable.
+## `key`'s number in a marked line, -1 when it is not there.
+static func marked_number(line: String, key: String) -> int:
+	for part: String in line.split(" ", false):
+		if part.begins_with(key + "="):
+			var value: String = part.trim_prefix(key + "=")
+			return value.to_int() if value.is_valid_int() else -1
+	return -1
+
+## VmRSS/VmHWM/RssAnon/VmSwap and major page faults of this process and, when present, MemAvailable.
 static func _status_fields(text: String) -> PackedStringArray:
 	var parts: PackedStringArray = []
 	for row: String in text.split("\n"):
-		for field: String in ["VmRSS:", "VmHWM:", "RssAnon:"]:
+		# /proc/<pid>/stat: "pid (name) state ppid ...", majflt is field 12.
+		if not row.is_empty() and row[0] in "0123456789" and row.contains(") "):
+			var counters: PackedStringArray = row.substr(row.rfind(") ") + 2).split(" ", false)
+			if counters.size() > 9 and counters[9].is_valid_int(): parts.append("majflt=" + counters[9])
+		for field: String in ["VmRSS:", "VmHWM:", "RssAnon:", "VmSwap:"]:
 			if row.begins_with(field):
 				parts.append(field.trim_suffix(":").to_lower() + "_kb=" + row.trim_prefix(field).strip_edges().get_slice(" ", 0))
 		if row.begins_with("MemAvailable:"):
