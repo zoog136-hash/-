@@ -103,6 +103,9 @@
    ],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "enchant_scroll_use_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk, and 중지 keeps the rest. Without the pack only the name order runs (partial)."
+  },
   "enchant_screen_rule_main_test": {
    "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
   },
