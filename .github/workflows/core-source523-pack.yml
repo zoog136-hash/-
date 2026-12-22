@@ -203,6 +203,16 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Display for the checks that compare drawn frames
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          Xvfb :99 -screen 0 2048x1200x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          for _ in $(seq 20); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.5; done
+          test -S /tmp/.X11-unix/X99
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
       - name: Prepare exact current map inputs
         run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
       - uses: actions/cache/restore@v4

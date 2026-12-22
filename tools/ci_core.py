@@ -1651,6 +1651,10 @@ CHECK_TIMEOUT = 180
 # Per-check overrides, set only from --pack-check-config (optional pack run).
 CHECK_TIMEOUTS: dict = {}
 CHECK_EXTRA_ARGS: dict = {}
+CHECK_ENV: dict = {}
+CHECK_DISPLAY: set = set()
+# The Compatibility renderer the game ships with, on the runner's X display.
+DISPLAY_ARGS = ['--audio-driver', 'Dummy', '--rendering-method', 'gl_compatibility', '--rendering-driver', 'opengl3']
 
 
 def load_pack_check_config(path: Path) -> tuple[dict, dict]:
@@ -1667,6 +1671,31 @@ def load_pack_check_config(path: Path) -> tuple[dict, dict]:
         if 'args' in entry:
             extra[name] = [str(a) for a in entry['args']]
     return timeouts, extra
+
+
+def load_pack_check_inputs(path: Path, root: Path | None) -> tuple[dict, set]:
+    """Pack-run-only inputs of a check: `env` (the name it reads its pack folder from;
+    `{pack}` is the extracted pack) and `display` (it needs drawn frames, so it does not run
+    headless). A path the pack does not hold fails here, never as a skipped check."""
+    env, display = {}, set()
+    for name, entry in json.loads(path.read_text()).get('checks', {}).items():
+        if entry.get('display'):
+            display.add(name)
+        for key, value in entry.get('env', {}).items():
+            if not key.startswith('TWILIGHT_'):
+                raise ValueError(f'pack check config: not a TWILIGHT_ variable: {name} {key}')
+            if root is None:
+                continue
+            if '{pack}' in value:
+                value = value.replace('{pack}', str(root))
+                if not Path(value).exists():
+                    raise ValueError(f'pack check config: {name} {key}: the pack has no {value}')
+            env.setdefault(name, {})[key] = value
+    return env, display
+
+
+def check_command(godot: str, project: Path, name: str, display: bool) -> list:
+    return [godot, *(DISPLAY_ARGS if display else ['--headless']), '--path', str(project), '--script', 'res://tests/' + name + '.gd']
 
 
 def unexpected_skips(skipped, allowed: dict) -> list:
@@ -2351,6 +2380,9 @@ def main():
         timeouts, extra = load_pack_check_config(args.pack_check_config)
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
+        inputs, display = load_pack_check_inputs(args.pack_check_config, pack_root(args.user_arg))
+        CHECK_ENV.update(inputs)
+        CHECK_DISPLAY.update(display)
     if args.prepared_profile and not (args.shards and args.fresh_profiles):
         raise ValueError('--prepared-profile needs --shards and --fresh-profiles')
     if args.shards:
@@ -2432,7 +2464,9 @@ def main():
             log_name = check_log_name(name, user_args)
             profile_args = user_args
             user_args = [arg for arg in user_args if arg != EMPTY_PROFILE]
-            command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
+            if name in CHECK_DISPLAY and not env.get('DISPLAY'):
+                raise RuntimeError(f'{log_name}.txt: needs an X display (DISPLAY is not set)')
+            command = check_command(args.godot, project, name, name in CHECK_DISPLAY)
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
                 command += ['--', *user_args]
@@ -3413,7 +3447,7 @@ def main():
             if guard is not None:
                 guard.begin(name)
             try:
-                outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
+                outcome = run_check(name, command, project, logs/(log_name+'.txt'), {**env, **CHECK_ENV.get(name, {})}, marker,
                           isolate_profile=project != target if isolate is None else isolate, profile_args=profile_args)
             finally:
                 if guard is not None:
