@@ -3,6 +3,7 @@ extends Node2D
 signal source_status_changed(status: Dictionary)
 const SELECTION = preload("res://scripts/resources/current523_source_ground_selection.gd")
 const BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
+const CELL_ORIGIN: Vector2 = preload("res://scripts/animation/original_source_preview.gd").CELL_ORIGIN
 var selection_status: Dictionary = {}
 
 func _init() -> void:
@@ -70,6 +71,9 @@ func _draw_static_picture() -> bool:
 		var sprite := Sprite2D.new()
 		sprite.name = "Static" + str(row[0]).capitalize()
 		sprite.centered = false
+		# The drop stands on its cell centre (original_source_preview.gd, "Cell
+		# origin"): item pictures are centred at (24, 11) of their offsets.
+		sprite.offset = CELL_ORIGIN
 		sprite.texture = row[1]
 		# Source pixels 1:1 like SP2 actors and the drop effect: under the
 		# 1.75x field camera the inherited linear filter blurred the item body

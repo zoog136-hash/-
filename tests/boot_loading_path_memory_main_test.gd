@@ -11,6 +11,8 @@ extends SceneTree
 ## Run it twice with the same user data directory for the warm-cache numbers
 ## the phone sees after its first start (the second run reads the first
 ## run's bakes; cache_misses shows which were rebuilt).
+## It needs an empty profile (a first start: no single-character save the
+## lobby would offer to migrate), so ci_core runs it in ISOLATED_CHECKS.
 ## Caveat: on a desktop this runs the editor binary, which keeps editor-only
 ## script data (e.g. documentation) that the phone's release template does
 ## not, and its GL / editor overhead differs; compare runs of this harness
@@ -21,6 +23,8 @@ const BOOT_LOG=preload("res://scripts/boot/boot_progress_log.gd")
 const STAGES: Array[String]=["main_scene_prepare","main_scene_resource","main_scene_load","main_scene_change","world_ready",
 	"world_load_data","world_set_map","world_quests","world_npc_spells","item_register","world_patch523_equipment"]
 const ROUTE_TIMEOUT_MSEC: int=1200000
+const LOBBY_TIMEOUT_MSEC: int=30000
+const LOG_CAP_BYTES: int=16777216
 var checks: int=0
 var failures: Array[String]=[]
 var pass_done: bool=false
@@ -48,6 +52,20 @@ func wait_pass(loader: Node) -> bool:
 		if Time.get_ticks_msec()-started>ROUTE_TIMEOUT_MSEC:return false
 		await process_frame
 	return pass_ok
+
+## What the lobby shows when it is not ready (its own snapshot flags, the
+## status text and the buttons it offers), for the failure message.
+static func lobby_state(lobby: Node) -> Dictionary:
+	if lobby==null:return {"scene":"none"}
+	var snapshot: Variant=lobby.get("snapshot")
+	var buttons: Array=[]
+	for button: Node in lobby.find_children("*","Button",true,false):
+		if (button as Button).is_visible_in_tree():buttons.append(str(button.name))
+	var status: Variant=lobby.get("status")
+	return {"script":str(lobby.get_script().resource_path) if lobby.get_script()!=null else "",
+		"snapshot":{"ok":snapshot.get("ok") if snapshot is Dictionary else null,"legacy":snapshot.get("legacy") if snapshot is Dictionary else null,
+			"upgrade":snapshot.get("upgrade") if snapshot is Dictionary else null,"characters":(snapshot.get("characters",[]) as Array).size() if snapshot is Dictionary else -1},
+		"profile_problem":str(lobby.get("_profile_problem")),"status":str(status.text).left(120) if status is Label else "","buttons":buttons.slice(0,12)}
 
 ## key=value fields of one boot_progress.log line.
 static func fields_of(line: String) -> Dictionary:
@@ -95,6 +113,11 @@ func run() -> void:
 	if not PRESENCE.definitions():
 		await finish(false,{})
 		return
+	# A cold route writes ~0.6 MB of boot log, past two 256 kB files, so the
+	# first stages were gone by the end (local cold runs: main_scene_prepare,
+	# main_scene_load, world_ready missing). Only this process's log cap is
+	# raised; the route itself is unchanged.
+	BOOT_LOG._cap=maxi(BOOT_LOG._cap,LOG_CAP_BYTES)
 	var started: int=Time.get_ticks_msec()
 	var loader: Control=(load("res://scenes/boot/Loading.tscn") as PackedScene).instantiate()
 	loader.destination="res://scenes/boot/Characters.tscn"
@@ -113,9 +136,16 @@ func run() -> void:
 	tap.keycode=KEY_ENTER
 	loader._input(tap)
 	while get_first_node_in_group("twilight_loading")!=null:await process_frame
+	# The lobby builds its roster in its own _ready; wait for it (bounded) and
+	# say what it shows when it never becomes ready (e.g. a leftover
+	# single-character save: legacy=true and the MigrateLegacy button).
 	var lobby: Node=current_scene
+	var lobby_started: int=Time.get_ticks_msec()
+	while (lobby==null or not lobby.has_method("_roster_ready") or not lobby._roster_ready()) and Time.get_ticks_msec()-lobby_started<LOBBY_TIMEOUT_MSEC:
+		await process_frame
+		lobby=current_scene
 	if not check(lobby!=null and lobby.has_method("_roster_ready") and lobby._roster_ready(),"the production lobby is ready"):
-		await finish(true,{})
+		await finish(true,{"lobby":lobby_state(lobby)})
 		return
 	var characters: Array=lobby.snapshot.get("characters",[])
 	var id: String=""
@@ -149,5 +179,5 @@ func run() -> void:
 		check(stages.has(stage) and (stages[stage] as Dictionary).has("static_kb"),"%s has begin/end memory" % stage)
 	var summary: Dictionary=BOOT_LOG.summary()
 	await finish(true,{"route_ms":Time.get_ticks_msec()-started,"stages":stages,"memory":summary.get("memory",{}),
-		"rss_growth":summary.get("rss_growth",[]),"cache_hits":summary.get("cache_hits",0),"cache_misses":summary.get("cache_misses",0),
+		"rss_growth":summary.get("rss_growth",[]),"rss_detail":summary.get("rss_detail",[]),"tables_check":summary.get("tables_check",[]),"cache_hits":summary.get("cache_hits",0),"cache_misses":summary.get("cache_misses",0),
 		"missed":summary.get("missed",[]),"engine":str(Engine.get_version_info().get("string","")),"editor_binary":OS.has_feature("editor")})
