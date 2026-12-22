@@ -1512,9 +1512,10 @@ func _series_ended(run: Dictionary, outcome: Dictionary) -> void:
 	var stop: String=str(outcome.get("stop",""))
 	_multi_messages(hud,run.before,run.goal,stop)
 	if int(outcome.get("rolls",0))<=0:return
-	var clean: bool=stop.is_empty() and int(outcome.get("failed",0))==0
-	var won: bool=(outcome.get("steps",[]) as Array).any(func(step: Dictionary) -> bool: return str(step.result)=="success") if outcome.has("steps") else clean
-	present("success" if won else "fail",("+%d 다중 강화 완료" % run.goal if clean else "다중 강화 완료") if stop.is_empty() else "다중 강화 중단",_multi_detail(hud,run.before,outcome))
+	var won: bool=(outcome.get("steps",[]) as Array).any(func(step: Dictionary) -> bool: return str(step.result)=="success") if outcome.has("steps") else stop.is_empty()
+	var text: String="다중 강화 완료" if stop.is_empty() else "다중 강화 중단"
+	if outcome.has("reached"):text+=" · 목표 달성 %d/%d" % [int(outcome.reached),(run.before as Array).size()]
+	present("success" if won else "fail",text,_multi_detail(hud,run.before,outcome))
 
 ## The item's level now (-1: gone). Read from the item, not from the list:
 ## the list is empty once the scroll is used up.
@@ -1647,7 +1648,7 @@ func _single_rows(target_id: String, before: Dictionary, result: String, from_le
 	return rows
 
 ## 다중 강화: one line per target, +start -> +result with what became of it
-## (소실 / 유지 / 하락 / 강화 불가 / 미진행; TWILIGHT 근사: the client's result rows
+## (달성 / 소실 / 유지 / 하락 / 강화 불가 / 잠김 / 없음 / 중지 / 미진행; TWILIGHT 근사: the client's result rows
 ## come from the server). The screen's picture is the first item that rose,
 ## else the first one.
 func _multi_detail(hud: Node, before: Array, outcome: Dictionary) -> Dictionary:
@@ -1659,9 +1660,9 @@ func _multi_detail(hud: Node, before: Array, outcome: Dictionary) -> Dictionary:
 		var from: int=int(entry.get("level",0))
 		var level: int=_level_now(hud,id)
 		var result: String=str(results.get(id,""))
-		var note: String=str({"maintain":" 유지","decrease":" 하락","blocked":" 강화 불가"}.get(result,""))
+		var note: String=str({"goal":" 달성","maintain":" 유지","decrease":" 하락","blocked":" 강화 불가","refused":" 강화 불가","locked":" 잠김"}.get(result,""))
 		if result.is_empty() and outcome.has("results"):note=" 미진행" if level==from else " 중지"
-		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % from,"next":"소실" if level<0 else "+%d%s" % [level,note]})
+		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % from,"next":("소실" if result=="destroy" or not outcome.has("results") else "없음") if level<0 else "+%d%s" % [level,note]})
 		if shown.is_empty() or (level>from and int(shown.to)<=int(shown.from)):shown={"entry":entry,"from":from,"to":level}
 	var first: Dictionary=shown.get("entry",{})
 	var to_level: int=int(shown.get("to",0))

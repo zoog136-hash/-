@@ -8,7 +8,9 @@ extends RefCounted
 ##
 ## 사용자 결정 (2026-12-22): an item that fails (유지 / 하락) or is destroyed is
 ## done, and the remaining items go on; only the user's 중지 or a scroll that
-## cannot be used (none left, too little Adena) ends the series. The 523
+## cannot be used (none left, too little Adena) ends the series; so does the
+## character's death. An item that is gone, locked, or refused by its own rule
+## is passed over. The 523
 ## tables and patch notes do not state what a failure does; their only
 ## stopping text is 49011 (강화 주문서를 사용할 수 없는 상태).
 const CANCELLED="cancel"
@@ -17,8 +19,8 @@ var scroll: String=""
 var targets: Array=[]
 var goal: int=0
 var steps: Array=[]
-## target -> what became of it: goal, maintain, decrease, destroy, missing or
-## blocked (no rule at its level). Absent: not finished.
+## target -> what became of it: goal, maintain, decrease, destroy, missing,
+## locked, blocked (no rule at its level) or refused by the roll. Absent: not finished.
 var results: Dictionary={}
 var rolls: int=0
 var reached: int=0
@@ -31,6 +33,7 @@ var _kind: String=""
 var _index: int=0
 var _next: Dictionary={}
 var _failures_before: int=0
+var _refused: int=0
 
 func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int) -> void:
 	_world=weakref(world)
@@ -51,6 +54,9 @@ func _find_next() -> Dictionary:
 	var world: Node=_world.get_ref()
 	if finished or world==null:return {}
 	while stop.is_empty() and _index<targets.size():
+		if world.hp<=0 or world.death_recovery.blocked():
+			stop="death"
+			break
 		var raw: String=str(targets[_index])
 		var target: Dictionary=world._parse_enhancement_target(raw)
 		var id: String=str(target.get("id",""))
@@ -62,6 +68,9 @@ func _find_next() -> Dictionary:
 		if level>=goal:
 			reached+=1
 			_done(raw,"goal")
+			continue
+		if world._item_locked(name,id):
+			_done(raw,"locked")
 			continue
 		var owned: int=int(world.inventory.get(scroll,0))
 		if owned<=0:
@@ -99,8 +108,13 @@ func _roll(world: Node, raw: String, name: String, level: int) -> void:
 	world.enhancement_series_quiet=false
 	var last: Dictionary=world.enhancement_series_last
 	if last.is_empty() or int(world.inventory.get(scroll,0))>=scrolls_before:
-		stop="refused"
+		# One item's own refusal passes on to the next; two in a row mean the
+		# rolls themselves are refused now (save failure, 사용 불가 상태).
+		_done(raw,"refused")
+		_refused+=1
+		if _refused>1:stop="refused"
 		return
+	_refused=0
 	var result: String=str(last.get("result",""))
 	rolls+=1
 	powder+=int(last.get("powder",0))
@@ -118,7 +132,7 @@ func finish(reason: String="", reopen: bool=true) -> Dictionary:
 	var world: Node=_world.get_ref()
 	if world==null:return outcome("")
 	if world.enhancement_failures!=_failures_before:world._request_general_save()
-	var texts: Dictionary={"":"다중 강화 완료","scroll":"주문서가 부족해 멈췄습니다","adena":"아데나가 부족해 멈췄습니다","refused":"강화가 처리되지 않아 멈췄습니다",CANCELLED:"강화를 중지했습니다"}
+	var texts: Dictionary={"":"다중 강화 완료","scroll":"주문서가 부족해 멈췄습니다","adena":"아데나가 부족해 멈췄습니다","refused":"강화가 처리되지 않아 멈췄습니다","death":"캐릭터가 사망해 멈췄습니다",CANCELLED:"강화를 중지했습니다"}
 	var message: String="%s · %d회 · 목표 달성 %d/%d" % [str(texts.get(stop,"")),rolls,reached,targets.size()]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % world._enhancement_powder_text(powder)
 	world.hud.show_message(message)

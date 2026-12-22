@@ -47,7 +47,12 @@ class FakeHud extends Node:
 	func append_log(_text: String) -> void:pass
 	func open_enhancement(name: String, rows: Array) -> void:opened.append([name,rows])
 
+class FakeDeath extends RefCounted:
+	func blocked() -> bool:return false
+
 class FakeWorld extends Node:
+	var hp: int=10
+	var death_recovery:=FakeDeath.new()
 	var hud:=FakeHud.new()
 	var item_instances: Dictionary={"a":{"level":0},"b":{"level":0},"c":{"level":0}}
 	var inventory: Dictionary={"s":20}
@@ -64,10 +69,12 @@ class FakeWorld extends Node:
 	func _enhancement_candidates(_k: String, _m: String, _n: String) -> Array:return item_instances.keys()
 	func _enhancement_powder_text(amount: int) -> String:return str(amount)
 	func _request_general_save() -> void:pass
+	func _item_locked(_n: String, id: String="") -> bool:return item_instances.get(id,{}).get("locked",false)
 	func enhancement_series_quote(_n: String, raws: Array, _goal: int) -> Dictionary:
 		return {"scrolls":1,"cost":10,"blocked":raws if item_instances[raws[0]].get("blocked",false) else []}
 	func _attempt_enhancement(_n: String, id: String) -> void:
 		var result: String=results.pop_front() if not results.is_empty() else "success"
+		if result=="refused":return
 		var from: int=int(item_instances[id].level)
 		inventory.s-=1
 		gold-=10
@@ -136,6 +143,22 @@ func series() -> void:
 	while pair[1].step():pass
 	var skipped: Dictionary=pair[1].finish()
 	check(skipped.results=={"a":"missing","b":"blocked","c":"goal"} and int(skipped.rolls)==1,"an item without a rule or gone is passed over: "+str(skipped))
+	pair[0].free()
+	pair=_fake(["refused","success"],1)
+	pair[0].item_instances.c.locked=true
+	while pair[1].step():pass
+	var one: Dictionary=pair[1].finish()
+	check(one.stop=="" and one.results=={"a":"refused","b":"goal","c":"locked"} and pair[0].inventory.s==19,"one refused and one locked item are passed over: "+str(one))
+	pair[0].free()
+	pair=_fake(["refused","refused","success"],1)
+	while pair[1].step():pass
+	check(pair[1].finish().stop=="refused" and pair[0].inventory.s==20,"refusals in a row end it")
+	pair[0].free()
+	pair=_fake([],3)
+	pair[1].step()
+	pair[0].hp=0
+	while pair[1].step():pass
+	check(pair[1].finish().stop=="death" and pair[0].inventory.s==19,"nothing is rolled for a dead character")
 	pair[0].free()
 
 ## --- Original screen ----------------------------------------------------------
@@ -271,6 +294,9 @@ func rolling() -> void:
 	window._candidates=[]
 	var listed: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],{"results":{}})
 	check(str(listed.rows[0].next)=="+2 미진행" and listed.rows==kept.rows,"a kept item is not 소실 when the scroll is used up: "+str(listed.rows))
+	open()
+	await frames(10)
+	await world_changes()
 
 ## A seed whose first 0..100 draw is within 0.4 of `percent`.
 func _seed(percent: float) -> int:
@@ -308,7 +334,7 @@ func failures_go_on() -> void:
 	var detail: Dictionary=window._multi_detail(world.hud,window._run.before,window._series.outcome(""))
 	var lines: Array=detail.rows.map(func(line: Dictionary) -> String: return line.next)
 	evidence["rows"]=lines
-	check(lines[1]=="소실" and lines[2]=="+3" and lines[3]=="+3" and lines[4]=="+2 미진행" and detail.outcome=="success","the result tells 소실, success and 미진행 apart: "+str(lines))
+	check(lines[1]=="소실" and lines[2]=="+3 달성" and lines[3]=="+3 달성" and lines[4]=="+2 미진행" and detail.outcome=="success","the result tells 소실, success and 미진행 apart: "+str(lines))
 	check(untouched.size()>5 and untouched.all(func(id: String) -> bool: return ring_level(id)==2),"items not picked are untouched")
 	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
 	check(int(live.scrolls)==int(before.scrolls)-4 and int(before.gold)-int(live.gold)==4*int(row.cost),"four rolls: four scrolls and four fees")
@@ -331,6 +357,52 @@ func failures_go_on() -> void:
 
 func ring_level(target_id: String) -> int:
 	return int(world.item_instances.get(target_id.get_slice("@@@",1),{}).get("level",-1))
+
+## While it runs: one ring leaves the bag, one is locked, one is worn, then
+## the character dies.
+func world_changes() -> void:
+	window._set_multi(true)
+	window._reset_multi()
+	var picks: Array=rings().slice(0,6).map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in picks:window._toggle_pick(id)
+	window._set_goal(3)
+	var scrolls: int=int(world.inventory[scroll])
+	window._multi_requested()
+	if not await rolled(1):return
+	var name: String=picks[1].get_slice("@@@",0)
+	world.item_instances.erase(picks[1].get_slice("@@@",1))
+	world.inventory[name]=int(world.inventory[name])-1
+	if not world.ui_preferences.has("item_locks"):world.ui_preferences["item_locks"]={}
+	world.ui_preferences.item_locks[picks[2]]=true
+	world._equip_or_acquire_item(world.item_instances[picks[3].get_slice("@@@",1)].record,false,picks[3].get_slice("@@@",1))
+	check(world.equipped_items.values().any(func(worn: Variant) -> bool: return worn is Dictionary and str(worn.get("instance_id",""))==picks[3].get_slice("@@@",1)),"a picked ring is put on while the series runs")
+	if not await rolled(2):return
+	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked",picks[3]:"goal"} and str(window._series.steps[1].target)==picks[3] and ring_level(picks[3])==3,"the gone and the locked ring are passed over, the worn one is rolled: "+str(window._series.results))
+	world.set_process(false)
+	world.hp=0
+	for i: int in 600:
+		if not window.running():break
+		await process_frame
+	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
+	check(str(window._presentation.get("text",""))=="다중 강화 중단 · 목표 달성 2/6","the result title counts the reached goals: "+str(window._presentation.get("text","")))
+	await frames(30)
+	for touch: int in 2:
+		window.result_screen().advance_or_dismiss()
+		await frames(10)
+	await shot("12 결과")
+	var screen: RefCounted=window.result_screen()
+	var last: Node2D=screen._lines.get_children().filter(func(node: Node) -> bool: return node is Node2D)[-1]
+	var low: float=last.get_global_transform_with_canvas().origin.y
+	for step: int in 20:
+		var drag:=InputEventScreenDrag.new()
+		drag.relative=Vector2(0.0,-60.0)
+		screen._pressed=true
+		screen._touch(drag,window._blocker)
+	await frames()
+	await shot("13 결과 끝")
+	var moved: float=low-last.get_global_transform_with_canvas().origin.y
+	evidence["result_list"]=[low,moved]
+	check(screen.is_open() and screen.result.shown_rows.size()==6 and moved>10.0 and moved<200.0,"the result list is dragged to its last line and stays open: %.0f from %.0f" % [moved,low])
 
 func ring_target() -> String:
 	for uid: String in world.item_instances:
