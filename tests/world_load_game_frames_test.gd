@@ -16,6 +16,7 @@ extends SceneTree
 ## so the character came back in the village and the next save kept it. Here
 ## the spot must survive a split load, a save and a second split load, and
 ## the play restore must wait for the load (both paths, also without a pack).
+const FRESH = preload("res://tests/support/fresh_start.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 ## Saved keys that change with the time between two loads of the same save
@@ -109,10 +110,19 @@ func _boot(overlay: bool, recorder: Recorder) -> Node:
 	return world
 
 func _run() -> void:
+	# A new character in the Giran start village, not whatever save an
+	# earlier check of the lane left (its own spot is chosen on Land 4).
+	var aside: Dictionary = FRESH.set_aside()
+	check(not aside.has("error"), "the profile's earlier save is set aside: %s" % str(aside.get("error", "")))
 	# 1. A saved character.
 	var first: Node = await _boot(false, null)
 	check(QA.enter_game(first), "actual Main enters")
 	for i: int in 30: await process_frame
+	if preload("res://tests/pack_presence.gd").definitions():
+		await QA.wait_for_aden_source(self, first)
+		check(first.current523_aden_source_active(), "with the pack the original map opens for the new character")
+	var start: String = FRESH.start_problem(first)
+	check(start.is_empty(), "the check starts with a new living character in the start village: %s" % start)
 	first.save_timer = -100000
 	first.gold = 123456
 	# A spot of its own on Land 4, outside the Giran village territory
@@ -120,7 +130,7 @@ func _run() -> void:
 	var village: Array = preload("res://scripts/maps/current523_start_village.gd").source_position()
 	var own: Array = _standable(first, [float(village[0]) + 120.0, float(village[1])], 40)
 	if bool(first.get("current523_aden_play_active")):
-		check(not own.is_empty(), "a standable Land 4 spot away from the village")
+		check(not own.is_empty(), "a standable Land 4 spot away from the village (open Land %d)" % int(first._aden_play_controller().current_source_land().get("land_id", -1)))
 		if not own.is_empty():
 			var pc: Variant = first.get("_current523_aden_play_controller")
 			first.player.global_position = pc._source_field.coordinates.components_to_world(own)
@@ -176,5 +186,6 @@ func _run() -> void:
 		check(_spot(again) == own, "a second split load still returns to the own spot: %s" % str(_spot(again)))
 		again.queue_free()
 		await process_frame
+	FRESH.restore(aside)
 	print("WORLD_LOAD_GAME_FRAMES_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "frames":frames.size(), "slow_frames_ms":slow, "keys":direct_digest.size()}))
 	quit(0 if failures.is_empty() else 1)
