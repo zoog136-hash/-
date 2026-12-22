@@ -1142,6 +1142,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_skill_probability") and original_main_ui_controller.close_skill_probability():
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.crafting_search_is_open():
 			original_main_ui_controller.close_crafting_search()
 			get_viewport().set_input_as_handled()
@@ -4454,9 +4457,37 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+## Original tutorial (Tutorial_Scene_65 / 74 / 81 / 84): "아이템이나 스킬을
+## 선택한 상태에서 비어있는 퀵 슬롯을 터치하면, 바로 사용할 수 있도록 퀵 슬롯
+## 지정 됩니다." Only while the open skill window or bag shows the tapped
+## name, so a stray tap on a vacant slot in a fight registers nothing.
+func _named_quickslot_choice() -> Dictionary:
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("skill_window"):
+		var window: RefCounted = original_main_ui_controller.skill_window()
+		if window != null and window.is_open() and not window.detail_is_open():
+			var skill: String = str(window.name_shown)
+			return {} if skill.is_empty() or skill != str(window.selected()) else {"kind":"skill","id":skill,"disarm":Callable(window,"_hide_name")}
+	var bag: Variant = lineage_inventory_ui
+	if not is_instance_valid(bag) or not bag.has_method("item_name_is_shown") or not (original_inventory_is_open() or bag.is_visible_in_tree() and bag.inventory_panel.is_visible_in_tree()): return {}
+	return {"kind":"item","id":str(bag.selected_item),"disarm":Callable(bag,"disarm_item_action")} if bag.item_name_is_shown() else {}
+
+func _register_named_on_empty_quickslot(slot_index: int) -> bool:
+	var world: Node = get_parent()
+	if not world is Object or slot_index < 0 or slot_index >= world.quickslots.size() or not (world.quickslots[slot_index] as Dictionary).is_empty(): return false
+	var choice: Dictionary = _named_quickslot_choice()
+	if choice.is_empty(): return false
+	var reason: String = world._quickslot_registration_error(str(choice.kind),str(choice.id))
+	if reason.is_empty():
+		quickslot_assignment_requested.emit(slot_index,str(choice.kind),str(choice.id))
+		# One name, one slot: the next vacant slot needs a new tap.
+		(choice.disarm as Callable).call()
+	else: show_message(reason)
+	return true
+
 ## A vacant HUD slot is the player-facing entry point, even while the
 ## item catalogue (and its grant controls) stays retired.
 func open_quickslot_item_search(slot_index: int) -> bool:
+	if _register_named_on_empty_quickslot(slot_index): return true
 	if class_picker_initial or not active_section.is_empty() or workspace.visible or original_inventory_is_open():
 		return false
 	var world: Node = get_parent()

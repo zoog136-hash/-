@@ -926,7 +926,8 @@ func _mileage_help() -> Dictionary:
 ## 변신 등록 label: 소환 등록 for 마법인형, 등록 해제 once in the quick list.
 func quick_label() -> String:
 	if not _selected.is_empty() and quick_registered().has(_selected):return "등록 해제"
-	return "소환 등록" if _category=="마법인형" else "변신 등록"
+	# UITextData_Korean 52678 for 성물.
+	return {"마법인형":"소환 등록","성물":"성물 등록"}.get(_category,"변신 등록")
 
 ## The quick list ids of the category (the 빠른 변신 / 빠른 소환 save list).
 func quick_registered() -> Array[String]:

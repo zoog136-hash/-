@@ -77,4 +77,42 @@ func _real(pack_root: String) -> void:
 		host.add_child(built.scene)
 		await create_timer(1.5).timeout
 		check(OVERHEAD.shown_levels(built.scene,built.out)==["Nd_Level_3"],"the chosen node stays the only one while looping")
+	_same_pixels(pack)
 	host.free()
+
+## What is drawn of `node`: place, visibility, colours and picture of itself
+## and everything below it.
+func _drawn(node: Node, out: Array=[]) -> Array:
+	if node is CanvasItem:
+		var item: CanvasItem=node
+		out.append([item.get_class(),item.visible,item.modulate,item.self_modulate,item.get("transform")])
+		if node is Sprite2D:out.append([(node as Sprite2D).texture,(node as Sprite2D).position,str(node.get_parent().get_parent().get_meta("source_blend","")) if node.get_parent().get_parent()!=null else ""])
+	for child: Node in node.get_children():_drawn(child,out)
+	return out
+
+## The mark skips the tracks of the ranks it never shows and reads decoded
+## keys. Every frame of both clips must draw exactly what the complete live
+## playback draws.
+func _same_pixels(pack: RefCounted) -> void:
+	for level: String in OVERHEAD.LEVELS:
+		var mark: Dictionary=OVERHEAD.build(pack,level)
+		var whole: Dictionary=OVERHEAD.build(pack,level)
+		if not check(mark.get("ok",false) and whole.get("ok",false),level+" builds twice"):continue
+		var hidden: Array[Node]=[]
+		check(mark.scene._unshown_tracks.size()>=30,level+": the hidden ranks' tracks are skipped (%d)" % mark.scene._unshown_tracks.size())
+		whole.scene.skip_unshown(hidden)
+		whole.scene._indexed_keyframes.clear()
+		var frames: int=0;var moved: Dictionary={};var same: bool=true
+		for clip: Dictionary in mark.scene.source_tree.animationList:
+			if clip.name not in ["Fx_On","Fx_Loop"]:continue
+			for scene: Node in [mark.scene,whole.scene]:scene.play(clip.name,clip.name=="Fx_Loop")
+			for step: int in int(clip.endIndex)-int(clip.startIndex)+6:
+				for scene: Node in [mark.scene,whole.scene]:scene._advance_playback(1.0/60.0)
+				var shown: Array=_drawn(mark.scene.source_nodes[int(mark.out["/"+level].offset)])
+				same=same and shown==_drawn(whole.scene.source_nodes[int(whole.out["/"+level].offset)]) \
+					and OVERHEAD.shown_levels(mark.scene,mark.out)==[level] and mark.scene._frame==whole.scene._frame
+				moved[hash(shown)]=true
+				frames+=1
+		check(same and frames>40,level+": every frame draws the same (%d frames)" % frames)
+		check(moved.size()>5,level+": the shown rank really animates (%d poses)" % moved.size())
+		mark.scene.free();whole.scene.free()

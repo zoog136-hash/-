@@ -9,6 +9,7 @@ extends SceneTree
 ## SkillCard_Popup_Enchant popup.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const POPUP=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -17,6 +18,8 @@ class FakeWorld extends Node:
 	var item_instances: Dictionary={}
 	var calls: Array=[]
 	var merge_result: Dictionary={"ok":true,"saved":true,"success":false,"consumed":8,"target_grade_id":4,"result":{}}
+	## merge_preview's candidates (none: the 합성 확률 message line stays).
+	var candidates: Array=[]
 	var levelup_result: Dictionary={"ok":true,"message":"강화 성공"}
 	func skill_card523_deck() -> Array:
 		return [{"card_id":4101,"name":"아이스 스파이크","grade_id":1,"grade":"일반","spell_class_id":0,"level":1,"max_level":3,"exp":20,"required_exp":100,"enhanceable":true,"stage_descriptions":{1:"피해 +5",2:"피해 +10\r\n지속 시간 증가",3:"피해 +15",4:"피해 +20"}},
@@ -32,7 +35,7 @@ class FakeWorld extends Node:
 		return result
 	func skill_card523_merge_preview(grade_id: int, selection: Dictionary, _fixed: bool=false) -> Dictionary:
 		var picked: Array=[{"physical_id":"b1","quantity":5},{"physical_id":"b2","quantity":3}] if selection.is_empty() else []
-		return {"ok":true,"grade_id":grade_id,"source_amount":8,"probability_percent":1.0,"materials":picked}
+		return {"ok":true,"grade_id":grade_id,"source_amount":8,"probability_percent":1.0,"target_grade_id":4,"candidates":candidates,"materials":picked}
 	func skill_card523_merge_execute(token: String) -> Dictionary:
 		calls.append(["merge_execute",token])
 		return merge_result
@@ -140,6 +143,12 @@ func _run() -> void:
 	window.tab="compose"
 	window._merge_probability()
 	check(host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_MERGE_CHANCE,"1"),"합성 확률 shows the quote's chance in the client's sentence (49984): "+host.hud.messages[-1])
+	world.candidates=[{"card_id":1,"name":"가"},{"card_id":2,"name":"나"},{"card_id":3,"name":"다"}]
+	host.hud.messages.clear()
+	var asked: int=world.calls.size()
+	window._merge_probability()
+	check(host.hud.messages==[WINDOW.original_text(WINDOW.TEXT_MERGE_CHANCE,"1")] and window.probability_scene()==null and world.calls.size()==asked,"a window that is not on screen keeps the message line and asks for no quote token")
+	world.candidates=[]
 	window._slot_tap(0)
 	window._merge()
 	check(host.hud.messages[-1]==WINDOW.original_text(WINDOW.TEXT_MERGE_SHORT) and window.registered=={"b1":1},"합 성 short of cards: the client's sentence, the registration stays")
@@ -193,6 +202,7 @@ func _real_pack(pack_dir: String) -> void:
 	check(window._tab("skill").get("handled",false),"closing the popup returns to the 스킬 tab")
 	var compose: Dictionary=window._tab("compose")
 	check(compose.get("handled",false) and int(compose.filled.cards)==2,"the 합성 tab mounts the books: "+str(compose).left(300))
+	_probability(window,host)
 	var list: Dictionary=window._list(window._scene,window._out,WINDOW.REGISTERED_LIST)
 	window.slots_before_failure=1
 	check(not window._auto_register().get("ok",false) and window.registered.is_empty() and list.content.get_child_count()==0,
@@ -208,6 +218,30 @@ func _real_pack(pack_dir: String) -> void:
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+
+## 합성 확률 on the open window: the original popup when the complete UI is
+## installed, else the message line.
+func _probability(window: RefCounted, host: Dictionary) -> void:
+	var sentence: String=WINDOW.original_text(WINDOW.TEXT_MERGE_CHANCE,"1")
+	var calls: Array=host.world.calls.duplicate(true)
+	host.world.candidates=[{"card_id":4401,"name":"가"},{"card_id":4402,"name":"나"},{"card_id":4403,"name":"다"}]
+	host.hud.messages.clear()
+	window._merge_probability()
+	if POPUP.Records.selected(window._pack,POPUP.SPANS,{})==null:
+		check(window.probability_scene()==null and host.hud.messages==[sentence],"without the original popup the chance stays one message: "+str(host.hud.messages))
+	else:
+		check(window.probability_scene()!=null and host.hud.messages.is_empty(),"합성 확률 opens the original popup without a message")
+		var popup: RefCounted=window._probability
+		check(_label_text(popup,POPUP.CHANCE)==sentence,"the popup's success sentence: "+_label_text(popup,POPUP.CHANCE))
+		var texts: Array=[]
+		for row: Node in popup._list(popup._scene,popup._out,POPUP.LIST).content.get_children():
+			for name: String in ["Label_Class","Label","Label_Probability"]:
+				var node: Node=row.find_child(name,true,false)
+				if node!=null:texts.append(str(node.get_meta("source_text").original_options.text))
+		check(texts==["[일반]","등급 합성","가","33.33333%","나","33.33333%","다","33.33333%"],"title row, then each card with its share: "+str(texts))
+		window.close_probability()
+	check(host.world.calls==calls and window.is_open() and window.probability_scene()==null,"looking makes no quote and leaves the window open")
+	host.world.candidates=[]
 
 func _large_grid(pack: RefCounted, parent: Node2D) -> void:
 	var world:=LargeWorld.new()

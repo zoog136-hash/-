@@ -59,11 +59,20 @@ class SupplierView extends Node:
 static func authorizes(payload: Dictionary) -> bool:
 	return busy and not _candidate.is_empty() and (is_same(_candidate,payload) or _candidate==payload)
 
+## Auto hunt repeats a quest shot or a cast at once. On a full disk each
+## try serialised the whole save and hashed the file again: these wait.
+const REFUSED_SAVE := "저장에 실패했습니다. 아이템은 그대로입니다."
+const REFUSED_SAVE_PAUSE_MS := 3000
+static var _refused_until_ms: int=0
+static func save_paused() -> bool:return Time.get_ticks_msec()<_refused_until_ms
+
 ## What the player reads when the save of a use or a move failed. `uncertain`
 ## also stops every further save until a reload; that is only for a failure
 ## that may have reached the disk (world.failed_save_left_file_unchanged).
 static func refused_save(world: Node,uncertain: String) -> String:
-	if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():return "저장에 실패했습니다. 아이템은 그대로입니다."
+	if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+		_refused_until_ms=Time.get_ticks_msec()+REFUSED_SAVE_PAUSE_MS
+		return REFUSED_SAVE
 	world.patch523_owner_state_problem=uncertain
 	return uncertain
 
@@ -3401,6 +3410,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	# writes it (user decision 2026-11-21, option A: a full save per shot was
 	# ~0.4 s on the phone). Quest-step shots keep the synchronous save.
 	var deferred: bool=paid.quest_step.is_empty()
+	if not deferred and save_paused():return _failure(REFUSED_SAVE)
 	# A deferred shot is only checked here; see the potion path above.
 	busy=true;_candidate_kind="ammo_consume";_candidate=payload if deferred else payload.duplicate(true)
 	var saved: Error=OK
@@ -3661,6 +3671,7 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 	if requests.is_empty():return {"handled":false}
 	if world.original_skills==null or world.original_skills.material_plan(skill)!=plan:return _failure("현재 실제 스킬 재료 견적·소지 선택 변경")
 	if not plan.get("physical_ammo",{}).is_empty():return _failure("스킬 탄약과 원문 재료 공동 비용은 탄약 소비 소유자로 전달해야 합니다")
+	if save_paused():return _failure(REFUSED_SAVE)
 	if busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp<=0 or not world._patch523_item_allowed():return _failure("원문 스킬 재료 소비 저장 보호 중")
 	var mp_cost: Variant=skill.get("mp",0);var hp_cost: Variant=skill.get("hp",0)
 	if not integer(mp_cost) or not integer(hp_cost) or world.mp<int(mp_cost) or world.hp<=int(hp_cost):return _failure("기존 스킬 MP·HP 비용 미충족")

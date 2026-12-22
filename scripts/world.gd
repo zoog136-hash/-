@@ -396,6 +396,10 @@ var auto_target_failed_paths: Dictionary = {}
 ## walk toward this actor again (AUTO_TARGET_STUCK_RETRY_MS).
 var auto_target_stuck_until: Dictionary = {}
 var auto_target_next_search_ms: int = 0
+## Player attacks whose impact reached its target in sight (misses included).
+var player_attacks_landed: int = 0
+const AUTO_STALL_WATCH = preload("res://scripts/auto_hunting/stall_watch.gd")
+var _auto_stall_watch: AUTO_STALL_WATCH = AUTO_STALL_WATCH.new()
 var auto_target_failed_search_actor_count: int = -1
 var auto_target_path_checks: int = 0
 var _auto_target_refresh_ms: int = 0
@@ -2776,6 +2780,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	# Cached failed routes are map- and life-specific; never retain them on travel.
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -4009,6 +4014,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	auto_target = null
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -4149,6 +4155,17 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			selected_monster=null
 			auto_target_next_search_ms=0
 		return
+	if not player.is_held():
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now, manual_priority != null or locked != null)
+		if stall == "step": return
+		if stall == "drop":
+			player.clear_click_path()
+			auto_target = null
+			selected_monster = null
+			auto_target_next_search_ms = 0
+			auto_stuck_time = 0.0
+			_stable_auto_route.clear()
+			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
 	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
@@ -4233,6 +4250,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_remember_auto_target_path_failure(auto_target)
 			if locked != null or manual_priority != null:
 				player.clear_click_path()
+				_auto_stall_watch.notice(self, now)
 				return
 			# An obstructed pursuit already spent this frame's route search.
 			# Acquisition resumes next frame without starting a second route here.
@@ -4633,6 +4651,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		var monster: TwilightMonster = instance_from_id(int(candidate.actor_id)) as TwilightMonster
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
+		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
 		if not _in_auto_target_range(cell, monster.global_position): continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -8884,30 +8903,52 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
 	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
 
-func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
-	if death_recovery.blocked(): return
+## Why the warehouse does not take or give this row, or "". The single transfer
+## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
+func _warehouse_refusal(item_name: String, direction: String, instance_id: String) -> String:
 	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
 	if RETIRED_ITEMS.display_reference(item_name) or RETIRED_ITEMS.display_record(held.get("record",{})):
-		hud.show_message(RETIRED_ITEMS.REASON)
-		return
+		return RETIRED_ITEMS.REASON
+	if direction == "deposit" and not half_elixir.storable(item_name):
+		return "원본에서 보관할 수 없는 하프 엘릭서 품목입니다."
+	if item_name==titles.source.powder_record.get("name","") and direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
+		return "상급 축복의 가루는 원본에서 창고 보관 불가입니다."
+	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
+		return "원본 가호는 창고 보관 불가 아이템입니다"
+	if item_name.begins_with("[원본 보상] "): return "" # Its own owner decides.
+	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
+		return "이 아이템은 창고에 보관할 수 없습니다"
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
+		return "원본에서 창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
+		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
+	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
+		return "원본 보관 제한 아이템입니다"
+	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
+	if not source_restriction.is_empty(): return source_restriction
+	return "잠긴 아이템은 이동할 수 없습니다" if _item_locked(item_name,instance_id) else ""
+
+func _warehouse_row_record(item_name: String, direction: String, instance_id: String) -> Dictionary:
+	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
+	var held_record: Variant = held.get("record")
+	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty(): return held_record
+	return _find_catalog_item_record(item_name)
+
+func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
+	if death_recovery.blocked(): return
 	# Do not build a candidate or join an autosave on a warehouse tap. This
 	# request is NOT accepted/queued; a later explicit tap validates fresh state.
 	# The normal save pump owns completion (including errors), not this UI call.
 	if autosave_pending():
 		hud.show_message("저장 처리 중 · 창고 이동은 실행하지 않았습니다. 완료 후 다시 눌러 주세요.")
 		return
-	if direction == "deposit" and not half_elixir.storable(item_name):
-		hud.show_message("원본에서 보관할 수 없는 하프 엘릭서 품목입니다.")
+	var refusal: String = _warehouse_refusal(item_name,direction,instance_id)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
 		return
-	if item_name==titles.source.powder_record.get("name",""):
-		if direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
-			hud.show_message("상급 축복의 가루는 원본에서 창고 보관 불가입니다.")
-			return
-		if direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
-			hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
-			return
-	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
-		hud.show_message("원본 가호는 창고 보관 불가 아이템입니다")
+	if item_name==titles.source.powder_record.get("name","") and direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
+		hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
 		return
 	if item_name.begins_with("[원본 보상] "):
 		var provider: Script = preload("res://scripts/quests/quest_held_trade523.gd")
@@ -8919,27 +8960,10 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
-	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
-		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
-		return
-	var record: Dictionary = _find_catalog_item_record(item_name)
-	var held_record: Variant = held.get("record")
-	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty():
-		record = held_record
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		hud.show_message("원본에서 창고 보관이 제한된 아이템입니다")
-		return
-	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
-		hud.show_message("원본 성장 보상은 창고 보관이 제한되어 있습니다")
-		return
-	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
-		hud.show_message("원본 보관 제한 아이템입니다")
-		return
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
 	if int(quantity) < 1 or int(quantity) > 99:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
-	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
-	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	var native_stack: Dictionary=native_owner.transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
@@ -9254,6 +9278,7 @@ func _on_auto_toggled(enabled: bool) -> void:
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
+	_auto_stall_watch.clear()
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0
@@ -11021,6 +11046,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	active_skill_buffs = skill_buffs_value as Dictionary if skill_buffs_value is Dictionary else {}
 	var skill_cooldowns_value: Variant = data.get("skill_cooldowns", {})
 	skill_cooldowns = skill_cooldowns_value as Dictionary if skill_cooldowns_value is Dictionary else {}
+	# 수호성 cooldowns run in real time (guardian_cast_until, restored above);
+	# the saved countdown would show one that ended while the game was closed.
+	if growth != null: growth.sync_guardian_cooldowns()
 	skill_cooldown_totals.clear()
 	skill_global_cooldown = maxf(0.0, float(data.get("skill_global_cooldown", 0.0)))
 	if original_skills != null:
@@ -11825,6 +11853,9 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 	if entry.get("kind","") == "skill":
 		var skill: Dictionary=_skill_record(str(entry.get("skill_id",entry.get("id",""))))
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
+		# The 수호성 use skills are manual: IsAuto is false in all six original
+		# SpellClass rows (CastGroupID 311), and each use pays 명예 코인.
+		if skill.get("origin","")=="TWILIGHT_GUARDIAN523": return false
 		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
 		# down switches it ON and keeps it ON; pulling again switches it OFF.
 		if _quickslot_toggle_state(skill) >= 0: return true
@@ -12372,6 +12403,14 @@ func quickslot_skill_cooldown_ratio(entry: Dictionary) -> float:
 	var remaining: float = float(skill_cooldowns.get(key,0.0))
 	return remaining/maxf(remaining,float(skill_cooldown_totals.get(key,remaining))) if remaining>0.0 else 0.0
 
+## The states in which no skill can be cast, whatever its cost (a silence
+## stops only skills that cost MP): growth.quote asks for a 수호성 use skill,
+## from the quick slot, the skill window and the guardian window alike.
+func _skill_state_blocked() -> bool:
+	if patch523_npc_spells.blocks("CannotCastSkill"): return true
+	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty(): return true
+	return not charge_skill.is_empty() or player.is_stunned() or player.is_feared()
+
 func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill"): return false
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return false
@@ -12465,7 +12504,7 @@ func _run_auto_heal_quickslots() -> void:
 		if not bool(entry.get("auto", false)) or str(entry.get("kind", "")) != "skill":
 			continue
 		var skill: Dictionary = _skill_record(str(entry.get("skill_id", entry.get("id", ""))))
-		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal":
+		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal" or skill.get("origin","")=="TWILIGHT_GUARDIAN523":
 			continue
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			if original_skills.auto_wants(skill): _cast_job_skill(str(skill.name), false)
@@ -15980,6 +16019,7 @@ func _impact_player_attack_timed(action: Dictionary) -> void:
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
 	if not _has_line_of_sight_world(player.global_position, target.global_position): return
+	player_attacks_landed += 1
 	var callback: Callable = action.callback
 	if not callback.is_valid(): return
 	resolving_combat_action = true
@@ -16425,6 +16465,10 @@ func _notification(what: int) -> void:
 		# movement/attack does not stay stuck (Android background, alt-tab). Keys the
 		# engine already released, or a second focus notification, release nothing.
 		FOCUS_INPUT_RELEASE.release_game_input()
+	if what == NOTIFICATION_APPLICATION_RESUMED and growth != null and is_instance_valid(player):
+		# No frame counted the countdown down while the app was suspended;
+		# the 수호성 cooldown is real time.
+		growth.sync_guardian_cooldowns()
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(player):
 		# A window can now pause between initialization stages. The selected
 		# save still belongs to the loader until the complete world is ready.

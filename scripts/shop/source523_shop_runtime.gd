@@ -967,6 +967,10 @@ func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter
 	next.purchases[counter_key].append({"at":_now(),"quantity":quantity})
 	return {"ok":true,"order_id":order_id}
 
+## Original BuffCardDeck id (Goal.GoalClassID of GoalType 742). Only the 변신
+## mission is counted (user decision 2026-12-22); four goals name 성물 (98).
+const PASS_DRAW_DECK: Dictionary = {"변신":1}
+
 func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
 	var id: int = int(prepared.offer_id)
 	var quantity: int = int(prepared.quantity)
@@ -1037,7 +1041,15 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			_busy = false
 			if drawn.has("skill_stage"): world.skill_cards523.rollback_cards(drawn.skill_stage)
 			return fail(str(granted.get("reason", "가방에 넣을 수 없습니다")).replace(" · 보관함 주문은 유지됩니다", "").replace(" · 보관함 주문 유지", "") + " · 구매하지 않았습니다")
+	# 742 BuffCardLinmarketBuyAdena: a 상점 card draw paid in 아데나 counts for
+	# the pass mission of its deck, in the same save as the purchase.
+	var deck: int = int(PASS_DRAW_DECK.get(str(plan.get("category", "")), 0)) if kind == "market" and binding.get("gold", false) and not drawn.is_empty() else 0
+	var pass_before: Dictionary = {}
+	if deck > 0:
+		pass_before = world.unconfirmed523.state.duplicate(true)
+		world.unconfirmed523.record_event("card_buy_adena", {"source_id":deck,"amount":quantity,"event_id":"market:" + order_id})
 	var result: Dictionary = _commit(next, inventory, gold, instances, next_instance, extra)
+	if deck > 0 and not result.ok: world.unconfirmed523.state = pass_before
 	if drawn.has("skill_stage"):
 		if result.ok: world.skill_cards523.finish_cards(drawn.skill_stage)
 		else: world.skill_cards523.rollback_cards(drawn.skill_stage)

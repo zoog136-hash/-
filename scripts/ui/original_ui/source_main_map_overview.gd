@@ -66,7 +66,7 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 	var member: String=WORLD_MEMBER if which=="World" else DUNGEON_MEMBER
 	var spec: Dictionary={}
 	for fx: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02","Fx_Smog"]:spec["Panel_Map/"+fx]={"exclude":true}
-	spec["Panel_Map/ScrollView"]={"role":"source_scroll","input":Callable(self,"_scroll_input")}
+	spec["Panel_Map/ScrollView"]={"role":"source_scroll","control_local":true,"input":Callable(self,"_scroll_input")}
 	if which=="World":
 		for name: String in KINDS:
 			var on: bool=bool(shown_kinds[KINDS[name]])

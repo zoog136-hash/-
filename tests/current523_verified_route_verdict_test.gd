@@ -63,7 +63,13 @@ func profile(f: Fixture, baseline: bool, a: Vector2, b: Vector2) -> Dictionary:
 	var path: PackedVector2Array = f.path(a,b)
 	return {"path":path,"us":Time.get_ticks_usec()-started,"reads":f.cell_reads}
 
+## The per-cell verdicts (the revert switch); s32_edge_walk_test.gd has the edges.
 func verify_cache_lifetime() -> void:
+	FIELD.edge_rule = false
+	verify_cell_cache_lifetime()
+	FIELD.edge_rule = true
+
+func verify_cell_cache_lifetime() -> void:
 	var f := Fixture.new()
 	f.populate(-1)
 	f.policy = {"attribute_rule":FIELD.CLIENT_RULE}
