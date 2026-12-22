@@ -1657,6 +1657,83 @@ def check_log_name(name, user_args):
     suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
     return name + '__' + suffix if suffix else name
 
+# Original-pack run only: a profile whose original tables are already built.
+# Every pack check used to rebuild the same 0.9 GB of tables on its first boot
+# (five checks measured 2026-12-22: 186 s each, 63 s with the tables ready).
+# One plain boot of the game per job builds them, from this job's own pack and
+# code; nothing is taken from another run, so there is no key that could be
+# stale, and no pack bytes leave the runner. The game still verifies each file
+# by its own pack and code keys. Saves and settings are never copied.
+PREPARED_FILES = ('current523_bake', 'original_ui_pages', 'growth96_definitions', 'source_rules', 'title523',
+                  'verified_stamps.json')
+PREPARED_LOG = 'prepared-profile.txt'
+COLD_CHECKS = Path(__file__).with_name('ci_source523_cold_checks.json')
+PREPARED_PROFILE: dict = {}
+
+
+def load_cold_checks(path: Path = COLD_CHECKS) -> set:
+    names = set()
+    known = {name for name, _ in CHECKS}
+    for group, entry in json.loads(path.read_text())['groups'].items():
+        if not str(entry.get('reason', '')).strip() or set(entry['checks']) - known:
+            raise ValueError(f'cold checks: missing reason or unknown check in {group}: {sorted(set(entry["checks"]) - known)}')
+        names |= set(entry['checks'])
+    return names
+
+
+def prepare_profile(command, target, workspace: Path, log: Path, env, limit=900, quiet=20) -> bool:
+    """Boot the game once and keep the tables it built. False (every check then
+    starts from an empty profile, as before) unless the boot finished cleanly."""
+    started = time.monotonic()
+    boot_env = dict(env, XDG_DATA_HOME=str(workspace / 'boot/data'),
+                    XDG_CONFIG_HOME=str(workspace / 'boot/config'), XDG_CACHE_HOME=str(workspace / 'boot/cache'))
+    ready = False
+    with log.open('w') as stream:
+        process = subprocess.Popen(command, cwd=target, env=boot_env, stdout=stream, stderr=subprocess.STDOUT)
+        written, changed = -1, started
+        while process.poll() is None and time.monotonic() - started < limit:
+            time.sleep(1)
+            text = log.read_text(errors='replace')
+            ready = ready or ' ev=loading_ready ' in text
+            count = text.count(' op=commit ') + text.count(' op=write ')
+            if count != written:
+                written, changed = count, time.monotonic()
+            # The last tables are written shortly after the world opens.
+            if ready and time.monotonic() - changed > quiet:
+                break
+        exited = process.poll()
+        process.terminate()
+        try:
+            process.wait(30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    broken = 'SCRIPT ERROR' in log.read_text(errors='replace')
+    homes = [path for path in (workspace / 'boot/data').glob('godot/app_userdata/*') if (path / 'current523_bake').is_dir()]
+    if not ready or broken or exited is not None or len(homes) != 1:
+        print(f'::warning title=Prepared profile::not used (ready={ready} script_error={broken} exit={exited} profiles={len(homes)}); every check starts empty', flush=True)
+        return False
+    kept = workspace / 'prepared'
+    kept.mkdir()
+    for name in PREPARED_FILES:
+        if (homes[0] / name).exists():
+            (homes[0] / name).rename(kept / name)
+    size = sum(path.stat().st_size for path in kept.rglob('*') if path.is_file())
+    PREPARED_PROFILE.update(source=kept, home=homes[0].relative_to(workspace / 'boot/data'), cold=load_cold_checks(), copies=[])
+    shutil.rmtree(workspace / 'boot')
+    print('CORE_PREPARED_PROFILE', json.dumps({'seconds': round(time.monotonic() - started, 1), 'mb': round(size / 1e6),
+                                               'files': sum(1 for path in kept.rglob('*') if path.is_file())}), flush=True)
+    return True
+
+
+def fill_profile(name: str, data: Path) -> None:
+    if not PREPARED_PROFILE or name in PREPARED_PROFILE['cold']:
+        return
+    started = time.monotonic()
+    shutil.copytree(PREPARED_PROFILE['source'], data / PREPARED_PROFILE['home'])
+    PREPARED_PROFILE['copies'].append(time.monotonic() - started)
+
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1665,6 +1742,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
+            fill_profile(name, Path(profile) / 'data')
             return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
     return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
@@ -2073,6 +2151,8 @@ def main():
                         help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
                         help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--prepared-profile', action='store_true',
+                        help='Sharded mode with --fresh-profiles: copy the original tables one boot of this job built (optional pack run)')
     parser.add_argument('--fresh-profiles', action='store_true',
                         help='Sharded mode: every check starts with its own empty profile (optional pack run)')
     parser.add_argument('--only', default='',
@@ -2089,6 +2169,8 @@ def main():
         timeouts, extra = load_pack_check_config(args.pack_check_config)
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
+    if args.prepared_profile and not (args.shards and args.fresh_profiles):
+        raise ValueError('--prepared-profile needs --shards and --fresh-profiles')
     if args.shards:
         only = parse_check_names(args.only)
         if args.only and not only:
@@ -3159,6 +3241,9 @@ def main():
                 done.append([index, name, list(user_args)])
 
         try:
+            if args.prepared_profile:
+                prepare_profile([args.godot, '--headless', '--path', str(target), '--', *args.user_arg], target,
+                                Path(profile), logs / PREPARED_LOG, env)
             run_shard_lanes(plan[args.shard], target, execute_planned)
             if failures:
                 raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
@@ -3169,6 +3254,10 @@ def main():
         finally:
             receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))
             (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
+            copies = PREPARED_PROFILE.get('copies', [])
+            if copies:
+                print('CORE_PREPARED_COPIES', json.dumps({'count': len(copies), 'seconds_total': round(sum(copies), 1),
+                                                          'seconds_max': round(max(copies), 1)}), flush=True)
             print('CORE_SHARD_RESULT', json.dumps({'shard': args.shard, 'completed': len(done),
                   'planned': receipt['planned'], 'skipped': len(skipped), 'failures': failures}), flush=True)
             report_skipped(skipped, receipt['planned'])

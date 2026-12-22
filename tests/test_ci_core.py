@@ -627,6 +627,44 @@ class CoreShardTest(unittest.TestCase):
         core = (Path(__file__).parents[1] / '.github/workflows/core-transition-validate.yml').read_text()
         self.assertNotIn('--fresh-profiles', core)
 
+    # Files the prepared profile holds, or a first start on a new device.
+    COLD_WORDS = re.compile(r'current523_bake|startup_seed|verified_stamps|source_rules|sp2_manifest|growth96_definitions|original_ui_pages'
+                            r'|title523/|bake_cache|prebake|fresh[ _-](install|profile|device)|first (boot|launch|start)', re.I)
+
+    def test_checks_of_the_prepared_files_start_from_an_empty_profile(self):
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= cold)
+        root = Path(__file__).parents[1]
+        missing = sorted(name for name in {name for name, _ in CORE.CHECKS} - cold
+                         if self.COLD_WORDS.search((root / 'tests' / (name + '.gd')).read_text(encoding='utf-8', errors='replace')))
+        self.assertEqual(missing, [], 'add these to tools/ci_source523_cold_checks.json (with their reason group)')
+
+    def test_prepared_profile_reaches_only_the_other_checks(self):
+        cold = sorted(CORE.load_cold_checks())[0]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            (source / 'current523_bake/table.bin').write_bytes(b'built')
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': {cold}, 'copies': []}, clear=True):
+                for name in ('warm_test', cold):
+                    CORE.fill_profile(name, Path(directory) / name)
+                copy = Path(directory) / 'warm_test/godot/app_userdata/Game/current523_bake/table.bin'
+                self.assertEqual(copy.read_bytes(), b'built')
+                # A check that damages its copy cannot reach the next one.
+                copy.write_bytes(b'damaged')
+                self.assertEqual((source / 'current523_bake/table.bin').read_bytes(), b'built')
+                self.assertFalse((Path(directory) / cold).exists())
+            CORE.fill_profile('warm_test', Path(directory) / 'none')
+            self.assertFalse((Path(directory) / 'none').exists())
+
+    def test_an_unfinished_preparing_boot_is_not_used(self):
+        script = "import pathlib,os,sys;p=pathlib.Path(os.environ['XDG_DATA_HOME'],'godot/app_userdata/Game/current523_bake');p.mkdir(parents=True);print('SCRIPT ERROR: x' if sys.argv[1]=='error' else 'BOOT', flush=True)"
+        for mode in ('error', 'exit'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertFalse(CORE.prepare_profile([sys.executable, '-c', script, mode], directory, Path(directory), Path(directory) / 'log.txt', dict(os.environ), limit=10))
+                self.assertIn('every check starts empty', output.getvalue())
+                self.assertEqual(CORE.PREPARED_PROFILE, {})
+
     def test_partial_run_rejects_unknown_and_empty_names(self):
         for names in ([], ['no_such_test'], [CORE.CHECKS[0][0], 'no_such_test'], [CORE.CHECKS[0][0]] * 2):
             with self.subTest(names=names), self.assertRaises(ValueError):
