@@ -1,20 +1,28 @@
 extends SceneTree
 const Runtime = preload("res://scripts/shop/source523_shop_runtime.gd")
 const Catalog = preload("res://scripts/shop/source523_shop_catalog.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const Writer = preload("res://scripts/skills/save_writer.gd")
 var checks: int = 0
-var failures: int = 0
+var failures: Array[String] = []
 
 class Host extends Node:
 	var inventory: Dictionary = {"다이아":1000}
 	var gold: int = 10000
 	var level: int = 80
+	var job_class: String = "기사"
+	const BASE508 = preload("res://scripts/lineagem_base508.gd")
 	var item_instances: Dictionary = {}
 	var next_item_instance_id: int = 1
 	var pending_map_save_record: Dictionary = {}
 	var item_db: Array = []
 	var catalog_db: Dictionary = {"아이템":[]}
 	var item_weight_index: Dictionary = {}
+	var catalog_item_variant_count: Dictionary = {}
+	var ui_preferences: Dictionary = {}
+	var equipped_items: Dictionary = {}
+	var quickslots: Array = []
+	var patch523_owner_state_problem: String = ""
 	var source_shop
 	var capacity: int = 10000
 	var reject_save: bool = false
@@ -22,9 +30,16 @@ class Host extends Node:
 	var during_save: Callable
 	var locked: String = ""
 	var path: String = "user://source-shop-runtime-unit.json"
+	var saved_hash: String = ""
+	## As world.gd: a refused write that left the file alone keeps the shop open.
+	func failed_save_left_file_unchanged() -> bool: return not saved_hash.is_empty() and FileAccess.get_sha256(path) == saved_hash
 	func _find_catalog_item_record(name: String) -> Dictionary:
 		for row: Dictionary in catalog_db["아이템"] + item_db:
 			if row.name == name: return row
+		return {}
+	func _catalog_item_from_source_id(source_id: String) -> Dictionary:
+		for row: Dictionary in catalog_db["아이템"] + item_db:
+			if str(row.get("sourceId","")) == source_id: return row
 		return {}
 	func _index_item_weights() -> void:
 		for row: Dictionary in catalog_db["아이템"] + item_db: item_weight_index[str(row.name)] = int(row.get("weight",3))
@@ -40,6 +55,7 @@ class Host extends Node:
 		var result: Error = Writer.write(path,data)
 		if result == OK:
 			saves += 1
+			saved_hash = FileAccess.get_sha256(path)
 			pending_map_save_record.clear()
 		return result
 
@@ -48,8 +64,8 @@ func _init() -> void: call_deferred("_run")
 func check(value: bool, message: String) -> void:
 	checks += 1
 	if not value:
-		failures += 1
-		push_error(message)
+		failures.append(message)
+		printerr("SHOP_RUNTIME_FAIL: ", message)
 
 func timestamp(text: String) -> int:
 	return int(Time.get_unix_time_from_datetime_string(text))
@@ -82,7 +98,7 @@ func create_catalog(limited_merchant: bool = false) -> RefCounted:
 	tables.Reward = [{"ID":1,"RewardTypeID":2,"RewardClassID":549,"Amount":1,"ClanOnly":false,"UseImmediately":false,"CharacterClassID":0}]
 	var merchant: Dictionary={}
 	for field: String in Catalog.FIELDS.MerchantGoods:merchant[field]=false if field in Catalog.BOOLEAN_FIELDS else 0
-	merchant.merge({"ID":1001,"MerchantsID":13,"ItemClassID":549,"Amount":2,"Percentage":118,"DialogActionTypeID":1,"AvailableSiegeTime":true,"MerchantGoodGUID":"fixture-guid","ElementalEnchant":0,"LimitClanMemberRank":false},true)
+	merchant.merge({"ID":1001,"MerchantsID":13,"ItemClassID":549,"Amount":2,"Percentage":118,"DialogActionTypeID":1,"AvailableSiegeTime":true,"MerchantGoodGUID":"fixture-guid","ItemBlessCodeID":1,"ElementalEnchant":0,"LimitClanMemberRank":false},true)
 	if limited_merchant:merchant.merge({"LimitCount":2,"LimitCountPerAccount":false,"LimitCountRefreshTypeID":1},true)
 	tables.MerchantGoods=[merchant]
 	var provenance: Dictionary = {}
@@ -97,7 +113,7 @@ func create_catalog(limited_merchant: bool = false) -> RefCounted:
 
 func setup(catalog) -> Dictionary:
 	var host := Host.new()
-	for record: Dictionary in [{"name":"드래곤의 다이아몬드","slot":"consumable","weight":3},{"name":"다이아","slot":"currency","weight":0},{"name":"축복 부여 주문서 (각인)","slot":"consumable","weight":3},{"name":"축복 부여 주문서","slot":"consumable","weight":3},{"name":"테스트 검","slot":"weapon","weight":3,"source":"inven","sourceId":"8941"}]: host.catalog_db["아이템"].append(record)
+	for record: Dictionary in [{"name":"드래곤의 다이아몬드","slot":"consumable","weight":3,"source":"inven","sourceId":"549"},{"name":"다이아","slot":"currency","weight":0},{"name":"축복 부여 주문서 (각인)","slot":"consumable","weight":3,"source":"inven","sourceId":"65291"},{"name":"축복 부여 주문서","slot":"consumable","weight":3,"source":"inven","sourceId":"3581"},{"name":"테스트 검","slot":"weapon","weight":3,"source":"inven","sourceId":"8941"}]: host.catalog_db["아이템"].append(record)
 	host.catalog_db["아이템"].append({"name":"드래곤의 용옥","slot":"consumable","weight":3,"source":"inven","sourceId":"777"})
 	var runtime := Runtime.new()
 	host.source_shop = runtime
@@ -113,7 +129,8 @@ func _run() -> void:
 	var host = context.host
 	var runtime = context.runtime
 	check(runtime.quote(1001,1).ok, "funded verified offer can be purchased")
-	check(not runtime.quote(1007).ok,"source offers cannot bypass existing dragon-orb monthly purchase and price rules")
+	# The dedicated 용옥 shop is retired (2026-12-10, world.gd DRAGON_ORB_ITEM_CLASS_ID).
+	check(runtime.quote(1007).ok,"a source offer named 드래곤의 용옥 follows the ordinary offer rules")
 	check(not runtime.quote(1001,0).ok and not runtime.quote(1001,1001).ok, "invalid batch sizes rejected")
 	var bought: Dictionary = runtime.buy(1001,1)
 	check(bought.ok and host.inventory["다이아"] == 880, "purchase debits actual currency")
@@ -155,7 +172,10 @@ func _run() -> void:
 	context.clock.now = timestamp("2026-11-30T23:59:59")
 	check(not runtime.buy(1001).ok, "clock rollback cannot reset purchase allowance")
 	context.clock.now = timestamp("2026-12-01T00:00:01")
-	check(not runtime.quote(1004).ok and not runtime.quote(1005).ok, "unknown restriction and missing server context cannot be bypassed")
+	check(not runtime.quote(1004).ok, "unknown restriction cannot be bypassed")
+	check(runtime.quote(1005).ok, "without an explicit server the default context opens its own server's offers")
+	runtime.server_context = {"world_no":2,"region":"KR"}
+	check(not runtime.quote(1005).ok, "another server's offer stays closed")
 	runtime.server_context = {"world_no":1,"region":"KR"}
 	check(runtime.quote(1005).ok, "exact explicit server context matches separate server gate")
 	host.gold = 50
@@ -169,7 +189,8 @@ func _run() -> void:
 	var corrupt: Dictionary = runtime.export_state()
 	corrupt.next_order = 1
 	check(not Runtime.validate(corrupt).is_empty(), "order sequence reuse rejected")
-	corrupt = runtime.export_state();corrupt.orders[bought.order_id].goods[0].amount = -1
+	var pending: Dictionary = runtime.buy(1001)
+	corrupt = runtime.export_state();corrupt.orders[pending.order_id].goods[0].amount = -1
 	check(not Runtime.validate(corrupt).is_empty(), "malformed saved grant rejected")
 	host.free()
 	context = setup(catalog);host=context.host;runtime=context.runtime
@@ -199,6 +220,8 @@ func _run() -> void:
 	context.clock.now=timestamp("2026-11-04T04:59:59")
 	check(not runtime.claim_cumulative(1,0).ok, "clock rollback cannot repeat previous-day free reward")
 	host.free()
+	# NPC prices and rules read the original definitions.
+	if not PRESENCE.definitions(): finish(false); return
 	context=setup(catalog);host=context.host;runtime=context.runtime
 	var price: Dictionary=runtime.merchant_price(1001)
 	check(price.ok and price.amount==236 and str(price.origin).contains("TWILIGHT"),"NPC fallback uses source inputs and labels its configurable formula")
@@ -213,9 +236,10 @@ func _run() -> void:
 	runtime.merchant_prices["1001"]["amount"]=999
 	runtime.merchant_prices["1001"]["unit_id"]=4
 	runtime.merchant_prices["1001"]["class_id"]=26
-	check(not runtime.quote_merchant(1001).ok,"explicit price without provenance rejected")
+	# User decision 2026-12-09 (_price_from_offer): always Cost x Percentage / 100.
+	check(runtime.quote_merchant(1001).ok and runtime.quote_merchant(1001).payment.amount==236,"an explicit policy amount never replaces the original price")
 	runtime.merchant_prices["1001"]["origin"]="fixture verified original price"
-	check(runtime.quote_merchant(1001).payment.amount==999,"explicit researched price overrides fallback")
+	check(runtime.quote_merchant(1001).payment.amount==236,"not even with a stated origin")
 	runtime.merchant_prices["1001"]["goods_sha256"]="wrong"
 	check(not runtime.quote_merchant(1001).ok,"merchant policy cannot be reused for changed source conditions")
 	var policy: Dictionary={"schema":"twilight.source523.shop-policy.v1","pack_sha256":catalog.loaded_sha256,"calendar_offset_minutes":0,"merchant_prices":{"1001":{"goods_sha256":runtime.merchant_signature(1001),"time_unrestricted":true}}}
@@ -247,11 +271,13 @@ func _run() -> void:
 	price=Runtime.Economy.price({"Cost":1},{"Percentage":101,"Amount":1},Runtime.Economy.defaults())
 	check(price.ok and price.amount==2,"local NPC rounding is explicit ceiling")
 	price=Runtime.Economy.price({"Cost":0},{"Percentage":100,"Amount":1},Runtime.Economy.defaults())
-	check(price.ok and price.amount==500 and str(price.origin).contains("기본값"),"only missing original base uses labelled local default")
+	# User decision 2026-12-09: no original Cost, no sale.
+	check(not price.ok,"an item without an original base price is not sold")
 	host.free()
 	# Synthetic limited ordinary-NPC contract. Real ordinary stock has no cap.
 	context=setup(create_catalog(true));host=context.host;runtime=context.runtime
 	runtime.npc_definitions.loaded_sha256="e".repeat(64)
+	runtime.npc_definitions.input_identity={"kind":"twilight.source523.npc-pack-input.v1","npc_model_sha256":"e".repeat(64),"npc_model_bytes":1,"shop_model_sha256":runtime.catalog.loaded_sha256,"declared_source_archive_sha256":Catalog.SOURCE_SHA256}
 	runtime.npc_definitions.records={"13":{"goods_index":{"1001":true},"object_links":[{"earth_object_id":27,"object_defined":true,"currency_defined_and_unique":true,"currency_ids":[1],"sell_action_row_ids":[9],"attributes":[],"spawns":[{"ID":4,"ServerLimitSetID":0,"SpawnManually":false}]}]}}
 	context.clock.now=timestamp("2026-11-03T04:59:58")
 	var limited: Dictionary=runtime.quote_merchant(1001,2)
@@ -277,5 +303,8 @@ func _run() -> void:
 	check(runtime.npc_resets.calendar(timestamp("2026-01-31T23:00:00"),81,5).next==timestamp("2026-02-01T05:00:00"),"NPC monthly reset handles next-month boundary")
 	check(runtime.npc_resets.calendar(timestamp("2026-11-03T12:00:00"),111,0).next==0,"own lifetime mapping never replenishes automatically")
 	host.free()
-	print("Source523 commerce synthetic contracts: %d checks, %d failures" % [checks,failures])
-	quit(1 if failures else 0)
+	finish(true)
+
+func finish(npc_ran: bool) -> void:
+	print("SOURCE523_SHOP_RUNTIME_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures}, npc_ran, "NPC prices and purchases")))
+	quit(1 if not failures.is_empty() else 0)

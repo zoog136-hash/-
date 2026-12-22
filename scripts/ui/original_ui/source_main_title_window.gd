@@ -141,6 +141,8 @@ func _fill_popup(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 		rows.append({"member":COMMON,"spec":spec})
 	var common: Dictionary=_fill_list(root,out,"Nd_Common/ListView",rows)
 	if not common.get("ok",false):return common
+	for index: int in range(common.scenes.size()):
+		for state: String in ["Nd_Normal","Nd_Disabled"]:_clear_clock(_locate(common.scenes[index],common.outs[index],state+"/Label_Time"))
 	var cost: int=int(stage.get("cost",0))
 	var have: int=runtime.powder_count()
 	var donation: Array=[{"member":DONATION,"spec":{"Nd_CheckBox/Btn_Pressed":{"visible":true},"Nd_CheckBox/Btn_Normal":{"visible":false},
@@ -149,6 +151,16 @@ func _fill_popup(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	var gift: Dictionary=_fill_list(root,out,"Nd_Donation/ListView",donation)
 	if not gift.get("ok",false):return gift
 	return {"ok":true,"quests":rows.size(),"selected":_quest,"powder":have,"cost":cost}
+
+## The clock is a child of the time label, left of its authored "00일". A
+## wider "24시간" grows to the left (right anchor): the clock moves with it.
+static func _clear_clock(located: Dictionary) -> void:
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	if not node is Node2D or not node.has_meta("source_text"):return
+	var label: Node2D=node.get_meta("source_text")
+	var over: float=minf(0.0,label.source_block().position.x)
+	for child: Node in label.get_parent().get_children():
+		if child!=label and child is Node2D:child.position.x+=over
 
 static func _signed(value: float) -> String:
 	return ("+" if value>0 else "")+(str(int(value)) if value==floorf(value) else String.num(value,2))
