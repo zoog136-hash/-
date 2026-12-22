@@ -78,12 +78,14 @@ func pack_free_dialog() -> void:
 	check(dialog!=null and dialog.get_script()==LEGACY and dialog.quantity!=null and int(dialog.quantity.max_value)==5 and int(dialog.quantity.min_value)==1,"pack-free: the TWILIGHT dialog with SpinBox 1..5")
 	if dialog==null or dialog.get_script()!=LEGACY:return
 	dialog.quantity.value=3
+	await frames(3)
 	await tap(center(dialog.confirm_button))
 	check(received==[3],"pack-free: callback(3) (%s)" % str(received))
 	received.clear()
 	dialog=hud.confirm_action("구매","결제 1","구매",recorder(),0,true)
 	check(dialog!=null and dialog.get_script()==LEGACY and dialog.quantity==null,"pack-free: a payment row keeps the TWILIGHT dialog")
 	if dialog!=null:
+		await frames(3)
 		await tap(center(dialog.cancel_button))
 		check(received.is_empty() and current()==null,"pack-free: 취소 calls nothing")
 
@@ -105,7 +107,7 @@ func popup_text(path: String) -> String:
 	var located: Dictionary=TREE.locate(shown._scene,shown._out,path)
 	if not located.get("ok",false):return ""
 	var node: Node=located.player.source_nodes[located.offset]
-	var label: Variant=node.get_meta("source_text",null)
+	var label: Variant=node.get_meta("source_text") if node.has_meta("source_text") else null
 	if label==null and node.has_meta("source_button"):label=node.get_meta("source_button").get("_title")
 	if label==null:
 		for child: Node in node.find_children("*","",true,false):

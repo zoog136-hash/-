@@ -1408,6 +1408,7 @@ ISOLATED_CHECKS = frozenset({
     'source523_shop_startup_scope_test',
     'source_bag_detail_entry_main_test',
     'delete_any_item_main_test',
+    'quantity_review_original_main_test',
     'pride_faith_tower_main_test',
     'belief_tower_portal_main_test',
     'card_release_message_main_test',
