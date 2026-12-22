@@ -14,7 +14,9 @@ const SPOTS := {"giran_village": [Vector2i(33337,32794), Vector2i(33342,32794)],
 	"dragon_valley_4tile": [Vector2i(33272,32263), Vector2i(33280,32263)],
 	"north_desert_3tile": [Vector2i(32859,33102), Vector2i(32866,33102)],
 	"elven_forest_4tile": [Vector2i(33078,32296), Vector2i(33088,32296)]}
-const WALL := Vector2i(33858,33112)
+## A wall of the original three cells deep. Its front row (x 33858) is open
+## ground: only its upper right edge is blocked.
+const WALL := Vector2i(33859,33112)
 var world: Node
 var failures: Array[String] = []
 var results: Dictionary = {}
@@ -167,6 +169,7 @@ func run() -> void:
 		results["wall"] = {"walkable":field.walkable(wall),"status":info.get("status",""),"raw_pair":info.get("raw_pair",[]),"route":world.find_world_path(before,wall).size()}
 		print("SMALL_OBSTACLE_WALK wall ", JSON.stringify(results["wall"]))
 		check(not field.walkable(wall) and info.get("status") == "policy_blocked", "large-structure cell stays blocked")
+		check(field.walkable(before + (wall - before) * 0.5) and not field.line_clear(before + (wall - before) * 0.5, wall), "the ground in front of the wall is open, the wall edge is not")
 		check(world.find_world_path(before,wall).is_empty() and not field.line_clear(before,wall), "no route into the large structure")
 	var metrics: Variant = field.get("small_obstacle_metrics") if field != null else null
 	if metrics is Dictionary: print("SMALL_OBSTACLE_WALK_METRICS_OK ", JSON.stringify(metrics))
