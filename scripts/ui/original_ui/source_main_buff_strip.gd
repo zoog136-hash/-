@@ -24,6 +24,31 @@ const SLOT_PANEL := 124
 const SLOT_ICON := 172
 const SLOT_TIME := 1036
 static var NO_FRAME := StyleBoxEmpty.new()
+
+## The slot's number drawn in whole layers (shadow, outline, fill), so a
+## number costs three draws instead of three per digit. The glyphs, places and
+## colours are SourceText's.
+class SlotTime extends "res://scripts/ui/original_ui/source_text.gd":
+	func _draw() -> void:
+		if original_font == null: return
+		var font_size: int = int(original_options.fontSize)
+		var server: TextServer = TextServerManager.get_primary_interface()
+		var rid: RID = original_font.get_rids()[0]
+		var advances: Dictionary = METRICS.advances(original_font,font_size)
+		var glyphs: Dictionary = METRICS.glyphs(original_font)
+		var layers: Array = [[Vector2.ZERO,Color.WHITE,0]]
+		if _outline() > 0: layers.push_front([Vector2.ZERO,source_color(original_options.outlineColor),_outline()])
+		if bool(original_options.shadowEnabled): layers.push_front([Vector2(float(original_options.shadowOffsetX),-float(original_options.shadowOffsetY)),source_color(original_options.shadowColor),0])
+		for layer: Array in layers:
+			for placement: Dictionary in line_placements():
+				var pen: Vector2 = Vector2(placement.x,placement.y)+layer[0]
+				for index: int in placement.text.length():
+					var codepoint: int = placement.text.unicode_at(index)
+					var glyph: int = METRICS.glyph_in(glyphs,server,rid,codepoint,font_size)
+					if layer[2] > 0: server.font_draw_glyph_outline(rid,get_canvas_item(),font_size,layer[2],pen,glyph,layer[1])
+					else: server.font_draw_glyph(rid,get_canvas_item(),font_size,pen,glyph,layer[1])
+					pen.x += METRICS.advance_in(advances,original_font,codepoint,font_size)
+
 var row: HBoxContainer
 var _size: Vector2
 var _icon_size: Vector2
@@ -93,7 +118,7 @@ func dress(button: Button, icon: TextureRect) -> Node2D:
 		button.add_theme_stylebox_override(state,NO_FRAME)
 	icon.position = Vector2(0,_size.y-_icon_size.y)
 	icon.size = _icon_size
-	var time := SourceText.new()
+	var time := SlotTime.new()
 	time.configure(_font,_text_options,_text_size)
 	time.position = _text_position
 	time.scale = _text_scale
