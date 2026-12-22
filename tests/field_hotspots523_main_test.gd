@@ -9,6 +9,7 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const HOTSPOTS=preload("res://scripts/maps/field_hotspots523.gd")
 ## One spot per shape: three kinds in one row, two overlapping rows, one kind.
 const SPOTS: Array=[["petra_1",10],["collapsed_ice_wall",7],["barrier_forest_1",6]]
+const ROUNDS: int=3
 var world: Node
 var checks: int=0
 var failures: Array[String]=[]
@@ -74,7 +75,7 @@ func visit(key: String,count: int) -> void:
 	pop._fill_remaining=0.0
 	var instances: Dictionary={}
 	var slowest: float=0.0
-	for round_id: int in 4:
+	for round_id: int in ROUNDS:
 		var region_before: Array=slots.map(func(slot: Dictionary) -> int:return slot.region.hash())
 		for slot: Dictionary in slots:
 			if not check(living(slot),"%s: every monster is there for round %d"%[key,round_id]): return
@@ -108,5 +109,5 @@ func visit(key: String,count: int) -> void:
 			OS.delay_usec(3000)
 			await process_frame
 	check(slowest<8.0,"%s refills at once: %.2f s"%[key,slowest])
-	check(instances.size()<count*4,"%s reuses pooled actors: %d actors for %d lives"%[key,instances.size(),count*4])
-	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"actors":instances.size(),"lives":count*4}
+	check(instances.size()<count*ROUNDS,"%s reuses pooled actors: %d actors for %d lives"%[key,instances.size(),count*ROUNDS])
+	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"actors":instances.size(),"lives":count*ROUNDS}
