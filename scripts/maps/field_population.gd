@@ -1019,6 +1019,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		slot.remaining = INF
 		return
 	monster.field_boss_presentation = boss
+	if boss: FRAME_HITCH.count_untrailed("boss.appeared.%d" % monster.source_m_npc_id)
 	monster.apply_hunt_balance()
 	if boss and not monster.is_boss: monster._attach_boss_overhead()
 	# A fixed boss without its own drop rows rolls its declared substitute's
