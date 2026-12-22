@@ -352,6 +352,7 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 		ordered.append({"record":kind.record, "distance":distance, "drop_npc":int(kind.region.get("boss_drop_npc_id", -1))})
 	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.distance) < float(b.distance))
 	var started: int = FRAME_HITCH.now()
+	if not ordered.is_empty(): preload("res://scripts/loot/bag_substitute_index.gd").ensure()
 	var seen: Dictionary = {}
 	var ground_ids: Dictionary = {}
 	for kind: Dictionary in ordered:
