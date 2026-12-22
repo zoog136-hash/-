@@ -1561,7 +1561,7 @@ func _roll_series(token: int) -> void:
 	_scroll_row=Forge.selected_scroll(_hud.get_ref(),_scroll,"")
 	_pool=_scroll_pool(_hud.get_ref())
 	if _candidates.size()!=listed:_restage()
-	else:_show_roll(str(_series.steps[-1].target))
+	elif not _series.steps.is_empty():_show_roll(str(_series.steps[-1].target)) # none yet when the first roll was refused
 	_schedule_roll()
 
 ## One roll's changes on the drawn page. The item keeps its place in the list;
