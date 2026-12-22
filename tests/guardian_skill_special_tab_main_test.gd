@@ -17,6 +17,7 @@ const HEART := "source523_2961"
 const KEY := "guardian:"+BODY
 const COINS := "명예 코인"
 const SLOT := 7
+const TRANSACTIONS := preload("res://scripts/crafting/patch523_owner_transactions.gd")
 const LAYOUT := preload("res://scripts/ui/reference_layout.gd")
 
 func run() -> void:
@@ -212,6 +213,103 @@ func _cast(coins: int) -> void:
 	window._close_requested()
 	await frames(3)
 
+## The save boundary opens for the one cast being saved and nothing else:
+## asked from inside the write, then after a good and after a failed write.
+func _boundary() -> void:
+	var growth: Object = world.growth
+	var until: Dictionary = growth.state.guardian_cast_until.duplicate(true)
+	var coins: int = int(world.inventory[COINS])
+	var seen: Dictionary = {}
+	var ask: Callable = func(error: Error) -> Callable:
+		return func(path: String, data: Dictionary) -> Error:
+			var exact: Dictionary = growth._cast_save.duplicate(true)
+			seen["payload"] = exact
+			seen["exact"] = TRANSACTIONS.nonquest_vital_owner(world,exact)
+			seen["others"] = []
+			for change: Callable in [func(d: Dictionary) -> void: d.hp += 1, func(d: Dictionary) -> void: d.mp += 1, func(d: Dictionary) -> void: d.gold = 1,
+					func(d: Dictionary) -> void: d.item_instances = {}, func(d: Dictionary) -> void: d.level = 99, func(d: Dictionary) -> void: d.inventory[COINS] += 10,
+					func(d: Dictionary) -> void: d.growth.revision += 1, func(d: Dictionary) -> void: d.erase("inventory")]:
+				var other: Dictionary = exact.duplicate(true)
+				change.call(other)
+				seen.others.append(growth.authorizes_vital_save(other))
+			seen["nested"] = growth.execute("guardian_cast",BODY,1,int(growth.state.revision)).ok
+			return error # OK here: the harness counts it as written
+	for error: Error in [ERR_FILE_CANT_WRITE,OK]:
+		growth.state.guardian_cast_until = {}
+		growth.sync_guardian_cooldowns()
+		world.hp = 1
+		world.mp = 0
+		seen.clear()
+		var revision: int = int(growth.state.revision)
+		world.equipment_collections.test_save_writer = ask.call(error)
+		var result: Dictionary = growth.execute("guardian_cast",BODY,1,revision)
+		world.equipment_collections.test_save_writer = Callable()
+		check(seen.get("exact","") == "guardian_cast" and seen.get("others",[]).size() == 8 and not seen.others.has(true) and seen.get("nested") == false,"inside the save only the exact cast is authorised: "+str([seen.get("exact"),seen.get("others"),seen.get("nested")]))
+		check(growth._cast_save.is_empty() and seen.has("payload") and not growth.authorizes_vital_save(seen.get("payload",{})),"and nothing is once it returned")
+		if error != OK: check(not result.ok and int(world.inventory[COINS]) == coins and world.hp == 1 and world.mp == 0 and int(growth.state.revision) == revision,"a failed write spends and heals nothing")
+		else: check(result.ok and int(world.inventory[COINS]) == coins-10 and world.hp > 1,"the next one does: "+str(result.message))
+	world.inventory[COINS] = coins
+	growth.state.guardian_cast_until = until
+	growth.sync_guardian_cooldowns()
+
+## A real write error (the writer cannot make its temporary file): refused in
+## plain words, file and pocket as they were, saving goes on, and the same
+## touch then casts once.
+func _full_disk() -> void:
+	var growth: Object = world.growth
+	var until: Dictionary = growth.state.guardian_cast_until.duplicate(true)
+	growth.state.guardian_cast_until = {}
+	growth.sync_guardian_cooldowns()
+	var background: bool = world.background_transactions_enabled
+	world.background_transactions_enabled = false
+	_leave_village()
+	world.hp = 1
+	world.mp = 0
+	check(world._save_game(true) == OK,"saved before the disk fills")
+	var stored: String = FileAccess.get_sha256(world.save_path())
+	var coins: int = int(world.inventory[COINS])
+	var revision: int = int(growth.state.revision)
+	var block: String = world.save_path()+".tmp"
+	if FileAccess.file_exists(block): DirAccess.remove_absolute(block)
+	if not check(DirAccess.make_dir_absolute(block) == OK,"the writer is blocked"): return
+	world.hp = 1
+	hud.message_label.text = ""
+	world._cast_job_skill(KEY)
+	var said: String = str(hud.message_label.text)
+	DirAccess.remove_absolute(block)
+	check(said == "저장에 실패했습니다. 재료는 그대로입니다.","the refusal says why: "+said)
+	check(world.hp == 1 and world.mp == 0 and int(world.inventory[COINS]) == coins and int(growth.state.revision) == revision and FileAccess.get_sha256(world.save_path()) == stored,"nothing is healed, paid or written")
+	check(not growth.busy and world.patch523_owner_state_problem.is_empty() and world._save_game(true) == OK,"and the game goes on saving")
+	world.gold += 1
+	check(world._save_game(true) == OK and FileAccess.get_sha256(world.save_path()) != stored,"later progress reaches the file")
+	world.hp = 1
+	check(world._cast_job_skill(KEY) and world.hp > 1 and int(world.inventory[COINS]) == coins-10,"the next try casts once: "+str(hud.message_label.text))
+	world.background_transactions_enabled = background
+	world.inventory[COINS] = coins
+	growth.state.guardian_cast_until = until
+	growth.sync_guardian_cooldowns()
+
+## Stunned, no skill is cast; back from a suspended app, the real-time
+## cooldown is read again.
+func _states() -> void:
+	var growth: Object = world.growth
+	var until: Dictionary = growth.state.guardian_cast_until.duplicate(true)
+	growth.state.guardian_cast_until = {}
+	growth.sync_guardian_cooldowns()
+	world.hp = 1
+	world.player.apply_stun(3.0)
+	check(growth.quote("guardian_cast",BODY).message == "마법을 사용할 수 없는 상태입니다.","stunned: "+str(growth.quote("guardian_cast",BODY).message))
+	world.player.stun_remaining = 0.0
+	check(bool(growth.quote("guardian_cast",BODY).ok),"and free again")
+	growth.state.guardian_cast_until = until
+	growth.sync_guardian_cooldowns()
+	check(float(world.skill_cooldowns[KEY]) > 800.0,"cooling down")
+	for group: Variant in until: growth.state.guardian_cast_until = {group:Time.get_unix_time_from_system()-5.0}
+	world.notification(NOTIFICATION_APPLICATION_RESUMED)
+	check(float(world.skill_cooldowns[KEY]) == 0.0,"a cooldown that ended while the app was suspended is not shown")
+	growth.state.guardian_cast_until = until
+	growth.sync_guardian_cooldowns()
+
 ## The original gives these six spells IsAuto false: no AUTO, and one saved
 ## with it neither casts nor stops the heals behind it.
 func _no_auto() -> void:
@@ -234,6 +332,11 @@ func _no_auto() -> void:
 	world.growth.sync_guardian_cooldowns()
 
 func _second_main() -> void:
+	var health: int = world.hp
+	_boundary()
+	_full_disk()
+	_states()
+	world.hp = health
 	await _no_auto() # leaves the mark on: the load takes it off
 	var saved: Array = world.quickslots.duplicate(true)
 	check(world._save_game(true) == OK,"the character is saved")
@@ -254,9 +357,12 @@ func _second_main() -> void:
 	# The reason from its owner: the HUD line is shared with potion messages.
 	var refused: Dictionary = world.growth.quote("guardian_cast",BODY)
 	await _tap_slot()
-	check(int(world.inventory[COINS]) == coins and str(refused.message).begins_with("재사용까지"),"its cooldown survives the reload: "+str(refused.message))
+	check(int(world.inventory[COINS]) == coins and str(refused.message).begins_with("스킬 재사용 시간까지 ") and str(refused.message).ends_with("초 남았습니다."),"its cooldown survives the reload: "+str(refused.message))
 	world.growth.state.guardian_cast_until = {}
 	world.growth.sync_guardian_cooldowns()
+	world.inventory[COINS] = 9
+	check(world.growth.quote("guardian_cast",BODY).message == "명예 코인이 부족합니다.","a coin short, in the original's words")
+	world.inventory[COINS] = coins
 	await _cast(coins)
 	# The other caller: learning from an original skill book imports the catalog.
 	service.catalog.import_state({"original_skill_state":service.catalog.export_state()})

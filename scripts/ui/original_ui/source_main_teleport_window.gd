@@ -125,7 +125,11 @@ func _stage() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if parent==null or world==null:return _fail("source_teleport_window_host_unavailable")
 	var rows: Array[Dictionary]=destinations(world)
-	if _hadin_only:rows=rows.filter(_gem)
+	if _hadin_only:
+		var marked: Dictionary=marked_areas()
+		var others: Array[Dictionary]=rows.filter(func(row: Dictionary) -> bool:return not _gem(row) and not marked.has(str(row.id)))
+		rows=rows.filter(_gem)
+		rows.append_array(others)
 	var chosen: Dictionary={}
 	for row: Dictionary in rows:
 		if row.id==_selected:chosen=row
@@ -218,7 +222,7 @@ func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 		spec["Nd_TabMenu/"+name+"_Off"]={"visible":false}
 	# 오만의 탑 (TWILIGHT 근사): the 던전 tab opens the original 오만의 탑 리스트,
 	# whose floor picks select that destination here.
-	if not _hadin_only and _oman_available():
+	if _oman_available():
 		spec["Nd_TabMenu/Btn_Dungeon_Off"]={"visible":true,"activate":Callable(self,"_open_oman")}
 		spec["Nd_TabMenu/Btn_Dungeon_Off/Label"]={"role":"source_text","text":"오만의 탑"}
 	spec["Map_Tab_Teleport"]={"visible":true}
@@ -316,6 +320,15 @@ func _controller() -> Object:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
 	return controller if is_instance_valid(controller) and controller.has_method("try_open_overlay_window") else null
+
+## The map's own 텔레포트 tab: 하딘's rows, then every destination without a
+## marker of its own on the world picture. The area tab lists the current World
+## only, and the teleport NPCs that used to open the whole list go to their own
+## original destination now, so each place stays one trip away from anywhere.
+static func marked_areas() -> Dictionary:
+	var areas: Dictionary={}
+	for shortcut: Dictionary in MAP_TELEPORT.DEF.rows("UIMapShortcut"):areas[MAP_TELEPORT.ID_PREFIX+str(int(shortcut.get("AreaID",0)))]=true
+	return areas
 
 func _oman_available() -> bool:
 	var world: Node=_world.get_ref() if _world!=null else null

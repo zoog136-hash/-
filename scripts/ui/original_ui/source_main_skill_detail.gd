@@ -194,7 +194,9 @@ func _list_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		delta=ROW_HEIGHT*3.0*(1.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.0)
 	if delta==0.0:return
-	# A Control's gui_input already gives the movement in its own units.
+	# The list gets viewport events (source_button_router connect_list_input).
+	var scale_y: float=absf(_content.get_global_transform_with_canvas().get_scale().y)
+	if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
 	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
 	_content.position.y=_content_top+_scroll
 

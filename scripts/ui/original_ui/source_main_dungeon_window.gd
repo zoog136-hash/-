@@ -842,7 +842,7 @@ func _orim_spec(world: Node, view: Object) -> Dictionary:
 
 func _special_spec() -> Dictionary:
 	var spec: Dictionary={}
-	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"오프라인 원본 입구 이동 · 서버 던전 입장 아님" if not rows.is_empty() else "원본 523 던전 정의를 설치하세요."} if _competition_page() else {"exclude":true}
+	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"던전 입구로 이동합니다" if not rows.is_empty() else "원본 523 던전 정의를 설치하세요."} if _competition_page() else {"exclude":true}
 	spec[P_SPECIAL+"Nd_Touchable"]={"exclude":true}
 	spec[P_SPECIAL+"Fx_HighLight"]={"exclude":true}
 	spec[P_SPECIAL+"ListView_Daily"]={"input":Callable(_special,"input")}
@@ -1191,7 +1191,7 @@ static func Storage_forward(root: Node2D, out: Dictionary, suffix: String, scrol
 	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(scroller.input):area.gui_input.connect(scroller.input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,scroller.input)
 
 func _class_picture(root: Node2D, out: Dictionary, suffix: String, class_id: int, title: String) -> bool:
 	return _apply_item_picture(root,out,suffix,SourceImages.describe_item_class(class_id,title))

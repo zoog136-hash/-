@@ -379,7 +379,10 @@ func use_native_unlock_item(item_name: String,selected_instance: String="") -> D
 	if not CurrentMaterial.matches(world,paid,staged):_busy=false;return {"handled":true,"ok":false,"error":"선택 개체·사용 영수증 변경 · 아이템 보존"}
 	var saved: Error=world._save_game(true,staged)
 	if saved!=OK:
-		save_blocked=true;_busy=false
+		_busy=false
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return {"handled":true,"ok":false,"code":"save_failed","error":"저장에 실패했습니다. 아이템은 그대로입니다."}
+		save_blocked=true
 		return {"handled":true,"ok":false,"code":"save_failed","error":"저장 결과 확인 필요 · 정상 저장 재접속 전 재시도 차단"}
 	progress=next
 	if not CurrentMaterial.publish(world,paid):

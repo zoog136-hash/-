@@ -71,6 +71,7 @@ var _deferred_projects: Dictionary={}
 static var _scoped_trees: Dictionary={}
 ## ListView content meta: the list's own input handler (its "input" binding).
 const LIST_INPUT_META="source_list_input"
+const LIST_ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 ## source_button_router.DRAG_META (the router reads it on a captured press).
 const ROUTER_DRAG_META="source_drag_forward"
 const LIST_DRAG_AUTO_META="source_drag_forward_auto"
@@ -620,7 +621,7 @@ func _build(source: Dictionary) -> Node2D:
 		input_area.position=Vector2(0,-float(widget.size[1]))
 		input_area.size=Vector2(widget.size[0],widget.size[1])
 		input_area.mouse_filter=Control.MOUSE_FILTER_STOP
-		input_area.gui_input.connect(direct_binding.input)
+		LIST_ROUTER.connect_list_input(input_area,direct_binding.input)
 		origin.add_child(input_area)
 	# A binding may state "touch_enabled" for a button the client enables at
 	# run time (Cocos setTouchEnabled(true) after loading an authored false).
@@ -721,6 +722,13 @@ func _build(source: Dictionary) -> Node2D:
 		var text_value: String=str(text_binding.text) if text_binding.get("role")=="source_text" else str(options.text)
 		for index: int in range(text_value.length()):
 			if not text_value[index].strip_edges().is_empty() and not font_value.has_char(text_value.unicode_at(index)):
+				# A bound text can hold what the player typed (a name with 한자, é or
+				# an emoji): the game's own font draws it whole, and what that font
+				# lacks too reads "?". The window used to be lost to one glyph.
+				if text_binding.get("role")=="source_text":
+					font_value=preload("res://assets/fonts/NotoSansKR.ttf")
+					text_value=_drawable(font_value,text_value)
+					break
 				_build_error="original_font_glyph_missing:"+str(widget.name); node.free(); return null
 		var label=preload("res://scripts/ui/original_ui/source_text.gd").new()
 		label.name="OriginalText"
@@ -851,7 +859,7 @@ func _build(source: Dictionary) -> Node2D:
 		if scroll_binding.has("position"):
 			var positioned: Dictionary=scroll.set_source_position(scroll_binding.position)
 			if not positioned.ok:_build_error=str(positioned.error);node.free();return null
-		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input)
+		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input,bool(scroll_binding.get("control_local",false)))
 		child_origin=scroll.content
 	if source.classname=="PageView" and not inspection_only:
 		var pages=preload("res://scripts/ui/original_ui/source_page_view.gd").new()
@@ -1609,3 +1617,9 @@ func set_bound_selected_state(source_offset: int, value: bool) -> Dictionary:
 	var binding: Dictionary=_bindings.get(source_offset,{})
 	if node==null or binding.get("role")!="checkbox" or not binding.has("selected") or not node.has_meta("source_checkbox"):return {"ok":false,"error":"source_selection_binding_missing"}
 	return node.get_meta("source_checkbox").set_selected(value)
+
+static func _drawable(font: FontFile, value: String) -> String:
+	var shown: String=""
+	for index: int in value.length():
+		shown+=value[index] if value[index].strip_edges().is_empty() or font.has_char(value.unicode_at(index)) else "?"
+	return shown

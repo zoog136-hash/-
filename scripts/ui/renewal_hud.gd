@@ -1082,15 +1082,16 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
-	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(value)
-	if not release_lines.is_empty(): value = release_lines
+	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
-	if active_section == "log" and is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
-		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and original_main_ui_controller.feature_window("combat_log").system_only: return
+	if active_section != "log": return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
+		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
+	elif is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
 		combat_log_view.text = "\n".join(log_history)
 
 func show_message(text: String) -> void:
@@ -2171,10 +2172,7 @@ func open_macro_info() -> void:
 
 func open_combat_log(system: bool = false) -> void:
 	_open_window("log","전투 기록","오프라인 시스템 · 최근 120건")
-	if _open_original_feature("combat_log",[system]):
-		combat_log_view = original_main_ui_controller.feature_window("combat_log").history
-		_update_system_lines()
-		return
+	if _open_original_feature("combat_log",[system]): return
 	var col: VBoxContainer = workspace.column()
 	col.add_child(UI.label("전투 / 시스템 로그",21,UI.GOLD))
 	var history := UI.rich("")
@@ -4592,6 +4590,13 @@ func play_enhancement_beam() -> bool:
 	if is_enhancement_presenting(): return false
 	var window: Variant = _original_enchant_window()
 	return window != null and window.has_method("play_beam") and bool(window.call("play_beam"))
+
+## A roll below its group's result-screen level: the streak, then the original
+## window's own short banner with `message`. False without that window.
+func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String) -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message))
 
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.

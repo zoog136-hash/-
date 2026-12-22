@@ -441,6 +441,8 @@ func enabled(record: Dictionary) -> bool:
 	var approx_weapons: Array = record.get("approx_weapon_types", [])
 	if not approx_weapons.is_empty() and not approx_weapons.has(source_weapon_type_id()): return false
 	var required: Array = record.get("weapons", [])
+	# "총" names no weapon type of its own: the gunner's guns are these two.
+	if required.has("총"): required = required + ["라이플", "핸드캐넌"]
 	return required.is_empty() or required.has(world._current_weapon_type())
 
 ## A learned skill of another spirit school (the original

@@ -456,6 +456,7 @@ func _tap(open_skill_detail: bool = false) -> void:
 					reset_tap_history()
 					return
 			else:hud.lineage_inventory_ui._select_item(reference)
+			if bag.has_method("answer_solvent_tap"):bag.answer_solvent_tap(reference)
 			if activate:
 				reset_tap_history()
 				if native:hud.original_inventory_activate_selected(reference)

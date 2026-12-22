@@ -5,6 +5,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 ## 2026-12-10: 수호석 제작 is the original ItemCraft 71112 (② lookup, source
 ## d5192c3c). Its inputs and outputs are read from ItemCraftInput /
 ## ItemCraftOutputView at runtime; inputs are debited from receipted original
@@ -520,10 +521,11 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if not blocked.is_empty():return fail(blocked)
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
 			if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():return fail("이 지역에서는 스킬을 사용할 수 없습니다")
+			if world.has_method("_skill_state_blocked") and world._skill_state_blocked():return fail(REFUSAL.original(REFUSAL.SPELL_STATE))
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()
-			if remaining>0:return fail("재사용까지 %d초" % ceili(remaining))
+			if remaining>0:return fail(REFUSAL.cooldown_left(remaining))
 			if world.hp>=world._effective_max_hp() and world.mp>=world._effective_max_mp():return fail("HP/MP가 가득 찼습니다")
 			costs["명예 코인"]=int(reward.spell.SpellMaterialItemAmount)
 			text="%s · 명예 코인 %d개 · HP %d / MP %d 회복" % [str(node(id).name),int(costs["명예 코인"]),int(spell.values.get("HPRestoration",0)),int(spell.values.get("MPRestoration",0))]
@@ -566,6 +568,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	if world == null: return fail("월드 연결 없음")
 	if points > int(state.points): return fail("축복 포인트 부족 · 필요 %d / 보유 %d" % [points,int(state.points)])
 	for item: String in costs:
+		if action == "guardian_cast" and int(world.inventory.get(item,0)) < int(costs[item]): return fail(REFUSAL.material(item))
 		if int(world.inventory.get(item,0)) < int(costs[item]): return fail("%s 부족 · 필요 %d / 보유 %d" % [item,int(costs[item]),int(world.inventory.get(item,0))])
 	var quoted := {"ok":true,"message":text,"costs":costs,"points":points,"revision":state.revision,"gold_cost":gold_cost,"debug_gem_cost":debug_gem_cost,"consume_instance":consume_instance,"day":transaction_day}
 	if recharge_amount > 0: quoted["recharge_amount"] = recharge_amount
@@ -836,12 +839,17 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if int(offer.get("gold_cost",0))>0:payload.gold=world.gold-int(offer.gold_cost)
 	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty():payload["item_instances"]=instances
 	if not stack_state.is_empty():payload["consumable_state"]=stack_state
-	if action == "guardian_cast": _cast_save = payload
+	# A copy: a change made to the payload itself on the way would not match.
+	if action == "guardian_cast": _cast_save = payload.duplicate(true)
 	var error: Error = world._save_game(true,payload)
 	_cast_save = {}
 	started = FRAME_HITCH.detail_next("growth.action_save",started)
 	if error != OK:
 		busy = false
+		# Nothing was adopted above, so growth itself never stops for a failed
+		# save. The player reads it plainly when the file is untouched (#2053).
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return fail("저장에 실패했습니다. 재료는 그대로입니다.")
 		return fail("저장 실패 · 재료와 성장 상태를 변경하지 않았습니다 (%d)" % error)
 	var refresh_emblem_stage: bool = action == "enhance" and not development and _emblem_stage_offsets.has(id) and _effect_inputs == _effect_state()
 	state = next

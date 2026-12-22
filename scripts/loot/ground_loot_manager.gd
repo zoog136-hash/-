@@ -478,26 +478,31 @@ func tick(delta: float) -> void:
 		expiry_timer = 0.0
 		prune()
 
-func prune() -> void:
+## An owned original stack leaves the floor in a save of its own (expire_floor).
+## Only the floor's tick may start one: `owned` false is for a caller inside a
+## save. There the second save failed (or raced the first), and saving stopped
+## for the session: a stack that ran out on the death screen lost the revive.
+func prune(owned: bool = true) -> void:
 	if _pruning or _restoring:return
 	_pruning=true
 	var now: float=Time.get_unix_time_from_system()
 	for id: String in records.keys():
 		if float(records[id]["expires_at"])>now:continue
 		if _native_stack_record(records[id]):
+			if not owned:continue
 			var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 			owner.call("expire_floor",world,records[id].duplicate(true))
 		else:_remove(id)
 	_pruning=false
 
 func snapshot() -> Array:
-	prune()
+	prune(false)
 	return records.values().duplicate(true)
 
 ## Same expiry boundary as snapshot(); native stack validation only reads
 ## borrowed records synchronously. Saved/transaction snapshots stay detached.
 func native_stack_validation_records() -> Array:
-	prune()
+	prune(false)
 	return records.values()
 
 func restore(saved: Variant) -> void:

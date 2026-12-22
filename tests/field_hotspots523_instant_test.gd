@@ -22,6 +22,8 @@ func check(ok: bool,label: String) -> bool:
 	return ok
 
 class Actor extends TwilightMonster:
+	var inputs: Array=[]
+	func source_view_inputs() -> Array: return inputs
 	func _ready() -> void: pass
 	func shows_boss_marker() -> bool: return false
 
@@ -32,6 +34,7 @@ class Host extends RefCounted:
 class Population extends POPULATION:
 	var active: bool=true
 	var room: bool=true
+	var closed: bool=false
 	var reach: bool=true
 	func _spot_in_reach(_region: Dictionary) -> bool: return reach
 	var spawned: Array[int]=[]
@@ -39,6 +42,7 @@ class Population extends POPULATION:
 	func _active_elf_clear() -> bool: return false
 	func _spawn_slot_measured(slot: Dictionary) -> void:
 		if not room: slot.search_failed=true;return
+		if closed and slot.region.has("source_open_windows"): slot.remaining=30.0;return
 		spawned.append(int(slot.slot_id))
 		var actor:=Actor.new()
 		actor.set_meta("field_slot",int(slot.slot_id))
@@ -70,9 +74,9 @@ func listed() -> void:
 		for territory: Dictionary in zone.territories:
 			check(not ids.has(int(territory.id)),"a territory is in one zone only: %d"%int(territory.id))
 			ids[int(territory.id)]=true;extra+=int(territory.extra)
-		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324]),"+5 once per place: %s %d"%[zone.key,extra])
+		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324] and not zone.has("evidence")),"+5 once per place: %s %d"%[zone.key,extra])
 		added.append(extra)
-	check(document.zones.size()==127 and added.count(5)==119 and added.count(0)==8,"19 field and 100 dungeon spots gain five, the 8 tower spots that had more keep their count")
+	check(document.zones.size()==181 and added.count(5)==173 and added.count(0)==8,"173 places gain five, the 8 tower spots that had more keep their count")
 	# Two zones of a Land are different places.
 	for a: Dictionary in document.zones:
 		for b: Dictionary in document.zones:
@@ -84,8 +88,10 @@ func listed() -> void:
 
 func switches() -> void:
 	HOTSPOTS.reload()
-	check(HOTSPOTS.entry(4,258732)=={"key":"petra_1","extra":5,"instant":true},"a listed spot")
+	check(HOTSPOTS.entry(4,258732)=={"key":"petra_1","extra":5,"instant":true,"mostly_open":false},"a listed spot")
 	check(HOTSPOTS.entry(4,258742).is_empty() and HOTSPOTS.entry(5,258732).is_empty(),"other territories are not spots")
+	check(HOTSPOTS.entry_for_pack(4,258732,[]).key=="petra_1" and HOTSPOTS.entry_for_pack(4,258732,[[1,0,10050]]).is_empty(),"an ordinary spot never touches a scheduled pack")
+	check(not HOTSPOTS.entry_for_pack(47964,202034,[[1,0,10050]]).is_empty() and HOTSPOTS.entry_for_pack(47964,202034,[[2,0,20]]).is_empty() and HOTSPOTS.entry_for_pack(47964,202034,[]).is_empty(),"a nearly always open spot touches that pack only")
 	var on: String=HOTSPOTS.signature()
 	var document: Dictionary=HOTSPOTS.document()
 	document.zones[0].enabled=false
@@ -126,6 +132,27 @@ func queue() -> void:
 	check(pop.spawned==[0,1,2,3] and pop._instant_due.is_empty(),"all four return in death order")
 	check(range(4).all(func(id: int) -> bool:return not pop.pending_spawn_ids.has(id) and not pop.slots[id].has("instant_due")),"their slots are settled")
 	check(pop.slots[4].monster==null and pop.pending_spawn_ids.has(4),"the ordinary slot still waits")
+	# A kill without a strike (a skill) keeps its refill out of its own frame
+	# and the next one, which draws the death.
+	await process_frame
+	kill(pop,0,true)
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"no refill in the frame of the kill")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"nor in the one after it")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"then it returns")
+	# A prepared picture goes only to the admission it was made from.
+	var view:=Node2D.new()
+	pop._prepared={"admission":{"record":{"id":1}},"view":view}
+	check(pop.take_prepared_view({"record":{"id":2}})==null and pop.take_prepared_view({"record":{"id":1}})==view and pop.take_prepared_view({"record":{"id":1}})==null,"a prepared picture fits one admission and is handed over once")
+	view.free()
+	var unused:=Node2D.new()
+	pop._prepared={"admission":{},"view":unused}
+	pop._drop_prepared()
+	check(not is_instance_valid(unused) and pop._prepared.is_empty(),"an unused picture is freed")
 	# The player's strike frame and the next one start no spawn, for a bounded time.
 	kill(pop,0)
 	await process_frame
@@ -146,7 +173,30 @@ func queue() -> void:
 		pop._drain_instant()
 		waited+=1
 	check(waited==pop.STRIKE_WAIT_FRAMES+1,"strikes without a pause cannot hold it back: %d"%waited)
+	# A refill with a picture of its own takes one frame more, not a second wait
+	# (these inputs build no picture; the frame is spent all the same).
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	waited=0
+	while pop.slots[0].monster==null and waited<30:
+		await process_frame
+		pop._note_strike(1)
+		pop._drain_instant()
+		waited+=1
+	check(waited==pop.STRIKE_WAIT_FRAMES+2,"picture and actor share one wait: %d"%waited)
 	pop._strike_frame=-10
+	pop.spawned.clear()
+	# A full field builds no picture nobody can use.
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	for extra: int in pop.MAX_ACTIVE: world.monsters_root.add_child(Node.new())
+	await process_frame
+	check(not pop._prepare_head_view() and pop.slots[0].has("view_inputs"),"no picture while the field is full")
+	for extra: Node in world.monsters_root.get_children(): extra.free()
+	check(pop._prepare_head_view() and not pop.slots[0].has("view_inputs"),"and one try once there is room")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"a refused picture does not stop the refill")
 	pop.spawned.clear()
 	# No room: ask again after INSTANT_RETRY_SECONDS, not every frame.
 	pop.room=false
@@ -214,10 +264,24 @@ func queue() -> void:
 	pop._drain_instant()
 	check(pop.spawned.is_empty() and pop._instant_due.is_empty() and not pop.pending_spawn_ids.has(1),"a spot left behind spawns nothing")
 	pop.active=true
-	# A boss or a scheduled slot never takes this queue.
-	pop.slots[2].region.source_open_windows=[[1,0,60]]
+	# An ordinary scheduled slot never takes this queue.
+	pop.slots[5].region.source_open_windows=[[1,0,60]]
+	pop._spawn_slot_measured(pop.slots[5])
+	kill(pop,5)
+	check(pop._instant_due.is_empty() and float(pop.slots[5].remaining)>=60.0,"a scheduled slot keeps its delay")
+	# A spot's own pack returns at once inside its window and waits outside it.
+	pop.slots[2].region.source_open_windows=[[1,0,10050]]
+	pop.closed=true
 	kill(pop,2)
-	check(pop._instant_due.is_empty() and float(pop.slots[2].remaining)>=60.0,"a scheduled slot keeps its delay")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[2].monster==null and pop._instant_due.is_empty() and not pop.pending_spawn_ids.has(2) and float(pop.slots[2].remaining)==30.0,"a closed window hands the slot to the sweep")
+	pop.closed=false
+	pop.slots[2].remaining=0.0
+	pop._queue_instant(pop.slots[2],0.0)
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[2].monster),"it returns when the window opens")
 	kill(pop,3)
 	# Only this fixture owns the actors; nothing may outlive the check.
 	for slot: Dictionary in pop.slots:
@@ -226,10 +290,13 @@ func queue() -> void:
 	check(pop._instant_due.is_empty() and pop.pending_spawn_ids.is_empty(),"a map change clears the queue")
 	pop.free();world.monsters_root.free();world.free()
 
-func kill(pop: Population,id: int) -> void:
+## `carry` keeps the frames a kill holds back; the other checks are about the
+## queue itself.
+func kill(pop: Population,id: int,carry: bool=false) -> void:
 	var actor: TwilightMonster=pop.slots[id].monster
 	actor.dead=true
 	pop.release(actor)
+	if not carry: pop._strike_frame=-10
 	actor.free()
 
 func totals(regions: Array) -> Dictionary:
@@ -247,7 +314,10 @@ func projection() -> void:
 	var document: Dictionary=HOTSPOTS.document()
 	var expected: Dictionary={}
 	for zone: Dictionary in document.zones:
-		for territory: Dictionary in zone.territories: expected.get_or_add(int(zone.land),{})[int(territory.id)]=territory
+		for territory: Dictionary in zone.territories:
+			if zone.has("evidence"): territory.evidence=zone.evidence
+			territory.mostly_open=zone.get("mostly_open")==true
+			expected.get_or_add(int(zone.land),{})[int(territory.id)]=territory
 	for land: int in expected:
 		var links: RefCounted=LINKS.shared_land(str(settings.root),land,str(aden.manifest.lands[str(land)].asset_path),str(settings.sha))
 		if not check(links!=null,"verified Land %d"%land): continue
@@ -267,13 +337,31 @@ func projection() -> void:
 		for id: int in expected[land]:
 			var territory: Dictionary=links.territories.get(id,{})
 			var name: String=str(territory.get("Name","")).replace(" ","")
-			check(name.contains("폭젠") or name.contains("핫스팟"),"original spot name %d"%id)
+			check(name.contains("폭젠") or name.contains("핫스팟") or evident(links,territory,expected[land][id].get("evidence",{})),"original spot name or mark %d"%id)
+			check(expected[land][id].has("evidence")!=(name.contains("폭젠") or name.contains("핫스팟")),"evidence is stated only where the name has none %d"%id)
 			var rect: Array=expected[land][id].rect
 			check([int(territory.StartX),int(territory.StartY),int(territory.EndX)-int(territory.StartX)+1,int(territory.EndY)-int(territory.StartY)+1]==rect.map(func(v: Variant) -> int:return int(v)),"original rectangle %d"%id)
 		for region: Dictionary in host.data.monster_spawn:
-			var spot: bool=expected[land].has(int(region.source_territory_id)) and region.mode=="normal"
+			var windows: Array=region.get("source_open_windows",[])
+			var open_minutes: int=windows.reduce(func(sum: int,window: Array) -> int:return sum+int(window[2]),0)
+			var mostly: bool=expected[land].get(int(region.source_territory_id),{}).get("mostly_open",false)
+			var spot: bool=expected[land].has(int(region.source_territory_id)) and region.mode=="normal" and (open_minutes>=HOTSPOTS.MOSTLY_OPEN_MINUTES if mostly else windows.is_empty())
 			check(region.has("hotspot")==spot,"immediate respawn only for a spot's ordinary monsters")
-			if spot: check(region.respawn_on_screen==true and not region.has("source_open_windows"),"a spot refills in view")
+			if spot: check(region.respawn_on_screen==true,"a spot refills in view")
 		for key: String in summary.get("hotspot_zones",{}):
 			var count: int=summary.hotspot_zones[key]
-			check(count>=6 and count<=11 and (not key.begins_with("faith") or count==11) and (not key.begins_with("petra") or count==10),"%s holds %d"%[key,count])
+			check(count>=6 and count<=11 and (not key.begins_with("faith") or count==11) and (not key.trim_prefix("petra_").is_valid_int() or count==10),"%s holds %d"%[key,count])
+
+## The original mark of a spot whose own name has none.
+func evident(links: RefCounted,territory: Dictionary,evidence: Dictionary) -> bool:
+	if evidence.has("marker_territory"):
+		var marker: Dictionary=links.territories.get(int(evidence.marker_territory),{})
+		return str(marker.get("Name","")).contains("핫스팟") and int(marker.StartX)>=int(territory.StartX) and int(marker.EndX)<=int(territory.EndX) and int(marker.StartY)>=int(territory.StartY) and int(marker.EndY)<=int(territory.EndY)
+	# Known from the listed pages only; the place is a decision, not a label.
+	if evidence.has("web"): return not evidence.web.is_empty() and evidence.web.all(func(url: String) -> bool:return url.begins_with("https://"))
+	if not evidence.has("monster_label"): return false
+	for relation: Dictionary in links.shard.spawn_relations:
+		if int(relation.TerritoriesID)!=int(territory.ID): continue
+		for view: Dictionary in links.views_by_pack.get(int(relation.NpcSpawnPackID),[]):
+			if int(view.IsSpawn)==1 and str(links.npcs.get(int(view.NpcClassID),{}).get("Name","")).contains(str(evidence.monster_label)): return true
+	return false

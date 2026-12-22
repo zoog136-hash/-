@@ -4,6 +4,7 @@ extends RefCounted
 ## Older packs lacking those four records retain the keypad path.
 ## Store_Inventory keeps the user-selected Inventory_Slot_Set for buyback.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
+const BAG_WALLETS: Array[String] = preload("res://scripts/ui/lineage_inventory_ui.gd").WALLET_ONLY
 const Order=preload("res://scripts/ui/original_ui/source_store_order.gd")
 const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -141,7 +142,10 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	weight_max.reset()
 	_bag.y=null
 	_list.y=null
-	return _stage()
+	var staged: Dictionary=_stage()
+	# An event merchant whose goods are all held back opened as a bare window.
+	if staged.get("ok",false) and _goods.is_empty() and not _npc_buyback and hud!=null and hud.has_method("show_message"):hud.call("show_message","판매 중인 상품이 없습니다.")
+	return staged
 
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
@@ -193,7 +197,7 @@ static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=nu
 	for raw_name: Variant in names:
 		var name: String=str(raw_name)
 		var count: int=int(inventory[raw_name])
-		if count<=0 or name=="아데나":continue
+		if count<=0 or name=="아데나" or name in BAG_WALLETS:continue
 		if world!=null and name.begins_with(HELD_TRADE.PREFIX):
 			var grouped: Array[Dictionary]=HELD_TRADE.rows(world,name,by_name.get(name,[]))
 			if not grouped.is_empty():
@@ -1133,7 +1137,7 @@ static func forward_drag(root: Node2D, out: Dictionary, suffix: String, input: C
 	if not is_instance_valid(button):return
 	button.set_meta(Router.DRAG_META,input)
 	var area: Variant=button.get("_input_area")
-	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
+	if area is Control:Router.connect_list_input(area,input)
 
 func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
