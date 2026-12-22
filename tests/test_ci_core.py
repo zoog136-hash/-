@@ -658,6 +658,62 @@ class CoreShardTest(unittest.TestCase):
             CORE.fill_profile('warm_test', Path(directory) / 'none')
             self.assertFalse((Path(directory) / 'none').exists())
 
+    def test_checks_of_both_profiles_run_twice_in_the_pack_run_only(self):
+        both = CORE.load_both_checks()
+        self.assertTrue(both)
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        added = checks[len(CORE.CHECKS):]
+        self.assertEqual(checks[:len(CORE.CHECKS)], CORE.CHECKS)
+        self.assertEqual({name for name, _ in added}, both)
+        self.assertTrue(all(args[-1] == CORE.EMPTY_PROFILE for _, args in added))
+        self.assertFalse(any(CORE.EMPTY_PROFILE in args for _, args in CORE.CHECKS))
+        for only in ((), sorted(both)[:2]):
+            chosen, plan, coverage = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, only, fresh=True)
+            entries = [entry for shard in plan for lane in shard for entry in lane['checks']]
+            self.assertEqual((len(entries), coverage['missing'], coverage['duplicated']), (len(chosen), 0, 0))
+            for name in only or both:
+                states = [CORE.EMPTY_PROFILE in args for _, found, args in entries if found == name]
+                self.assertEqual((states.count(True), states.count(False) >= 1), (1, True), name)
+        # Each entry writes its own log, and only the marked one starts empty.
+        name = sorted(both)[0]
+        self.assertNotEqual(CORE.check_log_name(name, [CORE.EMPTY_PROFILE]), CORE.check_log_name(name, []))
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.starts_empty(name, [CORE.EMPTY_PROFILE], cold))
+        self.assertFalse(CORE.starts_empty(name, [], cold))
+        # The required gate runs each once: its workflow never asks for fresh profiles.
+        self.assertIs(CORE.core_plan(CORE.CHECKS, 5, 3)[0], CORE.CHECKS)
+
+    def test_an_empty_profile_entry_gets_no_prepared_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            seen = {}
+            def record(command, target, log, env, timeout, marker=''):
+                seen[log.stem] = (Path(env['XDG_DATA_HOME']) / 'godot/app_userdata/Game/current523_bake').is_dir()
+                return {}
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': set(), 'copies': []}, clear=True), \
+                 mock.patch.object(CORE, 'run', record):
+                for log, args in (('prepared', []), ('empty', [CORE.EMPTY_PROFILE])):
+                    CORE.run_check('both_test', [], Path(directory), Path(directory) / (log + '.txt'), {}, '', isolate_profile=True, profile_args=args)
+            self.assertEqual(seen, {'prepared': True, 'empty': False})
+
+    def test_both_profiles_reject_a_check_that_always_starts_empty(self):
+        data = json.loads(CORE.COLD_CHECKS.read_text())
+        for wrong in (sorted(CORE.load_cold_checks())[0], 'no_such_test'):
+            with self.subTest(wrong), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'cold.json'
+                path.write_text(json.dumps({**data, 'both': {'reason': 'x', 'checks': [wrong]}}))
+                with self.assertRaises(ValueError):
+                    CORE.load_both_checks(path)
+
+    def test_the_timing_shard_needs_no_prepared_tables(self):
+        # Every check of the solo shard starts empty, so main() skips its preparing boot.
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        plan = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, fresh=True)[1]
+        cold = CORE.load_cold_checks()
+        empty = [all(CORE.starts_empty(name, args, cold) for lane in shard for _, name, args in lane['checks']) for shard in plan]
+        self.assertEqual(empty, [False] * 8 + [True])
+
     def test_an_unfinished_preparing_boot_is_not_used(self):
         script = "import pathlib,os,sys;p=pathlib.Path(os.environ['XDG_DATA_HOME'],'godot/app_userdata/Game/current523_bake');p.mkdir(parents=True);print('SCRIPT ERROR: x' if sys.argv[1]=='error' else 'BOOT', flush=True)"
         for mode in ('error', 'exit'):

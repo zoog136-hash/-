@@ -26,6 +26,7 @@ import re
 FAIL_LINE = re.compile(r'(_FAIL\b|"failures":\["|SCRIPT ERROR|^ERROR:|_REQUIRES_|SESSION_OPEN_FAILED|_REJECT )')
 NOISE = ('BOOT_PROGRESS', 'FRAME_HITCH', 'at: ', '   at:')
 TIMEOUT = re.compile(r"res://tests/(\w+)\.gd.*timed out after (\d+)")
+TIMEOUT_LOG = re.compile(r' \(log (\w+)\.txt\)$')
 FAILED = re.compile(r'^(\w+)\.txt: exit=(-?\d+), errors=(\d+), completion=(\w+)')
 STALLED = re.compile(r'^(\w+)\.txt: stalled (\d+)s after SCRIPT ERROR')
 
@@ -78,7 +79,8 @@ def summarize(directory: Path) -> dict:
             if name is None:
                 rows.append({'check': '-', 'shard': shard, 'kind': 'fail', 'first': [message[:220]]})
                 continue
-            log = logs / (name + '.txt')
+            named = TIMEOUT_LOG.search(message) if timeout else None
+            log = logs / ((named.group(1) if named else name) + '.txt')
             kind = 'stalled_after_error' if stalled else 'fail'
             if timeout:
                 kind = 'hang_after_result' if passing_marker(log) else 'timeout'
