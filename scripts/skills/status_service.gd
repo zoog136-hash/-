@@ -182,6 +182,8 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	var growth: Variant=world.get("growth")
 	var guardian: Variant=growth.get("guardian_combat") if growth!=null else null
 	if guardian!=null:result+=float(guardian.status_hit(kind))/100.0
+	# 발키리 (HitSpecialResistance of stun): percent points on a stun skill.
+	if kind=="stun" and world.get("original_skills")!=null:result+=float(world.original_skills.stat("stunAccuracy"))/100.0
 	if kind=="bleed":result+=world.card_collections.spell_hit_bonus(skill)/100.0
 	else:result+=world.card_collections.active_card_spell_hit_bonus(skill)/100.0
 	if result!=unbonused:result=clampf(result,0,maxf(1.0,unbonused))

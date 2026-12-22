@@ -1224,13 +1224,24 @@ func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast
 	if skill.has("reference_extra_hit_chance") and world.rng.randf() < float(skill.reference_extra_hit_chance):
 		hits = mini(Catalog.SOURCE523.MAX_SOURCE_HITS, hits + 1)
 	var focused: bool = skill.has("reference_focus_damage") and count < 3
-	var attack: Dictionary = skill.duplicate(false) if focused or hits > 1 else skill
+	var passes: bool = _transformed_passes_reduction(skill)
+	var attack: Dictionary = skill.duplicate(false) if focused or hits > 1 or passes else skill
+	if passes: attack["source_pass_reduction"] = true
 	if focused:
 		attack["power"] = int(float(skill.get("power", 20)) * (1 + float(skill.reference_focus_damage)))
 	for hit: int in hits:
 		if not is_instance_valid(target) or target.dead: break
 		if hits > 1: attack[COMBAT_LOG_HIT] = [hit + 1, hits]
 		deal_damage(attack, target, Vector2.INF, area_cast)
+
+## Whether the effect spell an owned passive puts in this skill's place passes
+## the target's reduction (썬더 플릭 with 기가 드라이브: 107403).
+func _transformed_passes_reduction(skill: Dictionary) -> bool:
+	var source523 = catalog.source523
+	var effect: int = int(source523.REFERENCE_SOURCE_EFFECTS.get(str(skill.get("id", "")), 0))
+	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return false
+	var cast: int = source523.transformed_effect(effect, progression._owns, catalog.possible_owned_records())
+	return cast != effect and source523.passes_reduction(cast)
 
 ## Hit count of a reference skill: its own "hits", or, for a reference skill
 ## bound to an original effect spell (player_skills523 REFERENCE_SOURCE_EFFECTS)
@@ -1496,6 +1507,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 		# of the skill's own SpellClass skip the target's reduction stage(s).
 		if spell_ignores(skill, "damage_reduction"): context["ignore_damage_reduction"] = true
 		if spell_ignores(skill, "reduction_percent"): context["ignore_reduction_percent"] = true
+		if bool(skill.get("source_pass_reduction", false)): context["pass_reduction"] = true
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 		logged_amount = int(context.skill_damage)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
@@ -1900,7 +1912,9 @@ func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster
 
 ## skip_percent: the hitting spell's original IgnoreCalculateReductionPercent
 ## (the percent reduction stage is skipped; flat reduction still applies).
-func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0, extra_flat_ignore: int=0, skip_percent: bool=false) -> int:
+## pass_percent: the hit ignores all of a positive percent reduction (다크 아이,
+## 기가 드라이브); a negative one still adds damage.
+func target_damage(amount: int, target: TwilightMonster,kind: String="", local_pierce: float=0.0, extra_flat_ignore: int=0, skip_percent: bool=false, pass_percent: bool=false) -> int:
 	# One common successful-hit boundary covers normal attacks, skills and
 	# equipment procs. Instant death intentionally bypasses that boundary.
 	var pierce: float = world.totem_reduction_pierce() if world.has_method("totem_reduction_pierce") else 0.0
@@ -1926,7 +1940,8 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 		var percentage: float=clampf(status.modifier(target,"source_"+kind+"_reduction_pct"),float(settings.get("source_buff_reduction_min_pct",-300)),float(settings.get("source_buff_reduction_max_pct",90)))
 		# Original Ignore*DamageReductionPercent lowers only a positive percent
 		# reduction, never below 0 (2026-12-10); a negative one is left alone.
-		if percentage > 0.0 and world.has_method("_damage_reduction_ignore_percent"):
+		if percentage > 0.0 and pass_percent: percentage = 0.0
+		elif percentage > 0.0 and world.has_method("_damage_reduction_ignore_percent"):
 			percentage = maxf(0.0, percentage - float(world._damage_reduction_ignore_percent(kind)))
 		result=maxi(1,int(round(result*(1-percentage/100.0))))
 	return result
