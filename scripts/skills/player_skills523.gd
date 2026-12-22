@@ -237,6 +237,7 @@ func source_direct_passive(id: String, job: String) -> Dictionary:
 ## 17694 (clan_book_spells523, decision 2026-12-10).
 func prepare_source_direct(record: Dictionary) -> void:
 	var id := str(record.get("id", ""))
+	if _open_basic_passive(record): return
 	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
 	var row: Dictionary = profiles[id].row
 	record["source523_cast_delay_ms"] = int(row.CastDelay)
@@ -623,6 +624,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			"WeaponGroup": weapons.append_array(weapon_group_types(int(entry.bonus.Value)))
 	if buff_ids.is_empty() and children.is_empty(): return {"reason":"버프 연결 없음"}
 	var receivers: Dictionary = policy.get("receivers",{})
+	var basic: Dictionary = policy.get("basic_passives",{})
+	if basic.get("ids",{}).has(id): receivers = receivers.merged(basic.get("receivers",{}))
 	var rows: Array = []
 	var invokes: Array = []
 	var transforms: Array = []
@@ -730,6 +733,23 @@ static func approx_values(spec: Dictionary, level: int, weapon: int) -> Dictiona
 	for entry: Dictionary in approx_level_rows(spec.get("rows",[]), level, weapon, spec.get("weapons",[])):
 		stats[str(entry.stat)] = float(stats.get(str(entry.stat),0.0)) + float(entry.value)
 	return stats
+
+## The basic class passives (user decision 2026-12-22 "모두 원본대로"; list,
+## kept and held ones: source_approx523.json basic_passives): their made-up
+## numbers give way to the original BuffBonus rows, through the same level
+## brackets, weapon rows and BuffGroup rule as the higher tiers, so a group's
+## effect counts once. Without the original definitions the old numbers stay.
+func _open_basic_passive(record: Dictionary) -> bool:
+	var entry: Dictionary = approx_rules().get("basic_passives",{}).get("ids",{}).get(str(record.get("id","")),{})
+	if entry.is_empty(): return false
+	var spec := source_approx_passive(str(record.id), str(record.get("class","")))
+	if spec.has("reason"): return false
+	var kept: Dictionary = entry.get("keep",{})
+	for stat: String in kept: spec.rows.append({"type":"kept_" + stat,"stat":stat,"value":float(kept[stat]),"level":0,"weapons":[]})
+	record["stats"] = {}
+	record["source_approx523"] = spec
+	record["basic_original523"] = true
+	return true
 
 func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	var parts := PackedStringArray()

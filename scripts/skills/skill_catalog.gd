@@ -715,6 +715,13 @@ func _ensure_stat_index() -> void:
 				if current.is_empty() or int(transform.level)>int(current.level):approx_transforms[str(transform.record)]=transform
 			var projected: Dictionary = SOURCE523.approx_values(spec,int(world.level),approx_weapon)
 			projected.merge(resolved.get("reference_upgrade_stats", {}), true)
+			# A basic passive's own `stats` hold only the relic / skill card
+			# increments over the base rows (relic_spell_effects.project).
+			if record.has("basic_original523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
+				for key: String in resolved.get("stats",{}):
+					# `speed` is a multiplier (1.0 + increment), the rows are percents.
+					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0
+					else: projected[key] = float(projected.get(key,0.0)) + float(resolved.stats[key])
 			var entry: Dictionary={"id":str(record.id),"stats":projected,
 				"invokes":SOURCE523.approx_level_rows(spec.get("invokes",[]),int(world.level),approx_weapon,spec.get("weapons",[]))}
 			var group: Dictionary=spec.get("group",{})
