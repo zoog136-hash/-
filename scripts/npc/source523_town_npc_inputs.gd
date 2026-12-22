@@ -177,11 +177,19 @@ static func prepare() -> Dictionary:
 
 ## null means fall back to the direct original projection. An admitted index
 ## with no record for this Land is authoritative: there are no town spawns.
+## A device whose stored regions do not match (a seed built for another
+## original or code) used to project the Land again on every map entry and
+## never kept the result; the first miss of a process now stores every
+## region once (prepare()), so later entries and launches read it.
+static var _prepare_tried: String = ""
 static func region(land_id: int) -> Variant:
 	var key: String = _selection()
 	if key != _selection_key:
 		_selection_key = key
 		_prepared = RECORDS.open(NAME, key, 1)
+	if _prepared == null and not key.is_empty() and _prepare_tried != key:
+		_prepare_tried = key
+		prepare()
 	if _prepared == null or not _prepared.head is Dictionary or _prepared.head.get("schema") != SCHEMA:
 		return null
 	if _prepared.head.get("regions") != _prepared.section_keys(SECTION).size(): return null
@@ -192,7 +200,9 @@ static func region(land_id: int) -> Variant:
 	for row: Variant in rows:
 		if not row is Dictionary: return null
 		if row.has("skip"):
-			if row.skip not in ["class_or_name_missing", "excluded_content", "server_limited"]: return null
+			# Every skip reason _project() writes (special_dungeon_only was missing,
+			# so a stored Land with a special dungeon spawn always read as null).
+			if row.skip not in ["class_or_name_missing", "special_dungeon_only", "excluded_content", "server_limited"]: return null
 			continue
 		var point: Variant = row.get("source_position")
 		if row.get("source_land_id") != land_id or not point is Array or point.size() != 2 or not point[0] is int or not point[1] is int:
