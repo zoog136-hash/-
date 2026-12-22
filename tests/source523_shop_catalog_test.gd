@@ -119,6 +119,7 @@ func _run() -> void:
 		print("Actual source integration was executed; fixture checks are separate.")
 	else:
 		print("Actual source integration NOT RUN; synthetic contract test only.")
+	print("SOURCE523_SHOP_CATALOG_RESULT ", JSON.stringify({"checks":checks, "failures":[] if failures == 0 else ["%d failed checks" % failures]}))
 	print("Source523 shop catalog: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
