@@ -25,6 +25,7 @@ var screen: Control
 const COPY := "user://loading_tables_memo_test/source.zip"
 const MOVED := "user://loading_tables_memo_test/moved.zip"
 var _env_had: bool = false
+var _skip: String = ""
 var _env_was: String = ""
 
 func check(condition: bool, label: String) -> bool:
@@ -56,10 +57,15 @@ func _both(table: String) -> Array:
 func run() -> void:
 	BOOT_LOG._cap = maxi(BOOT_LOG._cap, 16777216)
 	screen = LOADER.new()
-	if not check(DEFINITIONS._open(), "the definitions ZIP opens: " + DEFINITIONS._problem): return finish()
-	# The ZIP cases change its mtime and path: use this profile's own copy.
 	_env_had = OS.has_environment("TWILIGHT_PATCH523_CONTENT")
 	_env_was = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
+	_pack_free()
+	if not DEFINITIONS._open():
+		# Without the installed original definitions only the parts above run:
+		# reported as skipped (tools/ci_source523_pack_checks.json runs it all).
+		_skip = "partial: needs the installed 523 definitions ZIP (" + DEFINITIONS._problem + ")"
+		return finish()
+	# The ZIP cases change its mtime and path: use this profile's own copy.
 	DirAccess.make_dir_recursive_absolute(COPY.get_base_dir())
 	if not check(DirAccess.copy_absolute(DEFINITIONS._archive_path, COPY) == OK, "copied the ZIP"): return finish()
 	OS.set_environment("TWILIGHT_PATCH523_CONTENT", ProjectSettings.globalize_path(COPY))
@@ -193,11 +199,36 @@ func run() -> void:
 	check(not source.contains("loading_tables_memo.gd"), "the memo is not a sealed startup-model input")
 	finish()
 
+## Runs without the pack: the write counter, the file stamps (missing and
+## mtime 0 never match) and a check without an open ZIP.
+func _pack_free() -> void:
+	var name: String = "loading_tables_memo_test_probe"
+	var before: int = BOOT_LOG.io_count(name)
+	check(BAKE.write(name, "loading-tables-memo-test-key", {"count": 0, "rows": []}), "a synthetic bake is written")
+	check(BOOT_LOG.io_count(name) == before + 1, "a bake write counts one store event")
+	BAKE.fault = name + "|meta"
+	check(not BAKE.write(name, "loading-tables-memo-test-key", {"count": 1, "rows": [1]}), "an injected failed rewrite fails")
+	BAKE.fault = ""
+	check(BOOT_LOG.io_count(name) == before + 2, "a failed rewrite counts too")
+	BAKE.clear(name)
+	var path: String = "user://loading_tables_memo_test/stamp.bin"
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(PackedByteArray([1, 2, 3]))
+	file.close()
+	var stamp: Array = MEMO._stat(path)
+	check(stamp.size() == 2 and int(stamp[0]) == 3 and int(stamp[1]) > 0, "a file's stamp is its size and mtime: " + str(stamp))
+	check(_touch(path, ["-d", "@0"]) and MEMO._stat(path).is_empty(), "mtime 0 has no stamp")
+	DirAccess.remove_absolute(path)
+	check(MEMO._stat(path).is_empty() and MEMO._stat("").is_empty(), "a missing file has no stamp")
+
 func finish() -> void:
 	if screen != null: screen.free()
 	if _env_had: OS.set_environment("TWILIGHT_PATCH523_CONTENT", _env_was)
 	else: OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
 	DirAccess.remove_absolute(COPY)
 	DirAccess.remove_absolute(MOVED)
-	print("LOADING_TABLES_MEMO_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	var result: Dictionary = {"checks": checks, "failures": failures}
+	if not _skip.is_empty(): result.merge({"skipped": true, "skip_reason": _skip})
+	print("LOADING_TABLES_MEMO_RESULT ", JSON.stringify(result))
 	quit(0 if failures.is_empty() else 1)
