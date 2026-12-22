@@ -73,6 +73,9 @@
    "args": ["--test-order-grades"],
    "reason": "Require the installed 523 grade and original menu transaction after testing the policy on synthetic rows."
   },
+  "settings_quickpage_main_test": {
+   "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "bag_box_quantity_main_test": {
    "args": [
     "--require-box-ui"
@@ -100,8 +103,8 @@
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },
-  "settings_quickpage_main_test": {
-   "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  "card_release_message_main_test": {
+   "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
   }
  }
 }
