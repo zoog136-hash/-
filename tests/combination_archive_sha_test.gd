@@ -34,11 +34,15 @@ func _initialize() -> void:
 		return finish()
 	var measured: String = FileAccess.get_sha256(path)
 	reused = Catalog.shared_sha_reused
+	var reuse_started: int = Time.get_ticks_usec()
 	var shared: Dictionary = Catalog.from_zip(path)
+	var reuse_ms: float = (Time.get_ticks_usec() - reuse_started) / 1000.0
 	check(shared.get("ok", false) and Catalog.shared_sha_reused == reused + 1, "from_zip on the shared archive reuses its measured SHA: " + str(shared.get("error", "")))
 	check(str(shared.get("catalog", {}).get("source_archive_sha256", "")) == measured, "the reused SHA equals the archive's bytes")
 	reused = Catalog.shared_sha_reused
+	var fresh_started: int = Time.get_ticks_usec()
 	var installed: Dictionary = Catalog.from_zip(path, true)
+	print("COMBINATION_ARCHIVE_SHA_TIMES ", JSON.stringify({"reused_ms": reuse_ms, "hashed_ms": (Time.get_ticks_usec() - fresh_started) / 1000.0}))
 	check(installed.get("ok", false) and Catalog.shared_sha_reused == reused, "an install hashes the file itself")
 	check(installed.get("catalog") == shared.get("catalog"), "the catalog is the same either way")
 	# A size that does not match the measured archive is hashed again.
