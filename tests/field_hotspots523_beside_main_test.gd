@@ -10,13 +10,16 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const HOTSPOTS=preload("res://scripts/maps/field_hotspots523.gd")
 const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
 ## [Land, zone key, distances in cells along the screen from the spot's middle].
-const PLACES: Array=[[4,"petra_5",[0,10,20,35,50,60]],[4,"ancient_dragon",[0,35]]]
-const FILL_SECONDS: float=9.0
-const REFILL_SECONDS: float=7.0
+## The first list is the default run (CI has 15 minutes per check), --full the second.
+const CORE_PLACES: Array=[[4,"petra_5",[0,35,60]],[4,"ancient_dragon",[0]],[22802,"spot_217558",[38]]]
+const PLACES: Array=[[4,"petra_5",[0,10,20,35,50,60]],[4,"ancient_dragon",[0,35]],[22802,"spot_217558",[0,25,38]]]
+const FILL_SECONDS: float=7.0
+const REFILL_SECONDS: float=5.0
 var world: Node
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Array=[]
+var _warmed: String=""
 
 func check(ok: bool,label: String) -> bool:
 	checks+=1
@@ -45,7 +48,7 @@ func play() -> void:
 		world.level=95
 		world.player.set_auto_enabled(false)
 		world.player.set_physics_process(false)
-		for place: Array in PLACES: await around(place)
+		for place: Array in PLACES if "--full" in OS.get_cmdline_user_args() else CORE_PLACES: await around(place)
 	HOTSPOTS.reload()
 	world.queue_free();await process_frame
 
@@ -107,7 +110,8 @@ func start(on: bool,at: Vector2) -> void:
 func compare(key: String,cells: int,at: Vector2) -> void:
 	# The first round prepares the cold originals of this place for both sides.
 	start(true,at)
-	await play_for(13.0)
+	await play_for(13.0 if key!=_warmed else 5.0)
+	_warmed=key
 	var seen: Dictionary={}
 	for on: bool in [false,true]:
 		start(on,at)
