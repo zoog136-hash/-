@@ -153,6 +153,38 @@ static func nearby(world: Node, npc: Dictionary) -> bool:
 static func is_placed_portal(npc: Dictionary) -> bool:
 	return int(npc.get("source523_sprite_id",0)) in PORTAL_SPRITES and "teleport" in npc.get("source523_actions",[])
 
+## DialogActionType 19 RequestTeleport and 5 TeleportList are different original
+## functions: the first moves to the object's own LandTeleport (EarthObjectUnit
+## 32), the second opens the list of areas. Both used to open the list on a
+## character sprite, so 해적섬, 그림자 신전, the castle dungeons and every other
+## place reached only through such an NPC could not be entered.
+const REQUEST_TELEPORT_ACTION: int = 19
+const TELEPORT_LIST_ACTION: int = 5
+## Destinations that the original opens only for a siege, an event, a raid or a
+## PvP season (or never): their NPC keeps the area list, as before.
+const CLOSED_DESTINATION_TAGS: Array[String] = ["이벤트", "공성", "점령전", "레이드", "VS", "격돌의 탑", "테스트", "미사용"]
+static var _own_travel: Dictionary = {}
+static var _own_travel_generation: int = -1
+static func has_own_destination(npc: Dictionary) -> bool:
+	if not "teleport" in npc.get("source523_actions",[]): return false
+	if is_placed_portal(npc): return true
+	if _own_travel_generation != DEF.cache_generation():
+		_own_travel.clear()
+		_own_travel_generation = DEF.cache_generation()
+	var class_id: int = int(npc.get("source523_earth_object_class_id",-1))
+	if not _own_travel.has(class_id):
+		var types: Array = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id).map(func(row: Dictionary) -> int: return int(row.EarthActionTypeID))
+		_own_travel[class_id] = REQUEST_TELEPORT_ACTION in types and not TELEPORT_LIST_ACTION in types and _open_destination(class_id)
+	return _own_travel[class_id]
+
+static func _open_destination(class_id: int) -> bool:
+	var targets: Array = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id).filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
+	if targets.size() != 1: return false
+	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
+	if int(route.get("targets",0)) != 1 or int(route.get("land_id",-1)) < 0: return false
+	var land: String = str(_first("Land",int(route.land_id)).get("Name",""))
+	return not land.is_empty() and not CLOSED_DESTINATION_TAGS.any(func(tag: String) -> bool: return land.contains(tag))
+
 ## The ordinary interaction radius is still required. A portal with an
 ## authored Range (type 15, cells) also checks the exact same-Land cell.
 static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> bool:
@@ -168,14 +200,14 @@ static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> b
 ## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
 static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	var npc: Dictionary = record(world,npc_id)
-	if not is_placed_portal(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
+	if not has_own_destination(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
 	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
 		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
 	var class_id: int = int(npc.source523_earth_object_class_id)
 	if DEF.row_count("EarthObjectAttribute")<=0:
 		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}
 	var actions: Array[Dictionary] = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id)
-	if not actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 19) or actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == 5):
+	if not actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == REQUEST_TELEPORT_ACTION) or actions.any(func(row: Dictionary) -> bool: return row.EarthActionTypeID == TELEPORT_LIST_ACTION):
 		return {"ok":false,"reason":"포털의 원본 이동 동작을 확인할 수 없습니다."}
 	var units: Array[Dictionary] = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id)
 	var targets: Array[Dictionary] = units.filter(func(row: Dictionary) -> bool: return row.UnitID == 32)

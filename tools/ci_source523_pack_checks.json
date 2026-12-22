@@ -57,6 +57,10 @@
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
   },
+  "npc_own_destination_main_test": {
+   "args": ["--own-destination"],
+   "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."

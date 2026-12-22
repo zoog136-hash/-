@@ -1252,9 +1252,17 @@ var last_walk_in_portal: Dictionary={}
 ## Walk-in entry: CONTENT_ENTRY_WAIVE plus the declarations that do not gate
 ## an entry (the same non-entry list a teleport item waives, user decision
 ## 2026-11-15): server/socket/loading/clan-call attributes, LandCondition,
-## CompetitionDungeonLand. MinLevel (actor_level_requirement_not_met) and every
-## other declaration still hold.
-const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand"]
+## CompetitionDungeonLand, and the rules that describe play inside the Land,
+## which every other way in already passes (world.gd MAP523_ARRIVAL_WAIVE and
+## DUNGEON523_ENTRY_WAIVE): the castle dungeons' stairs (NoSpell), 이계의 균열
+## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
+## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
+## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
+## PccheckLog and every other declaration still hold.
+const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
+	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
+	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
+	"OkPVPRevengeTeleport","NoHellKillCount"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
