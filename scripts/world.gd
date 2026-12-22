@@ -8777,7 +8777,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
-	if item_name == "아데나" or item_name.is_empty():
+	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
 		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
 		return
 	var record: Dictionary = _find_catalog_item_record(item_name)
@@ -8810,7 +8810,9 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		return
-	if record.is_empty():
+	# A wallet balance has no item record; one stored by an older build still
+	# comes out.
+	if record.is_empty() and not item_name in inventory_automation.maintenance.WALLET_ONLY:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	if direction=="deposit" and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,record,item_instances):
