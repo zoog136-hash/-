@@ -40,6 +40,7 @@ const SYSTEM_MESSAGE_Z: int=180
 signal world_image_clicked(payload: Dictionary)
 signal inventory_return_to_current_requested(reason: Dictionary)
 signal inventory_closed
+const BuffStrip=preload("res://scripts/ui/original_ui/source_main_buff_strip.gd")
 const DeathAlarm=preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
 const MAIN="UI/MainScene.csb"
 const MAIN_SHA="80c174a87caf5cfbf910336b64616334ac560ed477f7a663aec58ada70d4285f"
@@ -724,6 +725,23 @@ func _process_step(_delta: float) -> void:
 	if _target_result.get("ok",false):
 		_target_scene=_target_result.scene
 		_target_result.erase("scene")
+
+## The original HUD buff strip (source_main_buff_strip), mounted on the first
+## request; null when the pack lacks its records.
+var _buff_strip: RefCounted
+var _buff_strip_tried: bool=false
+func buff_strip() -> RefCounted:
+	if not _buff_strip_tried and _pack!=null and is_instance_valid(_coordinates):
+		_buff_strip_tried=true
+		var strip:=BuffStrip.new()
+		if strip.mount(_pack,_coordinates,Callable(self,"_open_buff_info")):_buff_strip=strip
+	return _buff_strip if _buff_strip!=null and is_instance_valid(_buff_strip.row) else null
+
+func _open_buff_info() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.has_method("open_buff_info"):return _fail("source_buff_info_unavailable")
+	hud.call("open_buff_info")
+	return {"ok":true}
 
 func source_map_label_availability() -> bool:
 	return _legacy_map_name_visible
