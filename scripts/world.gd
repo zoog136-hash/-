@@ -6710,8 +6710,20 @@ func _active_item_buff_percent(key: String) -> float:
 	for value: Variant in active_item_buffs.values():
 		if value is Dictionary:
 			var amount: Variant = (value as Dictionary).get(key, 0)
-			if amount is int or amount is float: total += float(amount)
+			if not (amount is int or amount is float) or float(amount) == 0.0: continue
+			if key in ["move_speed", "attack_speed", "cast_speed"] and speed_buff_outranked(value.get("source_buff_class")): continue
+			total += float(amount)
 	return total + float(_active_item_buff_total(key, {}))
+
+## User decision 2026-12-22 "원본대로": the 2단 가속 potions (용기의 물약, 엘븐
+## 와퍼, 악마의 피) and the classes' speed passives share the original non-overlap
+## BuffGroup 28, so only one counts. The higher BuffGroupPriority stays (passive
+## 2, potion 1); 1단 (27) and 3단 (33) are other groups and still add.
+const SPEED_BUFF_GROUP: int = 28
+func speed_buff_outranked(source: Variant) -> bool:
+	if original_skills == null or not source is Dictionary or int(source.get("BuffGroupID", 0)) != SPEED_BUFF_GROUP: return false
+	var passive: int = original_skills.catalog.speed_passive_priority(SPEED_BUFF_GROUP)
+	return passive > 0 and passive >= int(source.get("BuffGroupPriority", 0))
 
 func _format_seconds_short(seconds: float) -> String:
 	var whole: int = maxi(0, int(ceil(seconds)))
