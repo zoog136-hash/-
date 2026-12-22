@@ -2902,6 +2902,10 @@ func _remember(result: Dictionary) -> Dictionary:
 	return result
 
 func _exit_tree() -> void:
+	# The World is going: a result window only lets go of its guard and does
+	# not have the HUD's card controls refreshed on the way out.
+	for window: RefCounted in _feature_windows.values():
+		if "on_closed" in window:window.on_closed=Callable()
 	release(_restore_legacy)
 
 func _notification(what: int) -> void:
@@ -2936,6 +2940,7 @@ func release(restore_legacy: bool=true) -> void:
 	close_quest_window()
 	close_shop_window()
 	close_change_window()
+	close_feature_windows()
 	if _inventory_lock_view!=null:_inventory_lock_view.close()
 	close_inventory()
 	if _inventory_view!=null:_inventory_view.invalidate_parked_cache()
