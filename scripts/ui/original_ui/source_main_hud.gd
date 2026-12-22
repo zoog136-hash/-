@@ -2319,6 +2319,18 @@ func any_window_open() -> bool:
 	return character_is_open() or npc_dialogue_is_open() or shop_window_is_open() or change_window_is_open() \
 		or quest_window_is_open() or inventory_is_open() or domination_window_is_open() or world_map_is_open() or refine_window_is_open() or enchant_window_is_open() or clan_window_is_open() or storage_window_is_open() or store_window_is_open() or dungeon_window_is_open() or production_window_is_open() or teleport_window_is_open() or stat_detail_window_is_open() or death_window_is_open() or skill_window_is_open() or feature_window_is_open()
 
+## The open original window's name for the performance report ("" = none); a
+## window opened over another is named first.
+func open_window_name() -> String:
+	for name: String in _feature_windows:
+		if _feature_windows[name].is_open():return name
+	for name: String in ["enchant","refine","production","store","shop","storage","domination","skill","change","dungeon","teleport","clan","quest","stat_detail","death"]:
+		if call(name+"_window_is_open"):return name
+	if npc_dialogue_is_open():return "npc_dialogue"
+	if world_map_is_open():return "world_map"
+	if character_is_open():return "character"
+	return "inventory" if inventory_is_open() else ""
+
 func world_map_is_open() -> bool:
 	return is_instance_valid(_world_map) and _world_map.is_open()
 
