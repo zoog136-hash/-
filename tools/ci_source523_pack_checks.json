@@ -14,6 +14,9 @@
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },
+  "guardian_skill_special_tab_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
+  },
   "summon_command_window_main_test": {
    "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
   },
@@ -126,6 +129,13 @@
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
+  },
+  "quickslot_empty_tap_register_main_test": {
+   "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
+  "skill_drag_register_hitch_main_test": {
+   "timeout": 600,
+   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed. About 90 gestures with real holds and real hitches take 160-180 s locally (default limit 180 s)."
   },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,

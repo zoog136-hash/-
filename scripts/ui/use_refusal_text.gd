@@ -31,6 +31,8 @@ const COST := [ERROR_TABLE, 681, "비용이 부족합니다."]
 const TELEPORT_TIMEOUT := [ERROR_TABLE, 18192, "텔레포트 시간이 초과되었습니다."]
 const ADENA := [ERROR_TABLE, 431, "아데나가 부족합니다."]
 const SKILL_COOLDOWN := [ERROR_TABLE, 17531, "스킬 쿨 타임 중이라 사용할 수 없습니다."]
+## {0}: whole seconds left.
+const SKILL_COOLDOWN_LEFT := [ERROR_TABLE, 28288, "스킬 재사용 시간까지 {0}초 남았습니다."]
 const ITEM_COOLDOWN := [ERROR_TABLE, 671, "재사용 대기 시간입니다. 다시 시도해주세요."]
 const SPELL_STATE := [ERROR_TABLE, 1391, "마법을 사용할 수 없는 상태입니다."]
 const ITEM_STATE := [ERROR_TABLE, 16482, "디버프 등에 의해 아이템을 사용할 수 없습니다."]
@@ -105,6 +107,10 @@ static func refusal(text: String) -> bool:
 		if text.contains(word): return true
 	return false
 
+## A cooldown whose owner knows the seconds left.
+static func cooldown_left(seconds: float) -> String:
+	return original(SKILL_COOLDOWN_LEFT).replace("{0}", str(ceili(seconds)))
+
 ## A refused skill cast (quick slot, 스킬 사용).
 static func skill(reason: String) -> String:
 	return _player(reason, "skill")
@@ -154,6 +160,8 @@ static func _player(reason: String, kind: String) -> String:
 	return original(_closest(text, kind))
 
 static func _closest(text: String, kind: String) -> Array:
+	# "저장 실패 · 재료와 …를 변경하지 않았습니다" lacks no material.
+	if text.begins_with("저장 실패"): return SPELL if kind == "skill" else ITEM
 	# Before "비용": a timed-out arrival says it kept the cost, it did not lack it.
 	if text.contains("초과") and (text.contains("도착") or text.contains("텔레포트") or text.contains("순간이동")): return TELEPORT_TIMEOUT
 	if text.contains("재료"): return SKILL_MATERIAL if kind == "skill" else ITEM_MATERIAL

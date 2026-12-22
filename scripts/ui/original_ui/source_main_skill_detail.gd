@@ -74,7 +74,8 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	var skill: Dictionary=record
 	var learning: Array=[]
 	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
-	if is_instance_valid(world):
+	if is_guardian(record):skill=guardian_skill(record,world)
+	elif is_instance_valid(world):
 		var service: Variant=world.get("original_skills")
 		if service is Object and service.get("catalog") is Object:
 			var resolved: Dictionary=service.catalog.resolve(record)
@@ -255,6 +256,19 @@ func _show_target(expanded: bool) -> Dictionary:
 static func _row_spec(row: Array) -> Dictionary:
 	return {ROW+"/Text_Title":{"role":"source_text","text":str(row[0])},ROW+"/Text_Desc":{"role":"source_text","text":str(row[1])},ROW+"/Btn_Help":{"exclude":true}}
 
+## A 수호성 use skill (growth_runtime.guardian_skill_record), not a catalog one.
+static func is_guardian(record: Dictionary) -> bool:
+	return record.get("origin")=="TWILIGHT_GUARDIAN523"
+
+## A copy of the record that names the SpellClass row of its current stage,
+## where original_text finds the description.
+static func guardian_skill(record: Dictionary,world: Node) -> Dictionary:
+	var skill: Dictionary=record.duplicate(true)
+	var growth: Variant=world.get("growth") if is_instance_valid(world) else null
+	var rewards: Array=growth.guardian_rewards(str(record.id).trim_prefix("guardian:")) if growth is Object else []
+	if not rewards.is_empty():skill["source523"]={"spell_id":int(rewards[0].spell.ID)}
+	return skill
+
 static func is_learned(record: Dictionary,catalog: Object) -> bool:
 	return int(catalog.learned.get(str(record.get("id","")),0))>0 or bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
 
@@ -333,6 +347,10 @@ static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> 
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
+		if is_guardian(record):
+			# "재료" is the original's word (its craft windows); 명예 코인 is
+			# SpellMaterialType 41 of the SpellClass row, with its amount.
+			for material: String in record.get("items",{}):rows.append(["재료","%s %d개" % [material,int(record["items"][material])]])
 	rows.append_array(learning)
 	return rows
 
