@@ -119,7 +119,8 @@ func visit(key: String,count: int) -> void:
 			await process_frame
 			var now: int=slots.filter(living).size()
 			check(now-before<=1,"%s: at most one new monster per frame (%d)"%[key,now-before])
-			overlapped=overlapped or (now>before and Engine.get_process_frames()<=died+1)
+			# What the frame of the kills and the next one built shows by here.
+			if Engine.get_process_frames()<=died+2: overlapped=overlapped or now>before or pop.views_ahead.built!=ahead.built
 			for slot: Dictionary in slots:
 				if not living(slot) or slot.has("seen_life") and slot.seen_life==slot.monster.life_id*1000000+slot.monster.get_instance_id()%1000000: continue
 				slot.seen_life=slot.monster.life_id*1000000+slot.monster.get_instance_id()%1000000
@@ -130,7 +131,7 @@ func visit(key: String,count: int) -> void:
 		var took: float=(Time.get_ticks_msec()-began)/1000.0
 		slowest=maxf(slowest,took)
 		if not check(before==count,"%s refilled in view: %d of %d"%[key,before,count]): return
-		check(not overlapped,"%s: no refill in the frame of the kills"%key)
+		check(not overlapped,"%s: no refill work in the frame of the kills and the next"%key)
 		check(pop.views_ahead.used-ahead.used==count and pop.views_ahead.built-ahead.built==count and pop._prepared.is_empty(),"%s: every refill took the picture built the frame before: %s"%[key,pop.views_ahead])
 		check(slots.all(func(slot: Dictionary) -> bool:return is_instance_valid(slot.monster.source_m_view) and slot.monster.source_m_view.visible and slot.monster.source_m_view.get_parent()==slot.monster),"%s: every refill shows its body"%key)
 		# A second or later life of the same body came from the pool.

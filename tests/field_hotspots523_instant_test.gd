@@ -22,6 +22,8 @@ func check(ok: bool,label: String) -> bool:
 	return ok
 
 class Actor extends TwilightMonster:
+	var inputs: Array=[]
+	func source_view_inputs() -> Array: return inputs
 	func _ready() -> void: pass
 	func shows_boss_marker() -> bool: return false
 
@@ -167,7 +169,30 @@ func queue() -> void:
 		pop._drain_instant()
 		waited+=1
 	check(waited==pop.STRIKE_WAIT_FRAMES+1,"strikes without a pause cannot hold it back: %d"%waited)
+	# A refill with a picture of its own takes one frame more, not a second wait
+	# (these inputs build no picture; the frame is spent all the same).
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	waited=0
+	while pop.slots[0].monster==null and waited<30:
+		await process_frame
+		pop._note_strike(1)
+		pop._drain_instant()
+		waited+=1
+	check(waited==pop.STRIKE_WAIT_FRAMES+2,"picture and actor share one wait: %d"%waited)
 	pop._strike_frame=-10
+	pop.spawned.clear()
+	# A full field builds no picture nobody can use.
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	for extra: int in pop.MAX_ACTIVE: world.monsters_root.add_child(Node.new())
+	await process_frame
+	check(not pop._prepare_head_view() and pop.slots[0].has("view_inputs"),"no picture while the field is full")
+	for extra: Node in world.monsters_root.get_children(): extra.free()
+	check(pop._prepare_head_view() and not pop.slots[0].has("view_inputs"),"and one try once there is room")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"a refused picture does not stop the refill")
 	pop.spawned.clear()
 	# No room: ask again after INSTANT_RETRY_SECONDS, not every frame.
 	pop.room=false

@@ -149,9 +149,13 @@ func _instant_open() -> bool:
 ## Only an attempt that really built or prepared a monster closes the frame: a
 ## search without a point must not cost the field's other monsters their turn.
 func _drain_instant() -> void:
-	if _instant_due.is_empty() or not _instant_open(): return
+	if _instant_due.is_empty(): return
+	var waited: int = _strike_waited
+	if not _instant_open(): return
 	if _prepare_head_view():
 		_budget_used = SPAWNS_PER_FRAME
+		# Picture and actor are one refill: strikes hold it back only once.
+		_strike_waited = waited
 		return
 	_spot_built = false
 	super._drain_instant()
@@ -175,13 +179,16 @@ var views_ahead: Dictionary = {"built": 0, "used": 0}
 
 ## True when this frame was spent on a picture.
 func _prepare_head_view() -> bool:
+	if world.monsters_root.get_child_count() >= MAX_ACTIVE: return false
 	for slot: Dictionary in _instant_due:
 		if float(slot.instant_at) > _hunt_clock: continue
 		var inputs: Variant = slot.get("view_inputs")
 		slot.erase("view_inputs")
 		if not inputs is Array or inputs.size() != 2 or not _zone_active(slot.region) or not _spot_in_reach(slot.region): return false
+		# One left over by a slot that found no place serves an equal monster.
+		if not _prepared.is_empty() and _prepared.admission == inputs[1]: return false
 		_drop_prepared()
-		var started: int = FRAME_HITCH.now()
+		var started: int = Time.get_ticks_usec()
 		var view := TwilightMonster.CURRENT523_SOURCE_M_VIEW.new()
 		_begin_bank_pace()
 		var ok: bool = view.configure_admitted(inputs[0], inputs[1])
@@ -191,7 +198,12 @@ func _prepare_head_view() -> bool:
 			_prepared = {"admission": inputs[1], "view": view}
 			views_ahead.built += 1
 		else: view.free()
-		return ok
+		# A cold bank is as heavy here as in a spawn; the actor waits as after one,
+		# and a deferred build is not tried twice in one frame.
+		var spent: int = Time.get_ticks_usec() - started
+		_budget_usec += spent
+		if spent >= HEAVY_SPAWN_USEC: _rest_until_frame = Engine.get_process_frames() + HEAVY_REST_FRAMES
+		return true
 	return false
 
 ## The picture prepared for exactly this admission (its record included), else null.
