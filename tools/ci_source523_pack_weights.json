@@ -1,6 +1,6 @@
 {
  "_comment": "Measured seconds per check in the original-pack run (full run 51137486945, 2026-12-22, the first full run with the prepared profile; 2 lanes on ubuntu-24.04). Used only to balance its shards; never to skip or select checks. A name without a time counts as `unmeasured` (the usual time of a check that enters Main with the pack). The empty-profile entry of a check that runs twice adds 91 s (tools/ci_core.py). The required core gate uses ci_core_weights.json.",
- "unmeasured": 45,
+ "unmeasured": 110,
  "seconds": {
   "acceleration523_potion_test": 3.4,
   "accessory_dedicated_scroll_source_test": 34.5,

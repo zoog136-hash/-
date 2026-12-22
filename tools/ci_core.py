@@ -1630,6 +1630,9 @@ PARALLEL_FIXTURE_CHECKS = frozenset({
 })
 
 
+# TRIAL ONLY (never merge): tests outside the core list, to see which still fail with the pack.
+CHECKS += [(name, []) for name in json.loads(Path(__file__).with_name('trial_unlisted.json').read_text())]
+
 # Seconds one check may take. The optional original-pack workflow raises it:
 # with --source523-pack every fresh profile pays the first-boot install/bake.
 CHECK_TIMEOUT = 180
@@ -3381,7 +3384,7 @@ def main():
                       'equipment_collection_stats_test':'COLLECTION_STATS_RESULT',
                       'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
                       'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
-                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
+                      'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}.get(name,'')
             if guard is not None:
                 guard.begin(name)
             try:
