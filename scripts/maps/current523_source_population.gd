@@ -86,6 +86,7 @@ func _spawn_slot(slot: Dictionary) -> void:
 	SP2_BANK.role_build_budget = -1
 	SP2_BANK.member_verify_budget = -1
 	slot.erase("background_wait")
+	_spot_built = is_instance_valid(slot.get("monster")) or slot.has("patch523_spawn_hold")
 	if slot.get("patch523_spawn_hold") == "current523_view_deferred":
 		# Not a hold: the next attempt continues the same bank build.
 		slot.erase("patch523_spawn_hold")
@@ -119,25 +120,44 @@ func _budget_open(frame: int) -> bool:
 const STRIKE_WAIT_FRAMES: int = 6
 var _strike_frame: int = -10
 var _strike_waited: int = 0
+var _strike_asked: int = -1
+var _strike_answer: bool = true
 
 func _note_strike(_sequence: int) -> void:
 	_strike_frame = Engine.get_process_frames()
 
+## Asked by both queues; a frame counts as waited once.
 func _strike_clear(frame: int) -> bool:
-	if frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES:
-		_strike_waited = 0
-		return true
-	_strike_waited += 1
-	return false
+	if frame == _strike_asked: return _strike_answer
+	_strike_asked = frame
+	_strike_answer = frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES
+	_strike_waited = 0 if _strike_answer else _strike_waited + 1
+	return _strike_answer
 
 ## A hunting spot monster is the only spawn of its frame.
 func _instant_open() -> bool:
 	var frame: int = Engine.get_process_frames()
 	return _budget_open(frame) and _budget_used == 0 and _strike_clear(frame)
 
+## Only an attempt that really built or prepared a monster closes the frame: a
+## search without a point must not cost the field's other monsters their turn.
 func _drain_instant() -> void:
+	if _instant_due.is_empty() or not _instant_open(): return
+	_spot_built = false
 	super._drain_instant()
-	if _budget_used > 0 and Engine.get_process_frames() == _budget_frame: _budget_used = SPAWNS_PER_FRAME
+	_budget_used = SPAWNS_PER_FRAME if _spot_built else 0
+
+var _spot_built: bool = false
+
+## Zones wake 40 cells away, which across the screen is farther than any spawn
+## point may be (SPAWN_DISTANCE).
+func _spot_in_reach(region: Dictionary) -> bool:
+	if field == null or not region.get("source_rect") is Rect2i: return true
+	var grid: Variant = (field as OriginalPlayableField).coordinates
+	var at: Vector2 = grid.to_source(world.player.global_position)
+	var box: Rect2i = region.source_rect
+	var nearest := Vector2(clampf(at.x, box.position.x, box.end.x - 1), clampf(at.y, box.position.y, box.end.y - 1))
+	return grid.to_world(nearest).distance_to(world.player.global_position) <= SPAWN_DISTANCE
 
 ## Inside a listed hunting spot monsters appear in view, so the point keeps a
 ## distance from the player and is not on another monster of the spot.
@@ -161,6 +181,9 @@ func _hotspot_point_free(region: Dictionary, point: Vector2) -> bool:
 func _queue_retry(slot: Dictionary) -> void:
 	if slot.get("retry_queued") == true: return
 	slot.retry_queued = true
+	# Whichever path deferred it (map entry too), a spot slot never spends the
+	# respawn tokens of the ordinary monsters.
+	if slot.region.has("hotspot"): slot.instant_due = true
 	_retry.append(slot)
 
 func configure(controller: Node, value: PlayableField) -> void:
@@ -205,6 +228,10 @@ func _drain_retry() -> void:
 		if slot.has("background_wait") and SP2_LOADER.pending(slot.background_wait):
 			waiting.append(slot)
 			continue
+		# A spot slot keeps its own rule here too: alone in its frame.
+		if slot.has("instant_due") and _zone_active(slot.region) and not _instant_open():
+			waiting.append(slot)
+			continue
 		slot.erase("background_wait")
 		slot.erase("retry_queued")
 		var occupant: Variant = slot.get("monster")
@@ -215,12 +242,14 @@ func _drain_retry() -> void:
 		# a second at ~85 ms each (2026-11-16 523.530: field_population
 		# 437 ms of CPU per second). Bosses are never paced.
 		if str(slot.region.get("mode","normal"))!="boss" and not slot.has("instant_due") and not _take_spawn_token():
+			# It keeps its place; a spot or boss slot behind it needs no token.
 			slot.retry_queued = true
-			_retry.push_front(slot)
-			break
+			waiting.append(slot)
+			continue
 		tried += 1
 		_spawn_slot(slot)
 		if is_instance_valid(slot.get("monster")):
+			if slot.has("instant_due"): _budget_used = SPAWNS_PER_FRAME
 			slot.erase("budget_deferred")
 			slot.erase("instant_due")
 			slot.spawn_failures = 0
