@@ -42,6 +42,9 @@
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
   },
+  "shop_keypad_purchase_limit_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: in the original shop window on actual Main, the quantity keypad of offers with an original 구매 한도 (파아그리오의 특별한 보급 상자 111444, 할파스의 성장 스톤 보급 상자 111693) ends at what is left of the limit, MAX buys it, and a small wallet still limits it. Without the pack it reports skipped."
+  },
   "world_tree_craft_main_test": {
    "args":["--require-ticket-ui"],
    "reason":"Require both pinned KR1 ticket recipes, touch, payment, cancellation, blocked save and reload on the actual pack."

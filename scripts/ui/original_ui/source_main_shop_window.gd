@@ -521,6 +521,21 @@ static func purchased_label() -> String:
 	var text: String=str(DEF.row("UITextData_Korean",PURCHASED_DESC).get("Description","")).strip_edges()
 	return text if not text.is_empty() else "구매 완료"
 
+## The most of offer `id` one purchase may hold, up to what the wallet pays:
+## MAX entered the wallet's amount, which a 구매 한도 then refused ("계정 구매
+## 한도를 초과합니다"). The shop's own quote decides; it accepts every amount
+## below the limit, so the end is found by halving.
+static func purchasable(runtime: Object, id: int, affordable: int) -> int:
+	if affordable<=1 or bool(runtime.call("quote",id,affordable).get("ok",false)):return affordable
+	var low: int=1
+	var high: int=affordable
+	while high-low>1:
+		@warning_ignore("integer_division")
+		var middle: int=(low+high)/2
+		if bool(runtime.call("quote",id,middle).get("ok",false)):low=middle
+		else:high=middle
+	return low
+
 func _buy(id: int) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
@@ -538,7 +553,7 @@ func _buy(id: int) -> Dictionary:
 		if reason==SHORT_REASON:reason=shortage_text(id)
 		hud.call("show_message",reason)
 		return {"ok":true,"refused":reason}
-	var limit: int=Store.affordable(quote,hud.get_parent())
+	var limit: int=purchasable(runtime,id,Store.affordable(quote,hud.get_parent()))
 	if CashMarket.once_per_character(id):limit=mini(limit,1)
 	if limit<1:
 		var short: String=shortage_text(id)
