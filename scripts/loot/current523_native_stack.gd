@@ -1617,12 +1617,21 @@ static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
 	if world.has_method("current523_land_rule"):
 		var banned: Array=world.current523_land_rule("NoBuffGroup")
 		if not banned.is_empty() and int(spec.get("source_buff_class",{}).get("BuffGroupID",-1)) in banned:return "이 지역에서는 사용할 수 없는 효과입니다 · 아이템 보존"
+	var outranked: String=speed_buff_problem(world,spec)
+	if not outranked.is_empty():return outranked
 	var groups: Array=spec.get("cannot_use_buff_groups",[])
 	for value: Variant in world.active_item_buffs.values():
 		if not value is Dictionary or not value.get("source_buff_class") is Dictionary:continue
 		var active: Dictionary=value.source_buff_class
 		if spec.get("ignore_use_during_buff",false) and int(active.get("ID",0))==own:return "이미 같은 효과가 적용 중입니다 · 아이템 보존"
 		if int(active.get("BuffGroupID",0)) in groups:return "함께 사용할 수 없는 효과가 적용 중입니다 · 아이템 보존"
+	return ""
+
+## A 2단 가속 potion under a stronger speed passive is refused and kept, by hand
+## and by AUTO: the original item-use protocol (210) answers error 74
+## "우선순위가 높은 버프가 이미 적용 중입니다." (UIErrorTextData 22791).
+static func speed_buff_problem(world: Node,spec: Dictionary) -> String:
+	if world.has_method("speed_buff_outranked") and world.speed_buff_outranked(spec.get("source_buff_class")):return "우선순위가 높은 버프가 이미 적용 중입니다 · 아이템 보존"
 	return ""
 
 ## Runtime fields of an applied original item buff: regeneration ticks on

@@ -37,6 +37,8 @@ var approx_invokes: Array = []
 var approx_transforms: Dictionary = {}
 ## Original WeaponType IDs a shield may be worn with (어스 실드).
 var two_handed_shield_types: Array = []
+## Non-overlap BuffGroup ID -> priority of the passive whose speed counts in it.
+var _speed_priorities: Dictionary = {}
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
@@ -688,6 +690,7 @@ func _ensure_stat_index() -> void:
 	approx_invokes.clear()
 	approx_transforms.clear()
 	two_handed_shield_types.clear()
+	_speed_priorities.clear()
 	stat_rebuild_count+=1
 	# TWILIGHT 근사 passives (data/skills/source_approx523.json): a non-overlap
 	# original BuffGroup keeps only its highest-priority learned passive.
@@ -757,6 +760,8 @@ func _ensure_stat_index() -> void:
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
+		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
+			_speed_priorities[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
 		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
@@ -774,6 +779,12 @@ func _owned_part(spec: Dictionary) -> Dictionary:
 	var part: Dictionary = spec.duplicate(false)
 	part["rows"] = rows
 	return part
+
+## BuffGroupPriority of the learned passive that gives speed now in this
+## original BuffGroup, 0 when none does.
+func speed_passive_priority(group_id: int) -> int:
+	_ensure_stat_index()
+	return int(_speed_priorities.get(group_id, 0))
 
 ## Original WeaponType IDs a learned passive lets a shield be worn with
 ## (어스 실드: the bow).
