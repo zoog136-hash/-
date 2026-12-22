@@ -607,6 +607,10 @@ func _open_source(value: Dictionary) -> bool:
 	# belong to the player, not to the map: a save reload restores them before
 	# this asynchronous original-map open, and its combat reset would drop them.
 	var own_conditions: Dictionary = _player_own_conditions(world)
+	# So does what the save restored of the player's own skills: a summon paid
+	# for with materials, its shield and the absorb shields. Only when this open
+	# puts a loaded character back on its saved spot; travel still ends them.
+	var own_skills: Dictionary = world.original_skills.export_state() if world.original_skills != null and int(options.native_land_id) == _resume_land else {}
 	world._clear_combat_actions(); world._clear_skill_charge()
 	if is_instance_valid(world.world_interactions):
 		world.world_interactions.cancel_gesture(); world.world_interactions.clear_selection()
@@ -627,6 +631,7 @@ func _open_source(value: Dictionary) -> bool:
 	candidate.process_mode = Node.PROCESS_MODE_INHERIT; candidate.show()
 	world.field_minimap.configure(world,proposed)
 	_attach_source_population(world,proposed)
+	if not own_skills.is_empty(): world.original_skills.import_state(own_skills)
 	world.region_id=""
 	world.hud.set_map_name(str(proposed.data.map_name))
 	_build_notice(world)
@@ -1155,8 +1160,18 @@ var _content_entry_land: int=-1
 var _content_entry_waive: Array=[]
 ## Resuming at the character's saved spot in this Land (see resume_saved_spot).
 var _resume_land: int=-1
-## A saved point can be inside a NoTeleportCome territory.
-const RESUME_WAIVE := ["NoTeleportCome"]
+## A character's own saved spot is not an arrival: the in-Land rules that every
+## way into a Land already passes (world.gd DUNGEON523_ENTRY_WAIVE,
+## ITEM523_SCROLL_ARRIVAL_WAIVE, MAP523_ARRIVAL_WAIVE, WALK_IN_WAIVE and
+## CONTENT_ENTRY_WAIVE) do not send it to Giran either. With NoTeleportCome
+## alone, closing the game inside a paid 특수 던전, 클라우디아 or 말하는 섬 던전
+## 2층 lost the place. Still held: BlockLoginEnter (the original login rule,
+## e.g. 이계의 균열), MinLevel / MaxLevel, CloseTime and any undeclared rule.
+const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTeleport","CannotEscape","TurnOffAutoForTeleport",
+	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
+	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
+	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
+	"GivenSpellClassID","NoReusableSoloLand"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position

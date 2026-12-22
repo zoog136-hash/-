@@ -12,7 +12,7 @@ const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
 ## [Land, zone key, distances in cells along the screen from the spot's middle].
 ## The first list is the default run (CI has 15 minutes per check), --full the second.
 const CORE_PLACES: Array=[[4,"petra_5",[0,35,60]],[4,"ancient_dragon",[0]],[22802,"spot_217558",[38]]]
-const PLACES: Array=[[4,"petra_5",[0,10,20,35,50,60]],[4,"ancient_dragon",[0,35]],[22802,"spot_217558",[0,25,38]]]
+const PLACES: Array=[[4,"petra_5",[0,10,20,35,50,60]],[4,"ancient_dragon",[0,35]],[22802,"spot_217558",[0,25,38]],[47964,"spot_202094",[0,35]]]
 const FILL_SECONDS: float=7.0
 const REFILL_SECONDS: float=5.0
 var world: Node

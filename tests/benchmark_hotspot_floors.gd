@@ -2,7 +2,8 @@ extends SceneTree
 ## Living monsters around the busiest listed hunting spot of each given Land,
 ## on actual Main with the original pack. --lands=a,b,... ; --frames=1 adds the
 ## frame CPU cost standing there and while one spot monster dies every 0.5 s
-## (headless, 60 Hz pace; run one process at a time for these). The switch
+## (headless, 60 Hz pace; run one process at a time for these).
+## --spots=key,... measures those spots of the list instead. The switch
 ## TWILIGHT_FIELD_HOTSPOTS=0 gives the same places without the list. Test-only:
 ## the player's HP is held up and travel conditions are waived.
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -66,8 +67,16 @@ func run() -> void:
 	var places: Dictionary={}
 	for zone: Dictionary in HOTSPOTS.document().zones: places.get_or_add(int(zone.land),[]).append(zone)
 	var waive: Array=world.MAP523_ARRIVAL_WAIVE+world.DUNGEON523_ENTRY_WAIVE+["OkPVPRevengeTeleport","NoHellKillCount"]
-	for key: String in arg("lands","22792").split(","):
-		var land: int=int(key)
+	var jobs: Array=[]
+	if arg("spots","").is_empty():
+		for key: String in arg("lands","22792").split(","): jobs.append([int(key),""])
+	else:
+		for key: String in arg("spots","").split(","):
+			for land_id: int in places:
+				for zone: Dictionary in places[land_id]:
+					if zone.key==key: jobs.append([land_id,key])
+	for job: Array in jobs:
+		var land: int=job[0]
 		var row: Dictionary={"land":land,"spots":places[land].size()}
 		var first: Array=places[land][0].territories[0].rect
 		var moved: Dictionary=world.content523_enter_land(land,[int(first[0]),int(first[1]),int(first[0]+first[2])-1,int(first[1]+first[3])-1],waive)
@@ -80,7 +89,7 @@ func run() -> void:
 			var r: Array=zone.territories[0].rect
 			var center:=Vector2(r[0]+r[2]*0.5,r[1]+r[3]*0.5)
 			var n: int=pop.slots.filter(func(slot: Dictionary) -> bool:return str(slot.region.mode)!="boss" and Rect2(slot.region.source_rect).grow(40).has_point(center)).size()
-			if n>best: best=n;spot=zone
+			if zone.key==job[1] or (job[1]=="" and n>best): best=n;spot=zone
 		var field: Object=world.field_map
 		var q: Array=spot.territories[0].rect
 		var landing: Dictionary=field.nearest_clear_point(field.coordinates.to_world(Vector2(q[0]+q[2]/2,q[1]+q[3]/2)),16,func(p: Vector2) -> bool:return not field.is_safe(p))

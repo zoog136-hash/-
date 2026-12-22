@@ -541,6 +541,77 @@ class CoreShardTest(unittest.TestCase):
                 self.receipts(directory, plan, mutate)
                 self.assertNotEqual(CORE.verify_shard_results(CORE.CHECKS, plan, Path(directory))['failures'], [])
 
+    PACK_WEIGHTS = Path(__file__).parents[1] / 'tools/ci_source523_pack_weights.json'
+
+    def test_pack_weights_only_rebalance_the_fresh_profile_checks(self):
+        core = CORE.plan_shards(CORE.CHECKS, 8, 2, CORE.load_shard_weights())
+        checks, plan, coverage = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS)
+        self.assertEqual((checks, coverage['planned']), (CORE.CHECKS, len(CORE.CHECKS)))
+        # No check changes its profile conditions or leaves the timing shard.
+        self.assertEqual(plan[0][0], core[0][0])
+        self.assertEqual(plan[-1], core[-1])
+        weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
+        self.assertFalse(set(weights) - {name for name, _ in CORE.CHECKS})
+        middle = sorted(weights.values())[len(weights) // 2]
+        loads = [sum(weights.get(entry[1], middle) for entry in lane['checks'])
+                 for shard in plan[:-1] for lane in shard if not lane['shared_profile']]
+        self.assertLess(max(loads), 1.1 * min(loads))
+
+    def test_core_gate_plan_is_the_full_plan(self):
+        for shards, lanes in ((5, 3), (8, 2)):
+            checks, plan, _ = CORE.core_plan(CORE.CHECKS, shards, lanes)
+            self.assertIs(checks, CORE.CHECKS)
+            self.assertEqual(plan, CORE.plan_shards(CORE.CHECKS, shards, lanes, CORE.load_shard_weights()))
+
+    def test_partial_run_covers_exactly_the_named_checks(self):
+        full = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS)[1]
+        shared = full[0][0]['checks'][0][1]
+        solo = sorted(CORE.SOLO_TIMING_CHECKS)[0]
+        fresh = full[3][1]['checks'][0][1]
+        names = CORE.parse_check_names(f'tests/{fresh}.gd, {solo}\n{shared} {fresh}')
+        self.assertEqual(names, [fresh, solo, shared])
+        checks, plan, coverage = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, names)
+        self.assertEqual(checks, [check for check in CORE.CHECKS if check[0] in names])
+        self.assertEqual((coverage['planned'], coverage['missing'], len(plan)), (len(checks), 0, 2))
+        # Each check keeps the profile and the timing shard of the full run.
+        self.assertEqual({entry[1] for entry in plan[0][0]['checks']}, {shared})
+        self.assertEqual({entry[1] for entry in plan[0][1]['checks']}, {fresh})
+        self.assertEqual({entry[1] for entry in plan[-1][0]['checks']}, {solo})
+        # A partial receipt never passes as the full run.
+        with tempfile.TemporaryDirectory() as directory:
+            for shard, lanes in enumerate(plan):
+                path = Path(directory) / str(shard)
+                path.mkdir()
+                (path / CORE.SHARD_RESULT).write_text(json.dumps({'shard': shard, 'plan_digest': coverage['digest'], 'failures': [],
+                    'completed': [entry for lane in lanes for entry in lane['checks']]}))
+            self.assertEqual(CORE.verify_shard_results(checks, plan, Path(directory))['failures'], [])
+            self.assertNotEqual(CORE.verify_shard_results(CORE.CHECKS, full, Path(directory))['failures'], [])
+
+    def test_partial_run_rejects_unknown_and_empty_names(self):
+        for names in ([], ['no_such_test'], [CORE.CHECKS[0][0], 'no_such_test'], [CORE.CHECKS[0][0]] * 2):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                CORE.select_checks(CORE.CHECKS, names)
+        for text in ('no_such_test', ' , '):
+            with self.subTest(text=text), mock.patch('sys.argv', ['ci_core.py', '--shards', '8', '--shard-lanes', '2', '--plan-only', '--only', text]):
+                with self.assertRaises(ValueError):
+                    CORE.main()
+
+    def test_pack_workflow_runs_no_shard_on_pull_requests_and_marks_partial_runs(self):
+        text = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        paths = text.split('  pull_request:', 1)[1].split('permissions:', 1)[0]
+        self.assertNotIn('- tools/ci_source523_pack_checks.json', paths)
+        jobs = {name: body for name, body in re.findall(r'^  (gate|plan|shard|result):\n(.*?)(?=^  \w+:\n|\Z)', text.split('\njobs:\n', 1)[1], re.M | re.S)}
+        self.assertEqual(sorted(jobs), ['gate', 'plan', 'result', 'shard'])
+        for name in ('shard', 'result'):
+            condition = re.search(r'^    if: (.*)$', jobs[name], re.M).group(1)
+            self.assertIn("github.event_name != 'pull_request'", condition)
+        for name, body in jobs.items():
+            self.assertRegex(re.search(r'^    name: (.*)$', body, re.M).group(1), r"inputs\.checks && 'Partial pack .*일부", name)
+        # The input reaches the shell through the environment only.
+        self.assertNotIn('inputs.checks', re.sub(r'^(run-name|    name|  group|  PARTIAL_CHECKS):.*$', '', text.split('\nenv:\n', 1)[1], flags=re.M))
+        self.assertEqual(text.count('--only "$PARTIAL_CHECKS"'), 3)
+        self.assertEqual(text.count('--weights "$CORE_WEIGHTS"'), 3)
+
     def test_shard_lane_failure_stops_and_raises(self):
         lanes = [{'shared_profile': True, 'checks': [[0, 'a', []], [2, 'c', []]]},
                  {'shared_profile': False, 'checks': [[1, 'b', []]]}]

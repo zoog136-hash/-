@@ -79,6 +79,7 @@ func export_state() -> Dictionary:
 # clock yields exactly the same quotes, while an unchanged game no longer
 # rewrites its save every second (that defeated identical-save skipping).
 # In-session time is still the exact monotonic now().
+const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const RULE_START_AGE: int = 86400
 const RULE_STEP: int = 3600
 const RULE_EXPIRY_AGE: int = 259200
@@ -356,7 +357,23 @@ func certificate_wallet() -> Dictionary:
 		for physical: Dictionary in world.item_instances.values():
 			if str(physical.get("name","")) == item_name: physical_conflict = true; break
 		if not physical_conflict: return {"source_id":id,"name":item_name}
+	# The original certificates are held as receipted stacks of exactly these
+	# item IDs ("구호 증서 · 원본#895"); the bare names above are older saves'.
+	var needed: int = int(policy.get("certificate_per_recovery",1))
+	for id: String in ["198494","895"]:
+		for uid: String in world.item_instances:
+			var physical: Dictionary = world.item_instances[uid]
+			if int(physical.get("record",{}).get("source_item_class_id",0)) != int(id) or not physical.has(NATIVE_STACK.RECEIPT): continue
+			if world._item_locked(str(physical.name),uid) or world._item_locked(str(physical.name)): continue
+			var owned: Dictionary = NATIVE_STACK.proof_entry(physical,uid)
+			if not owned.is_empty() and int(owned.remaining) >= needed: return {"source_id":id,"name":str(physical.name),"uid":uid}
 	return {}
+
+## The stack owner's own debit of `amount` certificates: its staged fields.
+func _certificate_debit(certificate: Dictionary, amount: int) -> Dictionary:
+	var owned: Dictionary = NATIVE_STACK.proof(world,str(certificate.uid))
+	if owned.is_empty(): return {"ok":false}
+	return NATIVE_STACK.stage_debit(world,[{"physical_id":certificate.uid,"quantity":amount,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-amount,"source_native_stack_receipt":owned.receipt}])
 
 func quote_slot(kind: String) -> Dictionary:
 	if kind not in ["exp","item"] or blocked() or save_blocked or busy: return fail("슬롯을 확장할 수 없는 상태입니다")
@@ -399,7 +416,7 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if mode == "certificate":
 		if kind != "exp" or free_remaining() > 0: return fail("구호증서는 무료 경험치 복구 2회 소진 후 사용합니다")
 		certificate = certificate_wallet()
-		if certificate.is_empty(): return fail("잠금 없는 원본 영구 구호증서가 부족합니다")
+		if certificate.is_empty(): return fail("사용할 수 있는 구호 증서가 없습니다")
 	var adena: int = int(entry.cost)
 	if kind == "item": adena = maxi(1,int(policy.get("item_recovery_adena",10000)))
 	var cost: int = 0 if mode == "free" else adena
@@ -431,7 +448,11 @@ func recover(request: Dictionary) -> Dictionary:
 	var fields: Dictionary = {"gold":world.gold,"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true)}
 	if current.mode == "adena": fields.gold -= int(current.cost)
 	if current.mode == "gem": fields.inventory["다이아"] = int(fields.inventory.get("다이아",0))-int(current.cost)
-	if current.mode == "certificate": fields.inventory[current.certificate.name] = int(fields.inventory.get(current.certificate.name,0))-int(current.cost)
+	if current.mode == "certificate" and current.certificate.has("uid"):
+		var debit: Dictionary = _certificate_debit(current.certificate,int(current.cost))
+		if not debit.get("ok",false): busy = false; return fail("구호 증서를 사용할 수 없습니다")
+		fields.merge(debit.overrides,true)
+	elif current.mode == "certificate": fields.inventory[current.certificate.name] = int(fields.inventory.get(current.certificate.name,0))-int(current.cost)
 	if current.mode == "free":
 		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0
 		next.free_used = int(next.free_used)+1
@@ -448,7 +469,11 @@ func recover(request: Dictionary) -> Dictionary:
 	var result: Error = world._save_game(true,fields)
 	_saving_recovery_fields.clear()
 	if result != OK: busy = false; return fail("저장 실패 · 재화·무료 횟수·복구 대상을 보존했습니다")
-	state = next; fields.erase(KEY); _publish(fields); busy = false
+	state = next; fields.erase(KEY)
+	if fields.has("consumable_state"):
+		world.consumable_service.import_state(fields.consumable_state)
+		fields.erase("consumable_state")
+	_publish(fields); busy = false
 	world._update_hud()
 	_refresh_alarm()
 	return {"ok":true,"message":"복구 완료 · 저장했습니다"}
