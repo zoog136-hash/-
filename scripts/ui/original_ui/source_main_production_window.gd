@@ -1523,7 +1523,23 @@ func _craft_requested() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
 	var execute: Callable=Callable(self,"_craft_confirmed").bind(_selected,_count)
-	return {"ok":Craft.confirm_craft(hud,world,_selected,_count,execute),"confirmation_owner":"renewal_crafting.confirm_craft"}
+	var asked: bool=Craft.confirm_craft(hud,world,_selected,_count,execute)
+	if not asked:_refusal_notice(world)
+	return {"ok":asked,"confirmation_owner":"renewal_crafting.confirm_craft"}
+
+## 제 작 drawn disabled still answers the tap with the reason: the client's
+## own line (UIErrorTextData_Korean 30808) with the first short material, else
+## the quote's reason (아데나, 무게, 조건 …).
+const TEXT_MATERIAL_SHORT="재료가 부족합니다."
+func _refusal_notice(world: Node) -> void:
+	var quote: Dictionary=world._craft_quote(_selected,_count)
+	if quote.get("ok",false):return
+	for row: Dictionary in _material_rows(world,quote if _selected.begins_with("patch523:") else {}):
+		if int(row.available)<int(row.required):
+			_notice("%s %s · 보유 %s / 필요 %s" % [TEXT_MATERIAL_SHORT,str(row.item).get_slice(" · 원본#",0),_number(int(row.available)),_number(int(row.required))])
+			return
+	var reason: String=str(quote.get("reason",""))
+	_notice(reason if not reason.is_empty() else "지금은 제작할 수 없습니다")
 
 static func _last_craft(world: Node) -> Dictionary:
 	var log: Variant=world.get("crafting_log")
