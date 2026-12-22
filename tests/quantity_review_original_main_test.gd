@@ -180,7 +180,15 @@ func cleanup() -> void:
 	if open!=null and open.has_method("dismiss"):open.dismiss()
 	if controller.drop_confirm_is_open():controller.close_drop_confirm()
 
-func original_answer(tokens: Array, maximum: int, title: String, body: String, accept: bool, cancel_at: String="box") -> bool:
+## The count the last original box showed (-1 before one opens).
+var box_count: int=-1
+
+static func squeeze(text: String) -> String:
+	return text.replace("\n","").replace(" ","")
+
+func original_answer(tokens: Array, maximum: int, title: String, body: String, accept: bool, cancel_at: String="box", counted: Callable=Callable()) -> bool:
+	var count: int=1
+	box_count=-1
 	if maximum>1:
 		var shown: RefCounted=popup()
 		if not check(shown!=null and shown.is_open() and shown.last_result.get("member","")==POPUP.KEYPAD and shown._operation=="quantity","original Common_Calculator opens for %s (%s)" % [title,str(shown.last_result if shown!=null else {}).left(300)]):
@@ -195,6 +203,7 @@ func original_answer(tokens: Array, maximum: int, title: String, body: String, a
 			if not await press(popup_control("Btn_Cancel"),"keypad 취 소"):return false
 			await frames(2)
 			return check(not shown.is_open() and current()==null,"keypad 취 소 closes everything")
+		count=shown.count()
 		if not await press(popup_control("Btn_Select"),"keypad 확 인"):return false
 	var review: Node=current()
 	if not check(review!=null and review.get("_scene")!=null and review._scene.source_member==REVIEW_PACK.REVIEW,"original Common_MessageBox follows for %s (%s)" % [title,str(review)]):
@@ -202,8 +211,16 @@ func original_answer(tokens: Array, maximum: int, title: String, body: String, a
 		return false
 	var shown_title: String=IDENTITY.clean_message(title)
 	check(str(review._title_label.original_options.text)==shown_title or str(review._title_label.original_options.text).begins_with(shown_title+" ("),"box title is the caller's title (%s)" % str(review._title_label.original_options.text))
-	var first_line: String=IDENTITY.clean_message(body).split("\n")[0].strip_edges()
-	check(first_line.is_empty() or str(review._body_label.original_options.text).replace("\n","").contains(first_line.left(8)),"box body is the caller's body")
+	var box_text: String="\n".join(review._pages)
+	if maximum>0:
+		# A count step: the box names the chosen count, never the instruction to choose it.
+		var expected: String=IDENTITY.clean_message(RELEASE_TEXT.body(QUANTITY.counted_body(body,counted,count)))
+		check(squeeze(box_text)==squeeze(expected),"%s: the box shows the chosen count (%s | expected %s)" % [title,box_text,expected])
+		check(box_text.contains(str(count)) and not box_text.contains("선택하세요") and not box_text.contains("정하세요"),"%s: the box names %d and asks for no choice (%s)" % [title,count,box_text])
+		box_count=count
+	else:
+		var first_line: String=IDENTITY.clean_message(body).split("\n")[0].strip_edges()
+		check(first_line.is_empty() or squeeze(box_text).contains(squeeze(first_line.left(8))),"box body is the caller's body")
 	check(str(review._action_label.original_options.text) in ["확인","다음"],"box button is the original 확인 (%s)" % str(review._action_label.original_options.text))
 	if not accept:
 		await tap(center(review.cancel_button))
@@ -219,13 +236,13 @@ func original_answer(tokens: Array, maximum: int, title: String, body: String, a
 func call_sites(item: String) -> Array:
 	var fusion: String="변신 영웅 중복 카드 2장을 소모하시겠습니까? 최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다.\n합성 횟수를 선택하세요 (최대 %d회 · 1회당 %d장)." % [3,2]
 	return [
-		{"site":"renewal_sell.gd:201 sell","title":"판매 수량","body":item+"\n다음 화면에서 최종 판매 금액을 확인합니다","action":"금액 확인","maximum":4},
-		{"site":"renewal_hud.gd card fusion","title":"카드 합성","body":fusion,"action":"합성","maximum":3},
-		{"site":"renewal_hud.gd confirm_ground_drop","title":"바닥에 내려놓기","body":"%s을(를) 바닥에 내려놓으시겠습니까?\n보유 %d개 중 내려놓을 수량을 정하세요." % [item,4],"action":"내려놓기","maximum":4},
-		{"site":"renewal_hud.gd confirm_inventory_delete","title":"아이템 영구 삭제","body":"%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다." % item,"action":"삭제","maximum":4},
-		{"site":"renewal_warehouse.gd:242 deposit","title":"창고 보관","body":item+"\n보관할 수량을 선택하세요","action":"보관","maximum":4},
-		{"site":"renewal_warehouse.gd:242 withdraw","title":"창고 찾기","body":item+"\n찾을 수량을 선택하세요","action":"찾기","maximum":99},
-		{"site":"renewal_warehouse.gd:242 single item","title":"창고 보관","body":item+"\n보관할 수량을 선택하세요","action":"보관","maximum":1},
+		{"site":"renewal_sell.gd:201 sell","title":"판매 수량","body":item+"\n다음 화면에서 최종 판매 금액을 확인합니다","action":"금액 확인","maximum":4,"counted":func(count: int) -> String: return QUANTITY.count_line(item,count)+"\n다음 화면에서 최종 판매 금액을 확인합니다"},
+		{"site":"renewal_hud.gd card fusion","title":"카드 합성","body":fusion,"action":"합성","maximum":3,"counted":func(count: int) -> String: return "%s %s 합성 %d회 · 중복 카드 총 %d장\n%s" % ["변신","영웅",count,count*2,"최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다."]},
+		{"site":"renewal_hud.gd confirm_ground_drop","title":"바닥에 내려놓기","body":"%s을(를) 바닥에 내려놓으시겠습니까?\n보유 %d개 중 내려놓을 수량을 정하세요." % [item,4],"action":"내려놓기","maximum":4,"counted":func(count: int) -> String: return "%s을(를) 바닥에 내려놓으시겠습니까?\n%s" % [item,QUANTITY.count_line(item,count)]},
+		{"site":"renewal_hud.gd confirm_inventory_delete","title":"아이템 영구 삭제","body":"%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다." % item,"action":"삭제","maximum":4,"counted":func(count: int) -> String: return "%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다.\n%s" % [item,QUANTITY.count_line(item,count)]},
+		{"site":"renewal_warehouse.gd:242 deposit","title":"창고 보관","body":item+"\n보관할 수량을 선택하세요","action":"보관","maximum":4,"counted":func(count: int) -> String: return QUANTITY.count_line(item,count)},
+		{"site":"renewal_warehouse.gd:242 withdraw","title":"창고 찾기","body":item+"\n찾을 수량을 선택하세요","action":"찾기","maximum":99,"counted":func(count: int) -> String: return QUANTITY.count_line(item,count)},
+		{"site":"renewal_warehouse.gd:242 single item","title":"창고 보관","body":item+"\n보관할 수량을 선택하세요","action":"보관","maximum":1,"counted":func(count: int) -> String: return QUANTITY.count_line(item,count)},
 		{"site":"source523_shop_panel.gd:433 buy","title":"원본 상점 · 구매","body":"%s ×%d회\n차감: %s ×%s\n\n구매 재화를 차감하고 보관함 주문으로 저장합니다." % [item,1,"다이아","120"],"action":"구매","maximum":0,"payment":true},
 		{"site":"mastery_view.gd:137 payment","title":"무기 숙련 초기화","body":"다이아 100\n잠기지 않은 종류·수치 슬롯의 색상과 수치를 원본 확률로 재결정합니다.","action":"실행","maximum":0,"payment":true},
 	]
@@ -233,6 +250,7 @@ func call_sites(item: String) -> Array:
 func site_parity(site: Dictionary) -> void:
 	var maximum: int=int(site.maximum)
 	var payment: bool=site.get("payment",false)
+	var counted: Callable=site.get("counted",Callable())
 	var scenarios: Array=[[["3"],true,"box"],[["MAX"],true,"box"],[["9","9","9"],true,"box"],[["2","+","-","+"],true,"box"],[["4"],false,"keypad"],[["2"],false,"box"]] if maximum>1 else [[[],true,"box"],[[],false,"box"]]
 	var rows: Array=[]
 	for scenario: Array in scenarios:
@@ -240,19 +258,20 @@ func site_parity(site: Dictionary) -> void:
 		var accept: bool=scenario[1]
 		var cancel_at: String=scenario[2]
 		received.clear()
-		var legacy: Control=open_legacy(func() -> void: hud.confirm_action(site.title,site.body,site.action,recorder(),maximum,payment))
+		var legacy: Control=open_legacy(func() -> void: hud.confirm_action(site.title,site.body,site.action,recorder(),maximum,payment,counted))
 		if not await legacy_answer(legacy,tokens,maximum,accept):return
 		await frames(2)
 		var before: Array=received.duplicate()
 		received.clear()
-		var opened: Control=hud.confirm_action(site.title,site.body,site.action,recorder(),maximum,payment)
+		var opened: Control=hud.confirm_action(site.title,site.body,site.action,recorder(),maximum,payment,counted)
 		if not check(opened!=null,"%s: confirm_action opens the original scenes (%s / %s)" % [site.site,str(hud.message_label.text),str(current())]):
 			cleanup()
 			return
-		if not await original_answer(tokens,maximum,site.title,site.body,accept,cancel_at):return
+		if not await original_answer(tokens,maximum,site.title,site.body,accept,cancel_at,counted):return
 		await frames(2)
+		if accept and maximum>0:check(received==[box_count],"%s %s: the callback gets the count the box showed (%d / %s)" % [site.site,str(tokens),box_count,str(received)])
 		check(received==before,"%s %s accept=%s: the callback gets %s as with the TWILIGHT dialog (%s)" % [site.site,str(tokens),str(accept),str(before),str(received)])
-		rows.append({"tokens":tokens,"accept":accept,"legacy":before,"original":received.duplicate()})
+		rows.append({"tokens":tokens,"accept":accept,"legacy":before,"original":received.duplicate(),"box_count":box_count})
 	evidence["site "+site.site]=rows
 
 func refusals(item: String) -> void:
@@ -306,7 +325,7 @@ func restore(saved: PackedByteArray) -> void:
 ## One run of the action from `saved`: the save restored and reloaded, the
 ## transaction RNG put back to the saved stream (frames between the reload
 ## and the tap may draw from it), the dialog answered, the save written.
-func run_once(saved: PackedByteArray, opener: Callable, legacy: bool, tokens: Array, maximum: int, title: String, body: String) -> PackedByteArray:
+func run_once(saved: PackedByteArray, opener: Callable, legacy: bool, tokens: Array, maximum: int, title: String, body: String, counted: Callable=Callable()) -> PackedByteArray:
 	await restore(saved)
 	var stream: Dictionary=JSON.parse_string(saved.get_string_from_utf8()).get("patch523_transaction_rng",{})
 	if not stream.is_empty():
@@ -316,7 +335,7 @@ func run_once(saved: PackedByteArray, opener: Callable, legacy: bool, tokens: Ar
 		if not await legacy_answer(open_legacy(opener),tokens,maximum,true):return PackedByteArray()
 	else:
 		opener.call()
-		if not await original_answer(tokens,maximum,title,body,true):return PackedByteArray()
+		if not await original_answer(tokens,maximum,title,body,true,"box",counted):return PackedByteArray()
 	await frames(4)
 	world._save_game(true)
 	return bytes()
@@ -325,10 +344,10 @@ func run_once(saved: PackedByteArray, opener: Callable, legacy: bool, tokens: Ar
 ## wall clock and the elapsed play time the world writes on every save; two
 ## runs through the TWILIGHT dialog alone differ there too: the control run,
 ## kept as evidence). Any other difference fails.
-func compare(label: String, saved: PackedByteArray, opener: Callable, tokens: Array, maximum: int, title: String, body: String) -> void:
-	var through_legacy: PackedByteArray=await run_once(saved,opener,true,tokens,maximum,title,body)
-	var through_original: PackedByteArray=await run_once(saved,opener,false,tokens,maximum,title,body)
-	var control: PackedByteArray=await run_once(saved,opener,true,tokens,maximum,title,body)
+func compare(label: String, saved: PackedByteArray, opener: Callable, tokens: Array, maximum: int, title: String, body: String, counted: Callable=Callable()) -> void:
+	var through_legacy: PackedByteArray=await run_once(saved,opener,true,tokens,maximum,title,body,counted)
+	var through_original: PackedByteArray=await run_once(saved,opener,false,tokens,maximum,title,body,counted)
+	var control: PackedByteArray=await run_once(saved,opener,true,tokens,maximum,title,body,counted)
 	if not check(not through_legacy.is_empty() and not through_original.is_empty() and not control.is_empty(),"%s: all three runs saved" % label):return
 	# A split stack gets a new physical ID from Crypto random bytes
 	# (current523_native_stack.gd), different on every run: the original run's
@@ -432,8 +451,9 @@ func saves() -> void:
 	world._save_game(true)
 	var start: PackedByteArray=bytes()
 	# Warehouse deposit (renewal_warehouse.gd:242's transfer callable).
-	var deposit: Callable=func() -> void: hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",func(amount: int) -> void: hud.warehouse_transfer_requested.emit(item,amount,"deposit",uid),4)
-	await compare("warehouse deposit",start,deposit,["3"],4,"창고 보관",item)
+	var line: Callable=func(count: int) -> String: return QUANTITY.count_line(item,count)
+	var deposit: Callable=func() -> void: hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",func(amount: int) -> void: hud.warehouse_transfer_requested.emit(item,amount,"deposit",uid),4,false,line)
+	await compare("warehouse deposit",start,deposit,["3"],4,"창고 보관",item+"\n보관할 수량을 선택하세요",line)
 	# Withdraw from the state with three deposited.
 	await restore(start)
 	hud.warehouse_transfer_requested.emit(item,3,"deposit",uid)
@@ -442,11 +462,12 @@ func saves() -> void:
 	var deposited: PackedByteArray=bytes()
 	var stored: String=instance_of(world.warehouse.instances)
 	if check(not stored.is_empty(),"three potions are in the warehouse"):
-		var withdraw: Callable=func() -> void: hud.confirm_action("창고 찾기",item+"\n찾을 수량을 선택하세요","찾기",func(amount: int) -> void: hud.warehouse_transfer_requested.emit(item,amount,"withdraw",stored),3)
-		await compare("warehouse withdraw",deposited,withdraw,["MAX"],3,"창고 찾기",item)
+		var withdraw: Callable=func() -> void: hud.confirm_action("창고 찾기",item+"\n찾을 수량을 선택하세요","찾기",func(amount: int) -> void: hud.warehouse_transfer_requested.emit(item,amount,"withdraw",stored),3,false,line)
+		await compare("warehouse withdraw",deposited,withdraw,["MAX"],3,"창고 찾기",item+"\n찾을 수량을 선택하세요",line)
 	# Sell (renewal_sell.gd:201's count goes to the world sale).
-	var sell: Callable=func() -> void: hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",func(count: int) -> void: hud.shop_sell_requested.emit(item,count,uid),6)
-	await compare("sell",start,sell,["2"],6,"판매 수량",item)
+	var sale_line: Callable=func(count: int) -> String: return QUANTITY.count_line(item,count)+"\n다음 화면에서 최종 판매 금액을 확인합니다"
+	var sell: Callable=func() -> void: hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",func(count: int) -> void: hud.shop_sell_requested.emit(item,count,uid),6,false,sale_line)
+	await compare("sell",start,sell,["2"],6,"판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다",sale_line)
 	# Buy: the shop panel's own purchase (source523_shop_panel.gd _act).
 	await restore(start)
 	world.source_shop.test_clock=func() -> int: return CLOCK
@@ -510,14 +531,19 @@ func freeze(on: bool) -> void:
 
 func layout() -> void:
 	var item: String="체력 회복제"
+	# The refusal step's message would lie over the frames.
+	hud._clear_message()
 	await frames(30)
+	# One live frame (not frozen) to compare the frozen ones against.
+	save_png(await shot(),"00_field_live")
 	freeze(true)
 	await frames(2)
 	var empty: Image=await shot()
 	save_png(empty,"00_field")
 	freeze(false)
 	# Before: the TWILIGHT dialog.
-	var legacy: Control=open_legacy(func() -> void: hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",recorder(),4))
+	var line: Callable=func(count: int) -> String: return QUANTITY.count_line(item,count)
+	var legacy: Control=open_legacy(func() -> void: hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",recorder(),4,false,line))
 	freeze(true)
 	await frames(2)
 	var before: Image=await shot()
@@ -526,7 +552,7 @@ func layout() -> void:
 	if legacy!=null:legacy.dismiss()
 	await frames(2)
 	# After: the original keypad, then the original box.
-	hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",recorder(),4)
+	hud.confirm_action("창고 보관",item+"\n보관할 수량을 선택하세요","보관",recorder(),4,false,line)
 	await frames(4)
 	await press(popup_control("Btn_No_3"),"keypad 3")
 	freeze(true)
@@ -618,6 +644,8 @@ func run() -> void:
 	for site: Dictionary in call_sites("체력 회복제"):
 		await site_parity(site)
 	await refusals("체력 회복제")
-	await saves()
+	# The frames are taken before the save part: its reloads with the world's
+	# own loops stopped leave the field's map chunks unstreamed (flat grey).
 	if DisplayServer.get_name()!="headless":await layout()
+	await saves()
 	await finish_review(true)

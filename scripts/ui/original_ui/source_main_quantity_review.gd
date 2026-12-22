@@ -10,8 +10,13 @@ extends Control
 ##    SpinBox's min/max did;
 ## 2. then the HUD's checked UI/CommonUi/Common_MessageBox.csb review (the
 ##    plain confirmation's owner, source_main_awakening_review) with the
-##    caller's title and body. Its 확인 calls `accept(count)` once; 취소, the
-##    keypad's 취 소 and Esc call nothing.
+##    caller's title and the chosen count: `counted(count)` (the caller's
+##    sentence with the count, no "select an amount" instruction), or the
+##    caller's body with the original count line under it. Its 확인 calls
+##    `accept(count)` once with the count the box shows; 취소, the keypad's
+##    취 소 and Esc call nothing. This follows the existing original popups:
+##    after their keypad they ask again in a box that names item and count
+##    (source_main_drop_popup: drop, deposit, withdraw, delete).
 ## This node only holds the modal name "TwilightConfirmation" while the keypad
 ## is open; it draws nothing and takes no touches (the keypad carries its own
 ## full-screen DropModalArea).
@@ -25,10 +30,28 @@ var _popup: RefCounted
 var _accept: Callable
 var _title: String=""
 var _body: String=""
+var _counted_text: Callable
+## The box text of the chosen count (the review's last body).
+var shown_body: String=""
 var _chosen: bool=false
 var _done: bool=false
 
-func open(hud: Node, title: String, body: String, maximum: int, accept: Callable) -> Dictionary:
+## The original count line UITextData_Korean 12021 "{0} {1}개" (item, count).
+const COUNT_DESC: int=12021
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+
+static func count_line(item: String, count: int) -> String:
+	var text: String=str(DEF.row("UITextData_Korean",COUNT_DESC).get("Description","")).strip_edges()
+	if text.is_empty() or not text.contains("{1}"):text="{0} {1}개"
+	return text.replace("{0}",item).replace("{1}",str(count)).strip_edges()
+
+## The box body for `count`: the caller's counted text, else its body with
+## the count line.
+static func counted_body(body: String, counted: Callable, count: int) -> String:
+	if counted.is_valid():return str(counted.call(count))
+	return body+"\n"+count_line("",count)
+
+func open(hud: Node, title: String, body: String, maximum: int, accept: Callable, counted: Callable=Callable()) -> Dictionary:
 	name="TwilightConfirmation"
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -37,6 +60,7 @@ func open(hud: Node, title: String, body: String, maximum: int, accept: Callable
 	_title=title
 	_body=body
 	_accept=accept
+	_counted_text=counted
 	if not is_instance_valid(_controller) or not _controller.has_method("try_open_quantity"):
 		last_result={"ok":false,"handled":false,"code":"source_quantity_review_unavailable"}
 		return last_result
@@ -70,9 +94,10 @@ func _counted(count: int) -> void:
 	if _done:return
 	_chosen=true
 	var apply: Callable=_accept
+	shown_body=counted_body(_body,_counted_text,count)
 	# Release the modal name before the review takes it.
 	_finish("CompletedConfirmation")
-	review=_hud.call("original_review",_title,_body,func(_confirmed: int) -> void:
+	review=_hud.call("original_review",_title,shown_body,func(_confirmed: int) -> void:
 		if apply.is_valid():apply.call(count))
 	if review==null and _hud.has_method("_report_original_window_unavailable"):
 		_hud.call("_report_original_window_unavailable",_title,{"ok":false,"code":"source_action_review_unavailable"})
@@ -85,6 +110,7 @@ func dismiss() -> void:
 func _finish(final_name: String) -> void:
 	_done=true
 	_accept=Callable()
+	_counted_text=Callable()
 	hide()
 	name=final_name
 	queue_free()

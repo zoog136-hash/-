@@ -198,6 +198,6 @@ func request_drop(reference: String) -> void:
 			var controller: Variant=hud.get("original_main_ui_controller")
 			if is_instance_valid(controller) and controller.has_method("try_open_quantity"):
 				if controller.try_open_quantity(maximum,selected_count).get("handled",false):return
-			hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",selected_count,maximum)
+			hud.confirm_action("판매 수량",item+"\n다음 화면에서 최종 판매 금액을 확인합니다","금액 확인",selected_count,maximum,false,func(count: int) -> String: return preload("res://scripts/ui/original_ui/source_main_quantity_review.gd").count_line(item,count)+"\n다음 화면에서 최종 판매 금액을 확인합니다")
 			return
 	hud.show_message("장착 중이거나 판매할 수 없는 아이템입니다")
