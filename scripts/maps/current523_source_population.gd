@@ -19,6 +19,7 @@ const ROLE_BUILDS_PER_SPAWN: int = 1
 const MEMBER_VERIFIES_PER_SPAWN: int = 2
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
+const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const EFFECT_SELECTION = preload("res://scripts/resources/current523_source_effect_selection.gd")
 ## Spawn setups prepare cold original banks on worker threads (see
 ## reference_sp2_bank.background_loading). false = the synchronous path.
@@ -89,14 +90,16 @@ func _spawn_slot(slot: Dictionary) -> void:
 		# Not a hold: the next attempt continues the same bank build.
 		slot.erase("patch523_spawn_hold")
 		slot.budget_deferred = true
-		slot.remaining = maxf(float(slot.get("remaining", 0.0)), 0.05)
+		# The refusal left INF (a hold). Kept, it emptied the slot for the rest
+		# of the visit once a retry met the build pace and left the queue.
+		slot.remaining = 0.05
 		FRAME_HITCH.count("spawn.view_deferred")
 		if not SP2_BANK.background_wait.is_empty():
 			slot.background_wait = SP2_BANK.background_wait.duplicate()
 			FRAME_HITCH.count("spawn.background_wait")
 			# Only started/awaited worker tasks, no actor was built: give back the
 			# build token (_take_build_token caps real ~100 ms builds, not this).
-			if str(slot.region.get("mode","normal")) != "boss" and _fill_remaining <= 0.0:
+			if str(slot.region.get("mode","normal")) != "boss" and _fill_remaining <= 0.0 and not slot.has("instant_due"):
 				_build_tokens = minf(BUILD_BURST, _build_tokens + 1.0)
 		_queue_retry(slot)
 	var spent: int = Time.get_ticks_usec() - started
@@ -109,6 +112,33 @@ func _budget_open(frame: int) -> bool:
 		_budget_used = 0
 		_budget_usec = 0
 	return _budget_used < SPAWNS_PER_FRAME and _budget_usec < FRAME_BUDGET_USEC and frame > _rest_until_frame
+
+## A hunting spot monster is the only spawn of its frame.
+func _instant_open() -> bool:
+	return _budget_open(Engine.get_process_frames()) and _budget_used == 0
+
+func _drain_instant() -> void:
+	super._drain_instant()
+	if _budget_used > 0 and Engine.get_process_frames() == _budget_frame: _budget_used = SPAWNS_PER_FRAME
+
+## Inside a listed hunting spot monsters appear in view, so the point keeps a
+## distance from the player and is not on another monster of the spot.
+const HOTSPOT_POINT_TRIES: int = 12
+func _spawn_point(region: Dictionary) -> Vector2:
+	if not region.has("hotspot"): return super._spawn_point(region)
+	for attempt: int in HOTSPOT_POINT_TRIES:
+		var point: Vector2 = super._spawn_point(region)
+		if not point.is_finite(): return point
+		if point.distance_squared_to(world.player.global_position) < HOTSPOTS.PLAYER_DISTANCE * HOTSPOTS.PLAYER_DISTANCE: continue
+		if _hotspot_point_free(region, point): return point
+	return Vector2.INF
+
+func _hotspot_point_free(region: Dictionary, point: Vector2) -> bool:
+	var spacing: float = float(region.get("min_spacing", 24.0))
+	for slot: Dictionary in _wake_list():
+		if slot.region.get("hotspot") != region.hotspot or not is_instance_valid(slot.monster) or slot.monster.dead: continue
+		if slot.monster.global_position.distance_squared_to(point) < spacing * spacing: return false
+	return true
 
 func _queue_retry(slot: Dictionary) -> void:
 	if slot.get("retry_queued") == true: return
@@ -162,7 +192,7 @@ func _drain_retry() -> void:
 		# after the first fill: on the phone they bypassed it and ran ~5 setups
 		# a second at ~85 ms each (2026-11-16 523.530: field_population
 		# 437 ms of CPU per second). Bosses are never paced.
-		if str(slot.region.get("mode","normal"))!="boss" and not _take_spawn_token():
+		if str(slot.region.get("mode","normal"))!="boss" and not slot.has("instant_due") and not _take_spawn_token():
 			slot.retry_queued = true
 			_retry.push_front(slot)
 			break
@@ -170,6 +200,7 @@ func _drain_retry() -> void:
 		_spawn_slot(slot)
 		if is_instance_valid(slot.get("monster")):
 			slot.erase("budget_deferred")
+			slot.erase("instant_due")
 			slot.spawn_failures = 0
 	# Waiting slots keep their place at the front of the queue.
 	if not waiting.is_empty():
