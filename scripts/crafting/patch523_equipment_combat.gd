@@ -33,6 +33,21 @@ static func level_effects(record: Dictionary,level: int) -> Array[Dictionary]:
 		if row is Dictionary and valid(row):result.append(row)
 	return result
 
+## The item's own invokes at `level`; source_id "" when it has none to offer.
+## They depend on the prepared record and the enhancement rules only, so an
+## unchanged locked item keeps them with its enhancement row (the world checks
+## that row's receipt, rank, blessing, rules and archive on every read).
+static func item_invokes(world: Node,worn: Dictionary,record: Dictionary,level: int) -> Dictionary:
+	var row: Dictionary=world._locked_enhancement_row(worn) if world.has_method("_locked_enhancement_row") else {}
+	var kept: bool=not row.is_empty() and is_same(row.value,record) and int(row.rank)==level
+	if kept and row.has("invokes"):return row.invokes
+	var source_id: String=ENHANCE.item_id(record)
+	if record.get("patch523_effect_basis",{}).get("selection")!="source_exact_level":source_id=""
+	elif not source_id.is_empty() and world.patch523_equipment.data.get("items",{}).has(source_id) and not world.patch523_equipment.catalog_identity_matches(record,source_id):source_id=""
+	var result: Dictionary={"source_id":source_id,"effects":level_effects(record,level) if not source_id.is_empty() else ([] as Array[Dictionary])}
+	if kept:row["invokes"]=result
+	return result
+
 static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var strongest: Dictionary={}
@@ -49,13 +64,14 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 		var physical: Dictionary=world.item_instances.get(id,{})
 		if physical.is_empty() or physical.get("name")!=worn.get("name") or world.patch523_equipment.bless_code(physical) not in [1,2]:continue
 		var record: Dictionary=world._physical_enhancement_record(worn)
-		var source_id: String=ENHANCE.item_id(record)
-		if source_id.is_empty() or record.get("patch523_effect_basis",{}).get("selection")!="source_exact_level":continue
+		var level: int=int(physical.get("level",0))
+		var invokes: Dictionary=item_invokes(world,worn,record,level)
+		var source_id: String=invokes.source_id
+		if source_id.is_empty():continue
 		if physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):continue
-		if world.patch523_equipment.data.get("items",{}).has(source_id) and not world.patch523_equipment.catalog_identity_matches(record,source_id):continue
-		var effects: Array[Dictionary]=level_effects(record,int(physical.get("level",0)))
+		var effects: Array[Dictionary]=invokes.effects.duplicate()
 		# TWILIGHT 근사: the item's drawn 신화 무기 발동 교체 slots (item_invoke_replacement523).
-		if world.get("item_invoke523")!=null:effects.append_array(world.item_invoke523.effects(id,int(physical.get("level",0))))
+		if world.get("item_invoke523")!=null:effects.append_array(world.item_invoke523.effects(id,level))
 		for effect: Dictionary in effects:
 			if effect.get("kind")!=kind or not valid(effect):continue
 			var selected: Dictionary=effect.duplicate(true)

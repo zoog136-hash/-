@@ -55,6 +55,7 @@ const CLASS_SHEETS: Array[String] = [
 	"",
 	""
 ]
+const MOVE_STOP = preload("res://scripts/diag/move_stop_log.gd")
 const CELL_SIZE: Vector2 = Vector2(148, 116)
 const CLICK_ARRIVAL_DISTANCE: float = 5.0
 # Visual-only width correction for transformed player sprites; no physics or base class changes.
@@ -905,6 +906,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 	var controller: Node = get_parent()
 	var origin: Vector2 = global_position
 	assist = assist and not velocity.is_zero_approx()
+	if steering == Vector2.ZERO or not assist: MOVE_STOP.released()
 	if not assist or (_detour_last_position.is_finite() and _detour_last_position != origin) \
 		or (_detour_steering != steering and _detour_steering.dot(steering) < 0.95):
 		_reset_obstacle_detour()
@@ -920,6 +922,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 		_detour_retry = maxf(0.0, _detour_retry - physics_delta)
 		var moved: Vector2 = global_position - origin
 		var blocked: bool = moved.dot(desired) < desired.length_squared() * physics_delta * PATH_PROGRESS.STALL_SHARE
+		if steering != Vector2.ZERO: MOVE_STOP.observe(self, controller.get("field_map") if is_instance_valid(controller) else null, steering, moved, physics_delta)
 		if detouring:
 			if global_position.distance_to(_detour_points[0]) <= DETOUR_POINT_EPSILON:
 				_detour_points.remove_at(0)

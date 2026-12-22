@@ -926,6 +926,8 @@ static func apply_state(owner: Node2D, sprites: Array[Sprite2D], actor: CookedAc
 		var sprite := Sprite2D.new()
 		sprite.name = "CookedLayer%d" % sprites.size()
 		sprite.centered = false
+		var cell_origin: Variant = owner.get("cell_origin")
+		if cell_origin is Vector2: sprite.offset = cell_origin
 		sprite.region_enabled = true
 		sprite.region_filter_clip_enabled = true
 		owner.add_child(sprite)
