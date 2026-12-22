@@ -5,8 +5,14 @@ const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const NAMED = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const EXPECTED = {
 	183:[14,3732,249,1], 118682:[24,117544,423,90], 192664:[34,192654,322,500],
-	117534:[24,117544,424,90], 149423:[24,117544,430,90],
+	117534:[24,117544,424,90],
 }
+## "상급 용해제 (이벤트)": an event item, excluded from the game since 2026-12-02
+## (item_label_exclusions523.gd). Before that this test dissolved with it.
+const EVENT_SOLVENT := 149423
+## The owner's internal reason (patch523_monster_drops.gd); the screen shows
+## its original 523 sentence (use_refusal_text.gd, phone report 2026-11-30).
+const EXPIRED_REASON := "원본 사용 기한 만료 · 보유 아이템은 보존"
 
 class BalanceProbe extends Node:
 	var inventory: Dictionary = {}
@@ -52,6 +58,7 @@ func _runtime(previous: bool) -> void:
 		if id!=183:grants.append(_grant(id,2))
 	if not check(INV.commit(world,grants,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),
 			"exact equipment and solvent fixtures granted by the production supplier"):return
+	_check_event_solvent()
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
 	var chosen_normal: String=ref_for(183)
@@ -65,7 +72,7 @@ func _runtime(previous: bool) -> void:
 		_check_mixed_legacy_adoption(normal)
 		for id: int in [117904,120622]:
 			check(SERVICE.solvent_use_profile(world.source_item_definition(id)).is_empty(),"original test solvent stays excluded #%d" % id)
-	check(outcomes.size()==(1 if previous else EXPECTED.size()),"all expected solvent flows completed")
+	check(EXPECTED.size()==4 and outcomes.size()==(1 if previous else EXPECTED.size()),"all expected solvent flows completed")
 
 func _grant(id: int, amount: int) -> Dictionary:
 	return {"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}
@@ -225,20 +232,49 @@ func _press_popup(name_value: String) -> void:
 	await process_frame
 	check(not popup.is_open(),name_value+" closes the original popup")
 
+func _check_event_solvent() -> void:
+	var definition: Dictionary=world.source_item_definition(EVENT_SOLVENT)
+	check(not SERVICE.solvent_use_profile(definition).is_empty() and RETIRED.DISPLAY_IDS.item(EVENT_SOLVENT),
+			"only the event label excludes the otherwise complete solvent")
+	var before: Dictionary=world.inventory.duplicate(true)
+	var refused: Dictionary=INV.stage(world,[_grant(EVENT_SOLVENT,2)],{"kind":"twilight_debug_catalog"})
+	check(not refused.get("ok",true) and refused.get("error")==RETIRED.REASON and world.inventory==before
+			and ref_for(EVENT_SOLVENT).is_empty(),"the supplier refuses the excluded event solvent")
+	# One held since before the exclusion cannot arm a dissolve either.
+	var held: String=str(definition.get("native_record",{}).get("name",""))
+	world.inventory[held]=1
+	check(not held.is_empty() and SERVICE.solvent_from_reference(world,held).is_empty() and quantity(held)==1,
+			"an event solvent held earlier stays owned and unusable")
+	world.inventory.erase(held)
+
 func _check_expired() -> void:
 	var previous: bool=DROPS.rotate_ended_dates
 	DROPS.rotate_ended_dates=false
-	for id: int in [117534,149423]:
+	for id: int in [117534]:
 		var reference: String=ref_for(id)
 		var current: int=quantity(reference)
 		var previous_file: String=FileAccess.get_sha256(world.save_path())
 		await bag_use(reference)
 		check(current==1 and quantity(reference)==current and hud.lineage_inventory_ui._solvent_reference.is_empty()
-				and hud.message_label.text.contains("만료") and previous_file==FileAccess.get_sha256(world.save_path()),
-				"strict source date refuses the dated solvent without debit #%d" % id)
+				and DROPS.deadline_problem(world.source_item_definition(id).native_record)==EXPIRED_REASON
+				and hud.message_label.text==REFUSAL.item(EXPIRED_REASON) and previous_file==FileAccess.get_sha256(world.save_path()),
+				"strict source date refuses the dated solvent without debit #%d: %s" % [id,hud.message_label.text])
 	DROPS.rotate_ended_dates=previous
 
+## Shops now issue receipted stacks. A save from before that holds the same
+## units as a plain count without a physical stack.
+func _make_plain(normal: String) -> bool:
+	var saved: Dictionary=disk()
+	var uid: String=ref_for(183).get_slice("@@@",1)
+	if not check(not uid.is_empty() and saved.get("item_instances",{}).erase(uid) and int(saved.inventory.get(normal,0))==2
+			and WRITER.write(world.save_path(),saved)==OK,"prepare the old plain solvent count"):return false
+	world._load_game(true)
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	return check(ref_for(183).is_empty() and STACK.plain_balance_remaining(world,normal)==2,"the old save keeps its plain count")
+
 func _check_mixed_legacy_adoption(normal: String) -> void:
+	if not _make_plain(normal):return
 	if not check(INV.commit(world,[_grant(183,2)],{"kind":"twilight_debug_catalog"}),
 			"a physical normal solvent joins the old plain balance"):return
 	var original: String=ref_for(183)

@@ -44,3 +44,12 @@ static func partial(result: Dictionary, ran: bool, what: String, other: String =
 	else:
 		result["skip_reason"] = "partial: pack-only part not run (" + what + "; also needs " + other + ")"
 	return result
+
+## For a check with no pack-free part: without the original definitions it
+## prints a skipped marker, quits and returns true, before Main is even booted.
+##   if PRESENCE.absent(self, "X_RESULT", "original boxes on actual Main"): return
+static func absent(tree: SceneTree, marker: String, needs: String) -> bool:
+	if definitions(): return false
+	print(marker, " ", JSON.stringify(skipped({"checks":0,"failures":[]}, false, needs)))
+	tree.quit(0)
+	return true

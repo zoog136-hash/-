@@ -10,6 +10,7 @@ const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 var placement := ""
 var observations: Dictionary = {}
 var completed := false
+var play_map: Variant
 
 class Arena extends PlayableField:
 	func is_safe(_point: Vector2) -> bool: return false
@@ -47,37 +48,18 @@ func exercise_scroll() -> void:
 		check(MANUAL.profile(variant, DROPS.item_definition(variant)).is_empty(), "the limited or infinite scroll #%d stays out of this rule" % held_id)
 	if not await merchant_purchase(3): return
 	reload_save()
-	if not check(quantity(reference) == 3 and ref_for(SCROLL).is_empty(), "pre-fix plain shop stock restores at the exact name and ID"): return
-	var before: String = FileAccess.get_sha256(world.save_path())
+	reference = ref_for(SCROLL)
+	if not check(quantity(str(native.name)) == 3 and quantity(reference) == 3, "the bought stack and its receipt reload"): return
+	var before: String = refuse_writes()
 	var initial_rng: int = world.rng.state
-	staged_write.clear()
-	world.equipment_collections.test_save_writer = reject_write
-	var tapped: bool = await bag_use(reference)
-	world.equipment_collections.test_save_writer = Callable()
-	if not tapped: return
-	check(staged_write.get("active_item_buffs", {}).has(BUFF_KEY) and hud.message_label.text.contains("저장 실패") \
-			and quantity(reference) == 3 and ward().is_empty() and world.rng.state == initial_rng \
-			and FileAccess.get_sha256(world.save_path()) == before, "failed use keeps inventory, ward, cooldown, RNG and save")
-	# Buffs have no forbidden areas (user decision 2026-12-08): the original
-	# ConsumeTerritoryClass 10301 "cannot use" event cell (Land 45221) that
-	# refused this scroll now accepts it like any other cell.
-	var original_position: Vector2 = world.player.global_position
-	var base_map: PlayableField = world.field_map
-	var event_field := OriginalPlayableField.new()
-	event_field.definition = {"source_land_id": 45221}
-	event_field.data = {"source_land_id": 45221}
-	event_field.coordinates.configure([33472, 32704], [128, 128])
-	world.field_map = event_field
-	world.player.global_position = event_field.coordinates.to_world(Vector2(33476, 32708))
-	tapped = await bag_use(reference)
-	world.field_map = base_map
-	world.player.global_position = original_position
-	if not tapped: return
-	check(not hud.message_label.text.contains("이 지역에서는") and quantity(reference) == 2 and ward().get("remaining") == 16,
-		"the former forbidden event cell (ConsumeTerritoryClass 10301) uses the scroll normally")
+	# The former forbidden cell of this scroll (ConsumeTerritoryClass 10301) is
+	# covered by buff_forbidden_area_removed_main_test, on a loaded Land.
+	if not await bag_use(reference): return
+	check(quantity(reference) == 2 and ward().get("remaining") == 16, "the bag use arms the shield")
 	var icon_ok: bool = _icon(reference, SCROLL)
 	check(icon_ok, "Inventory_All displays the verified IconID 3122 and original texture bytes")
 	observations["bag_use"] = {"count": quantity(reference), "duration": ward().get("remaining"), "icon_verified": icon_ok}
+	if not refused_play_save(reference, before, 2): return
 	check(quantity(reference) == 2 and ward().get("remaining") == 16 and world.rng.state == initial_rng, "one debit arms one original 16-second shield")
 	before = FileAccess.get_sha256(world.save_path())
 	if not await bag_use(reference): return
@@ -153,6 +135,7 @@ func exercise_incoming(target: TwilightMonster) -> bool:
 	return true
 
 func make_attacker() -> TwilightMonster:
+	if not world.field_map is Arena: play_map = world.field_map
 	world.field_map = Arena.new()
 	var target: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(target)
@@ -164,32 +147,60 @@ func make_attacker() -> TwilightMonster:
 	return target
 
 func exercise_physical() -> bool:
+	leave_arena()
 	if not check(INV.commit(world, [{"item_class_id": SCROLL, "amount": 2, "bless_raw": 1, "enchant": 0}], {"kind":"qa_counter_magic_physical_supplier"}), "existing original supplier issues a receipt"):
 		return false
 	var reference := ref_for(SCROLL)
 	var uid: String = reference.get_slice("@@@", 1)
-	var before: String = FileAccess.get_sha256(world.save_path())
-	staged_write.clear()
-	world.equipment_collections.test_save_writer = reject_write
-	var tapped: bool = await bag_use(reference)
-	world.equipment_collections.test_save_writer = Callable()
-	if not tapped: return false
-	check(quantity(reference) == 2 and ward().is_empty() and FileAccess.get_sha256(world.save_path()) == before, "physical write failure preserves the selected stack and shield")
-	reload_save()
+	var before: String = refuse_writes()
 	if not await bag_use(reference): return false
+	if not refused_play_save(reference, before, 1): return false
 	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used") == 1 and ward().get("remaining") == 16, "one receipt unit debits and arms the same shield")
 	reload_save()
-	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used") == 1 and ward().get("remaining") == 16, "receipt usage and shield survive reload")
+	# Loading rewrites a used stack as a plain stack of what is left (native_stack_compact).
+	check(quantity(reference) == 1 and STACK.proof(world, uid).get("used") == 0 and STACK.proof(world, uid).get("remaining") == 1 and ward().get("remaining") == 16, "receipt usage and shield survive reload")
 	USE.clear_on_death(world)
 	check(ward().is_empty(), "the original buff is removed by the existing death owner")
 	return true
 
+## A used scroll is committed in memory and written by the next play save (user
+## decision 2026-11-21). A failed play save leaves the file alone and loses
+## nothing: the use stays, nothing is blocked, and the next save writes it.
+func refuse_writes() -> String:
+	flush_play_save()
+	# The writer cannot create its temporary file, as on a full phone.
+	check(DirAccess.make_dir_absolute(world.save_path() + ".tmp") == OK, "the disk refuses writes")
+	return FileAccess.get_sha256(world.save_path())
+
+func refused_play_save(reference: String, before: String, left: int) -> bool:
+	check(quantity(reference) == left, "the use is in the bag at once: %d" % quantity(reference))
+	flush_play_save()
+	check(DirAccess.remove_absolute(world.save_path() + ".tmp") == OK, "the disk refused every write of the use")
+	check(FileAccess.get_sha256(world.save_path()) == before, "the refused play save left the file alone")
+	check(quantity(reference) == left and world.patch523_owner_state_problem.is_empty(), "nothing is lost or blocked by it")
+	world._request_play_save()
+	flush_play_save()
+	return check(FileAccess.get_sha256(world.save_path()) != before, "the next play save writes the use")
+
+func flush_play_save() -> void:
+	world._tick_automatic_save(world.DEFERRED_SAVE_SECONDS + 1.0)
+	if world.general_save_pending: world._commit_general_save()
+	world._finish_background_save(true)
+
 func reload_save() -> void:
+	leave_arena()
+	flush_play_save()
 	world._load_game(true)
 	world.field_population.set_process(false)
 	world.player.set_physics_process(false)
 
+## The flat attack arena is a fixture; the game's own frames, a save and a
+## reload need the real map.
+func leave_arena() -> void:
+	if world.field_map is Arena: world.field_map = play_map
+
 func flush_hit_save() -> void:
+	leave_arena()
 	await process_frame
 	world._finish_background_save(true)
 
@@ -252,5 +263,5 @@ func merchant_purchase(amount: int) -> bool:
 	await process_frame
 	var name: String = str(quote.name)
 	observations["purchase"] = {"count": quantity(name), "spent_gold": before - world.gold}
-	return check(bought.get("ok", false) and world.gold == before - PRICE * amount and quantity(name) == amount and ref_for(SCROLL).is_empty(),
+	return check(bought.get("ok", false) and world.gold == before - PRICE * amount and quantity(name) == amount and quantity(ref_for(SCROLL)) == amount,
 		"NPC sells exact units into the bag in one purchase: " + str(observations.purchase))

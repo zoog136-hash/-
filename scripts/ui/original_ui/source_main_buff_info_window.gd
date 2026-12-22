@@ -57,6 +57,10 @@ const SKILL_VALUES := {
 	"attackSpeed":["공격 속도","%"], "castSpeed":["시전 속도","%"],
 	"potionPct":["물약 회복량","%"], "potionFlat":["물약 회복량",""], "xpBonus":["경험치 보너스","%"],
 	"magicDamage":["마법 대미지",""], "damageReduction":["대미지 리덕션",""], "pveDamageReduction":["PVE 대미지 리덕션",""], "weight":["무게 보너스",""],
+	"stunResistance":["스턴 내성","%"], 
+	"receivedMeleeReductionPct":["근거리 대미지 감소","%"], "receivedRangedReductionPct":["원거리 대미지 감소","%"],
+	"dualPotionPct":["물약 2개 사용 확률","%"], "potionCooldownPct":["물약 쿨타임 감소","%"], "mpRegenOverWeightPct":["과무게 MP 회복","%"],
+	"pvpDg":["PVP 근거리 회피력",""], "pvpEr":["PVP 원거리 회피력",""],
 }
 const NPC_VALUES := {
 	"ArmorClassBonus":["AC","",-1.0], "MagicResist":["MR",""], "MeleeHit":["근거리 명중",""],

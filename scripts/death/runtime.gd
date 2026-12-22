@@ -226,8 +226,12 @@ func death_stats() -> Dictionary:
 				if int(world.catalog_item_variant_count.get(item_name,0)) > 1: continue
 				record = world._find_catalog_item_record(item_name)
 			var sid: String = str(physical.get("sourceId",record.get("sourceId","")))
-			if str(record.get("name","")) != item_name or not source.matches_item(record,sid) or bool(source.items[sid].TestItem): continue
-			value += int(source.item_death_stats.get(sid,0))
+			if str(record.get("name","")) != item_name: continue
+			# 523 items name their ItemClass ID inside "m523:item:<ID>"
+			# (source_rules.death_stat_item_id); item loss keeps matches_item().
+			var key: String = source.death_stat_item_id(record,sid)
+			if key.is_empty() or bool(source.items[key].TestItem): continue
+			value += int(source.item_death_stats.get(key,0))
 	# ConstantData MaxDeathAttribute (52691, 50) caps the summed KarmaDeath
 	# (죽음) stat; single items grant up to 50 (ItemBonus KarmaDeath values 1-50),
 	# so MaxLifeDeathStatValue (52681, 15) is not this cap.

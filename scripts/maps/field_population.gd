@@ -135,6 +135,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	world = controller
 	field = value
 	slots.clear()
+	_boss_slot_count = -1
 	_reset_parking()
 	pending_initial_spawns.clear()
 	pending_spawn_ids.clear()
@@ -920,7 +921,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 			return
 	var boss: bool = str(region.get("mode","normal")) == "boss"
 	if boss:
-		var early_hold: String = _patch523_boss_hold(region)
+		var early_hold: String = _patch523_boss_hold(region, slot)
 		if not early_hold.is_empty():
 			slot.patch523_spawn_hold = early_hold
 			slot.remaining = INF
@@ -930,8 +931,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	var had_boss: bool = boss and boss_director.states.has(boss_key)
 	if boss:
 		var identity: String = boss_director.key(str(field.data.map_id),region)
-		for other: Dictionary in slots:
-			if str(other.region.get("mode","normal")) != "boss": continue
+		for other: Dictionary in _boss_slots():
 			var live: Variant = other.get("monster")
 			if is_instance_valid(live) and not live.dead and boss_director.key(str(field.data.map_id),other.region) == identity:
 				return
@@ -955,7 +955,10 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 			if choice <= 0.: name_value = str(names[i]); break
 	var record: Dictionary = _kept_admission(slot, name_value)
 	if record.is_empty():
-		var resolved: Dictionary = _patch523_resolved_admission(records.get(name_value,{}))
+		# The boss hold check above resolved this kind for this very spawn.
+		var held: Dictionary = _hold_admitted if boss and _hold_admitted.get("name") == name_value and is_same(_hold_admitted.get("base"), records.get(name_value)) else {}
+		_hold_admitted = {}
+		var resolved: Dictionary = held.resolved if not held.is_empty() else _patch523_resolved_admission(records.get(name_value,{}))
 		if not resolved.ok:
 			if boss:
 				if had_boss: boss_director.states[boss_key] = prior_boss
@@ -963,7 +966,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 			slot.patch523_spawn_hold = resolved.reason
 			slot.remaining = INF
 			return
-		record = SOURCE_M_PORT.apply(resolved.record, str(field.data.map_id))
+		record = held.ported if not held.is_empty() else SOURCE_M_PORT.apply(resolved.record, str(field.data.map_id))
 		if record.is_empty():
 			if resolved.applied:
 				if boss:
@@ -1099,20 +1102,31 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		boss_director.capture(str(field.data.map_id),region,monster)
 	_update_activity(monster)
 
+## The boss slots of `slots` (its regions keep their mode for a whole visit).
+var _boss_slot_rows: Array[Dictionary] = []
+var _boss_slot_count: int = -1
+
+func _boss_slots() -> Array[Dictionary]:
+	if _boss_slot_count != slots.size():
+		_boss_slot_rows = slots.filter(func(slot: Dictionary) -> bool: return str(slot.region.get("mode","normal")) == "boss")
+		_boss_slot_count = slots.size()
+	return _boss_slot_rows
+
 ## A hunting spot slot respawns one kind again and again within one visit. Its
 ## record passed the original admission at its first life; the same definition
 ## selection gives the same answer, so later lives reuse that record (monster
 ## setup still runs its own admission). Slots are rebuilt by configure().
+## A boss slot is the same case: one authored encounter, life after life.
 func _admission_key(name_value: String) -> Array:
 	var policy: Dictionary = SPAWN_POLICY.settings()
 	return [name_value, policy.get("enabled"), policy.get("root"), policy.get("sha"), SOURCE_DEFINITIONS.cache_generation()]
 
 func _kept_admission(slot: Dictionary, name_value: String) -> Dictionary:
 	var kept: Dictionary = slot.get("admission_kept", {})
-	return kept.record if not kept.is_empty() and kept.key == _admission_key(name_value) else {}
+	return kept.record if not kept.is_empty() and is_same(kept.base, records.get(name_value)) and kept.key == _admission_key(name_value) else {}
 
 func _keep_admission(slot: Dictionary, name_value: String, record: Dictionary) -> void:
-	if slot.region.has("hotspot"): slot.admission_kept = {"key": _admission_key(name_value), "record": record}
+	if slot.region.has("hotspot") or str(slot.region.get("mode","normal")) == "boss": slot.admission_kept = {"key": _admission_key(name_value), "base": records.get(name_value), "record": record}
 
 func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
 	var map_id: String = str(field.data.map_id)
@@ -1122,18 +1136,29 @@ func _patch523_resolved_admission(record: Dictionary) -> Dictionary:
 	if is_same(bound, record): return incoming
 	return SPAWN_POLICY.admit(bound, map_id)
 
-func _patch523_boss_hold(region: Dictionary) -> String:
+## What the hold check just admitted, for the admission step of the same
+## synchronous spawn: {"name", "base", "resolved", "ported"}.
+var _hold_admitted: Dictionary = {}
+
+func _patch523_boss_hold(region: Dictionary, slot: Dictionary = {}) -> String:
 	# A wholly held encounter must not initialize/migrate its boss clock, even
 	# when delayed or no floor point exists. With mixed permitted variants the
 	# existing region clock remains legitimate; later rejected choices roll back.
 	var policy = preload("res://scripts/monsters/patch523_spawn_policy.gd")
+	_hold_admitted = {}
 	if not policy.settings().enabled: return ""
 	var reason: String = ""
 	for name_value: Variant in region.get("monster_types", []):
+		# An earlier life of this slot passed with the same definitions, and one
+		# permitted kind is all this check asks for.
+		if not _kept_admission(slot, str(name_value)).is_empty(): return ""
 		var decision: Dictionary = _patch523_resolved_admission(records.get(str(name_value), {}))
 		if not decision.ok: reason = str(decision.reason); continue
 		if not decision.applied: return ""
-		if SOURCE_M_PORT.native(SOURCE_M_PORT.apply(decision.record, str(field.data.map_id))): return ""
+		var ported: Dictionary = SOURCE_M_PORT.apply(decision.record, str(field.data.map_id))
+		if SOURCE_M_PORT.native(ported):
+			_hold_admitted = {"name": str(name_value), "base": records.get(str(name_value)), "resolved": decision, "ported": ported}
+			return ""
 		reason = "patch523_original_pixels_not_ready"
 	return reason
 

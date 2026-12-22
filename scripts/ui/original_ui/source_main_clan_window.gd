@@ -505,7 +505,9 @@ func _attach_name(root: Node2D, out: Dictionary) -> Dictionary:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var field: Variant=node.get_meta("source_text_field",null) if is_instance_valid(node) and node.has_meta("source_text_field") else null
 	if field==null or not field.has_method("attach_editor"):return {"ok":true}
-	var attached: Dictionary=field.attach_editor()
+	# This window hands the editor back itself (restage, close). A return on
+	# exit would strand it, and the window with it, when the World goes.
+	var attached: Dictionary=field.attach_editor(false)
 	if attached.get("ok",false):_name_field=field
 	return {"ok":true,"attached":attached.get("ok",false)}
 

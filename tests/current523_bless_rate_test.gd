@@ -5,7 +5,7 @@ extends SceneTree
 ## ScrollBless) are used through the existing blessing chooser with a physical
 ## debit. Without the tables only the placeholder fallback and the scroll
 ## projection rules run. With TWILIGHT_PATCH523_CONTENT the table lookup is
-## checked; with --runtime-weapons=<file of weapon ItemClass IDs> scrolls are
+## checked; with --runtime-weapons=<IDs or file> scrolls are
 ## granted and used on a granted weapon in actual Main.
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -28,6 +28,11 @@ func argument(prefix: String) -> String:
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
+
+## The IDs of a list argument: a file with one ID per line, or "1,2,3".
+func listed_ids(prefix: String) -> PackedStringArray:
+	var value: String = argument(prefix)
+	return FileAccess.get_file_as_string(value).split("\n", false) if FileAccess.file_exists(value) else value.split(",", false)
 
 func _initialize() -> void: call_deferred("run")
 
@@ -86,7 +91,7 @@ func runtime() -> void:
 	var supply: Script = preload("res://scripts/loot/patch523_item_inventory.gd")
 	var origin: Dictionary = {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 	var weapons: Array = []
-	for line: String in FileAccess.get_file_as_string(argument("--runtime-weapons=")).split("\n", false):
+	for line: String in listed_ids("--runtime-weapons="):
 		if line.strip_edges().is_valid_int(): weapons.append(int(line))
 	var outcome: Dictionary = {"tried":0,"blessed":0,"failed_rolls":0}
 	var plain_name: String = str(D.variant_item(world.source_item_definition(PLAIN_SCROLL).get("native_record", {}), 1).get("name", ""))

@@ -20,6 +20,7 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"SOURCE523_SEAL_SCROLL_BAG_RESULT","original scroll and craft tables"):return
 	var installed: bool = not SOURCE.not_installed()
 	if installed:
 		await _exercise()

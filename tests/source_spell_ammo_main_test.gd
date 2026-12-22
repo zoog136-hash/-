@@ -1,10 +1,13 @@
 extends "res://tests/quickslot_register523_main_test.gd"
 ## --actual-source: original definitions/UI installed in an isolated profile.
-## The test ground and target provide geometry only. No test data is used for
+## The target provides geometry only and stands with the player on real open
+## ground: a cast is refused in a village (2026-12-12, 8191b97e) and a player on
+## a blocked cell is returned to one. No test data is used for
 ## the spell-to-ammo relationship or the player's attack/quickslot path.
 const SKILLS = preload("res://scripts/skills/player_skills523.gd")
 const SELECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const ADMITTED := "lmref_e7daaee0ed794006"
 const AMMO := 277633
@@ -44,20 +47,49 @@ func _original_cast() -> void:
 	if check(QA.enter_game(world, "사신") and SOURCE.identity().get("source_sha256") == SOURCE.SOURCE_SHA, "original class and verified definitions on Main"):
 		await frames(25)
 		await _use_quickslot(world)
+	SELECT.cooked_domain_index = {}
 	world.queue_free()
 	await frames()
+
+## The raw bank has no source_action_domains, so without the cooked pack every
+## effect action is refused (docs/RESOURCE_INTEGRITY_POLICY.md, 2026-11-16).
+## Supply the cooked pack's domain of the arrow, whose sole original action is 0
+## (bank/action-outcomes.jsonl.gz), when that pack is not installed.
+func _use_cooked_domains(arrow: Dictionary) -> void:
+	var sha: String = str(arrow.options.get("manifest_sha256", "")).to_lower()
+	if STORE.effect_index(sha).is_empty():
+		check(SELECT._action(arrow.options, arrow.flight, 0).get("reason") == "current523_effect_original_action_domain_required",
+			"the raw bank alone refuses for its documented missing domains")
+		var key: String = "sprite:%d" % arrow.flight
+		SELECT.cooked_domain_index = {"format":STORE.EFFECT_INDEX_FORMAT,"manifest_sha256":sha,"domain_basis":STORE.EFFECT_DOMAIN_BASIS,
+			"domains":{key:PackedInt32Array([0])},"compiled":{key:PackedInt32Array([0])},"excluded":{}}
+	check(SELECT._action(arrow.options, arrow.flight, 0).get("ok", false), "the arrow's original action is admitted")
+
+## Puts the player on a hunting ground of the loaded original map, with a clear
+## line to a second walkable point three tiles away.
+func _open_ground(world: TwilightWorld) -> Dictionary:
+	var field: PlayableField = world.field_map
+	for slot: Dictionary in world.field_population.slots:
+		if not slot.region.get("source_rect") is Rect2i: continue
+		var middle: Vector2 = field.coordinates.to_world(Vector2(slot.region.source_rect.get_center()))
+		if not field.walkable(middle) or field.is_safe(middle): continue
+		var offer: Dictionary = field.nearest_clear_point(middle, 4, func(at: Vector2) -> bool: return not field.is_safe(at))
+		if not offer.get("ok", false): continue
+		for step: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+			var target: Vector2 = offer.position + step * world.tile_size * 3
+			if field.walkable(target) and not field.is_safe(target) and world._has_line_of_sight_world(offer.position, target):
+				world.player.global_position = offer.position
+				world.player.clear_click_path()
+				return {"player":offer.position, "target":target}
+	return {}
 
 func _use_quickslot(world: TwilightWorld) -> void:
 	world.player.set_physics_process(false)
 	world.player.set_auto_enabled(false)
 	world.field_population.set_process(false)
 	world._clear_monsters()
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(-12,-12,24,24)
-	grid.cell_size = Vector2.ONE * world.tile_size
-	grid.update()
-	world.astar = grid
-	world.player.global_position = Vector2.ONE * world.tile_size * 0.5
+	var ground: Dictionary = _open_ground(world)
+	if not check(not ground.is_empty() and not world._skill_zone_blocked(), "real open ground outside a village"): return
 	world.level = 80
 	world.hp = 500
 	world.mp = 500
@@ -84,6 +116,7 @@ func _use_quickslot(world: TwilightWorld) -> void:
 		world.player.original_source_preview._reference_request_context = context
 	var arrow: Dictionary = SELECT.spell_ammo(AMMO,context)
 	check(arrow.get("flight") == 26079 and arrow.get("explosion") == 0, "the exact arrow selects original sprite #26079")
+	if real_bank: _use_cooked_domains(arrow)
 	var thunder: Dictionary = SELECT.spell_ammo(221851,context)
 	check(thunder.get("flight") == 23322 and thunder.get("explosion") == 27844, "the Thunder Bolt ItemClass has distinct flight and impact sprites")
 	var empty_visual: Dictionary = SELECT.spell_ammo(349714,context)
@@ -96,7 +129,7 @@ func _use_quickslot(world: TwilightWorld) -> void:
 	var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
 	world.monsters_root.add_child(monster)
 	monster.setup({"name":"과녁","hp":100000,"lv":1,"ac":0,"mr":0},world.player,world,null)
-	monster.global_position = world.player.global_position + Vector2(world.tile_size * 3,0)
+	monster.global_position = ground.target
 	monster.set_physics_process(false)
 	world.selected_monster = monster
 	service.catalog.learned[ADMITTED] = 1
@@ -108,6 +141,7 @@ func _use_quickslot(world: TwilightWorld) -> void:
 	var amount: int = int(world.inventory.get("영혼석",0))
 	var resolved: int = world.combat_flights.resolved_count
 	await tap(center(view))
+	check(world.player.global_position.distance_to(ground.player) < world.tile_size, "the map keeps the player on the chosen ground")
 	if not check(not world.pending_attack.is_empty() and world.pending_attack.get("kind") == "magic",
 			"touching the original quickslot queues the existing moving cast: " + str(world.hud.message_label.text)): return
 	var action_id: int = int(world.pending_attack.id)
@@ -116,7 +150,10 @@ func _use_quickslot(world: TwilightWorld) -> void:
 	var flights: Array[Dictionary] = world.combat_flights.flights
 	check(flights.size() == 1 and flights[0].get("source_spell_ammo_id") == AMMO, "the real release marker selects the arrow and queues one flight")
 	var pixels_ready: bool = not world.combat_flights.get_children().is_empty()
-	if real_bank: check(pixels_ready, "the installed sprite bank configures the moving overlay")
+	if real_bank:
+		check(pixels_ready, "the installed sprite bank configures the moving overlay")
+		check(pixels_ready and world.combat_flights.get_child(0).reference_bank_status.get("source_actor_id") == arrow.get("flight"),
+			"the moving overlay plays the original arrow sprite")
 	for frame: int in range(100):
 		await physics_frame
 		if world.combat_flights.flights.is_empty(): break

@@ -29,6 +29,7 @@ on:
       - 'scripts/boot/cooked_actor_pins.gd'
       - 'scripts/boot/cooked_feedback_supplement.gd'
       - '.github/workflows/client523-source-tool.yml'
+      - '.github/workflows/twilight-android-playtest-apk.yml'
   workflow_dispatch:
 
 permissions:
@@ -61,6 +62,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
+            .github/workflows
             tools/android
             tools/boot
             tools/lineagem_original

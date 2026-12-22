@@ -8,11 +8,13 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 var passed := 0
 var failed := 0
+var failures: Array[String] = []
 
 func check(ok: bool, label: String) -> void:
 	if ok: passed += 1
 	else:
 		failed += 1
+		failures.append(label)
 		print("CLEAR_DROPS_MAP_FAIL ", label)
 
 func _count(loot: Object, map_id: String) -> int:
@@ -25,6 +27,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"CLEAR_DROPS_MAP_RESULT","original items on the Aden floor"):return
 	root.size = Vector2i(1280, 720)
 	var world: Node = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
@@ -45,10 +48,14 @@ func _run() -> void:
 		print("CLEAR_DROPS_MAP_FAIL floor owner inactive: run with --source523-pack=<pack>")
 		quit(1)
 		return
+	# Hunting adena is paid on the kill (hunt_adena523) and never lies on the
+	# floor, so drop real items of the original catalog.
+	var items: Array = world.loot_catalog.by_name.keys().slice(0, 3)
+	check(items.size() == 3 and not items.has("아데나"), "three real items to drop")
 	world._clear_drops()
 	var at: Vector2 = world.player.global_position
 	for i: int in range(3):
-		world._spawn_ground_drop("아데나", at, 10 + i)
+		world._spawn_ground_drop(items[i], at, 1)
 	for i: int in range(4): await process_frame
 	check(_count(loot, ground_map) >= 3, "drops recorded on the ground owner's map")
 	check(loot.views.size() >= 3, "drops shown")
@@ -61,7 +68,7 @@ func _run() -> void:
 	if ground_map == str(world.active_map_id):
 		loot.activate("m523_land_probe")
 		for i: int in range(2):
-			world._spawn_ground_drop("아데나", at, 20 + i)
+			world._spawn_ground_drop(items[i], at, 1)
 		for i: int in range(4): await process_frame
 		check(_count(loot, "m523_land_probe") >= 2, "drops recorded on a separate land map")
 		world._clear_drops()
@@ -74,5 +81,5 @@ func _run() -> void:
 	world._clear_drops()
 	check(loot.records.has("other_map_probe"), "other maps keep their floor")
 	loot.records.erase("other_map_probe")
-	print("CLEAR_DROPS_MAP_RESULT passed=", passed, " failed=", failed)
+	print("CLEAR_DROPS_MAP_RESULT ", JSON.stringify({"checks":passed+failed,"failures":failures}))
 	quit(0 if failed == 0 else 1)

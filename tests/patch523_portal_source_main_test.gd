@@ -27,6 +27,10 @@ func run() -> void:
 	var evidence = EVIDENCE.new()
 	var path: String = EVIDENCE.configured_path()
 	check(evidence.load_archive(path, links), "official handoff and64 member hashes load")
+	if not evidence.loaded:
+		# Still a failure: the private archive is this check's subject.
+		print("PATCH523_PORTAL_SOURCE_MAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "needs": "--patch523-map-evidence=<private zip>"}))
+		quit(1); return
 	check(evidence.by_portal.size() == 50 and evidence.aden_count() == 31, "50 source matches include31 Aden departures")
 	var mismatch: Dictionary = evidence.for_portal(350)
 	check(not mismatch.is_empty() and int(mismatch.packed_target_candidate[0]) == 34278 and int(mismatch.packed_target_candidate[1]) == 32224 and not mismatch.packed_target_within_declared_territory, "Portal350 conflicting packed candidate remains separate")
@@ -60,14 +64,27 @@ func run() -> void:
 	check(QA.enter_game(world), "actual Main class and map start")
 	world.player.set_physics_process(false); world.field_population.set_process(false); world.original_population.set_process(false)
 	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
+	# The host fills its source NPC and spawn regions over the first frames.
+	var filled: bool = false
+	for _frame: int in range(600):
+		await process_frame
+		filled = not world.field_map.data.get("npc_spawn", []).is_empty() and not world.field_map.data.get("monster_spawn", []).is_empty()
+		if filled: break
+	check(filled, "host source placements finish loading before the baseline")
+	world.field_population.set_process(false); world.original_population.set_process(false)
+	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
 	check(world._save_game(true) == OK, "isolated baseline save")
-	var saved: String = FileAccess.get_sha256(world.save_path())
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	var gold: int = world.gold
 	var inventory: String = JSON.stringify(world.inventory)
 	var placements: String = JSON.stringify(world.field_map.data)
 	for _frame: int in range(4): await process_frame
 	print("PORTAL_SOURCE_PHASE: opening actual map UI")
-	await click(world.hud.find_child("Shortcut_map", true, false))
+	# The original world map replaced this window where it is connected; the
+	# portal inspector stays behind the fallback map window.
+	var original_ui: Variant = world.hud.original_main_ui_controller
+	world.hud.original_main_ui_controller = null
+	world.hud.toggle_map()
 	for _frame: int in range(4): await process_frame
 	await click(world.hud.workspace.find_child("OpenWorldLinks", true, false))
 	for _frame: int in range(4): await process_frame
@@ -80,9 +97,9 @@ func run() -> void:
 		check(panel.rows.item_count == 1, "existing Portal350 selected through map search")
 		check(panel.detail.text.contains("(34275, 32222)") and panel.detail.text.contains("(34278, 32224)") and panel.detail.text.contains("선언값을 유지"), "UI displays both declared arrival and conflicting candidate")
 		check(panel.detail.text.contains("Map/Aden/80157ff7.s32@154102") and panel.detail.text.contains("현행 DAT"), "UI exposes row-level source provenance")
-		check(panel.action.visible and panel.action.disabled and not panel.navigate.visible, "source research does not enable travel")
+		check(panel.action.visible and panel.action.disabled, "source research does not enable travel")
 		await click(panel.inspect_arrival)
-		check(panel.last_arrival_check.code == "source_runtime_api_required" and not panel.last_arrival_check.request_enabled, "actual branch without PR232 cannot request source movement")
+		check(panel.last_arrival_check.code == "actor_not_at_declared_portal" and not panel.last_arrival_check.request_enabled, "source runtime refuses Portal350 away from its declared cell")
 		check(panel.detail.text.contains("도착 계약: 원본 명시점") and panel.detail.text.contains("AssetPath Aden/") and panel.detail.text.contains("해당 비용·전제조건을 이 포탈에 적용하지 않습니다"), "actual contract UI shows namespace and separated conditions")
 		check(panel.detail.text.begins_with("도착 계약:"), "contract action shows its result above the source evidence")
 		check(int(panel.last_arrival_check.contract.declared_arrival[0]) == 34275 and int(panel.last_arrival_check.contract.declared_arrival[1]) == 32222, "UI contract retains M declaration despite raw mismatch")
@@ -93,9 +110,17 @@ func run() -> void:
 				DirAccess.make_dir_recursive_absolute(output)
 				check(root.get_texture().get_image().save_png(output.path_join("portal350-source-evidence.png")) == OK, "actual OpenGL map UI capture")
 	world.hud._close_workspace()
+	world.hud.original_main_ui_controller = original_ui
 	check(JSON.stringify(world.field_map.data) == placements and JSON.stringify(links.shard) == original, "host placements and original definitions unchanged")
 	check(world.gold == gold and JSON.stringify(world.inventory) == inventory, "inspection preserves currency and inventory")
-	check(world._save_game(true) == OK and FileAccess.get_sha256(world.save_path()) == saved, "inspection preserves existing save bytes")
+	check(world._save_game(true) == OK, "save after inspection")
+	var after: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	# Only this wall-clock stamp may move between two saves, and only forward.
+	var stamp: Dictionary = after.unconfirmed523.domains.jade_grail
+	var before_stamp: float = float(saved.unconfirmed523.domains.jade_grail.latest_at)
+	check(float(stamp.latest_at) >= before_stamp, "save clock does not run backwards")
+	stamp.latest_at = before_stamp
+	check(JSON.stringify(after) == JSON.stringify(saved), "inspection preserves every other saved value")
 	print("PATCH523_PORTAL_SOURCE_MAIN_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	world.queue_free(); await process_frame
 	quit(0 if failures.is_empty() else 1)

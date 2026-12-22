@@ -10,6 +10,7 @@ func result_tag() -> String:
 ## The production amplification added PVE damage (pve_damage_amp_pct) after
 ## #1243; the expected base reads the same equipment term (0 when absent).
 func run() -> void:
+ if preload("res://tests/pack_presence.gd").absent(self,"PATCH523_FINAL_BLOW_MAIN_RESULT","original equipment enchant rows"):return
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"마법사"),"actual Main class selection")
