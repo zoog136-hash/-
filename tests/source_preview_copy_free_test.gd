@@ -27,6 +27,8 @@ func texture(color: Color) -> Texture2D:
 func _initialize() -> void: call_deferred("run")
 func configured(parent: Node, flags: int, shadow: String):
 	var p := Preview.new()
+	# Pictures start at the upper left corner of the cell around the node.
+	p.position = -p.cell_origin
 	p.fixture_texture = texture(Color.BLACK if shadow.is_empty() else Color(0,0,0,0))
 	parent.add_child(p)
 	p._playback_mode = "compatible"
@@ -39,6 +41,7 @@ func configured(parent: Node, flags: int, shadow: String):
 		frame.layers.append({"kind":"shadow","source_attributes":[],"source_attributes_unresolved":false,"source_attribute_projection":{"ok":false,"origin":"shadow_requires_parent_actor_flags"},"layer_id":11,"offset":[0,0],"frame_provenance":{}})
 		var sprite := Sprite2D.new()
 		sprite.centered = false
+		sprite.offset = p.cell_origin
 		sprite.z_index = -1
 		p.add_child(sprite)
 		p._layers.append(sprite)
