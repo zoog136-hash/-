@@ -8,7 +8,7 @@ extends SceneTree
 ## texture once (RGBA8-equivalent kB); nothing is added without a kept trace
 ## or with the logger off; the tree is not changed.
 ## Actual Main with the private UI pack (--source523-pack): real original
-## windows (제작 결과, 성물 뽑기 결과) record their counts, matching a walk of
+## windows (제작, 제작 결과, 성물 뽑기 결과) record their counts, matching a walk of
 ## the built window, and the walk's own time is reported.
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const TRACE=preload("res://scripts/ui/original_ui/source_action_timing.gd")
@@ -93,9 +93,11 @@ func real_main() -> bool:
 	HITCH.reset_for_test(DIR)
 	HITCH.enabled=true
 	var windows: Dictionary={}
-	for key: String in ["craft_result","card_gacha_result"]:
+	for key: String in ["production","craft_result","card_gacha_result"]:
 		HITCH.frame_at_for_test(maxi(1,HITCH.now()-1000))
-		if key=="craft_result":
+		if key=="production":
+			controller.try_open_production_window(world)
+		elif key=="craft_result":
 			controller.try_open_feature_window("craft_result",[{"name":"체력 회복제","quantity":3,"batch":3,"label":"","item_class_id":233}])
 		else:
 			var rows: Array=[]
@@ -103,8 +105,8 @@ func real_main() -> bool:
 				rows.append({"id":preload("res://scripts/card_draw_fusion.gd").card_id(record),"name":str(record.get("name","")),"grade":str(record.get("grade",""))})
 				if rows.size()>=11:break
 			world.hud.present_card_reveal("성물",{"ok":true,"category":"성물","results":rows,"count":rows.size(),"message":"상점 뽑기"},false)
-		var window: Object=controller.feature_window(key)
-		var screen: String={"craft_result":"craft_result","card_gacha_result":"card_gacha"}[key]
+		var window: Object=controller.production_window() if key=="production" else controller.feature_window(key)
+		var screen: String={"production":"production","craft_result":"craft_result","card_gacha_result":"card_gacha"}[key]
 		var found: String=""
 		for counter: Variant in HITCH._counters:
 			if str(counter).begins_with("ui.trace.window.") and str(counter).contains("."+screen+".") and str(counter).ends_with(".nodes"):found=str(counter).trim_suffix("nodes")
@@ -118,6 +120,7 @@ func real_main() -> bool:
 			check(int(row.nodes)==int(walked.nodes) and int(row.textures)==int(walked.textures) and int(row.texture_kb)==int(walked.texture_kb),"%s counts match the built window: %s" % [key,str(row)])
 			check(int(row.nodes)>0 and int(row.textures)>0,"%s has nodes and textures" % key)
 		windows[key]=row
+		if key=="production":window.close()
 		controller.close_feature_windows("")
 		await frames(3)
 	evidence["windows"]=windows

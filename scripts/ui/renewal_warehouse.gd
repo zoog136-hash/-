@@ -239,7 +239,7 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 			return
 	var action: String="보관" if deposit else "찾기"
 	var instructions: String="보관할 수량을 선택하세요" if deposit else "찾을 수량을 선택하세요"
-	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count)
+	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count,false,func(amount: int) -> String: return preload("res://scripts/ui/original_ui/source_main_quantity_review.gd").count_line(item,amount))
 
 func _transfer_limit(item: String, id: String, deposit: bool) -> int:
 	if id.is_empty(): return STACK.warehouse_name_limit(world,item,deposit)

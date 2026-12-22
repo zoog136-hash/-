@@ -4,6 +4,12 @@
   "skill_card_original_texts_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
   },
+  "skill_detail_original_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
+  },
+  "summon_command_window_main_test": {
+   "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
+  },
   "small_obstacle_pass_test": {
    "timeout": 1800,
    "reason": "Checks the small-obstacle rule on six original Lands across chunk borders, including a full open-component count on Aden (local pack run: about 3 min); 1800 s leaves room for a slower shared runner."
@@ -20,6 +26,9 @@
     "--compare-native-twins"
    ],
    "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
+  },
+  "skill_merchant_host_books_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: a 스킬 교본 is bought by touch at the placed skill merchant on actual Main, learned from the bag and kept over reload, with every refusal free of charge."
   },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
@@ -48,6 +57,9 @@
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
   },
+  "shop_keypad_purchase_limit_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: in the original shop window on actual Main, the quantity keypad of offers with an original 구매 한도 (파아그리오의 특별한 보급 상자 111444, 할파스의 성장 스톤 보급 상자 111693) ends at what is left of the limit, MAX buys it, and a small wallet still limits it. Without the pack it reports skipped."
+  },
   "world_tree_craft_main_test": {
    "args":["--require-ticket-ui"],
    "reason":"Require both pinned KR1 ticket recipes, touch, payment, cancellation, blocked save and reload on the actual pack."
@@ -56,9 +68,25 @@
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
   },
+  "field_hotspots523_instant_test": {
+   "args": ["--verify-hotspots"],
+   "reason": "Require the listed spots, their added counts and unchanged other regions on the installed original Territories."
+  },
+  "field_hotspots523_beside_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require the same ordinary and boss monsters beside a hunting spot with the list on and off."
+  },
+  "field_hotspots523_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require immediate refill of real original monsters in view on the original terrain."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
+  },
+  "npc_own_destination_main_test": {
+   "args": ["--own-destination"],
+   "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
   },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
@@ -84,6 +112,9 @@
     "--require-box-ui"
    ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
+  },
+  "quantity_review_original_main_test": {
+   "reason": "Needs the original UI pack on actual Main: the original Common_Calculator / Common_MessageBox quantity confirmation at every routed confirm_action call site against the TWILIGHT dialog, and the buy / sell / warehouse saves through both. Without the pack only the TWILIGHT dialog part runs and the marker reports skipped; the pixel comparison also needs a GL display."
   },
   "shop_bag_openings_main_test": {
    "args": [
@@ -117,6 +148,9 @@
   },
   "card_release_message_main_test": {
    "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
+  },
+  "floor_expiry_save_main_test": {
+   "reason": "버린 원본 묶음과 일부만 쓴 기간제 아이템이 만료된 뒤 부활과 저장이 되는지 실제 Main에서 확인하므로 원본 아이템 정의가 필요하다."
   },
   "death_levelup_save_main_test": {
    "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."

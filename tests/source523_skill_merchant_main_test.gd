@@ -61,7 +61,8 @@ func _skill_store_route() -> void:
 		if not check(store != null, "touch the placed spell merchant as " + job): continue
 		var native_class: int = world.BASE508.source_class_id(job)
 		var expected: Array = books.keys().filter(func(id: int) -> bool: return native_class in books[id])
-		var visible: Array = store.goods().map(func(row: Dictionary) -> int: return int(row.id))
+		# The original rows; the 스킬 교본 after them are skill_merchant_host_books_main_test's.
+		var visible: Array = store.goods().filter(func(row: Dictionary) -> bool: return not row.has("host_skill_id")).map(func(row: Dictionary) -> int: return int(row.id))
 		expected.sort()
 		visible.sort()
 		metrics.jobs[job] = {"expected":expected.size(), "visible":visible.size()}

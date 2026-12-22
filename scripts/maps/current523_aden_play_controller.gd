@@ -1252,9 +1252,17 @@ var last_walk_in_portal: Dictionary={}
 ## Walk-in entry: CONTENT_ENTRY_WAIVE plus the declarations that do not gate
 ## an entry (the same non-entry list a teleport item waives, user decision
 ## 2026-11-15): server/socket/loading/clan-call attributes, LandCondition,
-## CompetitionDungeonLand. MinLevel (actor_level_requirement_not_met) and every
-## other declaration still hold.
-const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand"]
+## CompetitionDungeonLand, and the rules that describe play inside the Land,
+## which every other way in already passes (world.gd MAP523_ARRIVAL_WAIVE and
+## DUNGEON523_ENTRY_WAIVE): the castle dungeons' stairs (NoSpell), 이계의 균열
+## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
+## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
+## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
+## PccheckLog and every other declaration still hold.
+const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
+	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
+	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
+	"OkPVPRevengeTeleport","NoHellKillCount"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
@@ -1321,6 +1329,23 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 		_portal_last_cell=_source_field.world_to_cell(world.player.global_position)+_source_field.coordinates.origin
 	last_walk_in_portal={"ok":moved,"id":id,"land_id":int(territory.LandID),"bounds":bounds,"reason":"" if moved else problem}
 	return last_walk_in_portal
+
+## Why the declared rules of `land_id` would refuse an arrival into `bounds`
+## now ("" when they would not), in the form a refused move leaves in
+## `problem`. For a question asked before the move, which judges again.
+func entry_refusal(land_id: int, bounds: Array, waive: Array) -> String:
+	var world: Node=_world()
+	if not active or not source_owned or not is_instance_valid(world) or not valid_landing_bounds(bounds): return ""
+	var cell:=Vector2i((int(bounds[0])+int(bounds[2]))/2,(int(bounds[1])+int(bounds[3]))/2)
+	var entry: Dictionary=_entry_context(land_id,str(PORTAL_DEF.row("Land",land_id).get("AssetPath","")),cell,_actor_state(world),"",waive)
+	var hold: String=str(entry.get("source_travel_hold",""))
+	if hold.is_empty(): return ""
+	var before: String=problem
+	problem=hold
+	_explain_arrival_hold(entry)
+	var refusal: String=problem
+	problem=before
+	return refusal
 
 ## Availability of the Land as a whole, for callers without an arrival box.
 func source_land_ready(land_id: int) -> String:

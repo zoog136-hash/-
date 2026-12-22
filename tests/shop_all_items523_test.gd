@@ -293,6 +293,8 @@ func npc_stores(world: Node, ctl: Object, base: Dictionary) -> void:
 			await process_frame
 			restore(world, base)
 			var g: Dictionary = goods[index]
+			# 스킬 교본 are no MerchantGoods row; skill_merchant_host_books_main_test buys them.
+			if g.has("host_skill_id"): continue
 			var label: String = "%s %s (MerchantGoods %d)" % [str(entry[1]), str(g.name), int(g.id)]
 			var row: Dictionary = runtime.catalog.merchant_offer(int(g.id)).goods
 			var price: Dictionary = runtime.merchant_price(int(g.id))
