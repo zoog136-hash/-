@@ -118,11 +118,14 @@
 
 ## 스킬 창 탭·버튼·슬롯 표시 (Skill_All)
 
-- 탭: 전체(목록 전부), 정령(요정만: 원소 계열 스킬, 기록 school fire·earth·water·wind, ScrollView_Special), 특수(카드에 묶인 스킬: 원본 SpellLearnLimit.LimitBuffCardID → 기록 approx_required_card, ScrollView_MythSkill), 착용(착용 장비가 주는 스킬: 기록 equipment_spell523, Nd_ItempEquip과 "사용 가능한 착용 스킬이 없습니다." 안내).
-- TWILIGHT 근사(근거 약함) · 탭 분류: 원본 클라이언트의 탭 분류 규칙은 표에 없다. ScrollView 이름(Special·MythSkill·EquipSkill), SpellLearnLimit의 [신화] 카드 스킬, ItemBonus EquipSpellClassID를 근거로 나눴다. 정령 탭은 요정에게만 보인다.
-- Panel_EquipSkill의 원본 글자는 "특수"(MythSkill 글자 복사)로 되어 있어 "착용"으로 바꿔 쓴다.
-- 버튼: 스킬 카드는 스킬 카드 창을 연다. 속성 변경(요정, Elemental 계열)과 디버프(마법사, MagicMaster 계열)는 원본 GameClassSpellGroup을 다루는 기존 스킬 계열 전환 화면을 연다. 다른 직업에는 계열 버튼이 없다(원본 Skill_All에 그 직업 버튼이 없음).
-- 슬롯: Label_CoolTime은 world.skill_cooldowns의 남은 재사용 시간이다. Text_Amount는 남은 사용 횟수로, 퀵슬롯과 같은 탄약 수를 쓰고 탄약이 없으면 가방 재료로 시전할 수 있는 횟수를 쓴다. 착용 스킬에는 원본 장비 스킬 표시(Sp_Item_Equip_Spell_Icon)를 켠다. 0.25초마다 갱신한다.
+- 탭 글자(2026-12-22): 전체 · 정령 · 전용(Panel_MythSkill) · 특수(Panel_EquipSkill). 근거는 UIStaticTextData_Korean의 SKILL_TAB_BTN\PANEL_ALL · PANEL_SKILL · PANEL_MYTHSKILL · PANEL_EQUIPSKILL 행이다. 전에는 MythSkill 탭에 CSB 글자 "특수"를, EquipSkill 탭에 자체 글자 "착용"을 썼다. 아래쪽 버튼도 표(SKILL_ALL\MENU_BUTTON\BTN_SKILLCARD)대로 "스킬카드"이다(CSB는 "스킬 카드"). 상세 보기 · 속성 변경 · 디버프 · "사용 가능한 착용 스킬이 없습니다."는 표와 CSB가 같다.
+- 표를 CSB보다 우선한 근거: 표는 화면 노드 경로(TextDesc)로 글자를 정한다. 원본 UI 843장면의 글자 5,646개 가운데 5,622개에 행이 있고, 5,221개는 CSB와 같으며 401개가 다르다(줄바꿈 문자 차이는 같은 것으로 셈). 다른 행 가운데 운영 중인 안내는 표에 있다(MONSTERBOOK_ALL\LABEL_COLLECTIONGUIDE는 2026년 10~11월 기간 안내, CSB는 기간 없는 문구). 따라서 표가 화면에 덮어쓰는 글자라고 추정한다. 클라이언트 실행 화면으로 직접 확인한 것은 아니다(미확인). 표에도 "Text Label" 같은 자리 글자와 오래된 글이 섞여 있어 다른 창에 일괄 적용하지 않는다.
+- 표에서 매번 읽지 않고 상수로 둔다. 21,046행을 읽는 데 매번 약 0.12~0.15초가 걸리고 TextDesc 색인이 없다. tests/original_ui_skill_window_tabs_test.gd가 정의 표가 있을 때 상수와 실제 행을 비교한다.
+- 탭별 목록: 전체(목록 전부), 정령(요정만: 원소 계열 스킬, 기록 school fire·earth·water·wind, ScrollView_Special), 전용(카드에 묶인 스킬: 원본 SpellLearnLimit.LimitBuffCardID → 기록 approx_required_card, ScrollView_MythSkill), 특수(착용 장비가 주는 스킬: 기록 equipment_spell523, Nd_ItempEquip과 착용 스킬 안내).
+- TWILIGHT 근사(근거 약함) · 탭 분류: 원본 클라이언트의 탭 분류 규칙은 표에 없다(미확인). ScrollView 이름(Special·MythSkill·EquipSkill), SpellLearnLimit의 [신화] 카드 스킬, ItemBonus EquipSpellClassID를 근거로 나눴다. 정령 탭은 요정에게만 보인다. UITextData_Korean 44674 "{0} 스킬이 활성화됐습니다. 스킬창의 특수 탭을 확인해 주세요."가 특수 탭을 말한다. 표에 적힌 규칙은 하나이다: UIStaticTextData_Korean SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP "사용 스킬은 활성화 했다면 스킬 - 특수 탭에서 사용이 가능합니다."(개방한 수호성 사용 스킬). 지금 특수 탭에는 착용 장비 스킬만 있고 수호성 사용 스킬은 아직 없다. 전용 탭은 카드에 묶인 스킬 기록이 없어 현재 모든 직업에서 비어 있다.
+- 원본 장면과 다른 점(바꾸지 않음): 탭 줄의 새 스킬 표시(Sp_New)는 언제 켜는지 미확인이라 뺐다. 탭 사이 간격 70은 Skill_Tab_Btn 패널 너비이고 줄 시작 위치는 근사이다. 슬롯 배열(4칸, 간격 78)은 Slot_Skill 버튼 크기로 놓았고 원본 배열 규칙은 미확인이다. 슬롯의 Aura·Target·Self·Party·Increase·Auto·Repair·Infinity·Nd_Grace 표시와 Slot_Skill의 재사용 효과·번호·광전사 표시는 뺐다. 누른 스킬의 이름 표시는 Skill_All에 없는 자체 동작이다(사용자 요청 2026-12-08). 표에는 커스텀 탭(SKILL_ALL\ND_CUSTOM "자동 사용 간격", SKILL_TAB_CUSTOM)도 있으나 이 팩의 Skill_All에는 노드가 없어 만들지 않았다.
+- 버튼: 스킬 카드는 스킬 카드 창을 연다. 속성 변경(요정, Elemental 계열)은 원본 GameClassSpellGroup을 다루는 기존 스킬 계열 전환 화면을 연다. 디버프(마법사, MagicMaster 계열)는 원본 장면에 있지만 지금은 숨긴다(2026-11-21에 뺀 상태 유지). 다른 직업에는 계열 버튼이 없다(원본 Skill_All에 그 직업 버튼이 없음).
+- 슬롯: Label_CoolTime은 world.skill_cooldowns의 남은 재사용 시간이다. Text_Amount는 퀵슬롯과 같은 원본 수량(탄약·누적 충전)만 쓰고, 가방 재료만 쓰는 스킬에는 수량을 표시하지 않는다(사용자 보고 2026-12-08). 착용 장비가 주는 스킬에는 원본 장비 스킬 표시(Sp_Item_Equip_Spell_Icon)를 켠다. 0.25초마다 갱신한다.
 - 160개 고정 절단을 없앴다. 보이는 줄 근처만 노드로 만들기 때문에 200개가 넘어도 마지막 스킬까지 스크롤하고 선택할 수 있다.
 
 ## 스킬 상세 (ToolTip_HudType_Skill)와 소환 명령 (Set_T_Cen_TargetLayout_Summon)
