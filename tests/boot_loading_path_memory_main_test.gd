@@ -24,6 +24,7 @@ const STAGES: Array[String]=["main_scene_prepare","main_scene_resource","main_sc
 	"world_load_data","world_set_map","world_quests","world_npc_spells","item_register","world_patch523_equipment"]
 const ROUTE_TIMEOUT_MSEC: int=1200000
 const LOBBY_TIMEOUT_MSEC: int=30000
+const LOG_CAP_BYTES: int=16777216
 var checks: int=0
 var failures: Array[String]=[]
 var pass_done: bool=false
@@ -112,6 +113,11 @@ func run() -> void:
 	if not PRESENCE.definitions():
 		await finish(false,{})
 		return
+	# A cold route writes ~0.6 MB of boot log, past two 256 kB files, so the
+	# first stages were gone by the end (local cold runs: main_scene_prepare,
+	# main_scene_load, world_ready missing). Only this process's log cap is
+	# raised; the route itself is unchanged.
+	BOOT_LOG._cap=maxi(BOOT_LOG._cap,LOG_CAP_BYTES)
 	var started: int=Time.get_ticks_msec()
 	var loader: Control=(load("res://scenes/boot/Loading.tscn") as PackedScene).instantiate()
 	loader.destination="res://scenes/boot/Characters.tscn"
