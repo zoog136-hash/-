@@ -6,7 +6,9 @@ extends RefCounted
 ## inside ScrollView_All; each shows the skill's original picture
 ## (Source523SkillBuffImages), the authored Img_Disabled cover while the
 ## skill is not learned and the authored passive mark. Tapping a slot selects
-## it (Sp_slot_select). 상세 보기는 the existing focused skill actions.
+## it (Sp_slot_select). 상세 보기 opens the original detail
+## (ToolTip_HudType_Skill, source_main_skill_detail); the self-made workspace
+## stays only for _purchase_only_in_workspace and for packs without that scene.
 ## The tab strip is one Skill_Tab_Btn per tab: 전체 (every listed skill),
 ## 정령 (요정 only: the elemental school skills, record school fire / earth /
 ## water / wind; ScrollView_Special), 특수 (the card-bound skills, original
@@ -28,6 +30,8 @@ const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const RULES=preload("res://scripts/skill_rules.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
+const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
 const QUICK=preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 const ROOT="UI/FloatingUi/Skill_All.csb"
 const TAB="UI/FloatingUi/Skill_Tab_Btn.csb"
@@ -103,6 +107,7 @@ func open(parent: Node) -> Dictionary:
 
 func close() -> void:
 	_hide_name()
+	_close_companion()
 	if _detail!=null:_detail.close()
 	_detail=null
 	_detail_restore=Callable()
@@ -540,8 +545,51 @@ func _move_highlight() -> bool:
 		(node as CanvasItem).visible=str(slot.id)==_selected
 	return true
 
+## 상세 보기: the original detail over this window's own canvas. The list
+## scene is only hidden, so closing shows the same scroll and selection.
 func _detail_requested() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var parent: Node=_parent.get_ref() as Node if _parent!=null else null
+	var at: int=_records.find_custom(func(row: Dictionary) -> bool:return _id(row)==_selected) if not _selected.is_empty() else -1
+	if is_instance_valid(hud) and is_instance_valid(parent) and at>=0 and original_detail_available() and not _purchase_only_in_workspace(_records[at],_catalog(hud)):
+		var opened: Dictionary=open_original_detail(parent,_records[at],Callable(hud,"_sync_screen_focus"))
+		if opened.get("ok",false):
+			_open_companion(_records[at])
+			return opened
 	return _open_existing_skill_actions()
+
+static func _catalog(hud: Node) -> Object:
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	var service: Variant=world.get("original_skills") if is_instance_valid(world) else null
+	return service.get("catalog") if service is Object else null
+
+## An unlearned skill that can only be bought with the self-made workspace's
+## 스킬북 구입: a fixed 아데나 price, but neither a 스킬 교본 nor an original
+## book of the skill merchant ("마법서 (…)" and the other class books, 76
+## records; the user has not decided their route yet, 2026-12-22). Remove
+## this rule together with that workspace once they have one.
+static func _purchase_only_in_workspace(record: Dictionary, catalog: Object) -> bool:
+	if catalog==null or Detail.is_learned(record,catalog):return false
+	if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name","")).is_empty():return false
+	return not HostBooks.is_book(record) and not OriginalBooks.original_book_skill_ids().has(_id(record))
+
+## INTEGRATION POINT, the only place that opens a panel beside the detail:
+## the summon commands of a learned summon skill
+## (source_main_summon_command_window.gd: open(pack,parent,world,hud),
+## close(), is_open()). Until that script is in the tree nothing opens. Set
+## _companion to the opened window; close_detail and close end it.
+var _companion: RefCounted
+
+func _open_companion(record: Dictionary) -> Dictionary:
+	_close_companion()
+	var catalog: Object=_catalog(_hud.get_ref() if _hud!=null else null)
+	if catalog==null or not Detail.is_learned(record,catalog) or str(catalog.resolve(record).get("mode",""))!="summon":return {}
+	return {}
+
+func _close_companion() -> void:
+	var previous: RefCounted=_companion
+	_companion=null
+	if previous!=null:previous.close()
 
 func original_detail_available() -> bool:
 	return _original_detail_pack()!=null
@@ -560,6 +608,8 @@ func open_original_detail(parent: Node, record: Dictionary, restore: Callable) -
 	if result.get("ok",false):
 		_detail=detail
 		_detail_restore=restore
+		# The tapped name belongs to the list slot that is now covered.
+		_hide_name()
 		if is_open():_scene.hide()
 	return result
 
@@ -567,6 +617,7 @@ func detail_is_open() -> bool:
 	return _detail!=null and _detail.is_open()
 
 func close_detail() -> void:
+	_close_companion()
 	if _detail==null:return
 	_detail.close()
 	_detail=null
@@ -575,7 +626,8 @@ func close_detail() -> void:
 	if is_open():_scene.show()
 	if restore.is_valid():restore.call()
 
-## The existing skill actions stay reachable and are also the older-pack fallback.
+## The self-made workspace: _purchase_only_in_workspace skills and packs
+## without the original detail.
 func _open_existing_skill_actions() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or _selected.is_empty():return _fail("source_skill_window_skill_unselected")

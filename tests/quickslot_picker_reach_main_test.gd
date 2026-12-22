@@ -6,9 +6,10 @@ const ITEM_FIXTURE = preload("res://tests/support/original_item_fixture.gd")
 ## skill/item, as in the original client (Skill_All sits above the
 ## Hud_QuickSlot_All pages, which stay open while registering).
 ## Actual Main with real screen touches (ScreenTouch / ScreenDrag):
-##  - skill: learn (skill window detail: 스킬북/재료 구입 -> 스킬 습득), open the
+##  - skill: learn (skill workspace: 스킬북/재료 구입 -> 스킬 습득), open the
 ##    skill window (original Skill_All with the UI pack: tap the slot, then
-##    상세 보기), tap 퀵슬롯 · 자동, then tap an empty bottom slot of the right
+##    상세 보기, which opens the original detail since 2026-12-22; the
+##    workspace that owns 퀵슬롯 · 자동 is then opened directly), tap 퀵슬롯 · 자동, then tap an empty bottom slot of the right
 ##    page -> registered there; again for the left page after a page swipe
 ##    on the left group while the window is open
 ##  - the registered slot keeps its slight pull (AUTO on/off) after the window
@@ -246,7 +247,13 @@ func open_skill_picker(record: Dictionary) -> bool:
 		check(str(window.selected()) == want, "the skill slot is selected")
 		var search: Control = source_button_area(window._scene,"Btn_Search")
 		if search != null and on_screen(center(search)): await tap(center(search))
-		if not (hud.workspace.visible and hud.active_section == "skills"): window._detail_requested()
+		if not window.detail_is_open(): window._detail_requested()
+		await frames(2)
+		check(window.detail_is_open() and not hud.workspace.visible, "상세 보기 of a learned skill opens the original detail")
+		window.close_detail()
+		check(window.is_open() and str(window.selected()) == want, "closing it returns to the list and its selection")
+		hud._close_workspace()
+		hud.open_skills_workspace(str(record.id))
 		await frames(6)
 	else:
 		evidence["skill_window"] = "twilight"

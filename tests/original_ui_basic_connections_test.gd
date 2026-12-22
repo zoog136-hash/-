@@ -13,6 +13,8 @@ class SkillHost extends Node:
 	var action_skill: String=""
 	func open_skills_workspace(id: String) -> void:
 		action_skill=id
+	func _sync_screen_focus() -> void:
+		pass
 class EmptyPack extends RefCounted:
 	var manifest: Dictionary={}
 var checks: int=0
@@ -65,6 +67,7 @@ func verify_original(pack: RefCounted,host: SkillHost,record: Dictionary) -> voi
 		check(has_scope,"the installed complete pack exposes the original detail even with UI46 selected")
 	var result: Dictionary=window.open_original_detail(host,record,Callable())
 	if not has_scope:
+		window._parent=weakref(host)
 		check(not result.get("ok",false) and window._detail_requested().get("existing_skill_window",false) and host.action_skill=="probe","an installed older pack keeps the existing skill actions")
 		return
 	check(result.get("handled",false) and result.get("member","")==DETAIL.MEMBER,"the skill detailed-view callback mounts the original popup: "+str(result))
@@ -85,7 +88,14 @@ func verify_original(pack: RefCounted,host: SkillHost,record: Dictionary) -> voi
 		check(router.route(t,position,[button]).get("handled",false),"real close button owns touch")
 	check(not window.detail_is_open() and window._scene.visible and window._scroll==-67.0 and window._selected=="probe","closing restores selected list at the same scroll")
 	check(window._slot_pressed("probe").get("selected")=="probe" and host.action_skill.is_empty(),"a repeated slot tap stays in the original list")
-	check(window._detail_requested().get("existing_skill_window",false) and host.action_skill=="probe","the detail action opens the focused skill workspace")
+	# 2026-12-22 (user request: skill screens in the original form): 상세 보기
+	# opens the original detail; it opened the self-made workspace before.
+	window._parent=weakref(host)
+	check(window._detail_requested().get("member","")==DETAIL.MEMBER and window.detail_is_open() and not window._scene.visible and host.action_skill.is_empty(),"the detail action opens the original detail, not the self-made workspace")
+	window.close_detail()
+	check(window._scene.visible and window._scroll==-67.0 and window._selected=="probe","closing it restores the same list")
+	window._selected=""
+	check(not window._detail_requested().get("ok",false) and not window.detail_is_open() and host.action_skill.is_empty(),"nothing opens without a selection")
 	var tiles=TILES.new()
 	tiles.configure(pack)
 	var tile: Dictionary=tiles.tile("memory_places")

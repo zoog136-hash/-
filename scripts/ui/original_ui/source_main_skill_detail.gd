@@ -4,15 +4,27 @@ extends RefCounted
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
+const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
+const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const INDEX="res://data/ui/current523_skill_detail_index.json"
 const MEMBER="UI/ToolTip/ToolTip_HudType_Skill.csb"
 const SHA="1d7512e791b02975dc6be141f443d5f98c746c752ab6c7717ef3998013b32dc2"
 const LIST=15176
-const ROW="ItemInfo/ListView_BasicInfo/Panel_set"
+## Img_Texture_R: the left half's picture with flipX, both anchored to the
+## centre line by their right edge. The original widget flips by a negative
+## scale, i.e. around its anchor; the shared renderer flips a nine-slice in
+## place, which drew this half over the left one and left the right side bare.
+const TEXTURE_RIGHT=21424
+const TEXTURE_WIDTH=161.0
+## Named from the list down: the cloned rows bind the list alone, so a path
+## through ItemInfo left every row after the first on its placeholder text.
+const ROW="ListView_BasicInfo/Panel_set"
 const POSITION=Vector2(1008.0,-345.0)
 const ROW_HEIGHT=20.0
 const MAX_ROWS=17
+## The authored Text_Desc is 240 wide: 15 Korean letters a row.
+const ROW_LETTERS=15
 var _scene: Node2D
 var _dismiss: Callable
 var _target: Node2D
@@ -45,13 +57,15 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	if not is_instance_valid(parent) or not dismiss.is_valid() or str(record.get("name","")).is_empty():
 		return {"ok":false,"code":"source_skill_detail_host_unavailable"}
 	var skill: Dictionary=record
+	var learning: Array=[]
 	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
 	if is_instance_valid(world):
 		var service: Variant=world.get("original_skills")
 		if service is Object and service.get("catalog") is Object:
 			var resolved: Dictionary=service.catalog.resolve(record)
 			if not resolved.is_empty():skill=resolved
-	var rows: Array=readout(record,skill)
+			learning=learning_rows(record,service.catalog)
+	var rows: Array=readout(record,skill,learning)
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
 		"Title/Label":GradeFx.name_spec(record,str(record.name)),
@@ -85,6 +99,8 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 		var line: Node2D=clone.scene
 		next.add_child(line)
 		line.position.y=ROW_HEIGHT*index
+	var right: Variant=next.source_nodes.get(TEXTURE_RIGHT)
+	if is_instance_valid(right):right.position.x+=TEXTURE_WIDTH
 	close()
 	_scene=next
 	_dismiss=dismiss
@@ -153,7 +169,35 @@ func _show_target(expanded: bool) -> Dictionary:
 static func _row_spec(row: Array) -> Dictionary:
 	return {ROW+"/Text_Title":{"role":"source_text","text":str(row[0])},ROW+"/Text_Desc":{"role":"source_text","text":str(row[1])},ROW+"/Btn_Help":{"exclude":true}}
 
-static func readout(record: Dictionary,skill: Dictionary) -> Array:
+static func is_learned(record: Dictionary,catalog: Object) -> bool:
+	return int(catalog.learned.get(str(record.get("id","")),0))>0 or bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
+
+## Rows of a skill that is not learned yet: where its book is sold and the
+## first unmet condition. 획득처 and 마법 상인 are the original words (523
+## DescData_Korean skill texts: "[획득처 : 혈맹 상인, 마법 상인]"). Other
+## routes (drop, card, equipment) are not known here and get no 획득처 row.
+static func learning_rows(record: Dictionary,catalog: Object) -> Array:
+	if is_learned(record,catalog):return []
+	var rows: Array=[]
+	if HostBooks.is_book(record) or OriginalBooks.original_book_skill_ids().has(str(record.get("id",""))):rows.append(["획득처","마법 상인"])
+	var unmet: String=preload("res://scripts/ui/release_text.gd").body(str(catalog.reason(record,true)))
+	for part: String in _wrapped(unmet):
+		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
+	return rows
+
+static func _wrapped(text: String) -> PackedStringArray:
+	var parts: PackedStringArray=[]
+	for paragraph: String in text.split("\n",false):
+		while not paragraph.is_empty():
+			var width: int=mini(ROW_LETTERS,paragraph.length())
+			if width<paragraph.length():
+				var whitespace: int=paragraph.left(width+1).rfind(" ")
+				if whitespace>0:width=whitespace
+			parts.append(paragraph.left(width))
+			paragraph=paragraph.substr(width).strip_edges()
+	return parts
+
+static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> Array:
 	var passive: bool=Rules.is_passive(skill)
 	var rows: Array=[["종류","패시브" if passive else "액티브"]]
 	var job: String=str(skill.get("display_class",record.get("class","")))
@@ -162,19 +206,16 @@ static func readout(record: Dictionary,skill: Dictionary) -> Array:
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
+	# Before the description, which is the part the row limit may cut.
+	rows.append_array(learning)
 	var description: String=str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n")
 	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
 	description=preload("res://scripts/ui/release_text.gd").body(description)
 	var damage: String = preload("res://scripts/skills/player_skills523.gd").damage_summary(skill)
 	if not passive and not damage.is_empty(): description = damage + "\n" + description
-	for paragraph: String in description.split("\n",false):
-		while not paragraph.is_empty() and rows.size()<MAX_ROWS:
-			var width: int=mini(15,paragraph.length())
-			if width<paragraph.length():
-				var whitespace: int=paragraph.left(width+1).rfind(" ")
-				if whitespace>0:width=whitespace
-			rows.append(["",paragraph.left(width)])
-			paragraph=paragraph.substr(width).strip_edges()
+	for part: String in _wrapped(description):
+		if rows.size()>=MAX_ROWS:break
+		rows.append(["",part])
 	return rows
 
 func _close_pressed() -> Dictionary:
