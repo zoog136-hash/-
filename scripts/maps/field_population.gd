@@ -54,7 +54,11 @@ var _hunt_tail: int = 0
 ## the empty slots of a spot the player comes to, SPOT_FILL_SECONDS apart.
 ## One leaves per frame at most; a spot the player left hands its slot back to
 ## the ordinary sweep, which parks it.
+## A spot out of spawning reach is not tried at all. One without a free point
+## asks INSTANT_TRIES times, then like any failed search, SPOT_RETRY_MAX at most.
 const INSTANT_RETRY_SECONDS: float = 0.25
+const INSTANT_TRIES: int = 3
+const SPOT_RETRY_MAX: float = 4.0
 const SPOT_FILL_SECONDS: float = 0.2
 var _instant_due: Array[Dictionary] = []
 const INITIAL_SPAWNS_PER_FRAME: int = 3
@@ -1130,13 +1134,13 @@ func _queue_instant(slot: Dictionary, delay: float) -> void:
 ## At most one hunting spot monster per frame. The spawn itself is the ordinary
 ## one (admission, floor search, pooled actor, setup).
 func _drain_instant() -> void:
-	if not _instant_open(): return
+	if _instant_due.is_empty() or not _instant_open(): return
 	for index: int in _instant_due.size():
 		var slot: Dictionary = _instant_due[index]
 		if float(slot.instant_at) > _hunt_clock: continue
 		_instant_due.remove_at(index)
 		pending_spawn_ids.erase(int(slot.slot_id))
-		if not _zone_active(slot.region):
+		if not _zone_active(slot.region) or not _spot_in_reach(slot.region):
 			slot.erase("instant_due")
 			return
 		_spawn_slot(slot)
@@ -1146,10 +1150,19 @@ func _drain_instant() -> void:
 		elif not slot.has("budget_deferred"):
 			# No free floor point (or the field's actor limit): look again soon.
 			slot.search_failed = false
-			_queue_instant(slot, INSTANT_RETRY_SECONDS)
+			if int(slot.get("spawn_failures", 0)) < INSTANT_TRIES:
+				slot.spawn_failures = int(slot.get("spawn_failures", 0)) + 1
+				_queue_instant(slot, INSTANT_RETRY_SECONDS)
+			else:
+				slot.erase("instant_due")
+				slot.remaining = minf(SPOT_RETRY_MAX, _spawn_retry_delay(slot))
 		return
 
 func _instant_open() -> bool:
+	return true
+
+## Whether a spawn point of this spot can lie near enough to the player.
+func _spot_in_reach(_region: Dictionary) -> bool:
 	return true
 
 # The live Elf defence is won only when these slots are clear at the same
@@ -1359,7 +1372,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 					# A spot the player comes to fills on its own pace. In the
 					# shared one (tokens, slot order) it was still short after a
 					# minute beside a busy field.
-					if not slot.has("retry_queued"): _queue_instant(slot, SPOT_FILL_SECONDS * _instant_due.size())
+					if not slot.has("retry_queued") and _spot_in_reach(slot.region): _queue_instant(slot, SPOT_FILL_SECONDS * _instant_due.size())
 					continue
 				if slot.region.has("source_game_id") or slot.region.has("local_habitat"):
 					pending_initial_spawns.append(slot)

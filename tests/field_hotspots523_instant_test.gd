@@ -32,6 +32,8 @@ class Host extends RefCounted:
 class Population extends POPULATION:
 	var active: bool=true
 	var room: bool=true
+	var reach: bool=true
+	func _spot_in_reach(_region: Dictionary) -> bool: return reach
 	var spawned: Array[int]=[]
 	func _zone_active(_region: Dictionary) -> bool: return active
 	func _active_elf_clear() -> bool: return false
@@ -152,6 +154,7 @@ func queue() -> void:
 	await process_frame
 	pop._drain_instant()
 	check(pop._instant_due.size()==1 and pop.slots[0].monster==null,"a full spot keeps its slot waiting")
+	check(pop._budget_open(Engine.get_process_frames()) and pop._budget_used==0,"a search without a point leaves the frame to the field's other monsters")
 	pop.room=true
 	await process_frame
 	pop._drain_instant()
@@ -160,6 +163,41 @@ func queue() -> void:
 	await process_frame
 	pop._drain_instant()
 	check(is_instance_valid(pop.slots[0].monster),"it returns once there is room")
+	# Still no room after INSTANT_TRIES: a slow recheck, never a queue that
+	# spins beside the field's other monsters.
+	kill(pop,0)
+	pop.room=false
+	for attempt: int in pop.INSTANT_TRIES+1:
+		await process_frame
+		pop._hunt_clock+=pop.INSTANT_RETRY_SECONDS
+		pop._drain_instant()
+	check(pop._instant_due.is_empty() and not pop.pending_spawn_ids.has(0) and float(pop.slots[0].remaining)>=1.0 and float(pop.slots[0].remaining)<=pop.SPOT_RETRY_MAX,"failed searches back off: %s"%pop.slots[0].remaining)
+	pop.room=true
+	pop.slots[0].spawn_failures=0
+	pop._queue_instant(pop.slots[0],0.0)
+	# Out of spawning reach: not even tried.
+	pop.reach=false
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[0].monster==null and pop._instant_due.is_empty() and pop._budget_used==0,"a spot out of reach costs nothing")
+	pop.reach=true
+	# Deferred attempts end in the shared retry queue: still one per frame, and
+	# an ordinary slot without a token ahead of them blocks nothing.
+	pop.spawned.clear()
+	pop._spawn_tokens=0.0
+	kill(pop,1)
+	pop._instant_due.clear();pop.pending_spawn_ids.clear()
+	pop.slots[5].monster.free();pop.slots[5].monster=null
+	for id: int in [5,0,1]:
+		if id!=5: pop.slots[id].instant_due=true
+		pop._queue_retry(pop.slots[id])
+	await process_frame
+	pop._drain_retry()
+	check(pop.spawned==[0],"one deferred spot monster per frame: %s"%[pop.spawned])
+	await process_frame
+	pop._drain_retry()
+	check(pop.spawned==[0,1] and pop._retry.size()==1 and pop._retry[0]==pop.slots[5] and pop.slots[5].retry_queued==true,"the ordinary slot keeps its place: %s"%[pop.spawned])
+	pop._retry.clear();pop.slots[5].erase("retry_queued")
 	# The player left: nothing is built, the ordinary sweep takes the slot back.
 	pop.spawned.clear();pop.active=false
 	kill(pop,1)

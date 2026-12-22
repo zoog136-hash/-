@@ -44,7 +44,33 @@ func play() -> void:
 			world.player.set_auto_enabled(false)
 			world.player.set_physics_process(false)
 			for spot: Array in SPOTS: await visit(spot[0],spot[1])
+			await beside()
 	world.queue_free();await process_frame
+
+## A place about 35 cells beside petra_5: its zone is awake, but no point of it
+## is within spawning reach. The field's ordinary monsters must appear as ever
+## (they did not: the spot's failing searches took every frame's spawn turn).
+func beside() -> void:
+	var at:=Vector2(57240,19368)
+	var field: Object=world.field_map
+	if not check(field.walkable(at) and await world.prepare_map_point(at),"the place beside petra_5"): return
+	world.player.clear_click_path()
+	world.player.global_position=at
+	world.player.camera.reset_smoothing()
+	world.refresh_map_after_jump()
+	var pop: Node=world.field_population
+	var spot: Array=pop.slots.filter(func(slot: Dictionary) -> bool:return slot.region.get("hotspot")=="petra_5")
+	var others: Array=pop.slots.filter(func(slot: Dictionary) -> bool:return not slot.region.has("hotspot") and slot.region.mode=="normal" and pop._zone_active(slot.region))
+	check(spot.size()==10 and pop._zone_active(spot[0].region) and not pop._spot_in_reach(spot[0].region) and others.size()>=5,"an awake spot out of reach among %d ordinary slots"%others.size())
+	pop._fill_remaining=0.0
+	var began: int=Time.get_ticks_msec()
+	while Time.get_ticks_msec()-began<40000 and others.filter(living).size()<5:
+		world.max_hp=99999999;world.hp=99999999
+		OS.delay_usec(3000)
+		await process_frame
+	evidence["beside"]={"ordinary":others.filter(living).size(),"seconds":snappedf((Time.get_ticks_msec()-began)/1000.0,0.1)}
+	check(others.filter(living).size()>=5,"ordinary monsters appear beside the spot: %s"%[evidence.beside])
+	check(pop._instant_due.is_empty() and not spot.any(living),"the spot out of reach is not tried")
 
 func living(slot: Dictionary) -> bool:
 	return is_instance_valid(slot.monster) and not slot.monster.dead
