@@ -51,6 +51,7 @@ func run() -> void:
 			mental_focus()
 			saint_vital()
 			prime_order()
+			valkyrie()
 			assassin()
 			giga_drive()
 			earth_shield()
@@ -169,6 +170,22 @@ func prime_order() -> void:
 	learn("프라임 오더")
 	same(catalog.stat("stunResistance"), original(64351, "SpecialResistance", 90, 6) / 10000.0, "프라임 오더 stun resistance")
 	same(catalog.stat("damageReduction"), original(64351, "DamageReduction"), "프라임 오더 reduction")
+
+func valkyrie() -> void:
+	reset("뇌신", 90, "창")
+	var stun: Dictionary = catalog.record_for("썬더 스턴")
+	var reach: float = float(catalog.resolve(stun).range)
+	var chance: float = skills.status.chance({"status":"stun", "status_chance":0.3}, target, world)
+	learn("발키리")
+	check(world._current_attack_range_cells() == int(original(70171, "ChangeWeaponAttackRange", 90, 4)), "발키리 spear range: %d" % world._current_attack_range_cells())
+	same(catalog.stat("reductionIgnorePct"), original(70171, "IgnoreDamageReductionPercent") / 10000.0, "발키리 ignore")
+	same(catalog.stat("stunAccuracy"), original(70171, "HitSpecialResistance", 90, 6) / 10000.0, "발키리 stun")
+	same(skills.status.chance({"status":"stun", "status_chance":0.3}, target, world) - chance, 0.05, "발키리 stun chance")
+	same(float(catalog.resolve(stun).range) - reach, 32.0 * original(70171, "SpellRangeBonus", 90, 69571), "썬더 스턴 range")
+	same(catalog.stat("meleeHit") + catalog.stat("stunHit") + catalog.stat("referenceReach") + catalog.stat("referenceReductionIgnore"), 0.0, "발키리: the made-up numbers are gone")
+	world.equipped_items["weapon"]["type"] = "한손검"
+	world._invalidate_equipment_static()
+	check(world._current_attack_range_cells() == 1, "a sword keeps its range: %d" % world._current_attack_range_cells())
 
 func assassin() -> void:
 	for weapon: Array in [["크로우", 9], ["이도류", 8], ["단검", 0]]:
