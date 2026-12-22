@@ -43,6 +43,7 @@ CHECKS = [
     ('cash_install_lookup_scope_test', []),
     ('source523_shop_startup_scope_test', []),
     ('auto_original_action_art_main_test', []),
+    ('box_substitute_retired_main_test', []),
     ('use_success_text_main_test', []),
     ('speed_group_single_main_test', []),
     ('held_passives_original_main_test', []),
@@ -349,6 +350,7 @@ CHECKS = [
     ('ui_route_nodes523_test', []),
     ('original_ui_trial_dungeon_window_test', []),
     ('original_ui_schedule_window_test', []),
+    ('schedule_ground_names_main_test', []),
     ('original_ui_attendance_window_main_test', []),
     ('original_ui_bitmap_font_bom_test', []),
     ('original_ui_post_window_main_test', []),
@@ -1481,6 +1483,7 @@ ISOLATED_CHECKS = frozenset({
     'hud_card_state_publish_test',
     'frame_hitch_heartbeat_cost_test',
     'auto_original_action_art_main_test',
+    'box_substitute_retired_main_test',
     'use_success_text_main_test',
     'speed_group_single_main_test',
     'held_passives_original_main_test',
@@ -1658,6 +1661,211 @@ def check_log_name(name, user_args):
     suffix = re.sub(r'\W+', '_', ' '.join(user_args)).strip('_')
     return name + '__' + suffix if suffix else name
 
+# Original-pack run only: a profile whose original tables are already built.
+# Every pack check used to rebuild the same 0.9 GB of tables on its first boot
+# (five checks measured 2026-12-22: 186 s each, 63 s with the tables ready).
+# One plain boot of the game per job builds them, from this job's own pack and
+# code; nothing is taken from another run, so there is no key that could be
+# stale, and no pack bytes leave the runner. The game still verifies each file
+# by its own pack and code keys. Saves and settings are never copied.
+# The profile's links to the pack's tables stay out: each start of the game makes its own.
+PREPARED_FILES = ('current523_bake', 'original_ui_pages', 'verified_stamps.json')
+PREPARED_LOG = 'prepared-profile.txt'
+COLD_CHECKS = Path(__file__).with_name('ci_source523_cold_checks.json')
+PREPARED_PROFILE: dict = {}
+
+
+def load_cold_checks(path: Path = COLD_CHECKS) -> set:
+    names = set()
+    known = {name for name, _ in CHECKS}
+    for group, entry in json.loads(path.read_text())['groups'].items():
+        if not str(entry.get('reason', '')).strip() or set(entry['checks']) - known:
+            raise ValueError(f'cold checks: missing reason or unknown check in {group}: {sorted(set(entry["checks"]) - known)}')
+        names |= set(entry['checks'])
+    return names
+
+
+def prepare_profile(command, target, workspace: Path, log: Path, env, guard=None, failures=None,
+                    limit=900, quiet=20) -> bool:
+    """Boot the game once and keep the tables it built. False (every check then
+    starts from an empty profile, as before) unless the boot finished cleanly
+    and left the pack as it was: tables built from a changed pack must not spread."""
+    started = time.monotonic()
+    boot_env = dict(env, XDG_DATA_HOME=str(workspace / 'boot/data'),
+                    XDG_CONFIG_HOME=str(workspace / 'boot/config'), XDG_CACHE_HOME=str(workspace / 'boot/cache'))
+    ready = False
+    if guard is not None:
+        guard.begin('prepared profile boot')
+    with log.open('w') as stream:
+        process = subprocess.Popen(command, cwd=target, env=boot_env, stdout=stream, stderr=subprocess.STDOUT)
+        written, changed = -1, started
+        while process.poll() is None and time.monotonic() - started < limit:
+            time.sleep(1)
+            text = log.read_text(errors='replace')
+            ready = ready or ' ev=loading_ready ' in text
+            count = text.count(' op=commit ') + text.count(' op=write ')
+            if count != written:
+                written, changed = count, time.monotonic()
+            # The last tables are written shortly after the world opens.
+            if ready and time.monotonic() - changed > quiet:
+                break
+        exited = process.poll()
+        process.terminate()
+        try:
+            process.wait(30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    broken = 'SCRIPT ERROR' in log.read_text(errors='replace')
+    pack_kept = True
+    if guard is not None:
+        try:
+            guard.end('prepared profile boot')
+        except RuntimeError as error:
+            pack_kept = False
+            failures.append(str(error))
+    homes = [path for path in (workspace / 'boot/data').glob('godot/app_userdata/*') if (path / 'current523_bake').is_dir()]
+    linked = [str(path) for home in homes for name in PREPARED_FILES for path in [home / name, *(home / name).rglob('*')] if path.is_symlink()]
+    if not ready or broken or exited is not None or len(homes) != 1 or not pack_kept or linked:
+        print(f'::warning title=Prepared profile::not used (ready={ready} script_error={broken} exit={exited} profiles={len(homes)} pack_kept={pack_kept} links={linked[:3]}); every check starts empty', flush=True)
+        return False
+    kept = workspace / 'prepared'
+    kept.mkdir()
+    for name in PREPARED_FILES:
+        if (homes[0] / name).exists():
+            (homes[0] / name).rename(kept / name)
+    size = sum(path.stat().st_size for path in kept.rglob('*') if path.is_file())
+    PREPARED_PROFILE.update(source=kept, home=homes[0].relative_to(workspace / 'boot/data'), cold=load_cold_checks(), copies=[])
+    shutil.rmtree(workspace / 'boot')
+    print('CORE_PREPARED_PROFILE', json.dumps({'seconds': round(time.monotonic() - started, 1), 'mb': round(size / 1e6),
+                                               'files': sum(1 for path in kept.rglob('*') if path.is_file())}), flush=True)
+    return True
+
+
+def fill_profile(name: str, data: Path) -> None:
+    if not PREPARED_PROFILE or name in PREPARED_PROFILE['cold']:
+        return
+    started = time.monotonic()
+    shutil.copytree(PREPARED_PROFILE['source'], data / PREPARED_PROFILE['home'])
+    PREPARED_PROFILE['copies'].append(time.monotonic() - started)
+
+
+class PackGuard:
+    """Original-pack run only: no check may change the pack the others read.
+
+    The game links the pack's tables/source.zip into every profile, so a check
+    that writes user://growth96_definitions/source.zip writes the pack. On
+    2026-12-22 one replaced the 25 MB original with a 135 byte archive and every
+    later check of that runner ran without the original tables, some reported
+    as passed. The workflow makes the pack read-only; this finds a change that
+    gets through anyway (a root runner, a changed mode), names the checks that
+    were running, fails them and puts the original bytes back.
+
+    After every check: size and time of the pack's own top-level files (tables
+    and manifests). At the end of the shard: every file of the pack, and the
+    SHA-256 of the top-level ones."""
+    KEEP_BYTES = 1024 * 1024 * 1024
+
+    def __init__(self, root: Path, keep: Path):
+        self.root = root.resolve()
+        self.lock = Lock()
+        self.running: list = []
+        self.changed: list = []
+        self.files = self._scan()
+        top = [path for path in self.files if path.count('/') <= 1]
+        if not top or sum(self.files[path][0] for path in top) > self.KEEP_BYTES:
+            raise ValueError(f'original pack: no usable top-level files in {self.root}')
+        self.kept = {}
+        for number, path in enumerate(sorted(top)):
+            copy = keep / str(number)
+            shutil.copyfile(self.root / path, copy)
+            self.kept[path] = (copy, sha256_file(copy))
+
+    @staticmethod
+    def _state(path: Path):
+        try:
+            info = path.lstat()
+            return (info.st_size, info.st_mtime_ns, info.st_ino)
+        except FileNotFoundError:
+            return None
+
+    def _scan(self) -> dict:
+        found = {}
+        pending = ['']
+        while pending:
+            folder = pending.pop()
+            with os.scandir(self.root / folder) as entries:
+                for entry in entries:
+                    path = folder + entry.name
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(path + '/')
+                    else:
+                        info = entry.stat(follow_symlinks=False)
+                        found[path] = (info.st_size, info.st_mtime_ns, info.st_ino)
+        return found
+
+    def begin(self, name: str) -> None:
+        with self.lock:
+            self.running.append(name)
+
+    def end(self, name: str) -> None:
+        """Raises when the pack changed; every check then running is named."""
+        with self.lock:
+            suspects = sorted(set(self.running))
+            self.running.remove(name)
+            paths = [path for path in self.kept if self._state(self.root / path) != self.files[path]]
+            if paths:
+                self._report(paths, suspects)
+
+    def finish(self) -> None:
+        with self.lock:
+            now = self._scan()
+            paths = sorted(path for path in set(now) | set(self.files) if now.get(path) != self.files.get(path))
+            paths += [path for path, (_, digest) in self.kept.items() if path not in paths and sha256_file(self.root / path) != digest]
+            if paths:
+                self._report(paths, ['unknown: found at the end of the shard'])
+
+    def _report(self, paths: list, suspects: list) -> None:
+        restored = [path for path in paths if self._restore(path)]
+        self.changed.append({'files': paths[:20], 'count': len(paths), 'running': suspects, 'restored': restored[:20]})
+        print('CORE_PACK_CHANGED', json.dumps(self.changed[-1]), flush=True)
+        print(f'::error title=Original pack changed::{paths[:5]} while running {suspects}', flush=True)
+        raise RuntimeError(f'original pack changed: {paths[:5]} ({len(paths)}) while running {suspects}')
+
+    def _restore(self, path: str) -> bool:
+        """Later checks read the original again; the failure stays."""
+        if path not in self.kept:
+            return False
+        target = self.root / path
+        try:
+            folder_mode = target.parent.stat().st_mode
+            os.chmod(target.parent, folder_mode | 0o200)
+            part = target.with_name(target.name + '.restore')
+            shutil.copyfile(self.kept[path][0], part)
+            os.utime(part, ns=(self.files[path][1],) * 2)
+            os.chmod(part, 0o444)
+            os.replace(part, target)
+            os.chmod(target.parent, folder_mode)
+            self.files[path] = self._state(target)
+            return sha256_file(target) == self.kept[path][1]
+        except OSError as error:
+            print(f'::error title=Original pack::cannot restore {path}: {error}', flush=True)
+            return False
+
+
+def sha256_file(path: Path) -> str:
+    try:
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+    except OSError:
+        return ''
+
+
+def pack_root(user_args) -> Path | None:
+    roots = [Path(str(a).split('=', 1)[1]) for a in user_args if str(a).startswith('--source523-pack=')]
+    return roots[0] if roots else None
+
+
 def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
@@ -1666,6 +1874,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
+            fill_profile(name, Path(profile) / 'data')
             return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
     return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
@@ -2074,6 +2283,8 @@ def main():
                         help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
                         help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--prepared-profile', action='store_true',
+                        help='Sharded mode with --fresh-profiles: copy the original tables one boot of this job built (optional pack run)')
     parser.add_argument('--fresh-profiles', action='store_true',
                         help='Sharded mode: every check starts with its own empty profile (optional pack run)')
     parser.add_argument('--only', default='',
@@ -2090,6 +2301,8 @@ def main():
         timeouts, extra = load_pack_check_config(args.pack_check_config)
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
+    if args.prepared_profile and not (args.shards and args.fresh_profiles):
+        raise ValueError('--prepared-profile needs --shards and --fresh-profiles')
     if args.shards:
         only = parse_check_names(args.only)
         if args.only and not only:
@@ -2156,6 +2369,12 @@ def main():
 
         skipped = []
         skipped_lock = Lock()
+        guard = None
+        if pack_root(args.user_arg) is not None:
+            kept = Path(profile) / 'pack-originals'
+            kept.mkdir()
+            guard = PackGuard(pack_root(args.user_arg), kept)
+            print('CORE_PACK_GUARD', len(guard.files), 'files', len(guard.kept), 'kept', flush=True)
 
         def execute(name, user_args, project, isolate=None):
             # A check listed twice with different arguments needs its own log:
@@ -2182,6 +2401,7 @@ def main():
                       'cash_install_lookup_scope_test':'CASH_INSTALL_LOOKUP_SCOPE_RESULT',
                       'source523_shop_startup_scope_test':'SHOP_STARTUP_SCOPE_RESULT',
                       'auto_original_action_art_main_test':'AUTO_ORIGINAL_ACTION_ART_RESULT',
+                      'box_substitute_retired_main_test':'BOX_SUBSTITUTE_RETIRED_RESULT',
                       'use_success_text_main_test':'USE_SUCCESS_TEXT_RESULT',
                       'speed_group_single_main_test':'SPEED_GROUP_RESULT',
                       'held_passives_original_main_test':'HELD_PASSIVE_RESULT',
@@ -2475,6 +2695,7 @@ def main():
                       'ui_route_nodes523_test':'UI_ROUTE_RESULT',
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
                       'original_ui_schedule_window_test':'ORIGINAL_UI_SCHEDULE_WINDOW_RESULT',
+                      'schedule_ground_names_main_test':'SCHEDULE_GROUND_NAMES_RESULT',
                       'original_ui_attendance_window_main_test':'ATTENDANCE_WINDOW_RESULT',
                       'original_ui_bitmap_font_bom_test':'BITMAP_FONT_BOM_RESULT',
                       'original_ui_post_window_main_test':'POST_WINDOW_RESULT',
@@ -3124,8 +3345,14 @@ def main():
                       'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
                       'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
                       'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
-            outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
-                      isolate_profile=project != target if isolate is None else isolate)
+            if guard is not None:
+                guard.begin(name)
+            try:
+                outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
+                          isolate_profile=project != target if isolate is None else isolate)
+            finally:
+                if guard is not None:
+                    guard.end(name)
             if outcome.get('status') == 'skipped':
                 with skipped_lock:
                     skipped.append([name, outcome['reason']])
@@ -3161,7 +3388,17 @@ def main():
                 done.append([index, name, list(user_args)])
 
         try:
-            run_shard_lanes(plan[args.shard], target, execute_planned)
+            if args.prepared_profile:
+                prepare_profile([args.godot, '--headless', '--path', str(target), '--', *args.user_arg], target,
+                                Path(profile), logs / PREPARED_LOG, env, guard, failures)
+            try:
+                run_shard_lanes(plan[args.shard], target, execute_planned)
+            finally:
+                if guard is not None:
+                    try:
+                        guard.finish()
+                    except RuntimeError as error:
+                        failures.append(str(error))
             if failures:
                 raise RuntimeError(f'{len(failures)} checks failed in shard {args.shard}')
         except Exception as error:
@@ -3171,6 +3408,10 @@ def main():
         finally:
             receipt.update(completed=sorted(done), failures=failures, skipped=sorted(skipped))
             (logs / SHARD_RESULT).write_text(json.dumps(receipt, indent=1))
+            copies = PREPARED_PROFILE.get('copies', [])
+            if copies:
+                print('CORE_PREPARED_COPIES', json.dumps({'count': len(copies), 'seconds_total': round(sum(copies), 1),
+                                                          'seconds_max': round(max(copies), 1)}), flush=True)
             print('CORE_SHARD_RESULT', json.dumps({'shard': args.shard, 'completed': len(done),
                   'planned': receipt['planned'], 'skipped': len(skipped), 'failures': failures}), flush=True)
             report_skipped(skipped, receipt['planned'])

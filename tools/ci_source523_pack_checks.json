@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "box_substitute_retired_main_test": {
+   "reason": "Opening boxes whose pool names a test card needs the original 523 box and card tables."
+  },
   "use_success_text_main_test": {
    "reason": "Item use messages through the bag's own input need the original 523 tables and items."
   },
@@ -70,6 +73,9 @@
   },
   "s32_edge_walk_test": {
    "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
+  },
+  "schedule_ground_names_main_test": {
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 name ends left of the Sp_Icn_Pay coin. Without the pack it checks the tag stripping and reports skipped."
   },
   "auto_hunt_obstacle_stall_main_test": {
    "timeout": 2700,
