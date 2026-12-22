@@ -22,6 +22,8 @@ func check(ok: bool,label: String) -> bool:
 	return ok
 
 class Actor extends TwilightMonster:
+	var inputs: Array=[]
+	func source_view_inputs() -> Array: return inputs
 	func _ready() -> void: pass
 	func shows_boss_marker() -> bool: return false
 
@@ -126,6 +128,27 @@ func queue() -> void:
 	check(pop.spawned==[0,1,2,3] and pop._instant_due.is_empty(),"all four return in death order")
 	check(range(4).all(func(id: int) -> bool:return not pop.pending_spawn_ids.has(id) and not pop.slots[id].has("instant_due")),"their slots are settled")
 	check(pop.slots[4].monster==null and pop.pending_spawn_ids.has(4),"the ordinary slot still waits")
+	# A kill without a strike (a skill) keeps its refill out of its own frame
+	# and the next one, which draws the death.
+	await process_frame
+	kill(pop,0,true)
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"no refill in the frame of the kill")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"nor in the one after it")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"then it returns")
+	# A prepared picture goes only to the admission it was made from.
+	var view:=Node2D.new()
+	pop._prepared={"admission":{"record":{"id":1}},"view":view}
+	check(pop.take_prepared_view({"record":{"id":2}})==null and pop.take_prepared_view({"record":{"id":1}})==view and pop.take_prepared_view({"record":{"id":1}})==null,"a prepared picture fits one admission and is handed over once")
+	view.free()
+	var unused:=Node2D.new()
+	pop._prepared={"admission":{},"view":unused}
+	pop._drop_prepared()
+	check(not is_instance_valid(unused) and pop._prepared.is_empty(),"an unused picture is freed")
 	# The player's strike frame and the next one start no spawn, for a bounded time.
 	kill(pop,0)
 	await process_frame
@@ -146,7 +169,30 @@ func queue() -> void:
 		pop._drain_instant()
 		waited+=1
 	check(waited==pop.STRIKE_WAIT_FRAMES+1,"strikes without a pause cannot hold it back: %d"%waited)
+	# A refill with a picture of its own takes one frame more, not a second wait
+	# (these inputs build no picture; the frame is spent all the same).
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	waited=0
+	while pop.slots[0].monster==null and waited<30:
+		await process_frame
+		pop._note_strike(1)
+		pop._drain_instant()
+		waited+=1
+	check(waited==pop.STRIKE_WAIT_FRAMES+2,"picture and actor share one wait: %d"%waited)
 	pop._strike_frame=-10
+	pop.spawned.clear()
+	# A full field builds no picture nobody can use.
+	pop.slots[0].monster.inputs=[{},{}]
+	kill(pop,0)
+	for extra: int in pop.MAX_ACTIVE: world.monsters_root.add_child(Node.new())
+	await process_frame
+	check(not pop._prepare_head_view() and pop.slots[0].has("view_inputs"),"no picture while the field is full")
+	for extra: Node in world.monsters_root.get_children(): extra.free()
+	check(pop._prepare_head_view() and not pop.slots[0].has("view_inputs"),"and one try once there is room")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"a refused picture does not stop the refill")
 	pop.spawned.clear()
 	# No room: ask again after INSTANT_RETRY_SECONDS, not every frame.
 	pop.room=false
@@ -226,10 +272,13 @@ func queue() -> void:
 	check(pop._instant_due.is_empty() and pop.pending_spawn_ids.is_empty(),"a map change clears the queue")
 	pop.free();world.monsters_root.free();world.free()
 
-func kill(pop: Population,id: int) -> void:
+## `carry` keeps the frames a kill holds back; the other checks are about the
+## queue itself.
+func kill(pop: Population,id: int,carry: bool=false) -> void:
 	var actor: TwilightMonster=pop.slots[id].monster
 	actor.dead=true
 	pop.release(actor)
+	if not carry: pop._strike_frame=-10
 	actor.free()
 
 func totals(regions: Array) -> Dictionary:
