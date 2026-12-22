@@ -185,7 +185,8 @@ func _row(entry: Dictionary,id: int,rank: int=0) -> Dictionary:
 	var on: bool=id==selected
 	var adena: bool=str(entry.currency.get("Name",""))=="Adena"
 	var name: String=entry_name(entry)
-	return {"member":ROWS[int(entry.category.ID)],"spec":{"Panel/Panel_Normal":{"visible":true},"Panel/Panel_Disabled":{"visible":false},"Panel/Btn_CheckBox":{"visible":false},
+	var gem: bool=int(entry.currency.get("ID",0))==MAP_TRAVEL.GEM and str(entry.currency.get("Name",""))=="Gem"
+	return {"member":ROWS[int(entry.category.ID)],"gem":gem and rank==0,"spec":{"Panel/Panel_Normal":{"visible":true},"Panel/Panel_Disabled":{"visible":false},"Panel/Btn_CheckBox":{"visible":false},
 			"Panel_Normal/Btn_Select":{"activate":_select_saved.bind(id) if rank>0 else _select.bind(id)},"Panel_Normal/Img_Check":{"visible":on},"Panel_Normal/Img_Bg":{"visible":false},
 			"Panel_Normal/Nd_Title/ListView_Title/Label_Title":{"role":"source_text","text":name},"Panel_Normal/Nd_Title/ListView_Title/Panel_Badge":{"visible":false},
 			"Panel_Normal/Label_NoConnection":{"visible":false},
@@ -193,9 +194,34 @@ func _row(entry: Dictionary,id: int,rank: int=0) -> Dictionary:
 
 func _build_row(row: Dictionary, key: String) -> Dictionary:
 	var member: String=str(row.member)
-	var built: Dictionary=_scene_of(member,row.spec,{},key)
-	if built.get("ok",false):built["origin"]=_row_geometry(member).origin
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(member,row.spec,out,key)
+	if not built.get("ok",false):return built
+	built["origin"]=_row_geometry(member).origin
+	if row.get("gem",false):_show_gem(built.scene,out)
 	return built
+
+## The rows author the adena coin only (Sp_Icn_Pay, Com_Icn_Adena 32 px at
+## 0.7). A 다이아 ground shows the original Com_Icn_Gem (the picture of the map
+## teleport's 하딘 prices) at that place. Its size is a TWILIGHT choice: scaled
+## to the coin's drawn 22.4 px (user approved, 2026-12-23). Without the picture
+## the row keeps its price alone.
+const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
+const PAY_ICON_PX: float=32.0*0.7
+const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
+
+func _show_gem(scene: Node2D, out: Dictionary) -> void:
+	var at: Dictionary=_locate(scene,out,"Panel/Sp_Icn_Pay")
+	var coin: Variant=at.player.source_nodes.get(at.offset) if at.get("ok",false) else null
+	var texture: Texture2D=_pack.texture(GEM_ICON,true) if coin is Node2D else null
+	if texture==null:return
+	var gem:=Sprite2D.new()
+	gem.name="SchedulePayGem"
+	gem.texture=texture
+	gem.material=SourceMaterial.original_default(texture)
+	gem.position=(coin as Node2D).position
+	gem.scale=Vector2.ONE*(PAY_ICON_PX/maxf(texture.get_width(),texture.get_height()))
+	(coin as Node2D).add_sibling(gem)
 
 ## UI52 has the authored button but not necessarily its popup or row. Do
 ## not make either a requirement for opening the hunt and option tabs.

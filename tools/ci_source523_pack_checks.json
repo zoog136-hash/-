@@ -192,7 +192,7 @@
    "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
   },
   "schedule_ground_names_main_test": {
-   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 name ends left of the Sp_Icn_Pay coin. Without the pack it checks the tag stripping and reports skipped."
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 and 하딘 name ends left of its price icon (the authored coin for 아데나, Com_Icn_Gem at the same place and size for 다이아). Without the pack it checks the tag stripping and reports skipped."
   },
   "auto_hunt_obstacle_stall_main_test": {
    "timeout": 2700,
