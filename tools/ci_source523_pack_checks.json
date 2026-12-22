@@ -4,6 +4,9 @@
   "skill_card_original_texts_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
   },
+  "skill_merge_probability_main_test": {
+   "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 opens the original Common_Compose popup by touch at 2000x897 on actual Main for every source grade, its cards and shares are the merge's own draw, looking spends nothing and only the popup closes."
+  },
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },

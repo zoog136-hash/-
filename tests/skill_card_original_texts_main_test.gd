@@ -8,6 +8,8 @@ const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
+const POPUP=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
+const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const CARD: int=14991
 var checks: int=0
 var failures: Array[String]=[]
@@ -143,8 +145,22 @@ func main_flow() -> void:
 	var info: String=WINDOW.COMPOSE_INFO
 	if not await press("Nd_SkillCard_Tab/Btn_Compose_Off"):return
 	await press(info+"Btn_Probability")
-	ck(shown()==table_text(WINDOW.TEXT_MERGE_CHANCE,"1"),"합성 확률: "+shown())
 	await capture("compose_probability")
+	# With the original popup in the installed complete UI the sentence stands
+	# in it; without it, in the message line.
+	var installed: bool=COMPLETE.open_selected(POPUP.INDEX)!=null
+	evidence["probability_popup"]=installed
+	ck((window.probability_scene()!=null)==installed,"합성 확률 opens the original popup exactly when it is installed")
+	if window.probability_scene()!=null:
+		var popup: RefCounted=window._probability
+		for entry: Array in [[POPUP.CHANCE,table_text(WINDOW.TEXT_MERGE_CHANCE,"1")],["Nd_Info/Label_Title",table_text(["UITextData_Korean",53924])],["Nd_Info/Panel_Probability/Label_Title",table_text(["UITextData_Korean",57213])]]:
+			var located: Dictionary=popup._locate(popup._scene,popup._out,entry[0])
+			var text: String=str(located.player.source_nodes[located.offset].get_meta("source_text").original_options.text) if located.get("ok",false) else ""
+			ck(text==entry[1] and not text.is_empty(),"합성 확률 창: "+text)
+		popup._close_requested()
+		ck(window.probability_scene()==null and window.is_open(),"닫 기 leaves the skill card window")
+	else:
+		ck(shown()==table_text(WINDOW.TEXT_MERGE_CHANCE,"1"),"합성 확률: "+shown())
 	await press(info+"Btn_Auto")
 	ck(window._registered_count()==8,"the original eight cards register")
 	window._unregister(window.registered.keys()[0])
