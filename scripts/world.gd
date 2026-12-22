@@ -2197,7 +2197,9 @@ func _worn_bless_bonuses() -> Array[Dictionary]:
 		if not EQUIPMENT_BLESSING.is_blessed(physical, record):
 			continue
 		var kind: String = _enhancement_kind_for_record(record)
-		record=PATCH523_ENHANCE.prepare(patch523_equipment,record,2)
+		var row: Dictionary = _locked_enhancement_row(equipped)
+		# A kept row of blessing 2 is the very record prepare() returns.
+		if row.is_empty() or row.bless != 2: record=PATCH523_ENHANCE.prepare(patch523_equipment,record,2)
 		bonuses.append(EQUIPMENT_BLESSING.bonus_for(str(record.get("grade", "")), kind,record))
 	if _stat_memo_depth > 0: _stat_memo["bless_bonuses"] = bonuses
 	return bonuses
@@ -13343,6 +13345,10 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			return false
 		record = record.duplicate()
 		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
+	if record.is_empty() and (equipped_catalog[category] as Dictionary).is_empty():
+		# 해제 with nothing worn: say so, no save and no redraw.
+		hud.show_message("변신 중이 아닙니다" if category == "변신" else "소환 중이 아닙니다")
+		return false
 	var source_transaction: bool=BASE508.native(record) or (record.is_empty() and BASE508.native(equipped_catalog[category]))
 	if expedition_local.reserved(CARD_DRAW_FUSION.card_id(record)):
 		hud.show_message("탐험·정산 대기 기록에 사용 중인 카드는 소환할 수 없습니다.")
@@ -13400,9 +13406,15 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	if not rule.is_empty() and int(rule.sprite_id) > 0:
 		option_awakening.combat.emit_sprite(int(rule.sprite_id), player, PRIMARY_CARD_SCROLL.SOURCE.row("ItemClass", int(scroll.item_class_id)))
 	var message := "%s 장착: %s" % [category, str(record.get("name", ""))]
+	var log_line := "%s 적용 · %s" % [category, str(record.get("name", ""))]
+	if record.is_empty():
+		# 해제: the client's own words (UITextData_Korean 변신 해제 / 소환 해제);
+		# the equip line without a card read "변신 장착: ".
+		message = "변신 해제" if category == "변신" else "소환 해제"
+		log_line = message if category == "변신" else "%s %s" % [category, message]
 	if not scroll.is_empty():message += " · 30분"
 	hud.show_message(message)
-	hud.append_log("%s 적용 · %s" % [category, str(record.get("name", ""))])
+	hud.append_log(log_line)
 	_update_hud()
 	return true
 
@@ -14122,7 +14134,14 @@ func _equipment_enchantment_for_stats(slot: String, worn: Dictionary) -> Diction
 		key = "enchant_slot:" + slot
 		if _stat_memo.has(key): return _stat_memo[key]
 	var kind: String = "weapon" if slot == "weapon" else ("armor" if ARMOR_EQUIPMENT_SLOTS.has(slot) else "accessory")
-	var stats: Dictionary = ENCHANT.stats(kind, _equipment_enhancement_level(slot), _physical_enhancement_record(worn))
+	var level: int = _equipment_enhancement_level(slot)
+	var row: Dictionary = _locked_enhancement_row(worn)
+	var stats: Dictionary
+	if row.is_empty(): stats = ENCHANT.stats(kind, level, _physical_enhancement_record(worn))
+	else:
+		var stat_key: String = "%s:%d" % [kind, level]
+		if not row.stats.has(stat_key): row.stats[stat_key] = ENCHANT.stats(kind, level, row.value)
+		stats = row.stats[stat_key]
 	if not key.is_empty(): _stat_memo[key] = stats
 	return stats
 
@@ -14140,6 +14159,45 @@ func _physical_enhancement_record(worn: Dictionary) -> Dictionary:
 	return prepared
 
 func _prepare_physical_enhancement(worn: Dictionary) -> Dictionary:
+	var row: Dictionary = _locked_enhancement_row(worn)
+	return row.value if not row.is_empty() else _prepare_physical_enhancement_uncached(worn)
+
+## physical uid -> prepared record and enchant values of an unchanged item. A
+## saved or loaded record is locked (save_provenance_trim.lock_records): it is
+## read only at every depth, so the same object always has the same content
+## and no deep compare is needed. Only receipts already pinned with the current
+## rules are kept; their result depends on nothing but the receipt, its rank
+## and blessing, the rules, the policy and the definition archive, which are
+## all compared on every read. {} = not such an item: prepared as before.
+var _locked_enhancement_rows: Dictionary = {}
+const LOCKED_ENHANCEMENT_LIMIT: int = 64
+
+func _locked_enhancement_row(worn: Dictionary) -> Dictionary:
+	var uid: String = str(worn.get("instance_id", ""))
+	var physical: Variant = item_instances.get(uid) if not uid.is_empty() else null
+	if not physical is Dictionary: return {}
+	var record: Variant = physical.get("record")
+	if not record is Dictionary or not (record as Dictionary).is_read_only(): return {}
+	var rank: int = int(physical.get("level", 0))
+	var bless: int = patch523_equipment.bless_code(physical)
+	var generation: int = CURRENT523_DEFINITION_ROWS.cache_generation()
+	var archive: String = CURRENT523_DEFINITION_ROWS.verified_key()
+	var row: Dictionary = _locked_enhancement_rows.get(uid, {})
+	if not row.is_empty() and is_same(row.record, record) and row.rank == rank and row.bless == bless \
+			and row.digest == patch523_equipment.digest and row.generation == generation and row.archive == archive \
+			and is_same(row.policy, PATCH523_ENHANCE.policy()): return row
+	var basis: Dictionary = record.get("patch523_effect_basis", {})
+	if basis.get("selection", "") != "source_exact_level" or basis.get("sha256") != patch523_equipment.digest \
+			or not is_same(PATCH523_ENHANCE.prepare(patch523_equipment, record, bless), record):
+		_locked_enhancement_rows.erase(uid)
+		return {}
+	row = {"record":record, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "generation":generation, "archive":archive,
+		"policy":PATCH523_ENHANCE.policy(), "value":_prepare_physical_enhancement_uncached(worn), "stats":{}}
+	if _locked_enhancement_rows.size() >= LOCKED_ENHANCEMENT_LIMIT: _locked_enhancement_rows.clear()
+	_locked_enhancement_rows[uid] = row
+	return row
+
+func _prepare_physical_enhancement_uncached(worn: Dictionary) -> Dictionary:
 	var physical: Dictionary=item_instances.get(str(worn.get("instance_id","")),{})
 	var record: Dictionary=physical.get("record",worn)
 	var blessing: int=patch523_equipment.bless_code(physical) if not physical.is_empty() else (2 if EQUIPMENT_BLESSING.is_blessed({},record) else 1)
