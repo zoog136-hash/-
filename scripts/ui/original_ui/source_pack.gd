@@ -403,7 +403,9 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/MainFloating/Slot_Skill.csb":[18488],
 	"UI/NpcDialogue/NpcDialogue_All.csb":[4912],
 	"UI/Map/Map_Tab_Area.csb":[44440],
-	"UI/Shop/Shop_List_Slot.csb":[10376],
+	# The product picture, and Btn_Buy/Icon: its authored gold coin is a sample
+	# of the payment currency's own picture (source_main_shop_window).
+	"UI/Shop/Shop_List_Slot.csb":[10376,11964],
 	# Original weapon icons (source_main_mastery_window): MasteryWeaponType.AssetID.
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
 	# Original card pictures (source_main_change_window): CardSample sprites.
