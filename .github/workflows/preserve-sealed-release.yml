@@ -134,7 +134,7 @@ jobs:
             echo
             echo "- 커밋: ${SHA}"
             if [[ "$SOURCE" == main ]]; then
-              echo "- 원본 빌드: main CI run ${RUN_ID} (playtest-latest에 게시된 것과 같은 바이트)"
+              echo "- 원본 빌드: main CI run ${RUN_ID} (이 실행의 산출물과 같은 바이트)"
             else
               echo "- 원본 빌드: 핫픽스 브랜치 ${BRANCH}의 수동 실행 run ${RUN_ID} (playtest-latest에는 게시되지 않음)"
             fi
