@@ -88,6 +88,9 @@
    ],
    "reason": "Require the installed name-balance choice and weighted-bag touches on the same UI52 installation."
   },
+  "skill_costs_summon_certificate_main_test": {
+   "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
+  },
   "original_ui_trade_window_test": {
    "args": [
     "--main"

@@ -607,6 +607,10 @@ func _open_source(value: Dictionary) -> bool:
 	# belong to the player, not to the map: a save reload restores them before
 	# this asynchronous original-map open, and its combat reset would drop them.
 	var own_conditions: Dictionary = _player_own_conditions(world)
+	# So does what the save restored of the player's own skills: a summon paid
+	# for with materials, its shield and the absorb shields. Only when this open
+	# puts a loaded character back on its saved spot; travel still ends them.
+	var own_skills: Dictionary = world.original_skills.export_state() if world.original_skills != null and int(options.native_land_id) == _resume_land else {}
 	world._clear_combat_actions(); world._clear_skill_charge()
 	if is_instance_valid(world.world_interactions):
 		world.world_interactions.cancel_gesture(); world.world_interactions.clear_selection()
@@ -627,6 +631,7 @@ func _open_source(value: Dictionary) -> bool:
 	candidate.process_mode = Node.PROCESS_MODE_INHERIT; candidate.show()
 	world.field_minimap.configure(world,proposed)
 	_attach_source_population(world,proposed)
+	if not own_skills.is_empty(): world.original_skills.import_state(own_skills)
 	world.region_id=""
 	world.hud.set_map_name(str(proposed.data.map_name))
 	_build_notice(world)
