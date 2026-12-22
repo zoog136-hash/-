@@ -57,6 +57,9 @@
    "args": ["--manual-restock","--cart-quantity-touch","--source523-shop-fixture"],
    "reason":"Verify the stocked and empty SKU paths and re-editing a weighted product through the original cart before selling."
   },
+  "original_ui_list_drag_distance_main_test": {
+   "reason": "Needs the original UI pack: drags a finger 60 px over twelve original lists of actual Main (quest, shop, production, title, emblem, elixir, collection, pass, transform, map, bag) by the router and the gui_input route and checks that the rows move the same distance within a pixel. Without the pack it reports skipped."
+  },
   "shop_original_rules523_main_test": {
    "args": ["--verify-bag-units"],
    "reason": "Check the actual Weight display denominator and the bound potion, fractional and zero-weight catalog entries alongside the original merchant route."
