@@ -216,7 +216,12 @@ func death_stat_item_id(record: Dictionary, id: String) -> String:
 	var display: String = name_value.trim_suffix(suffix)
 	if display.is_empty() or (record.has("source_display_name") and str(record.source_display_name) != display): return ""
 	if record.has("source_item_class_id") and str(record.source_item_class_id) != number and int(record.source_item_class_id) != int(number): return ""
-	return number if item_names.get(number, []).has(display) else ""
+	# The projection trims the original description (label()); two original
+	# names end in a space (오시리스의 단검/양손검 246898, 246988).
+	var original: String = display.strip_edges()
+	for name: Variant in item_names.get(number, []):
+		if str(name).strip_edges() == original: return number
+	return ""
 
 const NATIVE_ITEM_PREFIX := "m523:item:"
 const NATIVE_NAME_SUFFIX := " · 원본#"

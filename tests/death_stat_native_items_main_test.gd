@@ -8,6 +8,8 @@ extends SceneTree
 ## - each worn item counts once (two slots, same physical item), carried gear
 ##   gives nothing, the existing cap (ConstantData 52691) still applies;
 ## - an old plain-number item still counts;
+## - every catalogued death-stat item resolves in each bless state the game
+##   creates (1/2/3) and after a save round trip;
 ## - the same death (level, experience, place) loses less with the gear on;
 ## - the original popup shows 손실 방어 and the reduced loss;
 ## - item loss stays off: with the roll forced, nothing is selected or lost.
@@ -20,6 +22,7 @@ const NamedTree = preload("res://scripts/ui/original_ui/source_main_named_tree.g
 const DeathPopup = preload("res://scripts/ui/original_ui/source_main_death_popup.gd")
 const OPEN_MSEC: int = 180000
 const LEVEL: int = 60
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -133,6 +136,23 @@ func run() -> void:
 		check(source.death_stat_item_id(plain, plain_id) == plain_id and source.matches_item(plain, plain_id), "the plain-number form keeps its old match")
 		check(source.death_stat_item_id({"name":"unrelated · 원본#" + worn[0].id, "source_display_name":"unrelated", "sourceId":"m523:item:" + worn[0].id}, "m523:item:" + worn[0].id).is_empty(), "the 523 form still needs the original name")
 		check(source.death_stat_item_id(worn[0].record, "m523:item:" + worn[0].id + "x").is_empty() and source.death_stat_item_id(worn[0].record, "m523:item:0" + worn[0].id).is_empty(), "only the exact form m523:item:<digits> is read")
+	# Every original item with a death stat that the game can give the player
+	# (a catalog row), in each bless state the game creates and after a save
+	# round trip, resolves to its own ItemClass ID.
+	var forms: int = 0
+	var unresolved: Array = []
+	var catalogued: int = 0
+	for id: String in source.item_death_stats:
+		var record: Dictionary = world._catalog_item_from_source_id("m523:item:" + id)
+		if record.is_empty(): continue
+		catalogued += 1
+		for bless: int in [1, 2, 3]:
+			var variant: Dictionary = DROPS.variant_item(record, bless)
+			for form: Variant in [variant, JSON.parse_string(JSON.stringify(variant))]:
+				forms += 1
+				if source.death_stat_item_id(form, str(form.get("sourceId", ""))) != id: unresolved.append([id, bless, str(form.get("name", ""))])
+	evidence["forms"] = {"death_stat_rows":source.item_death_stats.size(), "catalogued":catalogued, "forms":forms, "unresolved":unresolved}
+	check(catalogued > 0 and unresolved.is_empty(), "every catalogued death-stat item resolves in every bless state and after a save: %d of %d forms, unresolved %s" % [forms - unresolved.size(), forms, JSON.stringify(unresolved.slice(0, 10))])
 	# Item loss stays off: forced roll, droppable carried gear.
 	var droppable: Dictionary = {}
 	for record: Dictionary in world.catalog_db.get("아이템", []):
