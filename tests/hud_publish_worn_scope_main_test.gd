@@ -1,0 +1,235 @@
+extends SceneTree
+## A HUD publish sums about thirty stats over every worn item. One stat scope
+## walks the worn slots once and an unchanged worn record is not copied for
+## the HUD again. Actual Main with synthetic native equipment in every slot
+## (half of it blessed): every value must equal the read outside a scope, and
+## the published equipment must follow each edit without following later ones.
+## No original pack bytes. --bench=1 prints desktop timings (not phone
+## timings); --state=1 prints a digest of every published value.
+const QA = preload("res://tests/qa_class_selection.gd")
+const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+const BASE_ID := 987660000
+var checks: int = 0
+var failures: Array[String] = []
+var world: Node
+
+func _initialize() -> void: run.call_deferred()
+
+func ck(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("HUD_PUBLISH_WORN_FAIL ", label)
+
+func arg(name: String, fallback: String) -> String:
+	for value: String in OS.get_cmdline_user_args():
+		if value.begins_with("--" + name + "="): return value.split("=", true, 1)[1]
+	return fallback
+
+func native(slot: String, id: int) -> Dictionary:
+	var row: Dictionary = {"name":"시험 장비 " + slot, "source":"lineagem_patch523", "source_snapshot":"patch523",
+		"sourceId":"m523:item:%d" % id, "sourceUrl":"", "source_item_class_id":id, "source_m_native_item":true,
+		"source_display_name":"시험 장비 " + slot, "source_bless_raw":1, "slot":slot, "type":slot, "grade":"영웅",
+		"source_is_stackable":false, "source_test_item":false, "source_level_limit_min":0, "source_level_limit_max":0,
+		"source_class_ids":[1,2,3,4,5,6,7,8], "source_equip_slot_ids":[3], "source_class_names":[], "source_unresolved_class_ids":[],
+		"source_condition_pending":[], "stat_str":2, "stat_dex":1, "atk":5, "hit":3, "meleeHit":2, "rangedDmg":4, "pve_melee_damage":3, "scope_value":2.5, "weight_bonus":7}
+	var original: Dictionary = {}
+	for i: int in 40: original["Field%d" % i] = i
+	row["source_original_item"] = original
+	var bonuses: Array = []
+	for i: int in 8: bonuses.append({"field":"b%d" % i, "value":i, "row":{"ID":i, "BonusTypeID":i, "Value":i}})
+	row["source_mapped_bonuses"] = bonuses
+	return row
+
+func runtime_row() -> Dictionary:
+	var options: Dictionary = {}
+	var extras: Dictionary = {}
+	var invokes: Dictionary = {}
+	var option: Dictionary = {"ID":77, "InvokeOptionTypeID":3, "Param1":10, "BySpellAttack":false}
+	for key: String in ["AttackTypeID","Param2","Param3","Param4","Param5","Param6","MaterialTypeID","MaterialAmount","IsAmmoAttack","WeaponGroupID","ShieldTypeID","SuccessedInvokeOptionID","TargetKind","SiegeTargetKind"]: option[key] = 0
+	for bless: String in ["1", "2"]:
+		options[bless] = {}; extras[bless] = {}; invokes[bless] = {}
+		for level: int in 21:
+			options[bless][str(level)] = {"damage":level + int(bless), "accuracy":level, "xp_pct":0.5 * level, "ain_saving_pct":0.25 * level}
+			extras[bless][str(level)] = {"source_pvp_flat_reduction_ignore":level, "criticalFlat":level, "hp_recovery":level}
+			invokes[bless][str(level)] = [{"row_id":1000 + level, "kind":"attack_fixed_damage", "probability":10000 * level, "option":option}]
+	return {"options":options, "extra_options":extras, "invokes":invokes, "blessing":{"damage":2, "accuracy":3, "hp":50, "capacity":10, "defense":1, "mr":4}, "unconnected_effect_row_ids":[]}
+
+func equip() -> void:
+	var book: Object = world.patch523_equipment
+	var items: Dictionary = {}
+	var runtime: Dictionary = {}
+	var at: int = 0
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		at += 1
+		var id: int = BASE_ID + at
+		var row: Dictionary = native(slot, id)
+		items[str(id)] = {"catalog_record":row.duplicate(true)}
+		runtime[str(id)] = runtime_row()
+		world.catalog_item_by_source_id[row.sourceId] = row
+		var uid: String = "worn-%d" % at
+		var owned: Dictionary = row.duplicate(true)
+		if at % 2 == 0:
+			owned["bless_state"] = "blessed"
+			owned["source_bless_raw"] = 2
+		world.item_instances[uid] = {"name":row.name, "record":owned, "level":at % 10}
+		var worn: Dictionary = owned.duplicate(true)
+		worn.instance_id = uid
+		world.equipped_items[slot] = worn
+	book.data = {"items":items, "equipment_runtime":runtime, "enchantment":{"InvokeOption":[]}}
+	book.digest = "hud-publish-worn-fixture"
+	book._model_key = "hud-publish-worn-fixture-v1"
+	book._offload_catalog_records(null, null)
+	ck(book._records != null and book._runtime != null, "compiled records are read from storage")
+	# In play every receipt is pinned by a publish and locked by a save.
+	world._update_hud()
+	TRIM.lock_records(world.item_instances)
+	world._update_hud()
+
+const SUMS: Array[String] = ["atk", "hit", "meleeHit", "rangedDmg", "pve_melee_damage", "scope_value", "weight_bonus", "absent_field"]
+const ENCHANTS: Array[String] = ["damage", "accuracy", "xp_pct", "ain_saving_pct", "absent_field"]
+const BLESSES: Array[String] = ["damage", "accuracy", "hp", "capacity", "defense", "mr", "absent_field"]
+func values() -> Array:
+	var rows: Array = []
+	for key: String in SUMS: rows.append(world._equipment_inven_sum(key))
+	for key: String in ENCHANTS:
+		for slots: Array[String] in [world.EQUIPMENT_SLOT_ORDER, world.ACCESSORY_EQUIPMENT_SLOTS, ["weapon"] as Array[String]]: rows.append(world._enhancement_float_for_slots(slots, key))
+	for key: String in BLESSES: rows.append(world._equipped_bless_bonus(key))
+	for key: String in ["STR", "DEX", "INT"]: rows.append(world._equipment_attribute_bonus(key))
+	for kind: String in ["melee", "ranged", "magic"]: rows.append_array([world._equipment_accuracy_bonus(kind), world._equipment_additional_damage(kind)])
+	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity()])
+	return rows
+
+func same(label: String) -> void:
+	world._invalidate_equipment_static()
+	var outside: Array = values()
+	world._stat_memo_begin()
+	var first: Array = values()
+	var second: Array = values()
+	world._stat_memo_end()
+	ck(first == outside and second == outside, label + ": a stat scope reads the same values: " + str(first) + " / " + str(outside))
+	ck(world._stat_memo.is_empty(), label + ": nothing outlives the scope")
+
+## The slot loops as they were written before.
+func reference_sums() -> void:
+	var enchant: float = 0.0
+	var field: float = 0.0
+	var bless: int = 0
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = world.equipped_items.get(slot, {})
+		if worn.is_empty(): continue
+		enchant += float(world._equipment_enchantment_for_stats(slot, worn).get("damage", 0))
+		field += float(world._equipment_record_for_stats(slot, worn).get("scope_value", 0.0))
+		var physical: Dictionary = world.item_instances[worn.instance_id]
+		if world.EQUIPMENT_BLESSING.is_blessed(physical, physical.record):
+			bless += int(world.EQUIPMENT_BLESSING.bonus_for("", "", world.PATCH523_ENHANCE.prepare(world.patch523_equipment, physical.record, 2)).get("mr", 0))
+	ck(enchant > 0.0 and world._enhancement_float_for_slots(world.EQUIPMENT_SLOT_ORDER, "damage") == enchant, "enchant sum over the slots")
+	ck(world._equipment_inven_sum("scope_value") == field, "field sum over the slots")
+	ck(bless > 0 and world._equipped_bless_bonus("mr") == bless, "blessing sum over the slots")
+
+func published(label: String) -> Dictionary:
+	world._update_hud()
+	var shown: Dictionary = world.hud.character_state.equipped_items
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var expected: Dictionary = (world.equipped_items.get(slot, {}) as Dictionary).duplicate(true)
+		if not expected.is_empty(): expected["enhance_level"] = world._item_instance_level(str(expected.instance_id), str(expected.name))
+		ck(var_to_bytes(shown[slot]) == var_to_bytes(expected), label + ": published " + slot)
+	return shown
+
+func behavior() -> void:
+	same("worn set")
+	reference_sums()
+	var weapon: Dictionary = world.equipped_items.weapon
+	var first: Dictionary = published("first")
+	var kept: Dictionary = published("unchanged")
+	ck(is_same(first.weapon, kept.weapon), "an unchanged record is not copied again")
+	# Rank, field, nested field, replacement, unequip: each shows at once and
+	# never in the state published before it.
+	world.item_instances[weapon.instance_id].level = 9
+	same("rank")
+	var ranked: Dictionary = published("rank")
+	ck(int(ranked.weapon.enhance_level) == 9 and int(first.weapon.enhance_level) == 1, "a rank change is a new copy")
+	weapon["atk"] = 40
+	same("field")
+	published("field")
+	weapon.source_mapped_bonuses[0].value = 77
+	var nested: Dictionary = published("nested field")
+	ck(nested.weapon.source_mapped_bonuses[0].value == 77 and ranked.weapon.source_mapped_bonuses[0].value == 0 and ranked.weapon.atk == 5, "earlier states keep their values")
+	weapon.source_mapped_bonuses[0].value = 78
+	ck(nested.weapon.source_mapped_bonuses[0].value == 77, "a later edit does not reach the published copy")
+	world.equipped_items.weapon = {}
+	same("unequipped")
+	ck(published("unequipped").weapon.is_empty() and not world._published_worn.has("weapon"), "an empty slot releases its copy")
+	world.equipped_items.weapon = weapon
+	same("worn again")
+	published("worn again")
+	var other: Dictionary = weapon.duplicate(true)
+	other.instance_id = "worn-3"
+	world.equipped_items.weapon = other
+	same("another item of the same name")
+	published("another item")
+
+func stat(times: Array) -> Dictionary:
+	times.sort()
+	var total: float = 0.0
+	for value: float in times: total += value
+	var n: int = times.size()
+	return {"n":n, "mean":snappedf(total / n, 0.001), "p95":snappedf(times[int(n * 0.95)], 0.001), "p99":snappedf(times[int(n * 0.99)], 0.001), "max":snappedf(times[-1], 0.001)}
+
+func timed(count: int, work: Callable) -> Dictionary:
+	var times: Array = []
+	for i: int in count:
+		var started: int = Time.get_ticks_usec()
+		work.call()
+		times.append((Time.get_ticks_usec() - started) / 1000.0)
+	return stat(times)
+
+## The phone has the definition archive open and resolves it once per frame;
+## without it every identity read looks for eight files.
+func installed_definitions() -> void:
+	DirAccess.make_dir_recursive_absolute(DEFINITIONS.INSTALLED.get_base_dir())
+	var file := FileAccess.open(DEFINITIONS.INSTALLED, FileAccess.WRITE)
+	file.store_8(0)
+	file.close()
+	DEFINITIONS._archive = ZIPReader.new()
+	DEFINITIONS._archive_path = DEFINITIONS.INSTALLED
+	DEFINITIONS._verified_sha = "bench"
+	DEFINITIONS._verified_bytes = 1
+
+func bench() -> void:
+	installed_definitions()
+	for i: int in 10: world._update_hud()
+	var publish: Dictionary = timed(300, func() -> void: world._update_hud())
+	world.set_process(true)
+	for i: int in 120: await process_frame
+	# A publish every 30 frames, the pace of the pending stat refresh (0.5 s).
+	var frames: Array = []
+	for i: int in 3000:
+		var started: int = Time.get_ticks_usec()
+		if i % 30 == 15: world._update_hud()
+		await process_frame
+		frames.append((Time.get_ticks_usec() - started) / 1000.0)
+	print("HUD_PUBLISH_WORN_BENCH ", JSON.stringify({"publish":publish, "frame":stat(frames)}))
+
+func state_digest() -> void:
+	var state: Dictionary = world.hud.character_state.duplicate()
+	var keys: Array = state.keys()
+	keys.sort()
+	for key: Variant in keys: print("HUD_PUBLISH_STATE ", key, " ", str(state[key]).sha256_text().left(16), " ", str(state[key]).left(40).replace("\n", " "))
+
+func run() -> void:
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.save_timer = -1e9
+	ck(QA.enter_game(world), "actual Main started")
+	for i: int in 4: await process_frame
+	equip()
+	if arg("state", "0") == "1": state_digest()
+	elif arg("bench", "0") == "1": await bench()
+	else: behavior()
+	world.queue_free()
+	await process_frame
+	print("HUD_PUBLISH_WORN_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	quit(0 if failures.is_empty() else 1)
