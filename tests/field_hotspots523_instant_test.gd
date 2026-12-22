@@ -126,6 +126,27 @@ func queue() -> void:
 	check(pop.spawned==[0,1,2,3] and pop._instant_due.is_empty(),"all four return in death order")
 	check(range(4).all(func(id: int) -> bool:return not pop.pending_spawn_ids.has(id) and not pop.slots[id].has("instant_due")),"their slots are settled")
 	check(pop.slots[4].monster==null and pop.pending_spawn_ids.has(4),"the ordinary slot still waits")
+	# A kill without a strike (a skill) keeps its refill out of its own frame
+	# and the next one, which draws the death.
+	await process_frame
+	kill(pop,0,true)
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"no refill in the frame of the kill")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[0].monster==null,"nor in the one after it")
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[0].monster),"then it returns")
+	# A prepared picture goes only to the admission it was made from.
+	var view:=Node2D.new()
+	pop._prepared={"admission":{"record":{"id":1}},"view":view}
+	check(pop.take_prepared_view({"record":{"id":2}})==null and pop.take_prepared_view({"record":{"id":1}})==view and pop.take_prepared_view({"record":{"id":1}})==null,"a prepared picture fits one admission and is handed over once")
+	view.free()
+	var unused:=Node2D.new()
+	pop._prepared={"admission":{},"view":unused}
+	pop._drop_prepared()
+	check(not is_instance_valid(unused) and pop._prepared.is_empty(),"an unused picture is freed")
 	# The player's strike frame and the next one start no spawn, for a bounded time.
 	kill(pop,0)
 	await process_frame
@@ -226,10 +247,13 @@ func queue() -> void:
 	check(pop._instant_due.is_empty() and pop.pending_spawn_ids.is_empty(),"a map change clears the queue")
 	pop.free();world.monsters_root.free();world.free()
 
-func kill(pop: Population,id: int) -> void:
+## `carry` keeps the frames a kill holds back; the other checks are about the
+## queue itself.
+func kill(pop: Population,id: int,carry: bool=false) -> void:
 	var actor: TwilightMonster=pop.slots[id].monster
 	actor.dead=true
 	pop.release(actor)
+	if not carry: pop._strike_frame=-10
 	actor.free()
 
 func totals(regions: Array) -> Dictionary:
