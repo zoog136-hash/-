@@ -20,7 +20,7 @@ var failures: Array[String]=[]
 var touched: int=0
 
 class FakeWorld extends Node:
-	var character_name: String="시험기사"
+	var character_display_name: String="시험기사"
 	var job_class: String="기사"
 	var consumable: Dictionary={}
 	var quickslots: Array=[{"kind":"item","id":"a","auto":true},{},{"kind":"skill","id":"b"}]
@@ -356,9 +356,14 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 
 func _info(window: Object, host: Dictionary) -> void:
 	var p: String="Option_Tab_Info/RightContents/"
-	for button: String in ["Google/Btn_Google","Btn_Credit"]:
-		var shown: int=host.hud.shown.size()
-		check(await _tap(window,p+button) and host.hud.shown.size()>shown,"정보 answers: "+button)
+	var shown: int=host.hud.shown.size()
+	check(await _tap(window,p+"Btn_Credit") and host.hud.shown.size()>shown,"정보 answers: Btn_Credit")
+	# Option_Tab_Info authors Logo over Coupon and Google (결제) over Contact
+	# (접속 종료) in the same slots: one row per slot, the functional one.
+	for row: String in ["Logo/Image_1","Google/Btn_Google","Google/Text_Title"]:
+		check(_visible_button(window,p,[row]).is_empty(),"정보 leaves out the row under another: "+row)
+	for row: String in ["Coupon/Btn_Confirm","Coupon/Text_Title","Contact/Btn_Select","Contact/Text_Title"]:
+		check(not _visible_button(window,p,[row]).is_empty(),"정보 keeps its row: "+row)
 
 ## The menu rows are found by position (no fixed suffix).
 func _tap_menu() -> void:

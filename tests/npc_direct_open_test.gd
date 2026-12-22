@@ -82,10 +82,17 @@ func main_part() -> void:
 		var at: Array = npc.get("source_position", [])
 		if not TOWN.is_town_npc_id(str(npc.get("id",""))) or at.size() != 2 or absi(int(at[0]) - GIRAN.x) > 80 or absi(int(at[1]) - GIRAN.y) > 80: continue
 		var actions: Array = npc.get("source523_actions", [])
-		var kind: String = "shop" if actions.has("shop") else ("warehouse" if actions.has("warehouse") else ("teleport" if actions.has("teleport") else ("none" if actions.is_empty() else "")))
+		var kind: String = "shop" if actions.has("shop") else ("warehouse" if actions.has("warehouse") else (("own_destination" if TOWN.has_own_destination(npc) else "teleport") if actions.has("teleport") else ("none" if actions.is_empty() else "")))
 		if not kind.is_empty() and not picked.has(kind): picked[kind] = npc
 	evidence["giran_npcs"] = picked.keys()
 	check(picked.has("shop"), "Giran has an original merchant")
+	check(picked.has("own_destination"), "Giran has an NPC with its own destination")
+	# No Giran NPC opens the area list any more: the original gives each its own
+	# destination. The list stays for one whose destination is absent or closed.
+	for npc: Dictionary in world.field_map.data.get("npc_spawn", []):
+		if picked.has("teleport"): break
+		if TOWN.is_town_npc_id(str(npc.get("id",""))) and "teleport" in npc.get("source523_actions", []) and not npc.source523_actions.has("shop") and not npc.source523_actions.has("warehouse") and not TOWN.has_own_destination(npc): picked["teleport"] = npc
+	check(picked.has("teleport"), "a teleport NPC without an open destination of its own remains on this land")
 	var expected: Dictionary = {"shop":["npc_shop","store_window"],"warehouse":["warehouse","storage_window"],"teleport":["teleport","teleport_window"]}
 	var results: Dictionary = {}
 	for kind: String in picked:
@@ -96,6 +103,11 @@ func main_part() -> void:
 		var status: Dictionary = world.hud.original_main_ui_status
 		results[kind] = {"npc":npc.name,"section":world.hud.active_section,"message":world.hud.message_label.text,"native":status.get(expected.get(kind,["",""])[1],{}).get("handled",false)}
 		check(not status.has("npc_dialogue") and str(world.hud.active_section) != "dialogue", "no talk window for " + kind)
+		if kind == "own_destination":
+			# RequestTeleport (type 19) NPC: its own original destination, never the
+			# general area list (the trip itself: npc_own_destination_main_test).
+			check(str(world.hud.active_section) != "teleport", "tap on an NPC with its own destination opens no area list (%s)" % str(results[kind]))
+			continue
 		if expected.has(kind): check(str(world.hud.active_section) == expected[kind][0], "tap opens the %s window directly (%s)" % [kind, str(results[kind])])
 		else: check(str(world.hud.message_label.text) == str(npc.name), "a talk-only NPC shows only its name")
 		var store: Object = world.hud.original_main_ui_controller.get("_store_window") if is_instance_valid(world.hud.original_main_ui_controller) else null

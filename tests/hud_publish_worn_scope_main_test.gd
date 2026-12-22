@@ -98,12 +98,17 @@ func values() -> Array:
 	for key: String in BLESSES: rows.append(world._equipped_bless_bonus(key))
 	for key: String in ["STR", "DEX", "INT"]: rows.append(world._equipment_attribute_bonus(key))
 	for kind: String in ["melee", "ranged", "magic"]: rows.append_array([world._equipment_accuracy_bonus(kind), world._equipment_additional_damage(kind)])
-	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity()])
+	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity(),
+		world._effective_ac(), world._effective_mr(), world._effective_move_speed_multiplier(), world._inventory_encumbrance_multiplier()])
 	return rows
 
 func same(label: String) -> void:
 	world._invalidate_equipment_static()
+	world.single_read_scope = false
 	var outside: Array = values()
+	world.single_read_scope = true
+	var alone: Array = values()
+	ck(alone == outside, label + ": single reads in a scope of their own read the same values: " + str(alone) + " / " + str(outside))
 	world._stat_memo_begin()
 	var first: Array = values()
 	var second: Array = values()
@@ -300,10 +305,15 @@ func timed(count: int, work: Callable) -> Dictionary:
 ## without it every identity read looks for eight files.
 func installed_definitions() -> void:
 	DirAccess.make_dir_recursive_absolute(DEFINITIONS.INSTALLED.get_base_dir())
-	var file := FileAccess.open(DEFINITIONS.INSTALLED, FileAccess.WRITE)
-	file.store_8(0)
-	file.close()
+	# A real, opened archive without any table: an unopened reader logs an
+	# engine error for every lookup.
+	var packer := ZIPPacker.new()
+	ck(packer.open(DEFINITIONS.INSTALLED) == OK and packer.start_file("synthetic.txt") == OK, "synthetic archive written")
+	packer.write_file("synthetic".to_utf8_buffer())
+	packer.close_file()
+	packer.close()
 	DEFINITIONS._archive = ZIPReader.new()
+	ck(DEFINITIONS._archive.open(DEFINITIONS.INSTALLED) == OK, "synthetic archive opened")
 	DEFINITIONS._archive_path = DEFINITIONS.INSTALLED
 	DEFINITIONS._verified_sha = "bench"
 	DEFINITIONS._verified_bytes = 1

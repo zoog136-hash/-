@@ -377,8 +377,11 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	if has_meta("current523_source_view_recovery"): remove_meta("current523_source_view_recovery")
 	if _source_only_native_visuals: _source_view_inputs = [source_record, admission]
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
-		var current_view := CURRENT523_SOURCE_M_VIEW.new()
-		if current_view.configure_admitted(source_record,admission):
+		var population: Variant = world_ref.get("field_population") if world_ref != null else null
+		var current_view: CURRENT523_SOURCE_M_VIEW = population.take_prepared_view(admission) if population is Current523SourcePopulation else null
+		var prepared: bool = current_view != null
+		if not prepared: current_view = CURRENT523_SOURCE_M_VIEW.new()
+		if prepared or current_view.configure_admitted(source_record,admission):
 			current_view.follow_field_motion(world_ref.get("field_map") if world_ref != null else null)
 			record = source_record
 			source_m_view = current_view
@@ -662,6 +665,9 @@ func _tick_source_view_recovery(delta: float) -> void:
 	if _source_view_retry_clock < SOURCE_VIEW_RETRY_SECONDS[_source_view_retry_attempts]: return
 	_source_view_retry_clock = 0.0
 	retry_source_view()
+
+func source_view_inputs() -> Array:
+	return _source_view_inputs
 
 ## Configures the actor's original body again from the inputs it was admitted
 ## with (same record, same admission: no new binding, stats or placement).

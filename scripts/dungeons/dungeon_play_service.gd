@@ -970,7 +970,12 @@ func reward_plan_original(rows: Array) -> Dictionary:
 		var name: String=str(reward.get("item",{}).get("name",str(id)))
 		if str(reward.get("type",""))!="Item" or amount<1:withheld.append("%s (%s 보상)" % [name,str(reward.get("type",""))]);continue
 		if RETIRED_ITEMS.item(id) or RETIRED_ITEMS.display_name(name):withheld.append("%s (%s)" % [name,RETIRED_ITEMS.REASON]);continue
-		var staged:=stage_original_item(world,overrides,id,amount,bless,{"kind":"orim523_reward","reward_id":int(row.ID)})
+		# The run's own drops of this item wait in the bag under the local name;
+		# they join the original stack here, in the same save.
+		var local_name: String="TWILIGHT · "+name+(" (축복)" if bless==2 else "")
+		var dropped: int=int(overrides.inventory.get(local_name,0)) if not world._item_locked(local_name) else 0
+		var staged:=stage_original_item(world,overrides,id,amount+dropped,bless,{"kind":"orim523_reward","reward_id":int(row.ID)})
+		if staged.get("ok",false) and dropped>0:staged.overrides.inventory.erase(local_name)
 		if staged.get("ok",false):overrides=staged.overrides;granted.append("%s %d" % [name,amount]);continue
 		# No 523 owner for this item yet: the existing TWILIGHT dungeon item for
 		# the same reward row (named "TWILIGHT · …"), never a new image/item.
@@ -1001,7 +1006,7 @@ static func stage_original_item(owner: Object, overrides: Dictionary, item_class
 	return {"ok":true,"overrides":staged.overrides}
 
 func buy_buff(buff_id: int) -> Dictionary:
-	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"오림 자체 실행 중에만 준비 강화 가능"}
+	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"준비 강화는 오림 던전에 들어간 뒤 구매할 수 있습니다"}
 	if state.active.buffs.has(str(buff_id)):return {"ok":false,"reason":"이미 구매한 강화"}
 	for buff: Dictionary in rules.data.declarations.OrimsTrailBuff:
 		if int(buff.BuffClassID)!=buff_id:continue
@@ -1232,7 +1237,10 @@ func try_enhancement(scroll_name: String, target_reference: String) -> bool:
 	var changes: Dictionary={"inventory":inventory,"item_instances":instances}
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes);world.hud.show_message(str(result.reason))
-	else:world.hud.show_enhancement_result(outcome,str(target.name),level,after)
+	else:
+		# 오림의 장신구 마법 주문서 is the original group 642, its blessed one 652.
+		world._present_enhancement(outcome,str(target.name),level,after,0,{"group":652 if mode=="blessed_orim" else 642},
+			("강화 성공! +%d %s" if outcome=="success" else "강화 실패 · +%d %s") % [after,str(target.name)])
 	return true
 
 func stop(now: int = -1, return_home: bool = true) -> Dictionary:

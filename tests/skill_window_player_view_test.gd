@@ -94,6 +94,7 @@ func read_view(panel: Control, index: int, record: Dictionary) -> Dictionary:
 	var readout: Array = DETAIL.readout(record, resolved if not resolved.is_empty() else record)
 	var tooltip_lines: PackedStringArray = []
 	for row: Array in readout: tooltip_lines.append(str(row[0]) + " " + str(row[1]))
+	tooltip_lines.append(DETAIL.description(record, resolved if not resolved.is_empty() else record))
 	return {
 		"card":str(panel.cards.get_item_tooltip(index)),
 		"detail":plain(panel.detail.text),

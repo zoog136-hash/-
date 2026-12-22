@@ -3,7 +3,7 @@ extends SceneTree
 ## source_checkbox, which extends source_button: it used to be refused by the
 ## exact script check) and asks the button itself whether it takes input; a
 ## binding may turn on touch for a button the client enables in code
-## (문양 저장 / 복구 are authored touchEnabled off).
+## authored touchEnabled off.
 const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const BUTTON=preload("res://scripts/ui/original_ui/source_button.gd")
 const CHECKBOX=preload("res://scripts/ui/original_ui/source_checkbox.gd")
@@ -50,7 +50,7 @@ func _run() -> void:
 	var scene_text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/sprite_scene.gd")
 	check(scene_text.count("bool(binding.get(\"touch_enabled\",widget.touchEnabled))")==2,"a binding's touch_enabled overrides the authored touchEnabled for buttons and boxes")
 	var symbol: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_symbol_window.gd")
-	check(symbol.contains("if str(pair[0]) in [\"Btn_Save\",\"Btn_Repair\"]:spec[key][\"touch_enabled\"]=true"),"문양 저장 / 복구 take a tap")
+	check(symbol.contains("for unused: String in [\"Btn_Save\",\"Btn_Repair\"]:spec[\"Nd_Button/\"+unused]={\"exclude\":true}"),"문양 저장 / 복구 do not lie over 강화 초기화")
 	holder.free()
 	print("ORIGINAL_UI_ROUTER_TOUCH_ENABLED_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

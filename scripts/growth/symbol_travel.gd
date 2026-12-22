@@ -39,7 +39,7 @@ func layout_key(field: Variant = null) -> String:
 func destination(mark: Dictionary) -> Dictionary:
 	var point:=Vector2(float(mark.position[0]),float(mark.position[1]))
 	if mark.map_id==world.active_map_id:
-		if mark.layout_key!=layout_key():return runtime.fail("지도가 변경되었습니다 · 장소를 다시 기억하세요")
+		if mark.layout_key!=layout_key():return runtime.fail("다른 지역에서 기억한 장소입니다. 그 지역으로 이동한 뒤 사용하세요.")
 		if not world.field_map.point_clear(point,4) or not world._is_walkable_world(point):return runtime.fail("기억한 위치로 이동할 수 없습니다")
 		return {"ok":true,"destination":point,"gold":0,"cross":false}
 	# A remembered place on another map was an old TWILIGHT map with

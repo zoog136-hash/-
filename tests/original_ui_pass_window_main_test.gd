@@ -93,7 +93,7 @@ func _run() -> void:
 				window._stage()
 				entry=window.current()
 				var ready: Array=WINDOW.receivable(entry)
-				check(ready.size()>=2,"recorded progress makes reached base tiers receivable: %d" % ready.size())
+				check(not ready.is_empty(),"recorded progress makes reached base tiers receivable: %d" % ready.size())
 				# Each receivable reward goes through the existing claim: received
 				# ones are marked, a refused one keeps its tier and shows the
 				# feature's own reason (some pass items are refused by the
@@ -126,21 +126,17 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 # Opt-in with --source523-pack and --batch-touch on a fresh single-character
-# profile. The 523 fixture grants the level 1 buff, then refuses item 366952.
+# profile. The 523 fixture grants the level 1 buff; the level 2 item 366952 was
+# removed, so it is not offered and does not hold back the tiers after it.
 func _batch_touch(window: Object,hud: Node,runtime: Object,ready: Array) -> void:
-	if ready.size()<2:return
-	check(int(ready[0].reward_id)==434994 and int(ready[1].item_class_id)==366952,"known partial receipt fixture")
+	if ready.is_empty():return
+	check(int(ready[0].reward_id)==434994 and ready.all(func(reward: Dictionary) -> bool:return int(reward.item_class_id)!=366952),"the removed item is not offered")
 	var revision: int=int(runtime.state.revision)
 	await _tap_batch(window)
-	var left: Array=WINDOW.receivable(window.current())
-	check(int(runtime.state.revision)==revision+1 and left.size()==ready.size()-1,"only the first reward committed")
-	check(not left.is_empty() and left[0].request==ready[1].request,"refusal remains pending")
-	var message: String=hud.message_label.text
-	check(message.contains("1개") and message.contains("미수령"),"partial receipt visible")
+	check(int(runtime.state.revision)==revision+ready.size() and WINDOW.receivable(window.current()).is_empty(),"every offered reward is committed once")
+	check(hud.message_label.text.contains("%d개를 받았습니다" % ready.size()),"the batch says how many arrived: "+hud.message_label.text)
 	await _tap_batch(window)
-	var reason: String=hud.message_label.text
-	check(not reason.is_empty() and message.ends_with(reason) and message!=reason,"partial receipt includes the live refusal")
-	check(int(runtime.state.revision)==revision+1 and WINDOW.receivable(window.current())==left,"retry does not grant twice")
+	check(int(runtime.state.revision)==revision+ready.size() and hud.message_label.text=="획득 가능한 보상이 없습니다.","retry does not grant twice")
 
 func _tap_batch(window: Object) -> void:
 	for node: Node in window._scene.find_children("*","Node2D",true,false):

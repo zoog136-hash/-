@@ -59,6 +59,9 @@ var native_quantity_revision: int = 0
 var native_quantity_reference: String = ""
 var _published_ownership_revision: int = -1
 var _published_instance_sync_key: int = 0
+## Digest of the physical items at the last state publish.
+var _bag_digest: int = 0
+var _bag_digest_held: bool = false
 var _prepared_inventory_order: Array = []
 var _prepared_inventory_search: String = ""
 var _prepared_inventory_category: String = ""
@@ -352,6 +355,9 @@ static func action_for_record(record: Dictionary, item_name: String, host: Node=
 	else:
 		equip_slot=str(NATIVE_FIELDS.field(record,"source_equipment_status"))=="mapped"
 	if is_ammo or equip_slot: return "장착"
+	# A 탐험 reward is registered in the materials slot whatever it is; its own
+	# owner opens the box or says why not (expedition inventory_activation).
+	if str(record.get("sourceId","")).begins_with("m523:expedition:"): return "사용"
 	# The materials slot also holds original items with a direct-use owner.
 	if str(record.get("slot","")) == "material" or str(record.get("type","")).ends_with("재료"):
 		if material_direct_use(record):return "사용"
@@ -385,6 +391,21 @@ func cancel_solvent_target() -> void:
 	_solvent_reference=""
 	_solvent_method=0
 	_hide_item_name()
+
+## A slot tapped while a 용해제 waits for its target. An item it cannot
+## dissolve showed no marker and no message, and the 용해제 itself could not be
+## put back, so every slot looked dead until the bag was closed. Say why (the
+## client's UIErrorTextData_Korean 17374 / UITextData_Korean 21292); the
+## 용해제 tapped again ends the choice.
+func answer_solvent_tap(reference: String) -> void:
+	if _solvent_reference.is_empty() or reference != selected_item: return
+	if reference == _solvent_reference:
+		cancel_solvent_target()
+		_show_item_name(reference)
+		controller.show_message("용해를 취소했습니다.")
+	elif item_action_kind(reference).is_empty():
+		var why: String = "장착 중인 아이템은 용해할 수 없습니다." if _is_item_equipped(reference) else "용해할 수 없는 아이템입니다."
+		controller.show_message(why + " 용해제를 다시 누르면 취소합니다.")
 
 func _source_info_record(record: Dictionary) -> Dictionary:
 	if not is_instance_valid(controller): return record
@@ -798,6 +819,19 @@ func set_inventory(value: Dictionary) -> void:
 		_published_ownership_revision = host.ownership_revision
 		_published_instance_sync_key = host._instance_sync_key
 
+## A repeat-skill shot debited only a counted arrow stack: `before` is the
+## owner's revision right before that debit. When this bag was published at
+## that revision, the physical items are the published ones and their digest
+## (a walk over the whole bag per shot) is kept for the coming publish.
+## Every other edit moves the revision, and the digest is taken again.
+func hold_bag_digest(before: int) -> void:
+	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
+	_bag_digest_held = is_instance_valid(host) and before >= 0 and _published_ownership_revision == before \
+		and _published_instance_sync_key == host._instance_sync_key and is_same(character_state.get("item_instances"), host.item_instances)
+
+func release_bag_digest() -> void:
+	_bag_digest_held = false
+
 ## The native owner just debited one unit from a retained, ungrouped row.
 ## Reuse the current order and notice inputs only from the preceding publish.
 func publish_counted_debit(state: Dictionary, updates: Dictionary, committed: Dictionary, change: Dictionary) -> bool:
@@ -1017,7 +1051,9 @@ func reset_new_items_notice() -> void:
 	acknowledge_new_items()
 
 func set_character_state(value: Dictionary) -> void:
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{})),value.get("item_locks",{})])
+	if not (_bag_digest_held and is_same(value.get("item_instances"), character_state.get("item_instances"))):
+		_bag_digest = preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{}))
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{})])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()

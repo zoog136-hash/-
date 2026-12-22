@@ -13,6 +13,7 @@ var _pools: Dictionary = {}
 ## (15,428 one-element arrays of dictionaries held ~12 MB).
 var _item_contracts: Dictionary = {}
 const ITEM_CONTRACTS = preload("res://scripts/unconfirmed523/item_contracts523.gd")
+const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 var _luckybags: Dictionary = {}
 ## LuckyBagClassID key -> row positions of the shared LuckyBagEntityView
 ## (41,625 rows), read back on use instead of holding every row.
@@ -423,6 +424,7 @@ func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
 				"icon_asset_id": _reward_icon_asset(source_reward) if reward_type != 2 else 0,
 				"summary": _reward_summary(int(reward.RewardID), context), "claimed": progress.claims.has(str(index)),
 				"reason": _attendance_reason(version, reward, context, state),
+				"ended": _ended_reward(int(reward.get("RewardID", 0)), context),
 				"request": {"action": "attendance_claim", "version_id": int(version.ID), "index": index}})
 	return {"ok": true, "rows": rows, "counts": counts}
 
@@ -551,7 +553,10 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 			error = _attendance_reason(version, reward, context, state)
 			if not error.is_empty():
 				return _failure(error)
-			var resolved := _resolve(int(reward.RewardID), request, context, next)
+			# A reward that can no longer be given must not hold the count: the
+			# day is recorded without it and the next reward stays reachable.
+			var ended := _ended_reward(int(reward.RewardID), context)
+			var resolved := _resolve(int(reward.RewardID), request, context, next) if ended.is_empty() else {"ok": true, "rewards": []}
 			if not bool(resolved.get("ok", false)):
 				return resolved
 			var key := _attendance_key(version)
@@ -803,6 +808,19 @@ func _tier_reason(pass_row: Dictionary, tier: Dictionary, premium: bool, context
 		return "지원하지 않는 패스 유형입니다."
 	if int(tier.get("PremiumRewardID" if premium else "RewardID", 0)) <= 0:
 		return "이 단계의 보상이 없습니다."
+	return _ended_reward(int(tier.get("PremiumRewardID" if premium else "RewardID", 0)), context)
+
+## A direct item reward that can never be given again (a removed item, or one
+## past its original delete time): the reason, else "".
+func _ended_reward(reward_id: int, context: Dictionary) -> String:
+	var reward := _row("Reward", reward_id)
+	if int(reward.get("RewardTypeID", 0)) != 2:
+		return ""
+	var item_id := int(reward.get("RewardClassID", 0))
+	if RETIRED_ITEMS.item(item_id):
+		return RETIRED_ITEMS.REASON
+	if _source != null and _source.has_method("item_eligibility") and str(_source.call("item_eligibility", item_id, context).get("error", "")) == "item_expired":
+		return "지급 기간이 끝난 아이템입니다."
 	return ""
 
 func _resolve(reward_id: int, request: Dictionary, context: Dictionary, next: Dictionary) -> Dictionary:
@@ -1109,6 +1127,10 @@ func _success(state: Dictionary, costs: Array, rewards: Array, assumptions: Arra
 
 func _failure(error: String) -> Dictionary:
 	return {"ok": false, "error": error}
+
+## Boxes this service opens itself ("consume_item").
+func consumes_item(item_id: int) -> bool:
+	return _item_contracts.has(str(item_id))
 
 func _item_reason(item_id: int, context: Dictionary, state: Dictionary = {}) -> String:
 	if not _item_contracts.has(str(item_id)) or _contracts(str(item_id)).size() != 1:

@@ -34,6 +34,7 @@ const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const Search=preload("res://scripts/ui/original_ui/source_main_inventory_search.gd")
 const QueryEdit=preload("res://scripts/ui/native_touch_line_edit.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const UI_TRACE=preload("res://scripts/ui/original_ui/source_action_timing.gd")
 ## Receipted-stack scan shared by every recipe quote of one build.
 const STOCK_MEMO=preload("res://scripts/crafting/quest_material_inputs.gd")
 const RULES_MEMO=preload("res://scripts/crafting/patch523_rules.gd")
@@ -513,7 +514,12 @@ func _stage(quantity_only: bool=false) -> Dictionary:
 	_building=true
 	STOCK_MEMO.memo_begin()
 	RULES_MEMO.names_memo_begin()
+	# The bounded window trace (open / replace) and, after it, the built
+	# window's node and texture counts (source_action_timing.contents).
+	var timing: String=UI_TRACE.window(self,is_open())
 	var result: Dictionary=_stage_built(quantity_only)
+	UI_TRACE.finish(timing)
+	UI_TRACE.contents(timing,_scene)
 	RULES_MEMO.names_memo_end()
 	STOCK_MEMO.memo_end()
 	_building=false
@@ -1523,7 +1529,23 @@ func _craft_requested() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
 	var execute: Callable=Callable(self,"_craft_confirmed").bind(_selected,_count)
-	return {"ok":Craft.confirm_craft(hud,world,_selected,_count,execute),"confirmation_owner":"renewal_crafting.confirm_craft"}
+	var asked: bool=Craft.confirm_craft(hud,world,_selected,_count,execute)
+	if not asked:_refusal_notice(world)
+	return {"ok":asked,"confirmation_owner":"renewal_crafting.confirm_craft"}
+
+## 제 작 drawn disabled still answers the tap with the reason: the client's
+## own line (UIErrorTextData_Korean 30808) with the first short material, else
+## the quote's reason (아데나, 무게, 조건 …).
+const TEXT_MATERIAL_SHORT="재료가 부족합니다."
+func _refusal_notice(world: Node) -> void:
+	var quote: Dictionary=world._craft_quote(_selected,_count)
+	if quote.get("ok",false):return
+	for row: Dictionary in _material_rows(world,quote if _selected.begins_with("patch523:") else {}):
+		if int(row.available)<int(row.required):
+			_notice("%s %s · 보유 %s / 필요 %s" % [TEXT_MATERIAL_SHORT,str(row.item).get_slice(" · 원본#",0),_number(int(row.available)),_number(int(row.required))])
+			return
+	var reason: String=str(quote.get("reason",""))
+	_notice(reason if not reason.is_empty() else "지금은 제작할 수 없습니다")
 
 static func _last_craft(world: Node) -> Dictionary:
 	var log: Variant=world.get("crafting_log")
@@ -1635,7 +1657,9 @@ static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 	var name: String=str(entry.get("output",""))
 	var label: String=""
 	for outcome: Dictionary in Craft.recipe_of(world,str(entry.get("recipe_id",""))).get("outcomes",[]):
-		if int(entry.get("quantity",0))>0 and str(outcome.get("item",""))==name:label=str(outcome.get("label",""))
+		if int(entry.get("quantity",0))<=0 or str(outcome.get("item",""))!=name:continue
+		# 성공 and 대성공 can give the same item: the amount tells them apart.
+		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):label=str(outcome.get("label",""))
 	var record: Variant=world.call("_find_catalog_item_record",name) if world.has_method("_find_catalog_item_record") else {}
 	var id: Variant=record.get("source_item_class_id",0) if record is Dictionary else 0
 	return {"name":name.get_slice(" · 원본#",0),"quantity":int(entry.get("quantity",0)),"batch":int(entry.get("batch",1)),"label":label,

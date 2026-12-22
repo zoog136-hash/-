@@ -19,6 +19,7 @@ const ROLE_BUILDS_PER_SPAWN: int = 1
 const MEMBER_VERIFIES_PER_SPAWN: int = 2
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
+const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const EFFECT_SELECTION = preload("res://scripts/resources/current523_source_effect_selection.gd")
 ## Spawn setups prepare cold original banks on worker threads (see
 ## reference_sp2_bank.background_loading). false = the synchronous path.
@@ -67,9 +68,6 @@ func _spawn_slot(slot: Dictionary) -> void:
 	_budget_used += 1
 	slot.erase("budget_deferred")
 	var started: int = Time.get_ticks_usec()
-	# One cold bank role per attempt (see reference_sp2_bank.role_build_budget).
-	SP2_BANK.role_build_budget = ROLE_BUILDS_PER_SPAWN
-	SP2_BANK.member_verify_budget = MEMBER_VERIFIES_PER_SPAWN
 	# Cold original inputs are read/hashed/parsed on worker threads; the slot
 	# waits for them instead of doing that work in this frame. Input tasks only
 	# (SP2_LOADER.inputs_on()) also run on Android, where the worker role builds
@@ -78,30 +76,42 @@ func _spawn_slot(slot: Dictionary) -> void:
 	# 523.1290 (aden_world): npc 733/726 spawns spent 1.8 s each in
 	# view.roles > sp2.bank_load > sp2.parse 1.5 s on the main thread because
 	# this gate required SP2_LOADER.enabled.
-	SP2_BANK.background_loading = background_loading and SP2_LOADER.inputs_on()
-	SP2_BANK.background_wait.clear()
+	_begin_bank_pace()
 	super._spawn_slot(slot)
-	SP2_BANK.background_loading = false
-	SP2_BANK.role_build_budget = -1
-	SP2_BANK.member_verify_budget = -1
+	_end_bank_pace()
 	slot.erase("background_wait")
+	_spot_built = is_instance_valid(slot.get("monster")) or slot.has("patch523_spawn_hold")
 	if slot.get("patch523_spawn_hold") == "current523_view_deferred":
 		# Not a hold: the next attempt continues the same bank build.
 		slot.erase("patch523_spawn_hold")
 		slot.budget_deferred = true
-		slot.remaining = maxf(float(slot.get("remaining", 0.0)), 0.05)
+		# The refusal left INF (a hold). Kept, it emptied the slot for the rest
+		# of the visit once a retry met the build pace and left the queue.
+		slot.remaining = 0.05
 		FRAME_HITCH.count("spawn.view_deferred")
 		if not SP2_BANK.background_wait.is_empty():
 			slot.background_wait = SP2_BANK.background_wait.duplicate()
 			FRAME_HITCH.count("spawn.background_wait")
 			# Only started/awaited worker tasks, no actor was built: give back the
 			# build token (_take_build_token caps real ~100 ms builds, not this).
-			if str(slot.region.get("mode","normal")) != "boss" and _fill_remaining <= 0.0:
+			if str(slot.region.get("mode","normal")) != "boss" and _fill_remaining <= 0.0 and not slot.has("instant_due"):
 				_build_tokens = minf(BUILD_BURST, _build_tokens + 1.0)
 		_queue_retry(slot)
 	var spent: int = Time.get_ticks_usec() - started
 	_budget_usec += spent
 	if spent >= HEAVY_SPAWN_USEC: _rest_until_frame = frame + HEAVY_REST_FRAMES
+
+static func _begin_bank_pace() -> void:
+	# One cold bank role per attempt (see reference_sp2_bank.role_build_budget).
+	SP2_BANK.role_build_budget = ROLE_BUILDS_PER_SPAWN
+	SP2_BANK.member_verify_budget = MEMBER_VERIFIES_PER_SPAWN
+	SP2_BANK.background_loading = background_loading and SP2_LOADER.inputs_on()
+	SP2_BANK.background_wait.clear()
+
+static func _end_bank_pace() -> void:
+	SP2_BANK.background_loading = false
+	SP2_BANK.role_build_budget = -1
+	SP2_BANK.member_verify_budget = -1
 
 func _budget_open(frame: int) -> bool:
 	if frame != _budget_frame:
@@ -110,20 +120,158 @@ func _budget_open(frame: int) -> bool:
 		_budget_usec = 0
 	return _budget_used < SPAWNS_PER_FRAME and _budget_usec < FRAME_BUDGET_USEC and frame > _rest_until_frame
 
+## Frames that already carry the player's strike (damage, kill, drops, effects)
+## and the one after start no hunting spot spawn. A kill without a strike (a
+## skill, damage over time) counts too: its refill used to run in that frame. Bounded: strikes that never
+## pause delay one by STRIKE_WAIT_FRAMES at most.
+const STRIKE_WAIT_FRAMES: int = 6
+var _strike_frame: int = -10
+var _strike_waited: int = 0
+var _strike_asked: int = -1
+var _strike_answer: bool = true
+
+func _note_strike(_sequence: int) -> void:
+	_strike_frame = Engine.get_process_frames()
+
+## Asked by both queues; a frame counts as waited once.
+func _strike_clear(frame: int) -> bool:
+	if frame == _strike_asked: return _strike_answer
+	_strike_asked = frame
+	_strike_answer = frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES
+	_strike_waited = 0 if _strike_answer else _strike_waited + 1
+	return _strike_answer
+
+## A hunting spot monster is the only spawn of its frame.
+func _instant_open() -> bool:
+	var frame: int = Engine.get_process_frames()
+	return _budget_open(frame) and _budget_used == 0 and _strike_clear(frame)
+
+## Only an attempt that really built or prepared a monster closes the frame: a
+## search without a point must not cost the field's other monsters their turn.
+func _drain_instant() -> void:
+	if _instant_due.is_empty(): return
+	var waited: int = _strike_waited
+	if not _instant_open(): return
+	if _prepare_head_view():
+		_budget_used = SPAWNS_PER_FRAME
+		# Picture and actor are one refill: strikes hold it back only once.
+		_strike_waited = waited
+		return
+	_spot_built = false
+	super._drain_instant()
+	_budget_used = SPAWNS_PER_FRAME if _spot_built else 0
+
+var _spot_built: bool = false
+
+func release(monster: TwilightMonster) -> void:
+	var due: int = _instant_due.size()
+	super.release(monster)
+	if _instant_due.size() == due: return
+	_note_strike(0)
+	_instant_due[-1].view_inputs = monster.source_view_inputs()
+
+## The body picture of the next refill, built one frame before its actor: about
+## half of a refill's time. It is made from what the slot's last monster was
+## admitted with; the actor's own admission decides, and takes the picture only
+## when it asks for exactly that (take_prepared_view).
+var _prepared: Dictionary = {}
+var views_ahead: Dictionary = {"built": 0, "used": 0}
+
+## True when this frame was spent on a picture.
+func _prepare_head_view() -> bool:
+	if world.monsters_root.get_child_count() >= MAX_ACTIVE: return false
+	for slot: Dictionary in _instant_due:
+		if float(slot.instant_at) > _hunt_clock: continue
+		var inputs: Variant = slot.get("view_inputs")
+		slot.erase("view_inputs")
+		if not inputs is Array or inputs.size() != 2 or not _zone_active(slot.region) or not _spot_in_reach(slot.region): return false
+		# One left over by a slot that found no place serves an equal monster.
+		if not _prepared.is_empty() and _prepared.admission == inputs[1]: return false
+		_drop_prepared()
+		var started: int = Time.get_ticks_usec()
+		var view := TwilightMonster.CURRENT523_SOURCE_M_VIEW.new()
+		_begin_bank_pace()
+		var ok: bool = view.configure_admitted(inputs[0], inputs[1])
+		_end_bank_pace()
+		FRAME_HITCH.detail("spawn.view_ahead", started)
+		if ok:
+			_prepared = {"admission": inputs[1], "view": view}
+			views_ahead.built += 1
+		else: view.free()
+		# A cold bank is as heavy here as in a spawn; the actor waits as after one,
+		# and a deferred build is not tried twice in one frame.
+		var spent: int = Time.get_ticks_usec() - started
+		_budget_usec += spent
+		if spent >= HEAVY_SPAWN_USEC: _rest_until_frame = Engine.get_process_frames() + HEAVY_REST_FRAMES
+		return true
+	return false
+
+## The picture prepared for exactly this admission (its record included), else null.
+func take_prepared_view(admission: Dictionary) -> Node2D:
+	if _prepared.is_empty() or _prepared.admission != admission: return null
+	var view: Node2D = _prepared.view
+	_prepared = {}
+	views_ahead.used += 1
+	return view
+
+func _drop_prepared() -> void:
+	if not _prepared.is_empty(): _prepared.view.free()
+	_prepared = {}
+
+## Zones wake 40 cells away, which across the screen is farther than any spawn
+## point may be (SPAWN_DISTANCE).
+func _spot_in_reach(region: Dictionary) -> bool:
+	if field == null or not region.get("source_rect") is Rect2i: return true
+	var grid: Variant = (field as OriginalPlayableField).coordinates
+	var at: Vector2 = grid.to_source(world.player.global_position)
+	var box: Rect2i = region.source_rect
+	var nearest := Vector2(clampf(at.x, box.position.x, box.end.x - 1), clampf(at.y, box.position.y, box.end.y - 1))
+	return grid.to_world(nearest).distance_to(world.player.global_position) <= SPAWN_DISTANCE
+
+## Inside a listed hunting spot monsters appear in view, so the point keeps a
+## distance from the player and is not on another monster of the spot.
+const HOTSPOT_POINT_TRIES: int = 12
+func _spawn_point(region: Dictionary) -> Vector2:
+	if not region.has("hotspot"): return super._spawn_point(region)
+	for attempt: int in HOTSPOT_POINT_TRIES:
+		var point: Vector2 = super._spawn_point(region)
+		if not point.is_finite(): return point
+		if point.distance_squared_to(world.player.global_position) < HOTSPOTS.PLAYER_DISTANCE * HOTSPOTS.PLAYER_DISTANCE: continue
+		if _hotspot_point_free(region, point): return point
+	return Vector2.INF
+
+func _hotspot_point_free(region: Dictionary, point: Vector2) -> bool:
+	var spacing: float = float(region.get("min_spacing", 24.0))
+	for slot: Dictionary in _wake_list():
+		if slot.region.get("hotspot") != region.hotspot or not is_instance_valid(slot.monster) or slot.monster.dead: continue
+		if slot.monster.global_position.distance_squared_to(point) < spacing * spacing: return false
+	return true
+
 func _queue_retry(slot: Dictionary) -> void:
 	if slot.get("retry_queued") == true: return
 	slot.retry_queued = true
+	# Whichever path deferred it (map entry too), a spot slot never spends the
+	# respawn tokens of the ordinary monsters.
+	if slot.region.has("hotspot"): slot.instant_due = true
 	_retry.append(slot)
 
 func configure(controller: Node, value: PlayableField) -> void:
 	for slot: Dictionary in _retry: slot.erase("retry_queued")
 	_retry.clear()
+	_drop_prepared()
 	super.configure(controller, value)
+	var player: Variant = controller.get("player") if value != null and controller != null else null
+	if player is TwilightPlayer and not player.attack_strike.is_connected(_note_strike): player.attack_strike.connect(_note_strike)
 	# The first effect of the session would otherwise read/hash/parse the whole
 	# bank manifest inside a hit (current523_source_effect_selection.prewarm).
 	if value != null and background_loading: EFFECT_SELECTION.prewarm()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE: _drop_prepared()
+
 func _exit_tree() -> void:
+	var player: Variant = world.get("player") if is_instance_valid(world) else null
+	if player is TwilightPlayer and player.attack_strike.is_connected(_note_strike): player.attack_strike.disconnect(_note_strike)
 	# No actor owns pending results. Leaving a field invalidates its admission
 	# tickets without waiting for I/O; a subsequent pump reaps finished jobs.
 	preload("res://scripts/resources/cooked_actor_store.gd").cancel_prepared_pages()
@@ -153,6 +301,10 @@ func _drain_retry() -> void:
 		if slot.has("background_wait") and SP2_LOADER.pending(slot.background_wait):
 			waiting.append(slot)
 			continue
+		# A spot slot keeps its own rule here too: alone in its frame.
+		if slot.has("instant_due") and _zone_active(slot.region) and not _instant_open():
+			waiting.append(slot)
+			continue
 		slot.erase("background_wait")
 		slot.erase("retry_queued")
 		var occupant: Variant = slot.get("monster")
@@ -162,14 +314,17 @@ func _drain_retry() -> void:
 		# after the first fill: on the phone they bypassed it and ran ~5 setups
 		# a second at ~85 ms each (2026-11-16 523.530: field_population
 		# 437 ms of CPU per second). Bosses are never paced.
-		if str(slot.region.get("mode","normal"))!="boss" and not _take_spawn_token():
+		if str(slot.region.get("mode","normal"))!="boss" and not slot.has("instant_due") and not _take_spawn_token():
+			# It keeps its place; a spot or boss slot behind it needs no token.
 			slot.retry_queued = true
-			_retry.push_front(slot)
-			break
+			waiting.append(slot)
+			continue
 		tried += 1
 		_spawn_slot(slot)
 		if is_instance_valid(slot.get("monster")):
+			if slot.has("instant_due"): _budget_used = SPAWNS_PER_FRAME
 			slot.erase("budget_deferred")
+			slot.erase("instant_due")
 			slot.spawn_failures = 0
 	# Waiting slots keep their place at the front of the queue.
 	if not waiting.is_empty():

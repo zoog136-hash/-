@@ -1,15 +1,38 @@
 extends SceneTree
 ## The original 523 skill window's tabs, buttons and slot labels
-## (source_main_skill_window): 전체 / 정령 (요정) / 특수 (card-bound skills)
-## / 착용 (equipment skills), 스킬 카드 / 속성 변경 (요정) / 디버프 (마법사)
+## (source_main_skill_window): 전체 / 정령 (요정) / 전용 (card-bound skills)
+## / 특수 (equipment skills), 스킬카드 / 속성 변경 (요정) / 디버프 (마법사)
 ## routing, the live cooldown and count labels and no fixed 160-skill cap.
 ## Without arguments (no original files): the tab rules and texts. Real
 ## input: -- --pack=<private original main UI pack directory>: Skill_All
 ## mounts the tab strip, every tab's list and a 200-skill class whose last
 ## skill scrolls into view and is selectable.
+## Captions follow UIStaticTextData_Korean (2026-12-22): the myth tab was 특수
+## (CSB text) and the equipment tab a self-made 착용. With the definition
+## tables (--source523-pack) the constants are compared with the actual rows.
 const SKILL=preload("res://scripts/ui/original_ui/source_main_skill_window.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+## Every caption of the window: UIStaticTextData_Korean TextDesc -> the text
+## the window shows (own constant, or the equal CSB text).
+const ROWS: Dictionary={
+	"SKILL_TAB_BTN\\PANEL_ALL\\BTN_ALL_ON\\LABEL":"전체",
+	"SKILL_TAB_BTN\\PANEL_ALL\\BTN_ALL_OFF\\LABEL":"전체",
+	"SKILL_TAB_BTN\\PANEL_SKILL\\BTN_SKILL_ON\\LABEL":"정령",
+	"SKILL_TAB_BTN\\PANEL_SKILL\\BTN_SKILL_OFF\\LABEL":"정령",
+	"SKILL_TAB_BTN\\PANEL_MYTHSKILL\\BTN_MYTHSKILL_ON\\LABEL":SKILL.TAB_TEXT.myth,
+	"SKILL_TAB_BTN\\PANEL_MYTHSKILL\\BTN_MYTHSKILL_OFF\\LABEL":SKILL.TAB_TEXT.myth,
+	"SKILL_TAB_BTN\\PANEL_EQUIPSKILL\\BTN_EQUIPSKILL_ON\\LABEL":"특수",
+	"SKILL_TAB_BTN\\PANEL_EQUIPSKILL\\BTN_EQUIP_OFF\\LABEL":"특수",
+	"SKILL_ALL\\MENU_BUTTON\\BTN_SKILLCARD\\NORMAL\\LABEL":SKILL.SKILL_CARD_TEXT,
+	"SKILL_ALL\\MENU_BUTTON\\BTN_SKILLCARD\\DISABLED\\LABEL":SKILL.SKILL_CARD_TEXT,
+	"SKILL_ALL\\MENU_BUTTON\\BTN_SEARCH\\NORMAL\\LABEL":"상세 보기",
+	"SKILL_ALL\\MENU_BUTTON\\BTN_SEARCH\\DISABLED\\LABEL":"상세 보기",
+	"SKILL_ALL\\MENU_BUTTON\\BTN_PROPERTY\\NORMAL\\LABEL":"속성 변경",
+	"SKILL_ALL\\MENU_BUTTON\\BTN_PROPERTY\\DISABLED\\LABEL":"속성 변경",
+	"SKILL_ALL\\ND_ITEMPEQUIP\\LABEL_NOTICE":"사용 가능한 착용 스킬이 없습니다.",
+}
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -82,8 +105,15 @@ func _host() -> Dictionary:
 func _run() -> void:
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_skill_window.gd")
 	check(not text.contains("MAX_SLOTS") and not text.contains("list.resize("),"no fixed 160-skill cap (C05): rows are virtualized")
-	check(SKILL.tabs_for("요정")==["all","spirit","myth","equip"] and SKILL.tabs_for("기사")==["all","myth","equip"],"정령 is the 요정's tab; 전체 / 특수 / 착용 for every job")
+	check(SKILL.tabs_for("요정")==["all","spirit","myth","equip"] and SKILL.tabs_for("기사")==["all","myth","equip"],"정령 is the 요정's tab; 전체 / 전용 / 특수 for every job")
 	check(SKILL.group_button("요정")=="Btn_Property" and SKILL.group_button("마법사")=="Btn_MagicMaster" and SKILL.group_button("기사")=="","속성 변경 for 요정, 디버프 for 마법사")
+	check(SKILL.TAB_TEXT=={"myth":"전용"} and SKILL.SKILL_CARD_TEXT=="스킬카드","the two captions the text table changes")
+	check(not text.contains('"text":"착용"'),"no self-made 착용 caption")
+	if PRESENCE.definitions():
+		var found: Dictionary={}
+		for row: Dictionary in SOURCE.rows("UIStaticTextData_Korean"):
+			if ROWS.has(row.get("TextDesc")):found[row.TextDesc]=row.get("Text")
+		check(found==ROWS,"every caption equals its UIStaticTextData_Korean row: "+str(found))
 	var rows: Array=_records(0)
 	check(SKILL.in_tab(rows[0],"spirit") and not SKILL.in_tab(rows[1],"spirit") and SKILL.in_tab(rows[1],"myth") and SKILL.in_tab(rows[2],"equip") and not SKILL.in_tab(rows[0],"equip"),"tab membership: school / LimitBuffCardID / EquipSpellClassID")
 	check(SKILL.cooldown_text(0.0)=="" and SKILL.cooldown_text(3.24)=="3.2" and SKILL.cooldown_text(42.1)=="43","cooldown label text")
@@ -101,7 +131,7 @@ func _run() -> void:
 	check(window._amount_text({"name":"화살 스킬"})=="120","an ammo skill shows the quick slot's original ammo count")
 	host.world.skill_cooldowns["물 정령"]=2.5
 	check(is_equal_approx(window.cooldown_of(rows[0]),2.5),"the cooldown follows world.skill_cooldowns")
-	check(window._skill_cards_requested().get("routed","")=="skill_card523" and host.hud.routed==["skill_card523"],"스킬 카드 opens the 스킬 카드 window")
+	check(window._skill_cards_requested().get("routed","")=="skill_card523" and host.hud.routed==["skill_card523"],"스킬카드 opens the 스킬 카드 window")
 	check(window._group_requested().get("routed","")=="spell_groups","속성 변경 opens the 스킬 계열 전환 screen")
 	host.world.spell_group_conversion.problem="원본 없음"
 	var refused: Dictionary=window._group_requested()
@@ -113,6 +143,21 @@ func _run() -> void:
 	if not pack_dir.is_empty():await _real_pack(pack_dir)
 	print("ORIGINAL_UI_SKILL_WINDOW_TABS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}, not pack_dir.is_empty(), "real original skill window scene input", "-- --pack=<original UI dir>")))
 	quit(0 if failures.is_empty() else 1)
+
+## The shown captions of the open window (source_text labels with a text).
+static func captions(scene: Node) -> Array[String]:
+	var texts: Array[String]=[]
+	for node: Node in scene.find_children("*","",true,false):
+		if node.has_meta("source_text") and (node as CanvasItem).is_visible_in_tree():
+			var label: Object=node.get_meta("source_text")
+			var text: String="\n".join(label.get("source_lines")).strip_edges()
+			if not text.is_empty():texts.append(text)
+	return texts
+
+## True when the window shows each of `wanted` once and none of `absent`.
+static func _shows(window: Object, wanted: Array, absent: Array) -> bool:
+	var texts: Array[String]=captions(window._scene)
+	return wanted.all(func(t: String) -> bool:return texts.count(t)==1) and absent.all(func(t: String) -> bool:return not texts.has(t))
 
 func _real_pack(pack_dir: String) -> void:
 	var receipt: Variant=JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("receipt.json")))
@@ -130,6 +175,7 @@ func _real_pack(pack_dir: String) -> void:
 	check(window.configure(pack,host.hud).get("ok",false),"window configures")
 	var opened: Dictionary=window.open(parent)
 	check(opened.get("handled",false) and int(opened.skills)==203 and int(opened.tab_scenes)==4 and str(opened.group_button)=="Btn_Property","Skill_All mounts 203 skills and the four 요정 tabs, 속성 변경 shown (user decision 2026-12-11 '원본처럼'): "+str(opened).left(300))
+	check(_shows(window,["전체","정령","전용","특수","스킬카드","상세 보기","속성 변경"],["착용","스킬 카드","디버프"]),"the 요정 window shows the original captions: "+str(captions(window._scene)))
 	check(int(opened.built_slots)<60,"only the rows near the view are built: "+str(opened.built_slots))
 	var first: Dictionary=window._slots.get(0,{})
 	check(first.has("cooldown") and str(first.cooldown.text)=="5.0","a cooling skill shows its Label_CoolTime")
@@ -150,14 +196,17 @@ func _real_pack(pack_dir: String) -> void:
 	for name: String in ["spirit","myth","equip"]:
 		var shown: Dictionary=window._tab_requested(name)
 		check(shown.get("handled",false) and int(shown.skills)==1 and str(shown.tab)==name,name+" tab lists its one skill: "+str(shown).left(200))
+		check(_shows(window,["전체","정령","전용","특수","스킬카드"],["착용","스킬 카드"]),name+" pressed keeps the same captions: "+str(captions(window._scene)))
 	var equip_slot: Dictionary=window._slots.get(0,{})
-	check(not equip_slot.is_empty(),"the 착용 skill slot is built")
+	check(not equip_slot.is_empty(),"the equipment skill slot is built")
 	host.hud.job_skills=_records(3).filter(func(r: Dictionary) -> bool: return not r.has("equipment_spell523"))
 	var empty: Dictionary=window._stage()
-	check(empty.get("handled",false) and int(empty.skills)==0,"착용 with no equipment skill mounts empty with its notice")
+	check(empty.get("handled",false) and int(empty.skills)==0,"특수 with no equipment skill mounts empty with its notice")
+	check(_shows(window,["사용 가능한 착용 스킬이 없습니다."],[]),"the original empty notice: "+str(captions(window._scene)))
 	host.hud.character_state.job_class="기사"
 	var knight: Dictionary=window._stage()
 	check(knight.get("handled",false) and str(knight.tab)=="equip" and int(knight.tab_scenes)==3 and str(knight.group_button)=="","기사: three tabs, no 계열 button")
+	check(_shows(window,["전체","전용","특수","스킬카드"],["정령","착용","속성 변경","디버프"]),"the 기사 window's captions: "+str(captions(window._scene)))
 	window.close()
 	await process_frame
 	parent.queue_free()
