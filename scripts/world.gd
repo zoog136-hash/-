@@ -1792,12 +1792,12 @@ func _invalidate_equipment_static() -> void:
 	equipment_records_dirty=true
 
 func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, critical: bool = false, attack_kind: String="", main_target: bool=true, by_spell: bool=false, context: Dictionary={}, ordinary_attack: bool=false, relic_attack_context: Dictionary={}) -> void:
+	if _source_combat_targets_hidden(): return
 	_worn_hold_begin()
 	_deal_held_player_hit(target, normal_damage, critical, attack_kind, main_target, by_spell, context, ordinary_attack, relic_attack_context)
 	_worn_hold_end()
 
 func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical: bool = false, attack_kind: String="", main_target: bool=true, by_spell: bool=false, context: Dictionary={}, ordinary_attack: bool=false, relic_attack_context: Dictionary={}) -> void:
-	if _source_combat_targets_hidden(): return
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
 	if main_target and not equipment523_can_detect(target): return

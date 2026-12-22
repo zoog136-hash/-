@@ -104,9 +104,10 @@ func behavior() -> void:
 				var held: Array = outcome(seed_value, kind, true, cases[name])
 				ck(var_to_bytes(held) == var_to_bytes(checked), "%s, %s, seed %d: same rolls and result\n%s\n%s" % [name, kind, seed_value, held, checked])
 				ck(world._worn_hold_depth == 0 and world._worn_held.is_empty(), "%s: nothing is held after the hit" % name)
-				if int(held[5]) > 0: damaged += 1
+				if int(held[5]) > 0:
+					damaged += 1
+					seen[name] = [held[9], held[10], held[11]]
 				else: missed += 1
-				seen[name] = [held[9], held[10], held[11]]
 	ck(damaged > 0 and missed > 0, "both hits and misses are covered: %d / %d" % [damaged, missed])
 	ck(seen["weapon enhanced"][2] != seen["plain"][2] and seen["armor broken"][1] != seen["plain"][1], "the changes in the middle of a hit are real: " + str(seen))
 	# A skill or area hit enters below the normal attack.
