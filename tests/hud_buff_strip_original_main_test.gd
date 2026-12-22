@@ -67,6 +67,14 @@ func _strip() -> void:
 	var strip: RefCounted = controller.buff_strip()
 	if not check(strip != null and is_same(hud.buff_row,strip.row),"the HUD's effects stand in the original strip"): return
 	check(strip.row.find_children("*","Label",true,false).is_empty(),"no TWILIGHT text in the empty strip")
+	var open: Node = null
+	for scene: Node in controller._coordinates.get_children():
+		if scene.get("source_member") == Strip.LAYOUT: open = scene.source_nodes[Strip.OPEN]
+	if not check(open != null,"Btn_BuffOpen is mounted"): return
+	await tap(open.get_meta("source_button")._input_area,"Btn_BuffOpen without effects")
+	check(controller.feature_window_is_open("buff_info"),"Btn_BuffOpen opens 버프 정보 without effects too")
+	controller.close_feature_windows()
+	await frames()
 
 	# Place: MainScene project 21896 and ListView_Buff of its layout.
 	var pack: RefCounted = Records.selected(controller._pack,Strip.SPANS,{})
@@ -122,13 +130,19 @@ func _strip() -> void:
 
 	await tap(slots[1] as Control,"a buff slot")
 	var info: RefCounted = controller.feature_window("buff_info")
-	check(info != null and info.is_open() and hud.active_section == "","a slot opens 버프 정보")
+	check(info != null and info.is_open() and info._selected == str(active.keys()[1]),"a slot opens 버프 정보 on its own effect")
+	check(info._shown_keys.size() >= 3,"every effect is listed there by name")
 	controller.close_feature_windows()
 	await frames()
-	var open: Node = null
-	for scene: Node in controller._coordinates.get_children():
-		if scene.get("source_member") == Strip.LAYOUT: open = scene.source_nodes[Strip.OPEN]
-	await tap(open.get_meta("source_button")._input_area if open != null else null,"Btn_BuffOpen")
+	await tap(open.get_meta("source_button")._input_area,"Btn_BuffOpen")
 	check(info.is_open(),"Btn_BuffOpen opens 버프 정보")
+	controller.close_feature_windows()
+
+	# More effects than the HUD's eight: one row, inside the list's own width.
+	var many: Dictionary = {}
+	for index: int in 12: many["효과 %d" % index] = (active[active.keys()[index%3]] as Dictionary).duplicate(true)
+	hud._publish_active_buffs(many)
+	await frames()
+	check(strip.row.get_child_count() == 8 and rect(strip.row).grow(0.5).encloses(rect(strip.row.get_child(7))),"twelve effects: eight slots in one row inside ListView_Buff")
 	world.queue_free()
 	await frames(2)
