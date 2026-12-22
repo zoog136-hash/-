@@ -6,6 +6,7 @@ const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const PREVIOUS_EXIT = preload("res://scripts/boot/previous_exit.gd")
+const MOVE_STOPS = preload("res://scripts/diag/move_stop_log.gd")
 const NODE_NAME := "TwilightPerformanceReport"
 const DIRECTORY := "user://performance_reports"
 const PREFIX := "TWILIGHT-performance-"
@@ -130,7 +131,8 @@ func _snapshot(state: String) -> Dictionary:
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
 		"pid":OS.get_process_id(), "clock_sync":{"start":_start_clock,"capture":captured},
 		"hitch_log":hitch, "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
-		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true)}
+		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true),
+		"move_stops":MOVE_STOPS.summary()}
 
 static func _boot_summary() -> Dictionary:
 	var boot: Dictionary = BOOT_LOG.summary()
@@ -273,6 +275,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not boot.is_empty(): result["boot"] = boot
 	var critical: Dictionary = _critical(snapshot.get("critical"))
 	if not critical.is_empty(): result["critical"] = critical
+	var stops: Dictionary = MOVE_STOPS.clean(snapshot.get("move_stops"))
+	if not stops.is_empty(): result["move_stops"] = stops
 	var previous: Dictionary = _previous(snapshot.get("previous_exit"))
 	if not previous.is_empty(): result["previous_exit"] = previous
 	if raw_sample is Dictionary:
