@@ -159,6 +159,7 @@ func main_flow() -> void:
 	await leaks()
 	ck(state()==before,"ten more looks change nothing")
 	await parent_changes()
+	await sentences()
 	await fusion_still_works()
 
 func check_card_grade(category: String, value: String, index: int) -> void:
@@ -310,6 +311,40 @@ func parent_changes() -> void:
 	hud._close_workspace()
 	await process_frame
 	ck(not popup_open() and not window.is_open(),"closing the workspace closes the popup too")
+
+## The window's own sentences are the client's rows, by touch: no material yet,
+## nothing to register, and too few left of the registered cards.
+func sentences() -> void:
+	var cards: RefCounted=w.card_draw_fusion
+	hud.open_card_fusion("변신")
+	for frame: int in 2:await process_frame
+	if not await pick_grade("고급"):return
+	var tip: Dictionary=window._locate(window._scene,window._out,MIX+"Label_Tip")
+	var tip_text: String=text(tip.player.source_nodes[tip.offset]) if tip.get("ok",false) else "(missing)"
+	ck(tip_text=="오른쪽 카드를 선택해 주세요.","the tip without cards: "+tip_text)
+	hud.message_label.text=""
+	await press(window,MIX+"Btn_Merge")
+	ck(shown()=="카드 등록 시 합성을 할 수 있습니다." and hud.get_node_or_null("Root/TwilightConfirmation")==null,"합 성 without a registered card: "+shown())
+	hud.message_label.text=""
+	await press(window,MIX+"Btn_Auto")
+	ck(shown()=="자동 등록할 카드가 없습니다." and shown()==str(DEF.row("UITextData_Korean",21243).Description),"자동 등록 without a duplicate: "+shown())
+	var material: String=str(cards.pools["변신"]["고급"].filter(func(card: Dictionary) -> bool:return FUSION._eligible(card.record))[0].id)
+	cards.owned["변신"][material]=true
+	cards.spare["변신"][material]=4
+	w._update_hud()
+	await press(window,MIX+"Btn_Auto")
+	if not ck(window._registered.size()==4,"four duplicates registered"):return
+	cards.spare["변신"][material]=3
+	w._update_hud()
+	hud.original_main_ui_controller.refresh_feature_window("card_fusion")
+	await process_frame
+	ck(window._registered.size()==3,"the registration follows the cards left: %d" % window._registered.size())
+	hud.message_label.text=""
+	await press(window,MIX+"Btn_Merge")
+	ck(shown()=="합성에 필요한 재료가 부족합니다." and shown()==str(DEF.row("UIErrorTextData_Korean",30078).Description) and hud.get_node_or_null("Root/TwilightConfirmation")==null and cards.spare["변신"][material]==3,"합 성 with a card gone since: "+shown())
+	cards.spare["변신"].erase(material)
+	hud._close_workspace()
+	await process_frame
 
 ## Registered cards stay, and the fusion gives the listed card it rolls.
 func fusion_still_works() -> void:
