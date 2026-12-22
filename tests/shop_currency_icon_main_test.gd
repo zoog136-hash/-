@@ -7,7 +7,7 @@ extends SceneTree
 ## Needs --source523-pack. On actual Main at 2000x897, in the original shop
 ## window: every category tab and every listed product. The drawn texture is
 ## compared pixel by pixel with the original PNG decoded here from the image
-## pack, and the node keeps its authored position, scale and anchor.
+## pack (alpha multiplied, as the client uploads it), and the node keeps its authored position, scale and anchor.
 ##   TWILIGHT_SHOP_ICON_SHOT=<dir> writes one picture per tab (needs a display).
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
@@ -18,9 +18,10 @@ const ICON: int = 11964
 ## Currency.ID -> the original file, read from the pinned 523 tables by hand.
 const EXPECTED: Dictionary = {
 	1:"Payment_Icn_Adena.png", 4:"Payment_Icn_Gem.png", 21:"Payment_Icn_Claudia.png",
-	31:"Payment_Icn_Mileage.png", 2364:"BM_2401_BMMarket_Coin_Currency.png"}
-## Goods paid with an IntangibleItemClass: 마일리지 1, 다이아 2.
-const INTANGIBLE: Dictionary = {1:31, 2:4}
+	31:"Payment_Icn_Mileage.png", 41:"Payment_Icn_Card.png", 2364:"BM_2401_BMMarket_Coin_Currency.png"}
+## Offers paid with a CurrencyUnitClass source instead of a Currency:
+## IntangibleItemClass (34) 마일리지 1, 다이아 2; ItemClass (4) #6171.
+const SOURCES: Dictionary = {"34:1":31, "34:2":4, "4:6171":41}
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -51,6 +52,20 @@ func reference(images: String, file: String) -> Image:
 	picture.convert(Image.FORMAT_RGBA8)
 	return picture
 
+## The client uploads a PNG with its colours multiplied by its alpha; one step
+## of rounding is allowed.
+func same_pixels(drawn: Image, png: Image) -> bool:
+	if drawn.get_size() != png.get_size(): return false
+	for y: int in png.get_height():
+		for x: int in png.get_width():
+			var want: Color = png.get_pixel(x, y)
+			var got: Color = drawn.get_pixel(x, y)
+			if got.a8 != want.a8: return false
+			for channel: int in 3:
+				@warning_ignore("integer_division")
+				if absi([got.r8, got.g8, got.b8][channel] - [want.r8, want.g8, want.b8][channel] * want.a8 / 255) > 1: return false
+	return true
+
 func original(images: String) -> void:
 	root.size = Vector2i(2000, 897)
 	var world: Node = load("res://Main.tscn").instantiate()
@@ -65,8 +80,8 @@ func original(images: String) -> void:
 	for currency: int in EXPECTED:
 		references[currency] = reference(images, EXPECTED[currency])
 		check(references[currency] != null, "the original picture is installed: " + EXPECTED[currency])
-		var asset: Dictionary = DEF.row("AssetView", int(DEF.row("Currency", currency).get("AssetID", 0)))
-		check(str(asset.get("FilePath", "")) == EXPECTED[currency], "Currency %d names %s" % [currency, EXPECTED[currency]])
+		var asset_id: int = int(DEF.row("Currency", currency).get("AssetID", 0))
+		check(DEF.rows("AssetView").any(func(row: Dictionary) -> bool: return int(row.AssetId) == asset_id and str(row.FilePath) == EXPECTED[currency]), "Currency %d names %s" % [currency, EXPECTED[currency]])
 	world.hud.open_shop()
 	await frames(4)
 	var view: RefCounted = world.hud.original_main_ui_controller._shop_window
@@ -88,7 +103,7 @@ func original(images: String) -> void:
 			var price: Dictionary = catalog.payment_quote(id, 1)
 			if not price.get("ok", false): continue
 			var unit: int = int(price.unit_id)
-			var currency: int = int(price.class_id) if unit == 201 else (int(INTANGIBLE.get(int(price.class_id), 0)) if unit == 34 else 0)
+			var currency: int = int(price.class_id) if unit == 201 else int(SOURCES.get("%d:%d" % [unit, int(price.class_id)], 0))
 			seen[currency] = int(seen.get(currency, 0)) + 1
 			if check(EXPECTED.has(currency), "offer %d is paid with a listed currency (%d:%d)" % [id, unit, int(price.class_id)]):
 				same_picture(view._cards[at], references[currency], "offer %d paid with %s" % [id, EXPECTED[currency]])
@@ -111,7 +126,7 @@ func same_picture(scene: Node, expected: Image, label: String) -> void:
 	var drawn: Image = texture.get_image()
 	if drawn.is_compressed(): drawn.decompress()
 	drawn.convert(Image.FORMAT_RGBA8)
-	check(drawn.get_size() == expected.get_size() and drawn.get_data() == expected.get_data(), label + ": the original pixels")
+	check(same_pixels(drawn, expected), label + ": the original pixels")
 	check((node as Node2D).position.is_equal_approx(Vector2(97, -20)) and (node as Node2D).scale.is_equal_approx(Vector2(0.9, 0.9)) and node.get_meta("source_anchor") == [0.5, 0.5], label + ": the authored place and scale")
 
 func shot(name: String) -> void:
