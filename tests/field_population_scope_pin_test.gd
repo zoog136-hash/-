@@ -5,12 +5,20 @@ extends SceneTree
 ## Synthetic (always): the kept list with Land 4 first and five later Lands.
 ## With --source523-pack=<root>, actual Main travels 아덴 -> five other Lands
 ## -> 아덴 (five other Lands) and the return builds no roster record (pop.roster calls 0).
+## A region whose roster lookup is a confirmed empty (the loaded definitions
+## give its tuple none: 아덴 has two) is remembered with the kept records and
+## not asked again; any other empty lookup is asked again and picks up its
+## roster once it is there. The calls are counted inside the return's own
+## frame: the frame-window read the CI run failed on (pop.roster [234, 2])
+## only saw them when the hitch logger had closed that frame first, so the
+## same two lookups passed locally and failed on a slower runner.
 const POP = preload("res://scripts/maps/field_population.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 ## Known landings: the village (입장 텔레포트), 오만의 탑 1층 (1층 포털 도착 좌표),
 ## 2층 (the 2층 scroll's Locations cell), 기란 감옥 and 수련 던전 (지역 이동 853, 873).
+const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const ROUTE := [[46952, [32758, 32700, 32796, 32712]], [22792, [32726, 32795, 32731, 32804]], [22802, [32728, 32801, 32732, 32805]], ["m523area:853", []], ["m523area:873", []]]
 const TRAVEL = preload("res://scripts/maps/current523_map_teleport.gd")
 var checks: int = 0
@@ -44,6 +52,64 @@ func synthetic() -> void:
 	population._keep_source_records(scope(4), {"aden": true})
 	check(population._take_source_records(other_generation).is_empty(), "a new definition generation never reuses the kept 아덴 records")
 	population.free()
+	empty_rosters()
+
+## A stand-in roster lookup: per key, a queue of results.
+class Lookups extends RefCounted:
+	var answers: Dictionary = {}
+	var calls: Array = []
+	func lookup(key: String, host: String, contextual: bool) -> Dictionary:
+		calls.append([key, host, contextual])
+		var queue: Array = answers.get(key, [])
+		return queue.pop_front() if not queue.is_empty() else {"record": {}, "reason": "definitions_unavailable", "confirmed": false}
+
+func empty_rosters() -> void:
+	var population: Node = POP.new()
+	var lookups := Lookups.new()
+	population._roster_lookup = lookups.lookup
+	var record: Dictionary = {"source_m_current523_final": true, "name": "later"}
+	lookups.answers = {"none": [{"record": {}, "reason": "source_spawn_inactive", "confirmed": true}],
+		"later": [{"record": {}, "reason": "definitions_unavailable", "confirmed": false}, {"record": record, "reason": "", "confirmed": false}],
+		"pair": [{"record": {}, "reason": "source_spawn_inactive", "confirmed": true}, {"record": record, "reason": "", "confirmed": false}]}
+	# First population of 아덴.
+	population._source_empty_rosters = {}
+	population._reused_empty_rosters = {}
+	check(population._roster_for("none", "m523_land_4", false).is_empty() and population._roster_for("later", "m523_land_4", false).is_empty(), "both lookups are empty the first time")
+	check(population._roster_for("pair", "m523_land_4", false).is_empty(), "a confirmed empty for one allow_contextual value")
+	check(population._source_empty_rosters.keys() == [POP._empty_roster_key("none", "m523_land_4", false), POP._empty_roster_key("pair", "m523_land_4", false)],
+		"only confirmed empties are remembered, each by key, host and allow_contextual: " + str(population._source_empty_rosters.keys()))
+	population._keep_source_records(scope(4), {"kept": true})
+	# The return.
+	population._source_empty_rosters = {}
+	lookups.calls.clear()
+	check(population._take_source_records(scope(4)) == {"kept": true}, "the return reuses the kept 아덴 records")
+	check(population._roster_for("none", "m523_land_4", false).is_empty(), "the confirmed empty stays empty")
+	check(population._roster_for("later", "m523_land_4", false) == record, "a lookup that was empty for another reason is asked again and gets its roster")
+	check(population._roster_for("pair", "m523_land_4", true) == record, "the same key with another allow_contextual is its own lookup")
+	check(lookups.calls == [["later", "m523_land_4", false], ["pair", "m523_land_4", true]], "only the unconfirmed and the other tuple were asked again: " + str(lookups.calls))
+	check(population._source_empty_rosters.has(POP._empty_roster_key("none", "m523_land_4", false)), "the reused confirmed empty is kept for the next return")
+	# Dropped together with the kept records.
+	population._keep_source_records(scope(4), {"kept": true})
+	population._source_empty_rosters = {POP._empty_roster_key("x", "m523_land_101", false): true}
+	population._keep_source_records(scope(101), {"land": 101})
+	population._source_empty_rosters = {}
+	for land: int in [102, 103, 104]: population._keep_source_records(scope(land), {"land": land})
+	check(population._take_source_records(scope(101)).is_empty() and population._reused_empty_rosters.is_empty(), "an evicted scope's confirmed empties go with its records")
+	var aden_empties: Dictionary = {}
+	population._take_source_records(scope(4))
+	aden_empties = population._reused_empty_rosters
+	check(aden_empties.has(POP._empty_roster_key("none", "m523_land_4", false)), "the pinned 아덴 scope keeps its confirmed empties")
+	population._source_records_by_scope.clear()
+	check(population._take_source_records(scope(4)).is_empty() and population._reused_empty_rosters.is_empty(), "cleared kept records leave no confirmed empty")
+	population.free()
+	# The roster's own distinction (no pack needed for these two).
+	var unparsed: Dictionary = ROSTER.for_spawn_lookup("not-a-source-key", "m523_land_4", false)
+	check(unparsed.record.is_empty() and unparsed.confirmed == true, "an unparsable key is a confirmed empty: " + str(unparsed.reason))
+	var no_host: Dictionary = ROSTER.for_spawn_lookup("lineagem_base508:npc:714:spawn:10861:territory:11561", "", false)
+	check(no_host.record.is_empty() and no_host.confirmed == false, "no host map is not a confirmed empty")
+	if SOURCE.not_installed():
+		var unavailable: Dictionary = ROSTER.for_spawn_lookup("lineagem_base508:npc:714:spawn:10861:territory:11561", "m523_land_4", false)
+		check(unavailable.record.is_empty() and unavailable.confirmed == false and unavailable.reason == "definitions_unavailable", "without the definitions the lookup is not a confirmed empty: " + str(unavailable.reason))
 
 func _run() -> void:
 	synthetic()
@@ -63,6 +129,19 @@ func with_pack() -> void:
 	if not check(world.current523_aden_source_active() and int(world.orim_current_land().get("land_id", -1)) == 4, "starts on the original 아덴 field"):
 		world.queue_free(); return
 	var aden: Dictionary = world.orim_current_land()
+	var first_keys: Array = world.field_population.records.keys()
+	first_keys.sort()
+	var first_slots: int = world.field_population.slots.size()
+	var confirmed: Array = []
+	for key: String in world.field_population._source_empty_rosters: confirmed.append(key)
+	evidence["confirmed_empty"] = confirmed
+	for key: String in confirmed:
+		var parts: PackedStringArray = key.split("|")
+		var looked: Dictionary = ROSTER.for_spawn_lookup(parts[0], parts[1], parts[2] == "true")
+		check(looked.record.is_empty() and looked.confirmed == true, "a remembered empty is a confirmed one: %s %s" % [key, str(looked.reason)])
+		evidence["confirmed_empty_reasons"] = evidence.get("confirmed_empty_reasons", []) + [str(looked.reason)]
+	var missing_view: Dictionary = ROSTER.for_spawn_lookup("lineagem_base508:npc:714:spawn:999999999:territory:11561", "m523_land_4", false)
+	check(missing_view.record.is_empty() and missing_view.confirmed == false, "a missing definition row is not a confirmed empty: " + str(missing_view.reason))
 	world.level = 90
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["LandCondition", "CompetitionDungeonLand"]
 	if "--aden-round-trip" in OS.get_cmdline_user_args():
@@ -82,14 +161,17 @@ func with_pack() -> void:
 		check(moved.get("ok", false) and int(world.orim_current_land().get("land_id", -1)) == land, "travels to Land %d: %s" % [land, str(moved.get("reason", ""))])
 		for frame: int in 10: await process_frame
 	evidence["kept_after_route"] = world.field_population._source_records_by_scope.map(func(entry: Array) -> int: return int(entry[0].get("land_id", -1)))
-	HITCH.take_window(1)
 	var cell: Array = aden.get("cell", [33441, 32813])
+	# pop.roster rows of this frame, read before the logger can close it.
+	var calls_before: int = int(HITCH._details.get("pop.roster", [0, 0, 0])[1])
 	var back: Dictionary = world.content523_enter_land(4, [int(cell[0]) - 2, int(cell[1]) - 2, int(cell[0]) + 2, int(cell[1]) + 2], waive)
-	await process_frame
-	var roster: Variant = HITCH._window_details.get("pop.roster", [0, 0])
-	evidence["return_roster"] = roster
+	var calls: int = int(HITCH._details.get("pop.roster", [0, 0, 0])[1]) - calls_before
+	evidence["return_roster_calls"] = calls
 	check(back.get("ok", false) and int(world.orim_current_land().get("land_id", -1)) == 4, "returns to 아덴: " + str(back.get("reason", "")))
-	check(int(roster[1]) == 0, "the return to 아덴 after five other Lands builds no roster record: " + str(roster))
+	check(calls == 0, "the return to 아덴 after five other Lands builds no roster record: %d lookups" % calls)
+	var keys: Array = world.field_population.records.keys()
+	keys.sort()
+	check(keys == first_keys and world.field_population.slots.size() == first_slots, "the return populates the same records and slots as the first entry (%d slots)" % first_slots)
 	world.queue_free()
 	await process_frame
 

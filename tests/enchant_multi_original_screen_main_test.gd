@@ -39,6 +39,7 @@ var world: Node
 var window: RefCounted
 var scroll: String=""
 var lucky: int=1
+var unhurt: int=0
 
 class FakeHud extends Node:
 	var messages: Array[String]=[]
@@ -171,6 +172,7 @@ func original() -> void:
 	check(QA.enter_game(world),"Main class selection")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	quiet()
 	world.player.set_physics_process(false)
 	world.gold=10500450
 	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":RINGS,"bless_raw":1,"enchant":2},{"item_class_id":SCROLL,"amount":SCROLLS,"bless_raw":1,"enchant":0}],
@@ -252,6 +254,7 @@ func rolling() -> void:
 	window._set_goal(3)
 	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
 	check(str(window._multi_requested().get("started",""))=="multi" and window.running() and int(world.inventory[scroll])==SCROLLS,"강화 시작: the first roll waits for its gauge")
+	hold()
 	await frames(10)
 	check(shown("Nd_Progress/Nd_Btn_03/Nd_Gauge") and texts().has("강화 중지"),"the +3 gauge runs and the button is 강화 중지")
 	await no_overlap("8 진행")
@@ -278,12 +281,15 @@ func rolling() -> void:
 	await shot("9 결과")
 	window.end_presentation()
 	await frames()
-	# Closing the window mid-series.
+	# Closing the window mid-series, here on its own timer (any result).
 	window._reset_multi()
 	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
 	window._set_goal(3)
 	window._multi_requested()
-	if not await rolled(1):return
+	for i: int in 3000:
+		if not window.running() or window._series.rolls>0:break
+		await process_frame
+	check(window.running() and window._series.rolls==1,"the series rolls by itself")
 	after=ledger(world.inventory,world.item_instances,world.gold)
 	window._close_requested()
 	await create_timer(1.2).timeout
@@ -338,8 +344,8 @@ func failures_go_on() -> void:
 	check(untouched.size()>5 and untouched.all(func(id: String) -> bool: return ring_level(id)==2),"items not picked are untouched")
 	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
 	check(int(live.scrolls)==int(before.scrolls)-4 and int(before.gold)-int(live.gold)==4*int(row.cost),"four rolls: four scrolls and four fees")
+	still_unhurt("before the restart")
 	# The process ends here: no closing save.
-	world.set_process(false)
 	var path: String=world.save_path()
 	root.remove_child(world)
 	world.free()
@@ -349,6 +355,7 @@ func failures_go_on() -> void:
 	check(world.save_path()==path and QA.enter_game(world),"a new Main opens the same save")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	quiet()
 	var again: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
 	check(again==live,"after the restart items, scrolls and Adena are those of the last roll: %s / %s" % [str(live),str(again)])
 	open()
@@ -379,11 +386,9 @@ func world_changes() -> void:
 	check(world.equipped_items.values().any(func(worn: Variant) -> bool: return worn is Dictionary and str(worn.get("instance_id",""))==picks[3].get_slice("@@@",1)),"a picked ring is put on while the series runs")
 	if not await rolled(2):return
 	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked",picks[3]:"goal"} and str(window._series.steps[1].target)==picks[3] and ring_level(picks[3])==3,"the gone and the locked ring are passed over, the worn one is rolled: "+str(window._series.results))
-	world.set_process(false)
+	still_unhurt("다중 강화")
 	world.hp=0
-	for i: int in 600:
-		if not window.running():break
-		await process_frame
+	roll(lucky)
 	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
 	check(window.banner_text()=="다중 강화 중단 · 목표 달성 2/6","the result banner counts the reached goals: "+window.banner_text())
 	# The same outcome on the full screen (rolls from the group's
@@ -414,11 +419,39 @@ func ring_target() -> String:
 		if int(row.get("level",0))==2 and int(row.get("record",{}).get("source_item_class_id",0))==RING:return str(row.name)+"@@@"+uid
 	return ""
 
+## Nothing but the HUD runs on: a monster or an AI user that killed the
+## character would stop the 강화 under test (and draw from world.rng). Death is
+## tried on purpose in world_changes only.
+func quiet() -> void:
+	world.set_process(false)
+	world.player.set_physics_process(false)
+	world.player.auto_enabled=false
+	world.field_population.set_process(false)
+	for child: Node in world.get_children():
+		if child!=world.hud:child.process_mode=Node.PROCESS_MODE_DISABLED
+	world.hp=world._effective_max_hp()
+	unhurt=world.hp
+
+func still_unhurt(where: String) -> void:
+	check(world.hp>=unhurt and not world.death_recovery.blocked(),"%s: nothing hurt the character (HP %d, at the start %d)" % [where,world.hp,unhurt])
+
+## The running series rolls only when the test says so: the pending ROLL_SECONDS
+## timer is dropped, so no roll falls between a seed and its check.
+func hold() -> void:
+	if not window.running():return
+	window._token+=1
+	window._run["token"]=window._token
+
+## One roll of the held series with this seed set right before it.
+func roll(value: int) -> void:
+	world.rng.seed=value
+	window._roll_series(int(window._run.token))
+	hold()
+
 func rolled(count: int, seeds: Array=[lucky]) -> bool:
-	for i: int in 1200:
-		if not window.running() or window._series.rolls>=count:break
-		world.rng.seed=seeds[mini(window._series.rolls,seeds.size()-1)]
-		await process_frame
+	hold()
+	while window.running() and window._series.rolls<count:roll(seeds[mini(window._series.rolls,seeds.size()-1)])
+	await frames()
 	return check(window.running() and window._series.rolls==count,"roll %d was made and the series still runs" % count)
 
 func ledger(inventory: Dictionary, items: Dictionary, gold: int) -> Dictionary:

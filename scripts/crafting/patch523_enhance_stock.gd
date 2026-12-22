@@ -160,4 +160,6 @@ static func stage(world: Node, owned: Dictionary, quantity: int) -> Dictionary:
 		return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances,"consumable_state":world.consumable_service.export_state()}}
 	var request: Dictionary={"physical_id":owned.uid,"quantity":quantity,"expected_quantity":proof.remaining,
 		"expected_remaining":int(proof.remaining)-quantity,"source_native_stack_receipt":proof.receipt}
-	return STACK.stage_debit(world,[request])
+	# Entries other than the scroll's are the live ones; the caller copies the
+	# one it enhances.
+	return STACK.stage_debit(world,[request],true)

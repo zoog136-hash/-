@@ -182,6 +182,35 @@ func check_ready(cell: Node2D, reference: Node2D, source: Pack, member: String) 
 	check(ready and cell._indexed_keyframes.size()==2 and reference._indexed_keyframes.is_empty(),"short tracks scoped to the card deal")
 	return ready
 
+## A part its owner never shows: its tracks are skipped, everything else (the
+## hidden node's own tracks included) plays as before.
+func unshown_part() -> void:
+	var skipping: Node2D=SCENE.new()
+	var whole: Node2D=SCENE.new()
+	for p: Node2D in [skipping,whole]:
+		var tags: Dictionary={}
+		var shown:=Node2D.new();p.add_child(shown);tags[1]=shown
+		var hidden:=Node2D.new();hidden.visible=false;p.add_child(hidden);tags[2]=hidden
+		var inside:=Node2D.new();hidden.add_child(inside);tags[3]=inside
+		p.set("_tags",tags);p.set_process(false)
+		var lines: Array=[]
+		for tag: int in [1,2,3]:
+			var track: Dictionary=action([0,4,8],true).action.timeLines[0].duplicate(true)
+			track.actionTag=tag
+			lines.append(track)
+		p.source_tree={"action":{"duration":8,"speed":1.0,"timeLines":lines}}
+	var parts: Array[Node]=[skipping._tags[2]]
+	check(skipping.skip_unshown(parts)==1,"only the track below the hidden node is skipped")
+	var before: Vector2=skipping._tags[3].position
+	for at: float in [0.0,1.5,4.0,7.0,8.0]:
+		skipping.seek_frame(at);whole.seek_frame(at)
+		check(skipping._tags[1].position==whole._tags[1].position and skipping._tags[2].position==whole._tags[2].position,"shown tracks are unchanged "+str(at))
+	check(skipping._tags[3].position==before and whole._tags[3].position!=before,"the hidden child is left alone")
+	parts.clear()
+	skipping.skip_unshown(parts);skipping.seek_frame(7.0);whole.seek_frame(7.0)
+	check(skipping._tags[3].position==whole._tags[3].position,"without a hidden part everything plays")
+	skipping.free();whole.free()
+
 func held_texture() -> void:
 	var p: Node2D=player(SCENE)
 	var target: Node2D=p.get_node("Target")
@@ -273,6 +302,7 @@ func run() -> void:
 	for p: Node2D in players:p.free()
 	ordered_configuration(counted)
 	held_texture()
+	unshown_part()
 	tint_playback()
 	failures_unchanged()
 	print("SOURCE_UI_TIMELINE_SELECTION_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"decode_comparisons":decode_proofs,"synthetic_only":true}))

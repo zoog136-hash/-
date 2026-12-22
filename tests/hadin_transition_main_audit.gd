@@ -49,7 +49,7 @@ func _exercise_world_map_tab() -> void:
 	if not await _hit(map_tab,"original 하딘의 텔레포트 map tab"): return
 	var window: RefCounted = ui.teleport_window()
 	if not check(window!=null and window.is_open() and not source_map.visible,"the original Hadin pane covers the existing world map"): return
-	check(not window._rows.is_empty() and window._rows.all(func(row: Dictionary) -> bool:return int(row.currency_id)==TRAVEL.GEM),"the map's Hadin tab lists the original diamond destinations")
+	check(not window._rows.is_empty() and window._rows.all(func(row: Dictionary) -> bool:return int(row.currency_id)==TRAVEL.GEM or not window.marked_areas().has(str(row.id))),"the map's Hadin tab lists the original diamond destinations and the places without a marker")
 	check(window.selected().is_empty() and not LOADER.busy(world) and _wallet_and_land()==initial,"opening the list neither selects a landing nor starts a move or spends currency")
 	var back := InputEventKey.new()
 	back.keycode=KEY_ESCAPE

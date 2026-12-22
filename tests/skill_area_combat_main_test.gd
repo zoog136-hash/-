@@ -367,6 +367,7 @@ func check_material_hud(world: TwilightWorld) -> void:
 	world.inventory.erase("fixture-arrow")
 	world._refresh_ammo_counters()
 	check(world.hud.character_state.weapon_ammo_count == 0, "an exhausted stack clears the shown count")
+	check_shot_bag_digest(world)
 	world.stat_hud_refresh_pending = true
 	check(not world._try_publish_skill_material_hud(), "a pending stats change still requires the full publish")
 	world.stat_hud_refresh_pending = false
@@ -376,6 +377,43 @@ func check_material_hud(world: TwilightWorld) -> void:
 	world._speed_encumbrance = settled_speed
 	world.combinations.progress.selected_id = 1
 	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
+
+## A repeat-skill arrow keeps the published bag digest; any other ownership
+## edit since that publish takes it again, with the same answer.
+func check_shot_bag_digest(world: TwilightWorld) -> void:
+	const DIGEST := preload("res://scripts/loot/bag_digest.gd")
+	var bag: Object = world.hud.lineage_inventory_ui
+	var kept_items: Dictionary = world.item_instances
+	world.item_instances = kept_items.duplicate(true)
+	world.item_instances["digest-a"] = {"name":"시험 장비", "level":1, "receipt":{"rows":[1]}, "record":{"name":"시험 장비"}}
+	check(world._try_publish_skill_material_hud(), "the bag publishes the changed instances")
+	check(bag._published_ownership_revision == world.ownership_revision and bag._bag_digest == DIGEST.of(world.item_instances), "the digest is of the published instances")
+	var shown: int = bag.inventory_fingerprint
+	for shot: int in 3:
+		var before: int = world.ownership_revision
+		world.mark_ownership_changed()
+		world.inventory["영혼석"] -= 1
+		bag.hold_bag_digest(before)
+		check(bag._bag_digest_held, "a counted debit right after a publish keeps the digest")
+		check(world._try_publish_skill_material_hud(), "the shot publishes")
+		bag.release_bag_digest()
+		check(bag.inventory_fingerprint == shown and bag._bag_digest == DIGEST.of(world.item_instances) and bag.inventory.get("영혼석") == world.inventory["영혼석"],
+			"the kept digest equals a new one and the count is shown")
+	# An edit in place between two shots: its mark moves the revision.
+	world.item_instances["digest-a"].receipt.rows[0] = 2
+	world.mark_ownership_changed()
+	bag.hold_bag_digest(world.ownership_revision)
+	check(not bag._bag_digest_held, "an edited item is digested again")
+	check(world._try_publish_skill_material_hud() and bag.inventory_fingerprint != shown and bag._bag_digest == DIGEST.of(world.item_instances), "the bag sees the edit")
+	# Replaced instances never match, even with a matching revision.
+	world.item_instances = world.item_instances.duplicate(true)
+	bag._published_ownership_revision = world.ownership_revision
+	bag.hold_bag_digest(world.ownership_revision)
+	check(not bag._bag_digest_held, "a replaced table is digested again")
+	bag.release_bag_digest()
+	world.item_instances = kept_items
+	world.inventory["영혼석"] = 7
+	check(world._try_publish_skill_material_hud(), "the original instances are published again")
 
 func check_bound_hits(world: TwilightWorld, service: QuoteProbe, origin: Vector2, unit: float) -> void:
 	clear_cooldown(world)

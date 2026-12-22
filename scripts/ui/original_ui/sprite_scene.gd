@@ -56,6 +56,8 @@ var _entered_frames: Dictionary={}
 var _indexed_keyframes: Dictionary={}
 const MIN_INDEXED_KEYS: int=8
 const CARD_DEAL_MEMBER: String="UI/BMShop/BM_Gacha.csb"
+## Every boss near the player loops this card's mark (source_main_boss_overhead.gd).
+const BOSS_CARD_MEMBER: String="UI/Overhead/NameCardLayout_BossMonster.csb"
 const FRAME_KEYS=["pointFrame","scaleFrame","colorFrame","textureFrame","eventFrame","intFrame","boolFrame","innerActionFrame","blendFrame"]
 const NUMERIC_TRACKS={"Position":"PointFrame","AnchorPoint":"ScaleFrame","Scale":"ScaleFrame","RotationSkew":"ScaleFrame","Alpha":"IntFrame","CColor":"ColorFrame","BlendFunc":"BlendFrame"}
 var _audio_frame_offsets: Dictionary={}
@@ -71,6 +73,7 @@ var _deferred_projects: Dictionary={}
 static var _scoped_trees: Dictionary={}
 ## ListView content meta: the list's own input handler (its "input" binding).
 const LIST_INPUT_META="source_list_input"
+const LIST_ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 ## source_button_router.DRAG_META (the router reads it on a captured press).
 const ROUTER_DRAG_META="source_drag_forward"
 const LIST_DRAG_AUTO_META="source_drag_forward_auto"
@@ -252,7 +255,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	source_tree=tree
 	# Every cell seeks at frame zero and again as the deal plays. Keep
 	# its already validated values, scoped to this scene like long tracks.
-	var deal: bool=member==CARD_DEAL_MEMBER or CARD_DEAL_MEMBER in _project_ancestry
+	var deal: bool=member in [CARD_DEAL_MEMBER,BOSS_CARD_MEMBER] or CARD_DEAL_MEMBER in _project_ancestry
 	# Validate the texture dependencies of every playable frame before mounting.
 	for track_index: int in timelines.size():
 		var timeline: Dictionary=timelines[track_index]
@@ -620,7 +623,7 @@ func _build(source: Dictionary) -> Node2D:
 		input_area.position=Vector2(0,-float(widget.size[1]))
 		input_area.size=Vector2(widget.size[0],widget.size[1])
 		input_area.mouse_filter=Control.MOUSE_FILTER_STOP
-		input_area.gui_input.connect(direct_binding.input)
+		LIST_ROUTER.connect_list_input(input_area,direct_binding.input)
 		origin.add_child(input_area)
 	# A binding may state "touch_enabled" for a button the client enables at
 	# run time (Cocos setTouchEnabled(true) after loading an authored false).
@@ -721,6 +724,13 @@ func _build(source: Dictionary) -> Node2D:
 		var text_value: String=str(text_binding.text) if text_binding.get("role")=="source_text" else str(options.text)
 		for index: int in range(text_value.length()):
 			if not text_value[index].strip_edges().is_empty() and not font_value.has_char(text_value.unicode_at(index)):
+				# A bound text can hold what the player typed (a name with 한자, é or
+				# an emoji): the game's own font draws it whole, and what that font
+				# lacks too reads "?". The window used to be lost to one glyph.
+				if text_binding.get("role")=="source_text":
+					font_value=preload("res://assets/fonts/NotoSansKR.ttf")
+					text_value=_drawable(font_value,text_value)
+					break
 				_build_error="original_font_glyph_missing:"+str(widget.name); node.free(); return null
 		var label=preload("res://scripts/ui/original_ui/source_text.gd").new()
 		label.name="OriginalText"
@@ -851,7 +861,7 @@ func _build(source: Dictionary) -> Node2D:
 		if scroll_binding.has("position"):
 			var positioned: Dictionary=scroll.set_source_position(scroll_binding.position)
 			if not positioned.ok:_build_error=str(positioned.error);node.free();return null
-		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input)
+		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input,bool(scroll_binding.get("control_local",false)))
 		child_origin=scroll.content
 	if source.classname=="PageView" and not inspection_only:
 		var pages=preload("res://scripts/ui/original_ui/source_page_view.gd").new()
@@ -1011,6 +1021,27 @@ static func _texture_key_at(frames: Array, frame_number: float, decoded: bool=fa
 			following_frame=at
 	return previous if previous>=0 else following
 
+## Tracks that never need applying: their node lies under a part of the scene
+## its owner built hidden and never shows (the three other rank marks of the
+## boss card). Frame events and nested clips keep running.
+var _unshown_tracks: Dictionary={}
+
+func skip_unshown(hidden: Array[Node]) -> int:
+	_unshown_tracks.clear()
+	var action: Dictionary=source_tree.get("action",{}) if source_tree.get("action") is Dictionary else {}
+	var index: int=-1
+	for timeline: Dictionary in action.get("timeLines",[]):
+		index+=1
+		if timeline.property in ["FrameEvent","ActionValue"]:continue
+		var target: Node2D=_tags.get(int(timeline.actionTag))
+		if target==null:continue
+		for root_node: Node in hidden:
+			# The hidden node's own tracks stay: one of them could show it.
+			if root_node!=target and root_node.is_ancestor_of(target):
+				_unshown_tracks[index]=true
+				break
+	return _unshown_tracks.size()
+
 func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	_frame=frame_number
 	var color_changed: bool=false
@@ -1021,6 +1052,9 @@ func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	var use_index: bool=not _indexed_keyframes.is_empty() and not is_nan(frame_number)
 	var track_index: int=0
 	for timeline: Dictionary in action.get("timeLines",[]):
+		if _unshown_tracks.has(track_index):
+			track_index+=1
+			continue
 		var selected: Dictionary={}
 		var following: Dictionary={}
 		var keys: Variant=_indexed_keyframes.get(track_index) if use_index else null
@@ -1262,6 +1296,7 @@ func _clear() -> void:
 	_deferred_projects.clear()
 	source_tree.clear()
 	_indexed_keyframes.clear()
+	_unshown_tracks.clear()
 	_presented_file_frames.clear()
 	_last_parent_display=UNBOUND_DISPLAY
 	source_nodes.clear()
@@ -1609,3 +1644,9 @@ func set_bound_selected_state(source_offset: int, value: bool) -> Dictionary:
 	var binding: Dictionary=_bindings.get(source_offset,{})
 	if node==null or binding.get("role")!="checkbox" or not binding.has("selected") or not node.has_meta("source_checkbox"):return {"ok":false,"error":"source_selection_binding_missing"}
 	return node.get_meta("source_checkbox").set_selected(value)
+
+static func _drawable(font: FontFile, value: String) -> String:
+	var shown: String=""
+	for index: int in value.length():
+		shown+=value[index] if value[index].strip_edges().is_empty() or font.has_char(value.unicode_at(index)) else "?"
+	return shown

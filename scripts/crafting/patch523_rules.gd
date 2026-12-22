@@ -1369,6 +1369,7 @@ func available_material(material: Dictionary, inventory: Dictionary, items: Dict
 	if not bool(material.physical):
 		var item: Dictionary = items.get(item_name, {})
 		var total: int=owned if not _stack_has_owned_entities(material,physical,ownership_key(material)) and _stack_identity_matches(item,material) else 0
+		for value: Dictionary in wallet_pool(material,item,inventory,locks).values():total+=int(value.amount)
 		for value: Dictionary in EXPEDITION_MATERIALS.owned(self,material,inventory,physical,locks,context).values():total+=int(value.amount)
 		for value: Dictionary in QUEST_MATERIALS.owned(material,context).values():total+=int(value.row_limit)
 		if _stack_has_owned_entities(material,physical,ownership_key(material)):
@@ -1380,6 +1381,14 @@ func available_material(material: Dictionary, inventory: Dictionary, items: Dict
 		if instance is Dictionary and instance.get("name", "") == item_name and not _worn(equipped, str(id)) and not bool(locks.get(item_name + "@@@" + str(id), false)) and _state_matches(instance, material, allow_smelt_loss):
 			eligible += 1
 	return mini(owned, eligible)
+
+## 수호석 is kept as a wallet (patch523_item_inventory.COIN_WALLETS); the
+## compiled recipe row names its original item and has no wallet binding.
+const GUARDIAN_STONE := 147672
+static func wallet_pool(material: Dictionary, item: Dictionary, inventory: Dictionary, locks: Dictionary) -> Dictionary:
+	if int(material.source_id)!=GUARDIAN_STONE or material.has("inventory_key") or bool(material.physical) or int(material.bless_code)!=1 or int(material.level)!=0 or bool(locks.get("수호석",false)):return {}
+	var held: int=maxi(0,int(inventory.get("수호석",0)))
+	return {"수호석":{"amount":held,"record":item,"carried_weight":0}} if held>0 else {}
 
 func ownership_key(material: Dictionary) -> String:
 	if not material.has("inventory_key"): return str(material.item)
@@ -1537,8 +1546,12 @@ func quote(recipe_id: String, count: int, inventory: Dictionary, gold: int, item
 	# candidates share a stack or instance, only the complete quote can
 	# approve their combined debit. Bound retries in unusually large recipes.
 	if can_retry and can_supply_all:
-		var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},{"left":128})
+		var attempt: Dictionary = {"left":128}
+		var found: Dictionary = _quote_alternatives(check_choice,groups,0,{},attempt)
 		if not found.is_empty():return found
+		# The full review counted the issued stacks the first one could not:
+		# its reason (무게, 결과, 조건) is the real one, not "재료 부족".
+		if not first_ok and not str(attempt.get("reason","")).is_empty():first["reason"]=attempt.reason
 	if first_ok:return first
 	# The panel can still show an owned alternate when another required
 	# material or the wallet blocks the whole transaction.
@@ -1563,6 +1576,7 @@ static func _quote_alternatives(check_choice: Callable, groups: Array[Dictionary
 		if quote_result.get("ok",false):
 			quote_result["material_choices"] = choices.duplicate()
 			return quote_result
+		attempt["reason"] = str(quote_result.get("reason",""))
 		return {}
 	var group: Dictionary = groups[index]
 	for row_id: int in group.rows:
@@ -1628,6 +1642,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		if not bool(material.physical):
 			var pools: Dictionary={}
 			if not _stack_has_owned_entities(material,physical,owned_key) and _stack_identity_matches(item,material):pools[owned_key]={"amount":maxi(0,int(inventory.get(owned_key,0))),"record":item}
+			pools.merge(wallet_pool(material,item,inventory,locks))
 			pools.merge(EXPEDITION_MATERIALS.owned(self,material,inventory,physical,locks,context))
 			pools.merge(QUEST_MATERIALS.owned(material,context))
 			if _stack_has_owned_entities(material,physical,owned_key):pools.merge(awakening_pool(material,physical,locks,context,inventory))
@@ -1687,7 +1702,10 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		if ownership_key(outcome).is_empty(): return denied("확률 결과 재화의 정확한 보유 키가 필요합니다")
 		var candidate: Dictionary=items.get(str(outcome.item),{})
 		if not outcome.physical and _stack_has_owned_entities(outcome,physical,ownership_key(outcome)):
-			if not _can_add_period_result(outcome,candidate,inventory,physical,context):
+			# As the fixed result above: held units with an exact receipt simply
+			# gain another. Without this a chance recipe was refused for good
+			# once its result (or the material a failure returns) was held.
+			if not _can_add_period_result(outcome,candidate,inventory,physical,context) and not _output_suppliable(load("res://scripts/loot/current523_native_stack.gd"),outcome,candidate,inventory,physical):
 				return denied("확률 결과의 기존 개체 소유자 확인 필요 · 재료 보존")
 		if not catalog_identity_matches(candidate,str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)) or record(str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)).get("name","")!=outcome.item:
 			return denied("모든 확률 결과의 정확한 아이템 ID 연결이 필요합니다")

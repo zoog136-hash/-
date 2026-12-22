@@ -91,6 +91,8 @@ static func nonquest_vital_owner(world: Node,staged: Dictionary) -> String:
 	# This classification never permits progression fields without quest_state.
 	var cards: Variant = world.get("card_selection_saves")
 	if cards is RefCounted and cards.get_script() == preload("res://scripts/cards/card_selection_save.gd") and cards.authorizes(staged): return "card_owner"
+	var growth: Variant=world.get("growth")
+	if growth is RefCounted and growth.get_script()==load("res://scripts/growth/growth_runtime.gd") and growth.authorizes_vital_save(staged):return "guardian_cast"
 	var book: Variant=world.get("monsterbook523_runtime")
 	if book is RefCounted and book.get_script()==preload("res://scripts/monsterbook/monsterbook523_runtime.gd") and book.authorizes_reward_save(staged):return "sealed_monsterbook_reward"
 	var native_stack: Script=load("res://scripts/loot/current523_native_stack.gd")

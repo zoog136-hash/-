@@ -377,8 +377,11 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	if has_meta("current523_source_view_recovery"): remove_meta("current523_source_view_recovery")
 	if _source_only_native_visuals: _source_view_inputs = [source_record, admission]
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
-		var current_view := CURRENT523_SOURCE_M_VIEW.new()
-		if current_view.configure_admitted(source_record,admission):
+		var population: Variant = world_ref.get("field_population") if world_ref != null else null
+		var current_view: CURRENT523_SOURCE_M_VIEW = population.take_prepared_view(admission) if population is Current523SourcePopulation else null
+		var prepared: bool = current_view != null
+		if not prepared: current_view = CURRENT523_SOURCE_M_VIEW.new()
+		if prepared or current_view.configure_admitted(source_record,admission):
 			current_view.follow_field_motion(world_ref.get("field_map") if world_ref != null else null)
 			record = source_record
 			source_m_view = current_view
@@ -663,6 +666,9 @@ func _tick_source_view_recovery(delta: float) -> void:
 	_source_view_retry_clock = 0.0
 	retry_source_view()
 
+func source_view_inputs() -> Array:
+	return _source_view_inputs
+
 ## Configures the actor's original body again from the inputs it was admitted
 ## with (same record, same admission: no new binding, stats or placement).
 func retry_source_view() -> bool:
@@ -916,7 +922,9 @@ func _tick_ai(delta: float) -> void:
 		if source523.try_begin(self,sight): return
 		# Never turn an unhandled heal/summon/plate into the generic damage or
 		# authored special attack. Existing movement/safe/leash logic remains.
-		if distance > attack_range and not is_held(): _move_toward(target_player.global_position,delta)
+		# In reach behind a corner is not a place to stand: no strike starts
+		# without sight, so keep walking the route until the target is seen.
+		if (distance > attack_range or not sight) and not is_held(): _move_toward(target_player.global_position,delta)
 		else: velocity = Vector2.ZERO
 		return
 	if source_boss_combat.try_begin(sight): return
@@ -925,7 +933,7 @@ func _tick_ai(delta: float) -> void:
 		# Preserve the existing host pursuit/hold range, without a second
 		# legacy special/basic-attack path during its cooldown or rejection.
 		velocity = Vector2.ZERO
-		if not source_host_stationary and not is_held() and distance > attack_range and distance <= float(ai.get("aggro_radius",760.))*1.7:
+		if not source_host_stationary and not is_held() and (distance > attack_range or not sight) and distance <= float(ai.get("aggro_radius",760.))*1.7:
 			_move_toward(target_player.global_position,delta)
 		return
 	if is_boss and ai.has("special") and special_cooldown<=0. and distance<=620. and sight and not is_silenced():
@@ -1119,15 +1127,39 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 	var before_move: Vector2 = global_position
 	var tactical_speed: float = move_speed * source_523_speed_factor() * speed_ratio * AI_POLICY.chase_speed_factor(enraged and not returning_home)
 	velocity = global_position.direction_to(point)*minf(tactical_speed,global_position.distance_to(point)/maxf(.001,delta))
+	# The map refuses a step by zeroing the velocity, so what this step asked
+	# for is read before it; read after, a refused step never counted as stuck.
+	var requested: float = velocity.length()
 	_move_on_map()
 	path_stuck_elapsed = AI_POLICY.next_stuck_elapsed(path_stuck_elapsed,
-		global_position.distance_to(before_move),velocity.length(),delta)
+		global_position.distance_to(before_move),requested,delta)
 	if AI_POLICY.should_repath(path_stuck_elapsed):
 		# Only clear the path and try AStar again; never teleport through walls.
-		repath_cooldown = 0.0
+		# The same search from the same foot point returns the same step, so a
+		# step refused at a cell corner is first walked over its open side cell.
 		path_stuck_elapsed = 0.0
+		var side: Vector2 = _open_corner_side(point)
+		if side.is_finite():
+			path = PackedVector2Array([side]) + path.slice(path_index)
+			path_index = 0
+			repath_cooldown = 0.65
+			return
+		repath_cooldown = 0.0
 		path = PackedVector2Array()
 		path_index = 0
+
+## The open cell beside a diagonal step to `point`, reached and left by lines
+## the field allows; INF when the next step is not a diagonal one.
+func _open_corner_side(point: Vector2) -> Vector2:
+	var field: Object = world_controller.field_map
+	if not field is OriginalPlayableField: return Vector2.INF
+	var from: Vector2i = field.world_to_cell(global_position)
+	var step: Vector2i = field.world_to_cell(point) - from
+	if absi(step.x) != 1 or absi(step.y) != 1: return Vector2.INF
+	for offset: Vector2i in [Vector2i(step.x, 0), Vector2i(0, step.y)]:
+		var side: Vector2 = field.cell_to_world(from + offset)
+		if field.line_clear(global_position, side) and field.line_clear(side, point): return side
+	return Vector2.INF
 
 func _begin_special() -> void:
 	if dead or is_stunned() or is_feared() or is_silenced() or not _target_attackable() or not ai.has("special"): return

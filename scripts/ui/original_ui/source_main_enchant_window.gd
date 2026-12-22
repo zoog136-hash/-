@@ -62,6 +62,7 @@ const ROOT="UI/EnchantScene.csb"
 const ALL="UI/FloatingUi/Enchant_All.csb"
 const INVENTORY="UI/FloatingUi/Enchant_Inventory.csb"
 const TEXT_SET="UI/FloatingUi/Enchant_Text_Set.csb"
+const SMELT_GRADES: Array[String]=["Common","Epic","Legend","Unique","Myth"]
 const SMELT_BODY="UI/FloatingUi/Enchant_Tab_Smelt.csb"
 const SPIRIT_BODY="UI/FloatingUi/Enchant_Tab_Properties_Smelt.csb"
 const TITLE="UI/CommonUi/Inven_Icon_TitleLayout.csb"
@@ -219,6 +220,7 @@ var _smelt:Dictionary={}
 var _smelt_quote:Dictionary={}
 var _smelt_status:String=""
 var _smith_results: Array[Dictionary]=[]
+var _smelt_effects: Array[String]=[]
 var _property: Dictionary={}
 var _property_choice: String=""
 
@@ -360,6 +362,7 @@ func update(scroll: String, candidates: Array, blessing: bool=false) -> Dictiona
 	_smith_results.clear()
 	_property.clear();_property_choice=""
 	_grace.clear()
+	_smelt_effects.clear()
 	_blessing=blessing
 	if blessing:multi=false
 	var blessing_reference: String=str(candidates[0].get("scroll_reference",scroll)) if blessing and not candidates.is_empty() else ""
@@ -403,6 +406,7 @@ func close() -> void:
 	_scroll_row={}
 	_smelt.clear();_smelt_quote.clear();_smelt_status=""
 	_smith_results.clear()
+	_smelt_effects.clear()
 	_property.clear();_property_choice=""
 	_presentation={}
 	_beam_detail={}
@@ -897,6 +901,15 @@ func _apply_smelt_spec(spec:Dictionary)->void:
 	spec[body+"/Label_Time_Notice"]={"visible":false}
 	var content:String="Enchant_Tab_Properties_Smelt" if spirit else "Enchant_Tab_Smelt"
 	spec[body+"/"+content+"/Label_Notice"]={"visible":false}
+	# The scene authors "제련 효과" samples in its lines: show the effects the
+	# stone just gave, and no line without one.
+	for index:int in 5:
+		var line:String=body+"/"+content+("/Enchant_List_Properties_Smelt_%d" if spirit else "/Enchant_List_Smelt_%d")%(index+1)
+		spec[line]={"visible":index<_smelt_effects.size()}
+		if index>=_smelt_effects.size():continue
+		for grade:String in (["Common"] if spirit else SMELT_GRADES):
+			spec[line+"/Nd_"+grade+"/Label"]={"role":"source_text","text":_smelt_effects[index]}
+	if not spirit:spec[body+"/"+content+"/Enchant_List_Smelt_Bonus"]={"visible":false}
 	spec[P_ALL+"Nd_Enchant"]={"exclude":true}
 	spec[P_COMMON+"Tab/Nd_Single"]={"exclude":true}
 	spec[P_COMMON+"Tab/Nd_Multi"]={"exclude":true}
@@ -951,6 +964,7 @@ func _smelt_action()->Dictionary:
 
 func _smelt_select(entry:Dictionary)->Dictionary:
 	_smith_results.clear()
+	_smelt_effects.clear()
 	_selected=str(entry.get("target_id",""))
 	var hud:Node=_hud.get_ref() if _hud!=null else null
 	var world:Node=hud.get_parent() if is_instance_valid(hud) else null
@@ -978,9 +992,29 @@ func _smelt_execute()->Dictionary:
 						_smith_results.append({"label":"속성 추가 피해","now":"","next":"+%d" % int(effect[key])})
 					elif key=="equipment523_element_crit_pct":
 						_smith_results.append({"label":"속성 치명타 확률","now":"","next":"+%s%%" % _value(float(effect[key]))})
+		else:_smelt_effects=smelt_effect_lines(outcome.get("effects",[]))
 	_restage()
 	return outcome
 
+
+## Player wording of every stat the 제련 stones give (equipment-smelt table).
+const SMELT_LABELS: Dictionary={"strFlat":"STR","dexFlat":"DEX","intFlat":"INT","conFlat":"CON","wisFlat":"WIS","chaFlat":"CHA",
+	"equipment523_lfe":"LFE","equipment523_dth":"DTH","xp":"경험치 획득량%","pve_damage_reduction_pct":"PVE 대미지 감소%","damage_amp_pct":"대미지 증가%",
+	"equipment523_element_reduction":"속성 대미지 감소","equipment523_element_crit_pct":"속성 치명타 확률%","equipment523_element_crit_resist_pct":"속성 치명타 저항%",
+	"element_resist_":"속성 저항","equipment523_element_pierce_":"속성 저항 관통","equipment523_element_flat_":"속성 추가 피해"}
+const SMELT_ELEMENTS: Dictionary={"fire":"불","water":"물","wind":"바람","earth":"땅"}
+
+static func smelt_effect_lines(effects: Array) -> Array[String]:
+	var lines: Array[String]=[]
+	for effect: Dictionary in effects:
+		for key: String in effect:
+			var element: String=key.get_slice("_",key.get_slice_count("_")-1)
+			var label: String=str(SMELT_LABELS.get(key,""))
+			if label.is_empty() and SMELT_ELEMENTS.has(element) and SMELT_LABELS.has(key.trim_suffix(element)):label="%s %s" % [SMELT_ELEMENTS[element],SMELT_LABELS[key.trim_suffix(element)]]
+			if label.is_empty():continue
+			var amount: float=float(effect[key])*(100.0 if key=="xp" else 1.0)
+			lines.append("%s %s%s" % [label.trim_suffix("%"),_delta(amount),"%" if label.ends_with("%") else ""])
+	return lines
 
 func _text_spec(rows: Array[Dictionary], index: int, prefix: String) -> Dictionary:
 	var row: Dictionary=rows[index] if index<rows.size() else {}

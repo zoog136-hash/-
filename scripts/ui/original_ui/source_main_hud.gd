@@ -381,6 +381,14 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
+	var probability: Node2D=_skill_probability_scene()
+	if probability!=null:
+		var modal: Array=[]
+		_collect_native_buttons(probability,modal)
+		if _native_buttons.route(event,event.position,modal).get("handled",false):
+			get_viewport().set_input_as_handled()
+		# The popup's own GUI areas scroll its list and stop every other press.
+		return
 	if _refine_window!=null and _refine_window.chaos!=null:
 		if hud.get_node_or_null("Root/TwilightConfirmation")!=null:
 			_cancel_native_buttons()
@@ -1701,6 +1709,17 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
+## The 합성 확률 popup over the skill card window, null while it is closed.
+func _skill_probability_scene() -> Node2D:
+	var cards: Variant=_feature_windows.get("skill_cards")
+	return cards.probability_scene() if cards!=null and cards.has_method("probability_scene") else null
+
+## The back key closes that popup before the window under it.
+func close_skill_probability() -> bool:
+	if _skill_probability_scene()==null:return false
+	_cancel_native_buttons()
+	return _feature_windows["skill_cards"].close_probability()
+
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")
 	if symbol!=null:symbol.discard_parked_scene(slice_release)
@@ -1717,9 +1736,10 @@ func feature_window_is_open(key: String="") -> bool:
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
 	if _skill_window!=null and _skill_window.detail_is_open(): return true
-	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
+	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open() or domination_window_is_open(): return true
 	if _refine_window!=null and (_refine_window.chaos!=null or _refine_window.modal_input_scene()!=null):return true
-	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
+	# A tap under these full-screen windows reached the quick slots.
+	for key: String in ["guardian_find", "card_change", "card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
 		if feature_window_is_open(key): return true
 	return false
 
@@ -2318,6 +2338,18 @@ func has_world_map_binding() -> bool:
 func any_window_open() -> bool:
 	return character_is_open() or npc_dialogue_is_open() or shop_window_is_open() or change_window_is_open() \
 		or quest_window_is_open() or inventory_is_open() or domination_window_is_open() or world_map_is_open() or refine_window_is_open() or enchant_window_is_open() or clan_window_is_open() or storage_window_is_open() or store_window_is_open() or dungeon_window_is_open() or production_window_is_open() or teleport_window_is_open() or stat_detail_window_is_open() or death_window_is_open() or skill_window_is_open() or feature_window_is_open()
+
+## The open original window's name for the performance report ("" = none); a
+## window opened over another is named first.
+func open_window_name() -> String:
+	for name: String in _feature_windows:
+		if _feature_windows[name].is_open():return name
+	for name: String in ["enchant","refine","production","store","shop","storage","domination","skill","change","dungeon","teleport","clan","quest","stat_detail","death"]:
+		if call(name+"_window_is_open"):return name
+	if npc_dialogue_is_open():return "npc_dialogue"
+	if world_map_is_open():return "world_map"
+	if character_is_open():return "character"
+	return "inventory" if inventory_is_open() else ""
 
 func world_map_is_open() -> bool:
 	return is_instance_valid(_world_map) and _world_map.is_open()

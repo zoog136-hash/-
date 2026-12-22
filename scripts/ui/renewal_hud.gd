@@ -1,5 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
+const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
@@ -1081,15 +1082,16 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
-	var release_lines: String = preload("res://scripts/ui/release_text.gd").body(value)
-	if not release_lines.is_empty(): value = release_lines
+	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
-	if active_section == "log" and is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
-		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and original_main_ui_controller.feature_window("combat_log").system_only: return
+	if active_section != "log": return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
+		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
+	elif is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
 		combat_log_view.text = "\n".join(log_history)
 
 func show_message(text: String) -> void:
@@ -1138,6 +1140,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
+			get_viewport().set_input_as_handled()
+			return
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_skill_probability") and original_main_ui_controller.close_skill_probability():
 			get_viewport().set_input_as_handled()
 			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.crafting_search_is_open():
@@ -1561,24 +1566,55 @@ func confirm_equipment_blessing(body: String, callback: Callable) -> Control:
 
 func confirm_source_action(title: String, body: String, action: String, callback: Callable, original_only: bool=false) -> Control:
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return null
-	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("awakening_review"):
-		if pointer_transfer != null: pointer_transfer.cancel()
-		var identity := preload("res://scripts/ui/source523_item_identity.gd")
-		var dialog: Control = original_main_ui_controller.awakening_review($Root,identity.clean_message(title),identity.clean_message(body),callback)
-		if dialog != null: return dialog
+	var dialog: Control = original_review(title,body,callback)
+	if dialog != null: return dialog
 	if original_only or requires_original_inventory_ui():
 		_report_original_window_unavailable(title,{"ok":false,"code":"source_action_review_unavailable"})
 		return null
 	return _local_review(title,body,action,callback,0)
 
+## The original UI's checked Common_MessageBox review (null without it); its
+## 확인 calls `callback(1)`. No modal guard: confirm_source_action has it.
+func original_review(title: String, body: String, callback: Callable) -> Control:
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"): return null
+	if pointer_transfer != null: pointer_transfer.cancel()
+	var identity := preload("res://scripts/ui/source523_item_identity.gd")
+	return original_main_ui_controller.awakening_review($Root,identity.clean_message(title),identity.clean_message(body),callback)
+
 ## Legacy callers include the inventory-use owners. Keep them outside the
-## startup producer dependency graph. An order/payment button needs its
-## actual image, which the two-button text message does not contain.
-func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false) -> Control:
-	if maximum > 0 or payment_icon or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
+## startup producer dependency graph. With the original UI a count (maximum
+## above 1) opens the original keypad (Common_Calculator) and then the
+## original review (Common_MessageBox); a maximum of 1 and a payment row
+## open the review directly (count 1). The price stays in the body text: the
+## original two-button box has no payment picture, so a caller's button icon
+## is not drawn there. Without the original UI: the TWILIGHT dialog.
+## `counted(count) -> String` is the box text once the count is chosen (the
+## TWILIGHT dialog's body asks for the count beside its SpinBox; the box comes
+## after the keypad, so it names the chosen count instead).
+func confirm_action(title: String, body: String, action: String, callback: Callable, maximum: int = 0, payment_icon: bool = false, counted: Callable = Callable()) -> Control:
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("awakening_review"):
 		return _local_review(title,body,action,callback,maximum)
 	var release_text=preload("res://scripts/ui/release_text.gd")
-	return confirm_source_action(release_text.line(title),release_text.body(body),action,callback)
+	var shown_title: String=release_text.line(title)
+	if not (maximum > 0 or payment_icon): return confirm_source_action(shown_title,release_text.body(body),action,callback)
+	# The TWILIGHT dialog's title fallback: never an empty title.
+	if shown_title.is_empty(): shown_title=title.replace("TWILIGHT", "").strip_edges()
+	if maximum > 1: return _original_quantity_review(shown_title,release_text.body(body),callback,maximum,func(count: int) -> String: return release_text.body(QuantityReview.counted_body(body,counted,count)))
+	if maximum == 1: return confirm_source_action(shown_title,release_text.body(QuantityReview.counted_body(body,counted,1)),action,callback)
+	return confirm_source_action(shown_title,release_text.body(body),action,callback)
+
+func _original_quantity_review(title: String, body: String, callback: Callable, maximum: int, counted: Callable) -> Control:
+	for open_dialog: Node in $Root.get_children():
+		if open_dialog.name == "TwilightConfirmation" and not open_dialog.is_queued_for_deletion(): return open_dialog
+	if pointer_transfer != null: pointer_transfer.cancel()
+	var dialog: Control = QuantityReview.new()
+	$Root.add_child(dialog)
+	var opened: Dictionary = dialog.open(self,title,body,maximum,callback,counted)
+	if opened.get("handled",false): return dialog
+	dialog.name = "CancelledConfirmation"
+	dialog.queue_free()
+	_report_original_window_unavailable(title,opened)
+	return null
 
 func _local_review(title: String, body: String, action: String, callback: Callable, maximum: int) -> Control:
 	for dialog: Node in $Root.get_children():
@@ -2139,10 +2175,7 @@ func open_macro_info() -> void:
 
 func open_combat_log(system: bool = false) -> void:
 	_open_window("log","전투 기록","오프라인 시스템 · 최근 120건")
-	if _open_original_feature("combat_log",[system]):
-		combat_log_view = original_main_ui_controller.feature_window("combat_log").history
-		_update_system_lines()
-		return
+	if _open_original_feature("combat_log",[system]): return
 	var col: VBoxContainer = workspace.column()
 	col.add_child(UI.label("전투 / 시스템 로그",21,UI.GOLD))
 	var history := UI.rich("")
@@ -3824,7 +3857,7 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_quantity") and original_main_ui_controller.try_open_quantity(batch_limit,review).get("handled",false):
 		return
 	body += "\n합성 횟수를 선택하세요 (최대 %d회 · 1회당 %d장)." % [batch_limit,required]
-	confirm_action("카드 합성",body,"합성",commit,batch_limit)
+	confirm_action("카드 합성",body,"합성",commit,batch_limit,false,func(count: int) -> String: return "%s %s 합성 %d회 · 중복 카드 총 %d장\n%s" % [category,grade_name,count,count*required,rules])
 
 func _reset_catalog_drag() -> void:
 	catalog_drag_touch = -1
@@ -4414,9 +4447,37 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+## Original tutorial (Tutorial_Scene_65 / 74 / 81 / 84): "아이템이나 스킬을
+## 선택한 상태에서 비어있는 퀵 슬롯을 터치하면, 바로 사용할 수 있도록 퀵 슬롯
+## 지정 됩니다." Only while the open skill window or bag shows the tapped
+## name, so a stray tap on a vacant slot in a fight registers nothing.
+func _named_quickslot_choice() -> Dictionary:
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("skill_window"):
+		var window: RefCounted = original_main_ui_controller.skill_window()
+		if window != null and window.is_open() and not window.detail_is_open():
+			var skill: String = str(window.name_shown)
+			return {} if skill.is_empty() or skill != str(window.selected()) else {"kind":"skill","id":skill,"disarm":Callable(window,"_hide_name")}
+	var bag: Variant = lineage_inventory_ui
+	if not is_instance_valid(bag) or not bag.has_method("item_name_is_shown") or not (original_inventory_is_open() or bag.is_visible_in_tree() and bag.inventory_panel.is_visible_in_tree()): return {}
+	return {"kind":"item","id":str(bag.selected_item),"disarm":Callable(bag,"disarm_item_action")} if bag.item_name_is_shown() else {}
+
+func _register_named_on_empty_quickslot(slot_index: int) -> bool:
+	var world: Node = get_parent()
+	if not world is Object or slot_index < 0 or slot_index >= world.quickslots.size() or not (world.quickslots[slot_index] as Dictionary).is_empty(): return false
+	var choice: Dictionary = _named_quickslot_choice()
+	if choice.is_empty(): return false
+	var reason: String = world._quickslot_registration_error(str(choice.kind),str(choice.id))
+	if reason.is_empty():
+		quickslot_assignment_requested.emit(slot_index,str(choice.kind),str(choice.id))
+		# One name, one slot: the next vacant slot needs a new tap.
+		(choice.disarm as Callable).call()
+	else: show_message(reason)
+	return true
+
 ## A vacant HUD slot is the player-facing entry point, even while the
 ## item catalogue (and its grant controls) stays retired.
 func open_quickslot_item_search(slot_index: int) -> bool:
+	if _register_named_on_empty_quickslot(slot_index): return true
 	if class_picker_initial or not active_section.is_empty() or workspace.visible or original_inventory_is_open():
 		return false
 	var world: Node = get_parent()
@@ -5287,7 +5348,7 @@ func confirm_ground_drop(item_name: String, item_class_id: int, maximum: int, on
 	if requires_original_inventory_ui():
 		show_message("원본 내려놓기 확인창을 열 수 없습니다.")
 		return {"ok":false,"handled":false,"code":"source_ground_drop_confirmation_unavailable"}
-	var dialog: Control=confirm_action("바닥에 내려놓기","%s을(를) 바닥에 내려놓으시겠습니까?%s" % [item_name,"\n보유 %d개 중 내려놓을 수량을 정하세요." % maximum if maximum > 1 else ""],"내려놓기",on_confirm,maximum if maximum > 1 else 0)
+	var dialog: Control=confirm_action("바닥에 내려놓기","%s을(를) 바닥에 내려놓으시겠습니까?%s" % [item_name,"\n보유 %d개 중 내려놓을 수량을 정하세요." % maximum if maximum > 1 else ""],"내려놓기",on_confirm,maximum if maximum > 1 else 0,false,func(count: int) -> String: return "%s을(를) 바닥에 내려놓으시겠습니까?\n%s" % [item_name,QuantityReview.count_line(item_name,count)])
 	return {"ok":dialog != null,"handled":dialog != null,"member":"twilight_confirmation"}
 
 func confirm_inventory_delete(item_name: String, item_class_id: int, maximum: int, on_confirm: Callable) -> Dictionary:
@@ -5304,7 +5365,7 @@ func confirm_inventory_delete(item_name: String, item_class_id: int, maximum: in
 		return {"ok":false,"handled":false,"code":"source_inventory_delete_confirmation_unavailable"}
 	for dialog: Node in $Root.get_children():
 		if dialog.name=="TwilightConfirmation" and not dialog.is_queued_for_deletion():return {"ok":false,"handled":false}
-	var made: Control=confirm_action("아이템 영구 삭제","%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다." % item_name,"삭제",on_confirm,maximum if maximum>1 else 0)
+	var made: Control=confirm_action("아이템 영구 삭제","%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다." % item_name,"삭제",on_confirm,maximum if maximum>1 else 0,false,func(count: int) -> String: return "%s을(를) 영구 삭제하시겠습니까? 삭제한 아이템은 되돌릴 수 없습니다.\n%s" % [item_name,QuantityReview.count_line(item_name,count)])
 	return {"ok":made!=null,"handled":made!=null,"member":"twilight_confirmation"}
 
 func original_inventory_scroll_by(screen_delta_y: float) -> Dictionary:

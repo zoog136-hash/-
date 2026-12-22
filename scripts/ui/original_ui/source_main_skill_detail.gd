@@ -4,19 +4,45 @@ extends RefCounted
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
+const Scrub=preload("res://scripts/ui/release_screen_scrub.gd")
+const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
+const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const INDEX="res://data/ui/current523_skill_detail_index.json"
 const MEMBER="UI/ToolTip/ToolTip_HudType_Skill.csb"
 const SHA="1d7512e791b02975dc6be141f443d5f98c746c752ab6c7717ef3998013b32dc2"
 const LIST=15176
-const ROW="ItemInfo/ListView_BasicInfo/Panel_set"
+## Img_Texture_R: the left half's picture with flipX, both anchored to the
+## centre line by their right edge. The original widget flips by a negative
+## scale, i.e. around its anchor; the shared renderer flips a nine-slice in
+## place, which drew this half over the left one and left the right side bare.
+const TEXTURE_RIGHT=21424
+const TEXTURE_WIDTH=161.0
+## Named from the list down: the cloned rows bind the list alone, so a path
+## through ItemInfo left every row after the first on its placeholder text.
+const ROW="ListView_BasicInfo/Panel_set"
 const POSITION=Vector2(1008.0,-345.0)
 const ROW_HEIGHT=20.0
-const MAX_ROWS=17
+## Panel_set's Text_Desc: 240 wide, the column of every value and of the text.
+const DESC=16328
+const DESC_WIDTH=240.0
+## 15 Korean letters fill that column.
+const ROW_LETTERS=15
+const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
+const Wrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
+const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+const SourceText=preload("res://scripts/ui/original_ui/source_text.gd")
 var _scene: Node2D
 var _dismiss: Callable
 var _target: Node2D
 var _locks: Node2D
+## The authored list (ListView_BasicInfo, touchable, clipped) scrolls when its
+## rows are taller than its 350 px.
+var _content: Node2D
+var _content_top: float=0.0
+var _scroll: float=0.0
+var _scroll_min: float=0.0
+var _dragging: bool=false
 
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
@@ -26,6 +52,7 @@ func close() -> void:
 	_scene=null
 	_target=null
 	_locks=null
+	_content=null
 	_dismiss=Callable()
 	if is_instance_valid(previous):
 		previous.hide()
@@ -45,13 +72,17 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	if not is_instance_valid(parent) or not dismiss.is_valid() or str(record.get("name","")).is_empty():
 		return {"ok":false,"code":"source_skill_detail_host_unavailable"}
 	var skill: Dictionary=record
+	var learning: Array=[]
 	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
-	if is_instance_valid(world):
+	if is_guardian(record):skill=guardian_skill(record,world)
+	elif is_instance_valid(world):
 		var service: Variant=world.get("original_skills")
 		if service is Object and service.get("catalog") is Object:
 			var resolved: Dictionary=service.catalog.resolve(record)
 			if not resolved.is_empty():skill=resolved
-	var rows: Array=readout(record,skill)
+			learning=learning_rows(record,service.catalog)
+	var rows: Array=readout(record,skill,learning)
+	var body: String=description(record,skill)
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
 		"Title/Label":GradeFx.name_spec(record,str(record.name)),
@@ -64,6 +95,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 		"Btn_Close":{"activate":Callable(self,"_close_pressed")},
 	}
 	spec.merge(_row_spec(rows[0]))
+	spec["ItemInfo/ListView_BasicInfo"]={"input":Callable(self,"_list_input")}
 	var tree=NamedTree.new(pack)
 	var out: Dictionary={}
 	var built: Dictionary=tree.scene_of(MEMBER,spec,out)
@@ -75,25 +107,98 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	if not content is Node2D:
 		next.free()
 		return {"ok":false,"code":"source_skill_detail_list_unavailable"}
+	# Further rows are the authored row again, one row lower inside the list.
 	var row_tree=NamedTree.new(pack,{MEMBER:[LIST]})
+	var to_scene: Transform2D=_relative(content,next)
 	for index: int in range(1,rows.size()):
 		var row_out: Dictionary={}
-		var clone: Dictionary=row_tree.scene_of(MEMBER,_row_spec(rows[index]),row_out)
+		var clone: Dictionary=row_tree.scene_of(MEMBER,_row_spec(rows[index]).merged({"ListView_BasicInfo":{"input":Callable(self,"_list_input")}}),row_out)
 		if not clone.get("ok",false):
 			next.free()
 			return clone
 		var line: Node2D=clone.scene
-		next.add_child(line)
-		line.position.y=ROW_HEIGHT*index
+		line.transform=to_scene.affine_inverse()*Transform2D(0.0,Vector2(0.0,ROW_HEIGHT*index))
+		content.add_child(line)
+	var written: Dictionary=_add_text(next,content,body,rows.size()+1)
+	if not written.get("ok",false):
+		next.free()
+		return written
+	var list_height: float=NamedTree.list_size(out,pack,MEMBER,"ItemInfo/ListView_BasicInfo").y
+	var right: Variant=next.source_nodes.get(TEXTURE_RIGHT)
+	if is_instance_valid(right):right.position.x+=TEXTURE_WIDTH
 	close()
 	_scene=next
 	_dismiss=dismiss
+	_content=content
+	_content_top=content.position.y
+	_scroll=0.0
+	_scroll_min=minf(0.0,list_height-ROW_HEIGHT*float(rows.size()+1+int(written.lines)))
+	_dragging=false
 	next.position=POSITION
 	next.z_index=165
 	_mount_target(pack,skill)
 	if is_instance_valid(world):_mount_lock(pack,world,skill)
 	parent.add_child(next)
-	return {"ok":true,"handled":true,"member":MEMBER,"rows":rows.size(),"game_state_written":false}
+	return {"ok":true,"handled":true,"member":MEMBER,"rows":rows.size(),"lines":written.lines,"scroll_min":_scroll_min,"game_state_written":false}
+
+static func _relative(node: Node2D,ancestor: Node) -> Transform2D:
+	var result: Transform2D=node.transform
+	var parent: Node=node.get_parent()
+	while parent!=null and parent!=ancestor:
+		if parent is Node2D:result=parent.transform*result
+		elif parent is Control:result=Transform2D(0.0,parent.position)*result
+		parent=parent.get_parent()
+	return result
+
+## The description under the rows, after an empty one: one text of the row's own Text_Desc font,
+## size, colour and column, as tall as it needs, at the pitch of the rows.
+func _add_text(next: Node2D,content: Node2D,body: String,at_row: int) -> Dictionary:
+	if body.is_empty():return {"ok":true,"lines":0}
+	var row: Variant=next.source_nodes.get(DESC)
+	var first: Variant=row.get_meta("source_text") if is_instance_valid(row) and row.has_meta("source_text") else null
+	if not first is Node2D:return {"ok":false,"code":"source_skill_detail_text_unavailable"}
+	var options: Dictionary=first.original_options.duplicate(true)
+	var font_size: int=int(options.fontSize)
+	var wrapped: Dictionary=Wrap.flow_lines(first.original_font,body,font_size,DESC_WIDTH)
+	if not wrapped.get("ok",false):return wrapped
+	var lines: PackedStringArray=wrapped.lines
+	var height: float=ROW_HEIGHT*float(lines.size())
+	options.text="\n".join(lines)
+	options["_cocos_wrap"]=false
+	options["_line_spacing"]=ROW_HEIGHT-Metrics.line_height(first.original_font,font_size)
+	var holder:=Node2D.new()
+	var label: Node2D=SourceText.new()
+	var configured: Dictionary=label.configure(first.original_font,options,Vector2(DESC_WIDTH,height))
+	if not configured.get("ok",false):
+		label.free()
+		holder.free()
+		return configured
+	holder.name="Description"
+	holder.add_child(label)
+	holder.set_meta("source_text",label)
+	# A source text hangs from the top of its box (y up): keep the box's top.
+	holder.transform=_relative(first,content)
+	holder.position.y+=ROW_HEIGHT*float(at_row)+height-first.original_size.y
+	holder.modulate=first.modulate
+	content.add_child(holder)
+	return {"ok":true,"lines":lines.size()}
+
+func _list_input(event: InputEvent) -> void:
+	if not is_open() or not is_instance_valid(_content):return
+	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):
+		_dragging=event.pressed and not event.is_canceled()
+		return
+	var delta: float=0.0
+	if event is InputEventScreenDrag:delta=event.relative.y
+	elif event is InputEventMouseMotion and _dragging:delta=event.relative.y
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		delta=ROW_HEIGHT*3.0*(1.0 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1.0)
+	if delta==0.0:return
+	# The list gets viewport events (source_button_router connect_list_input).
+	var scale_y: float=absf(_content.get_global_transform_with_canvas().get_scale().y)
+	if scale_y>0.0 and not event is InputEventMouseButton:delta/=scale_y
+	_scroll=clampf(_scroll+delta,_scroll_min,0.0)
+	_content.position.y=_content_top+_scroll
 
 ## The tooltip has a transparent unlocked touch area. Reuse its counterpart
 ## from SkillCard_Tab_Skill_Info (9232) at the authored lock centre.
@@ -153,7 +258,89 @@ func _show_target(expanded: bool) -> Dictionary:
 static func _row_spec(row: Array) -> Dictionary:
 	return {ROW+"/Text_Title":{"role":"source_text","text":str(row[0])},ROW+"/Text_Desc":{"role":"source_text","text":str(row[1])},ROW+"/Btn_Help":{"exclude":true}}
 
-static func readout(record: Dictionary,skill: Dictionary) -> Array:
+## A 수호성 use skill (growth_runtime.guardian_skill_record), not a catalog one.
+static func is_guardian(record: Dictionary) -> bool:
+	return record.get("origin")=="TWILIGHT_GUARDIAN523"
+
+## A copy of the record that names the SpellClass row of its current stage,
+## where original_text finds the description.
+static func guardian_skill(record: Dictionary,world: Node) -> Dictionary:
+	var skill: Dictionary=record.duplicate(true)
+	var growth: Variant=world.get("growth") if is_instance_valid(world) else null
+	var rewards: Array=growth.guardian_rewards(str(record.id).trim_prefix("guardian:")) if growth is Object else []
+	if not rewards.is_empty():skill["source523"]={"spell_id":int(rewards[0].spell.ID)}
+	return skill
+
+static func is_learned(record: Dictionary,catalog: Object) -> bool:
+	return int(catalog.learned.get(str(record.get("id","")),0))>0 or bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
+
+## Rows of a skill that is not learned yet: where its book is sold and the
+## first unmet condition. 획득처 and 마법 상인 are the original words (523
+## DescData_Korean skill texts: "[획득처 : 혈맹 상인, 마법 상인]"). The row
+## says where TWILIGHT sells the book; the original text below it names the
+## original routes. Other routes (drop, card, equipment) get no row.
+static func learning_rows(record: Dictionary,catalog: Object) -> Array:
+	if is_learned(record,catalog):return []
+	var rows: Array=[]
+	if HostBooks.is_book(record) or OriginalBooks.original_book_skill_ids().has(str(record.get("id",""))):rows.append(["획득처","마법 상인"])
+	var unmet: String=player_text(str(catalog.reason(record,true)))
+	for part: String in _wrapped(unmet):
+		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
+	return rows
+
+## The original's own description of this skill (SpellClass.EffectDescID ->
+## DescData_Korean), with its line breaks; "" when the tables or the text are
+## missing.
+static func original_text(skill: Dictionary) -> String:
+	var id: int=int((skill.get("source523",{}) as Dictionary).get("spell_id",0))
+	if id<=0:return ""
+	var text_id: Variant=Rows.row("SpellClass",id).get("EffectDescID")
+	if not (text_id is int or text_id is float) or int(text_id)<=1:return ""
+	return str(Rows.row("DescData_Korean",int(text_id)).get("Description","")).replace("\r\n","\n").replace("\r","\n").strip_edges()
+
+## What the detail says below its rows: the original text, or the game's own
+## one for a skill without it (user 2026-12-22: 스킬 창은 원본 형식). An
+## attack skill keeps its 기본 피해 line in front: the original text never
+## gives the number.
+static func description(record: Dictionary,skill: Dictionary) -> String:
+	var text: String=original_text(skill)
+	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
+	if text.is_empty():text=player_text(str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n"))
+	var damage: String="" if Rules.is_passive(skill) else str(preload("res://scripts/skills/player_skills523.gd").damage_summary(skill))
+	return text if damage.is_empty() else (damage+"\n\n"+text).strip_edges()
+
+## Release and playtest builds: whole lines through the screen filter, before
+## wrapping would part a developer note ("… 자체 밸런스입니다") from the words
+## that mark it. When a line is dropped for one such sentence, its other
+## sentences (what the skill does) stay.
+static func player_text(text: String,developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
+	if developer:return text
+	var kept: PackedStringArray=[]
+	for paragraph: String in text.split("\n",false):
+		var shown: String=Scrub.line(paragraph)
+		if shown.is_empty():
+			var sentences: PackedStringArray=[]
+			for sentence: String in paragraph.split(". ",false):
+				var part: String=Scrub.line(sentence)
+				if not part.is_empty():sentences.append(part.trim_suffix(".")+".")
+			shown=" ".join(sentences)
+		if not shown.is_empty():kept.append(shown)
+	return "\n".join(kept)
+
+## A row value in lines of the authored column width.
+static func _wrapped(text: String) -> PackedStringArray:
+	var parts: PackedStringArray=[]
+	for paragraph: String in text.split("\n",false):
+		while not paragraph.is_empty():
+			var width: int=mini(ROW_LETTERS,paragraph.length())
+			if width<paragraph.length():
+				var whitespace: int=paragraph.left(width+1).rfind(" ")
+				if whitespace>0:width=whitespace
+			parts.append(paragraph.left(width))
+			paragraph=paragraph.substr(width).strip_edges()
+	return parts
+
+static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> Array:
 	var passive: bool=Rules.is_passive(skill)
 	var rows: Array=[["종류","패시브" if passive else "액티브"]]
 	var job: String=str(skill.get("display_class",record.get("class","")))
@@ -162,19 +349,11 @@ static func readout(record: Dictionary,skill: Dictionary) -> Array:
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
-	var description: String=str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n")
-	# Release and playtest builds: no "(TWILIGHT 설정)" / "추정" provenance.
-	description=preload("res://scripts/ui/release_text.gd").body(description)
-	var damage: String = preload("res://scripts/skills/player_skills523.gd").damage_summary(skill)
-	if not passive and not damage.is_empty(): description = damage + "\n" + description
-	for paragraph: String in description.split("\n",false):
-		while not paragraph.is_empty() and rows.size()<MAX_ROWS:
-			var width: int=mini(15,paragraph.length())
-			if width<paragraph.length():
-				var whitespace: int=paragraph.left(width+1).rfind(" ")
-				if whitespace>0:width=whitespace
-			rows.append(["",paragraph.left(width)])
-			paragraph=paragraph.substr(width).strip_edges()
+		if is_guardian(record):
+			# "재료" is the original's word (its craft windows); 명예 코인 is
+			# SpellMaterialType 41 of the SpellClass row, with its amount.
+			for material: String in record.get("items",{}):rows.append(["재료","%s %d개" % [material,int(record["items"][material])]])
+	rows.append_array(learning)
 	return rows
 
 func _close_pressed() -> Dictionary:

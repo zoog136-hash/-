@@ -4,6 +4,7 @@ extends RefCounted
 ## Older packs lacking those four records retain the keypad path.
 ## Store_Inventory keeps the user-selected Inventory_Slot_Set for buyback.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
+const BAG_WALLETS: Array[String] = preload("res://scripts/ui/lineage_inventory_ui.gd").WALLET_ONLY
 const Order=preload("res://scripts/ui/original_ui/source_store_order.gd")
 const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -14,6 +15,9 @@ const TownNpcs=preload("res://scripts/npc/source523_town_npcs.gd")
 const ShopCatalog=preload("res://scripts/shop/source523_shop_catalog.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
+const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
+const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
+const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
@@ -138,7 +142,10 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	weight_max.reset()
 	_bag.y=null
 	_list.y=null
-	return _stage()
+	var staged: Dictionary=_stage()
+	# An event merchant whose goods are all held back opened as a bare window.
+	if staged.get("ok",false) and _goods.is_empty() and not _npc_buyback and hud!=null and hud.has_method("show_message"):hud.call("show_message","판매 중인 상품이 없습니다.")
+	return staged
 
 func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
@@ -190,7 +197,7 @@ static func rows_of(inventory: Dictionary, instances: Dictionary, world: Node=nu
 	for raw_name: Variant in names:
 		var name: String=str(raw_name)
 		var count: int=int(inventory[raw_name])
-		if count<=0 or name=="아데나":continue
+		if count<=0 or name=="아데나" or name in BAG_WALLETS:continue
 		if world!=null and name.begins_with(HELD_TRADE.PREFIX):
 			var grouped: Array[Dictionary]=HELD_TRADE.rows(world,name,by_name.get(name,[]))
 			if not grouped.is_empty():
@@ -316,6 +323,8 @@ func _merchant_goods(world: Object) -> Array:
 		entry["ok"]=quote.ok
 		entry["reason"]=str(quote.get("reason",""))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.priority<b.priority or (a.priority==b.priority and a.id<b.id))
+	# The host-priced skill books follow the merchant's original goods.
+	if _merchants.has(HostBooks.MERCHANT_ID):rows.append_array(HostBooks.offers(world))
 	return rows
 
 const Batch = preload("res://scripts/shop/source523_catalog_batch.gd")
@@ -525,7 +534,7 @@ func _ensure_goods_rows() -> Dictionary:
 		# The slot buys by quantity. Its calculator buys by weight.
 		_route_slots(row_built.scene)
 		_tree.add_row(content,ROW,row_built.scene,index,_goods_size,ROW_GAP)
-		if _class_picture(row_built.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id)):pictures+=1
+		if _goods_picture(row_built.scene,row_out,"Panel/Slot/Sp_IconSample",entry):pictures+=1
 	return {"ok":true,"pictures":pictures}
 
 func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictionary:
@@ -539,7 +548,7 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
 		"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
-		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id))},
+		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id)),"visible":not entry.has("host_skill_id")},
 		"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Panel/Slot/Sp_Select":{"visible":false},
@@ -552,7 +561,7 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		forward_drag(row.scene,row_out,"Panel/"+key,Callable(self,"_list_input"))
 	_route_slots(row.scene)
 	order._tree.add_row(content,Order.ROW,row.scene,index,_goods_size,ROW_GAP,scratch)
-	return {"ok":true,"pictured":_class_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",int(entry.class_id))}
+	return {"ok":true,"pictured":_goods_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",entry)}
 
 func _product_info(id: int) -> Dictionary:
 	if calculator.is_open() or _list.moved>12.0:return {"ok":true,"ignored":true}
@@ -870,6 +879,14 @@ func _class_picture(root: Node2D, out: Dictionary, suffix: String, class_id: int
 	var info: Dictionary=SourceImages.describe_item_class(class_id)
 	return NativeIcons.show_item(located.player,located.offset,info,_hud.get_ref())
 
+## A goods row's picture: a host skill book has no ItemClass and shows its skill's.
+func _goods_picture(root: Node2D, out: Dictionary, suffix: String, entry: Dictionary) -> bool:
+	if not entry.has("host_skill_id"):return _class_picture(root,out,suffix,int(entry.class_id))
+	var located: Dictionary=NamedTree.locate(root,out,suffix)
+	if not located.get("ok",false):return false
+	var world: Object=_hud.get_ref().get_parent()
+	return NativeIcons.show_item(located.player,located.offset,SkillImages.describe_skill(world.original_skills.catalog.record_for(str(entry.host_skill_id))),_hud.get_ref())
+
 ## --- Actions -----------------------------------------------------------------
 
 ## Whether the talking NPC buys items (user list 2026-11-21 #16 "잡화 NPC에게
@@ -1001,6 +1018,7 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_store_window_host_unavailable")
 	var world: Object=hud.get_parent()
+	if cart_id==0 and _goods[index].has("host_skill_id"):return _buy_host_book(hud,world,_goods[index])
 	var runtime: Object=world.get("source_shop")
 	var id: int=cart_id if cart_id!=0 else int(_goods[index].id)
 	var quote: Dictionary=runtime.call("preview_merchant",id) if _general_purchase() else runtime.call("quote_merchant",id,1)
@@ -1033,6 +1051,19 @@ func _buy_requested(index: int, by_weight: bool=false, cart_id: int=0) -> Dictio
 		return {"ok":true,"requested":id,"calculator":true,"maximum":limit,"by_weight":calculator.by_weight}
 	hud._report_original_window_unavailable("구매 수량 입력",opened)
 	return opened
+
+## One host skill book: its refusal, or the original confirmation, then the catalog's
+## own purchase (one book, 아데나, one save).
+func _buy_host_book(hud: Node, world: Object, entry: Dictionary) -> Dictionary:
+	var skill_id: String=str(entry.host_skill_id)
+	var refusal: String=HostBooks.reason(world,world.original_skills.catalog.record_for(skill_id))
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return {"ok":true,"refused":refusal}
+	Review.request(hud,"스킬북 구매","%s\n아데나 %s" % [str(entry.name),price_text(int(entry.price))],"구매",func(_count: int) -> void:
+		if not is_open():return
+		_finish_purchase(hud,world,HostBooks.buy(world,skill_id)))
+	return {"ok":true,"requested_book":skill_id}
 
 ## NPC quotes carry the available stack space in bundles. Market purchases
 ## keep their own 1000-order limit in this shared helper.
@@ -1106,7 +1137,7 @@ static func forward_drag(root: Node2D, out: Dictionary, suffix: String, input: C
 	if not is_instance_valid(button):return
 	button.set_meta(Router.DRAG_META,input)
 	var area: Variant=button.get("_input_area")
-	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
+	if area is Control:Router.connect_list_input(area,input)
 
 func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}

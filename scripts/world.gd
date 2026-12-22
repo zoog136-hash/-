@@ -396,6 +396,10 @@ var auto_target_failed_paths: Dictionary = {}
 ## walk toward this actor again (AUTO_TARGET_STUCK_RETRY_MS).
 var auto_target_stuck_until: Dictionary = {}
 var auto_target_next_search_ms: int = 0
+## Player attacks whose impact reached its target in sight (misses included).
+var player_attacks_landed: int = 0
+const AUTO_STALL_WATCH = preload("res://scripts/auto_hunting/stall_watch.gd")
+var _auto_stall_watch: AUTO_STALL_WATCH = AUTO_STALL_WATCH.new()
 var auto_target_failed_search_actor_count: int = -1
 var auto_target_path_checks: int = 0
 var _auto_target_refresh_ms: int = 0
@@ -597,7 +601,9 @@ var _worn_stat_rows: Dictionary = {}
 var equipment_records_dirty: bool = true:
 	set(value):
 		equipment_records_dirty = value
-		if value: _worn_stat_rows.clear()
+		if value:
+			_worn_stat_rows.clear()
+			_worn_held.clear()
 var equipment_records_cache: Array[Dictionary] = []
 var equipment523_records_cache: Array[Dictionary] = []
 var equipment_record_rebuilds: int = 0
@@ -1468,6 +1474,38 @@ func _source_enhancement_extra_record(base: Dictionary,saved: Dictionary) -> Dic
 ## physical receipt and exact inputs, including in-place rank/option edits.
 ## Derived stats, buffs, procs and targets never live in this cache.
 func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
+	if _worn_hold_depth == 0: return _checked_worn_stat_row(slot, worn)
+	var held: Variant = _worn_held.get(slot)
+	if held is Array and is_same(held[0], worn): return held[1]
+	var row: Dictionary = _checked_worn_stat_row(slot, worn)
+	_worn_held[slot] = [worn, row]
+	return row
+
+## One synchronous player hit reads the worn records in about ten separate
+## places (chance, roll, drain, reduction, procs), and each compared all 28
+## slots with their inputs again. Between _worn_hold_begin() and _end() a slot
+## or physical item is checked once. An equipment change goes through
+## _invalidate_equipment_static(), which drops what is held at once, also in
+## the middle of a hit (a kill that levels up, a proc that publishes).
+var _worn_hold_depth: int = 0
+var _worn_held: Dictionary = {}
+## Test switch: false checks every read as outside a hit.
+var worn_hold_enabled: bool = true
+
+func _worn_hold_begin() -> void:
+	if worn_hold_enabled: _worn_hold_depth += 1
+
+func _worn_hold_end() -> void:
+	_worn_hold_depth = maxi(0, _worn_hold_depth - 1)
+	if _worn_hold_depth == 0: _worn_held.clear()
+
+## slot -> [worn entry, its row in _worn_stat_rows] of the last full check, for
+## values derived from exactly that content (_native_enchantment_for_stats).
+## Gone as soon as a check does not end on a kept row.
+var _worn_checked_rows: Dictionary = {}
+
+func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
+	_worn_checked_rows.erase(slot)
 	var uid: String = str(worn.get("instance_id", ""))
 	if equipment_records_dirty or uid.is_empty() or not worn.get("source_m_native_item", false):
 		return _source_catalog_record("아이템", worn)
@@ -1494,13 +1532,17 @@ func _worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	if not row.is_empty() and row.uid == uid and row.rank == rank and row.bless == bless \
 			and row.generation == CURRENT523_DEFINITION_ROWS.cache_generation() and row.digest == patch523_equipment.digest \
 			and row.worn == worn \
-			and row.record == record and row.current == current:
+			and (row.locked and is_same(row.record, record) or not row.locked and row.record == record) and row.current == current:
+		_worn_checked_rows[slot] = [worn, row]
 		return row.value
 	var value := _source_catalog_record("아이템", worn)
 	if value.is_empty() or is_same(value, worn): return value
-	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest,
+	# A locked record cannot change in place: the same object is the same content.
+	var locked: bool = record.is_read_only()
+	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
 		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
-		"record":record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value}
+		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
+	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
 
 func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
@@ -1763,6 +1805,11 @@ func _invalidate_equipment_static() -> void:
 
 func _deal_successful_player_hit(target: TwilightMonster, normal_damage: int, critical: bool = false, attack_kind: String="", main_target: bool=true, by_spell: bool=false, context: Dictionary={}, ordinary_attack: bool=false, relic_attack_context: Dictionary={}) -> void:
 	if _source_combat_targets_hidden(): return
+	_worn_hold_begin()
+	_deal_held_player_hit(target, normal_damage, critical, attack_kind, main_target, by_spell, context, ordinary_attack, relic_attack_context)
+	_worn_hold_end()
+
+func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical: bool = false, attack_kind: String="", main_target: bool=true, by_spell: bool=false, context: Dictionary={}, ordinary_attack: bool=false, relic_attack_context: Dictionary={}) -> void:
 	if target == null or not is_instance_valid(target) or target.dead:
 		return
 	if main_target and not equipment523_can_detect(target): return
@@ -2144,7 +2191,7 @@ func _merchant_free_slots() -> int:
 	return maxi(0,int(bag._slot_capacity())-inventory_automation.maintenance.schedule_occupied_slots(true))
 
 func _carrying_capacity() -> int:
-	if _stat_memo_depth == 0: return _carrying_capacity_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_carrying_capacity_uncached)
 	var memo_key: String = "carrying"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _carrying_capacity_uncached()
 	return _stat_memo[memo_key]
@@ -2154,7 +2201,7 @@ func _carrying_capacity_uncached() -> int:
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
 func _inventory_encumbrance_multiplier() -> float:
-	if _stat_memo_depth == 0: return _inventory_encumbrance_multiplier_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_inventory_encumbrance_multiplier_uncached)
 	var memo_key: String = "encumbrance"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _inventory_encumbrance_multiplier_uncached()
 	return _stat_memo[memo_key]
@@ -2733,6 +2780,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	# Cached failed routes are map- and life-specific; never retain them on travel.
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -2983,8 +3031,8 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 	if not TOWN_NPCS.allowed_action(self,npc_id,node_id,action):
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
-	if action=="teleport" and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
+	if action=="teleport" and TOWN_NPCS.has_own_destination(TOWN_NPCS.record(self,npc_id)):
+		await _open_npc_destination(npc_id)
 		return
 	match action:
 		"shop": hud.open_npc_shop(npc_id)
@@ -3002,10 +3050,11 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
-	if TOWN_NPCS.is_placed_portal(npc):
-		await _open_placed_portal(npc_id)
+	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
+		await _open_npc_destination(npc_id)
 		return
-	match TOWN_NPCS.primary_action(self,npc_id):
+	match function:
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
 		"teleport": hud.call("open_npc_teleport")
@@ -3015,15 +3064,37 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+## A placed portal takes the player at once. A teleport NPC names its
+## destination and price first and asks; the refusals come before the question,
+## and the accepted trip is judged and priced again.
+func _open_npc_destination(npc_id: String) -> void:
+	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
+	var offer: Dictionary = _npc_travel_quote(npc_id)
+	if not offer.get("ok",false):
+		hud.show_message(str(offer.reason))
+		return
+	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
+	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
+
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
 
-func _use_placed_portal(npc_id: String) -> Dictionary:
+func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
 	if death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
 		return {"ok":false,"reason":"현재 이동 상태에서는 포털을 사용할 수 없습니다."}
 	var quote: Dictionary = TOWN_NPCS.portal_quote(self,npc_id)
+	if quote.get("ok",false) and not TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		# The destination's own rules (its level is often above the NPC's).
+		var held: String = _aden_play_controller().call("entry_refusal",int(quote.route.land_id),quote.route.box,MAP523_ARRIVAL_WAIVE+CURRENT523_ADEN_PLAY.WALK_IN_WAIVE)
+		if not held.is_empty(): return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(held)}
+	return quote
+
+func _use_placed_portal(npc_id: String) -> Dictionary:
+	var quote: Dictionary = _npc_travel_quote(npc_id)
 	if not quote.get("ok",false): return quote
 	var route: Dictionary = quote.route
 	var controller: RefCounted = _aden_play_controller()
@@ -3035,7 +3106,7 @@ func _use_placed_portal(npc_id: String) -> Dictionary:
 	return {"ok":true,"reason":"포털 이동 · %s" % str(route.land_name)}
 
 func _near_placed_town_npc(npc: Dictionary) -> bool:
-	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.is_placed_portal(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
+	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.has_own_destination(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
 
 ## Opens the visited town NPC's window once the walk brings the player within
 ## its interaction distance; a walk that ends (or was replaced) farther away
@@ -3063,7 +3134,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 		# Some feet lie on a blocked tile. The service needs a reachable
 		# spot within interaction distance, not a route through that tile.
 		var toward: Vector2=feet.direction_to(player.global_position)*TOWN_NPCS.INTERACT_DISTANCE*0.75
-		var portal: bool = TOWN_NPCS.is_placed_portal(npc)
+		var portal: bool = TOWN_NPCS.has_own_destination(npc)
 		for scale: float in ([1.0,0.5] if portal else [1.0]):
 			for angle: float in [0.0,-PI/4.0,PI/4.0]:
 				destination=feet+toward.rotated(angle)*scale
@@ -3719,6 +3790,8 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		return
 	if auto_attack_timer > 0.0 or not pending_attack.is_empty():
 		return
+	# Stages of auto.attack (523.1901: 44-54 ms with no inner name).
+	var stage: int = FRAME_HITCH.now()
 	var polymorph_weapon_reason: String = POLYMORPH_WEAPON_LIMIT.attack_reason(self)
 	if not polymorph_weapon_reason.is_empty():
 		hud.show_message(polymorph_weapon_reason)
@@ -3745,17 +3818,21 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if target == null:
 		hud.show_message("무기 사거리 안에 보이는 대상이 없습니다")
 		return
+	stage = FRAME_HITCH.detail_next("attack.target", stage)
 	if original_skills!=null and original_skills.progression.try_repeat(target):
+		FRAME_HITCH.detail("attack.repeat", stage)
 		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
 		auto_attack_timer=original_skills.progression.last_repeat_interval
 		selected_monster=target
 		return
 	var source_ammo: Dictionary=SOURCE_AMMO.selected(self,_weapon_ammo_family())
+	stage = FRAME_HITCH.detail_next("attack.repeat", stage)
 	# Ammo is paid only for an attack that registers: the refusals are
 	# checked first and the paid shot is registered in this same frame.
 	if _player_attack_refused(target, attack_kind, true):
 		auto_attack_timer = _normal_attack_interval()
 		return
+	stage = FRAME_HITCH.detail_next("attack.refusal", stage)
 	var native_ammo_bonus: int=-1
 	var native_ammo: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("consume_ammo",self,_current_ammo_name(),1,0,target,true)
 	if native_ammo.get("handled",false):
@@ -3765,14 +3842,22 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	elif not _consume_weapon_ammo():
 		auto_attack_timer = 1.0
 		return
+	stage = FRAME_HITCH.detail_next("attack.ammo", stage)
 	selected_monster = target
 	auto_attack_timer = _normal_attack_interval()
 	_break_invisibility()
 	var attack_weapon_type: int = _mastery_actual_weapon_type()
 	var source_weapon_type: int = _critical_effect_weapon_type(weapon,source_weapon)
+	stage = FRAME_HITCH.detail_next("attack.prepare", stage)
 	_queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true)
+	FRAME_HITCH.detail("attack.queue", stage)
 
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
+	_worn_hold_begin()
+	_resolve_held_normal_attack(target, attack_kind, attack_weapon_type, source_ammo, native_ammo_bonus, source_weapon_type)
+	_worn_hold_end()
+
+func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
 	if patch523_npc_spells.blocks("CannotAttack"): return
 	if not is_instance_valid(target) or target.dead: return
 	# Stage times inside one hit (523.800/804: one impact ~120-130 ms on the
@@ -3929,6 +4014,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	auto_target = null
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -4069,6 +4155,17 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			selected_monster=null
 			auto_target_next_search_ms=0
 		return
+	if not player.is_held():
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now, manual_priority != null or locked != null)
+		if stall == "step": return
+		if stall == "drop":
+			player.clear_click_path()
+			auto_target = null
+			selected_monster = null
+			auto_target_next_search_ms = 0
+			auto_stuck_time = 0.0
+			_stable_auto_route.clear()
+			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
 	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
@@ -4153,6 +4250,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_remember_auto_target_path_failure(auto_target)
 			if locked != null or manual_priority != null:
 				player.clear_click_path()
+				_auto_stall_watch.notice(self, now)
 				return
 			# An obstructed pursuit already spent this frame's route search.
 			# Acquisition resumes next frame without starting a second route here.
@@ -4553,6 +4651,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		var monster: TwilightMonster = instance_from_id(int(candidate.actor_id)) as TwilightMonster
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
+		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
 		if not _in_auto_target_range(cell, monster.global_position): continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -4854,8 +4953,17 @@ func _spawn_ground_drop(item_name: String, world_position: Vector2, quantity: in
 	FRAME_HITCH.detail("drop.audio", started)
 	return view
 
+## Weight (carried_weight units) the last pickup would have added when the
+## carrying limit refused it; -1 after any other result.
+var pickup_refused_weight: int = -1
+
+## Weight units that still fit in the bag (negative above the limit).
+func _pickup_weight_room() -> int:
+	return _carrying_capacity() * int(carried_weight.scale) - _inventory_weight_units()
+
 func _collect_ground_drop(drop: Button) -> bool:
 	var pickup_started: int = FRAME_HITCH.now()
+	pickup_refused_weight = -1
 	var collected: bool = _collect_ground_drop_timed(drop)
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
@@ -4898,7 +5006,9 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	var record: Dictionary={}
 	var wallet_item: String=""
 	if acquired.get("handled",false):
-		if not acquired.get("ok",false):hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
+		if not acquired.get("ok",false):
+			pickup_refused_weight=int(acquired.get("weight_units",-1))
+			hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
 		record=acquired.record
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
 	else:
@@ -5771,8 +5881,12 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		exp_need = EXP_PROGRESSION.required_for_level(level, exp_need)
 		max_hp += 45
 		max_mp += 9
-		hp = _effective_max_hp()
-		mp = max_mp
+		# A monster the player poisoned can die after the player: the level
+		# counts, but the dead stay dead until they revive. Healed here, the
+		# save held HP beside an open death and could not be loaded again.
+		if not death_recovery.blocked():
+			hp = _effective_max_hp()
+			mp = max_mp
 		attack_power += 2
 		defense += 1
 		var awarded_points: int = _stat_points_for_level_up(level)
@@ -6361,6 +6475,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var ticket_id: String=str(selected.get("id","")) if selected_source.get("source_m_native_item",false) else ""
 	if source_shop.try_use_inventory_ticket(item_name,ticket_id):return
 	if preload("res://scripts/shop/source523_skill_books.gd").try_use(self,item_name): return
+	if preload("res://scripts/shop/host_skill_books523.gd").try_use(self,item_name): return
 	if loading:
 		if await consumable_service.try_use_regional_return_loading(item_name): return
 	elif consumable_service.try_use_regional_return(item_name): return
@@ -7041,6 +7156,12 @@ func _enhancement_stock(scroll_name: String, count: int) -> Dictionary:
 	return PATCH523_ENHANCE_STOCK.select_owned(self,scroll_name,uid,count,not uid.is_empty())
 
 func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name: String = "") -> Array:
+	var listed: int=FRAME_HITCH.now()
+	var result: Array=_enhancement_candidate_rows(kind,mode,scroll_name)
+	FRAME_HITCH.detail("enhance.candidates",listed)
+	return result
+
+func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String) -> Array:
 	_enhancement_token_quotes.clear()
 	_sync_item_instances()
 	var result: Array = []
@@ -7093,7 +7214,7 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 		if elemental:max_gain=mini(max_gain,consumable_service.element_stage_cap(item_name,instance_id)-level_value)
 		if token:
 			_enhancement_token_quotes[instance_id]={"entry":receipt.duplicate(true),"scroll_uid":str(stock.uid),"scroll_remaining":int(stock.proof.remaining)}
-		else:record=PATCH523_ENHANCE.prepare(patch523_equipment,record,patch523_equipment.bless_code(item_instances[instance_id]))
+		var shown: Dictionary=_enhancement_shown(instance_id,record,level_value,max_gain,not token,elemental)
 		var candidate: Dictionary={
 			"name": item_name,
 			"instance_id":instance_id,
@@ -7106,17 +7227,35 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 			"destroy_chance": float(chance.get("destroy", 0.0)),
 			"decrease_chance": float(chance.get("decrease", 0.0)),
 			"gain_text": str(chance.get("gain_text",_enhancement_gain_text(mode, level_value))),
-			"bonus_text": "%s 속성 %d단계" % [CONSUMABLE_RULES.ELEMENT_NAMES[element],level_value+max_gain] if elemental else ENCHANT.summary(_enhancement_kind_for_record(record), level_value + max_gain, record),
+			"bonus_text": "%s 속성 %d단계" % [CONSUMABLE_RULES.ELEMENT_NAMES[element],level_value+max_gain] if elemental else str(shown.bonus_text),
 			"cost":int(chance.get("cost",0)),"count":int(chance.get("count",1)),"basis":str(chance.get("basis","TWILIGHT 기존 강화 규칙")),
 			"equipped": _is_instance_equipped(instance_id)
 		}
 		# Only ordinary equipment enhancement changes these displayed stats.
 		if not elemental:
-			var stat_kind: String=_enhancement_kind_for_record(record)
-			candidate.merge({"stats_now": ENCHANT.stat_values(stat_kind,level_value,record),
-				"stats_next": ENCHANT.stat_values(stat_kind,level_value+max_gain,record)})
+			candidate.merge({"stats_now":shown.stats_now,"stats_next":shown.stats_next})
 		result.append(candidate)
 	return result
+
+## item -> [locked record, [level, gain, blessing, prepared, rules, archive],
+## policy, shown values]: the option text and numbers of one list row. They
+## depend on nothing else, so an item no roll touched keeps its row.
+var _enhancement_shown_rows: Dictionary={}
+
+func _enhancement_shown(instance_id: String, record: Dictionary, level_value: int, gain: int, prepared: bool, elemental: bool) -> Dictionary:
+	if elemental:return {} # its row shows the element's stage only
+	var bless: int=patch523_equipment.bless_code(item_instances[instance_id])
+	var inputs: Array=[level_value,gain,bless,prepared,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),CURRENT523_DEFINITION_ROWS.verified_key()]
+	var kept: Variant=_enhancement_shown_rows.get(instance_id)
+	if kept is Array and is_same(kept[0],record) and record.is_read_only() and kept[1]==inputs and is_same(kept[2],PATCH523_ENHANCE.policy()):return (kept[3] as Dictionary).duplicate(true)
+	var source: Dictionary=PATCH523_ENHANCE.prepare(patch523_equipment,record,bless) if prepared else record
+	var stat_kind: String=_enhancement_kind_for_record(source)
+	var shown: Dictionary={"bonus_text":ENCHANT.summary(stat_kind,level_value+gain,source),
+		"stats_now": ENCHANT.stat_values(stat_kind,level_value,source),"stats_next": ENCHANT.stat_values(stat_kind,level_value+gain,source)}
+	if record.is_read_only():
+		if _enhancement_shown_rows.size()>=ENHANCEMENT_RULES_MAX:_enhancement_shown_rows.clear()
+		_enhancement_shown_rows[instance_id]=[record,inputs,PATCH523_ENHANCE.policy(),shown.duplicate(true)]
+	return shown
 
 func _elemental_enhancement_target(entry: Dictionary, element: String, instance_id: String) -> bool:
 	if element.is_empty():return false
@@ -7205,6 +7344,12 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		and target_id.is_valid_int() and not CURRENT523_DEFINITION_ROWS.not_installed() and not patch523_equipment.catalog_identity_matches(record,target_id)):
 		legacy_equip=_catalog_item_from_source_id(target_id)
 		exact_required=exact_required or not legacy_equip.is_empty()
+	var kept_key: String=""
+	var dated: Array=[]
+	if exact_required and not issued.get("issued",false) and record.get("source_m_native_item",false):
+		kept_key="%s|%s|%d|%d|%d|%s" % [target_id,source_id,current_level,bless,scroll_bless,token]
+		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll)
+		if not kept.is_empty():return kept
 	if exact_required and not issued.get("issued",false):
 		# Some original event targets have a numeric enchant family but no
 		# declared equip slot. Their physical storage receipts are not
@@ -7217,10 +7362,47 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		for original: Dictionary in [native.target,native.scroll]:
 			var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original.get("native_record",{}),int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 			if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
+			if _enhancement_dated(original.get("native_record",{})):dated.append(original.native_record)
 		book=native
 	var rule: Dictionary=PATCH523_ENHANCE.cursed_rule(book,record,source_id,current_level,bless) if scroll_bless==3 else PATCH523_ENHANCE.rule(book,record,source_id,current_level,bless,scroll_bless)
 	if rule.is_empty() and exact_required:return {"source_rule":true,"success":0.0,"reason":"원본 장비·주문서의 강화 규칙을 검증하지 못했습니다 · 아이템 보존"}
+	if not kept_key.is_empty() and record.is_read_only():
+		if _enhancement_rules.size()>=ENHANCEMENT_RULES_MAX:_enhancement_rules.clear()
+		_enhancement_rules[kept_key]=[record,rule.duplicate(true),dated]
 	return rule
+
+## Rules of the last scroll by target item, level and blessing. The enchant
+## list asks for every item of the bag after each roll, and each answer
+## rebuilt the item's original definition (their cache holds 64, a bag has
+## hundreds). An answer is kept only for a locked record and only while the
+## scroll, the rules, the policy and the definition archive are the same; an
+## original use period is checked against the clock every time.
+const ENHANCEMENT_RULES_MAX: int=2048
+var _enhancement_rules: Dictionary={}
+var _enhancement_rule_inputs: Array=[]
+
+func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary) -> Dictionary:
+	var same: bool=_enhancement_rule_inputs.size()==6 and is_same(_enhancement_rule_inputs[0],patch523_equipment) \
+		and _enhancement_rule_inputs[1]==patch523_equipment.digest and _enhancement_rule_inputs[2]==CURRENT523_DEFINITION_ROWS.cache_generation() \
+		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
+		and _enhancement_rule_inputs[5]==scroll
+	if not same:
+		_enhancement_rules.clear()
+		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
+			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
+		return {}
+	var kept: Variant=_enhancement_rules.get(key)
+	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
+	for original: Dictionary in kept[2]:
+		var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+		if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
+	return (kept[1] as Dictionary).duplicate(true)
+
+static func _enhancement_dated(item: Dictionary) -> bool:
+	if item.get("source_delete_time_unresolved",false):return true
+	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
+		if NATIVE_FIELDS.has_field(item,key):return true
+	return false
 
 func _enhancement_level_allowed(kind: String, mode: String, current_level: int, record: Dictionary = {}) -> bool:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
@@ -7392,6 +7574,11 @@ func _is_item_equipped(item_name: String) -> bool:
 	return false
 
 func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
+	var started: int=FRAME_HITCH.now()
+	_attempt_enhancement_timed(scroll_name,target_name)
+	FRAME_HITCH.detail("enhance.roll",started)
+
+func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
 	if not _patch523_item_allowed(): return
 	if dungeon_play.try_enhancement(scroll_name,target_name):return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")):
@@ -7501,7 +7688,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var staged: Dictionary={}
 	var quest_step: Dictionary={}
 	if owned_scroll.get("ok",false):
+		var debited: int=FRAME_HITCH.now()
 		var debit: Dictionary=PATCH523_ENHANCE_STOCK.stage(self,owned_scroll,scroll_count)
+		FRAME_HITCH.detail("enhance.debit",debited)
 		if not debit.get("ok",false):
 			hud.show_message(str(debit.get("reason","원본 강화 주문서를 사용할 수 없습니다")))
 			return
@@ -7514,7 +7703,14 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 			staged["inventory"]=staged.inventory.duplicate(false)
 			staged["item_instances"]=staged.item_instances.duplicate(false)
 			staged.item_instances[item_id]=staged.item_instances[item_id].duplicate(false)
-	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":item_instances.duplicate(true),
+		else:
+			# The debit keeps the live entries of every other item; the target's
+			# own entry is rolled on a copy.
+			staged.item_instances[item_id]=SAVE_SNAPSHOT.copy_sharing_locked(staged.item_instances[item_id])
+	# Locked records cannot change, so the rollback copy shares them: a deep
+	# copy gave every item a new record, and each save, proof and stat row
+	# after the roll had to lock, trim and compare the whole bag again.
+	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
 		"equipped":equipped_items.duplicate(true), "rng":rng.state, "hp":hp, "mp":mp, "next_id":next_item_instance_id,"gold":gold}
 	var result_log: String = ""
 	if staged.is_empty():
@@ -7584,7 +7780,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
-					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id},true)
 				if payout.get("ok",false):
 					staged.merge(payout.overrides,true)
 					powder_acquisitions=payout.acquired_classes
@@ -8731,30 +8927,52 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
 	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
 
-func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
-	if death_recovery.blocked(): return
+## Why the warehouse does not take or give this row, or "". The single transfer
+## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
+func _warehouse_refusal(item_name: String, direction: String, instance_id: String) -> String:
 	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
 	if RETIRED_ITEMS.display_reference(item_name) or RETIRED_ITEMS.display_record(held.get("record",{})):
-		hud.show_message(RETIRED_ITEMS.REASON)
-		return
+		return RETIRED_ITEMS.REASON
+	if direction == "deposit" and not half_elixir.storable(item_name):
+		return "원본에서 보관할 수 없는 하프 엘릭서 품목입니다."
+	if item_name==titles.source.powder_record.get("name","") and direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
+		return "상급 축복의 가루는 원본에서 창고 보관 불가입니다."
+	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
+		return "원본 가호는 창고 보관 불가 아이템입니다"
+	if item_name.begins_with("[원본 보상] "): return "" # Its own owner decides.
+	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
+		return "이 아이템은 창고에 보관할 수 없습니다"
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
+		return "원본에서 창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
+		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
+	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
+		return "원본 보관 제한 아이템입니다"
+	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
+	if not source_restriction.is_empty(): return source_restriction
+	return "잠긴 아이템은 이동할 수 없습니다" if _item_locked(item_name,instance_id) else ""
+
+func _warehouse_row_record(item_name: String, direction: String, instance_id: String) -> Dictionary:
+	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
+	var held_record: Variant = held.get("record")
+	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty(): return held_record
+	return _find_catalog_item_record(item_name)
+
+func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
+	if death_recovery.blocked(): return
 	# Do not build a candidate or join an autosave on a warehouse tap. This
 	# request is NOT accepted/queued; a later explicit tap validates fresh state.
 	# The normal save pump owns completion (including errors), not this UI call.
 	if autosave_pending():
 		hud.show_message("저장 처리 중 · 창고 이동은 실행하지 않았습니다. 완료 후 다시 눌러 주세요.")
 		return
-	if direction == "deposit" and not half_elixir.storable(item_name):
-		hud.show_message("원본에서 보관할 수 없는 하프 엘릭서 품목입니다.")
+	var refusal: String = _warehouse_refusal(item_name,direction,instance_id)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
 		return
-	if item_name==titles.source.powder_record.get("name",""):
-		if direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
-			hud.show_message("상급 축복의 가루는 원본에서 창고 보관 불가입니다.")
-			return
-		if direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
-			hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
-			return
-	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
-		hud.show_message("원본 가호는 창고 보관 불가 아이템입니다")
+	if item_name==titles.source.powder_record.get("name","") and direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
+		hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
 		return
 	if item_name.begins_with("[원본 보상] "):
 		var provider: Script = preload("res://scripts/quests/quest_held_trade523.gd")
@@ -8766,27 +8984,10 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
-	if item_name == "아데나" or item_name.is_empty():
-		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
-		return
-	var record: Dictionary = _find_catalog_item_record(item_name)
-	var held_record: Variant = held.get("record")
-	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty():
-		record = held_record
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		hud.show_message("원본에서 창고 보관이 제한된 아이템입니다")
-		return
-	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
-		hud.show_message("원본 성장 보상은 창고 보관이 제한되어 있습니다")
-		return
-	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
-		hud.show_message("원본 보관 제한 아이템입니다")
-		return
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
 	if int(quantity) < 1 or int(quantity) > 99:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
-	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
-	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	var native_stack: Dictionary=native_owner.transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
@@ -8799,7 +9000,9 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		return
-	if record.is_empty():
+	# A wallet balance has no item record; one stored by an older build still
+	# comes out.
+	if record.is_empty() and not item_name in inventory_automation.maintenance.WALLET_ONLY:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	if direction=="deposit" and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,record,item_instances):
@@ -9099,6 +9302,7 @@ func _on_auto_toggled(enabled: bool) -> void:
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
+	_auto_stall_watch.clear()
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0
@@ -9142,6 +9346,19 @@ func _stat_memo_end() -> void:
 	if _stat_memo_depth == 0:
 		_stat_memo.clear()
 		if original_skills != null: original_skills.catalog.end_stat_reads()
+
+## One stat read on its own (carried weight on a pickup, a recovery tick)
+## walks the worn items for each of its parts: the attribute, the enchant sum,
+## the blessing... The stats below cost half in a scope of their own.
+func _read_in_stat_scope(read: Callable) -> Variant:
+	if not single_read_scope: return read.call()
+	_stat_memo_begin()
+	var value: Variant = read.call()
+	_stat_memo_end()
+	return value
+
+## Test switch: false reads each part as before.
+var single_read_scope: bool = true
 
 ## After a local clan change (creation, donation, level): the clan buff is
 ## read on demand, so only the shown values and the bag are refreshed.
@@ -9560,6 +9777,21 @@ func _save_game_durable(quiet: bool, staged: Dictionary = {}) -> Error:
 	_save_sync_required = false
 	return result
 
+## After a save returned an error: true when nothing of it reached the disk. The
+## file is still, byte for byte, the last one this process confirmed, no write
+## finished during that save, and no owner found the result uncertain. The
+## caller then only refuses its transaction; saving goes on. Anything else is an
+## uncertain write: it keeps blocking until a deliberate reload
+## (docs/CURRENT523_NATIVE_ITEM_OWNER.md). Hashes the file; failures only.
+var _writes_before_save: int = -1
+func failed_save_left_file_unchanged() -> bool:
+	if background_save_pending() or not patch523_owner_state_problem.is_empty(): return false
+	if equipment_collections.save_blocked or not equipment_collections.problem.is_empty() or equipment_collections.save_writes != _writes_before_save: return false
+	var path: String = save_path()
+	var confirmed: String = str(equipment_collections.get("_disk_hash")) if str(equipment_collections.get("_disk_path")) == path else ""
+	if not FileAccess.file_exists(path): return confirmed.is_empty()
+	return not confirmed.is_empty() and FileAccess.get_sha256(path) == confirmed
+
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
@@ -9870,6 +10102,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			var wait_started: int = FRAME_HITCH.now()
 			_finish_background_save(true)
 			FRAME_HITCH.detail("save.wait", wait_started)
+	if not validate_only: _writes_before_save = equipment_collections.save_writes
 	# Stage times for the phone record (523.655: save 286 ms/s without a split).
 	var save_stage_usec: int = FRAME_HITCH.now()
 	if equipment523.save_blocked: return ERR_UNAVAILABLE
@@ -10051,7 +10284,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"exp_need": exp_need,
 		"experience_progression_version": EXP_PROGRESSION.CURVE_VERSION,
 		"death_recovery523": death_state if staged_death else SAVE_SNAPSHOT.capture(owned_save_fields,death_recovery.KEY,death_state),
-		"hp": hp,
+		"hp": hp if str(death_state.get("dead_id","")).is_empty() else 0,
 		"max_hp": max_hp,
 		"mp": mp,
 		"max_mp": max_mp,
@@ -10315,7 +10548,28 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 ## paused, so nothing else runs between them; the same steps run in the
 ## same order. Every other caller (불러오기, character switch) stays
 ## synchronous.
+## A load holds the 523 play restore until it has restored the saved
+## position. _set_map queues _restore_current523_aden_play; the split boot load
+## (fbebff9db) then yields frames before it applies `original_position`, so the
+## queued restore opened play at the saved spot first and the stale host
+## position (Giran start village for most characters) was applied over it,
+## and the next save kept it. The synchronous load always ran the restore
+## after the whole load; held calls are queued again when the load ends, on
+## every exit path.
+var _play_restore_held_by_load: int = 0
+var _play_restore_after_load: bool = false
+## Restores held this way (tests/world_load_game_frames_test.gd).
+var _play_restore_held_total: int = 0
+
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
+	_play_restore_held_by_load += 1
+	await _load_game_steps(quiet, boot_frames)
+	_play_restore_held_by_load -= 1
+	if _play_restore_held_by_load == 0 and _play_restore_after_load:
+		_play_restore_after_load = false
+		_restore_current523_aden_play.call_deferred()
+
+func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
@@ -10816,6 +11070,9 @@ func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	active_skill_buffs = skill_buffs_value as Dictionary if skill_buffs_value is Dictionary else {}
 	var skill_cooldowns_value: Variant = data.get("skill_cooldowns", {})
 	skill_cooldowns = skill_cooldowns_value as Dictionary if skill_cooldowns_value is Dictionary else {}
+	# 수호성 cooldowns run in real time (guardian_cast_until, restored above);
+	# the saved countdown would show one that ended while the game was closed.
+	if growth != null: growth.sync_guardian_cooldowns()
 	skill_cooldown_totals.clear()
 	skill_global_cooldown = maxf(0.0, float(data.get("skill_global_cooldown", 0.0)))
 	if original_skills != null:
@@ -11155,6 +11412,8 @@ func _quickbar_job_skills() -> Array:
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): continue
 		if _is_passive_skill(skill):
 			continue
+		# 라이트 and others are passive only in the resolved original row.
+		if original_skills != null and str(original_skills.catalog.resolve(skill).get("activation","")) == "passive": continue
 		var effect: String = str(skill.get("effect", ""))
 		if effect not in ["damage", "turnUndead", "charge", "heal", "atkBuff", "defBuff", "hpBuff", "speedBuff", "teleport", "invisibility", "stun", "silence", "poison", "bleed", "hold", "fear"]:
 			continue
@@ -11618,6 +11877,9 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 	if entry.get("kind","") == "skill":
 		var skill: Dictionary=_skill_record(str(entry.get("skill_id",entry.get("id",""))))
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
+		# The 수호성 use skills are manual: IsAuto is false in all six original
+		# SpellClass rows (CastGroupID 311), and each use pays 명예 코인.
+		if skill.get("origin","")=="TWILIGHT_GUARDIAN523": return false
 		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
 		# down switches it ON and keeps it ON; pulling again switches it OFF.
 		if _quickslot_toggle_state(skill) >= 0: return true
@@ -12165,6 +12427,14 @@ func quickslot_skill_cooldown_ratio(entry: Dictionary) -> float:
 	var remaining: float = float(skill_cooldowns.get(key,0.0))
 	return remaining/maxf(remaining,float(skill_cooldown_totals.get(key,remaining))) if remaining>0.0 else 0.0
 
+## The states in which no skill can be cast, whatever its cost (a silence
+## stops only skills that cost MP): growth.quote asks for a 수호성 use skill,
+## from the quick slot, the skill window and the guardian window alike.
+func _skill_state_blocked() -> bool:
+	if patch523_npc_spells.blocks("CannotCastSkill"): return true
+	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty(): return true
+	return not charge_skill.is_empty() or player.is_stunned() or player.is_feared()
+
 func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill"): return false
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return false
@@ -12258,7 +12528,7 @@ func _run_auto_heal_quickslots() -> void:
 		if not bool(entry.get("auto", false)) or str(entry.get("kind", "")) != "skill":
 			continue
 		var skill: Dictionary = _skill_record(str(entry.get("skill_id", entry.get("id", ""))))
-		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal":
+		if skill.is_empty() or SKILL_RULES.effect_kind(skill) != "heal" or skill.get("origin","")=="TWILIGHT_GUARDIAN523":
 			continue
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			if original_skills.auto_wants(skill): _cast_job_skill(str(skill.name), false)
@@ -13334,6 +13604,10 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			return false
 		record = record.duplicate()
 		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
+	if record.is_empty() and (equipped_catalog[category] as Dictionary).is_empty():
+		# 해제 with nothing worn: say so, no save and no redraw.
+		hud.show_message("변신 중이 아닙니다" if category == "변신" else "소환 중이 아닙니다")
+		return false
 	var source_transaction: bool=BASE508.native(record) or (record.is_empty() and BASE508.native(equipped_catalog[category]))
 	if expedition_local.reserved(CARD_DRAW_FUSION.card_id(record)):
 		hud.show_message("탐험·정산 대기 기록에 사용 중인 카드는 소환할 수 없습니다.")
@@ -13391,9 +13665,15 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 	if not rule.is_empty() and int(rule.sprite_id) > 0:
 		option_awakening.combat.emit_sprite(int(rule.sprite_id), player, PRIMARY_CARD_SCROLL.SOURCE.row("ItemClass", int(scroll.item_class_id)))
 	var message := "%s 장착: %s" % [category, str(record.get("name", ""))]
+	var log_line := "%s 적용 · %s" % [category, str(record.get("name", ""))]
+	if record.is_empty():
+		# 해제: the client's own words (UITextData_Korean 변신 해제 / 소환 해제);
+		# the equip line without a card read "변신 장착: ".
+		message = "변신 해제" if category == "변신" else "소환 해제"
+		log_line = message if category == "변신" else "%s %s" % [category, message]
 	if not scroll.is_empty():message += " · 30분"
 	hud.show_message(message)
-	hud.append_log("%s 적용 · %s" % [category, str(record.get("name", ""))])
+	hud.append_log(log_line)
 	_update_hud()
 	return true
 
@@ -14095,11 +14375,36 @@ func _source_enchantment_extra(excluded_slots: Array, stat: String) -> int:
 ## lookup below resolves the physical receipt, and keeps its own entry.
 func _native_enchantment_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if _stat_memo_depth == 0:
+		# In one hit the worn rows are already checked; read their kept value.
+		if _worn_hold_depth > 0: return _kept_native_enchantment(slot, worn, _equipment_enhancement_level(slot))
 		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
 	var key: String = "native_enchant_slot:" + slot
 	if not _stat_memo.has(key):
-		_stat_memo[key] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
+		_stat_memo[key] = _kept_native_enchantment(slot, worn, _equipment_enhancement_level(slot))
 	return _stat_memo[key]
+
+## The value depends on the worn entry, the definition archive and the level.
+## The stat row check of this same scope just compared the first two with the
+## kept row, so an unchanged item is not matched to its definition again (a
+## monster's hit on the player asked for every slot: ~2 ms on a PC).
+func _kept_native_enchantment(slot: String, worn: Dictionary, level: int) -> Dictionary:
+	_equipment_record_for_stats(slot, worn)
+	var checked: Variant = _worn_checked_rows.get(slot)
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))):
+		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
+	var native: Dictionary = checked[1].native
+	if not native.has(level): native[level] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
+	return native[level]
+
+## A place for values derived from exactly this worn item (its record, rank,
+## blessing, the definition archive and the equipment model): kept as long as
+## its checked row is, {} (read only) when the item has no such row.
+const NO_WORN_DERIVED: Dictionary = {}
+func _worn_derived(slot: String, worn: Dictionary) -> Dictionary:
+	_equipment_record_for_stats(slot, worn)
+	var checked: Variant = _worn_checked_rows.get(slot)
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return NO_WORN_DERIVED
+	return checked[1].get_or_add("derived", {})
 
 func _enhancement_weapon_stat(stat: String) -> int:
 	var record_value: Variant = equipped_items.get("weapon", {})
@@ -14155,6 +14460,15 @@ func _locked_enhancement_row(worn: Dictionary) -> Dictionary:
 	var uid: String = str(worn.get("instance_id", ""))
 	var physical: Variant = item_instances.get(uid) if not uid.is_empty() else null
 	if not physical is Dictionary: return {}
+	if _worn_hold_depth == 0: return _checked_locked_enhancement_row(uid, worn, physical)
+	var key: String = "locked:" + uid
+	var held: Variant = _worn_held.get(key)
+	if held is Array and is_same(held[0], physical) and held[2] == physical.get("level", 0): return held[1]
+	var row: Dictionary = _checked_locked_enhancement_row(uid, worn, physical)
+	_worn_held[key] = [physical, row, physical.get("level", 0)]
+	return row
+
+func _checked_locked_enhancement_row(uid: String, worn: Dictionary, physical: Dictionary) -> Dictionary:
 	var record: Variant = physical.get("record")
 	if not record is Dictionary or not (record as Dictionary).is_read_only(): return {}
 	var rank: int = int(physical.get("level", 0))
@@ -14698,7 +15012,7 @@ func _record_attack_speed_percent(record: Dictionary) -> float:
 	return maxf(0.0, value)
 
 func _effective_move_speed_multiplier() -> float:
-	if _stat_memo_depth == 0: return _effective_move_speed_multiplier_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_move_speed_multiplier_uncached)
 	var memo_key: String = "move_speed"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_move_speed_multiplier_uncached()
 	return _stat_memo[memo_key]
@@ -15106,7 +15420,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
-	if _stat_memo_depth == 0: return _effective_ac_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_ac_uncached)
 	var memo_key: String = "effective_ac"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_ac_uncached()
 	return _stat_memo[memo_key]
@@ -15157,7 +15471,7 @@ func _record_mr(record: Dictionary) -> int:
 	return maxi(0, int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력(MR)")) + int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력")) )
 
 func _effective_mr() -> int:
-	if _stat_memo_depth == 0: return _effective_mr_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_mr_uncached)
 	var memo_key: String = "effective_mr"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_mr_uncached()
 	return _stat_memo[memo_key]
@@ -15365,7 +15679,8 @@ func _effective_defense_uncached() -> int:
 	return defense + int(round(bonus)) + armor_enhance + accessory_enhance + _active_skill_buff_total("def") + _active_item_buff_total("def") + _passive_skill_total("def") + _equipped_bless_bonus("defense")
 
 func _effective_max_hp(base_override: int = -1, item_buff_override: Variant = null) -> int:
-	if _stat_memo_depth == 0 or not (base_override < 0 and item_buff_override == null): return _effective_max_hp_uncached(base_override, item_buff_override)
+	if not (base_override < 0 and item_buff_override == null): return _effective_max_hp_uncached(base_override, item_buff_override)
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_max_hp_uncached)
 	var memo_key: String = "max_hp"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_max_hp_uncached(base_override, item_buff_override)
 	return _stat_memo[memo_key]
@@ -15475,7 +15790,7 @@ func _update_field_triggers() -> void:
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
 		if not walked.is_empty():
 			current523_aden_play_active = bool(_aden_play_controller().get("active"))
-			if not bool(walked.get("ok",false)): hud.show_message("포탈 이동 보류: "+str(walked.get("reason","")))
+			if not bool(walked.get("ok",false)): hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
 			return
 	if portal_cooldown > 0.0 or player.auto_enabled:
 		return
@@ -15740,6 +16055,7 @@ func _impact_player_attack_timed(action: Dictionary) -> void:
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
 	if not _has_line_of_sight_world(player.global_position, target.global_position): return
+	player_attacks_landed += 1
 	var callback: Callable = action.callback
 	if not callback.is_valid(): return
 	resolving_combat_action = true
@@ -16185,6 +16501,10 @@ func _notification(what: int) -> void:
 		# movement/attack does not stay stuck (Android background, alt-tab). Keys the
 		# engine already released, or a second focus notification, release nothing.
 		FOCUS_INPUT_RELEASE.release_game_input()
+	if what == NOTIFICATION_APPLICATION_RESUMED and growth != null and is_instance_valid(player):
+		# No frame counted the countdown down while the app was suspended;
+		# the 수호성 cooldown is real time.
+		growth.sync_guardian_cooldowns()
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(player):
 		# A window can now pause between initialization stages. The selected
 		# save still belongs to the loader until the complete world is ready.
@@ -16898,8 +17218,14 @@ func orim_enter_land_loading(land_id: int, bounds: Array, save_changes: Dictiona
 func _orim_enter_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool) -> Dictionary:
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
-	else: moved = controller.call("enter_source_land", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
+	var waive: Array = CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE
+	# Back to where the run was started: the player stood there, so the place's
+	# own in-Land rules (NoSpell in 숨겨진 결계의 숲, a 월드 던전 lobby's …) do not
+	# refuse the way back, as for a saved spot.
+	if dungeon_play != null and int(dungeon_play.state.get("active", {}).get("home", {}).get("land_id", -1)) == land_id:
+		waive = CURRENT523_ADEN_PLAY.RESUME_WAIVE + ["BlockLoginEnter"]
+	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, waive, save_changes)
+	else: moved = controller.call("enter_source_land", land_id, bounds, waive, save_changes)
 	var transition: Dictionary=controller.call("last_source_transition")
 	return {"ok":moved,"reason":str(controller.get("problem")),"saved":transition.get("saved",false),"uncertain":transition.get("uncertain",false)}
 
@@ -17308,6 +17634,10 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	return result
 
 func _restore_current523_aden_play() -> void:
+	if _play_restore_held_by_load > 0:
+		_play_restore_after_load = true
+		_play_restore_held_total += 1
+		return
 	if not is_inside_tree() or is_queued_for_deletion() or current523_aden_play_active or current523_aden_review_active or CURRENT523_ADEN_REVIEW.requested(): return
 	var options: Dictionary = CURRENT523_ADEN_PLAY_OPTIONS.read()
 	if not CHARACTER_ACCOUNT.session.is_empty():

@@ -9,10 +9,10 @@ extends RefCounted
 ## warehouse screen (renewal_warehouse): tapping a 소지품 item asks 보관 and a
 ## 창고 item asks 찾기 through its confirmation, the world moves the items and
 ## refreshes this window.
-## 모두 찾기 moves up to 40 rows, 모두 맡기기 moves the current tab through the
-## same world transfer (warehouse_transfer_requested, up to 99 per move) after
-## one confirmation, and stop at the first move the world refuses (weight,
-## lock, storage rule): TWILIGHT 근사 (one confirmation for the batch).
+## 모두 찾기 moves up to 40 rows, 모두 맡기기 moves the current tab in one save
+## (warehouse_batch.gd) after one confirmation; locked rows stay, and it stops
+## at the first row the world refuses (weight, storage rule): TWILIGHT 근사
+## (one confirmation for the batch).
 ## Left out (no rule here): the 1 / 10 / 100 / 직접 입력
 ## batch buttons, 자동 보관 and its settings, the cart (weight / cost), list
 ## mode, 이동 / 정렬, help, tooltips and every effect layer.
@@ -20,6 +20,7 @@ const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd"
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const BATCH=preload("res://scripts/warehouse/warehouse_batch.gd")
 const ROOT="UI/Storage/Storage_All.csb"
 const BAG="UI/Storage/Storage_Inventory.csb"
 const STORE="UI/Storage/Storage_AccountInvGridMode.csb"
@@ -341,7 +342,7 @@ func _forward(root: Node2D, out: Dictionary, suffix: String, scroller: Scroller)
 		# The native router consumes screen touches before GUI input. Forward
 		# that same gesture so a drag scrolls and the next tap starts cleanly.
 		button.set_meta("source_drag_forward",Callable(scroller,"input"))
-		if not area.gui_input.is_connected(scroller.input):area.gui_input.connect(scroller.input)
+		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,scroller.input)
 
 ## The item picture the existing image owner resolves; none -> the slot stays empty.
 func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String) -> bool:
@@ -387,8 +388,8 @@ func _batch_requested(side: String) -> Dictionary:
 	if dialog==null:return _fail("source_storage_batch_review_unavailable")
 	return {"ok":true,"asked":title,"rows":listing.size()}
 
-## Moves `listing` one row at a time (99 per move) through the world's
-## warehouse transfer; stops at the first move that changes nothing.
+## Moves `listing` through one shared save (warehouse_batch.gd); stops at the
+## first row the world refuses.
 func move_all(side: String, listing: Array) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var world: Node=hud.get_parent() if hud!=null else null
@@ -397,7 +398,17 @@ func move_all(side: String, listing: Array) -> Dictionary:
 	var moved: int=0
 	var stopped: String=""
 	_batch_active=true
-	for row: Dictionary in listing:
+	var index: int=0
+	while index<listing.size():
+		# Every row that can travel together goes in one save; the row it stops
+		# at without a refusal (quest-held, awakening) uses its own transfer.
+		var bulk: Dictionary=BATCH.move(world,listing,index,direction)
+		moved+=int(bulk.moved)
+		index=int(bulk.next)
+		stopped=str(bulk.stopped_at)
+		if not stopped.is_empty() or index>=listing.size():break
+		var row: Dictionary=listing[index]
+		index+=1
 		var item: String=str(row.get("name",""))
 		var id: String=str(row.get("instance_id",""))
 		var held_ids: Array=row.get("ids",[]) if row.get("quest_stack",false) else []

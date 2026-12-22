@@ -30,6 +30,10 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## 확정 합성 (Nd_TabMenu Btn_Fixed_*, Nd_Fixed): skill_card523.fixed_merge_rule.
 ## 실패 이력 조회 and 실패 횟수 / 보상 받기 (Nd_Reward) belonged to the removed TJ
 ## coupon system (2026-12-08) and are not shown.
+## - 합성 확률 (Btn_Probability) opens the original Common_Compose popup over
+##   this window (source_main_compose_probability_window) for the shown grade,
+##   with or without registered cards. Without that scene in the installed UI,
+##   and for 확정 합성, it stays one message line.
 ## Left empty (no TWILIGHT feature or data): the four-lane
 ## 합성 시도 보상 gauges (deck 41 has no point lane), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
@@ -47,6 +51,7 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const PROBABILITY_WINDOW="res://scripts/ui/original_ui/source_main_compose_probability_window.gd"
 const RESULT_PAGE="res://scripts/ui/original_ui/source_main_fusion_result_window.gd"
 ## The draw / fusion category of skill cards (source_main_card_gacha_window.SKILL_CATEGORY).
 const RESULT_CATEGORY="스킬 카드"
@@ -57,6 +62,15 @@ const SUFFIXES: Array[String]=["Common","Rare","Unique","Legend","Epic","Myth"]
 ## Merge source grade -> target grade (BuffCardRuleMergeView deck 41).
 const MERGE_TARGET={1:4,4:5,5:32}
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+## Client sentences this window shows: [table, ID, the same sentence when the
+## definition archive is absent]. {0} is the client's own placeholder.
+const TEXT_MERGE_CHANCE: Array=["UITextData_Korean",49984,"합성 성공 확률은 {0}%입니다."]
+const TEXT_LEVELUP_CHANCE: Array=["UITextData_Korean",50024,"스킬 강화 성공확률은 {0}%입니다."]
+const TEXT_LEVELUP_SUCCESS: Array=["UITextData_Korean",47204,"스킬 강화에 성공하였습니다."]
+const TEXT_LEVELUP_FAILURE: Array=["UITextData_Korean",47214,"스킬 강화에 실패하였습니다."]
+const TEXT_MAX_LEVEL: Array=["UITextData_Korean",47184,"스킬카드가 최대 레벨에 도달했습니다."]
+const TEXT_LOCKED: Array=["UITextData_Korean",48382,"잠금 상태에서는 합성 및 스킬 강화 재료로 사용할 수 없습니다."]
+const TEXT_MERGE_SHORT: Array=["UIErrorTextData_Korean",30078,"합성에 필요한 재료가 부족합니다."]
 const PAGE_SIZE: int=9
 const PAGE_ROWS: Array[String]=["ListView_1","ListView_2","ListView_3"]
 const GRID_COLUMNS: int=4
@@ -64,6 +78,8 @@ const SKILL_DETAIL="SkillCard_Tab_Skill_Info"
 const DETAIL=SKILL_DETAIL+"/Nd_Detail/"
 const DETAIL_STAGES=DETAIL+"Nd_LvInfo/ListView"
 const ENCHANT_STAGES="Nd_Skill/Nd_Info/ListView"
+## The enhanced card's picture in the popup (SkillCard_Slot_B).
+const ENCHANT_ICON="Nd_Skill/Nd_Skill/SkillCard_Slot_B/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
 const COMPOSE_INFO="SkillCard_Tab_Compose_Info/Nd_Compose/"
 const COMPOSE_GRID="SkillCard_Tab_Compose/Nd_SkillList/ListView"
 const REGISTERED_LIST=COMPOSE_INFO+"Nd_Card/ListView"
@@ -102,6 +118,8 @@ var _fusion_opened: bool=false
 var _fusion_opening: bool=false
 var _merge_token: String=""
 var _merge_dialog: WeakRef
+## The 합성 확률 popup, made on its first use.
+var _probability: RefCounted
 
 func required_members() -> Array[String]:
 	return [ROOT,POPUP,CLASS_ROW,SLOT,SLOT_B,COMMON_SLOT]
@@ -138,6 +156,7 @@ func close() -> void:
 	_fusion_opening=false
 	_merge_token=""
 	_merge_dialog=null
+	close_probability()
 	super.close()
 
 func deck() -> Array:
@@ -164,6 +183,15 @@ static func grade_text(grade_id: int) -> String:
 
 static func percent_text(value: float) -> String:
 	return ("%.4f" % value).rstrip("0").rstrip(".")+"%"
+
+## One of the TEXT_* sentences from the installed tables, {0} filled.
+static func original_text(entry: Array, value: String="") -> String:
+	var text: String="" if Rows.not_installed() else str(Rows.row(str(entry[0]),int(entry[1])).get("Description","")).strip_edges()
+	return (text if not text.is_empty() else str(entry[2])).replace("{0}",value)
+
+## The {0} of a chance sentence, which carries its own % sign.
+static func chance_value(value: float) -> String:
+	return percent_text(value).trim_suffix("%")
 
 ## --- Spec ---------------------------------------------------------------------
 
@@ -341,7 +369,7 @@ func _enchant_spec() -> Dictionary:
 	spec[ENCHANT_STAGES]={"row_offsets":[]}
 	spec[ENCHANT_STAGES+"/Panel_Info_Text"]={"exclude":true}
 	spec[s+"SkillCard_Slot_B"]={"visible":true}
-	_slot_spec(spec,s+"SkillCard_Slot_B/Panel/",int(card.get("grade_id",1)),int(card.get("level",0)))
+	slot_art_spec(spec,s+"SkillCard_Slot_B/Panel/",int(card.get("grade_id",1)),int(card.get("level",0)),"Panel_Slot/")
 	spec[s+"SkillCard_Slot_B/Panel/Label_Amount"]={"visible":false}
 	for name: String in ["Btn_Recycle","CB_Check","Sp_Lock","Icon_New","Panel_Fx"]:spec[s+"SkillCard_Slot_B/Panel/"+name]={"exclude":true}
 	return spec
@@ -875,9 +903,9 @@ func _enchant_probability() -> Dictionary:
 	var quote: Dictionary=_levelup_quote()
 	var card: Dictionary=_card()
 	if int(card.get("level",0))>=int(card.get("max_level",0)):
-		_message("최고 강화 단계입니다")
+		_message(original_text(TEXT_MAX_LEVEL))
 		return {"ok":false}
-	_message("%s Lv.%d → Lv.%d 강화 성공 확률 %s (경험치 게이지가 가득 차야 시도합니다)" % [str(card.get("name","")),int(card.get("level",0)),int(card.get("level",0))+1,percent_text(float(quote.get("probability_percent",0.0)))])
+	_message(original_text(TEXT_LEVELUP_CHANCE,chance_value(float(quote.get("probability_percent",0.0)))))
 	return {"ok":true}
 
 func _fill_enchant(root: Node2D, out: Dictionary) -> Dictionary:
@@ -903,7 +931,7 @@ func _fill_enchant(root: Node2D, out: Dictionary) -> Dictionary:
 		rows+=line.size()
 	var shown: Dictionary={"ok":true,"tab":"enchant","card":int(card.get("card_id",0)),"books":books.size(),"page_books":rows,"feed":feed.duplicate()}
 	_fill_stage_list(root,out,ENCHANT_STAGES,card)
-	var located: Dictionary=_locate(root,out,"Nd_Skill/Nd_Skill/SkillCard_Slot_B/Common_Slot/Sp_IconSample")
+	var located: Dictionary=_locate(root,out,ENCHANT_ICON)
 	if located.get("ok",false):shown["icon"]=_show_picture(located.player,located.offset,spell_icon(int(card.get("spell_class_id",0))))
 	return shown
 
@@ -1066,7 +1094,7 @@ func _slot_tap(index: int, entry: Dictionary={}) -> Dictionary:
 		index=books.find_custom(func(book: Dictionary) -> bool:return str(book.physical_id)==physical_id)
 	if index<0 or index>=books.size():return {"ok":false}
 	if books[index].get("locked",false):
-		_message("잠금 상태의 스킬 카드는 등록할 수 없습니다")
+		_message(original_text(TEXT_LOCKED))
 		return {"ok":false,"code":"source_skill_card_material_locked"}
 	var key: String=str(books[index].physical_id)
 	var quote: Dictionary=_merge_preview(registered)
@@ -1257,8 +1285,33 @@ func _merge_probability() -> Dictionary:
 	if fixed_mode:
 		_message("확정 합성 (%s %d장 → %s 1장, 100%%)" % [str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(quote.get("target_grade_id",0)),""))])
 		return {"ok":true}
-	_message("합성 확률 %s (%s %d장 → %s 1장, 실패 시 재료 소멸)" % [percent_text(float(quote.get("probability_percent",0.0))),str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(MERGE_TARGET.get(compose_grade,0)),""))])
+	var sentence: String=original_text(TEXT_MERGE_CHANCE,chance_value(float(quote.get("probability_percent",0.0))))
+	if _open_probability(quote,sentence).get("ok",false):return {"ok":true,"window":true}
+	_message(sentence)
 	return {"ok":true}
+
+## The candidates come from the same plan 합 성 draws from; it lists them for
+## the shown grade even when the registered cards are short.
+func _open_probability(quote: Dictionary, sentence: String) -> Dictionary:
+	var candidates: Variant=quote.get("candidates",[])
+	if not is_open() or not candidates is Array or (candidates as Array).is_empty():return {"ok":false}
+	if _probability==null:
+		var window: RefCounted=(load(PROBABILITY_WINDOW) as Script).new()
+		var configured: Dictionary=window.configure(_pack,hud())
+		if not configured.get("ok",false):return configured
+		_probability=window
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	return _probability.open(parent,sentence,compose_grade,str(GRADES.get(compose_grade,"")),
+		_probability.shares(candidates,int(quote.get("target_grade_id",0))))
+
+## The popup's scene while it is open (it owns every press), else null.
+func probability_scene() -> Node2D:
+	return _probability.input_scene() if _probability!=null else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_probability.close()
+	return true
 
 ## 합 성: quote -> HUD confirmation -> the existing merge.
 func _merge() -> Dictionary:
@@ -1266,8 +1319,9 @@ func _merge() -> Dictionary:
 	var existing: Variant=_merge_dialog.get_ref() if _merge_dialog!=null else null
 	if is_instance_valid(existing) and not existing.is_queued_for_deletion():return _fail("source_skill_card_fusion_review_open")
 	var quote: Dictionary=_merge_quote()
-	if not quote.get("ok",false) or _registered_count()<int(quote.get("source_amount",0)):
-		_message(str(quote.get("reason","등록한 카드가 부족합니다")) if not quote.get("ok",false) else "카드를 %d장 등록하세요" % int(quote.get("source_amount",0)))
+	var short: bool=_registered_count()<int(quote.get("source_amount",0))
+	if not quote.get("ok",false) or short:
+		_message(original_text(TEXT_MERGE_SHORT) if short else str(quote.get("reason",original_text(TEXT_MERGE_SHORT))))
 		return {"ok":false}
 	var owner: Object=hud()
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_skill_card_window_confirmation_unavailable")
@@ -1350,7 +1404,7 @@ func _dismiss_fusion() -> Dictionary:
 func _enchant() -> Dictionary:
 	var card: Dictionary=_card()
 	if card.is_empty() or not bool(card.get("enhanceable",false)):
-		_message("최고 강화 단계입니다" if not card.is_empty() else "카드를 선택하세요")
+		_message(original_text(TEXT_MAX_LEVEL) if not card.is_empty() else "카드를 선택하세요")
 		return {"ok":false}
 	tab="enchant"
 	feed.clear()
@@ -1404,7 +1458,10 @@ func _levelup() -> Dictionary:
 	FeatureReview.request(owner,"스킬 강화",body,"강화",func(_count: int) -> void:
 		var result: Variant=_call("skill_card523_levelup_execute",[token])
 		var done: Dictionary=result if result is Dictionary else {}
-		_message(str(done.get("message",done.get("reason",""))))
+		# An attempt ends with the client's own result sentence; feeding alone and
+		# a refusal keep the feature's message.
+		if done.get("ok",false) and done.get("attempted",false):_message(original_text(TEXT_LEVELUP_SUCCESS if done.get("success",false) else TEXT_LEVELUP_FAILURE))
+		else:_message(str(done.get("message",done.get("reason",""))))
 		if done.get("ok",false):feed.clear()
 		if is_open():_stage())
 	return {"ok":true,"quoted":"skill_card523_levelup"}
