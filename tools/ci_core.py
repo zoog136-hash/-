@@ -1269,6 +1269,10 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # The player's loading route from the title through the lobby: a save
+    # left by an earlier check makes the lobby offer MigrateLegacy instead of
+    # its roster (pack CI 50938428624), so it needs its own empty profile.
+    'boot_loading_path_memory_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'field_hotspot_landing_main_test',
