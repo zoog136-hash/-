@@ -9227,7 +9227,7 @@ func _use_quick_item_impl(item_name: String) -> void:
 		return
 	hud.show_message("사용할 수 없는 퀵 아이템입니다")
 
-func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
+func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callable = Callable()) -> void:
 	var buffs_before: int=player_npc_buff_signature()
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
@@ -9263,15 +9263,17 @@ func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 		hud.show_message("HP 물약 재사용 대기 %s" % _format_seconds_short(cooldown_left))
 		return
 	var rng_before: int = rng.state
-	heal_amount = LOOT_DROP.PATCH523_DROPS.healing_amount(record, rng, heal_amount)
+	var used: int = _dual_potion_count(int(record.get("source_item_class_id", 0)), int(inventory.get(item_name, 0)), rng)
+	var rolls: Array[int] = []
+	for potion: int in used:
+		rolls.append(int(reroll.call()) if potion > 0 and reroll.is_valid() else LOOT_DROP.PATCH523_DROPS.healing_amount(record, rng, heal_amount))
 	var next_inventory: Dictionary = inventory.duplicate(true)
-	next_inventory[item_name] = int(next_inventory.get(item_name, 0)) - 1
+	next_inventory[item_name] = int(next_inventory.get(item_name, 0)) - used
 	if is_source and int(next_inventory[item_name]) == 0: next_inventory.erase(item_name)
 	var next_cooldowns: Dictionary = item_use_cooldowns.duplicate(true)
-	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct"),0.0,90.0)/100.0)
-	var enhanced_heal: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
-	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	enhanced_heal += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct") + (original_skills.stat("potionCooldownPct") if original_skills != null else 0.0),0.0,90.0)/100.0)
+	var enhanced_heal: int = 0
+	for roll: int in rolls: enhanced_heal += _potion_heal(roll)
 	var adjusted_heal: int = patch523_npc_spells.extensions.healing(maxi(1, enhanced_heal),true)
 	var next_hp: int = clampi(hp + adjusted_heal,0,effective_max_hp)
 	# Consumables commit in memory and join the coalesced background save
@@ -9289,6 +9291,21 @@ func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 		if source_visual > 0: option_awakening.combat.emit_sprite(source_visual,player,LOOT_DROP.PATCH523_DROPS.item_definition(record).get("original_item",{}))
 	_update_hud()
 
+## The heal of one drunk potion with this character's potion bonuses.
+func _potion_heal(heal_amount: int) -> int:
+	var healed: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
+	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
+	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	return healed
+
+## 더블 포션: how many of a listed potion one use drinks (2 at the original
+## chance), 1 for everyone else. With one left it is 1 (TWILIGHT).
+func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGenerator) -> int:
+	if original_skills == null or item_class_id <= 0: return 1
+	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
+	if count < 2 or held < count: return 1
+	return count if roller.randf() * 100.0 < original_skills.stat("dualPotionPct") else 1
+
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	# Existing host potion bonuses and shared cooldown, used by the verified
 	# source dice consumer without replacing the NPC healing adjustment/event.
@@ -9298,7 +9315,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
 	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
-	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct"),0.0,90.0)/100.0)}
+	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
 
@@ -18030,11 +18047,11 @@ func _show_potion_feedback(item_name: String, kind: String) -> void:
 		potion_feedback.setup(self, player)
 	potion_feedback.play(channel)
 
-func _use_healing_item(item_name: String, heal_amount: int) -> void:
+func _use_healing_item(item_name: String, heal_amount: int, reroll: Callable = Callable()) -> void:
 	var before: int = int(inventory.get(item_name, 0))
 	var hp_before: int = hp
-	_use_healing_item_core(item_name, heal_amount)
-	if hp > hp_before and int(inventory.get(item_name, 0)) == before - 1:
+	_use_healing_item_core(item_name, heal_amount, reroll)
+	if hp > hp_before and int(inventory.get(item_name, 0)) < before:
 		_show_potion_feedback(item_name, "hp")
 
 func _use_timed_item_buff(record: Dictionary) -> bool:

@@ -104,9 +104,11 @@ static func try_use(world, name: String) -> bool:
 	var old_hp: int=int(world.hp)
 	var old_rng: int=world.rng.state
 	var old_cooldowns: Dictionary=world.item_use_cooldowns.duplicate(true)
-	var amount: int=int(spec.base)
-	for die: int in range(int(spec.dice_count)):amount+=world.rng.randi_range(1,int(spec.dice_sides))
-	world._use_healing_item(name,amount)
+	var roll: Callable=func() -> int:
+		var amount: int=int(spec.base)
+		for die: int in range(int(spec.dice_count)):amount+=world.rng.randi_range(1,int(spec.dice_sides))
+		return amount
+	world._use_healing_item(name,roll.call(),roll)
 	if int(world.inventory.get(name,0))==before:return true
 	if world._save_game(true)!=OK:
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
