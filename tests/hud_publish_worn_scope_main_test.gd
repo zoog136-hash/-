@@ -300,10 +300,15 @@ func timed(count: int, work: Callable) -> Dictionary:
 ## without it every identity read looks for eight files.
 func installed_definitions() -> void:
 	DirAccess.make_dir_recursive_absolute(DEFINITIONS.INSTALLED.get_base_dir())
-	var file := FileAccess.open(DEFINITIONS.INSTALLED, FileAccess.WRITE)
-	file.store_8(0)
-	file.close()
+	# A real, opened archive without any table: an unopened reader logs an
+	# engine error for every lookup.
+	var packer := ZIPPacker.new()
+	ck(packer.open(DEFINITIONS.INSTALLED) == OK and packer.start_file("synthetic.txt") == OK, "synthetic archive written")
+	packer.write_file("synthetic".to_utf8_buffer())
+	packer.close_file()
+	packer.close()
 	DEFINITIONS._archive = ZIPReader.new()
+	ck(DEFINITIONS._archive.open(DEFINITIONS.INSTALLED) == OK, "synthetic archive opened")
 	DEFINITIONS._archive_path = DEFINITIONS.INSTALLED
 	DEFINITIONS._verified_sha = "bench"
 	DEFINITIONS._verified_bytes = 1
