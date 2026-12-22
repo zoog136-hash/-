@@ -114,8 +114,8 @@ func _strip() -> void:
 		var icon: TextureRect = slot.get_child(0)
 		check(icon.texture != null and icon.size == Vector2(32,32) and icon.position == Vector2.ZERO,"the original icon fills the slot")
 		var left: int = int(ceil(float(active[key].remaining)))
-		check("".join(view.remaining.source_lines) == str(left) and view.remaining.original_font == controller.original_font("Font/font_B.ttf"),"remaining seconds in font_B: "+str(view.remaining.source_lines))
-	check(Strip.time_text(-1).is_empty() and Strip.time_text(9999) == "9999" and Strip.time_text(10000).is_empty(),"passives and times over four digits show no number")
+		check("".join(view.remaining.source_lines) == (str(left) if left <= 99 else "") and view.remaining.original_font == controller.original_font("Font/font_B.ttf"),"the last 99 seconds in font_B, the icon alone before: "+str(view.remaining.source_lines))
+	check(Strip.time_text(-1).is_empty() and Strip.time_text(99) == "99" and Strip.time_text(100).is_empty(),"passives and times over 99 seconds show no number")
 
 	# The left column's own buttons stay clear of the strip.
 	for name: String in ["ReturnFromAdenPlayButton","BossSkillsButton"]:
@@ -140,9 +140,12 @@ func _strip() -> void:
 
 	# More effects than the HUD's eight: one row, inside the list's own width.
 	var many: Dictionary = {}
-	for index: int in 12: many["효과 %d" % index] = (active[active.keys()[index%3]] as Dictionary).duplicate(true)
+	for index: int in 12:
+		many["효과 %d" % index] = (active[active.keys()[index%3]] as Dictionary).duplicate(true)
+		many["효과 %d" % index].remaining = 95.0 if index == 0 else 100.0
 	hud._publish_active_buffs(many)
 	await frames()
 	check(strip.row.get_child_count() == 8 and rect(strip.row).grow(0.5).encloses(rect(strip.row.get_child(7))),"twelve effects: eight slots in one row inside ListView_Buff")
+	check("".join(hud._buff_views["효과 0"].remaining.source_lines) == "95" and "".join(hud._buff_views["효과 1"].remaining.source_lines).is_empty(),"95 seconds shows its number, 100 seconds only the icon")
 	world.queue_free()
 	await frames(2)

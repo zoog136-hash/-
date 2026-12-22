@@ -126,7 +126,8 @@ func dress(button: Button, icon: TextureRect) -> Node2D:
 	button.add_child(time)
 	return time
 
-## Text_1 is one line of digits; the slot's own Text_Overlap sample shows that
-## four of them fit. Longer times are in 버프 정보.
+## Text_1's own sample is a two-digit "88": the number shows for the last 99
+## seconds only, and the icon stands alone before (TWILIGHT choice; the pack
+## does not say when the client shows it). The full time is in 버프 정보.
 static func time_text(seconds: int) -> String:
-	return str(seconds) if seconds >= 0 and seconds <= 9999 else ""
+	return str(seconds) if seconds >= 0 and seconds <= 99 else ""
