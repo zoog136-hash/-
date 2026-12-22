@@ -60,6 +60,14 @@ func close_button(window: RefCounted) -> Control:
 		if is_instance_valid(button) and node.is_visible_in_tree() and str(button._activation.get_method()) in ["_close_requested", "_close"]: return button._input_area
 	return null
 
+func open_tile(hud: Node, ui: Node, name: String) -> void:
+	await tap(original(ui._menu_scene, TOP.ALL), "HUD menu button")
+	var tile: Control = hud.workspace.find_child("MenuTile_" + name, true, false)
+	if tile != null:
+		hud.menu_scroll_view.ensure_control_visible(tile)
+		await frames()
+	await tap(tile, name + " tile")
+
 func _run() -> void:
 	var nav = NavigationMemory.new()
 	nav.enter("menu", "inventory")
@@ -167,15 +175,13 @@ func _original_windows() -> void:
 			check(bag.selected_item == reference, "a tap selects the item")
 			check(ui.inventory_is_topmost(), "the bag alone is the topmost window")
 			if name == "log":
-				# The original menu has no 전투 기록 tile; the HUD chat button opens it.
+				# The original menu has no 전투 기록 tile. The HUD chat button opens it
+				# while no section is active: with the bag open, after another window closed.
+				await open_tile(hud, ui, "settings")
+				await tap(close_button(ui.feature_window("options")), "settings X")
+				check(hud.active_section.is_empty() and hud.original_inventory_is_open(), "back to the bag")
 				await tap(ui._quickslot_view._chat_button, "HUD chat button")
-			else:
-				await tap(original(ui._menu_scene, TOP.ALL), "HUD menu button")
-				var tile: Control = hud.workspace.find_child("MenuTile_" + name, true, false)
-				if tile != null:
-					hud.menu_scroll_view.ensure_control_visible(tile)
-					await frames()
-				await tap(tile, name + " tile")
+			else: await open_tile(hud, ui, name)
 			var window: RefCounted = ui.feature_window(route[1])
 			var label: String = "%s by %s" % [name, way]
 			if window == null or not window.is_open():
