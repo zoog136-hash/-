@@ -11,8 +11,14 @@
   "skill_card_original_texts_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
   },
+  "skill_merge_probability_main_test": {
+   "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 opens the original Common_Compose popup by touch at 2000x897 on actual Main for every source grade, its cards and shares are the merge's own draw, looking spends nothing and only the popup closes."
+  },
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
+  },
+  "guardian_skill_special_tab_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
   "summon_command_window_main_test": {
    "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
@@ -27,6 +33,10 @@
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
+  },
+  "auto_hunt_obstacle_stall_main_test": {
+   "timeout": 2700,
+   "reason": "Needs the original terrain and population: walks routes beside obstacles, compares the cast and flight sight checks and runs real-time AUTO duels for three classes in three hunting territories. Without the pack it reports skipped."
   },
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
@@ -53,6 +63,9 @@
   "store_sell523_test": {
    "args": ["--manual-restock","--cart-quantity-touch","--source523-shop-fixture"],
    "reason":"Verify the stocked and empty SKU paths and re-editing a weighted product through the original cart before selling."
+  },
+  "original_ui_list_drag_distance_main_test": {
+   "reason": "Needs the original UI pack: drags a finger 60 px over twelve original lists of actual Main (quest, shop, production, title, emblem, elixir, collection, pass, transform, map, bag) by the router and the gui_input route and checks that the rows move the same distance within a pixel. Without the pack it reports skipped."
   },
   "shop_original_rules523_main_test": {
    "args": ["--verify-bag-units"],
@@ -127,6 +140,13 @@
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
   },
+  "quickslot_empty_tap_register_main_test": {
+   "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
+  "skill_drag_register_hitch_main_test": {
+   "timeout": 600,
+   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed. About 90 gestures with real holds and real hitches take 160-180 s locally (default limit 180 s)."
+  },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
    "args": [
@@ -186,6 +206,9 @@
   },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
+  "loading_tables_memo_test": {
+   "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
   },
   "boot_index_once_test": {
    "args": [

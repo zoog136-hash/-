@@ -30,6 +30,10 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## 확정 합성 (Nd_TabMenu Btn_Fixed_*, Nd_Fixed): skill_card523.fixed_merge_rule.
 ## 실패 이력 조회 and 실패 횟수 / 보상 받기 (Nd_Reward) belonged to the removed TJ
 ## coupon system (2026-12-08) and are not shown.
+## - 합성 확률 (Btn_Probability) opens the original Common_Compose popup over
+##   this window (source_main_compose_probability_window) for the shown grade,
+##   with or without registered cards. Without that scene in the installed UI,
+##   and for 확정 합성, it stays one message line.
 ## Left empty (no TWILIGHT feature or data): the four-lane
 ## 합성 시도 보상 gauges (deck 41 has no point lane), the lock buttons, the grade filter
 ## of the popup (its books are one grade), the result roulette and stage 4.
@@ -47,6 +51,7 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
+const PROBABILITY_WINDOW="res://scripts/ui/original_ui/source_main_compose_probability_window.gd"
 const RESULT_PAGE="res://scripts/ui/original_ui/source_main_fusion_result_window.gd"
 ## The draw / fusion category of skill cards (source_main_card_gacha_window.SKILL_CATEGORY).
 const RESULT_CATEGORY="스킬 카드"
@@ -113,6 +118,8 @@ var _fusion_opened: bool=false
 var _fusion_opening: bool=false
 var _merge_token: String=""
 var _merge_dialog: WeakRef
+## The 합성 확률 popup, made on its first use.
+var _probability: RefCounted
 
 func required_members() -> Array[String]:
 	return [ROOT,POPUP,CLASS_ROW,SLOT,SLOT_B,COMMON_SLOT]
@@ -149,6 +156,7 @@ func close() -> void:
 	_fusion_opening=false
 	_merge_token=""
 	_merge_dialog=null
+	close_probability()
 	super.close()
 
 func deck() -> Array:
@@ -1277,8 +1285,33 @@ func _merge_probability() -> Dictionary:
 	if fixed_mode:
 		_message("확정 합성 (%s %d장 → %s 1장, 100%%)" % [str(GRADES.get(compose_grade,"")),int(quote.get("source_amount",0)),str(GRADES.get(int(quote.get("target_grade_id",0)),""))])
 		return {"ok":true}
-	_message(original_text(TEXT_MERGE_CHANCE,chance_value(float(quote.get("probability_percent",0.0)))))
+	var sentence: String=original_text(TEXT_MERGE_CHANCE,chance_value(float(quote.get("probability_percent",0.0))))
+	if _open_probability(quote,sentence).get("ok",false):return {"ok":true,"window":true}
+	_message(sentence)
 	return {"ok":true}
+
+## The candidates come from the same plan 합 성 draws from; it lists them for
+## the shown grade even when the registered cards are short.
+func _open_probability(quote: Dictionary, sentence: String) -> Dictionary:
+	var candidates: Variant=quote.get("candidates",[])
+	if not is_open() or not candidates is Array or (candidates as Array).is_empty():return {"ok":false}
+	if _probability==null:
+		var window: RefCounted=(load(PROBABILITY_WINDOW) as Script).new()
+		var configured: Dictionary=window.configure(_pack,hud())
+		if not configured.get("ok",false):return configured
+		_probability=window
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	return _probability.open(parent,sentence,compose_grade,str(GRADES.get(compose_grade,"")),
+		_probability.shares(candidates,int(quote.get("target_grade_id",0))))
+
+## The popup's scene while it is open (it owns every press), else null.
+func probability_scene() -> Node2D:
+	return _probability.input_scene() if _probability!=null else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_probability.close()
+	return true
 
 ## 합 성: quote -> HUD confirmation -> the existing merge.
 func _merge() -> Dictionary:

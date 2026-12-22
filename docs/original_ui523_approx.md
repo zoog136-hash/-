@@ -136,8 +136,8 @@
 - 탭 글자(2026-12-22): 전체 · 정령 · 전용(Panel_MythSkill) · 특수(Panel_EquipSkill). 근거는 UIStaticTextData_Korean의 SKILL_TAB_BTN\PANEL_ALL · PANEL_SKILL · PANEL_MYTHSKILL · PANEL_EQUIPSKILL 행이다. 전에는 MythSkill 탭에 CSB 글자 "특수"를, EquipSkill 탭에 자체 글자 "착용"을 썼다. 아래쪽 버튼도 표(SKILL_ALL\MENU_BUTTON\BTN_SKILLCARD)대로 "스킬카드"이다(CSB는 "스킬 카드"). 상세 보기 · 속성 변경 · 디버프 · "사용 가능한 착용 스킬이 없습니다."는 표와 CSB가 같다.
 - 표를 CSB보다 우선한 근거: 표는 화면 노드 경로(TextDesc)로 글자를 정한다. 원본 UI 843장면의 글자 5,646개 가운데 5,622개에 행이 있고, 5,221개는 CSB와 같으며 401개가 다르다(줄바꿈 문자 차이는 같은 것으로 셈). 다른 행 가운데 운영 중인 안내는 표에 있다(MONSTERBOOK_ALL\LABEL_COLLECTIONGUIDE는 2026년 10~11월 기간 안내, CSB는 기간 없는 문구). 따라서 표가 화면에 덮어쓰는 글자라고 추정한다. 클라이언트 실행 화면으로 직접 확인한 것은 아니다(미확인). 표에도 "Text Label" 같은 자리 글자와 오래된 글이 섞여 있어 다른 창에 일괄 적용하지 않는다.
 - 표에서 매번 읽지 않고 상수로 둔다. 21,046행을 읽는 데 매번 약 0.12~0.15초가 걸리고 TextDesc 색인이 없다. tests/original_ui_skill_window_tabs_test.gd가 정의 표가 있을 때 상수와 실제 행을 비교한다.
-- 탭별 목록: 전체(목록 전부), 정령(요정만: 원소 계열 스킬, 기록 school fire·earth·water·wind, ScrollView_Special), 전용(카드에 묶인 스킬: 원본 SpellLearnLimit.LimitBuffCardID → 기록 approx_required_card, ScrollView_MythSkill), 특수(착용 장비가 주는 스킬: 기록 equipment_spell523, Nd_ItempEquip과 착용 스킬 안내).
-- TWILIGHT 근사(근거 약함) · 탭 분류: 원본 클라이언트의 탭 분류 규칙은 표에 없다(미확인). ScrollView 이름(Special·MythSkill·EquipSkill), SpellLearnLimit의 [신화] 카드 스킬, ItemBonus EquipSpellClassID를 근거로 나눴다. 정령 탭은 요정에게만 보인다. UITextData_Korean 44674 "{0} 스킬이 활성화됐습니다. 스킬창의 특수 탭을 확인해 주세요."가 특수 탭을 말한다. 표에 적힌 규칙은 하나이다: UIStaticTextData_Korean SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP "사용 스킬은 활성화 했다면 스킬 - 특수 탭에서 사용이 가능합니다."(개방한 수호성 사용 스킬). 지금 특수 탭에는 착용 장비 스킬만 있고 수호성 사용 스킬은 아직 없다. 전용 탭은 카드에 묶인 스킬 기록이 없어 현재 모든 직업에서 비어 있다.
+- 탭별 목록: 전체(목록 전부), 정령(요정만: 원소 계열 스킬, 기록 school fire·earth·water·wind, ScrollView_Special), 전용(카드에 묶인 스킬: 원본 SpellLearnLimit.LimitBuffCardID → 기록 approx_required_card, ScrollView_MythSkill), 특수(착용 장비가 주는 스킬: 기록 equipment_spell523, Nd_ItempEquip과 착용 스킬 안내. 개방한 수호성 사용 스킬: 기록 guardian:<노드>).
+- TWILIGHT 근사(근거 약함) · 탭 분류: 원본 클라이언트의 탭 분류 규칙은 표에 없다(미확인). ScrollView 이름(Special·MythSkill·EquipSkill), SpellLearnLimit의 [신화] 카드 스킬, ItemBonus EquipSpellClassID를 근거로 나눴다. 정령 탭은 요정에게만 보인다. UITextData_Korean 44674 "{0} 스킬이 활성화됐습니다. 스킬창의 특수 탭을 확인해 주세요."가 특수 탭을 말한다. 표에 적힌 규칙은 하나이다: UIStaticTextData_Korean SKILLTREE_TOOLTIP\PANEL_2\LABEL_HELP "사용 스킬은 활성화 했다면 스킬 - 특수 탭에서 사용이 가능합니다."(개방한 수호성 사용 스킬). 그래서 질리언의 리젠 바디·리젠 하트·토탈 리젠은 개방한 뒤에만 특수와 전체에 나온다(2026-12-22). 그림과 설명은 원본 SpellClass 행(IconID, EffectDescID)의 것이다. 상세의 "재료" 줄(명예 코인 개수)이 원본 상세에도 있는지와 특수 탭 안의 순서(지금은 등급·이름순)는 미확인이다. UITextData_Korean 46452 "수호성 사용 스킬" · 46462 "장비 스킬" · 46472 "사용 가능한 {0}이 없습니다."가 어느 화면의 글자인지도 미확인이다. 전용 탭은 카드에 묶인 스킬 기록이 없어 현재 모든 직업에서 비어 있다.
 - 원본 장면과 다른 점(바꾸지 않음): 탭 줄의 새 스킬 표시(Sp_New)는 언제 켜는지 미확인이라 뺐다. 탭 사이 간격 70은 Skill_Tab_Btn 패널 너비이고 줄 시작 위치는 근사이다. 슬롯 배열(4칸, 간격 78)은 Slot_Skill 버튼 크기로 놓았고 원본 배열 규칙은 미확인이다. 슬롯의 Aura·Target·Self·Party·Increase·Auto·Repair·Infinity·Nd_Grace 표시와 Slot_Skill의 재사용 효과·번호·광전사 표시는 뺐다. 누른 스킬의 이름 표시는 Skill_All에 없는 자체 동작이다(사용자 요청 2026-12-08). 표에는 커스텀 탭(SKILL_ALL\ND_CUSTOM "자동 사용 간격", SKILL_TAB_CUSTOM)도 있으나 이 팩의 Skill_All에는 노드가 없어 만들지 않았다.
 - 버튼: 스킬 카드는 스킬 카드 창을 연다. 속성 변경(요정, Elemental 계열)은 원본 GameClassSpellGroup을 다루는 기존 스킬 계열 전환 화면을 연다. 디버프(마법사, MagicMaster 계열)는 원본 장면에 있지만 지금은 숨긴다(2026-11-21에 뺀 상태 유지). 다른 직업에는 계열 버튼이 없다(원본 Skill_All에 그 직업 버튼이 없음).
 - 슬롯: Label_CoolTime은 world.skill_cooldowns의 남은 재사용 시간이다. Text_Amount는 퀵슬롯과 같은 원본 수량(탄약·누적 충전)만 쓰고, 가방 재료만 쓰는 스킬에는 수량을 표시하지 않는다(사용자 보고 2026-12-08). 착용 장비가 주는 스킬에는 원본 장비 스킬 표시(Sp_Item_Equip_Spell_Icon)를 켠다. 0.25초마다 갱신한다.
@@ -147,7 +147,31 @@
 
 - 스킬 창의 상세 보기와 슬롯 길게 누르기가 원본 상세를 연다. 설명은 SpellClass.EffectDescID → DescData_Korean 원문이다. 원문이 없는 스킬(대부분 맵·장비 스킬)만 게임 기록의 설명을 쓴다. 원문은 효과의 원본 설명이며 TWILIGHT의 근사 수치까지 적지는 않는다. 공격 스킬은 게임이 쓰는 기본 피해 한 줄을 앞에 둔다.
 - 선택한 스킬을 이름이 떠 있는 동안 한 번 더 누르면 사용한다. 원본 근거: Tutorial_Scene_18_3 "실드 마법을 선택하세요."와 Tutorial_Scene_18 "실드 마법을 사용하세요."가 같은 자리를 가리킨다(70·71도 같다). 이름이 사라지면(3초) 다시 선택부터인 것은 가방과 맞춘 것이고 원본의 대기 시간은 미확인이다.
+- 스킬이나 가방 아이템의 이름이 떠 있을 때 빈 퀵슬롯을 누르면 그 자리에 등록한다. 원본 근거: Tutorial_Scene_65·74·81·84 "아이템이나 스킬을 선택한 상태에서 비어있는 퀵 슬롯을 터치하면, 바로 사용할 수 있도록 퀵 슬롯 지정 됩니다." 이름이 떠 있는 동안(3초)과 창이 열려 있을 때로 줄인 것은 전투 중 오등록을 막으려는 TWILIGHT 규칙이다.
+- 수호성 사용 스킬은 자동 사용을 받지 않는다. 원본 SpellClass 여섯 행(57601·57611·57621·79203·79213·79223)이 모두 IsAuto=false이다.
 - 긴 설명은 원본 ListView_BasicInfo(터치·잘라내기 켜짐) 안에서 스크롤한다.
 - TWILIGHT 근사(근거 약함) · 안 배운 스킬의 "획득처 / 마법 상인"과 "조건" 줄: 원본 상세에 이런 줄이 있는지 미확인이다. "획득처"·"마법 상인"은 원문에 있는 말이고, "조건"은 자체 제목이다. 획득처 줄은 TWILIGHT에서 책을 파는 곳이고, 원문 안의 [획득처 : …]는 원본의 획득처이다.
 - 소환 스킬(배운 뒤)은 상세와 함께 원본 소환 버튼을 띄운다: 공격 → attack, 방어 → guard, 휴식 → stay, 해제 → dismiss. 네 명령의 뜻은 서먼 가디언의 원본 설명문(SpellClass 38021)에 적혀 있다.
 - TWILIGHT 근사(근거 약함) · 따라오기: 원본에 없는 다섯 번째 버튼이다. 기존 명령을 없애지 않으려고 원본 버튼을 한 번 더 썼다. 현재 명령의 고리 표시와 쓸 수 없는 버튼의 덮개, 상세 옆에 함께 띄우는 것도 원본에서 확인하지 못했다.
+
+## 스킬 카드 합성 확률 창 (Common_Compose, 2026-12-22)
+
+스킬 카드 창 합성 탭의 "합성 확률" 버튼은 한 줄 메시지 대신 원본 창을 스킬 카드 창 위에 연다. 코드는 `scripts/ui/original_ui/source_main_compose_probability_window.gd`, 장면은 설치된 `ui_icons/complete_pack/original_ui.json`에서 위치와 해시로 읽고(`source_selected_scene_records.gd`), 그림과 글꼴은 메인 UI 팩의 것을 쓴다. 휴대폰용 게임 팩에는 이 세 장면의 .csb 파일이 없으므로(2026-12-22 시드 세션 확인) .csb 파일을 찾지 않는다.
+
+원본에서 확인한 것
+- 장면 UI/CommonUi/Common_Compose.csb와 줄 장면 Common_List_Compose_Title.csb, Common_List_Compose_Info.csb. 배치·그림·글자 크기·글자색(카드 이름과 등급은 아래 참고)·목록 크기(342×305)는 장면 그대로다. 메인 UI 팩(ui52)에는 없고 전체 UI 목록에만 있다.
+- 글: UITextData_Korean 49984 "합성 성공 확률은 {0}%입니다.", 53924 "합성 확률", 57213 "합성 성공 확률", 54064 "등급 합성". 아래 안내 문장은 UIStaticTextData_Korean의 COMMON_COMPOSE\ND_NOTICE\LABEL 행("여섯째 자리")을 쓴다. CSB 글자는 "여섯째자리"로 띄어쓰기만 다르다.
+- 성공 확률: BuffCardRuleMergeView 덱 41. 일반 → 영웅 1%, 영웅 → 전설 12%, 전설 → 신화 11%. 합성 시도 보상이 없어(RewardFailPoint 0) Nd_TryInfo는 띄우지 않는다.
+- 카드별 확률 표시는 장면의 자리 표시 "00.00000%"와 같은 소수 다섯 자리다.
+
+원본이 아닌 것 · 미확인
+- 이 버튼이 바로 이 장면을 여는지는 이름과 글로 추정했다. 클라이언트 코드가 없어 미확인이다.
+- 카드별 확률은 이 게임의 실제 추첨 그대로다: 먼저 성공을 굴리고, 성공하면 목표 등급 후보 중 하나를 균등하게 뽑는다(`skill_card523.merge_execute`). 후보가 n장이면 한 장은 100/n %이고 합은 100%다. 후보는 현재 직업이 배울 수 있는 카드이고 `skill_card_extra523`의 추가 카드도 들어간다. 원본 서버의 후보와 가중치는 미확인이다. 반올림 때문에 화면의 숫자를 더하면 끝자리가 조금 다를 수 있다(예: 16.66667% × 6).
+- 카드별 확률은 "성공했을 때"의 몫이다. 안내 문장의 "개별 확률의 합은 100%"에 맞춘 해석이며 원본의 계산은 미확인이다.
+- 제목 줄의 등급은 재료 등급이다("[일반] 등급 합성" 아래에 영웅 카드). 대괄호는 장면의 "[등급]"을 따랐다. 결과 등급을 적는지, 대괄호를 남기는지는 미확인이다. 비슷한 행 51128 "{0} 등급 합성"은 쓰지 않는다.
+- 카드 순서는 합성 후보 목록의 순서(BuffCard ID)이다. 원본의 순서는 미확인이다. 카드 이름과 등급 글자의 등급 색은 다른 카드 화면과 같은 규칙(TWILIGHT 근사)이다.
+- 재료를 등록하지 않아도, 가진 카드가 없어도 왼쪽에서 고른 등급으로 연다. 합성 탭에는 늘 고른 등급이 있고 성공 확률과 후보는 등급만으로 정해지기 때문이다.
+- 확정 합성은 전처럼 "확정 합성 (일반 414장 → 영웅 1장, 100%)" 한 줄이다. 원본에서 이보다 맞는 화면이나 글을 찾지 못했다.
+- 이 장면이 없는 팩이거나 받을 수 있는 후보가 없으면 전처럼 49984 문장 한 줄을 보여 준다.
+- 닫 기와 뒤로 가기 키는 이 창만 닫고, 열린 동안 뒤의 창은 눌리지 않는다. 창을 열어도 견적 토큰·비용·저장·난수는 그대로다. 장면의 Fx_Popup 두 노드는 파일 이름이 비어 있어 띄우지 않는다.
+- 지금 직업별 후보는 영웅 5~7장, 전설 4~6장, 신화 1~2장이라 목록은 스크롤 없이 다 보인다. 길어지면 원본 ListView 안에서 스크롤한다.
