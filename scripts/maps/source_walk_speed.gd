@@ -132,6 +132,11 @@ static func cell_leg(coordinates: Object, from: Vector2, to: Vector2, clear: Cal
 	var corner: Vector2 = coordinates.call("grid_to_world", diagonal.x, diagonal.y)
 	if not clear.is_valid() or (bool(clear.call(from, corner)) and bool(clear.call(corner, to))):
 		return {"direction": (bx * sx + by * sy).normalized(), "length": from.distance_to(corner), "kind": "diagonal"}
+	# On an exact cell diagonal nothing is left to walk straight first. A leg of
+	# that rounding remainder (under one float step of the foot point at the far
+	# end of the Land) stood still for good: the walk speed is capped by the leg
+	# length. The caller's direct walk is the same diagonal.
+	if absf(ax - ay) < LEG_EPSILON_CELLS: return {}
 	var straight: Vector2 = a + (Vector2(sx * (ax - m), 0.0) if ax > ay else Vector2(0.0, sy * (ay - m)))
 	var turn: Vector2 = coordinates.call("grid_to_world", straight.x, straight.y)
 	if bool(clear.call(from, turn)) and bool(clear.call(turn, to)):
