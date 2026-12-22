@@ -56,6 +56,9 @@
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
   },
+  "login_saved_spot_main_test": {
+   "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
+  },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
   },

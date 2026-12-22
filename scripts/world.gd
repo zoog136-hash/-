@@ -10403,7 +10403,28 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 ## paused, so nothing else runs between them; the same steps run in the
 ## same order. Every other caller (불러오기, character switch) stays
 ## synchronous.
+## A load holds the 523 play restore until it has restored the saved
+## position. _set_map queues _restore_current523_aden_play; the split boot load
+## (fbebff9db) then yields frames before it applies `original_position`, so the
+## queued restore opened play at the saved spot first and the stale host
+## position (Giran start village for most characters) was applied over it,
+## and the next save kept it. The synchronous load always ran the restore
+## after the whole load; held calls are queued again when the load ends, on
+## every exit path.
+var _play_restore_held_by_load: int = 0
+var _play_restore_after_load: bool = false
+## Restores held this way (tests/world_load_game_frames_test.gd).
+var _play_restore_held_total: int = 0
+
 func _load_game(quiet: bool, boot_frames: bool = false) -> void:
+	_play_restore_held_by_load += 1
+	await _load_game_steps(quiet, boot_frames)
+	_play_restore_held_by_load -= 1
+	if _play_restore_held_by_load == 0 and _play_restore_after_load:
+		_play_restore_after_load = false
+		_restore_current523_aden_play.call_deferred()
+
+func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	_enhancement_token_quotes.clear()
 	_queued_native_blessing = ""
 	_finish_background_save(true)
@@ -17437,6 +17458,10 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	return result
 
 func _restore_current523_aden_play() -> void:
+	if _play_restore_held_by_load > 0:
+		_play_restore_after_load = true
+		_play_restore_held_total += 1
+		return
 	if not is_inside_tree() or is_queued_for_deletion() or current523_aden_play_active or current523_aden_review_active or CURRENT523_ADEN_REVIEW.requested(): return
 	var options: Dictionary = CURRENT523_ADEN_PLAY_OPTIONS.read()
 	if not CHARACTER_ACCOUNT.session.is_empty():
