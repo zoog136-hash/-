@@ -8,6 +8,10 @@ extends SceneTree
 ## named, for all twelve), a second tap grants nothing, and every claim
 ## button sits above the HUD quick-slot bar where it is tapped.
 ## Fixture (not an original value): this week's and the total wins set to 12.
+## Headless (pack CI): the renewal window has no real layout without a
+## display (its scale follows the final transform), so taps there call the
+## claim button's own activation; the tap positions, the slot popup and the
+## quick-slot clearance are checked with a display (GL 2000x897 and 1280x720).
 ## Pack-free: the goal text and state rules.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
@@ -39,6 +43,18 @@ func tap_at(point: Vector2) -> void:
 		var event:=InputEventScreenTouch.new();event.index=0;event.pressed=down;event.position=point
 		root.push_input(event,true)
 		await process_frame
+	await frames(8)
+
+func headless() -> bool:
+	return DisplayServer.get_name()=="headless"
+
+## A real tap with a display; headless, the source button's own activation.
+func press(input: Control) -> void:
+	if not headless():
+		await tap_at(center(input))
+		return
+	var button: Variant=input.get_parent()
+	if button!=null and "_activation" in button and button._activation.is_valid():button._activation.call()
 	await frames(8)
 
 func center(control: Control) -> Vector2:
@@ -156,7 +172,7 @@ func main() -> void:
 	var first: Control=rewards.get_child(2)
 	await reveal(first)
 	var slot_inputs: Array=first.get_meta("slots",[])
-	if check(not slot_inputs.is_empty(),"row 3: a tappable reward slot"):
+	if check(not slot_inputs.is_empty(),"row 3: a tappable reward slot") and not headless():
 		var controller: Object=hud.original_main_ui_controller
 		await tap_at(center(slot_inputs[0]))
 		await frames(6)
@@ -172,7 +188,8 @@ func main() -> void:
 		var hidden_button: Control=locked.get_meta("claim")
 		check(not hidden_button.is_visible_in_tree(),"a locked row has no 보상 받기")
 	var row_rect: Rect2=locked.get_global_rect()
-	await tap_at(row_rect.position+row_rect.size*Vector2(0.85,0.5))
+	if headless():await press(locked.get_meta("claim"))
+	else:await tap_at(row_rect.position+row_rect.size*Vector2(0.85,0.5))
 	check(world.inventory==before and not bool(service.elf_rewards()[0].claimed),"a tap on a locked row grants nothing")
 	# Fixture: twelve wins this week.
 	var next: Dictionary=service._weekly(service.state.duplicate(true))
@@ -199,16 +216,19 @@ func main() -> void:
 		if not check(button!=null and button.is_visible_in_tree(),"row %d: 보상 받기 after the wins" % int(row.win_no)):continue
 		var point: Vector2=center(button)
 		var bar: float=quickbar_top()
-		check(point.y<bar,"row %d: 보상 받기 at y %.1f is above the quick-slot bar (%.1f)" % [int(row.win_no),point.y,bar])
+		if not headless():check(point.y<bar,"row %d: 보상 받기 at y %.1f is above the quick-slot bar (%.1f)" % [int(row.win_no),point.y,bar])
 		var scroll_now: ScrollContainer=hud.workspace.find_child("Content523Scroll",true,false)
 		var layout: Dictionary={"cell":str(Rect2i(cell.get_global_rect())),"scroll":str(Rect2i(scroll_now.get_global_rect())) if scroll_now!=null else "","window":str(Rect2i(hud.workspace.get_global_rect())),"viewport":str(root.get_visible_rect().size)}
-		await tap_at(point)
+		await press(button)
 		var result: Dictionary=page().last_result
 		claims.append({"win":int(row.win_no),"granted":result.get("granted",[]),"expected":expected,"y":snappedf(point.y,0.1),"layout":layout})
 		check(result.get("ok",false) and Array(result.get("granted",[]))==expected and bool(service.elf_rewards()[index].claimed),"row %d grants its items once: %s" % [int(row.win_no),str(claims.back())])
 		# The rebuilt row shows 완료; tapping the same point again grants nothing.
 		var again: Dictionary=world.inventory.duplicate(true)
-		await tap_at(point)
+		if headless():
+			var rebuilt: Control=list().get_child(index) if list()!=null else null
+			if rebuilt!=null and rebuilt.has_meta("claim"):await press(rebuilt.get_meta("claim"))
+		else:await tap_at(point)
 		check(world.inventory==again,"row %d: a second tap grants nothing" % int(row.win_no))
 		if list()==null:continue
 		var done: Dictionary=texts(list().get_child(index))
@@ -216,7 +236,7 @@ func main() -> void:
 	evidence["claims"]=claims
 	# Bottom of the page: every claim button the scroll shows stays above the bar.
 	var scroll: ScrollContainer=hud.workspace.find_child("Content523Scroll",true,false)
-	if scroll!=null:
+	if scroll!=null and not headless():
 		scroll.scroll_vertical=int(scroll.get_v_scroll_bar().max_value)
 		await frames(6)
 		var bar: float=quickbar_top()
