@@ -97,6 +97,16 @@ func rules() -> void:
 	check(TEXT.skill("미습득 또는 직업 제한") == "시전 할 수 없는 스펠입니다.", "not learned")
 	check(TEXT.item("원본 사용 효과 미연결 · 보관/판매 가능 · 아이템 보존") == "해당 아이템을 사용할 수 없습니다.", "item owner reason")
 	check(TEXT.item("원본 소지 무게 한도 초과 · 아이템 보존") == "무거워서 사용할 수 없습니다.", "weight")
+	# "… 보존" after a readable reason hid the reason behind the general refusal.
+	for reason: Array in [["이미 같은 효과가 적용 중입니다 · 아이템 보존", "이미 같은 효과가 적용 중입니다"],
+			["스탯 상한을 더 늘릴 수 없습니다 · 아이템 보존", "스탯 상한을 더 늘릴 수 없습니다"],
+			["이미 에바의 계시를 습득했습니다 · 아이템 보존", "이미 에바의 계시를 습득했습니다"],
+			["사용할 수 있는 무기를 장착해야 합니다 · 주문서 보존", "필요 장비를 착용하지 않았습니다."],
+			["55레벨 이상부터 사용할 수 있습니다 · 주문서 보존", "레벨이 부족하여 사용할 수 없습니다."],
+			["경험치 증가가 확인되지 않았습니다 · 아이템 보존", "해당 아이템을 사용할 수 없습니다."],
+			["경험치 저장 상태 확인 필요 · 아이템 보존", "해당 아이템을 사용할 수 없습니다."]]:
+		for shown: String in [TEXT.scoped(reason[0], "item"), TEXT.item(reason[0])]:
+			check(shown == reason[1], "readable reason: %s -> %s" % [reason[0], shown])
 	# A timed-out scroll arrival keeps the Land and the cost: it is not a cost
 	# shortage. The reason is read from the arrival owner so it stays the real one.
 	var controller: String = FileAccess.get_file_as_string("res://scripts/maps/current523_aden_play_controller.gd")
