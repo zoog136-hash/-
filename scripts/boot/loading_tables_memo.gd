@@ -74,7 +74,8 @@ static func _record(table: String, name: String, current: String, writes: int) -
 	var meta_path: String = BAKE._meta(name)
 	var meta_stat: Array = _stat(meta_path)
 	if meta_stat.is_empty(): return
-	var data_path: String = BAKE._data_for(name, BAKE._meta_value(name))
+	# One read of the metadata (BAKE._meta_value() would stat it again).
+	var data_path: String = BAKE._data_for(name, JSON.parse_string(FileAccess.get_file_as_string(meta_path)))
 	var data_stat: Array = _stat(data_path)
 	if data_stat.is_empty(): return
 	_entries[table] = {"name": name, "key": current, "writes": writes, "meta": meta_path, "meta_stat": meta_stat, "data": data_path, "data_stat": data_stat}
@@ -95,8 +96,9 @@ static func _archive_identity() -> String:
 	return "%s|%d|%d|%s" % [path, stat[0], stat[1], DEFINITIONS._verified_sha]
 
 ## [size, mtime]; [] when the file is missing, unreadable or its mtime is 0.
+## get_modified_time() is 0 for a missing file (no separate exists check).
 static func _stat(path: String) -> Array:
-	if path.is_empty() or not FileAccess.file_exists(path): return []
+	if path.is_empty(): return []
 	var modified: int = FileAccess.get_modified_time(path)
 	if modified <= 0: return []
 	var size: int = FileAccess.get_size(path)
