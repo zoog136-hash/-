@@ -386,6 +386,21 @@ func cancel_solvent_target() -> void:
 	_solvent_method=0
 	_hide_item_name()
 
+## A slot tapped while a 용해제 waits for its target. An item it cannot
+## dissolve showed no marker and no message, and the 용해제 itself could not be
+## put back, so every slot looked dead until the bag was closed. Say why (the
+## client's UIErrorTextData_Korean 17374 / UITextData_Korean 21292); the
+## 용해제 tapped again ends the choice.
+func answer_solvent_tap(reference: String) -> void:
+	if _solvent_reference.is_empty() or reference != selected_item: return
+	if reference == _solvent_reference:
+		cancel_solvent_target()
+		_show_item_name(reference)
+		controller.show_message("용해를 취소했습니다.")
+	elif item_action_kind(reference).is_empty():
+		var why: String = "장착 중인 아이템은 용해할 수 없습니다." if _is_item_equipped(reference) else "용해할 수 없는 아이템입니다."
+		controller.show_message(why + " 용해제를 다시 누르면 취소합니다.")
+
 func _source_info_record(record: Dictionary) -> Dictionary:
 	if not is_instance_valid(controller): return record
 	var native: Dictionary = CATALOG_STACK.native_record(controller.get_parent(),record)
