@@ -98,12 +98,17 @@ func values() -> Array:
 	for key: String in BLESSES: rows.append(world._equipped_bless_bonus(key))
 	for key: String in ["STR", "DEX", "INT"]: rows.append(world._equipment_attribute_bonus(key))
 	for kind: String in ["melee", "ranged", "magic"]: rows.append_array([world._equipment_accuracy_bonus(kind), world._equipment_additional_damage(kind)])
-	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity()])
+	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity(),
+		world._effective_ac(), world._effective_mr(), world._effective_move_speed_multiplier(), world._inventory_encumbrance_multiplier()])
 	return rows
 
 func same(label: String) -> void:
 	world._invalidate_equipment_static()
+	world.single_read_scope = false
 	var outside: Array = values()
+	world.single_read_scope = true
+	var alone: Array = values()
+	ck(alone == outside, label + ": single reads in a scope of their own read the same values: " + str(alone) + " / " + str(outside))
 	world._stat_memo_begin()
 	var first: Array = values()
 	var second: Array = values()

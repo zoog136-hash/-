@@ -86,6 +86,8 @@ func _run() -> void:
 		_finish(world)
 		return
 	world.set_process(false)
+	# The reference below reads every part on its own, as before.
+	world.single_read_scope = false
 	world.save_timer = -100000
 	_compare(world, "start")
 	# Wear one item per slot from the catalog. Like the cards below, prefer a
