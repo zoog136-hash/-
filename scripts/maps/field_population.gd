@@ -32,6 +32,21 @@ const SOURCE_RECORD_SCOPES := 3
 ## the kept set: ~11-13.5 MB (2026-12-08, coordinator's limit 20 MB).
 const PINNED_SOURCE_LAND := 4
 var _source_records_by_scope: Array = []
+## Regions of the current population whose roster lookup was a confirmed
+## empty (base508_source_roster.for_spawn_lookup "confirmed": the loaded
+## definitions give this exact tuple no roster), keyed by
+## "<source_m_key>|<host map>|<allow_contextual>" so two regions can never
+## share or overwrite an entry. Kept and dropped together with the records
+## of the same scope (_keep_source_records / _take_source_records). Without
+## it every return re-asked the same tuples (pack CI and local: 2 regions of
+## 아덴, npc 714 and 50562, 234-476 ms per return); a lookup that is empty for
+## any other reason (definitions not open, a row that cannot be read) is not
+## remembered and is asked again.
+var _source_empty_rosters: Dictionary = {}
+## The confirmed empties kept with the scope this population reuses.
+var _reused_empty_rosters: Dictionary = {}
+## Roster lookup (tests replace it); base508_source_roster.for_spawn_lookup.
+var _roster_lookup: Callable = SOURCE_M_ROSTER.for_spawn_lookup
 var boss_director: TwilightBossDirector = DIRECTOR.new()
 var wake_clock: float = 0.0
 var generation: int = 0
@@ -122,18 +137,21 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_build_clock_usec = -1
 	set_process(field != null)
 	if field == null:
-		if controller != previous_world: _previous_source_record_scope.clear(); _source_records_by_scope.clear()
+		if controller != previous_world: _previous_source_record_scope.clear(); _source_records_by_scope.clear(); _source_empty_rosters.clear(); _reused_empty_rosters.clear()
 		return
 	var scope: Dictionary = _source_record_scope_for(field)
 	var previous_records: Dictionary = {}
+	_reused_empty_rosters = {}
 	if controller != previous_world:
 		_source_records_by_scope.clear()
 		records.clear()
 	else:
 		if not _previous_source_record_scope.is_empty() and not records.is_empty():
 			_keep_source_records(_previous_source_record_scope,records)
+		_reused_empty_rosters = {}
 		if not scope.is_empty(): previous_records = _take_source_records(scope)
 		records = {}
+	_source_empty_rosters = {}
 	_previous_source_record_scope = scope
 	var reviewed:Dictionary={}
 	mark = FRAME_HITCH.detail_next("pop.scope", mark)
@@ -149,9 +167,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 			var native_record: Dictionary = previous_records.get(source_key, {})
 			if native_record.get("source_m_current523_final") != true or native_record.get("source_m_catalog_key") != source_key \
 				or native_record.get("source_m_runtime_host_map") != next_map or native_record.get("source_m_allow_contextual") != allow_contextual:
-				var roster_started: int = FRAME_HITCH.now()
-				native_record = SOURCE_M_ROSTER.for_spawn(source_key, next_map, "", allow_contextual)
-				FRAME_HITCH.detail("pop.roster", roster_started)
+				native_record = _roster_for(source_key, next_map, allow_contextual)
 			if native_record.is_empty() or region.monster_types != [source_key]: continue
 			records[source_key] = native_record
 		if region.has("source_game_id"):
@@ -195,7 +211,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 ## existing records throughout. Slots, boss state and pre-admission rebuild.
 func _keep_source_records(scope: Dictionary, kept: Dictionary) -> void:
 	_take_source_records(scope)
-	_source_records_by_scope.append([scope,kept])
+	_source_records_by_scope.append([scope,kept,_source_empty_rosters])
 	var unpinned: int = _source_records_by_scope.filter(func(entry: Array) -> bool: return not _pinned_scope(entry[0])).size()
 	var index: int = 0
 	while unpinned > SOURCE_RECORD_SCOPES and index < _source_records_by_scope.size():
@@ -209,13 +225,34 @@ static func _pinned_scope(scope: Dictionary) -> bool:
 	return int(scope.get("land_id", -1)) == PINNED_SOURCE_LAND
 
 ## The kept records of `scope` ({} when none), removed from the kept list.
+## Also sets _reused_empty_rosters to that scope's confirmed empties.
 func _take_source_records(scope: Dictionary) -> Dictionary:
+	_reused_empty_rosters = {}
 	for index: int in range(_source_records_by_scope.size()):
 		if _source_records_by_scope[index][0] == scope:
 			var found: Dictionary = _source_records_by_scope[index][1]
+			if _source_records_by_scope[index].size() > 2: _reused_empty_rosters = _source_records_by_scope[index][2]
 			_source_records_by_scope.remove_at(index)
 			return found
 	return {}
+
+static func _empty_roster_key(source_key: String, host_map: String, allow_contextual: bool) -> String:
+	return "%s|%s|%s" % [source_key, host_map, str(allow_contextual)]
+
+## One region's roster record ({} for none). A confirmed empty kept with the
+## reused scope is not asked again; a new confirmed empty is remembered for
+## this population; any other empty is asked again next time.
+func _roster_for(source_key: String, host_map: String, allow_contextual: bool) -> Dictionary:
+	var key: String = _empty_roster_key(source_key, host_map, allow_contextual)
+	if _reused_empty_rosters.has(key):
+		_source_empty_rosters[key] = true
+		return {}
+	var roster_started: int = FRAME_HITCH.now()
+	var looked: Dictionary = _roster_lookup.call(source_key, host_map, allow_contextual)
+	FRAME_HITCH.detail("pop.roster", roster_started)
+	var record: Dictionary = looked.get("record", {})
+	if record.is_empty() and looked.get("confirmed", false) == true: _source_empty_rosters[key] = true
+	return record
 
 func _source_record_scope_for(value: PlayableField) -> Dictionary:
 	if not value.get_meta("current523_generic_field", false): return {}
