@@ -43,7 +43,7 @@ class CouponFieldPack extends FakePack:
 		return {"_offset": offset, "classname": kind, "children": children, "options": {"widgetOptions": widget}}
 
 class FakeWorld extends Node:
-	var character_name: String="시험기사"
+	var character_display_name: String="시험기사"
 	var job_class: String="기사"
 	var npc_name_changes: Array[bool]=[]
 	func set_npc_names_visible(enabled: bool) -> void:

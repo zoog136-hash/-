@@ -99,6 +99,9 @@
   },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
+  },
+  "settings_quickpage_main_test": {
+   "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   }
  }
 }
