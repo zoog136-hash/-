@@ -7,6 +7,7 @@ const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
 const PREVIOUS_EXIT = preload("res://scripts/boot/previous_exit.gd")
 const MOVE_STOPS = preload("res://scripts/diag/move_stop_log.gd")
+const MEMORY_MAP = preload("res://scripts/boot/memory_map_report.gd")
 const NODE_NAME := "TwilightPerformanceReport"
 const DIRECTORY := "user://performance_reports"
 const PREFIX := "TWILIGHT-performance-"
@@ -132,7 +133,7 @@ func _snapshot(state: String) -> Dictionary:
 		"pid":OS.get_process_id(), "clock_sync":{"start":_start_clock,"capture":captured},
 		"hitch_log":hitch, "last_sample":_latest_metrics.duplicate(), "boot":_boot_summary(),
 		"critical":_latest_critical.duplicate(true), "previous_exit":_previous_exit.duplicate(true),
-		"move_stops":MOVE_STOPS.summary()}
+		"move_stops":MOVE_STOPS.summary(), "memory":MEMORY_MAP.summary()}
 
 static func _boot_summary() -> Dictionary:
 	var boot: Dictionary = BOOT_LOG.summary()
@@ -277,6 +278,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not critical.is_empty(): result["critical"] = critical
 	var stops: Dictionary = MOVE_STOPS.clean(snapshot.get("move_stops"))
 	if not stops.is_empty(): result["move_stops"] = stops
+	var memory: Dictionary = MEMORY_MAP.clean(snapshot.get("memory"))
+	if not memory.is_empty(): result["memory"] = memory
 	var previous: Dictionary = _previous(snapshot.get("previous_exit"))
 	if not previous.is_empty(): result["previous_exit"] = previous
 	if raw_sample is Dictionary:

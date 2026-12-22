@@ -1,0 +1,116 @@
+extends SceneTree
+## The phone's memory by kind and what its slow frames waited for
+## (memory_map_report.gd): sums, judgement, cost bounds and the exported report.
+const MAP = preload("res://scripts/boot/memory_map_report.gd")
+const REPORT = preload("res://scripts/boot/performance_report_session.gd")
+const PROBE = preload("res://scripts/boot/frame_hitch_probe.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+func _initialize() -> void: run.call_deferred()
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("MEMORY_MAP_REPORT_FAIL: ", label)
+
+func write(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+func mapping(name: String, rss: int, swap: int) -> String:
+	return "7a10000000-7a10200000 rw-p 00000000 00:00 0                    %s\nSize:   2048 kB\nRss:    %d kB\nPss:    1 kB\nSwap:   %d kB\nSwapPss: 9 kB\nVmFlags: rd wr\n" % [name, rss, swap]
+
+func groups() -> void:
+	for pair: Array in [["[anon:scudo:primary]", "heap"], ["[heap]", "heap"], ["/dev/kgsl-3d0", "gpu"], ["/dev/mali0", "gpu"], ["/dmabuf:system", "gpu"],
+			["[anon:dalvik-main space]", "java"], ["/data/app/x/base.apk", "java"], ["/data/app/x/lib/arm64/libgodot_android.so", "code"], ["[stack]", "stack"],
+			["[anon:stack_and_tls:123]", "stack"], ["/data/user/0/app/files/pack.zip", "file"], ["", "anon"], ["[anon:.bss]", "anon"]]:
+		check(MAP.group_of(pair[0]) == pair[1], "%s is %s" % [pair[0], pair[1]])
+
+func sums() -> void:
+	var path: String = "user://memory_map_test/smaps"
+	write(path, mapping("[anon:scudo:primary]", 1000, 4000) + mapping("[anon:scudo:secondary]", 24, 96) + mapping("/dev/kgsl-3d0", 512, 0) + mapping("", 100, 200) + mapping("/data/a folder/libgodot_android.so", 2048, 0))
+	var totals: Dictionary = MAP.measure(path)
+	check(totals == {"heap": [1024, 4096], "gpu": [512, 0], "anon": [100, 200], "code": [2048, 0]}, "resident and swapped KB per kind: %s" % [totals])
+	check(MAP.measure("user://memory_map_test/none").is_empty(), "no file, no numbers")
+	MAP.reset_for_tests()
+	check(MAP.heartbeat(59.0, path).is_empty() and MAP._task < 0, "nothing is read before its time")
+	check(MAP.heartbeat(61.0, path).is_empty() and MAP._task >= 0, "the reading runs on a worker")
+	var fields: Dictionary = {}
+	for turn: int in 200:
+		fields = MAP.heartbeat(66.0, path)
+		if not fields.is_empty(): break
+		OS.delay_msec(5)
+	check(fields.get("heap_rss_mb") == 1 and fields.get("heap_swap_mb") == 4 and fields.get("code_rss_mb") == 2, "its numbers come with a later heartbeat: %s" % [fields])
+	check(MAP.heartbeat(600.0, path).is_empty() and MAP._task < 0, "once, not every heartbeat")
+	MAP.heartbeat(1201.0, path)
+	check(MAP._task >= 0, "and once more well into the session")
+	for turn: int in 200:
+		if not MAP.heartbeat(1206.0, path).is_empty(): break
+		OS.delay_msec(5)
+	check(MAP.heartbeat(9000.0, path).is_empty() and MAP._task < 0 and MAP._maps.size() == 2, "two samples a run")
+
+func thread(faults: int, cpu_ms: int, schedstat: bool = true) -> String:
+	var folder: String = "user://memory_map_test/thread"
+	write(folder + "/stat", "77 (Godot (main) x) S 1 77 0 0 -1 4194560 5000 0 %d 0 %d %d 0 0 20 0 60 0 1 2 3\n" % [faults, cpu_ms / 10, 0])
+	if schedstat: write(folder + "/schedstat", "%d 5 6\n" % (cpu_ms * 1000000))
+	elif FileAccess.file_exists(folder + "/schedstat"): DirAccess.remove_absolute(folder + "/schedstat")
+	return folder
+
+func slow_frames() -> void:
+	check(MAP.thread_counters(thread(12, 340)) == PackedInt64Array([12, 340000000]), "faults and CPU time of the thread")
+	check(MAP.thread_counters(thread(12, 340, false)) == PackedInt64Array([12, 340000000]), "without schedstat from the 10 ms ticks")
+	check(MAP.thread_counters("user://memory_map_test/none").is_empty(), "nothing where the system has none")
+	MAP.reset_for_tests()
+	MAP.frame(16000, thread(0, 0))
+	check(MAP._before.is_empty() and MAP.take_slow().is_empty(), "smooth play reads nothing")
+	MAP.frame(80000, thread(100, 100))
+	check(MAP.take_slow() == {"slow_unread_n": 1, "slow_unread_ms": 80}, "the first slow frame has no reading before it")
+	MAP.frame(16000, thread(100, 110))
+	MAP.frame(100000, thread(101, 200))
+	MAP.frame(100000, thread(102, 210))
+	MAP.frame(100000, thread(400, 290))
+	check(MAP.take_slow() == {"slow_busy_n": 1, "slow_busy_ms": 100, "slow_waited_n": 1, "slow_waited_ms": 100, "slow_paged_n": 1, "slow_paged_ms": 100}, "computing, waiting and reading memory back are told apart")
+	check(MAP.take_slow().is_empty(), "each heartbeat counts its own frames")
+	for turn: int in MAP.WATCH_FRAMES: MAP.frame(16000, thread(400, 300))
+	check(MAP._watch == 0 and MAP._before.is_empty(), "the reading stops after %d smooth frames" % MAP.WATCH_FRAMES)
+	check(MAP.summary().slow == {"unread": [1, 80], "busy": [1, 100], "waited": [1, 100], "paged": [1, 100]}, "the run keeps its totals")
+
+func report() -> void:
+	MAP._maps.append({"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900})
+	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
+	check(cleaned.get("memory", {}).get("maps") == [{"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900}] and cleaned.memory.slow.paged == [1, 100], "the exported report carries both: %s" % [cleaned.get("memory")])
+	check(REPORT.clean_snapshot({"memory": {"maps": [{"path": "/data/user", "heap_rss_mb": "x"}], "slow": {"other": [1, 2], "paged": ["a", 2]}}}).get("memory") == null, "names and texts from elsewhere are dropped")
+	check(not REPORT.clean_snapshot({}).has("memory"), "a run without numbers exports nothing new")
+
+func live() -> void:
+	# This system's own files, through the real probe.
+	MAP.reset_for_tests()
+	if not FileAccess.file_exists("/proc/self/smaps"): return
+	var totals: Dictionary = MAP.measure("/proc/self/smaps")
+	check(int(totals.get("heap", [0])[0]) > 1000 and totals.has("code"), "the running process: %s" % [totals])
+	var probe := PROBE.new()
+	root.add_child(probe)
+	for turn: int in 3: await process_frame
+	check(MAP.thread_counters(probe._thread_folder).size() == 2, "the main thread's counters")
+	OS.delay_msec(70)
+	await process_frame
+	await process_frame
+	check(MAP._watch > 0, "a slow frame starts the watch")
+	var began: int = Time.get_ticks_usec()
+	for turn: int in 100: MAP.thread_counters(probe._thread_folder)
+	print("MEMORY_MAP_COST usec per read ", (Time.get_ticks_usec() - began) / 100.0)
+	probe.queue_free()
+	await process_frame
+
+func run() -> void:
+	groups()
+	sums()
+	slow_frames()
+	report()
+	await live()
+	print("MEMORY_MAP_REPORT_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
+	quit(0 if failures.is_empty() else 1)
