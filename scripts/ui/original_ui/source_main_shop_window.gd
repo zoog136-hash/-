@@ -19,6 +19,7 @@ extends RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
+const CashMarket=preload("res://scripts/shop/source523_cash_market.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const Store=preload("res://scripts/ui/original_ui/source_main_store_window.gd")
@@ -85,6 +86,13 @@ const PRICE=11632
 const PICTURE=10376
 const TITLE=4072
 const HIDDEN_TEXTS: Array[int]=[13448,13072,12296]
+## The card's own unavailable state, Nd_Slot_Off (dark cover, lock picture and
+## Text_Center), authored hidden. It is mounted for a product this character
+## can not buy again, with the client's label UITextData_Korean 54752.
+const SLOT_OFF=1168
+const SLOT_OFF_COUNT=1636
+const SLOT_OFF_TEXT=1232
+const PURCHASED_DESC: int=54752
 ## Shop_List_SlotSet: column width and the two card centres (Cocos y up).
 const COLUMN_WIDTH: float=294.0
 const CARD_X: float=147.0
@@ -484,7 +492,13 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	var picture: Dictionary = panel.call("_entry_image", entry) if picture_slot and not entry.is_empty() else {}
 	bindings[PICTURE] = {"role":"source_asset_slot","visible":false} if picture_slot else {"visible":false}
 	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
-	var scope: Array[int]=_subtree(tree,CARD_SCOPE)
+	var roots: Array[int]=CARD_SCOPE.duplicate()
+	if order.is_empty() and _purchased(id):
+		roots.append(SLOT_OFF)
+		bindings[SLOT_OFF]={"visible":true}
+		bindings[SLOT_OFF_COUNT]={"role":"static_source_text","visible":false}
+		bindings[SLOT_OFF_TEXT]={"role":"source_text","text":purchased_label()}
+	var scope: Array[int]=_subtree(tree,roots)
 	_consume_touch(tree,scope,bindings)
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,CARD,scope,bindings)
@@ -497,6 +511,16 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	_forward_drag(scene,BUY,Callable(self,"_list_input"))
 	return {"ok":true,"scene":scene}
 
+func _purchased(id: int) -> bool:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var runtime: Object=hud.get_parent().get("source_shop") if hud!=null and hud.get_parent()!=null else null
+	var state: Variant=runtime.get("state") if runtime!=null else null
+	return state is Dictionary and CashMarket.purchase_completed(id,state)
+
+static func purchased_label() -> String:
+	var text: String=str(DEF.row("UITextData_Korean",PURCHASED_DESC).get("Description","")).strip_edges()
+	return text if not text.is_empty() else "구매 완료"
+
 func _buy(id: int) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
 	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
@@ -505,6 +529,9 @@ func _buy(id: int) -> Dictionary:
 	if hud==null or parent==null:return _fail("source_shop_window_host_unavailable")
 	var runtime: Object=hud.get_parent().get("source_shop")
 	if runtime==null:return _fail("source_shop_window_runtime_missing")
+	if _purchased(id):
+		hud.call("show_message",CashMarket.PURCHASED_REASON)
+		return {"ok":true,"refused":CashMarket.PURCHASED_REASON}
 	var quote: Dictionary=runtime.call("quote",id,1)
 	if not quote.get("ok",false):
 		var reason: String=str(quote.get("reason","구매할 수 없는 상품입니다"))
@@ -512,6 +539,7 @@ func _buy(id: int) -> Dictionary:
 		hud.call("show_message",reason)
 		return {"ok":true,"refused":reason}
 	var limit: int=Store.affordable(quote,hud.get_parent())
+	if CashMarket.once_per_character(id):limit=mini(limit,1)
 	if limit<1:
 		var short: String=shortage_text(id)
 		hud.call("show_message",short)

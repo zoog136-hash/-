@@ -56,3 +56,28 @@ static func finish(prefix: String) -> void:
 	if prefix.is_empty() or not Hitch._counters.has(prefix + "at_us"): return
 	var begin: int = Hitch._counters[prefix + "at_us"]
 	Hitch.count_untrailed(prefix + "duration_us", maxi(0, Hitch.now() - Hitch._last_frame - begin))
+
+## The window just built: its node count, distinct textures and their
+## RGBA8-equivalent size (ui.trace.window.<n>.<screen>.<action>.nodes /
+## textures / texture_kb). Only for the bounded, already-kept window traces;
+## the walk reads the built tree and changes nothing.
+static func contents(prefix: String, scene: Node) -> void:
+	if prefix.is_empty() or not is_instance_valid(scene) or not Hitch._counters.has(prefix + "at_us"): return
+	var nodes: int = 0
+	var seen: Dictionary = {}
+	var texels: int = 0
+	var stack: Array[Node] = [scene]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		nodes += 1
+		var texture: Texture2D = null
+		if node is Sprite2D: texture = (node as Sprite2D).texture
+		elif node is TextureRect: texture = (node as TextureRect).texture
+		elif node is NinePatchRect: texture = (node as NinePatchRect).texture
+		if texture != null and not seen.has(texture.get_instance_id()):
+			seen[texture.get_instance_id()] = true
+			texels += texture.get_width() * texture.get_height()
+		stack.append_array(node.get_children())
+	Hitch.count_untrailed(prefix + "nodes", nodes)
+	Hitch.count_untrailed(prefix + "textures", seen.size())
+	Hitch.count_untrailed(prefix + "texture_kb", texels * 4 / 1024)

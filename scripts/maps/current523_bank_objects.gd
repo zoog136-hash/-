@@ -58,6 +58,9 @@ var _textures: Dictionary = {}
 var _texture_bytes: int = 0
 var _records: Array[Dictionary] = []
 var _nodes: Array[Node2D] = []
+## Record key of each holder in _nodes, and key -> [holder, shown sprite, mode].
+var _node_keys: Array[Vector4] = []
+var _holders: Dictionary = {}
 # Source-order holders stay authoritative. This bounded index only avoids
 # visiting static placements on every tick; clocks and redraw order are kept.
 var _placement_sprite_ids: Dictionary = {}
@@ -133,84 +136,99 @@ func refresh(records: Array[Dictionary], malformed: int = 0) -> void:
 	var drawn: int = 0
 	var unresolved: Dictionary = {}
 	_deferred_ids.clear()
-	# Existing holders by record key; duplicates keep their occurrence order.
-	var by_key: Dictionary = {}
-	for node: Node2D in _nodes:
-		var held: String = str(node.get_meta("record_key", ""))
-		if held.is_empty(): continue
-		by_key[held] = node
-	var seen: Dictionary = {}
-	var entries: Array = []
+	# The state of one sprite ID is the same for all its records: ask once.
+	# null = waits for a later refresh, else the sprite record.
+	var by_id: Dictionary = {}
+	var needs_static: bool = false
+	var rows: Array[Dictionary] = []
 	for row: Dictionary in records:
-		if entries.size() >= MAX_DRAWN: break
-		if sprite_load_budget_usec >= 0 and not _sprites.has(int(row.sprite_id)):
-			if _inputs_waiting(int(row.sprite_id)):
-				deferred += 1
-				_deferred_ids[int(row.sprite_id)] = true
-				FRAME_HITCH.count("map.object_sprite_wait_skipped")
-				continue
-			if load_spent >= sprite_load_budget_usec:
-				deferred += 1
-				_deferred_ids[int(row.sprite_id)] = true
-				continue
-			var load_started: int = Time.get_ticks_usec()
-			var loading: Dictionary = _sprite(int(row.sprite_id))
-			load_spent += Time.get_ticks_usec() - load_started
-			if loading.get("background_pending", false):
-				deferred += 1
-				_deferred_ids[int(row.sprite_id)] = true
-				continue
-		var sprite: Dictionary = _sprite(int(row.sprite_id))
-		if not sprite.ok:
-			unresolved[str(row.sprite_id)] = sprite.get("error", "unresolved")
-			continue
-		var base_key: String = "%d:%s:%s" % [int(row.sprite_id), str(row.raw_x), str(row.raw_y)]
-		var occurrence: int = int(seen.get(base_key, 0))
-		seen[base_key] = occurrence + 1
-		entries.append([row, sprite, base_key + "#" + str(occurrence)])
-	_resolve_static_attributes(entries, deferred == 0)
-	# Holders of records no longer listed are reused for new records (bounded
-	# allocation), then the rest are detached.
-	var claimed: Dictionary = {}
-	for entry: Array in entries:
-		if by_key.has(entry[2]): claimed[entry[2]] = true
+		if rows.size() >= MAX_DRAWN: break
+		var id: int = int(row.sprite_id)
+		if not by_id.has(id):
+			var state: Variant = null
+			if sprite_load_budget_usec >= 0 and not _sprites.has(id):
+				if _inputs_waiting(id): FRAME_HITCH.count("map.object_sprite_wait_skipped")
+				elif load_spent < sprite_load_budget_usec:
+					var load_started: int = Time.get_ticks_usec()
+					var loading: Dictionary = _sprite(id)
+					load_spent += Time.get_ticks_usec() - load_started
+					if not loading.get("background_pending", false): state = loading
+			else: state = _sprite(id)
+			by_id[id] = state
+			if state == null: _deferred_ids[id] = true
+			elif not state.ok: unresolved[str(row.sprite_id)] = state.get("error", "unresolved")
+			else:
+				_placement_sprite_ids[id] = true
+				if state.has("static_declaration") and not state.has("own_attributes") and not _static_checked.has(id): needs_static = true
+		var sprite: Variant = by_id[id]
+		if sprite == null: deferred += 1
+		elif sprite.ok: rows.append(row)
+	if needs_static:
+		var entries: Array = []
+		for row: Dictionary in rows: entries.append([row, by_id[int(row.sprite_id)]])
+		_resolve_static_attributes(entries, deferred == 0)
+		for entry: Array in entries: by_id[int(entry[0].sprite_id)] = entry[1]
+	# Holders by record: sprite ID, raw point and occurrence (duplicates keep
+	# their order). A listed record keeps its holder; holders of records no
+	# longer listed are reused for new records (bounded allocation), then the
+	# rest are detached.
+	var previous: Dictionary = _holders
+	var next: Dictionary = {}
+	var keys: Array[Vector4] = []
+	var seen: Dictionary = {}
+	for row: Dictionary in rows:
+		var key := Vector4(row.sprite_id, row.raw_x, row.raw_y, 0.0)
+		var occurrence: int = int(seen.get(key, 0))
+		seen[key] = occurrence + 1
+		key.w = occurrence
+		keys.append(key)
+		var held: Variant = previous.get(key)
+		if held != null and is_instance_valid(held[0]): next[key] = held
 	var pool: Array[Node2D] = []
-	for node: Node2D in _nodes:
-		if not is_instance_valid(node) or node.get_parent() != self: continue
-		if not claimed.has(str(node.get_meta("record_key", ""))): pool.append(node)
+	if next.size() < _nodes.size():
+		for index: int in _nodes.size():
+			var node: Node2D = _nodes[index]
+			if is_instance_valid(node) and node.get_parent() == self and not next.has(_node_keys[index]): pool.append(node)
 	var next_nodes: Array[Node2D] = []
 	var pool_at: int = 0
-	for entry: Array in entries:
-		var row: Dictionary = entry[0]
-		var sprite: Dictionary = entry[1]
-		var key: String = entry[2]
-		var node: Node2D = by_key.get(key) as Node2D if claimed.has(key) else null
-		var same: bool = node != null and node.has_meta("shown_sprite") and is_same(node.get_meta("shown_sprite"), sprite) and str(node.get_meta("shown_mode", "")) == _mode
-		if node != null:
-			reused += 1
-		elif pool_at < pool.size():
-			node = pool[pool_at]
-			pool_at += 1
+	var kept: int = 0
+	for index: int in rows.size():
+		var row: Dictionary = rows[index]
+		var sprite: Dictionary = by_id[int(row.sprite_id)]
+		var key: Vector4 = keys[index]
+		var held: Variant = next.get(key)
+		var node: Node2D
+		if held != null:
+			node = held[0]
 			reused += 1
 		else:
-			node = Node2D.new()
-			add_child(node)
-			created += 1
+			if pool_at < pool.size():
+				node = pool[pool_at]
+				pool_at += 1
+				reused += 1
+			else:
+				node = Node2D.new()
+				add_child(node)
+				created += 1
+			node.set_meta("sprite_id", int(row.sprite_id))
+			held = [node, null, ""]
+			next[key] = held
 		next_nodes.append(node)
-		node.position = coordinates.to_world(Vector2(row.raw_x, row.raw_y), false)
-		node.set_meta("sprite_id", int(row.sprite_id))
-		node.set_meta("record_key", key)
-		_placement_sprite_ids[int(row.sprite_id)] = true
-		if not same:
+		var point: Vector2 = coordinates.to_world(Vector2(row.raw_x, row.raw_y), false)
+		if node.position != point: node.position = point
+		if held[1] is Dictionary and is_same(held[1], sprite) and held[2] == _mode: kept += 1
+		else:
 			# A new record, a replaced sprite record or another playback mode
 			# shows frame zero again; a kept one keeps its current frame.
+			held[1] = sprite
+			held[2] = _mode
 			node.set_meta("frame", -1)
 			node.set_meta("shown_sprite", sprite)
-			node.set_meta("shown_mode", _mode)
 			_show(node, sprite, 0)
-		else:
-			FRAME_HITCH.count("map.object_holders_kept")
 		drawn += 1
+	_holders = next
+	_node_keys = keys
+	FRAME_HITCH.count("map.object_holders_kept", kept)
 	# Unused holders are detached at once (never drawn again).
 	for index: int in range(pool_at, pool.size()):
 		remove_child(pool[index])

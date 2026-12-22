@@ -1058,7 +1058,10 @@ var _slow_tick_delta: float = 0.0
 var _hud_refresh_clock: float = 0.0
 var _target_hud_clock: float = 0.0
 
+## The world section's own time had no names in the phone report (523.1884:
+## 39.7 ms of a 61 ms frame): "world.<step>" and "tick.<step>" details name it.
 func _process_frame(delta: float) -> void:
+	var step: int = FRAME_HITCH.now()
 	EQUIPMENT523_INVOKE_DEBUFF.tick(self,delta)
 	equipment523.tick(self,delta)
 	if death_recovery.blocked(): return
@@ -1072,6 +1075,7 @@ func _process_frame(delta: float) -> void:
 	# The full craft index is no longer needed by play (see
 	# _patch523_craft_items_for_ids): no background warm build.
 	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
+	step = FRAME_HITCH.detail_next("world.begin", step)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
@@ -1082,6 +1086,7 @@ func _process_frame(delta: float) -> void:
 		# class change swaps the body), read in a standing or moving pose.
 		if is_instance_valid(player) and player.motion.state in ["idle", "walk", "run"]: _layout_player_overhead()
 		_process_slow(slow_delta)
+		step = FRAME_HITCH.detail_next("world.tick", step)
 	_hud_refresh_clock -= delta
 	if stat_hud_refresh_pending and _hud_refresh_clock <= 0.0:
 		_hud_refresh_clock = HUD_REFRESH_SECONDS
@@ -1111,6 +1116,7 @@ func _process_frame(delta: float) -> void:
 	var hitch_6: int = FRAME_HITCH.now()
 	loot_pickup.tick(delta)
 	FRAME_HITCH.add("loot", hitch_6)
+	step = FRAME_HITCH.detail_next("world.field", step)
 	auto_attack_timer = maxf(0.0, auto_attack_timer - delta)
 	var skill_effect_expired: bool = _tick_skill_buffs(delta,false)
 	_tick_skill_cooldowns(delta)
@@ -1118,6 +1124,7 @@ func _process_frame(delta: float) -> void:
 	var skill_refreshed: bool = _run_auto_buff_quickslots(delta)
 	if skill_effect_expired and not skill_refreshed: _publish_timed_buff_hud()
 	FRAME_HITCH.add("skills", buff_started)
+	step = FRAME_HITCH.detail_next("world.skills", step)
 	item_life523.tick(delta)
 	item_invoke523.tick(delta)
 	dungeon_extras523.tick()
@@ -1129,7 +1136,9 @@ func _process_frame(delta: float) -> void:
 	if not TOTEMS_REMOVED523: totem_combat.tick(delta)
 	ENCHANT_AURA523.tick(self, delta)
 	_advance_skill_charge(delta)
+	step = FRAME_HITCH.detail_next("world.effects", step)
 	_tick_automatic_save(delta)
+	step = FRAME_HITCH.detail_next("world.save", step)
 	# M81: the timer advances every frame; a fire runs the manager callback (enable gate, then
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
@@ -1137,6 +1146,7 @@ func _process_frame(delta: float) -> void:
 	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
+		FRAME_HITCH.detail("world.auto_slots", step)
 	if auto_active:
 		# Hold one due sweep until the next legal action, including when a
 		# normal attack is still in its windup on the timer frame.
@@ -1215,10 +1225,13 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	var step: int = FRAME_HITCH.now()
 	_warm_critical_effects()
+	step = FRAME_HITCH.detail_next("tick.crit_warm", step)
 	option_awakening.refresh_summon_timers()
 	_expire_primary_card_scrolls()
 	inventory_automation.maintenance.tick()
+	FRAME_HITCH.detail("tick.maintenance", step)
 	var hitch_0: int = FRAME_HITCH.now()
 	monsterbook523_runtime.tick()
 	FRAME_HITCH.add("monsterbook", hitch_0)
@@ -1232,8 +1245,11 @@ func _process_slow(delta: float) -> void:
 	content523.tick(delta)
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
+	step = FRAME_HITCH.now()
 	expedition_local.tick(delta)
+	step = FRAME_HITCH.detail_next("tick.expedition", step)
 	var item_buff_update: ItemBuffTick = _tick_item_buffs(delta, false)
+	step = FRAME_HITCH.detail_next("tick.item_buffs", step)
 	ain_refresh_clock -= delta
 	if ain_refresh_clock <= 0.0:
 		ain_refresh_clock = 1.0
@@ -1243,9 +1259,13 @@ func _process_slow(delta: float) -> void:
 		unconfirmed523.advance_time()
 		LOCAL_TOWER.tick(self)
 		if not source_dungeon_runs.state.active.is_empty(): _refresh_source_dungeon_panel()
+		step = FRAME_HITCH.detail_next("tick.ain", step)
 		_update_ain_hud()
+		step = FRAME_HITCH.detail_next("tick.ain_hud", step)
 	_tick_catalog_recovery(delta)
+	step = FRAME_HITCH.detail_next("tick.recovery", step)
 	combinations.tick(delta)
+	FRAME_HITCH.detail("tick.combinations", step)
 	var ai_users_started: int = FRAME_HITCH.now()
 	ai_users.tick(delta)
 	FRAME_HITCH.detail("ai.tick", ai_users_started)
@@ -1489,6 +1509,17 @@ func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if not _stat_memo.has(key): _stat_memo[key] = _worn_stat_row(slot, worn)
 	return _stat_memo[key]
 
+## Stat record of every worn slot, in slot order. One HUD publish sums about
+## thirty different fields over them; a stat scope walks the slots once.
+func _worn_records_for_stats() -> Array[Dictionary]:
+	if _stat_memo_depth > 0 and _stat_memo.has("worn_records"): return _stat_memo.worn_records
+	var records: Array[Dictionary] = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot, {})
+		if worn is Dictionary and not (worn as Dictionary).is_empty(): records.append(_equipment_record_for_stats(slot, worn as Dictionary))
+	if _stat_memo_depth > 0: _stat_memo["worn_records"] = records
+	return records
+
 func _equipment_inven_sum(key: String) -> float:
 	if _stat_memo_depth == 0: return _equipment_inven_sum_uncached(key)
 	var memo_key: String = "inven_sum:"+key
@@ -1497,11 +1528,8 @@ func _equipment_inven_sum(key: String) -> float:
 
 func _equipment_inven_sum_uncached(key: String) -> float:
 	var total: float = 0.0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var raw: Variant = equipped_items.get(slot, {})
-		if raw is Dictionary and not (raw as Dictionary).is_empty():
-			var record: Dictionary = _equipment_record_for_stats(slot, raw as Dictionary)
-			total += float(record.get(key, 0.0))
+	for record: Dictionary in _worn_records_for_stats():
+		total += float(record.get(key, 0.0))
 	for record: Dictionary in _equipment523_bonus_records():
 		total += float(record.get(key, 0.0))
 	return total
@@ -1510,20 +1538,16 @@ func _equipment_inven_sum_uncached(key: String) -> float:
 ## (current523_native_item_projection.RUNTIME_TYPED), not baked.
 func _equipment_runtime_typed_sum(key: String) -> float:
 	var total: float = 0.0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var raw: Variant = equipped_items.get(slot, {})
-		if raw is Dictionary and not (raw as Dictionary).is_empty():
-			total += NATIVE_PROJECTION523.runtime_typed_value(_equipment_record_for_stats(slot, raw as Dictionary), key)
+	for record: Dictionary in _worn_records_for_stats():
+		total += NATIVE_PROJECTION523.runtime_typed_value(record, key)
 	return total
 
 ## Equipment defense rows resolved at runtime from the original rows
 ## (equipment_original_defense523: RangeDamageReduction, PVPDamageReductionPercent).
 func _equipment_original_defense_sum(key: String) -> float:
 	var total: float = 0.0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var raw: Variant = equipped_items.get(slot, {})
-		if raw is Dictionary and not (raw as Dictionary).is_empty():
-			total += ORIGINAL_DEFENSE523.value(_equipment_record_for_stats(slot, raw as Dictionary), key)
+	for record: Dictionary in _worn_records_for_stats():
+		total += ORIGINAL_DEFENSE523.value(record, key)
 	return total
 
 func _equipped_numeric_sum(key: String) -> float:
@@ -2149,6 +2173,13 @@ func _equipped_bless_bonus(stat: String) -> int:
 
 func _equipped_bless_bonus_uncached(stat: String) -> int:
 	var total: int = 0
+	for bonus: Dictionary in _worn_bless_bonuses(): total += int(bonus.get(stat, 0))
+	return total
+
+## Blessing bonus of each blessed worn item (prepared once per stat scope).
+func _worn_bless_bonuses() -> Array[Dictionary]:
+	if _stat_memo_depth > 0 and _stat_memo.has("bless_bonuses"): return _stat_memo.bless_bonuses
+	var bonuses: Array[Dictionary] = []
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var worn: Variant = equipped_items.get(slot, {})
 		if not (worn is Dictionary) or (worn as Dictionary).is_empty():
@@ -2167,9 +2198,9 @@ func _equipped_bless_bonus_uncached(stat: String) -> int:
 			continue
 		var kind: String = _enhancement_kind_for_record(record)
 		record=PATCH523_ENHANCE.prepare(patch523_equipment,record,2)
-		var bonus: Dictionary = EQUIPMENT_BLESSING.bonus_for(str(record.get("grade", "")), kind,record)
-		total += int(bonus.get(stat, 0))
-	return total
+		bonuses.append(EQUIPMENT_BLESSING.bonus_for(str(record.get("grade", "")), kind,record))
+	if _stat_memo_depth > 0: _stat_memo["bless_bonuses"] = bonuses
+	return bonuses
 
 func _equipment_attribute_bonus(stat: String) -> int:
 	if _stat_memo_depth == 0: return _equipment_attribute_bonus_uncached(stat)
@@ -2179,10 +2210,8 @@ func _equipment_attribute_bonus(stat: String) -> int:
 
 func _equipment_attribute_bonus_uncached(stat: String) -> int:
 	var result: int = 0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var entry: Variant = equipped_items.get(slot, {})
-		if entry is Dictionary and not (entry as Dictionary).is_empty():
-			result += ITEM_OPTIONS.attribute(_equipment_record_for_stats(slot, entry as Dictionary), stat)
+	for record: Dictionary in _worn_records_for_stats():
+		result += ITEM_OPTIONS.attribute(record, stat)
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.attribute(record, stat)
 	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
@@ -2269,10 +2298,8 @@ func _equipment_accuracy_bonus(kind: String) -> int:
 
 func _equipment_accuracy_bonus_uncached(kind: String) -> int:
 	var result: int = (_equipped_bless_bonus("accuracy") if kind in ["melee", "ranged"] else 0) + _source_enchantment_extra(ACCESSORY_EQUIPMENT_SLOTS,kind+"_accuracy") + (_source_enchantment_extra(["weapon"],"accuracy") if kind in ["melee","ranged"] else 0)
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var entry: Variant = equipped_items.get(slot, {})
-		if entry is Dictionary and not (entry as Dictionary).is_empty():
-			result += ITEM_OPTIONS.accuracy(_equipment_record_for_stats(slot, entry as Dictionary), kind)
+	for record: Dictionary in _worn_records_for_stats():
+		result += ITEM_OPTIONS.accuracy(record, kind)
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.accuracy(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(growth.bonus(kind+"_hit:flat") + equipment_collections.bonus(kind+"_hit:flat") + equipment_collections.bonus("pve_"+kind+"_hit:flat") + card_collections.bonus(kind+"_hit:flat") + card_collections.bonus("pve_"+kind+"_hit:flat")) + int(unconfirmed523.bonus(kind+"_hit:flat"))
@@ -2303,11 +2330,8 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var entry: Variant = equipped_items.get(slot, {})
-		if entry is Dictionary and not (entry as Dictionary).is_empty():
-			var item: Dictionary = _equipment_record_for_stats(slot, entry as Dictionary)
-			result += ITEM_OPTIONS.additional_damage(item, kind)
+	for record: Dictionary in _worn_records_for_stats():
+		result += ITEM_OPTIONS.additional_damage(record, kind)
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
@@ -7758,17 +7782,30 @@ func _equipment_enhancement_level(slot: String) -> int:
 		return 0
 	return _item_instance_level(str(record.get("instance_id", "")), str(record.get("name", "")))
 
+## slot -> [worn record as copied, the published copy]. A publish handed the
+## HUD a new deep copy of every worn item; a slot whose record is still equal
+## in every field hands over the copy it already has.
+var _published_worn: Dictionary = {}
+
 func _equipped_items_snapshot() -> Dictionary:
 	var result: Dictionary = {}
 	for slot: String in EQUIPMENT_SLOT_ORDER:
 		var value: Variant = equipped_items.get(slot, {})
-		if value is Dictionary:
-			var record: Dictionary = (value as Dictionary).duplicate(true)
-			if not record.is_empty():
-				record["enhance_level"] = _item_instance_level(str(record.get("instance_id", "")), str(record.get("name", "")))
-			result[slot] = record
-		else:
+		if not value is Dictionary or (value as Dictionary).is_empty():
 			result[slot] = {}
+			_published_worn.erase(slot)
+			continue
+		var worn: Dictionary = value
+		var level: int = _item_instance_level(str(worn.get("instance_id", "")), str(worn.get("name", "")))
+		var kept: Variant = _published_worn.get(slot)
+		if kept is Array and kept[1].enhance_level == level and kept[0] == worn:
+			result[slot] = kept[1]
+			continue
+		var copy: Dictionary = worn.duplicate(true)
+		var record: Dictionary = copy.duplicate(false)
+		record["enhance_level"] = level
+		result[slot] = record
+		_published_worn[slot] = [copy, record]
 	return result
 
 ## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
@@ -8139,6 +8176,7 @@ func _load_patch523_equipment() -> void:
 
 
 func _apply_loaded_patch523_equipment() -> void:
+	preload("res://scripts/crafting/compiled_record_cache.gd").install(patch523_equipment)
 	patch523_material_choices.clear()
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
@@ -14121,12 +14159,20 @@ func _enhancement_float_for_slots(slots: Array[String], stat: String) -> float:
 
 func _enhancement_float_for_slots_uncached(slots: Array[String], stat: String) -> float:
 	var result: float = 0.0
-	for slot: String in slots:
-		var record_value: Variant = equipped_items.get(slot, {})
-		if not (record_value is Dictionary) or (record_value as Dictionary).is_empty():
-			continue
-		result += float(_equipment_enchantment_for_stats(slot, record_value as Dictionary).get(stat, 0))
+	for table: Dictionary in _worn_enchant_tables(slots): result += float(table.get(stat, 0))
 	return result
+
+## Enchant values of the worn items in `slots`, in that order (one walk of the
+## slots per stat scope instead of one per stat).
+func _worn_enchant_tables(slots: Array[String]) -> Array[Dictionary]:
+	var key: String = "enchant_tables:" + ",".join(slots) if _stat_memo_depth > 0 else ""
+	if not key.is_empty() and _stat_memo.has(key): return _stat_memo[key]
+	var tables: Array[Dictionary] = []
+	for slot: String in slots:
+		var worn: Variant = equipped_items.get(slot, {})
+		if worn is Dictionary and not (worn as Dictionary).is_empty(): tables.append(_equipment_enchantment_for_stats(slot, worn as Dictionary))
+	if not key.is_empty(): _stat_memo[key] = tables
+	return tables
 
 func _equipment_enhancement_max(slots: Array[String]) -> int:
 	var highest: int = 0

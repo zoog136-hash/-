@@ -194,9 +194,20 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	var missing: String = world.dungeon523_land_ready(int(route.land_id))
 	if not missing.is_empty(): return {"ok":false,"reason":missing}
 	var paid: Dictionary = TRAVEL_PAYMENT.quote(world,price)
-	if not paid.get("ok",false): return paid
+	if not paid.get("ok",false):
+		if int(paid.get("save_error",OK))==ERR_UNAVAILABLE: return {"ok":false,"reason":adena_shortage_text()}
+		return paid
 	var changes: Dictionary = paid.changes if price>0 else {"gold":world.gold}
 	return {"ok":true,"route":route,"changes":changes}
+
+## Original teleport refusal for missing adena: ErrorMessage 13991 (ProtocolID
+## 1005, the protocol whose other codes are 텔레포트 실패/텔레포트 지역이 없습니다/
+## 텔레포트 할 수 없습니다, ErrorCode 2) -> UIErrorTextData_Korean 4511
+## "아데나가 부족합니다". The fallback is the same sentence for a missing row.
+const ADENA_SHORTAGE_TEXT_ID: int = 4511
+static func adena_shortage_text() -> String:
+	var text: String = str(_first("UIErrorTextData_Korean", ADENA_SHORTAGE_TEXT_ID).get("Description", "")).strip_edges()
+	return text if not text.is_empty() else "아데나가 부족합니다"
 
 ## One talk page: {ok, npc_id, npc_name, node_id, text, choices}. Page i links
 ## to page i+1; the last page carries the NPC's original function (if any).

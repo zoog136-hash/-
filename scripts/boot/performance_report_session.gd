@@ -1,6 +1,7 @@
 extends Node
 ## One Android report per game run, independent of loading/world scene changes.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BANDS = preload("res://scripts/boot/frame_hitch_bands.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
@@ -12,7 +13,7 @@ const CHECKPOINT_SECONDS: float = 15.0
 const PAUSE_MIN_MSEC: int = 2000
 const MAX_PRIVATE_REPORTS: int = 4
 const MAX_REPORT_BYTES: int = 65536
-const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb"]
+const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb", "vmswap_kb", "majflt"]
 const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "nodes", "resources", "objects", "tables", "actors",
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max",
@@ -122,6 +123,8 @@ func _exit_tree() -> void:
 func _snapshot(state: String) -> Dictionary:
 	var captured: Dictionary = _sample_clock()
 	var hitch: Dictionary = HITCH.summary()
+	hitch["bands"] = BANDS.band_summary()
+	hitch["causes"] = BANDS.cause_summary()
 	hitch["over_50ms"] = _over_50ms
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
@@ -300,7 +303,51 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 				for key: String in ["map","section","detail"]:row[key]=_label(sample.get(key))
 				clean[index].append(row)
 		log["budget_examples"]=clean
+	var totals: Array = _bands(raw_log.get("bands"))
+	if not totals.is_empty(): log["bands"] = totals
+	var causes: Dictionary = _causes(raw_log.get("causes"))
+	if not causes.is_empty(): log["causes"] = causes
 	result.hitch_log = log
+	return result
+
+## Longest draw-to-callback stalls and page fault windows (cause_summary()).
+static func _causes(value: Variant) -> Dictionary:
+	if not value is Dictionary: return {}
+	var result: Dictionary = {"stalls":[], "faults":[]}
+	if value.get("stalls") is Array:
+		for entry: Variant in (value.stalls as Array).slice(0, BANDS.STALL_KEEP):
+			if not entry is Dictionary: continue
+			var row: Dictionary = _numbers(entry, ["at_s", "usec", "swap_usec", "input_usec", "events", "event_usec"])
+			for key: String in ["event", "screen"]: row[key] = _label(entry.get(key))
+			result.stalls.append(row)
+	if value.get("faults") is Array:
+		for entry: Variant in (value.faults as Array).slice(0, BANDS.FAULT_STEPS.size()):
+			if entry is Array and entry.size() == 6: result.faults.append((entry as Array).map(_number))
+	return result
+
+## Session totals of slow frames (frame_hitch_bands.band_summary()): numbers and
+## operation names that pass _label; anything else is dropped.
+static func _bands(value: Variant) -> Array:
+	var result: Array = []
+	if not value is Array: return result
+	for band: Variant in (value as Array).slice(0, BANDS.BANDS_USEC.size()):
+		if not band is Dictionary: continue
+		var row: Dictionary = _numbers(band, ["over_usec", "frames", "usec", "unattributed_usec"])
+		var phases: Variant = band.get("phases")
+		if phases is Array and phases.size() == BANDS.PHASES.size():
+			row["phases"] = {}
+			for position: int in phases.size(): row.phases[BANDS.PHASES[position]] = _number(phases[position])
+		# A recovered file holds the names already.
+		elif phases is Dictionary: row["phases"] = _numbers(phases, BANDS.PHASES)
+		for kind: String in ["sections", "details"]:
+			var entries: Variant = band.get(kind)
+			if not entries is Array: continue
+			row[kind] = []
+			for entry: Variant in (entries as Array).slice(0, BANDS.BAND_ROWS):
+				if not entry is Array or entry.size() != 4: continue
+				var label: String = _label(entry[0])
+				if not label.is_empty(): row[kind].append([label, _number(entry[1]), _number(entry[2]), _number(entry[3])])
+		result.append(row)
 	return result
 
 ## Boot stage summary (boot_progress_log.summary()): stage and bake names

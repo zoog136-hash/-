@@ -4,6 +4,7 @@ extends Node
 const MEMORY_PRESSURE = preload("res://scripts/boot/memory_pressure.gd")
 const REPORT := preload("res://scripts/boot/performance_report_session.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
+const BANDS := preload("res://scripts/boot/frame_hitch_bands.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
@@ -43,6 +44,7 @@ func _enter_tree() -> void:
 		RenderingServer.frame_post_draw.connect(_on_post_draw)
 	get_tree().physics_frame.connect(_on_physics_dispatch)
 	get_tree().process_frame.connect(_on_process_dispatch)
+	get_tree().root.window_input.connect(_on_window_input)
 
 func _ready() -> void:
 	FRAME_HITCH.start()
@@ -60,9 +62,29 @@ func _exit_tree() -> void:
 		RenderingServer.frame_post_draw.disconnect(_on_post_draw)
 	get_tree().physics_frame.disconnect(_on_physics_dispatch)
 	get_tree().process_frame.disconnect(_on_process_dispatch)
+	get_tree().root.window_input.disconnect(_on_window_input)
 
 func _on_physics_dispatch() -> void:
 	FRAME_HITCH.scene_dispatch(true)
+
+## Emitted before the event reaches the scene, so it starts the handlers' time.
+func _on_window_input(event: InputEvent) -> void:
+	var press: bool = event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey
+	BANDS.input_event(input_kind(event), input_screen(get_tree().root.gui_get_hovered_control()) if press else "")
+
+static func input_kind(event: InputEvent) -> String:
+	if event is InputEventScreenTouch: return "touch_down" if event.pressed else "touch_up"
+	if event is InputEventMouseButton: return "mouse_down" if event.pressed else "mouse_up"
+	if event is InputEventScreenDrag or event is InputEventMouseMotion: return "drag"
+	return "key" if event is InputEventKey else "other"
+
+## File name of the nearest scripted parent of the control under the pointer.
+static func input_screen(control: Node) -> String:
+	while control != null:
+		var script: Script = control.get_script() as Script
+		if script != null and not script.resource_path.is_empty(): return script.resource_path.get_file().get_basename()
+		control = control.get_parent()
+	return ""
 
 func _on_process_dispatch() -> void:
 	FRAME_HITCH.scene_dispatch(false)
@@ -80,6 +102,7 @@ func _process(_delta: float) -> void:
 	var host: Node = get_parent()
 	var map_id: String = str(host.get("active_map_id")) if host != null else ""
 	var previous_frame_usec: int = FRAME_HITCH._last_frame
+	BANDS.close_frame()
 	FRAME_HITCH.frame(map_id)
 	if previous_frame_usec > 0:
 		REPORT.observe_frame_elapsed(FRAME_HITCH._last_frame - previous_frame_usec)
@@ -115,6 +138,7 @@ func _process(_delta: float) -> void:
 			report_fields = fields.duplicate()
 			report_fields["crit_rows"] = host.critical_report_rows()
 		REPORT.sample(report_fields, marked)
+		BANDS.close_window(BOOT_LOG.marked_number(marked, "majflt"), OS.get_name() == "Android")
 		MEMORY_PRESSURE.observe(MEMORY_PRESSURE.available_kb(marked))
 		DEFINITIONS.remember_used_tables()
 		FRAME_HITCH.detail("diag.heartbeat", started)
