@@ -1042,7 +1042,7 @@ func _fill_bag(hud: Node, root: Node2D, out: Dictionary, listing: Array) -> Dict
 ## ListView_Item of the 다중 강화 page: the picked items in pick order.
 func _fill_picks(hud: Node, root: Node2D, out: Dictionary) -> Dictionary:
 	var node: Variant=_row(root,out,P_MULTI+"ListView_Item")
-	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) else null
+	var content: Variant=node.get_meta("source_list_content") if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_enchant_window_pick_list_missing")
 	var size: Vector2=NamedTree.list_size(out,_pack,ALL,P_MULTI+"ListView_Item")
 	var index: int=0
