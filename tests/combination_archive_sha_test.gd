@@ -40,11 +40,17 @@ func _initialize() -> void:
 	check(shared.get("ok", false) and Catalog.shared_sha_reused == reused + 1, "from_zip on the shared archive reuses its measured SHA: " + str(shared.get("error", "")))
 	check(str(shared.get("catalog", {}).get("source_archive_sha256", "")) == measured, "the reused SHA equals the archive's bytes")
 	reused = Catalog.shared_sha_reused
-	var fresh_started: int = Time.get_ticks_usec()
 	var installed: Dictionary = Catalog.from_zip(path, true)
-	print("COMBINATION_ARCHIVE_SHA_TIMES ", JSON.stringify({"reused_ms": reuse_ms, "hashed_ms": (Time.get_ticks_usec() - fresh_started) / 1000.0}))
 	check(installed.get("ok", false) and Catalog.shared_sha_reused == reused, "an install hashes the file itself")
 	check(installed.get("catalog") == shared.get("catalog"), "the catalog is the same either way")
+	# Timing only, after the first call has loaded the shared tables.
+	var times: Dictionary = {"first_ms": reuse_ms}
+	for fresh: bool in [false, true, false, true]:
+		var started: int = Time.get_ticks_usec()
+		Catalog.from_zip(path, fresh)
+		var key: String = "hashed_ms" if fresh else "reused_ms"
+		times[key] = minf(float(times.get(key, INF)), (Time.get_ticks_usec() - started) / 1000.0)
+	print("COMBINATION_ARCHIVE_SHA_TIMES ", JSON.stringify(times))
 	# A size that does not match the measured archive is hashed again.
 	var kept_bytes: int = SHARED._verified_bytes
 	SHARED._verified_bytes = kept_bytes + 1
