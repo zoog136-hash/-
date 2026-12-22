@@ -436,11 +436,23 @@ func reroll(world: Node) -> void:
 		var myth_confirm: Dictionary = world.card523_swap_confirm(str(world.card523_swap_quote("변신", mythic).get("confirm_token", "")))
 		check(myth_done.get("ok", false) and int(world.inventory["다이아"]) == 200000 - 99900 and myth_confirm.get("ok", false) and int(myth_confirm.consumed) == 2 and not cards.owned["변신"].has(mythic), "신화: 99900 다이아, 확정 시 2장(중복 1 + 마지막 1) 소모")
 	check(world._save_game(true) == OK, "save before reload")
+	# The whole state in memory at the save must come back from the load. The
+	# replaced card itself was checked right after its confirm above: a later
+	# reroll in this test may legitimately draw `target` again (the pool
+	# excludes only the card being rerolled; pack run 50717634989 failed an
+	# earlier form of this check that way, 1 in ~10 runs).
 	var count_before: int = swap.swap_count("변신", target)
 	var diamonds_before: int = int(world.inventory.get("다이아", 0))
+	var swap_before: Variant = JSON.parse_string(JSON.stringify(swap.export_state()))
+	var cards_saved: Variant = JSON.parse_string(JSON.stringify(cards.export_state()))
 	swap.state = SWAP.empty_state(); world.inventory["다이아"] = 0
+	cards.owned["변신"].erase(target)
 	world._load_game(true)
-	check(world.card_swap523.swap_count("변신", target) == count_before and int(world.inventory.get("다이아", 0)) == diamonds_before and not world.card_draw_fusion.owned["변신"].has(target), "reload keeps counts, diamonds and the replaced card")
+	var swap_after: Variant = JSON.parse_string(JSON.stringify(world.card_swap523.export_state()))
+	var cards_after: Variant = JSON.parse_string(JSON.stringify(world.card_draw_fusion.export_state()))
+	check(world.card_swap523.swap_count("변신", target) == count_before and swap_after == swap_before, "reload keeps the swap counts, pending and confirmed state (count %d/%d)" % [world.card_swap523.swap_count("변신", target), count_before])
+	check(int(world.inventory.get("다이아", 0)) == diamonds_before, "reload keeps the diamonds (%d/%d)" % [int(world.inventory.get("다이아", 0)), diamonds_before])
+	check(cards_after == cards_saved and world.card_draw_fusion.owned["변신"].has(target) == (cards_saved as Dictionary).owned["변신"].has(target), "reload keeps the cards as saved (target owned %s/%s)" % [str(world.card_draw_fusion.owned["변신"].has(target)), str((cards_saved as Dictionary).owned["변신"].has(target))])
 
 func skill_cards(world: Node) -> void:
 	var cards = world.skill_cards523
