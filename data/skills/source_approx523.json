@@ -368,11 +368,6 @@
         "class": "암흑기사",
         "why": "DarkAttack의 명중 비례 대미지 계산식이 원본에 없음"
       },
-      "lmref_c92955afa1bfc843": {
-        "name": "다크 아이",
-        "class": "암흑기사",
-        "why": "원본은 패시브가 아닌 주문"
-      },
       "lmref_5dc1371bd06ba01e": {
         "name": "세인트 블레스",
         "class": "신성검사",
@@ -441,7 +436,15 @@
         "transform_only": true
       }
     },
-    "critical_ignore": {},
+    "critical_ignore": {
+      "lmref_c92955afa1bfc843": {
+        "name": "다크 아이",
+        "class": "암흑기사",
+        "spell_id": 89492,
+        "option_type": "Attack_Critical_IgnoreAllDamageReductionPercent",
+        "note": "일반 공격 치명타 때 이 확률로 대상의 % 대미지 감소를 모두 무시. 낮은 HP 감지·치명 +40%는 감지 간격이 원본에 없어 보류."
+      }
+    },
     "same": {
       "lmref_35d2b9f657ded45c": {
         "name": "유니티",

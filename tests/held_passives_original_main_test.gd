@@ -50,6 +50,7 @@ func run() -> void:
 			bash()
 			mental_focus()
 			saint_vital()
+			dark_eye()
 			prime_order()
 			valkyrie()
 			assassin()
@@ -164,6 +165,25 @@ func saint_vital() -> void:
 	learn("세인트 바이탈")
 	same(catalog.stat("weight"), original(65294, "CarryPlus") / 100.0, "세인트 바이탈 weight")
 	same(catalog.stat("hpFlat"), 80.0, "세인트 바이탈 keeps its HP (no original number)")
+
+func dark_eye() -> void:
+	reset("암흑기사")
+	check(catalog.critical_ignore_chance() == 0.0, "nothing before 다크 아이")
+	learn("다크 아이")
+	same(catalog.critical_ignore_chance(), original(77172, "InvokeOption", 90, 16482) / 1000000.0, "다크 아이")
+	reduce(50.0)
+	var full: int = 0
+	var half: int = 0
+	for i: int in 200:
+		var before: int = target.hp
+		world._deal_successful_player_hit(target, 1000, true, "melee")
+		if before - target.hp > 750: full += 1
+		before = target.hp
+		world._deal_successful_player_hit(target, 1000, false, "melee")
+		if before - target.hp < 750: half += 1
+	evidence["dark eye"] = [full, half]
+	check(full > 160 and full < 200, "about 90%% of critical hits pass a 50%% reduction: %d of 200" % full)
+	check(half == 200, "a hit that is not critical never does: %d of 200" % half)
 
 func prime_order() -> void:
 	reset("군주")
