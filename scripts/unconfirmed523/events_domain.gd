@@ -1110,6 +1110,10 @@ func _success(state: Dictionary, costs: Array, rewards: Array, assumptions: Arra
 func _failure(error: String) -> Dictionary:
 	return {"ok": false, "error": error}
 
+## Boxes this service opens itself ("consume_item").
+func consumes_item(item_id: int) -> bool:
+	return _item_contracts.has(str(item_id))
+
 func _item_reason(item_id: int, context: Dictionary, state: Dictionary = {}) -> String:
 	if not _item_contracts.has(str(item_id)) or _contracts(str(item_id)).size() != 1:
 		return "원문 소비 보상 연결을 하나로 확정할 수 없습니다."

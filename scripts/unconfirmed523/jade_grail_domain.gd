@@ -102,6 +102,9 @@ static func _same_id(value: Variant, id: int) -> bool:
 func initial_state() -> Dictionary:
 	return {"version": 1, "rng_state": 52371, "latest_at": 0, "jade": {}, "grails": {}}
 
+func consumes_item(item_id: int) -> bool:
+	return _jade.has(item_id)
+
 func is_grail_item(item_id: int) -> bool:
 	return _grail.has(item_id)
 
