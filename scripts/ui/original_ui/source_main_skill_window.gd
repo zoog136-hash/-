@@ -483,8 +483,10 @@ func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, deta
 		return {"ok":false,"handled":false}
 	# This pointer never delivered a press to the native slot's GUI handler.
 	_moved=0.0
-	var selected: Dictionary = _slot_pressed(skill_id)
 	var hud: Node = _hud.get_ref() if _hud!=null else null
+	if detail_parent == null and _use_requested(skill_id,hud):
+		return {"ok":true,"handled":true,"used":skill_id}
+	var selected: Dictionary = _slot_pressed(skill_id)
 	if not selected.get("ok",false) or not is_instance_valid(hud): return selected
 	var record: Dictionary = hud.get_parent()._skill_record(skill_id)
 	if record.is_empty(): return selected
@@ -493,6 +495,21 @@ func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, deta
 		return selected
 	var detail: Dictionary = _open_detail_and_commands(detail_parent,record,hud)
 	return detail if detail.get("ok",false) else _open_existing_skill_actions()
+
+## A second tap on the selected skill, while its name shows, uses it. The
+## original tutorial points at one slot for both steps: Tutorial_Scene_18_3
+## "실드 마법을 선택하세요." and Tutorial_Scene_18 "실드 마법을 사용하세요."
+## (70 / 71 the same). The name as the armed mark is the bag's rule here
+## (user list 2026-11-21 #22/#23); how long the original waits is 미확인.
+## A passive or unlearned skill only shows its name again.
+func _use_requested(skill_id: String, hud: Node) -> bool:
+	if skill_id!=_selected or name_shown!=skill_id or not is_instance_valid(hud) or not hud.has_signal("job_skill_pressed"):return false
+	var world: Node=hud.get_parent()
+	if not is_instance_valid(world) or not world.has_method("_quickslot_registration_error") or not str(world._quickslot_registration_error("skill",skill_id)).is_empty():return false
+	# Disarm first: a third tap starts over with the name.
+	_hide_name()
+	hud.job_skill_pressed.emit(skill_id)
+	return true
 
 func scroll_from_pointer(epoch: int, viewport_delta_y: float) -> void:
 	if not gesture_is_live(epoch) or not is_finite(viewport_delta_y):return

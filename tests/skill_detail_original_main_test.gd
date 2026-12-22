@@ -209,6 +209,7 @@ func _touch_route(ctl: Object) -> void:
 			check(not window.detail_is_open() and window.is_open() and window.selected() == str(learned.id), "the back key returns to the list")
 		check(float(metrics.get("learned",{}).get("scroll",0.0)) < 0.0, "that list was scrolled, not at its top")
 		await _drag_to_slot(learned)
+	await _use_by_second_tap(catalog,unlearned)
 	# 5. A fixed-price class book: the same detail, no workspace.
 	var fixed: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and BOOKS.is_book(row) and not str(row.book_name).begins_with(BOOKS.PREFIX) and not original.has(str(row.id)))
 	if check(not fixed.is_empty(), "a fixed-price class book of this knight"):
@@ -223,6 +224,44 @@ func _touch_route(ctl: Object) -> void:
 			long = row
 	if check(most > 17, "a knight skill with a long original text"): await _scroll_detail(long,catalog)
 	_census(catalog)
+
+var used: Array = []
+
+## Without a quick slot: the first tap names the skill, the second uses it.
+func _use_by_second_tap(catalog: Object, unlearned: Callable) -> void:
+	hud.job_skill_pressed.connect(func(id: String) -> void: used.append(id))
+	var spell: Dictionary = _pick(func(row: Dictionary) -> bool: return catalog.owned(row) and world._quickslot_registration_error("skill",str(row.id)).is_empty() and world._is_buff_skill(row) and not world.quickslots.any(func(slot: Dictionary) -> bool: return str(slot.get("skill_id","")) == str(row.id)))
+	if spell.is_empty(): spell = _pick(func(row: Dictionary) -> bool: return catalog.owned(row) and world._quickslot_registration_error("skill",str(row.id)).is_empty())
+	if not check(not spell.is_empty(), "a usable skill"): return
+	metrics["second_tap"] = spell.name
+	var id: String = str(spell.id)
+	var at: Vector2 = await _slot_point(id)
+	window._hide_name()
+	await _quick_tap(at)
+	check(used.is_empty() and window.selected() == id and window.name_shown == id, "the first tap only selects and names "+str(spell.name))
+	world.mp = world.max_mp
+	var cost: int = int(catalog.resolve(spell).get("mp",0))
+	await _quick_tap(at)
+	await frames(10)
+	check(cost > 0 and int(world.mp) <= int(world.max_mp)-cost+2, "and it is really cast: MP %d of %d, cost %d" % [world.mp,world.max_mp,cost])
+	check(used == [id] and window.name_shown.is_empty() and window.is_open() and not window.detail_is_open(), "the second uses it once: "+str(used))
+	await _quick_tap(at)
+	check(used == [id] and window.name_shown == id, "a third only names it again")
+	window._hide_name()
+	await _quick_tap(at)
+	check(used == [id], "after the name is gone a tap does not use it")
+	for row: Dictionary in [_pick(unlearned),_pick(func(row: Dictionary) -> bool: return catalog.owned(row) and str(catalog.resolve(row).get("activation","")) == "passive")]:
+		if row.is_empty(): continue
+		var other: Vector2 = await _slot_point(str(row.id))
+		await _quick_tap(other)
+		await _quick_tap(other)
+		check(used == [id] and window.name_shown == str(row.id), "an unlearned or passive skill is only named: "+str(row.name))
+
+## Press and release in one frame: a held touch is another gesture.
+func _quick_tap(at: Vector2) -> void:
+	touch(at,true)
+	touch(at,false)
+	await frames(2)
 
 func _scroll_detail(record: Dictionary, catalog: Object) -> void:
 	if not await _open_by_touch(record): return
