@@ -16,6 +16,27 @@ const PHASES: Array[String] = ["process","deferred","render","swap","input","phy
 static var _bands: Array = []
 static var _first_input_usec: int = 0
 
+## The longest frames that spent at least half their time between the draw and
+## the next callback (523.1884: 1.3-2.7 s stalls there, nearly unnamed). Each
+## names the input event whose handlers ran longest and the screen it hit.
+const STALL_USEC: int = 100000
+const STALL_KEEP: int = 8
+static var _stalls: Array = []
+static var _events: int = 0
+static var _event_kind: String = ""
+static var _event_screen: String = ""
+static var _event_usec: int = 0
+static var _longest: Array = ["", "", 0]
+
+## Heartbeat windows by major page faults (pages read back from storage or
+## swap) of this process: shows whether slow frames come with memory pressure.
+## A window is counted in the row of its fault count.
+const FAULT_STEPS: Array[int] = [0, 10, 100, 1000]
+static var _fault_rows: Array = []
+static var _last_faults: int = -1
+static var _window_counts: PackedInt64Array = PackedInt64Array([0, 0, 0])
+static var _previous_window: PackedInt64Array = PackedInt64Array()
+
 ## Called by the probe right before FRAME_HITCH.frame().
 static func close_frame() -> void:
 	_close(Time.get_ticks_usec())
@@ -24,16 +45,71 @@ static func _close(at: int) -> void:
 	if HITCH.enabled and HITCH._last_frame > 0:
 		var total: int = at - HITCH._last_frame
 		if total > BANDS_USEC[0]: _add_band(total, at)
+		_window_counts[0] += 1
+		if total > 33000: _window_counts[1] += 1
+		if total > STALL_USEC:
+			_window_counts[2] += 1
+			_add_stall(total, at)
 	_first_input_usec = 0
+	_events = 0
+	_event_usec = 0
+	_longest = ["", "", 0]
 
 ## First input event after the draw of the open frame. Its handlers run before
 ## the next scene callback; the time before it is swap, pacing or OS delay.
-static func input_event() -> void:
-	_mark_input(Time.get_ticks_usec())
+static func input_event(kind: String = "other", screen: String = "") -> void:
+	_mark_input(Time.get_ticks_usec(), kind, screen)
 
-static func _mark_input(at: int) -> void:
-	if not HITCH.enabled or _first_input_usec != 0 or HITCH._post_draw_count != 1 or HITCH._dispatch_usec != 0: return
-	_first_input_usec = at
+static func _mark_input(at: int, kind: String = "other", screen: String = "") -> void:
+	if not HITCH.enabled or HITCH._post_draw_count != 1 or HITCH._dispatch_usec != 0: return
+	if _first_input_usec == 0: _first_input_usec = at
+	_end_event(at)
+	_events += 1
+	_event_kind = kind
+	_event_screen = screen
+	_event_usec = at
+
+## An event's handlers run until the next event or the next scene callback.
+static func _end_event(at: int) -> void:
+	if _event_usec == 0: return
+	if at - _event_usec > int(_longest[2]): _longest = [_event_kind, _event_screen, at - _event_usec]
+	_event_usec = 0
+
+static func _add_stall(total: int, at: int) -> void:
+	var phases: PackedInt64Array = _phases(total, at)
+	if (phases[3] + phases[4]) * 2 < total: return
+	_end_event(HITCH._dispatch_usec)
+	var index: int = _stalls.size()
+	while index > 0 and int(_stalls[index - 1].usec) < total: index -= 1
+	if index >= STALL_KEEP: return
+	_stalls.insert(index, {"at_s":Time.get_ticks_msec() / 1000, "usec":total, "swap_usec":phases[3], "input_usec":phases[4],
+		"events":_events, "event":_longest[0], "screen":_longest[1], "event_usec":_longest[2]})
+	if _stalls.size() > STALL_KEEP: _stalls.resize(STALL_KEEP)
+
+## Heartbeat: `faults` is the process total (-1 unknown). `delayed` when the
+## number was read at the previous heartbeat (Android reads it in a child
+## process), so it belongs to the window before this one.
+static func close_window(faults: int, delayed: bool) -> void:
+	var counts: PackedInt64Array = _previous_window if delayed else _window_counts
+	_previous_window = _window_counts
+	_window_counts = PackedInt64Array([0, 0, 0])
+	if faults < 0: return
+	var added: int = faults - _last_faults
+	var known: bool = _last_faults >= 0 and added >= 0
+	_last_faults = faults
+	if not known or counts.is_empty(): return
+	if _fault_rows.is_empty():
+		for step: int in FAULT_STEPS: _fault_rows.append([step, 0, 0, 0, 0, 0])
+	var index: int = FAULT_STEPS.size() - 1
+	while index > 0 and added < FAULT_STEPS[index]: index -= 1
+	var row: Array = _fault_rows[index]
+	row[1] += 1
+	row[2] += added
+	for position: int in 3: row[3 + position] += counts[position]
+
+## {"stalls":[...], "faults":[[at least, windows, faults, frames, over 33 ms, over 100 ms]...]}
+static func cause_summary() -> Dictionary:
+	return {"stalls":_stalls.duplicate(true), "faults":_fault_rows.duplicate(true)}
 
 ## Wall time of each PHASES entry. The entries always add up to `total`.
 static func _phases(total: int, at: int) -> PackedInt64Array:
@@ -112,3 +188,11 @@ static func band_summary() -> Array:
 static func reset_for_test() -> void:
 	_bands.clear()
 	_first_input_usec = 0
+	_stalls.clear()
+	_events = 0
+	_event_usec = 0
+	_longest = ["", "", 0]
+	_fault_rows.clear()
+	_last_faults = -1
+	_window_counts = PackedInt64Array([0, 0, 0])
+	_previous_window = PackedInt64Array()
