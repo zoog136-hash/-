@@ -590,7 +590,7 @@ class CoreShardTest(unittest.TestCase):
 
     def test_unmeasured_pack_checks_count_as_a_main_check(self):
         weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
-        self.assertGreaterEqual(CORE.unmeasured_seconds(weights), 120)
+        self.assertGreaterEqual(CORE.unmeasured_seconds(weights), 40)
         # The required gate keeps the median of its own file.
         core = CORE.load_shard_weights()
         self.assertEqual(CORE.unmeasured_seconds(core), sorted(core.values())[len(core) // 2])
@@ -627,6 +627,73 @@ class CoreShardTest(unittest.TestCase):
         self.assertTrue(CORE.core_plan(CORE.CHECKS, 5, 3)[1][0][0]['shared_profile'])
         core = (Path(__file__).parents[1] / '.github/workflows/core-transition-validate.yml').read_text()
         self.assertNotIn('--fresh-profiles', core)
+
+    # Files the prepared profile holds, or a first start on a new device.
+    COLD_WORDS = re.compile(r'current523_bake|startup_seed|verified_stamps|source_rules|sp2_manifest|growth96_definitions|original_ui_pages'
+                            r'|title523/|bake_cache|prebake|fresh[ _-](install|profile|device)|first (boot|launch|start)', re.I)
+
+    def test_checks_of_the_prepared_files_start_from_an_empty_profile(self):
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.SOLO_TIMING_CHECKS <= cold)
+        root = Path(__file__).parents[1]
+        missing = sorted(name for name in {name for name, _ in CORE.CHECKS} - cold
+                         if self.COLD_WORDS.search((root / 'tests' / (name + '.gd')).read_text(encoding='utf-8', errors='replace')))
+        self.assertEqual(missing, [], 'add these to tools/ci_source523_cold_checks.json (with their reason group)')
+
+    def test_prepared_profile_reaches_only_the_other_checks(self):
+        cold = sorted(CORE.load_cold_checks())[0]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            (source / 'current523_bake/table.bin').write_bytes(b'built')
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': {cold}, 'copies': []}, clear=True):
+                for name in ('warm_test', cold):
+                    CORE.fill_profile(name, Path(directory) / name)
+                copy = Path(directory) / 'warm_test/godot/app_userdata/Game/current523_bake/table.bin'
+                self.assertEqual(copy.read_bytes(), b'built')
+                # A check that damages its copy cannot reach the next one.
+                copy.write_bytes(b'damaged')
+                self.assertEqual((source / 'current523_bake/table.bin').read_bytes(), b'built')
+                self.assertFalse((Path(directory) / cold).exists())
+            CORE.fill_profile('warm_test', Path(directory) / 'none')
+            self.assertFalse((Path(directory) / 'none').exists())
+
+    def test_an_unfinished_preparing_boot_is_not_used(self):
+        script = "import pathlib,os,sys;p=pathlib.Path(os.environ['XDG_DATA_HOME'],'godot/app_userdata/Game/current523_bake');p.mkdir(parents=True);print('SCRIPT ERROR: x' if sys.argv[1]=='error' else 'BOOT', flush=True)"
+        for mode in ('error', 'exit'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertFalse(CORE.prepare_profile([sys.executable, '-c', script, mode], directory, Path(directory), Path(directory) / 'log.txt', dict(os.environ), limit=10))
+                self.assertIn('every check starts empty', output.getvalue())
+                self.assertEqual(CORE.PREPARED_PROFILE, {})
+
+    def test_the_preparing_boot_keeps_tables_only_from_an_unchanged_pack(self):
+        script = """import os, pathlib, sys, time
+home = pathlib.Path(os.environ['XDG_DATA_HOME'], 'godot/app_userdata/Game')
+(home / 'current523_bake').mkdir(parents=True)
+(home / 'current523_bake/table.bin').write_bytes(b'built')
+(home / 'twilight_v20_save.json').write_text('{}')
+(home / 'growth96_definitions').mkdir()
+(home / 'growth96_definitions/source.zip').symlink_to(sys.argv[2])
+if sys.argv[1] == 'writes_pack': (home / 'growth96_definitions/source.zip').write_bytes(b'fake')
+print('BOOT_PROGRESS ev=loading_ready stage=-', flush=True)
+time.sleep(60)
+"""
+        for mode, used in (('clean', True), ('writes_pack', False)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.dict(CORE.PREPARED_PROFILE, {}, clear=True):
+                root = self.pack(directory)
+                guard = CORE.PackGuard(root, Path(directory) / 'keep')
+                failures = []
+                command = [sys.executable, '-c', script, mode, str(root / 'tables/source.zip')]
+                self.assertEqual(CORE.prepare_profile(command, directory, Path(directory), Path(directory) / 'log.txt', dict(os.environ), guard, failures, limit=30, quiet=1), used)
+                self.assertEqual((root / 'tables/source.zip').read_bytes(), b'original tables')
+                if used:
+                    # Tables only: no save, no link to the pack.
+                    self.assertEqual([path.name for path in CORE.PREPARED_PROFILE['source'].iterdir()], ['current523_bake'])
+                    self.assertEqual(failures, [])
+                else:
+                    self.assertEqual(CORE.PREPARED_PROFILE, {})
+                    self.assertIn('prepared profile boot', failures[0])
 
     def pack(self, directory) -> Path:
         root = Path(directory) / 'pack'

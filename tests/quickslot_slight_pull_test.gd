@@ -47,6 +47,16 @@ func pull(from: Vector2, delta: Vector2, hold: float = 0.0, canceled: bool = fal
 	touch(from+delta,false,canceled)
 	await frames(6)
 
+## The game stalls right after the press; the moves and the release that waited
+## come together in the next frame.
+func stalled(from: Vector2, delta: Vector2, seconds: float) -> void:
+	touch(from,true)
+	await process_frame
+	OS.delay_msec(int(seconds*1000.0))
+	for step: int in range(1,5): drag(from+delta*float(step)/4,delta/4)
+	touch(from+delta,false)
+	await frames(6)
+
 func snapshot_user(path: String) -> void:
 	var dir := DirAccess.open(path)
 	if dir == null: return
@@ -187,6 +197,25 @@ func run() -> void:
 	touch(point,false); await frames(6)
 	evidence["stalled_tap"] = [str(pressed),hud.pointer_transfer.pointer,hud.pointer_transfer.mode]
 	check(pressed == [slot] and not auto(world,slot), "a tap across a stalled frame still uses the slot")
+	# The moves of a quick pull wait behind the same stalled frame: still a pull.
+	for stall: float in [L.DETAIL_HOLD_SECONDS+0.2, L.TOUCH_HOLD_SECONDS+0.2]:
+		pressed.clear()
+		await stalled(point,down,stall)
+		check(auto(world,slot) and pressed.is_empty(), "a pull across a %.1f s stalled frame turns AUTO on" % stall)
+		await stalled(point,Vector2(0,-(L.AUTO_PULL_DISTANCE+2)),stall)
+		check(not auto(world,slot) and pressed.is_empty(), "and a pull up turns it off")
+	# Neither a tap that wobbles nor a sideways slide becomes one.
+	pressed.clear()
+	await stalled(point,Vector2(1,L.TOUCH_SCROLL_DISTANCE-2),L.DETAIL_HOLD_SECONDS+0.2)
+	check(pressed == [slot] and not auto(world,slot), "a wobbling tap across a stalled frame uses the slot only")
+	pressed.clear()
+	var slide_before: Array = world.quickslots.duplicate(true)
+	await stalled(point,end-point,L.DETAIL_HOLD_SECONDS+0.2)
+	check(pressed.is_empty() and world.quickslots == slide_before, "a sideways slide across a stalled frame changes nothing")
+	# A finger that rested through running frames was holding the slot.
+	pressed.clear()
+	await pull(point,down,L.DETAIL_HOLD_SECONDS+0.2)
+	check(pressed.is_empty() and not auto(world,slot), "a pull after a real hold does not switch AUTO")
 	# Frames that keep running while the finger stays down still make a hold:
 	# a stationary 0.3 s+ hold below pickup uses nothing.
 	pressed.clear()

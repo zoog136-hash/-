@@ -101,10 +101,29 @@ func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
 	var approx: Dictionary = res.get("source_approx523",{})
 	if not approx.get("rows",[]).is_empty() or not approx.get("invokes",[]).is_empty() or not approx.get("transforms",[]).is_empty(): return true
 	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
+	if replaces_a_cast_effect(str(record.id)): return true
 	if mode == "upgrade":
 		var parent: Variant = service.catalog.relations.get(str(record.id),{}).get("upgrades_from")
 		return parent != null and not service.catalog.record_for(str(parent)).is_empty()
 	return mode in PASSIVE_MODES and mode != "stats"
+
+## 기가 드라이브 has no number of its own: its original SpellTransformID puts a
+## stronger effect spell in the place of the one a listed skill casts (썬더
+## 플릭 107273 -> 107403). It counts only when that skill's owner reads the
+## replacement (source_reference_hits, _transformed_passes_reduction) and the
+## replacement differs in what they read.
+func replaces_a_cast_effect(id: String) -> bool:
+	var source523 = service.catalog.source523
+	var transforms: Dictionary = source523.source_transforms()
+	for base_id: String in source523.REFERENCE_SOURCE_EFFECTS:
+		var from: int = int(source523.REFERENCE_SOURCE_EFFECTS[base_id])
+		var base: Dictionary = service.catalog.record_for(base_id)
+		if base.is_empty() or not effect_problem(base).is_empty(): continue
+		for entry: Dictionary in transforms.get(from, []):
+			if str(entry.skill) != id: continue
+			if source523.source_attack_multiple(int(entry.to)) != source523.source_attack_multiple(from) \
+					or source523.passes_reduction(int(entry.to)) != source523.passes_reduction(from): return true
+	return false
 
 ## Whether the resolved row reaches an owner that does something.
 func effect_problem(record: Dictionary) -> String:
