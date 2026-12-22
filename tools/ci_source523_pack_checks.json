@@ -42,6 +42,9 @@
    "args": ["--verify-bag-units"],
    "reason": "Check the actual Weight display denominator and the bound potion, fractional and zero-weight catalog entries alongside the original merchant route."
   },
+  "solvent_target_dead_bag_main_test": {
+   "reason": "Needs the original pack: a 상급 용해제 target choice is made, refused, cancelled and completed by touch in the original bag on actual Main at 2000x897. Without the pack it reports skipped."
+  },
   "growth_package_once_per_character_main_test": {
    "timeout": 1800,
    "reason": "Require the installed 523 tables and original UI pack: the once-per-character 빛나는 성장 패키지 (110853) is bought by touch in the original shop window on actual Main at 2000x897, refused a second time without a debit, and checked over save, reload, two more characters and an earlier save. Six Main starts, so it may take longer than the 900 s default."
