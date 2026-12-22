@@ -24,10 +24,13 @@ func forget() -> void:
 func synthetic() -> void:
 	ck(not INDEX.ensure() and INDEX.OWNER._substitutes_identity.is_empty(), "without definitions the owner stays untouched")
 	DirAccess.make_dir_recursive_absolute(SOURCE.INSTALLED.get_base_dir())
-	var file := FileAccess.open(SOURCE.INSTALLED, FileAccess.WRITE)
-	file.store_8(0)
-	file.close()
+	var packer := ZIPPacker.new()
+	ck(packer.open(SOURCE.INSTALLED) == OK and packer.start_file("synthetic.txt") == OK, "synthetic archive written")
+	packer.write_file("synthetic".to_utf8_buffer())
+	packer.close_file()
+	packer.close()
 	SOURCE._archive = ZIPReader.new()
+	ck(SOURCE._archive.open(SOURCE.INSTALLED) == OK, "synthetic archive opened")
 	SOURCE._archive_path = SOURCE.INSTALLED
 	SOURCE._verified_sha = "synthetic"
 	SOURCE._verified_bytes = 1
