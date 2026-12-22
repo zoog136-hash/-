@@ -1,5 +1,13 @@
 # TWILIGHT UI audit, stage 1 (audit only, no code changes)
 
+## 정정 (2026-12-22)
+
+- **31행 개인 호칭: C → A.** 실제 탭 경로(캐릭터 → 호칭 → 개인 호칭 → 연필)를 origin/main dca3f5f79 + 523 팩에서 확인했습니다. 원본 CharacterInfo_NickName_Page_B, CharacterInfo_List_NickName_Personal, CharacterInfo_NickName_Setting이 열립니다(`scripts/ui/original_ui/source_personal_title_page.gd`). `title_view523.gd`는 UI 레코드가 없을 때만 쓰는 대체 화면입니다. CharacterInfo_NickName_Detail*은 서버 순위 호칭 목록으로, 다른 화면입니다. 2단계 제안의 개인 호칭 항목은 취소합니다.
+- **원인:** 감사 프로브가 일부 창을 플레이어의 탭이 아니라 내부 함수로 직접 열었습니다. UI 애드온도 ui49였습니다(현재 ui52).
+- **같은 방식으로 열어 다시 확인이 필요한 항목:** 스킬 상세(open_skills_workspace), 설정 펼치기, 자동사냥 패널(open_macro_info), 버프 정보, 재화 정보, 상세 능력치, 능력치 분배, 카드 합성, 카드 파견, 카드 컬렉션, 퀵슬롯 아이템 검색, patch523 장비 정보, 인벤토리 자동화, 장비 분류, 혈맹 문장. 구현하기 전에 실제 탭으로 어떤 화면이 열리는지 먼저 확인해야 합니다. 이 항목들의 분류가 틀렸다는 뜻은 아닙니다.
+- 아래 표와 집계는 원래 감사 결과 그대로입니다.
+
+
 - Code base: `origin/main` @ `057f24ea32c2e01c64b7828ca1b9938f52b35018` (PR #1981). The local checkout `/home/user/-` was on an older branch (#1414), so it was **not** used for the findings.
 - Run: real `Main.tscn`, class 기사, 523 pack `/home/user/pack523/x/source523`, Godot 4.7.2, OpenGL3 under xvfb, window 2000x897. The viewport renders at **1594x897** because of the project's stretch mode.
 - Probe: `tests/_ui_audit_probe.gd`, kept local in the worktree only and never committed. It ran once with rc=0 and took 80 captures.
