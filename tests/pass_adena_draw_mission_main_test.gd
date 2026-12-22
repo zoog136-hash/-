@@ -37,12 +37,15 @@ func progress() -> Dictionary:
 			if int(goal.GoalTypeID) == 742: out[token] = [int(goal.GoalClassID), int(world.unconfirmed523.state.domains.events.quest_progress[token].get(str(int(goal.ID)), 0))]
 	return out
 
-func buy(id: int) -> Dictionary:
+func close_reveal() -> void:
 	if world.hud.is_card_reveal_busy():
 		var window: RefCounted = world.hud.original_main_ui_controller.feature_window("card_gacha_result")
 		if window != null and window.is_open(): window.close()
 		else: world.hud.card_reveal_stage.close_reveal()
 		await frames(6)
+
+func buy(id: int) -> Dictionary:
+	await close_reveal()
 	return world.source_shop.buy(id, 1)
 
 func run() -> void:
@@ -76,6 +79,17 @@ func missions() -> void:
 	check(progress().is_empty(), "nothing counted yet: %s" % progress())
 	var bought: Dictionary = await buy(POLYMORPH_DIAMOND)
 	check(bought.get("ok", false) and progress().is_empty(), "a 다이아 draw does not count: %s (%s)" % [progress(), str(bought.get("reason", ""))])
+
+	var other: int = 0
+	await close_reveal()
+	for row: Dictionary in world.source_shop.catalog.rows("MarketPurchase_Korean"):
+		var id: int = int(row.ID)
+		var quote: Dictionary = world.source_shop.quote(id, 1)
+		if quote.get("ok", false) and quote.payment_binding.get("gold", false) and str(quote.get("draw", {}).get("category", "변신")) != "변신": other = id; break
+	if check(other > 0, "아데나 draw of another deck is sold"):
+		bought = await buy(other)
+		evidence["other"] = str(bought.get("name", ""))
+		check(bought.get("ok", false) and progress().is_empty() and not world.unconfirmed523.state.event_counters.has("card_buy_adena"), "an 아데나 draw of another deck counts nothing: %s" % str(bought.get("reason", "")))
 
 	var before: Dictionary = world.unconfirmed523.state.duplicate(true)
 	var block: String = world.save_path() + ".tmp"
