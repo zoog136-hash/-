@@ -1,11 +1,13 @@
 extends Node2D
 ## Original ScrollView inner-container fields. The declared caller owns its
 ## original drag/bounce/inertia behavior; this adapter invents no substitute.
+const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 var content: Node2D
 var original_inner_size: Vector2
 var _extent: Vector2
 var _input_area: Control
 var _input_callback: Callable
+var _control_local: bool=false
 
 func configure(options: Dictionary, extent: Vector2) -> void:
 	_extent=extent
@@ -23,8 +25,11 @@ func set_source_position(position_value: Vector2) -> Dictionary:
 	content.position=Vector2(position_value.x,-position_value.y)
 	return {"ok":true}
 
-func bind_input(callback: Callable) -> void:
+## The caller gets viewport events (see source_button_router
+## connect_list_input), or the control's own with `control_local`.
+func bind_input(callback: Callable, control_local: bool=false) -> void:
 	_input_callback=callback
+	_control_local=control_local
 	_input_area=Control.new()
 	_input_area.position=Vector2(0,-_extent.y)
 	_input_area.size=_extent
@@ -33,7 +38,7 @@ func bind_input(callback: Callable) -> void:
 	add_child(_input_area)
 
 func _forward_input(event: InputEvent) -> void:
-	if _input_callback.is_valid():_input_callback.call(event)
+	if _input_callback.is_valid():_input_callback.call(event if _control_local else Router.viewport_event(event,_input_area))
 	_input_area.accept_event()
 
 func input_control() -> Control:

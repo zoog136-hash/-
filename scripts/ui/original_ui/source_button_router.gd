@@ -11,10 +11,24 @@ const BUTTON_SCRIPT_PATH="res://scripts/ui/original_ui/source_button.gd"
 const CHECKBOX_SCRIPT_PATH:="res://scripts/ui/original_ui/source_checkbox.gd"
 const DRAG_META="source_drag_forward"
 const DRAG_SLOP: float=12.0
+const GUI_LIST_META="source_gui_list_input"
 var _captured: WeakRef
 var _touch_index: int=-1
 var _forward: Callable=Callable()
 var _dragged: float=0.0
+
+## Hands `control`'s own gui_input to a list's input handler in viewport
+## coordinates, like the drags this router forwards. A gui_input event is
+## already in the control's space; the handlers divide a finger's travel by the
+## list's screen scale, so without this the rows moved less than the finger.
+static func connect_list_input(control: Control, input: Callable) -> void:
+	if control.has_meta(GUI_LIST_META) and control.get_meta(GUI_LIST_META)==input:return
+	control.set_meta(GUI_LIST_META,input)
+	control.gui_input.connect(func(event: InputEvent) -> void:
+		if input.is_valid():input.call(viewport_event(event,control)))
+
+static func viewport_event(event: InputEvent, control: Control) -> InputEvent:
+	return event.xformed_by(control.get_global_transform_with_canvas())
 
 func is_capturing() -> bool:
 	return _touch_index>=0

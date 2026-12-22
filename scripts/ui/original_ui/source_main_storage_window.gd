@@ -342,7 +342,7 @@ func _forward(root: Node2D, out: Dictionary, suffix: String, scroller: Scroller)
 		# The native router consumes screen touches before GUI input. Forward
 		# that same gesture so a drag scrolls and the next tap starts cleanly.
 		button.set_meta("source_drag_forward",Callable(scroller,"input"))
-		if not area.gui_input.is_connected(scroller.input):area.gui_input.connect(scroller.input)
+		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,scroller.input)
 
 ## The item picture the existing image owner resolves; none -> the slot stays empty.
 func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String) -> bool:
