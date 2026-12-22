@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "save_refusal_recovers_main_test": {
+   "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
+  },
   "combat_first_hit_after_change_main_test": {
    "timeout": 900,
    "reason": "Original gear, cards, a weapon scroll and save/load: the first hit after each change must equal one with nothing kept. The save itself is written many times (local pack run: about 2 min); without the pack only the class and skill parts run."
@@ -173,6 +176,9 @@
     "--main"
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "ui_overlaid_text_main_test": {
+   "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."
   },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."

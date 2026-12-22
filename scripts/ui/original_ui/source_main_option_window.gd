@@ -302,7 +302,9 @@ func _control(key: String) -> Dictionary:
 static func version_text(version: String, pack_info: Dictionary, icons: Dictionary, developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
 	var ICONS := preload("res://scripts/ui/item_icon_resource_status.gd")
 	if developer:
-		return (version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+"\n"+ICONS.label(icons)
+		# Two lines fit the authored 500x45 Text_Desc; the icon line only when
+		# icons are missing (then the row is a notice, as in release).
+		return (version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+("" if bool(icons.get("ok", false)) else "\n"+ICONS.label(icons))
 	var lines: Array[String] = []
 	if not version.is_empty(): lines.append("버전 " + version)
 	if not bool(pack_info.get("installed", false)): lines.append("UI 팩 설치 안 됨")
