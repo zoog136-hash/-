@@ -64,6 +64,9 @@
    "args":["--require-ticket-ui"],
    "reason":"Require both pinned KR1 ticket recipes, touch, payment, cancellation, blocked save and reload on the actual pack."
   },
+  "shop_draw_keypad_max_main_test": {
+   "reason": "Needs the original pack: 뽑기 offers are opened, limited and bought at MAX by touch in the original shop window on actual Main at 2000x897. Without the pack it reports skipped."
+  },
   "field_hotspot_landing_main_test": {
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
