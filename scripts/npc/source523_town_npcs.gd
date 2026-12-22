@@ -11,6 +11,11 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
 const LINKS_PATH: String = "res://data/npc/source523_npc_dialog_links.json"
 const INPUTS = preload("res://scripts/npc/source523_town_npc_inputs.gd")
+const MAP_AREAS = preload("res://scripts/maps/current523_map_areas.gd")
+const MAINLAND: int = 4
+const MAINLAND_WORLD: int = 5
+const MAINLAND_AREA_CELLS: float = 40.0
+const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
 const LAND_TRAVEL = preload("res://scripts/content523/escaros523.gd")
 const TRAVEL_PAYMENT = preload("res://scripts/maps/current523_map_travel_payment.gd")
 const ID_PREFIX: String = INPUTS.ID_PREFIX
@@ -185,6 +190,35 @@ static func _open_destination(class_id: int) -> bool:
 	var land: String = str(_first("Land",int(route.land_id)).get("Name",""))
 	return not land.is_empty() and not CLOSED_DESTINATION_TAGS.any(func(tag: String) -> bool: return land.contains(tag))
 
+## What the player is asked before a teleport NPC takes them: where to (the
+## arrival's original Korean name) and for how much.
+static func travel_review(route: Dictionary, from_land: int=-1) -> Dictionary:
+	var price: int = int(route.get("cost",0))
+	return {"title":"텔레포트","action":"이동하기",
+		"body":"%s\n텔레포트 비용: %s\n이동하시겠습니까?" % [destination_name(route,from_land),"무료" if price<=0 else _number(price)+" 아데나"]}
+
+static func _number(value: int) -> String:
+	var text: String = str(value)
+	for at: int in range(text.length()-3,0,-3): text = text.insert(at,",")
+	return text
+
+static func destination_name(route: Dictionary, from_land: int=-1) -> String:
+	var territory: Dictionary = route.get("territory",{})
+	# The way back to the mainland is described as the place it leaves
+	# (잊혀진 섬 -> "잊혀진 섬"): name the mainland area it arrives in.
+	if int(route.get("land_id",-1))==MAINLAND and from_land!=MAINLAND:
+		var at := Vector2(int(territory.StartX)+int(territory.EndX),int(territory.StartY)+int(territory.EndY))*0.5
+		var area: Dictionary = MAP_AREAS.nearest(MAINLAND_WORLD,MAINLAND,at)
+		return str(area.name) if not area.is_empty() and float(area.distance)<=MAINLAND_AREA_CELLS else "아덴 대륙"
+	var described: String = str(_first("DescData_Korean",int(territory.get("DescID",0))).get("Description","")).strip_edges() if int(territory.get("DescID",0))>0 else ""
+	if not described.is_empty(): return described
+	# The oldest Lands are named in English ("Gludio_Dungeon_1"); their arrival
+	# rows are not.
+	var land: String = MAP_TELEPORT._strip_tags(str(route.get("land_name","")))
+	for index: int in land.length():
+		if land.unicode_at(index)>=0xAC00 and land.unicode_at(index)<=0xD7A3: return land
+	return MAP_TELEPORT._strip_tags(str(territory.get("Name",land))).trim_suffix(" Tel")
+
 ## The ordinary interaction radius is still required. A portal with an
 ## authored Range (type 15, cells) also checks the exact same-Land cell.
 static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> bool:
@@ -204,6 +238,7 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
 		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
 	var class_id: int = int(npc.source523_earth_object_class_id)
+	var portal: bool = is_placed_portal(npc)
 	if DEF.row_count("EarthObjectAttribute")<=0:
 		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}
 	var actions: Array[Dictionary] = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id)
@@ -217,9 +252,9 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
 	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
 		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
-	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다."}
-	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level)}
-	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level)}
+	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
+	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level) if portal else MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")}
+	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level) if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	var price: int = int(route.cost)
 	if int(route.currency)!=TRAVEL_PAYMENT.CURRENCY_ID and (int(route.currency)!=0 or price!=0):
 		return {"ok":false,"reason":"포털의 원본 이동 화폐를 지원하지 않습니다."}

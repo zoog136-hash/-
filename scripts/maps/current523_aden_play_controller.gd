@@ -1330,6 +1330,23 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	last_walk_in_portal={"ok":moved,"id":id,"land_id":int(territory.LandID),"bounds":bounds,"reason":"" if moved else problem}
 	return last_walk_in_portal
 
+## Why the declared rules of `land_id` would refuse an arrival into `bounds`
+## now ("" when they would not), in the form a refused move leaves in
+## `problem`. For a question asked before the move, which judges again.
+func entry_refusal(land_id: int, bounds: Array, waive: Array) -> String:
+	var world: Node=_world()
+	if not active or not source_owned or not is_instance_valid(world) or not valid_landing_bounds(bounds): return ""
+	var cell:=Vector2i((int(bounds[0])+int(bounds[2]))/2,(int(bounds[1])+int(bounds[3]))/2)
+	var entry: Dictionary=_entry_context(land_id,str(PORTAL_DEF.row("Land",land_id).get("AssetPath","")),cell,_actor_state(world),"",waive)
+	var hold: String=str(entry.get("source_travel_hold",""))
+	if hold.is_empty(): return ""
+	var before: String=problem
+	problem=hold
+	_explain_arrival_hold(entry)
+	var refusal: String=problem
+	problem=before
+	return refusal
+
 ## Availability of the Land as a whole, for callers without an arrival box.
 func source_land_ready(land_id: int) -> String:
 	return source_lands_ready([land_id])[land_id]

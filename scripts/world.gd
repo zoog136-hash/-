@@ -3027,7 +3027,7 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
 	if action=="teleport" and TOWN_NPCS.has_own_destination(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
+		await _open_npc_destination(npc_id)
 		return
 	match action:
 		"shop": hud.open_npc_shop(npc_id)
@@ -3047,7 +3047,7 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
-		await _open_placed_portal(npc_id)
+		await _open_npc_destination(npc_id)
 		return
 	match function:
 		"shop": hud.open_npc_shop(npc_id)
@@ -3059,15 +3059,37 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+## A placed portal takes the player at once. A teleport NPC names its
+## destination and price first and asks; the refusals come before the question,
+## and the accepted trip is judged and priced again.
+func _open_npc_destination(npc_id: String) -> void:
+	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
+	var offer: Dictionary = _npc_travel_quote(npc_id)
+	if not offer.get("ok",false):
+		hud.show_message(str(offer.reason))
+		return
+	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
+	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
+
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
 
-func _use_placed_portal(npc_id: String) -> Dictionary:
+func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
 	if death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
 		return {"ok":false,"reason":"현재 이동 상태에서는 포털을 사용할 수 없습니다."}
 	var quote: Dictionary = TOWN_NPCS.portal_quote(self,npc_id)
+	if quote.get("ok",false) and not TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		# The destination's own rules (its level is often above the NPC's).
+		var held: String = _aden_play_controller().call("entry_refusal",int(quote.route.land_id),quote.route.box,MAP523_ARRIVAL_WAIVE+CURRENT523_ADEN_PLAY.WALK_IN_WAIVE)
+		if not held.is_empty(): return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(held)}
+	return quote
+
+func _use_placed_portal(npc_id: String) -> Dictionary:
+	var quote: Dictionary = _npc_travel_quote(npc_id)
 	if not quote.get("ok",false): return quote
 	var route: Dictionary = quote.route
 	var controller: RefCounted = _aden_play_controller()
