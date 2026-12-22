@@ -1,6 +1,18 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "source523_shop_runtime_test": {
+   "reason": "shop orders, claims, failed saves and NPC purchases against a fixture host"
+  },
+  "relic_spell_remaining_main_test": {
+   "reason": "relic spell levels: invokes, healing, PvP scope and saves on actual Main"
+  },
+  "relic_spell_effects_main_test": {
+   "reason": "relic spell levels: damage, passives, MP, status chance and save bytes on actual Main"
+  },
+  "window_text_details_main_test": {
+   "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
+  },
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
@@ -251,6 +263,12 @@
   },
   "player_notice_names_test": {
    "reason": "원본 아이템·스킬·버프·카드 이름 전체와 UITextData 문장 전체를 알림 정리에 통과시켜 바뀌는 것이 없는지 확인하므로 원본 정의가 필요하다."
+  },
+  "warehouse_batch_one_save_main_test": {
+   "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
+  },
+  "pass_adena_draw_mission_main_test": {
+   "reason": "a 변신 card draw bought with 아데나 counts for the season pass daily mission in the purchase's own save"
   }
  }
 }

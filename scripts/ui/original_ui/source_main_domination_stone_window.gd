@@ -418,7 +418,7 @@ func _power_probability() -> Dictionary:
 	var set_state: Dictionary=runtime.active_set() if runtime!=null else {}
 	var lines: PackedStringArray=[]
 	for row: Dictionary in set_state.get("entries",[]):
-		if row.type=="InvokeOption":lines.append("원본 발동 확률 %s%% (InvokeOption %d)" % [String.num(float(row.probability_raw)/10000.0,2),int(row.target)])
+		if row.type=="InvokeOption":lines.append("원본 발동 확률 %s%%" % String.num(float(row.probability_raw)/10000.0,2))
 	_message("권능 비활성" if lines.is_empty() else " · ".join(lines))
 	return {"ok":true}
 

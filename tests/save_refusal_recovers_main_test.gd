@@ -17,6 +17,8 @@ const POTION := 233
 const SCROLL := 313
 const JEWEL := 549
 const BOX := 123393
+const MATERIAL := 254
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 var world: Node
 var hud: Node
 var checks: int = 0
@@ -44,7 +46,7 @@ func run() -> void:
 		current_scene = world
 		hud = world.hud
 		await frames(6)
-		if check(QA.enter_game(world), "character ready"):
+		if check(QA.enter_game(world, "마법사"), "character ready"):
 			await QA.wait_for_aden_source(self, world)
 			world.save_timer = -100000
 			world.set_process(false)
@@ -55,13 +57,15 @@ func run() -> void:
 			world.level = 85
 			world.gold = 1000000000
 			world.inventory[DIAMOND] = 500000
-			check(INV.commit(world, [POTION, SCROLL, JEWEL, BOX].map(func(id: int) -> Dictionary: return {"item_class_id":id, "amount":5, "bless_raw":1, "enchant":0}), {"kind":"save_refusal_test"}), "items held: " + str(hud.message_label.text))
+			check(INV.commit(world, [POTION, SCROLL, JEWEL, BOX, MATERIAL].map(func(id: int) -> Dictionary: return {"item_class_id":id, "amount":5, "bless_raw":1, "enchant":0}), {"kind":"save_refusal_test"}), "items held: " + str(hud.message_label.text))
 			check(world._save_game(true) == OK, "saved")
 			await draw()
 			for id: int in [SCROLL, JEWEL, BOX]: await use(id)
 			await attendance()
 			await warehouse()
 			await drop()
+			await pick_up()
+			await cast()
 			await reloaded()
 			await uncertain()
 		world.queue_free()
@@ -174,6 +178,43 @@ func drop() -> void:
 	var held: int = units(POTION)
 	await act.call()
 	check(units(POTION) == held - 1 and world.ground_loot.records.size() == floor + 1, "버리기: then one is dropped")
+
+func pick_up() -> void:
+	var view: Button = world.ground_loot.views.values().back()
+	view.set("visible_since", Time.get_ticks_msec() - 10000)
+	var act: Callable = func() -> void: world._collect_ground_drop(view)
+	var floor: int = world.ground_loot.records.size()
+	await refused("줍기", act)
+	check(world.ground_loot.records.size() == floor, "줍기: the item still lies there")
+	var held: int = units(POTION)
+	await act.call()
+	check(units(POTION) == held + 1 and world.ground_loot.records.size() == floor - 1, "줍기: then it is picked up once: %d -> %d (%s)" % [held, units(POTION), hud.message_label.text])
+
+## A cast paid with an original material writes at once, and auto hunt casts
+## again in the next tick: after a refusal no write is tried for a while.
+func cast() -> void:
+	var catalog: Object = world.original_skills.catalog
+	var skill: Dictionary = {}
+	for row: Dictionary in catalog.records:
+		if str(row.name) == "위크니스" and (row.get("classes", [row.get("class", "")]) as Array).has("마법사"): skill = catalog.resolve(row)
+	for key: Variant in world.inventory.keys():
+		if str(key) in ["마력의 돌", "마력의 돌 (각인)"]: world.inventory.erase(key)
+	world.mp = 1000
+	world.hp = 1000
+	check(world._save_game(true) == OK, "스킬 재료: saved before")
+	if not check(world.original_skills.material_plan(skill).get("physical_materials", []).size() == 1, "스킬 재료: 위크니스 is paid with 마력의 돌"): return
+	var results: Array = []
+	var act: Callable = func() -> void: results.append(STACK.spend_original_skill_materials(world, skill, world.original_skills.material_plan(skill)))
+	var mp: int = world.mp
+	await refused("스킬 재료", act)
+	check(not results[0].get("ok", true) and str(results[0].get("reason", "")).contains("그대로") and world.mp == mp, "스킬 재료: refused in plain words, MP kept: %s" % results[0])
+	var held: int = units(MATERIAL)
+	var writes: int = world.equipment_collections.save_writes
+	await act.call()
+	check(STACK.save_paused() and not results[1].get("ok", true) and world.equipment_collections.save_writes == writes and units(MATERIAL) == held, "스킬 재료: the next try waits without writing: %s" % results[1])
+	STACK._refused_until_ms = 0
+	await act.call()
+	check(results[2].get("ok", false) and units(MATERIAL) == held - 1, "스킬 재료: then one is paid: %d -> %d (%s)" % [held, units(MATERIAL), str(results[2].get("reason", ""))])
 
 func reloaded() -> void:
 	var before: Array = [world.gold, world.inventory.duplicate(true), days()]

@@ -8903,30 +8903,52 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
 	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
 
-func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
-	if death_recovery.blocked(): return
+## Why the warehouse does not take or give this row, or "". The single transfer
+## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
+func _warehouse_refusal(item_name: String, direction: String, instance_id: String) -> String:
 	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
 	if RETIRED_ITEMS.display_reference(item_name) or RETIRED_ITEMS.display_record(held.get("record",{})):
-		hud.show_message(RETIRED_ITEMS.REASON)
-		return
+		return RETIRED_ITEMS.REASON
+	if direction == "deposit" and not half_elixir.storable(item_name):
+		return "원본에서 보관할 수 없는 하프 엘릭서 품목입니다."
+	if item_name==titles.source.powder_record.get("name","") and direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
+		return "상급 축복의 가루는 원본에서 창고 보관 불가입니다."
+	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
+		return "원본 가호는 창고 보관 불가 아이템입니다"
+	if item_name.begins_with("[원본 보상] "): return "" # Its own owner decides.
+	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
+		return "이 아이템은 창고에 보관할 수 없습니다"
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
+		return "원본에서 창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
+		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
+	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
+		return "원본 보관 제한 아이템입니다"
+	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
+	if not source_restriction.is_empty(): return source_restriction
+	return "잠긴 아이템은 이동할 수 없습니다" if _item_locked(item_name,instance_id) else ""
+
+func _warehouse_row_record(item_name: String, direction: String, instance_id: String) -> Dictionary:
+	var held: Dictionary = (warehouse.instances if direction == "withdraw" else item_instances).get(instance_id,{})
+	var held_record: Variant = held.get("record")
+	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty(): return held_record
+	return _find_catalog_item_record(item_name)
+
+func _warehouse_transfer(item_name: String, quantity: int, direction: String, instance_id: String) -> void:
+	if death_recovery.blocked(): return
 	# Do not build a candidate or join an autosave on a warehouse tap. This
 	# request is NOT accepted/queued; a later explicit tap validates fresh state.
 	# The normal save pump owns completion (including errors), not this UI call.
 	if autosave_pending():
 		hud.show_message("저장 처리 중 · 창고 이동은 실행하지 않았습니다. 완료 후 다시 눌러 주세요.")
 		return
-	if direction == "deposit" and not half_elixir.storable(item_name):
-		hud.show_message("원본에서 보관할 수 없는 하프 엘릭서 품목입니다.")
+	var refusal: String = _warehouse_refusal(item_name,direction,instance_id)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
 		return
-	if item_name==titles.source.powder_record.get("name",""):
-		if direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
-			hud.show_message("상급 축복의 가루는 원본에서 창고 보관 불가입니다.")
-			return
-		if direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
-			hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
-			return
-	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
-		hud.show_message("원본 가호는 창고 보관 불가 아이템입니다")
+	if item_name==titles.source.powder_record.get("name","") and direction=="withdraw" and not titles.can_pickup({"item_name":item_name,"quantity":quantity}):
+		hud.show_message("상급 축복의 가루 최대 소지 수량을 초과합니다.")
 		return
 	if item_name.begins_with("[원본 보상] "):
 		var provider: Script = preload("res://scripts/quests/quest_held_trade523.gd")
@@ -8938,27 +8960,10 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
-	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
-		hud.show_message("이 아이템은 창고에 보관할 수 없습니다")
-		return
-	var record: Dictionary = _find_catalog_item_record(item_name)
-	var held_record: Variant = held.get("record")
-	if held.get("name") == item_name and held_record is Dictionary and not held_record.is_empty():
-		record = held_record
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		hud.show_message("원본에서 창고 보관이 제한된 아이템입니다")
-		return
-	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
-		hud.show_message("원본 성장 보상은 창고 보관이 제한되어 있습니다")
-		return
-	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
-		hud.show_message("원본 보관 제한 아이템입니다")
-		return
+	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
 	if int(quantity) < 1 or int(quantity) > 99:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
-	var source_restriction:String=expedition_local.transfer_restriction(item_name,direction)
-	if not source_restriction.is_empty() or _item_locked(item_name,instance_id):hud.show_message(source_restriction if not source_restriction.is_empty() else "잠긴 아이템은 이동할 수 없습니다");return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
 	var native_stack: Dictionary=native_owner.transfer_warehouse(self,item_name,quantity,direction,instance_id)
 	if native_stack.get("handled",false):
