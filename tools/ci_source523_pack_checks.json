@@ -234,6 +234,9 @@
    ],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "enchant_scroll_use_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk, and 중지 keeps the rest. Without the pack only the name order runs (partial)."
+  },
   "content_window_actions_main_test": {
    "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },

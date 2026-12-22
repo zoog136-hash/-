@@ -128,6 +128,20 @@ static func try_source_spell(world: Node,effect: Dictionary,target: Node,attack_
 	result["activated"]=result.get("ok",false)
 	return result
 
+static func _exact_integer(world: Node,worn: Dictionary,physical: Dictionary,key: String) -> int:
+	var blessing: int=world.patch523_equipment.bless_code(physical)
+	if blessing not in [1,2]:return 0
+	var record: Dictionary=world._physical_enhancement_record(worn)
+	var basis: Dictionary=record.get("patch523_effect_basis",{})
+	var id: String=ENHANCE.item_id(record)
+	if basis.get("selection")!="source_exact_level" or basis.get("sha256")!=world.patch523_equipment.digest or not world.patch523_equipment.catalog_identity_matches(record,id):return 0
+	if physical.has("sourceId") and physical.sourceId!=record.get("sourceId"):return 0
+	var rank: String=str(int(physical.get("level",0)))
+	var expected: Variant=world.patch523_equipment.equipment_runtime_of(id).get("extra_options",{}).get(str(blessing),{}).get(rank,{}).get(key)
+	var actual: Variant=record.get("enhancement_extra_options",{}).get(rank,{}).get(key)
+	if typeof(expected) not in [TYPE_INT,TYPE_FLOAT] or typeof(actual) not in [TYPE_INT,TYPE_FLOAT] or actual!=expected or not is_finite(float(expected)) or float(expected)!=float(int(expected)) or int(expected)<0:return 0
+	return int(expected)
+
 static func source_integer(world: Node,key: String) -> int:
 	# Read this new field only from a current exact source derivation. An opaque
 	# same-named base/save field is not authority to grant a new numeric effect.
@@ -140,18 +154,15 @@ static func source_integer(world: Node,key: String) -> int:
 		visited[physical_id]=true
 		var physical: Dictionary=world.item_instances.get(physical_id,{})
 		if physical.is_empty() or physical.get("name")!=worn.get("name"):continue
-		var blessing: int=world.patch523_equipment.bless_code(physical)
-		if blessing not in [1,2]:continue
-		var record: Dictionary=world._physical_enhancement_record(worn)
-		var basis: Dictionary=record.get("patch523_effect_basis",{})
-		var id: String=ENHANCE.item_id(record)
-		if basis.get("selection")!="source_exact_level" or basis.get("sha256")!=world.patch523_equipment.digest or not world.patch523_equipment.catalog_identity_matches(record,id):continue
-		if physical.has("sourceId") and physical.sourceId!=record.get("sourceId"):continue
-		var rank: String=str(int(physical.get("level",0)))
-		var expected: Variant=world.patch523_equipment.equipment_runtime_of(id).get("extra_options",{}).get(str(blessing),{}).get(rank,{}).get(key)
-		var actual: Variant=record.get("enhancement_extra_options",{}).get(rank,{}).get(key)
-		if typeof(expected) not in [TYPE_INT,TYPE_FLOAT] or typeof(actual) not in [TYPE_INT,TYPE_FLOAT] or actual!=expected or not is_finite(float(expected)) or float(expected)!=float(int(expected)) or int(expected)<0:continue
-		total+=int(expected)
+		# The row's value depends only on what the world's worn row check just
+		# compared; a hit asked for the same six sums of every slot each time.
+		var kept: Dictionary=world._worn_derived(slot,worn) if world.has_method("_worn_derived") else {}
+		var stored_id: Variant=physical.get("sourceId")
+		var kept_key: Array=[key,stored_id]
+		if kept.has(kept_key):total+=int(kept[kept_key]);continue
+		var value: int=_exact_integer(world,worn,physical,key)
+		if not kept.is_read_only():kept[kept_key]=value
+		total+=value
 	return total+base_integer(world,key)
 
 ## User decision 2026-11-13: direct base ItemBonus PVP rows of worn original

@@ -27,6 +27,11 @@ var target_id: String = ""
 var mode: String = "idle"
 var scan_time: float = 0.0
 var blocked: Dictionary = {}
+## Drops the carrying limit refused to AUTO, with the weight each one adds.
+## AUTO leaves them until that much room is free. Retrying every second
+## (REFUSED_RETRY) walked back to one gem 38 times in 100 s. A pickup by hand
+## does not read this: it still tries, and shows the refusal.
+var too_heavy: Dictionary[String, int] = {}
 var clock: float = 0.0
 var repath_time: float = 0.0
 var stuck_time: float = 0.0
@@ -237,6 +242,7 @@ func cancel() -> void:
 func map_changed() -> void:
 	cancel()
 	blocked.clear()
+	too_heavy.clear()
 
 func tick(delta: float) -> void:
 	clock += delta
@@ -245,6 +251,8 @@ func tick(delta: float) -> void:
 		cleanup_time = 0.0
 		for id: String in blocked.keys():
 			if not manager.records.has(id) or float(blocked[id]) <= clock: blocked.erase(id)
+		for id: String in too_heavy.keys():
+			if not manager.records.has(id): too_heavy.erase(id)
 	scan_time = maxf(0, scan_time - delta)
 	repath_time = maxf(0, repath_time - delta)
 	if not selected_id.is_empty() and not manager.views.has(selected_id): cancel()
@@ -289,7 +297,10 @@ func _advance_target() -> bool:
 		if not bool(world.call("_collect_ground_drop", view)):
 			# The item reached the ownership check. Release the route and let
 			# AUTO consider another drop or resume combat.
-			if mode == "auto": blocked[target_id] = clock + REFUSED_RETRY
+			if mode == "auto":
+				blocked[target_id] = clock + REFUSED_RETRY
+				var weight: Variant = world.get("pickup_refused_weight")
+				if weight is int and weight >= 0: too_heavy[target_id] = weight
 			cancel()
 			return false
 		var again: bool = sweep and mode == "manual"
@@ -336,8 +347,11 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	var origin: Vector2 = player.global_position
 	var grade_count: int = TwilightDropVisual.GRADES.size()
 	var other_batch: int = roundi(SCAN_RADIUS * 10.0) + 1
+	var weighing: bool = automatic and not too_heavy.is_empty()
+	var room: int = int(world._pickup_weight_room()) if weighing else 0
 	for id: String in manager.nearby_view_ids(origin, SCAN_RADIUS):
 		if float(blocked.get(id, 0)) > clock: continue
+		if weighing and too_heavy.has(id) and too_heavy[id] > room: continue
 		var row: Dictionary = manager.records.get(id, {})
 		if row.is_empty() or (automatic and bool(row.get("player_dropped", false))): continue
 		var coords: Array = row.position
