@@ -48,6 +48,7 @@ func run() -> void:
 			pack_ran = true
 			recovery_armor()
 			mental_focus()
+			double_potion()
 			saint_vital()
 			prime_order()
 			assassin()
@@ -141,6 +142,56 @@ class Heavy extends Node:
 	func _effective_max_mp() -> int: return 100
 	func _refresh_combat_hud() -> void: pass
 	func _request_deferred_save() -> void: pass
+
+func bag() -> int:
+	var total: int = 0
+	for entry: Dictionary in world.item_instances.values(): total += int(entry.get(STACK.QUANTITY, 1))
+	return total
+
+func drink(item_name: String) -> Array:
+	world.item_use_cooldowns = {}
+	world.hp = 1
+	var before: int = int(world.inventory.get(item_name, 0))
+	world._use_healing_item(item_name, 0)
+	return [before - int(world.inventory.get(item_name, 0)), world.hp - 1]
+
+func double_potion() -> void:
+	reset("광전사")
+	world.inventory = {}
+	world.item_instances = {}
+	var granted: Dictionary = GRANT.stage(world, [{"item_class_id":236, "amount":600, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	if not check(granted.get("ok", false), "potions granted: %s" % str(granted.get("error", ""))): return
+	if not check(world._save_game(true, granted.overrides) == OK, "potions saved"): return
+	world.inventory = granted.overrides.inventory
+	world.item_instances = granted.overrides.item_instances
+	var item_name: String = str(world.source_item_record(236).name)
+	var plain: Array = []
+	for i: int in 20: plain.append(drink(item_name))
+	check(plain.all(func(row: Array) -> bool: return row[0] == 1), "without the passive one potion a use: %s" % [plain.slice(0, 5)])
+	var most: int = plain.map(func(row: Array) -> int: return row[1]).max()
+	var cooldown: float = world.item_use_cooldowns[world.HP_POTION_COOLDOWN_KEY]
+	learn("더블 포션")
+	same(catalog.stat("dualPotionPct"), original(61381, "DualPotionProbability") / 10000.0, "더블 포션 chance")
+	same(catalog.stat("dualPotion236"), original(61381, "DualPotion", 90, 236), "더블 포션 count")
+	same(catalog.stat("potionFlat") + catalog.stat("potionPct"), 0.0, "더블 포션: the made-up heal is gone")
+	world.rng.seed = 5
+	var twice: int = 0
+	var wrong: int = 0
+	for i: int in 300:
+		var row: Array = drink(item_name)
+		if row[0] == 2: twice += 1
+		if row[0] not in [1, 2] or (row[0] == 1 and row[1] > most + 12) or (row[0] == 2 and row[1] < 150): wrong += 1
+		if int(world.inventory.get(item_name, 0)) != bag(): wrong += 1
+	evidence["double potion"] = [twice, 300, world.inventory.get(item_name, 0)]
+	check(wrong == 0, "every use takes as many potions as it heals, and the stack agrees: %d wrong" % wrong)
+	check(twice > 75 and twice < 125, "about 33%%: %d of 300" % twice)
+	check(world.item_use_cooldowns.values().all(func(left: float) -> bool: return left <= 0.951), "and nothing else keeps the full second: %s" % [world.item_use_cooldowns])
+	same(world.item_use_cooldowns[world.HP_POTION_COOLDOWN_KEY], cooldown * (1.0 - original(61381, "PotionConsumeDelayDecreasePercent") / 1000000.0), "더블 포션 cooldown")
+	while int(world.inventory.get(item_name, 0)) > 0:
+		if drink(item_name)[0] <= 0: break
+	check(not world.inventory.has(item_name) and bag() == 0, "the last potions go to nothing, never below: %s" % [world.inventory])
+	check(world._save_game(true) == OK and world.patch523_owner_state_problem.is_empty(), "the game saves after it: " + world.patch523_owner_state_problem)
+	check(world._dual_potion_count(236, 1, world.rng) == 1 and world._dual_potion_count(245, 9, world.rng) == 1, "one left, or a potion not on the original list, is one")
 
 func saint_vital() -> void:
 	reset("신성검사")

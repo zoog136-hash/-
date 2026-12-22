@@ -364,11 +364,6 @@
         "class": "광전사",
         "why": "STR 비례 공식(num1 10)의 식 자체가 원본에 없음"
       },
-      "lmref_6060b5a44642f287": {
-        "name": "더블 포션",
-        "class": "광전사",
-        "why": "물약 두 개 사용 확률 구조"
-      },
       "lmref_f1e0ef25c417c840": {
         "name": "마그네틱 핸드",
         "class": "뇌신",
@@ -399,6 +394,10 @@
           "SpellBuffDuration",
           "IgnoreLandIdleTime"
         ]
+      },
+      "lmref_6060b5a44642f287": {
+        "name": "더블 포션",
+        "class": "광전사"
       },
       "lmref_9b2cf5bae0790360": {
         "name": "어쌔신",
