@@ -154,7 +154,7 @@ static func _relative(node: Node2D,ancestor: Node) -> Transform2D:
 func _add_text(next: Node2D,content: Node2D,body: String,at_row: int) -> Dictionary:
 	if body.is_empty():return {"ok":true,"lines":0}
 	var row: Variant=next.source_nodes.get(DESC)
-	var first: Variant=row.get_meta("source_text",null) if is_instance_valid(row) else null
+	var first: Variant=row.get_meta("source_text") if is_instance_valid(row) and row.has_meta("source_text") else null
 	if not first is Node2D:return {"ok":false,"code":"source_skill_detail_text_unavailable"}
 	var options: Dictionary=first.original_options.duplicate(true)
 	var font_size: int=int(options.fontSize)
