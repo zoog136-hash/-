@@ -151,9 +151,9 @@ func skill_inspector_route() -> void:
 	if not await tap(skills._slots[0].area,"same skill again"):return
 	if not ck(skills.is_open() and not h.workspace.is_visible_in_tree(),"repeated skill tap keeps the original list"):return
 	if not await tap(routed_button(skills._scene,&"_detail_requested"),"explicit skill details"):return
-	var inspector: Control=h.skills_view
-	if not ck(is_instance_valid(inspector),"existing inspector is open"):return
-	ck(inspector.focus_only and inspector.selected.get("id")==slot.id and inspector.cards.item_count==0 and not inspector.cards.is_visible_in_tree(),"the selected inspector opens without instantiating the whole fallback list")
-	h._go_back()
-	await frames()
-	ck(skills.is_open() and not h.workspace.is_visible_in_tree(),"back from the inspector restores the original skill list")
+	# 2026-12-22 (user request: skill screens in the original form): 상세 보기
+	# opens the original detail over the list instead of the self-made inspector.
+	if not ck(skills.detail_is_open() and not skills._scene.visible and not h.workspace.is_visible_in_tree(),"the original detail is open, not the self-made inspector"):return
+	ck(skills._detail._scene.source_nodes.size()>0 and skills.selected()==slot.id,"it shows the selected skill")
+	if not await tap(routed_button(skills._detail._scene,&"_close_pressed"),"close button of the original detail"):return
+	ck(not skills.detail_is_open() and skills.is_open() and skills._scene.visible and skills.selected()==slot.id and not h.workspace.is_visible_in_tree(),"closing the detail restores the original skill list")

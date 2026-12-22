@@ -58,6 +58,7 @@ func original() -> void:
 	check(QA.enter_game(world),"Main class selection")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	quiet()
 	world.player.set_physics_process(false)
 	world.gold=90000000
 	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":8,"bless_raw":1,"enchant":0},{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":4},
@@ -73,6 +74,7 @@ func original() -> void:
 	await single()
 	await multi_page()
 	await others()
+	still_unhurt("강화 결과 화면")
 	world.queue_free()
 	await frames()
 
@@ -152,9 +154,8 @@ func multi_page() -> void:
 		window._set_goal(step[1])
 		lucky=_seed(1.0)
 		window._multi_requested()
-		while window.running():
-			world.rng.seed=lucky
-			await process_frame
+		hold()
+		while window.running():roll(lucky)
 		await frames()
 		check(screen.is_open()==step[2],"다중 +%d: %s" % [step[0],"one full screen at the end" if step[2] else "no full screen"])
 		if not step[2]:check(window.banner_text().begins_with("다중 강화 완료 · 목표 달성"),"the banner counts the goals: "+window.banner_text())

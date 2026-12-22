@@ -7126,6 +7126,12 @@ func _enhancement_stock(scroll_name: String, count: int) -> Dictionary:
 	return PATCH523_ENHANCE_STOCK.select_owned(self,scroll_name,uid,count,not uid.is_empty())
 
 func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name: String = "") -> Array:
+	var listed: int=FRAME_HITCH.now()
+	var result: Array=_enhancement_candidate_rows(kind,mode,scroll_name)
+	FRAME_HITCH.detail("enhance.candidates",listed)
+	return result
+
+func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String) -> Array:
 	_enhancement_token_quotes.clear()
 	_sync_item_instances()
 	var result: Array = []
@@ -7178,7 +7184,7 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 		if elemental:max_gain=mini(max_gain,consumable_service.element_stage_cap(item_name,instance_id)-level_value)
 		if token:
 			_enhancement_token_quotes[instance_id]={"entry":receipt.duplicate(true),"scroll_uid":str(stock.uid),"scroll_remaining":int(stock.proof.remaining)}
-		else:record=PATCH523_ENHANCE.prepare(patch523_equipment,record,patch523_equipment.bless_code(item_instances[instance_id]))
+		var shown: Dictionary=_enhancement_shown(instance_id,record,level_value,max_gain,not token,elemental)
 		var candidate: Dictionary={
 			"name": item_name,
 			"instance_id":instance_id,
@@ -7191,17 +7197,35 @@ func _enhancement_candidates(kind: String, mode: String = "normal", scroll_name:
 			"destroy_chance": float(chance.get("destroy", 0.0)),
 			"decrease_chance": float(chance.get("decrease", 0.0)),
 			"gain_text": str(chance.get("gain_text",_enhancement_gain_text(mode, level_value))),
-			"bonus_text": "%s 속성 %d단계" % [CONSUMABLE_RULES.ELEMENT_NAMES[element],level_value+max_gain] if elemental else ENCHANT.summary(_enhancement_kind_for_record(record), level_value + max_gain, record),
+			"bonus_text": "%s 속성 %d단계" % [CONSUMABLE_RULES.ELEMENT_NAMES[element],level_value+max_gain] if elemental else str(shown.bonus_text),
 			"cost":int(chance.get("cost",0)),"count":int(chance.get("count",1)),"basis":str(chance.get("basis","TWILIGHT 기존 강화 규칙")),
 			"equipped": _is_instance_equipped(instance_id)
 		}
 		# Only ordinary equipment enhancement changes these displayed stats.
 		if not elemental:
-			var stat_kind: String=_enhancement_kind_for_record(record)
-			candidate.merge({"stats_now": ENCHANT.stat_values(stat_kind,level_value,record),
-				"stats_next": ENCHANT.stat_values(stat_kind,level_value+max_gain,record)})
+			candidate.merge({"stats_now":shown.stats_now,"stats_next":shown.stats_next})
 		result.append(candidate)
 	return result
+
+## item -> [locked record, [level, gain, blessing, prepared, rules, archive],
+## policy, shown values]: the option text and numbers of one list row. They
+## depend on nothing else, so an item no roll touched keeps its row.
+var _enhancement_shown_rows: Dictionary={}
+
+func _enhancement_shown(instance_id: String, record: Dictionary, level_value: int, gain: int, prepared: bool, elemental: bool) -> Dictionary:
+	if elemental:return {} # its row shows the element's stage only
+	var bless: int=patch523_equipment.bless_code(item_instances[instance_id])
+	var inputs: Array=[level_value,gain,bless,prepared,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),CURRENT523_DEFINITION_ROWS.verified_key()]
+	var kept: Variant=_enhancement_shown_rows.get(instance_id)
+	if kept is Array and is_same(kept[0],record) and record.is_read_only() and kept[1]==inputs and is_same(kept[2],PATCH523_ENHANCE.policy()):return (kept[3] as Dictionary).duplicate(true)
+	var source: Dictionary=PATCH523_ENHANCE.prepare(patch523_equipment,record,bless) if prepared else record
+	var stat_kind: String=_enhancement_kind_for_record(source)
+	var shown: Dictionary={"bonus_text":ENCHANT.summary(stat_kind,level_value+gain,source),
+		"stats_now": ENCHANT.stat_values(stat_kind,level_value,source),"stats_next": ENCHANT.stat_values(stat_kind,level_value+gain,source)}
+	if record.is_read_only():
+		if _enhancement_shown_rows.size()>=ENHANCEMENT_RULES_MAX:_enhancement_shown_rows.clear()
+		_enhancement_shown_rows[instance_id]=[record,inputs,PATCH523_ENHANCE.policy(),shown.duplicate(true)]
+	return shown
 
 func _elemental_enhancement_target(entry: Dictionary, element: String, instance_id: String) -> bool:
 	if element.is_empty():return false
@@ -7289,6 +7313,12 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		and target_id.is_valid_int() and not CURRENT523_DEFINITION_ROWS.not_installed() and not patch523_equipment.catalog_identity_matches(record,target_id)):
 		legacy_equip=_catalog_item_from_source_id(target_id)
 		exact_required=exact_required or not legacy_equip.is_empty()
+	var kept_key: String=""
+	var dated: Array=[]
+	if exact_required and not issued.get("issued",false) and record.get("source_m_native_item",false):
+		kept_key="%s|%s|%d|%d|%d|%s" % [target_id,source_id,current_level,bless,scroll_bless,token]
+		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll)
+		if not kept.is_empty():return kept
 	if exact_required and not issued.get("issued",false):
 		# Some original event targets have a numeric enchant family but no
 		# declared equip slot. Their physical storage receipts are not
@@ -7301,10 +7331,47 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 		for original: Dictionary in [native.target,native.scroll]:
 			var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original.get("native_record",{}),int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 			if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
+			if _enhancement_dated(original.get("native_record",{})):dated.append(original.native_record)
 		book=native
 	var rule: Dictionary=PATCH523_ENHANCE.cursed_rule(book,record,source_id,current_level,bless) if scroll_bless==3 else PATCH523_ENHANCE.rule(book,record,source_id,current_level,bless,scroll_bless)
 	if rule.is_empty() and exact_required:return {"source_rule":true,"success":0.0,"reason":"원본 장비·주문서의 강화 규칙을 검증하지 못했습니다 · 아이템 보존"}
+	if not kept_key.is_empty() and record.is_read_only():
+		if _enhancement_rules.size()>=ENHANCEMENT_RULES_MAX:_enhancement_rules.clear()
+		_enhancement_rules[kept_key]=[record,rule.duplicate(true),dated]
 	return rule
+
+## Rules of the last scroll by target item, level and blessing. The enchant
+## list asks for every item of the bag after each roll, and each answer
+## rebuilt the item's original definition (their cache holds 64, a bag has
+## hundreds). An answer is kept only for a locked record and only while the
+## scroll, the rules, the policy and the definition archive are the same; an
+## original use period is checked against the clock every time.
+const ENHANCEMENT_RULES_MAX: int=2048
+var _enhancement_rules: Dictionary={}
+var _enhancement_rule_inputs: Array=[]
+
+func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary) -> Dictionary:
+	var same: bool=_enhancement_rule_inputs.size()==6 and is_same(_enhancement_rule_inputs[0],patch523_equipment) \
+		and _enhancement_rule_inputs[1]==patch523_equipment.digest and _enhancement_rule_inputs[2]==CURRENT523_DEFINITION_ROWS.cache_generation() \
+		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
+		and _enhancement_rule_inputs[5]==scroll
+	if not same:
+		_enhancement_rules.clear()
+		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
+			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
+		return {}
+	var kept: Variant=_enhancement_rules.get(key)
+	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
+	for original: Dictionary in kept[2]:
+		var date_problem: String=LOOT_DROP.PATCH523_DROPS.deadline_problem(original,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+		if not date_problem.is_empty():return {"source_rule":true,"success":0.0,"reason":date_problem}
+	return (kept[1] as Dictionary).duplicate(true)
+
+static func _enhancement_dated(item: Dictionary) -> bool:
+	if item.get("source_delete_time_unresolved",false):return true
+	for key: String in ["source_start_time_raw","source_end_time_raw","source_delete_time_raw"]:
+		if NATIVE_FIELDS.has_field(item,key):return true
+	return false
 
 func _enhancement_level_allowed(kind: String, mode: String, current_level: int, record: Dictionary = {}) -> bool:
 	var source_rule: Dictionary=_source_enhancement_rule(record,current_level,mode)
@@ -7476,6 +7543,11 @@ func _is_item_equipped(item_name: String) -> bool:
 	return false
 
 func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
+	var started: int=FRAME_HITCH.now()
+	_attempt_enhancement_timed(scroll_name,target_name)
+	FRAME_HITCH.detail("enhance.roll",started)
+
+func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
 	if not _patch523_item_allowed(): return
 	if dungeon_play.try_enhancement(scroll_name,target_name):return
 	if hud.has_method("is_enhancement_presenting") and bool(hud.call("is_enhancement_presenting")):
@@ -7585,7 +7657,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var staged: Dictionary={}
 	var quest_step: Dictionary={}
 	if owned_scroll.get("ok",false):
+		var debited: int=FRAME_HITCH.now()
 		var debit: Dictionary=PATCH523_ENHANCE_STOCK.stage(self,owned_scroll,scroll_count)
+		FRAME_HITCH.detail("enhance.debit",debited)
 		if not debit.get("ok",false):
 			hud.show_message(str(debit.get("reason","원본 강화 주문서를 사용할 수 없습니다")))
 			return
@@ -7598,7 +7672,14 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 			staged["inventory"]=staged.inventory.duplicate(false)
 			staged["item_instances"]=staged.item_instances.duplicate(false)
 			staged.item_instances[item_id]=staged.item_instances[item_id].duplicate(false)
-	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":item_instances.duplicate(true),
+		else:
+			# The debit keeps the live entries of every other item; the target's
+			# own entry is rolled on a copy.
+			staged.item_instances[item_id]=SAVE_SNAPSHOT.copy_sharing_locked(staged.item_instances[item_id])
+	# Locked records cannot change, so the rollback copy shares them: a deep
+	# copy gave every item a new record, and each save, proof and stat row
+	# after the roll had to lock, trim and compare the whole bag again.
+	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
 		"equipped":equipped_items.duplicate(true), "rng":rng.state, "hp":hp, "mp":mp, "next_id":next_item_instance_id,"gold":gold}
 	var result_log: String = ""
 	if staged.is_empty():
@@ -7668,7 +7749,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 			if powder_amount>0:
 				var payout: Dictionary=preload("res://scripts/loot/patch523_item_inventory.gd").stage(self,
 					[{"item_class_id":PATCH523_ENHANCE.POWDER_RULES.BLESS_POWDER_ITEM,"amount":powder_amount,"bless_raw":1,"enchant":0}],
-					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id})
+					{"kind":"source523_enchant_vaporize_powder","item_class_id":source_class_id,"enchant":current_level,"destroyed_uid":item_id},true)
 				if payout.get("ok",false):
 					staged.merge(payout.overrides,true)
 					powder_acquisitions=payout.acquired_classes

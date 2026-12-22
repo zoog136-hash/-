@@ -4,6 +4,12 @@
   "skill_card_original_texts_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
   },
+  "skill_detail_original_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
+  },
+  "summon_command_window_main_test": {
+   "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
+  },
   "small_obstacle_pass_test": {
    "timeout": 1800,
    "reason": "Checks the small-obstacle rule on six original Lands across chunk borders, including a full open-component count on Aden (local pack run: about 3 min); 1800 s leaves room for a slower shared runner."
@@ -137,11 +143,17 @@
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
   },
+  "enhancement_roll_reuse_main_test": {
+   "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
+  },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },
   "card_release_message_main_test": {
    "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
+  },
+  "floor_expiry_save_main_test": {
+   "reason": "버린 원본 묶음과 일부만 쓴 기간제 아이템이 만료된 뒤 부활과 저장이 되는지 실제 Main에서 확인하므로 원본 아이템 정의가 필요하다."
   },
   "death_levelup_save_main_test": {
    "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."
