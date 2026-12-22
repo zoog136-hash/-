@@ -1495,7 +1495,13 @@ func _worn_hold_end() -> void:
 	_worn_hold_depth = maxi(0, _worn_hold_depth - 1)
 	if _worn_hold_depth == 0: _worn_held.clear()
 
+## slot -> [worn entry, its row in _worn_stat_rows] of the last full check, for
+## values derived from exactly that content (_native_enchantment_for_stats).
+## Gone as soon as a check does not end on a kept row.
+var _worn_checked_rows: Dictionary = {}
+
 func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
+	_worn_checked_rows.erase(slot)
 	var uid: String = str(worn.get("instance_id", ""))
 	if equipment_records_dirty or uid.is_empty() or not worn.get("source_m_native_item", false):
 		return _source_catalog_record("아이템", worn)
@@ -1523,6 +1529,7 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 			and row.generation == CURRENT523_DEFINITION_ROWS.cache_generation() and row.digest == patch523_equipment.digest \
 			and row.worn == worn \
 			and (row.locked and is_same(row.record, record) or not row.locked and row.record == record) and row.current == current:
+		_worn_checked_rows[slot] = [worn, row]
 		return row.value
 	var value := _source_catalog_record("아이템", worn)
 	if value.is_empty() or is_same(value, worn): return value
@@ -1530,7 +1537,8 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	var locked: bool = record.is_read_only()
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
 		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
-		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value}
+		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
+	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
 
 func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
@@ -14158,8 +14166,21 @@ func _native_enchantment_for_stats(slot: String, worn: Dictionary) -> Dictionary
 		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
 	var key: String = "native_enchant_slot:" + slot
 	if not _stat_memo.has(key):
-		_stat_memo[key] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
+		_stat_memo[key] = _kept_native_enchantment(slot, worn, _equipment_enhancement_level(slot))
 	return _stat_memo[key]
+
+## The value depends on the worn entry, the definition archive and the level.
+## The stat row check of this same scope just compared the first two with the
+## kept row, so an unchanged item is not matched to its definition again (a
+## monster's hit on the player asked for every slot: ~2 ms on a PC).
+func _kept_native_enchantment(slot: String, worn: Dictionary, level: int) -> Dictionary:
+	_equipment_record_for_stats(slot, worn)
+	var checked: Variant = _worn_checked_rows.get(slot)
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))):
+		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
+	var native: Dictionary = checked[1].native
+	if not native.has(level): native[level] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
+	return native[level]
 
 func _enhancement_weapon_stat(stat: String) -> int:
 	var record_value: Variant = equipped_items.get("weapon", {})
