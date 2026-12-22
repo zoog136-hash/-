@@ -157,7 +157,10 @@ func exchange() -> void:
 	await frames()
 
 func refine() -> void:
-	if not await menu_tile("bless_refine523"):return
+	# 질서의 연금 opens from 연금술 > 질서 (renewal_hud.ORIGINAL_ROUTE_TILES).
+	if not await menu_tile("refine523"):return
+	await frames(6)
+	if not await tap(find_button(hud,"_choose_order"),"연금술 > 질서"):return
 	await frames(10)
 	var window: RefCounted=controller.get("_refine_window")
 	if not check(window!=null and window.get("_scene")!=null,"질서의 연금 opens Refine_All by touch"):return

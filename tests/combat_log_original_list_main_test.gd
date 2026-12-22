@@ -175,16 +175,17 @@ func _main() -> void:
 	for i: int in 3: await drag(middle,Vector2(0,-160))
 	check(newest_at_bottom(window),"scrolled back down, the newest line is whole at the bottom again")
 
-	# Close by the X, and by Escape as before; open again from the menu tile.
+	# Close by the X, and by Escape as before; open again from the HUD chat
+	# button. The full menu has no 전투 기록 tile: this window and its 전체
+	# filter (checked above) reach every record (renewal_hud.ORIGINAL_ROUTE_TILES).
 	await tap(area(scene,65088),"닫기")
 	check(not window.is_open() and hud.active_section == "" and hud.combat_log_view == null,"the X closes the window")
 	await tap(area(controller._menu_scene,MENU.ALL),"the HUD menu button")
-	var tile: Control = hud.workspace.find_child("MenuTile_log",true,false)
-	if check(is_instance_valid(tile),"the 전투 기록 tile exists"):
-		hud.menu_scroll_view.ensure_control_visible(tile)
-		await frames()
-		await tap(tile,"the 전투 기록 tile")
-	check(window.is_open() and not window.system_only and window.transcript().ends_with("읽는 중 기록"),"the menu tile opens every record")
+	check(hud.workspace.find_child("MenuTile_log",true,false) == null,"no 전투 기록 tile in the original menu")
+	hud._close_workspace()
+	await frames()
+	await tap(controller._quickslot_view._chat_button,"the HUD chat button again")
+	check(window.is_open() and hud.active_section == "log","the HUD chat button opens the window again")
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
