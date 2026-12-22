@@ -89,6 +89,8 @@ func rules() -> void:
 	check(TEXT.skill("정확한 원문 스킬 재료 소지 개체·잔량 부족 · 기존 비용 보존") == "마법재료가 부족합니다.", "the reported reason without a name")
 	check(TEXT.skill("마력의 돌 1개 필요") == "마력의 돌이 부족합니다.", "'N개 필요'")
 	check(TEXT.skill("재사용 대기 중") == "스킬 쿨 타임 중이라 사용할 수 없습니다.", "cooldown")
+	check(TEXT.cooldown_left(12.2) == "스킬 재사용 시간까지 13초 남았습니다.", "cooldown with its seconds: " + TEXT.cooldown_left(12.2))
+	check(TEXT.scoped("저장 실패 · 재료와 성장 상태를 변경하지 않았습니다 (30)","skill") == "시전 할 수 없는 스펠입니다.", "a failed save is not a missing material")
 	check(TEXT.skill("MP 부족") == "MP가 부족합니다." and TEXT.skill("HP 부족") == "HP가 부족합니다.", "MP / HP")
 	check(TEXT.skill("속성 계열 또는 사용 무기 제한") == "필요 장비를 착용하지 않았습니다.", "weapon")
 	check(TEXT.skill("Lv.45 필요") == "레벨이 부족하여 사용할 수 없습니다.", "level")

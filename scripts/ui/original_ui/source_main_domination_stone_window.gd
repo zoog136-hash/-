@@ -550,7 +550,7 @@ func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(_inventory_scroller.input):area.gui_input.connect(_inventory_scroller.input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,_inventory_scroller.input)
 
 ## A bag stone tapped in the inventory: registered stones leave the
 ## FusionBox, others join it under the same rules as 일괄 등록 (not locked,
