@@ -468,5 +468,7 @@ func commit(plan:Dictionary)->String:
  if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
  world.original_skills.catalog.revision+=1
  world.original_skills.catalog.stat_signature='';world.original_skills.catalog.resolved_signature=''
+ # 어스 실드 (땅) lets a bow wear a shield; another element does not.
+ if world.has_method('_enforce_shield_weapon_compatibility'):world._enforce_shield_weapon_compatibility(false)
  world._update_hud();busy=false
  return ''

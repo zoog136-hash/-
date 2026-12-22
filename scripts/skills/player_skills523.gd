@@ -242,6 +242,7 @@ func prepare_source_direct(record: Dictionary) -> void:
 	var row: Dictionary = profiles[id].row
 	record["source523_cast_delay_ms"] = int(row.CastDelay)
 	if not bool(record.get("runtime_blocked", false)): return
+	if _open_transform_only_passive(record): return
 	if str(record.get("activation", "")) != "passive" and record.get("cooldown") == null and _source_integer(row.CastDelay):
 		record["cooldown"] = float(row.CastDelay) / 1000.0 # shown on the hold screen
 	var spec := source_direct_passive(id, str(record.get("class", "")))
@@ -580,12 +581,18 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	return base
 
 ## Approximated passive contract. Returns {"reason":...} when still held.
-func source_approx_passive(id: String, job: String, given_profile: Dictionary = {}, child_depth: int = 0) -> Dictionary:
+## owner_id: the bound skill this (child) spell belongs to; the basic-passive
+## list (basic_passives.ids / direct) gives it extra receivers.
+func source_approx_passive(id: String, job: String, given_profile: Dictionary = {}, child_depth: int = 0, owner_id: String = "") -> Dictionary:
+	if owner_id.is_empty(): owner_id = id
 	var policy: Dictionary = approx_rules()
+	var basic: Dictionary = policy.get("basic_passives",{})
+	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
 	var profile: Dictionary = given_profile if not given_profile.is_empty() else profiles.get(id, {})
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
 	var row: Dictionary = profile.row
-	if int(row.SpellTypeID) != 3: return {"reason":"액티브 주문"}
+	# A party aura whose own text says "패시브" (프라임 오더) is on while learned.
+	if int(row.SpellTypeID) != 3 and not bool(direct.get("aura",false)): return {"reason":"액티브 주문"}
 	if int(row.SpellCompositionNode) != 0: return {"reason":"조건 노드 %d" % int(row.SpellCompositionNode)}
 	if not profile.costs.is_empty() or int(row.SpellMaterialItemAmount) != 0 or int(row.MPCost) != 0 or int(row.HPCost) != 0: return {"reason":"패시브 비용 행"}
 	var native_class := int(bindings.class_ids.get(job, -1))
@@ -608,10 +615,17 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			# TWILIGHT 근사 "묶음 하위 주문": a passive made of child passives takes
 			# each child's own rows (with the child's own weapon/prerequisite rows).
 			var built: Dictionary = _source_profile(int(entry.bonus.Value)).get("profile",{})
-			var sub: Dictionary = source_approx_passive("", job, built, child_depth + 1) if not built.is_empty() else {"reason":"하위 주문 %d 없음" % int(entry.bonus.Value)}
+			var sub: Dictionary = source_approx_passive("", job, built, child_depth + 1, owner_id) if not built.is_empty() else {"reason":"하위 주문 %d 없음" % int(entry.bonus.Value)}
 			if sub.has("reason"): return {"reason":"하위 주문 %d: %s" % [int(entry.bonus.Value), str(sub.reason)]}
+			# A listed skill keeps a child's prerequisites on that child's rows
+			# (어쌔신: only the PvP evasion needs 언케니 닷지(데스티니)).
+			if not direct.is_empty():
+				for part: Dictionary in sub.rows + sub.invokes:
+					if not sub.requires.is_empty(): part["requires"] = sub.requires.duplicate()
+				sub.requires = []
 			children.append(sub)
 			continue
+		if name in direct.get("skip_spell_bonus",[]): continue
 		if name not in policy.get("spell_bonus_allowed",[]): return {"reason":"주문 보너스 %s" % name}
 		if not _source_integer(entry.bonus.Value): return {"reason":"%s 값" % name}
 		match name:
@@ -624,8 +638,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			"WeaponGroup": weapons.append_array(weapon_group_types(int(entry.bonus.Value)))
 	if buff_ids.is_empty() and children.is_empty(): return {"reason":"버프 연결 없음"}
 	var receivers: Dictionary = policy.get("receivers",{})
-	var basic: Dictionary = policy.get("basic_passives",{})
-	if basic.get("ids",{}).has(id): receivers = receivers.merged(basic.get("receivers",{}))
+	if basic.get("ids",{}).has(owner_id) or not direct.is_empty(): receivers = receivers.merged(basic.get("receivers",{}))
 	var rows: Array = []
 	var invokes: Array = []
 	var transforms: Array = []
@@ -710,7 +723,13 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var unique_weapons: Array[int] = []
 	for weapon: int in weapons:
 		if weapon not in unique_weapons: unique_weapons.append(weapon)
-	return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":unique_weapons,"requires":requires,"group":group,"minimum_level":minimum,"ignored":ignored,"required_card":required_card}
+	var result: Dictionary = {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":unique_weapons,"requires":requires,"group":group,"minimum_level":minimum,"ignored":ignored,"required_card":required_card}
+	if direct.has("upgrade") and id == owner_id:
+		# Another learned skill's child spell replaces these rows: the same
+		# non-overlap BuffGroup with a higher priority (어스 실드 with 피닉스).
+		var better: Dictionary = source_approx_passive("", job, _source_profile(int(direct.upgrade.spell_id)).get("profile",{}), 1, owner_id)
+		if not better.has("reason"): result["upgrade"] = {"skill":str(direct.upgrade.skill),"rows":better.rows}
+	return result
 
 ## Rows that apply at this level/weapon: per bonus type, only the highest
 ## CharacterLevel threshold at or below the level (replacement, not a sum).
@@ -727,6 +746,17 @@ static func approx_level_rows(entries: Array, level: int, weapon: int, spell_wea
 	var result: Array = []
 	for key: String in best: result.append_array(best[key].rows)
 	return result
+
+## The rows whose own prerequisites are learned, with an upgrade's rows in the
+## place of the same bonus types. Most passives have neither.
+static func approx_owned_rows(spec: Dictionary, learned: Dictionary) -> Array:
+	var rows: Array = spec.get("rows",[])
+	if rows.any(func(row: Dictionary) -> bool: return row.has("requires")):
+		rows = rows.filter(func(row: Dictionary) -> bool: return row.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0)) > 0))
+	var upgrade: Dictionary = spec.get("upgrade",{})
+	if upgrade.is_empty() or int(learned.get(upgrade.skill,0)) <= 0: return rows
+	var types: Array = upgrade.rows.map(func(row: Dictionary) -> String: return str(row.type))
+	return rows.filter(func(row: Dictionary) -> bool: return str(row.type) not in types) + upgrade.rows
 
 static func approx_values(spec: Dictionary, level: int, weapon: int) -> Dictionary:
 	var stats: Dictionary = {}
@@ -750,6 +780,20 @@ func _open_basic_passive(record: Dictionary) -> bool:
 	record["source_approx523"] = spec
 	record["basic_original523"] = true
 	return true
+
+## A listed passive with no stat row of its own (기가 드라이브: only skill
+## replacements, read by transformed_effect): learned, no made-up stats.
+func _open_transform_only_passive(record: Dictionary) -> bool:
+	var id := str(record.get("id",""))
+	var entry: Dictionary = approx_rules().get("basic_passives",{}).get("direct",{}).get(id,{})
+	if not bool(entry.get("transform_only",false)) or not profiles.has(id): return false
+	var job: String = str(record.get("class",""))
+	for limit: Dictionary in profiles[id].learn_limits:
+		if int(limit.ClassID) != int(bindings.class_ids.get(job,-1)) or bool(limit.IsTutorialSpell): continue
+		_open_approx_passive(record, {"spell_id":int(profiles[id].row.ID),"rows":[],"invokes":[],"transforms":[],"weapons":[],"requires":[],"group":{},"minimum_level":int(limit.CharacterMinLevel),"ignored":{}})
+		record["desc"] = "패시브 · 원본 523 · 전용 스킬 강화(수치 없음)"
+		return true
+	return false
 
 func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	var parts := PackedStringArray()
@@ -1698,6 +1742,23 @@ func _apply_original_ignore_flags(record: Dictionary, mode: String, spell_id: in
 	flags["spell_ids"] = spells
 	record["source_spell_ignores"] = flags
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("ignore_flags")
+
+## {hp, mana} of a spell's own HPCost and base MPRestoration row, {} when absent.
+func cost_and_mana(spell_id: int) -> Dictionary:
+	if SOURCE_ROWS.not_installed(): return {}
+	var profile: Dictionary = _source_profile(spell_id).get("profile",{})
+	var mana: Array = scalar_values(profile, "MPRestoration", "Value") if not profile.is_empty() else []
+	return {"hp":int(profile.row.HPCost), "mana":int(mana[0])} if mana.size() == 1 else {}
+
+var _passes_memo: Dictionary = {}
+var _passes_generation: int = -1
+## original_ignore_flags' damage_reduction of an effect spell, kept: it is asked
+## on every hit.
+func passes_reduction(spell_id: int) -> bool:
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation != _passes_generation: _passes_memo.clear(); _passes_generation = generation
+	if not _passes_memo.has(spell_id): _passes_memo[spell_id] = bool(original_ignore_flags(spell_id).get("damage_reduction", false))
+	return _passes_memo[spell_id]
 
 func original_ignore_flags(spell_id: int) -> Dictionary:
 	var result: Dictionary = {}

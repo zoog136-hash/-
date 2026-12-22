@@ -15,7 +15,7 @@ const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const UNITS: Dictionary = {"HPPlus":["hp",1.0],"MPPlus":["mp",1.0],"CarryPlus":["weight",100.0],"DamageReduction":["damageReduction",1.0],"PVEDamageReduction":["pveDamageReduction",1.0],"PVPDamageReduction":["pvpDamageReduction",1.0],
 	"ArmorClass":["def",1.0],"ArmorClassBonus":["def",1.0],"MagicResist":["mr",1.0],"MeleeHit":["meleeHit",1.0],"MeleeDamage":["meleeDamage",1.0],"RuneSwordDamageBonus":["meleeDamage",1.0],"MeleeCritical":["meleeCrit",1.0],"RangeEvasion":["er",1.0],
 	"Strength":["str",1.0],"Dexterity":["dex",1.0],"AttackSpeedBonus":["attackSpeed",10000.0],"CastSpeedBonus":["castSpeed",10000.0],"DamageReductionPercent":["receivedReductionPct",10000.0],"RangeDamageReductionPercent":["receivedRangedReductionPct",10000.0],
-	"MeleeDamageReductionPercent":["receivedMeleeReductionPct",10000.0],"HPPotionIncreasePercent":["potionPct",10000.0],"KarmaLife":["lfe",1.0]}
+	"MeleeDamageReductionPercent":["receivedMeleeReductionPct",10000.0],"HPPotionIncreasePercent":["potionPct",10000.0],"KarmaLife":["lfe",1.0],"MPRegenOverWeightProbability":["mpRegenOverWeightPct",10000.0]}
 const MADE_UP: Array[String] = ["hpFlat","atk","rangedReduction","receivedReduction","counterReduction","potionFlat"]
 const WEAPONS: Dictionary = {11:"체인소드", 84:"사이드", 102:"마검"}
 var world: Node
@@ -98,7 +98,7 @@ func original(spell_id: int, level: int) -> Dictionary:
 
 func passives() -> void:
 	var list: Dictionary = section().get("ids", {})
-	check(list.size() == 39, "39 basic passives are converted: %d" % list.size())
+	check(list.size() == 41, "41 basic passives are converted: %d" % list.size())
 	var bindings: Dictionary = catalog.source523.bindings.skills
 	for id: String in list:
 		var entry: Dictionary = list[id]
@@ -123,7 +123,7 @@ func passives() -> void:
 			for stat: String in expected.stats: got[stat] = snappedf(catalog.stat(stat) - float(before[stat]), 0.001)
 			var right: bool = expected.stats.keys().all(func(stat: String) -> bool: return is_equal_approx(float(got[stat]), float(expected.stats[stat])))
 			check(right, "%s: %s, the original says %s" % [label, got, expected.stats])
-			for stat: String in MADE_UP: check(is_equal_approx(catalog.stat(stat), float(before[stat])), "%s: the made-up %s is gone" % [label, stat])
+			for stat: String in MADE_UP.filter(func(made: String) -> bool: return not entry.get("keep", {}).has(made)): check(is_equal_approx(catalog.stat(stat), float(before[stat])), "%s: the made-up %s is gone" % [label, stat])
 			check(is_equal_approx(catalog.speed(), 1.0 + expected.speed), "%s: move speed %s, the original says %s" % [label, catalog.speed(), 1.0 + expected.speed])
 	for id: String in section().get("held", {}):
 		var record: Dictionary = catalog.by_id[id]
