@@ -301,8 +301,9 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ALL+"Btn_Alchemy/Normal/Label_Amount"]={"role":"source_text","text":_number(cost)}
 	var notice: String=_notice
 	if notice.is_empty() and not target.is_empty() and not can:notice=str(quote.get("reason",""))
-	# The ContentsControl note is a developer note (release shows no notice).
-	if notice.is_empty() and snapshot.get("refine_contents_enabled")==false and preload("res://scripts/boot/build_flags.gd").developer_ui():notice="원본 523에서는 질서의 연금이 꺼져 있습니다 (ContentsControl Refine)"
+	# Label_Notice is the original 연금술 시스템 메세지 slot (REFINE_ALL\LABEL_NOTICE):
+	# the developer ContentsControl note (refine_contents_enabled) is not drawn
+	# over the window; release builds never showed it.
 	spec[P_ALL+"Label_Notice"]={"role":"source_text","text":notice,"visible":not notice.is_empty()}
 	var targets: int=materials.filter(func(e: Dictionary) -> bool: return e.kind=="target").size()
 	spec[P_ALL+"Nd_NoItem"]={"visible":targets==0}

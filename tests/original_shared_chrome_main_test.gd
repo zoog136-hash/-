@@ -55,22 +55,25 @@ func _combat_log(hud: Node, installed: bool) -> void:
 	hud.append_log("기존 전투 기록")
 	hud.open_combat_log()
 	await frames()
+	# The original window lists the records in its own ListView; without the
+	# pack the TWILIGHT text box shows them.
+	var log_window: RefCounted = hud.original_main_ui_controller.feature_window("combat_log") if installed else null
 	var history: RichTextLabel = hud.combat_log_view
-	if not check(is_instance_valid(history) and history.is_visible_in_tree() and history.text.contains("기존 전투 기록"),"normal combat log opens with prior records"): return
+	var shown: Callable = func() -> String: return log_window.transcript() if installed else history.text
+	if not check((log_window != null and log_window.is_open() if installed else is_instance_valid(history) and history.is_visible_in_tree()) and shown.call().contains("기존 전투 기록"),"normal combat log opens with prior records"): return
 	for index: int in range(125): hud.append_log("전투 기록 [%d]" % index)
-	check(hud.log_history.size() == 120 and history.text.begins_with("전투 기록 [5]") and history.text.ends_with("전투 기록 [124]"),"live text synchronously keeps the same 120-entry cap")
+	check(hud.log_history.size() == 120 and shown.call().begins_with("전투 기록 [5]") and shown.call().ends_with("전투 기록 [124]"),"live text synchronously keeps the same 120-entry cap")
 	await frames()
 	if installed:
 		var controller: Node = hud.original_main_ui_controller
 		if check(controller.feature_window_is_open("combat_log"),"authored chat shell is mounted through the real log entry"):
-			var log_window: RefCounted = controller.feature_window("combat_log")
 			var location: Dictionary = log_window._locate(log_window._scene,log_window._out,"Btn_Close")
 			var close: Control = location.player.source_nodes[location.offset].get_meta("source_button")._input_area
-			check(log_window._scene.source_member == Chrome.CHAT and history.get_theme_font("normal_font") == controller.original_font("Font/font_B.ttf"),"log uses the selected authored scene and font")
-			var last_scroll: float = history.get_v_scroll_bar().value
-			var point: Vector2 = center(history)
+			check(log_window._scene.source_member == Chrome.CHAT and log_window._pool[0].original_font == controller.original_font("Font/font_B.ttf"),"log uses the selected authored scene and font")
+			var last_scroll: float = log_window.scroll_offset()
+			var point: Vector2 = log_window._scene.source_nodes[51016].get_global_transform_with_canvas()*Vector2(158,-187)
 			await gesture(point,point+Vector2(0,120),0.0)
-			check(history.get_v_scroll_bar().value < last_scroll,"real screen drag scrolls the published transcript (%s → %s)" % [last_scroll,history.get_v_scroll_bar().value])
+			check(log_window.scroll_offset() < last_scroll,"real screen drag scrolls the published transcript (%s → %s)" % [last_scroll,log_window.scroll_offset()])
 			await tap(center(close))
 			check(not controller.feature_window_is_open("combat_log") and hud.combat_log_view == null,"authored Close consumes the screen tap and clears the current transcript")
 	hud._close_workspace()
