@@ -246,6 +246,16 @@ func equipment_modifier(skill: Dictionary, key: String) -> float:
 				result += float(entry.get(key, 0))
 	return result
 
+## The 523 shop's arrows and bullets are held by their own name ("은 탄환
+## (각인)"); the cost says only 화살 / 총알. The worn ones pay, as they do for
+## normal attacks; nothing else in the bag is spent for them.
+func worn_shop_ammo(item: String) -> Array:
+	if item not in ["화살","총알"] or not world.has_method("_current_ammo_name"): return []
+	var worn: String = world._current_ammo_name()
+	if worn.is_empty() or worn == item or worn != str(world.get("equipped_ammo")): return []
+	var record: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,worn)
+	return [worn] if str(preload("res://scripts/shop/source523_ammo.gd").definition(record).get("family","")) == item else []
+
 func material_plan(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
@@ -258,7 +268,7 @@ func material_plan(skill: Dictionary) -> Dictionary:
 		if ammo.get("handled",false):
 			if not ammo.get("ok",false) or not physical_ammo.is_empty():return {"reason":str(ammo.get("reason","하나의 스킬에서 서로 다른 실제 탄약 선택은 미지원")),"spent":{}}
 			physical_ammo=ammo;continue
-		for key: String in Catalog.SOURCE523.inventory_keys(skill, item):
+		for key: String in worn_shop_ammo(item) + Array(Catalog.SOURCE523.inventory_keys(skill, item)):
 			# A receipted physical stack of an original name is its owner's to spend.
 			if key.contains(" · 원본#") and world.get("item_instances") is Dictionary and (world.get("item_instances") as Dictionary).values().any(func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("name","")) == key): continue
 			var available: int = maxi(0,int(world.inventory.get(key,0))-int(spent.get(key,0)))

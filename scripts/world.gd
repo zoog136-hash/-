@@ -11172,6 +11172,8 @@ func _quickbar_job_skills() -> Array:
 		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and not original_skills.catalog.owned(skill): continue
 		if _is_passive_skill(skill):
 			continue
+		# 라이트 and others are passive only in the resolved original row.
+		if original_skills != null and str(original_skills.catalog.resolve(skill).get("activation","")) == "passive": continue
 		var effect: String = str(skill.get("effect", ""))
 		if effect not in ["damage", "turnUndead", "charge", "heal", "atkBuff", "defBuff", "hpBuff", "speedBuff", "teleport", "invisibility", "stun", "silence", "poison", "bleed", "hold", "fear"]:
 			continue
