@@ -13,6 +13,9 @@ extends RefCounted
 ## is passed over. The 523
 ## tables and patch notes do not state what a failure does; their only
 ## stopping text is 49011 (강화 주문서를 사용할 수 없는 상태).
+## 일괄 사용 (use_all) takes each roll's scroll from the held stacks of the same
+## use in enhancement_scroll_use.gd's order; 개별 사용 only the chosen stack.
+const SCROLL_USE=preload("res://scripts/enhancement_scroll_use.gd")
 const CANCELLED="cancel"
 
 var scroll: String=""
@@ -34,8 +37,9 @@ var _index: int=0
 var _next: Dictionary={}
 var _failures_before: int=0
 var _refused: int=0
+var _pool: Array=[]
 
-func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int) -> void:
+func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int, use_all: bool=false) -> void:
 	_world=weakref(world)
 	scroll=scroll_name
 	targets=raw_targets.duplicate()
@@ -43,6 +47,7 @@ func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int
 	_failures_before=world.enhancement_failures
 	var stock: Dictionary=world._enhancement_stock(scroll,1)
 	_kind=world._scroll_kind(scroll,stock.get("proof",{}).get("record",{}))
+	if use_all:_pool=world.enhancement_scroll_pool(scroll)
 
 ## The next roll {target, name, level}; {} when nothing is left to roll (all
 ## done, or `stop` set). Kept until step(), which looks again.
@@ -72,6 +77,7 @@ func _find_next() -> Dictionary:
 		if world._item_locked(name,id):
 			_done(raw,"locked")
 			continue
+		_next_stack(world,1)
 		var owned: int=int(world.inventory.get(scroll,0))
 		if owned<=0:
 			stop="scroll"
@@ -81,11 +87,23 @@ func _find_next() -> Dictionary:
 			_done(raw,"blocked")
 			continue
 		var need: int=maxi(1,int(quote.get("scrolls",1)))
+		if need>1:
+			_next_stack(world,need)
+			owned=int(world.inventory.get(scroll,0))
 		var stock: Dictionary=world._enhancement_stock(scroll,need)
 		if owned<need or (stock.get("native",false) and not stock.get("ok",false)):stop="scroll"
 		elif int(world.gold)<int(quote.get("cost",0)):stop="adena"
 		else:return {"target":raw,"name":name,"level":level}
 	return {}
+
+## 일괄 사용: the first stack that still holds `need` becomes the scroll.
+func _next_stack(world: Node, need: int) -> void:
+	for row: Dictionary in _pool:
+		SCROLL_USE.select(world,row)
+		var stock: Dictionary=world._enhancement_stock(str(row.name),need)
+		if int(world.inventory.get(str(row.name),0))>=need and (stock.get("ok",false) or not stock.get("native",false)):
+			scroll=str(row.name)
+			return
 
 func _done(raw: String, result: String) -> void:
 	results[raw]=result
@@ -137,12 +155,16 @@ func finish(reason: String="", reopen: bool=true) -> Dictionary:
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % world._enhancement_powder_text(powder)
 	world.hud.show_message(message)
 	world.hud.append_log(message)
-	if reopen:world.hud.call("open_enhancement",scroll,candidates())
+	if reopen:
+		# 일괄 사용 may have moved on to another stack: ask for the rows first.
+		var rows: Array=candidates()
+		world.hud.call("open_enhancement",scroll,rows)
 	return outcome(message)
 
 ## The scroll's refreshed target rows ([] once the scroll is used up).
 func candidates() -> Array:
 	var world: Node=_world.get_ref()
+	if world!=null:_next_stack(world,1)
 	if world==null or int(world.inventory.get(scroll,0))<=0:return []
 	return world._enhancement_candidates(_kind,world._scroll_mode(scroll),scroll)
 
