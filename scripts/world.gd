@@ -16919,8 +16919,14 @@ func orim_enter_land_loading(land_id: int, bounds: Array, save_changes: Dictiona
 func _orim_enter_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool) -> Dictionary:
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
-	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
-	else: moved = controller.call("enter_source_land", land_id, bounds, CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE, save_changes)
+	var waive: Array = CURRENT523_ADEN_PLAY.CONTENT_ENTRY_WAIVE
+	# Back to where the run was started: the player stood there, so the place's
+	# own in-Land rules (NoSpell in 숨겨진 결계의 숲, a 월드 던전 lobby's …) do not
+	# refuse the way back, as for a saved spot.
+	if dungeon_play != null and int(dungeon_play.state.get("active", {}).get("home", {}).get("land_id", -1)) == land_id:
+		waive = CURRENT523_ADEN_PLAY.RESUME_WAIVE + ["BlockLoginEnter"]
+	if loading: moved = await controller.call("enter_source_land_loading", land_id, bounds, waive, save_changes)
+	else: moved = controller.call("enter_source_land", land_id, bounds, waive, save_changes)
 	var transition: Dictionary=controller.call("last_source_transition")
 	return {"ok":moved,"reason":str(controller.get("problem")),"saved":transition.get("saved",false),"uncertain":transition.get("uncertain",false)}
 
