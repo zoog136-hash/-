@@ -185,6 +185,8 @@ func main_flow() -> void:
 	w.field_population.set_process(false)
 	w.player.set_physics_process(false)
 	hud=w.hud
+	# Tables without the UI pack: no original window to look at.
+	if not is_instance_valid(hud.original_main_ui_controller):return
 	var feature: RefCounted=w.skill_cards523
 	# The 메뉴 tile is the entry a player has.
 	hud.toggle_menu()
@@ -352,11 +354,14 @@ func merges(feature: RefCounted) -> void:
 	window._stage()
 	if not await press(window,INFO+"Btn_Auto"):return
 	ck(window._registered_count()==8,"eight cards registered")
+	# With materials held a stray quote would be made: nothing may change.
 	var registered: Dictionary=window.registered.duplicate()
+	var looked: Dictionary=state()
 	await press(window,INFO+"Btn_Probability")
 	ck(popup_open(),"the popup opens over registered cards")
 	await press(popup(),"Btn_Cancel")
 	ck(window.registered==registered and feature.spare(COMMON_CARD)==9,"the registered cards stay")
+	ck(state()==looked,"a look with registered cards makes no quote and spends, rolls and saves nothing")
 	var rule: Dictionary=feature.merge_rule(1)
 	feature.rng.state=1
 	var losing:=RandomNumberGenerator.new()

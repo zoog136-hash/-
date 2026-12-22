@@ -137,6 +137,8 @@ func main_flow() -> void:
 	hud.open_skill_cards()
 	evidence["open_ms"]=snappedf((Time.get_ticks_usec()-t0)/1000.0,0.1)
 	await process_frame
+	# Tables without the UI pack: no original window to look at.
+	if not is_instance_valid(hud.original_main_ui_controller):return
 	window=hud.original_main_ui_controller.feature_window("skill_cards")
 	if not ck(window!=null and window.is_open(),"the original skill card window opens"):return
 	ran=true
