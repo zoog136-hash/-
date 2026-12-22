@@ -1635,7 +1635,9 @@ static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 	var name: String=str(entry.get("output",""))
 	var label: String=""
 	for outcome: Dictionary in Craft.recipe_of(world,str(entry.get("recipe_id",""))).get("outcomes",[]):
-		if int(entry.get("quantity",0))>0 and str(outcome.get("item",""))==name:label=str(outcome.get("label",""))
+		if int(entry.get("quantity",0))<=0 or str(outcome.get("item",""))!=name:continue
+		# 성공 and 대성공 can give the same item: the amount tells them apart.
+		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):label=str(outcome.get("label",""))
 	var record: Variant=world.call("_find_catalog_item_record",name) if world.has_method("_find_catalog_item_record") else {}
 	var id: Variant=record.get("source_item_class_id",0) if record is Dictionary else 0
 	return {"name":name.get_slice(" · 원본#",0),"quantity":int(entry.get("quantity",0)),"batch":int(entry.get("batch",1)),"label":label,
