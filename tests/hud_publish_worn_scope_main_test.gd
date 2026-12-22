@@ -137,7 +137,40 @@ func published(label: String) -> Dictionary:
 		ck(var_to_bytes(shown[slot]) == var_to_bytes(expected), label + ": published " + slot)
 	return shown
 
+## Vitals, experience, gold and buffs belong to no kept value: the publish that
+## follows a change shows it at once, and the one after its end drops it.
+func live_values() -> void:
+	var shown := func(key: String) -> Variant: return world.hud.character_state.get(key)
+	world.hp = 11; world.mp = 7; world.experience = 21; world.gold = 1234
+	world._update_hud()
+	ck(shown.call("hp") == 11 and shown.call("mp") == 7 and shown.call("gold") == 1234, "HP, MP and gold of this publish")
+	ck(world.hud.v20_hp_text.text.begins_with("11 /") and world.hud.v20_mp_text.text.begins_with("7 /"), "the HP and MP texts follow")
+	world.hp = 12; world.mp = 8; world.experience = 22
+	world._update_hud()
+	ck(shown.call("hp") == 12 and shown.call("mp") == 8 and world.hud.v20_hp_text.text.begins_with("12 /"), "the next change follows as well")
+	var exp_text: String = world.hud.exp_readout.text if world.hud.exp_readout != null else ""
+	world.experience = maxi(23, int(world.exp_need * 0.5))
+	world._update_hud()
+	ck(world.hud.exp_readout == null or world.hud.exp_readout.text != exp_text, "experience text follows")
+	var before: Dictionary = {}
+	for key: String in ["max_hp", "melee_damage", "melee_accuracy"]: before[key] = shown.call(key)
+	world.active_item_buffs["시험 버프"] = {"remaining":60.0, "max_hp":100, "melee_damage":9, "melee_accuracy":6}
+	var buffed: Dictionary = {"max_hp":world._effective_max_hp(), "melee_damage":world._melee_damage_stat(), "melee_accuracy":world._melee_accuracy_stat()}
+	world._update_hud()
+	for key: String in buffed: ck(shown.call(key) == buffed[key], "buffed %s is shown at once: %s / %s" % [key, shown.call(key), buffed[key]])
+	ck(buffed != before, "the fixture buff changes a shown stat: " + str(before))
+	world.active_item_buffs.erase("시험 버프")
+	world._publish_timed_buff_hud()
+	for key: String in before: ck(shown.call(key) == before[key], "an ended buff leaves " + key)
+	var level: int = world.level
+	world.level = level + 5
+	world._update_hud()
+	ck(shown.call("level") == level + 5 and shown.call("max_hp") == world._effective_max_hp(), "a level change is shown at once")
+	world.level = level
+	world._update_hud()
+
 func behavior() -> void:
+	live_values()
 	same("worn set")
 	reference_sums()
 	var weapon: Dictionary = world.equipped_items.weapon
