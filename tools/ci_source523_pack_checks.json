@@ -8,6 +8,9 @@
    "timeout": 1800,
    "reason": "Checks the small-obstacle rule on six original Lands across chunk borders, including a full open-component count on Aden (local pack run: about 3 min); 1800 s leaves room for a slower shared runner."
   },
+  "joystick_stalled_center_tap_main_test": {
+   "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
+  },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
