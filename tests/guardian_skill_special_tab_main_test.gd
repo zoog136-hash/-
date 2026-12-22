@@ -254,9 +254,12 @@ func _second_main() -> void:
 	# The reason from its owner: the HUD line is shared with potion messages.
 	var refused: Dictionary = world.growth.quote("guardian_cast",BODY)
 	await _tap_slot()
-	check(int(world.inventory[COINS]) == coins and str(refused.message).begins_with("재사용까지"),"its cooldown survives the reload: "+str(refused.message))
+	check(int(world.inventory[COINS]) == coins and str(refused.message).begins_with("스킬 재사용 시간까지 ") and str(refused.message).ends_with("초 남았습니다."),"its cooldown survives the reload: "+str(refused.message))
 	world.growth.state.guardian_cast_until = {}
 	world.growth.sync_guardian_cooldowns()
+	world.inventory[COINS] = 9
+	check(world.growth.quote("guardian_cast",BODY).message == "명예 코인이 부족합니다.","a coin short, in the original's words")
+	world.inventory[COINS] = coins
 	await _cast(coins)
 	# The other caller: learning from an original skill book imports the catalog.
 	service.catalog.import_state({"original_skill_state":service.catalog.export_state()})

@@ -5,6 +5,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 ## 2026-12-10: 수호석 제작 is the original ItemCraft 71112 (② lookup, source
 ## d5192c3c). Its inputs and outputs are read from ItemCraftInput /
 ## ItemCraftOutputView at runtime; inputs are debited from receipted original
@@ -523,7 +524,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()
-			if remaining>0:return fail("재사용까지 %d초" % ceili(remaining))
+			if remaining>0:return fail(REFUSAL.cooldown_left(remaining))
 			if world.hp>=world._effective_max_hp() and world.mp>=world._effective_max_mp():return fail("HP/MP가 가득 찼습니다")
 			costs["명예 코인"]=int(reward.spell.SpellMaterialItemAmount)
 			text="%s · 명예 코인 %d개 · HP %d / MP %d 회복" % [str(node(id).name),int(costs["명예 코인"]),int(spell.values.get("HPRestoration",0)),int(spell.values.get("MPRestoration",0))]
@@ -566,6 +567,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	if world == null: return fail("월드 연결 없음")
 	if points > int(state.points): return fail("축복 포인트 부족 · 필요 %d / 보유 %d" % [points,int(state.points)])
 	for item: String in costs:
+		if action == "guardian_cast" and int(world.inventory.get(item,0)) < int(costs[item]): return fail(REFUSAL.material(item))
 		if int(world.inventory.get(item,0)) < int(costs[item]): return fail("%s 부족 · 필요 %d / 보유 %d" % [item,int(costs[item]),int(world.inventory.get(item,0))])
 	var quoted := {"ok":true,"message":text,"costs":costs,"points":points,"revision":state.revision,"gold_cost":gold_cost,"debug_gem_cost":debug_gem_cost,"consume_instance":consume_instance,"day":transaction_day}
 	if recharge_amount > 0: quoted["recharge_amount"] = recharge_amount
