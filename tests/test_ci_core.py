@@ -608,6 +608,25 @@ class CoreShardTest(unittest.TestCase):
                 self.assertLess(max(minutes), 45)
                 self.assertEqual(len(plan) == 1, len(names) < 5)
 
+    def test_fresh_profiles_leave_no_shared_lane(self):
+        for only in ((), [CORE.CHECKS[i][0] for i in (0, 40, 41, 300)]):
+            with self.subTest(only=only):
+                checks, plan, coverage = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, only, fresh=True)
+                self.assertEqual((coverage['planned'], coverage['missing'], coverage['duplicated']), (len(checks), 0, 0))
+                self.assertFalse(any(lane['shared_profile'] for shard in plan for lane in shard))
+                with self.assertRaises(ValueError):
+                    CORE.verify_plan(checks, plan, CORE.SOLO_TIMING_CHECKS & {name for name, _ in checks})
+        weights = CORE.load_shard_weights(self.PACK_WEIGHTS)
+        plan = CORE.core_plan(CORE.CHECKS, 8, 2, self.PACK_WEIGHTS, fresh=True)[1]
+        loads = [sum(weights.get(entry[1], CORE.unmeasured_seconds(weights)) for entry in lane['checks'])
+                 for shard in plan[:-1] for lane in shard]
+        self.assertLess(max(loads), 1.1 * min(loads))
+        # The timing checks still run alone, and the required gate keeps its shared lane.
+        self.assertEqual(plan[-1], CORE.core_plan(CORE.CHECKS, 8, 2)[1][-1])
+        self.assertTrue(CORE.core_plan(CORE.CHECKS, 5, 3)[1][0][0]['shared_profile'])
+        core = (Path(__file__).parents[1] / '.github/workflows/core-transition-validate.yml').read_text()
+        self.assertNotIn('--fresh-profiles', core)
+
     def test_partial_run_rejects_unknown_and_empty_names(self):
         for names in ([], ['no_such_test'], [CORE.CHECKS[0][0], 'no_such_test'], [CORE.CHECKS[0][0]] * 2):
             with self.subTest(names=names), self.assertRaises(ValueError):
@@ -632,6 +651,8 @@ class CoreShardTest(unittest.TestCase):
         self.assertNotIn('inputs.checks', re.sub(r'^(run-name|    name|  group|  PARTIAL_CHECKS):.*$', '', text.split('\nenv:\n', 1)[1], flags=re.M))
         self.assertEqual(text.count('--only "$PARTIAL_CHECKS"'), 3)
         self.assertEqual(text.count('--weights "$CORE_WEIGHTS"'), 3)
+        # Plan, shards and the final count must agree on the profiles.
+        self.assertEqual(text.count('--fresh-profiles'), 3)
 
     def test_shard_lane_failure_stops_and_raises(self):
         lanes = [{'shared_profile': True, 'checks': [[0, 'a', []], [2, 'c', []]]},
