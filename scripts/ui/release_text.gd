@@ -52,6 +52,10 @@ const PART_WORDS: Array[String] = ["추정", "근사", "정책", "우선하", "�
 ## A part that is only a provenance label: "원본 + TWILIGHT 설정", "TWILIGHT 설계".
 const PROVENANCE_PART := "^\\s*(원본\\s*(실행\\s*)?\\+\\s*)?TWILIGHT(\\s*(설정|설계|자체 설정|밸런스|확정 규칙))?\\s*$"
 const PROVENANCE_PARENS := "\\s*\\([^()]*(TWILIGHT|추정|근사|원작 확인|원본|설정)[^()]*\\)"
+## A table identifier or file hash in parentheses: "(MaxDonateCount)",
+## "(BuyList)", "(1a2b3c4d)".
+const KEY_PARENS := "\\s*\\((?:[0-9a-f]{8}|(?:[A-Z][a-z]+){2,})\\)"
+static var _keys: RegEx = null
 static var _parens: RegEx = null
 static var _pure: RegEx = null
 
@@ -59,7 +63,8 @@ static func _drop_provenance(text: String) -> String:
 	if _parens == null:
 		_parens = RegEx.create_from_string(PROVENANCE_PARENS)
 		_pure = RegEx.create_from_string(PROVENANCE_PART)
-	var value: String = _parens.sub(text, "", true)
+		_keys = RegEx.create_from_string(KEY_PARENS)
+	var value: String = _keys.sub(_parens.sub(text, "", true), "", true)
 	if not value.contains(" · ") and _pure.search(value) == null: return value
 	var kept: Array[String] = []
 	for part: String in value.split(" · "):
@@ -108,3 +113,34 @@ static func body(text: String, developer: bool = FLAGS.developer_ui()) -> String
 		var shown: String = line(part, false)
 		if not shown.is_empty() or part.strip_edges().is_empty(): kept.append(shown)
 	return "\n".join(kept).strip_edges()
+
+## A chat line or notice (hud.show_message / append_log) on a release screen.
+## The owners write their reasons for logs and tests ("물리 개체 3개를 …",
+## "선택한 개체·수량·영수증 요청 필요 · 아이템 보존"); the player reads the
+## same sentence without the internal nouns, and a " · " part that only talks
+## about proofs, wiring or ledgers goes. Nothing left: the original notice
+## UITextData_Korean 16572.
+const NOTICE_LINES := {"매입 대상이 아닙니다": "판매할 수 없는 아이템입니다.", "구매 제한 · 유형": "지금은 구매할 수 없는 상품입니다.", "시험·더미": "이용할 수 없는 아이템입니다.", "옛 지도 저장을 523 기란": "옛 지도의 캐릭터를 기란 마을로 옮겼습니다.", "이전 아이템 523 교체 보류": "이전 아이템을 바꾸지 못했습니다. 기존 아이템은 그대로입니다."}
+const NOTICE_SWAPS := [["같은 이름의 523 원본으로", "같은 이름의 새 아이템으로"], ["같은 이름의 원본이 없는", "같은 이름이 없는"], ["원문 학습", "학습"], ["원본 물리 ", ""], ["물리 묶음", "묶음"], ["물리 개체", "개체"], ["실제 원본 ", ""], ["실제 소지 개체", "개체"], ["실제 개체", "개체"], ["아이템 개체", "개체"], ["아이템은 개체를", "아이템은 하나를"], ["개체나", "아이템이나"], ["개체를", "아이템을"], ["개체의", "아이템의"], ["개체로", "아이템으로"], ["개체는", "아이템은"], ["개체가", "아이템이"], ["개체와", "아이템과"], ["개체", "아이템"]]
+const OWNER_WORDS: Array[String] = ["영수증", "증명", "소유자", "장부", "견적", "정체", "잔량", "미연결", "연결 대기", "연결 필요", "연결 확인", "미해석", "미매핑", "채택", "명세", "바인딩", "응답 오류", "receipt", "owner", "policy"]
+const KEPT_PART := "(아이템|주문서|재료|소지|보유|소유|상자|스킬서|스킬북|카드|회복제|보상|상태|요청)( 상태)? ?보존$|[a-z]_[a-z]"
+static var _kept: RegEx = null
+
+static func notice(text: String, developer: bool = FLAGS.developer_ui()) -> String:
+	if developer: return text
+	if _kept == null: _kept = RegEx.create_from_string(KEPT_PART)
+	for known: String in NOTICE_LINES:
+		if text.contains(known): return NOTICE_LINES[known]
+	var lines: Array[String] = []
+	for raw: String in text.split("\n"):
+		var parts: Array[String] = []
+		# "이름 · 원본#239" is an item name, not two parts.
+		for part: String in IDENTITY.clean_message(raw).split(" · "):
+			var internal: bool = _kept.search(part) != null
+			for word: String in OWNER_WORDS: internal = internal or part.contains(word)
+			if internal: continue
+			for swap: Array in NOTICE_SWAPS: part = part.replace(str(swap[0]), str(swap[1]))
+			parts.append(part)
+		if not parts.is_empty(): lines.append(" · ".join(parts))
+	var shown: String = body("\n".join(lines), false)
+	return shown if not shown.is_empty() else IDENTITY.unavailable()

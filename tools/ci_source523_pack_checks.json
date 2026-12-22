@@ -109,6 +109,9 @@
    ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
   },
+  "player_notice_wording_main_test": {
+   "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
+  },
   "shop_bag_openings_main_test": {
    "args": [
     "--require-box-ui"

@@ -656,7 +656,7 @@ func _display_item_name(record: Dictionary, item_reference: String) -> String:
 	# Any other entry with an original identity (held "[원본 보상]" keys,
 	# legacy rows) shows the original DescData name, never an internal key.
 	var identity: Script = preload("res://scripts/ui/source523_item_identity.gd")
-	if record.get("source_m_native_item") != true or base.contains(" · 원본#"): base = identity.display_name(record, base)
+	if record.get("source_m_native_item") != true or base.contains(" · 원본#") or base.contains("\n"): base = identity.display_name(record, base)
 	if base.ends_with(" · 저주") or _base_item_name(item_reference).ends_with(" · 저주"):
 		base = base.trim_suffix(" · 저주")
 		return base if base.begins_with("저주받은 ") else "저주받은 " + base
