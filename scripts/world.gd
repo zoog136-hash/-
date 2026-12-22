@@ -3026,8 +3026,8 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 	if not TOWN_NPCS.allowed_action(self,npc_id,node_id,action):
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
-	if action=="teleport" and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
+	if action=="teleport" and TOWN_NPCS.has_own_destination(TOWN_NPCS.record(self,npc_id)):
+		await _open_npc_destination(npc_id)
 		return
 	match action:
 		"shop": hud.open_npc_shop(npc_id)
@@ -3045,10 +3045,11 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
-	if TOWN_NPCS.is_placed_portal(npc):
-		await _open_placed_portal(npc_id)
+	var function: String = TOWN_NPCS.primary_action(self,npc_id)
+	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
+		await _open_npc_destination(npc_id)
 		return
-	match TOWN_NPCS.primary_action(self,npc_id):
+	match function:
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
 		"teleport": hud.call("open_npc_teleport")
@@ -3058,15 +3059,37 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
+## A placed portal takes the player at once. A teleport NPC names its
+## destination and price first and asks; the refusals come before the question,
+## and the accepted trip is judged and priced again.
+func _open_npc_destination(npc_id: String) -> void:
+	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
+	var offer: Dictionary = _npc_travel_quote(npc_id)
+	if not offer.get("ok",false):
+		hud.show_message(str(offer.reason))
+		return
+	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
+	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
+
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
 
-func _use_placed_portal(npc_id: String) -> Dictionary:
+func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
 	if death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
 		return {"ok":false,"reason":"현재 이동 상태에서는 포털을 사용할 수 없습니다."}
 	var quote: Dictionary = TOWN_NPCS.portal_quote(self,npc_id)
+	if quote.get("ok",false) and not TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		# The destination's own rules (its level is often above the NPC's).
+		var held: String = _aden_play_controller().call("entry_refusal",int(quote.route.land_id),quote.route.box,MAP523_ARRIVAL_WAIVE+CURRENT523_ADEN_PLAY.WALK_IN_WAIVE)
+		if not held.is_empty(): return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(held)}
+	return quote
+
+func _use_placed_portal(npc_id: String) -> Dictionary:
+	var quote: Dictionary = _npc_travel_quote(npc_id)
 	if not quote.get("ok",false): return quote
 	var route: Dictionary = quote.route
 	var controller: RefCounted = _aden_play_controller()
@@ -3078,7 +3101,7 @@ func _use_placed_portal(npc_id: String) -> Dictionary:
 	return {"ok":true,"reason":"포털 이동 · %s" % str(route.land_name)}
 
 func _near_placed_town_npc(npc: Dictionary) -> bool:
-	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.is_placed_portal(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
+	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.has_own_destination(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
 
 ## Opens the visited town NPC's window once the walk brings the player within
 ## its interaction distance; a walk that ends (or was replaced) farther away
@@ -3106,7 +3129,7 @@ func _visit_placed_town_npc(npc: Dictionary) -> void:
 		# Some feet lie on a blocked tile. The service needs a reachable
 		# spot within interaction distance, not a route through that tile.
 		var toward: Vector2=feet.direction_to(player.global_position)*TOWN_NPCS.INTERACT_DISTANCE*0.75
-		var portal: bool = TOWN_NPCS.is_placed_portal(npc)
+		var portal: bool = TOWN_NPCS.has_own_destination(npc)
 		for scale: float in ([1.0,0.5] if portal else [1.0]):
 			for angle: float in [0.0,-PI/4.0,PI/4.0]:
 				destination=feet+toward.rotated(angle)*scale
@@ -7211,6 +7234,22 @@ func _patch523_expedition_scroll(key: String) -> Dictionary:
 	var result: Dictionary=preload("res://scripts/crafting/patch523_expedition_materials.gd").scroll(patch523_equipment,key,inventory,item_instances,ui_preferences.get("item_locks",{}),_patch523_craft_context())
 	return result if result.get("issued",false) else {"issued":true,"ok":false,"error":"탐험 주문서 소유자/정체 미설치 · 기존 소지 보존"}
 
+const ENHANCEMENT_SCREEN=preload("res://scripts/enhancement_screen_rule.gd")
+## Exact host scroll names -> the original permanent scroll ItemClass.
+const ENHANCEMENT_SCROLL_ALIASES: Dictionary={"저주받은 무기 마법 주문서":"137","저주받은 무기 마법 주문서 (각인)":"6401","저주받은 갑옷 마법 주문서":"138","저주받은 갑옷 마법 주문서 (각인)":"6411","무기 마법 주문서":"137","무기 마법 주문서 (각인)":"6401","갑옷 마법 주문서":"138","갑옷 마법 주문서 (각인)":"6411","장신구 마법 주문서":"226992","장신구 마법 주문서 (각인)":"226992",
+	"장인의 무기 마법 주문서 (각인)":"1184","장인의 무기 마법 주문서":"134862","장인의 갑옷 마법 주문서":"270654","장인의 갑옷 마법 주문서 (각인)":"271248","오림의 장신구 마법 주문서":"227002","오림의 장신구 마법 주문서 (각인)":"227002","축복받은 오림의 장신구 마법 주문서":"227002","축복받은 오림의 장신구 마법 주문서 (각인)":"227002","축복받은 무기 마법 주문서":"137","축복받은 무기 마법 주문서 (각인)":"6401","축복받은 갑옷 마법 주문서":"138","축복받은 갑옷 마법 주문서 (각인)":"6411"}
+
+## Whether the scroll may be used in 다중 강화 (ItemEnchantScrollGroup
+## .IsMultiEnchantUse). A scroll without an original group keeps today's rule.
+func enhancement_multi_allowed(scroll_name: String) -> bool:
+	var stock: Dictionary=_enhancement_stock(scroll_name,1)
+	var record: Dictionary=stock.get("proof",{}).get("record",{})
+	if record.is_empty():record=_find_catalog_item_record(scroll_name)
+	var issued: Dictionary=_patch523_expedition_scroll(scroll_name)
+	var id: String=str(issued.source_id) if issued.get("ok",false) else PATCH523_ENHANCE.item_id(record)
+	if id.is_empty():id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
+	return ENHANCEMENT_SCREEN.multi_usable(int(id))
+
 func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	if not physical.is_empty() and physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):
@@ -7235,9 +7274,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	# Exact host scroll aliases preserve existing inventory keys; these map only
 	# the original permanent normal/engraved scroll families, never item names.
 	if source_id.is_empty():
-		var aliases: Dictionary={"저주받은 무기 마법 주문서":"137","저주받은 무기 마법 주문서 (각인)":"6401","저주받은 갑옷 마법 주문서":"138","저주받은 갑옷 마법 주문서 (각인)":"6411","무기 마법 주문서":"137","무기 마법 주문서 (각인)":"6401","갑옷 마법 주문서":"138","갑옷 마법 주문서 (각인)":"6411","장신구 마법 주문서":"226992","장신구 마법 주문서 (각인)":"226992",
-			"장인의 무기 마법 주문서 (각인)":"1184","장인의 무기 마법 주문서":"134862","장인의 갑옷 마법 주문서":"270654","장인의 갑옷 마법 주문서 (각인)":"271248","오림의 장신구 마법 주문서":"227002","오림의 장신구 마법 주문서 (각인)":"227002","축복받은 오림의 장신구 마법 주문서":"227002","축복받은 오림의 장신구 마법 주문서 (각인)":"227002","축복받은 무기 마법 주문서":"137","축복받은 무기 마법 주문서 (각인)":"6401","축복받은 갑옷 마법 주문서":"138","축복받은 갑옷 마법 주문서 (각인)":"6411"}
-		source_id=str(aliases.get(scroll_name,""))
+		source_id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
 	if source_id.is_empty() and scroll_name.is_empty() and mode in ["normal","blessed"]:
 		source_id=str({"weapon":"137","armor":"138","accessory":"226992"}.get(kind,""))
 	if source_id.is_empty() and scroll_name.is_empty() and mode=="craftsman": source_id="1184" if kind=="weapon" else ("271248" if kind=="armor" else "")
@@ -7538,13 +7575,11 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_update_hud()
 		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
-			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
+			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name,
+				"screen":ENHANCEMENT_SCREEN.shows_screen(result,current_level,int(outcome.level),chance)}
 			return
-		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
-			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
-		else:
-			if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
-			hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		_present_enhancement(result,target_name,current_level,int(outcome.level),0,chance,
+			"강화 실패 · %s 소실" % target_name if result=="destroy" else "강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -7686,13 +7721,10 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
+		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount,
+			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
-	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
-		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
-	else:
-		if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
-		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
+	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -7702,10 +7734,20 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.call("open_enhancement", scroll_name, [])
 	_perf_log("강화 목록 갱신", phase_usec)
 
-## 다중 강화 (TWILIGHT 근사): the existing single roll (_attempt_enhancement,
-## its rules, costs, save and rollback) run for each target in turn up to
-## `goal`; stops at the first roll that is not a success (유지 / 하락 / 소실),
-## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
+## The committed roll's presentation: the full 강화 결과 screen from the group's
+## original level on (ENHANCEMENT_SCREEN.shows_screen), below it the enchant
+## window's own short banner; `message` without that window.
+func _present_enhancement(result: String, target_name: String, from: int, to: int, powder: int, chance: Dictionary, message: String) -> void:
+	if hud.has_method("show_enhancement_result") and ENHANCEMENT_SCREEN.shows_screen(result,from,to,chance):
+		hud.call("show_enhancement_result", result, target_name, from, to, powder)
+		return
+	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
+	if hud.has_method("show_enhancement_banner") and hud.call("show_enhancement_banner",result,from,to,message):return
+	hud.show_message(message)
+
+## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs,
+## save and rollback) run for each target in turn up to `goal`
+## (scripts/enhancement_series.gd holds the order and the stop rules).
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
 ## The roll results that are failures (유지 / 하락 / 소실 / 실패); a success
@@ -7718,64 +7760,16 @@ func _note_enhancement_failure(result: String, _name: String, _record: Dictionar
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
-## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
-## each target is rolled again until it reaches `goal`, is destroyed or the
-## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
-const AUTO_ROLL_LIMIT: int=500
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
+## The enchant window runs a series one roll at a time
+## (enhancement_series_begin); attempt_enhancement_series runs it at once.
+func enhancement_series_begin(scroll_name: String, targets: Array, goal: int) -> RefCounted:
+	return preload("res://scripts/enhancement_series.gd").new(self,scroll_name,targets,goal)
+
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
-	var steps: Array=[]
-	var failures_before: int=enhancement_failures
-	var stock: Dictionary=_enhancement_stock(scroll_name,1)
-	var kind: String=_scroll_kind(scroll_name,stock.get("proof",{}).get("record",{}))
-	var rolls: int=0
-	var reached: int=0
-	var stop: String=""
-	var stop_name: String=""
-	var powder: int=0
-	enhancement_series_quiet=true
-	for raw: Variant in targets:
-		var target: Dictionary=_parse_enhancement_target(str(raw))
-		var id: String=str(target.get("id",""))
-		var name: String=str(target.get("name",""))
-		while stop.is_empty():
-			if not item_instances.has(id):
-				stop="missing"
-				break
-			var level: int=int(item_instances[id].get("element_level",0)) if kind=="elemental" else _item_instance_level(id,name)
-			if level>=goal:
-				reached+=1
-				break
-			if int(inventory.get(scroll_name,0))<=0:
-				stop="scroll"
-				break
-			if auto and rolls>=AUTO_ROLL_LIMIT:
-				stop="limit"
-				break
-			enhancement_series_last={}
-			var scrolls_before: int=int(inventory.get(scroll_name,0))
-			_attempt_enhancement(scroll_name,str(raw))
-			if enhancement_series_last.is_empty() or int(inventory.get(scroll_name,0))>=scrolls_before:
-				stop="refused"
-				break
-			rolls+=1
-			powder+=int(enhancement_series_last.get("powder",0))
-			steps.append({"name":name,"result":str(enhancement_series_last.get("result","")),"from":int(enhancement_series_last.get("from",level)),"to":int(enhancement_series_last.get("to",level))})
-			match str(enhancement_series_last.get("result","")):
-				"success":pass
-				"destroy":stop="destroy"
-				_:stop="" if auto else "fail"
-			if not stop.is_empty():stop_name=name
-		if not stop.is_empty():break
-	enhancement_series_quiet=false
-	if enhancement_failures!=failures_before:_request_general_save()
-	var texts: Dictionary={"":"자동 강화 완료" if auto else "다중 강화 완료","fail":"강화 실패로 멈췄습니다","destroy":"장비가 소실되어 멈췄습니다","scroll":"주문서가 부족해 멈췄습니다","refused":"강화할 수 없는 단계라 멈췄습니다","missing":"장비를 찾을 수 없어 멈췄습니다","limit":"자동 강화 %d회에 도달해 멈췄습니다" % AUTO_ROLL_LIMIT}
-	var message: String="%s · %d회 · 목표 달성 %d/%d%s" % [str(texts.get(stop,"")),rolls,reached,targets.size()," · "+stop_name if not stop_name.is_empty() else ""]
-	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
-	hud.show_message(message)
-	hud.append_log(message)
-	hud.call("open_enhancement",scroll_name,_enhancement_candidates(kind,_scroll_mode(scroll_name),scroll_name) if int(inventory.get(scroll_name,0))>0 else [])
-	return {"ok":stop.is_empty(),"rolls":rolls,"reached":reached,"stop":stop,"message":message,"powder":powder,"steps":steps,"auto":auto}
+	var series: RefCounted=enhancement_series_begin(scroll_name,targets,goal)
+	while series.step():pass
+	return series.finish()
 
 ## 다중 강화 page quote (Enchant_All Nd_Enchant_Multi: Label_Num "주문서 필요
 ## 수량", Nd_Money Text_Price 수수료 and Text_0 "안전 인챈트 구간이 아닌 아이템이
@@ -8576,11 +8570,16 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
+	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
+	# the original group 781, 빛나는 장비 강화 주문서 group 81.
+	var group: Dictionary={"group":781 if bool(quote.protected) else 81}
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
+		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name,
+			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,int(quote.level),result_level,group)}
 		return
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
-	hud.show_enhancement_result(result_type,target_name,int(quote.level),result_level)
+	_present_enhancement(result_type,target_name,int(quote.level),result_level,0,group,
+		"강화 실패 · %s 소실" % target_name if result_type=="destroy" else ("강화 성공! +%d %s" if result_type=="success" else "강화 실패 · +%d %s 유지") % [result_level,target_name])
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 
@@ -15594,7 +15593,7 @@ func _update_field_triggers() -> void:
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
 		if not walked.is_empty():
 			current523_aden_play_active = bool(_aden_play_controller().get("active"))
-			if not bool(walked.get("ok",false)): hud.show_message("포탈 이동 보류: "+str(walked.get("reason","")))
+			if not bool(walked.get("ok",false)): hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
 			return
 	if portal_cooldown > 0.0 or player.auto_enabled:
 		return

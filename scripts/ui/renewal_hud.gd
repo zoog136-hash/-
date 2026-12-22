@@ -4565,6 +4565,13 @@ func play_enhancement_beam() -> bool:
 	var window: Variant = _original_enchant_window()
 	return window != null and window.has_method("play_beam") and bool(window.call("play_beam"))
 
+## A roll below its group's result-screen level: the streak, then the original
+## window's own short banner with `message`. False without that window.
+func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String) -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message))
+
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
 	if is_enhancement_presenting(): return

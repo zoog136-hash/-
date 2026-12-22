@@ -91,6 +91,14 @@ func sweep(at: int = -1) -> Array:
 		var name_value: String = str(physical.get("name",""))
 		var held: Dictionary = STACK.proof(world, key)
 		preload("res://scripts/loot/ownership_mark.gd").touch(world)
+		# The stack's use record closes with it: one still naming units left made
+		# every later save refuse the bag.
+		if not held.is_empty():
+			var uses: Dictionary = world.consumable_service.export_state()
+			var ledger: Dictionary = uses.get(STACK.USES, {}).duplicate(true)
+			ledger[key] = STACK.ledger_row(held, int(held.used), 0, int(held.remaining))
+			uses[STACK.USES] = ledger
+			world.consumable_service.import_state(uses)
 		world.item_instances.erase(key)
 		var quantity: int = int(held.get("remaining", 1)) if not held.is_empty() else 1
 		var count: int = int(world.inventory.get(name_value, 0)) - quantity
