@@ -192,19 +192,20 @@ func _spec() -> Dictionary:
 	spec["Symbol_Listview_Buff/Nd_Buff/Nd_Num/Label_Num"]={"role":"source_text","text":"%d / %d" % [int(p.attempts),ATTEMPT_LIMIT]}
 	spec[GRADE_PART]={"visible":stage>=3}
 	# Actions: each quote decides the button state and its price.
-	for pair: Array in [["Btn_Upgrade","enhance",1],["Btn_Upgrade_Five","enhance",5],["Btn_Change","reroll",1],["Btn_Reset","reset",1],["Btn_Save","save_emblem",1],["Btn_Repair","restore_emblem",1]]:
+	for pair: Array in [["Btn_Upgrade","enhance",1],["Btn_Upgrade_Five","enhance",5],["Btn_Change","reroll",1],["Btn_Reset","reset",1]]:
 		var offer: Dictionary=runtime.quote(str(pair[1]),selected,int(pair[2]))
 		var ok: bool=bool(offer.get("ok",false))
 		var key: String="Nd_Button/"+str(pair[0])
 		# The shown page is always `selected`: a tab change keeps the buttons.
 		spec[key]={"activate":Callable(self,"_ask_selected").bind(str(pair[1]),int(pair[2])),"displaystate":ok}
-		# Symbol_All authors 저장 / 복구 with touchEnabled off (the client turns
-		# it on in code); the features exist here, so they take a tap.
-		if str(pair[0]) in ["Btn_Save","Btn_Repair"]:spec[key]["touch_enabled"]=true
 		spec[key+"/Normal"]={"visible":ok}
 		spec[key+"/Disabled"]={"visible":not ok}
 		if str(pair[0]) in ["Btn_Upgrade","Btn_Upgrade_Five","Btn_Change"]:
 			spec[key+"/Text_Price"]={"role":"source_text","text":_number(int(offer.get("points",0))) if ok else "-"}
+	# 강화 정보 저장 / 복구 are authored over 강화 초기화 with touch off, for a
+	# state this window does not have. Taking touches there they caught the taps
+	# on 강화 초기화 and overwrote the saved record.
+	for unused: String in ["Btn_Save","Btn_Repair"]:spec["Nd_Button/"+unused]={"exclude":true}
 	spec["Nd_Button/Btn_Reset/Disabled/Label_Complete"]={"visible":done}
 	spec["Nd_Button/Btn_Probability"]={"activate":Callable(self,"_probability")}
 	spec["Nd_Button/Btn_Probability/Disabled"]={"visible":false}
