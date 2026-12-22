@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "ground_loot_system_test": {
+   "reason": "floor items on the original field: selection, touch, AUTO walking, boss and real-kill rolls, save and maps"
+  },
   "source523_shop_runtime_test": {
    "reason": "shop orders, claims, failed saves and NPC purchases against a fixture host"
   },
@@ -163,7 +166,7 @@
   },
   "skill_drag_register_hitch_main_test": {
    "timeout": 600,
-   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed. About 90 gestures with real holds and real hitches take 160-180 s locally (default limit 180 s)."
+   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter up to the original move threshold, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed, and slow, late, paused or stalled list swipes never carry a skill. About 150 gestures with real holds and real hitches take about 200 s locally (default limit 180 s)."
   },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
@@ -218,6 +221,9 @@
     "--main"
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "menu_original_routes_main_test": {
+   "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
   },
   "ui_overlaid_text_main_test": {
    "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."

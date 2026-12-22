@@ -20,27 +20,28 @@ func run()->void:
 	h.toggle_menu()
 	var tile:Button=h.menu_page.find_child("MenuTile_expedition",true,false)
 	var exact:=not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty()
-	if ck(is_instance_valid(tile),"actual player menu tile"):
+	if not exact and ck(is_instance_valid(tile),"actual player menu tile"):
 		tile.pressed.emit()
 	if exact:
 		var c:Node=h.original_main_ui_controller
+		# 인형 탐험 opens from 마법인형 > 탐험: the original menu has no tile for it
+		# (renewal_hud.ORIGINAL_ROUTE_TILES, user decision 2026-12-22).
+		ck(tile==null,"no 인형 탐험 tile beside 마법인형 > 탐험")
 		if is_instance_valid(c):
 			# The original HUD's own 가방 / 스킬 / 퀘스트 buttons open these; their
 			# TWILIGHT tiles left the original menu (user decision 2026-12-10).
 			for section:String in ["inventory","skills","quests"]:
 				var exact_art:Dictionary=c.menu_action_art(section)
 				ck(h.menu_page.find_child("MenuTile_"+section,true,false)==null and exact_art.get("texture")!=null,"no "+section+" tile beside the original HUD's own "+section+" control")
-		if ck(is_instance_valid(c),"installed source UI bound") and ck(h.active_section=="doll_explore" and c.feature_window_is_open("doll_explore"),"menu opens source feature: "+str(h.original_main_ui_status.get("doll_explore_window",{}))):
-			var original:RefCounted=c.feature_window("doll_explore")
-			ck(original.get_script()==Explore and original._tab()=="explore" and original.deck==2 and original._spots().size()>0,"source explore tab, original deck-two spots")
-			h._go_back()
-			ck(h.active_section=="menu","back from menu entrance returns to menu")
+		if ck(is_instance_valid(c),"installed source UI bound"):
 			h._navigate("마법인형")
 			if ck(c.change_window_is_open(),"actual original doll category list"):
 				var tab:Variant=c._change_window._scene.source_nodes.get(ChangeWindow.EXPLORE_OFF)
 				if ck(is_instance_valid(tab) and tab.visible,"visible source explore-tab button"):
 					var result:Dictionary=tab.get_meta("source_button")._dispatch_activation()
-					ck(result.get("handled",false) and h.active_section=="doll_explore" and c.feature_window_is_open("doll_explore") and c.feature_window("doll_explore")==original and not c.change_window_is_open(),"real doll button -> exact same owner, former tab closed")
+					ck(result.get("handled",false) and h.active_section=="doll_explore" and c.feature_window_is_open("doll_explore") and not c.change_window_is_open(),"the real doll explore tab opens the original window: "+str(h.original_main_ui_status.get("doll_explore_window",{})).left(200))
+					var original:RefCounted=c.feature_window("doll_explore")
+					ck(original!=null and original.get_script()==Explore and original._tab()=="explore" and original.deck==2 and original._spots().size()>0,"source explore tab, original deck-two spots")
 					h._go_back()
 					ck(h.active_section=="마법인형" and c.change_window_is_open() and not c.feature_window_is_open("doll_explore"),"back returns to real doll list, no duplicate window")
 	else:

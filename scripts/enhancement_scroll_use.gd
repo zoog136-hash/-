@@ -60,7 +60,11 @@ static func use_of(record: Dictionary, name: String, aliases: Dictionary) -> Arr
 	use.sort()
 	return [int(record.get("source_bless_raw",1)),use]
 
-## The held stacks 일괄 사용 takes for `scroll_name`, in order.
+static func locked(world: Node, row: Dictionary) -> bool:
+	return world._item_locked(str(row.name)) or world._item_locked(str(row.name),str(row.get("instance_id","")))
+
+## The held stacks 일괄 사용 takes for `scroll_name`, in order. A locked stack is
+## passed over and not counted; owned_scrolls lists a locked name-only one.
 static func pool(world: Node, scroll_name: String) -> Array:
 	var aliases: Dictionary=world.ENHANCEMENT_SCROLL_ALIASES
 	var stock: Dictionary=world._enhancement_stock(scroll_name,1)
@@ -71,7 +75,7 @@ static func pool(world: Node, scroll_name: String) -> Array:
 	return sorted(world,Forge.owned_scrolls(world.hud).filter(func(row: Dictionary) -> bool:
 		var name: String=str(row.name)
 		if name.begins_with("[퀘스트]") or world.item_instances.get(str(row.get("instance_id","")),{}).has("quest_reward_receipt"):return false
-		return int(row.count)>0 and use_of(record_of(world,row),name,aliases)==use))
+		return int(row.count)>0 and not locked(world,row) and use_of(record_of(world,row),name,aliases)==use))
 
 static func total(rows: Array) -> int:
 	return rows.reduce(func(sum: int, row: Dictionary) -> int: return sum+int(row.count),0)

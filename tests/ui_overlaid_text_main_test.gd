@@ -68,8 +68,9 @@ func find_button(node: Node,method: String,argument: String="") -> Control:
 	return null
 
 func capture(name: String) -> void:
-	await RenderingServer.frame_post_draw
+	# frame_post_draw is never emitted under --headless: check first, then wait.
 	if DisplayServer.get_name()=="headless" or capture_dir.is_empty():return
+	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	root.get_texture().get_image().save_png(capture_dir.path_join(name+".png"))
 
@@ -157,7 +158,10 @@ func exchange() -> void:
 	await frames()
 
 func refine() -> void:
-	if not await menu_tile("bless_refine523"):return
+	# 질서의 연금 opens from 연금술 > 질서 (renewal_hud.ORIGINAL_ROUTE_TILES).
+	if not await menu_tile("refine523"):return
+	await frames(6)
+	if not await tap(find_button(hud,"_choose_order"),"연금술 > 질서"):return
 	await frames(10)
 	var window: RefCounted=controller.get("_refine_window")
 	if not check(window!=null and window.get("_scene")!=null,"질서의 연금 opens Refine_All by touch"):return

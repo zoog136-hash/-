@@ -29,6 +29,20 @@ func _open_coupon_menu(hud: Node, original: bool) -> bool:
 	var menu: Control = area(controller._menu_scene, TOP.ALL) if original else hud.find_child("Shortcut_menu", true, false)
 	if not await tap(menu): return false
 	if not ck(hud.active_section == "menu", "HUD opens 전체 메뉴"): return false
+	if original:
+		# The original menu has no 쿠폰 코드 tile: 설정 > 정보 holds the coupon
+		# field (renewal_hud.ORIGINAL_ROUTE_TILES, user decision 2026-12-22).
+		ck(hud.menu_page.find_child("MenuTile_promo_code", true, false) == null, "no coupon tile beside 설정 > 정보")
+		var settings: Control = hud.menu_page.find_child("MenuTile_settings", true, false)
+		if not ck(is_instance_valid(settings), "설정 tile in the full menu"): return false
+		await frames()
+		hud.menu_scroll_view.ensure_control_visible(settings)
+		await frames()
+		if not await tap(settings): return false
+		var options: RefCounted = controller.feature_window("options")
+		if not ck(is_instance_valid(options) and options.is_open(), "설정 opens Option_All"): return false
+		if not await tap(_option_button(options, "Nd_TabMenu/" + str(preload("res://scripts/ui/original_ui/source_main_option_window.gd").TABS["info"][1]))): return false
+		return ck(options.tab == "info", "정보 tab opens by touch")
 	var tile: Control = hud.menu_page.find_child("MenuTile_promo_code", true, false)
 	if not ck(is_instance_valid(tile), "coupon tile in the full menu"): return false
 	await frames()

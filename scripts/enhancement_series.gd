@@ -99,6 +99,7 @@ func _find_next() -> Dictionary:
 ## 일괄 사용: the first stack that still holds `need` becomes the scroll.
 func _next_stack(world: Node, need: int) -> void:
 	for row: Dictionary in _pool:
+		if SCROLL_USE.locked(world,row):continue
 		SCROLL_USE.select(world,row)
 		var stock: Dictionary=world._enhancement_stock(str(row.name),need)
 		if int(world.inventory.get(str(row.name),0))>=need and (stock.get("ok",false) or not stock.get("native",false)):

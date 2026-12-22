@@ -789,9 +789,32 @@ func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
 		if state != "selection_unavailable": _boss_prewarm_done[int(request.sprite)] = true
 		if state in ["cooked", "bank"]: summary[state] += 1
 		else: summary.other += 1
+	if not in_play: summary["marks"] = _prewarm_boss_marks(started)
 	FRAME_HITCH.detail("boss.prewarm_entry", started)
 	last_boss_prewarm = summary
 	return summary
+
+## The overhead mark of each rank among this map's bosses, under the same
+## loading screen and time limit as their bodies: assembling one was the
+## largest part of the frame a boss appeared in.
+func _prewarm_boss_marks(started: int) -> int:
+	if world == null or field == null or not world.has_method("prewarm_boss_overhead"): return 0
+	var built: int = 0
+	var seen: Dictionary = {}
+	var map_id: String = str(field.data.map_id)
+	var host_map: String = preload("res://scripts/monster.gd").spawn_host_map_id(world)
+	for region: Dictionary in field.data["monster_spawn"]:
+		if str(region.get("mode","normal")) != "boss": continue
+		for name_value: Variant in region.get("monster_types", []):
+			if FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC: return built
+			# Only kinds this entry already resolved; no new record resolution.
+			var kept: Variant = _boss_kind_cache.get(var_to_str([map_id, host_map, str(name_value)]))
+			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else (kept as Dictionary).get("bound", {}) if kept is Dictionary else {}
+			var npc: int = int(bound.get("source_m_npc_id", bound.get("source_npc_id", -1)))
+			if npc < 0 or seen.has(npc): continue
+			seen[npc] = true
+			if world.prewarm_boss_overhead(npc): built += 1
+	return built
 
 ## One step of map-entry work left for play (kinds, then boss bodies).
 func _entry_work_step() -> void:
@@ -1019,6 +1042,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		slot.remaining = INF
 		return
 	monster.field_boss_presentation = boss
+	if boss: FRAME_HITCH.count_untrailed("boss.appeared.%d" % monster.source_m_npc_id)
 	monster.apply_hunt_balance()
 	if boss and not monster.is_boss: monster._attach_boss_overhead()
 	# A fixed boss without its own drop rows rolls its declared substitute's

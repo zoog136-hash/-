@@ -78,6 +78,7 @@ func _real(pack_root: String) -> void:
 		await create_timer(1.5).timeout
 		check(OVERHEAD.shown_levels(built.scene,built.out)==["Nd_Level_3"],"the chosen node stays the only one while looping")
 	_same_pixels(pack)
+	await _reused(pack)
 	host.free()
 
 ## What is drawn of `node`: place, visibility, colours and picture of itself
@@ -89,6 +90,53 @@ func _drawn(node: Node, out: Array=[]) -> Array:
 		if node is Sprite2D:out.append([(node as Sprite2D).texture,(node as Sprite2D).position,str(node.get_parent().get_parent().get_meta("source_blend","")) if node.get_parent().get_parent()!=null else ""])
 	for child: Node in node.get_children():_drawn(child,out)
 	return out
+
+## A mark handed back is stopped and hidden, and the next boss of the same rank
+## gets it: it then draws and plays exactly like a newly built one.
+func _reused(pack: RefCounted) -> void:
+	var hud: Object=(load("res://scripts/ui/original_ui/source_main_hud.gd") as Script).new()
+	var stage:=Node2D.new()
+	root.add_child(stage)
+	hud.set("_pack",pack)
+	hud.set("_coordinates",stage)
+	# 79142 is an Nd_Level_2 boss; an unknown NPC shows the unranked mark.
+	var first: Node2D=hud.boss_overhead(79142,true)
+	if not check(first!=null and first.get_meta("boss_mark_rank","")=="Nd_Level_2","a boss gets its rank's mark"):stage.free();hud.free();return
+	stage.add_child(first)
+	await create_timer(1.0).timeout
+	check(first.playback_status().clip=="Fx_Loop","the first boss's mark is looping")
+	check(hud.return_boss_overhead(first) and not first.is_visible_in_tree() and not first.playback_status().playing,"a returned mark is hidden and stopped")
+	first.scale=Vector2(3,3);first.modulate=Color.RED;first.z_index=9
+	var other: Node2D=hud.boss_overhead(-1,true)
+	check(other!=null and other!=first and other.get_meta("boss_mark_rank","")=="Nd_Level_0","another rank does not get it")
+	var again: Node2D=hud.boss_overhead(79142,true)
+	check(is_same(again,first),"the next boss of the rank does")
+	var fresh: Dictionary=OVERHEAD.build(pack,"Nd_Level_2")
+	stage.add_child(again);stage.add_child(fresh.scene)
+	var same: bool=again.playback_status().clip=="Fx_On" and _drawn(again)==_drawn(fresh.scene) and again._frame==fresh.scene._frame
+	for step: int in 20:
+		for scene: Node in [again,fresh.scene]:scene._advance_playback(1.0/60.0)
+		same=same and _drawn(again)==_drawn(fresh.scene)
+	for scene: Node in [again,fresh.scene]:scene.play("Fx_Loop",true)
+	for step: int in 130:
+		for scene: Node in [again,fresh.scene]:scene._advance_playback(1.0/60.0)
+		same=same and _drawn(again)==_drawn(fresh.scene)
+	check(same,"a reused mark draws every frame like a new one")
+	var made: Array=[]
+	for _i: int in 6:made.append(hud.boss_overhead(79142,true))
+	var kept: int=0
+	for mark: Node2D in made:
+		if hud.return_boss_overhead(mark):kept+=1
+		else:mark.free()
+	check(kept==hud.BOSS_MARKS_KEPT,"only a few marks are kept (%d)" % kept)
+	check(not hud.prewarm_boss_overhead(79142),"a rank on the shelf is not built again")
+	other.free()
+	check(hud.prewarm_boss_overhead(-1),"a missing rank is built ahead")
+	var ahead: Node2D=hud.boss_overhead(-1,true)
+	check(ahead!=null and ahead.playback_status().playing and OVERHEAD.shown_levels(fresh.scene,fresh.out)==["Nd_Level_2"],"and starts when a boss takes it")
+	if ahead!=null:ahead.free()
+	stage.free()
+	hud.free()
 
 ## The mark skips the tracks of the ranks it never shows and reads decoded
 ## keys. Every frame of both clips must draw exactly what the complete live

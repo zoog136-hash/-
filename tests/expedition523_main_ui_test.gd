@@ -80,17 +80,27 @@ func run() -> void:
 	await process_frame
 	world.hud.toggle_menu()
 	var tile: Button = world.hud.workspace.find_child("MenuTile_expedition", true, false)
-	check(tile != null and tile.is_visible_in_tree(), "actual menu contains expedition tile")
 	var controller: Node = world.hud.original_main_ui_controller
 	var ui_ready: bool = is_instance_valid(controller) and controller.feature_window_available("doll_explore")
 	world.hud.message_label.text = ""
-	if tile != null:
-		tile.pressed.emit()
+	if is_instance_valid(controller):
+		# Original menu: no tile; 마법인형 > 탐험 opens it (renewal_hud.ORIGINAL_ROUTE_TILES).
+		check(tile == null, "the original menu has no 인형 탐험 tile beside 마법인형 > 탐험")
+		world.hud._navigate("마법인형")
+		var explore: Variant = controller._change_window._scene.source_nodes.get(preload("res://scripts/ui/original_ui/source_main_change_window.gd").EXPLORE_OFF) if controller.change_window_is_open() else null
+		check(explore != null, "the 마법인형 window shows its 탐험 tab")
+		if explore != null:
+			explore.get_meta("source_button")._dispatch_activation()
+	else:
+		check(tile != null and tile.is_visible_in_tree(), "actual menu contains expedition tile")
+		if tile != null:
+			tile.pressed.emit()
 	if ui_ready and catalog.ready():
 		check(world.hud.active_section == "doll_explore" and controller.feature_window_is_open("doll_explore"), "menu opens the real original doll exploration window")
 	else:
 		var expected_refusal: String = "마법인형 탐험 원본 데이터가 없습니다." if ui_ready else "마법인형 탐험 원본 화면 리소스가 없습니다."
-		check(world.hud.active_section == "menu" and world.hud.workspace.visible and world.hud.message_label.text == expected_refusal, "missing original explains why and keeps the menu")
+		var kept: bool = (world.hud.active_section == "menu" and world.hud.workspace.visible) or (is_instance_valid(controller) and world.hud.active_section == "마법인형" and controller.change_window_is_open())
+		check(kept and world.hud.message_label.text == expected_refusal, "missing original explains why and keeps the screen it was opened from")
 	check(world.hud.workspace.find_child("ExpeditionSourceView", true, false) == null, "doll menu never substitutes the combined expedition view")
 	# The existing combined view still owns card dispatch's fallback route.
 	# Reach it explicitly to retain all eligibility, cost and persistence checks

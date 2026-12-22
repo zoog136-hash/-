@@ -154,6 +154,10 @@ func order_and_retired(hud: Node) -> void:
 		if original and id in hud.HUD_DUPLICATE_TILES:
 			check(not shown.has(id), id + " is opened by the original HUD and left the original menu")
 			continue
+		# Opened from another original route (user decision 2026-12-22).
+		if original and id in hud.ORIGINAL_ROUTE_TILES:
+			check(not shown.has(id), id + " opens from another original route and left the original menu")
+			continue
 		var cell: Node=hud.menu_page.find_child("MenuTile_"+id,true,false)
 		var extra: bool=cell!=null and (cell.get_parent().name=="MenuExtraGrid" if original else cell.get_index()>=35)
 		check(extra,id+" is below the seven original rows")
