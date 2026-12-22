@@ -3,8 +3,9 @@ extends SceneTree
 ## keeping its own row dictionaries. Every lookup and every card/class
 ## selection must give exactly the same result as the dictionary path.
 ## Needs the owned original tables ZIP (TWILIGHT_PATCH523_CONTENT) and a bank
-## manifest (--bank-manifest=, --bank-manifest-sha256=); without them it only
-## checks that nothing is claimed.
+## manifest (--bank-manifest=, --bank-manifest-sha256=, or the pack's own
+## bank/manifest.json under --source523-pack=); without them it only checks
+## that nothing is claimed and reports skipped.
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const BASE = preload("res://scripts/lineagem_base508.gd")
@@ -92,12 +93,17 @@ func _initialize() -> void:
 	var tables: String = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
 	var manifest: String = arg("--bank-manifest=")
 	var manifest_sha: String = arg("--bank-manifest-sha256=")
+	# The pack run passes only --source523-pack=<root>: its own bank manifest.
+	var pack_root: String = arg("--source523-pack=")
+	if manifest.is_empty() and not pack_root.is_empty() and FileAccess.file_exists(pack_root.path_join("bank/manifest.json")):
+		manifest = pack_root.path_join("bank/manifest.json")
+		manifest_sha = FileAccess.get_sha256(manifest)
 	if tables.is_empty() or manifest.is_empty() or not FileAccess.file_exists(tables):
 		# No owned input: the shared path must never claim tables it cannot read.
 		_force(true)
 		var missing: Dictionary = SOURCE.source_tables(_context("user://absent.zip", "user://absent.json", "0".repeat(64)))
 		check(not missing.get("ok", true) and not SOURCE._shared, "absent tables are not reported as loaded")
-		_finish({"real_input_checked":false})
+		_finish({"real_input_checked":false, "skipped":true, "skip_reason":"partial: needs the installed 523 tables and a bank manifest (--source523-pack or --bank-manifest)"})
 		return
 	var context: Dictionary = _context(tables, manifest, manifest_sha)
 	_force(false)

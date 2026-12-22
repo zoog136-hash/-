@@ -291,6 +291,9 @@
   "town_npc_regions_store_test": {
    "reason": "Needs the installed 523 definitions ZIP: the first region miss stores every town NPC region, each equal to the direct projection, and a later process reads them without preparing; without the pack only the unavailable path runs (reported as skipped)."
   },
+  "current523_source_bank_shared_tables_test": {
+   "reason": "Needs the installed 523 tables and the pack's bank manifest (from --source523-pack): every source-bank lookup and selection through the shared reader must equal the per-table dictionaries; without the pack it reports skipped."
+  },
   "boot_index_once_test": {
    "args": [
     "--verify-native-weights"
