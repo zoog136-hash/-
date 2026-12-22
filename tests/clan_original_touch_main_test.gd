@@ -192,7 +192,9 @@ func reviews() -> void:
 	var before: Dictionary=rt.state.storage.duplicate(true)
 	var gold: int=world.gold
 	var diamonds: int=rt.diamond_balance()
-	if not await menu("expedition"):return
+	# 인형 탐험 opens from 마법인형 > 탐험 (no menu tile beside it).
+	if not await menu("마법인형"):return
+	if not await press("_explore_requested"):return
 	var dispatch=controller.feature_window("doll_explore")
 	if not await press("_storage"):return
 	if not check(dispatch.popup=="storage","original storage opens on installed packs"):return

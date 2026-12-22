@@ -1,5 +1,6 @@
 extends RefCounted
 class_name TwilightOriginalSkillService
+const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -114,6 +115,10 @@ func tick(delta: float) -> void:
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
 	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
+	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog.source523):
+		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
+	elif catalog != null and _prepare_hit_step():
+		stage = FRAME_HITCH.detail_next("skills.prepare_hit", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
@@ -1099,6 +1104,14 @@ static func _has_status_damage(skill: Dictionary) -> bool:
 	return dice is Dictionary and (int(skill.get("power", 0)) > 0 or int(dice.get("number", 0)) > 0)
 
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
+	# One cast reaches its targets and hits in one call: the worn items are
+	# checked once for all of them.
+	var holds: bool = world.has_method("_worn_hold_begin")
+	if holds: world._worn_hold_begin()
+	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
+	if holds: world._worn_hold_end()
+
+func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
 	var victims: Array[TwilightMonster] = []
@@ -1459,6 +1472,14 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 
 func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 = Vector2.INF, area_cast: bool = false, rolled: Dictionary = {}) -> void:
 	if target.dead: return
+	# The roll, the damage and the hit's effects each checked every worn item
+	# again; one hit checks them once (world.gd _worn_hold_begin).
+	var holds: bool = world.has_method("_worn_hold_begin")
+	if holds: world._worn_hold_begin()
+	_deal_held_damage(skill, target, link_from, area_cast, rolled)
+	if holds: world._worn_hold_end()
+
+func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2, area_cast: bool, rolled: Dictionary) -> void:
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	var single_contact: bool = not area_cast and skill.get("mode")=="attack" and str(skill.get("shape","single"))=="single" \
 		and not skill.has("status") and int(skill.get("hits",1))==1 and not skill.has("reference_extra_hit_chance")
@@ -1684,6 +1705,44 @@ func owned_in_pass(record: Dictionary) -> bool:
 ## records that can run are ever projected, as before.
 func may_run_in_pass(record: Dictionary) -> bool:
 	return owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record))
+
+## After entering, a level-up or a weapon change, the next hit had to project
+## every learned skill and read every worn item's final blow at once (80-128 ms
+## on a PC, against 25 ms for the hit after it). One of them is prepared per
+## step instead, as soon as the change has been published. Only values the hit
+## would compute itself are kept, under the same checks; a hit that comes
+## earlier computes the rest as before.
+var _prepare_signature: String = ""
+var _prepare_records: Array[Dictionary] = []
+var _prepare_at: int = 0
+var _prepared_worn: int = -1
+const PREPARE_FRAMES: int = 2
+
+func _prepare_hit_step() -> bool:
+	if Engine.get_process_frames() % PREPARE_FRAMES != 0: return false
+	return _prepare_one()
+
+func _prepare_one() -> bool:
+	if catalog.resolved_signature != _prepare_signature:
+		_prepare_signature = catalog.resolved_signature
+		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else [] as Array[Dictionary]
+		_prepare_at = 0
+	if _prepare_at < _prepare_records.size():
+		begin_pass()
+		# Changed since: the next step starts over with the new state.
+		if catalog.resolved_signature != _prepare_signature: return true
+		while _prepare_at < _prepare_records.size():
+			var record: Dictionary = _prepare_records[_prepare_at]
+			_prepare_at += 1
+			if catalog.resolved_cache.has(str(record.get("id", ""))) or not may_run_in_pass(record): continue
+			reference_in_pass(record)
+			break
+		return true
+	# The worn rows are walked again only after the worn list was rebuilt.
+	if world.get("equipment_records_dirty") != false or _prepared_worn == int(world.equipment_record_rebuilds): return false
+	if FINAL_BLOW.prepare_step(world): return true
+	_prepared_worn = int(world.equipment_record_rebuilds)
+	return false
 
 func reference_in_pass(record: Dictionary) -> Dictionary:
 	return catalog._resolve_in_current_cache(record)

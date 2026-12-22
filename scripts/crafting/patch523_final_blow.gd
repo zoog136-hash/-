@@ -57,6 +57,24 @@ static func _kept_rows(world: Node) -> Array:
 		kept.clear();kept.key=key;kept.book=world.patch523_equipment;kept.rows=[]
 	return kept.rows
 
+## Reads one worn record's row that the next totals() would read. False when
+## every row is current.
+static func prepare_step(world: Node) -> bool:
+	if world.get("equipment_records_dirty")!=false or world.get("patch523_equipment")==null:return false
+	var worn: Array=world.equipment_records_cache
+	var kept: Array=_kept_rows(world)
+	for index: int in worn.size():
+		var record: Dictionary=worn[index]
+		var physical: Dictionary=world.item_instances.get(str(record.get("instance_id","")),{})
+		var bless: int=world.patch523_equipment.bless_code(physical) if not physical.is_empty() else 1
+		if index<kept.size():
+			var row: Variant=kept[index]
+			if row is Array and is_same(row[0],record) and row[1]==bless:continue
+			kept[index]=[record,bless,base(world.patch523_equipment,record,bless)]
+		else:kept.append([record,bless,base(world.patch523_equipment,record,bless)])
+		return true
+	return false
+
 static func totals(world: Node,target: Node=null) -> Dictionary:
 	var out: Dictionary={"chance_pct":world._equipment_inven_sum("source_final_blow_chance_pct"),"amp_pct":world._equipment_inven_sum("source_final_blow_amp_pct")}
 	if conditional_stun_active(world,target):out.chance_pct+=world._equipment_inven_sum("source_final_blow_stun_chance_pct")

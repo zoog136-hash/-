@@ -34,11 +34,15 @@ func inspect()->void:
 
 func open_storage_view(ui,h):
 	if not await click(ui._menu_scene,"open_menu"):return null
-	var tile=h.workspace.find_child("MenuTile_expedition",true,false)
-	if not check(is_instance_valid(tile),"tile"):return null
+	# 인형 탐험 opens from 마법인형 > 탐험 (no menu tile beside it).
+	check(h.workspace.find_child("MenuTile_expedition",true,false)==null,"no 인형 탐험 tile")
+	var tile=h.workspace.find_child("MenuTile_마법인형",true,false)
+	if not check(is_instance_valid(tile),"마법인형 tile"):return null
 	h.menu_scroll_view.ensure_control_visible(tile)
 	await frames()
 	await tap(center(tile))
+	await frames()
+	if not await click(ui._change_window._scene,"_explore_requested"):return null
 	var view=ui.feature_window("doll_explore")
 	if not check(is_instance_valid(view) and view.is_open(),"doll explore"):return null
 	return view

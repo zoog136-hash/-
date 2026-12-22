@@ -5,7 +5,6 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const ACQUIRE = preload("res://scripts/loot/source523_ground_acquisition.gd")
-const BASE_NPC = preload("res://scripts/lineagem_base508.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
 const COMBAT = preload("res://scripts/ui/original_ui/source_main_combat_bindings.gd")
 ## Original 523 only (f7c4758b3 / 8abedfc6f / d7736a8b2, 2026-12-08..09): the
@@ -14,11 +13,8 @@ const COMBAT = preload("res://scripts/ui/original_ui/source_main_combat_bindings
 ## original drop entry. The suite uses the first original consumable that the
 ## original NpcItemDropView really drops (as hud_pickup_nearby_test does),
 ## original equipment records per grade from that same table, and original
-## NPC actors (BASE508.npc_record) for the boss and real-kill rolls.
+## NPC actors from the field's own spawn records for the boss and real-kill rolls.
 const FLOOR_CANDIDATES: Array[int] = [233, 887, 35201, 32422]
-## An original non-test NPC with an unconditional drop table (the same NPC the
-## equipment523 native drop proof uses).
-const DROP_NPC: int = 93032
 
 var world: TwilightWorld
 var failures: Array[String] = []
@@ -122,47 +118,67 @@ func equipment_by_grade() -> Dictionary:
 func spawn_record(item: Dictionary, at: Vector2) -> Button:
 	return world._spawn_ground_drop(str(item.name), at, 1, "", {"item_record":item.duplicate(true)})
 
-## A production Monster.tscn actor for an admitted original NPC, built the way
-## a spawn builds it (BASE508.npc_record -> Main's current523 catalog
-## projection -> drop identity -> Monster.setup), as coin3252_drop_main_test
-## and hunt_adena523_main_test do. Candidates: DROP_NPC, then the NPCs whose
-## original rows drop the floor consumable used above.
+## The field's own spawn records (field_population.records, admitted as
+## _spawn does). A record built from the NPC table alone has no spawn view or
+## territory: Monster.setup refuses it (partial_source_identity) and frees the
+## actor. The first bank of a body may also be spread over frames: try again.
+func field_actor() -> TwilightMonster:
+	var population: Node = world.field_population
+	var map_id: String = str(world.field_map.data.map_id)
+	var best: Dictionary = {}
+	var tried: int = 0
+	for name: String in population.records:
+		var resolved: Dictionary = population._patch523_resolved_admission(population.records[name])
+		if not resolved.get("ok", false) or not resolved.get("applied", false): continue
+		var record: Dictionary = population.SOURCE_M_PORT.apply(resolved.record, map_id)
+		if record.is_empty(): continue
+		var projected: Dictionary = world.patch523_npc_spells.catalog.project_actor_record(record)
+		if int(projected.get("xp", 0)) < 1: continue
+		var identity: Dictionary = D.identity(projected, world.patch523_npc_spells.catalog)
+		if identity.get("current_source_admitted") != true: continue
+		var seed_value: int = drop_seed_of(identity, false)
+		tried += 1
+		# The NPC whose unchanged original rates drop soonest.
+		if seed_value > 0 and (best.is_empty() or seed_value < int(best.seed)): best = {"record":record, "seed":seed_value}
+		if tried >= 40: break
+	evidence["field_records"] = tried
+	if best.is_empty(): return null
+	for attempt: int in 600:
+		var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
+		world.monsters_root.add_child(actor)
+		if actor.setup(best.record.duplicate(true), world.player, world, null): return actor
+		evidence["spawn_hold"] = str(actor.get_meta("patch523_spawn_hold", ""))
+		await process_frame
+	return null
+
+## A production Monster.tscn actor from the field, as the boss or a normal roll.
 func native_actor(boss: bool) -> TwilightMonster:
 	var catalog: Variant = world.patch523_npc_spells.catalog if world.get("patch523_npc_spells") != null else null
 	if catalog == null: return null
-	var npcs: Array[int] = [DROP_NPC]
-	for row: Dictionary in DEF.related("NpcItemDropView","ItemClassID",int(evidence.get("floor_item_class_id",0))):
-		if int(row.get("Bless",0)) == 1 and int(row.get("RequiredQuestID",-1)) == 0 and not npcs.has(int(row.NpcClassID)): npcs.append(int(row.NpcClassID))
-		if npcs.size() > 60: break
-	for npc_id: int in npcs:
-		var record: Dictionary = catalog.project_actor_record(BASE_NPC.npc_record(npc_id,{}))
-		var identity: Dictionary = D.identity(record, catalog)
-		if record.get("source_m_definition_snapshot") != "patch523" or identity.get("current_source_admitted") != true: continue
-		var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
-		world.monsters_root.add_child(actor)
-		actor.setup(record.duplicate(true),world.player,world,null)
-		actor.set_physics_process(false)
-		evidence["native_actor_%s" % ("boss" if boss else "normal")] = {"npc":npc_id,"setup_identity_admitted":actor.loot_source_identity.get("current_source_admitted") == true}
-		# The same identity Monster.setup derives for an admitted spawn.
-		if actor.loot_source_identity.get("current_source_admitted") != true: actor.loot_source_identity = identity
-		# Fixture: the boss roll set on this original NPC (no original boss flag).
-		if boss: actor.is_boss = true
-		return actor
-	return null
+	var actor: TwilightMonster = await field_actor()
+	if actor == null: return null
+	actor.set_physics_process(false)
+	evidence["native_actor_%s" % ("boss" if boss else "normal")] = {"npc":actor.source_m_npc_id,"name":actor.monster_name}
+	check(actor.loot_source_identity.get("current_source_admitted") == true, "the field's own spawn carries its admitted drop identity")
+	# Fixture: the boss roll set on this original NPC (no original boss flag).
+	if boss: actor.is_boss = true
+	return actor
 
 ## The first seed whose unchanged original-rate roll for `actor` (called
 ## directly through world._roll_drop, as the boss section does) yields a drop.
 ## Candidates and chances are untouched.
 func drop_seed(actor: TwilightMonster) -> int:
-	if actor == null: return -1
+	return -1 if actor == null else drop_seed_of(actor.loot_source_identity, actor.rolls_boss_drops())
+
+func drop_seed_of(source: Dictionary, boss: bool) -> int:
 	# _on_monster_died stamps the clock offset before the roll; do the same.
-	var identity: Dictionary = actor.loot_source_identity.duplicate(true)
+	var identity: Dictionary = source.duplicate(true)
 	identity["source_clock_offset_minutes"] = int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))
 	var groups: Dictionary = D.candidates_for_roll(identity, world.loot_catalog, true)
 	var rng := RandomNumberGenerator.new()
-	for seed_value: int in range(1, 200000):
+	for seed_value: int in range(1, 5000):
 		rng.seed = seed_value
-		if not LOOT.roll_patch523(groups, actor.rolls_boss_drops(), rng).is_empty(): return seed_value
+		if not LOOT.roll_patch523(groups, boss, rng).is_empty(): return seed_value
 	return -1
 
 func finish_skipped(reason: String) -> void:
@@ -207,6 +223,10 @@ func isolate_population() -> void:
 	# population _process is paused. This suite tests ground-loot physics, GUI,
 	# AUTO, and persistence, not hundreds of unrelated combat AI actors.
 	world.field_population.set_process(false)
+	# The AI users hunt on the same field and hit the next monster themselves
+	# (ai_user_service.resolve_strike), which is not this hero's attack.
+	world.ui_preferences[world.ai_users.SETTING_ENABLED] = false
+	world.ai_users.clear_actors()
 	world._clear_monsters()
 	check(world.monsters_root.get_child_count() == 0, "ground loot isolation clears map transition mobs")
 
@@ -407,7 +427,16 @@ func _run() -> void:
 	if impossible==null: quit(1); return
 	var impossible_id: String = str(impossible.get_meta("id"))
 	world.player.set_auto_enabled(true)
-	check(not world._run_auto_ground_pickup(), "inaccessible endpoint is skipped")
+	# AUTO searches the route in slices (hunt_path_step): it holds the drop
+	# while the search is pending and never walks, then lets it go.
+	var stood: Vector2 = world.player.global_position
+	var slices: int = 0
+	while world._run_auto_ground_pickup() and slices < 600:
+		slices += 1
+		check(not world.loot_pickup._auto_route_work.is_empty() and world.player.click_path.is_empty(), "a pending search neither walks nor collects")
+		await process_frame
+	evidence["unreachable_slices"] = slices
+	check(slices < 600 and world.player.global_position == stood and world.ground_loot.valid_view(impossible), "inaccessible endpoint is skipped after %d slices" % slices)
 	check(world.loot_pickup.blocked.has(impossible_id), "inaccessible ID is throttled")
 	clear()
 	world.player.global_position = origin
@@ -524,7 +553,7 @@ func _run() -> void:
 	# Since f09d7c980 (2026-12-07) a boss repeats its roll set up to
 	# BOSS_DROP_PASSES times and keeps at most MAX_BOSS_DROP_ITEMS; name-pool
 	# monsters drop nothing (d7736a8b2), so the boss is an original NPC actor.
-	var boss: TwilightMonster = native_actor(true)
+	var boss: TwilightMonster = await native_actor(true)
 	check(boss != null, "an admitted original NPC actor for the boss roll")
 	if boss == null: quit(1); return
 	boss.global_position = origin
@@ -534,7 +563,7 @@ func _run() -> void:
 	before = int(world.inventory.get(potion, 0))
 	var inventory_snapshot: Dictionary = world.inventory.duplicate(true)
 	world._roll_drop(boss)
-	var boss_cap: int = LOOT.MAX_BOSS_DROP_ITEMS + (1 if world.titles.source.powder_npcs.has(DROP_NPC) else 0)
+	var boss_cap: int = LOOT.MAX_BOSS_DROP_ITEMS + (1 if world.titles.source.powder_npcs.has(boss.source_m_npc_id) else 0)
 	evidence["boss_drops"] = world.ground_loot.records.size()
 	check(world.ground_loot.records.size() >= 1 and world.ground_loot.records.size() <= boss_cap, "boss original-rate rolls spawn at most the boss item cap")
 	check(world.inventory == inventory_snapshot, "boss roll deposits only on ground")
@@ -549,7 +578,7 @@ func _run() -> void:
 	world.quickslots = []
 	# An original NPC (normal roll: one potion, gear, material, currency and
 	# graded material draw at most), killed by the real ranged AUTO attack.
-	var live: TwilightMonster = native_actor(false)
+	var live: TwilightMonster = await native_actor(false)
 	check(live != null, "an admitted original NPC actor for the real kill")
 	if live == null: quit(1); return
 	live.hp = 1
@@ -558,6 +587,7 @@ func _run() -> void:
 	# predict this roll: the death path draws from world.rng and applies the
 	# Einasad/source-reward weights before _roll_drop.
 	var live_seed: int = 146103
+	check(not live.dead and not live.is_queued_for_deletion(), "the monster stands on the field before the attack")
 	live.died.connect(func(monster: TwilightMonster) -> void:
 		world.rng.seed = live_seed
 		world._on_monster_died(monster))
@@ -595,7 +625,9 @@ func _run() -> void:
 	chase.setup({"name":"다음 사냥 대상", "hp":999999, "atk":1, "ac":0}, world.player, world, null)
 	chase.global_position = point_at(320)
 	chase.set_physics_process(false)
+	var landed: int = world.player_attacks_landed
 	await walk_until_empty(720)
+	check(world.player_attacks_landed == landed and world.pending_attack.is_empty(), "the hero starts no attack before the drops are collected")
 	check(world.ground_loot.views.is_empty() and world.player.global_position.distance_to(origin) > 80, "real kill loot is collected by walking")
 	check(chase.damage_hit_count == 0, "all remaining drops precede the next attack")
 	for item_name: String in expected_grants:

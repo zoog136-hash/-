@@ -1143,7 +1143,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("cancel_refine_preview") and original_main_ui_controller.cancel_refine_preview():
 			get_viewport().set_input_as_handled()
 			return
-		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_skill_probability") and original_main_ui_controller.close_skill_probability():
+		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("close_probability_popup") and original_main_ui_controller.close_probability_popup():
 			get_viewport().set_input_as_handled()
 			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.crafting_search_is_open():
@@ -2417,6 +2417,16 @@ const MENU_EXTRA_GROUPS: Array = [
 ## map. They leave the original full menu; the pack-free menu keeps them.
 const HUD_DUPLICATE_TILES: Array[String]=["inventory","skills","shop","quests","character","map"]
 
+## TWILIGHT-only tiles whose screen another original route already opens
+## (user decision 2026-12-22: keep only the extra tiles whose destination the
+## original menu or another original screen cannot reach). Each route was
+## checked by real taps on Main with the UI pack: 카드 교체 (the HUD's 카드
+## 교체 button), 전투 기록 (the HUD chat button), 인형 탐험 (마법인형 > 탐험),
+## 용해·질서의 연금 (연금술 > 질서), 쿠폰 코드 (설정 > 정보), 장비 강화
+## (가방 > 아이템 > 강화). They leave the original full menu; the pack-free
+## menu keeps them, and their sections still open from those routes.
+const ORIGINAL_ROUTE_TILES: Array[String]=["card_swap523","log","expedition","bless_refine523","promo_code","enhance"]
+
 ## Category of a menu section (the pack-free filter, and the extra groups).
 static func menu_category_of(section_id: String) -> String:
 	for group: Array in MENU_EXTRA_GROUPS:
@@ -2557,7 +2567,7 @@ func _build_menu_page() -> void:
 	]
 	menu_pairs = menu_pairs.filter(func(pair: Array) -> bool:
 		var id: String = str(pair[0])
-		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and id in HUD_DUPLICATE_TILES))
+		return not id in RETIRED_SECTIONS and (id!="monsterbook523" or MONSTERBOOK_RUNTIME.progression_enabled()) and not (native and (id in HUD_DUPLICATE_TILES or id in ORIGINAL_ROUTE_TILES)))
 	menu_pairs = place_menu_pairs(menu_pairs)
 	menu_original_spaces.clear()
 	for index: int in menu_pairs.size():
@@ -4607,10 +4617,10 @@ func play_enhancement_beam() -> bool:
 
 ## A roll below its group's result-screen level: the streak, then the original
 ## window's own short banner with `message`. False without that window.
-func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String) -> bool:
+func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String, banner: String = "") -> bool:
 	if is_enhancement_presenting(): return false
 	var window: Variant = _original_enchant_window()
-	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message))
+	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message,banner))
 
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
@@ -4965,7 +4975,7 @@ func open_memory_places(source: Dictionary = {}) -> bool:
 	_open_window("teleport","기억 장소","")
 	return _open_original_feature("memory_places",[source])
 
-## 메뉴 카드 다시 뽑기: the original 523 CardChange_All window
+## 카드 다시 뽑기 (the HUD's 카드 교체 button; the pack-free menu tile): the original 523 CardChange_All window
 ## (source_main_card_change_window) over the existing card swap feature.
 func open_card_change() -> void:
 	_open_window("card_swap523","카드 다시 뽑기","")

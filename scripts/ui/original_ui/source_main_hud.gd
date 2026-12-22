@@ -381,7 +381,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
-	var probability: Node2D=_skill_probability_scene()
+	var probability: Node2D=_probability_scene()
 	if probability!=null:
 		var modal: Array=[]
 		_collect_native_buttons(probability,modal)
@@ -1667,8 +1667,72 @@ func boss_overhead(npc_class_id: int, allow_unranked_boss: bool = false) -> Node
 	var node: String=BossOverhead.resource_name(npc_class_id)
 	if node.is_empty() and allow_unranked_boss: node=BossOverhead.UNRANKED_BOSS_MARK
 	if node.is_empty():return null
+	var mark: Node2D=_take_boss_mark(node)
+	if mark!=null:
+		if BossOverhead.start(mark).get("ok",false):return mark
+		mark.queue_free()
 	var built: Dictionary=BossOverhead.build(_pack,node)
+	if built.get("ok",false):(built.scene as Node2D).set_meta("boss_mark_rank",node)
 	return built.scene if built.get("ok",false) else null
+
+## Building a mark reads and assembles its whole original scene (15-19 ms on a
+## PC, the largest part of a boss's spawn frame). A mark whose boss is gone is
+## kept here, stopped and hidden, for the next boss of the same rank.
+const BOSS_MARKS_KEPT: int=4
+var _boss_marks: Node2D
+var _boss_marks_pack: RefCounted
+
+func _boss_mark_shelf() -> Node2D:
+	if not is_instance_valid(_boss_marks):
+		if not is_instance_valid(_coordinates):return null
+		_boss_marks=Node2D.new()
+		_boss_marks.name="BossMarkShelf"
+		_boss_marks.visible=false
+		_boss_marks.process_mode=Node.PROCESS_MODE_DISABLED
+		_coordinates.add_child(_boss_marks)
+	if not is_same(_boss_marks_pack,_pack):
+		for old: Node in _boss_marks.get_children():old.queue_free()
+		_boss_marks_pack=_pack
+	return _boss_marks
+
+func _take_boss_mark(rank: String) -> Node2D:
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return null
+	for mark: Node in shelf.get_children():
+		if not mark.is_queued_for_deletion() and mark.get_meta("boss_mark_rank","")==rank:
+			shelf.remove_child(mark)
+			return mark
+	return null
+
+## Takes back a mark that boss_overhead() handed out. True when it is kept.
+func return_boss_overhead(mark: Node2D) -> bool:
+	var rank: String=str(mark.get_meta("boss_mark_rank",""))
+	var shelf: Node2D=_boss_mark_shelf()
+	if rank.is_empty() or shelf==null:return false
+	var kept: int=0
+	for other: Node in shelf.get_children():
+		if other.get_meta("boss_mark_rank","")==rank and not other.is_queued_for_deletion():kept+=1
+	if kept>=BOSS_MARKS_KEPT:return false
+	if mark.get_parent()!=null:mark.get_parent().remove_child(mark)
+	BossOverhead.rest(mark)
+	shelf.add_child(mark)
+	return true
+
+## One mark of this NPC's rank ready on the shelf (map loading).
+func prewarm_boss_overhead(npc_class_id: int) -> bool:
+	if _pack==null:return false
+	var rank: String=BossOverhead.resource_name(npc_class_id)
+	if rank.is_empty():rank=BossOverhead.UNRANKED_BOSS_MARK
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return false
+	for mark: Node in shelf.get_children():
+		if mark.get_meta("boss_mark_rank","")==rank and not mark.is_queued_for_deletion():return false
+	var built: Dictionary=BossOverhead.build(_pack,rank)
+	if not built.get("ok",false):return false
+	(built.scene as Node2D).set_meta("boss_mark_rank",rank)
+	BossOverhead.rest(built.scene)
+	shelf.add_child(built.scene)
+	return true
 
 ## --- Original 523 level-up presentation (source_main_level_up, Hud_LevelUp)
 var _level_up: RefCounted
@@ -1727,16 +1791,26 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The 합성 확률 popup over the skill card window, null while it is closed.
-func _skill_probability_scene() -> Node2D:
-	var cards: Variant=_feature_windows.get("skill_cards")
-	return cards.probability_scene() if cards!=null and cards.has_method("probability_scene") else null
+## The windows that open the 합성 확률 popup over themselves.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+
+func _probability_owner() -> RefCounted:
+	for key: String in PROBABILITY_OWNERS:
+		var window: Variant=_feature_windows.get(key)
+		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
+	return null
+
+## That popup's scene, null while it is closed.
+func _probability_scene() -> Node2D:
+	var owner: RefCounted=_probability_owner()
+	return owner.probability_scene() if owner!=null else null
 
 ## The back key closes that popup before the window under it.
-func close_skill_probability() -> bool:
-	if _skill_probability_scene()==null:return false
+func close_probability_popup() -> bool:
+	var owner: RefCounted=_probability_owner()
+	if owner==null:return false
 	_cancel_native_buttons()
-	return _feature_windows["skill_cards"].close_probability()
+	return owner.close_probability()
 
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")

@@ -10,6 +10,8 @@ extends "res://tests/quickslot_register523_main_test.gd"
 ## no detail opened, the list not scrolled by a carry, nothing left captured.
 ##  - source_skill_scroll_drag_main_test covers list swipes, unlearned skills,
 ##    mouse and reload; quickslot_register523_main_test the plain hold and drag.
+##  - The other side of the same rule: a list swipe, however slow, late,
+##    interrupted or stalled, scrolls and never carries a skill (_swipes).
 ##  - "observed" in the marker records ambiguous outcomes. They are not
 ##    expectations: only the safety rules above are asserted for them.
 ## Needs the original pack; without it only the fallback workspace is checked.
@@ -203,12 +205,15 @@ func original_window() -> void:
 	evidence["skill"] = [first.name,str(tile),str(at_slot(LEFT)),str(at_slot(BELOW))]
 	await _plain()
 	await _jitter()
+	await _swipes()
+	await _in_place()
 	await _hitches()
 	await _hold_limit()
 	await _targets()
 	await _fingers()
 	await _refreshes()
 	await _scrolled()
+	await _sizes()
 
 ## (a) and (e): every quick slot in reach, with a hold; sideways without one.
 func _plain() -> void:
@@ -225,11 +230,11 @@ func _plain() -> void:
 		finger(at_slot(visible),false)
 		await end_case("sideways without a hold to slot %d" % visible,visible)
 
-## (b) A finger is never still. Up to 3 px off the touch-down point the hold
-## counts wherever the finger settles. Farther out the outcome depends on
-## where the finger is at the frames after the hold time: recorded only.
+## (b) A finger is never still. Anywhere within the original move threshold of
+## 10 (at most the scroll distance) around the touch-down point the hold counts, wherever it settles.
 func _jitter() -> void:
-	for radius: int in range(1,7):
+	check(pointer.SKILL_HOLD_MOVE_PX == 10.0 and L.TOUCH_SCROLL_DISTANCE == 10.0,"a hold ends exactly where a scroll begins")
+	for radius: int in [1,2,3,4,5,6,9]:
 		for visible: int in [LEFT,BELOW]:
 			await start_case()
 			finger(tile,true)
@@ -243,19 +248,179 @@ func _jitter() -> void:
 			await frames(2)
 			await moves(last,path(last,at_slot(visible),8))
 			finger(at_slot(visible),false)
-			await end_case("jitter of %d px to slot %d" % [radius,visible],visible if radius <= 3 else -2,visible,radius > 3)
+			await end_case("jitter of %d px to slot %d" % [radius,visible],visible)
 			# The finger settles `radius` below the touch-down point, then a
 			# slow start: 3 px per event at first, as a real finger.
 			await start_case()
-			finger(tile,true)
-			var settled: Vector2 = tile+Vector2(0,radius)
-			slide(settled,tile)
-			await rest()
-			var toward: Vector2 = settled+(at_slot(visible)-settled).normalized()*30.0
-			await moves(settled,path(settled,toward,10))
-			await moves(toward,path(toward,at_slot(visible),6))
-			finger(at_slot(visible),false)
-			await end_case("settled %d px off to slot %d" % [radius,visible],visible if radius <= 3 else -2,visible,radius > 3)
+			await settled_carry(radius,visible)
+			await end_case("settled %d px off to slot %d" % [radius,visible],visible)
+	# Settled for a while, then a hitch covers the rest of the hold and the
+	# first small moves: the frames before it have seen the finger at rest.
+	for visible: int in [LEFT,BELOW]:
+		await start_case()
+		finger(tile,true)
+		var settled: Vector2 = tile+Vector2(0,6)
+		slide(settled,tile)
+		while pointer._observed_held_ms() < 160: await process_frame
+		OS.delay_msec(400)
+		await moves(settled,path(settled,at_slot(visible),150),true)
+		finger(at_slot(visible),false)
+		await end_case("settled 6 px off, then a 400 ms hitch, to slot %d" % visible,visible)
+
+func settled_carry(radius: int, visible: int) -> void:
+	finger(tile,true)
+	var settled: Vector2 = tile+Vector2(0,radius)
+	slide(settled,tile)
+	await rest()
+	var toward: Vector2 = settled+(at_slot(visible)-settled).normalized()*30.0
+	await moves(settled,path(settled,toward,10))
+	await moves(toward,path(toward,at_slot(visible),6))
+	finger(at_slot(visible),false)
+
+## The finger travels `delta` at `speed` px/s in real time, with a sideways
+## wobble as a real finger has.
+func travel(from: Vector2, delta: Vector2, speed: float) -> Vector2:
+	var start: int = Time.get_ticks_msec()
+	var last: Vector2 = from
+	var turn: int = 0
+	while last.distance_to(from) < delta.length():
+		await process_frame
+		turn += 1
+		var done: float = minf(1.0,speed*(Time.get_ticks_msec()-start)/1000.0/delta.length())
+		var at: Vector2 = from+delta*done
+		if done < 1.0: at.x += 0.6*(turn%3-1)
+		if at == last: continue
+		slide(at,last); last = at
+		carried = carried or pointer.mode == "drag" or pointer.preview.visible
+	return last
+
+var carried: bool = false
+
+## Every swipe goes on to the empty quick slot below the window and ends
+## there: a skill that was picked up by mistake would be registered.
+func end_swipe(label: String, from: Vector2) -> void:
+	check(pointer.mode == "scroll" and not carried,label+": the list owns the finger")
+	check(window._scroll != before.scroll,label+": the list scrolled")
+	await moves(from,path(from,at_slot(BELOW),6))
+	check(pointer.mode == "scroll",label+": still the list's over the quick slot")
+	finger(at_slot(BELOW),false)
+	await end_case(label+", swiped on to a quick slot",-1,-1,true)
+	window._move_scroll(before.scroll-window._scroll)
+
+func start_swipe() -> void:
+	await start_case()
+	carried = false
+	finger(tile,true)
+
+func _swipes() -> void:
+	var up := Vector2(0,-30)
+	for speed: float in [20.0,30.0,45.0,90.0,400.0]:
+		await start_swipe()
+		await end_swipe("a swipe at %d px/s" % speed,await travel(tile,up,speed))
+	for wait: int in [100,200]:
+		for speed: float in [45.0,90.0,400.0]:
+			var label: String = "a %d ms rest, then a swipe at %d px/s" % [wait,speed]
+			await start_swipe()
+			await wait_ms(wait)
+			# A slow renderer can turn the short rest into a real hold; the
+			# first step is made at once, before it can add another frame.
+			if Time.get_ticks_msec()-int(pointer.pressed_at) > 260:
+				observed[label] = "not measurable: frames too slow"
+				finger(tile,false); await frames(2)
+				continue
+			slide(tile+Vector2(0,-2),tile)
+			await end_swipe(label,await travel(tile+Vector2(0,-2),up,speed))
+	# A finger that leaves just before 0.30 s at 30 frames per second: its first
+	# move arrives after 0.30 s, already past the threshold. The frame it took to
+	# arrive is no part of the hold.
+	for wait: int in [262,274,286]:
+		await start_swipe()
+		await wait_ms(wait-33)
+		await process_frame
+		while Time.get_ticks_msec()-int(pointer.pressed_at) < wait: OS.delay_msec(1)
+		if Time.get_ticks_msec()-int(pointer.pressed_at) > 295:
+			observed["left at %d ms" % wait] = "not measurable: frames too slow"
+			finger(tile,false); await frames(2)
+			continue
+		OS.delay_msec(310-(Time.get_ticks_msec()-int(pointer.pressed_at)))
+		slide(tile+Vector2(0,-14),tile)
+		await process_frame
+		await end_swipe("a finger that left at %d ms" % wait,await travel(tile+Vector2(0,-14),up,300.0))
+	# The same swipe at 8 frames per second.
+	await start_swipe()
+	var slow: Vector2 = tile
+	for step: int in 8:
+		OS.delay_msec(120)
+		slide(slow+Vector2(0,-3),slow)
+		slow.y -= 3.0
+		await process_frame
+	await end_swipe("a swipe at 25 px/s, 120 ms a frame",slow)
+	for distance: int in [12,20]:
+		await start_swipe()
+		var middle: Vector2 = await travel(tile,Vector2(0,-distance),90.0)
+		await wait_ms(600)
+		await end_swipe("a swipe with a 600 ms pause after %d px" % distance,await travel(middle,up,60.0))
+	# Slow, still inside the threshold when the hold time passes or a hitch
+	# stops the frames: the moves made in the hitch arrive one by one or as one.
+	for steps: int in [1,20]:
+		await start_swipe()
+		var near: Vector2 = await travel(tile,Vector2(0,-7),60.0)
+		OS.delay_msec(400)
+		await moves(near,path(near,near+Vector2(0,-60),steps),true)
+		await end_swipe("a swipe with a 400 ms hitch after 7 px, %d moves" % steps,near+Vector2(0,-60))
+	# A flick: all of it between two frames, let go in the list.
+	await start_case()
+	finger(tile,true)
+	await moves(tile,path(tile,tile+Vector2(0,-60),3),true)
+	finger(tile+Vector2(0,-60),false)
+	await frames(2)
+	check(window._scroll != before.scroll and window.selected() == before.selected,"a flick scrolls and selects nothing")
+	await end_case("a flick",-1,-1,true)
+	window._move_scroll(before.scroll-window._scroll)
+	await usable("after the swipes")
+
+## Without a drag: a tap that wandered stays a tap, a hold that settled off
+## the touch-down point and is let go there opens the detail.
+func _in_place() -> void:
+	for off: int in [0,3,6,9]:
+		var at: Vector2 = tile+Vector2(0,off)
+		await start_case()
+		finger(tile,true)
+		slide(at,tile)
+		await process_frame
+		finger(at,false)
+		await frames(2)
+		check(window.selected() == skill and not window.detail_is_open() and slot_ids() == before.slots and casts.is_empty(),"a tap that ends %d px off selects" % off)
+		idle("a tap that ends %d px off" % off)
+		window._stage()
+		await start_case()
+		finger(tile,true)
+		slide(at,tile)
+		await rest()
+		finger(at,false)
+		await frames(3)
+		check(window.detail_is_open() and slot_ids() == before.slots and casts.is_empty(),"a hold %d px off, let go there, opens the detail" % off)
+		window.close_detail()
+		await frames(2)
+		idle("a hold let go %d px off" % off)
+
+## The threshold is in viewport units, so the window's size does not change it.
+func _sizes() -> void:
+	window._move_scroll(-window._scroll)
+	for size: Vector2i in [Vector2i(1280,720),Vector2i(2400,1080)]:
+		root.size = size
+		await frames(10)
+		if root.size != size:
+			observed["window of "+str(size)] = "not available"
+			continue
+		var first: Dictionary = pick(other)
+		if not check(not first.is_empty(),"a registrable skill at "+str(size)): continue
+		skill = first.id; tile = first.at
+		await start_case()
+		await settled_carry(9,BELOW)
+		await end_case("settled 9 px off in a window of "+str(size),BELOW)
+		await start_swipe()
+		await end_swipe("a swipe at 30 px/s in a window of "+str(size),await travel(tile,Vector2(0,-30),30.0))
 
 ## (c) The main thread stops for `ms`; what the finger did meanwhile arrives
 ## together, with the release in the same batch or a frame later.
@@ -308,7 +473,7 @@ func _hitches() -> void:
 				OS.delay_msec(ms)
 				await moves(tile,path(tile,to,150),true)
 				finger(to,false)
-				await end_case("the whole hold in a %d ms hitch, separate 3 px moves" % ms+where,-2,visible,true)
+				await end_case("the whole hold in a %d ms hitch, separate 3 px moves" % ms+where,visible)
 				# The first batch ended while the finger was only 6 px on its way.
 				await start_case()
 				finger(tile,true)
@@ -318,7 +483,7 @@ func _hitches() -> void:
 				await process_frame
 				await moves(near,path(near,to,8))
 				finger(to,false)
-				await end_case("the whole hold in a %d ms hitch, 6 px out after it" % ms+where,-2,visible,true)
+				await end_case("the whole hold in a %d ms hitch, 6 px out after it" % ms+where,visible)
 			# The press itself waited behind the hitch: no hold is measurable.
 			await start_case()
 			OS.delay_msec(ms)
