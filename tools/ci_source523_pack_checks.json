@@ -70,6 +70,9 @@
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
   },
+  "quickslot_empty_tap_register_main_test": {
+   "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
    "args": [

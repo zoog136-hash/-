@@ -370,6 +370,11 @@ static func material_direct_use(record: Dictionary) -> bool:
 func item_action_armed(reference: String) -> bool:
 	return not item_action_label(reference).is_empty()
 
+## The tapped item's name is still on screen (any item, also one without a
+## 사용 / 장착 action).
+func item_name_is_shown() -> bool:
+	return not item_name_reference.is_empty() and item_name_reference == selected_item and Time.get_ticks_msec() < item_name_until
+
 func disarm_item_action() -> void:
 	_hide_item_name()
 
