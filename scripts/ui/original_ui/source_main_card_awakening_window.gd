@@ -471,7 +471,7 @@ func _forward_book_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(_scroller.input):area.gui_input.connect(_scroller.input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,_scroller.input)
 
 ## Rows of the candidate list: one Change_Upgrade_Skill_List_Text per
 ## original candidate, its Label_Skill the skill's original name.
