@@ -103,8 +103,10 @@ func visit(key: String,count: int) -> void:
 	var slowest: float=0.0
 	for round_id: int in ROUNDS:
 		var region_before: Array=slots.map(func(slot: Dictionary) -> int:return slot.region.hash())
+		var bodies: Array=[]
 		for slot: Dictionary in slots:
 			if not check(living(slot),"%s: every monster is there for round %d"%[key,round_id]): return
+			bodies.append(slot.monster)
 			slot.monster.take_damage(99999999)
 		check(not slots.any(living),key+" cleared")
 		var ahead: Dictionary=pop.views_ahead.duplicate()
@@ -116,6 +118,7 @@ func visit(key: String,count: int) -> void:
 		while before<count and Time.get_ticks_msec()-began<20000:
 			world.max_hp=99999999;world.hp=99999999
 			OS.delay_usec(3000)
+			var pooled: Array=pop.available.duplicate()
 			await process_frame
 			var now: int=slots.filter(living).size()
 			check(now-before<=1,"%s: at most one new monster per frame (%d)"%[key,now-before])
@@ -124,6 +127,11 @@ func visit(key: String,count: int) -> void:
 			for slot: Dictionary in slots:
 				if not living(slot) or slot.has("seen_life") and slot.seen_life==slot.monster.life_id*1000000+slot.monster.get_instance_id()%1000000: continue
 				slot.seen_life=slot.monster.life_id*1000000+slot.monster.get_instance_id()%1000000
+				# Which bodies are left in the pool is shared with the field's other
+				# monsters; a refill builds a new one only when none is.
+				var from_pool: bool=pooled.has(slot.monster)
+				check(from_pool or pooled.is_empty(),"%s: no new body beside %d pooled ones"%[key,pooled.size()])
+				reused+=int(from_pool)
 				var at: Vector2=slot.monster.home_position
 				check(field.walkable(at) and not field.is_safe(at) and at.distance_to(world.player.global_position)>=HOTSPOTS.PLAYER_DISTANCE,"%s: open floor away from the player"%key)
 				check(str(slot.region.monster_types[0]).contains(":npc:%d:"%slot.monster.source_m_npc_id) and not slot.monster.shows_boss_marker(),"%s: the slot's own original monster"%key)
@@ -134,15 +142,18 @@ func visit(key: String,count: int) -> void:
 		check(not overlapped,"%s: no refill work in the frame of the kills and the next"%key)
 		check(pop.views_ahead.used-ahead.used==count and pop.views_ahead.built-ahead.built==count and pop._prepared.is_empty(),"%s: every refill took the picture built the frame before: %s"%[key,pop.views_ahead])
 		check(slots.all(func(slot: Dictionary) -> bool:return is_instance_valid(slot.monster.source_m_view) and slot.monster.source_m_view.visible and slot.monster.source_m_view.get_parent()==slot.monster),"%s: every refill shows its body"%key)
-		# A second or later life of the same body came from the pool.
-		reused=slots.filter(func(slot: Dictionary) -> bool:return slot.monster.life_id>1).size()
 		check(slots.map(func(slot: Dictionary) -> int:return slot.region.hash())==region_before,"spawn regions are not rewritten")
 		# Let the bodies finish so the next life can take them from the pool.
 		var rest: int=Time.get_ticks_msec()
-		while Time.get_ticks_msec()-rest<2500:
+		var stuck:=func(body: Variant) -> bool:return is_instance_valid(body) and not body.is_queued_for_deletion() and not pop.available.has(body) and body.dead
+		while Time.get_ticks_msec()-rest<2500 or (Time.get_ticks_msec()-rest<15000 and bodies.any(stuck)):
 			world.max_hp=99999999;world.hp=99999999
 			OS.delay_usec(3000)
 			await process_frame
+		# Another kind's first spawn may take a body and drop it again while its
+		# own picture is not ready (monster.gd _reject_patch523_spawn).
+		var left: Array=bodies.filter(stuck).map(func(body: TwilightMonster) -> Array:return [body.source_m_npc_id,str(body.get_parent()),snappedf(body.motion.death_clock,0.01),body.is_physics_processing()])
+		check(bodies.size()==count and left.is_empty(),"%s: no body of round %d stays behind as a corpse: %s"%[key,round_id,left])
 	check(slowest<8.0,"%s refills at once: %.2f s"%[key,slowest])
-	check(reused*2>=count,"%s reuses pooled actors: %d of the last %d"%[key,reused,count])
-	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"reused_last_round":reused,"rounds":ROUNDS}
+	check(reused>0,"%s reuses pooled actors: %d of %d"%[key,reused,count*ROUNDS])
+	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"reused":reused,"rounds":ROUNDS}
