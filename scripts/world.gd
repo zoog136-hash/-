@@ -11004,7 +11004,10 @@ func _load_game(quiet: bool, boot_frames: bool = false) -> void:
 	_set_map(map_id, false)
 	loading_source_door_state=false
 	if boot_frames and _boot_overlay_active:
+		# _set_map queued the original-map open: it must not run in this frame.
+		_boot_position_pending = true
 		if not await _boot_frame(): return
+		_boot_position_pending = false
 		_boot_step("world_load_game_finish")
 	if field_map == null:
 		for key: String in UNENTERED_LOCATION_KEYS:
@@ -17402,7 +17405,13 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	current523_aden_play_changed.emit(current523_aden_play_active,str(result.get("reason","아덴 귀환 보류")))
 	return result
 
+## The rest of _load_game still sets the host map's own position. An original map
+## opened before that put the character on the saved spot, and the old position
+## then moved him to 기란 at every login; _ready() opens it once the load ended.
+var _boot_position_pending: bool = false
+
 func _restore_current523_aden_play() -> void:
+	if _boot_position_pending: return
 	if not is_inside_tree() or is_queued_for_deletion() or current523_aden_play_active or current523_aden_review_active or CURRENT523_ADEN_REVIEW.requested(): return
 	var options: Dictionary = CURRENT523_ADEN_PLAY_OPTIONS.read()
 	if not CHARACTER_ACCOUNT.session.is_empty():
