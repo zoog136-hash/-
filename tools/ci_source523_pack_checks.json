@@ -270,6 +270,9 @@
   "combination_archive_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: from_zip takes its SHA-256 from the shared reader for the same path and size, an install and a reset reader hash again; without the pack only the other-path part runs (reported as skipped)."
   },
+  "town_npc_regions_store_test": {
+   "reason": "Needs the installed 523 definitions ZIP: the first region miss stores every town NPC region, each equal to the direct projection, and a later process reads them without preparing; without the pack only the unavailable path runs (reported as skipped)."
+  },
   "boot_index_once_test": {
    "args": [
     "--verify-native-weights"
