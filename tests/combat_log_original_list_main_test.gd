@@ -84,6 +84,17 @@ func changed(a: Variant, b: Variant, path: String = "") -> Array:
 func drawn(window: RefCounted) -> Array:
 	return window._pool.filter(func(row: Node2D) -> bool: return row.is_visible_in_tree())
 
+## The newest line is drawn whole, its lower edge on the ListView's own lower
+## edge (Chat_All leaves the space below it to the chat input).
+func newest_at_bottom(window: RefCounted) -> bool:
+	var list: Node2D = window._scene.source_nodes[51016]
+	var bottom: float = (list.get_global_transform_with_canvas()*Vector2.ZERO).y
+	var last: Node2D = null
+	for row: Node2D in drawn(window):
+		if last == null or row.position.y > last.position.y: last = row
+	if last == null or last.original_options.text != window._lines[-1][0]: return false
+	return absf((last.get_global_transform_with_canvas()*Vector2.ZERO).y-bottom) < 0.5
+
 func run() -> void:
 	var ready: bool = PRESENCE.definitions() and not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()
 	if ready: await _main()
@@ -150,17 +161,19 @@ func _main() -> void:
 	var last: Node2D = null
 	for row: Node2D in drawn(window):
 		if last == null or row.position.y > last.position.y: last = row
-	check(last.original_options.text == window._lines[-1][0] and absf(last.position.y+window._scrolls[window._list_key].value) < 0.01,"the newest line stands on the list's bottom edge")
+	check(newest_at_bottom(window),"after opening, the newest line stands on the list's bottom edge")
 	check(last.original_font == controller.original_font("Font/font_B.ttf") and last.modulate == Color("fff99e"),"font_B in the original ChatColor_System")
 	check(drawn(window).size() <= window._pool.size() and window._pool.size() < 30,"only the visible lines have nodes")
 	hud.append_log("새 기록")
-	check(window.transcript().ends_with("새 기록") and window.scroll_offset() >= window._scrolls[window._list_key].min*-1.0-0.01,"a new record appears at once and is followed")
+	check(window.transcript().ends_with("새 기록") and newest_at_bottom(window),"a new record appears at once, whole, at the bottom")
 	var middle: Vector2 = scene.source_nodes[51016].get_global_transform_with_canvas()*Vector2(158,-187)
 	await drag(middle,Vector2(0,160))
 	var back: float = window.scroll_offset()
 	check(back < end-50.0,"a finger drag scrolls back (%s to %s)" % [end,back])
 	hud.append_log("읽는 중 기록")
 	check(is_equal_approx(window.scroll_offset(),back),"reading older records is not interrupted")
+	for i: int in 3: await drag(middle,Vector2(0,-160))
+	check(newest_at_bottom(window),"scrolled back down, the newest line is whole at the bottom again")
 
 	# Close by the X, and by Escape as before; open again from the menu tile.
 	await tap(area(scene,65088),"닫기")
