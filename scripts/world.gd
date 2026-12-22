@@ -8810,7 +8810,9 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		else:
 			hud.show_message(str(native_stack.get("message",native_stack.get("reason","원본 창고 개체 확인 필요"))))
 		return
-	if record.is_empty():
+	# A wallet balance has no item record; one stored by an older build still
+	# comes out.
+	if record.is_empty() and not item_name in inventory_automation.maintenance.WALLET_ONLY:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	if direction=="deposit" and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,record,item_instances):
