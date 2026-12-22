@@ -165,7 +165,7 @@ func _spec() -> Dictionary:
 	var notices: String=_notice_path()
 	spec[notices+"Text_Notice"]={"role":"source_text","text":first % concurrent_limit()}
 	spec[notices+"Text_Notice_2"]={"role":"source_text","text":"◈ %s 가능 횟수는 매일 오전 05시에 초기화됩니다." % _verb()}
-	spec[notices+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s을 일괄 %s하는 기능입니다." % [_verb(),unit,_verb()]}
+	spec[notices+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s 일괄 %s하는 기능입니다." % [_verb(),preload("res://scripts/ui/source523_item_identity.gd").particles(unit+"(을)(를)",unit),_verb()]}
 	spec[notices+"Btn_Help"]={"activate":Callable(self,"_help")}
 	return spec
 
@@ -671,9 +671,23 @@ func _auto_party() -> Dictionary:
 	if party.is_empty():_message("파견할 수 있는 변신 카드가 없습니다")
 	return _stage()
 
+## The luck buff and the 파견 부활 are paid from the expedition's own 로컬다이아,
+## bought with 아데나 by an explicit exchange (docs/EXPEDITION523_RUNTIME.md).
+## This window has no button for it: a shortage asks for exactly that exchange.
+func _offer_exchange(needed: int) -> Dictionary:
+	var runtime: Object=_runtime()
+	var amount: int=needed-int(runtime.diamond_balance())
+	var price: int=amount*int(runtime.rules_view().local_diamond_adena_price)
+	FeatureReview.request(hud(),"%s 다이아 교환" % _verb(),"%s 다이아 %d개가 부족합니다 (보유 %d, 필요 %d).\n아데나 %s → %s 다이아 %d개로 교환합니다.\n가방의 다이아와는 다른 %s 전용 재화입니다." % [_verb(),amount,int(runtime.diamond_balance()),needed,_number(price),_verb(),amount,_verb()],"교환",func(_count: int=1) -> void:
+		var result: Dictionary=runtime.exchange_diamonds(amount)
+		_message("%s 다이아 %d개를 교환했습니다. 다시 눌러 주세요." % [_verb(),amount] if result.get("ok",false) else str(result.get("error","")))
+		if is_open():_stage())
+	return {"ok":true,"existing_confirmation":true,"exchange":amount}
+
 func _start() -> Dictionary:
 	var prepared: Dictionary=_prepare()
 	if not prepared.get("ok",false):
+		if prepared.has("diamonds_needed"):return _offer_exchange(int(prepared.diamonds_needed))
 		_message(str(prepared.get("error","파견할 수 없습니다")))
 		return {"ok":false,"code":"card_dispatch_not_ready"}
 	var spot_id: int=popup_spot
@@ -701,6 +715,7 @@ func _job_action(action: String) -> Dictionary:
 	var body: String="완주 보상과 카드 경험치를 1회 수령합니다."
 	if action=="revive":
 		var offer: Dictionary=runtime.resurrection_preview(id)
+		if offer.has("diamonds_needed"):return _offer_exchange(int(offer.diamonds_needed))
 		if not offer.get("ok",false):
 			_message(str(offer.get("error","부활 조건을 충족하지 않습니다")))
 			return offer

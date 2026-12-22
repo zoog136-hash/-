@@ -73,7 +73,8 @@ func open(parent: Node) -> Dictionary:
 	if not is_open():_cache.remember(_pack)
 	var opened: Dictionary=open_window(parent)
 	if opened.get("handled",false):opened["clip"]=_play_start()
-	if not received.is_empty():_message("출석 보상을 받았습니다 · "+", ".join(received))
+	var given: Array=received.filter(func(name: String) -> bool:return name!=ENDED)
+	if not received.is_empty():_message("출석 보상을 받았습니다 · "+", ".join(given) if not given.is_empty() else ENDED)
 	return opened
 
 ## Attendance_Tab_Daily authors its labels transparent until its opening
@@ -127,7 +128,10 @@ func _daily_count() -> int:
 	for entry: Dictionary in _of_type(DAILY):return int(_counts.get(str(entry.key),0))
 	return 0
 
+## A day whose reward item was removed or has expired: only the count moves.
+const ENDED="출석했습니다 · 오늘 보상은 지급이 끝난 아이템입니다"
 static func _reward_label(entry: Dictionary) -> String:
+	if not str(entry.get("ended","")).is_empty():return ENDED
 	return str(entry.get("summary","")).replace("TWILIGHT 축복 충전","아인하사드의 축복 +").replace("+ ","+")
 
 static func _amount_text(entry: Dictionary) -> String:
