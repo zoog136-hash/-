@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "use_success_text_main_test": {
+   "reason": "Item use messages through the bag's own input need the original 523 tables and items."
+  },
   "speed_group_single_main_test": {
    "reason": "One speed buff of the original 2단 group on actual Main needs the original 523 tables."
   },
@@ -122,6 +125,12 @@
   },
   "login_saved_spot_main_test": {
    "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
+  },
+  "source_death_popup_main_test": {
+   "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death with a worn death-stat item shows 손실 방어 and Fx_Defense, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
+  },
+  "death_stat_native_items_main_test": {
+   "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
@@ -272,6 +281,9 @@
   },
   "combination_archive_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: from_zip takes its SHA-256 from the shared reader for the same path and size, an install and a reset reader hash again; without the pack only the other-path part runs (reported as skipped)."
+  },
+  "town_npc_regions_store_test": {
+   "reason": "Needs the installed 523 definitions ZIP: the first region miss stores every town NPC region, each equal to the direct projection, and a later process reads them without preparing; without the pack only the unavailable path runs (reported as skipped)."
   },
   "boot_index_once_test": {
    "args": [

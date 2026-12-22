@@ -737,7 +737,7 @@ func _use_source_summon_scroll(item_id: int,physical_id: String) -> Dictionary:
 	var saved: Error=_commit_secondary_summon(next)
 	_busy=false
 	if saved!=OK:return {"handled":true,"ok":false,"error":"저장 실패 · 소환 시간·주문서 보존"}
-	return {"handled":true,"ok":true,"item_class_id":item_id,"message":"%s 30분 소환 · 원본 무제한 주문서 보존" % label}
+	return {"handled":true,"ok":true,"item_class_id":item_id,"message":"%s 30분 소환" % label}
 
 func _owns_summon_scroll(item_id: int,uid: String) -> bool:
 	if item_id==SummonScroll.DOLL:

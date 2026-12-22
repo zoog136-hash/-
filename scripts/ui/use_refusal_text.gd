@@ -73,7 +73,14 @@ const REFUSAL_WORDS: Array[String] = ["보존", "불가", "실패", "부족", "�
 ## Provenance words a readable line loses ("원본 물리 개체 3개" -> "3개").
 const SCRUB := [["원문 ", ""], ["원본 ", ""], ["물리 ", ""], ["실제 ", ""], ["TWILIGHT ", ""], ["개체를", "아이템을"], ["개체의", "아이템의"], ["개체로", "아이템으로"], ["개체는", "아이템은"], ["개체가", "아이템이"], ["개체와", "아이템과"], ["개체", "아이템"]]
 
+## "이미 같은 효과가 적용 중입니다 · 아이템 보존": the owner's note that nothing
+## was spent follows a sentence the player can read.
+const KEPT_NOTE := "^(.+(?:니다|세요))\\.?\\s*·\\s*[^·]*보존$"
+## Checks of the owner's own records say nothing to a player.
+const RECORD_WORDS: Array[String] = ["확인", "실패", "오류", "손상"]
+
 static var _texts: Dictionary = {}
+static var _kept: RegEx = null
 static var _need: RegEx = null
 static var _level: RegEx = null
 
@@ -128,6 +135,7 @@ static func scoped(text: String, kind: String) -> String:
 	# The class restriction reads the same from the bag and the quick slot.
 	if kind == "item" and value.contains("직업") and refusal(value): return _player(value, kind)
 	if not developer(value): return text
+	if not _kept_sentence(value).is_empty(): return _player(value, kind)
 	# A line that reads well once its provenance words go stays (a success
 	# line, or a refusal that already says what to do).
 	var shown: String = _scrub(preload("res://scripts/ui/release_text.gd").line(value, false))
@@ -157,7 +165,21 @@ static func _player(reason: String, kind: String) -> String:
 	if kind == "skill" and SKILL_EXACT.has(text): return original(SKILL_EXACT[text])
 	if _level_match(text): return original(LEVEL)
 	if not developer(text): return reason
-	return original(_closest(text, kind))
+	var closest: Array = _closest(text, kind)
+	# The owner's own sentence says more than the general refusal.
+	var said: String = _kept_sentence(text) if closest in [SPELL, ITEM] else ""
+	return said if not said.is_empty() else original(closest)
+
+## The readable sentence before a "… 보존" note, or "" when there is none.
+static func _kept_sentence(text: String) -> String:
+	if _kept == null: _kept = RegEx.create_from_string(KEPT_NOTE)
+	var found: RegExMatch = _kept.search(text)
+	if found == null: return ""
+	var said: String = found.get_string(1).strip_edges()
+	if developer(said): return ""
+	for word: String in RECORD_WORDS:
+		if said.contains(word): return ""
+	return said
 
 static func _closest(text: String, kind: String) -> Array:
 	# "저장 실패 · 재료와 …를 변경하지 않았습니다" lacks no material.
@@ -175,6 +197,7 @@ static func _closest(text: String, kind: String) -> Array:
 	if text.contains("레벨"): return LEVEL
 	if text.contains("선행"): return PREREQUISITE
 	if kind == "skill" and (text.contains("무기") or text.contains("장비")): return EQUIPMENT
+	if text.contains("무기를 장착해야"): return EQUIPMENT
 	if text.contains("사거리") or text.contains("사정거리"): return RANGE
 	if text.contains("대상"): return TARGET
 	if text.contains("상태이상") or text.contains("기절") or text.contains("침묵") or text.contains("동빙"): return SPELL_STATE if kind == "skill" else ITEM_STATE

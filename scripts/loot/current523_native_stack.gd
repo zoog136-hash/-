@@ -1631,7 +1631,7 @@ static func buff_rule_problem(world: Node,spec: Dictionary) -> String:
 ## and by AUTO: the original item-use protocol (210) answers error 74
 ## "우선순위가 높은 버프가 이미 적용 중입니다." (UIErrorTextData 22791).
 static func speed_buff_problem(world: Node,spec: Dictionary) -> String:
-	if world.has_method("speed_buff_outranked") and world.speed_buff_outranked(spec.get("source_buff_class")):return "우선순위가 높은 버프가 이미 적용 중입니다 · 아이템 보존"
+	if world.has_method("speed_buff_outranked") and world.speed_buff_outranked(spec.get("source_buff_class")):return "우선순위가 높은 버프가 이미 적용 중입니다."
 	return ""
 
 ## Runtime fields of an applied original item buff: regeneration ticks on

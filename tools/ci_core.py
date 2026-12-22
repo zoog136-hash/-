@@ -43,6 +43,7 @@ CHECKS = [
     ('cash_install_lookup_scope_test', []),
     ('source523_shop_startup_scope_test', []),
     ('auto_original_action_art_main_test', []),
+    ('use_success_text_main_test', []),
     ('speed_group_single_main_test', []),
     ('held_passives_original_main_test', []),
     ('basic_passives_original_main_test', []),
@@ -61,6 +62,7 @@ CHECKS = [
     ('current523_npc_actor_projection_cache_test', []),
     ('current523_npc_relation_index_test', []),
     ('source523_town_npc_bodies_test', []),
+    ('town_npc_regions_store_test', []),
     ('npc_direct_open_test', []),
     ('town_npc_far_tap_main_test', []),
     ('current523_card_subslot_summon_test', []),
@@ -849,6 +851,7 @@ CHECKS = [
     ('source_material_display_updates_test', []),
     ('source_ui_timeline_selection_test', []),
     ('source_death_popup_main_test', []),
+    ('death_stat_native_items_main_test', []),
     ('source_ui_display_sync_test', []),
     ('source_monsterbook_grade_monsters_main_test', []),
     ('source_ui_process_lifecycle_test', []),
@@ -1478,6 +1481,7 @@ ISOLATED_CHECKS = frozenset({
     'hud_card_state_publish_test',
     'frame_hitch_heartbeat_cost_test',
     'auto_original_action_art_main_test',
+    'use_success_text_main_test',
     'speed_group_single_main_test',
     'held_passives_original_main_test',
     'basic_passives_original_main_test',
@@ -1749,9 +1753,25 @@ SOLO_TIMING_CHECKS = frozenset({
 SHARD_RESULT = 'shard-result.json'
 
 
+class ShardWeights(dict):
+    """Seconds per check, plus what a check without a measured time counts as."""
+    default = 0.0
+
+
 def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
-    data = json.loads(path.read_text())['seconds']
-    return {str(name): float(seconds) for name, seconds in data.items()}
+    data = json.loads(path.read_text())
+    weights = ShardWeights({str(name): float(seconds) for name, seconds in data['seconds'].items()})
+    weights.default = float(data.get('unmeasured', 0))
+    return weights
+
+
+def unmeasured_seconds(weights: dict) -> float:
+    """The file's own `unmeasured` value, else the median. The pack run needs its
+    own: most checks there are short ones that never touch the pack, so the
+    median (15 s) hid that a new Main check takes two minutes (2026-12-22: 77
+    checks were planned as one shard and hit the 120 minute limit)."""
+    known = sorted(weights.values())
+    return getattr(weights, 'default', 0.0) or (known[len(known) // 2] if known else 1.0)
 
 
 def select_checks(checks, names) -> list:
@@ -1770,12 +1790,14 @@ def parse_check_names(text: str) -> list:
     return list(dict.fromkeys(names))
 
 
-def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
-    """Shards for a partial run: about half an hour a lane, never more than the full run."""
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800, reserved: int = 1) -> int:
+    """Shards for a partial run: about half an hour a lane, never more than the
+    full run. `checks` are the fresh-profile ones: shard 0 lane 0 is reserved for
+    the shared profile and never takes them, so it is counted on top
+    (`reserved` 0 when every check has a fresh profile)."""
+    default = unmeasured_seconds(weights)
     total = sum(weights.get(name, default) for name, _ in checks)
-    return min(int(shards), max(1, math.ceil(total / (int(lanes) * lane_seconds))))
+    return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + reserved) / int(lanes))))
 
 
 def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
@@ -1783,8 +1805,7 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+    default = unmeasured_seconds(weights)
 
     def weight(check):
         return max(0.1, float(weights.get(check[0], default)))
@@ -1805,26 +1826,28 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     return prefix
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None) -> list:
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None, fresh=False) -> list:
     """Return shards x lanes, plus one single-lane solo shard when any solo check exists.
-    `prefix` fixes the shared-profile checks when `weights` only rebalance the others."""
+    `prefix` fixes the shared-profile checks when `weights` only rebalance the others.
+    `fresh` gives every check its own profile: no shared lane, all lanes balanced."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
-    known = sorted(weights.values())
-    default = known[len(known) // 2] if known else 1.0
+    default = unmeasured_seconds(weights)
 
     def weight(check):
         return max(0.1, float(weights.get(check[0], default)))
 
     solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    if fresh:
+        prefix = []
     if prefix is None:
         prefix = shared_prefix(checks, shards, lanes, weights, solo)
     plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
-    plan[0][0]['shared_profile'] = True
+    plan[0][0]['shared_profile'] = not fresh
     plan[0][0]['checks'] = list(prefix)
-    loads = {(s, l): 0.0 for s in range(shards) for l in range(lanes) if (s, l) != (0, 0)}
+    loads = {(s, l): 0.0 for s in range(shards) for l in range(lanes) if fresh or (s, l) != (0, 0)}
     taken = set(prefix)
     rest = sorted((i for i, _ in indexed if i not in taken), key=lambda i: (-weight(checks[i]), i))
     for index in rest:
@@ -1839,22 +1862,27 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
     return plan
 
 
-def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=()):
+def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=(), fresh=False):
     """(checks, plan, coverage) of a run. Other weights (the pack run's) only
     rebalance the fresh-profile checks: which checks share the first profile
     still comes from the core weights, so no check changes its conditions.
-    `only` selects a partial run; its coverage is the selection, not CHECKS."""
+    `only` selects a partial run; its coverage is the selection, not CHECKS.
+    `fresh` (the pack run): no check inherits the save of the one before it.
+    Which checks share a profile moves with every registered check, and two
+    failed only because of an inherited save (2026-12-22). No check needs an
+    earlier check's save: checks that restart do it inside one check."""
     weights = load_shard_weights(weights_path)
-    prefix = shared_prefix(checks, shards, lanes, load_shard_weights())
+    prefix = [] if fresh else shared_prefix(checks, shards, lanes, load_shard_weights())
     solo = SOLO_TIMING_CHECKS
     if only:
         shared = {checks[i][0] for i in prefix}
         checks = select_checks(checks, only)
         solo = solo & {name for name, _ in checks}
         prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
-        shards = partial_shards(checks, shards, lanes, weights)
-    plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
-    return checks, plan, verify_plan(checks, plan, solo)
+        shards = partial_shards([check for i, check in enumerate(checks) if i not in prefix and check[0] not in solo],
+                                shards, lanes, weights, reserved=0 if fresh else 1)
+    plan = plan_shards(checks, shards, lanes, weights, solo, prefix, fresh)
+    return checks, plan, verify_plan(checks, plan, solo, fresh)
 
 
 def plan_digest(checks, plan) -> str:
@@ -1862,7 +1890,7 @@ def plan_digest(checks, plan) -> str:
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
+def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS, fresh=False) -> dict:
     """Fail closed unless the shard union is exactly CHECKS: no loss, no duplicate."""
     seen = []
     shared = []
@@ -1884,7 +1912,7 @@ def verify_plan(checks, plan, solo=SOLO_TIMING_CHECKS) -> dict:
                 seen.append(index)
     missing = sorted(set(range(len(checks))) - set(seen))
     duplicated = sorted(i for i in set(seen) if seen.count(i) > 1)
-    if missing or duplicated or len(seen) != len(checks) or shared != [(0, 0)]:
+    if missing or duplicated or len(seen) != len(checks) or shared != ([] if fresh else [(0, 0)]):
         raise ValueError(f'core shard plan coverage: missing={missing} duplicated={duplicated} shared={shared}')
     return {'checks': len(checks), 'planned': len(seen), 'missing': 0, 'duplicated': 0,
             'shards': len(plan), 'lanes': len(plan[0]),
@@ -2046,6 +2074,8 @@ def main():
                         help='Optional pack run: JSON of per-check time limits and extra user args')
     parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
                         help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--fresh-profiles', action='store_true',
+                        help='Sharded mode: every check starts with its own empty profile (optional pack run)')
     parser.add_argument('--only', default='',
                         help='Sharded mode: partial run of these checks only (never a full pack result)')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
@@ -2064,13 +2094,16 @@ def main():
         only = parse_check_names(args.only)
         if args.only and not only:
             raise ValueError('--only names no check')
-        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only)
+        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
         if only:
             print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
             weights = load_shard_weights(args.weights)
+            default = unmeasured_seconds(weights)
             for s, shard in enumerate(plan):
-                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, default) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+            unmeasured = sorted({name for name, _ in checks} - set(weights))
+            print('CORE_SHARD_UNMEASURED', json.dumps({'seconds_each': default, 'checks': unmeasured}), flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
             if os.environ.get('GITHUB_OUTPUT'):
                 with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -2149,6 +2182,7 @@ def main():
                       'cash_install_lookup_scope_test':'CASH_INSTALL_LOOKUP_SCOPE_RESULT',
                       'source523_shop_startup_scope_test':'SHOP_STARTUP_SCOPE_RESULT',
                       'auto_original_action_art_main_test':'AUTO_ORIGINAL_ACTION_ART_RESULT',
+                      'use_success_text_main_test':'USE_SUCCESS_TEXT_RESULT',
                       'speed_group_single_main_test':'SPEED_GROUP_RESULT',
                       'held_passives_original_main_test':'HELD_PASSIVE_RESULT',
                       'basic_passives_original_main_test':'BASIC_PASSIVE_RESULT',
@@ -2166,7 +2200,7 @@ def main():
                       'current523_npc_catalog_publish_test':'NPC_CATALOG_PUBLISH_RESULT',
                       'current523_npc_actor_projection_cache_test':'NPC_ACTOR_PROJECTION_CACHE_RESULT',
                       'current523_npc_relation_index_test':'NPC_RELATION_INDEX_RESULT',
-                      'source523_town_npc_bodies_test':'SOURCE523_TOWN_NPC_BODIES_RESULT',
+                      'source523_town_npc_bodies_test':'SOURCE523_TOWN_NPC_BODIES_RESULT', 'town_npc_regions_store_test':'TOWN_NPC_REGIONS_STORE_RESULT',
                       'npc_direct_open_test':'NPC_DIRECT_OPEN_RESULT',
                       'town_npc_far_tap_main_test':'TOWN_NPC_FAR_TAP_RESULT',
                       'current523_map_images_test':'CURRENT523_MAP_IMAGES_RESULT',
@@ -2955,6 +2989,7 @@ def main():
                       'source_material_display_updates_test':'SOURCE_MATERIAL_DISPLAY_UPDATES_RESULT',
                       'source_ui_timeline_selection_test':'SOURCE_UI_TIMELINE_SELECTION_RESULT',
                       'source_death_popup_main_test':'SOURCE_DEATH_POPUP_RESULT',
+                      'death_stat_native_items_main_test':'DEATH_STAT_NATIVE_RESULT',
                       'source_ui_display_sync_test':'SOURCE_UI_DISPLAY_SYNC_RESULT',
                       'source_monsterbook_grade_monsters_main_test':'SOURCE_MONSTERBOOK_GRADE_RESULT',
                       'source_ui_process_lifecycle_test':'SOURCE_UI_PROCESS_LIFECYCLE_RESULT',
