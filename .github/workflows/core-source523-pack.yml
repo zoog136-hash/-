@@ -117,6 +117,7 @@ jobs:
           sparse-checkout: |
             tools
             tests
+            .github/workflows
       - name: Unit tests of the pack tools
         run: |
           python3 tests/test_ci_source523_pack.py
