@@ -43,6 +43,14 @@ func _run() -> void:
 	var refreshed: Dictionary = WALLET.refresh(scene, 1234567, {"다이아": 25000})
 	check(refreshed.get("ok", false) and scene.texts.get(WALLET.GOLD_TEXT) == "123만4567" and scene.texts.get(WALLET.JEWEL_TEXT) == "2만5000",
 		"the HUD wallet writes adena and diamonds in 만 units: " + str(scene.texts))
+	# From 1억 up the HUD wallet alone shortens to 억/만 (user decision 2026-12-22, not
+	# from the original): rounded down, a zero 만 part dropped, the 만 part unpadded.
+	refreshed = WALLET.refresh(scene, 2999999000, {"다이아": 999999999})
+	check(refreshed.get("ok", false) and scene.texts.get(WALLET.GOLD_TEXT) == "29억9999만" and scene.texts.get(WALLET.JEWEL_TEXT) == "9억9999만",
+		"the HUD wallet shortens amounts from 1억: " + str(scene.texts))
+	check(WALLET.hud_amount(99999999) == "9999만9999" and WALLET.hud_amount(100000000) == "1억" and WALLET.hud_amount(3000000000) == "30억"
+		and WALLET.hud_amount(100010000) == "1억1만" and WALLET.hud_amount(100009999) == "1억", "HUD short form boundaries")
+	check(AMOUNT.full(2999999000) == "29억9999만9000", "other windows keep the full amount")
 	scene.free()
 	# Bag slot badges: currency stacks in 만, other stacks keep the count.
 	check(SLOTS.amount_text({"name": "명예 코인", "amount": 1234567}) == "123만" and SLOTS.amount_text({"name": "아데나", "amount": 30000}) == "3만"
