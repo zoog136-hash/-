@@ -239,13 +239,16 @@ func _input(event: InputEvent) -> void:
 			elif source.from in ["inventory","quick"]:
 				# Classify once. A swipe that began before pickup never becomes
 				# a transfer, even after a pause or a return to the origin.
-				if elapsed >= L.TOUCH_HOLD_SECONDS:
+				# A quick pull on a slot whose moves waited behind a stalled
+				# frame is no hold: count the time the finger was seen down.
+				var held: float = elapsed if source.from == "inventory" else _observed_held_ms()/1000.0
+				if held >= L.TOUCH_HOLD_SECONDS:
 					mode = "drag"
 				elif source.from == "inventory":
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
 				elif absf(distance.x) > absf(distance.y)*1.5:
 					mode = "page" if source.entry.is_empty() else "slide"
-				elif elapsed < L.DETAIL_HOLD_SECONDS:
+				elif held < L.DETAIL_HOLD_SECONDS:
 					mode = "pull"
 				else:
 					mode = "cancel"
