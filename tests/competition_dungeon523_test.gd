@@ -10,6 +10,8 @@ const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const HOST = preload("res://scripts/maps/current523_host.gd")
 const VILLAGE = preload("res://scripts/maps/current523_start_village.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 var checks := 0
 var failures: Array[String] = []
 var physical := false
@@ -29,6 +31,7 @@ class Recorder extends RefCounted:
 	var problem := ""
 	var last: Dictionary = {}
 	var moves: Array = []
+	var covered_moves: int = 0
 	var here: Dictionary = {"land_id":4,"cell":[33426,32817]}
 	var missing: bool = false
 	var fail_landing: bool = false
@@ -45,6 +48,10 @@ class Recorder extends RefCounted:
 		if changes.has("gold"):owner.gold=changes.gold
 		here={"land_id":land,"cell":bounds.slice(0,2)}
 		return true
+	# The menu enters under the loading cover (competition523_enter_loading).
+	func enter_source_land_loading(land: int, bounds: Array, policies: Array, changes: Dictionary) -> bool:
+		covered_moves+=int(LOADING.busy(owner))
+		return enter_source_land(land,bounds,policies,changes)
 	func return_to_aden(changes: Dictionary, _waive: Array) -> Dictionary:
 		last=PAYMENT.commit(owner,changes)
 		if last.get("ok",false):here={"land_id":4,"cell":[33426,32817]}
@@ -56,13 +63,18 @@ func _initialize() -> void:
 func _tables() -> void:
 	var world_rows: Array=DUNGEON.entries(DUNGEON.WORLD)
 	var master_rows: Array=DUNGEON.entries(DUNGEON.MASTER)
-	check(world_rows.size()==23 and master_rows.size()==4 and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23/master4/global1, no season/siege substitution")
+	# User decision 2026-12-08 (c386fd668): #393, the second 오만과 신념의 탑,
+	# leaves the list; its original row stays in the projection.
+	var original_world: Array=SOURCE.rows("CompetitionDungeon").filter(func(row: Dictionary)->bool:return int(row.DungeonCategoryID)==DUNGEON.WORLD).map(func(row: Dictionary)->int:return int(row.ID))
+	var listed_world: Array=world_rows.map(func(row: Dictionary)->int:return int(row.id))
+	var unlisted: Array=original_world.filter(func(id: int)->bool:return id not in listed_world)
+	check(original_world.size()==23 and world_rows.size()==22 and unlisted==[393] and 182 in listed_world and not DUNGEON.entry(393).is_empty() and master_rows.size()==4 and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23 less the user-unlisted #393/master4/global1, no season/siege substitution")
 	check(DUNGEON.title("world")=="월드 던전" and DUNGEON.title("master")=="마스터 던전","exact original menu captions")
 	for row: Dictionary in world_rows+master_rows+DUNGEON.entries(DUNGEON.GLOBAL_MASTER):
 		var direct: Dictionary=SOURCE.row("Land",int(row.arrival.get("land_id",-1)))
 		check(not direct.is_empty() and direct.get("AssetPath")==row.arrival.get("asset_path"),"explicit arrival Land and path #%d" % int(row.id))
 		check(row.asset_id>0 and int(row.asset_type)==11 and not str(row.asset_path).is_empty(),"exact EntranceAssetId and original UI_Mission file #%d" % int(row.id))
-	check(world_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==22,"22 world routes, including released former server/hour gates")
+	check(world_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==21,"21 listed world routes, including released former server/hour gates")
 	check(master_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==3,"three master routes use verified Adena payment")
 	var escaros: Dictionary=DUNGEON.entry(314)
 	check(escaros.arrival.territory_id==201094 and escaros.arrival.land_id==47954 and escaros.arrival.asset_path=="13410/" and escaros.levels.min==85 and escaros.asset_id==256534 and escaros.asset_path=="Image/Mission/WorldDungeon_Escaros.png","exact Escaros destination, minimum level, and typed literal entrance image")
@@ -103,14 +115,23 @@ func _confirm_menu(world: Node,id: int) -> bool:
 	view.family.select(7 if master else 6);view._refresh()
 	for i: int in range(view.rows.size()):
 		if view.rows[i].id==id:view._select(i);break
-	check(view.rows.size()==(4 if master else 23) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
+	check(view.rows.size()==(4 if master else 22) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
 	if image_count>0:
 		check(view.listing.get_item_icon(view.selected) is Texture2D and view.listing.get_item_metadata(view.selected).get("source_art_status","")!="","real selected Escaros row consumes the original image")
 	view.condition_button.pressed.emit()
 	var dialog: Node=world.hud.find_child("TwilightConfirmation",true,false)
-	if not check(is_instance_valid(dialog) and dialog.confirm_button.text=="입구 이동","normal row opens the actual confirmation"):return false
-	dialog.confirm_button.pressed.emit()
-	return true
+	# With the installed UI this is the original 523 message box: its button is
+	# a picture, and its own accept action stands for the touch.
+	var original: bool=is_instance_valid(dialog) and not dialog.confirm_button is Button
+	if not check(is_instance_valid(dialog) and (original or dialog.confirm_button.text=="입구 이동"),"normal row opens the actual confirmation"):return false
+	if original:dialog._accept()
+	else:dialog.confirm_button.pressed.emit()
+	# The confirmed entry runs under the loading cover for several frames.
+	check(LOADING.busy(world),"confirmed entry starts under the loading cover")
+	for frame: int in 600:
+		if not LOADING.busy(world):break
+		await process_frame
+	return check(not LOADING.busy(world),"confirmed entry finishes its loading")
 
 func _main() -> void:
 	var world: Node=load("res://Main.tscn").instantiate()
@@ -150,10 +171,10 @@ func _main() -> void:
 		var failed: Dictionary=world.competition523_enter(314,q.ticket)
 		world.equipment_collections.test_save_writer=Callable()
 		check(not failed.ok and not failed.uncertain and recorder.here.land_id==4 and world.gold==400000 and FileAccess.get_sha256(world.save_path())==hash_before,"real writer refusal preserves old location, wallet and byte-identical save")
-		var menu_confirmed: bool=_confirm_menu(world,314)
+		var menu_confirmed: bool=await _confirm_menu(world,314)
 		var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 		check(menu_confirmed and recorder.here.land_id==47954 and world.gold==300000 and int(saved.get("gold",-1))==300000,"menu-confirmed entry charges exact fee once with real writer")
-		check(recorder.moves[-1]==[47954,[32731,32784,32755,32810],[DUNGEON.POLICY],{"gold":300000}],"movement receiver gets exact location and scoped geographic policy")
+		check(recorder.moves.size()==3 and recorder.covered_moves==1 and recorder.moves[-1]==[47954,[32731,32784,32755,32810],[DUNGEON.POLICY],{"gold":300000}],"movement receiver gets exact location and scoped geographic policy")
 		check(not world.competition523_enter(314,q.ticket).ok and world.gold==300000,"repeat inside lobby cannot charge")
 		check(world.competition523_return().ok and recorder.here.land_id==4 and world.gold==300000,"confirmed return uses the save owner with no charge")
 		world.level=120
@@ -182,8 +203,10 @@ func _terrain(base: String) -> void:
 		"source_manifest_sha256":"6b71f4adb533b7acae6a7327e83af1b1322001a0f67c417bb3fae1bec35d96ca",
 		"tile_manifest_sha256":"8a954372eed28e360dc3c7c77f361fba1e0fcc7ee1daa7ffa204f6a679e28482",
 		"native_land_id":4,"source_position":VILLAGE.source_position()}
-	check(OPTIONS.write(options)==OK,"save the explicit QA-only original pack selection")
-	HOST.refresh()
+	# "installed": the map the launch's own --source523-pack already selected.
+	if base!="installed":
+		check(OPTIONS.write(options)==OK,"save the explicit QA-only original pack selection")
+		HOST.refresh()
 	var world: Node=load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.save_timer=-100000.0
@@ -209,7 +232,7 @@ func _terrain(base: String) -> void:
 		var failure: Dictionary=world.competition523_enter(314,q.ticket)
 		world.equipment_collections.test_save_writer=Callable()
 		check(not failure.ok and not failure.uncertain and world.orim_current_land()==old and world.gold==400000 and FileAccess.get_sha256(world.save_path())==before,"actual geometry and save failure roll back")
-		var menu_confirmed: bool=_confirm_menu(world,314)
+		var menu_confirmed: bool=await _confirm_menu(world,314)
 		await process_frame
 		physical=menu_confirmed and int(world.orim_current_land().get("land_id",-1))==47954
 		if check(physical,"menu confirmation uses actual controller to enter original Escaros: "+str(world.hud.message_label.text)):
@@ -230,7 +253,7 @@ func _terrain(base: String) -> void:
 				world.portal_cooldown=0.0
 				var master_quote: Dictionary=world.competition523_quote(274)
 				if check(master_quote.get("ok",false),"old Master server/weekly gate no longer blocks: "+str(master_quote.get("reason",""))):
-					var confirmed: bool=_confirm_menu(world,274)
+					var confirmed: bool=await _confirm_menu(world,274)
 					await process_frame
 					var master_here: Dictionary=world.orim_current_land()
 					physical_master=confirmed and master_here.get("land_id")==47804
@@ -256,5 +279,5 @@ func _run() -> void:
 	else:
 		check(not OS.has_environment("TWILIGHT_PATCH523_CONTENT"),"an explicit invalid archive must not masquerade as a no-pack run")
 		check(DUNGEON.entries(DUNGEON.WORLD).is_empty() and DUNGEON.entries(DUNGEON.MASTER).is_empty(),"absent source cannot invent a dungeon")
-	print("COMPETITION_DUNGEON523_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"exact_definitions":exact,"physical_terrain_tested":physical,"physical_master_tested":physical_master,"original_images_decoded_by_runtime":image_count,"original_ui_art_render_tested":false}))
+	print("COMPETITION_DUNGEON523_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"exact_definitions":exact,"physical_terrain_tested":physical,"physical_master_tested":physical_master,"original_images_decoded_by_runtime":image_count,"original_ui_art_render_tested":false},exact,"original CompetitionDungeon rows and the menu entry on actual Main")))
 	quit(0 if failures.is_empty() else 1)
