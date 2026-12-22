@@ -8,7 +8,7 @@ extends RefCounted
 ## skill is not learned and the authored passive mark. Tapping a slot selects
 ## it (Sp_slot_select). 상세 보기 opens the original detail
 ## (ToolTip_HudType_Skill, source_main_skill_detail); the self-made workspace
-## stays only for _purchase_only_in_workspace and for packs without that scene.
+## stays only for packs without that scene.
 ## The tab strip is one Skill_Tab_Btn per tab: 전체 (every listed skill),
 ## 정령 (요정 only: the elemental school skills, record school fire / earth /
 ## water / wind; ScrollView_Special), 특수 (the card-bound skills, original
@@ -31,8 +31,6 @@ const Detail=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Images=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const RULES=preload("res://scripts/skill_rules.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
-const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
-const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
 const QUICK=preload("res://scripts/ui/original_ui/source_main_quickslot_bindings.gd")
 const ROOT="UI/FloatingUi/Skill_All.csb"
 const TAB="UI/FloatingUi/Skill_Tab_Btn.csb"
@@ -552,7 +550,7 @@ func _detail_requested() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var parent: Node=_parent.get_ref() as Node if _parent!=null else null
 	var at: int=_records.find_custom(func(row: Dictionary) -> bool:return _id(row)==_selected) if not _selected.is_empty() else -1
-	if is_instance_valid(hud) and is_instance_valid(parent) and at>=0 and original_detail_available() and not _purchase_only_in_workspace(_records[at],_catalog(hud)):
+	if is_instance_valid(hud) and is_instance_valid(parent) and at>=0 and original_detail_available():
 		var opened: Dictionary=_open_detail_and_commands(parent,_records[at],hud)
 		if opened.get("ok",false):return opened
 	return _open_existing_skill_actions()
@@ -572,16 +570,6 @@ static func _catalog(hud: Node) -> Object:
 	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
 	var service: Variant=world.get("original_skills") if is_instance_valid(world) else null
 	return service.get("catalog") if service is Object else null
-
-## An unlearned skill that can only be bought with the self-made workspace's
-## 스킬북 구입: a fixed 아데나 price, but neither a 스킬 교본 nor an original
-## book of the skill merchant ("마법서 (…)" and the other class books, 76
-## records; the user has not decided their route yet, 2026-12-22). Remove
-## this rule together with that workspace once they have one.
-static func _purchase_only_in_workspace(record: Dictionary, catalog: Object) -> bool:
-	if catalog==null or Detail.is_learned(record,catalog):return false
-	if not (record.get("book_cost") is int or record.get("book_cost") is float) or str(record.get("book_name","")).is_empty():return false
-	return not HostBooks.is_book(record) and not OriginalBooks.original_book_skill_ids().has(_id(record))
 
 ## The summon commands (source_main_summon_command_window) beside the detail
 ## of a learned summon skill; close_detail and close end them with it.
@@ -637,8 +625,7 @@ func close_detail() -> void:
 	if is_open():_scene.show()
 	if restore.is_valid():restore.call()
 
-## The self-made workspace: _purchase_only_in_workspace skills and packs
-## without the original detail.
+## The self-made workspace: packs without the original detail.
 func _open_existing_skill_actions() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or _selected.is_empty():return _fail("source_skill_window_skill_unselected")

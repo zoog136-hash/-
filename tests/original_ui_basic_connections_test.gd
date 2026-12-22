@@ -30,7 +30,7 @@ func run() -> void:
 	var detail=DETAIL.new()
 	var record: Dictionary={"id":"probe","name":"테스트 스킬","mp":14,"cooldown":1.25,"class":"기사","desc":"기본 설명"}
 	var rows: Array=DETAIL.readout(record,record)
-	check(["MP","14"] in rows and ["재사용","1.2초"] in rows and ["","기본 설명"] in rows,"the rows show selected skill values")
+	check(["MP","14"] in rows and ["재사용","1.2초"] in rows and DETAIL.description(record,record)=="기본 설명","the rows show selected skill values")
 	check(not detail.open(EmptyPack.new(),host,record,host,func()->void:pass).ok,"missing add-on retains fallback")
 	check(HUD.ORIGINAL_MENU_CELLS[12]=="memory_places","remembered places is original row 3 column 3")
 	# 출석체크 and 패스 are connected (user decision 2026-12-10): original

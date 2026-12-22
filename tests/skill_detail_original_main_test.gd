@@ -5,9 +5,11 @@ extends "res://tests/skill_material_engraved_main_test.gd"
 ## original ToolTip_HudType_Skill, not the self-made workspace; its X (and the
 ## back key) returns to the same scroll and selection. An unlearned 교본 or
 ## original-book skill names the 마법 상인 and the unmet condition, a learned one
-## does not and still drags to a quick slot. A fixed-price class book that only
-## the workspace sells still reaches its purchase there. Without the pack the
-## routing rule and rows are checked and the workspace stays the fallback.
+## does not and still drags to a quick slot. A fixed-price class book opens the
+## same detail and is bought at the 마법 상인 (host_skill_books523). The text is
+## the original's own (SpellClass.EffectDescID) and a long one scrolls inside
+## the authored list. Without the pack the rows are checked and the workspace
+## stays the fallback.
 const WINDOW := preload("res://scripts/ui/original_ui/source_main_skill_window.gd")
 const DETAIL := preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const BOOKS := preload("res://scripts/shop/host_skill_books523.gd")
@@ -55,23 +57,22 @@ func _rules() -> void:
 	var catalog := FakeCatalog.new()
 	var book: Dictionary = {"id":"a","name":"가","book_name":BOOKS.PREFIX+"가 (기사)","book_cost":1450}
 	var fixed: Dictionary = {"id":"b","name":"나","book_name":"마법서 (나)","book_cost":90000}
-	check(WINDOW._purchase_only_in_workspace(fixed,catalog), "a fixed-price class book is sold only in the workspace")
-	for other: Dictionary in [book,{"id":"c","book_name":"마법서 (다)","book_cost":null},{"id":"d","book_name":"","book_cost":100}]:
-		check(not WINDOW._purchase_only_in_workspace(other,catalog), "the original detail opens for "+str(other))
+	for other: Dictionary in [{"id":"c","book_name":"마법서 (다)","book_cost":null},{"id":"d","book_name":"","book_cost":100}]:
+		check(DETAIL.learning_rows(other,catalog).is_empty(), "a skill without a book on sale names no merchant: "+str(other))
 	check(DETAIL.learning_rows(book,catalog) == [["획득처","마법 상인"]], "a 교본 names the merchant")
 	catalog.unmet = "Lv.70 필요"
 	check(DETAIL.learning_rows(book,catalog) == [["획득처","마법 상인"],["조건","Lv.70 필요"]], "and the unmet condition")
-	check(DETAIL.learning_rows(fixed,catalog) == [["조건","Lv.70 필요"]], "a book the merchant does not sell names no merchant")
+	check(DETAIL.learning_rows(fixed,catalog) == [["획득처","마법 상인"],["조건","Lv.70 필요"]], "a fixed-price class book is sold by the merchant too")
 	catalog.unmet = "선행 스킬 필요: 아주 긴 이름을 가진 선행 스킬(베테랑)"
 	var rows: Array = DETAIL.learning_rows(book,catalog)
 	check(rows.size() > 2 and rows.slice(2).all(func(row: Array) -> bool: return row[0] == "" and str(row[1]).length() <= DETAIL.ROW_LETTERS), "a long condition continues on untitled rows: "+str(rows))
 	var long: Dictionary = {"name":"가","desc":"긴 설명 ".repeat(200)}
-	check(DETAIL.readout(long,long,rows).size() == DETAIL.MAX_ROWS and rows.all(func(row: Array) -> bool: return row in DETAIL.readout(long,long,rows)), "the row limit cuts the description, never the learning rows")
+	check(DETAIL.description(long,long) == long.desc and rows.all(func(row: Array) -> bool: return row in DETAIL.readout(long,long,rows)), "nothing is cut from a long description")
 	var note: String = "언데드 NPC에 확률적 즉사를 시도합니다. 원작 수치 미확인: 보스 제외는 자체 밸런스입니다."
 	check(DETAIL.player_text(note,false) == "언데드 NPC에 확률적 즉사를 시도합니다." and DETAIL.player_text(note,true) == note, "a release screen drops the developer sentence and keeps what the skill does")
 	check(DETAIL.player_text("위력38 · 총알 소모는 자체 설정 · 원본 노드 복원 아님",false) == "위력38", "and drops a developer part of a line")
 	catalog.learned = {"a":1,"b":1}
-	check(not WINDOW._purchase_only_in_workspace(fixed,catalog) and DETAIL.learning_rows(book,catalog).is_empty(), "a learned skill has neither")
+	check(DETAIL.learning_rows(fixed,catalog).is_empty() and DETAIL.learning_rows(book,catalog).is_empty(), "a learned skill has neither")
 
 func _shot(label: String) -> void:
 	# Pictures only on request (-- --shots=<folder>) with a real display.
@@ -182,7 +183,7 @@ func _touch_route(ctl: Object) -> void:
 	var unlearned: Callable = func(row: Dictionary) -> bool: return not DETAIL.is_learned(row,catalog)
 	var original: Dictionary = preload("res://scripts/shop/source523_skill_books.gd").original_book_skill_ids()
 	# 1. 교본: merchant row and the level it lacks.
-	var book: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and BOOKS.is_book(row) and str(catalog.reason(row,true)).begins_with("Lv."))
+	var book: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and BOOKS.is_book(row) and str(row.book_name).begins_with(BOOKS.PREFIX) and str(catalog.reason(row,true)).begins_with("Lv."))
 	if check(not book.is_empty(), "an unlearned under-level 교본 skill"):
 		var texts: PackedStringArray = await _original_detail(book,"book")
 		check(texts.has("획득처") and texts.has("마법 상인") and texts.has("조건") and texts.has(str(catalog.reason(book,true))), "교본: where it is sold and the unmet level "+str(texts))
@@ -208,26 +209,46 @@ func _touch_route(ctl: Object) -> void:
 			check(not window.detail_is_open() and window.is_open() and window.selected() == str(learned.id), "the back key returns to the list")
 		check(float(metrics.get("learned",{}).get("scroll",0.0)) < 0.0, "that list was scrolled, not at its top")
 		await _drag_to_slot(learned)
-	# 5. A class book only the workspace sells still reaches its purchase.
-	world.level = 90
-	world.gold = 100000000
-	world._update_hud()
-	var fixed: Dictionary = _pick(func(row: Dictionary) -> bool: return WINDOW._purchase_only_in_workspace(row,catalog) and str(catalog.reason(row,true)).is_empty())
-	if check(not fixed.is_empty(), "a fixed-price class book this knight can buy") and await _open_by_touch(fixed):
-		var view: Variant = hud.skills_view
-		if check(hud.workspace.visible and not window.detail_is_open() and is_instance_valid(view) and str(view.selected.get("id","")) == str(fixed.id), "상세 보기 opens the workspace on "+str(fixed.name)):
-			metrics["fixed_book"] = last_open
-			await frames(8)
-			await _shot("fixed_book")
-			var gold: int = world.gold
-			await tap(center(view.book_button))
-			await frames(3)
-			check(int(world.inventory.get(fixed.book_name,0)) == 1 and int(world.gold) == gold-int(fixed.book_cost), "스킬북 구입 by touch buys "+str(fixed.book_name))
-		hud._go_back()
-		await frames(3)
-		check(window.is_open() and window.selected() == str(fixed.id) and not hud.workspace.visible, "뒤로 returns to the original list")
-	hud._close_workspace()
+	# 5. A fixed-price class book: the same detail, no workspace.
+	var fixed: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and BOOKS.is_book(row) and not str(row.book_name).begins_with(BOOKS.PREFIX) and not original.has(str(row.id)))
+	if check(not fixed.is_empty(), "a fixed-price class book of this knight"):
+		check((await _original_detail(fixed,"fixed_book")).has("마법 상인"), "the fixed-price book names the merchant")
+	# 6. The original text, whole: the longest one scrolls to its last line.
+	var long: Dictionary = {}
+	var most: int = 0
+	for row: Dictionary in window.records():
+		var text: String = DETAIL.original_text(catalog.resolve(row))
+		if text.count("\n") > most:
+			most = text.count("\n")
+			long = row
+	if check(most > 17, "a knight skill with a long original text"): await _scroll_detail(long,catalog)
 	_census(catalog)
+
+func _scroll_detail(record: Dictionary, catalog: Object) -> void:
+	if not await _open_by_touch(record): return
+	if not check(window.detail_is_open(), "the long text opens in the original detail"): return
+	var detail: Object = window._detail
+	var shown: String = "\n".join(_texts(detail._scene))
+	var text: String = DETAIL.original_text(catalog.resolve(record))
+	check(shown.replace("\n","").replace(" ","").contains(text.replace("\n","").replace(" ","")), str(record.name)+": the whole original text is there")
+	var top: float = detail._content.position.y
+	check(detail._scroll_min < 0.0, "it is taller than the list")
+	await _shot("long_top")
+	var list: Node2D = detail._content
+	var middle: Vector2 = list.get_global_transform_with_canvas()*Vector2(150,-150)
+	var shift: float = 60.0
+	await _swipe(middle,middle-Vector2(0,shift))
+	await frames(2)
+	var moved: float = (detail._content.position.y-top)*list.get_global_transform_with_canvas().get_scale().y
+	check(absf(moved+shift) < 2.0, "the text follows the finger (%.1f of %.1f)" % [moved,-shift])
+	for i: int in 12: await _swipe(middle,middle-Vector2(0,120))
+	await frames(2)
+	check(is_equal_approx(detail._scroll,detail._scroll_min), "and stops at its last line")
+	await _shot("long_end")
+	for i: int in 12: await _swipe(middle,middle+Vector2(0,120))
+	check(is_equal_approx(detail._content.position.y,top), "and back at its first")
+	await tap(center(_button(detail._scene,&"_close_pressed")))
+	check(not window.detail_is_open() and window.is_open(), "X still closes it")
 
 func _drag_to_slot(record: Dictionary) -> void:
 	for index: int in world.quickslots.size(): world.quickslots[index] = {}
@@ -250,11 +271,20 @@ func _drag_to_slot(record: Dictionary) -> void:
 	var slot: Dictionary = world.quickslots[hud.quickslot_index(2)]
 	check(str(slot.get("skill_id",slot.get("id",""))) in [str(record.id),str(record.name)], "dragging a learned skill still registers it: "+str(slot))
 
-## Every skill of every class with an original 523 spell: rows within the limit and the authored width.
+## Every skill of every class with an original 523 spell: the original text
+## (or a player text) is there and the font can draw it in the column.
 func _census(catalog: Object) -> void:
-	var counts: Dictionary = {"skills":0,"merchant":0,"workspace":0,"cut":0,"cut_before":0}
+	var counts: Dictionary = {"skills":0,"merchant":0,"original_text":0,"longest_lines":0}
 	var wide: Array = []
+	var undrawn: Array = []
+	var own: Array = []
 	var seen: Dictionary = {}
+	var pack: RefCounted = DETAIL.resolve_pack(window._pack)
+	var font: FontFile = null
+	for scene: Node in [window._scene]:
+		for node: Node in scene.source_nodes.values():
+			if node.has_meta("source_text") and font == null and str(node.get_meta("source_text").original_options.fontResource.path) == "Font/font_B.ttf": font = node.get_meta("source_text").original_font
+	if not check(pack != null and font != null, "the detail's own font"): return
 	for record: Dictionary in catalog.records:
 		var id: String = str(record.id)
 		if seen.has(id) or not catalog.original_chain_bound(record): continue
@@ -262,12 +292,23 @@ func _census(catalog: Object) -> void:
 		var skill: Dictionary = catalog.resolve(record)
 		if skill.is_empty(): skill = record
 		var learning: Array = DETAIL.learning_rows(record,catalog)
-		var rows: Array = DETAIL.readout(record,skill,learning)
 		counts.skills += 1
 		if not learning.is_empty() and learning[0][0] == "획득처": counts.merchant += 1
-		if WINDOW._purchase_only_in_workspace(record,catalog): counts.workspace += 1
-		if rows.size() == DETAIL.MAX_ROWS: counts.cut += 1
-		if DETAIL.readout(record,skill).size() == DETAIL.MAX_ROWS: counts.cut_before += 1
-		if rows.size() > DETAIL.MAX_ROWS or learning.any(func(row: Array) -> bool: return str(row[1]).length() > DETAIL.ROW_LETTERS): wide.append(record.name)
+		if DETAIL.original_text(skill).is_empty():
+			# The original tables give map and item-only spells no description.
+			if not str(record.name).contains("맵") and not str(record.name).ends_with("(장비)"): own.append(record.name)
+		else: counts.original_text += 1
+		var text: String = DETAIL.description(record,skill)
+		var wrapped: Dictionary = DETAIL.Wrap.flow_lines(font,text,14,DETAIL.DESC_WIDTH)
+		if not wrapped.get("ok",false): undrawn.append(record.name)
+		else: counts.longest_lines = maxi(counts.longest_lines,(wrapped.lines as PackedStringArray).size())
+		for index: int in text.length():
+			if not text[index].strip_edges().is_empty() and not font.has_char(text.unicode_at(index)):
+				undrawn.append(str(record.name)+" "+text[index])
+				break
+		if learning.any(func(row: Array) -> bool: return str(row[1]).length() > DETAIL.ROW_LETTERS): wide.append(record.name)
+	counts["own_text"] = own
 	metrics["census"] = counts
-	check(wide.is_empty(), "every skill stays within the authored rows: "+str(wide))
+	check(wide.is_empty(), "every condition stays within the column: "+str(wide))
+	check(undrawn.is_empty(), "the original font draws every description: "+str(undrawn))
+	check(counts.original_text > 400 and own.size() <= 5, "every class skill but a few has its original text: %d / %d, without %s" % [counts.original_text,counts.skills,str(own)])
