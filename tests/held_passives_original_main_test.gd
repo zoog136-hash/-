@@ -53,6 +53,7 @@ func run() -> void:
 			prime_order()
 			assassin()
 			giga_drive()
+			giga_drive_in_use()
 			earth_shield()
 			unity()
 			blood_to_soul()
@@ -239,6 +240,36 @@ func giga_drive() -> void:
 		before = target.hp
 		world._deal_successful_player_hit(target, 1000, false, "melee", true, true, {"pass_reduction":true})
 		check(plain - (before - target.hp) == given[1] - 1000, "a passing hit with %s: %d, without %d" % [given[0], plain, before - target.hp])
+
+## The same 400 basic attacks (same rolls) with and without 기가 드라이브: each
+## 썬더 플릭 lands three hits instead of two, and they ignore the reduction.
+func giga_drive_in_use() -> void:
+	var seen: Array = []
+	for with_giga: bool in [false, true]:
+		reset("뇌신", 90, "창")
+		learn("썬더 플릭")
+		if with_giga: learn("기가 드라이브")
+		var procs: int = 0
+		var extra: Dictionary = {}
+		var damage: Dictionary = {false:0, true:0}
+		for reduced: bool in [false, true]:
+			for index: int in 400:
+				var values: Dictionary = {"reduction":10, "source_melee_reduction_pct":40} if reduced else {}
+				skills.status.debuffs[target.get_instance_id()] = {"life_id":int(target.life_id), "target":weakref(target), "remaining":600.0, "sources":{"qa":{"remaining":600.0, "values":values}}, "values":values}
+				world.skill_cooldowns.clear()
+				world.rng.seed = 1000 + index
+				target.hp = 100000000
+				var hits: int = target.damage_hit_count
+				world._resolve_normal_attack(target, "melee")
+				hits = target.damage_hit_count - hits
+				if hits < 2: continue
+				procs += 1
+				extra[hits - 1] = int(extra.get(hits - 1, 0)) + 1
+				damage[reduced] += 100000000 - target.hp
+		seen.append({"procs":procs, "extra":extra, "plain":damage[false], "reduced":damage[true]})
+	evidence["giga_drive_in_use"] = seen
+	check(seen[0].procs > 20 and seen[0].procs == seen[1].procs and seen[0].extra.keys() == [2] and seen[1].extra.keys() == [3], "썬더 플릭 lands 2 hits, with 기가 드라이브 3: " + str(seen))
+	check(seen[1].plain > seen[0].plain and seen[0].reduced < seen[0].plain * 0.6 and seen[1].reduced > seen[1].plain * 0.8, "its hits pass the target's reduction: " + str(seen))
 
 func earth_shield() -> void:
 	var shield: Dictionary = {"name":"검증 방패", "slot":"offhand", "type":"방패"}

@@ -10,7 +10,11 @@ const GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const SKILL_IMAGES = preload("res://scripts/ui/source523_skill_buff_images.gd")
 const GRAVITY_LEGACY_BOOK := 131031
 const STARTER_BOOKS := [260, 267, 269, 281]
-const EXECUTION_HOLDS := [5831, 131171]
+# 5831 (글로잉 오라 1단계) teaches its own original spell since the clan
+# merchant books (clan_book_spells523.gd, decision 2026-12-10 option (b)).
+const CLAN_AURA_BOOK := 5831
+const CLAN_AURA_SKILL := "m523:spell:377"
+const EXECUTION_HOLDS := [131171]
 const BOOK_IDS := [
 	259, 260, 263, 267, 269, 279, 281, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661,
 	5671, 5681, 5691, 5701, 5711, 5721, 5731, 5741, 5791, 5821, 5831, 5851, 5861, 5871,
@@ -40,6 +44,15 @@ func run() -> void:
 	ACCOUNT.session.clear()
 	print("AUDITED_HELD_USES_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "book_outcomes":book_outcomes}, "--runtime" in args, "Wisdom and skill books on actual Main with original definitions and item images", "-- --runtime")))
 	quit(0 if failures.is_empty() else 1)
+
+
+## Every save carries the wall-clock second of the jade grail
+## (unconfirmed523 latest_at), so two saves of one state differ once a second
+## has passed. Hold that clock: the file hashes compare the state alone.
+func start_main(name_value: String = "") -> bool:
+	if not await super.start_main(name_value): return false
+	world.unconfirmed523.test_now = int(Time.get_unix_time_from_system())
+	return true
 
 
 func bag_use(reference: String) -> bool:
@@ -123,10 +136,12 @@ func _exercise_wisdom() -> void:
 		and disk().get(EVA.SAVE_KEY) == EVA.GREATER_BIT, "one unit buys only the greater potion permission and does not heal")
 	before = FileAccess.get_sha256(world.save_path())
 	await bag_use(vow)
-	check(quantity(vow) == 2 and hud.message_label.text.contains("이미") \
+	# The screen shows the original 523 sentence for the owner's "이미 ..."
+	# reason since #1103 (2026-11-30, use_refusal_text.gd).
+	check(quantity(vow) == 2 and hud.message_label.text == REFUSAL.item(DUPLICATE_REASON) \
 		and FileAccess.get_sha256(world.save_path()) == before, "the Vow's same buff cannot charge again")
 	await bag_use(wisdom)
-	check(quantity(wisdom) == 1 and hud.message_label.text.contains("이미") \
+	check(quantity(wisdom) == 1 and hud.message_label.text == REFUSAL.item(DUPLICATE_REASON) \
 		and FileAccess.get_sha256(world.save_path()) == before, "duplicate Wisdom preserves the unit and durable state")
 	world._load_game(true)
 	world.field_population.set_process(false)
@@ -226,6 +241,10 @@ func _exercise_books() -> void:
 		if result.get("outcome") == "learned":
 			check(quantity(result.reference) == 0 and int(world.original_skills.catalog.learned.get(result.skill, 0)) == 1, \
 				"reconnect retains debited stock and exact skill #%d" % id)
+		elif result.get("outcome") == "already_learned":
+			# The book was spent on a duplicate skill card (2026-11-30).
+			check(quantity(result.reference) == 0 and int(result.card_copies) > 0 and world.skill_cards523.copies(int(result.card)) == int(result.card_copies) \
+				and int(world.original_skills.catalog.learned.get(result.skill, 0)) > 0, "reconnect retains the debited book, its skill card and the skill #%d" % id)
 		elif result.has("reference"):
 			check(quantity(result.reference) == 1, "reconnect retains refused stock #%d" % id)
 
@@ -298,6 +317,8 @@ func _exercise_book(id: int) -> void:
 		# 2026-11-30: the book of a skill already learned registers one more
 		# copy of its skill card (원본 BuffCardDrawer, a duplicate card).
 		result["outcome"] = "already_learned"
+		result["card"] = card_id
+		result["card_copies"] = world.skill_cards523.copies(card_id)
 		check(int(catalog.learned.get(key, 0)) == learned_before and receipts.size() == before_receipts and world.skill_cards523.copies(card_id) == cards_before + 1 \
 			and world.rng.state == rng and int(disk().get("skill_card523", {}).get("owned", {}).get(str(card_id), 0)) == cards_before + 1, \
 			"a learned skill's book is one duplicate skill card, saved with its debit #%d" % id)
@@ -327,5 +348,6 @@ func _exercise_book(id: int) -> void:
 	var expected: String = "learned"
 	if id in STARTER_BOOKS: expected = "already_learned"
 	elif id in EXECUTION_HOLDS: expected = "missing_spell_binding"
+	if id == CLAN_AURA_BOOK: check(key == CLAN_AURA_SKILL, "the clan aura book teaches its own original spell: " + key)
 	check(result.outcome == expected, "expected bag treatment #%d: %s" % [id, result.get("message", "")])
 	book_outcomes[id] = result

@@ -1,4 +1,5 @@
 extends RefCounted
+const ZIP_SHA_CHECK := preload("res://scripts/io/definitions_zip_sha.gd")
 ## Private source tables stay outside Git. This adapter retains their original rows.
 const COMMON_SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const ZIP_BYTES := 25031173
@@ -78,7 +79,7 @@ func load_source(path: String = "") -> bool:
 		problem = "검증된 523 원본 정의 ZIP을 선택해 주세요. 보유 아이템을 자동 지급하지 않습니다."
 		return false
 	var size := file.get_length(); file.close()
-	if size != ZIP_BYTES or FileAccess.get_sha256(path) != ZIP_SHA:
+	if size != ZIP_BYTES or not ZIP_SHA_CHECK.matches(path, ZIP_SHA):
 		problem = "원본 ZIP 크기 또는 SHA-256이 다릅니다."
 		return false
 	var zip := ZIPReader.new()

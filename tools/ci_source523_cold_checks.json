@@ -22,6 +22,7 @@
     "current523_sp2_frame_renderer_test",
     "current523_tile_metadata_test",
     "definition_store_format_test",
+    "definitions_zip_sha_test",
     "expedition523_cold_selection_test",
     "inventory_maintenance_no_route_test",
     "loading_screen_test",

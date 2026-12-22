@@ -30,6 +30,7 @@ func run() -> void:
 			await process_frame
 	if "--runtime" in args:
 		var previous: bool = "--pre-upgrade" in args
+		if "--owned-conditions" in args: _new_account()
 		if check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and FileAccess.file_exists(ACCOUNT.DEFAULT_PATH)==previous,
 				"isolated fresh or old-purchase test account") \
 				and check(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and IMAGES.selection_status().get("ready",false),
@@ -43,6 +44,17 @@ func run() -> void:
 	ACCOUNT.session.clear()
 	print("NATIVE_PRIMARY_CARD_SCROLL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"outcomes":outcomes}, "--runtime" in args and "--owned-conditions" in args, "primary card scroll owned conditions and runtime on actual Main", "-- --owned-conditions --runtime")))
 	quit(0 if failures.is_empty() else 1)
+
+## Both scenarios in one run: the second starts as a new account, as in its
+## own run. Removes only the disposable profile that the first one wrote.
+func _new_account() -> void:
+	ACCOUNT.session.clear()
+	ACCOUNT.forget_durable()
+	if not check(OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/") and FileAccess.file_exists(ACCOUNT.DEFAULT_PATH),
+			"the first scenario wrote its disposable account"):return
+	var save: String=ACCOUNT.DEFAULT_PATH.get_file()
+	for file: String in DirAccess.get_files_at("user://"):
+		if file.begins_with(save):DirAccess.remove_absolute("user://".path_join(file))
 
 func _owned_conditions() -> void:
 	var chosen: Dictionary={}

@@ -11,14 +11,24 @@ extends SceneTree
 ##   (APPROX_TEST_ITEMS) failed the pinned quest row's TestItem flag;
 ## - quest skill books (각인, BuffCardDrawer) failed their own ledger check
 ##   (the candidate was changed before matches_payload compared it).
+## Since the user decision 2026-12-05 (quest_item_provider238 _resolve_bag_stack)
+## a new claim puts an ordinary item in the bag as the same item from a shop or
+## the floor, and loading moves an untouched, unlocked held reward there too.
+## A locked one stays held. Both forms are used here; the approved test card
+## (1067) has no bag supplier and stays held in both.
+## Rewards with an original "(이벤트)" display label were retired 2026-12-02
+## (#1139, item_label_exclusions523): a claim leaves them out, a held one is
+## kept and refused.
 ## Without the pinned 523 tables only the rules run. With them (--runtime) each
 ## representative reward is issued by the actual quest completion (or as an old
 ## save holds it) and used from the bag in Main, next to the test grant.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RUNTIME = preload("res://scripts/loot/retired_runtime_items523.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const CONSUME = preload("res://scripts/quests/quest_reward_consumption.gd")
 const PROVIDER = preload("res://scripts/quests/quest_item_provider238.gd")
@@ -26,10 +36,13 @@ const FIXED = preload("res://scripts/quests/quest_fixed_cards523.gd")
 const IDENTITY = preload("res://scripts/cards/current523_card_identity.gd")
 const TUTORIAL = preload("res://scripts/content523/tutorial523.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
-## 아크 나이트(근사 허용 시험 행 카드), 변신·인형·성물 카드 확정 상자, 희귀 변신
-## 카드 상자, 스킬 카드 뽑기팩 상자, 마검사 각인 스킬서, 공허의 사원 희귀 카드
-## 상자(연계 콘텐츠 퀘스트: 옛 세이브 보유분).
-const REPRESENTATIVE = [1016, 996, 35101, 1067, 123393, 146692, 297858, 155643, 324693, 291202, 328908]
+## 아크 나이트(근사 허용 시험 행 카드), 변신·인형·성물 카드 확정 상자, 영웅 인형
+## 카드 확정 상자, 마검사 각인 스킬서, 변신 카드 실버·다크 블레이더(전용 소유자).
+const REPRESENTATIVE = [1016, 996, 35101, 1067, 123393, 146692, 297858, 96114, 289182, 291202, 289172]
+## 희귀 변신 카드 상자, 스킬 카드 뽑기팩 상자, 공허의 사원 희귀 카드 상자 (이벤트).
+const RETIRED_LABEL = [155643, 324693, 328908]
+## Raw TestItem rows: the bag's own supplier refuses them, so they stay held.
+const HELD_ONLY = [1067]
 const REPORTED_CARD_IDS = {1016:84, 996:59, 35101:85}
 const REPORTED_CARD_QUESTS = {1016:"m523:quest:60291", 996:"m523:quest:59982", 35101:"m523:quest:60441"}
 var checks: int = 0
@@ -122,14 +135,16 @@ func activate(id: int) -> Dictionary:
 	close_ui()
 	return out
 
-func quest_grant(id: int, quests: Array, job: String="", held_history: bool=false) -> Dictionary:
+## history "": claim it, or else load it from an old save; "old_save": only the
+## latter; "old_save_locked": the held stack was locked, so loading keeps it.
+func quest_grant(id: int, quests: Array, job: String="", history: String="") -> Dictionary:
 	var svc = w.quest_service
 	var classes: Array = [base_job]
 	for c: Variant in svc.source.class_ids:
 		if str(c) not in classes: classes.append(str(c))
 	if not job.is_empty():classes=[job]
 	var now: int = int(Time.get_unix_time_from_system())
-	for qid: String in ([] if held_history else quests):
+	for qid: String in (quests if history.is_empty() else []):
 		var quest: Dictionary = svc.full(svc.index[qid])
 		for c: String in classes:
 			reset(); w.job_class = c
@@ -149,7 +164,10 @@ func quest_grant(id: int, quests: Array, job: String="", held_history: bool=fals
 		var quest: Dictionary = svc.full(svc.index[qid])
 		for c: String in classes:
 			reset(); w.job_class = c; w.quest_auto.refresh_context(w)
-			var plan: Dictionary = svc.source.reward_plan(quest, w.quest_auto.context)
+			# Before 2026-12-05 no bag supplier was asked for these rewards.
+			var old_context: Dictionary = w.quest_auto.context.duplicate()
+			old_context.erase("quest_item_provider")
+			var plan: Dictionary = svc.source.reward_plan(quest, old_context)
 			for item: Dictionary in plan.get("items",[]):
 				if int(item.record.get("source_item_class_id",0)) != id or not item.record.get("source_pending_use",false): continue
 				var uid: String = str(w.next_item_instance_id); w.next_item_instance_id += 1
@@ -157,10 +175,53 @@ func quest_grant(id: int, quests: Array, job: String="", held_history: bool=fals
 				w.item_instances[uid] = {"name":name,"level":0,"record":item.record.duplicate(true),"source_reward_quantity":int(item.quantity),"quest_reward_receipt":{"schema":1,"quest_id":qid,"reward_id":int(item.source_reward_id),"item_class_id":id,"bless_code_id":int(item.get("source_bless_code_id",1)),"source_sha256":svc.source.SOURCE_SHA,"quantity":int(item.quantity)}}
 				w.inventory[name] = int(w.inventory.get(name,0)) + int(item.quantity)
 				svc.claimed[qid] = true
+				if not OWN.proof(w,uid).get("ok",false): continue
+				var lock: String = name + "@@@" + uid
+				if history == "old_save_locked": w.ui_preferences.item_locks[lock] = true
 				if w._save_game(true) == OK:
 					w._load_game(true)
-					if OWN.proof(w,uid).get("ok",false):return {"ok":true,"quest":qid,"class":str(w.job_class),"path":"old_save"}
+					if history == "old_save_locked":
+						if not w._item_locked(name, uid): continue
+						w.ui_preferences.item_locks.erase(lock)
+					if not physical_of(id).is_empty():return {"ok":true,"quest":qid,"class":str(w.job_class),"path":"old_save","held":OWN.proof(w,uid).get("ok",false)}
 	return {"ok":false}
+
+## An "(이벤트)" reward: no claim grants it, no grant makes it, and the held
+## stack of an old save (the full record of that time) is refused and kept.
+func retired_label_rewards(rewarded: Dictionary) -> void:
+	var refused: int = 0
+	for id: int in RETIRED_LABEL:
+		var label: String = "retired (이벤트) reward #" + str(id)
+		check(RUNTIME.DISPLAY_IDS.item(id) and rewarded.has(id), label + " is on the label list and still an original quest reward")
+		if not rewarded.has(id): continue
+		var qid: String = rewarded[id][0]
+		var quest: Dictionary = w.quest_service.full(w.quest_service.index[qid])
+		var reward: Dictionary = quest.source_rewards.filter(func(row: Dictionary) -> bool: return int(row.get("RewardClassID",0)) == id)[0]
+		reset()
+		for job: String in w.quest_service.source.class_ids:
+			if int(w.quest_service.source.class_ids[job]) == int(reward.CharacterClassID): w.job_class = job
+		w.quest_auto.refresh_context(w)
+		var plan: Dictionary = w.quest_service.source.reward_plan(quest, w.quest_auto.context)
+		check(plan.get("source_retired_rewards",[]).any(func(row: Dictionary) -> bool: return row.item_class_id == id and row.reason == "user_display_label_item_retirement") \
+			and not plan.get("items",[]).any(func(row: Dictionary) -> bool: return int(row.record.get("source_item_class_id",0)) == id), label + " is left out of the claim by the label rule")
+		check(INV.stage(w, [{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}).get("error","") == RUNTIME.REASON, label + " cannot be granted")
+		var uid: String = stage_compact_reward({"quest_id":qid,"reward":reward})
+		var item: Dictionary = reward.source_item
+		w.item_instances[uid].record.merge({"source_display_name":str(item.Name),"source_original_item":item.duplicate(true),"source":"lineagem_patch523","source_snapshot":"patch523","sourceId":"m523:item:"+str(id),"source_item_class_id":id,
+			"source_bless_code_id":int(reward.ItemBlessCodeID),"source_use_immediately":bool(reward.UseImmediately),"source_reward_id":int(reward.ID)})
+		check(OWN.proof(w,uid).get("ok",false) and w._save_game(true) == OK, label + " is a proven old holding: " + str(OWN.proof(w,uid).get("reason","")))
+		w._load_game(true)
+		var key: String = "[원본 보상] " + str(item.Name)
+		check(OWN.proof(w,uid).get("ok",false) and int(w.inventory.get(key,0)) == int(reward.Amount), label + " stays held after loading")
+		var before: Dictionary = w.inventory.duplicate(true)
+		w.hud.message_label.text = ""
+		w._activate_inventory_input(key + "@@@" + uid)
+		var shown: String = str(w.hud.message_label.text)
+		check(shown == RUNTIME.REASON and w.inventory == before and OWN.proof(w,uid).get("ok",false), label + " is refused and kept: " + shown)
+		refused += 1
+		close_ui()
+	evidence["retired_label_rewards"] = refused
+	check(refused == RETIRED_LABEL.size(), "every retired label reward was checked")
 
 func transformation_rewards() -> Array[Dictionary]:
 	var svc = w.quest_service
@@ -385,11 +446,12 @@ func runtime() -> void:
 	for qid: String in w.quest_service.index:
 		for reward: Dictionary in w.quest_service.full(w.quest_service.index[qid]).get("source_rewards",[]):
 			var id: int = int(reward.get("RewardClassID",0))
-			if str(reward.get("type_name")) == "Item" and id in REPRESENTATIVE:
+			if str(reward.get("type_name")) == "Item" and (id in REPRESENTATIVE or id in RETIRED_LABEL):
 				if not rewarded.has(id): rewarded[id] = []
 				rewarded[id].append(qid)
 	var results: Dictionary = {}
 	var recovered: Dictionary={}
+	var paths: Dictionary={}
 	for id: int in REPRESENTATIVE:
 		check(rewarded.has(id), "the original quest reward table issues #" + str(id))
 		if not rewarded.has(id): continue
@@ -399,7 +461,7 @@ func runtime() -> void:
 			check(matched,"the specific reported receipt comes from the original quest #"+str(id))
 			if not matched:continue
 			candidates=[REPORTED_CARD_QUESTS[id]]
-		var issued: Dictionary = quest_grant(id,candidates,"",id==996)
+		var issued: Dictionary = quest_grant(id,candidates,"","old_save" if id==996 else ("" if REPORTED_CARD_IDS.has(id) else "old_save_locked"))
 		check(issued.get("ok", false), "quest reward #" + str(id) + " is issued")
 		if not issued.get("ok", false): continue
 		if REPORTED_CARD_IDS.has(id):
@@ -428,13 +490,25 @@ func runtime() -> void:
 			check(D.definition_id(str(id)).get("native_record",{}).is_empty() and SOURCE.row("ItemClass",id).TestItem,"general loot and crafting still see the original test designation #"+str(id))
 			recovered[str(id)]={"quest":issued.quest,"path":issued.path,"card":source_id,"spent":quest_use.consumed}
 			continue
+		var claimed: Dictionary = quest_grant(id,candidates)
+		check(claimed.get("ok",false), "quest reward #" + str(id) + " is claimed or moved by the load")
+		if not claimed.get("ok",false): continue
+		paths[claimed.path] = int(paths.get(claimed.path,0)) + 1
+		var claimed_uid: String = physical_of(id)
+		if id not in HELD_ONLY:
+			check(not w.item_instances[claimed_uid].has("quest_reward_receipt") and STACK.proof(w,claimed_uid).get("remaining",0) >= 1 and not str(w.item_instances[claimed_uid].name).begins_with("[원본 보상] "), "quest reward #" + str(id) + " is an ordinary bag stack")
+		var claimed_use: Dictionary = activate(id)
+		check(claimed_use.get("ok",false) and claimed_use.get("held",false) == (id in HELD_ONLY), "claimed quest reward #" + str(id) + " is used from the bag: " + JSON.stringify(claimed_use))
+		check(claimed_use.get("card",false) == quest_use.get("card",false) and claimed_use.get("skill",false) == quest_use.get("skill",false), "both forms of quest reward #" + str(id) + " act the same")
 		reset(); w.job_class = str(issued.get("class", base_job))
 		check(INV.commit(w, [{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}), "test grant #" + str(id))
 		var test_use: Dictionary = activate(id)
 		check(test_use.get("ok",false) and test_use.get("card",false) == quest_use.get("card",false) and test_use.get("skill",false) == quest_use.get("skill",false), "quest reward #" + str(id) + " acts as the test grant: " + JSON.stringify(test_use))
-		results[str(id)] = {"path":issued.path,"card":quest_use.get("card",false),"skill":quest_use.get("skill",false),"outputs":quest_use.get("gained",[]).size()}
+		results[str(id)] = {"path":claimed.path,"card":quest_use.get("card",false),"skill":quest_use.get("skill",false),"outputs":quest_use.get("gained",[]).size()}
 	evidence["runtime"] = results
+	check(results.size() == REPRESENTATIVE.size() - REPORTED_CARD_IDS.size() and int(paths.get("quest_completion",0)) >= 3, "every other representative was used, new claims included: " + JSON.stringify(paths))
 	evidence["recovered"] = recovered
+	retired_label_rewards(rewarded)
 	hero_doll_box()
 	var graph: Array[Dictionary] = transformation_rewards()
 	immediate_transformation_claims(graph)
