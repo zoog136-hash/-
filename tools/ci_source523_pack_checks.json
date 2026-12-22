@@ -41,6 +41,9 @@
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
   },
+  "shop_currency_icon_main_test": {
+   "reason": "Require the installed 523 tables, original UI and image packs: every product card of the paid shop shows its payment currency's own original picture (Currency.AssetID), compared pixel by pixel with the installed PNG."
+  },
   "shop_all_items523_test": {
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
