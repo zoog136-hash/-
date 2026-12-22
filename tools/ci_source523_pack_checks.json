@@ -31,6 +31,10 @@
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
   },
+  "auto_hunt_obstacle_stall_main_test": {
+   "timeout": 2700,
+   "reason": "Needs the original terrain and population: walks routes beside obstacles, compares the cast and flight sight checks and runs real-time AUTO duels for three classes in three hunting territories. Without the pack it reports skipped."
+  },
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
   },
