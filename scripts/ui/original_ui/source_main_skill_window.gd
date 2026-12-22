@@ -9,10 +9,12 @@ extends RefCounted
 ## it (Sp_slot_select). 상세 보기는 the existing focused skill actions.
 ## The tab strip is one Skill_Tab_Btn per tab: 전체 (every listed skill),
 ## 정령 (요정 only: the elemental school skills, record school fire / earth /
-## water / wind; ScrollView_Special), 특수 (the card-bound skills, original
+## water / wind; ScrollView_Special), 전용 (the card-bound skills, original
 ## SpellLearnLimit.LimitBuffCardID -> record approx_required_card;
-## ScrollView_MythSkill) and 착용 (the skills worn equipment gives, record
-## equipment_spell523; Nd_ItempEquip with its 착용 스킬 notice). A slot shows
+## ScrollView_MythSkill) and 특수 (the skills worn equipment gives, record
+## equipment_spell523; Nd_ItempEquip with its 착용 스킬 notice). The captions
+## are the original's; which skills a tab lists is a TWILIGHT approximation
+## (no table states the rule: 미확인). A slot shows
 ## the remaining cooldown (world.skill_cooldowns, Label_CoolTime), the quick
 ## slot's original count (Text_Amount: ammo or stackable charges only) and
 ## the equipment mark of an equipment skill; times refresh four times a
@@ -45,6 +47,23 @@ const TABS: Dictionary={
 	"myth":["Panel_MythSkill","Btn_MythSkill_On","Btn_MythSkill_Off","ScrollView_MythSkill"],
 	"equip":["Panel_EquipSkill","Btn_EquipSkill_On","Btn_Equip_Off","Nd_ItempEquip/ScrollView_EquipSkill"],
 }
+## The captions whose CSB text differs from the client's own text table.
+## UIStaticTextData_Korean keys a text by its widget path (TextDesc). Nearly
+## every authored CSB text has such a row, and the live notices are in the
+## table only (MONSTERBOOK_ALL\LABEL_COLLECTIONGUIDE names 2026-10 dates the
+## CSB does not have), so the table is taken as the text the client shows.
+## In Skill_All and Skill_Tab_Btn only these two differ; 전체, 정령, 특수
+## (Panel_EquipSkill), 상세 보기, 속성 변경, 디버프 and the 착용 스킬 notice
+## read the same in both and stay the CSB's own.
+## Constants, not a table read on open: TextDesc has no index and reading the
+## 21,046 rows took 0.12 s each time, about a whole reopen of this window.
+## original_ui_skill_window_tabs_test compares them with the rows.
+const TAB_TEXT: Dictionary={
+	# SKILL_TAB_BTN\PANEL_MYTHSKILL\BTN_MYTHSKILL_ON|OFF\LABEL (CSB: 특수)
+	"myth":"전용",
+}
+# SKILL_ALL\MENU_BUTTON\BTN_SKILLCARD\NORMAL|DISABLED\LABEL (CSB: 스킬 카드)
+const SKILL_CARD_TEXT: String="스킬카드"
 const SPIRIT_SCHOOLS: Array[String]=["fire","earth","water","wind"]
 const TAB_PITCH: float=70.0
 const REFRESH_SECONDS: float=0.25
@@ -195,6 +214,8 @@ func _stage() -> Dictionary:
 		"Menu_Button/Btn_Search/Normal":{"visible":not _selected.is_empty()},
 		"Menu_Button/Btn_Search/Disabled":{"visible":_selected.is_empty()},
 		"Menu_Button/Btn_SkillCard":{"activate":Callable(self,"_skill_cards_requested")},
+		"Menu_Button/Btn_SkillCard/Normal/Label":{"role":"source_text","text":SKILL_CARD_TEXT},
+		"Menu_Button/Btn_SkillCard/Disabled/Label":{"role":"source_text","text":SKILL_CARD_TEXT},
 		"Menu_Button/Btn_Property":{"visible":false},
 		"Menu_Button/Btn_MagicMaster":{"visible":false},
 	}
@@ -240,10 +261,9 @@ func _stage() -> Dictionary:
 		tab_spec[panel+"/"+str(TABS[name][1])]={"exclude":name!=tab,"visible":true,"activate":Callable(self,"_tab_requested").bind(name)}
 		tab_spec[panel+"/"+str(TABS[name][2])]={"exclude":name==tab,"visible":true,"activate":Callable(self,"_tab_requested").bind(name)}
 		tab_spec[panel+"/Sp_New"]={"exclude":true}
-		if name=="equip":
-			# Panel_EquipSkill's authored captions read 특수 (the MythSkill text).
-			tab_spec[panel+"/"+str(TABS[name][1])+"/Label"]={"role":"source_text","text":"착용"}
-			tab_spec[panel+"/"+str(TABS[name][2])+"/Label"]={"role":"source_text","text":"착용"}
+		if TAB_TEXT.has(name):
+			tab_spec[panel+"/"+str(TABS[name][1])+"/Label"]={"role":"source_text","text":TAB_TEXT[name]}
+			tab_spec[panel+"/"+str(TABS[name][2])+"/Label"]={"role":"source_text","text":TAB_TEXT[name]}
 		var tab_out: Dictionary={}
 		var tab_scene: Dictionary=_tree.scene_of(TAB,tab_spec,tab_out,reads)
 		if not tab_scene.get("ok",false):continue
