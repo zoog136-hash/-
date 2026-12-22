@@ -80,7 +80,7 @@ func _window_state() -> void:
 	check(window.scrolls_needed()==6,"the fewest scrolls: (4-0)+(4-2), a target past the goal needs none")
 	window._toggle_pick("검@@@b")
 	check(window.picked()==["검@@@a","검@@@c"],"a second tap drops a pick")
-	for index: int in range(20):window._toggle_pick("x@@@%d" % index)
+	for index: int in range(WINDOW.MULTI_MAX+5):window._toggle_pick("x@@@%d" % index)
 	check(window.picked().size()==WINDOW.MULTI_MAX and hud.shown[-1].contains("%d개까지" % WINDOW.MULTI_MAX),"at most MULTI_MAX targets")
 	window._reset_multi()
 	check(window.picked().is_empty() and window.goal()==0,"초기화 clears picks and goal")

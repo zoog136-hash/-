@@ -327,15 +327,10 @@ func _auto_enchant() -> void:
 	h.open_enhancement(scroll,candidates)
 	await frames()
 	var enchant: RefCounted=c.enchant_window()
-	# 등급 filter row (Nd_Grade): the weapon's grade narrows the 장비 list.
-	var grade: String=ENCHANT.grade_of(h,{"instance_id":id})
-	if ck(grade in ENCHANT.GRADE_BUTTONS.values(),"the weapon has a filter grade (%s)" % grade):
-		var same: int=candidates.filter(func(e: Dictionary)->bool:return ENCHANT.grade_of(h,e)==grade).size()
-		if await touch(action_area(enchant._scene,"_toggle_grade",[grade]),grade+" 등급"):
-			ck(enchant.grade_filter==[grade] and int(enchant.last_result.get("listed",-1))==same,"%s lists only that grade (%d of %d)" % [grade,int(enchant.last_result.get("listed",-1)),candidates.size()])
-			ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no inert button with a grade on: "+str(inert_buttons(enchant._scene)))
-			await touch(action_area(enchant._scene,"_toggle_grade",[grade]),grade+" 등급 off")
-			ck(enchant.grade_filter.is_empty() and int(enchant.last_result.get("listed",-1))==candidates.size(),"a second tap lists every grade")
+	# Nd_Grade is authored hidden on the Nd_Adena line (the 용해 list's filter):
+	# the 강화 list shows every target and no 등급 button.
+	ck(int(enchant.last_result.get("listed",-1))==candidates.size(),"the 강화 list holds every target")
+	ck(not enchant._last_out.keys().any(func(key: String)->bool:return key.contains("/Nd_Grade")),"no 등급 row over the Adena line")
 	if not enchant.multi and not await touch(action_area(enchant._scene,"_set_multi",[true]),"다중 강화 tab (auto)"):return
 	ck(enchant.multi,"다중 강화 tab for 자동 강화")
 	ck(not is_instance_valid(action_area(enchant._scene,"_auto_requested")),"자동 강화 시작 waits for the Auto switch")
@@ -352,6 +347,8 @@ func _auto_enchant() -> void:
 	await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작 again")
 	var failures_before: int=int(w.enhancement_failures)
 	if not await touch(action_area(enchant._scene,"_confirm_yes"),"확인"):return
+	ck(enchant.running(),"자동 강화 rolls one by one")
+	while enchant.running():await process_frame
 	var series: Dictionary=enchant.last_series
 	auto_rolls=int(series.get("rolls",0))
 	var steps: Array=series.get("steps",[])

@@ -310,6 +310,7 @@ CHECKS = [
     ('craft_awakening_fragment_autofill_main_test', []),
     ('original_ui_buff_info_window_test', []),
     ('enchant_multi_test', []),
+    ('enchant_multi_original_screen_main_test', []),
     ('accessory_enchant_stats_test', []),
     ('accessory_dedicated_scroll_source_test', []),
     ('current523_map_retirement_test', []),
@@ -1276,6 +1277,7 @@ ISOLATED_CHECKS = frozenset({
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
+    'enchant_multi_original_screen_main_test',
     # Saves a bag filled with diamonds and every cash offer's contents.
     'source523_cash_market_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
@@ -2171,6 +2173,7 @@ def main():
                       'craft_awakening_fragment_autofill_main_test':'CRAFT_FRAGMENT_AUTOFILL_RESULT',
                       'original_ui_buff_info_window_test':'ORIGINAL_UI_BUFF_INFO_WINDOW_RESULT',
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
+                      'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
                       'accessory_enchant_stats_test':'ACCESSORY_ENCHANT_STATS_RESULT',
                       'accessory_dedicated_scroll_source_test':'ACCESSORY_DEDICATED_SCROLL_RESULT',
                       'current523_map_retirement_test':'MAP_RETIREMENT_RESULT',

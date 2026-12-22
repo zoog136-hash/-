@@ -540,6 +540,11 @@ func _real_main() -> void:
 	scrolls_before=int(world.inventory.get(scroll,0))
 	await _touch(_point(window,"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
 	await _frames(6)
+	check(_confirmations(hud)==0 and window.running(),"다중 강화 시작 starts at once without a confirmation")
+	# One roll per ROLL_SECONDS (enchant_multi_original_screen_main_test).
+	for i: int in range(3000):
+		if not window.running():break
+		await process_frame
 	check(_confirmations(hud)==0 and int(world.inventory.get(scroll,0))<scrolls_before,"다중 강화 시작 rolls at once without a confirmation")
 	check(window.is_presenting() and not is_instance_valid(hud.enhancement_reveal),"the 다중 강화 result plays in the window")
 	evidence["multi"]={"levels":[world.item_instances.get("90001",{}).get("level"),world.item_instances.get("90002",{}).get("level")],"text":window._presentation.get("text","")}
