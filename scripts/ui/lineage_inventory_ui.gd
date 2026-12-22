@@ -358,7 +358,10 @@ func show_inventory() -> void:
 func hide_inventory() -> void:
 	inventory_panel.visible = false
 
+## A category tab also lets go of the selected item: nothing else did, and
+## 일괄 용해 (shown only with no selection) stayed out of reach.
 func _set_category(category: String) -> void:
+	selected_item = ""
 	category_filter = category
 	_refresh_tabs()
 	_refresh_inventory_grid()
