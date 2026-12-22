@@ -449,7 +449,6 @@ func _build_v20_buffs() -> void:
 	buff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_place(buff_row,12,84,430,128)
 	v20_layer.add_child(buff_row)
-	_own_buff_row = buff_row
 
 func _build_v20_top_menu() -> void:
 	var panel := PanelContainer.new()
@@ -887,6 +886,7 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected, strip.get_instance_id() if strip != null else 0]
 	if context != _buff_view_context:
 		if is_instance_valid(buff_row): _clear_children(buff_row)
+		if _buff_strip == null: _own_buff_row = buff_row
 		_buff_strip = strip
 		buff_row = strip.row if strip != null else _own_buff_row
 		_buff_views.clear()
