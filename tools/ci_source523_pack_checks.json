@@ -21,6 +21,9 @@
    ],
    "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
   },
+  "skill_merchant_host_books_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: a 스킬 교본 is bought by touch at the placed skill merchant on actual Main, learned from the bag and kept over reload, with every refusal free of charge."
+  },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
