@@ -23,7 +23,9 @@ func strike(boss: TwilightMonster) -> Array:
 	var preview: Node = world.player.original_source_preview
 	var known: Dictionary = {}
 	for node: Variant in preview._overlay_nodes: known[node] = true
+	print("CRIT_DEBUG hidden=",world._source_combat_targets_hidden()," valid=",is_instance_valid(boss)," dead=",boss.dead," detect=",world.equipment523_can_detect(boss)," invis=",world.equipment523_actor_invisible(boss)," camo=",boss.get_meta("source_camouflaged",false)," locked=",world._equipment523_locked_target()," hp=",boss.hp," npc=",boss.get("source_m_npc_id")," root=",world.monsters_root.visible," ",world.monsters_root.process_mode," map=",world.active_map_id," dist=",boss.global_position.distance_to(world.player.global_position)," meta=",boss.get_meta_list())
 	world._deal_successful_player_hit(boss,20,true,"melee",true,false,{},false)
+	print("CRIT_DEBUG after n=",world.critical_effect_count," fx=",world.critical_effect_played," fb=",world.last_monster_hit_feedback," hp=",boss.hp," warm=",world.critical_effect_warmup)
 	var spawned: Array = []
 	for node: Variant in preview._overlay_nodes:
 		if is_instance_valid(node) and not known.has(node) and node._reference_overlay_parent.get("consumer") in PREVIEW.CRITICAL_CONSUMERS: spawned.append(node)
@@ -53,33 +55,6 @@ func sampled(boss: TwilightMonster, from: int, cull: bool) -> Dictionary:
 			if rows[index].get("verdict") in ["on_screen", "blank"]: return rows[index]
 		for i: int in 30: await process_frame
 	return {}
-
-## A boss of a boss region when one spawns; else (aden_world may have no
-## active boss region) the nearest field monster after walking into the
-## busiest normal territory, as android_critical_effect_field_main_test does.
-## Only its spot on screen matters.
-func spawn_target() -> TwilightMonster:
-	var boss: TwilightMonster = await spawn_boss()
-	if is_instance_valid(boss): return boss
-	var by_rect: Dictionary = {}
-	for slot: Dictionary in world.field_population.slots:
-		var region: Dictionary = slot.region
-		if not region.get("source_rect") is Rect2i or str(region.get("mode","")) == "boss": continue
-		var rect: Rect2i = region.source_rect
-		if rect.get_area() > 6000: continue
-		by_rect[rect] = int(by_rect.get(rect,0)) + 1
-	var busiest := Rect2i()
-	for rect: Rect2i in by_rect:
-		if int(by_rect[rect]) > int(by_rect.get(busiest,0)): busiest = rect
-	if not busiest.has_area() or not _stand_near(busiest.get_center() - world.field_map.coordinates.origin): return null
-	for i: int in 900:
-		var best: TwilightMonster = null
-		for mob: Node in world.monsters_root.get_children():
-			if mob is TwilightMonster and not (mob as TwilightMonster).dead and (best == null or (mob as Node2D).global_position.distance_to(world.player.global_position) < best.global_position.distance_to(world.player.global_position)):
-				best = mob
-		if best != null and best.global_position.distance_to(world.player.global_position) < 600.0: return best
-		await process_frame
-	return null
 
 func _run() -> void:
 	Engine.max_fps = 60

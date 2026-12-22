@@ -508,6 +508,14 @@
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
+  "critical_effect_pixels_gl_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
+  "critical_screen_probe_gl_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
   "critical_screen_probe_covered_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
