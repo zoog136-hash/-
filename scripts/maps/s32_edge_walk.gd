@@ -80,11 +80,12 @@ class Scan extends RefCounted:
 			if up_y[i + 64]: value |= DOWN_Y
 			if up_x[y * SIDE + x]: value |= DOWN_X
 			# Open: some neighbour with ground can be stepped to. The inside of
-			# a wall, a building or water has none.
-			if (not (value & UP_Y) and (ground[i - 64] if y > 0 else _ground(x, -1))) \
-				or (not (value & UP_X) and (ground[i + 1] if x < 63 else _ground(64, y))) \
-				or (not (value & DOWN_Y) and (ground[i + 64] if y < 63 else _ground(x, 64))) \
-				or (not (value & DOWN_X) and (ground[i - 1] if x > 0 else _ground(-1, y))): value |= OPEN
+			# a wall, a building or water has none. Neighbour chunks are only
+			# read when no cell of this chunk already answers.
+			if (y > 0 and not (value & UP_Y) and ground[i - 64]) or (x < 63 and not (value & UP_X) and ground[i + 1]) \
+				or (y < 63 and not (value & DOWN_Y) and ground[i + 64]) or (x > 0 and not (value & DOWN_X) and ground[i - 1]): value |= OPEN
+			elif (y == 0 and not (value & UP_Y) and _ground(x, -1)) or (x == 63 and not (value & UP_X) and _ground(64, y)) \
+				or (y == 63 and not (value & DOWN_Y) and _ground(x, 64)) or (x == 0 and not (value & DOWN_X) and _ground(-1, y)): value |= OPEN
 			bits[i] = value
 		return {"bits": bits, "freed": freed}
 
