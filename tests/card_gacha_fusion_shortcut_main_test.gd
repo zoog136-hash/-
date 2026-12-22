@@ -190,9 +190,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 			check(world.inventory.get(key,0)==1 and records==grants(world,category) and first_save==FileAccess.get_sha256(world.save_path()) and shop==world.source_shop.export_state(),"failed write preserves grants, stream and balance")
 			check(not hud.message_label.text.is_empty(),"refusal is visible")
 			if category==WINDOW.SKILL_CATEGORY:
-				check(world.source_shop.save_blocked,"ambiguous ticket write still requires reload")
-				await tap(again)
-				check(world.inventory.get(key,0)==1 and world.source_shop.export_state()==shop and hud.card_reveal_stage==guard,"ticket safety lock retained")
+				check(not world.source_shop.save_blocked and world._save_game(true)==OK,"a write that left the file as it was does not stop saving")
 			await tap(window_point(window,"Nd_TopMenu/Btn_Close"))
 			await frames(4)
 			check(releases==before+1 and not hud.is_card_reveal_busy() and not retry.call().get("ok",false),"dismiss after failure releases once")

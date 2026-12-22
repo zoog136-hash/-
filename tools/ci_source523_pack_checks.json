@@ -1,6 +1,13 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "save_refusal_recovers_main_test": {
+   "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
+  },
+  "combat_first_hit_after_change_main_test": {
+   "timeout": 900,
+   "reason": "Original gear, cards, a weapon scroll and save/load: the first hit after each change must equal one with nothing kept. The save itself is written many times (local pack run: about 2 min); without the pack only the class and skill parts run."
+  },
   "skill_card_original_texts_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
   },
@@ -64,6 +71,9 @@
   "source523_cash_market_main_test": {
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
+  },
+  "login_saved_spot_main_test": {
+   "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
   },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
@@ -158,6 +168,9 @@
    ],
    "reason": "Require the installed name-balance choice and weighted-bag touches on the same UI52 installation."
   },
+  "combat_log_original_list_main_test": {
+   "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
+  },
   "skill_costs_summon_certificate_main_test": {
    "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
   },
@@ -166,6 +179,9 @@
     "--main"
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "ui_overlaid_text_main_test": {
+   "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."
   },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."

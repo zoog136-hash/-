@@ -1069,9 +1069,10 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 		check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows "+fault)
 		check(not result.get("ok",true) and world.inventory==before and world.gold==coins and runtime.export_state()==ledger and FileAccess.get_sha256(world.save_path())==digest,"no partial purchase "+fault+" "+str(result))
 		if fault=="write":
-			check(writer.size()==1 and runtime.save_blocked,"failed writer invoked once and shop locked")
+			# The file is byte for byte the same (checked above): a refusal, not an
+			# uncertain write. save_refusal_recovers_main_test keeps the lock's case.
+			check(writer.size()==1 and not runtime.save_blocked,"failed writer invoked once and the shop goes on")
 			world.equipment_collections.test_save_writer=Callable()
-			runtime.save_blocked=false # isolated test only, exact pre-write bytes checked above
 		world.inventory=stock.duplicate(true)
 		world.gold=gold
 		runtime.merchant_prices=policies
