@@ -917,8 +917,12 @@ static func facing_cell_step(source_direction: int, steps: Array[Vector2]) -> Ve
 ## median over all frame pairs (ignores odd frames, but not a long sway). A
 ## loop that either reading puts within ROOT_MOTION_STEP_TOLERANCE of one step
 ## cancels exactly that step (a field monster, up to half a step off, at most
-## its own stride). Any other loop, such as a dash over several cells, cancels
-## its median travel; under ROOT_MOTION_MIN_TRAVEL it is an in-place cycle.
+## its own stride). Any other reading is the box, not the walk: spread wings,
+## a long weapon or a raised arm pull its middle by up to five steps, forward
+## or backward, while the legs still travel one (cooked 523 transforms,
+## 2026-12-22: median 0.92 over the 204 loops that read otherwise). So a loop
+## that clearly travels cancels one step and never more; one that reads small
+## or slightly backward is an in-place cycle.
 static func loop_root_motion(points: Array[Vector2], step: Vector2, own_stride: bool = false) -> Vector2:
 	var n: int = points.size()
 	var length: float = step.length()
@@ -930,7 +934,8 @@ static func loop_root_motion(points: Array[Vector2], step: Vector2, own_stride: 
 	if minf(absf(ends - length), absf(median - length)) <= near:
 		if not own_stride: return step / float(n)
 		return axis * minf(length, ends if absf(ends - length) <= near else median) / float(n)
-	return axis * median / float(n) if absf(median) >= ROOT_MOTION_MIN_TRAVEL else Vector2.ZERO
+	if maxf(ends, median) > near or median < -near: return step / float(n)
+	return axis * minf(length, median) / float(n) if median >= ROOT_MOTION_MIN_TRAVEL else Vector2.ZERO
 
 ## Travel along `axis` over one loop: the median slope of all frame pairs.
 static func median_travel(points: Array[Vector2], axis: Vector2) -> float:

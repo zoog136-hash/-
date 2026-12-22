@@ -54,8 +54,14 @@ func synthetic() -> void:
 	var in_place: Array[Vector2] = [Vector2(0, -40), Vector2(1, -42), Vector2(0, -44), Vector2(-1, -42), Vector2(0, -40), Vector2(1, -42), Vector2(0, -44), Vector2(0, -41)]
 	check(PREVIEW.loop_root_motion(in_place, Vector2(0, -24)) == Vector2.ZERO, "an in-place cycle keeps its frames")
 	var dash: Array[Vector2] = [Vector2(-62, -83), Vector2(-44, -90), Vector2(-3, -86), Vector2(18, -75), Vector2(26, -65), Vector2(35, -64), Vector2(42, -64), Vector2(49, -65)]
-	var dashed: Vector2 = PREVIEW.loop_root_motion(dash, Vector2(48, 0)) * 8.0
-	check(dashed.x > 90.0 and seam(dash, Vector2(48, 0)) < 0.35, "a dash far beyond one cell cancels its own travel, not one cell %s" % str(dashed))
+	# 천상의 수호 기사 (22315) run E: the wings swing from behind the body to in
+	# front of it, so the box middle goes 111 px; the body itself goes one cell.
+	check(PREVIEW.loop_root_motion(dash, Vector2(48, 0)) == Vector2(6, 0), "swinging wings do not cancel more than the one cell the body travels")
+	# 천상의 기사 (7959) bow run NE: the wing swings the other way.
+	var wing: Array[Vector2] = [Vector2(54.5, -27.5), Vector2(54, -28), Vector2(53.5, -29.5), Vector2(48.5, -29.5), Vector2(36.5, -29.5), Vector2(8, -23.5), Vector2(-5.5, -18.5), Vector2(1, -19.5)]
+	check(PREVIEW.loop_root_motion(wing, Vector2(24, -12)) == Vector2(3, -1.5), "a wing swinging backwards never cancels backwards: one cell")
+	var lean: Array[Vector2] = [Vector2(0, -40), Vector2(-2, -40), Vector2(-4, -40), Vector2(-6, -40), Vector2(-8, -40), Vector2(-9, -40), Vector2(-10, -40), Vector2(-11, -40)]
+	check(PREVIEW.loop_root_motion(lean, Vector2(48, 0)) == Vector2.ZERO, "a small backward sway is an in-place cycle")
 	check(PREVIEW.loop_root_motion(sway, Vector2(48, 0)).x < 1.0, "travel along another heading is not given this step")
 	glow()
 	# 발록 run SE: 45 px E, 15 px S per loop used to snap to the E step.
@@ -115,6 +121,7 @@ func cooked_bundles(folder: String) -> void:
 	var steps: Array[Vector2] = [Vector2(24, 12), Vector2(-24, -12), Vector2(-24, 12), Vector2(24, -12), Vector2(0, 24), Vector2(0, -24), Vector2(48, 0), Vector2(-48, 0)]
 	var directions: int = 0
 	var worst: float = 0.0
+	var box_off: int = 0
 	var jumping: Array = []
 	var index: int = -1
 	var root_path: String = folder.path_join(FORMAT.FORMAT_TAG).path_join("actors")
@@ -136,10 +143,16 @@ func cooked_bundles(folder: String) -> void:
 						if body.has_area(): points.append(body.get_center())
 					if points.size() < 3 or points.size() != row.durations.size(): continue
 					directions += 1
-					var left: float = seam(points, PREVIEW.facing_cell_step(direction, steps), kind == "npc")
-					worst = maxf(worst, left)
-					if left >= 0.5: jumping.append([name, role, direction, snappedf(left, 0.01)])
-	evidence["cooked"] = {"kind":kind, "directions":directions, "worst_cells":snappedf(worst, 0.01), "jumping":jumping.slice(0, 8)}
+					var step: Vector2 = PREVIEW.facing_cell_step(direction, steps)
+					var left: float = seam(points, step, kind == "npc")
+					var cancelled: float = PREVIEW.loop_root_motion(points, step, kind == "npc").dot(step.normalized()) * points.size() / step.length()
+					# The body walks one cell per loop. Where the box says other-
+					# wise (wings, weapons) exactly that cell has to be cancelled.
+					if left >= 0.5 and not is_equal_approx(cancelled, 1.0): jumping.append([name, role, direction, snappedf(left, 0.01)])
+					elif left >= 0.5: box_off += 1
+					else: worst = maxf(worst, left)
+					if cancelled < 0.0 or cancelled > 1.001: jumping.append([name, role, direction, "cancels", snappedf(cancelled, 0.01)])
+	evidence["cooked"] = {"kind":kind, "directions":directions, "worst_cells":snappedf(worst, 0.01), "box_off_one_cell_cancelled":box_off, "jumping":jumping.slice(0, 8)}
 	check(directions > 0 and jumping.is_empty(), "no cooked %s body jumps back at its loop seam (%d of %d)" % [kind, jumping.size(), directions])
 
 func check_ok(ok: bool, label: String) -> bool:
@@ -185,9 +198,9 @@ func actual_main() -> bool:
 				var points: Array[Vector2] = preview._walk_anchor_points(frames, direction)
 				var step: Vector2 = PREVIEW.facing_cell_step(direction, steps)
 				if points.size() < 3: continue
-				# Every direction, in-place and dash loops included: nothing
-				# is left to jump back at the seam.
-				check(seam(points, step) < 0.5, "%s %s direction %d has no seam jump (%.2f)" % [str(cards[id].get("name")), role, direction, seam(points, step)])
+				# Every direction, in-place loops included: nothing is left to
+				# jump back at the seam (or one cell went, whatever wings say).
+				check(seam(points, step) < 0.5 or PREVIEW.loop_root_motion(points, step) * points.size() == step, "%s %s direction %d has no seam jump (%.2f)" % [str(cards[id].get("name")), role, direction, seam(points, step)])
 				var ends: float = (points[-1] - points[0]).dot(step.normalized()) * float(points.size()) / float(points.size() - 1)
 				if absf(ends - step.length()) > step.length() * 0.35 and absf(PREVIEW.median_travel(points, step.normalized()) - step.length()) > step.length() * 0.35: continue
 				forward += 1
