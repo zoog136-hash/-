@@ -100,6 +100,9 @@
    ],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "content_window_actions_main_test": {
+   "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },

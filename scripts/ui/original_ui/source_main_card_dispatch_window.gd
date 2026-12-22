@@ -165,7 +165,7 @@ func _spec() -> Dictionary:
 	var notices: String=_notice_path()
 	spec[notices+"Text_Notice"]={"role":"source_text","text":first % concurrent_limit()}
 	spec[notices+"Text_Notice_2"]={"role":"source_text","text":"◈ %s 가능 횟수는 매일 오전 05시에 초기화됩니다." % _verb()}
-	spec[notices+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s을 일괄 %s하는 기능입니다." % [_verb(),unit,_verb()]}
+	spec[notices+"Text_Notice_3"]={"role":"source_text","text":"◈ 일괄 재%s은 사망 및 완료 상태의 %s 일괄 %s하는 기능입니다." % [_verb(),preload("res://scripts/ui/source523_item_identity.gd").particles(unit+"(을)(를)",unit),_verb()]}
 	spec[notices+"Btn_Help"]={"activate":Callable(self,"_help")}
 	return spec
 

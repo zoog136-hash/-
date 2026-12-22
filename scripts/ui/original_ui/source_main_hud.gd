@@ -1704,9 +1704,10 @@ func feature_window_is_open(key: String="") -> bool:
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
 	if _skill_window!=null and _skill_window.detail_is_open(): return true
-	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
+	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open() or domination_window_is_open(): return true
 	if _refine_window!=null and (_refine_window.chaos!=null or _refine_window.modal_input_scene()!=null):return true
-	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
+	# A tap under these full-screen windows reached the quick slots.
+	for key: String in ["guardian_find", "card_change", "card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
 		if feature_window_is_open(key): return true
 	return false
 

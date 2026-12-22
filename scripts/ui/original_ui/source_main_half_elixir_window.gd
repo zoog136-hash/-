@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 하프 엘릭서 window: Elixir_All (frame, 엘릭서 tab, title,
 ## close, help) with Elixir_Tab_StatInfo showing its
@@ -136,8 +137,31 @@ func _charge_id() -> String:
 	var runtime: Object=_runtime()
 	if not _context_ready():return ""
 	for id: String in runtime.source.charges:
-		if int(world().inventory.get(str(runtime.source.charges[id].name),0))>0:return id
+		if int(world().inventory.get(str(runtime.source.charges[id].name),0))>0 or not _held(id).is_empty():return id
 	return ""
+
+## The bag's own stack of this original item: {uid, owned}. The bag keeps it
+## under its receipt ("하프 엘릭서 · 원본#185094"), not under the plain name.
+func _held(id: String) -> Dictionary:
+	var owner: Object=world()
+	for uid: String in owner.item_instances:
+		var entry: Dictionary=owner.item_instances[uid]
+		if int(entry.get("record",{}).get("source_item_class_id",0))!=int(id) or not entry.has(STACK.RECEIPT):continue
+		if owner._item_locked(str(entry.name),uid) or owner._item_locked(str(entry.name)):continue
+		var owned: Dictionary=STACK.proof_entry(entry,uid)
+		if not owned.is_empty() and int(owned.remaining)>0:return {"uid":uid,"name":str(entry.name),"owned":owned}
+	return {}
+
+## The bag's own use of that stack (its checks, debit and save), then refresh.
+func _use_held(held: Dictionary, description: String, use: Callable) -> Dictionary:
+	FeatureReview.request(hud(),"하프 엘릭서",description,"확인",func(_count: int) -> void:
+		var result: Dictionary=use.call()
+		_message(str(result.get("message",result.get("reason",""))))
+		if result.get("ok",false):
+			world()._update_hud()
+			hud().refresh_inventory(world().inventory)
+		if is_open():_stage())
+	return {"ok":true,"quoted":"held","uid":held.uid}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
@@ -206,6 +230,11 @@ func _reset() -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime.source.resets.is_empty():return {"ok":false}
 	var id: String=str(runtime.source.resets.keys()[0])
+	for candidate: String in runtime.source.resets:
+		var held: Dictionary=_held(candidate)
+		if held.is_empty():continue
+		var before: Dictionary={"revision":runtime.state.revision,"receipt":held.owned.receipt.duplicate(true),"remaining":held.owned.remaining}
+		return _use_held(held,str(runtime.source.resets[candidate].name)+" 1개로 투자 포인트를 돌려받습니다. 확장 단계는 초기화하지 않습니다.",func() -> Dictionary:return STACK.commit_half_elixir_reset(world(),held.uid,before))
 	return _quote(runtime.request("reset",id),str(runtime.source.resets[id].name)+" 1개로 투자 포인트를 돌려받습니다. 확장 단계는 초기화하지 않습니다.")
 
 func _charge() -> Dictionary:
@@ -215,6 +244,9 @@ func _charge() -> Dictionary:
 		_message("사용할 하프 엘릭서가 없습니다")
 		return {"ok":false}
 	var runtime: Object=_runtime()
+	var held: Dictionary=_held(id)
+	if not held.is_empty():
+		return _use_held(held,"%s 1개를 소모해 사용 포인트를 충전합니다." % str(runtime.source.charges[id].name),func() -> Dictionary:return STACK.try_use(world(),held.name,held.uid))
 	return _quote(runtime.request("charge",id),"%s 1개를 소모해 사용 포인트를 충전합니다." % str(runtime.source.charges[id].name))
 
 ## --- 엘릭서 제조 tab ---------------------------------------------------

@@ -352,6 +352,9 @@ static func action_for_record(record: Dictionary, item_name: String, host: Node=
 	else:
 		equip_slot=str(NATIVE_FIELDS.field(record,"source_equipment_status"))=="mapped"
 	if is_ammo or equip_slot: return "장착"
+	# A 탐험 reward is registered in the materials slot whatever it is; its own
+	# owner opens the box or says why not (expedition inventory_activation).
+	if str(record.get("sourceId","")).begins_with("m523:expedition:"): return "사용"
 	# The materials slot also holds original items with a direct-use owner.
 	if str(record.get("slot","")) == "material" or str(record.get("type","")).ends_with("재료"):
 		if material_direct_use(record):return "사용"
