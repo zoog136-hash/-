@@ -181,6 +181,9 @@ func _hotspot_point_free(region: Dictionary, point: Vector2) -> bool:
 func _queue_retry(slot: Dictionary) -> void:
 	if slot.get("retry_queued") == true: return
 	slot.retry_queued = true
+	# Whichever path deferred it (map entry too), a spot slot never spends the
+	# respawn tokens of the ordinary monsters.
+	if slot.region.has("hotspot"): slot.instant_due = true
 	_retry.append(slot)
 
 func configure(controller: Node, value: PlayableField) -> void:

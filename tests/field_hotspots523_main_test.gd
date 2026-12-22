@@ -99,13 +99,12 @@ func visit(key: String,count: int) -> void:
 		return
 	# Past the first fill, so only the ordinary pace remains for other slots.
 	pop._fill_remaining=0.0
-	var instances: Dictionary={}
+	var reused: int=0
 	var slowest: float=0.0
 	for round_id: int in ROUNDS:
 		var region_before: Array=slots.map(func(slot: Dictionary) -> int:return slot.region.hash())
 		for slot: Dictionary in slots:
 			if not check(living(slot),"%s: every monster is there for round %d"%[key,round_id]): return
-			instances[slot.monster.get_instance_id()]=true
 			slot.monster.take_damage(99999999)
 		check(not slots.any(living),key+" cleared")
 		check(is_same(world.field_population,pop),key+" same visit")
@@ -127,6 +126,8 @@ func visit(key: String,count: int) -> void:
 		var took: float=(Time.get_ticks_msec()-began)/1000.0
 		slowest=maxf(slowest,took)
 		if not check(before==count,"%s refilled in view: %d of %d"%[key,before,count]): return
+		# A second or later life of the same body came from the pool.
+		reused=slots.filter(func(slot: Dictionary) -> bool:return slot.monster.life_id>1).size()
 		check(slots.map(func(slot: Dictionary) -> int:return slot.region.hash())==region_before,"spawn regions are not rewritten")
 		# Let the bodies finish so the next life can take them from the pool.
 		var rest: int=Time.get_ticks_msec()
@@ -135,5 +136,5 @@ func visit(key: String,count: int) -> void:
 			OS.delay_usec(3000)
 			await process_frame
 	check(slowest<8.0,"%s refills at once: %.2f s"%[key,slowest])
-	check(instances.size()<count*ROUNDS,"%s reuses pooled actors: %d actors for %d lives"%[key,instances.size(),count*ROUNDS])
-	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"actors":instances.size(),"lives":count*ROUNDS}
+	check(reused*2>=count,"%s reuses pooled actors: %d of the last %d"%[key,reused,count])
+	evidence[key]={"count":count,"slowest_refill_s":snappedf(slowest,0.01),"reused_last_round":reused,"rounds":ROUNDS}

@@ -1329,7 +1329,9 @@ func _process_step(delta: float) -> void:
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)
 	var drain_started: int = FRAME_HITCH.now()
 	_hunt_clock += delta
-	if not _instant_due.is_empty(): _drain_instant()
+	# Never in the frame of a sweep: the sweep's ordinary spawns would find the
+	# frame closed after paying their respawn tokens.
+	if not _instant_due.is_empty() and wake_clock > delta: _drain_instant()
 	if _hunt_head != _hunt_tail: _queue_due_hunts()
 	_drain_initial_spawns()
 	FRAME_HITCH.detail("population.drain", drain_started)

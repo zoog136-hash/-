@@ -155,6 +155,15 @@ func queue() -> void:
 	pop._drain_instant()
 	check(pop._instant_due.size()==1 and pop.slots[0].monster==null,"a full spot keeps its slot waiting")
 	check(pop._budget_open(Engine.get_process_frames()) and pop._budget_used==0,"a search without a point leaves the frame to the field's other monsters")
+	pop.slots[5].region.mode="boss"
+	var ordinary: Dictionary=pop.slots[4]
+	var boss: Dictionary=pop.slots[5]
+	if is_instance_valid(boss.monster): boss.monster.free()
+	boss.monster=null;pop.room=true;pop._fill_remaining=1.0
+	pop.pending_spawn_ids.erase(4);pop._hunt_due.clear();pop._hunt_head=pop._hunt_tail
+	pop._spawn_slot(ordinary);pop._spawn_slot(boss)
+	check(is_instance_valid(ordinary.monster) and is_instance_valid(boss.monster),"an ordinary monster and a boss spawn in that same frame")
+	boss.region.mode="normal";pop._fill_remaining=0.0;pop.room=false
 	pop.room=true
 	await process_frame
 	pop._drain_instant()
@@ -189,8 +198,8 @@ func queue() -> void:
 	pop._instant_due.clear();pop.pending_spawn_ids.clear()
 	pop.slots[5].monster.free();pop.slots[5].monster=null
 	for id: int in [5,0,1]:
-		if id!=5: pop.slots[id].instant_due=true
 		pop._queue_retry(pop.slots[id])
+	check(pop.slots[0].instant_due==true and not pop.slots[5].has("instant_due"),"a deferred spot slot keeps off the ordinary tokens")
 	await process_frame
 	pop._drain_retry()
 	check(pop.spawned==[0],"one deferred spot monster per frame: %s"%[pop.spawned])
