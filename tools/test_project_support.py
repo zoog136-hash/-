@@ -77,15 +77,6 @@ OPTIONAL_RENDER_ENV = re.compile(
 # Fixed, existing TWILIGHT geometry contracts; not source-grid acceptance.
 # Do not add generic gameplay tests here to hide source regressions.
 LEGACY_GEOMETRY_TESTS = frozenset({
-    # These suites explicitly install legacy_aden_fixture and assert
-    # layout-1 cottage/courtyard/river coordinates. Without the existing
-    # CLI flag, the installed A3 pack overrides that fixture at map load.
-    # Active Aden acceptance remains in the separate source-runtime suites.
-    'aden_building_test', 'aden_courtyard_test',
-    'aden_shoreline_test', 'aden_terrain_polish_test',
-    # field_world installs explicit pr84 layout-1 river/bridge gameplay
-    # fixture; source A3 acceptance stays in unflagged live runtime suites.
-    'field_world_test',
     'reference_object_placement_test', 'road_surface_render_test',
     'terrain_surface_render_test', 'world_region_portals_test',
     'world_regions_test', 'world_structure_test', 'world_terrain_coverage_test',
@@ -170,16 +161,6 @@ def timeout_budget(name: str, requested: int, import_timeout: int) -> int:
         # 150-second subprocess cap in the concurrently loaded integration job.
         # Give only this exhaustive real-play suite bounded CI headroom.
         return max(requested, 300)
-    if name in {'original_based_mummy_lord_gameplay_test',
-                'original_based_seer_boss_gameplay_test',
-                'original_based_raziel_watcher_gameplay_test',
-                'original_based_salah_gameplay_test'}:
-        # Preserve PR100's original-HP boss lifecycle budget.
-        return max(requested, 450)
-    if name == 'original_based_transform_temporal_main_test':
-        # This inherited 10-case Main/120Hz audit runs all original gameplay,
-        # save/drop checks and continuous pose playback, not a short smoke.
-        return max(requested, 2400)
     return requested
 
 
@@ -372,8 +353,6 @@ PRIVATE_INPUT_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "frozen_exchange_enhanced_main_test": ("TWILIGHT_PATCH523_CONTENT",),
     "frozen_exchange_representative_main_test": ("TWILIGHT_PATCH523_CONTENT",),
     "base508_pack_test": ("TWILIGHT_BASE508_PACK",),
-    "base508_game_api_test": ("TWILIGHT_BASE508_PACK", "TWILIGHT_BASE508_REGISTRATION", "TWILIGHT_LEGACY_ART_ROOT"),
-    "base508_registered_navigation_test": ("TWILIGHT_BASE508_PACK", "TWILIGHT_BASE508_REGISTRATION", "TWILIGHT_LEGACY_ART_ROOT"),
     "base508_shared_land_context_test": ("TWILIGHT_BASE508_SHARED_CONTEXT_PACK",),
     "dungeon_execution_contract_test": ("TWILIGHT_DUNGEON523_PACK",),
     "dungeon_execution_main_test": ("TWILIGHT_DUNGEON523_PACK",),
@@ -382,7 +361,6 @@ PRIVATE_INPUT_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "guardian_media_test": ("GUARDIAN_ORIGINAL_MEDIA_PACK",),
     "half_elixir_main_test": ("TWILIGHT_HALF_ELIXIR_SOURCE",),
     "half_elixir_source_test": ("TWILIGHT_HALF_ELIXIR_SOURCE",),
-    "inventory_registry523_test": ("TWILIGHT_AUTO_INVENTORY523_FILE",),
     "inventory_source523_test": ("TWILIGHT_AUTO_INVENTORY523_FILE",),
     "inventory_supplier523_contract_test": ("TWILIGHT_AUTO_INVENTORY523_FILE",),
     "local_presentation_region_test": ("TWILIGHT_PATCH523_CONTENT",),
@@ -394,11 +372,8 @@ PRIVATE_INPUT_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "totem_progression_test": ("TWILIGHT_TOTEM_PACK",),
     "totem_runtime_test": ("TWILIGHT_TOTEM_PACK",),
     "source_dungeon_runtime_test": ("TWILIGHT_DUNGEON523_PACK",),
-    "source_map_review_pack_test": ("TWILIGHT_MAP84_REVIEW_PACK",),
-    "source_map_runtime_field_test": ("TWILIGHT_SOURCE77_EDGE_ORACLE",),
     "presentation_effect_pack_test": ("TWILIGHT_PRESENTATION_EFFECT_PACK", "TWILIGHT_PRESENTATION_EFFECT_BAD_PACK"),
     "source_optimization_integration_test": ("TWILIGHT_PATCH523_CONTENT",),
-    "tower_png_normal_runtime_test": ("TWILIGHT_OMAN_PNG_PACK",),
 }
 
 # Tests of the pre-remake authored Aden layout. source_map_runtime.supports()
@@ -408,12 +383,7 @@ PRIVATE_INPUT_REQUIREMENTS: dict[str, tuple[str, ...]] = {
 # reported as LEGACY_MAP_RETIRED (never passed). Checks that also cover other
 # maps (e.g. native_png_teleport_test, world_regions_test) stay active.
 RETIRED_LEGACY_MAP_TESTS = frozenset({
-    "aden_building_test", "aden_courtyard_test", "aden_shoreline_test", "aden_terrain_polish_test",
-    "field_world_test", "reference_object_placement_test", "road_surface_render_test",
-    "terrain_surface_render_test", "world_region_portals_test", "world_structure_test",
-    "world_terrain_coverage_test",
-    "aden_batch_review_test", "aden_hut_collision_test", "aden_mobile_occlusion_test",
-    "aden_mobile_streaming_test", "aden_png_scale_migration_test",
+    "reference_object_placement_test", "world_structure_test",
 })
 
 

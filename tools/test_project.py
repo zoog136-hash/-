@@ -112,17 +112,6 @@ for name,extra in tests:
         if name == 'option_awakening_ui_test':
             # This native-input test deliberately confirms real card consumption.
             env['TWILIGHT_UI_TEST_ISOLATED']='1'
-        if name.startswith('original_based_') or name == 'pr100_direction_gameplay_test':
-            # Keep the real directional/lifecycle report after isolated saves
-            # are cleaned up, including diagnostics from a failed CI case.
-            env['TWILIGHT_PR100_REPORT']=str(logs/(name+'.gameplay.json'))
-        if name == 'original_based_transform_temporal_main_test':
-            # The inherited batch refuses a non-isolated caller. This runner
-            # has just allocated its fresh save directory; keep the unchanged
-            # complete fixture and preserve its report outside that directory.
-            env['TWILIGHT_PR100_BATCH_ISOLATED']='1'
-            env['TWILIGHT_PR100_BATCH_CONFIG']='res://tests/fixtures/pr100_transform_regression.json'
-            env['TWILIGHT_PR100_BATCH_REPORT']=str(logs/(name+'.batch.json'))
         if visual: env['LIBGL_ALWAYS_SOFTWARE']='1'
         if name in RETIRED_LEGACY_MAP_TESTS:
             retired_legacy.append(name)
