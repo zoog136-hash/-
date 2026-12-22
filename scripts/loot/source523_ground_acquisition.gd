@@ -107,7 +107,11 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 		var before: int=_integer(inventory.get(key,0))
 		if before<0 or before>9007199254740991-quantity:return _fail("원본 소지 수량 범위 초과")
 		inventory[key]=before+quantity
-		if world.carried_weight.total(inventory,world.item_weight_index)>world._carrying_capacity()*world.carried_weight.scale:return _fail("기존 소지 무게 한도 초과 · 바닥 아이템 보존")
+		var carried: int=world.carried_weight.total(inventory,world.item_weight_index)
+		if carried>world._carrying_capacity()*world.carried_weight.scale:
+			var refused: Dictionary=_fail("기존 소지 무게 한도 초과 · 바닥 아이템 보존")
+			refused["weight_units"]=carried-int(world._inventory_weight_units())
+			return refused
 	acquire_mark=FRAME_HITCH.detail_next("loot.acq_bag",acquire_mark)
 	var physical:=PhysicalView.new()
 	# Shallow: the suppliers below only add new physical IDs (each returns its
