@@ -7149,6 +7149,22 @@ func _patch523_expedition_scroll(key: String) -> Dictionary:
 	var result: Dictionary=preload("res://scripts/crafting/patch523_expedition_materials.gd").scroll(patch523_equipment,key,inventory,item_instances,ui_preferences.get("item_locks",{}),_patch523_craft_context())
 	return result if result.get("issued",false) else {"issued":true,"ok":false,"error":"탐험 주문서 소유자/정체 미설치 · 기존 소지 보존"}
 
+const ENHANCEMENT_SCREEN=preload("res://scripts/enhancement_screen_rule.gd")
+## Exact host scroll names -> the original permanent scroll ItemClass.
+const ENHANCEMENT_SCROLL_ALIASES: Dictionary={"저주받은 무기 마법 주문서":"137","저주받은 무기 마법 주문서 (각인)":"6401","저주받은 갑옷 마법 주문서":"138","저주받은 갑옷 마법 주문서 (각인)":"6411","무기 마법 주문서":"137","무기 마법 주문서 (각인)":"6401","갑옷 마법 주문서":"138","갑옷 마법 주문서 (각인)":"6411","장신구 마법 주문서":"226992","장신구 마법 주문서 (각인)":"226992",
+	"장인의 무기 마법 주문서 (각인)":"1184","장인의 무기 마법 주문서":"134862","장인의 갑옷 마법 주문서":"270654","장인의 갑옷 마법 주문서 (각인)":"271248","오림의 장신구 마법 주문서":"227002","오림의 장신구 마법 주문서 (각인)":"227002","축복받은 오림의 장신구 마법 주문서":"227002","축복받은 오림의 장신구 마법 주문서 (각인)":"227002","축복받은 무기 마법 주문서":"137","축복받은 무기 마법 주문서 (각인)":"6401","축복받은 갑옷 마법 주문서":"138","축복받은 갑옷 마법 주문서 (각인)":"6411"}
+
+## Whether the scroll may be used in 다중 강화 (ItemEnchantScrollGroup
+## .IsMultiEnchantUse). A scroll without an original group keeps today's rule.
+func enhancement_multi_allowed(scroll_name: String) -> bool:
+	var stock: Dictionary=_enhancement_stock(scroll_name,1)
+	var record: Dictionary=stock.get("proof",{}).get("record",{})
+	if record.is_empty():record=_find_catalog_item_record(scroll_name)
+	var issued: Dictionary=_patch523_expedition_scroll(scroll_name)
+	var id: String=str(issued.source_id) if issued.get("ok",false) else PATCH523_ENHANCE.item_id(record)
+	if id.is_empty():id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
+	return ENHANCEMENT_SCREEN.multi_usable(int(id))
+
 func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	if not physical.is_empty() and physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):
@@ -7173,9 +7189,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	# Exact host scroll aliases preserve existing inventory keys; these map only
 	# the original permanent normal/engraved scroll families, never item names.
 	if source_id.is_empty():
-		var aliases: Dictionary={"저주받은 무기 마법 주문서":"137","저주받은 무기 마법 주문서 (각인)":"6401","저주받은 갑옷 마법 주문서":"138","저주받은 갑옷 마법 주문서 (각인)":"6411","무기 마법 주문서":"137","무기 마법 주문서 (각인)":"6401","갑옷 마법 주문서":"138","갑옷 마법 주문서 (각인)":"6411","장신구 마법 주문서":"226992","장신구 마법 주문서 (각인)":"226992",
-			"장인의 무기 마법 주문서 (각인)":"1184","장인의 무기 마법 주문서":"134862","장인의 갑옷 마법 주문서":"270654","장인의 갑옷 마법 주문서 (각인)":"271248","오림의 장신구 마법 주문서":"227002","오림의 장신구 마법 주문서 (각인)":"227002","축복받은 오림의 장신구 마법 주문서":"227002","축복받은 오림의 장신구 마법 주문서 (각인)":"227002","축복받은 무기 마법 주문서":"137","축복받은 무기 마법 주문서 (각인)":"6401","축복받은 갑옷 마법 주문서":"138","축복받은 갑옷 마법 주문서 (각인)":"6411"}
-		source_id=str(aliases.get(scroll_name,""))
+		source_id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
 	if source_id.is_empty() and scroll_name.is_empty() and mode in ["normal","blessed"]:
 		source_id=str({"weapon":"137","armor":"138","accessory":"226992"}.get(kind,""))
 	if source_id.is_empty() and scroll_name.is_empty() and mode=="craftsman": source_id="1184" if kind=="weapon" else ("271248" if kind=="armor" else "")
@@ -7476,13 +7490,11 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		_update_hud()
 		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
-			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name}
+			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name,
+				"screen":ENHANCEMENT_SCREEN.shows_screen(result,current_level,int(outcome.level),chance)}
 			return
-		if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result,current_level,int(outcome.level),chance):
-			hud.show_enhancement_result(result,target_name,current_level,int(outcome.level))
-		else:
-			if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
-			hud.show_message("강화 결과 · +%d %s" % [int(outcome.level),target_name])
+		_present_enhancement(result,target_name,current_level,int(outcome.level),0,chance,
+			"강화 실패 · %s 소실" % target_name if result=="destroy" else "강화 결과 · +%d %s" % [int(outcome.level),target_name])
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
@@ -7624,13 +7636,10 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount}
+		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount,
+			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
-	if hud.has_method("show_enhancement_result") and not PATCH523_ENHANCE.safe_success(result_type,current_level,result_level,chance):
-		hud.call("show_enhancement_result", result_type, target_name, current_level, result_level, powder_amount)
-	else:
-		if hud.has_method("play_enhancement_beam"):hud.call("play_enhancement_beam")
-		hud.show_message(result_message+(" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder_amount) if powder_amount>0 else ""))
+	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -7639,6 +7648,17 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	else:
 		hud.call("open_enhancement", scroll_name, [])
 	_perf_log("강화 목록 갱신", phase_usec)
+
+## The committed roll's presentation: the full 강화 결과 screen from the group's
+## original level on (ENHANCEMENT_SCREEN.shows_screen), below it the enchant
+## window's own short banner; `message` without that window.
+func _present_enhancement(result: String, target_name: String, from: int, to: int, powder: int, chance: Dictionary, message: String) -> void:
+	if hud.has_method("show_enhancement_result") and ENHANCEMENT_SCREEN.shows_screen(result,from,to,chance):
+		hud.call("show_enhancement_result", result, target_name, from, to, powder)
+		return
+	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
+	if hud.has_method("show_enhancement_banner") and hud.call("show_enhancement_banner",result,from,to,message):return
+	hud.show_message(message)
 
 ## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs,
 ## save and rollback) run for each target in turn up to `goal`
@@ -8465,11 +8485,16 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	_update_hud()
 	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
+	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
+	# the original group 781, 빛나는 장비 강화 주문서 group 81.
+	var group: Dictionary={"group":781 if bool(quote.protected) else 81}
 	if enhancement_series_quiet:
-		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name}
+		enhancement_series_last={"result":result_type,"from":int(quote.level),"to":result_level,"name":target_name,
+			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,int(quote.level),result_level,group)}
 		return
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
-	hud.show_enhancement_result(result_type,target_name,int(quote.level),result_level)
+	_present_enhancement(result_type,target_name,int(quote.level),result_level,0,group,
+		"강화 실패 · %s 소실" % target_name if result_type=="destroy" else ("강화 성공! +%d %s" if result_type=="success" else "강화 실패 · +%d %s 유지") % [result_level,target_name])
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 

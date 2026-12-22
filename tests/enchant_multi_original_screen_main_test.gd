@@ -368,6 +368,7 @@ func world_changes() -> void:
 	window._set_goal(3)
 	var scrolls: int=int(world.inventory[scroll])
 	window._multi_requested()
+	var before: Array=window._run.before
 	if not await rolled(1):return
 	var name: String=picks[1].get_slice("@@@",0)
 	world.item_instances.erase(picks[1].get_slice("@@@",1))
@@ -384,7 +385,10 @@ func world_changes() -> void:
 		if not window.running():break
 		await process_frame
 	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
-	check(str(window._presentation.get("text",""))=="다중 강화 중단 · 목표 달성 2/6","the result title counts the reached goals: "+str(window._presentation.get("text","")))
+	check(window.banner_text()=="다중 강화 중단 · 목표 달성 2/6","the result banner counts the reached goals: "+window.banner_text())
+	# The same outcome on the full screen (rolls from the group's
+	# ShowEnchnatEffectLevel on, enchant_screen_rule_main_test).
+	window.present("success","다중 강화 중단 · 목표 달성 2/6",window._multi_detail(world.hud,before,window.last_series))
 	await frames(30)
 	for touch: int in 2:
 		window.result_screen().advance_or_dismiss()
