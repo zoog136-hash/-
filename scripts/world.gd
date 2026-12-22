@@ -7297,6 +7297,7 @@ func _patch523_expedition_scroll(key: String) -> Dictionary:
 	var result: Dictionary=preload("res://scripts/crafting/patch523_expedition_materials.gd").scroll(patch523_equipment,key,inventory,item_instances,ui_preferences.get("item_locks",{}),_patch523_craft_context())
 	return result if result.get("issued",false) else {"issued":true,"ok":false,"error":"탐험 주문서 소유자/정체 미설치 · 기존 소지 보존"}
 
+const ENHANCEMENT_SCROLL_USE=preload("res://scripts/enhancement_scroll_use.gd")
 const ENHANCEMENT_SCREEN=preload("res://scripts/enhancement_screen_rule.gd")
 ## Exact host scroll names -> the original permanent scroll ItemClass.
 const ENHANCEMENT_SCROLL_ALIASES: Dictionary={"저주받은 무기 마법 주문서":"137","저주받은 무기 마법 주문서 (각인)":"6401","저주받은 갑옷 마법 주문서":"138","저주받은 갑옷 마법 주문서 (각인)":"6411","무기 마법 주문서":"137","무기 마법 주문서 (각인)":"6401","갑옷 마법 주문서":"138","갑옷 마법 주문서 (각인)":"6411","장신구 마법 주문서":"226992","장신구 마법 주문서 (각인)":"226992",
@@ -7828,6 +7829,14 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	if result_type == "success" and not elemental:routines.record("enchant_success",{"amount":1})
+	var banner: String=""
+	if elemental:
+		# UITextData 12851 / 12891 and the client's "화령 1단" form: a 속성 step
+		# is not the item's +N.
+		var step: String="%s %d단" % [CONSUMABLE_RULES.ELEMENT_NAMES[element],result_level] if result_level>0 else ""
+		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
+		result_message="%s · %s" % [banner,target_name]
+		result_log=result_message
 	hud.append_log(result_log)
 	if powder_amount>0:
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
@@ -7844,7 +7853,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		enhancement_series_last={"result":result_type,"from":current_level,"to":result_level,"name":target_name,"powder":powder_amount,
 			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
-	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message)
+	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -7857,12 +7866,12 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 ## The committed roll's presentation: the full 강화 결과 screen from the group's
 ## original level on (ENHANCEMENT_SCREEN.shows_screen), below it the enchant
 ## window's own short banner; `message` without that window.
-func _present_enhancement(result: String, target_name: String, from: int, to: int, powder: int, chance: Dictionary, message: String) -> void:
+func _present_enhancement(result: String, target_name: String, from: int, to: int, powder: int, chance: Dictionary, message: String, banner: String="") -> void:
 	if hud.has_method("show_enhancement_result") and ENHANCEMENT_SCREEN.shows_screen(result,from,to,chance):
 		hud.call("show_enhancement_result", result, target_name, from, to, powder)
 		return
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % _enhancement_powder_text(powder)
-	if hud.has_method("show_enhancement_banner") and hud.call("show_enhancement_banner",result,from,to,message):return
+	if hud.has_method("show_enhancement_banner") and hud.call("show_enhancement_banner",result,from,to,message,banner):return
 	hud.show_message(message)
 
 ## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs,
@@ -7882,8 +7891,12 @@ func _note_enhancement_failure(result: String, _name: String, _record: Dictionar
 
 ## The enchant window runs a series one roll at a time
 ## (enhancement_series_begin); attempt_enhancement_series runs it at once.
-func enhancement_series_begin(scroll_name: String, targets: Array, goal: int) -> RefCounted:
-	return preload("res://scripts/enhancement_series.gd").new(self,scroll_name,targets,goal)
+func enhancement_series_begin(scroll_name: String, targets: Array, goal: int, use_all: bool=false) -> RefCounted:
+	return preload("res://scripts/enhancement_series.gd").new(self,scroll_name,targets,goal,use_all)
+
+## The stacks 일괄 사용 takes for this scroll, first used first.
+func enhancement_scroll_pool(scroll_name: String) -> Array:
+	return ENHANCEMENT_SCROLL_USE.pool(self,scroll_name)
 
 func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
@@ -14371,6 +14384,8 @@ func _source_enchantment_extra(excluded_slots: Array, stat: String) -> int:
 ## lookup below resolves the physical receipt, and keeps its own entry.
 func _native_enchantment_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if _stat_memo_depth == 0:
+		# In one hit the worn rows are already checked; read their kept value.
+		if _worn_hold_depth > 0: return _kept_native_enchantment(slot, worn, _equipment_enhancement_level(slot))
 		return LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, _equipment_enhancement_level(slot))
 	var key: String = "native_enchant_slot:" + slot
 	if not _stat_memo.has(key):
@@ -14389,6 +14404,16 @@ func _kept_native_enchantment(slot: String, worn: Dictionary, level: int) -> Dic
 	var native: Dictionary = checked[1].native
 	if not native.has(level): native[level] = LOOT_DROP.PATCH523_DROPS.native_enchant_stats(worn, level)
 	return native[level]
+
+## A place for values derived from exactly this worn item (its record, rank,
+## blessing, the definition archive and the equipment model): kept as long as
+## its checked row is, {} (read only) when the item has no such row.
+const NO_WORN_DERIVED: Dictionary = {}
+func _worn_derived(slot: String, worn: Dictionary) -> Dictionary:
+	_equipment_record_for_stats(slot, worn)
+	var checked: Variant = _worn_checked_rows.get(slot)
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return NO_WORN_DERIVED
+	return checked[1].get_or_add("derived", {})
 
 func _enhancement_weapon_stat(stat: String) -> int:
 	var record_value: Variant = equipped_items.get("weapon", {})

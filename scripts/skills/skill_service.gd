@@ -114,6 +114,8 @@ func tick(delta: float) -> void:
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
 	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
+	elif catalog != null and catalog.source523 != null and world.get("spell_group_conversion") != null and world.spell_group_conversion.lock_profiles_step(catalog.source523):
+		stage = FRAME_HITCH.detail_next("skills.lock_profiles", stage)
 	combat_elapsed += delta
 	recovery_elapsed += delta
 	refresh_relic_buffs()
@@ -1099,6 +1101,14 @@ static func _has_status_damage(skill: Dictionary) -> bool:
 	return dice is Dictionary and (int(skill.get("power", 0)) > 0 or int(dice.get("number", 0)) > 0)
 
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
+	# One cast reaches its targets and hits in one call: the worn items are
+	# checked once for all of them.
+	var holds: bool = world.has_method("_worn_hold_begin")
+	if holds: world._worn_hold_begin()
+	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
+	if holds: world._worn_hold_end()
+
+func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
 	var victims: Array[TwilightMonster] = []
@@ -1459,6 +1469,14 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 
 func deal_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2 = Vector2.INF, area_cast: bool = false, rolled: Dictionary = {}) -> void:
 	if target.dead: return
+	# The roll, the damage and the hit's effects each checked every worn item
+	# again; one hit checks them once (world.gd _worn_hold_begin).
+	var holds: bool = world.has_method("_worn_hold_begin")
+	if holds: world._worn_hold_begin()
+	_deal_held_damage(skill, target, link_from, area_cast, rolled)
+	if holds: world._worn_hold_end()
+
+func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Vector2, area_cast: bool, rolled: Dictionary) -> void:
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	var single_contact: bool = not area_cast and skill.get("mode")=="attack" and str(skill.get("shape","single"))=="single" \
 		and not skill.has("status") and int(skill.get("hits",1))==1 and not skill.has("reference_extra_hit_chance")
