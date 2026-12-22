@@ -32,11 +32,13 @@ class Host extends RefCounted:
 class Population extends POPULATION:
 	var active: bool=true
 	var room: bool=true
+	var closed: bool=false
 	var spawned: Array[int]=[]
 	func _zone_active(_region: Dictionary) -> bool: return active
 	func _active_elf_clear() -> bool: return false
 	func _spawn_slot_measured(slot: Dictionary) -> void:
 		if not room: slot.search_failed=true;return
+		if closed and slot.region.has("source_open_windows"): slot.remaining=30.0;return
 		spawned.append(int(slot.slot_id))
 		var actor:=Actor.new()
 		actor.set_meta("field_slot",int(slot.slot_id))
@@ -70,7 +72,7 @@ func listed() -> void:
 			ids[int(territory.id)]=true;extra+=int(territory.extra)
 		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324] and not zone.has("evidence")),"+5 once per place: %s %d"%[zone.key,extra])
 		added.append(extra)
-	check(document.zones.size()==136 and added.count(5)==128 and added.count(0)==8,"19 field and 109 dungeon spots gain five, the 8 tower spots that had more keep their count")
+	check(document.zones.size()==181 and added.count(5)==173 and added.count(0)==8,"173 places gain five, the 8 tower spots that had more keep their count")
 	# Two zones of a Land are different places.
 	for a: Dictionary in document.zones:
 		for b: Dictionary in document.zones:
@@ -82,8 +84,10 @@ func listed() -> void:
 
 func switches() -> void:
 	HOTSPOTS.reload()
-	check(HOTSPOTS.entry(4,258732)=={"key":"petra_1","extra":5,"instant":true},"a listed spot")
+	check(HOTSPOTS.entry(4,258732)=={"key":"petra_1","extra":5,"instant":true,"mostly_open":false},"a listed spot")
 	check(HOTSPOTS.entry(4,258742).is_empty() and HOTSPOTS.entry(5,258732).is_empty(),"other territories are not spots")
+	check(HOTSPOTS.entry_for_pack(4,258732,[]).key=="petra_1" and HOTSPOTS.entry_for_pack(4,258732,[[1,0,10050]]).is_empty(),"an ordinary spot never touches a scheduled pack")
+	check(not HOTSPOTS.entry_for_pack(47964,202034,[[1,0,10050]]).is_empty() and HOTSPOTS.entry_for_pack(47964,202034,[[2,0,20]]).is_empty() and HOTSPOTS.entry_for_pack(47964,202034,[]).is_empty(),"a nearly always open spot touches that pack only")
 	var on: String=HOTSPOTS.signature()
 	var document: Dictionary=HOTSPOTS.document()
 	document.zones[0].enabled=false
@@ -167,10 +171,23 @@ func queue() -> void:
 	pop._drain_instant()
 	check(pop.spawned.is_empty() and pop._instant_due.is_empty() and not pop.pending_spawn_ids.has(1),"a spot left behind spawns nothing")
 	pop.active=true
-	# A boss or a scheduled slot never takes this queue.
-	pop.slots[2].region.source_open_windows=[[1,0,60]]
+	# An ordinary scheduled slot never takes this queue.
+	pop.slots[5].region.source_open_windows=[[1,0,60]]
+	kill(pop,5)
+	check(pop._instant_due.is_empty() and float(pop.slots[5].remaining)>=60.0,"a scheduled slot keeps its delay")
+	# A spot's own pack returns at once inside its window and waits outside it.
+	pop.slots[2].region.source_open_windows=[[1,0,10050]]
+	pop.closed=true
 	kill(pop,2)
-	check(pop._instant_due.is_empty() and float(pop.slots[2].remaining)>=60.0,"a scheduled slot keeps its delay")
+	await process_frame
+	pop._drain_instant()
+	check(pop.slots[2].monster==null and pop._instant_due.is_empty() and not pop.pending_spawn_ids.has(2) and float(pop.slots[2].remaining)==30.0,"a closed window hands the slot to the sweep")
+	pop.closed=false
+	pop.slots[2].remaining=0.0
+	pop._queue_instant(pop.slots[2],0.0)
+	await process_frame
+	pop._drain_instant()
+	check(is_instance_valid(pop.slots[2].monster),"it returns when the window opens")
 	kill(pop,3)
 	# Only this fixture owns the actors; nothing may outlive the check.
 	for slot: Dictionary in pop.slots:
@@ -202,6 +219,7 @@ func projection() -> void:
 	for zone: Dictionary in document.zones:
 		for territory: Dictionary in zone.territories:
 			if zone.has("evidence"): territory.evidence=zone.evidence
+			territory.mostly_open=zone.get("mostly_open")==true
 			expected.get_or_add(int(zone.land),{})[int(territory.id)]=territory
 	for land: int in expected:
 		var links: RefCounted=LINKS.shared_land(str(settings.root),land,str(aden.manifest.lands[str(land)].asset_path),str(settings.sha))
@@ -227,18 +245,23 @@ func projection() -> void:
 			var rect: Array=expected[land][id].rect
 			check([int(territory.StartX),int(territory.StartY),int(territory.EndX)-int(territory.StartX)+1,int(territory.EndY)-int(territory.StartY)+1]==rect.map(func(v: Variant) -> int:return int(v)),"original rectangle %d"%id)
 		for region: Dictionary in host.data.monster_spawn:
-			var spot: bool=expected[land].has(int(region.source_territory_id)) and region.mode=="normal"
+			var windows: Array=region.get("source_open_windows",[])
+			var open_minutes: int=windows.reduce(func(sum: int,window: Array) -> int:return sum+int(window[2]),0)
+			var mostly: bool=expected[land].get(int(region.source_territory_id),{}).get("mostly_open",false)
+			var spot: bool=expected[land].has(int(region.source_territory_id)) and region.mode=="normal" and (open_minutes>=HOTSPOTS.MOSTLY_OPEN_MINUTES if mostly else windows.is_empty())
 			check(region.has("hotspot")==spot,"immediate respawn only for a spot's ordinary monsters")
-			if spot: check(region.respawn_on_screen==true and not region.has("source_open_windows"),"a spot refills in view")
+			if spot: check(region.respawn_on_screen==true,"a spot refills in view")
 		for key: String in summary.get("hotspot_zones",{}):
 			var count: int=summary.hotspot_zones[key]
-			check(count>=6 and count<=11 and (not key.begins_with("faith") or count==11) and (not key.begins_with("petra") or count==10),"%s holds %d"%[key,count])
+			check(count>=6 and count<=11 and (not key.begins_with("faith") or count==11) and (not key.trim_prefix("petra_").is_valid_int() or count==10),"%s holds %d"%[key,count])
 
 ## The original mark of a spot whose own name has none.
 func evident(links: RefCounted,territory: Dictionary,evidence: Dictionary) -> bool:
 	if evidence.has("marker_territory"):
 		var marker: Dictionary=links.territories.get(int(evidence.marker_territory),{})
 		return str(marker.get("Name","")).contains("핫스팟") and int(marker.StartX)>=int(territory.StartX) and int(marker.EndX)<=int(territory.EndX) and int(marker.StartY)>=int(territory.StartY) and int(marker.EndY)<=int(territory.EndY)
+	# Known from the listed pages only; the place is a decision, not a label.
+	if evidence.has("web"): return not evidence.web.is_empty() and evidence.web.all(func(url: String) -> bool:return url.begins_with("https://"))
 	if not evidence.has("monster_label"): return false
 	for relation: Dictionary in links.shard.spawn_relations:
 		if int(relation.TerritoriesID)!=int(territory.ID): continue

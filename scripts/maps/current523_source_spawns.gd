@@ -320,7 +320,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			budget+=hotspot_bonus(int(catalog.land.get("ID",-1)),territory,box,not schedule.is_empty(),normal.size(),budget,hotspots)
 		# A listed hunting spot (field_hotspots523) adds to the count above. A
 		# spot whose pack has one kind needs more than MAX_PER_VIEW of it.
-		var hotspot: Dictionary = HOTSPOTS.entry(int(catalog.land.get("ID",-1)),int(territory.ID)) if schedule.is_empty() and not normal.is_empty() else {}
+		var hotspot: Dictionary = HOTSPOTS.entry_for_pack(int(catalog.land.get("ID",-1)),int(territory.ID),schedule.get("windows",[])) if not normal.is_empty() else {}
 		var per_view: int = MAX_PER_VIEW
 		if not hotspot.is_empty():
 			budget = mini(budget, normal.size() * MAX_PER_VIEW) + int(hotspot.extra)
