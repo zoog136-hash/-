@@ -149,5 +149,5 @@ func run() -> void:
 		check(stages.has(stage) and (stages[stage] as Dictionary).has("static_kb"),"%s has begin/end memory" % stage)
 	var summary: Dictionary=BOOT_LOG.summary()
 	await finish(true,{"route_ms":Time.get_ticks_msec()-started,"stages":stages,"memory":summary.get("memory",{}),
-		"rss_growth":summary.get("rss_growth",[]),"cache_hits":summary.get("cache_hits",0),"cache_misses":summary.get("cache_misses",0),
+		"rss_growth":summary.get("rss_growth",[]),"rss_detail":summary.get("rss_detail",[]),"tables_check":summary.get("tables_check",[]),"cache_hits":summary.get("cache_hits",0),"cache_misses":summary.get("cache_misses",0),
 		"missed":summary.get("missed",[]),"engine":str(Engine.get_version_info().get("string","")),"editor_binary":OS.has_feature("editor")})

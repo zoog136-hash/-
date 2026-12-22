@@ -374,6 +374,31 @@ static func _boot(value: Variant) -> Dictionary:
 			if stage_name.is_empty() or not (row[1] is int or row[1] is float): continue
 			growth.append([stage_name, int(_number(row[1]))])
 	if not growth.is_empty(): out["rss_growth"] = growth
+	# The same rises split into RssAnon / RssFile parts, with the worker-thread
+	# stages open at those samples ([stage, rss, anon, file, [workers]]).
+	var detail: Array = []
+	rows = value.get("rss_detail")
+	if rows is Array:
+		for row: Variant in (rows as Array).slice(0, BOOT_LOG.SUMMARY_GROWTH):
+			if not row is Array or row.size() != 5 or not row[4] is Array: continue
+			var stage_name: String = _label(row[0])
+			if stage_name.is_empty() or not (row[1] is int or row[1] is float) or not (row[2] is int or row[2] is float) or not (row[3] is int or row[3] is float): continue
+			var workers: Array = []
+			for worker: Variant in (row[4] as Array).slice(0, 4):
+				var worker_name: String = _label(worker)
+				if not worker_name.is_empty(): workers.append(worker_name)
+			detail.append([stage_name, int(_number(row[1])), int(_number(row[2])), int(_number(row[3])), workers])
+	if not detail.is_empty(): out["rss_detail"] = detail
+	# loading_tables_check passes: archive open (SHA unless reused) vs table loop.
+	var checks: Array = []
+	rows = value.get("tables_check")
+	if rows is Array:
+		for row: Variant in (rows as Array).slice(0, 4):
+			if not row is Dictionary: continue
+			var clean_row: Dictionary = _numbers(row, BOOT_LOG.TABLES_CHECK_FIELDS)
+			clean_row["archive_reused"] = row.get("archive_reused") == true
+			checks.append(clean_row)
+	if not checks.is_empty(): out["tables_check"] = checks
 	# Whole-pack seed adoption after boot (current523_seed_adoption.gd).
 	var adopt: Variant = value.get("adopt")
 	if adopt is Dictionary:
