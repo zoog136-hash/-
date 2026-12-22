@@ -967,8 +967,9 @@ func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter
 	next.purchases[counter_key].append({"at":_now(),"quantity":quantity})
 	return {"ok":true,"order_id":order_id}
 
-## Original BuffCardDeck ids (Goal.GoalClassID of GoalType 742).
-const PASS_DRAW_DECK: Dictionary = {"변신":1,"마법인형":2,"성물":98}
+## Original BuffCardDeck id (Goal.GoalClassID of GoalType 742). Only the 변신
+## mission is counted (user decision 2026-12-22); four goals name 성물 (98).
+const PASS_DRAW_DECK: Dictionary = {"변신":1}
 
 func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
 	var id: int = int(prepared.offer_id)
