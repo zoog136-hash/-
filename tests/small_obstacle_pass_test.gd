@@ -39,6 +39,9 @@ func argument(prefix: String) -> String:
 	return ""
 
 func _initialize() -> void:
+	# V2 is the grid behind the revert switch; s32_edge_walk_test.gd has the
+	# rule in use.
+	FIELD.edge_rule = false
 	var pack: String = argument("--source523-pack=")
 	if pack.is_empty():
 		# CI has no private pack: reported as skipped.

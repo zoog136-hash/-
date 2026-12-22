@@ -1088,8 +1088,10 @@ func append_log(value: String) -> void:
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
-	if active_section == "log" and is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
-		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and original_main_ui_controller.feature_window("combat_log").system_only: return
+	if active_section != "log": return
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
+		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
+	elif is_instance_valid(combat_log_view) and not combat_log_view.is_queued_for_deletion():
 		combat_log_view.text = "\n".join(log_history)
 
 func show_message(text: String) -> void:
@@ -2173,10 +2175,7 @@ func open_macro_info() -> void:
 
 func open_combat_log(system: bool = false) -> void:
 	_open_window("log","전투 기록","오프라인 시스템 · 최근 120건")
-	if _open_original_feature("combat_log",[system]):
-		combat_log_view = original_main_ui_controller.feature_window("combat_log").history
-		_update_system_lines()
-		return
+	if _open_original_feature("combat_log",[system]): return
 	var col: VBoxContainer = workspace.column()
 	col.add_child(UI.label("전투 / 시스템 로그",21,UI.GOLD))
 	var history := UI.rich("")
@@ -4448,9 +4447,37 @@ func open_skills_workspace(focus: String="") -> void:
 	skills_view.configure(self,focus)
 	if not focus.is_empty():workspace.set_back_available(true)
 
+## Original tutorial (Tutorial_Scene_65 / 74 / 81 / 84): "아이템이나 스킬을
+## 선택한 상태에서 비어있는 퀵 슬롯을 터치하면, 바로 사용할 수 있도록 퀵 슬롯
+## 지정 됩니다." Only while the open skill window or bag shows the tapped
+## name, so a stray tap on a vacant slot in a fight registers nothing.
+func _named_quickslot_choice() -> Dictionary:
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("skill_window"):
+		var window: RefCounted = original_main_ui_controller.skill_window()
+		if window != null and window.is_open() and not window.detail_is_open():
+			var skill: String = str(window.name_shown)
+			return {} if skill.is_empty() or skill != str(window.selected()) else {"kind":"skill","id":skill,"disarm":Callable(window,"_hide_name")}
+	var bag: Variant = lineage_inventory_ui
+	if not is_instance_valid(bag) or not bag.has_method("item_name_is_shown") or not (original_inventory_is_open() or bag.is_visible_in_tree() and bag.inventory_panel.is_visible_in_tree()): return {}
+	return {"kind":"item","id":str(bag.selected_item),"disarm":Callable(bag,"disarm_item_action")} if bag.item_name_is_shown() else {}
+
+func _register_named_on_empty_quickslot(slot_index: int) -> bool:
+	var world: Node = get_parent()
+	if not world is Object or slot_index < 0 or slot_index >= world.quickslots.size() or not (world.quickslots[slot_index] as Dictionary).is_empty(): return false
+	var choice: Dictionary = _named_quickslot_choice()
+	if choice.is_empty(): return false
+	var reason: String = world._quickslot_registration_error(str(choice.kind),str(choice.id))
+	if reason.is_empty():
+		quickslot_assignment_requested.emit(slot_index,str(choice.kind),str(choice.id))
+		# One name, one slot: the next vacant slot needs a new tap.
+		(choice.disarm as Callable).call()
+	else: show_message(reason)
+	return true
+
 ## A vacant HUD slot is the player-facing entry point, even while the
 ## item catalogue (and its grant controls) stays retired.
 func open_quickslot_item_search(slot_index: int) -> bool:
+	if _register_named_on_empty_quickslot(slot_index): return true
 	if class_picker_initial or not active_section.is_empty() or workspace.visible or original_inventory_is_open():
 		return false
 	var world: Node = get_parent()
@@ -4569,10 +4596,10 @@ func play_enhancement_beam() -> bool:
 
 ## A roll below its group's result-screen level: the streak, then the original
 ## window's own short banner with `message`. False without that window.
-func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String) -> bool:
+func show_enhancement_banner(result_type: String, from_level: int, to_level: int, message: String, banner: String = "") -> bool:
 	if is_enhancement_presenting(): return false
 	var window: Variant = _original_enchant_window()
-	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message))
+	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message,banner))
 
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.

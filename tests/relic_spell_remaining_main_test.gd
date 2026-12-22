@@ -1,5 +1,6 @@
 extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const RULES = preload("res://scripts/cards/relic_spell_levels.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
@@ -63,7 +64,7 @@ func tap(control: Control) -> void:
 		event.button_index = MOUSE_BUTTON_LEFT; event.position = point; event.pressed = down
 		root.push_input(event,true)
 func show_skill(record: Dictionary, name_value: String, expected: String, extent: Vector2i = Vector2i(1280,720)) -> Node:
-	world._update_hud(); world.hud.open_skills(); await frames(4)
+	world._update_hud(); world.hud.open_skills_workspace(); await frames(4)
 	var view: Node = world.hud.skills_view
 	view.search.text = str(record.name); view.search.text_changed.emit(view.search.text); await frames(3)
 	for index: int in range(view.filtered.size()):
@@ -83,9 +84,15 @@ func run() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--source-zip="): source = arg.trim_prefix("--source-zip=")
 		if arg.begins_with("--captures="): captures = arg.trim_prefix("--captures=")
+	if not PRESENCE.definitions():
+		print("RELIC_SPELL_REMAINING_MAIN_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures}, false, "relic spell levels on actual Main")))
+		quit(); return
 	print("RELIC_MAIN_PHASE instantiate")
 	world = load("res://Main.tscn").instantiate(); root.add_child(world); await frames(6)
 	check(QA.enter_game(world, "광전사"), "real Main class confirmation")
+	await QA.wait_for_aden_source(self, world)
+	# The pack copies its own table archive here at start (source523_pack.gd).
+	if source.is_empty(): source = RULES.INSTALLED
 	print("RELIC_MAIN_PHASE initial_ready")
 	freeze(); world._clear_monsters(); world.level = 90
 	service = world.original_skills; catalog = service.catalog
@@ -123,11 +130,15 @@ func run() -> void:
 	relic(21428); seed_value = boundary_seed(.08,.09)
 	var ordinary: Dictionary = service.attack_context("melee",false,true)
 	world.rng.seed = seed_value
-	check(service.outgoing_damage(10, ordinary) == 30, "Rune Blow resolved source chance reaches existing amplification API")
+	# InvokeOption 17002 is Attack_DamageScaleAfterReduction: the scale applies
+	# after the target's reduction (e779c7be), no longer in outgoing_damage.
+	check(is_equal_approx(service.after_reduction_multiplier(ordinary), 3.0), "Rune Blow resolved source chance reaches the after-reduction scale")
 	world.rng.seed = seed_value
-	check(service.outgoing_damage(10, service.attack_context("melee",true,true)) == 10, "Rune native increment excludes skills")
+	check(service.outgoing_damage(10, ordinary) == 10, "and is not applied before the reduction as well")
 	world.rng.seed = seed_value
-	check(service.outgoing_damage(10) == 10, "Rune native increment requires confirmed context")
+	check(is_equal_approx(service.after_reduction_multiplier(service.attack_context("melee",true,true)), 1.0), "Rune native increment excludes skills")
+	world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(), 1.0), "Rune native increment requires confirmed context")
 	var before_hp: int = dummy.hp; world.rng.seed = seed_value
 	world._deal_successful_player_hit(dummy,10,false,"melee",true,false,{},true)
 	var improved_damage: int = before_hp - dummy.hp
@@ -202,10 +213,13 @@ func run() -> void:
 	var monster_with: int = service.incoming_damage(dummy,"magic",100)
 	check(service.stat("pvpDamageReduction") == 1, "Thunder Protection exact native PvP delta")
 	relic(0); var monster_without: int = service.incoming_damage(dummy,"magic",100)
-	# 2026-12-06 "스킬은 100%구현해" + user decision 2026-11-16 (PvP reduction applies to monsters,
-	# as equipment_buff523 PVPDamageReduction): the relic increment now reduces monster damage.
-	check(monster_with < monster_without, "PvP increment applies as monster damage reduction (TWILIGHT approximation)")
-	relic(21518); await show_skill(protection,"thunder-pvp-applied","몬스터 피해 감소로 적용")
+	# Original meaning since 2026-12-10 (skill_service.incoming_damage, guardian_combat):
+	# a PvP reduction works against AI users only, never against monsters.
+	check(monster_with == monster_without, "PvP increment leaves monster damage alone")
+	var pvp_without: float = world._pvp_stat("pvp_damage_reduction")
+	relic(21518)
+	check(is_equal_approx(world._pvp_stat("pvp_damage_reduction") - pvp_without, 1.0), "PvP increment reduces an AI user's hit by the original 1")
+	relic(21518); await show_skill(protection,"thunder-pvp-applied","AI 유저 상대에만 적용")
 	var vitality: Dictionary=catalog.record_for("썬더 바이탈");catalog.learned[str(vitality.id)]=1
 	var enhanced_cap: int=world._effective_max_hp()
 	world._equip_catalog("성물",{})
@@ -221,7 +235,7 @@ func run() -> void:
 	world.equipment_collections.save_blocked=false
 	change_job("군주")
 	var brave: Dictionary = catalog.record_for("브레이브 아머"); catalog.learned[str(brave.id)] = 1
-	relic(21518); await show_skill(brave,"brave-pvp-applied","몬스터 피해 감소로 적용")
+	relic(21518); await show_skill(brave,"brave-pvp-applied","AI 유저 상대에만 적용")
 	check(service.stat("pvpDamageReduction") == 1, "Brave Armor retains source-only PvP increment")
 	check(not world.hud.skills_view.selection_sheet.has_method("_open_relic_training"), "invented training UI removed")
 	# A controlled unlock fixture checks only composition; the existing native

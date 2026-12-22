@@ -59,6 +59,23 @@ class SupplierView extends Node:
 static func authorizes(payload: Dictionary) -> bool:
 	return busy and not _candidate.is_empty() and (is_same(_candidate,payload) or _candidate==payload)
 
+## Auto hunt repeats a quest shot or a cast at once. On a full disk each
+## try serialised the whole save and hashed the file again: these wait.
+const REFUSED_SAVE := "저장에 실패했습니다. 아이템은 그대로입니다."
+const REFUSED_SAVE_PAUSE_MS := 3000
+static var _refused_until_ms: int=0
+static func save_paused() -> bool:return Time.get_ticks_msec()<_refused_until_ms
+
+## What the player reads when the save of a use or a move failed. `uncertain`
+## also stops every further save until a reload; that is only for a failure
+## that may have reached the disk (world.failed_save_left_file_unchanged).
+static func refused_save(world: Node,uncertain: String) -> String:
+	if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+		_refused_until_ms=Time.get_ticks_msec()+REFUSED_SAVE_PAUSE_MS
+		return REFUSED_SAVE
+	world.patch523_owner_state_problem=uncertain
+	return uncertain
+
 ## Saves a name-keyed (plain) consumer payload under this owner's seal, so
 ## the shared writer accepts its growth field (source523_item_effects EXP).
 static func sealed_save(world: Node,payload: Dictionary) -> Error:
@@ -1460,8 +1477,8 @@ static func _try_use_impl(world: Node,item_name: String,selected: String,loading
 	if is_buff:buff_phase=FRAME_HITCH.detail_next("item.buff_save",buff_phase)
 	if saved!=OK:
 		if prepared.has("destination"):world.consumable_service._teleport_player(previous_position)
-		world.patch523_owner_state_problem="원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
-		busy=false;return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지")
+		busy=false;return _failure(refusal)
 	if potion_deferred or (counted_save and before_save_sync_key==world._instance_sync_key):
 		# A committed save can keep the same one-stack delta when saving kept
 		# the normalized state and the selected physical still has units.
@@ -2210,8 +2227,8 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";_partition_parent=""
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 창고 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지"
-		busy=false;return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 창고 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지")
+		busy=false;return _failure(refusal)
 	world.inventory=inventory;world.item_instances=instances;world.warehouse.stacks=warehouse.stacks;world.warehouse.instances=warehouse.instances
 	if payload.has("consumable_state"):world.consumable_service.import_state(payload.consumable_state)
 	world.deferred_save.cancel();busy=false
@@ -2280,7 +2297,7 @@ static func drop(world: Node,reference: String,requested_position: Vector2,quant
 	busy=true;_candidate_kind="partition_drop" if not partition.is_empty() else "floor_drop";_partition_parent=uid if not partition.is_empty() else "";_candidate=payload.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 바닥 이동 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지";_clear_floor_candidate();return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 바닥 이동 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재이동 중지");_clear_floor_candidate();return _failure(refusal)
 	var view: Button=world.ground_loot.publish_spawn(record)
 	if view==null:
 		world.patch523_owner_state_problem="원본 바닥 이동 저장 후 표시 채택 미확정 · 정상 저장 불러오기 필요";_clear_floor_candidate();return _failure(world.patch523_owner_state_problem)
@@ -2318,7 +2335,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	busy=true;_candidate_kind="floor_pickup";_candidate=payload.duplicate(true);_floor_record=record.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 재습득 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재사용 중지";_clear_floor_candidate();return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 재습득 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재사용 중지");_clear_floor_candidate();return _failure(refusal)
 	_floor_commit_confirmed=true
 	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world.GROUND_PICKUP_RADIUS)
 	if taken.is_empty():
@@ -2326,8 +2343,9 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	world.inventory=inventory;world.item_instances=instances;world.deferred_save.cancel();_clear_floor_candidate()
 	return {"handled":true,"ok":true,"saved":true,"record":taken}
 
+static var _floor_expiry_retry_ms: int=0
 static func expire_floor(world: Node,record: Dictionary) -> bool:
-	if busy or not str(world.patch523_owner_state_problem).is_empty() or world.quest_service.save_blocked:return false
+	if busy or Time.get_ticks_msec()<_floor_expiry_retry_ms or not str(world.patch523_owner_state_problem).is_empty() or world.quest_service.save_blocked:return false
 	var source: Dictionary=_floor_payload(record)
 	if source.is_empty() or world.ground_loot.records.get(str(record.get("id","")))!=record or not is_finite(float(record.get("expires_at",INF))) or float(record.get("expires_at",INF))>Time.get_unix_time_from_system():return false
 	var state: Dictionary=world.consumable_service.export_state();var ledger: Variant=state.get(USES,{})
@@ -2340,7 +2358,10 @@ static func expire_floor(world: Node,record: Dictionary) -> bool:
 	busy=true;_candidate_kind="floor_expire";_candidate=payload.duplicate(true);_floor_record=record.duplicate(true)
 	var saved: Error=world._save_game(true,payload)
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 바닥 유효시간 소멸 저장 실패·결과 미확정 · 정상 저장 불러오기 필요";_clear_floor_candidate();return false
+		refused_save(world,"원본 바닥 유효시간 소멸 저장 실패·결과 미확정 · 정상 저장 불러오기 필요");_clear_floor_candidate()
+		# The floor's tick tries again, but not at every tick of a full disk.
+		_floor_expiry_retry_ms=Time.get_ticks_msec()+30000
+		return false
 	_floor_commit_confirmed=true
 	if not world.ground_loot._remove(str(record.id)):
 		world.patch523_owner_state_problem="원본 바닥 소멸 저장 후 채택 미확정 · 정상 저장 불러오기 필요";_clear_floor_candidate();return false
@@ -2816,7 +2837,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 	phase=FRAME_HITCH.detail_next("item.box_save",phase)
 	_candidate={};_candidate_kind=""
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지";busy=false;return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지");busy=false;return _failure(refusal)
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="원본 상자 저장 후 퀘스트 영수증 채택 미확정 · 정상 저장 불러오기 필요";busy=false;return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.gold=int(payload.gold);world.item_use_cooldowns=payload.item_use_cooldowns;world.consumable_service.import_state(state)
@@ -3209,7 +3230,7 @@ static func use_fixed_card(world: Node,uid: String,owned: Dictionary,record: Dic
 	var saved: Error=world._save_game(true,payload)
 	busy=false
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 카드 아이템 저장 결과 미확정 · 정상 불러오기 전 재사용 중지";return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 카드 아이템 저장 결과 미확정 · 정상 불러오기 전 재사용 중지");return _failure(refusal)
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="퀘스트 카드 아이템 저장 후 장부 채택 미확정 · 정상 불러오기 전 재사용 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.item_use_cooldowns=payload.item_use_cooldowns
@@ -3312,7 +3333,7 @@ static func equip_ammo(world: Node,name_value: String,selected_id: String="") ->
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 탄약 착용 저장 결과 미확정 · 정상 불러오기 전 재시도 중지";return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 탄약 착용 저장 결과 미확정 · 정상 불러오기 전 재시도 중지");return _failure(refusal)
 	world.equipped_ammo=next_name;world.ammo_unequipped=next_name.is_empty();world.consumable_service.import_state(state);world.deferred_save.cancel()
 	return {"handled":true,"ok":true,"saved":true,"consumed":0,"message":"원본 탄약 착용 해제" if next_name.is_empty() else next_name+" 착용 · 실제 소지 개체 선택 보존"}
 
@@ -3389,6 +3410,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	# writes it (user decision 2026-11-21, option A: a full save per shot was
 	# ~0.4 s on the phone). Quest-step shots keep the synchronous save.
 	var deferred: bool=paid.quest_step.is_empty()
+	if not deferred and save_paused():return _failure(REFUSED_SAVE)
 	# A deferred shot is only checked here; see the potion path above.
 	busy=true;_candidate_kind="ammo_consume";_candidate=payload if deferred else payload.duplicate(true)
 	var saved: Error=OK
@@ -3399,7 +3421,7 @@ static func consume_ammo(world: Node,name_value: String,quantity: int,mp_cost: i
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
 		if deferred:return _failure("원본 탄약 발사 후보 확인 실패 · 탄약·MP 보존")
-		world.patch523_owner_state_problem="원본 탄약 발사 저장 실패·결과 미확정 · 정상 불러오기 전 재발사 중지";return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원본 탄약 발사 저장 실패·결과 미확정 · 정상 불러오기 전 재발사 중지");return _failure(refusal)
 	if payload.has("quest_state") and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="퀘스트 탄약 저장 후 장부 채택 미확정 · 정상 불러오기 전 재시도 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.mp=int(payload.mp);world.hp=int(payload.hp);world.consumable_service.import_state(state)
@@ -3508,7 +3530,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
-		world.patch523_owner_state_problem="원문 스킬서 저장 결과 미확정 · 정상 불러오기 전 재학습 중지";return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원문 스킬서 저장 결과 미확정 · 정상 불러오기 전 재학습 중지");return _failure(refusal)
 	if is_quest and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="퀘스트 스킬서 저장 후 장부 채택 미확정 · 정상 불러오기 전 재학습 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.item_use_cooldowns=payload.item_use_cooldowns;world.consumable_service.import_state(state)
@@ -3649,6 +3671,7 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 	if requests.is_empty():return {"handled":false}
 	if world.original_skills==null or world.original_skills.material_plan(skill)!=plan:return _failure("현재 실제 스킬 재료 견적·소지 선택 변경")
 	if not plan.get("physical_ammo",{}).is_empty():return _failure("스킬 탄약과 원문 재료 공동 비용은 탄약 소비 소유자로 전달해야 합니다")
+	if save_paused():return _failure(REFUSED_SAVE)
 	if busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp<=0 or not world._patch523_item_allowed():return _failure("원문 스킬 재료 소비 저장 보호 중")
 	var mp_cost: Variant=skill.get("mp",0);var hp_cost: Variant=skill.get("hp",0)
 	if not integer(mp_cost) or not integer(hp_cost) or world.mp<int(mp_cost) or world.hp<=int(hp_cost):return _failure("기존 스킬 MP·HP 비용 미충족")
@@ -3670,7 +3693,7 @@ static func spend_original_skill_materials(world: Node,skill: Dictionary,plan: D
 	var saved: Error=world._save_game(true,payload)
 	_candidate={};_candidate_kind="";busy=false
 	if saved!=OK:
-		world.patch523_owner_state_problem="원문 스킬 재료 저장 결과 미확정 · 정상 불러오기 전 재시전 중지";return _failure(world.patch523_owner_state_problem)
+		var refusal: String=refused_save(world,"원문 스킬 재료 저장 결과 미확정 · 정상 불러오기 전 재시전 중지");return _failure(refusal)
 	if payload.has("quest_state") and not world.quest_service.import_state(payload.quest_state):
 		world.patch523_owner_state_problem="원문 스킬 재료 저장 후 장부 채택 미확정 · 정상 불러오기 전 재시전 중지";return _failure(world.patch523_owner_state_problem)
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.mp=int(payload.mp);world.hp=int(payload.hp);world.consumable_service.import_state(state);world.deferred_save.cancel()

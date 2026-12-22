@@ -299,7 +299,6 @@ func _spec() -> Dictionary:
 		spec[absent]={"exclude":true}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TopMenu/Btn_Server_On"]={"visible":true}
-	spec["Nd_TopMenu/Btn_Server_On/Label"]={"role":"source_text","text":"로컬 거래소"}
 	spec["Nd_TopMenu/Btn_Server_Off"]={"visible":false}
 	for name: String in TABS:
 		var on: bool=name==tab

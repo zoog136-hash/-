@@ -301,8 +301,9 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ALL+"Btn_Alchemy/Normal/Label_Amount"]={"role":"source_text","text":_number(cost)}
 	var notice: String=_notice
 	if notice.is_empty() and not target.is_empty() and not can:notice=str(quote.get("reason",""))
-	# The ContentsControl note is a developer note (release shows no notice).
-	if notice.is_empty() and snapshot.get("refine_contents_enabled")==false and preload("res://scripts/boot/build_flags.gd").developer_ui():notice="원본 523에서는 질서의 연금이 꺼져 있습니다 (ContentsControl Refine)"
+	# Label_Notice is the original 연금술 시스템 메세지 slot (REFINE_ALL\LABEL_NOTICE):
+	# the developer ContentsControl note (refine_contents_enabled) is not drawn
+	# over the window; release builds never showed it.
 	spec[P_ALL+"Label_Notice"]={"role":"source_text","text":notice,"visible":not notice.is_empty()}
 	var targets: int=materials.filter(func(e: Dictionary) -> bool: return e.kind=="target").size()
 	spec[P_ALL+"Nd_NoItem"]={"visible":targets==0}
@@ -394,7 +395,7 @@ func _forward_scroll(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=(node.get_meta("source_button") if node.has_meta("source_button") else null) if is_instance_valid(node) else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(_scroll_input):area.gui_input.connect(_scroll_input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,_scroll_input)
 
 func _slot_picture(root: Node2D, out: Dictionary, suffix: String, item_class_id: int, title: String) -> bool:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)

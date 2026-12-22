@@ -143,10 +143,17 @@ func _route() -> void:
 	world.player.camera.reset_smoothing()
 	world.player.clear_click_path()
 	await frames(20)
+	# The walk waits while both taps are made: at 100 ms a frame the player
+	# already stood beside the NPC, with its window rightly open, before the
+	# second tap.
+	world.player.set_physics_process(false)
 	await tap(_npc_point(keeper))
 	await frames(2)
+	check(world.town_npc_visit==str(keeper.id) and not _opened("warehouse"),"the NPC tap started the visit")
 	var away: Vector2=COORD.world_to_screen(root,start+Vector2(60,60))
 	await tap(away)
+	check(world.town_npc_visit.is_empty(),"the other tap drops the visit")
+	world.player.set_physics_process(true)
 	for frame: int in 300:await process_frame
 	check(not _opened("warehouse"),"another tap after the NPC tap cancels the visit")
 

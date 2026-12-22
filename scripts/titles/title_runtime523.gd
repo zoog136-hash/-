@@ -319,7 +319,7 @@ func review(route: String, revision: int) -> Dictionary:
 	if not error.is_empty(): return {"ok":false,"message":error}
 	var stage:=next_stage()
 	if route=="donation":
-		if powder_count()<int(stage.cost): return {"ok":false,"message":"원본#117544 상급 축복의 가루 부족 또는 미확인 소지 키"}
+		if powder_count()<int(stage.cost): return {"ok":false,"message":"상급 축복의 가루가 부족합니다 (%d/%d)" % [powder_count(),int(stage.cost)]}
 		return {"ok":true,"message":"%s 기부 심사\n상급 축복의 가루 %d개 소비\n실패해도 재료가 소비됩니다.\n성공률 %.1f%% (TWILIGHT 자체 해석)\n일일 일반 심사 횟수는 소비하지 않습니다."%[stage.name,stage.cost,float(stage.probability_raw)*100.0/float(policy.donation_denominator)]}
 	if route!="quest": return {"ok":false,"message":"알 수 없는 심사 경로"}
 	if state.active.is_empty() or now()>=int(state.active.expires): return {"ok":false,"message":"24시간 내 선택 목표를 완료해 주세요."}
