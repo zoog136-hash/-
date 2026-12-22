@@ -73,8 +73,8 @@ func census(w: Node) -> Dictionary:
 		row[4]+=1
 		check(int(ref.unit)*int(ref.lot.size)<=int(ref.lot.price),"capped resale #%d"%id)
 		var family: String="gear" if gear else "stack"
-		if examples.has(family) or not gear and int(raw.get("MaxStackAmount",0))<3:continue
-		var input: Dictionary={"item_class_id":id,"amount":1 if gear else 3,"bless_raw":1,"enchant":0}
+		if examples.has(family) or not gear and int(raw.get("MaxStackAmount",0))<4:continue
+		var input: Dictionary={"item_class_id":id,"amount":1 if gear else 4,"bless_raw":1,"enchant":0}
 		if not SUPPLY.quote_grant(w,input).get("ok",false):continue
 		var candidate:=SUPPLY.stage(w,[input],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
 		if not candidate.get("ok",false):continue
@@ -188,13 +188,55 @@ func mounted(w: Node, examples: Dictionary) -> void:
 			var next_row: Dictionary={}
 			for remaining: Dictionary in window.bag_rows():
 				if remaining.instance_id==uid:next_row=remaining
-			if not check(not next_row.is_empty(),"one unit remains"):return
+			if not check(not next_row.is_empty(),"two units remain"):return
 			var final: Dictionary=window._diamonds.quote(w,next_row,1)
-			w.equipment_collections.test_save_writer=func(_path: String,_data: Dictionary)->Error:return ERR_CANT_CREATE
-			var failed: Dictionary=window._diamonds.execute(w,next_row,final)
-			w.equipment_collections.test_save_writer=Callable()
-			check(not failed.ok and w.source_shop.save_blocked and w.inventory[name]==1 and int(w.inventory["다이아"])==after,"failed durable write preserves both sides")
+			_failed_sale(w,window,next_row,final,name,uid,after)
 			window.close()
 			w._load_game(true)
-			check(w.inventory.get(name)==1 and int(w.inventory["다이아"])==after and w.item_instances.has(uid),"reload after partial sale")
+			check(w.inventory.get(name)==1 and int(w.inventory["다이아"])==after+int(final.payment) and w.item_instances.has(uid),"the reload keeps exactly the three paid units")
+			_changed_file(w,window,name,uid)
 	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"sale.touch","sales":sales}))
+
+## A write that fails with the save file untouched refuses the sale and nothing
+## else (save_refusal_recovers_main_test): the same sale then goes through once.
+func _failed_sale(w: Node,window: RefCounted,row: Dictionary,quoted: Dictionary,name: String,uid: String,diamonds: int) -> void:
+	var file: String=FileAccess.get_sha256(w.save_path())
+	var bag: Dictionary=w.inventory.duplicate(true)
+	var writes: Array[int]=[0]
+	w.equipment_collections.test_save_writer=func(_path: String,_data: Dictionary)->Error:
+		writes[0]+=1
+		return ERR_CANT_CREATE
+	var failed: Dictionary=window._diamonds.execute(w,row,quoted)
+	w.equipment_collections.test_save_writer=Callable()
+	check(writes[0]>0 and not failed.ok,"a failed write refuses the sale: "+str(failed.get("reason","")))
+	check(w.inventory==bag and w.inventory[name]==2 and w.item_instances.has(uid),"the refused sale keeps the bag")
+	check(int(w.inventory["다이아"])==diamonds,"the refused sale pays no diamonds")
+	check(FileAccess.get_sha256(w.save_path())==file,"the refused sale leaves the save file as it was")
+	check(not w.source_shop.save_blocked and w.patch523_owner_state_problem.is_empty(),"the shop goes on after it")
+	var sold: Dictionary=window._diamonds.execute(w,row,quoted)
+	check(sold.ok and w.inventory.get(name)==1 and int(w.inventory["다이아"])==diamonds+int(quoted.payment),"then the same sale pays: "+str(sold.get("reason","")))
+	check(FileAccess.get_sha256(w.save_path())!=file,"and is on the disk")
+	check(not window._diamonds.execute(w,row,quoted).ok and w.inventory.get(name)==1 and int(w.inventory["다이아"])==diamonds+int(quoted.payment),"once")
+
+## A write that changed the file and still reports an error may have paid: the
+## shop stops until a reload, whatever the live bag says.
+func _changed_file(w: Node,window: RefCounted,name: String,uid: String) -> void:
+	var row: Dictionary={}
+	for held: Dictionary in window.bag_rows():
+		if held.instance_id==uid:row=held
+	if not check(not row.is_empty(),"the last unit is listed"):return
+	var quoted: Dictionary=window._diamonds.quote(w,row,1)
+	if not check(quoted.get("ok",false),"the last unit has a price: "+str(quoted.get("reason",""))):return
+	var diamonds: int=int(w.inventory["다이아"])
+	var file: String=FileAccess.get_sha256(w.save_path())
+	w.equipment_collections.test_save_writer=func(target: String,data: Dictionary)->Error:
+		var out:=FileAccess.open(target,FileAccess.WRITE)
+		out.store_string(JSON.stringify(data))
+		out.close()
+		return ERR_CANT_CREATE
+	var unsure: Dictionary=window._diamonds.execute(w,row,quoted)
+	w.equipment_collections.test_save_writer=Callable()
+	check(not unsure.ok and FileAccess.get_sha256(w.save_path())!=file and w.source_shop.save_blocked,"a failure that changed the file stops the shop: "+str(unsure.get("reason","")))
+	check(not window._diamonds.execute(w,row,quoted).ok and w.inventory.get(name)==1 and int(w.inventory["다이아"])==diamonds,"no second sale before a reload")
+	w._load_game(true)
+	check(not w.source_shop.save_blocked and not w.inventory.has(name) and int(w.inventory["다이아"])==diamonds+int(quoted.payment),"the reload takes the written sale, paid once")
