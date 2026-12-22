@@ -61,6 +61,7 @@ CHECKS = [
     ('monster_context_shared_lookup_test', []),
     ('merchant_cart_weight_main_test', []),
     ('world_tree_craft_main_test', []),
+    ('save_refusal_recovers_main_test', []),
     ('field_hotspots523_test', []),
     ('field_hotspot_landing_main_test', []),
     ('field_hotspots523_instant_test', []),
@@ -1297,6 +1298,7 @@ ISOLATED_CHECKS = frozenset({
     'boot_loading_path_memory_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
+    'save_refusal_recovers_main_test',
     'field_hotspot_landing_main_test',
     'field_hotspots523_main_test',
     'field_hotspots523_beside_main_test',
@@ -1949,6 +1951,7 @@ def main():
                       'monster_context_shared_lookup_test':'MONSTER_CONTEXT_SHARED_LOOKUP_RESULT',
                       'merchant_cart_weight_main_test':'MERCHANT_CART_WEIGHT_RESULT',
                       'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
+                      'save_refusal_recovers_main_test':'SAVE_REFUSAL_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
                       'field_hotspots523_instant_test':'FIELD_HOTSPOT_INSTANT_RESULT',

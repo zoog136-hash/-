@@ -450,6 +450,12 @@ func _stage_pass_event(candidate: Dictionary, kind: String, payload: Dictionary,
 		candidate.event_counters[key] = int(candidate.event_counters.get(key,0))+amount
 	return {"ok":true,"changed":true}
 
+const REFUSED_SAVE := "저장에 실패해 받지 않았습니다. 다시 시도해 주세요."
+## The failed save left the file as it was: nothing was given and nothing is
+## uncertain, so neither this service nor the game's saving stops for it.
+func _save_left_unchanged() -> bool:
+	return world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged()
+
 func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) -> Dictionary:
 	if not _held_consumption.is_empty() and not QuestConsumption.matches_payload(world,_held_consumption,staged):
 		busy = false
@@ -457,6 +463,7 @@ func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) 
 	var result: Error = world._save_game(true,staged)
 	if result != OK:
 		busy = false
+		if _save_left_unchanged(): return _fail(REFUSED_SAVE)
 		# A writer can fail after the payload was published (e.g. pointer update).
 		# Preserve live values and block another roll/save until a deliberate reload.
 		save_blocked = true
@@ -539,6 +546,9 @@ func finish_prepared_commit(plan_id: String, result: Error, written: Dictionary)
 	if not busy or _committing_plan != plan_id or not _prepared_rewards.has(plan_id): return _fail("준비된 지급 커밋 순서 오류")
 	var plan: Dictionary = _prepared_rewards[plan_id]
 	_committing_plan = ""
+	if result != OK and _save_left_unchanged():
+		busy = false; _prepared_rewards.clear()
+		return _fail(REFUSED_SAVE)
 	if result != OK:
 		busy = false; save_blocked = true; _prepared_rewards.clear()
 		problem = "저장 결과 확인 필요 · 재시도 전 저장을 다시 불러오세요 (%d)" % result

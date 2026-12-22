@@ -224,7 +224,10 @@ func request_operation(identity: String,materials: Dictionary={}) -> Dictionary:
 	if not CurrentMaterial.matches(world,debit,override):_reroll_busy=false;return Core.fail("stale_material","선택한 각성서·영수증 변경 · 아이템 보존")
 	var error: Error=_save_staged_state(prepared.state,override)
 	if error!=OK:
-		save_blocked=true;_reroll_busy=false
+		_reroll_busy=false
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return Core.fail("save_failed","저장에 실패했습니다. 각성서와 아데나는 그대로입니다.")
+		save_blocked=true
 		return Core.fail("save_failed","저장 결과 확인 필요 · 정상 저장 재접속 전 재시도 차단")
 	progress=prepared.state.duplicate(true);selection_rng.state=staged.state
 	world.gold=remaining
