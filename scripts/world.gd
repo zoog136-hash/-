@@ -1902,7 +1902,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			var minimum: int=clampi(int(settings.get("source_undead_damage_min",1)),0,maximum)
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
-	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell),bool(context.get("ignore_reduction_percent", false)))
+	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
 	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
@@ -2457,6 +2457,10 @@ func _damage_reduction_ignore_percent(kind: String) -> float:
 	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
 	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
 	return maxf(0.0, total)
+
+## More flat reduction than any target has: a hit that passes it all. A target
+## whose reduction is lowered below 0 still takes its extra damage.
+const FULL_REDUCTION_IGNORE: int = 1000000
 
 func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	# Kept for older source audit callers; not used in the live damage path.
@@ -5455,6 +5459,11 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 		normalized_type = "melee"
 	return _monster_chance_for_accuracy(attacker, normalized_type, _monster_accuracy_for_attack_type(attacker, normalized_type))
 
+## 어쌔신: extra DG / ER against another player only.
+func _pvp_evasion(attacker: TwilightMonster, attack_type: String) -> int:
+	if original_skills == null or attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
+	return int(original_skills.stat("pvpEr" if attack_type == "ranged" else "pvpDg"))
+
 func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: String, accuracy: int) -> float:
 	var chance: float
 	if normalized_type == "magic":
@@ -5463,7 +5472,7 @@ func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: St
 		chance = _physical_hit_chance(
 			accuracy,
 			_effective_ac(),
-			_avoidance_for_attack_type(normalized_type)
+			_avoidance_for_attack_type(normalized_type) + _pvp_evasion(attacker, normalized_type)
 		)*halphas_star.combat.hit_factor(attacker)
 	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
 
@@ -5613,7 +5622,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 				attacker.monster_name, accuracy, _effective_mr(), hit_chance * 100.0
 			])
 		else:
-			var avoidance: int = _avoidance_for_attack_type(normalized_type)
+			var avoidance: int = _avoidance_for_attack_type(normalized_type) + _pvp_evasion(attacker, normalized_type)
 			var evasion_name: String = "ER" if normalized_type == "ranged" else "DG"
 			hud.append_log("%s 공격 MISS · %s 명중 %d / 내 AC %d / %s %d / %.1f%%" % [
 				attacker.monster_name,
@@ -9216,7 +9225,7 @@ func _use_quick_item_impl(item_name: String) -> void:
 		return
 	hud.show_message("사용할 수 없는 퀵 아이템입니다")
 
-func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
+func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callable = Callable()) -> void:
 	var buffs_before: int=player_npc_buff_signature()
 	var native_stack: Dictionary=preload("res://scripts/loot/current523_native_stack.gd").try_use(self,item_name)
 	if native_stack.get("handled",false):
@@ -9252,15 +9261,17 @@ func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 		hud.show_message("HP 물약 재사용 대기 %s" % _format_seconds_short(cooldown_left))
 		return
 	var rng_before: int = rng.state
-	heal_amount = LOOT_DROP.PATCH523_DROPS.healing_amount(record, rng, heal_amount)
+	var used: int = _dual_potion_count(int(record.get("source_item_class_id", 0)), int(inventory.get(item_name, 0)), rng)
+	var rolls: Array[int] = []
+	for potion: int in used:
+		rolls.append(int(reroll.call()) if potion > 0 and reroll.is_valid() else LOOT_DROP.PATCH523_DROPS.healing_amount(record, rng, heal_amount))
 	var next_inventory: Dictionary = inventory.duplicate(true)
-	next_inventory[item_name] = int(next_inventory.get(item_name, 0)) - 1
+	next_inventory[item_name] = int(next_inventory.get(item_name, 0)) - used
 	if is_source and int(next_inventory[item_name]) == 0: next_inventory.erase(item_name)
 	var next_cooldowns: Dictionary = item_use_cooldowns.duplicate(true)
-	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct"),0.0,90.0)/100.0)
-	var enhanced_heal: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
-	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	enhanced_heal += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct") + (original_skills.stat("potionCooldownPct") if original_skills != null else 0.0),0.0,90.0)/100.0)
+	var enhanced_heal: int = 0
+	for roll: int in rolls: enhanced_heal += _potion_heal(roll)
 	var adjusted_heal: int = patch523_npc_spells.extensions.healing(maxi(1, enhanced_heal),true)
 	var next_hp: int = clampi(hp + adjusted_heal,0,effective_max_hp)
 	# Consumables commit in memory and join the coalesced background save
@@ -9278,6 +9289,21 @@ func _use_healing_item_core(item_name: String, heal_amount: int) -> void:
 		if source_visual > 0: option_awakening.combat.emit_sprite(source_visual,player,LOOT_DROP.PATCH523_DROPS.item_definition(record).get("original_item",{}))
 	_update_hud()
 
+## The heal of one drunk potion with this character's potion bonuses.
+func _potion_heal(heal_amount: int) -> int:
+	var healed: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
+	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
+	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	return healed
+
+## 더블 포션: how many of a listed potion one use drinks (2 at the original
+## chance), 1 for everyone else. With one left it is 1 (TWILIGHT).
+func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGenerator) -> int:
+	if original_skills == null or item_class_id <= 0: return 1
+	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
+	if count < 2 or held < count: return 1
+	return count if roller.randf() * 100.0 < original_skills.stat("dualPotionPct") else 1
+
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	# Existing host potion bonuses and shared cooldown, used by the verified
 	# source dice consumer without replacing the NPC healing adjustment/event.
@@ -9287,7 +9313,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
 	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
-	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct"),0.0,90.0)/100.0)}
+	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
 
@@ -14596,8 +14622,16 @@ func _is_offhand_record(record: Dictionary) -> bool:
 func _weapon_supports_shield(record: Dictionary) -> bool:
 	if record.is_empty():
 		return true
+	if original_skills != null and original_skills.catalog.shield_with_two_handed(_weapon_type_id_of(record)): return true
 	if record.get("source_m_native_item",false) and record.get("source_is_two_handed",false): return false
 	return SHIELD_COMPATIBLE_WEAPONS.has(_normalized_weapon_type(str(record.get("type", ""))))
+
+## Original WeaponType ID of a weapon record (skill_catalog.source_weapon_type_id
+## for the worn one).
+func _weapon_type_id_of(record: Dictionary) -> int:
+	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(record)
+	if not native.is_empty(): return int(native.get("ID", -1))
+	return preload("res://scripts/animation/source_weapon_banks.gd").local_type(_normalized_weapon_type(str(record.get("type", ""))))
 
 func _current_weapon_supports_shield() -> bool:
 	return _weapon_supports_shield(_equipped_weapon_record())
@@ -14759,11 +14793,15 @@ func _current_attack_range_cells() -> int:
 		bonus = int(original_skills.local_runtime.attack_range_bonus())
 		if job_class in ["암흑기사", "마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
 			bonus += int(original_skills.stat("referenceReach") / 30.0)
+	# 어쌔신 (크로우·이도류 2칸): the original new range.
+	var changed: int = 1
+	if original_skills != null and job_class == "다크엘프":
+		changed = maxi(1, int(original_skills.stat("weaponRange%d" % original_skills.catalog.source_weapon_type_id())))
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
-	if not native.is_empty(): return maxi(1,int(native.get("AttackRange",1))) + bonus
+	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1))) + bonus
 	if weapon.has("attackRangeCells"):
-		return maxi(1, int(weapon.get("attackRangeCells", 1))) + bonus
-	return _weapon_range_cells_from_type(_current_weapon_type()) + bonus
+		return maxi(changed, int(weapon.get("attackRangeCells", 1))) + bonus
+	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type())) + bonus
 
 func _weapon_cell_distance(target: TwilightMonster) -> int:
 	if target == null:
@@ -18011,11 +18049,11 @@ func _show_potion_feedback(item_name: String, kind: String) -> void:
 		potion_feedback.setup(self, player)
 	potion_feedback.play(channel)
 
-func _use_healing_item(item_name: String, heal_amount: int) -> void:
+func _use_healing_item(item_name: String, heal_amount: int, reroll: Callable = Callable()) -> void:
 	var before: int = int(inventory.get(item_name, 0))
 	var hp_before: int = hp
-	_use_healing_item_core(item_name, heal_amount)
-	if hp > hp_before and int(inventory.get(item_name, 0)) == before - 1:
+	_use_healing_item_core(item_name, heal_amount, reroll)
+	if hp > hp_before and int(inventory.get(item_name, 0)) < before:
 		_show_potion_feedback(item_name, "hp")
 
 func _use_timed_item_buff(record: Dictionary) -> bool:
