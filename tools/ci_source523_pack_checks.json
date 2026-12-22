@@ -85,6 +85,9 @@
    ],
    "reason": "Require the installed name-balance choice and weighted-bag touches on the same UI52 installation."
   },
+  "combat_log_original_list_main_test": {
+   "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
+  },
   "original_ui_trade_window_test": {
    "args": [
     "--main"
