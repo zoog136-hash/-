@@ -191,6 +191,9 @@ jobs:
           done < "$RUNNER_TEMP/assets.txt"
           df -h / | tail -1
           python3 tools/ci_source523_pack.py --zips "$zips" --output "$RUNNER_TEMP/source523"
+          # Every profile links the pack's tables: a check that writes through
+          # that link must fail, not replace the original for the later checks.
+          chmod -R a-w "$RUNNER_TEMP/source523"
           du -sh "$RUNNER_TEMP/source523"
           df -h / | tail -1
       - name: Install pinned Godot
