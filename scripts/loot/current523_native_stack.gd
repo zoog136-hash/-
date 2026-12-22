@@ -2311,8 +2311,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	if not destination.is_finite() or world.player.global_position.distance_to(destination)>world.GROUND_PICKUP_RADIUS or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,destination):return _failure("기존 바닥 습득 거리·시간·시야 조건 미충족")
 	var name_value: String=str(source.physical.name)
 	var units: int=int(source.owned.remaining)
-	var weight: int=maxi(0,int(world.item_weight_index.get(name_value,3)))*units
-	if world._inventory_total_weight()+weight>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과").merged({"weight_units":weight*int(world.carried_weight.scale)})
+	if world._inventory_total_weight()+maxi(0,int(world.item_weight_index.get(name_value,3)))*units>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과")
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))>=9007199254740991-units:return _failure("원본 습득 수량 범위 초과")
 	inventory[name_value]=int(inventory.get(name_value,0))+units;instances[source.uid]=source.physical.duplicate(true)
