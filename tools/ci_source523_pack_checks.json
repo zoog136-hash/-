@@ -166,6 +166,15 @@
   "content_window_actions_main_test": {
    "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
+  "enchant_screen_rule_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
+  },
+  "enchant_multi_original_screen_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
+  },
+  "enhancement_roll_reuse_main_test": {
+   "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
+  },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },

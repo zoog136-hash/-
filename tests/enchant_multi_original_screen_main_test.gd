@@ -1,0 +1,495 @@
+extends SceneTree
+## 다중 강화 on the original Enchant_All / Enchant_Inventory (user report
+## 2026-12-22: the 일괄 선택 window over the bag list, a black centre slot,
+## overlapping bottom texts).
+## Always: the one-roll-at-a-time series over a fake world (going on past a
+## failed or destroyed item, 중지, scroll and Adena running out).
+## With the pack (--source523-pack), actual Main at 2000x897 with 20 +2 rings
+## and 883 original 장신구 마법 주문서 (각인) #226992:
+##  - no two window texts overlap: single, multi, 일괄 선택, running;
+##  - 다중 has its one slot (the 주문서, drawn) and lists the picked items;
+##  - 일괄 선택 takes the list's place; 등급 row stays off as authored;
+##  - ConstantData 53162 items at most; too few scrolls / Adena are refused;
+##  - rolls are made one by one; after every roll the file on disk already
+##    holds that roll's scroll, fee and item level; 강화 중지 and closing the
+##    window keep the rolls made and roll nothing more;
+##  - a 유지 and a 소실 in the middle do not stop the rest, and a new Main on
+##    the same save after closing mid-series holds the same items, scrolls
+##    and Adena.
+##   TWILIGHT_ENCHANT_SHOT=<dir> also writes pictures (needs a display).
+const WINDOW=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
+const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+const QA=preload("res://tests/qa_class_selection.gd")
+const SUPPLY=preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const SERIES="res://scripts/enhancement_series.gd"
+const RING: int=656
+const SCROLL: int=226992
+const RINGS: int=20
+const SCROLLS: int=883
+const INVEN="Enchant_Inventory_Layout/Nd_Inven/"
+var checks: int=0
+var failures: Array[String]=[]
+var evidence: Dictionary={}
+var pack_ran: bool=false
+var world: Node
+var window: RefCounted
+var scroll: String=""
+var lucky: int=1
+
+class FakeHud extends Node:
+	var messages: Array[String]=[]
+	var opened: Array=[]
+	func show_message(text: String) -> void:messages.append(text)
+	func append_log(_text: String) -> void:pass
+	func open_enhancement(name: String, rows: Array) -> void:opened.append([name,rows])
+
+class FakeDeath extends RefCounted:
+	func blocked() -> bool:return false
+
+class FakeWorld extends Node:
+	var hp: int=10
+	var death_recovery:=FakeDeath.new()
+	var hud:=FakeHud.new()
+	var item_instances: Dictionary={"a":{"level":0},"b":{"level":0},"c":{"level":0}}
+	var inventory: Dictionary={"s":20}
+	var gold: int=1000
+	var enhancement_failures: int=0
+	var enhancement_series_quiet: bool=false
+	var enhancement_series_last: Dictionary={}
+	var results: Array[String]=[]
+	func _enhancement_stock(_n: String, _c: int) -> Dictionary:return {}
+	func _scroll_kind(_n: String, _r: Dictionary={}) -> String:return "armor"
+	func _scroll_mode(_n: String) -> String:return "normal"
+	func _parse_enhancement_target(raw: String) -> Dictionary:return {"id":raw,"name":raw}
+	func _item_instance_level(id: String, _n: String) -> int:return int(item_instances[id].level)
+	func _enhancement_candidates(_k: String, _m: String, _n: String) -> Array:return item_instances.keys()
+	func _enhancement_powder_text(amount: int) -> String:return str(amount)
+	func _request_general_save() -> void:pass
+	func _item_locked(_n: String, id: String="") -> bool:return item_instances.get(id,{}).get("locked",false)
+	func enhancement_series_quote(_n: String, raws: Array, _goal: int) -> Dictionary:
+		return {"scrolls":1,"cost":10,"blocked":raws if item_instances[raws[0]].get("blocked",false) else []}
+	func _attempt_enhancement(_n: String, id: String) -> void:
+		var result: String=results.pop_front() if not results.is_empty() else "success"
+		if result=="refused":return
+		var from: int=int(item_instances[id].level)
+		inventory.s-=1
+		gold-=10
+		if result=="success":item_instances[id].level=from+1
+		elif result=="destroy":item_instances.erase(id)
+		enhancement_series_last={"result":result,"from":from,"to":from+1 if result=="success" else from}
+
+func _initialize() -> void:run.call_deferred()
+
+func check(ok: bool, label: String) -> bool:
+	checks+=1
+	if not ok:
+		failures.append(label)
+		printerr("ENCHANT_MULTI_SCREEN_FAIL: ",label)
+	return ok
+
+func frames(count: int=4) -> void:
+	for i: int in count:await process_frame
+
+func run() -> void:
+	if check(ResourceLoader.exists(SERIES),"the one-roll-at-a-time series is there"):series()
+	if PRESENCE.definitions() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():await original()
+	print("ENCHANT_MULTI_SCREEN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"original 다중 강화 screen on actual Main")))
+	quit(0 if failures.is_empty() else 1)
+
+## --- The series over a fake world ---------------------------------------------
+
+func _fake(results: Array[String], goal: int) -> Array:
+	var fake:=FakeWorld.new()
+	fake.add_child(fake.hud)
+	fake.results=results
+	root.add_child(fake)
+	return [fake,load(SERIES).new(fake,"s",["a","b","c"],goal)]
+
+func series() -> void:
+	var pair: Array=_fake([],2)
+	var fake: FakeWorld=pair[0]
+	var run_: RefCounted=pair[1]
+	check(run_.step() and fake.inventory.s==19 and int(fake.item_instances.a.level)==1 and not fake.enhancement_series_quiet,"a step is one roll; the single roll presents again between steps")
+	run_.step();run_.step()
+	var stopped: Dictionary=run_.finish(run_.CANCELLED)
+	check(fake.inventory.s==17 and int(stopped.rolls)==3 and stopped.stop=="cancel" and int(fake.item_instances.a.level)==2 and int(fake.item_instances.b.level)==1,"중지 keeps the three rolls made: "+str(stopped))
+	check(not run_.step() and fake.inventory.s==17,"no roll after 중지")
+	check(fake.hud.opened.size()==1,"the target list is refreshed once at the end")
+	fake.free()
+	pair=_fake(["maintain","destroy","success"],1)
+	while pair[1].step():pass
+	var went_on: Dictionary=pair[1].finish()
+	check(went_on.stop=="" and int(went_on.rolls)==3 and int(went_on.reached)==1 and int(went_on.failed)==2 and went_on.results=={"a":"maintain","b":"destroy","c":"goal"},"a failed and a destroyed item do not stop the rest, and are not rolled again: "+str(went_on))
+	pair[0].free()
+	pair=_fake([],9)
+	pair[0].inventory.s=2
+	while pair[1].step():pass
+	var dry: Dictionary=pair[1].finish()
+	check(dry.stop=="scroll" and pair[0].inventory.s==0 and dry.results.is_empty(),"the scroll running out ends it; no item is reported lost")
+	check(pair[0].hud.opened[0][1].is_empty(),"a used-up scroll lists no target")
+	pair[0].free()
+	pair=_fake([],9)
+	pair[0].gold=25
+	while pair[1].step():pass
+	check(pair[1].finish().stop=="adena" and pair[0].gold==5 and pair[0].inventory.s==18 and "아데나" in pair[0].hud.messages[-1],"too little Adena ends it before the roll and says so: "+str(pair[0].hud.messages))
+	pair[0].free()
+	pair=_fake([],1)
+	pair[0].item_instances.b.blocked=true
+	pair[0].item_instances.erase("a")
+	while pair[1].step():pass
+	var skipped: Dictionary=pair[1].finish()
+	check(skipped.results=={"a":"missing","b":"blocked","c":"goal"} and int(skipped.rolls)==1,"an item without a rule or gone is passed over: "+str(skipped))
+	pair[0].free()
+	pair=_fake(["refused","success"],1)
+	pair[0].item_instances.c.locked=true
+	while pair[1].step():pass
+	var one: Dictionary=pair[1].finish()
+	check(one.stop=="" and one.results=={"a":"refused","b":"goal","c":"locked"} and pair[0].inventory.s==19,"one refused and one locked item are passed over: "+str(one))
+	pair[0].free()
+	pair=_fake(["refused","refused","success"],1)
+	while pair[1].step():pass
+	check(pair[1].finish().stop=="refused" and pair[0].inventory.s==20,"refusals in a row end it")
+	pair[0].free()
+	pair=_fake([],3)
+	pair[1].step()
+	pair[0].hp=0
+	while pair[1].step():pass
+	check(pair[1].finish().stop=="death" and pair[0].inventory.s==19,"nothing is rolled for a dead character")
+	pair[0].free()
+
+## --- Original screen ----------------------------------------------------------
+
+func original() -> void:
+	root.size=Vector2i(2000,897)
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene=world
+	check(QA.enter_game(world),"Main class selection")
+	await QA.wait_for_aden_source(self,world)
+	world.save_timer=-100000
+	world.player.set_physics_process(false)
+	world.gold=10500450
+	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":RINGS,"bless_raw":1,"enchant":2},{"item_class_id":SCROLL,"amount":SCROLLS,"bless_raw":1,"enchant":0}],
+			{"kind":"qa_multi_enchant_screen"}),"supply 20 original rings and 883 original scrolls"):return
+	for uid: String in world.item_instances:
+		var proof: Dictionary=STACK.proof(world,uid)
+		if int(proof.get("record",{}).get("source_item_class_id",0))==SCROLL:scroll=str(proof.record.name)
+	if not check(not scroll.is_empty(),"the original scroll stack"):return
+	open()
+	await frames(20)
+	window=world.hud.original_main_ui_controller.enchant_window()
+	if not check(window!=null and window.is_open() and rings().size()==RINGS,"the original window lists the 20 rings (%d)" % rings().size()):return
+	pack_ran=true
+	await screen()
+	if window.has_method("running"):
+		await refusals()
+		await rolling()
+	else:check(false,"다중 강화 rolls one by one in the window")
+	world.queue_free()
+	await frames()
+
+func open() -> void:
+	world.hud.open_enhancement(scroll,world._enhancement_candidates(world._scroll_kind(scroll),world._scroll_mode(scroll),scroll))
+
+func rings() -> Array:
+	return window._candidates.filter(func(row: Dictionary) -> bool: return int(row.level)==2)
+
+func screen() -> void:
+	window.select_target(str(rings()[0].target_id))
+	await no_overlap("1 단일 강화")
+	check(not shown(INVEN+"Nd_InvenMode/Nd_Grade"),"단일: the authored-hidden 등급 row stays off the Adena line")
+	check(drawn("Nd_Common/Nd_Slot/Inventory_Slot0/Sp_IconSample") and drawn("Nd_Common/Nd_Slot/Inventory_Slot1/Sp_IconSample"),"단일: 주문서 and 대상 slots are drawn")
+	window._set_multi(true)
+	await no_overlap("2 다중 강화")
+	for index: int in 8:window._toggle_pick(str(rings()[index].target_id))
+	window._set_goal(4)
+	await no_overlap("3 다중 강화 8개")
+	check(not shown("Nd_Common/Nd_Slot/Inventory_Slot0") and not shown("Nd_Common/Nd_Slot/Inventory_Slot1"),"다중: only the page's own slot")
+	check(drawn("Nd_Slot_Multi/Inventory_Slot/Sp_IconSample") and texts().has(str(SCROLLS)),"다중: the centre slot draws the 주문서 and its count")
+	var list: Node=node_of("Nd_Enchant_Multi/ListView_Item")
+	var cells: Array=(list.get_meta("source_list_content") as Node).get_children() if list!=null and list.has_meta("source_list_content") else []
+	check(cells.size()==8,"다중: ListView_Item holds the 8 picked items (%d)" % cells.size())
+	check(int(window.scrolls_needed())==16 and texts().any(func(t: String) -> bool: return t=="주문서 필요 수량 16"),"16 scrolls from +2 to +4")
+	check(shown("Nd_Common/Enchant_Base_Unsafety")==bool(window.series_quote().unsafe),"an unsafe goal has the red frame")
+	check(basis_shown().size()==1,"(%d) the last pick is outlined for 동일 장비 선택" % basis_shown().size())
+	if window.series_quote().unsafe:check(shown("Nd_Enchant_Multi/Nd_Money/Text_0"),"an unsafe goal shows the warning")
+	check(not shown("Nd_Btn_Auto") and not shown("Nd_Auto_Enchant"),"다중 has no AUTO switch")
+	window._open_select_mode()
+	await no_overlap("5 일괄 선택")
+	check(shown(INVEN+"Nd_SelectMode") and not shown(INVEN+"Nd_InvenMode"),"일괄 선택 takes the bag list's place")
+	window._pick_levels()
+	await no_overlap("6 전체 선택")
+	check(shown(INVEN+"Nd_InvenMode") and window.picked().size()==RINGS,"확인 returns to the list with every ring picked")
+	var limit: int=int(DEF.row("ConstantData",53162).get("Value",0))
+	check(limit==WINDOW.MULTI_MAX,"MULTI_MAX is ConstantData 53162 (%d)" % limit)
+	world.hud.show_message("체력 회복제 (각인) · HP 59 회복")
+	await frames()
+	await shot("7 메시지")
+	check(message_clear(),"a system message (automatic potion) crosses no window text")
+
+func refusals() -> void:
+	window._reset_multi()
+	window._pick_levels()
+	window._set_goal(4)
+	var gold: int=world.gold
+	world.gold=0
+	check(str(window._multi_requested().get("refused",""))=="adena" and not window.running(),"too little Adena for the goal: refused")
+	world.gold=gold
+	var row: Dictionary=window._scroll_row.duplicate()
+	window._scroll_row["count"]=39
+	check(str(window._multi_requested().get("refused",""))=="scroll" and int(world.inventory[scroll])==SCROLLS,"39 of 40 scrolls: refused, none used")
+	window._scroll_row=row
+
+func rolling() -> void:
+	lucky=_seed(0.0)
+	# +2 -> +3 of two rings.
+	window._reset_multi()
+	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
+	window._set_goal(3)
+	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(str(window._multi_requested().get("started",""))=="multi" and window.running() and int(world.inventory[scroll])==SCROLLS,"강화 시작: the first roll waits for its gauge")
+	await frames(10)
+	check(shown("Nd_Progress/Nd_Btn_03/Nd_Gauge") and texts().has("강화 중지"),"the +3 gauge runs and the button is 강화 중지")
+	await no_overlap("8 진행")
+	window._toggle_pick(str(rings()[5].target_id))
+	window._set_goal(9)
+	check(window.picked().size()==3 and window.goal()==3,"the running series keeps its items and goal")
+	for want: int in [1,2]:
+		if not await rolled(want):return
+		var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+		var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+		var disk: Dictionary=ledger(saved.get("inventory",{}),saved.get("item_instances",{}),int(saved.get("gold",-1)))
+		check(live==disk,"roll %d is on disk before the next one: %s / %s" % [want,str(live),str(disk)])
+		check(int(live.scrolls)==SCROLLS-want and int(live.gold)<int(before.gold),"roll %d took one scroll and its fee" % want)
+	check(texts().has(str(SCROLLS-2)) and window._level_texts[str(window.picked()[0])].size()==2,"the page follows each roll")
+	check(window._level_texts[str(window.picked()[0])].all(func(cell: Array) -> bool: return cell[0].source_nodes[cell[1]].get_meta("source_text").source_lines[0]=="+3"),"the rolled ring reads +3 in both lists")
+	await no_overlap("10 두 번째 뒤")
+	var made: int=window._series.rolls
+	window._stop_series()
+	await frames(10)
+	var after: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(not window.running() and str(window.last_series.stop)=="cancel" and int(after.scrolls)==SCROLLS-made,"강화 중지 keeps the %d rolls: %s" % [made,str(window.last_series)])
+	await create_timer(1.2).timeout
+	check(ledger(world.inventory,world.item_instances,world.gold)==after,"nothing is rolled after 강화 중지")
+	await shot("9 결과")
+	window.end_presentation()
+	await frames()
+	# Closing the window mid-series.
+	window._reset_multi()
+	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
+	window._set_goal(3)
+	window._multi_requested()
+	if not await rolled(1):return
+	after=ledger(world.inventory,world.item_instances,world.gold)
+	window._close_requested()
+	await create_timer(1.2).timeout
+	check(not window.is_open() and not window.running() and ledger(world.inventory,world.item_instances,world.gold)==after,"closing the window ends the series and it stays closed")
+	await failures_go_on()
+	# The last scroll: the items that are still there are not reported 소실.
+	var kept: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],{"results":{}})
+	window._candidates=[]
+	var listed: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],{"results":{}})
+	check(str(listed.rows[0].next)=="+2 미진행" and listed.rows==kept.rows,"a kept item is not 소실 when the scroll is used up: "+str(listed.rows))
+	open()
+	await frames(10)
+	await world_changes()
+
+## A seed whose first 0..100 draw is within 0.4 of `percent`.
+func _seed(percent: float) -> int:
+	var rng:=RandomNumberGenerator.new()
+	for value: int in range(1,200000):
+		rng.seed=value
+		if absf(rng.randf_range(0.0,100.0)-percent)<0.4:return value
+	return 1
+
+## Four +2 rings: 유지 or 하락, 소실, success, then the window closes; a new Main reads
+## the same save.
+func failures_go_on() -> void:
+	open()
+	await frames(10)
+	window=world.hud.original_main_ui_controller.enchant_window()
+	window._set_multi(true)
+	window._reset_multi()
+	var picks: Array=rings().slice(0,5).map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in picks:window._toggle_pick(id)
+	window._set_goal(3)
+	var row: Dictionary=window._listed(picks[0])
+	var held: float=float(row.no_change_chance)+float(row.decrease_chance)
+	evidence["chances"]=[row.success_chance,row.no_change_chance,row.decrease_chance,row.destroy_chance]
+	var lost: int=_seed(99.6)
+	var kept: int=_seed(float(row.success_chance)+held*0.5) if held>0.0 else lost
+	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	window._multi_requested()
+	if not await rolled(3,[kept,lost,lucky]):return
+	var results: Array=window._series.steps.map(func(step: Dictionary) -> String: return step.result)
+	check(results[1]=="destroy" and results[0]!="success" and results[2]=="success" and window._series.steps.map(func(step: Dictionary) -> String: return step.target)==picks.slice(0,3),"a failure and a 소실 go on with the next item: "+str(results))
+	check(ring_level(picks[1])==-1 and ring_level(picks[2])==3 and ring_level(picks[3])==2,"only the rolled items changed")
+	await no_overlap("11 소실 뒤")
+	var untouched: Array=rings().map(func(entry: Dictionary) -> String: return str(entry.target_id)).filter(func(id: String) -> bool: return not id in picks)
+	if not await rolled(4,[kept,lost,lucky,lucky]):return
+	var detail: Dictionary=window._multi_detail(world.hud,window._run.before,window._series.outcome(""))
+	var lines: Array=detail.rows.map(func(line: Dictionary) -> String: return line.next)
+	evidence["rows"]=lines
+	check(lines[1]=="소실" and lines[2]=="+3 달성" and lines[3]=="+3 달성" and lines[4]=="+2 미진행" and detail.outcome=="success","the result tells 소실, success and 미진행 apart: "+str(lines))
+	check(untouched.size()>5 and untouched.all(func(id: String) -> bool: return ring_level(id)==2),"items not picked are untouched")
+	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(int(live.scrolls)==int(before.scrolls)-4 and int(before.gold)-int(live.gold)==4*int(row.cost),"four rolls: four scrolls and four fees")
+	# The process ends here: no closing save.
+	world.set_process(false)
+	var path: String=world.save_path()
+	root.remove_child(world)
+	world.free()
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene=world
+	check(world.save_path()==path and QA.enter_game(world),"a new Main opens the same save")
+	await QA.wait_for_aden_source(self,world)
+	world.save_timer=-100000
+	var again: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(again==live,"after the restart items, scrolls and Adena are those of the last roll: %s / %s" % [str(live),str(again)])
+	open()
+	await frames(20)
+	window=world.hud.original_main_ui_controller.enchant_window()
+
+func ring_level(target_id: String) -> int:
+	return int(world.item_instances.get(target_id.get_slice("@@@",1),{}).get("level",-1))
+
+## While it runs: one ring leaves the bag, one is locked, one is worn, then
+## the character dies.
+func world_changes() -> void:
+	window._set_multi(true)
+	window._reset_multi()
+	var picks: Array=rings().slice(0,6).map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in picks:window._toggle_pick(id)
+	window._set_goal(3)
+	var scrolls: int=int(world.inventory[scroll])
+	window._multi_requested()
+	var before: Array=window._run.before
+	if not await rolled(1):return
+	var name: String=picks[1].get_slice("@@@",0)
+	world.item_instances.erase(picks[1].get_slice("@@@",1))
+	world.inventory[name]=int(world.inventory[name])-1
+	if not world.ui_preferences.has("item_locks"):world.ui_preferences["item_locks"]={}
+	world.ui_preferences.item_locks[picks[2]]=true
+	world._equip_or_acquire_item(world.item_instances[picks[3].get_slice("@@@",1)].record,false,picks[3].get_slice("@@@",1))
+	check(world.equipped_items.values().any(func(worn: Variant) -> bool: return worn is Dictionary and str(worn.get("instance_id",""))==picks[3].get_slice("@@@",1)),"a picked ring is put on while the series runs")
+	if not await rolled(2):return
+	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked",picks[3]:"goal"} and str(window._series.steps[1].target)==picks[3] and ring_level(picks[3])==3,"the gone and the locked ring are passed over, the worn one is rolled: "+str(window._series.results))
+	world.set_process(false)
+	world.hp=0
+	for i: int in 600:
+		if not window.running():break
+		await process_frame
+	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
+	check(window.banner_text()=="다중 강화 중단 · 목표 달성 2/6","the result banner counts the reached goals: "+window.banner_text())
+	# The same outcome on the full screen (rolls from the group's
+	# ShowEnchnatEffectLevel on, enchant_screen_rule_main_test).
+	window.present("success","다중 강화 중단 · 목표 달성 2/6",window._multi_detail(world.hud,before,window.last_series))
+	await frames(30)
+	for touch: int in 2:
+		window.result_screen().advance_or_dismiss()
+		await frames(10)
+	await shot("12 결과")
+	var screen: RefCounted=window.result_screen()
+	var last: Node2D=screen._lines.get_children().filter(func(node: Node) -> bool: return node is Node2D)[-1]
+	var low: float=last.get_global_transform_with_canvas().origin.y
+	for step: int in 20:
+		var drag:=InputEventScreenDrag.new()
+		drag.relative=Vector2(0.0,-60.0)
+		screen._pressed=true
+		screen._touch(drag,window._blocker)
+	await frames()
+	await shot("13 결과 끝")
+	var moved: float=low-last.get_global_transform_with_canvas().origin.y
+	evidence["result_list"]=[low,moved]
+	check(screen.is_open() and screen.result.shown_rows.size()==6 and moved>10.0 and moved<200.0,"the result list is dragged to its last line and stays open: %.0f from %.0f" % [moved,low])
+
+func ring_target() -> String:
+	for uid: String in world.item_instances:
+		var row: Dictionary=world.item_instances[uid]
+		if int(row.get("level",0))==2 and int(row.get("record",{}).get("source_item_class_id",0))==RING:return str(row.name)+"@@@"+uid
+	return ""
+
+func rolled(count: int, seeds: Array=[lucky]) -> bool:
+	for i: int in 1200:
+		if not window.running() or window._series.rolls>=count:break
+		world.rng.seed=seeds[mini(window._series.rolls,seeds.size()-1)]
+		await process_frame
+	return check(window.running() and window._series.rolls==count,"roll %d was made and the series still runs" % count)
+
+func ledger(inventory: Dictionary, items: Dictionary, gold: int) -> Dictionary:
+	var levels: Array=[]
+	for uid: String in items:
+		var row: Dictionary=items[uid]
+		if str(row.get("name",""))==str(world.item_instances.get(uid,{}).get("name","-")) and row.has("level") and int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))==RING:levels.append("%s:%d" % [uid,int(row.level)])
+	levels.sort()
+	return {"scrolls":int(inventory.get(scroll,0)),"levels":levels,"gold":gold}
+
+## --- Reading the drawn window -------------------------------------------------
+
+func node_of(suffix: String) -> Node:
+	var located: Dictionary=NamedTree.locate(window._scene,window._last_out,suffix)
+	return located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+
+func shown(suffix: String) -> bool:
+	var node: Node=node_of(suffix)
+	return node is CanvasItem and (node as CanvasItem).is_visible_in_tree()
+
+func drawn(suffix: String) -> bool:
+	return shown(suffix) and node_of(suffix).get_child_count()>0
+
+## The red outlines (Img_Enchant) drawn in the bag list.
+func basis_shown() -> Array:
+	return window._scene.find_children("*","Node2D",true,false).filter(func(node: Node) -> bool:
+		return (node as CanvasItem).modulate.is_equal_approx(Color(1.0,0.16,0.12)) and (node as CanvasItem).is_visible_in_tree())
+
+## [text, rect on the screen] of every drawn window text outside the scrolling lists.
+func labels(scene: Node=null) -> Array:
+	if scene==null:scene=window._scene
+	var found: Array=[]
+	for node: Node in scene.find_children("*","Node2D",true,false):
+		if not node.has_meta("source_text") or not (node as CanvasItem).is_visible_in_tree():continue
+		var up: Node=node
+		while up!=scene and not up.name in ["SourceOriginalScrollContent","SourceOriginalListRows"]:up=up.get_parent()
+		if up!=scene:continue
+		var label: Node=node.get_meta("source_text")
+		var lines: PackedStringArray=label.source_lines
+		if "".join(lines).strip_edges().is_empty():continue
+		var size: int=int(label.original_options.fontSize)
+		var extent:=Vector2(0.0,METRICS.line_height(label.original_font,size)*float(lines.size()))
+		for line: String in lines:extent.x=maxf(extent.x,METRICS.width(label.original_font,line,size))
+		var anchor: Array=label.original_options.widgetOptions.anchorPoint
+		var place: Transform2D=(node as Node2D).get_global_transform_with_canvas()
+		var rect: Rect2=place*Rect2(Vector2(-float(anchor[0])*extent.x,-(1.0-float(anchor[1]))*extent.y),extent)
+		found.append(["\n".join(lines),rect.grow_individual(0.0,-rect.size.y*0.2,0.0,-rect.size.y*0.2)])
+	return found
+
+## The HUD's message line (MessBoxHUDBotLayout) against the window's texts.
+func message_clear() -> bool:
+	var scene: Node=world.hud.original_main_ui_controller._system_message_scene
+	var line: Array=labels(scene)
+	evidence["message"]=line.map(func(row: Array) -> String: return row[0])
+	return line.size()==1 and str(line[0][0]).contains("HP 59 회복") and labels().all(func(row: Array) -> bool: return not row[1].intersects(line[0][1]))
+
+func texts() -> Array:
+	return labels().map(func(row: Array) -> String: return row[0])
+
+func no_overlap(stage: String) -> void:
+	await frames(6)
+	await shot(stage)
+	var rows: Array=labels()
+	var crossed: Array=[]
+	for a: int in rows.size():
+		for b: int in range(a+1,rows.size()):
+			if rows[a][1].intersects(rows[b][1]):crossed.append([rows[a][0],rows[b][0]])
+	check(rows.size()>5 and crossed.is_empty(),"%s: no window text overlaps another (%d texts): %s" % [stage,rows.size(),str(crossed)])
+
+func shot(stage: String) -> void:
+	var dir: String=OS.get_environment("TWILIGHT_ENCHANT_SHOT")
+	if dir.is_empty() or DisplayServer.get_name()=="headless":return
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(dir.path_join(stage.get_slice(" ",0)+".png"))
