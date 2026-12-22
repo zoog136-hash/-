@@ -73,4 +73,6 @@ func _ui_audit_2026_11_21(hud: String) -> void:
 	var v20: String = FileAccess.get_file_as_string("res://scripts/hud_v20.gd")
 	check(v20.contains("\"\\n※ 기본 축복 소모량은 TWILIGHT 조정값\" if preload(\"res://scripts/boot/build_flags.gd\").developer_ui() else \"\""), "the 아인하사드 tuning note is debug-only")
 	var refine: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_refine_window.gd")
-	check(refine.contains("refine_contents_enabled\")==false and preload(\"res://scripts/boot/build_flags.gd\").developer_ui()") and refine.contains("_mode.begins_with(\"amount:\") and preload(\"res://scripts/boot/build_flags.gd\").developer_ui()"), "질서의 연금 developer notes are debug-only")
+	# The ContentsControl note is gone from every build, not only from release.
+	check(not refine.contains("ContentsControl Refine") and not refine.contains("get(\"refine_contents_enabled\")"), "질서의 연금 never writes the ContentsControl note into the original message slot")
+	check(refine.contains("_mode.begins_with(\"amount:\") and preload(\"res://scripts/boot/build_flags.gd\").developer_ui()"), "질서의 연금 developer notes are debug-only")
