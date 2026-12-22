@@ -109,6 +109,7 @@ CHECKS = [
     ('manual_item_use_pacing_main_test', []),
     ('boot_rss_attribution_test', []),
     ('boot_rss_detail_tables_check_test', []),
+    ('loading_tables_memo_test', []),
     ('boot_loading_path_memory_main_test', []),
     ('startup_seed_pack_adoption_test', []),
     ('built_in_startup_data_test', []),
@@ -1336,6 +1337,8 @@ ISOLATED_CHECKS = frozenset({
     # left by an earlier check makes the lobby offer MigrateLegacy instead of
     # its roster (pack CI 50938428624), so it needs its own empty profile.
     'boot_loading_path_memory_main_test',
+    # Changes its bakes' files and the definitions ZIP's mtime between passes.
+    'loading_tables_memo_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'save_refusal_recovers_main_test',
@@ -2124,6 +2127,7 @@ def main():
                       'craft_button_reason_main_test':'CRAFT_BUTTON_REASON_RESULT',
                       'boot_rss_attribution_test':'BOOT_RSS_ATTRIBUTION_RESULT',
                       'boot_rss_detail_tables_check_test':'BOOT_RSS_DETAIL_RESULT',
+                      'loading_tables_memo_test':'LOADING_TABLES_MEMO_RESULT',
                       'boot_loading_path_memory_main_test':'BOOT_LOADING_MEMORY_RESULT',
                       'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
