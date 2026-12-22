@@ -8159,6 +8159,7 @@ func _load_patch523_equipment() -> void:
 
 
 func _apply_loaded_patch523_equipment() -> void:
+	preload("res://scripts/crafting/compiled_record_cache.gd").install(patch523_equipment)
 	patch523_material_choices.clear()
 	patch523_owned_material_choices.clear()
 	patch523_craft_item_cache={}
