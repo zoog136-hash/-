@@ -15,13 +15,16 @@
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 강화 전후 Lv·Exp·게이지 | 원본 형식 | `Lv.%d`, `Exp` 소수 4자리 % (원본 자리 표시 `00.0000%`), 게이지는 먹인 뒤 경험치 ÷ 필요 경험치 | 원본 CSB 자리 표시 + 기존 levelup quote 값 (#573) |
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 성공 확률 버튼 | 원본 | 기존 levelup quote의 원본 강화 확률(예: 66.7%) | 원본 표 · 실제 후기 "첫 시도 66.7%, 두 번째 33.3%" https://www.inven.co.kr/board/lineagem/5063/10729 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 뽑기 확률 | 기능 규칙 | 같은 등급 후보 N종 중 1장, 각 1/N(지금 카드 제외). card523_swap execute가 균등하게 뽑음 | `scripts/cards/card_swap523.gd` |
-| 장비 강화 (Enchant_All Nd_Enchant_Multi) | 최대 개수, 거절·중지 문구 | 원본 | 35개(ConstantData 53162), UITextData 48882·48912·59094·59224 | 523 표 |
+| 장비 강화 (Enchant_All Nd_Enchant_Multi) | 최대 개수, 거절·중지 문구 | 원본 | 35개(ConstantData 53162), UITextData 48882·48912·59094 | 523 표 |
 | 장비 강화 (Enchant_All Nd_Enchant_Multi) | 푸른색/붉은색 테두리, 필요 수량, 중지 | 원본 | 목표가 안전이면 Enchant_Base_Bless, 비안전이면 Enchant_Base_Unsafety. 목표까지의 주문서와 수수료가 모자라면 시작하지 않음. 중지하면 그때까지의 강화만 남음 | https://lineagem.plaync.com/board/update/view?articleId=60883ab85e566a0001de051f |
 | 장비 강화 (Enchant_All ListView_Item) | 고른 장비 칸 배치 | TWILIGHT 근사 | Common_Slot 71px 6열 2행 | 목록 크기 426×142가 71의 6×2배. 행 씬은 UI 팩에 없음 |
 | 장비 강화 (Enchant_All Nd_Slot_Multi) | 가운데 칸 내용 | TWILIGHT 근사 | 주문서와 소지 수량 | 바로 아래 글자가 "주문서 필요 수량"이고 장비는 ListView_Item에 따로 있음 |
 | 장비 강화 (다중) | 굴림 간격, 게이지 | TWILIGHT 근사 | 0.8초마다 1회, 굴리는 단계의 Nd_Gauge가 0→100% | ConstantData 55444 AutoEnchantRepeatInterval 800(자동 강화 값). 다중 전용 값은 표에 없음 |
 | 장비 강화 (다중) | 동일 장비 선택 기준 장비의 붉은 테두리 | 원본 동작, 색은 근사 | 마지막에 고른 장비에 Common_Slot Img_Enchant(흰 테두리)를 붉게 칠함 | https://lineagem.plaync.com/board/update/view?articleId=641a05b8c19a0110e2d3edf4 |
 | 장비 강화 (다중) | 제목 글자 | TWILIGHT 근사 | "+2 이름 외 N개를 강화 하시겠습니까?" | 단일 강화 제목 형식. 다중 제목 문자열은 표에 없음 |
+| 장비 강화 (다중) | 실패·소실 뒤 진행 | 사용자 결정 2026-12-22 | 나머지 장비를 계속 강화함. 중지, 주문서 부족, 아데나 부족에서만 멈춤 | 원본에 실패 뒤 규칙이 적힌 곳이 없음. 중단 문구는 49011(주문서를 사용할 수 없는 상태)뿐 |
+| 장비 강화 (다중) | AUTO | 사용자 결정 2026-12-22 | 다중 탭에서 뺌 | 공개된 근거는 축복·은총 부여뿐 |
+| 장비 강화 (다중) | 결과 줄의 유지·하락·강화 불가·중지·미진행 | TWILIGHT 근사 | 장비마다 끝난 상태를 단계 옆에 적음 | 결과 줄은 서버가 채워 표에 문자열이 없음 |
 | 장비 강화 위 시스템 메시지 | 위치 | TWILIGHT 근사 | 창이 열려 있으면 84px 아래 | 원본 자리(600,140)가 강화 시작 버튼(600,150)과 겹침 |
 | 몬스터 도감 (MonsterBook_CollectionView Nd_Story) | 스토리 여는 방법 | TWILIGHT 근사(근거 약함) | 선택한 도감 행을 한 번 더 누르면 스토리, Btn_Close로 닫음. 제목·내용은 원본 StoryTitleDescID·StoryContentDescID, 잠금은 StoryOpenLevel 단계 보상 수령 전 | 원본 CSB에 스토리를 여는 버튼이 따로 없음 |
 | 몬스터 도감 (MonsterBook_CollectionView Nd_Grade) | 등급 행 순서 | TWILIGHT 해석 | 전체, 신화, 전설, 영웅, 희귀, 고급, 일반 (높은 등급부터). 등급 이름과 ID는 원본 Grade.DescID(1 일반 … 5 전설, 32 신화)이고 MonsterBook_Class 프리팹 글자와 같음. 도감 컬렉션 탭에서는 등급 목록을 숨김 | 원본 데이터에 행 순서와 컬렉션 탭 표시 여부가 없음 |

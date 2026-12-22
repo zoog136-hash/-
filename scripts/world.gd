@@ -7640,10 +7640,9 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 		hud.call("open_enhancement", scroll_name, [])
 	_perf_log("강화 목록 갱신", phase_usec)
 
-## 다중 강화 (TWILIGHT 근사): the existing single roll (_attempt_enhancement,
-## its rules, costs, save and rollback) run for each target in turn up to
-## `goal`; stops at the first roll that is not a success (유지 / 하락 / 소실),
-## a refused roll (rules, too few scrolls or Adena) or the scroll running out.
+## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs,
+## save and rollback) run for each target in turn up to `goal`
+## (scripts/enhancement_series.gd holds the order and the stop rules).
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
 ## The roll results that are failures (유지 / 하락 / 소실 / 실패); a success
@@ -7656,19 +7655,14 @@ func _note_enhancement_failure(result: String, _name: String, _record: Dictionar
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
-## `auto` (자동 강화): a failed roll (유지 / 하락) does not stop the series;
-## each target is rolled again until it reaches `goal`, is destroyed or the
-## scrolls run out (at most AUTO_ROLL_LIMIT rolls). `steps` lists every roll.
-## The steps are scripts/enhancement_series.gd; the enchant window runs them one
-## at a time (enhancement_series_begin), this runs them all at once.
-const ENHANCEMENT_SERIES=preload("res://scripts/enhancement_series.gd")
-const AUTO_ROLL_LIMIT: int=ENHANCEMENT_SERIES.AUTO_ROLL_LIMIT
-func enhancement_series_begin(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> RefCounted:
-	return ENHANCEMENT_SERIES.new(self,scroll_name,targets,goal,auto)
+## The enchant window runs a series one roll at a time
+## (enhancement_series_begin); attempt_enhancement_series runs it at once.
+func enhancement_series_begin(scroll_name: String, targets: Array, goal: int) -> RefCounted:
+	return preload("res://scripts/enhancement_series.gd").new(self,scroll_name,targets,goal)
 
-func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int, auto: bool=false) -> Dictionary:
+func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
-	var series: RefCounted=enhancement_series_begin(scroll_name,targets,goal,auto)
+	var series: RefCounted=enhancement_series_begin(scroll_name,targets,goal)
 	while series.step():pass
 	return series.finish()
 

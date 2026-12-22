@@ -2,17 +2,20 @@ extends SceneTree
 ## 다중 강화 on the original Enchant_All / Enchant_Inventory (user report
 ## 2026-12-22: the 일괄 선택 window over the bag list, a black centre slot,
 ## overlapping bottom texts).
-## Always: the one-roll-at-a-time series over a fake world (stop reasons, 중지,
-## the failure policy switch, one save-carrying roll per step).
+## Always: the one-roll-at-a-time series over a fake world (going on past a
+## failed or destroyed item, 중지, scroll and Adena running out).
 ## With the pack (--source523-pack), actual Main at 2000x897 with 20 +2 rings
 ## and 883 original 장신구 마법 주문서 (각인) #226992:
-##  - no two window texts overlap: single, multi, AUTO, 일괄 선택;
+##  - no two window texts overlap: single, multi, 일괄 선택, running;
 ##  - 다중 has its one slot (the 주문서, drawn) and lists the picked items;
 ##  - 일괄 선택 takes the list's place; 등급 row stays off as authored;
 ##  - ConstantData 53162 items at most; too few scrolls / Adena are refused;
 ##  - rolls are made one by one; after every roll the file on disk already
 ##    holds that roll's scroll, fee and item level; 강화 중지 and closing the
-##    window keep the rolls made and roll nothing more.
+##    window keep the rolls made and roll nothing more;
+##  - a 유지 and a 소실 in the middle do not stop the rest, and a new Main on
+##    the same save after closing mid-series holds the same items, scrolls
+##    and Adena.
 ##   TWILIGHT_ENCHANT_SHOT=<dir> also writes pictures (needs a display).
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -48,6 +51,7 @@ class FakeWorld extends Node:
 	var hud:=FakeHud.new()
 	var item_instances: Dictionary={"a":{"level":0},"b":{"level":0},"c":{"level":0}}
 	var inventory: Dictionary={"s":20}
+	var gold: int=1000
 	var enhancement_failures: int=0
 	var enhancement_series_quiet: bool=false
 	var enhancement_series_last: Dictionary={}
@@ -60,10 +64,13 @@ class FakeWorld extends Node:
 	func _enhancement_candidates(_k: String, _m: String, _n: String) -> Array:return item_instances.keys()
 	func _enhancement_powder_text(amount: int) -> String:return str(amount)
 	func _request_general_save() -> void:pass
+	func enhancement_series_quote(_n: String, raws: Array, _goal: int) -> Dictionary:
+		return {"scrolls":1,"cost":10,"blocked":raws if item_instances[raws[0]].get("blocked",false) else []}
 	func _attempt_enhancement(_n: String, id: String) -> void:
 		var result: String=results.pop_front() if not results.is_empty() else "success"
 		var from: int=int(item_instances[id].level)
 		inventory.s-=1
+		gold-=10
 		if result=="success":item_instances[id].level=from+1
 		elif result=="destroy":item_instances.erase(id)
 		enhancement_series_last={"result":result,"from":from,"to":from+1 if result=="success" else from}
@@ -88,12 +95,12 @@ func run() -> void:
 
 ## --- The series over a fake world ---------------------------------------------
 
-func _fake(results: Array[String], goal: int, auto: bool=false) -> Array:
+func _fake(results: Array[String], goal: int) -> Array:
 	var fake:=FakeWorld.new()
 	fake.add_child(fake.hud)
 	fake.results=results
 	root.add_child(fake)
-	return [fake,load(SERIES).new(fake,"s",["a","b","c"],goal,auto)]
+	return [fake,load(SERIES).new(fake,"s",["a","b","c"],goal)]
 
 func series() -> void:
 	var pair: Array=_fake([],2)
@@ -106,26 +113,29 @@ func series() -> void:
 	check(not run_.step() and fake.inventory.s==17,"no roll after 중지")
 	check(fake.hud.opened.size()==1,"the target list is refreshed once at the end")
 	fake.free()
-	pair=_fake(["success","maintain"],1)
-	while pair[1].step():pass
-	var failed: Dictionary=pair[1].finish()
-	check(failed.stop=="fail" and int(failed.rolls)==2 and int(pair[0].item_instances.c.level)==0,"today's rule: the first failure ends the series: "+str(failed))
-	pair[0].free()
-	pair=_fake(["success","destroy"],1)
-	pair[1].continue_after_failure=true
+	pair=_fake(["maintain","destroy","success"],1)
 	while pair[1].step():pass
 	var went_on: Dictionary=pair[1].finish()
-	check(went_on.stop=="" and int(went_on.rolls)==3 and int(went_on.reached)==2 and int(went_on.failed)==1 and int(pair[0].item_instances.c.level)==1,"the policy switch goes on with the remaining items: "+str(went_on))
+	check(went_on.stop=="" and int(went_on.rolls)==3 and int(went_on.reached)==1 and int(went_on.failed)==2 and went_on.results=={"a":"maintain","b":"destroy","c":"goal"},"a failed and a destroyed item do not stop the rest, and are not rolled again: "+str(went_on))
 	pair[0].free()
 	pair=_fake([],9)
 	pair[0].inventory.s=2
 	while pair[1].step():pass
-	check(pair[1].finish().stop=="scroll" and pair[0].inventory.s==0,"the scroll running out ends it")
+	var dry: Dictionary=pair[1].finish()
+	check(dry.stop=="scroll" and pair[0].inventory.s==0 and dry.results.is_empty(),"the scroll running out ends it; no item is reported lost")
 	check(pair[0].hud.opened[0][1].is_empty(),"a used-up scroll lists no target")
 	pair[0].free()
-	pair=_fake(["maintain","decrease","success"],1,true)
+	pair=_fake([],9)
+	pair[0].gold=25
 	while pair[1].step():pass
-	check(pair[1].finish().stop=="" and pair[0].inventory.s==15,"자동 강화 rolls a failed item again")
+	check(pair[1].finish().stop=="adena" and pair[0].gold==5 and pair[0].inventory.s==18 and "아데나" in pair[0].hud.messages[-1],"too little Adena ends it before the roll and says so: "+str(pair[0].hud.messages))
+	pair[0].free()
+	pair=_fake([],1)
+	pair[0].item_instances.b.blocked=true
+	pair[0].item_instances.erase("a")
+	while pair[1].step():pass
+	var skipped: Dictionary=pair[1].finish()
+	check(skipped.results=={"a":"missing","b":"blocked","c":"goal"} and int(skipped.rolls)==1,"an item without a rule or gone is passed over: "+str(skipped))
 	pair[0].free()
 
 ## --- Original screen ----------------------------------------------------------
@@ -184,13 +194,11 @@ func screen() -> void:
 	check(shown("Nd_Common/Enchant_Base_Unsafety")==bool(window.series_quote().unsafe),"an unsafe goal has the red frame")
 	check(basis_shown().size()==1,"(%d) the last pick is outlined for 동일 장비 선택" % basis_shown().size())
 	if window.series_quote().unsafe:check(shown("Nd_Enchant_Multi/Nd_Money/Text_0"),"an unsafe goal shows the warning")
-	window._set_auto(true)
-	await no_overlap("4 다중 강화 AUTO")
+	check(not shown("Nd_Btn_Auto") and not shown("Nd_Auto_Enchant"),"다중 has no AUTO switch")
 	window._open_select_mode()
 	await no_overlap("5 일괄 선택")
 	check(shown(INVEN+"Nd_SelectMode") and not shown(INVEN+"Nd_InvenMode"),"일괄 선택 takes the bag list's place")
 	window._pick_levels()
-	window._set_auto(false)
 	await no_overlap("6 전체 선택")
 	check(shown(INVEN+"Nd_InvenMode") and window.picked().size()==RINGS,"확인 returns to the list with every ring picked")
 	var limit: int=int(DEF.row("ConstantData",53162).get("Value",0))
@@ -214,7 +222,7 @@ func refusals() -> void:
 	window._scroll_row=row
 
 func rolling() -> void:
-	lucky=_lucky()
+	lucky=_seed(0.0)
 	# +2 -> +3 of two rings.
 	window._reset_multi()
 	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
@@ -257,19 +265,72 @@ func rolling() -> void:
 	window._close_requested()
 	await create_timer(1.2).timeout
 	check(not window.is_open() and not window.running() and ledger(world.inventory,world.item_instances,world.gold)==after,"closing the window ends the series and it stays closed")
+	await failures_go_on()
 	# The last scroll: the items that are still there are not reported 소실.
-	var kept: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],"scroll")
+	var kept: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],{"results":{}})
 	window._candidates=[]
-	var listed: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],"scroll")
-	check(str(listed.rows[0].next)=="+2" and listed.rows==kept.rows,"a kept item is not 소실 when the scroll is used up: "+str(listed.rows))
+	var listed: Dictionary=window._multi_detail(world.hud,[{"target_id":ring_target(),"name":"r","level":2}],{"results":{}})
+	check(str(listed.rows[0].next)=="+2 미진행" and listed.rows==kept.rows,"a kept item is not 소실 when the scroll is used up: "+str(listed.rows))
 
-## A seed whose first draws are all the lowest: every roll here succeeds.
-func _lucky() -> int:
+## A seed whose first 0..100 draw is within 0.4 of `percent`.
+func _seed(percent: float) -> int:
 	var rng:=RandomNumberGenerator.new()
 	for value: int in range(1,200000):
 		rng.seed=value
-		if rng.randf()<0.02 and rng.randf()<0.02 and rng.randf()<0.02:return value
+		if absf(rng.randf_range(0.0,100.0)-percent)<0.4:return value
 	return 1
+
+## Four +2 rings: 유지 or 하락, 소실, success, then the window closes; a new Main reads
+## the same save.
+func failures_go_on() -> void:
+	open()
+	await frames(10)
+	window=world.hud.original_main_ui_controller.enchant_window()
+	window._set_multi(true)
+	window._reset_multi()
+	var picks: Array=rings().slice(0,5).map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in picks:window._toggle_pick(id)
+	window._set_goal(3)
+	var row: Dictionary=window._listed(picks[0])
+	var held: float=float(row.no_change_chance)+float(row.decrease_chance)
+	evidence["chances"]=[row.success_chance,row.no_change_chance,row.decrease_chance,row.destroy_chance]
+	var lost: int=_seed(99.6)
+	var kept: int=_seed(float(row.success_chance)+held*0.5) if held>0.0 else lost
+	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	window._multi_requested()
+	if not await rolled(3,[kept,lost,lucky]):return
+	var results: Array=window._series.steps.map(func(step: Dictionary) -> String: return step.result)
+	check(results[1]=="destroy" and results[0]!="success" and results[2]=="success" and window._series.steps.map(func(step: Dictionary) -> String: return step.target)==picks.slice(0,3),"a failure and a 소실 go on with the next item: "+str(results))
+	check(ring_level(picks[1])==-1 and ring_level(picks[2])==3 and ring_level(picks[3])==2,"only the rolled items changed")
+	await no_overlap("11 소실 뒤")
+	var untouched: Array=rings().map(func(entry: Dictionary) -> String: return str(entry.target_id)).filter(func(id: String) -> bool: return not id in picks)
+	if not await rolled(4,[kept,lost,lucky,lucky]):return
+	var detail: Dictionary=window._multi_detail(world.hud,window._run.before,window._series.outcome(""))
+	var lines: Array=detail.rows.map(func(line: Dictionary) -> String: return line.next)
+	evidence["rows"]=lines
+	check(lines[1]=="소실" and lines[2]=="+3" and lines[3]=="+3" and lines[4]=="+2 미진행" and detail.outcome=="success","the result tells 소실, success and 미진행 apart: "+str(lines))
+	check(untouched.size()>5 and untouched.all(func(id: String) -> bool: return ring_level(id)==2),"items not picked are untouched")
+	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(int(live.scrolls)==int(before.scrolls)-4 and int(before.gold)-int(live.gold)==4*int(row.cost),"four rolls: four scrolls and four fees")
+	# The process ends here: no closing save.
+	world.set_process(false)
+	var path: String=world.save_path()
+	root.remove_child(world)
+	world.free()
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene=world
+	check(world.save_path()==path and QA.enter_game(world),"a new Main opens the same save")
+	await QA.wait_for_aden_source(self,world)
+	world.save_timer=-100000
+	var again: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	check(again==live,"after the restart items, scrolls and Adena are those of the last roll: %s / %s" % [str(live),str(again)])
+	open()
+	await frames(20)
+	window=world.hud.original_main_ui_controller.enchant_window()
+
+func ring_level(target_id: String) -> int:
+	return int(world.item_instances.get(target_id.get_slice("@@@",1),{}).get("level",-1))
 
 func ring_target() -> String:
 	for uid: String in world.item_instances:
@@ -277,10 +338,10 @@ func ring_target() -> String:
 		if int(row.get("level",0))==2 and int(row.get("record",{}).get("source_item_class_id",0))==RING:return str(row.name)+"@@@"+uid
 	return ""
 
-func rolled(count: int) -> bool:
+func rolled(count: int, seeds: Array=[lucky]) -> bool:
 	for i: int in 1200:
 		if not window.running() or window._series.rolls>=count:break
-		world.rng.seed=lucky
+		world.rng.seed=seeds[mini(window._series.rolls,seeds.size()-1)]
 		await process_frame
 	return check(window.running() and window._series.rolls==count,"roll %d was made and the series still runs" % count)
 

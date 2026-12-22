@@ -23,9 +23,9 @@ extends RefCounted
 ## +N, 강화 시작 starts scripts/enhancement_series.gd, one roll per ROLL_SECONDS
 ## with the rolled level's Nd_Gauge filling; the button is then 59094 "강화
 ## 중지", and stopping or closing keeps the rolls made (NC 2021-04-28). The
-## series stops at the first failure (유지 / 하락), a destroyed target or too
-## few scrolls (TWILIGHT 근사, the 523 tables carry no multi-enchant rule; the
-## switch is CONTINUE_AFTER_FAILURE there). Fewer scrolls (48912) or Adena than
+## series goes on past a failed or destroyed item (사용자 결정 2026-12-22, the 523
+## tables carry no rule for it) and stops at 중지 or when the scroll cannot be
+## used. Fewer scrolls (48912) or Adena than
 ## the goal needs refuse the start. Per level, World.enhancement_series_quote
 ## reads the same rule owner as the single roll: Label_Num "주문서 필요 수량"
 ## (the fewest scrolls), Nd_Money Text_Price (수수료, the smallest fee) and
@@ -41,13 +41,8 @@ extends RefCounted
 ## 다중 강화 bag tools: 강화 단계 선택 opens Nd_SelectMode (+0..+9 / 전체, 확 인
 ## picks the listed targets at those levels) and 동일 장비 선택 picks every
 ## target named like the last picked one (both up to MULTI_MAX).
-## 자동 강화 (다중 강화 tab, Nd_Btn_Auto): the Auto switch shows the client's
-## notice and 자동 강화 시작, which asks first (Common_MessageBox) and then
-## runs that series with auto: a failed roll (유지 /
-## 하락) is rolled again until every picked target reaches the goal, one is
-## destroyed or the scrolls run out; the result screen lists the totals and
-## the last rolls. (실패이력 조회 and the saved 강화 실패 이력 were removed with
-## the attempt histories, 사용자 결정 2026-12-08.)
+## (실패이력 조회 and the saved 강화 실패 이력 were removed with the attempt
+## histories, 사용자 결정 2026-12-08.)
 ## The 등급 row (Nd_Grade) is authored hidden on the Adena line and stays off.
 ## 은총 부여 (Nd_Enchant_Grace, opened by using a 성배 from the bag): the owned
 ## grails, their 절대 / 기본 은총 (Enchant_List_Grace), 주문서 / 수수료 from
@@ -111,10 +106,8 @@ const TEXT_TAIL: float=20.0
 ## 다중 강화 picks at most 35 items: the 523 table ConstantData 53162
 ## MaxMultipleEnchantItemAmount.
 const MULTI_MAX: int=35
-## 정책 (user decision pending): 523 authors the AUTO switch in the shared
-## Enchant_All, and the published evidence for it is 축복 / 은총 부여 only.
-## false takes it off the 다중 강화 tab.
-const MULTI_AUTO: bool=true
+## Nd_Btn_Auto and Nd_Auto_Enchant stay off: the published evidence for the
+## 자동 강화 switch is 축복 / 은총 부여 only (사용자 결정 2026-12-22).
 ## Seconds per 다중 강화 roll. TWILIGHT 근사: the tables have no 다중 value;
 ## this is ConstantData 55444 AutoEnchantRepeatInterval (800 ms).
 const ROLL_SECONDS: float=0.8
@@ -137,13 +130,11 @@ const MULTI_TEXTS: Dictionary={
 	48912:"강화 주문서 수량이 부족합니다.",
 	48942:"강화할 아이템과 강화 단계를 선택해 주세요.",
 	49011:"강화 주문서를 사용할 수 없는 상태로 인해 다중 강화가 중단되었습니다.",
-	59094:"강화 중지",
-	59224:"자동 강화 적용 중입니다.\n성공할 때까지 강화를 반복하며 성공 시 자동으로 중지됩니다."}
+	59094:"강화 중지"}
 const MULTI_NO_ADENA: int=31
 const MULTI_LIMIT: int=48882
 const MULTI_NO_SCROLL: int=48912
 const MULTI_STOP: int=59094
-const AUTO_NOTICE: int=59224
 const MULTI_ACQUIRED: int=48902
 const MULTI_PICK: int=48942
 const MULTI_HALTED: int=49011
@@ -151,12 +142,10 @@ const P_MULTI="Enchant_All_Layout/Nd_Enchant_Multi/"
 ## Enchant_All pages with no rule here, kept out of the scene.
 const OTHER_PAGES: Array[String]=["Nd_Enchant_Bless","Nd_Enchant_Smelt","Nd_Enchant_Grace","Nd_ChangeProperty","Nd_Enchant_Properties_Smelt","Nd_Enchant_Skill","Nd_Dissolve","Nd_Delete",
 	"Enchant_ToolTip_Bless","Enchant_ToolTip_Skill","Enchant_ToolTip_Smelt","Enchant_ToolTip_Grace","Enchant_ToolTip_Properties_Smelt"]
-## 자동 강화 confirmation (the client's common message box) and its place on
+## The re-grant confirmation (the client's common message box) and its place on
 ## the 1200x675 design frame (as the dissolve popup).
 const MESSAGE="UI/CommonUi/Common_MessageBox.csb"
 const MESSAGE_POSITION:=Vector2(600.0,-337.5)
-## The result screen's step lines after its summary line.
-const AUTO_STEP_LINES: int=9
 const OTHER_TABS: Array[String]=["Nd_Properties","Nd_Bless","Nd_Magic","Nd_Smelt","Nd_Grace","Nd_Properties_Smelt","Nd_Label"]
 signal closed
 var _pack: RefCounted
@@ -180,12 +169,11 @@ var _goal: int=0
 ## World.enhancement_series_quote for the current picks (cached per key).
 var _quote_key: Array=[]
 var _quote: Dictionary={}
-## 자동 강화 (Nd_Btn_Auto on the 다중 강화 tab) and its pending confirmation.
-var auto: bool=false
+## The pending confirmation (Common_MessageBox).
 var _confirm: Dictionary={}
 var last_series: Dictionary={}
 ## The running 다중 강화 (scripts/enhancement_series.gd, one roll per
-## ROLL_SECONDS) and its {before, goal, auto, token}.
+## ROLL_SECONDS) and its {before, goal, token}.
 var _series: RefCounted
 var _run: Dictionary={}
 var _gauge: Tween
@@ -616,7 +604,7 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"]={"activate":Callable(self,"_enchant_requested"),"displaystate":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal"]={"visible":has}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
-	_auto_spec(spec,has)
+	_button_spec(spec)
 	spec[P_ALL+"Btn_FailHistory"]={"visible":false}
 	# Enchant_Inventory: 장비 / 주문서 tabs, owned list, Adena, close.
 	spec["Enchant_Inventory_Layout/Nd_Inven/Btn_Close"]={"activate":Callable(self,"_close_requested")}
@@ -1330,47 +1318,17 @@ func _pick_same() -> Dictionary:
 	_picked=chosen
 	return _restage()
 
-## 자동 강화 (다중 강화 tab): the Auto switch, its notice and 자동 강화 시작.
-func _auto_spec(spec: Dictionary, has: bool) -> void:
-	if not MULTI_AUTO:auto=false
-	var shown: bool=multi and auto
-	if not multi or not MULTI_AUTO:spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
-	else:
-		spec[P_ALL+"Nd_Btn_Auto/Btn_On"]={"visible":auto,"activate":Callable(self,"_set_auto").bind(false)}
-		spec[P_ALL+"Nd_Btn_Auto/Btn_Off"]={"visible":not auto,"activate":Callable(self,"_set_auto").bind(true)}
-		# Nd_Notice and the 안전 인챈트 경고 (Nd_Money/Text_0) are authored on the
-		# same line; the warning wins.
-		spec[P_ALL+"Nd_Btn_Auto/Nd_Notice"]={"visible":auto and not (has and bool(series_quote().get("unsafe",false)))}
-		spec[P_ALL+"Nd_Btn_Auto/Nd_Notice/Text"]={"role":"source_text","text":multi_text(AUTO_NOTICE)}
-		spec[P_ALL+"Nd_Btn_Auto/Fx_Click"]={"exclude":true}
-		spec[P_ALL+"Nd_Btn_Auto/Fx_Loop"]={"visible":auto}
-	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":not shown}
-	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"visible":shown}
-	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant"]={"activate":Callable(self,"_auto_requested"),"displaystate":has}
-	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Normal"]={"visible":has}
-	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant/Btn_Enchant/Disabled"]={"visible":not has}
-	if _series!=null:
-		var running: String=P_ALL+"Nd_Enchant_Btn/%s/Btn_Enchant" % ("Nd_Auto_Enchant" if shown else "Nd_Enchant")
-		spec[running]={"activate":Callable(self,"_stop_series"),"displaystate":true}
-		spec[running+"/Normal"]={"visible":true}
-		spec[running+"/Normal/Label"]={"role":"source_text","text":multi_text(MULTI_STOP)}
-		spec[running+"/Disabled"]={"visible":false}
-
-func _set_auto(value: bool) -> Dictionary:
-	if _series!=null:return {"ok":true,"ignored_while_running":true}
-	auto=value
-	return _restage()
-
-## 자동 강화 시작: asks first (Common_MessageBox), then runs the series.
-func _auto_requested() -> Dictionary:
-	if _series!=null:return {"ok":true,"ignored_while_running":true}
-	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
-	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
-	if not _pack.manifest.get("scenes",{}).has(MESSAGE):return _multi_requested(true)
-	_confirm={"title":"자동 강화","top":"선택한 장비 %d개를 +%d까지 자동으로 강화합니다." % [_picked.size(),_goal],
-		"bottom":"실패해도 반복하며 소실·주문서 부족 시 멈춥니다 (주문서 최소 %s개)" % _number(scrolls_needed()),
-		"yes":Callable(self,"_multi_requested").bind(true)}
-	return _restage()
+## 강화 시작 / 강화 중지 while a 다중 강화 runs; the 자동 강화 controls stay off.
+func _button_spec(spec: Dictionary) -> void:
+	spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}
+	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":true}
+	if _series==null:return
+	var running: String=P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"
+	spec[running]={"activate":Callable(self,"_stop_series"),"displaystate":true}
+	spec[running+"/Normal"]={"visible":true}
+	spec[running+"/Normal/Label"]={"role":"source_text","text":multi_text(MULTI_STOP)}
+	spec[running+"/Disabled"]={"visible":false}
 
 func _mount_confirm(root: Node2D) -> void:
 	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
@@ -1438,7 +1396,7 @@ func _reset_multi() -> Dictionary:
 	_goal=0
 	return _restage()
 
-func _multi_requested(auto_series: bool=false) -> Dictionary:
+func _multi_requested() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_enchant_window_host_unavailable")
 	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
@@ -1457,17 +1415,17 @@ func _multi_requested(auto_series: bool=false) -> Dictionary:
 	var before: Array=[]
 	for entry: Variant in _candidates:
 		if entry is Dictionary and str(entry.get("target_id","")) in targets:before.append((entry as Dictionary).duplicate(true))
-	var run: Dictionary={"before":before,"goal":_goal,"auto":auto_series}
-	var started: Dictionary={"ok":true,"started":"auto" if auto_series else "multi","targets":targets.size(),"goal":_goal}
+	var run: Dictionary={"before":before,"goal":_goal}
+	var started: Dictionary={"ok":true,"started":"multi","targets":targets.size(),"goal":_goal}
 	# 강화 시작 starts the series at once (no confirmation step).
 	if world.has_method("enhancement_series_begin") and hud.is_inside_tree():
 		_run=run
 		select_mode=false
-		_series=world.call("enhancement_series_begin",_scroll,targets,_goal,auto_series)
+		_series=world.call("enhancement_series_begin",_scroll,targets,_goal)
 		_restage()
 		_schedule_roll()
 		return started.merged({"running":true})
-	var outcome: Variant=world.callv("attempt_enhancement_series",[_scroll,targets,_goal,true] if auto_series else [_scroll,targets,_goal])
+	var outcome: Variant=world.call("attempt_enhancement_series",_scroll,targets,_goal)
 	_series_ended(run,outcome if outcome is Dictionary else {})
 	return started.merged({"series":last_series})
 
@@ -1552,12 +1510,11 @@ func _series_ended(run: Dictionary, outcome: Dictionary) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
 	var stop: String=str(outcome.get("stop",""))
-	var label: String="자동 강화" if run.auto else "다중 강화"
-	if not run.auto:_multi_messages(hud,run.before,run.goal,stop)
+	_multi_messages(hud,run.before,run.goal,stop)
 	if int(outcome.get("rolls",0))<=0:return
-	var detail: Dictionary=_multi_detail(hud,run.before,stop)
-	if run.auto:detail["rows"]=auto_rows(outcome)
-	present("success" if stop.is_empty() else "fail","+%d %s 완료" % [run.goal,label] if stop.is_empty() else label+" 중단",detail)
+	var clean: bool=stop.is_empty() and int(outcome.get("failed",0))==0
+	var won: bool=(outcome.get("steps",[]) as Array).any(func(step: Dictionary) -> bool: return str(step.result)=="success") if outcome.has("steps") else clean
+	present("success" if won else "fail",("+%d 다중 강화 완료" % run.goal if clean else "다중 강화 완료") if stop.is_empty() else "다중 강화 중단",_multi_detail(hud,run.before,outcome))
 
 ## The item's level now (-1: gone). Read from the item, not from the list:
 ## the list is empty once the scroll is used up.
@@ -1581,7 +1538,8 @@ func _multi_title() -> String:
 	return "%s%s 외 %d개를 강화 하시겠습니까?" % ["+%d " % int(entry.get("level",0)) if int(entry.get("level",0))>0 else "",str(entry.get("name","")).get_slice(" · 원본#",0),_picked.size()-1]
 
 ## The client's 다중 강화 log lines: 48902 for each target now at the goal,
-## 49011 when the series stopped because the scroll ran out.
+## 49011 when the scroll could not be used any more; Adena running out also
+## shows the client's own line for that.
 func _multi_messages(hud: Node, before: Array, goal_level: int, stop: String) -> void:
 	if not hud.has_method("append_log"):return
 	for entry: Dictionary in before:
@@ -1590,22 +1548,10 @@ func _multi_messages(hud: Node, before: Array, goal_level: int, stop: String) ->
 		if level>=goal_level and int(entry.get("level",0))<goal_level:
 			var word: String="+%d %s" % [level,ITEM_IDENTITY.plain_text(str(entry.get("name","")).get_slice(" · 원본#",0))]
 			hud.call("append_log",ITEM_IDENTITY.particles(multi_text(MULTI_ACQUIRED).replace("%param%",word),word))
-	if stop=="scroll":
+	if stop=="adena" and hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_NO_ADENA))
+	if stop in ["scroll","adena"]:
 		hud.call("append_log",multi_text(MULTI_HALTED))
-		if hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_HALTED))
-
-## 자동 강화 result lines: the totals, then the last rolls (+from -> +to).
-static func auto_rows(outcome: Dictionary) -> Array:
-	var steps: Array=outcome.get("steps",[])
-	var wins: int=steps.filter(func(s: Dictionary) -> bool: return str(s.get("result",""))=="success").size()
-	var rows: Array=[{"label":"자동 강화","now":"%d회" % steps.size(),"next":"성공 %d · 실패 %d" % [wins,steps.size()-wins]}]
-	var first: int=maxi(0,steps.size()-AUTO_STEP_LINES)
-	for index: int in range(first,steps.size()):
-		var step: Dictionary=steps[index]
-		var result: String=str(step.get("result",""))
-		var next: String="소실" if result=="destroy" else ("+%d" % int(step.get("to",0)))+("" if result=="success" else (" 하락" if result=="decrease" else " 유지"))
-		rows.append({"label":"%d회 %s" % [index+1,str(step.get("name","")).get_slice(" · 원본#",0)],"now":"+%d" % int(step.get("from",0)),"next":next})
-	return rows
+		if stop=="scroll" and hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_HALTED))
 
 ## Drops picked targets that left the candidate list (sold, destroyed).
 func _prune_picked() -> void:
@@ -1700,17 +1646,27 @@ func _single_rows(target_id: String, before: Dictionary, result: String, from_le
 		rows.append({"label":label,"now":_value(a*sign),"next":"%s(%s)" % [_value(b*sign),_delta((b-a)*sign)] if not is_equal_approx(a,b) else _value(b*sign)})
 	return rows
 
-## 다중 강화: one line per target, +start -> +result (or 소실).
-func _multi_detail(hud: Node, before: Array, stop: String) -> Dictionary:
+## 다중 강화: one line per target, +start -> +result with what became of it
+## (소실 / 유지 / 하락 / 강화 불가 / 미진행; TWILIGHT 근사: the client's result rows
+## come from the server). The screen's picture is the first item that rose,
+## else the first one.
+func _multi_detail(hud: Node, before: Array, outcome: Dictionary) -> Dictionary:
 	var rows: Array=[]
+	var results: Dictionary=outcome.get("results",{})
+	var shown: Dictionary={}
 	for entry: Dictionary in before:
-		var level: int=_level_now(hud,str(entry.get("target_id","")))
-		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % int(entry.get("level",0)),
-			"next":"소실" if level<0 else "+%d" % level})
-	var first: Dictionary=before[0] if not before.is_empty() else {}
-	var from_level: int=int(first.get("level",0))
-	var to_level: int=maxi(0,_level_now(hud,str(first.get("target_id",""))))
-	return {"outcome":"destroy" if stop=="destroy" else ("success" if stop.is_empty() else "maintain"),"from":from_level,"to":to_level,
+		var id: String=str(entry.get("target_id",""))
+		var from: int=int(entry.get("level",0))
+		var level: int=_level_now(hud,id)
+		var result: String=str(results.get(id,""))
+		var note: String=str({"maintain":" 유지","decrease":" 하락","blocked":" 강화 불가"}.get(result,""))
+		if result.is_empty() and outcome.has("results"):note=" 미진행" if level==from else " 중지"
+		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % from,"next":"소실" if level<0 else "+%d%s" % [level,note]})
+		if shown.is_empty() or (level>from and int(shown.to)<=int(shown.from)):shown={"entry":entry,"from":from,"to":level}
+	var first: Dictionary=shown.get("entry",{})
+	var to_level: int=int(shown.get("to",0))
+	var from_level: int=int(shown.get("from",0))
+	return {"outcome":"destroy" if to_level<0 else ("success" if to_level>from_level else "maintain"),"from":from_level,"to":maxi(0,to_level),
 		"title":str(first.get("name","")).get_slice(" · 원본#",0),"record":_record_of(hud,first),"rows":rows,"multi":true}
 
 ## The item picture record the existing image owner resolves ({} without one).

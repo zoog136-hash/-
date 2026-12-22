@@ -24,7 +24,7 @@ var failures: Array[String]=[]
 var w: Node
 var h: Node
 var c: Node
-var auto_rolls: int=-1
+var multi_rolls: int=-1
 
 func _initialize() -> void:run.call_deferred()
 
@@ -54,12 +54,12 @@ func run() -> void:
 			await _trade()
 			await _production()
 			await _enchant()
-			await _auto_enchant()
+			await _multi_enchant()
 			await _grace()
 			await _shop()
 		w.queue_free()
 		await frames()
-	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":pack_mode,"auto_rolls":auto_rolls}, pack_mode, "trade/production/enchant/grace/shop original sub-UIs")))
+	print("ORIGINAL_COMMERCE_SUBUI_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pack_checked":pack_mode,"multi_rolls":multi_rolls}, pack_mode, "trade/production/enchant/grace/shop original sub-UIs")))
 	quit(0 if failures.is_empty() else 1)
 
 ## Pure rules (no original files).
@@ -69,8 +69,6 @@ func _rules() -> void:
 	ck(SHOP.event_notice(202610010000,seasons).contains("단계별 구매 기준") and SHOP.event_notice(1,[]).begins_with("진행 중인 상점 이벤트가 없습니다 · 데일리"),"a live season needs its missing step amounts")
 	# The saved 강화 실패 이력 was removed with the attempt histories (2026-12-08).
 	ck(not ResourceLoader.exists("res://scripts/enhancement_fail_log523.gd") and not ENCHANT.new().has_method("_history"),"the 강화 실패 이력 log and its 실패이력 조회 action are gone")
-	var auto_lines: Array=ENCHANT.auto_rows({"steps":[{"name":"검","result":"success","from":0,"to":1},{"name":"검","result":"maintain","from":1,"to":1},{"name":"검","result":"destroy","from":1,"to":0}]})
-	ck(auto_lines.size()==4 and auto_lines[0].next=="성공 1 · 실패 2" and auto_lines[2].next=="+1 유지" and auto_lines[3].next=="소실","자동 강화 result lines")
 	var rows: Array=[{"key":"a","bundle_price":300,"unit_price":3.0},{"key":"b","bundle_price":100,"unit_price":10.0},{"key":"c","bundle_price":200,"unit_price":1.0}]
 	ck(TRADE.sorted_listings(rows,1,true).map(func(r: Dictionary)->String:return r.key)==["b","c","a"],"판매 금액 오름차순")
 	ck(TRADE.sorted_listings(rows,2,false).map(func(r: Dictionary)->String:return r.key)==["b","a","c"],"개당 판매 금액 내림차순")
@@ -304,9 +302,9 @@ func _enchant() -> void:
 	h._close_workspace()
 	await frames()
 
-## --- 자동 강화 / 실패 이력 --------------------------------------------------------------
+## --- 다중 강화 / 실패 이력 --------------------------------------------------------------
 
-func _auto_enchant() -> void:
+func _multi_enchant() -> void:
 	# 수정 단검: the original 523 ItemClass 423 (the Inven catalog row "423"
 	# was deleted with catalog_v19, 3f83d4ac; items come from the 523 pack).
 	var record: Dictionary=w._catalog_item_from_source_id("m523:item:423")
@@ -331,34 +329,21 @@ func _auto_enchant() -> void:
 	# the 강화 list shows every target and no 등급 button.
 	ck(int(enchant.last_result.get("listed",-1))==candidates.size(),"the 강화 list holds every target")
 	ck(not enchant._last_out.keys().any(func(key: String)->bool:return key.contains("/Nd_Grade")),"no 등급 row over the Adena line")
-	if not enchant.multi and not await touch(action_area(enchant._scene,"_set_multi",[true]),"다중 강화 tab (auto)"):return
-	ck(enchant.multi,"다중 강화 tab for 자동 강화")
-	ck(not is_instance_valid(action_area(enchant._scene,"_auto_requested")),"자동 강화 시작 waits for the Auto switch")
+	if not enchant.multi and not await touch(action_area(enchant._scene,"_set_multi",[true]),"다중 강화 tab"):return
+	ck(enchant.multi and enchant._scene.find_child("Btn_Auto",true,false)==null and not enchant._last_out.keys().any(func(key: String)->bool:return key.contains("/Nd_Btn_Auto")),"다중 강화 has no AUTO switch (사용자 결정 2026-12-22)")
 	enchant._toggle_pick(target)
 	await frames()
 	if not await touch(action_area(enchant._scene,"_set_goal",[9]),"+9 goal"):return
-	if not await touch(action_area(enchant._scene,"_set_auto",[true]),"Auto switch"):return
-	ck(enchant.auto and is_instance_valid(action_area(enchant._scene,"_set_auto",[false])),"Auto turns on (Btn_On)")
-	ck(inert_buttons(enchant._scene).filter(func(n: String)->bool:return not n.ends_with("_On")).is_empty(),"no inert button with Auto on: "+str(inert_buttons(enchant._scene)))
-	if not await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작"):return
-	ck(enchant.confirming() and enchant._scene.find_child("EnchantAutoConfirm",true,false)!=null,"자동 강화 asks first (Common_MessageBox)")
-	await touch(action_area(enchant._scene,"_confirm_cancel"),"취소")
-	ck(not enchant.confirming() and enchant.last_series.is_empty() and int(w.inventory.get(scroll,0))==60,"취소 rolls nothing")
-	await touch(action_area(enchant._scene,"_auto_requested"),"자동 강화 시작 again")
 	var failures_before: int=int(w.enhancement_failures)
-	if not await touch(action_area(enchant._scene,"_confirm_yes"),"확인"):return
-	ck(enchant.running(),"자동 강화 rolls one by one")
+	if not await touch(action_area(enchant._scene,"_enchant_requested"),"강화 시작"):return
+	ck(enchant.running() and not enchant.confirming(),"강화 시작 rolls one by one without a confirmation")
 	while enchant.running():await process_frame
 	var series: Dictionary=enchant.last_series
-	auto_rolls=int(series.get("rolls",0))
+	multi_rolls=int(series.get("rolls",0))
 	var steps: Array=series.get("steps",[])
-	if str(series.get("stop",""))=="refused" and int(series.get("rolls",0))==0:
-		ck(true,"the world refuses the roll here: nothing rolled")
-	else:
-		ck(int(series.get("rolls",0))>=1 and steps.size()==int(series.rolls) and 60-int(w.inventory.get(scroll,0))==steps.size(),"자동 강화 rolls until a stop, one scroll per roll: "+str(series).left(300))
-		ck(str(series.get("stop","")) in ["","destroy","scroll","limit"],"a 유지 / 하락 roll does not stop it: "+str(series.get("stop")))
-		var failed: int=steps.filter(func(s: Dictionary)->bool:return str(s.result)!="success").size()
-		ck(int(w.enhancement_failures)-failures_before==failed,"every failed roll is counted (%d)" % failed)
+	ck(multi_rolls>=1 and steps.size()==multi_rolls and 60-int(w.inventory.get(scroll,0))==steps.size(),"one scroll per roll: "+str(series).left(300))
+	ck(str(series.get("stop","?"))=="" and (int(series.reached)==1 or int(series.failed)==1),"the item reaches +9 or ends at its first failure: "+str(series).left(300))
+	ck(int(w.enhancement_failures)-failures_before==int(series.failed),"every failed roll is counted (%d)" % int(series.failed))
 	if enchant.is_presenting():enchant.end_presentation()
 	var screen: RefCounted=enchant.result_screen()
 	if screen!=null and screen.is_open():screen.close()
