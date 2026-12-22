@@ -467,7 +467,7 @@ func _info_spec(spec: Dictionary) -> void:
 	# 로그아웃 and 캐릭터 선택 share one place in the authored row; 로그아웃
 	# is the same return to the character lobby (no account to sign out of).
 	spec[p+"RightContents/Contact/Btn_Logout"]={"exclude":true}
-	spec[p+"RightContents/Btn_Credit"]={"activate":Callable(self,"_say").bind("TWILIGHT · 원작 Lineage M 523 리소스 기반 오프라인 RPG")}
+	spec[p+"RightContents/Btn_Credit"]={"activate":Callable(self,"_say").bind("원작 리니지M의 리소스를 사용한 오프라인 RPG입니다")}
 
 ## --- Fill: the left menu, the sliders and the list scrolls -----------------------
 

@@ -171,6 +171,12 @@ static func original_name(id: int) -> String:
 static func display_name(record: Dictionary, key: String) -> String:
 	var id: int = item_class_id(record, key)
 	var text: String = original_name(id) if id > 0 else ""
+	# 23 items (합성 포인트 주문서 …) hold a description of several lines in
+	# IdentifiedDescID. Their DescID is the name; only what is shown changes,
+	# the bag key keeps the text it was saved under.
+	if text.contains("\n"):
+		var named: String = _label(int(row(id).DescID)) if _integer(row(id).get("DescID")) else ""
+		if not named.is_empty() and not named.contains("\n"): text = named
 	if text.is_empty():
 		text = str(record.get("source_display_name", ""))
 	if text.is_empty(): text = plain_text(key if not key.is_empty() else str(record.get("name", "")))
@@ -261,6 +267,9 @@ static func screen_text(text: String, developer: bool = preload("res://scripts/b
 	var value: String = clean_message(text)
 	if developer: return value
 	value = strip_build_tags(value)
-	if not developer_wording(value): return value
+	return unavailable() if developer_wording(value) else value
+
+## The original generic notice, "지금은 이용할 수 없습니다.".
+static func unavailable() -> String:
 	var notice: String = "" if SOURCE.not_installed() else str(SOURCE.row("UITextData_Korean", UNAVAILABLE).get("Description", "")).strip_edges()
 	return notice if not notice.is_empty() else "지금은 이용할 수 없습니다."

@@ -161,7 +161,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var cost: int=int(rule.raw.Cost)
 		var cap: int=int(source.cap(id,int(state.extension)))
 		var effect: Dictionary=source.effect(id,1)
-		var target: String=" · "+str(rule.target) if not str(rule.target).is_empty() else ""
+		var target: String=" · "+preload("res://scripts/growth/half_elixir_view.gd").target_label(str(rule.target)) if not str(rule.target).is_empty() else ""
 		var row: Dictionary={"member":ROW,"spec":{"Panel_ElixirInfo/Text_Title":{"role":"source_text","text":str(rule.label)+target},
 			"Panel_ElixirInfo/Text_Title_Value":{"role":"source_text","text":"%d/%d" % [count*cost,cap]},
 			"Panel_ElixirInfo/Text_Title_ExtendValue":{"role":"source_text","text":"+"+str(effect.get("value",""))},

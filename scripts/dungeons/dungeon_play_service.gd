@@ -1001,7 +1001,7 @@ static func stage_original_item(owner: Object, overrides: Dictionary, item_class
 	return {"ok":true,"overrides":staged.overrides}
 
 func buy_buff(buff_id: int) -> Dictionary:
-	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"오림 자체 실행 중에만 준비 강화 가능"}
+	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"준비 강화는 오림 던전에 들어간 뒤 구매할 수 있습니다"}
 	if state.active.buffs.has(str(buff_id)):return {"ok":false,"reason":"이미 구매한 강화"}
 	for buff: Dictionary in rules.data.declarations.OrimsTrailBuff:
 		if int(buff.BuffClassID)!=buff_id:continue
