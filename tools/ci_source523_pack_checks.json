@@ -31,6 +31,9 @@
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
   },
+  "craft_button_reason_main_test": {
+   "reason": "Needs the original pack: 제 작 is touched in the original 제작 window on actual Main at 2000x897 without materials, without 아데나 and with everything held. Without the pack it reports skipped."
+  },
   "store_sell523_test": {
    "args": ["--manual-restock","--cart-quantity-touch","--source523-shop-fixture"],
    "reason":"Verify the stocked and empty SKU paths and re-editing a weighted product through the original cart before selling."

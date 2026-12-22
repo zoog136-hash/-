@@ -86,6 +86,7 @@ CHECKS = [
     ('startup_seed_adoption_test', []),
     ('startup_seed_device_missed_tables_test', []),
     ('world_boot_frames_test', []),
+    ('craft_button_reason_main_test', []),
     ('selection_trail_polygon_test', []),
     ('town_npc_special_dungeon_main_test', []),
     ('world_load_game_frames_test', []),
@@ -1346,6 +1347,7 @@ ISOLATED_CHECKS = frozenset({
     'android_critical_effect_field_main_test',
     # Real Main walk through freed obstacles; enters a character and travels.
     'small_obstacle_walk_main_test',
+    'craft_button_reason_main_test',
     'critical_effect_undrawn_notice_test',
     'character_equipped_tap_detail_main_test',
     'current523_bank_object_static_attributes_test',
@@ -1951,6 +1953,7 @@ def main():
                       'world_load_game_frames_test':'WORLD_LOAD_GAME_FRAMES_RESULT',
                       'card_gacha_reopen_frames_test':'CARD_GACHA_REOPEN_RESULT',
                       'manual_item_use_pacing_main_test':'MANUAL_ITEM_USE_PACING_RESULT',
+                      'craft_button_reason_main_test':'CRAFT_BUTTON_REASON_RESULT',
                       'boot_rss_attribution_test':'BOOT_RSS_ATTRIBUTION_RESULT',
                       'boot_loading_path_memory_main_test':'BOOT_LOADING_MEMORY_RESULT',
                       'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
