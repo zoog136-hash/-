@@ -68,9 +68,9 @@ func listed() -> void:
 		for territory: Dictionary in zone.territories:
 			check(not ids.has(int(territory.id)),"a territory is in one zone only: %d"%int(territory.id))
 			ids[int(territory.id)]=true;extra+=int(territory.extra)
-		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324]),"+5 once per place: %s %d"%[zone.key,extra])
+		check(extra==5 or (extra==0 and int(zone.land) in [48774,49324] and not zone.has("evidence")),"+5 once per place: %s %d"%[zone.key,extra])
 		added.append(extra)
-	check(document.zones.size()==127 and added.count(5)==119 and added.count(0)==8,"19 field and 100 dungeon spots gain five, the 8 tower spots that had more keep their count")
+	check(document.zones.size()==136 and added.count(5)==128 and added.count(0)==8,"19 field and 109 dungeon spots gain five, the 8 tower spots that had more keep their count")
 	# Two zones of a Land are different places.
 	for a: Dictionary in document.zones:
 		for b: Dictionary in document.zones:
@@ -200,7 +200,9 @@ func projection() -> void:
 	var document: Dictionary=HOTSPOTS.document()
 	var expected: Dictionary={}
 	for zone: Dictionary in document.zones:
-		for territory: Dictionary in zone.territories: expected.get_or_add(int(zone.land),{})[int(territory.id)]=territory
+		for territory: Dictionary in zone.territories:
+			if zone.has("evidence"): territory.evidence=zone.evidence
+			expected.get_or_add(int(zone.land),{})[int(territory.id)]=territory
 	for land: int in expected:
 		var links: RefCounted=LINKS.shared_land(str(settings.root),land,str(aden.manifest.lands[str(land)].asset_path),str(settings.sha))
 		if not check(links!=null,"verified Land %d"%land): continue
@@ -220,7 +222,8 @@ func projection() -> void:
 		for id: int in expected[land]:
 			var territory: Dictionary=links.territories.get(id,{})
 			var name: String=str(territory.get("Name","")).replace(" ","")
-			check(name.contains("폭젠") or name.contains("핫스팟"),"original spot name %d"%id)
+			check(name.contains("폭젠") or name.contains("핫스팟") or evident(links,territory,expected[land][id].get("evidence",{})),"original spot name or mark %d"%id)
+			check(expected[land][id].has("evidence")!=(name.contains("폭젠") or name.contains("핫스팟")),"evidence is stated only where the name has none %d"%id)
 			var rect: Array=expected[land][id].rect
 			check([int(territory.StartX),int(territory.StartY),int(territory.EndX)-int(territory.StartX)+1,int(territory.EndY)-int(territory.StartY)+1]==rect.map(func(v: Variant) -> int:return int(v)),"original rectangle %d"%id)
 		for region: Dictionary in host.data.monster_spawn:
@@ -230,3 +233,15 @@ func projection() -> void:
 		for key: String in summary.get("hotspot_zones",{}):
 			var count: int=summary.hotspot_zones[key]
 			check(count>=6 and count<=11 and (not key.begins_with("faith") or count==11) and (not key.begins_with("petra") or count==10),"%s holds %d"%[key,count])
+
+## The original mark of a spot whose own name has none.
+func evident(links: RefCounted,territory: Dictionary,evidence: Dictionary) -> bool:
+	if evidence.has("marker_territory"):
+		var marker: Dictionary=links.territories.get(int(evidence.marker_territory),{})
+		return str(marker.get("Name","")).contains("핫스팟") and int(marker.StartX)>=int(territory.StartX) and int(marker.EndX)<=int(territory.EndX) and int(marker.StartY)>=int(territory.StartY) and int(marker.EndY)<=int(territory.EndY)
+	if not evidence.has("monster_label"): return false
+	for relation: Dictionary in links.shard.spawn_relations:
+		if int(relation.TerritoriesID)!=int(territory.ID): continue
+		for view: Dictionary in links.views_by_pack.get(int(relation.NpcSpawnPackID),[]):
+			if int(view.IsSpawn)==1 and str(links.npcs.get(int(view.NpcClassID),{}).get("Name","")).contains(str(evidence.monster_label)): return true
+	return false

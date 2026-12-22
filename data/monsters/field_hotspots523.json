@@ -1,6 +1,6 @@
 {
 	"schema": "twilight-field-hotspots523-v1",
-	"basis": "The original Territories.Name marks these repeat hunting spots (폭젠 / 핫스팟; both words name one territory in the 시간의 균열 rows). The original tables carry no instance count or respawn time: `extra` and `instant_respawn` are the user's request of 2026-12-21, not original numbers.",
+	"basis": "The original Territories.Name marks these repeat hunting spots (폭젠 / 핫스팟; both words name one territory in the 시간의 균열 rows). A zone whose name lacks them carries `evidence`: ordinary monsters the original labels 핫스팟 (`monster_label`), or a marker territory so named inside it (`marker_territory`). The original tables carry no instance count or respawn time: `extra` and `instant_respawn` are the user's request of 2026-12-21, not original numbers.",
 	"enabled": true,
 	"zones": [
 		{"key": "petra_1", "title": "페트라 사막 1", "land": 4, "enabled": true, "instant_respawn": true, "territories": [{"id": 258732, "rect": [32336, 33631, 17, 17], "extra": 5}]},
@@ -129,6 +129,15 @@
 		{"key": "spot_287041", "title": "기억의 섬 2구역-2", "land": 50911, "enabled": true, "instant_respawn": true, "territories": [{"id": 287041, "rect": [32911, 32945, 27, 19], "extra": 5}]},
 		{"key": "spot_287051", "title": "기억의 섬 2구역-3", "land": 50911, "enabled": true, "instant_respawn": true, "territories": [{"id": 287051, "rect": [32914, 32887, 26, 17], "extra": 5}]},
 		{"key": "spot_287061", "title": "기억의 섬 2구역-4", "land": 50911, "enabled": true, "instant_respawn": true, "territories": [{"id": 287061, "rect": [32860, 32934, 23, 29], "extra": 5}]},
-		{"key": "spot_295491", "title": "화염의 성소 핫스팟-1", "land": 51191, "enabled": true, "instant_respawn": true, "territories": [{"id": 295491, "rect": [32981, 32753, 23, 23], "extra": 5}]}
+		{"key": "spot_295491", "title": "화염의 성소 핫스팟-1", "land": 51191, "enabled": true, "instant_respawn": true, "territories": [{"id": 295491, "rect": [32981, 32753, 23, 23], "extra": 5}]},
+		{"key": "spot_159173", "title": "화염던전 2층 핫스팟", "land": 46411, "enabled": true, "instant_respawn": true, "territories": [{"id": 159173, "rect": [32731, 32798, 22, 18], "extra": 5}]},
+		{"key": "spot_167911", "title": "이계의 균열 이동 주문서 핫스팟", "land": 47111, "enabled": true, "instant_respawn": true, "territories": [{"id": 167911, "rect": [32729, 32791, 30, 30], "extra": 5}]},
+		{"key": "spot_169491", "title": "이계의 균열 1구역 세미 핫스팟 1", "land": 47111, "enabled": true, "instant_respawn": true, "territories": [{"id": 169491, "rect": [32835, 32817, 15, 28], "extra": 5}]},
+		{"key": "spot_169501", "title": "이계의 균열 1구역 세미 핫스팟 2", "land": 47111, "enabled": true, "instant_respawn": true, "territories": [{"id": 169501, "rect": [32830, 32844, 21, 27], "extra": 5}]},
+		{"key": "spot_169511", "title": "이계의 균열 2구역 세미 핫스팟 1", "land": 47111, "enabled": true, "instant_respawn": true, "territories": [{"id": 169511, "rect": [32801, 32795, 17, 25], "extra": 5}]},
+		{"key": "spot_169521", "title": "이계의 균열 3구역 세미 핫스팟 1", "land": 47111, "enabled": true, "instant_respawn": true, "territories": [{"id": 169521, "rect": [32731, 32847, 37, 21], "extra": 5}]},
+		{"key": "spot_223552", "title": "악몽의 섬 물 1구역", "land": 48532, "enabled": true, "instant_respawn": true, "evidence": {"monster_label": "핫스팟"}, "territories": [{"id": 223552, "rect": [32773, 32606, 24, 33], "extra": 5}]},
+		{"key": "spot_254354", "title": "신념의 탑 4층 중앙3", "land": 49324, "enabled": true, "instant_respawn": true, "evidence": {"monster_label": "핫스팟"}, "territories": [{"id": 254354, "rect": [32791, 32852, 20, 21], "extra": 5}]},
+		{"key": "spot_228060", "title": "신념의 탑 3층 중앙큰방5", "land": 48774, "enabled": true, "instant_respawn": true, "evidence": {"marker_territory": 230502}, "territories": [{"id": 228060, "rect": [32789, 32853, 22, 22], "extra": 5}]}
 	]
 }
