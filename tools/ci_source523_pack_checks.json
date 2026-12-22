@@ -282,11 +282,17 @@
   "loading_tables_memo_test": {
    "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
   },
+  "definitions_zip_sha_test": {
+   "reason": "Needs the installed 523 definitions ZIP: readers reuse the shared reader's measured SHA only for its path and size, never after a reset; without the pack only the verified-stamps part for another path runs (reported as skipped)."
+  },
   "combination_archive_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: from_zip takes its SHA-256 from the shared reader for the same path and size, an install and a reset reader hash again; without the pack only the other-path part runs (reported as skipped)."
   },
   "town_npc_regions_store_test": {
    "reason": "Needs the installed 523 definitions ZIP: the first region miss stores every town NPC region, each equal to the direct projection, and a later process reads them without preparing; without the pack only the unavailable path runs (reported as skipped)."
+  },
+  "current523_source_bank_shared_tables_test": {
+   "reason": "Needs the installed 523 tables and the pack's bank manifest (from --source523-pack): every source-bank lookup and selection through the shared reader must equal the per-table dictionaries; without the pack it reports skipped."
   },
   "boot_index_once_test": {
    "args": [
