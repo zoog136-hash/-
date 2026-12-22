@@ -71,6 +71,7 @@ var _deferred_projects: Dictionary={}
 static var _scoped_trees: Dictionary={}
 ## ListView content meta: the list's own input handler (its "input" binding).
 const LIST_INPUT_META="source_list_input"
+const LIST_ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 ## source_button_router.DRAG_META (the router reads it on a captured press).
 const ROUTER_DRAG_META="source_drag_forward"
 const LIST_DRAG_AUTO_META="source_drag_forward_auto"
@@ -620,7 +621,7 @@ func _build(source: Dictionary) -> Node2D:
 		input_area.position=Vector2(0,-float(widget.size[1]))
 		input_area.size=Vector2(widget.size[0],widget.size[1])
 		input_area.mouse_filter=Control.MOUSE_FILTER_STOP
-		input_area.gui_input.connect(direct_binding.input)
+		LIST_ROUTER.connect_list_input(input_area,direct_binding.input)
 		origin.add_child(input_area)
 	# A binding may state "touch_enabled" for a button the client enables at
 	# run time (Cocos setTouchEnabled(true) after loading an authored false).
@@ -851,7 +852,7 @@ func _build(source: Dictionary) -> Node2D:
 		if scroll_binding.has("position"):
 			var positioned: Dictionary=scroll.set_source_position(scroll_binding.position)
 			if not positioned.ok:_build_error=str(positioned.error);node.free();return null
-		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input)
+		if not inspection_only and bool(widget.touchEnabled):scroll.bind_input(scroll_binding.input,bool(scroll_binding.get("control_local",false)))
 		child_origin=scroll.content
 	if source.classname=="PageView" and not inspection_only:
 		var pages=preload("res://scripts/ui/original_ui/source_page_view.gd").new()

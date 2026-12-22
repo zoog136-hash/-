@@ -1133,7 +1133,7 @@ static func forward_drag(root: Node2D, out: Dictionary, suffix: String, input: C
 	if not is_instance_valid(button):return
 	button.set_meta(Router.DRAG_META,input)
 	var area: Variant=button.get("_input_area")
-	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
+	if area is Control:Router.connect_list_input(area,input)
 
 func _set_tab(tab_name: String) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}

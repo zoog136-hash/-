@@ -468,7 +468,7 @@ static func _forward_drag(scene: Node2D, offset: int, input: Callable) -> void:
 	if not is_instance_valid(button):return
 	button.set_meta(Router.DRAG_META,input)
 	var area: Variant=button.get("_input_area")
-	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
+	if area is Control:Router.connect_list_input(area,input)
 
 func _card(entry: Dictionary, panel: Object) -> Dictionary:
 	return _card_for(entry,panel)

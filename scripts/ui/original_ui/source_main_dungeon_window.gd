@@ -1191,7 +1191,7 @@ static func Storage_forward(root: Node2D, out: Dictionary, suffix: String, scrol
 	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(scroller.input):area.gui_input.connect(scroller.input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,scroller.input)
 
 func _class_picture(root: Node2D, out: Dictionary, suffix: String, class_id: int, title: String) -> bool:
 	return _apply_item_picture(root,out,suffix,SourceImages.describe_item_class(class_id,title))

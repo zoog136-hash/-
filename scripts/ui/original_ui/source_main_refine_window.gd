@@ -394,7 +394,7 @@ func _forward_scroll(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=(node.get_meta("source_button") if node.has_meta("source_button") else null) if is_instance_valid(node) else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(_scroll_input):area.gui_input.connect(_scroll_input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,_scroll_input)
 
 func _slot_picture(root: Node2D, out: Dictionary, suffix: String, item_class_id: int, title: String) -> bool:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
