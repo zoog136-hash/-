@@ -22,6 +22,9 @@ const GROUPS: Array = [
 static var _sampled: int = 0
 static var _task: int = -1
 static var _result: Dictionary = {}
+## How long the worker read: the kernel holds this app's memory map meanwhile,
+## which can delay other threads that ask for memory.
+static var _read_msec: int = 0
 ## The finished samples of this run, for the performance report.
 static var _maps: Array[Dictionary] = []
 
@@ -67,12 +70,16 @@ static func heartbeat(played_seconds: float, path: String = "/proc/self/smaps") 
 			fields[group + "_rss_mb"] = int(_result[group][0]) / 1024
 			fields[group + "_swap_mb"] = int(_result[group][1]) / 1024
 		_result = {}
+		if not fields.is_empty(): fields["read_ms"] = _read_msec
 		if not fields.is_empty(): _maps.append({"at_s": int(played_seconds)}.merged(fields))
 		return fields
 	if _sampled >= SAMPLE_AT_SECONDS.size() or played_seconds < SAMPLE_AT_SECONDS[_sampled]: return {}
 	_sampled += 1
 	if not FileAccess.file_exists(path): return {}
-	_task = WorkerThreadPool.add_task(func() -> void: _result = measure(path), false, "memory map")
+	_task = WorkerThreadPool.add_task(func() -> void:
+		var started: int = Time.get_ticks_msec()
+		_result = measure(path)
+		_read_msec = Time.get_ticks_msec() - started, false, "memory map")
 	return {}
 
 # --- Slow frames ---------------------------------------------------------------
@@ -89,11 +96,21 @@ static var _before: PackedInt64Array = PackedInt64Array()
 static var _slow: Dictionary = {}
 static var _slow_total: Dictionary = {}
 
-## [major faults, CPU nanoseconds] of the main thread, or empty.
-static func thread_counters(folder: String) -> PackedInt64Array:
+## The thread that asks: it must be the one running the game loop. On Android
+## that is Godot's GLThread (GodotRenderer.onDrawFrame -> GodotLib.step), not
+## the process's first thread, which is Java's and mostly idle. Without this
+## file nothing is judged ("unread"); no other thread stands in for it.
+const OWN_THREAD := "/proc/thread-self"
+## 1 when the loop runs on the process's first thread (a PC), 0 when not (a
+## phone), -1 before the first reading: shows in the report which one was read.
+static var _loop_is_first: int = -1
+
+## [major faults, CPU nanoseconds] of the calling thread, or empty.
+static func thread_counters(folder: String = OWN_THREAD) -> PackedInt64Array:
 	var stat: String = _first_line(folder + "/stat")
 	var after: PackedStringArray = stat.substr(stat.rfind(")") + 2).split(" ", false)
 	if stat.is_empty() or after.size() < 13: return PackedInt64Array()
+	_loop_is_first = int(int(stat.get_slice(" ", 0)) == OS.get_process_id())
 	var cpu: int = int(_first_line(folder + "/schedstat").get_slice(" ", 0))
 	# Without schedstat: user + system time in 10 ms ticks.
 	if cpu <= 0: cpu = (int(after[11]) + int(after[12])) * 10000000
@@ -104,13 +121,13 @@ static func _first_line(path: String) -> String:
 	return file.get_line() if file != null else ""
 
 ## "paged": the frame read this app's own memory back from storage. "busy": the
-## main thread computed. "waited": neither, so the GPU or the display's pace.
+## loop thread computed. "waited": neither, so the GPU or the display's pace.
 static func judge(elapsed_usec: int, before: PackedInt64Array, after: PackedInt64Array) -> String:
 	if before.is_empty() or after.is_empty(): return "unread"
 	if after[0] - before[0] >= PAGED_FAULTS: return "paged"
 	return "busy" if float(after[1] - before[1]) / 1000.0 >= float(elapsed_usec) * BUSY_SHARE else "waited"
 
-static func frame(elapsed_usec: int, folder: String) -> void:
+static func frame(elapsed_usec: int, folder: String = OWN_THREAD) -> void:
 	var slow: bool = elapsed_usec >= SLOW_USEC
 	if not slow and _watch <= 0: return
 	var now: PackedInt64Array = thread_counters(folder)
@@ -139,7 +156,7 @@ const KINDS: Array[String] = ["paged", "busy", "waited", "unread"]
 ## this run, or {} when nothing was measured.
 static func summary() -> Dictionary:
 	if _maps.is_empty() and _slow_total.is_empty(): return {}
-	return {"maps": _maps.duplicate(true), "slow": _slow_total.duplicate(true)}
+	return {"maps": _maps.duplicate(true), "slow": _slow_total.duplicate(true), "loop_is_first": _loop_is_first}
 
 ## The same from a saved report: known names and numbers only.
 static func clean(value: Variant) -> Dictionary:
@@ -157,10 +174,12 @@ static func clean(value: Variant) -> Dictionary:
 		for kind: String in KINDS:
 			var row: Variant = value.slow.get(kind)
 			if row is Array and row.size() == 2 and row.all(func(part: Variant) -> bool: return part is int or part is float): slow[kind] = [int(row[0]), int(row[1])]
-	return {} if maps.is_empty() and slow.is_empty() else {"maps": maps, "slow": slow}
+	if maps.is_empty() and slow.is_empty(): return {}
+	var first: Variant = value.get("loop_is_first")
+	return {"maps": maps, "slow": slow, "loop_is_first": clampi(int(first), -1, 1) if first is int or first is float else -1}
 
 static func _field_names() -> Array[String]:
-	var names: Array[String] = ["at_s"]
+	var names: Array[String] = ["at_s", "read_ms"]
 	for group: String in GROUPS.map(func(row: Array) -> String: return row[0]) + ["file", "anon"]:
 		names.append(group + "_rss_mb")
 		names.append(group + "_swap_mb")
@@ -176,3 +195,4 @@ static func reset_for_tests() -> void:
 	_slow = {}
 	_slow_total = {}
 	_maps.clear()
+	_loop_is_first = -1

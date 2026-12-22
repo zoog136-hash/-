@@ -44,7 +44,7 @@ func sums() -> void:
 		fields = MAP.heartbeat(66.0, path)
 		if not fields.is_empty(): break
 		OS.delay_msec(5)
-	check(fields.get("heap_rss_mb") == 1 and fields.get("heap_swap_mb") == 4 and fields.get("code_rss_mb") == 2, "its numbers come with a later heartbeat: %s" % [fields])
+	check(fields.has("read_ms") and fields.get("heap_rss_mb") == 1 and fields.get("heap_swap_mb") == 4 and fields.get("code_rss_mb") == 2, "its numbers come with a later heartbeat: %s" % [fields])
 	check(MAP.heartbeat(600.0, path).is_empty() and MAP._task < 0, "once, not every heartbeat")
 	MAP.heartbeat(1201.0, path)
 	check(MAP._task >= 0, "and once more well into the session")
@@ -69,6 +69,11 @@ func slow_frames() -> void:
 	check(MAP._before.is_empty() and MAP.take_slow().is_empty(), "smooth play reads nothing")
 	MAP.frame(80000, thread(100, 100))
 	check(MAP.take_slow() == {"slow_unread_n": 1, "slow_unread_ms": 80}, "the first slow frame has no reading before it")
+	MAP.frame(90000, "user://memory_map_test/none")
+	check(MAP.take_slow() == {"slow_unread_n": 1, "slow_unread_ms": 90}, "without the thread's file nothing is judged")
+	MAP.reset_for_tests()
+	MAP.frame(80000, thread(100, 100))
+	MAP.take_slow()
 	MAP.frame(16000, thread(100, 110))
 	MAP.frame(100000, thread(101, 200))
 	MAP.frame(100000, thread(102, 210))
@@ -82,7 +87,7 @@ func slow_frames() -> void:
 func report() -> void:
 	MAP._maps.append({"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900})
 	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
-	check(cleaned.get("memory", {}).get("maps") == [{"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900}] and cleaned.memory.slow.paged == [1, 100], "the exported report carries both: %s" % [cleaned.get("memory")])
+	check(cleaned.get("memory", {}).get("maps") == [{"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900}] and cleaned.memory.slow.paged == [1, 100] and cleaned.memory.loop_is_first == 0, "the exported report carries both: %s" % [cleaned.get("memory")])
 	check(REPORT.clean_snapshot({"memory": {"maps": [{"path": "/data/user", "heap_rss_mb": "x"}], "slow": {"other": [1, 2], "paged": ["a", 2]}}}).get("memory") == null, "names and texts from elsewhere are dropped")
 	check(not REPORT.clean_snapshot({}).has("memory"), "a run without numbers exports nothing new")
 
@@ -95,16 +100,34 @@ func live() -> void:
 	var probe := PROBE.new()
 	root.add_child(probe)
 	for turn: int in 3: await process_frame
-	check(MAP.thread_counters(probe._thread_folder).size() == 2, "the main thread's counters")
+	check(MAP.thread_counters().size() == 2 and MAP._loop_is_first == 1, "the main thread's counters, here the first thread")
 	OS.delay_msec(70)
 	await process_frame
 	await process_frame
 	check(MAP._watch > 0, "a slow frame starts the watch")
 	var began: int = Time.get_ticks_usec()
-	for turn: int in 100: MAP.thread_counters(probe._thread_folder)
+	for turn: int in 100: MAP.thread_counters()
 	print("MEMORY_MAP_COST usec per read ", (Time.get_ticks_usec() - began) / 100.0)
 	probe.queue_free()
 	await process_frame
+	# Another thread asks about itself: it computes while this one sleeps, as
+	# the phone's loop thread does beside Java's idle first thread.
+	var idle: PackedInt64Array = MAP.thread_counters()
+	var seen: Array = []
+	var other := Thread.new()
+	other.start(func() -> void:
+		var before: PackedInt64Array = MAP.thread_counters()
+		var until: int = Time.get_ticks_msec() + 200
+		var sum: float = 0.0
+		while Time.get_ticks_msec() < until: sum += sqrt(sum + 1.0)
+		var after: PackedInt64Array = MAP.thread_counters()
+		seen.append_array([before, after, MAP._loop_is_first, MAP.judge(200000, before, after)]))
+	OS.delay_msec(260)
+	other.wait_to_finish()
+	var first: PackedInt64Array = MAP.thread_counters()
+	check(seen[1][1] - seen[0][1] > 60000000, "the asking thread's own CPU time: %d ms" % ((seen[1][1] - seen[0][1]) / 1000000))
+	check(first[1] - idle[1] < 60000000, "not the sleeping first thread's: %d ms" % ((first[1] - idle[1]) / 1000000))
+	check(seen[2] == 0 and MAP._loop_is_first == 1, "and the record says which thread it was")
 
 func run() -> void:
 	groups()

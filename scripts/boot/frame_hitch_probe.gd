@@ -16,8 +16,6 @@ const ALIVE_MSEC: int = 5000
 var _tail: Node
 var _alive_at: int = 0
 var _entered_at: int = Time.get_ticks_msec()
-## Linux and Android only; "" elsewhere.
-var _thread_folder: String = "/proc/self/task/%d" % OS.get_process_id() if DirAccess.dir_exists_absolute("/proc/self/task") else ""
 
 class ProcessTail extends Node:
 	func _init() -> void:
@@ -118,7 +116,7 @@ func _process(_delta: float) -> void:
 	FRAME_HITCH.frame(map_id)
 	if previous_frame_usec > 0:
 		REPORT.observe_frame_elapsed(FRAME_HITCH._last_frame - previous_frame_usec)
-		if not _thread_folder.is_empty(): MEMORY_MAP.frame(FRAME_HITCH._last_frame - previous_frame_usec, _thread_folder)
+		MEMORY_MAP.frame(FRAME_HITCH._last_frame - previous_frame_usec)
 	var now: int = Time.get_ticks_msec()
 	if last_input_msec == 0: last_input_msec = now
 	var player: Variant = host.get("player") if host != null else null
