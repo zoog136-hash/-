@@ -11,6 +11,7 @@ const ARROW := 337
 const UNLOCK := 346901
 const SCROLL := 346891
 const BRAVE := 335
+const WEAPON_SCROLL := 355153
 var world: Node
 var checks: int = 0
 var failures: Array[String] = []
@@ -41,7 +42,8 @@ func run() -> void:
 			world.background_transactions_enabled = false
 			world.level = 95
 			pack_ran = true
-			check(INV.commit(world, [ARROW, UNLOCK, SCROLL, BRAVE].map(func(id: int) -> Dictionary: return {"item_class_id":id, "amount":3 if id in [ARROW, BRAVE] else 1, "bless_raw":1, "enchant":0}), {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}), "items granted: " + world.hud.message_label.text)
+			check(INV.commit(world, [ARROW, UNLOCK, SCROLL, BRAVE, WEAPON_SCROLL].map(func(id: int) -> Dictionary: return {"item_class_id":id, "amount":3 if id in [ARROW, BRAVE] else 1, "bless_raw":1, "enchant":0}), {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}), "items granted: " + world.hud.message_label.text)
+			await unarmed()
 			await arrows()
 			await doll()
 			await outranked()
@@ -62,6 +64,17 @@ func use(id: int) -> String:
 	await world._activate_inventory_input(held(id))
 	evidence[str(id) + "/" + str(evidence.size())] = world.hud.message_label.text
 	return world.hud.message_label.text
+
+## The scroll needs a weapon: say that, not that the item cannot be used.
+func unarmed() -> void:
+	var worn: Dictionary = world.equipped_items.get("weapon", {})
+	world.equipped_items["weapon"] = {}
+	world._invalidate_equipment_static()
+	var before: Dictionary = world.inventory.duplicate()
+	var said: String = await use(WEAPON_SCROLL)
+	check(world.inventory == before and said == "필요 장비를 착용하지 않았습니다.", "the scroll waits for a weapon: " + said)
+	world.equipped_items["weapon"] = worn
+	world._invalidate_equipment_static()
 
 func arrows() -> void:
 	var name: String = held(ARROW).get_slice("@@@", 0)
