@@ -1649,8 +1649,72 @@ func boss_overhead(npc_class_id: int, allow_unranked_boss: bool = false) -> Node
 	var node: String=BossOverhead.resource_name(npc_class_id)
 	if node.is_empty() and allow_unranked_boss: node=BossOverhead.UNRANKED_BOSS_MARK
 	if node.is_empty():return null
+	var mark: Node2D=_take_boss_mark(node)
+	if mark!=null:
+		if BossOverhead.start(mark).get("ok",false):return mark
+		mark.queue_free()
 	var built: Dictionary=BossOverhead.build(_pack,node)
+	if built.get("ok",false):(built.scene as Node2D).set_meta("boss_mark_rank",node)
 	return built.scene if built.get("ok",false) else null
+
+## Building a mark reads and assembles its whole original scene (15-19 ms on a
+## PC, the largest part of a boss's spawn frame). A mark whose boss is gone is
+## kept here, stopped and hidden, for the next boss of the same rank.
+const BOSS_MARKS_KEPT: int=4
+var _boss_marks: Node2D
+var _boss_marks_pack: RefCounted
+
+func _boss_mark_shelf() -> Node2D:
+	if not is_instance_valid(_boss_marks):
+		if not is_instance_valid(_coordinates):return null
+		_boss_marks=Node2D.new()
+		_boss_marks.name="BossMarkShelf"
+		_boss_marks.visible=false
+		_boss_marks.process_mode=Node.PROCESS_MODE_DISABLED
+		_coordinates.add_child(_boss_marks)
+	if not is_same(_boss_marks_pack,_pack):
+		for old: Node in _boss_marks.get_children():old.queue_free()
+		_boss_marks_pack=_pack
+	return _boss_marks
+
+func _take_boss_mark(rank: String) -> Node2D:
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return null
+	for mark: Node in shelf.get_children():
+		if not mark.is_queued_for_deletion() and mark.get_meta("boss_mark_rank","")==rank:
+			shelf.remove_child(mark)
+			return mark
+	return null
+
+## Takes back a mark that boss_overhead() handed out. True when it is kept.
+func return_boss_overhead(mark: Node2D) -> bool:
+	var rank: String=str(mark.get_meta("boss_mark_rank",""))
+	var shelf: Node2D=_boss_mark_shelf()
+	if rank.is_empty() or shelf==null:return false
+	var kept: int=0
+	for other: Node in shelf.get_children():
+		if other.get_meta("boss_mark_rank","")==rank and not other.is_queued_for_deletion():kept+=1
+	if kept>=BOSS_MARKS_KEPT:return false
+	if mark.get_parent()!=null:mark.get_parent().remove_child(mark)
+	BossOverhead.rest(mark)
+	shelf.add_child(mark)
+	return true
+
+## One mark of this NPC's rank ready on the shelf (map loading).
+func prewarm_boss_overhead(npc_class_id: int) -> bool:
+	if _pack==null:return false
+	var rank: String=BossOverhead.resource_name(npc_class_id)
+	if rank.is_empty():rank=BossOverhead.UNRANKED_BOSS_MARK
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return false
+	for mark: Node in shelf.get_children():
+		if mark.get_meta("boss_mark_rank","")==rank and not mark.is_queued_for_deletion():return false
+	var built: Dictionary=BossOverhead.build(_pack,rank)
+	if not built.get("ok",false):return false
+	(built.scene as Node2D).set_meta("boss_mark_rank",rank)
+	BossOverhead.rest(built.scene)
+	shelf.add_child(built.scene)
+	return true
 
 ## --- Original 523 level-up presentation (source_main_level_up, Hud_LevelUp)
 var _level_up: RefCounted
