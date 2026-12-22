@@ -79,10 +79,20 @@ func _auto_on() -> bool:
 	var player: Variant=owner.get("player") if owner!=null else null
 	return player is Object and bool((player as Object).get("auto_enabled"))
 
+## The ground's name without its internal [tags] ("[필드] [글루디오] 깊은 어둠의
+## 숲속" -> "깊은 어둠의 숲속"), as the map teleport list falls back to it
+## (_strip_tags). TWILIGHT approximation: no table holds a unique per-ground
+## client label. Territories.DescID texts repeat ("거친 황야" for four field
+## grounds, "용의 계곡", "엘모어 전초기지" twice), and so do the destination
+## territories' ("알비노 분지", "고룡의 성지"). Label_Title is auto-sized and its
+## ListView_Title (195 wide) does not clip, so the tagged name ran under the
+## coin and price. The list, the confirmation and the report share this name.
 static func entry_name(entry: Dictionary) -> String:
-	if entry.get("hunting_territory") is Dictionary:return str(entry.hunting_territory.get("Name",""))
-	var destinations: Array=entry.get("destinations",[])
-	return str(destinations[0].territory.get("Name","")) if not destinations.is_empty() else ""
+	var territory: Variant=entry.get("hunting_territory")
+	if not territory is Dictionary:
+		var destinations: Array=entry.get("destinations",[])
+		territory=destinations[0].territory if not destinations.is_empty() else {}
+	return MAP_TRAVEL._strip_tags(str(territory.get("Name","")))
 
 func _entry(schedule_id: int) -> Dictionary:
 	if not _grounds.is_empty():return _grounds.get(schedule_id,{})
