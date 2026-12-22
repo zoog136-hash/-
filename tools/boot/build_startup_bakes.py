@@ -33,7 +33,7 @@ MODELS = {
     "source523_consumable_territories", "source523_craft_input_ids", "source523_image_pack",
     "skill_card523_index", "source523_shop_input", "source523_ticket_model", "source_dungeon_candidate", "trade523_market_index",
     "sp2_manifest_actors", "sp2_manifest_members", "sp2_manifest_top", "world_initial_item_weights",
-    "skill_source_direct523", "unconfirmed523_item_contracts",
+    "skill_source_direct523", "unconfirmed523_item_contracts", "bag_substitute_index",
 }
 REQUIRED = {
     "native_item_templates", "equipment_rules", "equipment_rules_catalog_records",

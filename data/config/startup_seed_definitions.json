@@ -109,6 +109,27 @@
     "AlchemyEnchantPriceGroup",
     "AlchemyResult"
    ]
+  },
+  {
+   "report": "later device reports (boot.missed): clan windows (Clan*, UIClanBenefit) and card experience / level-up / fixed merge (BuffCardExperience*, BuffCardLevelUpProbability, BuffCardRuleFixedMergeView)",
+   "tables": [
+    "BuffCardExperienceMapping",
+    "ClanPolicies",
+    "UIClanBenefit",
+    "BuffCardRuleFixedMergeView",
+    "ClanDonateReward",
+    "ClanExperience",
+    "ClanReward",
+    "BuffCardLevelUpProbability",
+    "ClanDonateWeeklyReward",
+    "ClanMemberRankType",
+    "ClanMemberRank",
+    "ClanDonate",
+    "BuffCardExperienceGrade",
+    "BuffCardExperience",
+    "ClanDonatePolicy",
+    "ClanCreateGameClass"
+   ]
   }
  ],
  "relations": [
