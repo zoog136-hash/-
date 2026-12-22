@@ -68,8 +68,9 @@ func find_button(node: Node,method: String,argument: String="") -> Control:
 	return null
 
 func capture(name: String) -> void:
-	await RenderingServer.frame_post_draw
+	# frame_post_draw is never emitted under --headless: check first, then wait.
 	if DisplayServer.get_name()=="headless" or capture_dir.is_empty():return
+	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	root.get_texture().get_image().save_png(capture_dir.path_join(name+".png"))
 
