@@ -10,6 +10,7 @@ extends RefCounted
 ## the tables; the mark sits centred on top of the existing name label.
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const NODE_NAME: String="SourceBossOverhead"
 const MEMBER="UI/Overhead/NameCardLayout_BossMonster.csb"
 const LEVELS: Array[String]=["Nd_Level_0","Nd_Level_1","Nd_Level_2","Nd_Level_3"]
 ## TWILIGHT presentation for verified boss actors with no authored rank.
@@ -40,7 +41,7 @@ static func build(pack: RefCounted, node: String) -> Dictionary:
 	var built: Dictionary=NamedTree.new(pack).scene_of(MEMBER,spec,out)
 	if not built.get("ok",false):return built
 	var scene: Node2D=built.scene
-	scene.name="SourceBossOverhead"
+	scene.name=NODE_NAME
 	# The three other ranks stay hidden for the mark's whole life; their share
 	# of the clip (three quarters of its tracks) was still computed every frame
 	# for every boss near the player.
@@ -60,6 +61,15 @@ static func build(pack: RefCounted, node: String) -> Dictionary:
 ## shown before starts exactly like a new one.
 static func start(scene: Node2D) -> Dictionary:
 	rest(scene)
+	# A mark taken back carries its own name again (the monster finds it by
+	# name; several marks waiting together are renamed by the tree) and none
+	# of what its previous boss changed about it.
+	scene.name=NODE_NAME
+	scene.transform=Transform2D.IDENTITY
+	scene.modulate=Color.WHITE
+	scene.self_modulate=Color.WHITE
+	scene.z_index=0
+	scene.visible=true
 	var played: Dictionary=scene.play("Fx_On",false)
 	if not played.get("ok",false):return played
 	var timer:=Timer.new()

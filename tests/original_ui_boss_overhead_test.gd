@@ -106,6 +106,7 @@ func _reused(pack: RefCounted) -> void:
 	await create_timer(1.0).timeout
 	check(first.playback_status().clip=="Fx_Loop","the first boss's mark is looping")
 	check(hud.return_boss_overhead(first) and not first.is_visible_in_tree() and not first.playback_status().playing,"a returned mark is hidden and stopped")
+	first.scale=Vector2(3,3);first.modulate=Color.RED;first.z_index=9
 	var other: Node2D=hud.boss_overhead(-1,true)
 	check(other!=null and other!=first and other.get_meta("boss_mark_rank","")=="Nd_Level_0","another rank does not get it")
 	var again: Node2D=hud.boss_overhead(79142,true)
