@@ -601,11 +601,72 @@ func _bands() -> void:
 	BANDS.reset_for_test()
 	check(BANDS.band_summary().is_empty(), "reset clears the bands")
 
+func _causes() -> void:
+	_reset()
+	BANDS.reset_for_test()
+	HITCH.configure_draw_delivery(true)
+	var at: int = maxi(1, HITCH.now() - 60000000)
+	_close(at)
+	# 2 s between the draw and the next callback: the second event ran longest.
+	HITCH.process_tail_at_for_test(at + 4000)
+	HITCH.draw_at_for_test(true, at + 5000)
+	HITCH.draw_at_for_test(false, at + 8000)
+	BANDS._mark_input(at + 20000, "drag")
+	BANDS._mark_input(at + 30000, "touch_up", "source_main_shop_window")
+	BANDS._mark_input(at + 1930000, "drag")
+	HITCH.scene_dispatch_at_for_test(false, at + 2000000)
+	_close(at + 2001000)
+	at += 2001000
+	# A long frame of process work is not such a stall.
+	HITCH.process_tail_at_for_test(at + 300000)
+	HITCH.draw_at_for_test(true, at + 301000)
+	HITCH.draw_at_for_test(false, at + 302000)
+	HITCH.scene_dispatch_at_for_test(false, at + 303000)
+	_close(at + 304000)
+	at += 304000
+	var stalls: Array = BANDS.cause_summary().stalls
+	check(stalls.size() == 1 and stalls[0].swap_usec == 12000 and stalls[0].input_usec == 1980000 and stalls[0].events == 3, "a stall splits swap from input: " + str(stalls))
+	check(stalls[0].event == "touch_up" and stalls[0].screen == "source_main_shop_window" and stalls[0].event_usec == 1900000, "the longest event and its screen are named")
+	for i: int in 12: _phase_frame(at, 110000 + i * 1000, 10000); at += 110000 + i * 1000
+	stalls = BANDS.cause_summary().stalls
+	check(stalls.size() == BANDS.STALL_KEEP and stalls[0].usec == 2001000 and stalls[-1].usec == 115000, "the longest stalls are kept in order")
+	check(stalls[1].event == "other" and stalls[1].events == 2, "events of one frame do not leak into the next")
+	# Fault windows: first reading is the base, unknown readings add nothing.
+	BANDS._window_counts = PackedInt64Array([5, 4, 3]); BANDS.close_window(100, false)
+	check(BANDS.cause_summary().faults.is_empty(), "no window before a base reading")
+	BANDS._window_counts = PackedInt64Array([50, 4, 0]); BANDS.close_window(103, false)
+	BANDS._window_counts = PackedInt64Array([20, 15, 9]); BANDS.close_window(2103, false)
+	BANDS._window_counts = PackedInt64Array([9, 9, 9]); BANDS.close_window(-1, false)
+	check(BANDS.cause_summary().faults == [[0, 1, 3, 50, 4, 0], [10, 0, 0, 0, 0, 0], [100, 0, 0, 0, 0, 0], [1000, 1, 2000, 20, 15, 9]], "windows are counted by their faults: " + str(BANDS.cause_summary().faults))
+	BANDS.reset_for_test()
+	for reading: Array in [[1, 0], [2, 0], [3, 500], [4, 510]]:
+		BANDS._window_counts = PackedInt64Array([reading[0], 0, 0]); BANDS.close_window(reading[1], true)
+	check(BANDS.cause_summary().faults.map(func(r: Array) -> int: return r[3]) == [1, 3, 2, 0], "a delayed reading belongs to the window before: " + str(BANDS.cause_summary().faults))
+	const LOG = preload("res://scripts/boot/boot_progress_log.gd")
+	var parts: PackedStringArray = LOG._status_fields("VmSwap:\t  2048 kB\n77 (a) b) S 1 1 1 0 -1 4 900 0 321 0 5 6")
+	check(parts == PackedStringArray(["vmswap_kb=2048", "majflt=321"]), "swap and major faults are read with any process name: " + str(parts))
+	check(LOG.marked_number("a=1 majflt=321 b=2", "majflt") == 321 and LOG.marked_number("a=1", "majflt") == -1, "marked number")
+	const PROBE = preload("res://scripts/boot/frame_hitch_probe.gd")
+	var touch := InputEventScreenTouch.new()
+	check(PROBE.input_kind(touch) == "touch_up" and PROBE.input_kind(InputEventScreenDrag.new()) == "drag", "event kinds")
+	var holder: Node = PROBE.new()
+	var leaf := Control.new()
+	holder.add_child(leaf)
+	check(PROBE.input_screen(leaf) == "frame_hitch_probe" and PROBE.input_screen(null) == "", "a control is named by its nearest script")
+	holder.free()
+	const REPORT = preload("res://scripts/boot/performance_report_session.gd")
+	var raw: Dictionary = {"causes":{"stalls":[{"usec":5, "event":"drag", "screen":"/sdcard/secret", "private":"secret"}, "secret"], "faults":[[0, 1, 2, 3, 4, "secret"], ["secret"]]}}
+	var clean: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":raw}).hitch_log
+	check(clean.causes == {"stalls":[{"usec":5, "event":"drag", "screen":""}], "faults":[[0, 1, 2, 3, 4, 0]]}, "the report keeps labels and numbers only: " + str(clean.get("causes")))
+	BANDS.reset_for_test()
+	_reset()
+
 func _run() -> void:
 	_clean()
 	_window_events()
 	_physics_steps()
 	_bands()
+	_causes()
 	_ordered_boundaries()
 	_post_draw_dispatch()
 	_invalid_boundaries()
