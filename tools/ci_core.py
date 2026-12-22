@@ -420,6 +420,7 @@ CHECKS = [
     ('shop_all_items523_test', []),
     ('shop_original_rules523_main_test', []),
     ('growth_package_once_per_character_main_test', []),
+    ('source523_cash_market_main_test', []),
     ('cash_box_removed_items_main_test', []),
     ('diamond_accessory_box_scroll_main_test', []),
     ('original_ui_craft_result_window_test', []),
@@ -1274,6 +1275,8 @@ ISOLATED_CHECKS = frozenset({
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
+    # Saves a bag filled with diamonds and every cash offer's contents.
+    'source523_cash_market_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
     'original_ui_attendance_window_main_test',
     # Saves mailbox claims into the bag.
@@ -2273,6 +2276,7 @@ def main():
                       'shop_all_items523_test':'SHOP_ALL_ITEMS523_RESULT',
                       'shop_original_rules523_main_test':'SHOP_ORIGINAL_RULES523_RESULT',
                       'growth_package_once_per_character_main_test':'GROWTH_PACKAGE_ONCE_RESULT',
+                      'source523_cash_market_main_test':'CASH_MARKET_MAIN_RESULT',
                       'cash_box_removed_items_main_test':'CASH_BOX_REMOVED_RESULT',
                       'diamond_accessory_box_scroll_main_test':'DIAMOND_ACCESSORY_SCROLL_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
