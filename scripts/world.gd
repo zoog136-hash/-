@@ -4953,8 +4953,17 @@ func _spawn_ground_drop(item_name: String, world_position: Vector2, quantity: in
 	FRAME_HITCH.detail("drop.audio", started)
 	return view
 
+## Weight (carried_weight units) the last pickup would have added when the
+## carrying limit refused it; -1 after any other result.
+var pickup_refused_weight: int = -1
+
+## Weight units that still fit in the bag (negative above the limit).
+func _pickup_weight_room() -> int:
+	return _carrying_capacity() * int(carried_weight.scale) - _inventory_weight_units()
+
 func _collect_ground_drop(drop: Button) -> bool:
 	var pickup_started: int = FRAME_HITCH.now()
+	pickup_refused_weight = -1
 	var collected: bool = _collect_ground_drop_timed(drop)
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
@@ -4997,7 +5006,9 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	var record: Dictionary={}
 	var wallet_item: String=""
 	if acquired.get("handled",false):
-		if not acquired.get("ok",false):hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
+		if not acquired.get("ok",false):
+			pickup_refused_weight=int(acquired.get("weight_units",-1))
+			hud.show_message(str(acquired.get("reason","원본 습득 저장 확인 필요")));return false
 		record=acquired.record
 		wallet_item=LOOT_DROP.PATCH523_DROPS.wallet_name(record.get("item_record",{}))
 	else:
