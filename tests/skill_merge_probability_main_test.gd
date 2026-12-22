@@ -10,7 +10,6 @@ const PRESENCE=preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const POPUP=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
-const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const GRADE_FX=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const INFO: String=WINDOW.COMPOSE_INFO
 ## Material grade -> the original chance as the sentence shows it.

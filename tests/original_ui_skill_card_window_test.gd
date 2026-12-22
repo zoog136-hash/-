@@ -10,7 +10,6 @@ extends SceneTree
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 const POPUP=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
-const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const ROUTER=preload("res://scripts/ui/original_ui/source_button_router.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -228,7 +227,7 @@ func _probability(window: RefCounted, host: Dictionary) -> void:
 	host.world.candidates=[{"card_id":4401,"name":"가"},{"card_id":4402,"name":"나"},{"card_id":4403,"name":"다"}]
 	host.hud.messages.clear()
 	window._merge_probability()
-	if COMPLETE.open_selected(POPUP.INDEX)==null:
+	if POPUP.Records.selected(window._pack,POPUP.SPANS,{})==null:
 		check(window.probability_scene()==null and host.hud.messages==[sentence],"without the original popup the chance stays one message: "+str(host.hud.messages))
 	else:
 		check(window.probability_scene()!=null and host.hud.messages.is_empty(),"합성 확률 opens the original popup without a message")

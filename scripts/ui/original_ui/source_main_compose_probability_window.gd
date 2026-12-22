@@ -3,8 +3,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 합성 tab, over that window: the success sentence, then one title row
 ## (Common_List_Compose_Title) and one row per candidate card
 ## (Common_List_Compose_Info) with its share of a successful 합성.
-## - The scene and its rows are in the installed complete UI only; they are
-##   read through source_complete_ui_scope (data index: spans and hashes).
+## - The scene and its rows are not in the main UI pack. Their decoded records
+##   are read by exact span and hash from the installed complete UI manifest
+##   (source_selected_scene_records), their pictures and font from the main UI
+##   pack. The game pack on the phones keeps that manifest whole, but not the
+##   three .csb files: nothing here may ask for them.
 ## - It reads what skill_card523.merge_preview already returns. No quote token
 ##   is made, nothing is rolled, spent or saved.
 ## - Shares: skill_card523.merge_execute rolls the success first and then takes
@@ -15,12 +18,17 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## 미확인 (the client code is not in the data): that Btn_Probability opens this
 ## scene, that the title row names the material grade, its brackets, the row
 ## order (kept: the feature's own, by card ID) and the grade colours.
-const Complete=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+const Records=preload("res://scripts/ui/original_ui/source_selected_scene_records.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
-const INDEX="res://data/ui/current523_compose_probability_index.json"
 const ROOT="UI/CommonUi/Common_Compose.csb"
 const TITLE_ROW="UI/CommonUi/Common_List_Compose_Title.csb"
 const CARD_ROW="UI/CommonUi/Common_List_Compose_Info.csb"
+## member -> [byte offset, length, SHA-256] in the complete manifest.
+const SPANS: Dictionary={
+	ROOT:[30103614,54524,"6da3778179b535d4fc9fa24765d6e129cc9a96b767edcd734dbe469a8a99ed58"],
+	TITLE_ROW:[30595525,12605,"c42f6e53080560cb4c51281f4b09e4d88c8097624891a284f34982574cb3baf1"],
+	CARD_ROW:[30588443,7037,"f20260c52af3d475154de11173cda8f8655c71b566edc4eb3919dc2dbd08ffc0"],
+}
 const LIST="Nd_Info/Panel_Detail/ListView"
 const CHANCE="Nd_Info/Panel_Probability/Label"
 const NOTICE="Nd_Notice/Label"
@@ -41,12 +49,12 @@ func required_members() -> Array[String]:
 func _root_member() -> String:
 	return ROOT
 
-## The window's own pack when it carries the scenes, else the installed
-## complete UI. {ok:false} without either: the caller keeps its message.
+## The window's own pack when it carries the scenes, else that pack with the
+## three installed records. {ok:false} without either: the caller keeps its message.
 func configure(pack: RefCounted, hud_node: Node) -> Dictionary:
 	var found: Dictionary=super.configure(pack,hud_node) if pack!=null else {}
 	if found.get("ok",false):return found
-	var installed: RefCounted=Complete.open_selected(INDEX)
+	var installed: RefCounted=Records.selected(pack,SPANS,{})
 	return super.configure(installed,hud_node) if installed!=null else _fail("source_compose_probability_not_in_pack")
 
 ## {card_id, name, grade_id, percent} for each candidate, in the given order.

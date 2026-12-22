@@ -154,10 +154,10 @@
 
 ## 스킬 카드 합성 확률 창 (Common_Compose, 2026-12-22)
 
-스킬 카드 창 합성 탭의 "합성 확률" 버튼은 한 줄 메시지 대신 원본 창을 스킬 카드 창 위에 연다. 코드는 `scripts/ui/original_ui/source_main_compose_probability_window.gd`, 읽는 범위는 `data/ui/current523_compose_probability_index.json`(위치·해시·이름만, 원본 바이트 없음)이다.
+스킬 카드 창 합성 탭의 "합성 확률" 버튼은 한 줄 메시지 대신 원본 창을 스킬 카드 창 위에 연다. 코드는 `scripts/ui/original_ui/source_main_compose_probability_window.gd`, 장면은 설치된 `ui_icons/complete_pack/original_ui.json`에서 위치와 해시로 읽고(`source_selected_scene_records.gd`), 그림과 글꼴은 메인 UI 팩의 것을 쓴다. 휴대폰용 게임 팩에는 이 세 장면의 .csb 파일이 없으므로(2026-12-22 시드 세션 확인) .csb 파일을 찾지 않는다.
 
 원본에서 확인한 것
-- 장면 UI/CommonUi/Common_Compose.csb와 줄 장면 Common_List_Compose_Title.csb, Common_List_Compose_Info.csb. 배치·그림·글자 크기·글자색(카드 이름과 등급은 아래 참고)·목록 크기(342×305)는 장면 그대로다. 전체 UI 팩에만 있다.
+- 장면 UI/CommonUi/Common_Compose.csb와 줄 장면 Common_List_Compose_Title.csb, Common_List_Compose_Info.csb. 배치·그림·글자 크기·글자색(카드 이름과 등급은 아래 참고)·목록 크기(342×305)는 장면 그대로다. 메인 UI 팩(ui52)에는 없고 전체 UI 목록에만 있다.
 - 글: UITextData_Korean 49984 "합성 성공 확률은 {0}%입니다.", 53924 "합성 확률", 57213 "합성 성공 확률", 54064 "등급 합성". 아래 안내 문장은 UIStaticTextData_Korean의 COMMON_COMPOSE\ND_NOTICE\LABEL 행("여섯째 자리")을 쓴다. CSB 글자는 "여섯째자리"로 띄어쓰기만 다르다.
 - 성공 확률: BuffCardRuleMergeView 덱 41. 일반 → 영웅 1%, 영웅 → 전설 12%, 전설 → 신화 11%. 합성 시도 보상이 없어(RewardFailPoint 0) Nd_TryInfo는 띄우지 않는다.
 - 카드별 확률 표시는 장면의 자리 표시 "00.00000%"와 같은 소수 다섯 자리다.

@@ -9,7 +9,6 @@ const PRESENCE=preload("res://tests/pack_presence.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
 const POPUP=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
-const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const CARD: int=14991
 var checks: int=0
 var failures: Array[String]=[]
@@ -147,8 +146,9 @@ func main_flow() -> void:
 	await press(info+"Btn_Probability")
 	await capture("compose_probability")
 	# With the original popup in the installed complete UI the sentence stands
-	# in it; without it, in the message line.
-	var installed: bool=COMPLETE.open_selected(POPUP.INDEX)!=null
+	# in it; without it, in the message line. The game pack always has the
+	# manifest that holds its records, with or without the .csb files.
+	var installed: bool=not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()
 	evidence["probability_popup"]=installed
 	ck((window.probability_scene()!=null)==installed,"합성 확률 opens the original popup exactly when it is installed")
 	if window.probability_scene()!=null:
