@@ -19,6 +19,9 @@ var items:Dictionary={}
 var source_input_identity:Dictionary={}
 var source_row_metadata:Dictionary={}
 var _bound_memo:Dictionary={}
+## canonical skill ID -> [locked profile, locked binding, locked member row or
+## null, adapter, its revision, source generation] that passed every check.
+var _locked_accepts:Dictionary={}
 var _bound_adapter_id:int=0
 var _bound_revision:int=-1
 var _bound_generation:int=-1
@@ -63,7 +66,7 @@ func configure(owner:Node)->void:
  # Publish only a complete source read. A failed reconfiguration leaves the
  # previous registries and saved class state intact, with problem blocking quote.
  settings=parsed.settings;costs=parsed.costs;replacements=parsed.replacements
- groups=parsed.groups;labels=parsed.labels;members=parsed.members;items=parsed.items
+ groups=parsed.groups;labels=parsed.labels;members=parsed.members;_lock_members();items=parsed.items
  excluded_input_items=parsed.excluded_input_items
  excluded_input_item_reasons=parsed.excluded_input_item_reasons
  source_row_metadata=parsed.row_metadata
@@ -150,6 +153,47 @@ func rows(zip:ZIPReader,name:String)->Array:
  for row:Variant in parser.data.rows:
   if not row is Dictionary:_input_read_problem='계열 변환 원문 행이 객체가 아닙니다: '+name;return []
  return parser.data.rows
+func _lock_members()->void:
+ # Own copies: the common reader keeps handing out its rows to others.
+ for id:int in members:
+  var row:Dictionary=members[id].duplicate(true)
+  row.make_read_only()
+  members[id]=row
+## Lock the profiles whose group rule allows() verifies, once their owner has
+## finished sharing values (skill_service tick). From then on they cannot
+## change in place, so one complete check is enough. False when all are done.
+var _lock_key:Array=[]
+var _lock_pending:Array=[]
+const LOCK_BUDGET_USEC:int=1000
+func lock_profiles_step(adapter:Object,budget_usec:int=LOCK_BUDGET_USEC)->bool:
+ var key:Array=[adapter.get_instance_id(),adapter.get('revision'),members.size()]
+ if key!=_lock_key:
+  _lock_key=key
+  _lock_pending=[]
+  var skills:Variant=adapter.get('bindings').get('skills',{}) if adapter.get('bindings') is Dictionary else {}
+  if skills is Dictionary:
+   for id:Variant in skills:
+    if skills[id] is Dictionary and members.has(_source_id_value(skills[id].get('spell_id'))):_lock_pending.append(id)
+ if _lock_pending.is_empty():return false
+ var started:int=Time.get_ticks_usec()
+ while not _lock_pending.is_empty() and Time.get_ticks_usec()-started<budget_usec:
+  var id:Variant=_lock_pending.pop_back()
+  _lock_values(adapter.get('profiles').get(id))
+  _lock_values(adapter.get('bindings').skills.get(id))
+ return not _lock_pending.is_empty()
+
+static func _lock_values(value:Variant)->void:
+ if value is Dictionary:
+  if value.is_read_only():return
+  for child:Variant in value.values():
+   if child is Dictionary or child is Array:_lock_values(child)
+  value.make_read_only()
+ elif value is Array:
+  if value.is_read_only():return
+  for child:Variant in value:
+   if child is Dictionary or child is Array:_lock_values(child)
+  value.make_read_only()
+
 func export_state()->Dictionary:return state.duplicate(true)
 func validate(value:Variant)->String:
  if not value is Dictionary or not (value.get('schema') is int or value.get('schema') is float) or value.get('schema')!=1 or value.get('source_snapshot')!='patch523' or not value.get('classes') is Dictionary:return '계열 전환 저장 형식이 손상되었습니다.'
@@ -238,10 +282,18 @@ func _accepted_bound_source_id(record:Dictionary,mastery_only:bool)->int:
  # graph. Never return a candidate ID without the complete source checks.
  if mastery_only and not members.has(0) and (not members.has(id) or (members[id] is Dictionary and not bool(members[id].get('IsRequireSpellGroupMastery',true)))):return 0
  if source_input_identity.get('kind')!='twilight.spell-group.current523.input.v1' or source_input_identity.get('source_snapshot')!='patch523' or source_input_identity.get('archive_sha256')!=SOURCE_SHA or source_input_identity.get('source_sha256')!=SOURCE_SHA:return 0
+ var member:Variant=members.get(id)
+ var accepted:Variant=_locked_accepts.get(canonical_id)
+ if accepted is Array and is_same(accepted[0],profile) and is_same(accepted[1],binding) and is_same(accepted[2],member) \
+  and accepted[3]==adapter.get_instance_id() and accepted[4]==adapter.get('revision') and accepted[5]==_bound_source_generation():return id
  var original:Dictionary=_memoized_spell_row(canonical_id,adapter,binding,profile.get('row_json'),id)
  if original.is_empty() or original!=profile.row:return 0
  if not adapter._profile_payload_problem(canonical_id,profile,original).is_empty():return 0
  if members.has(id) and (not members[id] is Dictionary or members[id]!=original):return 0
+ # Only locked inputs are remembered: the same locked object is the same
+ # content. Anything still writable is checked completely again every time.
+ if profile.is_read_only() and binding.is_read_only() and (member==null or member is Dictionary and member.is_read_only()):
+  _locked_accepts[canonical_id]=[profile,binding,member,adapter.get_instance_id(),adapter.get('revision'),_bound_source_generation()]
  return id
 
 # Only the decoded, verified original row is cached. The caller checks the
