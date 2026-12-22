@@ -24,6 +24,9 @@ func run() -> void:
 		print("HUNT_LIVE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":errors},false,"Aden source live population")))
 		quit(0 if errors.is_empty() else 1)
 		return
+	# The ordinary rules (1 s respawn, no visible respawn, the 2026-12-16 slots)
+	# with the hunting spot list off. field_hotspots523_main_test runs it on.
+	preload("res://scripts/maps/field_hotspots523.gd").use({})
 	root.size=Vector2i(1280,720)
 	world=load("res://Main.tscn").instantiate()
 	root.add_child(world)
