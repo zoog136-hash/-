@@ -65,6 +65,9 @@
    ],
    "reason": "With --source523-pack the test audits the original bag; every row (740) takes ~2500 s even after the 2026-12-09 reveal fix (run 48193935722 timed out at 2700 s), so the pack run audits an even spread of 300 rows over the bag order (all categories). The full audit (--all or no --limit) is run locally before changing the bag, detail or quick slot paths: 2026-12-09 740/740 drag, detail and picker ok."
   },
+  "pass_attendance_progress_main_test": {
+   "reason": "출석 7일차 이후 진행, 다이아 프리미엄 구매, 패스 보상 받기를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "bless_refine523_test": {
    "args": ["--order-census"],
    "reason": "Report the live grade by equipment category partition before checking separate acquired physical inventory."
@@ -100,8 +103,8 @@
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },
-  "pass_attendance_progress_main_test": {
-   "reason": "출석 7일차 이후 진행, 다이아 프리미엄 구매, 패스 보상 받기를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  "card_release_message_main_test": {
+   "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
   }
  }
 }
