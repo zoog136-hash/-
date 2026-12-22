@@ -94,6 +94,10 @@
   "quickslot_empty_tap_register_main_test": {
    "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
   },
+  "skill_drag_register_hitch_main_test": {
+   "timeout": 600,
+   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed. About 90 gestures with real holds and real hitches take 160-180 s locally (default limit 180 s)."
+  },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
    "args": [
