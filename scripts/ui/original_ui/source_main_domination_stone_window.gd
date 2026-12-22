@@ -418,7 +418,7 @@ func _power_probability() -> Dictionary:
 	var set_state: Dictionary=runtime.active_set() if runtime!=null else {}
 	var lines: PackedStringArray=[]
 	for row: Dictionary in set_state.get("entries",[]):
-		if row.type=="InvokeOption":lines.append("원본 발동 확률 %s%% (InvokeOption %d)" % [String.num(float(row.probability_raw)/10000.0,2),int(row.target)])
+		if row.type=="InvokeOption":lines.append("원본 발동 확률 %s%%" % String.num(float(row.probability_raw)/10000.0,2))
 	_message("권능 비활성" if lines.is_empty() else " · ".join(lines))
 	return {"ok":true}
 
@@ -550,7 +550,7 @@ func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control and not area.gui_input.is_connected(_inventory_scroller.input):area.gui_input.connect(_inventory_scroller.input)
+	if area is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,_inventory_scroller.input)
 
 ## A bag stone tapped in the inventory: registered stones leave the
 ## FusionBox, others join it under the same rules as 일괄 등록 (not locked,

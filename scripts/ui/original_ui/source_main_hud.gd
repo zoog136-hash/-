@@ -161,6 +161,8 @@ var _system_message_priority: int=0
 var _system_message_rendered_priority: int=0
 var _system_message_routing: Dictionary={}
 var _system_message_scene: Node2D
+var _system_message_home: Vector2=Vector2.ZERO
+const ENCHANT_MESSAGE_DROP: float=84.0
 var _collection_notice: Node2D
 var _system_message_result: Dictionary={}
 var _system_message_model: Dictionary={}
@@ -379,6 +381,14 @@ func _input(event: InputEvent) -> void:
 		if _native_buttons.route(event,event.position,modal).get("handled",false):
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
+		return
+	var probability: Node2D=_probability_scene()
+	if probability!=null:
+		var modal: Array=[]
+		_collect_native_buttons(probability,modal)
+		if _native_buttons.route(event,event.position,modal).get("handled",false):
+			get_viewport().set_input_as_handled()
+		# The popup's own GUI areas scroll its list and stop every other press.
 		return
 	if _refine_window!=null and _refine_window.chaos!=null:
 		if hud.get_node_or_null("Root/TwilightConfirmation")!=null:
@@ -988,7 +998,9 @@ func refresh_system_message() -> Dictionary:
 	if not current.get("ok",false):return _system_message_failed(current)
 	var model: Dictionary={"priority":_system_message_priority,"text":current.text}
 	if model==_system_message_model:
-		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):_system_message_scene.show()
+		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):
+			_place_system_message()
+			_system_message_scene.show()
 		_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 		return _system_message_result.duplicate(true)
 	_system_message_model=model
@@ -1006,6 +1018,7 @@ func refresh_system_message() -> Dictionary:
 		var previous: Node2D=_system_message_scene
 		_coordinates.add_child(next)
 		_system_message_scene=next
+		_system_message_home=next.position
 		_system_message_rendered_priority=_system_message_priority
 		if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 			previous.hide()
@@ -1015,11 +1028,19 @@ func refresh_system_message() -> Dictionary:
 	# Store_All, Map_All ... at z 150-170 here); under them a refusal such as
 	# 다이아 부족 was invisible (TWILIGHT 근사: one layer above every window).
 	_system_message_scene.z_index=SYSTEM_MESSAGE_Z
+	_place_system_message()
 	_system_message_scene.show()
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=false
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	return _system_message_result.duplicate(true)
+
+## The authored bottom line (600,140) crosses EnchantScene's 강화 시작 button
+## (600,150). TWILIGHT 근사: over that window it is drawn below the window's
+## last text line (the 안전 인챈트 경고 at y 103) instead.
+func _place_system_message() -> void:
+	var drop: float=ENCHANT_MESSAGE_DROP if _system_message_rendered_priority==2 and enchant_window_is_open() else 0.0
+	_system_message_scene.position=_system_message_home+Vector2(0.0,drop)
 
 func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
@@ -1646,8 +1667,72 @@ func boss_overhead(npc_class_id: int, allow_unranked_boss: bool = false) -> Node
 	var node: String=BossOverhead.resource_name(npc_class_id)
 	if node.is_empty() and allow_unranked_boss: node=BossOverhead.UNRANKED_BOSS_MARK
 	if node.is_empty():return null
+	var mark: Node2D=_take_boss_mark(node)
+	if mark!=null:
+		if BossOverhead.start(mark).get("ok",false):return mark
+		mark.queue_free()
 	var built: Dictionary=BossOverhead.build(_pack,node)
+	if built.get("ok",false):(built.scene as Node2D).set_meta("boss_mark_rank",node)
 	return built.scene if built.get("ok",false) else null
+
+## Building a mark reads and assembles its whole original scene (15-19 ms on a
+## PC, the largest part of a boss's spawn frame). A mark whose boss is gone is
+## kept here, stopped and hidden, for the next boss of the same rank.
+const BOSS_MARKS_KEPT: int=4
+var _boss_marks: Node2D
+var _boss_marks_pack: RefCounted
+
+func _boss_mark_shelf() -> Node2D:
+	if not is_instance_valid(_boss_marks):
+		if not is_instance_valid(_coordinates):return null
+		_boss_marks=Node2D.new()
+		_boss_marks.name="BossMarkShelf"
+		_boss_marks.visible=false
+		_boss_marks.process_mode=Node.PROCESS_MODE_DISABLED
+		_coordinates.add_child(_boss_marks)
+	if not is_same(_boss_marks_pack,_pack):
+		for old: Node in _boss_marks.get_children():old.queue_free()
+		_boss_marks_pack=_pack
+	return _boss_marks
+
+func _take_boss_mark(rank: String) -> Node2D:
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return null
+	for mark: Node in shelf.get_children():
+		if not mark.is_queued_for_deletion() and mark.get_meta("boss_mark_rank","")==rank:
+			shelf.remove_child(mark)
+			return mark
+	return null
+
+## Takes back a mark that boss_overhead() handed out. True when it is kept.
+func return_boss_overhead(mark: Node2D) -> bool:
+	var rank: String=str(mark.get_meta("boss_mark_rank",""))
+	var shelf: Node2D=_boss_mark_shelf()
+	if rank.is_empty() or shelf==null:return false
+	var kept: int=0
+	for other: Node in shelf.get_children():
+		if other.get_meta("boss_mark_rank","")==rank and not other.is_queued_for_deletion():kept+=1
+	if kept>=BOSS_MARKS_KEPT:return false
+	if mark.get_parent()!=null:mark.get_parent().remove_child(mark)
+	BossOverhead.rest(mark)
+	shelf.add_child(mark)
+	return true
+
+## One mark of this NPC's rank ready on the shelf (map loading).
+func prewarm_boss_overhead(npc_class_id: int) -> bool:
+	if _pack==null:return false
+	var rank: String=BossOverhead.resource_name(npc_class_id)
+	if rank.is_empty():rank=BossOverhead.UNRANKED_BOSS_MARK
+	var shelf: Node2D=_boss_mark_shelf()
+	if shelf==null:return false
+	for mark: Node in shelf.get_children():
+		if mark.get_meta("boss_mark_rank","")==rank and not mark.is_queued_for_deletion():return false
+	var built: Dictionary=BossOverhead.build(_pack,rank)
+	if not built.get("ok",false):return false
+	(built.scene as Node2D).set_meta("boss_mark_rank",rank)
+	BossOverhead.rest(built.scene)
+	shelf.add_child(built.scene)
+	return true
 
 ## --- Original 523 level-up presentation (source_main_level_up, Hud_LevelUp)
 var _level_up: RefCounted
@@ -1706,6 +1791,27 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
+## The windows that open the 합성 확률 popup over themselves.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+
+func _probability_owner() -> RefCounted:
+	for key: String in PROBABILITY_OWNERS:
+		var window: Variant=_feature_windows.get(key)
+		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
+	return null
+
+## That popup's scene, null while it is closed.
+func _probability_scene() -> Node2D:
+	var owner: RefCounted=_probability_owner()
+	return owner.probability_scene() if owner!=null else null
+
+## The back key closes that popup before the window under it.
+func close_probability_popup() -> bool:
+	var owner: RefCounted=_probability_owner()
+	if owner==null:return false
+	_cancel_native_buttons()
+	return owner.close_probability()
+
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")
 	if symbol!=null:symbol.discard_parked_scene(slice_release)
@@ -1722,9 +1828,10 @@ func feature_window_is_open(key: String="") -> bool:
 ## These full windows own their entries and never initiate a quickslot drag.
 func modal_owns_pointer() -> bool:
 	if _skill_window!=null and _skill_window.detail_is_open(): return true
-	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open(): return true
+	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open() or domination_window_is_open(): return true
 	if _refine_window!=null and (_refine_window.chaos!=null or _refine_window.modal_input_scene()!=null):return true
-	for key: String in ["card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
+	# A tap under these full-screen windows reached the quick slots.
+	for key: String in ["guardian_find", "card_change", "card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
 		if feature_window_is_open(key): return true
 	return false
 
@@ -2323,6 +2430,18 @@ func has_world_map_binding() -> bool:
 func any_window_open() -> bool:
 	return character_is_open() or npc_dialogue_is_open() or shop_window_is_open() or change_window_is_open() \
 		or quest_window_is_open() or inventory_is_open() or domination_window_is_open() or world_map_is_open() or refine_window_is_open() or enchant_window_is_open() or clan_window_is_open() or storage_window_is_open() or store_window_is_open() or dungeon_window_is_open() or production_window_is_open() or teleport_window_is_open() or stat_detail_window_is_open() or death_window_is_open() or skill_window_is_open() or feature_window_is_open()
+
+## The open original window's name for the performance report ("" = none); a
+## window opened over another is named first.
+func open_window_name() -> String:
+	for name: String in _feature_windows:
+		if _feature_windows[name].is_open():return name
+	for name: String in ["enchant","refine","production","store","shop","storage","domination","skill","change","dungeon","teleport","clan","quest","stat_detail","death"]:
+		if call(name+"_window_is_open"):return name
+	if npc_dialogue_is_open():return "npc_dialogue"
+	if world_map_is_open():return "world_map"
+	if character_is_open():return "character"
+	return "inventory" if inventory_is_open() else ""
 
 func world_map_is_open() -> bool:
 	return is_instance_valid(_world_map) and _world_map.is_open()

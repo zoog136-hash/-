@@ -197,6 +197,7 @@ func _stage(parent: Node) -> Dictionary:
 		result=pages.set_page_index(int(model.pages[group]))
 		if not result.get("ok",false):return _reject(next,result)
 		page_inputs.append(pages.input_control())
+		page_inputs[-1].gui_input.connect(_page_tap.bind(page_inputs[-1]))
 		for index: int in range(contract.rows.size()):
 			var row: Dictionary=contract.rows[index]
 			var offset: int=contract.slot_project_offsets[index]
@@ -248,6 +249,22 @@ func _stage(parent: Node) -> Dictionary:
 func _page_input(_event: InputEvent) -> void:
 	# PointerTransfer owns actual capture, page swipe, hold, assignment and use.
 	pass
+
+## The page area lies over the HUD's page numbers 1-5 and took their touches:
+## a tap that starts and ends on one number turns to that page.
+var _page_number: Button
+
+func _page_tap(event: InputEvent, area: Control) -> void:
+	if not (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)):return
+	var at: Vector2=area.get_global_transform_with_canvas()*event.position
+	var found: Button=null
+	var hud: Variant=_hud.get_ref() if _hud!=null else null
+	for number: Button in (hud.quick_page_buttons if is_instance_valid(hud) and "quick_page_buttons" in hud else []):
+		if number.is_visible_in_tree() and not number.disabled and Rect2(Vector2.ZERO,number.size).has_point(number.get_global_transform_with_canvas().affine_inverse()*at):found=number
+	if event.pressed:_page_number=found
+	else:
+		if found!=null and found==_page_number:found.pressed.emit()
+		_page_number=null
 
 func _reject(next: Node2D, result: Dictionary) -> Dictionary:
 	next.free()

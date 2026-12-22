@@ -165,6 +165,9 @@ func _run() -> void:
 		rows[section]=runs[0] if runs[0]==runs[1] else ",".join(runs)
 		if packed:
 			var expected: String=("closed/" if section in LOCAL else "source_closed/")+("refine523" if section=="bless_refine523" else section)
+			# Its screen opens from another original route; the tile left the
+			# original menu (renewal_hud.ORIGINAL_ROUTE_TILES).
+			if section in hud.ORIGINAL_ROUTE_TILES:expected="absent"
 			if rows[section]!=expected:failures.append(section+" "+rows[section])
 		else:
 			var target: String="bless_refine523" if section in ["forge523","refine523"] else section

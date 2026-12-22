@@ -12,6 +12,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -42,6 +43,11 @@ CHECKS = [
     ('cash_install_lookup_scope_test', []),
     ('source523_shop_startup_scope_test', []),
     ('auto_original_action_art_main_test', []),
+    ('ground_loot_system_test', []),
+    ('source523_shop_runtime_test', []),
+    ('relic_spell_remaining_main_test', []),
+    ('relic_spell_effects_main_test', []),
+    ('window_text_details_main_test', []),
     ('current523_reward_bag_retention_test', []),
     ('quest_reward_bag_stacks_test', []),
     ('inventory_acquisition_notice_identity_test', []),
@@ -61,11 +67,16 @@ CHECKS = [
     ('monster_context_shared_lookup_test', []),
     ('merchant_cart_weight_main_test', []),
     ('world_tree_craft_main_test', []),
+    ('save_refusal_recovers_main_test', []),
     ('field_hotspots523_test', []),
     ('field_hotspot_landing_main_test', []),
+    ('field_hotspots523_instant_test', []),
+    ('field_hotspots523_main_test', []),
+    ('field_hotspots523_beside_main_test', []),
     ('kent_siege_main_test', []),
     ('target_body_main_test', []),
     ('current523_spawn_frame_budget_test', []),
+    ('joystick_stalled_center_tap_main_test', []),
     ('current523_compact_records_test', []),
     ('item_icon_bless_variant_test', []),
     ('bag_wallet_icon_test', []),
@@ -75,7 +86,9 @@ CHECKS = [
     ('source_body_view_recovery_test', []),
     ('cook_npc_hit_absent_filter_test', []),
     ('cook_town_npc_job_test', []),
+    ('warehouse_wallet_currency_main_test', []),
     ('bodiless_npc_spawn_test', []),
+    ('names_tokens_exchange_main_test', []),
     ('bodiless_quest_goals_complete_test', []),
     ('definition_store_format_test', []),
     ('current523_bake_cache_atomic_test', []),
@@ -84,15 +97,28 @@ CHECKS = [
     ('startup_seed_adoption_test', []),
     ('startup_seed_device_missed_tables_test', []),
     ('world_boot_frames_test', []),
+    ('craft_button_reason_main_test', []),
     ('selection_trail_polygon_test', []),
     ('town_npc_special_dungeon_main_test', []),
+    ('npc_own_destination_main_test', []),
     ('world_load_game_frames_test', []),
+    ('login_saved_spot_main_test', []),
+    ('world_load_split_states_main_test', ['--state=gludin']),
+    ('world_load_split_states_main_test', ['--state=other']),
+    ('world_load_split_states_main_test', ['--state=dungeon']),
+    ('world_load_split_states_main_test', ['--state=special']),
+    ('world_load_split_states_main_test', ['--state=hotspot']),
+    ('world_load_split_states_main_test', ['--state=dead']),
+    ('world_load_split_states_main_test', ['--state=blocked']),
     ('card_gacha_reopen_frames_test', []),
     ('manual_item_use_pacing_main_test', []),
     ('boot_rss_attribution_test', []),
+    ('boot_rss_detail_tables_check_test', []),
+    ('loading_tables_memo_test', []),
     ('boot_loading_path_memory_main_test', []),
     ('startup_seed_pack_adoption_test', []),
     ('built_in_startup_data_test', []),
+    ('solvent_target_dead_bag_main_test', []),
     ('startup_optional_ui_test', []),
     ('definition_used_tables_test', []),
     ('frame_hitch_probe_alive_test', []),
@@ -102,15 +128,24 @@ CHECKS = [
     ('world_render_scale_test', []),
     ('field_camera_scale_test', []),
     ('spawn_pacing_detail_window_test', []),
+    ('resume_saved_spot_lands_main_test', []),
     ('error_record_test', []),
     ('rows_matching_index_test', []),
     ('hot_checks_test', []),
     ('kill_path_test', []),
     ('hud_potion_slot_auto_use_main_test', []),
+    ('shop_keypad_purchase_limit_main_test', []),
     ('delete_any_item_main_test', []),
     ('pride_faith_tower_main_test', []),
     ('belief_tower_portal_main_test', []),
+    ('pass_adena_draw_mission_main_test', []),
+    ('warehouse_batch_one_save_main_test', []),
+    ('player_notice_names_test', []),
+    ('orim_return_home_main_test', []),
+    ('death_levelup_save_main_test', []),
+    ('floor_expiry_save_main_test', []),
     ('card_release_message_main_test', []),
+    ('shop_draw_keypad_max_main_test', []),
     ('shop_book_bag_key_main_test', []),
     ('shop_consumable_wallet_key_main_test', []),
     ('nemesis_general_craft_wallet_main_test', []),
@@ -120,6 +155,7 @@ CHECKS = [
     ('pvp_only_pve_damage_test', []),
     ('hunt_event_index_test', []),
     ('map_usage_cost_test', []),
+    ('content_reward_items_usable_main_test', []),
     ('map_usage_async_test', []),
     ('previous_save_check_test', []),
     ('cooked_effect_index_test', []),
@@ -129,6 +165,7 @@ CHECKS = [
     ('inventory_instance_order_test', []),
     ('item_instance_sync_skip_test', []),
     ('definition_archive_resolve_once_test', []),
+    ('pass_attendance_progress_main_test', []),
     ('possession_lands_per_class_test', []),
     ('save_trim_memo_test', []),
     ('trade_box_hitch_budget_test', []),
@@ -136,20 +173,28 @@ CHECKS = [
     ('drop_membership_prewarm_test', []),
     ('map_entry_work_test', []),
     ('map_transition_entry_budget_test', []),
+    ('enhance_results_main_test', []),
     ('field_population_scope_pin_test', []),
     ('trial_tower_closed_main_test', []),
+    ('settings_quickpage_main_test', []),
     ('map_spawn_original_rules_test', []),
     ('original_skill_catalog_runtime_test', []),
     ('map_skill_given_spell_test', []),
     ('boss_body_prewarm_test', []),
     ('boss_body_visual_test', []),
+    ('chance_craft_owned_result_main_test', []),
     ('stationary_boss_combat_test', []),
     ('auto_hunt_busy_field_profile_test', []),
     ('android_critical_effect_field_main_test', []),
     ('small_obstacle_pass_test', []),
     ('small_obstacle_worker_test', []),
     ('small_obstacle_walk_main_test', []),
+    ('auto_hunt_stall_watch_test', []),
+    ('auto_hunt_obstacle_stall_main_test', []),
+    ('original_actor_cell_origin_test', []),
+    ('walk_exact_diagonal_leg_test', []),
     ('critical_effect_undrawn_notice_test', []),
+    ('content_window_actions_main_test', []),
     ('critical_effect_pixels_gl_test', []),
     ('critical_screen_probe_gl_test', []),
     ('critical_screen_probe_covered_gl_test', []),
@@ -157,6 +202,7 @@ CHECKS = [
     ('town_npc_advance_budget_test', []),
     ('town_npc_idle_due_test', []),
     ('hud_card_state_publish_test', []),
+    ('skill_costs_summon_certificate_main_test', []),
     ('frame_hitch_heartbeat_cost_test', []),
     ('source_text_same_test', []),
     ('meta_default_guard_test', []),
@@ -164,6 +210,7 @@ CHECKS = [
     ('protection_owner_contract_test', []),
     ('release_build_flags_test', []),
     ('current523_native_registration_scope_test', []),
+    ('player_notice_wording_main_test', []),
     ('loading_profile_route_test', []),
     ('loading_progress_test', []),
     ('loading_screen_test', []),
@@ -261,6 +308,7 @@ CHECKS = [
     ('source_bitmap_glyph_reuse_test', []),
     ('original_ui_premultiply_exact_test', []),
     ('original_ui_list_row_drag_test', []),
+    ('original_ui_list_drag_distance_main_test', []),
     ('source_inventory_touch_scroll_test', []),
     ('original_ui_pma_cache_test', []),
     ('original_ui_hud_field_test', []),
@@ -285,6 +333,9 @@ CHECKS = [
     ('original_ui_card_gacha_window_test', []),
     ('card_gacha_pack_flip_test', []),
     ('original_ui_skill_card_window_test', []),
+    ('skill_card_original_texts_main_test', []),
+    ('skill_merge_probability_main_test', []),
+    ('card_fusion_probability_main_test', []),
     ('original_ui_memory_window_test', []),
     ('ui_route_nodes523_test', []),
     ('original_ui_trial_dungeon_window_test', []),
@@ -311,6 +362,10 @@ CHECKS = [
     ('craft_awakening_fragment_autofill_main_test', []),
     ('original_ui_buff_info_window_test', []),
     ('enchant_multi_test', []),
+    ('enchant_multi_original_screen_main_test', []),
+    ('enhancement_roll_reuse_main_test', []),
+    ('enchant_screen_rule_main_test', []),
+    ('enchant_scroll_use_main_test', []),
     ('accessory_enchant_stats_test', []),
     ('accessory_dedicated_scroll_source_test', []),
     ('current523_map_retirement_test', []),
@@ -364,6 +419,7 @@ CHECKS = [
     ('card_collection_incremental_test', []),
     ('original_ui_option_window_test', []),
     ('original_ui_option_rows_test', []),
+    ('ui_overlaid_text_main_test', []),
     ('original_ui_death_alarm_test', []),
     ('original_ui_minimap_change_card_test', []),
     ('original_ui_oman_tower_window_test', []),
@@ -422,6 +478,7 @@ CHECKS = [
     ('shop_original_rules523_main_test', []),
     ('growth_package_once_per_character_main_test', []),
     ('source523_cash_market_main_test', []),
+    ('shop_currency_icon_main_test', []),
     ('cash_box_removed_items_main_test', []),
     ('diamond_accessory_box_scroll_main_test', []),
     ('original_ui_craft_result_window_test', []),
@@ -430,6 +487,7 @@ CHECKS = [
     ('craft_result_window_layer_main_test', []),
     ('craft_result_info_counts_main_test', []),
     ('ui_blend_root_destination_alpha_main_test', []),
+    ('quantity_review_original_main_test', []),
     ('original_ui_menu_tiles_test', []),
     ('original_ui_enchant_window_test', []),
     ('original_ui_skill_window_test', []),
@@ -437,6 +495,7 @@ CHECKS = [
     ('original_ui_inventory_snapshot_test', []),
     ('original_ui_menu_retirement_test', []),
     ('full_menu_five_columns_test', []),
+    ('menu_original_routes_main_test', []),
     ('source_full_menu_shell_main_test', []),
     ('promo_code_menu_main_test', []),
     ('source_option_awakening_main_test', []),
@@ -472,6 +531,8 @@ CHECKS = [
     ('current523_move_speed_map_travel_test', []),
     ('current523_walk_jitter_test', []),
     ('obstacle_detour_test', []),
+    ('s32_edge_walk_test', []),
+    ('move_stop_log_test', []),
     ('heading_8dir_walk_run_test', []),
     ('walk_root_motion_test', []),
     ('transform_walk_root_motion_test', []),
@@ -611,6 +672,7 @@ CHECKS = [
     ('ground523_original_sprites_test', []),
     ('inventory_drag_drop523_test', []),
     ('hud_pickup_nearby_test', []),
+    ('auto_pickup_overweight_main_test', []),
     ('ground_pickup_shortlist_test', []),
     ('ground_loot_spatial_index_test', []),
     ('inventory_floor_drop_kinds523_test', []),
@@ -619,6 +681,7 @@ CHECKS = [
     ('source_land_bounds523_test', []),
     ('quickslot_picker_reach_main_test', []),
     ('quickslot_unowned_search_main_test', []),
+    ('quickslot_empty_tap_register_main_test', []),
     ('quickslot_item_auto523_main_test', []),
     ('item_icon_scene_failure_test', []),
     ('catalog_item_icon_cells_test', []),
@@ -629,6 +692,7 @@ CHECKS = [
     ('bag_stays_open_with_windows_main_test', []),
     ('reward_select_outside_close_main_test', []),
     ('source_skill_scroll_drag_main_test', []),
+    ('skill_drag_register_hitch_main_test', []),
     ('quickslot_slight_pull_test', []),
     ('quickslot_bag_parity523_main_test', []),
     ('quickslot_every_bag_item_test', []),
@@ -660,6 +724,11 @@ CHECKS = [
     ('item_use523_card_scrolls_test', []),
     ('quest_reward_cards523_test', []),
     ('clan_merchant_purchase_main_test', []),
+    ('skill_merchant_host_books_main_test', []),
+    ('skill_detail_original_route_test', []),
+    ('skill_detail_original_main_test', []),
+    ('guardian_skill_special_tab_main_test', []),
+    ('summon_command_window_main_test', []),
     ('clan_merchant_goods_main_test', []),
     ('einasad523_test', []),
     ('items523_einasad_experience_test', []),
@@ -883,6 +952,12 @@ CHECKS = [
     ('skill_area_target_scan_test', []),
     ('skill_area_combat_main_test', []),
     ('hud_publish_worn_scope_main_test', []),
+    ('player_hit_worn_hold_main_test', []),
+    ('combat_skill_pass_main_test', []),
+    ('boss_mark_reuse_main_test', []),
+    ('frame_hitch_boss_save_marks_main_test', []),
+    ('combat_first_hit_after_change_main_test', []),
+    ('bag_substitute_index_test', []),
     ('normal_hit_roll_scope_test', []),
     ('compiled_record_cache_main_test', []),
     ('skill_usage_sweep_main_test', []),
@@ -1038,6 +1113,9 @@ def stage(root: Path, destination: Path) -> dict:
     # NPC filter is checked against the runtime selection rule.
     if exists('tools/cook/cook_actors.gd'):
         selected.add('tools/cook/cook_actors.gd')
+    # bag_substitute_index_test checks the seed build's own store step.
+    if exists('tools/boot/benchmark_full_startup.gd'):
+        selected.add('tools/boot/benchmark_full_startup.gd')
     # Code/scenes are graph roots. Data is copied to retain dynamic catalog
     # access, but only catalogs referenced by code seed additional art.
     queue = [p for p in selected if not p.startswith('data/')]
@@ -1270,14 +1348,27 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # The player's loading route from the title through the lobby: a save
+    # left by an earlier check makes the lobby offer MigrateLegacy instead of
+    # its roster (pack CI 50938428624), so it needs its own empty profile.
+    'boot_loading_path_memory_main_test',
+    # Changes its bakes' files and the definitions ZIP's mtime between passes.
+    'loading_tables_memo_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
+    'save_refusal_recovers_main_test',
     'field_hotspot_landing_main_test',
+    'field_hotspots523_main_test',
+    'field_hotspots523_beside_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
     'hunt_diamond_main_test',
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
+    'enchant_multi_original_screen_main_test',
+    'enhancement_roll_reuse_main_test',
+    'enchant_screen_rule_main_test',
+    'enchant_scroll_use_main_test',
     # Saves a bag filled with diamonds and every cash offer's contents.
     'source523_cash_market_main_test',
     # Saves attendance claims, one of them dated the next 05:00 KST day.
@@ -1321,6 +1412,7 @@ ISOLATED_CHECKS = frozenset({
     'audited_remaining_items_main_test',
     'weapon_enchant_scroll523_main_test',
     'counter_magic_scroll523_main_test',
+    'joystick_stalled_center_tap_main_test',
     'eva_auto_potion523_main_test',
     'quickslot_all_items_audit_main_test',
     'quickslot_ui_paths523_main_test',
@@ -1330,7 +1422,9 @@ ISOLATED_CHECKS = frozenset({
     'accessory_dedicated_scroll_source_test',
     'option_awakening_all_cards_test',
     'collection_partial_and_owned_test',
+    'warehouse_wallet_currency_main_test',
     'collection_unusable_reason_test',
+    'names_tokens_exchange_main_test',
     'skill_effect_handler_coverage_test',
     'skill_window_player_view_test',
     'map_transition_entry_budget_test',
@@ -1340,6 +1434,9 @@ ISOLATED_CHECKS = frozenset({
     'android_critical_effect_field_main_test',
     # Real Main walk through freed obstacles; enters a character and travels.
     'small_obstacle_walk_main_test',
+    'auto_hunt_stall_watch_test',
+    'auto_hunt_obstacle_stall_main_test',
+    'craft_button_reason_main_test',
     'critical_effect_undrawn_notice_test',
     'character_equipped_tap_detail_main_test',
     'current523_bank_object_static_attributes_test',
@@ -1349,6 +1446,12 @@ ISOLATED_CHECKS = frozenset({
     'hud_card_state_publish_test',
     'frame_hitch_heartbeat_cost_test',
     'auto_original_action_art_main_test',
+    'ground_loot_system_test',
+    'source523_shop_runtime_test',
+    'relic_spell_remaining_main_test',
+    'relic_spell_effects_main_test',
+    'window_text_details_main_test',
+    'solvent_target_dead_bag_main_test',
     'character_account_field_save_test',
     'character_account_route_main_test',
     'current523_aden_play_controller_test',
@@ -1358,6 +1461,9 @@ ISOLATED_CHECKS = frozenset({
     'doll_explore_routes_main_test',
     'original_ui_change_dispatch_complete_main_test',
     'original_ui_skills_books_complete_main_test',
+    'resume_saved_spot_lands_main_test',
+    'login_saved_spot_main_test',
+    'world_load_split_states_main_test',
     'dungeon_durable_cpu_main_test',
     'escaros_original_card_main_test',
     'ground_pickup_shortlist_test',
@@ -1367,6 +1473,7 @@ ISOLATED_CHECKS = frozenset({
     'native_advanced_powder_cold_bag_test',
     'native_advanced_powder_stock_main_test',
     'order_equipment_main_test',
+    'shop_draw_keypad_max_main_test',
     'native_antidote_owner_main_test',
     'native_auto_hp_potion_main_test',
     'native_bag_ticket_target_main_test',
@@ -1376,6 +1483,7 @@ ISOLATED_CHECKS = frozenset({
     'native_event_box_rewards_main_test',
     'native_exact_card_choice_main_test',
     'native_complex_card_boxes_main_test',
+    'content_reward_items_usable_main_test',
     'selectable_reward_single_name_main_test',
     'box_open_name_main_test',
     'bag_box_quantity_main_test',
@@ -1385,6 +1493,7 @@ ISOLATED_CHECKS = frozenset({
     'native_fusion_points_main_test',
     'native_growth_adena_potions_main_test',
     'native_growth_catalyst_main_test',
+    'pass_attendance_progress_main_test',
     'native_inventory_slot_names_main_test',
     'native_manual_scrolls_main_test',
     'native_unique_growth_scroll_main_test',
@@ -1392,26 +1501,45 @@ ISOLATED_CHECKS = frozenset({
     'native_stack_save_validation_budget_test',
     'native_symbol_reward_bag_test',
     'native_timed_buff_publish_main_test',
+    'enhance_results_main_test',
     'native_timed_selection_boxes_main_test',
     'native_trial_coin_main_test',
+    'settings_quickpage_main_test',
     'native_witch_mana_potions_main_test',
     'monster_hit_critical_vfx_main_test',
     'normal_card_draw_budget_test',
     'save_sync_paths_background_test',
     'hud_publish_worn_scope_main_test',
+    'chance_craft_owned_result_main_test',
+    'player_hit_worn_hold_main_test',
+    'combat_skill_pass_main_test',
+    'boss_mark_reuse_main_test',
+    'frame_hitch_boss_save_marks_main_test',
+    'combat_first_hit_after_change_main_test',
+    'bag_substitute_index_test',
     'normal_hit_roll_scope_test',
     'compiled_record_cache_main_test',
     'promo_code_menu_main_test',
     'quest_only_retirement_main_test',
     'retired_enhancement_items_main_test',
     'retired_menu_sections_test',
+    'content_window_actions_main_test',
     'source523_shop_startup_scope_test',
     'source_bag_detail_entry_main_test',
+    'shop_keypad_purchase_limit_main_test',
     'delete_any_item_main_test',
+    'quantity_review_original_main_test',
     'pride_faith_tower_main_test',
     'belief_tower_portal_main_test',
+    'pass_adena_draw_mission_main_test',
+    'warehouse_batch_one_save_main_test',
+    'player_notice_names_test',
+    'orim_return_home_main_test',
+    'death_levelup_save_main_test',
+    'floor_expiry_save_main_test',
     'card_release_message_main_test',
     'inventory_multi_dissolve_test',
+    'skill_costs_summon_certificate_main_test',
     'equipment_sets_test',
     'stat_detail_bookmark_test',
     'source_full_menu_shell_main_test',
@@ -1419,6 +1547,7 @@ ISOLATED_CHECKS = frozenset({
     'tower_clear_recovery_main_test',
     'bag_detail_buttons_phone_test',
     'quickslot_item_auto523_main_test',
+    'player_notice_wording_main_test',
     'quickslot_unowned_search_main_test',
     'source_item_action_routes_main_test',
     'source_item_visible_action_main_test',
@@ -1571,8 +1700,32 @@ def load_shard_weights(path: Path = SHARD_WEIGHTS) -> dict:
     return {str(name): float(seconds) for name, seconds in data.items()}
 
 
-def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
-    """Return shards x lanes, plus one single-lane solo shard when any solo check exists."""
+def select_checks(checks, names) -> list:
+    """Partial pack run: every variant of the named checks, in CHECKS order.
+    An unknown or repeated name fails, so a typo never becomes a green run."""
+    names = [str(name) for name in names]
+    unknown = sorted(set(names) - {name for name, _ in checks})
+    if not names or unknown or len(set(names)) != len(names):
+        raise ValueError(f'partial run: empty, repeated or unknown checks: {unknown or names}')
+    return [check for check in checks if check[0] in set(names)]
+
+
+def parse_check_names(text: str) -> list:
+    """Names separated by spaces, commas or lines; a tests/ path or .gd suffix is accepted."""
+    names = [re.sub(r'^(res://)?tests/|\.gd$', '', part) for part in re.split(r'[\s,]+', text.strip()) if part]
+    return list(dict.fromkeys(names))
+
+
+def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds: float = 1800) -> int:
+    """Shards for a partial run: about half an hour a lane, never more than the full run."""
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+    total = sum(weights.get(name, default) for name, _ in checks)
+    return min(int(shards), max(1, math.ceil(total / (int(lanes) * lane_seconds))))
+
+
+def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS) -> list:
+    """Indexes of the leading checks that share one profile (shard 0 lane 0)."""
     shards, lanes = int(shards), int(lanes)
     if shards < 1 or lanes < 1 or shards * lanes < 2:
         raise ValueError('sharded core plan needs at least two lanes')
@@ -1583,7 +1736,6 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         return max(0.1, float(weights.get(check[0], default)))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
-    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
     # Size the shared-profile prefix from every check, as before the solo
     # shard existed, so the same leading checks keep the shared profile.
@@ -1596,6 +1748,25 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
             break
         prefix.append(index)
         used += weight(check)
+    return prefix
+
+
+def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING_CHECKS, prefix=None) -> list:
+    """Return shards x lanes, plus one single-lane solo shard when any solo check exists.
+    `prefix` fixes the shared-profile checks when `weights` only rebalance the others."""
+    shards, lanes = int(shards), int(lanes)
+    if shards < 1 or lanes < 1 or shards * lanes < 2:
+        raise ValueError('sharded core plan needs at least two lanes')
+    known = sorted(weights.values())
+    default = known[len(known) // 2] if known else 1.0
+
+    def weight(check):
+        return max(0.1, float(weights.get(check[0], default)))
+
+    solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
+    indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
+    if prefix is None:
+        prefix = shared_prefix(checks, shards, lanes, weights, solo)
     plan = [[{'shared_profile': False, 'checks': []} for _ in range(lanes)] for _ in range(shards)]
     plan[0][0]['shared_profile'] = True
     plan[0][0]['checks'] = list(prefix)
@@ -1612,6 +1783,24 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
         for lane in shard:
             lane['checks'] = [[i, checks[i][0], list(checks[i][1])] for i in sorted(lane['checks'])]
     return plan
+
+
+def core_plan(checks, shards: int, lanes: int, weights_path: Path = SHARD_WEIGHTS, only=()):
+    """(checks, plan, coverage) of a run. Other weights (the pack run's) only
+    rebalance the fresh-profile checks: which checks share the first profile
+    still comes from the core weights, so no check changes its conditions.
+    `only` selects a partial run; its coverage is the selection, not CHECKS."""
+    weights = load_shard_weights(weights_path)
+    prefix = shared_prefix(checks, shards, lanes, load_shard_weights())
+    solo = SOLO_TIMING_CHECKS
+    if only:
+        shared = {checks[i][0] for i in prefix}
+        checks = select_checks(checks, only)
+        solo = solo & {name for name, _ in checks}
+        prefix = [i for i, (name, _) in enumerate(checks) if name in shared]
+        shards = partial_shards(checks, shards, lanes, weights)
+    plan = plan_shards(checks, shards, lanes, weights, solo, prefix)
+    return checks, plan, verify_plan(checks, plan, solo)
 
 
 def plan_digest(checks, plan) -> str:
@@ -1801,6 +1990,10 @@ def main():
                         help='Optional pack run: fail a check silent this many seconds after a SCRIPT ERROR')
     parser.add_argument('--pack-check-config', type=Path, default=None,
                         help='Optional pack run: JSON of per-check time limits and extra user args')
+    parser.add_argument('--weights', type=Path, default=SHARD_WEIGHTS,
+                        help='Sharded mode: JSON of measured seconds used to balance the shards')
+    parser.add_argument('--only', default='',
+                        help='Sharded mode: partial run of these checks only (never a full pack result)')
     parser.add_argument('--fail-on-skip', type=Path, default=None,
                         help='With --verify-shards: fail on any skipped check not listed in this JSON file')
     args = parser.parse_args()
@@ -1814,10 +2007,14 @@ def main():
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
     if args.shards:
-        plan = plan_shards(CHECKS, args.shards, args.shard_lanes, load_shard_weights())
-        coverage = verify_plan(CHECKS, plan)
+        only = parse_check_names(args.only)
+        if args.only and not only:
+            raise ValueError('--only names no check')
+        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only)
+        if only:
+            print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
-            weights = load_shard_weights()
+            weights = load_shard_weights(args.weights)
             for s, shard in enumerate(plan):
                 print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, 0) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
@@ -1826,7 +2023,7 @@ def main():
                     output.write('shards=%s\n' % json.dumps(list(range(len(plan)))))
             return
         if args.verify_shards is not None:
-            result = verify_shard_results(CHECKS, plan, args.verify_shards.resolve())
+            result = verify_shard_results(checks, plan, args.verify_shards.resolve())
             print('CORE_SHARDS_RESULT', json.dumps(result, sort_keys=True), flush=True)
             report_skipped(result['skipped_checks'], result['checks'])
             if args.fail_on_skip is not None:
@@ -1898,6 +2095,11 @@ def main():
                       'cash_install_lookup_scope_test':'CASH_INSTALL_LOOKUP_SCOPE_RESULT',
                       'source523_shop_startup_scope_test':'SHOP_STARTUP_SCOPE_RESULT',
                       'auto_original_action_art_main_test':'AUTO_ORIGINAL_ACTION_ART_RESULT',
+                      'ground_loot_system_test':'GROUND_LOOT_SYSTEM_RESULT',
+                      'source523_shop_runtime_test':'SOURCE523_SHOP_RUNTIME_RESULT',
+                      'relic_spell_remaining_main_test':'RELIC_SPELL_REMAINING_MAIN_RESULT',
+                      'relic_spell_effects_main_test':'RELIC_SPELL_EFFECT_MAIN_RESULT',
+                      'window_text_details_main_test':'WINDOW_TEXT_RESULT',
                       'current523_reward_bag_retention_test':'CURRENT523_REWARD_BAG_RETENTION_RESULT',
                       'quest_reward_bag_stacks_test':'QUEST_REWARD_BAG_STACKS_RESULT',
                       'inventory_acquisition_notice_identity_test':'INVENTORY_ACQUISITION_NOTICE_IDENTITY_RESULT',
@@ -1914,8 +2116,12 @@ def main():
                       'monster_context_shared_lookup_test':'MONSTER_CONTEXT_SHARED_LOOKUP_RESULT',
                       'merchant_cart_weight_main_test':'MERCHANT_CART_WEIGHT_RESULT',
                       'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
+                      'save_refusal_recovers_main_test':'SAVE_REFUSAL_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
+                      'field_hotspots523_instant_test':'FIELD_HOTSPOT_INSTANT_RESULT',
+                      'field_hotspots523_main_test':'FIELD_HOTSPOT_MAIN_RESULT',
+                      'field_hotspots523_beside_main_test':'FIELD_HOTSPOT_BESIDE_RESULT',
                       'kent_siege_main_test':'KENT_SIEGE_RESULT',
                       'target_body_main_test':'BODY_TARGET_RESULT',
                       'current523_spawn_frame_budget_test':'CURRENT523_SPAWN_FRAME_BUDGET_RESULT',
@@ -1924,6 +2130,7 @@ def main():
                       'bag_wallet_icon_test':'BAG_WALLET_ICON_RESULT',
                       'catalog_original_identity_test':'CATALOG_ORIGINAL_IDENTITY_RESULT',
                       'return_scroll_original_identity_test':'RETURN_SCROLL_IDENTITY_RESULT',
+                      'joystick_stalled_center_tap_main_test':'JOYSTICK_STALLED_TAP_RESULT',
                       'optional_role_probe_memo_test':'OPTIONAL_ROLE_PROBE_MEMO_RESULT',
                       'source_body_view_recovery_test':'SOURCE_BODY_VIEW_RECOVERY_RESULT',
                       'cook_npc_hit_absent_filter_test':'COOK_NPC_HIT_ABSENT_FILTER_RESULT',
@@ -1933,16 +2140,24 @@ def main():
                       'definition_store_format_test':'DEFINITION_STORE_FORMAT_RESULT',
                       'current523_bake_cache_atomic_test':'BAKE_CACHE_ATOMIC_RESULT',
                       'startup_bake_pack_test':'STARTUP_BAKE_PACK_RESULT',
+                      'warehouse_wallet_currency_main_test':'WAREHOUSE_WALLET_RESULT',
                       'startup_bake_carry_test':'STARTUP_BAKE_CARRY_RESULT',
+                      'names_tokens_exchange_main_test':'NAMES_TOKENS_RESULT',
                       'startup_seed_adoption_test':'STARTUP_SEED_ADOPTION_RESULT',
                       'startup_seed_device_missed_tables_test':'STARTUP_SEED_DEVICE_MISSED_RESULT',
                       'world_boot_frames_test':'WORLD_BOOT_FRAMES_RESULT',
                       'selection_trail_polygon_test':'SELECTION_TRAIL_POLYGON_RESULT',
+                      'npc_own_destination_main_test':'NPC_OWN_DESTINATION_RESULT',
                       'town_npc_special_dungeon_main_test':'TOWN_NPC_SPECIAL_DUNGEON_RESULT',
                       'world_load_game_frames_test':'WORLD_LOAD_GAME_FRAMES_RESULT',
+                      'login_saved_spot_main_test':'LOGIN_SAVED_SPOT_RESULT',
+                      'world_load_split_states_main_test':'WORLD_LOAD_SPLIT_STATES_RESULT',
                       'card_gacha_reopen_frames_test':'CARD_GACHA_REOPEN_RESULT',
                       'manual_item_use_pacing_main_test':'MANUAL_ITEM_USE_PACING_RESULT',
+                      'craft_button_reason_main_test':'CRAFT_BUTTON_REASON_RESULT',
                       'boot_rss_attribution_test':'BOOT_RSS_ATTRIBUTION_RESULT',
+                      'boot_rss_detail_tables_check_test':'BOOT_RSS_DETAIL_RESULT',
+                      'loading_tables_memo_test':'LOADING_TABLES_MEMO_RESULT',
                       'boot_loading_path_memory_main_test':'BOOT_LOADING_MEMORY_RESULT',
                       'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
@@ -1952,6 +2167,7 @@ def main():
                       'ain_hud_report_field_test':'AIN_HUD_FIELD_RESULT',
                       'card_gacha_face_rebind_test':'CARD_GACHA_FACE_REBIND_RESULT',
                       'world_render_scale_test':'WORLD_RENDER_SCALE_RESULT',
+                      'solvent_target_dead_bag_main_test':'SOLVENT_TARGET_BAG_RESULT',
                       'field_camera_scale_test':'FIELD_CAMERA_SCALE_RESULT',
                       'spawn_pacing_detail_window_test':'SPAWN_PACING_DETAIL_RESULT',
                       'error_record_test':'ERROR_RECORD_RESULT',
@@ -1962,6 +2178,7 @@ def main():
                       'definition_archive_resolve_once_test':'DEFINITION_ARCHIVE_RESOLVE_ONCE_RESULT',
                       'possession_lands_per_class_test':'POSSESSION_LANDS_PER_CLASS_RESULT',
                       'save_trim_memo_test':'SAVE_TRIM_MEMO_RESULT',
+                      'resume_saved_spot_lands_main_test':'RESUME_SAVED_SPOT_RESULT',
                       'trade_box_hitch_budget_test':'TRADE_BOX_HITCH_BUDGET_RESULT',
                       'preadmit_map_kinds_test':'PREADMIT_MAP_KINDS_RESULT', 'drop_membership_prewarm_test':'DROP_MEMBERSHIP_PREWARM_RESULT',
                       'map_entry_work_test':'MAP_ENTRY_WORK_RESULT',
@@ -1972,6 +2189,7 @@ def main():
                       'original_skill_catalog_runtime_test':'ORIGINAL_SKILL_CATALOG_RUNTIME_RESULT',
                       'map_skill_given_spell_test':'MAP_SKILL_GIVEN_SPELL_RESULT',
                       'boss_body_prewarm_test':'BOSS_BODY_PREWARM_RESULT',
+                      'shop_draw_keypad_max_main_test':'SHOP_DRAW_KEYPAD_MAX_RESULT',
                       'boss_body_visual_test':'BOSS_BODY_VISUAL_RESULT',
                       'stationary_boss_combat_test':'STATIONARY_BOSS_RESULT',
                       'auto_hunt_busy_field_profile_test':'AUTO_HUNT_PROFILE_RESULT',
@@ -1979,8 +2197,13 @@ def main():
                       'small_obstacle_pass_test':'SMALL_OBSTACLE_PASS_RESULT',
                       'small_obstacle_worker_test':'SMALL_OBSTACLE_WORKER_RESULT',
                       'small_obstacle_walk_main_test':'SMALL_OBSTACLE_WALK_RESULT',
+                      'auto_hunt_stall_watch_test':'AUTO_HUNT_STALL_WATCH_RESULT',
+                      'auto_hunt_obstacle_stall_main_test':'AUTO_HUNT_OBSTACLE_RESULT',
+                      'original_actor_cell_origin_test':'ORIGINAL_ACTOR_CELL_ORIGIN_RESULT',
+                      'walk_exact_diagonal_leg_test':'WALK_EXACT_DIAGONAL_RESULT',
                       'critical_effect_undrawn_notice_test':'CRITICAL_UNDRAWN_NOTICE_RESULT',
                       'critical_effect_pixels_gl_test':'CRITICAL_EFFECT_PIXELS_RESULT',
+                      'content_reward_items_usable_main_test':'CONTENT_REWARD_RESULT',
                       'critical_screen_probe_gl_test':'CRITICAL_SCREEN_PROBE_RESULT',
                       'critical_screen_probe_covered_gl_test':'CRITICAL_SCREEN_PROBE_COVERED_RESULT',
                       'crash_trail_test':'CRASH_TRAIL_RESULT',
@@ -1990,6 +2213,7 @@ def main():
                       'frame_hitch_heartbeat_cost_test':'FRAME_HITCH_HEARTBEAT_COST_RESULT',
                       'source_text_same_test':'SOURCE_TEXT_SAME_RESULT',
                       'meta_default_guard_test':'META_DEFAULT_GUARD_RESULT',
+                      'pass_attendance_progress_main_test':'PASS_ATTENDANCE_RESULT',
                       'source_combat_targets_test':'SOURCE_COMBAT_TARGETS_RESULT',
                       'combat_cost_registration_test':'COMBAT_COST_REGISTRATION_RESULT',
                       'spell_group_bound_memo_test':'SPELL_GROUP_BOUND_MEMO_RESULT',
@@ -1998,19 +2222,26 @@ def main():
                       'effects_cooked_only_on_phone_test':'EFFECTS_COOKED_ONLY_RESULT',
                       'frame_scan_reductions_test':'FRAME_SCAN_REDUCTIONS_RESULT', 'skill_draw_level_map_test':'SKILL_DRAW_LEVEL_MAP_RESULT', 'incremental_checks_test':'INCREMENTAL_CHECKS_RESULT', 'locked_bag_records_test':'LOCKED_BAG_RECORDS_RESULT', 'bag_digest_test':'BAG_DIGEST_RESULT', 'combination_name_count_test':'COMBINATION_NAME_COUNT_RESULT', 'save_json_test':'SAVE_JSON_RESULT', 'static_index_bake_test':'STATIC_INDEX_BAKE_RESULT',
                       'ui_hidden_loop_pause_test':'UI_HIDDEN_LOOP_PAUSE_RESULT',
+                      'enhance_results_main_test':'ENHANCE_RESULTS_RESULT',
                       'skills_own_class_scan_test':'SKILLS_OWN_CLASS_SCAN_RESULT',
                       'class_scan_memos_test':'CLASS_SCAN_MEMOS_RESULT',
+                      'settings_quickpage_main_test':'SETTINGS_QUICKPAGE_RESULT',
                       'verified_file_memo_test':'VERIFIED_FILE_MEMO_RESULT',
                       'memory_pressure_budgets_test':'MEMORY_PRESSURE_BUDGETS_RESULT',
                       'population_park_far_slots_test':'POPULATION_PARK_FAR_SLOTS_RESULT',
                       'map_area_visible_rows_test':'MAP_AREA_VISIBLE_ROWS_RESULT',
                       'gacha_restage_dealt_test':'GACHA_RESTAGE_DEALT_RESULT',
+                      'chance_craft_owned_result_main_test':'CHANCE_CRAFT_RESULT',
                       'source_common_chrome_tint_test':'SOURCE_COMMON_CHROME_TINT',
                       'skill_material_engraved_main_test':'SKILL_MATERIAL_ENGRAVED_RESULT',
                       'use_refusal_text_main_test':'USE_REFUSAL_TEXT_RESULT',
                       'skill_area_target_scan_test':'SKILL_AREA_TARGET_SCAN_RESULT',
                       'skill_area_combat_main_test':'SKILL_AREA_COMBAT_MAIN_RESULT',
                       'hud_publish_worn_scope_main_test':'HUD_PUBLISH_WORN_RESULT',
+                      'player_hit_worn_hold_main_test':'PLAYER_HIT_WORN_HOLD_RESULT',
+                      'combat_skill_pass_main_test':'COMBAT_SKILL_PASS_RESULT', 'frame_hitch_boss_save_marks_main_test':'FRAME_HITCH_MARKS_RESULT', 'combat_first_hit_after_change_main_test':'COMBAT_FIRST_HIT_RESULT', 'boss_mark_reuse_main_test':'BOSS_MARK_REUSE_RESULT',
+                      'bag_substitute_index_test':'BAG_SUBSTITUTE_INDEX_RESULT',
+                      'content_window_actions_main_test':'CONTENT_WINDOW_RESULT',
                       'normal_hit_roll_scope_test':'NORMAL_HIT_SCOPE_RESULT',
                       'compiled_record_cache_main_test':'COMPILED_RECORD_CACHE_RESULT',
                       'protection_owner_contract_test':'PROTECTION_OWNER_CONTRACT_RESULT',
@@ -2018,6 +2249,7 @@ def main():
                       'current523_native_registration_scope_test':'CURRENT523_NATIVE_REGISTRATION_SCOPE_RESULT',
                       'loading_profile_route_test':'LOADING_PROFILE_ROUTE_RESULT',
                       'loading_progress_test':'LOADING_PROGRESS_RESULT',
+                      'skill_costs_summon_certificate_main_test':'SKILL_COSTS_RESULT',
                       'loading_screen_test':'LOADING_SCREEN_RESULT',
                       'source_loading_scope_test':'SOURCE_LOADING_SCOPE_RESULT',
                       'verified_stamps_test':'VERIFIED_STAMPS_RESULT',
@@ -2025,6 +2257,7 @@ def main():
                       'native_template_intern_test':'NATIVE_TEMPLATE_INTERN_RESULT',
                       'cash_install_template_base_test':'CASH_TEMPLATE_BASE_RESULT',
                       'loading_world_readiness_test':'LOADING_WORLD_READINESS_RESULT',
+                      'player_notice_wording_main_test':'PLAYER_NOTICE_RESULT',
                       'dungeon_loading_test':'DUNGEON_LOADING_RESULT',
                       'source523_prebake_job_test':'SOURCE523_PREBAKE_JOB_RESULT',
                       'source523_prebake_handoff_test':'SOURCE523_PREBAKE_HANDOFF_RESULT',
@@ -2112,6 +2345,7 @@ def main():
                       'source_bitmap_glyph_reuse_test':'BITMAP_GLYPH_REUSE_RESULT',
                       'original_ui_premultiply_exact_test':'ORIGINAL_UI_PREMULTIPLY_EXACT_RESULT',
                       'original_ui_list_row_drag_test':'ORIGINAL_UI_LIST_ROW_DRAG_RESULT',
+                      'original_ui_list_drag_distance_main_test':'LIST_DRAG_DISTANCE_RESULT',
                       'source_inventory_touch_scroll_test':'INVENTORY_TOUCH_SCROLL_RESULT',
                       'current523_card_subslot_summon_test':'CURRENT523_CARD_SUBSLOT_SUMMON_RESULT',
                       'companion_placement523_test':'COMPANION_PLACEMENT523_RESULT',
@@ -2139,6 +2373,9 @@ def main():
                       'original_ui_card_gacha_window_test':'ORIGINAL_UI_CARD_GACHA_WINDOW_RESULT',
                       'card_gacha_pack_flip_test':'CARD_GACHA_FLIP_RESULT',
                       'original_ui_skill_card_window_test':'ORIGINAL_UI_SKILL_CARD_WINDOW_RESULT',
+                      'skill_card_original_texts_main_test':'SKILL_CARD_ORIGINAL_TEXTS_RESULT',
+                      'skill_merge_probability_main_test':'SKILL_MERGE_PROBABILITY_RESULT',
+                      'card_fusion_probability_main_test':'CARD_FUSION_PROBABILITY_RESULT',
                       'original_ui_memory_window_test':'ORIGINAL_UI_MEMORY_WINDOW_RESULT',
                       'ui_route_nodes523_test':'UI_ROUTE_RESULT',
                       'original_ui_trial_dungeon_window_test':'ORIGINAL_UI_TRIAL_DUNGEON_WINDOW_RESULT',
@@ -2158,9 +2395,16 @@ def main():
                       'original_ui_guardian_find_window_test':'ORIGINAL_UI_GUARDIAN_FIND_WINDOW_RESULT',
                       'item_book523_test':'ITEM_BOOK523_RESULT',
                       'hud_potion_slot_auto_use_main_test':'HUD_POTION_AUTO_RESULT',
+                      'shop_keypad_purchase_limit_main_test':'SHOP_KEYPAD_LIMIT_RESULT',
                       'delete_any_item_main_test':'DELETE_ANY_ITEM_RESULT',
                       'pride_faith_tower_main_test':'PRIDE_FAITH_TOWER_RESULT',
                       'belief_tower_portal_main_test':'BELIEF_TOWER_PORTAL_RESULT',
+                      'pass_adena_draw_mission_main_test':'PASS_ADENA_DRAW_RESULT',
+                      'warehouse_batch_one_save_main_test':'WAREHOUSE_BATCH_RESULT',
+                      'player_notice_names_test':'PLAYER_NOTICE_NAMES_RESULT',
+                      'orim_return_home_main_test':'ORIM_RETURN_RESULT',
+                      'death_levelup_save_main_test':'DEATH_LEVELUP_RESULT',
+                      'floor_expiry_save_main_test':'FLOOR_EXPIRY_RESULT',
                       'card_release_message_main_test':'CARD_RELEASE_MESSAGE_RESULT',
                       'shop_book_bag_key_main_test':'SHOP_BOOK_BAG_KEY_RESULT',
                       'shop_consumable_wallet_key_main_test':'SHOP_CONSUMABLE_WALLET_KEY_RESULT',
@@ -2175,6 +2419,10 @@ def main():
                       'craft_awakening_fragment_autofill_main_test':'CRAFT_FRAGMENT_AUTOFILL_RESULT',
                       'original_ui_buff_info_window_test':'ORIGINAL_UI_BUFF_INFO_WINDOW_RESULT',
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
+                      'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
+                      'enhancement_roll_reuse_main_test':'ENHANCEMENT_ROLL_REUSE_RESULT',
+                      'enchant_screen_rule_main_test':'ENCHANT_SCREEN_RULE_RESULT',
+                      'enchant_scroll_use_main_test':'ENCHANT_SCROLL_USE_RESULT',
                       'accessory_enchant_stats_test':'ACCESSORY_ENCHANT_STATS_RESULT',
                       'accessory_dedicated_scroll_source_test':'ACCESSORY_DEDICATED_SCROLL_RESULT',
                       'current523_map_retirement_test':'MAP_RETIREMENT_RESULT',
@@ -2226,6 +2474,7 @@ def main():
                       'craft_original_categories523_main_test':'CRAFT_ORIGINAL_CATEGORIES523_RESULT',
                       'original_ui_option_window_test':'ORIGINAL_UI_OPTION_WINDOW_RESULT',
                       'original_ui_option_rows_test':'ORIGINAL_UI_OPTION_ROWS_RESULT',
+                      'ui_overlaid_text_main_test':'UI_OVERLAID_TEXT_RESULT',
                       'original_ui_death_alarm_test':'ORIGINAL_UI_DEATH_ALARM_RESULT',
                       'original_ui_minimap_change_card_test':'ORIGINAL_UI_MINIMAP_CHANGE_CARD_RESULT',
                       'original_ui_oman_tower_window_test':'ORIGINAL_UI_OMAN_TOWER_WINDOW_RESULT',
@@ -2284,6 +2533,7 @@ def main():
                       'shop_original_rules523_main_test':'SHOP_ORIGINAL_RULES523_RESULT',
                       'growth_package_once_per_character_main_test':'GROWTH_PACKAGE_ONCE_RESULT',
                       'source523_cash_market_main_test':'CASH_MARKET_MAIN_RESULT',
+                      'shop_currency_icon_main_test':'SHOP_CURRENCY_ICON_RESULT',
                       'cash_box_removed_items_main_test':'CASH_BOX_REMOVED_RESULT',
                       'diamond_accessory_box_scroll_main_test':'DIAMOND_ACCESSORY_SCROLL_RESULT',
                       'original_ui_craft_result_window_test':'ORIGINAL_UI_CRAFT_RESULT_WINDOW_RESULT',
@@ -2292,6 +2542,7 @@ def main():
                       'craft_result_window_layer_main_test':'CRAFT_RESULT_LAYER_RESULT',
                       'craft_result_info_counts_main_test':'CRAFT_RESULT_INFO_RESULT',
                       'ui_blend_root_destination_alpha_main_test':'UI_BLEND_ROOT_ALPHA_RESULT',
+                      'quantity_review_original_main_test':'QUANTITY_REVIEW_ORIGINAL_RESULT',
                       'original_ui_menu_tiles_test':'ORIGINAL_UI_MENU_TILES_RESULT',
                       'original_ui_enchant_window_test':'ORIGINAL_UI_ENCHANT_WINDOW_RESULT',
                       'original_ui_skill_window_test':'ORIGINAL_UI_SKILL_WINDOW_RESULT',
@@ -2299,6 +2550,7 @@ def main():
                       'original_ui_inventory_snapshot_test':'ORIGINAL_UI_INVENTORY_SNAPSHOT_RESULT',
                       'original_ui_menu_retirement_test':'ORIGINAL_UI_MENU_RETIREMENT_RESULT',
                       'full_menu_five_columns_test':'FULL_MENU_FIVE_COLUMNS_RESULT',
+                      'menu_original_routes_main_test':'MENU_ORIGINAL_ROUTES_RESULT',
                       'source_full_menu_shell_main_test':'SOURCE_FULL_MENU_SHELL_RESULT',
                       'promo_code_menu_main_test':'PROMO_CODE_MENU_MAIN_RESULT',
                       'source_option_awakening_main_test':'SOURCE_OPTION_AWAKENING_RESULT',
@@ -2334,6 +2586,8 @@ def main():
                       'current523_move_speed_map_travel_test':'MOVE_SPEED_MAP_TRAVEL_RESULT',
                       'current523_walk_jitter_test':'WALK_JITTER_RESULT',
                       'obstacle_detour_test':'OBSTACLE_DETOUR_RESULT',
+                      's32_edge_walk_test':'S32_EDGE_WALK_RESULT',
+                      'move_stop_log_test':'MOVE_STOP_LOG_RESULT',
                       'heading_8dir_walk_run_test':'HEADING_8DIR_RESULT',
                       'walk_root_motion_test':'WALK_ROOT_MOTION_RESULT',
                       'transform_walk_root_motion_test':'TRANSFORM_WALK_ROOT_MOTION_RESULT',
@@ -2472,6 +2726,7 @@ def main():
                       'ground523_original_sprites_test':'GROUND523_SPRITES_RESULT',
                       'inventory_drag_drop523_test':'INVENTORY_DRAG_DROP_RESULT',
                       'hud_pickup_nearby_test':'HUD_PICKUP_NEARBY_RESULT',
+                      'auto_pickup_overweight_main_test':'AUTO_PICKUP_OVERWEIGHT_RESULT',
                       'ground_pickup_shortlist_test':'GROUND_PICKUP_SHORTLIST_RESULT',
                       'ground_loot_spatial_index_test':'GROUND_LOOT_SPATIAL_INDEX_RESULT',
                       'inventory_floor_drop_kinds523_test':'INVENTORY_FLOOR_DROP_KINDS_RESULT',
@@ -2480,6 +2735,7 @@ def main():
                       'source_land_bounds523_test':'SOURCE_LAND_BOUNDS_RESULT',
                       'quickslot_picker_reach_main_test':'QUICKSLOT_PICKER_REACH_RESULT',
                       'quickslot_unowned_search_main_test':'QUICKSLOT_UNOWNED_SEARCH_RESULT',
+                      'quickslot_empty_tap_register_main_test':'QUICKSLOT_EMPTY_TAP_RESULT',
                       'quickslot_item_auto523_main_test':'QUICKSLOT_ITEM_AUTO523_MAIN_RESULT',
                       'item_icon_scene_failure_test':'ITEM_ICON_SCENE_STATUS_RESULT',
                       'catalog_item_icon_cells_test':'CATALOG_ITEM_ICON_CELLS_RESULT',
@@ -2490,6 +2746,7 @@ def main():
                       'bag_stays_open_with_windows_main_test':'BAG_STAYS_OPEN_RESULT',
                       'reward_select_outside_close_main_test':'REWARD_SELECT_POINTER_RESULT',
                       'source_skill_scroll_drag_main_test':'SKILL_SCROLL_DRAG_RESULT',
+                      'skill_drag_register_hitch_main_test':'SKILL_DRAG_HITCH_RESULT',
                       'quickslot_slight_pull_test':'QUICKSLOT_SLIGHT_PULL_RESULT',
                       'quickslot_bag_parity523_main_test':'QUICKSLOT_BAG_PARITY_RESULT',
                       'quickslot_every_bag_item_test':'QUICKSLOT_EVERY_BAG_ITEM_RESULT',
@@ -2521,6 +2778,11 @@ def main():
                       'item_use523_card_scrolls_test':'ITEM_USE523_CARD_SCROLLS_RESULT',
                       'quest_reward_cards523_test':'QUEST_REWARD_CARDS523_RESULT',
                       'clan_merchant_purchase_main_test':'CLAN_MERCHANT_PURCHASE_RESULT',
+                      'skill_merchant_host_books_main_test':'SKILL_MERCHANT_HOST_BOOKS_RESULT',
+                      'skill_detail_original_route_test':'SKILL_DETAIL_ORIGINAL_ROUTE_RESULT',
+                      'skill_detail_original_main_test':'SKILL_DETAIL_ORIGINAL_MAIN_RESULT',
+                      'guardian_skill_special_tab_main_test':'GUARDIAN_SKILL_SPECIAL_TAB_RESULT',
+                      'summon_command_window_main_test':'SUMMON_COMMAND_WINDOW_RESULT',
                       'clan_merchant_goods_main_test':'CLAN_MERCHANT_GOODS_RESULT',
                       'einasad523_test':'EINASAD523_RESULT',
                       'items523_einasad_experience_test':'ITEMS523_EINASAD_EXP_RESULT',

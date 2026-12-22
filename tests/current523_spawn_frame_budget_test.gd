@@ -17,8 +17,14 @@ class FakePopulation extends POPULATION:
 	var cost_usec: int = 0
 	var spawned: Array[int] = []
 	var ever: Dictionary = {}
+	var defer_view: bool = false
 	func _zone_active(_region: Dictionary) -> bool: return true
 	func _spawn_slot_measured(slot: Dictionary) -> void:
+		if defer_view:
+			# What a bank build continued over attempts leaves behind.
+			slot.patch523_spawn_hold = "current523_view_deferred"
+			slot.remaining = INF
+			return
 		var until: int = Time.get_ticks_usec() + cost_usec
 		while Time.get_ticks_usec() < until: pass
 		spawned.append(int(slot.slot_id))
@@ -105,6 +111,22 @@ func _run() -> void:
 	population._spawn_tokens = 1.0
 	population._drain_retry()
 	check(population.spawned == [0, 1] and population._retry.is_empty(), "it spawns once a token is available: %s" % [population.spawned])
+	# A bank build that meets the build pace on its next attempt leaves the
+	# queue; the slot must still come back (it stayed at INF: empty for good).
+	await process_frame
+	population.spawned.clear()
+	population.defer_view = true
+	population._build_tokens = 1.0
+	population._build_clock_usec = Time.get_ticks_usec()
+	population._spawn_slot(slots[2])
+	check(is_finite(float(slots[2].remaining)) and slots[2].get("retry_queued") == true and not slots[2].has("patch523_spawn_hold"), "a continued bank build is a short wait, not a hold")
+	await process_frame
+	population.defer_view = false
+	population._build_tokens = 0.0
+	population._build_clock_usec = Time.get_ticks_usec()
+	population._spawn_tokens = 1.0
+	population._drain_retry()
+	check(population.spawned.is_empty() and population._retry.is_empty() and is_finite(float(slots[2].remaining)), "without a build token the ordinary sweep takes the slot back: %s" % [slots[2].remaining])
 	population.field = null
 	population._retry.clear()
 	population.free()

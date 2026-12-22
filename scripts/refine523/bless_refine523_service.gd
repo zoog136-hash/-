@@ -11,7 +11,9 @@ const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 ## Physical equipment fields every supplier writes. Any other non-empty field
 ## (equipment523 processing, quest receipts, smelt records, ...) belongs to
 ## another owner and has no original rule here: such an item is preserved.
-const PLAIN_FIELDS: Array[String] = ["name","level","element","element_level","record","bless_state","sourceId","source_m_reward_proof","source_m_drop_proof"]
+## "blessed" / "source_bless_code": what a 축복 부여 scroll writes beside
+## bless_state (docs/bless_refine523_missing_rules.md 7: blessed gear counts).
+const PLAIN_FIELDS: Array[String] = ["blessed","source_bless_code","name","level","element","element_level","record","bless_state","sourceId","source_m_reward_proof","source_m_drop_proof"]
 
 static func _fail(reason: String, code: String = "refused") -> Dictionary:
 	return {"ok":false,"reason":reason,"code":code}
@@ -38,7 +40,7 @@ static func equipment(world: Node, uid: String) -> Dictionary:
 		if str(key) in PLAIN_FIELDS: continue
 		var value: Variant = entry[key]
 		if value==null or (value is Dictionary and value.is_empty()) or (value is Array and value.is_empty()) or (value is String and value.is_empty()) or (value is bool and not value): continue
-		return _fail("다른 가공·보상 기록(%s)이 있는 장비는 보존합니다" % str(key),"extra_record")
+		return _fail("제련·연마 등으로 가공했거나 보상으로 받은 장비는 사용할 수 없습니다","extra_record")
 	var level: Variant = entry.get("level",0)
 	if not RULES._integer(level) or int(level)<0: return _fail("강화 수치 형식 확인 실패","level")
 	var element_level: Variant = entry.get("element_level",0)

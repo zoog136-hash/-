@@ -901,8 +901,12 @@ func _commit(next: Dictionary, inventory: Dictionary, gold: int, instances: Dict
 	if result != OK:
 		# A response error may follow an atomic disk commit or map-pointer
 		# write. Do not issue another purchase from stale live order balances.
-		save_blocked=true
+		# A write that left the file as it was is no such case: the order is
+		# refused, and the player goes on.
 		_busy = false
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return fail("저장에 실패해 거래하지 않았습니다. 재화는 그대로입니다.")
+		save_blocked=true
 		return fail("상점 저장 응답 확인 필요 · 라이브 재화 보존, 정상 저장을 다시 불러온 뒤 거래하세요")
 	state = next
 	world.inventory = inventory
@@ -962,6 +966,10 @@ func _append_order(next: Dictionary, prepared: Dictionary, kind: String, counter
 	if not next.purchases.has(counter_key): next.purchases[counter_key] = []
 	next.purchases[counter_key].append({"at":_now(),"quantity":quantity})
 	return {"ok":true,"order_id":order_id}
+
+## Original BuffCardDeck id (Goal.GoalClassID of GoalType 742). Only the 변신
+## mission is counted (user decision 2026-12-22); four goals name 성물 (98).
+const PASS_DRAW_DECK: Dictionary = {"변신":1}
 
 func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery: int = Delivery.BOX) -> Dictionary:
 	var id: int = int(prepared.offer_id)
@@ -1033,7 +1041,15 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 			_busy = false
 			if drawn.has("skill_stage"): world.skill_cards523.rollback_cards(drawn.skill_stage)
 			return fail(str(granted.get("reason", "가방에 넣을 수 없습니다")).replace(" · 보관함 주문은 유지됩니다", "").replace(" · 보관함 주문 유지", "") + " · 구매하지 않았습니다")
+	# 742 BuffCardLinmarketBuyAdena: a 상점 card draw paid in 아데나 counts for
+	# the pass mission of its deck, in the same save as the purchase.
+	var deck: int = int(PASS_DRAW_DECK.get(str(plan.get("category", "")), 0)) if kind == "market" and binding.get("gold", false) and not drawn.is_empty() else 0
+	var pass_before: Dictionary = {}
+	if deck > 0:
+		pass_before = world.unconfirmed523.state.duplicate(true)
+		world.unconfirmed523.record_event("card_buy_adena", {"source_id":deck,"amount":quantity,"event_id":"market:" + order_id})
 	var result: Dictionary = _commit(next, inventory, gold, instances, next_instance, extra)
+	if deck > 0 and not result.ok: world.unconfirmed523.state = pass_before
 	if drawn.has("skill_stage"):
 		if result.ok: world.skill_cards523.finish_cards(drawn.skill_stage)
 		else: world.skill_cards523.rollback_cards(drawn.skill_stage)

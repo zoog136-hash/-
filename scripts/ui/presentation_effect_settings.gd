@@ -97,6 +97,7 @@ func _refresh() -> void:
 func _play() -> void:
 	if is_instance_valid(preview): preview.clear();preview.queue_free()
 	preview = PREVIEW.new()
+	preview.cell_origin = Vector2.ZERO
 	preview_area.add_child(preview)
 	preview._manifest_path = world.presentation_effect_pack.manifests.get(world.presentation_effect_action,"")
 	var index: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(preview._manifest_path))

@@ -19,8 +19,10 @@ extends RefCounted
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const Calculator=preload("res://scripts/ui/original_ui/source_main_calculator.gd")
+const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const CashMarket=preload("res://scripts/shop/source523_cash_market.gd")
 const Runtime=preload("res://scripts/shop/source523_shop_runtime.gd")
+const Tickets=preload("res://scripts/shop/source523_inventory_tickets.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const Store=preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const ROOT="UI/Shop/Shop_All.csb"
@@ -83,6 +85,9 @@ const MARKET="MarketPurchase_Korean"
 const CARD_SCOPE: Array[int]=[11556,10324,4020]
 const BUY=11556
 const PRICE=11632
+## Btn_Buy/Icon beside the price: the picture of the currency the offer is paid
+## with (payment_asset). The card's own gold coin is only its editor sample.
+const PAYMENT_ICON=11964
 const PICTURE=10376
 const TITLE=4072
 const HIDDEN_TEXTS: Array[int]=[13448,13072,12296]
@@ -134,6 +139,8 @@ var _cards: Dictionary={}
 var card_builds: int=0
 var last_purchase: Dictionary={}
 var _receipt_cache: Dictionary={}
+## AssetView.AssetId -> resolved currency picture of this opening.
+var _payment_pictures: Dictionary={}
 var _receipt: Control
 ## True while the 보관함 tab (Shop_Tab_Storage) is shown; its pending orders.
 var storage: bool=false
@@ -212,6 +219,7 @@ func close() -> void:
 	if is_instance_valid(_receipt) and not _receipt.is_queued_for_deletion():_receipt.dismiss()
 	_receipt=null
 	_receipt_cache.clear()
+	_payment_pictures.clear()
 	_storage_reads.clear()
 	_storage_selection=""
 	calculator.close()
@@ -461,7 +469,7 @@ static func _forward_drag(scene: Node2D, offset: int, input: Callable) -> void:
 	if not is_instance_valid(button):return
 	button.set_meta(Router.DRAG_META,input)
 	var area: Variant=button.get("_input_area")
-	if area is Control and not area.gui_input.is_connected(input):area.gui_input.connect(input)
+	if area is Control:Router.connect_list_input(area,input)
 
 func _card(entry: Dictionary, panel: Object) -> Dictionary:
 	return _card_for(entry,panel)
@@ -473,10 +481,12 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	var title: String=str(panel.get("catalog").label(int(row.get("DescID",0)))) if panel.get("catalog")!=null and not row.is_empty() else str(entry.get("title",""))
 	if title.is_empty():title=str(entry.get("title",""))
 	var price: String=""
+	var payment: Dictionary={}
 	var catalog: Object=panel.get("catalog")
 	if catalog!=null and order.is_empty():
 		var quote: Dictionary=catalog.payment_quote(id,1)
 		if quote.get("ok",false) and int(quote.get("total",0))>0:
+			payment=_payment_picture(payment_asset(int(quote.unit_id),int(quote.class_id)))
 			price="%s %s"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),preload("res://scripts/ui/korean_amount.gd").full(int(quote.total))]
 	var action: Callable=Callable(self,"_buy").bind(id)
 	if not order.is_empty():
@@ -491,6 +501,9 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	var picture_slot: bool = PICTURE in _pack.manifest.get("externally_bound_texture_nodes", {}).get(CARD, [])
 	var picture: Dictionary = panel.call("_entry_image", entry) if picture_slot and not entry.is_empty() else {}
 	bindings[PICTURE] = {"role":"source_asset_slot","visible":false} if picture_slot else {"visible":false}
+	# Hidden until the currency's own picture is assigned: never another coin.
+	if PAYMENT_ICON in _pack.manifest.get("externally_bound_texture_nodes",{}).get(CARD,[]):bindings[PAYMENT_ICON]={"role":"source_asset_slot","visible":false}
+	else:bindings[PAYMENT_ICON]={"visible":false}
 	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
 	var roots: Array[int]=CARD_SCOPE.duplicate()
 	if order.is_empty() and _purchased(id):
@@ -503,6 +516,8 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	var scene:=Scene.new()
 	var result: Dictionary=scene.configure_nodes(_pack,CARD,scope,bindings)
 	if not result.get("ok",false):scene.free();return result
+	if payment.get("texture") is Texture2D and scene.set_bound_source_visual_result(PAYMENT_ICON,payment).get("ok",false):
+		scene.set_bound_visible(PAYMENT_ICON,true)
 	if picture.get("texture") is Texture2D:
 		var owner: Dictionary=picture.duplicate()
 		owner["ok"]=true
@@ -510,6 +525,28 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 		if uploaded.get("ok",false):scene.set_bound_visible(PICTURE,true)
 	_forward_drag(scene,BUY,Callable(self,"_list_input"))
 	return {"ok":true,"scene":scene}
+
+## The AssetView id of the picture the original gives payment (unit, class):
+## Currency.AssetID (다이아 22192 Payment_Icn_Gem, 아데나 22162 Payment_Icn_Adena,
+## 마일리지 47871 Payment_Icn_Mileage ...). An ItemClass (Unit 4) or
+## IntangibleItemClass (Unit 34) payment is the Currency its CurrencyUnitClass
+## row names; 0 unless exactly one does.
+static func payment_asset(unit: int, class_id: int) -> int:
+	var currency: int=class_id if unit==201 else 0
+	if unit in [4,34]:
+		var named: Dictionary={}
+		for row: Dictionary in DEF.rows("CurrencyUnitClass"):
+			if int(row.get("UnitID",0))==unit and int(row.get("ClassID",0))==class_id:named[int(row.get("CurrencyID",0))]=true
+		if named.size()==1:currency=int(named.keys()[0])
+	return int(DEF.row("Currency",currency).get("AssetID",0)) if currency>0 else 0
+
+func _payment_picture(asset: int) -> Dictionary:
+	if asset<=0:return {}
+	if not _payment_pictures.has(asset):
+		var picture: Dictionary=Images.resolve_asset_value(asset).duplicate()
+		picture["ok"]=picture.get("texture") is Texture2D
+		_payment_pictures[asset]=picture
+	return _payment_pictures[asset]
 
 func _purchased(id: int) -> bool:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
@@ -520,6 +557,21 @@ func _purchased(id: int) -> bool:
 static func purchased_label() -> String:
 	var text: String=str(DEF.row("UITextData_Korean",PURCHASED_DESC).get("Description","")).strip_edges()
 	return text if not text.is_empty() else "구매 완료"
+
+## The most of offer `id` one purchase may hold, up to what the wallet pays:
+## MAX entered the wallet's amount, which a 구매 한도 then refused ("계정 구매
+## 한도를 초과합니다"). The shop's own quote decides; it accepts every amount
+## below the limit, so the end is found by halving.
+static func purchasable(runtime: Object, id: int, affordable: int) -> int:
+	if affordable<=1 or bool(runtime.call("quote",id,affordable).get("ok",false)):return affordable
+	var low: int=1
+	var high: int=affordable
+	while high-low>1:
+		@warning_ignore("integer_division")
+		var middle: int=(low+high)/2
+		if bool(runtime.call("quote",id,middle).get("ok",false)):low=middle
+		else:high=middle
+	return low
 
 func _buy(id: int) -> Dictionary:
 	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
@@ -538,8 +590,9 @@ func _buy(id: int) -> Dictionary:
 		if reason==SHORT_REASON:reason=shortage_text(id)
 		hud.call("show_message",reason)
 		return {"ok":true,"refused":reason}
-	var limit: int=Store.affordable(quote,hud.get_parent())
+	var limit: int=purchasable(runtime,id,Store.affordable(quote,hud.get_parent()))
 	if CashMarket.once_per_character(id):limit=mini(limit,1)
+	limit=mini(limit,draw_limit(quote))
 	if limit<1:
 		var short: String=shortage_text(id)
 		hud.call("show_message",short)
@@ -548,6 +601,18 @@ func _buy(id: int) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested":id,"calculator":true,"maximum":limit}
 	hud.call("_report_original_window_unavailable","구매 수량 입력",opened)
 	return opened
+
+## How many of a draw offer one purchase may hold (`quote` is of one): MAX on
+## the keypad entered what the wallet pays, which the draw owner then refused
+## ("한 번에 110회까지 뽑을 수 있습니다"). Other offers are not limited here.
+static func draw_limit(quote: Dictionary) -> int:
+	var plan: Variant=quote.get("draw",{})
+	var draws: int=0
+	if plan is Dictionary:
+		for grant: Variant in plan.get("grants",[]):draws+=int(grant.get("count",0))
+	if draws<=0:return 1000000000
+	@warning_ignore("integer_division")
+	return maxi(1,Tickets.MAX_MARKET_DRAWS/draws)
 
 ## The refusal of an offer the wallet cannot pay: the client's own line for
 ## 다이아 (DescData 268491); other game currencies use the same sentence with

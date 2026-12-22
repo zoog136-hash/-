@@ -13,6 +13,18 @@ var origin: Vector2
 var position: Vector2
 var elapsed: float = 0
 var pressed_at: int = 0
+## A touch end is only read at the next frame's input flush, so the time to
+## a release includes any stalled frame in between (369 ms and 1089 ms in
+## the 523 skill sweep): a one-frame quick slot tap became a 0.3-2 s
+## stationary hold below pickup, which does nothing and says nothing. The
+## release and the hold timer therefore use the time the finger is known to
+## have been down: `down_seen_at` is the end of the last frame that finished
+## while it was still captured (set from _process; `_frame_end_at` is noted
+## once a frame's processing is done). A real hold whose release lands in a
+## stalled frame may read up to that frame shorter, so it may act as a tap:
+## a tap uses the slot or says why, a misread hold is silently dropped.
+var down_seen_at: int = 0
+var _frame_end_at: int = 0
 var mode: String = ""
 var preview: TextureRect
 var hint: Label
@@ -25,10 +37,27 @@ var last_tap_at: int = -1000
 var last_tap_position: Vector2
 var last_tap_touch: bool = false
 const DOUBLE_TAP_MS: int = 360
-# Preserve the original stationary hold-to-register. Tiny drift is tolerated;
-# a slow, already moving finger belongs to the list rather than this timer.
-const SKILL_HOLD_STILL_PX: float=3.0
+## How far a finger may wander in a long press on a skill. The original has
+## ConstantData row 1001 LongPressMoveThreshold = 10. Its unit is not stated;
+## in points of the original 1200x675 design it is 10.7 of the 1280x720 units
+## the events use, so this list's own scroll distance (10) bounds it: a finger
+## is either in a hold or past it, with nothing in between. For the platform
+## values it was compared with see docs/original_ui523_approx.md.
+const SKILL_HOLD_MOVE_PX: float=L.TOUCH_SCROLL_DISTANCE
+## Within that distance a slow swipe looks like a hold that settled off the
+## touch-down point. The swipe keeps getting farther away; the hold does not
+## for this long (Android's TAP_TIMEOUT, its limit between tap and scroll).
+const SKILL_HOLD_REST_MS: int=100
+## Getting farther by up to this much is touch noise, not travel.
+const SKILL_HOLD_NOISE_PX: float=1.0
+## Without a frame to watch it, only a finger that was last seen this close to
+## the touch-down point is taken to have rested since.
+const SKILL_HOLD_UNSEEN_PX: float=3.0
 var skill_hold_moved: bool = false
+var skill_hold_extent: float = 0.0
+var skill_hold_extent_at: int = 0
+## The hold was complete when the finger began to leave.
+var skill_hold_done: bool = false
 
 func reset_tap_history() -> void:
 	last_tap_id = ""
@@ -156,6 +185,11 @@ func _input(event: InputEvent) -> void:
 		position = origin
 		elapsed = 0
 		pressed_at = Time.get_ticks_msec()
+		down_seen_at = pressed_at
+		_frame_end_at = pressed_at
+		skill_hold_extent = 0.0
+		skill_hold_extent_at = pressed_at
+		skill_hold_done = false
 		mode = "pending"
 		set_process(true)
 		suppress_click = false
@@ -186,19 +220,21 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if move:
+		# A move after a busy frame keeps the wall-clock hold: a real
+		# stationary hold must not need a timer tick (skill scroll drag test).
 		elapsed = float(Time.get_ticks_msec()-pressed_at)/1000.0
 		var previous: Vector2 = position
 		position = event.position
 		var distance: Vector2 = position-origin
 		var scroll_delta: float=position.y-previous.y
+		if skill_window and mode == "pending": _track_skill_hold(distance.length())
 		if skill_window and distance.length() > L.TOUCH_SCROLL_DISTANCE: skill_hold_moved = true
 		if mode == "pending" and distance.length() > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE):
 			if skill_window:
-				var stationary_hold: bool=elapsed>=L.DETAIL_HOLD_SECONDS and previous.distance_to(origin)<=SKILL_HOLD_STILL_PX
 				# Once a vertical swipe wins, leaving the view or reaching a
 				# quick slot must never turn it into an assignment or a tap.
 				var vertical: bool=absf(distance.y)>absf(distance.x)*1.25
-				mode="drag" if not source.entry.is_empty() and (stationary_hold or not vertical) else "scroll"
+				mode="drag" if not source.entry.is_empty() and (skill_hold_done or not vertical) else "scroll"
 				if mode=="scroll":scroll_delta=distance.y
 			elif source.from in ["inventory","quick"]:
 				# Classify once. A swipe that began before pickup never becomes
@@ -239,7 +275,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif release:
 		position = event.position
-		var held_ms: int = Time.get_ticks_msec() - pressed_at
+		var held_ms: int = _observed_held_ms()
 		var moved: bool = position.distance_to(origin) > (L.TOUCH_SCROLL_DISTANCE if pointer >= 0 else L.MOUSE_DRAG_DISTANCE)
 		if source.from in ["quick","inventory"]:
 			# Some devices deliver only the endpoint. A missed process tick
@@ -262,7 +298,7 @@ func _input(event: InputEvent) -> void:
 			mode = "drag" if source.from == "skill" and destination >= 0 and not source.entry.is_empty() else "cancel"
 		var stationary_skill_hold: bool = skill_window and mode in ["pending", "drag"] \
 			and not skill_hold_moved and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE \
-			and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0
+			and held_ms >= L.DETAIL_HOLD_SECONDS * 1000.0
 		if stationary_skill_hold: _tap(true)
 		elif mode == "pending": _tap()
 		elif mode in ["detail","drag"] and source.from == "inventory" and pointer >= 0 and position.distance_to(origin) <= L.TOUCH_SCROLL_DISTANCE*2.0 and hud.lineage_inventory_ui.has_method("open_item_info") and not _native_inventory_move():
@@ -284,7 +320,7 @@ func _quick_pull_at_touch_end(at: Vector2) -> void:
 	if source.get("from") != "quick" or mode not in ["pending", "pull"]: return
 	# A short swipe can arrive as a press and an end position on Android.
 	# A stationary hold still belongs to the slot transfer gesture.
-	if mode == "pending" and Time.get_ticks_msec() - pressed_at >= L.DETAIL_HOLD_SECONDS * 1000.0:return
+	if mode == "pending" and _observed_held_ms() >= L.DETAIL_HOLD_SECONDS * 1000.0:return
 	_quick_pull(at - origin)
 
 ## A short vertical pull on a filled quick slot: down switches AUTO (on, or
@@ -314,11 +350,45 @@ func _native_inventory_multi() -> bool:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	return controller is Object and is_instance_valid(controller) and controller.has_method("inventory_multi_pending") and controller.inventory_multi_pending()
 
+## Milliseconds the finger is known to have been held (see down_seen_at).
+func _observed_held_ms() -> int:
+	return down_seen_at - pressed_at
+
+## The finger has not travelled away from the touch-down point lately.
+func _skill_finger_rests(until: int) -> bool:
+	return skill_hold_extent <= SKILL_HOLD_MOVE_PX and until-skill_hold_extent_at >= SKILL_HOLD_REST_MS
+
+## A move of the skill gesture before it is classified. The first moves after a
+## stalled frame arrive before _process can see the hold, in steps of any size,
+## so whether it was complete is decided here, from where the finger was. The
+## stall proves no rest for a finger already on its way, whose moves may still
+## have been queued: only processed frames (down_seen_at) count then. A finger
+## last seen at the touch-down point counts when the stall is a whole hold.
+## In an ordinary frame the hold ends where the finger was last seen: a swipe
+## that left just before 0.30 s must not be given the frame it took to arrive.
+func _track_skill_hold(distance: float) -> void:
+	var now: int = Time.get_ticks_msec()
+	var limit: float = L.DETAIL_HOLD_SECONDS*1000.0
+	var stalled: bool = now-down_seen_at >= SKILL_HOLD_REST_MS
+	var held: int = now-pressed_at if stalled else _observed_held_ms()
+	var unseen: bool = stalled and skill_hold_extent <= SKILL_HOLD_UNSEEN_PX and now-skill_hold_extent_at >= limit
+	if unseen or (held >= limit and _skill_finger_rests(down_seen_at)): skill_hold_done = true
+	if distance > skill_hold_extent+SKILL_HOLD_NOISE_PX:
+		skill_hold_extent = distance
+		skill_hold_extent_at = now
+
+func _mark_frame_end() -> void:
+	if pointer != -2: _frame_end_at = Time.get_ticks_msec()
+
 func _process(_delta: float) -> void:
 	if pointer == -2:
 		set_process(false)
 		return
-	elapsed = float(Time.get_ticks_msec()-pressed_at)/1000.0
+	# Captured at this frame's start: the finger was down at least until the
+	# previous frame ended.
+	down_seen_at = maxi(down_seen_at,_frame_end_at)
+	_mark_frame_end.call_deferred()
+	elapsed = float(_observed_held_ms())/1000.0
 	var inventory_visible: bool=hud.original_inventory_is_open() if bool(source.get("source_native",false)) else hud.lineage_inventory_ui.is_visible_in_tree()
 	var native_skill: bool=bool(source.get("source_skill_window",false))
 	var skill_visible: bool = _native_skill_gesture_is_live() if native_skill else hud.workspace.visible and hud.active_section == "skills"
@@ -332,7 +402,7 @@ func _process(_delta: float) -> void:
 		if source.from in ["inventory","quick"]:
 			if elapsed < L.TOUCH_HOLD_SECONDS:return
 		elif native_skill:
-			if source.entry.is_empty() or position.distance_to(origin)>SKILL_HOLD_STILL_PX:return
+			if source.entry.is_empty() or not _skill_finger_rests(down_seen_at):return
 		elif pointer<0:return
 		mode="drag"
 		_show_drag()
@@ -391,6 +461,7 @@ func _tap(open_skill_detail: bool = false) -> void:
 					reset_tap_history()
 					return
 			else:hud.lineage_inventory_ui._select_item(reference)
+			if bag.has_method("answer_solvent_tap"):bag.answer_solvent_tap(reference)
 			if activate:
 				reset_tap_history()
 				if native:hud.original_inventory_activate_selected(reference)

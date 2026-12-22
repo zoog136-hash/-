@@ -27,8 +27,8 @@ func check_damage_readout() -> void:
 	skill["source523_weapon_based"] = true
 	var summary := "무기 피해 +127~154"
 	check(SOURCE.detail_text(skill, false).contains(summary), "skill details show the per-hit weapon bonus range")
-	var rows: Array = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd").readout(skill, skill)
-	check(rows.any(func(row: Array) -> bool: return row[1] == summary), "the tooltip shows the same damage range")
+	var shown: String = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd").description(skill, skill)
+	check(summary in shown.split("\n"), "the tooltip shows the same damage range")
 	skill["hits"] = 3
 	check(SOURCE.damage_summary(skill).ends_with(" × 3회"), "multi-hit summary separates the count from one hit")
 	skill["runtime_blocked"] = true

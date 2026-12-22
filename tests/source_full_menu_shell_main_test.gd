@@ -115,7 +115,7 @@ func source_route(h: Node) -> void:
 	# original menu); the group starts with its first remaining tile.
 	var lead: String=""
 	for id: String in h.MENU_EXTRA_GROUPS[0][1]:
-		if id in h.HUD_DUPLICATE_TILES:continue
+		if id in h.HUD_DUPLICATE_TILES or id in h.ORIGINAL_ROUTE_TILES:continue
 		if h.menu_page.find_child("MenuTile_"+id,true,false)!=null:lead=id;break
 	ck(extras!=null and extras.get_child(0).name=="MenuTile_"+lead and h.menu_page.find_child("MenuTile_map",true,false)==null and h.menu_extra_heading.text=="추가 기능", "local shortcuts have their own group (starting with %s, no 월드맵 tile)" % lead)
 	var reserved: Control = h.menu_original_spaces.back()

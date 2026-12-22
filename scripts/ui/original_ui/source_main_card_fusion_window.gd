@@ -11,15 +11,33 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## (PageView of Change_Fusion_CardSet): the existing card reveal keeps
 ## showing results. Not connected (no TWILIGHT rule): 확정 합성, the
 ## fourth mileage gauge (no verified point lane).
+## 합성 확률 opens the original Common_Compose popup over this window with the
+## chance and the cards card_draw_fusion.fuse draws from. The ? beside 합성
+## 시도 보상 opens its other half with the reward's real cards and shares
+## (source_fusion_points523.reward); which button shows that half is 미확인.
 ## The page's own content sits under its Nd_Card_Change node.
 const P="Change_DetailView_Mix/Nd_Card_Change/"
 const MATERIAL_GRADES: Array[String]=["일반","고급","희귀","영웅","전설","신화"]
+const Probability=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
+const Points=preload("res://scripts/cards/source_fusion_points523.gd")
+## [original table, ID, the same sentence when the tables are absent].
+const TEXT_NO_FUSION: Array=["UITextData_Korean",49708,"해당 등급은 합성할 수 없습니다."]
+const TEXT_AUTO_EMPTY: Array=["UITextData_Korean",21243,"자동 등록할 카드가 없습니다."]
+const TEXT_SHORT: Array=["UIErrorTextData_Korean",30078,"합성에 필요한 재료가 부족합니다."]
+## UIStaticTextData_Korean CHANGE_DETAILVIEW_MIX\ND_CARD_CHANGE\ND_CARDMIX\
+## ND_CARD\LABEL_MESSAGE (a constant: TextDesc has no index to read by).
+const REGISTER_TEXT: String="카드 등록 시 합성을 할 수 있습니다."
+## The same page's ND_CARDMIX\LABEL_TIP "왼쪽 카드를 선택해 주세요." with the side
+## its card list has in this window.
+const TIP_TEXT: String="오른쪽 카드를 선택해 주세요."
 var grade: String="고급"
 var filter_grade: String="전체"
 var _owned_records: Array[Dictionary]=[]
 var _materials: Array[Dictionary]=[]
 var _registered: Array[String]=[]
 var _covered_by_reveal: bool=false
+## The 합성 확률 popup, made on its first use.
+var _probability_popup: RefCounted
 
 func required_members() -> Array[String]:
 	var members: Array[String]=[WIN_TOTAL,"UI/Change/Change_DetailView_Mix.csb",GRADE_ROW,CARD_SET]
@@ -43,6 +61,7 @@ func open(parent: Node, category_name: String) -> Dictionary:
 func set_reveal_covered(value: bool) -> void:
 	if _covered_by_reveal==value or not is_open():return
 	_covered_by_reveal=value
+	close_probability()
 	_scene.visible=not value
 	if value:
 		_registered.clear()
@@ -52,10 +71,12 @@ func set_reveal_covered(value: bool) -> void:
 func refresh() -> Dictionary:
 	if _covered_by_reveal:
 		return {"ok":true,"handled":true,"refresh_pending":true}
+	close_probability()
 	return super.refresh()
 
 func close() -> void:
 	_covered_by_reveal=false
+	close_probability()
 	super.close()
 
 func _catalog() -> Array:
@@ -147,8 +168,8 @@ func _spec() -> Dictionary:
 		spec[gauge+"/Label_Num"]={"role":"source_text","text":"%02d" % count}
 		spec[gauge+"/Label_Num_1"]={"role":"source_text","text":"%02d" % Cards.PITY_LIMIT}
 	var mix: String=P+"Nd_CardMix/"
-	spec[mix+"Label_Tip"]={"visible":_materials.is_empty(),"role":"source_text","text":"오른쪽에서 중복 카드를 골라 등록하세요"}
-	spec[mix+"Label_Tip02"]={"role":"source_text","text":"%s ~ %s 1장 획득 가능!" % [grade,target] if required>0 else "유일 등급은 합성할 수 없습니다"}
+	spec[mix+"Label_Tip"]={"visible":_materials.is_empty() and required>0,"role":"source_text","text":TIP_TEXT}
+	spec[mix+"Label_Tip02"]={"role":"source_text","text":"%s ~ %s 1장 획득 가능!" % [grade,target] if required>0 else Probability.original_text(TEXT_NO_FUSION)}
 	spec[mix+"Btn_Probability"]={"activate":Callable(self,"_probability")}
 	var points:Dictionary=_point_progress(grade)
 	var pity_grade:bool=Cards.ORIGINAL_POINT_GRADES.has(grade) or points.get("known",false)
@@ -255,7 +276,7 @@ func _auto_register() -> Dictionary:
 	if not _enough_materials(grade):
 		var next: int=MATERIAL_GRADES.find_custom(_enough_materials)
 		if next<0:
-			_message("합성할 수 있는 중복 카드가 없습니다")
+			_message(Probability.original_text(TEXT_AUTO_EMPTY))
 			return {"ok":false,"code":"card_fusion_no_materials"}
 		grade=MATERIAL_GRADES[next]
 		filter_grade="전체"
@@ -275,17 +296,79 @@ func _auto_register() -> Dictionary:
 func _merge() -> Dictionary:
 	var owner: Object=hud()
 	if _registered.is_empty():
-		_message("먼저 합성 재료를 등록해 주세요")
+		_message(REGISTER_TEXT)
 		return {"ok":false,"code":"card_fusion_registration_empty"}
 	if owner==null or not _can_fuse():
-		_message("같은 등급의 중복 카드 %d장이 필요합니다" % int(Cards.FUSION_MATERIALS.get(grade,0)))
+		_message(Probability.original_text(TEXT_SHORT))
 		return {"ok":false,"code":"card_fusion_materials_short"}
 	owner.call("_confirm_card_fusion_request",category,grade,_registered.duplicate())
 	return {"ok":true,"existing_confirmation":true,"category":category,"grade":grade}
 
 func _probability() -> Dictionary:
+	if not Cards.FUSION_NEXT.has(grade):
+		_message(Probability.original_text(TEXT_NO_FUSION))
+		return {"ok":false,"code":"card_fusion_grade_unsupported"}
+	var target: Dictionary=fusion_target(_fusion_rules(),category,grade)
+	if not target.is_empty() and _popup_ready():
+		var sentence: String=Probability.original_text(Probability.TEXT_CHANCE,Probability.chance_value(float(target.chance)/100.0))
+		if _probability_popup.open(_parent.get_ref(),sentence,0,grade,Probability.card_shares(target.cards)).get("ok",false):
+			_clear_notice()
+			return {"ok":true,"window":true}
 	_message("현재 게임 합성 성공률 %.2f%% · 처음 획득한 카드 1장은 영구 보관되며 중복만 소비됩니다" % (float(Cards.FUSION_WEIGHTS.get(grade,0))/100.0))
 	return {"ok":true}
+
+## The world's TwilightCardDrawFusion, which fuse() runs on.
+func _fusion_rules() -> Object:
+	var owner: Object=world()
+	var rules: Variant=owner.get("card_draw_fusion") if owner!=null else null
+	return rules if rules is Object and rules.get("pools") is Dictionary else null
+
+## What a successful fuse() of `material` gives: the grade, the chance out of
+## 10,000 and the cards it draws one of ({id, record}); {} without a fusion.
+## Reads the pools fuse() draws from and rolls nothing.
+static func fusion_target(rules: Object, category_name: String, material: String) -> Dictionary:
+	if rules==null or not Cards.FUSION_NEXT.has(material) or not (rules.pools as Dictionary).has(category_name):return {}
+	var target: String=Cards.FUSION_NEXT[material]
+	return {"grade":target,"chance":int(Cards.FUSION_WEIGHTS[material]),"cards":(rules.pools[category_name] as Dictionary).get(target,[])}
+
+## The popup's red notice lies on this window's point gauges, as both scenes
+## are authored; the gauges are hidden while it is open (TWILIGHT approximation).
+func _clear_notice() -> void:
+	var gauges: Array[CanvasItem]=[]
+	for index: int in range(4):
+		var located: Dictionary=_locate(_scene,_out,P+"Nd_Mileage/Nd_Gauge_0%d" % (index+1))
+		var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		if node is CanvasItem and node.visible:gauges.append(node)
+	_probability_popup.cover(gauges)
+
+func _popup_ready() -> bool:
+	if not is_open() or _covered_by_reveal:return false
+	_probability_popup=Probability.ready_for(_probability_popup,_pack,hud())
+	return _probability_popup!=null
+
+## The 합성 시도 보상 half: every point grade of this category whose reward the
+## game can pay (Points.reward proves each candidate). Reads only. A lane names
+## its reward grade: the client's help (CHANGE_POPUP_HELPBOX) calls the points
+## of failed 희귀 fusions "영웅 등급의 합성 시도 보상".
+func _open_reward_shares() -> bool:
+	var owner: Object=world()
+	if _fusion_rules()==null or not owner is Node:return false
+	var lanes: Array=[]
+	for current: String in Cards.ORIGINAL_POINT_GRADES:
+		var reward: Dictionary=Points.reward(owner,category,current)
+		if reward.get("ok",false):lanes.append({"grade_name":reward.lane.result_name,"rows":Probability.weighted_shares(reward.draw,Points.WEIGHT)})
+	if lanes.is_empty() or not _popup_ready() or not _probability_popup.open_rewards(_parent.get_ref(),lanes).get("ok",false):return false
+	_clear_notice()
+	return true
+
+## The popup's scene while it is open (it owns every press), else null.
+func probability_scene() -> Node2D:
+	return _probability_popup.input_scene() if _probability_popup!=null else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_probability_popup.close()
+	return true
 
 func _claim_reward() -> Dictionary:
 	var owner:Object=hud()
@@ -293,6 +376,7 @@ func _claim_reward() -> Dictionary:
 	return owner.call("_claim_source_fusion_reward",category,grade)
 
 func _help() -> Dictionary:
+	if _open_reward_shares():return {"ok":true,"window":true}
 	var points:Dictionary=_point_progress(grade)
 	if points.get("known",false):_message("합성 실패나 전용 주문서로 점수를 모으세요. %d점마다 보상을 한 번 받고, 남은 점수는 이월됩니다." % Cards.PITY_LIMIT)
 	else:_message("희귀·영웅·전설 합성 실패마다 1점이 쌓입니다. %d점 보상은 원본 보상 자료가 확인되면 받을 수 있고, 점수는 보존됩니다." % Cards.PITY_LIMIT)

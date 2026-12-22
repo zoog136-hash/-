@@ -140,13 +140,19 @@ func explore(path: String) -> void:
 	var h: Node=w.hud
 	h.toggle_menu()
 	await process_frame
-	var tile: Button=h.menu_page.find_child("MenuTile_expedition",true,false)
-	if not ck(is_instance_valid(tile) and tile.is_visible_in_tree(),"real doll expedition menu tile"):return
+	# 인형 탐험 opens from 마법인형 > 탐험 (renewal_hud.ORIGINAL_ROUTE_TILES; the
+	# kept tiles of the original menu are checked by menu_original_routes_main_test).
+	var tile: Button=h.menu_page.find_child("MenuTile_마법인형",true,false)
+	if not ck(is_instance_valid(tile) and tile.is_visible_in_tree(),"real 마법인형 menu tile"):return
 	h.menu_scroll_view.ensure_control_visible(tile)
 	await process_frame
 	tap(tile)
-	await process_frame
+	for i: int in 3:await process_frame
 	var controller: Node=h.original_main_ui_controller
+	var explore: Variant=controller._change_window._scene.source_nodes.get(preload("res://scripts/ui/original_ui/source_main_change_window.gd").EXPLORE_OFF) if is_instance_valid(controller) and controller.change_window_is_open() else null
+	if not ck(explore!=null and explore.is_visible_in_tree(),"the 마법인형 window shows its 탐험 tab"):return
+	tap(explore.get_meta("source_button")._input_area)
+	await process_frame
 	if not ck(is_instance_valid(controller) and controller.feature_window_is_open("doll_explore"),"original doll owner opens %s %s" % [h.active_section,str(h.original_main_ui_status.get("doll_explore_window",{}))]):return
 	var window: RefCounted=controller.feature_window("doll_explore")
 	var exact_log: bool = not OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS").is_empty()

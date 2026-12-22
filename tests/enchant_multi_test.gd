@@ -2,8 +2,8 @@ extends SceneTree
 ## 다중 강화 (TWILIGHT 근사): the original Enchant_All 다중 강화 page state
 ## (source_main_enchant_window: picks, goal, fewest scrolls) and
 ## World.attempt_enhancement_series over the existing single roll in the real
-## Main: it rolls each target in turn up to the goal and stops at the scroll
-## running out, a failure or a destroyed target; the rolls are the single
+## Main: it rolls each target in turn up to the goal, passes on after a failure
+## or a destroyed target and stops when the scroll runs out; the rolls are the single
 ## enhancement's own (each one consumes its scroll and saves).
 ## Original 다중 강화 page data (Enchant_All Nd_Enchant_Multi, UITextData_Korean):
 ## World.enhancement_series_quote prices every level with the single roll's own
@@ -80,7 +80,7 @@ func _window_state() -> void:
 	check(window.scrolls_needed()==6,"the fewest scrolls: (4-0)+(4-2), a target past the goal needs none")
 	window._toggle_pick("검@@@b")
 	check(window.picked()==["검@@@a","검@@@c"],"a second tap drops a pick")
-	for index: int in range(20):window._toggle_pick("x@@@%d" % index)
+	for index: int in range(WINDOW.MULTI_MAX+5):window._toggle_pick("x@@@%d" % index)
 	check(window.picked().size()==WINDOW.MULTI_MAX and hud.shown[-1].contains("%d개까지" % WINDOW.MULTI_MAX),"at most MULTI_MAX targets")
 	window._reset_multi()
 	check(window.picked().is_empty() and window.goal()==0,"초기화 clears picks and goal")
@@ -189,7 +189,7 @@ func _series_run() -> void:
 	world.inventory[scroll]=1
 	var targets: Array=[name_value+"@@@"+ids[0],name_value+"@@@"+ids[1]]
 	var result: Dictionary=world.attempt_enhancement_series(scroll,targets,3)
-	if str(result.stop)=="refused" and int(result.rolls)==0:
+	if int(result.rolls)==0:
 		# A world that refuses the single roll here (e.g. a protected original
 		# item save with the private pack) moves nothing in the series either.
 		check(int(world.inventory.get(scroll,0))==1 and not world.enhancement_series_quiet,"a refused single roll: the series rolls nothing and keeps the scroll")
@@ -197,13 +197,13 @@ func _series_run() -> void:
 		await process_frame
 		return
 	check(int(result.rolls)==1 and int(world.inventory.get(scroll,0))==0,"one scroll: exactly one roll: "+str(result))
-	check(str(result.stop) in ["scroll","fail","destroy"],"the series stops in place (scroll / failure / destroyed): "+str(result.stop))
+	check(str(result.stop)=="scroll","the used-up scroll stops the series: "+str(result.stop))
 	check(int(world.item_instances.get(ids[1],{}).get("level",0))==0,"the second target was never rolled")
 	check(not world.enhancement_series_quiet,"the single roll presents again after the series")
 	world.inventory[scroll]=30
 	var again: Dictionary=world.attempt_enhancement_series(scroll,[targets[1]],2)
 	var level: int=int(world.item_instances.get(ids[1],{}).get("level",-1))
-	check((str(again.stop)=="" and level>=2 and int(again.reached)==1) or str(again.stop) in ["fail","destroy"],"enough scrolls: the goal is reached or the first failure stops it: "+str(again))
+	check((str(again.stop)=="" and level>=2 and int(again.reached)==1) or (str(again.stop)=="" and int(again.failed)==1),"enough scrolls: the goal is reached or the item ends at its first failure: "+str(again))
 	check(int(again.rolls)>=1 and 30-int(world.inventory.get(scroll,0))==int(again.rolls),"one scroll per roll, the single roll's own cost")
 	world.queue_free()
 	await process_frame

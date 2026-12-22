@@ -45,9 +45,9 @@ func _synthetic() -> void:
 		if method.name == "show_enhancement_result": hud_args = method.args.size()
 	check(hud_args == 5, "the HUD result takes the committed powder amount")
 	var world_text: String = FileAccess.get_file_as_string("res://scripts/world.gd")
-	check(world_text.contains("show_enhancement_result\", result_type, target_name, current_level, result_level, powder_amount)")
+	check(world_text.contains("show_enhancement_result\", result, target_name, from, to, powder)") and world_text.contains("_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)")
 		and world_text.contains("ENHANCE.approximate_vaporize_powder(target_record, current_level)")
-		and world_text.contains("powder+=int(enhancement_series_last.get(\"powder\",0))"),
+		and FileAccess.get_file_as_string("res://scripts/enhancement_series.gd").contains("powder+=int(last.get(\"powder\",0))"),
 		"Main passes the award to the result, pays TWILIGHT-rule items and sums 다중 강화")
 	var hud_text: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("window.call(\"set_result_reward\"") and hud_text.contains("축복의 가루 %s개 획득"), "the original window and the HUD message show the award")

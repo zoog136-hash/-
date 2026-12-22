@@ -235,8 +235,8 @@ func _window_routing() -> void:
 	window._presentation={}
 	window._candidates=[{"name":"장검","target_id":"x","level":2},{"name":"단검","target_id":"y","level":0}]
 	var before: Array=[{"name":"장검","target_id":"x","level":0},{"name":"단검","target_id":"y","level":0},{"name":"활","target_id":"z","level":1}]
-	var multi: Dictionary=window._multi_detail(hud,before,"fail")
-	check((multi.rows as Array).size()==3 and multi.rows[0].next=="+2" and multi.rows[2].next=="소실" and str(multi.outcome)=="maintain","다중 강화 lists each target's start and result: "+str(multi.rows))
+	var multi: Dictionary=window._multi_detail(hud,before,{"stop":""})
+	check((multi.rows as Array).size()==3 and multi.rows[0].next=="+2" and multi.rows[2].next=="소실" and str(multi.outcome)=="success","다중 강화 lists each target's start and result: "+str(multi.rows))
 	check(window.present("fail","다중 강화 중단",multi) and screen.opened.size()==2 and screen.opened[1].get("multi",false),"다중 강화 opens the same result screen")
 	window.end_presentation()
 	check(not screen.is_open(),"ending the result closes the screen")

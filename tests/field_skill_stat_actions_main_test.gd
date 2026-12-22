@@ -45,9 +45,13 @@ func combat(w,h,ui):
 	var menu=[]
 	for tile in h.menu_tiles:menu.append(str(tile.name).trim_prefix("MenuTile_"))
 	print("FIELD_MENU ",menu)
-	check(menu.size()==44,"full menu inventory")
-	for id in ["restart","source_dungeons","settings","memory_places","auto","status_board","log","skill_card523"]:
+	# 44 tiles less the six whose screen another original route opens
+	# (renewal_hud.ORIGINAL_ROUTE_TILES).
+	check(menu.size()==44-h.ORIGINAL_ROUTE_TILES.size(),"full menu inventory")
+	for id in ["restart","source_dungeons","settings","memory_places","auto","status_board","skill_card523"]:
 		check(menu.count(id)==1,"one tile "+id)
+	for id in h.ORIGINAL_ROUTE_TILES:
+		check(menu.count(id)==0,"no tile beside its original route: "+id)
 	var tile=h.workspace.find_child("MenuTile_restart",true,false)
 	h.menu_scroll_view.ensure_control_visible(tile)
 	await frames(4)

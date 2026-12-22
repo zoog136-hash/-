@@ -18,6 +18,16 @@ class FakeHost extends Node:
 		saw_probe_before = HITCH._last_frame > 0
 		saw_tail_before = HITCH._process_tail_count > 0
 
+class PressedWindows extends Node:
+	var opened: String = "enchant"
+	func open_window_name() -> String: return opened
+
+class PressedHud extends Node:
+	var original_main_ui_controller: Node
+
+class PressedHost extends Node:
+	var hud := PressedHud.new()
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok:
@@ -654,6 +664,18 @@ func _causes() -> void:
 	holder.add_child(leaf)
 	check(PROBE.input_screen(leaf) == "frame_hitch_probe" and PROBE.input_screen(null) == "", "a control is named by its nearest script")
 	holder.free()
+	var host := PressedHost.new()
+	host.hud.original_main_ui_controller = PressedWindows.new()
+	var probe: Node = PROBE.new()
+	probe.set_process(false)
+	host.add_child(probe)
+	root.add_child(host)
+	check(probe._pressed_screen() == "enchant", "a touch names the open original window")
+	host.hud.original_main_ui_controller.opened = ""
+	check(probe._pressed_screen() == PROBE.input_screen(root.gui_get_hovered_control()), "without one the control is named")
+	host.hud.original_main_ui_controller.free()
+	host.hud.free()
+	host.free()
 	const REPORT = preload("res://scripts/boot/performance_report_session.gd")
 	var raw: Dictionary = {"causes":{"stalls":[{"usec":5, "event":"drag", "screen":"/sdcard/secret", "private":"secret"}, "secret"], "faults":[[0, 1, 2, 3, 4, "secret"], ["secret"]]}}
 	var clean: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":raw}).hitch_log

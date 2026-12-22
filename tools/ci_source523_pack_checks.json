@@ -1,16 +1,69 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "ground_loot_system_test": {
+   "reason": "floor items on the original field: selection, touch, AUTO walking, boss and real-kill rolls, save and maps"
+  },
+  "source523_shop_runtime_test": {
+   "reason": "shop orders, claims, failed saves and NPC purchases against a fixture host"
+  },
+  "relic_spell_remaining_main_test": {
+   "reason": "relic spell levels: invokes, healing, PvP scope and saves on actual Main"
+  },
+  "relic_spell_effects_main_test": {
+   "reason": "relic spell levels: damage, passives, MP, status chance and save bytes on actual Main"
+  },
+  "window_text_details_main_test": {
+   "reason": "작위 심사 clock and shortage text, 지배석 권능 text, 성물 등록 on actual Main"
+  },
+  "save_refusal_recovers_main_test": {
+   "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
+  },
+  "combat_first_hit_after_change_main_test": {
+   "timeout": 900,
+   "reason": "Original gear, cards, a weapon scroll and save/load: the first hit after each change must equal one with nothing kept. The save itself is written many times (local pack run: about 2 min); without the pack only the class and skill parts run."
+  },
+  "skill_card_original_texts_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: 합성 / 강화 chance, result, lock and shortage sentences equal their UITextData rows on actual Main at 2000x897, with cancel and reload."
+  },
+  "skill_merge_probability_main_test": {
+   "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 opens the original Common_Compose popup by touch at 2000x897 on actual Main for every source grade, its cards and shares are the merge's own draw, looking spends nothing and only the popup closes."
+  },
+  "card_fusion_probability_main_test": {
+   "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 of the card fusion window opens the original Common_Compose popup by touch at 2000x897 on actual Main for 변신, 마법인형 and 성물 and every material grade; its cards and shares are fuse()'s own draw, the reward half lists the point rewards' real weights, only rows in view are mounted and a fusion still gives a listed card."
+  },
+  "skill_detail_original_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
+  },
+  "guardian_skill_special_tab_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
+  },
+  "summon_command_window_main_test": {
+   "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
+  },
   "small_obstacle_pass_test": {
    "timeout": 1800,
    "reason": "Checks the small-obstacle rule on six original Lands across chunk borders, including a full open-component count on Aden (local pack run: about 3 min); 1800 s leaves room for a slower shared runner."
+  },
+  "joystick_stalled_center_tap_main_test": {
+   "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
   },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
   },
+  "s32_edge_walk_test": {
+   "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
+  },
+  "auto_hunt_obstacle_stall_main_test": {
+   "timeout": 2700,
+   "reason": "Needs the original terrain and population: walks routes beside obstacles, compares the cast and flight sight checks and runs real-time AUTO duels for three classes in three hunting territories. Without the pack it reports skipped."
+  },
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
+  },
+  "warehouse_wallet_currency_main_test": {
+   "reason": "Needs the original pack for its touch part: 모두 맡기기 and 모두 찾기 in the original storage window on actual Main at 2000x897 leave 다이아, 마일리지 and 수호석 in the wallet, over save and reload."
   },
   "legacy_twin_collection_main_test": {
    "args": [
@@ -18,17 +71,29 @@
    ],
    "reason": "Time the eager and lazy twin scans against the same mounted original 523 catalog on Main before the collection transaction. Check the live catalog and weight indexes are unchanged."
   },
+  "skill_merchant_host_books_main_test": {
+   "reason": "Require the installed 523 tables and original UI pack: a 스킬 교본 is bought by touch at the placed skill merchant on actual Main, learned from the bag and kept over reload, with every refusal free of charge."
+  },
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason":"Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
+  },
+  "craft_button_reason_main_test": {
+   "reason": "Needs the original pack: 제 작 is touched in the original 제작 window on actual Main at 2000x897 without materials, without 아데나 and with everything held. Without the pack it reports skipped."
   },
   "store_sell523_test": {
    "args": ["--manual-restock","--cart-quantity-touch","--source523-shop-fixture"],
    "reason":"Verify the stocked and empty SKU paths and re-editing a weighted product through the original cart before selling."
   },
+  "original_ui_list_drag_distance_main_test": {
+   "reason": "Needs the original UI pack: drags a finger 60 px over twelve original lists of actual Main (quest, shop, production, title, emblem, elixir, collection, pass, transform, map, bag) by the router and the gui_input route and checks that the rows move the same distance within a pixel. Without the pack it reports skipped."
+  },
   "shop_original_rules523_main_test": {
    "args": ["--verify-bag-units"],
    "reason": "Check the actual Weight display denominator and the bound potion, fractional and zero-weight catalog entries alongside the original merchant route."
+  },
+  "solvent_target_dead_bag_main_test": {
+   "reason": "Needs the original pack: a 상급 용해제 target choice is made, refused, cancelled and completed by touch in the original bag on actual Main at 2000x897. Without the pack it reports skipped."
   },
   "growth_package_once_per_character_main_test": {
    "timeout": 1800,
@@ -38,25 +103,70 @@
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
   },
+  "world_load_split_states_main_test": {
+   "timeout": 1800,
+   "reason": "Needs the original 523 Lands: one saved state per run (--state= gludin, other, dungeon, special, hotspot, dead, blocked) is opened by the synchronous and by the split Loading load of the same account character; both reopen in the same place and save the same, leaf by leaf, except leaves two synchronous loads also change (time stamps, elapsed game time, the account write counter)."
+  },
+  "login_saved_spot_main_test": {
+   "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
+  },
+  "resume_saved_spot_lands_main_test": {
+   "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
+  },
+  "shop_currency_icon_main_test": {
+   "reason": "Require the installed 523 tables, original UI and image packs: every product card of the paid shop shows its payment currency's own original picture (Currency.AssetID), compared pixel by pixel with the installed PNG."
+  },
   "shop_all_items523_test": {
    "timeout": 1800,
    "reason": "Every merchant row and every BM product is bought through its window. Since the original purchase result window is closed after each purchase (as a player taps 확인), the ~186 market products are really bought instead of being refused after the first one, which takes longer than the 900 s default (local pack run: about 19 min for both parts)."
+  },
+  "shop_keypad_purchase_limit_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: in the original shop window on actual Main, the quantity keypad of offers with an original 구매 한도 (파아그리오의 특별한 보급 상자 111444, 할파스의 성장 스톤 보급 상자 111693) ends at what is left of the limit, MAX buys it, and a small wallet still limits it. Without the pack it reports skipped."
   },
   "world_tree_craft_main_test": {
    "args":["--require-ticket-ui"],
    "reason":"Require both pinned KR1 ticket recipes, touch, payment, cancellation, blocked save and reload on the actual pack."
   },
+  "shop_draw_keypad_max_main_test": {
+   "reason": "Needs the original pack: 뽑기 offers are opened, limited and bought at MAX by touch in the original shop window on actual Main at 2000x897. Without the pack it reports skipped."
+  },
   "field_hotspot_landing_main_test": {
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
+  },
+  "field_hotspots523_instant_test": {
+   "args": ["--verify-hotspots"],
+   "reason": "Require the listed spots, their added counts and unchanged other regions on the installed original Territories."
+  },
+  "field_hotspots523_beside_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require the same ordinary and boss monsters beside a hunting spot with the list on and off."
+  },
+  "field_hotspots523_main_test": {
+   "args": ["--live-hotspots"],
+   "reason": "Require immediate refill of real original monsters in view on the original terrain."
   },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
   },
+  "content_reward_items_usable_main_test": {
+   "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
+  },
+  "npc_own_destination_main_test": {
+   "args": ["--own-destination"],
+   "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
+  },
+  "quickslot_empty_tap_register_main_test": {
+   "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
+  "skill_drag_register_hitch_main_test": {
+   "timeout": 600,
+   "reason": "Require the installed 523 tables and original UI pack: a long press on an original skill slot and a drag register the exact skill on actual Main at 2000x897 through finger jitter up to the original move threshold, 150 / 400 / 900 ms frame hitches, second fingers, canceled touches, a scrolled list and HUD refreshes, without a cast, a detail or another slot changed, and slow, late, paused or stalled list swipes never carry a skill. About 150 gestures with real holds and real hitches take about 200 s locally (default limit 180 s)."
   },
   "quickslot_ui_paths523_main_test": {
    "timeout": 2700,
@@ -65,19 +175,34 @@
    ],
    "reason": "With --source523-pack the test audits the original bag; every row (740) takes ~2500 s even after the 2026-12-09 reveal fix (run 48193935722 timed out at 2700 s), so the pack run audits an even spread of 300 rows over the bag order (all categories). The full audit (--all or no --limit) is run locally before changing the bag, detail or quick slot paths: 2026-12-09 740/740 drag, detail and picker ok."
   },
+  "pass_attendance_progress_main_test": {
+   "reason": "출석 7일차 이후 진행, 다이아 프리미엄 구매, 패스 보상 받기를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "bless_refine523_test": {
    "args": ["--order-census"],
    "reason": "Report the live grade by equipment category partition before checking separate acquired physical inventory."
   },
+  "names_tokens_exchange_main_test": {
+   "reason": "파견 다이아 교환, 오림의 증표 합치기, 빈 상점 안내, 한자 이름이 있는 캐릭터 선택 화면을 실제 Main과 원본 로비에서 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "order_equipment_main_test": {
    "args": ["--test-order-grades"],
    "reason": "Require the installed 523 grade and original menu transaction after testing the policy on synthetic rows."
+  },
+  "settings_quickpage_main_test": {
+   "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
   "bag_box_quantity_main_test": {
    "args": [
     "--require-box-ui"
    ],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
+  },
+  "player_notice_wording_main_test": {
+   "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
+  },
+  "quantity_review_original_main_test": {
+   "reason": "Needs the original UI pack on actual Main: the original Common_Calculator / Common_MessageBox quantity confirmation at every routed confirm_action call site against the TWILIGHT dialog, and the buy / sell / warehouse saves through both. Without the pack only the TWILIGHT dialog part runs and the marker reports skipped; the pixel comparison also needs a GL display."
   },
   "shop_bag_openings_main_test": {
    "args": [
@@ -88,11 +213,26 @@
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
+  "skill_costs_summon_certificate_main_test": {
+   "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
+  },
   "original_ui_trade_window_test": {
    "args": [
     "--main"
    ],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "menu_original_routes_main_test": {
+   "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
+  },
+  "ui_overlaid_text_main_test": {
+   "reason": "Needs the original UI pack on actual Main: opens 설정 > 정보, 거래소 and 질서의 연금 by touch from the HUD menu and checks one row per authored slot, the 쿠폰 / 캐릭터 선택 paths, the authored 거래소 label and an empty Label_Notice. Without the pack it reports skipped."
+  },
+  "enhance_results_main_test": {
+   "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
+  "loading_tables_memo_test": {
+   "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
   },
   "boot_index_once_test": {
    "args": [
@@ -100,11 +240,47 @@
    ],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "enchant_scroll_use_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk, and 중지 keeps the rest. Without the pack only the name order runs (partial)."
+  },
+  "content_window_actions_main_test": {
+   "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
+  "enchant_screen_rule_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
+  },
+  "enchant_multi_original_screen_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
+  },
+  "enhancement_roll_reuse_main_test": {
+   "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
+  },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },
+  "chance_craft_owned_result_main_test": {
+   "reason": "확률 제작을 원본 제작 창에서 터치로 연속 실행하고 원본 제작식 전체의 견적을 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "card_release_message_main_test": {
    "reason": "Needs the original pack for its touch part: owned original 변신/마법인형 cards are worn and released with the 해제 button of the original quick card windows on actual Main at 2000x897."
+  },
+  "floor_expiry_save_main_test": {
+   "reason": "버린 원본 묶음과 일부만 쓴 기간제 아이템이 만료된 뒤 부활과 저장이 되는지 실제 Main에서 확인하므로 원본 아이템 정의가 필요하다."
+  },
+  "death_levelup_save_main_test": {
+   "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."
+  },
+  "orim_return_home_main_test": {
+   "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
+  },
+  "player_notice_names_test": {
+   "reason": "원본 아이템·스킬·버프·카드 이름 전체와 UITextData 문장 전체를 알림 정리에 통과시켜 바뀌는 것이 없는지 확인하므로 원본 정의가 필요하다."
+  },
+  "warehouse_batch_one_save_main_test": {
+   "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
+  },
+  "pass_adena_draw_mission_main_test": {
+   "reason": "a 변신 card draw bought with 아데나 counts for the season pass daily mission in the purchase's own save"
   }
  }
 }

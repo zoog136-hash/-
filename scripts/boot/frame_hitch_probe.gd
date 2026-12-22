@@ -70,7 +70,15 @@ func _on_physics_dispatch() -> void:
 ## Emitted before the event reaches the scene, so it starts the handlers' time.
 func _on_window_input(event: InputEvent) -> void:
 	var press: bool = event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey
-	BANDS.input_event(input_kind(event), input_screen(get_tree().root.gui_get_hovered_control()) if press else "")
+	BANDS.input_event(input_kind(event), _pressed_screen() if press else "")
+
+## The open original window, else the pressed control's script. A finger never
+## hovers, so on a phone the control was unknown (523.1910: every stall blank).
+func _pressed_screen() -> String:
+	var hud: Variant = get_parent().get("hud") if get_parent() != null else null
+	var windows: Variant = hud.get("original_main_ui_controller") if hud is Object and is_instance_valid(hud) else null
+	var window: String = windows.open_window_name() if windows is Object and is_instance_valid(windows) and windows.has_method("open_window_name") else ""
+	return window if not window.is_empty() else input_screen(get_tree().root.gui_get_hovered_control())
 
 static func input_kind(event: InputEvent) -> String:
 	if event is InputEventScreenTouch: return "touch_down" if event.pressed else "touch_up"

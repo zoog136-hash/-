@@ -337,6 +337,7 @@ func run() -> void:
 					elif mode.is_empty():
 						await installed()
 						ck(completed_choices and completed_normal,"both installed bag paths completed")
+						await opened_during_combat(142653)
 					else:
 						ck(await boundary(int(mode),OS.get_cmdline_user_args().has("--one-over")),"boundary completed")
 		world.queue_free()
@@ -387,6 +388,12 @@ func weighted_max() -> void:
 	for i in 120:
 		if not world.has_meta(BATCH.PENDING):break
 		await process_frame
+	await _bag_action(BOX)
+	rejected=_controller().drop_confirm_popup()
+	if ck(rejected!=null and rejected.is_open() and rejected.count()==1,"one box at a full bag"):
+		await key(rejected,"Btn_Select")
+		var said:=str(world.hud.message_label.text)
+		ck(said.contains("가방 공간 부족") and not said.contains("수량"),"one box is not told to reduce its quantity: "+said)
 	limits._slot_capacity_memo=initial
 	ck(expected.size()>1 and saved==_save_hash() and balances==world.inventory and world.rng.state==state,"no partial rewards, charge or RNG on shortage")
 	await _bag_action(BOX)
@@ -403,3 +410,32 @@ func weighted_max() -> void:
 	reload_inventory()
 	ck(_amount(BOX)==0,"weighted reload")
 	for id:int in expected:ck(_amount(id)==expected[id],"persisted reward "+str(id))
+
+## Every hit rolls on world.rng. A batch spread over frames was refused when
+## one fell inside it: hundreds of boxes could not be opened in a fight.
+func opened_during_combat(box: int) -> void:
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	world._clear_monsters()
+	world.level=85
+	DROP.rotate_ended_dates=true
+	if not _issue(box,3000):return
+	await _bag_action(box)
+	var popup: RefCounted=_controller().drop_confirm_popup()
+	if not ck(popup!=null and popup.is_open(),"quantity during combat"):return
+	await key(popup,"Btn_Max")
+	var count:int=popup.count()
+	var hits:=[0]
+	var fight:=func() -> void:
+		if world.has_meta(BATCH.PENDING):hits[0]+=1;world.rng.randi()
+	process_frame.connect(fight)
+	await key(popup,"Btn_Select")
+	for i in 1200:
+		if not world.has_meta(BATCH.PENDING):break
+		await process_frame
+	process_frame.disconnect(fight)
+	ck(hits[0]>0 and count>32,"combat rolled inside the opening: %d hits, %d boxes" % [hits[0],count])
+	ck(_amount(box)==3000-count,"%d boxes opened in a fight: %d left (%s)" % [count,_amount(box),str(world.hud.message_label.text)])
+	var left:=_amount(box)
+	reload_inventory()
+	ck(_amount(box)==left,"opened boxes stay opened after a reload")
