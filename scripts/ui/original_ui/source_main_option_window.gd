@@ -296,7 +296,9 @@ func _control(key: String) -> Dictionary:
 static func version_text(version: String, pack_info: Dictionary, icons: Dictionary, developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
 	var ICONS := preload("res://scripts/ui/item_icon_resource_status.gd")
 	if developer:
-		return (version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+"\n"+ICONS.label(icons)
+		# Two lines fit the authored 500x45 Text_Desc; the icon line only when
+		# icons are missing (then the row is a notice, as in release).
+		return (version if not version.is_empty() else "TWILIGHT")+"\n"+PackVersion.label(pack_info)+("" if bool(icons.get("ok", false)) else "\n"+ICONS.label(icons))
 	var lines: Array[String] = []
 	if not version.is_empty(): lines.append("버전 " + version)
 	if not bool(pack_info.get("installed", false)): lines.append("UI 팩 설치 안 됨")
@@ -458,11 +460,19 @@ func _info_spec(spec: Dictionary) -> void:
 	# of the authored 500x45 text).
 	var pack_info: Dictionary=PackVersion.describe(str(_pack.get("manifest_sha256")) if _pack!=null else "",_pack.get("manifest").get("scenes",{}) if _pack!=null and _pack.get("manifest") is Dictionary else null)
 	spec[p+"RightContents/Version/Text_Desc"]={"role":"source_text","text":version_text(version,pack_info,preload("res://scripts/ui/item_icon_resource_status.gd").check(true))}
+	# Option_Tab_Info authors two rows in each of two slots: Logo (y 176) over
+	# Coupon (y 191), and Google (결제, y -9) over Contact (접속 종료, y -9).
+	# The client shows one row per slot; drawing both overlapped them (the
+	# logo over the coupon field, 캐릭터 선택 over GOOGLE 결제 계정 변경).
+	# This game keeps the rows it has a function for: 쿠폰 (redeem) and
+	# 접속 종료 (캐릭터 선택, the restart path). There is no payment account,
+	# so the 결제 row and its button are left out with the logo.
+	spec[p+"RightContents/Logo"]={"exclude":true}
+	spec[p+"RightContents/Google"]={"exclude":true}
 	spec[p+"RightContents/Coupon/TextField"]={"role":"source_text_field","editor":_editor()}
 	spec[p+"RightContents/Coupon/Btn_Confirm"]={"activate":Callable(self,"_coupon_requested")}
 	# 업적 (Google achievements) is authored hidden.
 	spec[p+"RightContents/Achievement"]={"exclude":true}
-	spec[p+"RightContents/Google/Btn_Google"]={"activate":Callable(self,"_say").bind("이 게임은 결제 계정을 사용하지 않습니다. 모든 진행은 이 기기에 저장됩니다")}
 	spec[p+"RightContents/Contact/Btn_Select"]={"activate":Callable(self,"_lobby_requested")}
 	# 로그아웃 and 캐릭터 선택 share one place in the authored row; 로그아웃
 	# is the same return to the character lobby (no account to sign out of).
