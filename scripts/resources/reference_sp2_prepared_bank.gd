@@ -22,8 +22,17 @@ static var _entries: Dictionary = {}
 static var _order: Array[String] = []
 static var _recent: Array = []
 static var _recent_keys: Array[String] = []
+## Floor drop effects have their own few places, so a drop never pushes a
+## monster kind out of the list above (key -> snapshot, oldest first).
+const EFFECT_KEEP: int = 8
+static var _recent_effects: Dictionary = {}
 
 static func _keep_recent(key: String, value: RefCounted) -> void:
+	if value.get("effect") == true:
+		_recent_effects.erase(key)
+		_recent_effects[key] = value
+		while _recent_effects.size() > EFFECT_KEEP: _recent_effects.erase(_recent_effects.keys()[0])
+		return
 	var index: int = _recent_keys.find(key)
 	if index >= 0:
 		_recent_keys.remove_at(index)
@@ -38,7 +47,10 @@ static func _keep_recent(key: String, value: RefCounted) -> void:
 static func release_recent() -> void:
 	_recent.clear()
 	_recent_keys.clear()
+	_recent_effects.clear()
 
+## A floor drop effect's metadata (not a monster body's).
+var effect: bool = false
 var result: Dictionary = {}
 var manifest: Dictionary = {}
 var index: RefCounted
@@ -151,6 +163,7 @@ static func remember(key: String, value: RefCounted) -> void:
 static func erase(key: String) -> void:
 	_entries.erase(key)
 	_order.erase(key)
+	_recent_effects.erase(key)
 	var index: int = _recent_keys.find(key)
 	if index >= 0:
 		_recent_keys.remove_at(index)
