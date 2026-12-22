@@ -90,6 +90,7 @@ CHECKS = [
     ('card_gacha_reopen_frames_test', []),
     ('manual_item_use_pacing_main_test', []),
     ('boot_rss_attribution_test', []),
+    ('boot_rss_detail_tables_check_test', []),
     ('boot_loading_path_memory_main_test', []),
     ('startup_seed_pack_adoption_test', []),
     ('built_in_startup_data_test', []),
@@ -1277,6 +1278,10 @@ def run(command: list[str], path: Path, log: Path, env: dict, timeout: int, mark
 # The existing checks with independent profiles may run beside the serial
 # group. The remaining checks keep their original order and shared profile.
 ISOLATED_CHECKS = frozenset({
+    # The player's loading route from the title through the lobby: a save
+    # left by an earlier check makes the lobby offer MigrateLegacy instead of
+    # its roster (pack CI 50938428624), so it needs its own empty profile.
+    'boot_loading_path_memory_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'field_hotspot_landing_main_test',
@@ -1954,6 +1959,7 @@ def main():
                       'card_gacha_reopen_frames_test':'CARD_GACHA_REOPEN_RESULT',
                       'manual_item_use_pacing_main_test':'MANUAL_ITEM_USE_PACING_RESULT',
                       'boot_rss_attribution_test':'BOOT_RSS_ATTRIBUTION_RESULT',
+                      'boot_rss_detail_tables_check_test':'BOOT_RSS_DETAIL_RESULT',
                       'boot_loading_path_memory_main_test':'BOOT_LOADING_MEMORY_RESULT',
                       'startup_seed_pack_adoption_test':'SEED_PACK_ADOPTION_RESULT',
                       'built_in_startup_data_test':'BUILT_IN_STARTUP_DATA_RESULT',
