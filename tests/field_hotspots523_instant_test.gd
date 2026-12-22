@@ -220,6 +220,7 @@ func queue() -> void:
 	pop.active=true
 	# An ordinary scheduled slot never takes this queue.
 	pop.slots[5].region.source_open_windows=[[1,0,60]]
+	pop._spawn_slot_measured(pop.slots[5])
 	kill(pop,5)
 	check(pop._instant_due.is_empty() and float(pop.slots[5].remaining)>=60.0,"a scheduled slot keeps its delay")
 	# A spot's own pack returns at once inside its window and waits outside it.
