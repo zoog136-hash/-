@@ -41,23 +41,27 @@ func mount(pack: RefCounted, parent: Node2D, open: Callable) -> bool:
 	var place: Dictionary = Scene._node_at_offset(pack.layout_source(MAIN).get("nodeTree",{}),PROJECT)
 	if place.get("classname") != "ProjectNode": return false
 	if not _read_slot(pack,scoped.scene(SLOT).nodeTree): return false
-	var scope: Array[int] = [LIST,OPEN]
+	var scope: Array[int] = [OPEN]
 	scope.append_array(OPEN_ART)
 	var scene := Scene.new()
-	var built: Dictionary = scene.configure_nodes(scoped,LAYOUT,scope,{LIST:{"role":"source_list","row_offsets":[]},OPEN:{"role":"button","activate":open}})
+	var built: Dictionary = scene.configure_nodes(scoped,LAYOUT,scope,{OPEN:{"role":"button","activate":open}})
 	if not built.get("ok",false):
 		scene.free()
 		return false
 	var at: Array = place.options.nodeOptions.position
 	scene.position = Vector2(at[0],-at[1])
+	# Only the list's place is used: the HUD shows at most eight slots, which fit
+	# its width, so it never scrolls. Cocos y up -> Godot y down, top-left corner.
 	var list: Dictionary = Scene._node_at_offset(scoped.scene(LAYOUT).nodeTree,LIST).options
+	var box: Dictionary = list.widgetOptions
 	row = HBoxContainer.new()
 	row.name = "ActiveEffects"
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation",int(list.itemMargin))
-	row.size = Vector2(list.widgetOptions.size[0],list.widgetOptions.size[1])
-	row.position = Vector2(0,-row.size.y)
-	scene.source_nodes[LIST].get_meta("source_list_content").add_child(row)
+	row.size = Vector2(box.size[0],box.size[1])
+	row.scale = Vector2(box.scale[0],box.scale[1])
+	row.position = Vector2(box.position[0]-box.anchorPoint[0]*row.size.x*row.scale.x,-box.position[1]-(1.0-box.anchorPoint[1])*row.size.y*row.scale.y)
+	scene.add_child(row)
 	parent.add_child(scene)
 	return true
 
