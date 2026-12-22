@@ -43,7 +43,28 @@ static func _rows_with_ids(tables: Dictionary,shared: Dictionary,table_name: Str
 	for id: Variant in ids:
 		found.append_array(SHARED.related(table_name,"ID",int(id)))
 	return found
-static func from_zip(path: String) -> Dictionary:
+## Times from_zip() took the archive SHA-256 from the shared definitions
+## reader instead of hashing the 25 MB archive again (tests, diagnostics).
+static var shared_sha_reused: int = 0
+
+## The archive's SHA-256. The shared definitions reader measures it when it
+## opens the archive, once per process (a launch after an install or update
+## hashes it again). For that same path and size its measured value is
+## reused, unless `fresh` (an install) asks for this file's bytes to be hashed
+## here; any other path is hashed here as before.
+static func archive_sha256(path: String, fresh: bool = false) -> String:
+	if not fresh and path == SHARED.archive_path():
+		var identity: Dictionary = SHARED.identity()
+		var file := FileAccess.open(path, FileAccess.READ)
+		var size: int = int(file.get_length()) if file != null else -1
+		file = null
+		var measured: Variant = identity.get("source_sha256")
+		if measured is String and (measured as String).length() == 64 and size >= 0 and int(identity.get("source_bytes", -1)) == size:
+			shared_sha_reused += 1
+			return measured
+	return FileAccess.get_sha256(path)
+
+static func from_zip(path: String, fresh: bool = false) -> Dictionary:
 	var zip:=ZIPReader.new()
 	if zip.open(path)!=OK:return fail("최신523 원본 ZIP을 열 수 없습니다")
 	if not zip.file_exists("index.json"):zip.close();return fail("최신523 원본 index.json 누락")
@@ -54,7 +75,7 @@ static func from_zip(path: String) -> Dictionary:
 		if not entry is Dictionary or int(entry.get("version",0))!=523:zip.close();return fail("원본 버전이 523이 아닙니다")
 		if not entry.get("path") is String or not str(entry.path).begins_with("content/") or not str(entry.path).ends_with(".json") or not (entry.get("bytes") is int or entry.get("bytes") is float) or float(entry.bytes)<0 or not entry.get("sha256") is String or str(entry.sha256).length()!=64 or index.has(entry.path):zip.close();return fail("중복 또는 잘못된 원본 표 경로")
 		index[str(entry.path)]=entry
-	var data: Dictionary={"schema":1,"source_version":523,"source_archive_sha256":FileAccess.get_sha256(path),"tables":{},"table_sha256":{},"combinations":[]}
+	var data: Dictionary={"schema":1,"source_version":523,"source_archive_sha256":archive_sha256(path,fresh),"tables":{},"table_sha256":{},"combinations":[]}
 	for name_value: String in COUNTS:
 		var loaded: Dictionary=read_table(zip,name_value,index)
 		if not loaded.ok:zip.close();return loaded
