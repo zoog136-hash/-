@@ -76,12 +76,12 @@ func original() -> void:
 	pack_ran=true
 	var lines: int=ceili(window._candidates.size()/4.0)
 	ck(page().size()>=window.lines_at_once and window._later_lines.size()==lines-window.lines_at_once,"the first lines are there at once, %d follow" % window._later_lines.size())
-	await frames(lines+4)
-	ck(window._later_lines.is_empty() and int(window.last_result.bag_pictures)==window._candidates.size(),"every line and picture follows")
+	await frames(lines*3)
+	ck(not window._later_pending() and int(window.last_result.bag_pictures)==window._candidates.size(),"every line and picture follows")
 	var later: Array=page()
 	window.lines_at_once=1000
 	window._restage()
-	ck(window._later_lines.is_empty() and var_to_str(page())==var_to_str(later),"the finished page equals one built at once")
+	ck(not window._later_pending() and var_to_str(page())==var_to_str(later),"the finished page equals one built at once")
 	window.lines_at_once=9
 	# Scrolled down: the lines in view come first, also after a selection.
 	window._bag.content.position.y=window._bag.top-window.ROW_PITCH*10.0
@@ -90,8 +90,8 @@ func original() -> void:
 	ck(range(9,18).all(func(line: int) -> bool:return line<lines and not window._later_lines.has(line)) and built.size()>=9 and window._later_lines.has(4),"a scrolled list builds what is in view: "+str(window._later_lines))
 	await frames(2)
 	window.select_target(str(window._candidates[41].target_id))
-	await frames(lines+4)
-	ck(window._later_lines.is_empty() and page().size()==later.size(),"a page replaced half-way leaves one full list (%d / %d)" % [page().size(),later.size()])
+	await frames(lines*3)
+	ck(not window._later_pending() and page().size()==later.size(),"a page replaced half-way leaves one full list (%d / %d)" % [page().size(),later.size()])
 	world.hud.close_enhancement() if world.hud.has_method("close_enhancement") else window.close()
 	window.open(world.hud.original_main_ui_controller._coordinates,scroll,rows(scroll))
 	await process_frame
