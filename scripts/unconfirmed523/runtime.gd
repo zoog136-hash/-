@@ -161,6 +161,11 @@ func advance_time() -> void:
 func now() -> int:
 	return test_now if test_now > 0 else int(Time.get_unix_time_from_system())
 
+## Currency 4 (Gem) is the 다이아 wallet the shop charges. Its only
+## CurrencyUnitClass row is a free grant, so no held item stands for it.
+const DIAMOND := 4
+const DIAMOND_WALLET := "다이아"
+
 func context() -> Dictionary:
 	var clock: int = effective_now()
 	var ctx: Dictionary = {"nowUnix":clock,"now":clock,"level":int(world.level),"max_level":int(world.level),"max_level_basis":"local_monotonic_level","class_id":int(world.BASE508.source_class_id(str(world.job_class))),"region":"KR","service_region":"KR","world_no":1,"map_id":str(world.active_map_id),"owned":{},"currencies":{"1":int(world.gold)},"instances":{},"equipped":{},"ain":world.ain_service.export_state(),"event_counters":state.event_counters.duplicate(true),"completed_quests":{},"pass_exp":{},"twilight_policy":policy.duplicate(true),"time_policy":_time_policy()}
@@ -180,6 +185,7 @@ func context() -> Dictionary:
 	for slot: String in world.equipped_items:
 		var equipped: Variant = world.equipped_items[slot]
 		if equipped is Dictionary: ctx.equipped[slot] = str(equipped.get("instance_id",""))
+	ctx.currencies[str(DIAMOND)] = int(world.inventory.get(DIAMOND_WALLET,0))
 	if source.ready():
 		for row: Dictionary in source.rows("CurrencyUnitClass"):
 			if int(row.get("UnitID",0)) == 4 and not bool(row.get("ForGive",true)) and int(row.get("CurrencyID",0)) != 1:
@@ -645,6 +651,9 @@ func _cost(cost: Dictionary, staged: Dictionary, ctx: Dictionary) -> String:
 		if id == 1:
 			if int(staged.gold) < amount: return "아데나 부족"
 			staged.gold -= amount; return ""
+		if id == DIAMOND:
+			if int(staged.inventory.get(DIAMOND_WALLET,0)) < amount: return "다이아가 부족합니다"
+			staged.inventory[DIAMOND_WALLET] = int(staged.inventory[DIAMOND_WALLET])-amount; return ""
 		var units: Array = []
 		for row: Dictionary in source.rows("CurrencyUnitClass"):
 			if int(row.get("CurrencyID",0)) == id and int(row.get("UnitID",0)) == 4 and not bool(row.get("ForGive",true)): units.append(row)
