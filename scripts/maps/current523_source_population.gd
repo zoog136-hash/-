@@ -120,16 +120,19 @@ func _budget_open(frame: int) -> bool:
 const STRIKE_WAIT_FRAMES: int = 6
 var _strike_frame: int = -10
 var _strike_waited: int = 0
+var _strike_asked: int = -1
+var _strike_answer: bool = true
 
 func _note_strike(_sequence: int) -> void:
 	_strike_frame = Engine.get_process_frames()
 
+## Asked by both queues; a frame counts as waited once.
 func _strike_clear(frame: int) -> bool:
-	if frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES:
-		_strike_waited = 0
-		return true
-	_strike_waited += 1
-	return false
+	if frame == _strike_asked: return _strike_answer
+	_strike_asked = frame
+	_strike_answer = frame > _strike_frame + 1 or _strike_waited >= STRIKE_WAIT_FRAMES
+	_strike_waited = 0 if _strike_answer else _strike_waited + 1
+	return _strike_answer
 
 ## A hunting spot monster is the only spawn of its frame.
 func _instant_open() -> bool:
