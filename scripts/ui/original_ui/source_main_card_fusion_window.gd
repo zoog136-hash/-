@@ -244,10 +244,13 @@ func _pane(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
 
 func _material_grid(root: Node2D, out: Dictionary, path: String, cards: Array) -> Dictionary:
 	var margin: float=float(_node_options(out,path).get("itemMargin",0))
-	var decorate: Callable=func(scene: Node2D,card_out: Dictionary,card: Dictionary) -> bool:
-		_forward_row_drags(scene,"/"+path)
-		return _card_picture(scene,card_out,card.record)
-	return _optional(_fill_card_grid(root,out,path,cards,decorate,margin))
+	# The grid keeps this in _scrolls. A lambda here would hold the window
+	# itself, and an open window would then outlive its World.
+	return _optional(_fill_card_grid(root,out,path,cards,Callable(self,"_decorate_card").bind("/"+path),margin))
+
+func _decorate_card(scene: Node2D, card_out: Dictionary, card: Dictionary, key: String) -> bool:
+	_forward_row_drags(scene,key)
+	return _card_picture(scene,card_out,card.record)
 
 func _select_filter(value: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
