@@ -118,6 +118,9 @@
   "speed_group_single_main_test": {
    "reason": "One speed buff of the original 2단 group on actual Main needs the original 523 tables."
   },
+  "unread_item_names_main_test": {
+   "reason": "Box rewards and held quest scrolls nothing has read yet need the original 523 tables."
+  },
   "held_passives_original_main_test": {
    "reason": "Original class passive effects on actual Main need the original 523 tables."
   },
