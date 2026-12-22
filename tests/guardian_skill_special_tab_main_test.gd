@@ -252,6 +252,43 @@ func _boundary() -> void:
 	growth.state.guardian_cast_until = until
 	growth.sync_guardian_cooldowns()
 
+## A real write error (the writer cannot make its temporary file): refused in
+## plain words, file and pocket as they were, saving goes on, and the same
+## touch then casts once.
+func _full_disk() -> void:
+	var growth: Object = world.growth
+	var until: Dictionary = growth.state.guardian_cast_until.duplicate(true)
+	growth.state.guardian_cast_until = {}
+	growth.sync_guardian_cooldowns()
+	var background: bool = world.background_transactions_enabled
+	world.background_transactions_enabled = false
+	_leave_village()
+	world.hp = 1
+	world.mp = 0
+	check(world._save_game(true) == OK,"saved before the disk fills")
+	var stored: String = FileAccess.get_sha256(world.save_path())
+	var coins: int = int(world.inventory[COINS])
+	var revision: int = int(growth.state.revision)
+	var block: String = world.save_path()+".tmp"
+	if FileAccess.file_exists(block): DirAccess.remove_absolute(block)
+	if not check(DirAccess.make_dir_absolute(block) == OK,"the writer is blocked"): return
+	world.hp = 1
+	hud.message_label.text = ""
+	world._cast_job_skill(KEY)
+	var said: String = str(hud.message_label.text)
+	DirAccess.remove_absolute(block)
+	check(said == "저장에 실패했습니다. 재료는 그대로입니다.","the refusal says why: "+said)
+	check(world.hp == 1 and world.mp == 0 and int(world.inventory[COINS]) == coins and int(growth.state.revision) == revision and FileAccess.get_sha256(world.save_path()) == stored,"nothing is healed, paid or written")
+	check(not growth.busy and world.patch523_owner_state_problem.is_empty() and world._save_game(true) == OK,"and the game goes on saving")
+	world.gold += 1
+	check(world._save_game(true) == OK and FileAccess.get_sha256(world.save_path()) != stored,"later progress reaches the file")
+	world.hp = 1
+	check(world._cast_job_skill(KEY) and world.hp > 1 and int(world.inventory[COINS]) == coins-10,"the next try casts once: "+str(hud.message_label.text))
+	world.background_transactions_enabled = background
+	world.inventory[COINS] = coins
+	growth.state.guardian_cast_until = until
+	growth.sync_guardian_cooldowns()
+
 ## Stunned, no skill is cast; back from a suspended app, the real-time
 ## cooldown is read again.
 func _states() -> void:
@@ -297,6 +334,7 @@ func _no_auto() -> void:
 func _second_main() -> void:
 	var health: int = world.hp
 	_boundary()
+	_full_disk()
 	_states()
 	world.hp = health
 	await _no_auto() # leaves the mark on: the load takes it off

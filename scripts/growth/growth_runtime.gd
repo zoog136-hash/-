@@ -846,6 +846,10 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	started = FRAME_HITCH.detail_next("growth.action_save",started)
 	if error != OK:
 		busy = false
+		# Nothing was adopted above, so growth itself never stops for a failed
+		# save. The player reads it plainly when the file is untouched (#2053).
+		if world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged():
+			return fail("저장에 실패했습니다. 재료는 그대로입니다.")
 		return fail("저장 실패 · 재료와 성장 상태를 변경하지 않았습니다 (%d)" % error)
 	var refresh_emblem_stage: bool = action == "enhance" and not development and _emblem_stage_offsets.has(id) and _effect_inputs == _effect_state()
 	state = next
