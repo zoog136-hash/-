@@ -58,6 +58,7 @@ func original() -> void:
 	check(QA.enter_game(world),"Main class selection")
 	await QA.wait_for_aden_source(self,world)
 	world.save_timer=-100000
+	quiet()
 	world.player.set_physics_process(false)
 	world.gold=90000000
 	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":8,"bless_raw":1,"enchant":0},{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":4},
@@ -73,6 +74,7 @@ func original() -> void:
 	await single()
 	await multi_page()
 	await others()
+	still_unhurt("강화 결과 화면")
 	world.queue_free()
 	await frames()
 
