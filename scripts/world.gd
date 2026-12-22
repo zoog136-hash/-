@@ -1903,6 +1903,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
 	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
+	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, attack_kind)
 	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
@@ -6032,7 +6033,9 @@ func _scroll_mode(scroll_name: String) -> String:
 # Only catalog-backed names and the three known enhancement scrolls are accepted.
 func source_item_record(item_class_id: int, bless_raw: int = 1) -> Dictionary:
 	if RETIRED_ITEMS.item(item_class_id):return {}
-	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.cached_definition(str(item_class_id)).get("native_record",{})
+	# Read an item nothing has read yet: a start from prepared tables knows only
+	# the few items it needed, and {} here means "no such item" to the callers.
+	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.definition_id(str(item_class_id)).get("native_record",{})
 	if record.is_empty() or record.get("source_test_item",true) or bless_raw not in [1,2,3]: return {}
 	return LOOT_DROP.PATCH523_DROPS.variant_item(record,bless_raw)
 

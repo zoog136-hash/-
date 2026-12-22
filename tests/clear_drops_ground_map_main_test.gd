@@ -8,11 +8,13 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 var passed := 0
 var failed := 0
+var failures: Array[String] = []
 
 func check(ok: bool, label: String) -> void:
 	if ok: passed += 1
 	else:
 		failed += 1
+		failures.append(label)
 		print("CLEAR_DROPS_MAP_FAIL ", label)
 
 func _count(loot: Object, map_id: String) -> int:
@@ -25,6 +27,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"CLEAR_DROPS_MAP_RESULT","original items on the Aden floor"):return
 	root.size = Vector2i(1280, 720)
 	var world: Node = (load("res://Main.tscn") as PackedScene).instantiate()
 	root.add_child(world)
@@ -78,5 +81,5 @@ func _run() -> void:
 	world._clear_drops()
 	check(loot.records.has("other_map_probe"), "other maps keep their floor")
 	loot.records.erase("other_map_probe")
-	print("CLEAR_DROPS_MAP_RESULT passed=", passed, " failed=", failed)
+	print("CLEAR_DROPS_MAP_RESULT ", JSON.stringify({"checks":passed+failed,"failures":failures}))
 	quit(0 if failed == 0 else 1)

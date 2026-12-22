@@ -1544,6 +1544,16 @@ static func source_text(item: Dictionary) -> String:
 	if rows.size() > 24: lines.append("외 %d개 원본 조건" % (rows.size()-24))
 	return "\n".join(lines)
 
+## The original name of a box's reward. Its two name rows are enough: a box
+## lists up to 40 rewards the game may not have read yet, and reading each
+## whole definition only for its name would hold the frame.
+static func _reward_name(id: int) -> String:
+	var identity: Script = preload("res://scripts/ui/source523_item_identity.gd")
+	var name: String = identity.original_name(id)
+	# A card the original lists as a test item has no player-item row there.
+	if name.is_empty(): name = identity._label(int(CURRENT_SOURCE.row("ItemClass", id).get("DescID", 0)))
+	return name if not name.is_empty() else "아이템 #%d" % id
+
 static func item_details(item: Dictionary) -> String:
 	var full_definition: Dictionary = item_definition(item)
 	if item.get("source_m_native_item",false):
@@ -1615,13 +1625,13 @@ static func item_details(item: Dictionary) -> String:
 				"guaranteed_bag":
 					lines.append("사용: 원본 확정 보상 지급 · 확률 추첨 없음")
 					for reward: Dictionary in spec.get("rewards", []):
-						var label: String = str(cached_definition(str(int(reward.item_class_id))).get("native_record", {}).get("source_display_name", "아이템 #"+str(int(reward.item_class_id))))
+						var label: String = _reward_name(int(reward.item_class_id))
 						lines.append("%s ×%d%s" % [label,int(reward.amount)," · 원본 직업 조건에 해당할 때" if not reward.get("class_ids", []).is_empty() else ""])
 				"source_weighted_bag", "mixed_rewards_bag":
 					lines.append("사용: 원본 확률·보상 수량 적용 · 직업 조건 보존")
 					lines.append("확률 보상 선택 횟수: TWILIGHT 자체 규칙 · 기본 1회 · 설정에서 변경 가능")
 					for reward: Dictionary in spec.get("rewards",[]).slice(0,40):
-						var label: String = str(cached_definition(str(int(reward.item_class_id))).get("native_record",{}).get("source_display_name","아이템 #"+str(int(reward.item_class_id))))
+						var label: String = _reward_name(int(reward.item_class_id))
 						var chance: String = "확정" if int(reward.entity_type_id) == 1 else "%.6f%%" % (float(reward.probability_raw)/100000.0)
 						lines.append("%s ×%d · %s%s" % [label,int(reward.amount),chance," · 원본 직업 조건" if not reward.get("class_ids",[]).is_empty() else ""])
 					if spec.get("rewards",[]).size() > 40: lines.append("외 %d개 원본 보상" % (spec.rewards.size()-40))

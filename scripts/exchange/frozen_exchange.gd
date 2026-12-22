@@ -72,8 +72,7 @@ func _plan(id: String, bundles: int, internal: bool = false) -> Dictionary:
 	var total: int = int(row.bundle_price) * bundles
 	var quantity: int = int(row.bundle_size) * bundles
 	if not world.has_method("source_item_definition") or not world.has_method("stage_source_item_grants"): return _fail("원본 아이템 공급 연결 없음 · 구매 잠금")
-	# The read-through definition API resolves an unseen ItemClass; the debug
-	# source_item_record getter intentionally answers cached IDs only.
+	# The read-through definition API resolves an unseen ItemClass.
 	var native_definition: Dictionary = world.source_item_definition(int(row.item_class_id))
 	var record: Dictionary = native_definition.get("native_record",{})
 	if not record.get("source_m_native_item",false) or record.get("source") != "lineagem_patch523" or record.get("source_snapshot") != "patch523" or int(record.get("source_item_class_id",0)) != int(row.item_class_id) or record.get("sourceId") != "m523:item:" + str(int(row.item_class_id)) or NativeFields.field(record,"source_display_name","") != row.item_name: return _fail("원본 아이템의 실제 공급 개체 미확인 · 구 아이템으로 대체하지 않습니다")

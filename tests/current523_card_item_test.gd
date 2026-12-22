@@ -2,7 +2,7 @@ extends "res://tests/source_catalog_stack_bag_test.gd"
 ## Original collection card items (ItemCategory BuffCardDrawer with one
 ## Polymorph / MagicDoll / HolyStuff BuffCardID) grant exactly that card.
 ## Without the pinned 523 tables only the routing rules run. With
-## TWILIGHT_PATCH523_CONTENT, --runtime-ids=<file> and --runtime-sample=<n>,
+## TWILIGHT_PATCH523_CONTENT, --runtime-ids=<IDs or file> and --runtime-sample=<n>,
 ## listed card items are granted, used and saved in actual Main.
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -17,6 +17,11 @@ func argument(prefix: String) -> String:
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with(prefix): return value.trim_prefix(prefix)
 	return ""
+
+## The IDs of a list argument: a file with one ID per line, or "1,2,3".
+func listed_ids(prefix: String) -> PackedStringArray:
+	var value: String = argument(prefix)
+	return FileAccess.get_file_as_string(value).split("\n", false) if FileAccess.file_exists(value) else value.split(",", false)
 
 func definition(deck_id: float, deck_name: String, extra: Array = []) -> Dictionary:
 	var link: Dictionary = {"ID":7.0,"IsPossession":false,"bonus_type":{"Name":"BuffCardID"},"unit":{"Name":"BuffCardID"},"bonus":{"ID":8.0,"BonusApplicationTypeID":0.0,"BonusApplicationTargetID":0.0,"Value":501.0}}
@@ -74,7 +79,7 @@ func runtime(limit: int) -> void:
 	await process_frame
 	if "--mercenary-card" in OS.get_cmdline_user_args(): await _mercenary_card(world)
 	var outcome: Dictionary = {"sampled":0,"granted":0,"by_kind":{},"reasons":{}}
-	for line: String in FileAccess.get_file_as_string(argument("--runtime-ids=")).split("\n", false):
+	for line: String in listed_ids("--runtime-ids="):
 		if not line.strip_edges().is_valid_int() or outcome.sampled >= limit: continue
 		var id: int = int(line)
 		# The full definition owner; data() lists only some registered items.
@@ -105,7 +110,7 @@ func runtime(limit: int) -> void:
 			outcome.reasons[reason] = int(outcome.reasons.get(reason, 0)) + 1
 		await process_frame
 	evidence["runtime"] = outcome
-	check(outcome.sampled > 0 and outcome.granted > 0, "sampled card items grant, save and debit")
+	check(outcome.sampled > 0 and outcome.granted == outcome.sampled and outcome.by_kind.size() == 3, "every sampled card item grants, saves and debits, over all three card kinds")
 	world.queue_free()
 	await process_frame
 
@@ -115,5 +120,5 @@ func run() -> void:
 	if limit > 0:
 		check(not SOURCE.not_installed(), "pinned 523 tables installed for the runtime sample")
 		if not SOURCE.not_installed(): await runtime(limit)
-	print("CURRENT523_CARD_ITEM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, limit > 0 and not SOURCE.not_installed(), "sampled original card items on actual Main", "-- --runtime-sample=N")))
+	print("CURRENT523_CARD_ITEM_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, limit > 0 and not SOURCE.not_installed(), "sampled original card items on actual Main", "-- --runtime-ids=<ids> --runtime-sample=N")))
 	quit(0 if failures.is_empty() else 1)

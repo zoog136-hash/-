@@ -6,7 +6,7 @@ const HERO := 164643
 const COLLECTION := 165633
 const POTION := 160463
 const CARD_ITEM := 158283
-const OAK_BOX := 165603
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 var world: Node
 var picked: Array = []
 
@@ -41,7 +41,7 @@ func _actual_main() -> void:
 		world.level=85
 		await process_frame
 		await _hero_case()
-		await _collection_case()
+		await _removed_collection_case()
 	world.queue_free()
 	await process_frame
 	await process_frame
@@ -204,6 +204,24 @@ func _hero_case() -> void:
 	await _press("Btn_Cancel")
 	ck(_amount(HERO)==3 and _save_hash()==before and _card_count()==cards,"cancelling the real hero selection preserves file and outputs")
 	dialog=await _open(HERO)
+	if dialog==null:return
+	for invalid: Array in [[], [463,463], [463,743], [999999], [463,999999]]:
+		ck(not world.consumable_service.claim_owned_original_selection(dialog.pending.original_item,dialog.pending.ownership_request,invalid).get("ok",false)
+			and _save_hash()==before and _amount(HERO)==3,"missing, duplicate, second or foreign choice cannot write a save: "+str(invalid))
+	ck(not _model()._ready_to_claim(),"the real confirm button is gated before a choice")
+	if not _pick(743) or not _pick(463):return
+	ck(_model()._ready_to_claim() and _visible_marks()==[463],"a replacement moves the one original selection mark")
+	var owned: Dictionary=_proof(HERO)
+	denied={}
+	world.equipment_collections.test_save_writer=save_denied
+	await _press("Btn_OK")
+	world.equipment_collections.test_save_writer=Callable()
+	ck(not denied.is_empty() and _proof(HERO)==owned and _amount(HERO)==3 and _amount(POTION)==0 and _proof(CARD_ITEM).is_empty()
+		and _card_count()==cards and world.rng.state==rng and _save_hash()==before,"failed save keeps parent, both outputs, collection, RNG and bytes")
+	await _press("Btn_Cancel")
+	world._load_game(true)
+	await process_frame
+	dialog=await _open(HERO)
 	if dialog==null or not _pick(463):return
 	var strict: bool=DROP.rotate_ended_dates
 	DROP.rotate_ended_dates=false
@@ -238,49 +256,40 @@ func _hero_case() -> void:
 	ck(_amount(HERO)==0 and _amount(POTION)==420 and _last_card().get("card_id")==103,"hero outputs and spent stack survive reconnect")
 	picked.append(HERO)
 
-func _collection_case() -> void:
-	if not _issue(COLLECTION,1):return
+## Box #165633 carries an original deletion date (2020), so it left the game
+## with the dated items (user decision 2026-12-08, docs/ITEMS523_REMOVAL.md):
+## no new one is granted, and one kept in an old bag cannot be opened.
+## Its two-group choice rule stays covered by _match_original_choices in run().
+func _removed_collection_case() -> void:
+	var raw: Dictionary=SRC.row("ItemClass",COLLECTION)
+	var text: String=str(SRC.row("DescData_Korean",int(raw.get("IdentifiedDescID",0))).get("Description",""))
+	ck(raw.get("ID")==COLLECTION and text.contains("삭제 예정일 : 2020년 10월 28일"),"the original text carries the 2020 deletion date")
+	ck(RETIRED.REMOVED.item(COLLECTION) and RETIRED.item(COLLECTION) and not RETIRED.MARKET.exempt(COLLECTION),"the dated-removal list names the box and no original offer sells it")
+	ck(not RETIRED.item(HERO),"the undated hero box is not removed")
 	var before: String=_save_hash()
-	var cards: int=_card_mark()
-	var rng: int=world.rng.state
-	var strict: bool=DROP.rotate_ended_dates
-	DROP.rotate_ended_dates=false
-	await _bag_action(COLLECTION)
-	DROP.rotate_ended_dates=strict
-	ck(not world.hud.has_meta("patch523_reward_choice") and _amount(COLLECTION)==1 and _save_hash()==before,
-		"strict original expiry preserves the collection box")
-	var dialog: Control=await _open(COLLECTION)
-	if dialog==null:return
-	_icons(dialog,COLLECTION,14)
-	ck(dialog.box_info().name=="컬렉션 변신 카드 선택 상자" and dialog.pending.select_max_count==2
-		and dialog.selection_group_count()==2,"concise original name and both independent groups")
-	for invalid: Array in [[753], [753,753], [753,763], [753,999999]]:
-		ck(not world.consumable_service.claim_owned_original_selection(dialog.pending.original_item,dialog.pending.ownership_request,invalid).get("ok",false)
-			and _save_hash()==before,"incomplete, duplicate or foreign choice cannot write a save")
-	if not _pick(753):return
-	ck(not _model()._ready_to_claim(),"the real confirm button stays gated after one group")
-	if not _pick(873) or not _pick(763):return
-	ck(_model()._ready_to_claim() and _visible_marks()==[763,873],"a replacement changes only its own original selection mark")
-	await _press("Btn_Cancel")
-	ck(_amount(COLLECTION)==1 and _amount(OAK_BOX)==0 and _card_count()==cards and _save_hash()==before,"cancel after both choices gives nothing")
-	dialog=await _open(COLLECTION)
-	if dialog==null or not _pick(763) or not _pick(873):return
+	var bag: Dictionary=world.inventory.duplicate(true)
+	var held: Dictionary=world.item_instances.duplicate(true)
+	var grants: Array=[{"item_class_id":COLLECTION,"amount":1,"bless_raw":1,"enchant":0}]
+	var origin: Dictionary={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
+	ck(INV.stage(world,grants,origin).get("error","")==RETIRED.REASON and not INV.commit(world,grants,origin),"a new box is refused by the removal rule")
+	ck(world.inventory==bag and world.item_instances==held and _save_hash()==before,"the refused grant changes neither bag nor file")
+	await _kept_removed_box()
+
+## A box from before the removal: the same physical form as a granted stack.
+func _kept_removed_box() -> void:
+	var record: Dictionary=DROP.variant_item(DROP.definition_id(str(COLLECTION)).get("native_record",{}),1)
+	var kept: Dictionary=STACK._stage_proven_grant(record,1,world.item_instances,false)
+	if not ck(kept.get("ok",false),"fixture: the physical form of an old stack"):return
+	world.item_instances=kept.item_instances
+	world.inventory[str(record.name)]=1
+	ck(world._save_game(true)==OK,"an old bag with the box saves")
+	world._load_game(true)
+	await process_frame
 	var owned: Dictionary=_proof(COLLECTION)
-	world.equipment_collections.test_save_writer=save_denied
-	await _press("Btn_OK")
-	world.equipment_collections.test_save_writer=Callable()
-	ck(not denied.is_empty() and _proof(COLLECTION)==owned and _amount(OAK_BOX)==0 and _card_count()==cards
-		and world.rng.state==rng and _save_hash()==before,"failed save keeps parent, both outputs, collection, RNG and bytes")
-	await _press("Btn_Cancel")
-	world._load_game(true)
-	await process_frame
-	dialog=await _open(COLLECTION)
-	if dialog==null or not _pick(873) or not _pick(763):return
-	await _press("Btn_OK")
-	ck(_amount(COLLECTION)==0 and _proof(OAK_BOX).get("remaining")==1 and _amount(165583)==0 and _amount(165613)==0
-		and _card_count()==cards+1 and _last_card().get("card_id")==10501 and world.rng.state==rng,"both exact outcomes commit together with one parent debit")
-	world._load_game(true)
-	await process_frame
-	ck(_proof(COLLECTION).is_empty() and _proof(OAK_BOX).get("remaining")==1 and _last_card().get("card_id")==10501,
-		"chosen collection card, unopened child and debit survive reconnect")
-	picked.append(COLLECTION)
+	ck(owned.get("remaining")==1 and _amount(COLLECTION)==1,"loading keeps the box already held")
+	var before: String=_save_hash()
+	var cards: int=_card_count()
+	world.hud.message_label.text=""
+	await world._activate_inventory_input(str(owned.name)+"@@@"+str(owned.uid))
+	ck(world.hud.message_label.text==RETIRED.REASON and not world.hud.has_meta("patch523_reward_choice"),"using it shows the removal sentence and opens no chooser")
+	ck(_proof(COLLECTION)==owned and _amount(COLLECTION)==1 and _card_count()==cards and _save_hash()==before,"the kept box, the cards and the file are unchanged")

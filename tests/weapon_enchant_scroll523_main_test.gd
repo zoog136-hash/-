@@ -82,7 +82,7 @@ func merchant_purchase(amount: int) -> bool:
 	await process_frame
 	var name: String = str(quote.name)
 	observations["purchase"] = {"count": quantity(name), "spent_gold": before - world.gold}
-	return check(bought.get("ok", false) and world.gold == before - 10000 * amount and quantity(name) == amount and ref_for(SCROLL).is_empty(),
+	return check(bought.get("ok", false) and world.gold == before - 10000 * amount and quantity(name) == amount and quantity(ref_for(SCROLL)) == amount,
 		"NPC sells exact units into the bag in one purchase: " + str(observations.purchase))
 
 func exercise_scroll() -> void:
@@ -103,11 +103,13 @@ func exercise_scroll() -> void:
 	if not check(not old_weapon.is_empty(), "worn weapon for the scroll test"): return
 	var scroll_name: String = str(world.source_item_definition(SCROLL).native_record.name)
 	if not await merchant_purchase(4): return
+	flush_play_save()
 	world._load_game(true)
 	world.field_population.set_process(false)
 	world.player.set_physics_process(false)
-	check(quantity(scroll_name) == 4 and ref_for(SCROLL).is_empty(), "original shop stock reloads in the same format as a pre-fix save")
-	await check_live_result(scroll_name, old_weapon)
+	var bought: String = ref_for(SCROLL)
+	if not check(quantity(scroll_name) == 4 and quantity(bought) == 4, "the bought stack and its receipt reload"): return
+	await check_live_result(bought, old_weapon)
 
 func check_live_result(reference: String, weapon: Dictionary) -> void:
 	var native: Dictionary = world.source_item_definition(SCROLL).native_record
@@ -128,7 +130,7 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	var before: String = FileAccess.get_sha256(world.save_path())
 	if not await bag_use(reference): return
 	check(_icon(reference, SCROLL), "visible bag binds original ItemClass icon 106643")
-	check(hud.message_label.text.contains("무기를 장착") and active_buff().is_empty() and quantity(reference) == 4 \
+	check(hud.message_label.text == "필요 장비를 착용하지 않았습니다." and active_buff().is_empty() and quantity(reference) == 4 \
 		and FileAccess.get_sha256(world.save_path()) == before, "unarmed bag use preserves scrolls and save")
 	world.equipped_items["weapon"] = weapon
 	world._invalidate_equipment_static()
@@ -143,23 +145,16 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	var base_hit: int = spell_damage(skill, target)
 	check(base_hit > 0, "an actual spell-service hit provides a deterministic combat control")
 	var rng: int = world.rng.state
-	staged_write.clear()
-	world.equipment_collections.test_save_writer = reject_write
-	if not await bag_use(reference):
-		world.equipment_collections.test_save_writer = Callable()
-		return
-	world.equipment_collections.test_save_writer = Callable()
-	check(not staged_write.get("active_item_buffs", {}).is_empty() and active_buff().is_empty() \
-		and quantity(reference) == 4 and ref_for(SCROLL).is_empty() and FileAccess.get_sha256(world.save_path()) == before \
-		and world.rng.state == rng, "write failure preserves the purchased stock, timer, file and RNG")
+	before = refuse_writes()
 	if not await bag_use(reference): return
+	if not refused_play_save(reference, before, 3): return
 	var applied: Dictionary = active_buff()
 	var after: Array[int] = combat_stats()
 	var deltas: Array[int] = []
 	for i: int in after.size(): deltas.append(after[i] - base_stats[i])
 	observations["first_use"] = {"count": quantity(reference), "buff": applied.get("source_buff_class", {}).get("ID", 0),
 		"duration": applied.get("remaining"), "deltas": deltas, "message": hud.message_label.text}
-	check(quantity(reference) == 3 and ref_for(SCROLL).is_empty() and world.rng.state == rng \
+	check(quantity(reference) == 3 and world.rng.state == rng \
 		and applied.get("remaining") == 360 and applied.get("source_buff_weapon_types") == members, "one debit and exactly six minutes on success")
 	check(deltas == [2, 2, 2, 2, 2, 2] and spell_damage(skill, target) - base_hit == 2, "all six live stats and the spell damage path rise by exactly two")
 	before = FileAccess.get_sha256(world.save_path())
@@ -167,6 +162,7 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	check(quantity(reference) == 3 and world.item_use_cooldowns.get("m523:item:355153") == 0.5 \
 		and FileAccess.get_sha256(world.save_path()) == before, "immediate repeat cannot charge another scroll during the original consume delay")
 
+	flush_play_save()
 	world._load_game(true)
 	world.field_population.set_process(false)
 	world.player.set_physics_process(false)
@@ -206,6 +202,7 @@ func check_live_result(reference: String, weapon: Dictionary) -> void:
 	world._invalidate_equipment_static()
 	poll()
 	check(quantity(reference) == 1 and active_buff().get("remaining") == 360 and combat_stats() == after, "when a weapon is equipped again AUTO consumes exactly one after expiry")
+	flush_play_save()
 	world._load_game(true)
 	check(quantity(reference) == 1 and active_buff().get("remaining") == 360 and combat_stats() == after, "quickslot consumption and refreshed effect survive another reload")
 	completed = await check_physical_scroll(reference)
@@ -224,28 +221,39 @@ func check_physical_scroll(item_name: String) -> bool:
 	var reference := ref_for(SCROLL)
 	if not check(quantity(reference) == 2, "unmixed exact-ID receipts"): return false
 	var uid: String = reference.get_slice("@@@", 1)
-	var before: String = FileAccess.get_sha256(world.save_path())
-	staged_write.clear()
-	world.equipment_collections.test_save_writer = reject_write
-	var tapped: bool = await bag_use(reference)
-	world.equipment_collections.test_save_writer = Callable()
-	if not tapped: return false
-	check(quantity(reference) == 2 and active_buff().is_empty() and not staged_write.get("active_item_buffs", {}).is_empty() \
-		and FileAccess.get_sha256(world.save_path()) == before, "physical save failure keeps both units and no new buff")
+	var before: String = refuse_writes()
 	if not await bag_use(reference): return false
-	check(not world.patch523_owner_state_problem.is_empty() and quantity(reference) == 2 \
-		and FileAccess.get_sha256(world.save_path()) == before, "the existing uncertain-write guard prevents retry before reload")
-	world._load_game(true)
-	world.field_population.set_process(false)
-	world.player.set_physics_process(false)
-	await process_frame
-	check(world.patch523_owner_state_problem.is_empty() and quantity(reference) == 2 and active_buff().is_empty(), "reopening the original save resolves the guard without loss")
-	if not await bag_use(reference): return false
+	if not refused_play_save(reference, before, 1): return false
 	var used: int = int(STACK.proof(world, uid).get("used", 0))
 	check(quantity(reference) == 1 and used == 1 and active_buff().get("remaining") == 360, "physical owner writes exactly one debit with the same buff")
+	flush_play_save()
 	world._load_game(true)
 	observations["physical_after_reload"] = {"count": quantity(reference), "used": used, "duration": active_buff().get("remaining")}
 	return check(quantity(reference) == 1 and active_buff().get("remaining") == 360, "physical debit and buff reload")
+
+## A used scroll is committed in memory and written by the next play save (user
+## decision 2026-11-21). A failed play save leaves the file alone and loses
+## nothing: the use stays, nothing is blocked, and the next save writes it.
+func refuse_writes() -> String:
+	flush_play_save()
+	# The writer cannot create its temporary file, as on a full phone.
+	check(DirAccess.make_dir_absolute(world.save_path() + ".tmp") == OK, "the disk refuses writes")
+	return FileAccess.get_sha256(world.save_path())
+
+func refused_play_save(reference: String, before: String, left: int) -> bool:
+	check(quantity(reference) == left, "the use is in the bag at once: %d" % quantity(reference))
+	flush_play_save()
+	check(DirAccess.remove_absolute(world.save_path() + ".tmp") == OK, "the disk refused every write of the use")
+	check(FileAccess.get_sha256(world.save_path()) == before, "the refused play save left the file alone")
+	check(quantity(reference) == left and world.patch523_owner_state_problem.is_empty(), "nothing is lost or blocked by it")
+	world._request_play_save()
+	flush_play_save()
+	return check(FileAccess.get_sha256(world.save_path()) != before, "the next play save writes the use")
+
+func flush_play_save() -> void:
+	world._tick_automatic_save(world.DEFERRED_SAVE_SECONDS + 1.0)
+	if world.general_save_pending: world._commit_general_save()
+	world._finish_background_save(true)
 
 func combat_stats() -> Array[int]:
 	return [world._melee_damage_stat(), world._melee_accuracy_stat(), world._ranged_damage_stat(), world._ranged_accuracy_stat(), world._magic_damage_stat(), world._magic_accuracy_stat()]

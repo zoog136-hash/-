@@ -9,15 +9,21 @@ extends SceneTree
 ## → 귀환) does. The receipted stack is now handed to the plain stack
 ## (ledger: remaining units discarded with TWILIGHT_plain_stack_handoff) and
 ## that owner runs.
+## Since the native enhancement owner (World._open_owned_native_enhancement) an
+## enchant scroll keeps its physical receipt: opening the window converts
+## nothing and a roll debits that stack. Only 귀환 is still handed over.
 ## Without the pinned 523 tables only the ledger rule runs. With them every
 ## scroll of the kind is checked for its owner; with --runtime each one is
-## used from the bag (and an enchant scroll enhances a +0 target) in Main.
+## used from the bag (and an enchant scroll enhances a +0 target) in Main. A
+## scroll whose original group or stage does not fit a +0 target is refused and
+## kept, and then used on an item and stage of its own original group.
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
+const RUNTIME = preload("res://scripts/loot/retired_runtime_items523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const RETURN = preload("res://scripts/quickslots/regional_return.gd")
 ## Original ItemCategory IDs of ScrollEnchant (52) / ScrollTeleport (5).
@@ -59,6 +65,43 @@ func scroll_ids() -> Array:
 		ids.append(int(row.ID))
 	return ids
 
+## Equipment and stages an enchant scroll is for, from the original tables:
+## its scroll groups -> probability groups -> equipment groups and stages.
+var equipment_by_group: Dictionary = {}
+func bonus_values(id: int, types: Array) -> Array:
+	var values: Array = []
+	for link: Dictionary in SOURCE.related("ItemBonus", "ItemClassID", id):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+		var type: int = int(bonus.get("BonusTypeID", 0))
+		if type in types and (type != 8352 or int(bonus.get("BonusApplicationTargetID", 0)) == 1): values.append(int(bonus.Value))
+	return values
+
+func fitting_targets(scroll_id: int) -> Array:
+	if equipment_by_group.is_empty():
+		var bonus_group: Dictionary = {}
+		for bonus: Dictionary in SOURCE.rows("Bonus"):
+			if int(bonus.get("BonusTypeID", 0)) == 2032: bonus_group[int(bonus.ID)] = int(bonus.Value)
+		for link: Dictionary in SOURCE.rows("ItemBonus"):
+			var group: int = int(bonus_group.get(int(link.BonusID), 0))
+			if group <= 0: continue
+			if not equipment_by_group.has(group): equipment_by_group[group] = []
+			equipment_by_group[group].append(int(link.ItemClassID))
+	var scroll_groups: Array = bonus_values(scroll_id, [2022, 8352])
+	var found: Array = []
+	for mapping: Dictionary in SOURCE.rows("ItemEnchantScrollGroupMapping"):
+		if int(mapping.ItemEnchantScrollGroupID) not in scroll_groups: continue
+		var probability: int = int(mapping.ItemEnchantProbabilityGroupID)
+		var levels: Array = []
+		for row: Dictionary in SOURCE.rows("ItemEnchantProbabilityView"):
+			if int(row.ItemEnchantProbabilityGroupID) == probability and int(row.ServerLimitSetID) == 0 and int(row.EnchantLevel) not in levels: levels.append(int(row.EnchantLevel))
+		levels.sort()
+		if levels.is_empty(): continue
+		for equip: Dictionary in SOURCE.rows("ItemEnchantEquipGroupMapping"):
+			if int(equip.ItemEnchantProbabilityGroupID) != probability: continue
+			var items: Array = equipment_by_group.get(int(equip.ItemEnchantEquipGroupID), [])
+			for item_id: int in items.slice(0, 40): found.append({"id":item_id, "levels":levels})
+	return found
+
 var baseline: Dictionary = {}
 func stage(world: Node, grants: Array) -> bool:
 	var staged: Dictionary = INV.stage(world, grants, {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
@@ -70,6 +113,46 @@ func key_for(world: Node, id: int) -> String:
 	for key: Variant in world.inventory:
 		if str(key).ends_with("#" + str(id)) or str(world._find_catalog_item_record(str(key)).get("source_item_class_id", 0)) == str(id): return str(key)
 	return ""
+
+func close_windows(world: Node) -> void:
+	# The result screen only presents the rolled result; close it for the next scroll.
+	var reveal: Variant = world.hud.get("enhancement_reveal")
+	if is_instance_valid(reveal):
+		var layer: Node = (reveal as Node).get_parent() if (reveal as Node).get_parent() is CanvasLayer else reveal
+		world.hud.set("enhancement_reveal", null)
+		layer.get_parent().remove_child(layer); layer.queue_free()
+	world.hud._close_workspace() # also the original enchant window and its presentation
+	world.hud.active_section = ""
+
+func instance_of(world: Node, id: int) -> String:
+	for uid: Variant in world.item_instances:
+		if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) == id: return str(uid)
+	return ""
+
+## The scroll's receipted stack and the target after opening and one attempt.
+func enchant(world: Node, id: int, target_id: int, level: int, cost: int = 1) -> Dictionary:
+	var out: Dictionary = {"target":target_id,"level":level}
+	var scroll_uid: String = instance_of(world, id)
+	var target_uid: String = instance_of(world, target_id)
+	if scroll_uid.is_empty() or target_uid.is_empty(): return out
+	var name: String = str(world.item_instances[scroll_uid].name)
+	var target_name: String = str(world.item_instances[target_uid].name)
+	world.item_instances[target_uid]["level"] = level
+	world.gold = 100000000
+	world.hud.message_label.text = ""
+	world._on_inventory_item_activated(name)
+	out["message"] = world.hud.message_label.text
+	out["window"] = world.hud.active_section in ["enhance","patch523_equipment"]
+	var opened: Dictionary = STACK.proof(world, scroll_uid)
+	out["receipt_kept"] = int(opened.get("used", -1)) == 0 and int(opened.get("remaining", -1)) == cost + 1
+	world._attempt_enhancement(name, target_name + "@@@" + target_uid)
+	out["after"] = world.hud.message_label.text
+	out["left"] = int(world.inventory.get(name, 0))
+	var rolled: Dictionary = STACK.proof(world, scroll_uid)
+	out["debited"] = int(rolled.get("used", -1)) == cost and int(rolled.get("remaining", -1)) == 1
+	out["untouched"] = rolled == opened and int(world.item_instances.get(target_uid, {}).get("level", -1)) == level and world.gold == 100000000
+	close_windows(world)
+	return out
 
 func use_scroll(world: Node, id: int, target_ids: Dictionary) -> Dictionary:
 	world.inventory = {}; world.item_instances = {}; world.item_use_cooldowns = {}
@@ -90,46 +173,57 @@ func use_scroll(world: Node, id: int, target_ids: Dictionary) -> Dictionary:
 			if target_ids.has(candidate): target_kind = candidate; break
 	if not kind.is_empty() and target_ids.has(target_kind): grants.append({"item_class_id":int(target_ids[target_kind]),"amount":1,"bless_raw":1,"enchant":0})
 	if not stage(world, grants): return {"ok":false,"reason":"stage"}
-	var plain: bool = STACK.plain_owner(world, name, world._find_catalog_item_record(name))
-	world._on_inventory_item_activated(name)
-	var message: String = world.hud.message_label.text
-	var outcome: Dictionary = {"name":name,"kind":kind,"plain_owner":plain,"message":message,"section":str(world.hud.active_section)}
-	var handed: bool = true
-	for entry: Variant in world.item_instances.values():
-		if entry is Dictionary and entry.get("name") == name and entry.has(STACK.RECEIPT): handed = false
-	outcome["handed"] = handed
+	var outcome: Dictionary = {"name":name,"kind":kind}
 	if kind.is_empty():
-		# 귀환 주문서: one scroll is read (a return or its own map refusal).
+		# A return needs the original Aden play mode (user rule 2026-12-08), and
+		# the return before this one loads its Land.
+		await QA.wait_for_aden_source(self, world)
+		world._on_inventory_item_activated(name)
+		var message: String = world.hud.message_label.text
+		outcome["message"] = message
+		var handed: bool = true
+		for entry: Variant in world.item_instances.values():
+			if entry is Dictionary and entry.get("name") == name and entry.has(STACK.RECEIPT): handed = false
 		# One scroll is read: a return (an infinite one keeps its count) or the
 		# scroll's own region rule (잊혀진 귀환 주문서).
-		outcome["ok"] = handed and (int(world.inventory.get(name, 0)) == 1 or message.contains("귀환했습니다") or message.contains("에서만 사용할 수 있습니다"))
+		outcome["left"] = int(world.inventory.get(name, 0))
+		outcome["ok"] = handed and (outcome.left == 1 or message.contains("귀환했습니다") or message.contains("에서만 사용할 수 있습니다"))
+		close_windows(world)
 	else:
-		outcome["window"] = world.hud.active_section in ["enhance","patch523_equipment"]
-		var target: String = ""
-		for uid: Variant in world.item_instances:
-			var entry: Dictionary = world.item_instances[uid]
-			if str(entry.get("name","")) != name and D.equipment(entry.get("record", {})): target = str(entry.name) + "@@@" + str(uid)
-		if not target.is_empty():
-			world._attempt_enhancement(name, target)
-			outcome["after"] = world.hud.message_label.text
-			outcome["left"] = int(world.inventory.get(name, 0))
-			# A scroll for another stage or scroll group (장인의 주문서, 기운의 주문서 …)
-			# is refused by its own original rule; the scroll is kept.
-			var after: String = str(outcome.after)
-			outcome["rule_refusal"] = outcome.left == 2 and (after.begins_with("원본 단계") or after.begins_with("원본 장비·주문서 그룹") or after.contains("사용할 수 없는") or after.contains("강화할 수 없는"))
-			outcome["ok"] = handed and outcome.window and (outcome.left == 1 or outcome.rule_refusal)
-		else: outcome["ok"] = handed and outcome.window
-	# The result screen only presents the rolled result; close it for the next scroll.
-	var reveal: Variant = world.hud.get("enhancement_reveal")
-	if is_instance_valid(reveal):
-		var layer: Node = (reveal as Node).get_parent() if (reveal as Node).get_parent() is CanvasLayer else reveal
-		world.hud.set("enhancement_reveal", null)
-		layer.get_parent().remove_child(layer); layer.queue_free()
+		var tried: Dictionary = enchant(world, id, int(target_ids.get(target_kind, 0)), 0)
+		outcome["tried"] = tried
+		outcome["ok"] = tried.get("window", false) and tried.get("receipt_kept", false) and tried.get("left") == 1 and tried.get("debited", false)
+		# A scroll of another stage or scroll group (장인의 주문서, 갑옷 …) opens
+		# no window, is refused by its own original rule and is kept whole.
+		var after: String = str(tried.get("after", ""))
+		var refused: bool = tried.get("left") == 2 and tried.get("receipt_kept", false) and tried.get("untouched", false) and not tried.get("window", true) \
+			and str(tried.get("message", "")) == "이 주문서에 맞는 보유 장비와 강화 단계가 없습니다" and (after.begins_with("원본 강화 확률 확인 불가") or after.begins_with("원본 장비·주문서 그룹"))
+		if refused:
+			outcome["rule_refusal"] = true
+			# The same scroll works on an item and stage of its own group.
+			var fitted: Dictionary = use_fitting(world, id, name)
+			outcome["fitted"] = fitted
+			outcome["ok"] = fitted.get("window", false) and fitted.get("receipt_kept", false) and fitted.get("left") == 1 and fitted.get("debited", false)
 	outcome["problem"] = str(world.patch523_owner_state_problem)
 	world.patch523_owner_state_problem = ""
-	if world.hud.workspace != null: world.hud.workspace.hide()
-	world.hud.active_section = ""
 	return outcome
+
+func use_fitting(world: Node, id: int, name: String) -> Dictionary:
+	var scroll: Dictionary = D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1)
+	var candidates: Array = fitting_targets(id)
+	for candidate: Dictionary in candidates:
+		var record: Dictionary = D.variant_item(D.definition_id(str(candidate.id)).get("native_record", {}), 1)
+		if record.is_empty(): continue
+		for level: int in candidate.levels:
+			var rule: Dictionary = world._source_enhancement_rule(record, level, world._scroll_mode(name), name, {}, scroll)
+			if float(rule.get("success", 0.0)) <= 0.0: continue
+			world.inventory = {}; world.item_instances = {}
+			world.consumable_service.import_state(baseline.duplicate(true))
+			# Some scrolls are spent several at a time (original cost row).
+			var cost: int = int(rule.get("count", 1))
+			if not stage(world, [{"item_class_id":id,"amount":cost + 1,"bless_raw":1,"enchant":0},{"item_class_id":int(candidate.id),"amount":1,"bless_raw":1,"enchant":0}]): break
+			return enchant(world, id, int(candidate.id), level, cost)
+	return {"reason":"no fitting equipment among %d" % candidates.size()}
 
 func runtime(ids: Array) -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
@@ -145,18 +239,29 @@ func runtime(ids: Array) -> void:
 	var target_ids: Dictionary = targets(world)
 	evidence["targets"] = target_ids
 	var used: Dictionary = {}; var refused: Dictionary = {}
+	var skipped: Dictionary = {}
+	var returns: Dictionary = {}
 	for id: Variant in ids:
 		var name: String = str(D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1).get("name", ""))
-		if not STACK.plain_owner(world, name, world._find_catalog_item_record(name)): continue
-		var outcome: Dictionary = use_scroll(world, int(id), target_ids)
-		if outcome.get("ok", false) and str(outcome.get("problem","")).is_empty(): used[str(id)] = "rule_refusal" if outcome.get("rule_refusal", false) else outcome.get("kind","return")
+		if not STACK.plain_owner(world, name, world._find_catalog_item_record(name)):
+			var why: String = "no_record" if name.is_empty() else ("removed" if RUNTIME.item(id) else "other_owner")
+			if not skipped.has(why): skipped[why] = []
+			skipped[why].append(id)
+			continue
+		var outcome: Dictionary = await use_scroll(world, int(id), target_ids)
+		if str(outcome.get("kind", "")).is_empty(): returns[str(id)] = {"left":outcome.get("left"),"message":outcome.get("message")}
+		if outcome.get("ok", false) and str(outcome.get("problem","")).is_empty(): used[str(id)] = "fitted" if outcome.get("rule_refusal", false) else outcome.get("kind","return")
 		else: refused[str(id)] = outcome
-	check(refused.is_empty(), "every enchant/return scroll is used from the bag: " + JSON.stringify(refused).left(1500))
-	check(used.size() >= 4, "the original enchant and return scrolls were used")
-	var kept: int = 0
+	check(refused.is_empty(), "every enchant/return scroll is used from the bag: " + JSON.stringify(refused).left(6000))
+	check(used.size() >= 20, "the original enchant and return scrolls were used")
+	var fitted: int = 0
 	for key: String in used:
-		if used[key] == "rule_refusal": kept += 1
-	evidence["runtime"] = {"used":used.size() - kept,"original_rule_refused":kept,"refused":refused.size()}
+		if used[key] == "fitted": fitted += 1
+	evidence["runtime"] = {"used":used.size(),"used_on_fitting_stage":fitted,"refused":refused.size()}
+	evidence["skipped"] = {"no_record":skipped.get("no_record",[]).size(),"removed":skipped.get("removed",[]).size(),"other_owner":skipped.get("other_owner",[])}
+	evidence["used_ids"] = used
+	evidence["returns"] = returns
+	check(fitted >= 15 and used.size() - fitted - returns.size() >= 2 and returns.size() == 4, "enchant scrolls on +0, on their own stage and the four return scrolls were covered: %d %d %d" % [used.size() - fitted - returns.size(), fitted, returns.size()])
 	world.queue_free()
 	await process_frame
 	if had_save:
