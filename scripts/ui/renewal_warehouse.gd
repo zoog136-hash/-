@@ -4,6 +4,7 @@ const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const AutoInventory = preload("res://scripts/ui/renewal_auto_inventory.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const MAINTENANCE=preload("res://scripts/warehouse/inventory_maintenance.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 var auto_controls
 const TransferSheet=preload("res://scripts/ui/transfer_detail_sheet.gd")
@@ -115,6 +116,10 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 		var count: int = int(amounts[raw_name])
 		if count <= 0 or item_name == "아데나":
 			continue
+		# 다이아 / 마일리지 / 수호석 are wallet balances, not bag items (the bag
+		# hides them too): 모두 맡기기 emptied the wallet into the warehouse.
+		# One already stored by an older build stays listed to be taken out.
+		if is_deposit and item_name in MAINTENANCE.WALLET_ONLY: continue
 		var source_record: Dictionary = world._find_catalog_item_record(item_name)
 		if is_deposit and source_record.has("growth96_item_id") and not bool(source_record.get("storable",false)): continue
 		var owned_ids: Array = physical_ids.get(item_name, [])
@@ -239,7 +244,7 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 			return
 	var action: String="보관" if deposit else "찾기"
 	var instructions: String="보관할 수량을 선택하세요" if deposit else "찾을 수량을 선택하세요"
-	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count)
+	hud.confirm_action("창고 "+action,item+"\n"+instructions,action,transfer,count,false,func(amount: int) -> String: return preload("res://scripts/ui/original_ui/source_main_quantity_review.gd").count_line(item,amount))
 
 func _transfer_limit(item: String, id: String, deposit: bool) -> int:
 	if id.is_empty(): return STACK.warehouse_name_limit(world,item,deposit)

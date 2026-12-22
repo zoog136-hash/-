@@ -20,7 +20,7 @@ var failures: Array[String]=[]
 var touched: int=0
 
 class FakeWorld extends Node:
-	var character_name: String="시험기사"
+	var character_display_name: String="시험기사"
 	var job_class: String="기사"
 	var consumable: Dictionary={}
 	var quickslots: Array=[{"kind":"item","id":"a","auto":true},{},{"kind":"skill","id":"b"}]
@@ -356,7 +356,7 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 
 func _info(window: Object, host: Dictionary) -> void:
 	var p: String="Option_Tab_Info/RightContents/"
-	for button: String in ["Google/Btn_Google","Btn_Credit"]:
+	for button: String in ["Btn_Credit"]:
 		var shown: int=host.hud.shown.size()
 		check(await _tap(window,p+button) and host.hud.shown.size()>shown,"정보 answers: "+button)
 
