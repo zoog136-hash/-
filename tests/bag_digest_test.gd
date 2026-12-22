@@ -34,6 +34,25 @@ func _initialize() -> void:
 	check(DIGEST.of(open_bag) != before, "an unlocked record edited in place is still seen")
 	bag["3"] = {"name": "d"}
 	check(DIGEST.of(bag) != DIGEST.of({"1": bag["1"], "2": bag["2"]}), "an added entry changes the digest")
+	var proof: Dictionary = {"1": {"name": "e", "level": 1, "receipt": {"id": 5, "rows": [{"n": 1}]}, "record": {"x": 1}}}
+	TRIM.lock_records(proof)
+	var seen: Array = [DIGEST.of(proof)]
+	check(DIGEST.of(proof) == seen[0], "a kept entry gives the same digest")
+	proof["1"].receipt.rows[0]["n"] = 2
+	seen.append(DIGEST.of(proof))
+	proof["1"].receipt.rows[0]["n"] = 2.0
+	seen.append(DIGEST.of(proof))
+	proof["1"].receipt["more"] = true
+	seen.append(DIGEST.of(proof))
+	proof["1"].erase("level")
+	seen.append(DIGEST.of(proof))
+	for a: int in seen.size():
+		for b: int in a: check(seen[a] != seen[b], "a nested edit in place changes the digest (%d/%d)" % [b, a])
+	var fresh: Dictionary = proof.duplicate(true)
+	TRIM.lock_records(fresh)
+	var held: int = DIGEST.of(proof)
+	DIGEST._record_hashes.clear()
+	check(DIGEST.of(fresh) == held, "kept and newly computed digests are equal")
 	var sources: Array = ["res://scripts/ui/renewal_inventory.gd", "res://scripts/ui/lineage_inventory_ui.gd", "res://scripts/combinations/view.gd", "res://scripts/equipment523/service.gd"]
 	for path: String in sources:
 		check(FileAccess.get_file_as_string(path).find("bag_digest.gd\").of(") >= 0, path.get_file() + " fingerprints the bag through BAG_DIGEST")

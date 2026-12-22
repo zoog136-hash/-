@@ -246,7 +246,7 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 	var names: Dictionary = {}
 	for uid: String in world.item_instances:
 		var raw: Dictionary = world.item_instances[uid]
-		var sid: int = native_id(raw.get("record",{}))
+		var sid: int = _bag_native_id(uid,raw.get("record",{}))
 		if not grail.is_grail_item(sid): continue
 		selected[uid] = sid
 		# A same-name copy still occupies part of the aggregate count even if
@@ -254,6 +254,19 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 		names[str(raw.get("name",""))] = true
 	if not selected.is_empty(): _append_owned_instances(ctx,selected,names)
 	return ctx
+
+## physical ID -> [locked record, its native ID]. A locked record changes only
+## by replacement (save_provenance_trim.lock_records), so its ID text is
+## parsed once, not for the whole bag on every shot of a repeat skill.
+var _bag_native_ids: Dictionary = {}
+func _bag_native_id(uid: String,record: Dictionary) -> int:
+	if not record.is_read_only(): return native_id(record)
+	var kept: Variant = _bag_native_ids.get(uid)
+	if kept is Array and is_same(kept[0],record): return int(kept[1])
+	if _bag_native_ids.size() > world.item_instances.size()*2+64: _bag_native_ids.clear()
+	var id: int = native_id(record)
+	_bag_native_ids[uid] = [record,id]
+	return id
 
 static func native_id(record: Dictionary) -> int:
 	var explicit: Variant = record.get("source_item_class_id",0)
