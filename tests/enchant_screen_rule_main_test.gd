@@ -152,9 +152,8 @@ func multi_page() -> void:
 		window._set_goal(step[1])
 		lucky=_seed(1.0)
 		window._multi_requested()
-		while window.running():
-			world.rng.seed=lucky
-			await process_frame
+		hold()
+		while window.running():roll(lucky)
 		await frames()
 		check(screen.is_open()==step[2],"다중 +%d: %s" % [step[0],"one full screen at the end" if step[2] else "no full screen"])
 		if not step[2]:check(window.banner_text().begins_with("다중 강화 완료 · 목표 달성"),"the banner counts the goals: "+window.banner_text())

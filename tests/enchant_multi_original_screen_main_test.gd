@@ -252,6 +252,7 @@ func rolling() -> void:
 	window._set_goal(3)
 	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
 	check(str(window._multi_requested().get("started",""))=="multi" and window.running() and int(world.inventory[scroll])==SCROLLS,"강화 시작: the first roll waits for its gauge")
+	hold()
 	await frames(10)
 	check(shown("Nd_Progress/Nd_Btn_03/Nd_Gauge") and texts().has("강화 중지"),"the +3 gauge runs and the button is 강화 중지")
 	await no_overlap("8 진행")
@@ -278,12 +279,15 @@ func rolling() -> void:
 	await shot("9 결과")
 	window.end_presentation()
 	await frames()
-	# Closing the window mid-series.
+	# Closing the window mid-series, here on its own timer (any result).
 	window._reset_multi()
 	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
 	window._set_goal(3)
 	window._multi_requested()
-	if not await rolled(1):return
+	for i: int in 3000:
+		if not window.running() or window._series.rolls>0:break
+		await process_frame
+	check(window.running() and window._series.rolls==1,"the series rolls by itself")
 	after=ledger(world.inventory,world.item_instances,world.gold)
 	window._close_requested()
 	await create_timer(1.2).timeout
@@ -381,9 +385,7 @@ func world_changes() -> void:
 	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked",picks[3]:"goal"} and str(window._series.steps[1].target)==picks[3] and ring_level(picks[3])==3,"the gone and the locked ring are passed over, the worn one is rolled: "+str(window._series.results))
 	world.set_process(false)
 	world.hp=0
-	for i: int in 600:
-		if not window.running():break
-		await process_frame
+	roll(lucky)
 	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
 	check(window.banner_text()=="다중 강화 중단 · 목표 달성 2/6","the result banner counts the reached goals: "+window.banner_text())
 	# The same outcome on the full screen (rolls from the group's
@@ -414,11 +416,23 @@ func ring_target() -> String:
 		if int(row.get("level",0))==2 and int(row.get("record",{}).get("source_item_class_id",0))==RING:return str(row.name)+"@@@"+uid
 	return ""
 
+## The running series rolls only when the test says so: the pending ROLL_SECONDS
+## timer is dropped, so no roll falls between a seed and its check.
+func hold() -> void:
+	if not window.running():return
+	window._token+=1
+	window._run["token"]=window._token
+
+## One roll of the held series with this seed set right before it.
+func roll(value: int) -> void:
+	world.rng.seed=value
+	window._roll_series(int(window._run.token))
+	hold()
+
 func rolled(count: int, seeds: Array=[lucky]) -> bool:
-	for i: int in 1200:
-		if not window.running() or window._series.rolls>=count:break
-		world.rng.seed=seeds[mini(window._series.rolls,seeds.size()-1)]
-		await process_frame
+	hold()
+	while window.running() and window._series.rolls<count:roll(seeds[mini(window._series.rolls,seeds.size()-1)])
+	await frames()
 	return check(window.running() and window._series.rolls==count,"roll %d was made and the series still runs" % count)
 
 func ledger(inventory: Dictionary, items: Dictionary, gold: int) -> Dictionary:
