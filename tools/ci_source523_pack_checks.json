@@ -134,6 +134,9 @@
    "args": ["--live-hunt"],
    "reason": "Require original terrain, actor banks and source population for live respawn and re-entry."
   },
+  "boss_spawn_admission_reuse_main_test": {
+   "reason": "Require the same original boss, dice and refusals when its slot reuses the checked admission."
+  },
   "field_hotspots523_instant_test": {
    "args": ["--verify-hotspots"],
    "reason": "Require the listed spots, their added counts and unchanged other regions on the installed original Territories."
