@@ -435,8 +435,7 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 	var saved: Error=STACK.sealed_save(world,payload)
 	phase=FRAME_HITCH.detail_next("item.box_save",phase)
 	if saved!=OK:
-		world.patch523_owner_state_problem="원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지"
-		return _failure(world.patch523_owner_state_problem)
+		return _failure(STACK.refused_save(world,"원본 상자 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재개봉 중지"))
 	world.inventory=payload.inventory;world.item_instances=payload.item_instances;world.gold=int(payload.gold);world.item_use_cooldowns=payload.item_use_cooldowns;world.consumable_service.import_state(state)
 	SUPPLIER.note_committed_acquisitions(world,awarded.get("acquired_classes",{}))
 	if payload.has("card_draw_fusion"):

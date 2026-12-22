@@ -69,7 +69,9 @@ static func drop(world: Node, reference: String, requested_position: Vector2, co
 	if reference.is_empty() or not requested_position.is_finite() or count < 1: return false
 	var native: Dictionary=NATIVE_STACK.drop(world,reference,requested_position,count)
 	if native.get("handled",false):
-		world.hud.show_message(str(native.get("message",native.get("reason","원본 바닥 이동 확인 필요"))))
+		# The same sentence as an item without an original receipt.
+		if native.get("ok",false): world.hud.show_message("%s %d개를 바닥에 내려놓았습니다" % [str(world._parse_enhancement_target(reference).get("name",reference)),count])
+		else: world.hud.show_message(str(native.get("message",native.get("reason","아이템을 내려놓을 수 없습니다"))))
 		if native.get("ok",false):world._update_hud()
 		return native.get("ok",false)
 	var parsed: Dictionary = world._parse_enhancement_target(reference)

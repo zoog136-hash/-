@@ -297,7 +297,7 @@ func _recover(mode: String) -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		FeatureReview.request(hud,"사망 복구 확인","#%s %s을 복구합니다.\n소모: %s" % [str(request.id),"경험치" if _tab=="exp" else "원래 장비",currency_text],"복구",apply)
+		FeatureReview.request(hud,"사망 복구 확인","#%s %s 복구합니다.\n소모: %s" % [str(request.id),"경험치를" if _tab=="exp" else "원래 장비를",currency_text],"복구",apply)
 		return {"ok":true,"confirmation":true,"request":request}
 	apply.call(0)
 	return last_action

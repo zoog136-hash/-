@@ -26,7 +26,10 @@ SEED_ENV = "TWILIGHT_PRIVATE_STARTUP_SEED_PIN"
 # build opens the feature windows once (benchmark_full_startup.gd).
 # The two definitions relation indexes of the item acquisition window
 # (item_acquisition523.npc_places); the build prepares them as well.
+# bag_substitute_index: read under the loading screen before drops
+# (scripts/loot/bag_substitute_index.gd); the build stores it explicitly.
 STATIC_INDEX_MODELS = {"skill_card523_index", "trade523_market_index", "item_book523_collections",
+                       "bag_substitute_index",
                        "definitions_index_NpcSpawnPackNpcClassView_NpcClassID",
                        "definitions_index_NpcSpawnPackTerritory_NpcSpawnPackID"}
 REQUIRED_AT_BOOT = REQUIRED | {

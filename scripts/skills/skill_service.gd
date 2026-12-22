@@ -246,6 +246,16 @@ func equipment_modifier(skill: Dictionary, key: String) -> float:
 				result += float(entry.get(key, 0))
 	return result
 
+## The 523 shop's arrows and bullets are held by their own name ("은 탄환
+## (각인)"); the cost says only 화살 / 총알. The worn ones pay, as they do for
+## normal attacks; nothing else in the bag is spent for them.
+func worn_shop_ammo(item: String) -> Array:
+	if item not in ["화살","총알"] or not world.has_method("_current_ammo_name"): return []
+	var worn: String = world._current_ammo_name()
+	if worn.is_empty() or worn == item or worn != str(world.get("equipped_ammo")): return []
+	var record: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,worn)
+	return [worn] if str(preload("res://scripts/shop/source523_ammo.gd").definition(record).get("family","")) == item else []
+
 func material_plan(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
@@ -258,7 +268,7 @@ func material_plan(skill: Dictionary) -> Dictionary:
 		if ammo.get("handled",false):
 			if not ammo.get("ok",false) or not physical_ammo.is_empty():return {"reason":str(ammo.get("reason","하나의 스킬에서 서로 다른 실제 탄약 선택은 미지원")),"spent":{}}
 			physical_ammo=ammo;continue
-		for key: String in Catalog.SOURCE523.inventory_keys(skill, item):
+		for key: String in worn_shop_ammo(item) + Array(Catalog.SOURCE523.inventory_keys(skill, item)):
 			# A receipted physical stack of an original name is its owner's to spend.
 			if key.contains(" · 원본#") and world.get("item_instances") is Dictionary and (world.get("item_instances") as Dictionary).values().any(func(entry: Variant) -> bool: return entry is Dictionary and str(entry.get("name","")) == key): continue
 			var available: int = maxi(0,int(world.inventory.get(key,0))-int(spent.get(key,0)))
@@ -1643,6 +1653,34 @@ func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: 
 		status.remove_modifiers(target,"mark:" + id)
 	if is_same(marks.get(key),current): marks.erase(key)
 
+## One walk over many skill records with no state change in between:
+## begin_pass() reads the shared inputs (projection signature, worn and map
+## spells) once and owned_in_pass()/reference_in_pass() answer each record
+## exactly as catalog.owned() and catalog._resolved_reference() would. Begin
+## again after anything ran that may change learning, cards, equipment or the
+## map. The reference is read only. (Kept here: skill_catalog.gd is part of the
+## bake cache keys, so a change there makes the phone rebuild those tables.)
+var _pass_equipment_spells: Dictionary = {}
+var _pass_map_spells: Array = []
+
+func begin_pass() -> void:
+	catalog._refresh_resolved_cache()
+	_pass_equipment_spells = catalog.equipment_spells()
+	_pass_map_spells = catalog.map_spells()
+
+func owned_in_pass(record: Dictionary) -> bool:
+	if record.has("equipment_spell523"): return _pass_equipment_spells.has(int(record.equipment_spell523)) and catalog.permitted(record)
+	if record.has("map_spell523"): return _pass_map_spells.has(int(record.map_spell523)) and catalog.permitted(record)
+	return catalog.owned(record)
+
+## owned and, for a record whose projection is not built yet, enabled: only
+## records that can run are ever projected, as before.
+func may_run_in_pass(record: Dictionary) -> bool:
+	return owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record))
+
+func reference_in_pass(record: Dictionary) -> Dictionary:
+	return catalog._resolve_in_current_cache(record)
+
 func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = {}, attack: Dictionary = {}) -> void:
 	if event == "on_hit" and str(source_skill.get("mode", "")) != "summon": summons.notify_attack(target)
 	# Extra hits, reflected damage, and procs do not recursively proc themselves.
@@ -1654,14 +1692,25 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		for buff: Dictionary in world.active_skill_buffs.values():
 			var config: Dictionary = buff.get("reference_kill_stacks", {})
 			if not config.is_empty(): stack(str(buff.skill_id), config.stats, int(config.limit), float(config.duration))
+	# Whether the projection still applies (levels, cards, relics, weapon) is
+	# answered once here and again only after a proc ran: nothing else in this
+	# loop changes it, and answering it per record cost most of a kill's and a
+	# hit's trigger time. The cheap event check also runs before the full
+	# enabled() check; both are free of side effects.
+	begin_pass()
+	var pass_current: bool = true
 	for base: Dictionary in catalog.combat_proc_records():
-		if not catalog.enabled(base): continue
-		var skill := catalog.resolve(base)
+		if not pass_current:
+			begin_pass()
+			pass_current = true
+		if not may_run_in_pass(base): continue
+		var skill: Dictionary = reference_in_pass(base)
 		var expected := str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))
 		var native_delta: float = Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if event == "on_miss":
 			if expected != "on_hit" or native_delta <= 0: continue
 		elif expected != event: continue
+		if not catalog.enabled(base): continue
 		var id := str(skill.id)
 		if float(world.skill_cooldowns.get(id, 0)) > 0: continue
 		var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
@@ -1675,6 +1724,9 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 				if count < every: continue
 		var chance: float = native_delta if event == "on_miss" else float(skill.get("proc_chance", 1)) + native_delta
 		if world.rng.randf() >= clampf(chance, 0, 1): continue
+		# The proc may alter its action; the shared projection stays as it is.
+		skill = skill.duplicate(true)
+		pass_current = false
 		match str(skill.mode):
 			"stack_defense": stack(id, {"damageReduction":skill.get("reduction_per_stack", 1)}, int(skill.get("max_stacks", 5)), float(skill.duration))
 			"stack_attack": stack(id, {"atk":skill.get("atk_per_stack", 1),"meleeHit":skill.get("hit_per_stack", 1)}, int(skill.get("max_stacks", 5)), float(skill.duration))
@@ -1827,9 +1879,10 @@ func trigger_relic_miss(target: TwilightMonster, kind: String) -> void:
 	if proc_depth > 0 or not is_instance_valid(target) or target.dead: return
 	var attack: Dictionary = attack_context(kind, false, false)
 	# No new event/RNG side effects when no active native miss increment exists.
+	begin_pass()
 	for base: Dictionary in catalog.possible_owned_records():
-		if base.mode != "proc" or not catalog.enabled(base): continue
-		if Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(catalog._resolved_reference(base), attack) > 0:
+		if base.mode != "proc" or not may_run_in_pass(base): continue
+		if Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(reference_in_pass(base), attack) > 0 and catalog.enabled(base):
 			trigger("on_miss", target, {}, attack)
 			return
 
@@ -1857,10 +1910,15 @@ static func invoke_after_reduction(invoke: Dictionary) -> bool:
 func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	var multiplier := 1.0
 	var after_ids: Dictionary = after_reduction_skill_ids()
+	# Nothing in this loop changes learning, cards, relics or the weapon, so the
+	# projection is checked once, not again for every learned skill, and only
+	# amplify records go through the full enabled() check (no side effects).
+	begin_pass()
 	for record: Dictionary in catalog.possible_owned_records():
-		if not catalog.enabled(record): continue
-		var skill: Dictionary = catalog._resolved_reference(record)
+		if not may_run_in_pass(record): continue
+		var skill: Dictionary = reference_in_pass(record)
 		if skill.mode != "amplify" or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
+		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
 	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.

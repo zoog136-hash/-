@@ -58,7 +58,7 @@ func check_pad(actors: Array[TwilightMonster]) -> void:
 	pad.release_on_focus_loss()
 	touch(at, false)
 	touch(at, true)
-	pad._center_since -= pad.TAP_MS
+	pad._center_held += pad.TAP_SECONDS
 	touch(at, false)
 	check(world.selected_monster == actors[0], "drag, coalesced drag, cancel, focus loss and hold keep priority")
 	interaction.request_attack_once(actors[0])

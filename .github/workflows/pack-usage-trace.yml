@@ -23,6 +23,8 @@ name: Pack usage trace (optional)
       compare_to:
         description: Run ID of a baseline run of this workflow (gate mode); empty = baseline run
         default: ''
+  # A pull request runs the tools' unit tests and the plan only; the traced
+  # shards and scenarios take hours of shared runners and run on demand.
   pull_request:
     branches: [main]
     paths:
@@ -66,6 +68,7 @@ jobs:
   checks:
     name: Traced core checks ${{ matrix.shard }}
     needs: plan
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -127,6 +130,7 @@ jobs:
   scenarios:
     name: Traced scenarios ${{ matrix.part }}
     needs: plan
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:
@@ -180,7 +184,7 @@ jobs:
   result:
     name: Pack usage result
     needs: [plan, checks, scenarios]
-    if: always()
+    if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

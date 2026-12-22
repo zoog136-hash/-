@@ -71,7 +71,7 @@ func persist(proposed: Dictionary, overrides: Dictionary = {}) -> bool:
 		_save_base=_progression_stamp()
 	var result: Error=host.call("_save_game", true, staged)
 	_save_seal={};_save_base=""
-	if result!=OK:
+	if result!=OK and not (host.has_method("failed_save_left_file_unchanged") and host.failed_save_left_file_unchanged()):
 		var economic: bool=not _reward_quote.is_empty()
 		for key: String in ["inventory","gold","item_instances","consumable_state","growth","card_draw_fusion"]:
 			if overrides.has(key):economic=true

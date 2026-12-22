@@ -107,6 +107,7 @@ func restore(data: Dictionary) -> void:
 	if not state.has("event_receipts"): state.event_receipts = {}
 	for key: String in domains:
 		if not state.domains.has(key): state.domains[key] = domains[key].initial_state()
+	_reissue_checked = false
 	# A missing original pack must never discard or re-interpret owned progress.
 	save_blocked = (not source.ready() or not _source_configured) and not _empty_progress(state)
 	if save_blocked: problem = "추가 콘텐츠 원본523 팩이 없어 기존 진행을 보존합니다"
@@ -126,6 +127,7 @@ func effective_now() -> int:
 
 func advance_time() -> void:
 	if world == null or not source.ready() or not _source_configured or save_blocked: return
+	if not _reissue_checked and not busy: _reissue_plain_rewards()
 	if state.domains.has("jade_grail"): state.domains.jade_grail.latest_at = effective_now()
 	# Called only by the live process loop; snapshot/restore never synthesize ticks.
 	if domains.has("challenge") and domains.challenge.has_method("event") and not state.domains.get("challenge",{}).get("active",{}).is_empty():
@@ -159,6 +161,11 @@ func advance_time() -> void:
 func now() -> int:
 	return test_now if test_now > 0 else int(Time.get_unix_time_from_system())
 
+## Currency 4 (Gem) is the 다이아 wallet the shop charges. Its only
+## CurrencyUnitClass row is a free grant, so no held item stands for it.
+const DIAMOND := 4
+const DIAMOND_WALLET := "다이아"
+
 func context() -> Dictionary:
 	var clock: int = effective_now()
 	var ctx: Dictionary = {"nowUnix":clock,"now":clock,"level":int(world.level),"max_level":int(world.level),"max_level_basis":"local_monotonic_level","class_id":int(world.BASE508.source_class_id(str(world.job_class))),"region":"KR","service_region":"KR","world_no":1,"map_id":str(world.active_map_id),"owned":{},"currencies":{"1":int(world.gold)},"instances":{},"equipped":{},"ain":world.ain_service.export_state(),"event_counters":state.event_counters.duplicate(true),"completed_quests":{},"pass_exp":{},"twilight_policy":policy.duplicate(true),"time_policy":_time_policy()}
@@ -178,6 +185,7 @@ func context() -> Dictionary:
 	for slot: String in world.equipped_items:
 		var equipped: Variant = world.equipped_items[slot]
 		if equipped is Dictionary: ctx.equipped[slot] = str(equipped.get("instance_id",""))
+	ctx.currencies[str(DIAMOND)] = int(world.inventory.get(DIAMOND_WALLET,0))
 	if source.ready():
 		for row: Dictionary in source.rows("CurrencyUnitClass"):
 			if int(row.get("UnitID",0)) == 4 and not bool(row.get("ForGive",true)) and int(row.get("CurrencyID",0)) != 1:
@@ -238,7 +246,7 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 	var names: Dictionary = {}
 	for uid: String in world.item_instances:
 		var raw: Dictionary = world.item_instances[uid]
-		var sid: int = native_id(raw.get("record",{}))
+		var sid: int = _bag_native_id(uid,raw.get("record",{}))
 		if not grail.is_grail_item(sid): continue
 		selected[uid] = sid
 		# A same-name copy still occupies part of the aggregate count even if
@@ -246,6 +254,19 @@ func _grail_bonus_context(grail: JadeGrail) -> Dictionary:
 		names[str(raw.get("name",""))] = true
 	if not selected.is_empty(): _append_owned_instances(ctx,selected,names)
 	return ctx
+
+## physical ID -> [locked record, its native ID]. A locked record changes only
+## by replacement (save_provenance_trim.lock_records), so its ID text is
+## parsed once, not for the whole bag on every shot of a repeat skill.
+var _bag_native_ids: Dictionary = {}
+func _bag_native_id(uid: String,record: Dictionary) -> int:
+	if not record.is_read_only(): return native_id(record)
+	var kept: Variant = _bag_native_ids.get(uid)
+	if kept is Array and is_same(kept[0],record): return int(kept[1])
+	if _bag_native_ids.size() > world.item_instances.size()*2+64: _bag_native_ids.clear()
+	var id: int = native_id(record)
+	_bag_native_ids[uid] = [record,id]
+	return id
 
 static func native_id(record: Dictionary) -> int:
 	var explicit: Variant = record.get("source_item_class_id",0)
@@ -263,6 +284,8 @@ static func native_id(record: Dictionary) -> int:
 	return 0
 
 static func _quantity(physical: Dictionary) -> int:
+	# An ordinary original stack: its owner's own count, not one item.
+	if physical.has("source_native_stack_receipt"): return int(physical.get("source_native_stack_quantity",0))
 	var record: Dictionary = physical.get("record",{})
 	var amount: Variant = physical.get("source_reward_quantity",record.get("source_reward_quantity",1))
 	return int(amount) if _integer(amount,1) and int(amount) <= 1000000000 else 0
@@ -437,6 +460,12 @@ func _stage_pass_event(candidate: Dictionary, kind: String, payload: Dictionary,
 		candidate.event_counters[key] = int(candidate.event_counters.get(key,0))+amount
 	return {"ok":true,"changed":true}
 
+const REFUSED_SAVE := "저장에 실패해 받지 않았습니다. 다시 시도해 주세요."
+## The failed save left the file as it was: nothing was given and nothing is
+## uncertain, so neither this service nor the game's saving stops for it.
+func _save_left_unchanged() -> bool:
+	return world.has_method("failed_save_left_file_unchanged") and world.failed_save_left_file_unchanged()
+
 func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) -> Dictionary:
 	if not _held_consumption.is_empty() and not QuestConsumption.matches_payload(world,_held_consumption,staged):
 		busy = false
@@ -444,6 +473,7 @@ func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) 
 	var result: Error = world._save_game(true,staged)
 	if result != OK:
 		busy = false
+		if _save_left_unchanged(): return _fail(REFUSED_SAVE)
 		# A writer can fail after the payload was published (e.g. pointer update).
 		# Preserve live values and block another roll/save until a deliberate reload.
 		save_blocked = true
@@ -452,6 +482,7 @@ func _publish(staged: Dictionary, rewards: Array = [], assumptions: Array = []) 
 	world.inventory = staged.inventory
 	world.item_instances = staged.item_instances
 	world.gold = staged.gold
+	if staged.has("consumable_state"): world.consumable_service.import_state(staged.consumable_state)
 	world.ain_service.import_state(staged.ainhasad_state)
 	world.experience = staged.experience; world.level = staged.level; world.exp_need = staged.exp_need; world.stat_points = staged.stat_points
 	world.next_item_instance_id = staged.next_item_instance_id
@@ -526,6 +557,9 @@ func finish_prepared_commit(plan_id: String, result: Error, written: Dictionary)
 	if not busy or _committing_plan != plan_id or not _prepared_rewards.has(plan_id): return _fail("준비된 지급 커밋 순서 오류")
 	var plan: Dictionary = _prepared_rewards[plan_id]
 	_committing_plan = ""
+	if result != OK and _save_left_unchanged():
+		busy = false; _prepared_rewards.clear()
+		return _fail(REFUSED_SAVE)
 	if result != OK:
 		busy = false; save_blocked = true; _prepared_rewards.clear()
 		problem = "저장 결과 확인 필요 · 재시도 전 저장을 다시 불러오세요 (%d)" % result
@@ -643,6 +677,9 @@ func _cost(cost: Dictionary, staged: Dictionary, ctx: Dictionary) -> String:
 		if id == 1:
 			if int(staged.gold) < amount: return "아데나 부족"
 			staged.gold -= amount; return ""
+		if id == DIAMOND:
+			if int(staged.inventory.get(DIAMOND_WALLET,0)) < amount: return "다이아가 부족합니다"
+			staged.inventory[DIAMOND_WALLET] = int(staged.inventory[DIAMOND_WALLET])-amount; return ""
 		var units: Array = []
 		for row: Dictionary in source.rows("CurrencyUnitClass"):
 			if int(row.get("CurrencyID",0)) == id and int(row.get("UnitID",0)) == 4 and not bool(row.get("ForGive",true)): units.append(row)
@@ -689,6 +726,12 @@ func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, inst
 			pending -= take
 			if pending == 0: return ""
 			continue
+		if item.has("source_native_stack_receipt"):
+			var stack_error: String = _stage_stack_debit(uid,take,staged)
+			if not stack_error.is_empty(): return stack_error
+			pending -= take
+			if pending == 0: return ""
+			continue
 		staged.inventory[name_value] = int(staged.inventory[name_value])-take
 		if int(staged.inventory[name_value]) == 0: staged.inventory.erase(name_value)
 		if take == quantity: staged.item_instances.erase(uid)
@@ -710,6 +753,30 @@ func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, inst
 		pending -= take
 		if pending == 0: return ""
 	return "정확한 원본 ID의 사용 가능한 보유 아이템 부족"
+
+## Pays with units of an ordinary original stack: its count, its use record and
+## the bag change together (current523_native_stack.stage_debit), inside this
+## transaction. Taking the entry apart as one item made the save refuse it.
+func _stage_stack_debit(uid: String, take: int, staged: Dictionary) -> String:
+	var stock: Script = load("res://scripts/loot/current523_native_stack.gd")
+	var entry: Dictionary = staged.item_instances[uid]
+	var owned: Dictionary = stock.proof_entry(entry,uid)
+	if owned.is_empty() or take > int(owned.remaining) or entry.has(stock.TOKEN_RANK): return "원본 아이템 수량 확인 필요"
+	if not staged.has("consumable_state"): staged["consumable_state"] = world.consumable_service.export_state().duplicate(true)
+	var ledger: Variant = staged.consumable_state.get(stock.USES,{})
+	if not ledger is Dictionary: return "원본 아이템 사용 기록 확인 필요"
+	var used: int = int(owned.used)+take
+	var remaining: int = int(owned.remaining)-take
+	ledger[uid] = stock.ledger_row(owned,used,remaining)
+	staged.consumable_state[stock.USES] = ledger
+	var name_value: String = str(entry.name)
+	staged.inventory[name_value] = int(staged.inventory[name_value])-take
+	if int(staged.inventory[name_value]) == 0: staged.inventory.erase(name_value)
+	if remaining == 0: staged.item_instances.erase(uid)
+	else:
+		entry[stock.QUANTITY] = remaining
+		entry["source_native_stack_used_quantity"] = used
+	return ""
 
 func _reward(reward: Dictionary, staged: Dictionary, next: Dictionary, ctx: Dictionary) -> String:
 	var amount: int = int(reward.get("amount",0)); var id: int = int(reward.get("id",0))
@@ -758,6 +825,7 @@ func stage_item(staged: Dictionary, id: int, amount: int, enchant: int = 0, bles
 	if not bool(eligibility.get("ok",false)): return str(eligibility.get("error","아이템 보상 제한"))
 	var life: Dictionary = _item_life(id)
 	if not str(life.get("error","")).is_empty(): return str(life.error)
+	if int(life.seconds) == 0 and _stage_native(staged,id,amount,enchant,bless_code): return ""
 	var issued_at: int = effective_now()
 	var label: String = "%s [523:%d]" % [str(item.get("Name","아이템")),id]
 	var grade_names: Dictionary = {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",6:"신화",7:"유일"}
@@ -780,6 +848,55 @@ func stage_item(staged: Dictionary, id: int, amount: int, enchant: int = 0, bles
 				scope["expires_at"] = issued_at+int(life.seconds)
 				scope["source_life_seconds"] = int(life.seconds)
 	return ""
+
+## The same original item the hunt, the shops and the boxes give: it joins the
+## held stack and every owner (use, craft, sale) knows it. The separate
+## "<이름> [523:번호]" piece below could not be used or crafted with; it stays
+## for timed items and for the boxes and 용옥 this service itself consumes.
+func _stage_native(staged: Dictionary, id: int, amount: int, enchant: int, bless_code: int) -> bool:
+	if world == null or not world.has_method("stage_source_item_grants") or _consumed_here(id): return false
+	var issued: Dictionary = world.stage_source_item_grants([{"item_class_id":id,"amount":amount,"bless_raw":bless_code,"enchant":enchant}],{"kind":"unconfirmed523_reward"},true)
+	if not issued.get("ok",false): return false
+	# The supplier stages against the live bag and only adds: carry what it
+	# added into this transaction, which may hold other rewards and costs.
+	for key: String in issued.overrides.inventory:
+		var added: int = int(issued.overrides.inventory[key])-int(world.inventory.get(key,0))
+		if added > 0: staged.inventory[key] = int(staged.inventory.get(key,0))+added
+	for uid: String in issued.overrides.item_instances:
+		if not world.item_instances.has(uid): staged.item_instances[uid] = issued.overrides.item_instances[uid]
+	staged.gold = int(staged.gold)+int(issued.overrides.gold)-int(world.gold)
+	return true
+
+func _consumed_here(id: int) -> bool:
+	return (domains.has("events") and domains.events.consumes_item(id)) or (domains.has("jade_grail") and domains.jade_grail.consumes_item(id))
+
+var _reissue_checked: bool = true
+
+## Rewards an older build stored as "[523:번호]" pieces become the original
+## item once after a load, in one save. A locked, timed or unsupplied piece
+## stays as it is.
+func _reissue_plain_rewards() -> void:
+	_reissue_checked = true
+	var staged: Dictionary = {}
+	for uid: String in world.item_instances:
+		var entry: Dictionary = world.item_instances[uid]
+		var item_name: String = str(entry.get("name",""))
+		if not item_name.contains(" [523:") or not entry.has("source_reward_quantity"): continue
+		var id: int = native_id(entry.get("record",{}))
+		var quantity: int = _quantity(entry)
+		if id <= 0 or quantity <= 0 or not item_name.ends_with(" [523:%d]" % id) or entry.has("expires_at") or entry.has("quest_reward_receipt"): continue
+		if RETIRED_ITEMS.item(id) or world._item_locked(item_name) or world._item_locked(item_name,uid) or world._is_instance_equipped(uid): continue
+		if staged.is_empty(): staged = _stage_world()
+		if int(staged.inventory.get(item_name,0)) < quantity: continue
+		if not _stage_native(staged,id,quantity,int(entry.get("level",0)),int(entry.get("bless_code",1))): continue
+		staged.item_instances.erase(uid)
+		staged.inventory[item_name] = int(staged.inventory[item_name])-quantity
+		if int(staged.inventory[item_name]) == 0: staged.inventory.erase(item_name)
+		staged[SAVE_KEY] = state.duplicate(true)
+	# A refused candidate leaves the bag as it was.
+	if staged.has(SAVE_KEY) and world._save_game(true,staged,{},true) == OK:
+		busy = true
+		_publish(staged)
 
 func _item_life(id: int) -> Dictionary:
 	var links: Array = source.find_rows("ItemBonus","ItemClassID",id) if source.has_method("find_rows") else source.rows("ItemBonus")
