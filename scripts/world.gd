@@ -6032,7 +6032,9 @@ func _scroll_mode(scroll_name: String) -> String:
 # Only catalog-backed names and the three known enhancement scrolls are accepted.
 func source_item_record(item_class_id: int, bless_raw: int = 1) -> Dictionary:
 	if RETIRED_ITEMS.item(item_class_id):return {}
-	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.cached_definition(str(item_class_id)).get("native_record",{})
+	# Read an item nothing has read yet: a start from prepared tables knows only
+	# the few items it needed, and {} here means "no such item" to the callers.
+	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.definition_id(str(item_class_id)).get("native_record",{})
 	if record.is_empty() or record.get("source_test_item",true) or bless_raw not in [1,2,3]: return {}
 	return LOOT_DROP.PATCH523_DROPS.variant_item(record,bless_raw)
 
