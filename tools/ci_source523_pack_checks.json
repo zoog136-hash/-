@@ -100,6 +100,9 @@
    "args": ["--test-order-grades"],
    "reason": "Require the installed 523 grade and original menu transaction after testing the policy on synthetic rows."
   },
+  "settings_quickpage_main_test": {
+   "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "bag_box_quantity_main_test": {
    "args": [
     "--require-box-ui"
