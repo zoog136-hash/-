@@ -151,7 +151,10 @@ func _hold_drag(slot: Dictionary) -> void:
 	var to: Vector2 = center(hud.original_quickslot_control(visible))
 	var others: String = JSON.stringify(_others(world.quickslots))
 	touch(from,true)
-	await create_timer(LAYOUT.DETAIL_HOLD_SECONDS+0.15).timeout
+	# Real time, as the pointer counts it; a slow frame ends a scene timer early.
+	var pressed_at: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec()-pressed_at < LAYOUT.DETAIL_HOLD_SECONDS*1000.0+150.0: await process_frame
+	await frames(2)
 	check(hud.pointer_transfer.mode == "drag" and hud.pointer_transfer.source.get("id") == KEY,"holding the slot picks the skill up")
 	var last: Vector2 = from
 	for step: int in range(1,7):
@@ -195,7 +198,7 @@ func _cast(coins: int) -> void:
 	await _tap_slot()
 	check(world._save_game(true,{"growth":world.growth.state.duplicate(true),"inventory":world.inventory.duplicate(true),"hp":1505,"mp":50}) != OK,"the same fields outside a cast are still refused by the save")
 	var left: float = float(world.skill_cooldowns.get(KEY,0.0))
-	check(world.hp > 1 and int(world.inventory[COINS]) == coins-10,"tapping the slot casts it: HP %d, %s %d (%s)" % [world.hp,COINS,int(world.inventory[COINS]),str(hud.message_label.text)])
+	check(world.hp >= mini(1501,world._effective_max_hp()) and int(world.inventory[COINS]) == coins-10,"tapping the slot casts it: HP %d, %s %d (%s)" % [world.hp,COINS,int(world.inventory[COINS]),str(hud.message_label.text)])
 	check(left > 880.0 and left <= 900.0 and hud.get_parent().quickslot_skill_cooldown_ratio(_slot(SLOT)) > 0.9,"and starts its 15 minutes (%.1f)" % left)
 	if not pack_mode: return
 	await _shot("cast")
@@ -225,8 +228,10 @@ func _second_main() -> void:
 	var coins: int = int(world.inventory[COINS])
 	_leave_village()
 	world.hp = 1
+	# The reason from its owner: the HUD line is shared with potion messages.
+	var refused: Dictionary = world.growth.quote("guardian_cast",BODY)
 	await _tap_slot()
-	check(int(world.inventory[COINS]) == coins and str(hud.message_label.text).begins_with("재사용까지"),"its cooldown survives the reload: "+str(hud.message_label.text))
+	check(int(world.inventory[COINS]) == coins and str(refused.message).begins_with("재사용까지"),"its cooldown survives the reload: "+str(refused.message))
 	world.growth.state.guardian_cast_until = {}
 	world.growth.sync_guardian_cooldowns()
 	await _cast(coins)
