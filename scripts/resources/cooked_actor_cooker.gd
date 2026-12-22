@@ -52,7 +52,9 @@ static func _collect(owner: Node2D, node: Node, inverse: Transform2D, z: int, co
 				var xform: Transform2D = inverse * sprite.get_global_transform()
 				if not xform.x.is_equal_approx(Vector2.RIGHT) or not xform.y.is_equal_approx(Vector2.DOWN): return "cooked_capture_transform"
 				var rect: Rect2 = sprite.get_rect()
-				var at: Vector2 = xform * rect.position
+				# The recorded offsets are the original frame's own; the cell
+				# origin (sprite.offset) belongs to the view that draws them.
+				var at: Vector2 = xform * (rect.position - sprite.offset)
 				if at != at.round(): return "cooked_capture_fractional_position"
 				var image: Image = sprite.texture.get_image()
 				if image == null or image.is_empty(): return "cooked_capture_image_unavailable"

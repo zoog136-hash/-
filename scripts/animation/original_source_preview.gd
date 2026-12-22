@@ -568,6 +568,7 @@ func _configure_source_effect_node(effect: Dictionary, candidate: Dictionary) ->
 		effect_node.name += "_Instance" + str(_effect_nodes.size())
 		effect_node.set_meta("source_layer_instance_key",effect.source_layer_instance_key)
 	effect_node.centered = false
+	effect_node.offset = cell_origin
 	effect_node.z_index = 1
 	var style: Dictionary = POLICY.effect(effect.get("source_attributes", []), _playback_mode)
 	if bool(effect.get("source_attributes_unresolved", false)): style = {"enabled":false,"reason":"source_attribute_inheritance_unverified"}
@@ -638,6 +639,7 @@ func _configure_source_nodes(candidate: Dictionary, tracks: Dictionary, layer_co
 	for index: int in range(layer_count):
 		var sprite: Sprite2D = Sprite2D.new()
 		sprite.centered = false
+		sprite.offset = cell_origin
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		add_child(sprite)
 		_layers.append(sprite)
@@ -766,6 +768,20 @@ func role_direction_seconds(role: String, direction: int) -> float:
 	for item: Variant in directions[direction]:
 		if item is Dictionary: total += PRESENTATION.duration(item)
 	return total
+
+## --- Cell origin -----------------------------------------------------------
+## An original frame's offsets start at the upper left corner of its cell's
+## 48x24 box, as the original floor tiles do, not at the cell centre: standing
+## bodies are centred at x 24.0 (classes), 24.5 (NPCs) and 24.5 (transforms) in
+## all eight directions, and the floor item pictures at (24, 11) (cooked r11 and
+## the original bank, 2026-12-22). This node stands on the cell centre (the foot point),
+## so drawn unshifted every body stood (24, 12) px beside its own name, ring,
+## touch point and blocked cells (user 2026-12-21: "이미지 위치와 실제위치가 달라").
+## The offset is on the sprites, not on this node: nested effects are not
+## shifted twice and every node position keeps its meaning.
+const CELL_ORIGIN := Vector2(-24, -12)
+## Vector2.ZERO for a host that lays the picture out itself (settings window).
+var cell_origin: Vector2 = CELL_ORIGIN
 
 ## --- Walk root motion ------------------------------------------------------
 ## The original walk/run frames carry the step itself: across one cycle the
@@ -1226,6 +1242,7 @@ func _composite_node(group: String) -> Sprite2D:
 	sprite = Sprite2D.new()
 	sprite.name = "SourceComposite_" + group
 	sprite.centered = false
+	sprite.offset = cell_origin
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sprite.z_index = 0 if group == "body" else 1
 	sprite.hide()
@@ -1655,6 +1672,7 @@ func _advance_reference_children(delta: float, stored_direction: int, parent_att
 		var child: Variant = _reference_source_children.get(key)
 		if child == null:
 			child = get_script().new()
+			child.cell_origin = cell_origin
 			child.playback_mode_override = _playback_mode
 			child.cached_frames = cached_frames
 			child.frame_plan_max = frame_plan_max
@@ -1963,6 +1981,7 @@ func _spawn_reference_overlay(binding: Dictionary, parent_track: Dictionary, tok
 	# Existing ]SpriteID host compatibility: one supplied action, snapshotted anchor
 	# and stored facing, one shot. No native signal, sound, damage or nested dispatch.
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = _playback_mode
 	var parent: Node = get_parent() if get_parent() != null else self
 	parent.add_child(overlay)
@@ -2053,6 +2072,7 @@ func _spawn_source_overlay(sprite_id: int, facing: int, world_point: Vector2 = V
 		ancestor = ancestor.get_parent()
 	if selected_id != sprite_id and not _overlay_files_available(selected_id,sprite_id): selected_id = sprite_id
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = _playback_mode
 	var parent: Node = get_parent() if get_parent() != null else self
 	parent.add_child(overlay)
@@ -2407,6 +2427,7 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		source_effect_status["reason"] = "current523_source_effect_texture_budget_invalid"
 		return null
 	var overlay = get_script().new()
+	overlay.cell_origin = cell_origin
 	overlay.playback_mode_override = playback_mode_override
 	var configured:bool
 	# Without the cooked frames, Android would decode this effect's raw SP2
