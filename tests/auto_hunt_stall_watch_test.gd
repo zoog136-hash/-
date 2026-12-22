@@ -6,7 +6,7 @@ extends SceneTree
 ## - a spell flight is admitted by the same sight gate as its cast, and a wall
 ##   still stops it;
 ## - a hunter that neither moves nor lands an attack steps aside once, then
-##   hunts another target; a chosen target keeps its selection;
+##   hunts another target; a chosen target is kept and the player is told;
 ## - a monster in reach without sight walks on.
 ## auto_hunt_obstacle_stall_main_test.gd measures the same on the original maps.
 const FIELD = preload("res://scripts/maps/current523_aden_source_field.gd")
@@ -262,7 +262,28 @@ func stalled_hunt(field: TestField) -> void:
 	now += 100000
 	for wait: int in 20: check(watch.tick(world, near, now + wait * 500) == "", "a locked player is not stalled")
 	world.player.movement_locked = false
-	# A chosen monster behind walls without a way: AUTO goes on without it.
+	# A cast that is still running is waited for once, a stuck one is not.
+	watch.clear()
+	now += 100000
+	world.pending_attack = {"id": 7}
+	var waited: Array = []
+	for wait: int in 15:
+		waited.append(watch.tick(world, near, now + wait * 500))
+		if waited[-1] != "": break
+	check(waited.size() > 2 * WATCH.STALL_MS / 500 and waited[-1] == "step", "a running cast gets one more wait %s" % str(waited))
+	world.pending_attack = {}
+	# A target the player chose is never set aside, only reported.
+	watch.clear()
+	world.player.clear_click_path()
+	now += 100000
+	var kept: bool = true
+	for wait: int in 40:
+		var answer: String = watch.tick(world, near, now + wait * 500, true)
+		if answer == "step": world.player.clear_click_path()
+		kept = kept and answer != "drop"
+	check(kept and watch.excluded_until.is_empty(), "a chosen target is not replaced however long nothing lands")
+	check(watch._noticed_ms >= now, "the player is told why AUTO stands")
+	# A chosen monster behind walls without a way: AUTO stays with it.
 	watch.clear()
 	for y: int in range(-1, 2):
 		for x: int in range(-1, 2):
@@ -272,15 +293,16 @@ func stalled_hunt(field: TestField) -> void:
 	world.player.clear_click_path()
 	world.auto_target = null
 	world.world_interactions.select_monster(near)
-	var hunted_other: bool = false
+	var changed: bool = false
 	var clock: int = Time.get_ticks_msec()
 	for tick: int in 120:
 		clock += 100
 		world.auto_repath_timer = 0.0
 		world._run_auto_hunt(clock)
-		if world.auto_target == other: hunted_other = true; break
+		changed = changed or (world.auto_target != null and world.auto_target != near)
 		if tick % 10 == 0: await process_frame
-	check(hunted_other, "AUTO leaves a chosen target it cannot reach")
+	check(not changed and watch.excluded_until.is_empty(), "AUTO does not change a chosen target it cannot reach")
+	check(watch._noticed_ms > 0, "the player is told that the way is blocked")
 	check(world.world_interactions.primary_monster() == near, "the player's selection itself stays")
 	world.player.set_auto_enabled(false)
 	check(watch.excluded_until.is_empty(), "switching AUTO off forgets the exclusions")

@@ -3992,9 +3992,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_cancel_auto_roam()
 			return
 		var priority: TwilightMonster = world_interactions.primary_monster()
-		# A chosen target AUTO could not reach or hit keeps its selection, but
-		# the hunt goes on without it until the exclusion ends.
-		if priority != null and not _auto_stall_watch.excluded(_auto_target_life_key(priority), Time.get_ticks_msec() if now_ms < 0 else now_ms):
+		if priority != null:
 			manual_priority = priority
 			auto_target = priority
 			selected_monster = priority
@@ -4078,9 +4076,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			auto_target_next_search_ms=0
 		return
 	if not player.is_held():
-		var stall: String = _auto_stall_watch.tick(self, auto_target, now)
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now, manual_priority != null or locked != null)
 		if stall == "step": return
-		if stall == "drop" and locked == null:
+		if stall == "drop":
 			player.clear_click_path()
 			auto_target = null
 			selected_monster = null
@@ -4170,12 +4168,10 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				auto_stuck_time=0.0
 				return
 			_remember_auto_target_path_failure(auto_target)
-			if locked != null:
+			if locked != null or manual_priority != null:
 				player.clear_click_path()
+				_auto_stall_watch.notice(self, now)
 				return
-			# No route to the chosen target: hunt on without it for a while. The
-			# hunter used to stand and repeat this search until it was operated.
-			if manual_priority != null: _auto_stall_watch.exclude(_auto_target_life_key(auto_target), now)
 			# An obstructed pursuit already spent this frame's route search.
 			# Acquisition resumes next frame without starting a second route here.
 			auto_target = null
