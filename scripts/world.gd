@@ -5771,8 +5771,12 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		exp_need = EXP_PROGRESSION.required_for_level(level, exp_need)
 		max_hp += 45
 		max_mp += 9
-		hp = _effective_max_hp()
-		mp = max_mp
+		# A monster the player poisoned can die after the player: the level
+		# counts, but the dead stay dead until they revive. Healed here, the
+		# save held HP beside an open death and could not be loaded again.
+		if not death_recovery.blocked():
+			hp = _effective_max_hp()
+			mp = max_mp
 		attack_power += 2
 		defense += 1
 		var awarded_points: int = _stat_points_for_level_up(level)
@@ -10064,7 +10068,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"exp_need": exp_need,
 		"experience_progression_version": EXP_PROGRESSION.CURVE_VERSION,
 		"death_recovery523": death_state if staged_death else SAVE_SNAPSHOT.capture(owned_save_fields,death_recovery.KEY,death_state),
-		"hp": hp,
+		"hp": hp if str(death_state.get("dead_id","")).is_empty() else 0,
 		"max_hp": max_hp,
 		"mp": mp,
 		"max_mp": max_mp,
