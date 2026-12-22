@@ -818,7 +818,14 @@ func _flight_clear(from: Vector2, to: Vector2, origin: Vector2, ground_start: Ve
 	var at := func(point: Vector2) -> Vector2:
 		var t: float = clampf((point - origin).dot(span) / length, 0.0, 1.0) if length > 0.0 else 1.0
 		return ground_start.lerp(ground_end, t)
-	return world._has_ray_sight_world(at.call(from), at.call(to))
+	if world._has_ray_sight_world(at.call(from), at.call(to)): return true
+	# The gate that admitted this cast has the last word. It counts neighbouring
+	# cells joined by a legal step as in sight, while the line between two
+	# off-centre foot points can graze a blocked third cell at their corner:
+	# by its frame-sized pieces alone every such flight was retired with its MP
+	# spent, again and again from the same spot. Out of that sight, the pieces
+	# still decide where a wall stops the flight.
+	return world._has_line_of_sight_world(ground_start, ground_end)
 
 ## Spell 350 links to repeat 120712. Its action 0 is a non-looping
 ## eight-way burst with the motion already drawn relative to the shooter.

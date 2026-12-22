@@ -396,6 +396,10 @@ var auto_target_failed_paths: Dictionary = {}
 ## walk toward this actor again (AUTO_TARGET_STUCK_RETRY_MS).
 var auto_target_stuck_until: Dictionary = {}
 var auto_target_next_search_ms: int = 0
+## Player attacks whose impact reached its target in sight (misses included).
+var player_attacks_landed: int = 0
+const AUTO_STALL_WATCH = preload("res://scripts/auto_hunting/stall_watch.gd")
+var _auto_stall_watch: AUTO_STALL_WATCH = AUTO_STALL_WATCH.new()
 var auto_target_failed_search_actor_count: int = -1
 var auto_target_path_checks: int = 0
 var _auto_target_refresh_ms: int = 0
@@ -2733,6 +2737,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	# Cached failed routes are map- and life-specific; never retain them on travel.
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3929,6 +3934,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	auto_target = null
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
+	_auto_stall_watch.clear()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3986,7 +3992,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_cancel_auto_roam()
 			return
 		var priority: TwilightMonster = world_interactions.primary_monster()
-		if priority != null:
+		# A chosen target AUTO could not reach or hit keeps its selection, but
+		# the hunt goes on without it until the exclusion ends.
+		if priority != null and not _auto_stall_watch.excluded(_auto_target_life_key(priority), Time.get_ticks_msec() if now_ms < 0 else now_ms):
 			manual_priority = priority
 			auto_target = priority
 			selected_monster = priority
@@ -4069,6 +4077,17 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			selected_monster=null
 			auto_target_next_search_ms=0
 		return
+	if not player.is_held():
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now)
+		if stall == "step": return
+		if stall == "drop" and locked == null:
+			player.clear_click_path()
+			auto_target = null
+			selected_monster = null
+			auto_target_next_search_ms = 0
+			auto_stuck_time = 0.0
+			_stable_auto_route.clear()
+			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
 	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
@@ -4151,9 +4170,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				auto_stuck_time=0.0
 				return
 			_remember_auto_target_path_failure(auto_target)
-			if locked != null or manual_priority != null:
+			if locked != null:
 				player.clear_click_path()
 				return
+			# No route to the chosen target: hunt on without it for a while. The
+			# hunter used to stand and repeat this search until it was operated.
+			if manual_priority != null: _auto_stall_watch.exclude(_auto_target_life_key(auto_target), now)
 			# An obstructed pursuit already spent this frame's route search.
 			# Acquisition resumes next frame without starting a second route here.
 			auto_target = null
@@ -4553,6 +4575,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		var monster: TwilightMonster = instance_from_id(int(candidate.actor_id)) as TwilightMonster
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
+		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
 		if not _in_auto_target_range(cell, monster.global_position): continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -9110,6 +9133,7 @@ func _on_auto_toggled(enabled: bool) -> void:
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
+	_auto_stall_watch.clear()
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0
@@ -15751,6 +15775,7 @@ func _impact_player_attack_timed(action: Dictionary) -> void:
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
 	if not _has_line_of_sight_world(player.global_position, target.global_position): return
+	player_attacks_landed += 1
 	var callback: Callable = action.callback
 	if not callback.is_valid(): return
 	resolving_combat_action = true
