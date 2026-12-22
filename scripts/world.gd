@@ -2144,7 +2144,7 @@ func _merchant_free_slots() -> int:
 	return maxi(0,int(bag._slot_capacity())-inventory_automation.maintenance.schedule_occupied_slots(true))
 
 func _carrying_capacity() -> int:
-	if _stat_memo_depth == 0: return _carrying_capacity_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_carrying_capacity_uncached)
 	var memo_key: String = "carrying"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _carrying_capacity_uncached()
 	return _stat_memo[memo_key]
@@ -2154,7 +2154,7 @@ func _carrying_capacity_uncached() -> int:
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
 func _inventory_encumbrance_multiplier() -> float:
-	if _stat_memo_depth == 0: return _inventory_encumbrance_multiplier_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_inventory_encumbrance_multiplier_uncached)
 	var memo_key: String = "encumbrance"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _inventory_encumbrance_multiplier_uncached()
 	return _stat_memo[memo_key]
@@ -9154,6 +9154,19 @@ func _stat_memo_end() -> void:
 		_stat_memo.clear()
 		if original_skills != null: original_skills.catalog.end_stat_reads()
 
+## One stat read on its own (carried weight on a pickup, a recovery tick)
+## walks the worn items for each of its parts: the attribute, the enchant sum,
+## the blessing... The stats below cost half in a scope of their own.
+func _read_in_stat_scope(read: Callable) -> Variant:
+	if not single_read_scope: return read.call()
+	_stat_memo_begin()
+	var value: Variant = read.call()
+	_stat_memo_end()
+	return value
+
+## Test switch: false reads each part as before.
+var single_read_scope: bool = true
+
 ## After a local clan change (creation, donation, level): the clan buff is
 ## read on demand, so only the shown values and the bag are refreshed.
 func _refresh_after_clan_change() -> void:
@@ -14719,7 +14732,7 @@ func _record_attack_speed_percent(record: Dictionary) -> float:
 	return maxf(0.0, value)
 
 func _effective_move_speed_multiplier() -> float:
-	if _stat_memo_depth == 0: return _effective_move_speed_multiplier_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_move_speed_multiplier_uncached)
 	var memo_key: String = "move_speed"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_move_speed_multiplier_uncached()
 	return _stat_memo[memo_key]
@@ -15127,7 +15140,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
-	if _stat_memo_depth == 0: return _effective_ac_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_ac_uncached)
 	var memo_key: String = "effective_ac"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_ac_uncached()
 	return _stat_memo[memo_key]
@@ -15178,7 +15191,7 @@ func _record_mr(record: Dictionary) -> int:
 	return maxi(0, int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력(MR)")) + int(CATALOG_EFFECTS.numeric_description_option(record, "마법 방어력")) )
 
 func _effective_mr() -> int:
-	if _stat_memo_depth == 0: return _effective_mr_uncached()
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_mr_uncached)
 	var memo_key: String = "effective_mr"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_mr_uncached()
 	return _stat_memo[memo_key]
@@ -15386,7 +15399,8 @@ func _effective_defense_uncached() -> int:
 	return defense + int(round(bonus)) + armor_enhance + accessory_enhance + _active_skill_buff_total("def") + _active_item_buff_total("def") + _passive_skill_total("def") + _equipped_bless_bonus("defense")
 
 func _effective_max_hp(base_override: int = -1, item_buff_override: Variant = null) -> int:
-	if _stat_memo_depth == 0 or not (base_override < 0 and item_buff_override == null): return _effective_max_hp_uncached(base_override, item_buff_override)
+	if not (base_override < 0 and item_buff_override == null): return _effective_max_hp_uncached(base_override, item_buff_override)
+	if _stat_memo_depth == 0: return _read_in_stat_scope(_effective_max_hp_uncached)
 	var memo_key: String = "max_hp"
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _effective_max_hp_uncached(base_override, item_buff_override)
 	return _stat_memo[memo_key]
