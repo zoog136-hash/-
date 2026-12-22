@@ -168,6 +168,11 @@ var multi: bool=false
 ## [] = 전체) and 동일 장비 선택.
 var select_mode: bool=false
 var select_levels: Array[int]=[]
+## 다중 강화 주문서 tab, Nd_UseBtn: 일괄 사용 (every held scroll of the same use)
+## instead of 개별 사용. Each opening of the window starts with 개별 사용 (NC
+## 2023-03-22).
+var use_all: bool=false
+var _pool: Array=[]
 var _picked: Array[String]=[]
 var _goal: int=0
 ## World.enhancement_series_quote for the current picks (cached per key).
@@ -298,6 +303,7 @@ func open(parent: Node, scroll: String, candidates: Array, blessing: bool=false,
 	_bag.y=null
 	_text.y=null
 	_selected=""
+	use_all=false
 	_bag_target=bag_target
 	return update(scroll,candidates,blessing)
 
@@ -359,7 +365,7 @@ func update(scroll: String, candidates: Array, blessing: bool=false) -> Dictiona
 	var blessing_reference: String=str(candidates[0].get("scroll_reference",scroll)) if blessing and not candidates.is_empty() else ""
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var selected_scroll: Dictionary=Forge.selected_scroll(hud,scroll,blessing_reference) if is_instance_valid(hud) else {"reference":scroll}
-	if selected_scroll.reference!=_scroll_row.get("reference",""):
+	if selected_scroll.reference!=_scroll_row.get("reference","") and not _pool.any(func(row: Dictionary) -> bool: return row.reference==selected_scroll.reference):
 		_bag.y=null
 		_picked.clear()
 	_scroll_row=selected_scroll
@@ -434,6 +440,7 @@ func _listing(hud: Node) -> Array:
 	if _tab=="equip":return _candidates
 	var scrolls: Array=Forge.owned_scrolls(hud)
 	if multi:scrolls=scrolls.filter(func(row: Dictionary) -> bool: return _multi_allowed(str(row.name)))
+	if hud.get_parent().has_method("enhancement_scroll_pool"):scrolls=hud.get_parent().ENHANCEMENT_SCROLL_USE.sorted(hud.get_parent(),scrolls)
 	if _bag_target.is_empty():return scrolls
 	var world: Node=hud.get_parent()
 	return scrolls.filter(func(row: Dictionary) -> bool:
@@ -493,6 +500,7 @@ func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if parent==null or hud==null:return _fail("source_enchant_window_host_unavailable")
+	_pool=_scroll_pool(hud)
 	var entry: Dictionary=_entry()
 	var listing: Array=_listing(hud)
 	var smith: bool=_smelt.get("kind")=="elemental_smith"
@@ -989,7 +997,7 @@ func _row_spec(listing: Array, line: int, prefix: String) -> Dictionary:
 		var entry: Dictionary=listing[at] if at<listing.size() else {}
 		spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		var reference: String=str(entry.get("target_id",entry.get("reference","")))
-		var chosen: bool=not entry.is_empty() and ((reference in _picked if multi else reference==_selected) if _tab=="equip" else reference==_scroll_row.get("reference",""))
+		var chosen: bool=not entry.is_empty() and ((reference in _picked if multi else reference==_selected) if _tab=="equip" else (reference==_scroll_row.get("reference","") if _pool.is_empty() else _pool.any(func(row: Dictionary) -> bool: return row.reference==reference)))
 		spec[key+"Sp_Select"]={"visible":chosen}
 		spec[key+"Img_Enchant"]={"visible":multi and _tab=="equip" and not reference.is_empty() and _is_basis(reference)}
 		var text: String=""
@@ -1201,7 +1209,7 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 	# TWILIGHT 근사: the page's one slot holds the 주문서 ("주문서 필요 수량" is
 	# its caption, the items have ListView_Item) with the owned count.
 	spec[slot+"Btn"]={"activate":Callable(self,"_set_tab").bind("scroll")}
-	var owned: int=int(_scroll_row.get("count",0))
+	var owned: int=_scrolls_held()
 	spec[slot+"Text_Amount"]={"role":"source_text","text":str(owned),"visible":owned>0}
 	spec[P_MULTI+"ListView_Item"]={"input":Callable(_picks,"input")}
 	var rolling: int=_rolling_level()
@@ -1251,6 +1259,17 @@ func goal() -> int:
 ## on the 장비 list of the 다중 강화 tab only.
 func _select_spec(spec: Dictionary) -> void:
 	var shown: bool=multi and _tab=="equip" and _smelt.is_empty() and _property.is_empty() and not _blessing
+	if multi and _tab=="scroll" and not shown:
+		spec[P_INV+"Menu_Button"]={"visible":true}
+		spec[P_INV+"Menu_Button/Btn_ToolTip"]={"exclude":true}
+		spec[P_INV+"Menu_Button/Nd_SelectAllBtn"]={"exclude":true}
+		for pair: Array in [["Nd_Use",false],["Nd_UseAll",true]]:
+			var use: String=P_INV+"Menu_Button/Nd_UseBtn/"+str(pair[0])+"/"
+			spec[use+"Btn_On"]={"visible":use_all==pair[1],"activate":Callable(self,"_set_use_all").bind(pair[1])}
+			spec[use+"Btn_Off"]={"visible":use_all!=pair[1],"activate":Callable(self,"_set_use_all").bind(pair[1])}
+			spec[use+"Btn_Disabled"]={"visible":false}
+		spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
+		return
 	if not shown:
 		spec[P_INV+"Menu_Button"]={"exclude":true}
 		spec["Enchant_Inventory_Layout/Nd_Inven/Nd_SelectMode"]={"exclude":true}
@@ -1282,6 +1301,19 @@ func _select_spec(spec: Dictionary) -> void:
 		spec[m+"/Nd_List/Btn_%d_On" % n]={"visible":on,"activate":Callable(self,"_toggle_level").bind(n)}
 		spec[m+"/Nd_List/Btn_%d_Off" % n]={"visible":not on,"activate":Callable(self,"_toggle_level").bind(n)}
 	spec[m+"/Menu_Button/Btn_OK"]={"activate":Callable(self,"_pick_levels")}
+
+func _set_use_all(value: bool) -> Dictionary:
+	if _series!=null:return {"ok":true,"ignored_while_running":true}
+	use_all=value
+	return _restage()
+
+## The stacks 일괄 사용 takes now ([] in 개별 사용).
+func _scroll_pool(hud: Node) -> Array:
+	var world: Node=hud.get_parent() if is_instance_valid(hud) else null
+	return world.enhancement_scroll_pool(_scroll) if multi and use_all and not _scroll.is_empty() and world!=null and world.has_method("enhancement_scroll_pool") else []
+
+func _scrolls_held() -> int:
+	return int(_scroll_row.get("count",0)) if _pool.is_empty() else _pool.reduce(func(sum: int, row: Dictionary) -> int: return sum+int(row.count),0)
 
 func _open_select_mode() -> Dictionary:
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
@@ -1438,7 +1470,8 @@ func _multi_requested() -> Dictionary:
 	var quote: Dictionary=series_quote()
 	var bag: Variant=world.get("inventory")
 	if bag is Dictionary and not quote.is_empty():
-		var owned: int=int(_scroll_row.get("count",0)) if int(_scroll_row.get("count",0))>0 else int(bag.get(_scroll,0))
+		_pool=_scroll_pool(hud)
+		var owned: int=_scrolls_held() if _scrolls_held()>0 else int(bag.get(_scroll,0))
 		if owned<int(quote.get("scrolls",0)):return _notice(multi_text(MULTI_NO_SCROLL)).merged({"refused":"scroll"})
 		if int(world.get("gold"))<int(quote.get("cost",0)):return _notice(multi_text(MULTI_NO_ADENA)).merged({"refused":"adena"})
 	var before: Array=[]
@@ -1450,7 +1483,7 @@ func _multi_requested() -> Dictionary:
 	if world.has_method("enhancement_series_begin") and hud.is_inside_tree():
 		_run=run
 		select_mode=false
-		_series=world.call("enhancement_series_begin",_scroll,targets,_goal)
+		_series=world.call("enhancement_series_begin",_scroll,targets,_goal,use_all)
 		_restage()
 		_schedule_roll()
 		return started.merged({"running":true})
@@ -1489,7 +1522,10 @@ func _roll_series(token: int) -> void:
 		return
 	var listed: int=_candidates.size()
 	_candidates=_series.candidates().filter(func(row: Dictionary) -> bool: return _bag_target.is_empty() or row.get("target_id","")==_bag_target)
+	# 일괄 사용 may be on another stack by now.
+	_scroll=str(_series.scroll)
 	_scroll_row=Forge.selected_scroll(_hud.get_ref(),_scroll,"")
+	_pool=_scroll_pool(_hud.get_ref())
 	if _candidates.size()!=listed:_restage()
 	else:_show_roll(str(_series.steps[-1].target))
 	_schedule_roll()
@@ -1503,7 +1539,7 @@ func _show_roll(target_id: String) -> void:
 		cell[0].set_bound_visible(cell[1],level>0)
 	var hud: Node=_hud.get_ref()
 	var quote: Dictionary=series_quote()
-	for pair: Array in [[P_MULTI+"Nd_Slot_Multi/Inventory_Slot/Text_Amount",str(int(_scroll_row.get("count",0)))],
+	for pair: Array in [[P_MULTI+"Nd_Slot_Multi/Inventory_Slot/Text_Amount",str(_scrolls_held())],
 			[P_MULTI+"Label_Num","주문서 필요 수량 %s" % _number(scrolls_needed())],[P_MULTI+"Nd_Money/Text_Price",_number(int(quote.get("cost",0)))],
 			[P_COMMON+"Label_Title",_multi_title()],[P_INV+"Nd_Adena/Text_Volume",_number(int(hud.character_state.get("gold",0)))]]:
 		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
@@ -1735,10 +1771,10 @@ func play_beam() -> bool:
 ## A roll below the result-screen level: the streak (touches wait for it),
 ## then Enchant_All's own banner clip Success / Fail, which fades by itself.
 ## The banner takes no touch, so the next 강화 시작 may follow at once.
-func present_banner(result: String, from_level: int, to_level: int, message: String) -> bool:
+func present_banner(result: String, from_level: int, to_level: int, message: String, banner: String="") -> bool:
 	if not _presents or not is_open() or is_presenting():return false
 	_end_banner()
-	_banner_next={"kind":"success" if result=="success" else "fail","text":result_text(result,from_level,to_level),"message":message}
+	_banner_next={"kind":"success" if result=="success" else "fail","text":banner if not banner.is_empty() else result_text(result,from_level,to_level),"message":message}
 	_deselect=result=="destroy"
 	# Without the streak (축소 연출) the refreshed list that follows starts it,
 	# or the next idle frame when no list follows.

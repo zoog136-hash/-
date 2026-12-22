@@ -11,6 +11,7 @@ const RULE=preload("res://scripts/enhancement_screen_rule.gd")
 const WEAPON: int=423
 const CURSED: int=137
 const ORIM: int=227002
+const FIRE: int=2731
 var names: Dictionary={}
 
 func run() -> void:
@@ -62,10 +63,10 @@ func original() -> void:
 	world.gold=90000000
 	if not check(SUPPLY.commit(world,[{"item_class_id":RING,"amount":8,"bless_raw":1,"enchant":0},{"item_class_id":RING,"amount":4,"bless_raw":1,"enchant":4},
 			{"item_class_id":WEAPON,"amount":2,"bless_raw":1,"enchant":2},{"item_class_id":SCROLL,"amount":60,"bless_raw":1,"enchant":0},
-			{"item_class_id":ORIM,"amount":5,"bless_raw":1,"enchant":0},{"item_class_id":CURSED,"amount":5,"bless_raw":3,"enchant":0}],{"kind":"qa_enchant_screen_rule"}),"supply"):return
+			{"item_class_id":ORIM,"amount":5,"bless_raw":1,"enchant":0},{"item_class_id":CURSED,"amount":5,"bless_raw":3,"enchant":0},{"item_class_id":FIRE,"amount":5,"bless_raw":1,"enchant":0}],{"kind":"qa_enchant_screen_rule"}),"supply"):return
 	for uid: String in world.item_instances:
 		var proof: Dictionary=STACK.proof(world,uid)
-		if int(proof.get("record",{}).get("source_item_class_id",0)) in [SCROLL,ORIM,CURSED]:names[int(proof.record.source_item_class_id)]=[str(proof.record.name),uid]
+		if int(proof.get("record",{}).get("source_item_class_id",0)) in [SCROLL,ORIM,CURSED,FIRE]:names[int(proof.record.source_item_class_id)]=[str(proof.record.name),uid]
 	pack_ran=true
 	await use(SCROLL)
 	window=world.hud.original_main_ui_controller.enchant_window()
@@ -178,3 +179,10 @@ func others() -> void:
 	await press(weapon,1.0)
 	await beam_over()
 	check(ring_level(weapon)==1 and not screen.is_open() and window.banner_text().contains("+2 → +1"),"저주 주문서 below +6: banner: "+window.banner_text())
+	# 속성 강화: its own step, never read as the item's +N.
+	await use(FIRE)
+	weapon=str(window._candidates[0].target_id)
+	for step: Array in [[1.0,"속성 강화 성공 · 화령 1단"],[99.0,"속성 강화 실패 · 화령 1단 유지"]]:
+		await press(weapon,step[0])
+		await beam_over()
+		check(not screen.is_open() and window.banner_text()==step[1] and world.hud.message_label.text.begins_with(step[1]) and not world.hud.message_label.text.contains("+1"),"화령 scroll: "+window.banner_text()+" / "+world.hud.message_label.text)
