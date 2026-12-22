@@ -51,7 +51,7 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const TextWrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
-const PROBABILITY_WINDOW="res://scripts/ui/original_ui/source_main_compose_probability_window.gd"
+const Probability=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const RESULT_PAGE="res://scripts/ui/original_ui/source_main_fusion_result_window.gd"
 ## The draw / fusion category of skill cards (source_main_card_gacha_window.SKILL_CATEGORY).
 const RESULT_CATEGORY="스킬 카드"
@@ -64,7 +64,7 @@ const MERGE_TARGET={1:4,4:5,5:32}
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 ## Client sentences this window shows: [table, ID, the same sentence when the
 ## definition archive is absent]. {0} is the client's own placeholder.
-const TEXT_MERGE_CHANCE: Array=["UITextData_Korean",49984,"합성 성공 확률은 {0}%입니다."]
+const TEXT_MERGE_CHANCE: Array=Probability.TEXT_CHANCE
 const TEXT_LEVELUP_CHANCE: Array=["UITextData_Korean",50024,"스킬 강화 성공확률은 {0}%입니다."]
 const TEXT_LEVELUP_SUCCESS: Array=["UITextData_Korean",47204,"스킬 강화에 성공하였습니다."]
 const TEXT_LEVELUP_FAILURE: Array=["UITextData_Korean",47214,"스킬 강화에 실패하였습니다."]
@@ -182,16 +182,15 @@ static func grade_text(grade_id: int) -> String:
 	return name.substr(0,1)+" "+name.substr(1,1) if name.length()==2 else name
 
 static func percent_text(value: float) -> String:
-	return ("%.4f" % value).rstrip("0").rstrip(".")+"%"
+	return Probability.chance_value(value)+"%"
 
 ## One of the TEXT_* sentences from the installed tables, {0} filled.
 static func original_text(entry: Array, value: String="") -> String:
-	var text: String="" if Rows.not_installed() else str(Rows.row(str(entry[0]),int(entry[1])).get("Description","")).strip_edges()
-	return (text if not text.is_empty() else str(entry[2])).replace("{0}",value)
+	return Probability.original_text(entry,value)
 
 ## The {0} of a chance sentence, which carries its own % sign.
 static func chance_value(value: float) -> String:
-	return percent_text(value).trim_suffix("%")
+	return Probability.chance_value(value)
 
 ## --- Spec ---------------------------------------------------------------------
 
@@ -1295,11 +1294,8 @@ func _merge_probability() -> Dictionary:
 func _open_probability(quote: Dictionary, sentence: String) -> Dictionary:
 	var candidates: Variant=quote.get("candidates",[])
 	if not is_open() or not candidates is Array or (candidates as Array).is_empty():return {"ok":false}
-	if _probability==null:
-		var window: RefCounted=(load(PROBABILITY_WINDOW) as Script).new()
-		var configured: Dictionary=window.configure(_pack,hud())
-		if not configured.get("ok",false):return configured
-		_probability=window
+	_probability=Probability.ready_for(_probability,_pack,hud())
+	if _probability==null:return {"ok":false}
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	return _probability.open(parent,sentence,compose_grade,str(GRADES.get(compose_grade,"")),
 		_probability.shares(candidates,int(quote.get("target_grade_id",0))))
