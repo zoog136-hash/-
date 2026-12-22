@@ -970,7 +970,12 @@ func reward_plan_original(rows: Array) -> Dictionary:
 		var name: String=str(reward.get("item",{}).get("name",str(id)))
 		if str(reward.get("type",""))!="Item" or amount<1:withheld.append("%s (%s 보상)" % [name,str(reward.get("type",""))]);continue
 		if RETIRED_ITEMS.item(id) or RETIRED_ITEMS.display_name(name):withheld.append("%s (%s)" % [name,RETIRED_ITEMS.REASON]);continue
-		var staged:=stage_original_item(world,overrides,id,amount,bless,{"kind":"orim523_reward","reward_id":int(row.ID)})
+		# The run's own drops of this item wait in the bag under the local name;
+		# they join the original stack here, in the same save.
+		var local_name: String="TWILIGHT · "+name+(" (축복)" if bless==2 else "")
+		var dropped: int=int(overrides.inventory.get(local_name,0)) if not world._item_locked(local_name) else 0
+		var staged:=stage_original_item(world,overrides,id,amount+dropped,bless,{"kind":"orim523_reward","reward_id":int(row.ID)})
+		if staged.get("ok",false) and dropped>0:staged.overrides.inventory.erase(local_name)
 		if staged.get("ok",false):overrides=staged.overrides;granted.append("%s %d" % [name,amount]);continue
 		# No 523 owner for this item yet: the existing TWILIGHT dungeon item for
 		# the same reward row (named "TWILIGHT · …"), never a new image/item.

@@ -72,6 +72,9 @@
    "args": ["--order-census"],
    "reason": "Report the live grade by equipment category partition before checking separate acquired physical inventory."
   },
+  "names_tokens_exchange_main_test": {
+   "reason": "파견 다이아 교환, 오림의 증표 합치기, 빈 상점 안내, 한자 이름이 있는 캐릭터 선택 화면을 실제 Main과 원본 로비에서 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
   "order_equipment_main_test": {
    "args": ["--test-order-grades"],
    "reason": "Require the installed 523 grade and original menu transaction after testing the policy on synthetic rows."
