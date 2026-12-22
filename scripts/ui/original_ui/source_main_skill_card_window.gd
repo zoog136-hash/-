@@ -73,6 +73,8 @@ const SKILL_DETAIL="SkillCard_Tab_Skill_Info"
 const DETAIL=SKILL_DETAIL+"/Nd_Detail/"
 const DETAIL_STAGES=DETAIL+"Nd_LvInfo/ListView"
 const ENCHANT_STAGES="Nd_Skill/Nd_Info/ListView"
+## The enhanced card's picture in the popup (SkillCard_Slot_B).
+const ENCHANT_ICON="Nd_Skill/Nd_Skill/SkillCard_Slot_B/Panel/Panel_Slot/Common_Slot/Sp_IconSample"
 const COMPOSE_INFO="SkillCard_Tab_Compose_Info/Nd_Compose/"
 const COMPOSE_GRID="SkillCard_Tab_Compose/Nd_SkillList/ListView"
 const REGISTERED_LIST=COMPOSE_INFO+"Nd_Card/ListView"
@@ -359,7 +361,7 @@ func _enchant_spec() -> Dictionary:
 	spec[ENCHANT_STAGES]={"row_offsets":[]}
 	spec[ENCHANT_STAGES+"/Panel_Info_Text"]={"exclude":true}
 	spec[s+"SkillCard_Slot_B"]={"visible":true}
-	_slot_spec(spec,s+"SkillCard_Slot_B/Panel/",int(card.get("grade_id",1)),int(card.get("level",0)))
+	slot_art_spec(spec,s+"SkillCard_Slot_B/Panel/",int(card.get("grade_id",1)),int(card.get("level",0)),"Panel_Slot/")
 	spec[s+"SkillCard_Slot_B/Panel/Label_Amount"]={"visible":false}
 	for name: String in ["Btn_Recycle","CB_Check","Sp_Lock","Icon_New","Panel_Fx"]:spec[s+"SkillCard_Slot_B/Panel/"+name]={"exclude":true}
 	return spec
@@ -921,7 +923,7 @@ func _fill_enchant(root: Node2D, out: Dictionary) -> Dictionary:
 		rows+=line.size()
 	var shown: Dictionary={"ok":true,"tab":"enchant","card":int(card.get("card_id",0)),"books":books.size(),"page_books":rows,"feed":feed.duplicate()}
 	_fill_stage_list(root,out,ENCHANT_STAGES,card)
-	var located: Dictionary=_locate(root,out,"Nd_Skill/Nd_Skill/SkillCard_Slot_B/Common_Slot/Sp_IconSample")
+	var located: Dictionary=_locate(root,out,ENCHANT_ICON)
 	if located.get("ok",false):shown["icon"]=_show_picture(located.player,located.offset,spell_icon(int(card.get("spell_class_id",0))))
 	return shown
 

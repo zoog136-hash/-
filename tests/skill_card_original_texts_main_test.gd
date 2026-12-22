@@ -17,6 +17,7 @@ var ran: bool=false
 var w: Node
 var hud: Node
 var window: RefCounted
+var user_files: Dictionary={}
 
 func _initialize() -> void:
 	for arg: String in OS.get_cmdline_user_args():
@@ -38,9 +39,38 @@ func run() -> void:
 		ck(not str(entry[2]).is_empty(),"a sentence without the tables")
 		if not DEF.not_installed():ck(table_text(entry)==str(entry[2]).replace("{0}",""),"%s #%d is the pinned sentence" % [entry[0],entry[1]])
 	ck(WINDOW.chance_value(66.7)=="66.7" and WINDOW.chance_value(1.0)=="1","the {0} value has no second % sign")
-	if not DEF.not_installed():await main_flow()
+	if not DEF.not_installed():
+		# A fresh character; everything under user:// is put back at the end.
+		snapshot_user("user://")
+		for full: String in user_files:
+			if full.get_file().begins_with("twilight_v20_save"):DirAccess.remove_absolute(full)
+		await main_flow()
+		if is_instance_valid(w):
+			w.queue_free()
+			await process_frame
+		restore_user("user://")
 	print("SKILL_CARD_ORIGINAL_TEXTS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},ran,"skill card window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+func snapshot_user(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null: return
+	for file: String in dir.get_files(): user_files[path.path_join(file)] = FileAccess.get_file_as_bytes(path.path_join(file))
+	for sub: String in dir.get_directories(): snapshot_user(path.path_join(sub))
+
+func restore_user(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null: return
+	for sub: String in dir.get_directories(): restore_user(path.path_join(sub))
+	for file: String in dir.get_files():
+		var full: String = path.path_join(file)
+		if not user_files.has(full): DirAccess.remove_absolute(full)
+	for full: String in user_files:
+		if full.get_base_dir() != path: continue
+		var current: PackedByteArray = FileAccess.get_file_as_bytes(full) if FileAccess.file_exists(full) else PackedByteArray()
+		if current != user_files[full]:
+			var out := FileAccess.open(full, FileAccess.WRITE)
+			if out != null: out.store_buffer(user_files[full]); out.close()
 
 func press(suffix: String) -> bool:
 	var located: Dictionary=window._locate(window._scene,window._out,suffix)
@@ -136,6 +166,8 @@ func main_flow() -> void:
 	window._slot_tap(index)
 	await press(WINDOW.DETAIL+"Nd_Btn_Set/Nd_Enchant/Btn_Skill")
 	if not ck(window.tab=="enchant","스킬 강화 opens"):return
+	var icon: Dictionary=window._locate(window._scene,window._out,WINDOW.ENCHANT_ICON)
+	ck(window.last_result.filled.get("icon",false) and icon.get("ok",false) and icon.player.source_nodes[icon.offset].is_visible_in_tree(),"the enhanced card shows its spell picture")
 	var quote: Dictionary=window._levelup_quote()
 	await press("Nd_Skill/Nd_Skill/Btn_Probability")
 	ck(shown()==table_text(WINDOW.TEXT_LEVELUP_CHANCE,WINDOW.chance_value(float(quote.probability_percent))),"강화 확률: "+shown())
@@ -155,5 +187,3 @@ func main_flow() -> void:
 	w._load_game(true)
 	ck(feature.spare(CARD)==spare and int(feature.export_state().cards[str(CARD)].level)==1,"재로드 keeps the level and the cards")
 	hud._close_workspace()
-	w.queue_free()
-	await process_frame
