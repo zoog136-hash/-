@@ -134,11 +134,14 @@ func bound_text(suffix: String) -> String:
 	var located: Dictionary=popup()._locate(popup()._scene,popup()._out,suffix)
 	return text(located.player.source_nodes[located.offset]) if located.get("ok",false) else "(missing) "+suffix
 
+func list_path() -> String:
+	return POPUP.LIST
+
 func list_rows() -> Array:
-	return popup()._list(popup()._scene,popup()._out,POPUP.LIST).content.get_children()
+	return popup()._list(popup()._scene,popup()._out,list_path()).content.get_children()
 
 func list_key() -> String:
-	return str(popup()._list(popup()._scene,popup()._out,POPUP.LIST).key)
+	return str(popup()._list(popup()._scene,popup()._out,list_path()).key)
 
 ## The grade row at `index` of the 합성 tab, tapped at its own button.
 func tap_grade(index: int) -> bool:
@@ -175,6 +178,13 @@ func seed_for(index: int, count: int, probability: int) -> int:
 		if rng.randi_range(0,999999)<probability and rng.randi_range(0,count-1)==index:return before
 	return 0
 
+## No field fight: a monster's hit makes the automatic potion change the bag
+## and the save while a popup is looked at.
+func quiet_field() -> void:
+	w.field_population.set_process(false)
+	w.player.set_physics_process(false)
+	w.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
+
 func main_flow() -> void:
 	root.size=Vector2i(2000,897)
 	w=load("res://Main.tscn").instantiate()
@@ -182,8 +192,7 @@ func main_flow() -> void:
 	w.save_timer=-100000
 	if not ck(QA.enter_game(w,"마법사"),"actual mage Main"):return
 	await process_frame
-	w.field_population.set_process(false)
-	w.player.set_physics_process(false)
+	quiet_field()
 	hud=w.hud
 	var feature: RefCounted=w.skill_cards523
 	# The 메뉴 tile is the entry a player has.
@@ -267,7 +276,7 @@ func check_grade(index: int, source: int) -> void:
 	ck(not popup_open() and window.is_open() and window.tab=="compose" and window.compose_grade==source and hud.active_section=="skill_card523",name+": only the popup closes")
 
 func drag(distance: float) -> void:
-	var located: Dictionary=popup()._list(popup()._scene,popup()._out,POPUP.LIST)
+	var located: Dictionary=popup()._list(popup()._scene,popup()._out,list_path())
 	var at: Vector2=(located.content as Node2D).get_parent().get_global_transform_with_canvas()*Vector2(located.size.x*0.5,-located.size.y*0.5)
 	var press_event:=InputEventScreenTouch.new()
 	press_event.index=3;press_event.pressed=true;press_event.position=at

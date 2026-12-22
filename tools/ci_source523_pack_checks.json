@@ -7,6 +7,9 @@
   "skill_merge_probability_main_test": {
    "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 opens the original Common_Compose popup by touch at 2000x897 on actual Main for every source grade, its cards and shares are the merge's own draw, looking spends nothing and only the popup closes."
   },
+  "card_fusion_probability_main_test": {
+   "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 of the card fusion window opens the original Common_Compose popup by touch at 2000x897 on actual Main for 변신, 마법인형 and 성물 and every material grade; its cards and shares are fuse()'s own draw, the reward half lists the point rewards' real weights, only rows in view are mounted and a fusion still gives a listed card."
+  },
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },

@@ -381,7 +381,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		# The popup's GUI handles list drags and taps outside its panel.
 		return
-	var probability: Node2D=_skill_probability_scene()
+	var probability: Node2D=_probability_scene()
 	if probability!=null:
 		var modal: Array=[]
 		_collect_native_buttons(probability,modal)
@@ -1709,16 +1709,26 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The 합성 확률 popup over the skill card window, null while it is closed.
-func _skill_probability_scene() -> Node2D:
-	var cards: Variant=_feature_windows.get("skill_cards")
-	return cards.probability_scene() if cards!=null and cards.has_method("probability_scene") else null
+## The windows that open the 합성 확률 popup over themselves.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+
+func _probability_owner() -> RefCounted:
+	for key: String in PROBABILITY_OWNERS:
+		var window: Variant=_feature_windows.get(key)
+		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
+	return null
+
+## That popup's scene, null while it is closed.
+func _probability_scene() -> Node2D:
+	var owner: RefCounted=_probability_owner()
+	return owner.probability_scene() if owner!=null else null
 
 ## The back key closes that popup before the window under it.
-func close_skill_probability() -> bool:
-	if _skill_probability_scene()==null:return false
+func close_probability_popup() -> bool:
+	var owner: RefCounted=_probability_owner()
+	if owner==null:return false
 	_cancel_native_buttons()
-	return _feature_windows["skill_cards"].close_probability()
+	return owner.close_probability()
 
 func discard_parked_symbol(slice_release: bool=false) -> void:
 	var symbol: RefCounted=feature_window("emblems")
