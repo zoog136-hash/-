@@ -5871,6 +5871,15 @@ func original_boss_overhead(npc_class_id: int) -> Node2D:
 	if not is_instance_valid(controller) or not controller.has_method("boss_overhead"): return null
 	return controller.boss_overhead(npc_class_id,true)
 
+## A mark whose boss is gone, kept for the next one; false: the caller frees it.
+func return_boss_overhead(mark: Node2D) -> bool:
+	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
+	return is_instance_valid(controller) and controller.has_method("return_boss_overhead") and controller.return_boss_overhead(mark)
+
+func prewarm_boss_overhead(npc_class_id: int) -> bool:
+	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
+	return is_instance_valid(controller) and controller.has_method("prewarm_boss_overhead") and controller.prewarm_boss_overhead(npc_class_id)
+
 func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	var gained_stat_points: bool = false
 	var reached: Array = []

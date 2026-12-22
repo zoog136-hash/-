@@ -50,11 +50,20 @@ static func build(pack: RefCounted, node: String) -> Dictionary:
 		var other: Variant=scene.source_nodes.get(int(entry.get("offset",-1))) if level!=node and not entry.is_empty() else null
 		if other is Node:hidden.append(other)
 	scene.skip_unshown(hidden)
-	var played: Dictionary=scene.play("Fx_On",false)
+	var played: Dictionary=start(scene)
 	if not played.get("ok",false):
 		scene.free()
 		return played
+	return {"ok":true,"handled":true,"scene":scene,"node":node,"out":out}
+
+## Plays a mark from its beginning: Fx_On once, then Fx_Loop. A mark that was
+## shown before starts exactly like a new one.
+static func start(scene: Node2D) -> Dictionary:
+	rest(scene)
+	var played: Dictionary=scene.play("Fx_On",false)
+	if not played.get("ok",false):return played
 	var timer:=Timer.new()
+	timer.name="SourceBossOverheadStart"
 	timer.one_shot=true
 	timer.wait_time=ON_SECONDS
 	timer.autostart=true
@@ -62,7 +71,15 @@ static func build(pack: RefCounted, node: String) -> Dictionary:
 		if is_instance_valid(scene):scene.play("Fx_Loop",true)
 		timer.queue_free())
 	scene.add_child(timer)
-	return {"ok":true,"handled":true,"scene":scene,"node":node,"out":out}
+	return played
+
+## Stops a mark that is no longer shown; it can be started again.
+static func rest(scene: Node2D) -> void:
+	scene.stop()
+	for child: Node in scene.get_children():
+		if child is Timer:
+			scene.remove_child(child)
+			child.queue_free()
 
 ## Every Nd_Level node's own visibility in a built mark (for checks).
 static func shown_levels(scene: Node2D, out: Dictionary) -> Array[String]:

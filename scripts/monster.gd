@@ -241,6 +241,7 @@ func retire_for_pool() -> void:
 	# Death presentation is complete before this is called. Release all visual
 	# owners while keeping the lightweight body for the next life/region.
 	set_physics_process(false)
+	_release_boss_overhead()
 	_clear_source_m_view()
 	_source_only_native_visuals = false
 	if has_meta("current523_source_only_visual"): remove_meta("current523_source_only_visual")
@@ -1040,11 +1041,14 @@ func rolls_boss_drops() -> bool:
 ## Name and HP bar are only shown for actors near the player.
 ## The original 523 boss mark (UIBossNpcClass -> NameCardLayout_BossMonster)
 ## centred on top of the name label; it shows and hides with the label.
+func _release_boss_overhead() -> void:
+	var old: Node2D = name_label.get_node_or_null("SourceBossOverhead") as Node2D
+	if old == null: return
+	name_label.remove_child(old)
+	if not (is_instance_valid(world_controller) and world_controller.has_method("return_boss_overhead") and world_controller.return_boss_overhead(old)): old.queue_free()
+
 func _attach_boss_overhead(npc_class_id: int = -1) -> void:
-	var old: Node = name_label.get_node_or_null("SourceBossOverhead")
-	if old != null:
-		name_label.remove_child(old)
-		old.queue_free()
+	_release_boss_overhead()
 	var original_id: int = npc_class_id if npc_class_id >= 0 else source_m_npc_id
 	if not shows_boss_marker() or original_id < 0 or not is_instance_valid(world_controller) or not world_controller.has_method("original_boss_overhead"): return
 	var mark: Variant = world_controller.original_boss_overhead(original_id)
