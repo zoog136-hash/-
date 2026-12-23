@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lm_9e207b108d2877cd": {
+   "name": "팔랑크스",
+   "rows": "95062 -> 268272 -> 96152 (5 s, CastDelay 100) BuffClass 79802; levels 277032, 277042, 277052",
+   "summary": "공격을 받으면 빗나간 공격이라도 30% 확률로 5초 동안 방어 적응이 쌓입니다. 1중첩마다 받는 피해 1%와 1을 줄입니다. 최대 5중첩이고 60, 70, 80레벨에 6, 8, 10중첩으로 늘어납니다.",
+   "set": {"proc_chance": 0.3, "duration": 5},
+   "drop": ["power"],
+   "options": [
+    {"attacked": true, "chance": 0.3, "reuse": 0.1, "stack": {"seconds": 5, "limits": {"1": 5, "60": 6, "70": 8, "80": 10}, "stats": {"damageReduction": 1, "receivedReductionPct": 1}}, "link": 268272, "option": 17152}
+   ]
+  },
+  "lm_21741c93e22e101f": {
+   "name": "에테르 웨폰",
+   "rows": "95852 -> 270912 -> 97222 (5 s, CastDelay 100) BuffClass 80512; levels 275832, 275842, 275892; 에이스 BuffClass 80522 (PierceMeleeEvasion 7032)",
+   "summary": "일반 공격을 하면 빗나가도 30% 확률로 5초 동안 공격 적응이 쌓입니다. 1중첩마다 근거리 피해와 명중이 1 오릅니다. 최대 5중첩이고 50, 60, 70레벨에 6, 8, 10중첩으로 늘어납니다.",
+   "set": {"proc_chance": 0.3, "duration": 5},
+   "drop": ["power"],
+   "upgrades": {"lmref_ab66894616f753f9": {"stats": {"meleeEvasionIgnore": 10, "referenceReductionIgnore": 8}}},
+   "options": [
+    {"chance": 0.3, "on_miss": true, "reuse": 0.1, "stack": {"seconds": 5, "limits": {"1": 5, "50": 6, "60": 8, "70": 10}, "stats": {"meleeDamage": 1, "meleeHit": 1}}, "link": 270912, "option": 17382}
+   ]
+  }
+ }
+}

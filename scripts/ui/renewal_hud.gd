@@ -1,4 +1,5 @@
 extends "res://scripts/hud_v20.gd"
+const BACK_KEY = preload("res://scripts/ui/back_key.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
@@ -1136,6 +1137,9 @@ func show_source_system_message(text: String, explicit_priority: int) -> Diction
 	original_main_ui_status["system_message"]=result
 	return result
 
+func _notification(what: int) -> void:
+	BACK_KEY.notified(self,what)
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log") and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -1149,7 +1153,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if is_enhancement_presenting() or is_option_awakening_busy():
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if BACK_KEY.is_press(event):
+		if BACK_KEY.step(self):
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.back_from_hadin_map():
 			get_viewport().set_input_as_handled()
 			return
@@ -1243,9 +1250,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				browser.reflow()
 				get_viewport().set_input_as_handled()
 				return
-		if workspace != null and workspace.visible:
-			_go_back()
-			get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
+		if workspace != null and workspace.visible: _go_back()
+		else: BACK_KEY.quit_prompt(self)
 
 func _close_workspace() -> void:
 	quest_refresh_generation += 1

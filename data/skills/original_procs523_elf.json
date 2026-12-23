@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lmref_8d35ed15be816721": {
+   "name": "사이클론",
+   "rows": "120432 -> ON BuffClass 94652; 피닉스 BuffClass 94712 (BuffBonus 379362, 379372); 3 s block BuffClass 95252, UniversalGroup 134",
+   "summary": "켜면 일반 공격이 빗나가도 확률에 따라 정령옥 4개를 쓰고 대상 주변을 두 번 공격합니다. 근거리 무기 10%, 활 5.3%. 피닉스를 익히면 세 번으로 늘어납니다.",
+   "set": {"power": 104, "proc_chance": 0.1, "attack_type": "melee", "radius": 144, "targets": 8, "hits": 2, "proc_items": {"정령옥": 4}},
+   "options": [
+    {"toggle": true, "chance": 0.1, "weapons": [1, 2, 4, 6], "on_miss": true, "cells": 3, "reuse": 0.5, "items": {"정령옥": 4}, "block": {"spells": [1133, 1, 1113, 81, 51, 348, 371, 59, 58, 61], "seconds": 3}, "waves": [{"shape": "target_circle", "cells": 3, "base": 104, "dice": 1, "sides": 1, "weapon": true, "spell": 120512}, {"at": 0.3, "shape": "target_circle", "cells": 3, "base": 104, "dice": 1, "sides": 1, "weapon": true, "spell": 120522}], "with": {"lmref_55d14b18db11893e": {"waves": [{"shape": "target_circle", "cells": 3, "base": 179, "dice": 5, "sides": 5, "weapon": true, "spell": 120602}, {"at": 0.3, "shape": "target_circle", "cells": 3, "base": 179, "dice": 5, "sides": 5, "weapon": true, "spell": 120612}, {"at": 0.6, "shape": "target_circle", "cells": 3, "base": 239, "dice": 5, "sides": 5, "weapon": true, "spell": 120622}]}}, "link": 379102, "option": 24242},
+    {"toggle": true, "chance": 0.053, "weapons": [3], "on_miss": true, "cells": 10, "reuse": 0.5, "items": {"정령옥": 4}, "block": {"spells": [1133, 1, 1113, 81, 51, 348, 371, 59, 58, 61], "seconds": 3}, "waves": [{"shape": "target_circle", "cells": 3, "base": 119, "dice": 1, "sides": 1, "weapon": true, "spell": 120462, "attack_type": "ranged"}, {"at": 0.3, "shape": "target_circle", "cells": 3, "base": 119, "dice": 1, "sides": 1, "weapon": true, "spell": 120492, "attack_type": "ranged"}], "with": {"lmref_55d14b18db11893e": {"waves": [{"shape": "target_circle", "cells": 3, "base": 119, "dice": 5, "sides": 10, "weapon": true, "spell": 120562, "attack_type": "ranged"}, {"at": 0.3, "shape": "target_circle", "cells": 3, "base": 119, "dice": 5, "sides": 10, "weapon": true, "spell": 120572, "attack_type": "ranged"}, {"at": 0.6, "shape": "target_circle", "cells": 3, "base": 189, "dice": 5, "sides": 10, "weapon": true, "spell": 120582, "attack_type": "ranged"}]}}, "link": 379352, "option": 24252}
+   ]
+  },
+  "lmref_208ee185093e84c2": {
+   "name": "버닝 드라이브",
+   "rows": "120852 -> ON BuffClass 94872; 3 s block BuffClass 95252, UniversalGroup 134",
+   "summary": "켜면 근거리 일반 공격이 빗나가도 10% 확률로 정령옥 2개를 쓰고 앞쪽 부채꼴을 두 번 공격합니다. 첫 번째는 3칸 안 전체, 두 번째는 4칸 안 6~10마리입니다.",
+   "set": {"power": 210, "proc_chance": 0.1, "radius": 144, "range": 144, "proc_items": {"정령옥": 2}},
+   "options": [
+    {"toggle": true, "chance": 0.1, "weapons": [1, 2, 4, 6], "on_miss": true, "cells": 2, "reuse": 0.5, "items": {"정령옥": 2}, "block": {"spells": [1133, 1, 1113, 81, 51, 348, 371, 59, 58, 61], "seconds": 3}, "random_targets": true, "waves": [{"shape": "cone", "cells": 3, "angle": 90, "targets": 999, "base": 210, "dice": 5, "sides": 20, "weapon": true, "spell": 120882}, {"at": 0.3, "shape": "cone", "cells": 4, "angle": 90, "sample": [6, 10], "base": 239, "dice": 15, "sides": 17, "weapon": true, "spell": 120942}], "link": 381012, "option": 24392}
+   ]
+  },
+  "lmref_45b30c7bd4f08eb0": {
+   "name": "스트라이크 블로우",
+   "rows": "37891 -> BuffClass 59342; recovery 45202; bow: SpellStackCount 10 of 120712 (344512, 344522) and 77761 (489671, 489681) -> 44932; 피닉스 380092, 380852",
+   "summary": "근거리 일반 공격이 빗나가도 5% 확률로, 활은 트리플 애로우를 열 번 쏠 때마다 강한 일격을 주고 HP 50과 MP 30을 회복합니다. 피닉스를 익히면 대상의 대미지 감소를 45%p 무시합니다.",
+   "set": {"power": 200, "proc_chance": 0.05, "heal": 50, "mana": 30, "attack_type": "melee"},
+   "drop": ["proc_cooldown", "duration"],
+   "options": [
+    {"chance": 0.05, "weapons": [1, 2, 4, 6], "on_miss": true, "cells": 3, "heal": 50, "mana": 30, "waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 120682}], "with": {"lmref_55d14b18db11893e": {"waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 120722, "ignore_percent": 45}]}}, "link": 380082, "option": 24302},
+    {"casts": [120712, 77761], "every": 10, "weapons": [3], "cells": 12, "heal": 50, "mana": 30, "waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 44932, "attack_type": "ranged"}], "with": {"lmref_55d14b18db11893e": {"waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 120652, "attack_type": "ranged", "ignore_percent": 45}]}}}
+   ]
+  },
+  "lmref_dfa5e5ffe6ab60eb": {
+   "name": "엘리멘탈 실드(스피릿)",
+   "rows": "37761; needs 37233 (346002); BuffClass 73781 (BuffBonus 233261-233391) and, with a bow, 55501 (73451-189243)",
+   "summary": "공격을 받을 때 확률에 따라 그 공격을 막고 3배로 되돌려 줍니다. 근거리 무기 30%(마법 공격 15%), 활 18%(마법 공격 6%). 엘리멘탈 실드가 필요합니다.",
+   "set": {"proc_chance": 0.3, "reference_passive_counter": true, "counter_kinds": ["melee", "ranged", "magic"], "counter_chance": 0.3, "counter_chances": [{"weapons": [1, 2, 4, 6], "melee": 0.3, "ranged": 0.3, "magic": 0.15}, {"weapons": [3], "melee": 0.18, "ranged": 0.18, "magic": 0.06}], "counter_multiplier": 3.0, "counter_evades": 1, "counter_heal": 0, "counter_heal_chance": 0},
+   "drop": ["power", "proc_cooldown", "stats", "duration", "attack_type"],
+   "requires": ["lmref_7f6f015b59980628"]
+  }
+ }
+}

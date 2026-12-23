@@ -1,0 +1,47 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lm_06640b26b09a5bc8": {
+   "name": "썬더 마크",
+   "rows": "70371 -> 214801 -> 71021 (16 s) BuffClass 70211 -> 69561 (2 s) BuffClass 70311, 70681; 미스틱 214981, 70621 (2-3 s); 플래시 69391, 69791 -> 70431",
+   "summary": "일반 공격이 적중하면 2.5% 확률로 16초 동안 번개 표식을 남겨 AC와 회피를 낮춥니다. 플래시도 대상에게 표식을 남깁니다. 표식이 3번 쌓이면 감전되어 2초 동안 기절합니다.",
+   "set": {"proc_chance": 0.025, "reference_normal_only": true, "stun_seconds": [2, 2]},
+   "upgrades": {"lmref_2adf0ea0f42f617e": {"proc_chance": 0.045, "stun_seconds": [2, 3]}},
+   "keeps_proc": true,
+   "mark_casts": ["lmref_f7afaf54afcbb439"]
+  },
+  "lm_eb050c341381a33f": {
+   "name": "라이트닝 스트라이크",
+   "rows": "70261 -> 214161 -> 69521, 70801; 미스틱 214171 -> 69531, 70791; second strike needs BuffClass 70401",
+   "summary": "일반 공격이 빗나가도 4% 확률로 무기의 큰 대상 최대 피해에 300을 더한 낙뢰가 떨어집니다. 대상의 대미지 감소 %를 무시합니다.",
+   "set": {"power": 300, "proc_chance": 0.04, "attack_type": "melee"},
+   "upgrades": {"lm_2bdb65edfba2772d": {"power": 400, "proc_chance": 0.08}},
+   "options": [
+    {"chance": 0.04, "on_miss": true, "without": "lm_2bdb65edfba2772d", "waves": [{"base": 299, "dice": 1, "sides": 1, "weapon_large_max": true, "no_percent_reduction": true, "spell": 69521}, {"base": 299, "dice": 1, "sides": 1, "weapon_large_max": true, "no_percent_reduction": true, "spell": 70801, "at": 0.5, "needs": {"learned": "lmref_e3759ae83efca414", "buff": "오버 차지"}}], "link": 214161, "option": 10851},
+    {"chance": 0.08, "on_miss": true, "requires": "lm_2bdb65edfba2772d", "waves": [{"base": 399, "dice": 1, "sides": 1, "weapon_large_max": true, "no_percent_reduction": true, "spell": 69531}, {"base": 399, "dice": 1, "sides": 1, "weapon_large_max": true, "no_percent_reduction": true, "spell": 70791, "at": 0.5, "needs": {"learned": "lmref_e3759ae83efca414", "buff": "오버 차지"}}], "link": 214171, "option": 10861}
+   ]
+  },
+  "lmref_40559321458d15ec": {
+   "name": "오버 차지",
+   "rows": "70291; 70501 (5 marks, StackCoolTime 12) -> 70301 -> BuffClass 70984, 70391 (5 s); 미스틱 214411 -> 70571 (10) -> 70551 -> BuffClass 70401, 70994 (7 s); 70941",
+   "summary": "번개 표식을 다섯 번 남기면 5초 동안 초당 HP 110을 회복하고 공격 속도와 이동 속도가 10%, 근거리 치명타가 10 오릅니다. 그 뒤 12초 동안은 표식을 세지 않습니다.",
+   "set": {"proc_cooldown": 12, "reference_self_buff": {"duration": 5, "stats": {"hpRegen": 110, "attackSpeed": 10, "speed": 1.1, "meleeCrit": 10}}},
+   "drop": ["duration"],
+   "upgrades": {"lmref_e3759ae83efca414": {"proc_cooldown": 10, "reset_cast_group": 681, "reference_self_buff": {"duration": 7, "stats": {"hpRegen": 230, "attackSpeed": 20, "speed": 1.15, "meleeCrit": 20}}}},
+   "mark_count": 5,
+   "options": [
+   ]
+  },
+  "lmref_60123ce76d64b94a": {
+   "name": "썬더 플릭",
+   "rows": "107293 -> 313473 -> 107273 (SpellAttackMultiple 2, CastDelay 1000); BuffClass 84883 -> InvokeOption 19083 (+50); 기가 드라이브 107403",
+   "summary": "창의 일반 공격이 빗나가도 5% 확률로 50의 피해를 두 번 줍니다. 회피되지 않습니다.",
+   "set": {"power": 50, "proc_chance": 0.05, "hits": 2, "element": "physical", "proc_cooldown": 1},
+   "drop": ["status", "status_chance", "duration"],
+   "options": [
+    {"chance": 0.05, "weapons": [4], "on_miss": true, "main_target": true, "reuse": 1.0, "waves": [{"base": 50, "own_hits": true}], "link": 313473, "option": 19073}
+   ]
+  }
+ }
+}

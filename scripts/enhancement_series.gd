@@ -38,7 +38,6 @@ var stop: String=""
 var finished: bool=false
 var _world: WeakRef
 var _kind: String=""
-var _failures_before: int=0
 var _refused: int=0
 var _pool: Array=[]
 ## A picked bulk token -> its unit split off by the first roll that changed it.
@@ -49,7 +48,6 @@ func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int
 	scroll=scroll_name
 	targets=raw_targets.duplicate()
 	goal=goal_level
-	_failures_before=world.enhancement_failures
 	var stock: Dictionary=world._enhancement_stock(scroll,1)
 	_kind=world._scroll_kind(scroll,stock.get("proof",{}).get("record",{}))
 	if use_all:_pool=world.enhancement_scroll_pool(scroll)
@@ -217,14 +215,13 @@ func _roll(world: Node, raw: String, name: String, level: int) -> void:
 		_done(raw,result)
 
 ## Ends the series (`reason` CANCELLED when it was stopped early): the total
-## line, the failure save and, with `reopen`, the refreshed enchant list.
+## line and, with `reopen`, the refreshed enchant list.
 func finish(reason: String="", reopen: bool=true) -> Dictionary:
 	if finished:return outcome("")
 	if stop.is_empty():stop=reason
 	finished=true
 	var world: Node=_world.get_ref()
 	if world==null:return outcome("")
-	if world.enhancement_failures!=_failures_before:world._request_general_save()
 	var texts: Dictionary={"":"다중 강화 완료","scroll":"주문서가 부족해 멈췄습니다","adena":"아데나가 부족해 멈췄습니다","refused":"강화가 처리되지 않아 멈췄습니다","death":"캐릭터가 사망해 멈췄습니다","save":"강화 저장 실패 · 주문서·장비·난수 상태를 보존했습니다",CANCELLED:"강화를 중지했습니다"}
 	var message: String=str(texts.get(stop,""))
 	if stop!="save":message+=" · %d회 · 목표 달성 %d/%d" % [rolls,reached,targets.size()]
