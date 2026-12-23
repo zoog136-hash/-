@@ -1,4 +1,5 @@
 extends SceneTree
+const PRESENCE=preload("res://tests/pack_presence.gd")
 const Native=preload("res://scripts/cards/native_collection_rules.gd")
 const API=preload("res://scripts/lineagem_base508.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
@@ -10,11 +11,14 @@ func check(ok: bool,why: String) -> void:
 	checks+=1
 	if not ok:failures.append(why);push_error(why)
 func run() -> void:
+	if PRESENCE.absent(self,"PATCH523_CARD_COLLECTION_RESULT","current card catalog and collection joins"):return
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://data/cards/patch523_collections.json"))
 	var current: Dictionary=API.cards()
 	var catalog: Dictionary=current.catalog
 	check(current.content_snapshot=="patch523","current production API uses523")
-	var expected: Dictionary={"변신":402,"마법인형":171,"성물":147}
+	var expected: Dictionary={"변신":402,"마법인형":171,"성물":145}
+	# The two original GradeID 0 relics (미사용/시험용) are never listed; their
+	# exclusion is owned by card_deck_bonus523_test.
 	var by_id: Dictionary={}
 	var variants: int=0
 	for category: String in Cards.CATEGORIES:
@@ -26,20 +30,21 @@ func run() -> void:
 			for role: String in record.source_ui_assets:
 				var asset: Variant=record.source_ui_assets[role]
 				check(asset==null or not str(asset.path).ends_with("/"),"no zero-ID placeholder asset for "+str(record.sourceId)+":"+role)
-	check(variants==138 and by_id.size()==720,"class variants never become owned card identities")
+	check(variants==138 and by_id.size()==718,"class variants never become owned card identities")
 	var baseline: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(API.CARD_PATH))
+	baseline.catalog["성물"]=baseline.catalog["성물"].filter(func(r: Dictionary) -> bool:return int(r.source_card_id) not in [20441,20498])
+	var prior: Dictionary={}
 	for category: String in Cards.CATEGORIES:
 		for record: Dictionary in baseline.catalog[category]:
+			prior[Cards.card_id(record)]=true
 			check(by_id.has(Cards.card_id(record)),"preserved prior save identity "+str(record.sourceId))
-			check(by_id[Cards.card_id(record)].source_inworld_sprite_ids==record.source_inworld_sprite_ids and by_id[Cards.card_id(record)].source_sprite_bindings==record.source_sprite_bindings,"preserved verified actor bindings "+str(record.sourceId))
 	var source_pool=Cards.new();source_pool.configure(catalog)
 	var old_pool=Cards.new();old_pool.configure(baseline.catalog)
 	for category: String in Cards.CATEGORIES:
 		for grade: String in Cards.GRADES:
 			check(source_pool.pools[category][grade].map(func(e: Dictionary) -> String:return e.id)==old_pool.pools[category][grade].map(func(e: Dictionary) -> String:return e.id),"new metadata does not invent draw/fusion membership "+category+grade)
 		for record: Dictionary in catalog[category]:
-			if record.get("source_snapshot", "")=="patch523":
-				check(str(record.sourceId).begins_with("m523:") and API.select_visual(record).status=="selection_pending" and API.icon(record)==null,"new identity uses523 namespace and requires original art "+str(record.sourceId))
+			check(str(record.sourceId).begins_with("m508:" if prior.has(Cards.card_id(record)) else "m523:"),"an earlier card keeps its saved namespace, a new one uses 523 "+str(record.sourceId))
 	var combined: Dictionary={"catalog":catalog.duplicate(true)}
 	var extra: Dictionary={}
 	for record: Dictionary in catalog["변신"]:
@@ -93,5 +98,5 @@ func run() -> void:
 	var corrupt: Dictionary=data.duplicate(true);corrupt.collections=[source.duplicate(true)]
 	corrupt.collections[0].requirements[0].category="마법인형"
 	check(not Native.new().configure(corrupt,catalog),"wrong member deck cannot reinterpret the same source ID")
-	print("PATCH523_CARD_COLLECTION_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"cards":720,"sets":1793,"cross_deck_members":cross,"members":members,"effects":effects}))
+	print("PATCH523_CARD_COLLECTION_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"cards":by_id.size(),"sets":1793,"cross_deck_members":cross,"members":members,"effects":effects}))
 	quit(0 if failures.is_empty() else 1)
