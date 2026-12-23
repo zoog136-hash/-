@@ -60,6 +60,7 @@ const SKILL_VALUES := {
 	"stunResistance":["스턴 내성","%"], 
 	"receivedMeleeReductionPct":["근거리 대미지 감소","%"], "receivedRangedReductionPct":["원거리 대미지 감소","%"],
 	"dualPotionPct":["물약 2개 사용 확률","%"], "potionCooldownPct":["물약 쿨타임 감소","%"], "mpRegenOverWeightPct":["과무게 MP 회복","%"],
+	"pvpDamageReduction":["PVP 대미지 리덕션",""], "pvpDamageReductionPct":["PVP 대미지 감소","%"],
 	"pvpDg":["PVP 근거리 회피력",""], "pvpEr":["PVP 원거리 회피력",""],
 }
 const NPC_VALUES := {

@@ -38,11 +38,11 @@ func passive_profile(buff_rows: Array, spell_extra: Array = [], buff_row: Dictio
 func unit() -> void:
 	var adapter = ADAPTER.new()
 	adapter.bindings = {"class_ids":{"요정":2}}
-	var base_rows: Array = [entry("DamageReduction",2.0,"Value"), entry("PVPDamageReduction",2.0,"Value"), entry("DamageReduction",5.0,"Value",{"MinSpellLevel":1.0})]
+	var base_rows: Array = [entry("DamageReduction",2.0,"Value"), entry("PVPDamageReduction",2.0,"Value"), entry("PVPMagicAdditionDamage",1.0,"Value"), entry("DamageReduction",5.0,"Value",{"MinSpellLevel":1.0})]
 	adapter.profiles = {"lmref_ok":passive_profile(base_rows)}
 	var ok: Dictionary = adapter.source_direct_passive("lmref_ok","요정")
-	check(ok.get("stats",{}) == {"damageReduction":2}, "base-level flat DR opens, upper levels ignored: "+str(ok))
-	check(ok.get("ignored_pvp",[]) == ["PVPDamageReduction"] and int(ok.get("minimum_level",-1)) == 50, "PvP row kept as data, learn level from SpellLearnLimit")
+	check(ok.get("stats",{}) == {"damageReduction":2,"pvpDamageReduction":2}, "base-level flat DR opens, upper levels ignored: "+str(ok))
+	check(ok.get("ignored_pvp",[]) == ["PVPMagicAdditionDamage"] and int(ok.get("minimum_level",-1)) == 50, "PvP row without a reader kept as data, learn level from SpellLearnLimit")
 	check(adapter.source_direct_passive("lmref_ok","기사").has("reason"), "no learn row for the class holds")
 	var holds: Dictionary = {
 		"cond":passive_profile([entry("MeleeHit",3.0,"Value",{"CharacterLevel":60.0})]),
@@ -59,7 +59,7 @@ func unit() -> void:
 	adapter.profiles = {"lmref_ok":passive_profile(base_rows),"lm_x":passive_profile(base_rows)}
 	var record: Dictionary = {"id":"lmref_ok","class":"요정","runtime_blocked":true,"activation":"passive","mode":"official_pending"}
 	adapter.prepare_source_direct(record)
-	check(not record.runtime_blocked and record.mode == "stats" and record.stats == {"damageReduction":2} and record.source_direct523.kind == "passive_stats", "reference passive opened on the shared record")
+	check(not record.runtime_blocked and record.mode == "stats" and record.stats == {"damageReduction":2,"pvpDamageReduction":2} and record.source_direct523.kind == "passive_stats", "reference passive opened on the shared record")
 	var host: Dictionary = {"id":"lm_x","class":"요정","runtime_blocked":true}
 	adapter.prepare_source_direct(host)
 	check(host.runtime_blocked and not host.has("source_direct523"), "non-reference records untouched")

@@ -15757,14 +15757,16 @@ const PVP_STAT_CODES := {
 	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
 	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
 	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
+const PVP_SKILL_STATS := {"pvp_damage_reduction":"pvpDamageReduction","pvp_damage_reduction_pct":"pvpDamageReductionPct","pvp_melee_damage":"pvpMeleeDamage"}
 
 func _pvp_stat(key: String) -> float:
 	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key) + _equipment_original_defense_sum(key)
 	for code: String in PVP_STAT_CODES.get(key, []):
 		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
 	match key:
-		"pvp_damage_reduction": total += titles.pvp_reduction() + (original_skills.stat("pvpDamageReduction") if original_skills != null else 0.0)
+		"pvp_damage_reduction": total += titles.pvp_reduction()
 		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
+	if original_skills != null and PVP_SKILL_STATS.has(key): total += original_skills.stat(PVP_SKILL_STATS[key])
 	return total
 
 ## Outgoing PvP addition: typed PvP damage. Reduction ignore is applied by the

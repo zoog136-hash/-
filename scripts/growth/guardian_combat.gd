@@ -89,7 +89,10 @@ func outgoing(target: Node,amount: int,critical: bool,kind: String,context: Dict
 	var pvp: bool=bool(context.get("pvp",false))
 	result+=pvp_numeric_value("PVPMeleeAdditionDamage" if kind=="melee" else "PVPRangeAdditionDamage" if kind=="ranged" else "",context)
 	if pvp:
-		if world.original_skills!=null:result-=world.original_skills.status.modifier(target,"pvp_reduction")
+		# Guardian debuffs write pvp_reduction, item and skill debuffs
+		# (patch523_equipment_spells BUFF_FIELDS) pvp_damage_reduction.
+		if world.original_skills!=null:
+			for key: String in ["pvp_reduction","pvp_damage_reduction"]:result-=world.original_skills.status.modifier(target,key)
 	var percentage_budget: float=maxf(0,float(context.get("percent_reduction",0)))
 	var ignore: float=value("IgnoreDamageReductionPercent")+value("IgnoreMeleeDamageReductionPercent" if kind=="melee" else "IgnoreRangeDamageReductionPercent" if kind=="ranged" else "IgnoreMagicDamageReductionPercent")
 	if pvp:ignore+=value("IgnorePVPDamageReductionPercent")
