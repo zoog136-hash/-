@@ -14,7 +14,7 @@ const STAT_KEYS: Array[String] = [
 	"hpFlat", "hpPct", "strFlat", "dexFlat", "intFlat", "weightBonus", "def",
 	"attackSpeed", "moveSpeedPct", "xp", "blessing_consumption_reduction_pct",
 	"skillCooldownPct", "damage_reduction_ignore", "meleeHit", "rangedHit", "magicHit",
-	"potionHealFlat", "sp"
+	"potionHealFlat", "sp", "damageReduction"
 ]
 var problem: String = ""
 var policy: Dictionary = {}
