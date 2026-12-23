@@ -1911,6 +1911,13 @@ func _enchant_requested() -> Dictionary:
 		if hud!=null and hud.has_method("show_message"):hud.call("show_message","강화할 장비를 고르세요" if entry.is_empty() else "강화 주문서가 없습니다")
 		return _fail("source_enchant_window_target_unselected")
 	if _blessing:
+		# 축복 부여 uses its scroll at once (user decision 2026-12-23: no
+		# confirmation). Repeated touches wait: the result takes them while it
+		# plays, and BLESS_PAUSE_MS more after it.
+		if Time.get_ticks_msec()<_bless_again_at:return {"ok":true,"ignored_repeat":true}
+		_bless_again_at=Time.get_ticks_msec()+BLESS_PAUSE_MS
+		# The picture before the roll: the blessed one would tell the result early.
+		_bless_shown={"level":int(entry.get("level",0)),"title":str(entry.get("name","")).get_slice(" · 원본#",0),"record":_record_of(hud,entry)}
 		return {"ok":Forge.request_blessing(hud,_scroll,entry,Callable(self,"_finish_blessing").bind(_scroll_row.reference,_selected))}
 	# 강화 시작 rolls at once: the original window has no confirmation step.
 	return {"ok":Forge.request_target(hud,_scroll,entry),"request_owner":"renewal_forge.request_target"}
@@ -1930,7 +1937,32 @@ func _finish_blessing(reference: String, target: String) -> void:
 		if listed.has("error") and not uid.is_empty():listed=service.bless_scroll_targets(_scroll)
 	var views: Variant=listed.get("views",[])
 	if views is Array and not (views as Array).is_empty():update(_scroll,views,true)
+	# The last one closes the window, after its result has been seen.
+	elif is_presenting():_pending_result_refresh={"close":true}
 	else:_close_requested()
+
+const BLESS_PAUSE_MS: int=500
+## The client's own words (UITextData_Korean 12871 / 12921).
+const BLESS_TEXTS: Dictionary={true:[12871,"축복 부여 성공"],false:[12921,"축복 부여 실패"]}
+var _bless_again_at: int=0
+var _bless_shown: Dictionary={}
+
+## The committed 축복 부여: the streak, then the 강화 결과 screen in the middle
+## (user request 2026-12-23 "화면중앙에 강화 내용 처럼"; which screen the client
+## uses for it is not in the tables). A failure keeps the item. False (nothing
+## shown) when the window cannot present.
+func present_blessing(success: bool, effect: String) -> bool:
+	if not _blessing:return false
+	var level: int=int(_bless_shown.get("level",0))
+	var rows: Array=[{"label":"축복 상태","now":"일반","next":"축복" if success else "일반"}]
+	if success and not effect.is_empty():rows.append({"label":"축복 효과","now":"","next":effect})
+	var words: Array=BLESS_TEXTS[success]
+	var text: String="" if DEF.not_installed() else str(DEF.row("UITextData_Korean",int(words[0])).get("Description","")).strip_edges()
+	var shown: bool=present("success" if success else "fail",text if not text.is_empty() else str(words[1]),{"outcome":"success" if success else "maintain",
+		"from":level,"to":level,"title":_bless_shown.get("title",""),"record":_bless_shown.get("record",{}),"rows":rows})
+	# The blessed item leaves the list: the next one is picked by the player.
+	_deselect=success
+	return shown
 
 ## --- Result presentation ---------------------------------------------------
 
@@ -2231,8 +2263,12 @@ func end_presentation(token: int=-1) -> void:
 	_beam_detail={}
 	if is_instance_valid(_blocker):_blocker.queue_free()
 	_blocker=null
+	if _blessing:_bless_again_at=Time.get_ticks_msec()+BLESS_PAUSE_MS
 	if not is_open():
 		_pending_result_refresh={}
+		return
+	if _pending_result_refresh.get("close",false):
+		_close_requested()
 		return
 	for pair: Array in [[P_FX,false],[P_POPUP,false],[P_TAB,true]]:
 		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
