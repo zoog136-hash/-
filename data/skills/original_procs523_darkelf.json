@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lmref_91c2505f87247504": {
+   "name": "베놈 마스터리",
+   "rows": "47652 -> 124192, 124202; InvokeOption 581 (WeaponGroup 13) -> 6233: 257934 40%, 257944 / 257954 10-20 s, BuffClass 21693 12d3 per tick; poison immunity 114072, 407052",
+   "summary": "한손검, 단검, 이도류, 크로우의 일반 공격이 적중하면 38% 확률로 10~20초 동안 독에 걸리게 합니다(기본 명중 40%). 이 무기를 들고 있으면 독에 걸리지 않습니다.",
+   "set": {"proc_chance": 0.38, "status_chance": 0.4, "duration_bounds": [10, 20], "tick_damage": 24, "weapons": ["한손검", "단검", "이도류", "크로우"], "stats": {"poisonImmune": 1}},
+   "drop": ["duration"],
+   "upgrades": {"lmref_5a981b54f9671b9d": {"stats": {"poisonImmune": 1}, "tick_damage": 60}},
+   "keeps_proc": true
+  }
+ }
+}

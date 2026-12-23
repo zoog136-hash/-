@@ -1,0 +1,24 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lm_a0a768c51a6b7838": {
+   "name": "크래쉬",
+   "rows": "48471; InvokeOption 5811 Attack_ConditionDamageScaleAfterReduction 3000000, WeaponGroup 241",
+   "summary": "도끼나 창의 일반 공격이 10% 확률로 3배 피해를 줍니다.",
+   "set": {},
+   "drop": ["power"],
+   "options": [
+    {"chance": 0.1, "weapons": [2, 4], "attack_type": "melee", "multiplier": 3.0, "after_reduction": true, "link": 116351, "option": 5811}
+   ]
+  },
+  "lmref_651c26de0f8e3f68": {
+   "name": "샤우팅",
+   "rows": "74342 -> 74432 (CastDelay 15000) -> 74352 (6 s) BuffClass 71992: 223032, 223042, 227012",
+   "summary": "적을 처치하면 6초 동안 공격 속도, 이동 속도, 시전 속도가 10% 빨라집니다. 15초에 한 번 발동합니다.",
+   "set": {"proc_cooldown": 15, "duration": 6, "reference_self_buff": {"duration": 6, "stats": {"attackSpeed": 10, "speed": 1.1, "castSpeed": 10}}},
+   "keeps_proc": true,
+   "kill_player": {"buff": true}
+  }
+ }
+}

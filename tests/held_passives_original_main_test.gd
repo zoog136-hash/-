@@ -253,10 +253,13 @@ func giga_drive_in_use() -> void:
 		var extra: Dictionary = {}
 		var damage: Dictionary = {false:0, true:0}
 		for reduced: bool in [false, true]:
-			for index: int in 400:
+			for index: int in 1200:
 				var values: Dictionary = {"reduction":10, "source_melee_reduction_pct":40} if reduced else {}
 				skills.status.debuffs[target.get_instance_id()] = {"life_id":int(target.life_id), "target":weakref(target), "remaining":600.0, "sources":{"qa":{"remaining":600.0, "values":values}}, "values":values}
 				world.skill_cooldowns.clear()
+				# The proc also comes with a missed attack (InvokeOption Param5).
+				world.rng.seed = 1000 + index
+				var landed: int = 1 if world.rng.randf() < world._normal_attack_hit_chance(target, "melee") else 0
 				world.rng.seed = 1000 + index
 				target.hp = 100000000
 				var hits: int = target.damage_hit_count
@@ -264,7 +267,7 @@ func giga_drive_in_use() -> void:
 				hits = target.damage_hit_count - hits
 				if hits < 2: continue
 				procs += 1
-				extra[hits - 1] = int(extra.get(hits - 1, 0)) + 1
+				extra[hits - landed] = int(extra.get(hits - landed, 0)) + 1
 				damage[reduced] += 100000000 - target.hp
 		seen.append({"procs":procs, "extra":extra, "plain":damage[false], "reduced":damage[true]})
 	evidence["giga_drive_in_use"] = seen

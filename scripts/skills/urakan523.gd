@@ -56,13 +56,15 @@ func tick(service, delta: float) -> void:
 	_pulse(service,service.targets(AREA,null),mark_due)
 
 func _pulse(service, victims: Array, mark_due: bool) -> void:
+	var marked := false
 	for target: TwilightMonster in victims:
 		if not is_instance_valid(target) or target.dead or target.is_queued_for_deletion(): continue
 		if mark_due and not _mark.is_empty():
-			service.apply_thunder_mark(_mark,target,true)
+			marked = service.apply_thunder_mark(_mark,target,true) or marked
 		# 107823 uses the existing local approximate skill resistance policy.
 		# The source level flag and coefficient alone do not specify a formula.
 		if service.status.can_affect(SLOW,target) and _roll.randf() < service.status.chance(SLOW,target,service.world):
 			var duration := 10.0
 			if target.is_boss: duration *= float(service.status.rules.get("boss_duration_factor",0.35))
 			target.apply_urakan_slow(duration)
+	if marked: service.original_procs.on_mark()

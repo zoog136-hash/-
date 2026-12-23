@@ -263,7 +263,9 @@ func fit_viewport() -> void:
 	if current_section == "detailed_status": position = Vector2(minf(402,viewport.x-width-12),82)*scale
 	position += available.position
 	_clamp_to_safe_area(available)
-	if current_section == "quickbind": _keep_above_quickslots(available)
+	# 요정 숲·영지 활동: its claim buttons must not sit under the bottom quick
+	# slots at the window's lower edge (2026-12-22), as the 퀵슬롯 등록 window.
+	if current_section in ["quickbind","field_activities523"]: _keep_above_quickslots(available)
 	subtitle.hide()
 	footer.hide()
 	viewport_fitted = true
