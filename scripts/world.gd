@@ -7645,7 +7645,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	var selected: Dictionary = _parse_enhancement_target(target_name)
 	var item_id: String = str(selected.get("id", ""))
 	target_name = str(selected.get("name", target_name))
-	_sync_item_instances()
+	# The batch begins with a sync, and each roll keeps names, counts and units together.
+	if _enhancement_batch.is_empty():_sync_item_instances()
 	if item_id.is_empty():
 		item_id = _chosen_instance(target_name)
 	if _item_locked(target_name,item_id) or _item_locked(scroll_name):
@@ -7722,6 +7723,9 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 
 	if token:
 		var scroll_proof: Dictionary=owned_scroll.proof
+		# Each token roll ends the shown quotes. A 다중 강화 round goes on with the
+		# next picked token, on live stock: nothing else happens in between.
+		if not _enhancement_batch.is_empty():_enhancement_candidates(kind,mode,scroll_name)
 		var shown: Dictionary=_enhancement_token_quotes.get(item_id,{})
 		if shown.get("entry")!=receipt or shown.get("scroll_uid")!=owned_scroll.uid or shown.get("scroll_remaining")!=scroll_proof.remaining:
 			hud.show_message("강화 대상 또는 주문서 수량이 달라졌습니다 · 가방에서 다시 선택하세요")
@@ -7737,7 +7741,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		_update_hud()
 		_note_enhancement_failure(result,target_name,target_record,current_level,int(outcome.level),elemental)
 		if enhancement_series_quiet:
-			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name,
+			enhancement_series_last={"result":result,"from":current_level,"to":int(outcome.level),"name":target_name,"physical_id":str(outcome.get("physical_id",item_id)),
 				"screen":ENHANCEMENT_SCREEN.shows_screen(result,current_level,int(outcome.level),chance)}
 			return
 		_present_enhancement(result,target_name,current_level,int(outcome.level),0,chance,
@@ -7769,8 +7773,16 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	# Locked records cannot change, so the rollback copy shares them: a deep
 	# copy gave every item a new record, and each save, proof and stat row
 	# after the roll had to lock, trim and compare the whole bag again.
-	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
-		"equipped":equipped_items.duplicate(true), "rng":rng.state, "hp":hp, "mp":mp, "next_id":next_item_instance_id,"gold":gold}
+	# In a 다중 강화 batch the whole bag is copied once, at its start: here only
+	# the lists and the rolled item's own entry are detached.
+	var batched: bool=not _enhancement_batch.is_empty()
+	var worn: bool=not batched or _equipped_instance(item_id)
+	var held_instances: Dictionary=item_instances if batched else SAVE_SNAPSHOT.copy_sharing_locked(item_instances)
+	if batched and staged.is_empty():
+		item_instances=item_instances.duplicate(false)
+		item_instances[item_id]=SAVE_SNAPSHOT.copy_sharing_locked(item_instances[item_id])
+	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":held_instances,
+		"equipped":equipped_items.duplicate(not batched), "rng":rng.state, "hp":hp, "mp":mp, "next_id":next_item_instance_id,"gold":gold}
 	var result_log: String = ""
 	if staged.is_empty():
 		mark_ownership_changed()
@@ -7845,11 +7857,16 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 					powder_acquisitions=payout.acquired_classes
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
-	_invalidate_equipment_static()
-	hp = mini(hp, _effective_max_hp())
-	var before_content: Dictionary = unconfirmed523.state.duplicate(true)
+	if worn:
+		_invalidate_equipment_static()
+		hp = mini(hp, _effective_max_hp())
+	var before_content: Dictionary = unconfirmed523.state if batched else unconfirmed523.state.duplicate(true)
 	if result_type == "success" and not elemental:
-		unconfirmed523.record_event("enchant_success",{"amount":1,"source_id":UNCONFIRMED523.native_id(item_instances[item_id].get("record",{})),"event_id":"enchant:%s:%d"%[item_id,Time.get_ticks_usec()]})
+		var event: Dictionary={"amount":1,"source_id":UNCONFIRMED523.native_id(item_instances[item_id].get("record",{})),"event_id":"enchant:%s:%d"%[item_id,Time.get_ticks_usec()]}
+		if batched:
+			event.event_id+=":%d" % _enhancement_batch.events.size()
+			_enhancement_batch.events.append(event)
+		else:unconfirmed523.record_event("enchant_success",event)
 	if not staged.is_empty():
 		# The owner must validate the old physical receipt against the staged
 		# debit. Restore the old bag until the atomic writer confirms it.
@@ -7878,7 +7895,9 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		inventory=staged.inventory
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
-	if result_type == "success" and not elemental:routines.record("enchant_success",{"amount":1})
+	if result_type == "success" and not elemental:
+		if batched:_enhancement_batch.wins+=1
+		else:routines.record("enchant_success",{"amount":1})
 	var banner: String=""
 	if elemental:
 		# UITextData 12851 / 12891 and the client's "화령 1단" form: a 속성 step
@@ -7887,15 +7906,17 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
 		result_message="%s · %s" % [banner,target_name]
 		result_log=result_message
-	hud.append_log(result_log)
+	_after_enhancement(hud.append_log.bind(result_log))
 	if powder_amount>0:
-		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
+		_after_enhancement(func() -> void:
+			preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+			hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount))
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
-	if not hud.inventory_panel.visible:
-		hud.refresh_inventory(inventory)
-	_update_hud()
+	if not batched:
+		if not hud.inventory_panel.visible:
+			hud.refresh_inventory(inventory)
+		_update_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
@@ -7924,8 +7945,8 @@ func _present_enhancement(result: String, target_name: String, from: int, to: in
 	if hud.has_method("show_enhancement_banner") and hud.call("show_enhancement_banner",result,from,to,message,banner):return
 	hud.show_message(message)
 
-## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs,
-## save and rollback) run for each target in turn up to `goal`
+## 다중 강화: the existing single roll (_attempt_enhancement, its rules, costs
+## and rollback), one level of every picked item per round, each round one save
 ## (scripts/enhancement_series.gd holds the order and the stop rules).
 var enhancement_series_quiet: bool=false
 var enhancement_series_last: Dictionary={}
@@ -7939,8 +7960,76 @@ func _note_enhancement_failure(result: String, _name: String, _record: Dictionar
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 	if not enhancement_series_quiet:_request_general_save()
 
-## The enchant window runs a series one roll at a time
-## (enhancement_series_begin); attempt_enhancement_series runs it at once.
+## The running batch: the state to return to, and what waits for its save.
+## While it is open _save_game and _update_hud do nothing.
+var _enhancement_batch: Dictionary={}
+
+## A batch begins and ends in one frame. One left over from an earlier frame
+## (its round was cut short by an error) must not hold back later saves.
+func _enhancement_batch_open() -> bool:
+	if _enhancement_batch.is_empty():return false
+	if int(_enhancement_batch.frame)==Engine.get_process_frames():return true
+	push_warning("TWILIGHT enhancement round did not end")
+	_enhancement_batch={}
+	return false
+
+func _equipped_instance(item_id: String) -> bool:
+	return equipped_items.values().any(func(worn: Variant) -> bool: return worn is Dictionary and str(worn.get("instance_id",""))==item_id)
+
+## A line or note about a committed roll: at once, or after the batch's save.
+func _after_enhancement(note: Callable) -> void:
+	if _enhancement_batch.is_empty():note.call()
+	else:_enhancement_batch.after.append(note)
+
+## False when a save is not possible now (nothing is rolled then).
+func enhancement_batch_begin() -> bool:
+	if _enhancement_batch_open() or _save_game(true,{},{},true)!=OK:return false
+	_sync_item_instances()
+	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
+		"equipped":equipped_items.duplicate(true),"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id,"gold":gold,
+		"content":unconfirmed523.state.duplicate(true),"consumable":consumable_service.export_state().duplicate(true),
+		"quest":quest_service.export_state().duplicate(true),"failures":enhancement_failures}
+	return true
+
+## Ends a batch in which nothing was rolled.
+func enhancement_batch_drop() -> void:
+	_enhancement_batch={}
+
+## One save of every roll, then one HUD update. False: nothing was kept, and
+## bag, equipment, Adena, random state and records are those of the start.
+func enhancement_batch_commit() -> bool:
+	var batch: Dictionary=_enhancement_batch
+	_enhancement_batch={}
+	if batch.is_empty():return true
+	mark_ownership_changed()
+	_invalidate_equipment_static()
+	hp=mini(hp,_effective_max_hp())
+	for event: Dictionary in batch.events:unconfirmed523.record_event("enchant_success",event)
+	var saved: bool=not quest_service.save_blocked and _save_game_durable(true)==OK
+	if not saved:
+		inventory=batch.inventory
+		item_instances=batch.instances
+		equipped_items=batch.equipped
+		rng.state=int(batch.rng)
+		hp=int(batch.hp)
+		mp=int(batch.mp)
+		next_item_instance_id=int(batch.next_id)
+		gold=int(batch.gold)
+		unconfirmed523.state=batch.content
+		consumable_service.import_state(batch.consumable)
+		if quest_service.export_state()!=batch.quest:quest_service.import_state(batch.quest)
+		enhancement_failures=int(batch.failures)
+		mark_ownership_changed()
+		_invalidate_equipment_static()
+	else:
+		if int(batch.wins)>0:routines.record("enchant_success",{"amount":int(batch.wins)})
+		for note: Callable in batch.after:note.call()
+	var phase_usec: int=Time.get_ticks_usec()
+	if not hud.inventory_panel.visible:hud.refresh_inventory(inventory)
+	_update_hud()
+	_perf_log("강화 HUD 갱신",phase_usec)
+	return saved
+
 func enhancement_series_begin(scroll_name: String, targets: Array, goal: int, use_all: bool=false) -> RefCounted:
 	return preload("res://scripts/enhancement_series.gd").new(self,scroll_name,targets,goal,use_all)
 
@@ -7951,7 +8040,7 @@ func enhancement_scroll_pool(scroll_name: String) -> Array:
 func attempt_enhancement_series(scroll_name: String, targets: Array, goal: int) -> Dictionary:
 	if enhancement_series_quiet:return {"ok":false,"reason":"다중 강화가 진행 중입니다"}
 	var series: RefCounted=enhancement_series_begin(scroll_name,targets,goal)
-	while series.step():pass
+	series.run()
 	return series.finish()
 
 ## 다중 강화 page quote (Enchant_All Nd_Enchant_Multi: Label_Num "주문서 필요
@@ -8712,7 +8801,11 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		staged.item_instances.erase(quote.legacy_scroll_uid)
 		staged.inventory[quote.scroll_name]=int(staged.inventory[quote.scroll_name])-int(quote.count)
 		if int(staged.inventory[quote.scroll_name])==0:staged.inventory.erase(quote.scroll_name)
-	var before: Dictionary = {"inventory":inventory.duplicate(true),"instances":item_instances.duplicate(true),
+	var held_instances: Dictionary=item_instances if not _enhancement_batch.is_empty() else item_instances.duplicate(true)
+	if not _enhancement_batch.is_empty() and staged.is_empty():
+		item_instances=item_instances.duplicate(false)
+		item_instances[item_id]=item_instances[item_id].duplicate(true)
+	var before: Dictionary = {"inventory":inventory.duplicate(true),"instances":held_instances,
 		"equipped":equipped_items.duplicate(true),"gold":gold,"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id}
 	gold-=int(quote.cost)
 	if staged.is_empty():
@@ -8756,7 +8849,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	hud.append_log("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type])
+	_after_enhancement(hud.append_log.bind("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
 	# the original group 781, 빛나는 장비 강화 주문서 group 81.
@@ -9510,6 +9603,7 @@ func player_npc_buff_signature() -> int:
 	return hash(patch523_npc_spells.player_buffs.keys())
 
 func _update_hud() -> void:
+	if _enhancement_batch_open():return # once, in enhancement_batch_commit
 	_publish_player_hud(true)
 
 ## A saved material debit already owns the exact updated bag. Reuse the
@@ -10181,6 +10275,8 @@ func set_field_camera_zoom(value: float, persist: bool = true) -> Error:
 ## complete save. Transactions (staged payloads) are written by the worker
 ## too (see the background_transaction note below).
 func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_override: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
+	# 다중 강화: every roll of the batch is written by its one save at the end.
+	if not validate_only and _enhancement_batch_open():return OK
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
 	if background_save_pending():

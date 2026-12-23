@@ -1,15 +1,19 @@
 extends RefCounted
-## 다중 강화: the world's existing single roll (World._attempt_enhancement: its
-## rules, cost, durable save and rollback) run one roll per step(). Each roll
-## is saved with its scroll, fee and item before step() returns, so leaving,
-## cancelling or losing the process between two rolls keeps exactly the rolls
-## made so far (NC 2021-04-28 patch note: 취소 시점까지의 강화는 진행되며 이후
-## 강화는 중단).
+## 다중 강화 in rounds: a round (round_once) gives every picked item that is not
+## done yet the world's existing single roll (World._attempt_enhancement: its
+## rules, cost and random draws) once, in the picked order, and is one save.
+## 원본: several items "동시에" up to the goal, a cancel at the +5 step of
+## +0 -> +6 keeps +4 (2021-04-28 공지); "안전 강화 구간이 0인 경우는 기존과
+## 동일하게 +1 단계씩 강화를 시도합니다", the 안전 구간 runs through without its
+## effects and the lowest safe level counts for differing items (2026-03-04
+## 패치 노트): rounds in which every roll is safe follow each other at once and
+## share one save. TWILIGHT 근사: with items at different levels each one below
+## the goal rises by its own +1 per round.
 ##
 ## 사용자 결정 (2026-12-22): an item that fails (유지 / 하락) or is destroyed is
-## done, and the remaining items go on; only the user's 중지 or a scroll that
-## cannot be used (none left, too little Adena) ends the series; so does the
-## character's death. An item that is gone, locked, or refused by its own rule
+## done, and the remaining items go on; only a scroll that cannot be used
+## (none left, too little Adena) ends the series; so does the character's
+## death. An item that is gone, locked, or refused by its own rule
 ## is passed over. The 523
 ## tables and patch notes do not state what a failure does; their only
 ## stopping text is 49011 (강화 주문서를 사용할 수 없는 상태).
@@ -17,6 +21,7 @@ extends RefCounted
 ## use in enhancement_scroll_use.gd's order; 개별 사용 only the chosen stack.
 const SCROLL_USE=preload("res://scripts/enhancement_scroll_use.gd")
 const CANCELLED="cancel"
+const TOKEN_RANK=preload("res://scripts/loot/current523_native_stack.gd").TOKEN_RANK
 
 var scroll: String=""
 var targets: Array=[]
@@ -33,11 +38,11 @@ var stop: String=""
 var finished: bool=false
 var _world: WeakRef
 var _kind: String=""
-var _index: int=0
-var _next: Dictionary={}
 var _failures_before: int=0
 var _refused: int=0
 var _pool: Array=[]
+## A picked bulk token -> its unit split off by the first roll that changed it.
+var _units: Dictionary={}
 
 func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int, use_all: bool=false) -> void:
 	_world=weakref(world)
@@ -49,51 +54,125 @@ func _init(world: Node, scroll_name: String, raw_targets: Array, goal_level: int
 	_kind=world._scroll_kind(scroll,stock.get("proof",{}).get("record",{}))
 	if use_all:_pool=world.enhancement_scroll_pool(scroll)
 
-## The next roll {target, name, level}; {} when nothing is left to roll (all
-## done, or `stop` set). Kept until step(), which looks again.
-func current() -> Dictionary:
-	if _next.is_empty():_next=_find_next()
-	return _next
+## True while a picked item can still be rolled.
+func pending() -> bool:
+	return not finished and stop.is_empty() and targets.any(func(raw: Variant) -> bool: return not results.has(str(raw)))
 
-func _find_next() -> Dictionary:
+## The next round's level: that of the lowest item still in it (0: none).
+func next_level() -> int:
 	var world: Node=_world.get_ref()
-	if finished or world==null:return {}
-	while stop.is_empty() and _index<targets.size():
-		if world.hp<=0 or world.death_recovery.blocked():
-			stop="death"
-			break
-		var raw: String=str(targets[_index])
-		var target: Dictionary=world._parse_enhancement_target(raw)
-		var id: String=str(target.get("id",""))
-		var name: String=str(target.get("name",""))
-		if not world.item_instances.has(id):
-			_done(raw,"missing")
-			continue
-		var level: int=int(world.item_instances[id].get("element_level",0)) if _kind=="elemental" else world._item_instance_level(id,name)
-		if level>=goal:
+	if world==null or not pending():return 0
+	var lowest: int=0
+	for raw: Variant in targets:
+		if results.has(str(raw)):continue
+		var target: Dictionary=_target(world,str(raw))
+		if not world.item_instances.has(str(target.get("id",""))):continue
+		var next: int=_level(world,target)+1
+		if lowest==0 or next<lowest:lowest=next
+	return lowest
+
+## True when no roll of the next round can fail its item (안전 구간).
+func next_is_safe() -> bool:
+	var world: Node=_world.get_ref()
+	return world!=null and pending() and _all_safe(world)
+
+func _all_safe(world: Node) -> bool:
+	for raw: Variant in targets:
+		if results.has(str(raw)):continue
+		var target: Dictionary=_target(world,str(raw))
+		if not world.item_instances.has(str(target.get("id",""))):continue
+		if bool(world.enhancement_series_quote(scroll,[_units.get(str(raw),str(raw))],_level(world,target)+1).get("unsafe",true)):return false
+	return true
+
+## One round, or in the 안전 구간 every round up to its end: one save, all of
+## it is kept or none. A refused save ends the series with bag, Adena,
+## equipment and random state as before. Returns the number of rolls made.
+func round_once() -> int:
+	var world: Node=_world.get_ref()
+	if world==null or not pending():return 0
+	var before: Array=[steps.size(),results.duplicate(),rolls,reached,failed,powder,_refused,scroll,_units.duplicate()]
+	if not world.enhancement_batch_begin():
+		stop="save"
+		return 0
+	var again: bool=true
+	while again:
+		var safe: bool=_all_safe(world)
+		var made: int=rolls
+		_roll_all(world)
+		_settle(world)
+		again=safe and rolls>made and pending() and _all_safe(world)
+	if rolls==int(before[2]):
+		world.enhancement_batch_drop()
+		return 0
+	if world.enhancement_batch_commit():return rolls-int(before[2])
+	steps.resize(before[0])
+	results=before[1]
+	rolls=before[2];reached=before[3];failed=before[4];powder=before[5];_refused=before[6];scroll=before[7];_units=before[8]
+	stop="save"
+	return 0
+
+func _roll_all(world: Node) -> void:
+	for raw: Variant in targets:
+		if results.has(str(raw)):continue
+		var next: Dictionary=_ready_roll(world,str(raw))
+		if not stop.is_empty():return
+		if not next.is_empty():_roll(world,str(raw),str(next.name),int(next.level))
+		if not stop.is_empty():return
+
+## Items at the goal after a round are done without another one.
+func _settle(world: Node) -> void:
+	for raw: Variant in targets:
+		if results.has(str(raw)):continue
+		var target: Dictionary=_target(world,str(raw))
+		if world.item_instances.has(str(target.get("id",""))) and _level(world,target)>=goal:
 			reached+=1
-			_done(raw,"goal")
-			continue
-		if world._item_locked(name,id):
-			_done(raw,"locked")
-			continue
-		_next_stack(world,1)
-		var owned: int=int(world.inventory.get(scroll,0))
-		if owned<=0:
-			stop="scroll"
-			break
-		var quote: Dictionary=world.enhancement_series_quote(scroll,[raw],level+1)
-		if not (quote.get("blocked",[]) as Array).is_empty():
-			_done(raw,"blocked")
-			continue
-		var need: int=maxi(1,int(quote.get("scrolls",1)))
-		if need>1:
-			_next_stack(world,need)
-			owned=int(world.inventory.get(scroll,0))
-		var stock: Dictionary=world._enhancement_stock(scroll,need)
-		if owned<need or (stock.get("native",false) and not stock.get("ok",false)):stop="scroll"
-		elif int(world.gold)<int(quote.get("cost",0)):stop="adena"
-		else:return {"target":raw,"name":name,"level":level}
+			_done(str(raw),"goal")
+
+func _target(world: Node, raw: String) -> Dictionary:
+	return world._parse_enhancement_target(str(_units.get(raw,raw)))
+
+func _level(world: Node, target: Dictionary) -> int:
+	var id: String=str(target.get("id",""))
+	if world.item_instances[id].has(TOKEN_RANK):return int(world.item_instances[id][TOKEN_RANK])
+	return int(world.item_instances[id].get("element_level",0)) if _kind=="elemental" else world._item_instance_level(id,str(target.get("name","")))
+
+## {name, level} when `raw` can be rolled now; {} when it is done (`results`)
+## or the series ends (`stop`).
+func _ready_roll(world: Node, raw: String) -> Dictionary:
+	if world.hp<=0 or world.death_recovery.blocked():
+		stop="death"
+		return {}
+	var target: Dictionary=_target(world,raw)
+	var id: String=str(target.get("id",""))
+	var name: String=str(target.get("name",""))
+	if not world.item_instances.has(id):
+		_done(raw,"missing")
+		return {}
+	var level: int=_level(world,target)
+	if level>=goal:
+		reached+=1
+		_done(raw,"goal")
+		return {}
+	if world._item_locked(name,id):
+		_done(raw,"locked")
+		return {}
+	_next_stack(world,1)
+	var owned: int=int(world.inventory.get(scroll,0))
+	if owned<=0:
+		stop="scroll"
+		return {}
+	var quote: Dictionary=world.enhancement_series_quote(scroll,[_units.get(raw,raw)],level+1)
+	if not (quote.get("blocked",[]) as Array).is_empty():
+		_done(raw,"blocked")
+		return {}
+	var need: int=maxi(1,int(quote.get("scrolls",1)))
+	if need>1:
+		_next_stack(world,need)
+		owned=int(world.inventory.get(scroll,0))
+	var stock: Dictionary=world._enhancement_stock(scroll,need)
+	if owned<need or (stock.get("native",false) and not stock.get("ok",false)):stop="scroll"
+	elif int(world.gold)<int(quote.get("cost",0)):stop="adena"
+	else:return {"name":name,"level":level}
 	return {}
 
 ## 일괄 사용: the first stack that still holds `need` becomes the scroll.
@@ -108,22 +187,16 @@ func _next_stack(world: Node, need: int) -> void:
 
 func _done(raw: String, result: String) -> void:
 	results[raw]=result
-	_index+=1
 
-## Makes that roll. False when there was none.
-func step() -> bool:
-	_next={}
-	var next: Dictionary=current()
-	if next.is_empty():return false
-	_next={}
-	_roll(_world.get_ref(),str(next.target),str(next.name),int(next.level))
-	return true
+## Every round up to the goal.
+func run() -> void:
+	while round_once()>0:pass
 
 func _roll(world: Node, raw: String, name: String, level: int) -> void:
 	var scrolls_before: int=int(world.inventory.get(scroll,0))
 	world.enhancement_series_last={}
 	world.enhancement_series_quiet=true
-	world._attempt_enhancement(scroll,raw)
+	world._attempt_enhancement(scroll,str(_units.get(raw,raw)))
 	world.enhancement_series_quiet=false
 	var last: Dictionary=world.enhancement_series_last
 	if last.is_empty() or int(world.inventory.get(scroll,0))>=scrolls_before:
@@ -135,6 +208,7 @@ func _roll(world: Node, raw: String, name: String, level: int) -> void:
 		return
 	_refused=0
 	var result: String=str(last.get("result",""))
+	if last.has("physical_id"):_units[raw]=name+"@@@"+str(last.physical_id)
 	rolls+=1
 	powder+=int(last.get("powder",0))
 	steps.append({"name":name,"target":raw,"result":result,"from":int(last.get("from",level)),"to":int(last.get("to",level)),"screen":bool(last.get("screen",true))})
@@ -151,8 +225,9 @@ func finish(reason: String="", reopen: bool=true) -> Dictionary:
 	var world: Node=_world.get_ref()
 	if world==null:return outcome("")
 	if world.enhancement_failures!=_failures_before:world._request_general_save()
-	var texts: Dictionary={"":"다중 강화 완료","scroll":"주문서가 부족해 멈췄습니다","adena":"아데나가 부족해 멈췄습니다","refused":"강화가 처리되지 않아 멈췄습니다","death":"캐릭터가 사망해 멈췄습니다",CANCELLED:"강화를 중지했습니다"}
-	var message: String="%s · %d회 · 목표 달성 %d/%d" % [str(texts.get(stop,"")),rolls,reached,targets.size()]
+	var texts: Dictionary={"":"다중 강화 완료","scroll":"주문서가 부족해 멈췄습니다","adena":"아데나가 부족해 멈췄습니다","refused":"강화가 처리되지 않아 멈췄습니다","death":"캐릭터가 사망해 멈췄습니다","save":"강화 저장 실패 · 주문서·장비·난수 상태를 보존했습니다",CANCELLED:"강화를 중지했습니다"}
+	var message: String=str(texts.get(stop,""))
+	if stop!="save":message+=" · %d회 · 목표 달성 %d/%d" % [rolls,reached,targets.size()]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % world._enhancement_powder_text(powder)
 	world.hud.show_message(message)
 	world.hud.append_log(message)

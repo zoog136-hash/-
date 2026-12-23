@@ -18,11 +18,15 @@ extends RefCounted
 ## a tap anywhere ends it. No TWILIGHT full-screen result is drawn over the
 ## original window. Text_Item's result text is a TWILIGHT 근사 (the client's
 ## string is not in the 523 tables).
-## 다중 강화 (Nd_Enchant_Multi, TWILIGHT 근사: the existing single roll run in
-## turn): bag taps pick up to MULTI_MAX targets, Nd_Btn_01..10 choose the goal
-## +N, 강화 시작 starts scripts/enhancement_series.gd, one roll per ROLL_SECONDS
-## with the rolled level's Nd_Gauge filling; the button is then 59094 "강화
-## 중지", and stopping or closing keeps the rolls made (NC 2021-04-28). The
+## 다중 강화 (Nd_Enchant_Multi): bag taps pick up to MULTI_MAX targets,
+## Nd_Btn_01..10 choose the goal +N, 강화 시작 starts
+## scripts/enhancement_series.gd: rounds in which every picked item is rolled
+## once at the same time (2021-04-28 공지 "여러개의 아이템을 동시에"; 사용자
+## 요청 2026-12-22 "한단계씩 선택한 아이템 전부를"), one round per ROLL_SECONDS
+## with that level's Nd_Gauge filling, up to the goal. The 안전 구간 runs
+## through at once without a gauge (2026-03-04 패치 노트). The button is then
+## 59094 "강화 중지", and stopping or closing between rounds keeps the rounds
+## made (NC 2021-04-28). The
 ## series goes on past a failed or destroyed item (사용자 결정 2026-12-22, the 523
 ## tables carry no rule for it) and stops at 중지 or when the scroll cannot be
 ## used. Fewer scrolls (48912) or Adena than
@@ -111,7 +115,7 @@ const TEXT_TAIL: float=20.0
 const MULTI_MAX: int=35
 ## Nd_Btn_Auto and Nd_Auto_Enchant stay off: the published evidence for the
 ## 자동 강화 switch is 축복 / 은총 부여 only (사용자 결정 2026-12-22).
-## Seconds per 다중 강화 roll. TWILIGHT 근사: the tables have no 다중 value;
+## Seconds per 다중 강화 round. TWILIGHT 근사: the tables have no 다중 value;
 ## this is ConstantData 55444 AutoEnchantRepeatInterval (800 ms).
 const ROLL_SECONDS: float=0.8
 ## ListView_Item (426 x 142) holds 6 x 2 cells of exactly 71. TWILIGHT 근사:
@@ -182,8 +186,8 @@ var _quote: Dictionary={}
 ## The pending confirmation (Common_MessageBox).
 var _confirm: Dictionary={}
 var last_series: Dictionary={}
-## The running 다중 강화 (scripts/enhancement_series.gd, one roll per
-## ROLL_SECONDS) and its {before, goal, token}.
+## The running 다중 강화 (scripts/enhancement_series.gd, one round per
+## ROLL_SECONDS) and its {before, goal, token, shown}.
 var _series: RefCounted
 var _run: Dictionary={}
 var _gauge: Tween
@@ -1519,7 +1523,7 @@ func _multi_requested() -> Dictionary:
 		select_mode=false
 		_series=world.call("enhancement_series_begin",_scroll,targets,_goal,use_all)
 		_restage()
-		_schedule_roll()
+		_schedule_round()
 		return started.merged({"running":true})
 	var outcome: Variant=world.call("attempt_enhancement_series",_scroll,targets,_goal)
 	_series_ended(run,outcome if outcome is Dictionary else {})
@@ -1528,16 +1532,19 @@ func _multi_requested() -> Dictionary:
 func running() -> bool:
 	return _series!=null
 
-## The +N the running series is rolling for (0: none).
+## The +N the running series' next round is for (0: none, or the 안전 구간,
+## which has no gauge).
 func _rolling_level() -> int:
-	return int(_series.current().get("level",-1))+1 if _series!=null and not _series.current().is_empty() else 0
+	return 0 if _series==null or bool(_run.get("safe",false)) else int(_series.next_level())
 
-func _schedule_roll() -> void:
+func _schedule_round() -> void:
 	_token+=1
 	_run["token"]=_token
-	(_hud.get_ref() as Node).get_tree().create_timer(ROLL_SECONDS,false).timeout.connect(_roll_series.bind(_token))
+	_run["safe"]=_series.next_is_safe()
+	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else ROLL_SECONDS,false).timeout.connect(_roll_round.bind(_token))
+	_show_goal_row()
 
-## The rolled level's own Nd_Gauge fills until its roll.
+## The next round's own Nd_Gauge fills until its rolls.
 func _start_gauge() -> void:
 	if _gauge!=null:_gauge.kill()
 	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_MULTI+"Nd_Progress/Nd_Btn_%02d/Nd_Gauge/Sp_Gauge" % _rolling_level())
@@ -1545,13 +1552,14 @@ func _start_gauge() -> void:
 	_gauge=_scene.create_tween()
 	_gauge.tween_method(func(value: float) -> void: located.player.set_bound_percent(located.offset,value),0.0,100.0,ROLL_SECONDS)
 
-func _roll_series(token: int) -> void:
+func _roll_round(token: int) -> void:
 	if _series==null or token!=int(_run.get("token",-1)):return
 	if not is_open():
 		_end_series(true)
 		return
-	_series.step()
-	if _series.current().is_empty():
+	var shown: int=_series.steps.size()
+	_series.round_once()
+	if not _series.pending():
 		_end_series()
 		return
 	var listed: int=_candidates.size()
@@ -1561,16 +1569,20 @@ func _roll_series(token: int) -> void:
 	_scroll_row=Forge.selected_scroll(_hud.get_ref(),_scroll,"")
 	_pool=_scroll_pool(_hud.get_ref())
 	if _candidates.size()!=listed:_restage()
-	elif not _series.steps.is_empty():_show_roll(str(_series.steps[-1].target)) # none yet when the first roll was refused
-	_schedule_roll()
+	else:_show_round(_series.steps.slice(shown))
+	_schedule_round()
 
-## One roll's changes on the drawn page. The item keeps its place in the list;
-## rebuilding the whole scene for every roll dropped frames.
-func _show_roll(target_id: String) -> void:
-	var level: int=int(_listed(target_id).get("level",0))
-	for cell: Array in _level_texts.get(target_id,[]):
-		cell[0].set_bound_text(cell[1],"+%d" % level if level>0 else "")
-		cell[0].set_bound_visible(cell[1],level>0)
+## One round's changes on the drawn page. The items keep their places in the
+## list; rebuilding the whole scene for every round dropped frames.
+func _show_round(rolled: Array) -> void:
+	var levels: Dictionary={}
+	for row: Variant in _candidates:
+		if row is Dictionary:levels[str(row.get("target_id",""))]=int(row.get("level",0))
+	for step: Dictionary in rolled:
+		var level: int=int(levels.get(str(step.target),0))
+		for cell: Array in _level_texts.get(str(step.target),[]):
+			cell[0].set_bound_text(cell[1],"+%d" % level if level>0 else "")
+			cell[0].set_bound_visible(cell[1],level>0)
 	var hud: Node=_hud.get_ref()
 	var quote: Dictionary=series_quote()
 	for pair: Array in [[P_MULTI+"Nd_Slot_Multi/Inventory_Slot/Text_Amount",str(_scrolls_held())],
@@ -1578,6 +1590,10 @@ func _show_roll(target_id: String) -> void:
 			[P_COMMON+"Label_Title",_multi_title()],[P_INV+"Nd_Adena/Text_Volume",_number(int(hud.character_state.get("gold",0)))]]:
 		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
 		if located.get("ok",false):located.player.set_bound_text(located.offset,str(pair[1]))
+
+## The goal buttons: the gauge on the next round's level, then its filling.
+func _show_goal_row() -> void:
+	if not is_instance_valid(_scene):return
 	var rolling: int=_rolling_level()
 	for n: int in range(1,11):
 		var key: String=P_MULTI+"Nd_Progress/Nd_Btn_%02d/" % n
@@ -1586,7 +1602,7 @@ func _show_roll(target_id: String) -> void:
 			if button.get("ok",false):button.player.set_bound_visible(button.offset,bool(state[1]))
 	_start_gauge()
 
-## 강화 중지: the rolls made so far stay, the rest is not rolled.
+## 강화 중지: the rounds made so far stay, no other one follows.
 func _stop_series() -> Dictionary:
 	_end_series()
 	return {"ok":true,"stopped":true}
@@ -1595,7 +1611,7 @@ func _end_series(closing: bool=false) -> void:
 	if _series==null:return
 	var series: RefCounted=_series
 	var run: Dictionary=_run
-	var cancelled: bool=not series.current().is_empty()
+	var cancelled: bool=series.pending()
 	_series=null
 	_run={}
 	_token+=1

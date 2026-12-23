@@ -379,6 +379,7 @@ CHECKS = [
     ('hud_buff_strip_original_main_test', []),
     ('enchant_multi_test', []),
     ('enchant_multi_original_screen_main_test', []),
+    ('enchant_multi_round_main_test', []),
     ('enhancement_roll_reuse_main_test', []),
     ('enchant_screen_rule_main_test', []),
     ('enchant_scroll_use_main_test', []),
@@ -1426,6 +1427,7 @@ ISOLATED_CHECKS = frozenset({
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
     'enchant_multi_original_screen_main_test',
+    'enchant_multi_round_main_test',
     'enhancement_roll_reuse_main_test',
     'enchant_screen_rule_main_test',
     'enchant_scroll_use_main_test',
@@ -2837,6 +2839,7 @@ def main():
                       'hud_buff_strip_original_main_test':'HUD_BUFF_STRIP_RESULT',
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
                       'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
+                      'enchant_multi_round_main_test':'ENCHANT_MULTI_ROUND_RESULT',
                       'enhancement_roll_reuse_main_test':'ENHANCEMENT_ROLL_REUSE_RESULT',
                       'enchant_screen_rule_main_test':'ENCHANT_SCREEN_RULE_RESULT',
                       'enchant_scroll_use_main_test':'ENCHANT_SCROLL_USE_RESULT',

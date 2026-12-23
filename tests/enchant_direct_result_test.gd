@@ -540,8 +540,9 @@ func _real_main() -> void:
 	scrolls_before=int(world.inventory.get(scroll,0))
 	await _touch(_point(window,"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
 	await _frames(6)
-	check(_confirmations(hud)==0 and window.running(),"다중 강화 시작 starts at once without a confirmation")
-	# One roll per ROLL_SECONDS (enchant_multi_original_screen_main_test).
+	# The 안전 구간 has no gauge: its one round may already be over.
+	check(_confirmations(hud)==0 and (window.running() or int(window.last_series.get("rolls",0))==2),"다중 강화 시작 starts at once without a confirmation")
+	# One round per ROLL_SECONDS (enchant_multi_original_screen_main_test).
 	for i: int in range(3000):
 		if not window.running():break
 		await process_frame
