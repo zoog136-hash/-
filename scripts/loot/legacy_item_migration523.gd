@@ -31,6 +31,7 @@ extends RefCounted
 const PATCH523_ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const KEPT_DIAMONDS = preload("res://scripts/loot/kept_diamond_conversion523.gd")
 const SOURCE523_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const KEY: String = "legacy_item_migration523"
@@ -604,6 +605,19 @@ static func backup(path: String, bytes: PackedByteArray) -> Dictionary:
 ## `grant` is the original grant (_grant); tests may pass a synthetic one with
 ## the same (world, item_class_id, amount, bless_raw, enchant) -> result shape.
 static func run(world: Node, marker: Variant, loaded_path: String, loaded_bytes: PackedByteArray, grant: Callable = Callable()) -> Dictionary:
+	var result: Dictionary = _run_legacy(world, marker, loaded_path, loaded_bytes, grant)
+	# Then the one-time conversion of expedition diamonds already owned
+	# (kept_diamond_conversion523.gd); its marker rides in this one.
+	if not result.get("ok", false) or not result.get("marker") is Dictionary or (result.marker as Dictionary).is_empty(): return result
+	var kept: Dictionary = KEPT_DIAMONDS.run(world, result.marker, loaded_path, loaded_bytes)
+	if not kept.get("ok", false):
+		result["kept_diamond_error"] = str(kept.get("error", ""))
+		return result
+	result["marker"] = kept.marker
+	if kept.get("changed", false): result["kept_diamonds"] = kept.converted
+	return result
+
+static func _run_legacy(world: Node, marker: Variant, loaded_path: String, loaded_bytes: PackedByteArray, grant: Callable = Callable()) -> Dictionary:
 	# A migrated save still gets the exact-twin pass on every load (it only
 	# converts bare keys that are exactly one 523 item; nothing is deleted).
 	var twins_only: bool = done(marker)
