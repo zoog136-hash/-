@@ -7,6 +7,7 @@ const SOURCE_BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const SOURCE_ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACKS = preload("res://scripts/loot/current523_native_stack.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const NEARBY = preload("res://tests/hud_pickup_nearby_test.gd")
 
 var world: TwilightWorld
 var failures: Array[String]=[]
@@ -68,12 +69,35 @@ func selected_animated_picture(origin: Vector2) -> void:
 	world.loot_pickup.map_changed()
 	check(pickup.icon == null and not world.loot_pickup.overlay.visible, "clearing the selection drops the picture")
 	if view == null: return
-	view.visible_since = Time.get_ticks_msec() - 1000
-	await tap(view,view.size * 0.5)
-	var icon: Control = pickup.get_node_or_null("SelectedOriginalIcon")
-	await tap(pickup,icon.position + icon.size * 0.5 if icon != null else pickup.size * 0.5)
-	check(not world.ground_loot.records.has(id) and int(world.inventory.get(scroll.name,0)) == amount_before + 1,
-		"touching the icon area on the pickup button collects exactly one scroll")
+	# With the original UI the combat pad's own pickup button does the
+	# collecting and the panel's button is hidden: a touch on the panel's button
+	# reaches nothing. Each touch below is one the player can make. The floor
+	# only gives original drops with their drop proof, so these carry one.
+	world.loot_pickup.cancel()
+	world._clear_drops()
+	var helper: SceneTree = NEARBY.new()
+	var entry: Dictionary = helper.proven_entry(255224)
+	var pad: Control = helper.pickup_control(world.hud)
+	helper.free()
+	check(not entry.is_empty() and pad != null and pad.is_visible_in_tree() and not pickup.is_visible_in_tree(),
+		"the original pickup button is the visible one, and the scroll is a proven drop")
+	if entry.is_empty() or pad == null: return
+	for way: String in ["original pickup button", "second touch on the floor item"]:
+		amount_before = int(world.inventory.get(entry.item_name,0))
+		view = world._spawn_ground_drop(entry.item_name,origin,1,"",DROPS.ground_metadata(entry))
+		if view == null:
+			check(false, "the proven scroll spawns")
+			return
+		id = str(view.get_meta("id"))
+		view.visible_since = Time.get_ticks_msec() - 1000
+		await tap(view,view.size * 0.5)
+		check(world.loot_pickup.selected_id == id and pickup.get_node_or_null("SelectedOriginalIcon") != null and int(world.inventory.get(entry.item_name,0)) == amount_before,
+			"the first touch only selects the scroll (%s)" % way)
+		if way.begins_with("original"): await tap(pad,pad.size * 0.5)
+		else: await tap(view,view.size * 0.5)
+		for frame: int in 6: await process_frame
+		check(not world.ground_loot.records.has(id) and int(world.inventory.get(entry.item_name,0)) == amount_before + 1,
+			"the %s collects exactly one scroll: %s" % [way,str(world.hud.message_label.text)])
 	check(pickup.get_node_or_null("SelectedOriginalIcon") == null and not world.loot_pickup.overlay.visible,
 		"successful pickup releases the looping icon")
 	var book: Dictionary = DROPS.definition_id("131001").get("native_record",{})

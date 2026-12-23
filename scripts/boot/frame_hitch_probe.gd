@@ -8,12 +8,14 @@ const BANDS := preload("res://scripts/boot/frame_hitch_bands.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
+const MEMORY_MAP := preload("res://scripts/boot/memory_map_report.gd")
 const OPTION_PREFS := preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 ## Gameplay heartbeat in boot_progress.log (with memory), so the next loading
 ## screen can say what the app was doing when the system closed it.
 const ALIVE_MSEC: int = 5000
 var _tail: Node
 var _alive_at: int = 0
+var _entered_at: int = Time.get_ticks_msec()
 
 class ProcessTail extends Node:
 	func _init() -> void:
@@ -56,6 +58,7 @@ func _ready() -> void:
 		add_child(_tail)
 
 func _exit_tree() -> void:
+	MEMORY_MAP.finish()
 	if RenderingServer.frame_pre_draw.is_connected(_on_pre_draw):
 		RenderingServer.frame_pre_draw.disconnect(_on_pre_draw)
 	if RenderingServer.frame_post_draw.is_connected(_on_post_draw):
@@ -114,6 +117,7 @@ func _process(_delta: float) -> void:
 	FRAME_HITCH.frame(map_id)
 	if previous_frame_usec > 0:
 		REPORT.observe_frame_elapsed(FRAME_HITCH._last_frame - previous_frame_usec)
+		MEMORY_MAP.frame(FRAME_HITCH._last_frame - previous_frame_usec)
 	var now: int = Time.get_ticks_msec()
 	if last_input_msec == 0: last_input_msec = now
 	var player: Variant = host.get("player") if host != null else null
@@ -140,6 +144,9 @@ func _process(_delta: float) -> void:
 		if not str(window.cpu_top).is_empty(): fields["cpu_top"] = window.cpu_top
 		if not str(window.get("detail_top", "")).is_empty(): fields["detail_top"] = window.detail_top
 		fields["max_fps"] = Engine.max_fps
+		fields.merge(MEMORY_MAP.take_slow(), true)
+		var memory: Dictionary = MEMORY_MAP.heartbeat(float(now - _entered_at) / 1000.0)
+		if not memory.is_empty(): BOOT_LOG.mark("memory_map", memory)
 		var marked: String = BOOT_LOG.mark("alive", fields)
 		var report_fields: Dictionary = fields
 		if host != null and host.has_method("critical_report_rows"):

@@ -2,7 +2,7 @@ extends SceneTree
 ## 다중 강화 (TWILIGHT 근사): the original Enchant_All 다중 강화 page state
 ## (source_main_enchant_window: picks, goal, fewest scrolls) and
 ## World.attempt_enhancement_series over the existing single roll in the real
-## Main: it rolls each target in turn up to the goal, passes on after a failure
+## Main: round after round it rolls each target once up to the goal, passes on after a failure
 ## or a destroyed target and stops when the scroll runs out; the rolls are the single
 ## enhancement's own (each one consumes its scroll and saves).
 ## Original 다중 강화 page data (Enchant_All Nd_Enchant_Multi, UITextData_Korean):
