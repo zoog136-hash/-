@@ -607,6 +607,15 @@
   "skill_common523_main_test": {
    "reason": "Needs the original 523 tables: toggles switch on while an attack is pending, and 파이어 볼, 하울 and 블레이드 스턴 take their original row values on actual Main. Without the pack only the combat-log lines run (partial)."
   },
+  "skill_use_rules_original_main_test": {
+   "reason": "Needs the original 523 tables: AUTO healing keeps its HP limit, an attack ends invisibility, 턴 언데드 is refused on the living and kills or is resisted by an undead, and a dash reaches its target on actual Main."
+  },
+  "patch523_card_collections_test": {
+   "reason": "Needs the original 523 tables: every card, card-collection set, member and reward of the current catalog joins, and earlier saved cards keep their identity."
+  },
+  "patch523_extra_target_contract_test": {
+   "reason": "Needs the original 523 tables: a monster of an excluded original category is selectable by hand but never by AUTO, and a reused actor drops that state."
+  },
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
   },

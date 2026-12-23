@@ -216,8 +216,8 @@ six guard contexts remain unchanged. The guard is verified through the existing
 factory/renderer/targeting API in a controlled Main probe; no new production
 encounter, position or activation rule is added.
 
-`patch523_extra_target_contract_test.gd` checks the new contract and40 first-frame
-role/direction body samples. `auto_selection_order_test.gd` covers automatic versus
+`patch523_extra_target_contract_test.gd` checks the new contract
+and that a reused actor drops the excluded state. `auto_selection_order_test.gd` covers automatic versus
 manual acquisition, cached targets, summon exceptions and stale pooled lives.
 `patch523_auto_target_main_test.gd` exercises actual AUTO/manual UI, source
 inspection, guard rendering, pooled category replacement and byte-identical forced
