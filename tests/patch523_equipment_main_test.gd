@@ -263,6 +263,20 @@ func continuation(world: TwilightWorld) -> void:
 	world.source_save_blocked = false
 	world._patch523_attempt_seal(target, "320802")
 	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	# The enhancement itself writes the save: read it before another frame (or
+	# any other save) can, then reload it. No save is requested here, so an
+	# enhancement that was not written fails.
+	var written: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	var disk: Dictionary = written if written is Dictionary else {}
+	evidence["enhanced_on_disk"] = {"level":disk.get("item_instances",{}).get(target,{}).get("level",-1), "scroll":disk.get("inventory",{}).get(scroll,0), "gold":disk.get("gold",-1)}
+	check(int(evidence.enhanced_on_disk.level)==1 and int(evidence.enhanced_on_disk.scroll)==scroll_before-int(quote.get("count",0)) and int(evidence.enhanced_on_disk.gold)==gold_before-int(quote.get("cost",0)),"the enhancement writes its level, scroll and fee at once: %s" % JSON.stringify(evidence.enhanced_on_disk))
+	if world.hud.is_enhancement_presenting():
+		world.hud.enhancement_reveal.skip_to_result()
+		world.hud.enhancement_reveal.close_reveal()
+	await process_frame
+	world._load_game(true)
+	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"the enhanced level, the used scroll and the fee survive a reload without another save")
+	check(int(world.item_instances.get("7004",{}).get("level",-1))==3,"the crafted seal is still +3 after that reload")
 	# The protected branch's original target range is Blessed +4..+7
 	# (enhancement group 781): the crafted seal stands at Blessed +4 as
 	# fixture state, the way this test creates its +3/+7 seals.
@@ -276,10 +290,7 @@ func continuation(world: TwilightWorld) -> void:
 		check(world._experience_multiplier()>=1.0+float(row4.get("xp_pct", 0))/100.0-0.0001 and world._blessing_consumption_reduction_percent()>=float(row4.get("ain_saving_pct", 0))-0.0001,"source XP and Einasad saving reach existing host consumers")
 	else:
 		print("VALIDATION_SCOPE the original Blessed +4 row of #30671 has no XP / Einasad saving option: nothing for the host consumers to receive")
-	if world.hud.is_enhancement_presenting():
-		world.hud.enhancement_reveal.skip_to_result()
-		world.hud.enhancement_reveal.close_reveal()
-	await process_frame
+	check(world._save_game(true)==OK,"the +4 fixture is saved")
 	world._load_game(true)
 	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.item_instances.get("7004",{}).get("level",-1))==4,"enhanced source level survives actual save/load")
 	# Real rune conversion has two alternative original SlotIndex1 rows.
