@@ -116,6 +116,80 @@ func report() -> void:
 	check(REPORT.clean_snapshot({"memory": {"maps": [{"path": "/data/user", "heap_rss_mb": "x"}], "slow": {"other": [1, 2], "paged": ["a", 2]}}}).get("memory") == null, "names and texts from elsewhere are dropped")
 	check(not REPORT.clean_snapshot({}).has("memory"), "a run without numbers exports nothing new")
 
+## The phone's path with stand-ins for its Java classes: the engine cannot open
+## /proc there, so every number comes through them.
+class FakeInfo extends RefCounted:
+	var stats: Dictionary = {}
+	func getMemoryStat(name: String) -> Variant: return stats.get(name)
+class FakeManager extends RefCounted:
+	var info: Variant = null
+	var pids: Array = []
+	func getProcessMemoryInfo(asked: PackedInt32Array) -> Array:
+		pids.append_array(asked)
+		return [info] if info != null else []
+class FakeDebug extends RefCounted:
+	var cpu: int = 0
+	func getNativeHeapAllocatedSize() -> int: return 900 * 1024 * 1024
+	func threadCpuTimeNanos() -> int: return cpu
+class FakeFile extends RefCounted:
+	var line: String = ""
+	var opened: int = 0
+	func RandomAccessFile(_path: String, _mode: String) -> Object:
+		opened += 1
+		return self
+	func readLine() -> String: return line
+	func close() -> void: opened -= 1
+
+func android() -> void:
+	var info := FakeInfo.new()
+	info.stats = {"summary.native-heap": "409600", "summary.graphics": "204800", "summary.total-swap": "1863680", "summary.code": "x"}
+	var manager := FakeManager.new()
+	var debug := FakeDebug.new()
+	var file := FakeFile.new()
+	MAP.reset_for_tests()
+	MAP._bridge = {"manager": manager, "debug": debug, "file": file}
+	check(MAP.measure_android(MAP._bridge).is_empty() and MAP.summary().get("status") == "no_memory_info", "an empty answer is named")
+	manager.info = info
+	MAP.heartbeat(61.0, "/none")
+	var fields: Dictionary = {}
+	for turn: int in 200:
+		fields = MAP.heartbeat(66.0, "/none")
+		if not fields.is_empty(): break
+		OS.delay_msec(5)
+	fields.erase("read_ms")
+	check(fields == {"native_mb": 400, "graphics_mb": 200, "swap_mb": 1820, "native_alloc_mb": 900} and manager.pids[-1] == OS.get_process_id(), "this process's kinds: %s" % [fields])
+	check(not MAP.summary().has("status"), "no reason once there are numbers")
+	file.line = "78 (GLThread 90) R 1 77 0 0 -1 4194560 5000 0 7 0 34 0 0 0 20 0 60 0 1 2 3"
+	debug.cpu = 340000000
+	check(MAP.thread_counters() == PackedInt64Array([7, 340000000]) and MAP._loop_is_first == 0 and file.opened == 0, "faults and CPU time of the loop thread, the file closed")
+	file.line = ""
+	check(MAP.thread_counters() == PackedInt64Array([-1, 340000000]) and MAP.summary().get("thread_status") == "no_faults", "without the stat line the CPU time still counts")
+	check(MAP.judge(100000, PackedInt64Array([-1, 0]), PackedInt64Array([-1, 90000000])) == "busy" and MAP.judge(100000, PackedInt64Array([-1, 0]), PackedInt64Array([400, 9000000])) == "waited", "unknown faults never count as paging")
+	debug.cpu = 0
+	check(MAP.thread_counters().is_empty() and MAP.summary().get("thread_status") == "no_thread_time", "no CPU time, no judgement, with the reason")
+	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
+	check(cleaned.get("memory", {}).get("thread_status") == "no_thread_time" and int(cleaned.memory.maps[0].native_alloc_mb) == 900, "the exported report keeps numbers and reasons")
+	check(not REPORT.clean_snapshot({"memory": {"status": "/data/user/0"}}).has("memory"), "only known reasons are exported")
+	MAP.reset_for_tests()
+	MAP.heartbeat(61.0, "user://memory_map_test/none")
+	check(MAP.summary().get("status") == "no_file", "a missing file is named")
+	MAP.reset_for_tests()
+
+## Which windows and buttons took the time, over the whole run.
+func ui_actions() -> void:
+	const ACTIONS = preload("res://scripts/ui/original_ui/source_action_timing.gd")
+	ACTIONS._totals = {}
+	ACTIONS._add_total("ui.trace.window.1.shop.open.", 120000)
+	ACTIONS._add_total("ui.trace.window.2.shop.open.", 80000)
+	ACTIONS._add_total("ui.trace.button.1.card_gacha.retry.", 900000)
+	ACTIONS._add_total("", 1)
+	check(ACTIONS.summary() == [["button.card_gacha.retry", 1, 900, 900], ["window.shop.open", 2, 200, 120]], "times, total and longest: %s" % [ACTIONS.summary()])
+	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "ui_actions": ACTIONS.summary()})))
+	check(cleaned.get("ui_actions", []).size() == 2 and str(cleaned.ui_actions[1][0]) == "window.shop.open", "the exported report names the windows")
+	for index: int in 40: ACTIONS._add_total("ui.trace.window.1.w%d.open." % index, 1000)
+	check(ACTIONS.summary().size() == ACTIONS.REPORT_ROWS, "a bounded list")
+	ACTIONS._totals = {}
+
 func live() -> void:
 	# This system's own files, through the real probe.
 	MAP.reset_for_tests()
@@ -163,6 +237,8 @@ func run() -> void:
 	await closing()
 	slow_frames()
 	report()
+	android()
+	ui_actions()
 	await live()
 	print("MEMORY_MAP_REPORT_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)
