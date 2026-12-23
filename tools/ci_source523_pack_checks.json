@@ -547,6 +547,9 @@
     "TWILIGHT_TAP_REVEAL_UI": "{pack}/ui"
    }
   },
+  "escaros_teleporter_merge_main_test": {
+    "reason": "Needs the original UI pack and definitions on actual Main: enters the Escaros village, where teleporters with the same destination, cost and conditions share one button on the 요정 숲·영지 활동 page; next to each teleporter NPC the button uses that NPC and charges its cost once, far from all of them it refuses with the nearest NPC's existing reason and charges nothing. Without the pack only the synthetic merge rules run and it reports partial."
+  },
   "escaros_original_card_main_test": {
    "reason": "Reads the original definitions and card pictures from its own variables.",
    "env": {
