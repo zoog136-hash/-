@@ -119,7 +119,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	# Steps are frame hitch details ("pop.<step>"): map entry frames on the
 	# phone were almost all "other" (523.1250).
 	var mark: int = FRAME_HITCH.now()
-	_capture_bosses()
+	capture_bosses()
 	_clear_summons()
 	var previous_world: Node = world
 	var previous_map: String=str(field.data.map_id) if field!=null else ""
@@ -1390,13 +1390,13 @@ func _clear_summons(owner: int = -1) -> void:
 		if is_instance_valid(monster): monster.queue_free()
 		summons.remove_at(i)
 
-func _capture_bosses() -> void:
+func capture_bosses() -> void:
 	if field==null: return
-	for slot: Dictionary in slots:
-		if str(slot.region.get("mode",""))=="boss": boss_director.capture(str(field.data.map_id),slot.region,slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null)
+	for slot: Dictionary in _boss_slots():
+		if is_instance_valid(slot.monster): boss_director.capture(str(field.data.map_id),slot.region,slot.monster as TwilightMonster)
 
 func export_state() -> Dictionary:
-	_capture_bosses()
+	capture_bosses()
 	return boss_director.export_state()
 
 func import_state(value: Variant) -> void:

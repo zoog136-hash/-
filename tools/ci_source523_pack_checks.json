@@ -616,6 +616,9 @@
   "patch523_extra_target_contract_test": {
    "reason": "Needs the original 523 tables: a monster of an excluded original category is selectable by hand but never by AUTO, and a reused actor drops that state."
   },
+  "boss_life_reload_main_test": {
+   "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
+  },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
   },

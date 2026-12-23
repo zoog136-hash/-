@@ -163,6 +163,7 @@
   "patch523_extra_target_contract_test": 15.0,
   "patch523_card_collections_test": 10.0,
   "skill_use_rules_original_main_test": 60.0,
+  "boss_life_reload_main_test": 75.0,
   "monster_spawn_physics_sync_test": 45.0,
   "skill_common523_main_test": 50.0,
   "native_elemental_smith_bag_test": 40.0,
