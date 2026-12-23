@@ -7,6 +7,9 @@
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
+  "item_book_pvp_main_test": {
+   "reason": "원본 523 팩이 있어야 실제 Main의 아이템 컬렉션 PvP 보상(26/12/23/22/8/8행)을 실물 등록·AI 유저 타격·재시작으로 검사합니다. 가이드 컬렉션과 연결돼도 한 번만 더해지고 몬스터 전투는 그대로인지 봅니다."
+  },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
