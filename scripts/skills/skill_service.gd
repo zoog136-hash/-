@@ -1821,6 +1821,27 @@ func _prepare_one() -> bool:
 func reference_in_pass(record: Dictionary) -> Dictionary:
 	return catalog._resolve_in_current_cache(record)
 
+## What a record's kept projection can never do, read before the ownership
+## checks: every hit asked them for about 220 records to find the few that
+## amplify damage or answer its event. The answer belongs to exactly that
+## projection object, so a new level, card, relic or weapon asks again.
+const ROLE_NOT_AMPLIFY: String = "amplify"
+var _hit_roles: Dictionary = {}
+
+func _hit_role(record: Dictionary, role: String) -> bool:
+	var known: Variant = _hit_roles.get(record.get("id"))
+	if not known is Array: return false
+	var projection: Variant = catalog.resolved_cache.get(known[0])
+	if projection == null or not is_same(projection, known[1]): return false
+	if role == ROLE_NOT_AMPLIFY: return not known[2]
+	return known[3] != ("on_hit" if role == "on_miss" else role)
+
+func _note_hit_role(record: Dictionary, skill: Dictionary) -> void:
+	var id: String = str(record.get("id", ""))
+	var known: Variant = _hit_roles.get(record.get("id"))
+	if known is Array and is_same(known[1], skill) or not is_same(catalog.resolved_cache.get(id), skill): return
+	_hit_roles[record.get("id")] = [id, skill, skill.mode == "amplify", str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))]
+
 func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = {}, attack: Dictionary = {}) -> void:
 	if event == "on_hit" and str(source_skill.get("mode", "")) != "summon": summons.notify_attack(target)
 	# Extra hits, reflected damage, and procs do not recursively proc themselves.
@@ -1846,8 +1867,9 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 			begin_pass()
 			pass_current = true
 		if ORIGINAL_PROCS.replaces(str(base.id)): continue
-		if not may_run_in_pass(base): continue
+		if _hit_role(base, event) or not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
+		_note_hit_role(base, skill)
 		var expected := str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))
 		var native_delta: float = Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if event == "on_miss":
@@ -2077,8 +2099,9 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	# amplify records go through the full enabled() check (no side effects).
 	begin_pass()
 	for record: Dictionary in catalog.possible_owned_records():
-		if not may_run_in_pass(record): continue
+		if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
 		var skill: Dictionary = reference_in_pass(record)
+		_note_hit_role(record, skill)
 		if skill.mode != "amplify" or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)

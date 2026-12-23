@@ -7,9 +7,9 @@ var partial_effects: Node2D
 
 static func property(object: Object,key: String,fallback: Variant=null) -> Variant:
 	if object==null or not is_instance_valid(object):return fallback
-	for entry: Dictionary in object.get_property_list():
-		if str(entry.name)==key:return object.get(key)
-	return fallback
+	# Asked on every successful hit: listing the world's properties to find one
+	# built thousands of entries each time.
+	return object.get(key) if key in object else fallback
 
 func emit_spell(world: Node,spell: Dictionary,target: Node) -> Dictionary:
 	var requested: Array[String]=[]
