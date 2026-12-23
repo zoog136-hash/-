@@ -50,6 +50,9 @@
    "args": ["--mastery-ids=168713,168743,171593,171723,171893,189054,189264", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
   },
+  "original_proc_reaper_main_test": {
+   "reason": "사신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "grant_path_item_use_matrix_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
