@@ -13,6 +13,9 @@ static func selected_name(world: Node) -> Dictionary:
 	var selected: Variant=world.get("selected_monster")
 	if not is_instance_valid(selected):return {"ok":true,"visible":false,"name":""}
 	if selected.get("dead")==true:return {"ok":true,"visible":false,"name":""}
+	# AUTO may walk to a target that is not on screen yet: no name until it is.
+	var interactions: Variant=world.get("world_interactions")
+	if is_instance_valid(interactions) and interactions.has_method("monster_in_view") and not interactions.monster_in_view(selected):return {"ok":true,"visible":false,"name":""}
 	var target_name: Variant=selected.get("monster_name")
 	if not target_name is String:return _fail("source_main_target_existing_name_unavailable")
 	return {"ok":true,"visible":true,"name":target_name}
