@@ -228,7 +228,7 @@ func hp_ratio() -> float:
 
 ## Damage dealt through the world's player combat (normal hits, skills,
 ## summons, damage over time). PvP: the AI's PvP reduction applies.
-func take_damage(amount: int, critical: bool = false, damage_kind: String = "", _critical_weapon_type: int = 0, final_blow: bool = false) -> void:
+func take_damage(amount: int, critical: bool = false, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
 	if dead or amount <= 0: return
 	if service != null and not service.on_player_hits_ai(self): return
 	# Original PvP-only numbers: the player's PvP reduction ignore (title, item,
@@ -238,6 +238,10 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	# lowers this AI user's own damage reduction, never below 0.
 	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(damage_reduction, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
 	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - own)
+	# The original critical picture belongs to the attacker's weapon or spell
+	# (WeaponType / SpellClass CriticalEffectSpriteID); spells that only target
+	# users declare one too (39004, 65291). Same drawing as on a monster.
+	if critical and service != null and service.world is TwilightWorld: service.world.monster_combat_feedback(self, true, damage_kind, critical_weapon_type, final_blow)
 	_apply_damage(reduced, critical, final_blow, STATE.PLAYER, damage_kind)
 
 ## Damage from a monster or another AI user (no player PvP side effects).
