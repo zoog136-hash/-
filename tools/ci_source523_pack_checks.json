@@ -145,6 +145,9 @@
   "speed_group_single_main_test": {
    "reason": "One speed buff of the original 2단 group on actual Main needs the original 523 tables."
   },
+  "original_proc_saint_main_test": {
+   "reason": "신성검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "unread_item_names_main_test": {
    "reason": "Box rewards and held quest scrolls nothing has read yet need the original 523 tables."
   },
