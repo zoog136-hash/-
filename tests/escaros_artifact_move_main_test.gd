@@ -104,8 +104,35 @@ func escaros() -> void:
 	refused = await moves.move(int(first.id))
 	check(refused.get("reason") == moves.UNUSABLE, "a dead player stays")
 	world.hp = kept
+	await under_windows(first)
 	await by_touch(first, box_of)
 	await with_auto(last, box_of)
+
+func touch(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 3
+		event.position = at
+		event.pressed = down
+		root.push_input(event, true)
+		await process_frame
+
+## A window over the strip takes the press: nothing moves under it.
+func under_windows(artifact: Dictionary) -> void:
+	for section: String in ["shop", "quests"]:
+		moves._ready_ms = 0
+		moves._refresh()
+		world.hud._navigate(section)
+		for i: int in 20: await process_frame
+		var button: Control = moves.strip.get_node("Artifact_%d" % int(artifact.id))
+		var still: Vector2 = world.player.global_position
+		var controller: Node = world.hud.original_main_ui_controller
+		check(world.hud.workspace.visible or controller.shop_window_is_open() or controller.quest_window_is_open(), section + ": the window is open")
+		await touch(button.get_global_transform_with_canvas() * (button.size * 0.5))
+		for i: int in 30: await process_frame
+		check(moves.cooldown_left_ms() == 0 and world.player.global_position == still, section + ": a press on the open window does not move the player")
+		world.hud._close_workspace()
+		for i: int in 5: await process_frame
 
 func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
 	moves._ready_ms = 0
@@ -114,13 +141,7 @@ func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
 	var button: Control = moves.strip.get_node("Artifact_%d" % int(artifact.id))
 	var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
 	check(root.get_visible_rect().has_point(at) and world.hud.blocks_world_input(at), "the button is on screen and does not tap the ground")
-	for down: bool in [true, false]:
-		var event := InputEventScreenTouch.new()
-		event.index = 3
-		event.position = at
-		event.pressed = down
-		root.push_input(event, true)
-		await process_frame
+	await touch(at)
 	var box: Array = box_of[int(artifact.id)]
 	for i: int in 600:
 		if moves.cooldown_left_ms() > 0: break

@@ -15,12 +15,10 @@ const NOT_WON := "아티팩트가 활성화되지 않았습니다."
 const UNUSABLE := "아티팩트를 사용할 수 없는 상태입니다."
 const NOT_HERE := "에스카로스 안에서만 사용할 수 있습니다."
 const NO_LANDING := "도착할 수 있는 자리를 찾지 못했습니다."
-const TICK_SECONDS := 0.25
 ## Arrival cells tried before giving up; each needs one short walk check.
 const LANDING_TRIES := 48
 var world: Node
 var strip: Control
-var _clock: float = 0.0
 var _ready_ms: int = 0
 var _moving: bool = false
 
@@ -135,10 +133,8 @@ func _answer(result: Dictionary) -> Dictionary:
 	_refresh()
 	return result
 
-func tick(delta: float) -> void:
-	_clock += delta
-	if _clock < TICK_SECONDS: return
-	_clock = 0.0
+## Once a second (world._process_second); a press judges the live state itself.
+func tick() -> void:
 	_refresh()
 
 ## The strip lives only in the artifacts' Land.
@@ -151,5 +147,9 @@ func _refresh() -> void:
 	if not is_instance_valid(strip):
 		strip = HUD.new()
 		strip.configure(world, func(id: int) -> void: move(id))
-		world.hud.get_node("Root").add_child(strip)
+		var screen: Node = world.hud.get_node("Root")
+		screen.add_child(strip)
+		# Godot picks Controls by tree order, not z_index: below every window,
+		# so a window over the strip takes the press.
+		screen.move_child(strip, world.hud.screen_backdrop.get_index())
 	strip.present(shown, cooldown_left_ms())
