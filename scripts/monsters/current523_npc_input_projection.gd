@@ -195,6 +195,16 @@ func _grow(fresh: Array[int]) -> bool:
 			if unit.is_empty() or _by_id("BonusApplicationType",bonus.get("BonusApplicationTypeID",0)).is_empty(): return false
 			_owned("UIUnit","UnitID",int(unit.ID))
 			var target: String = {"SpellClassID":"Spell","BuffClassID":"Buff"}.get(unit.get("Name",""),"")
+			# A spell that only fires source test spells (오만 3층 공포의 뱀파이어
+			# "피의 결계 [트리거]", 5층 지옥의 쿠거 "쿠거 분신 [트리거]") loses
+			# those steps, as a direct test spell above loses its attack. Refusing
+			# the whole actor left both bosses without a body and without drops.
+			if target=="Spell" and integer(bonus.get("Value")):
+				var step: Array[Dictionary] = SOURCE.related("SpellClass","ID",int(bonus.Value))
+				if step.size()==1 and step[0].get("TestSpell")==true and link.has("ID"):
+					_excluded("SpellClass",step[0])
+					(_selected[link_table] as Dictionary).erase(str(int(link.ID)))
+					continue
 			if not target.is_empty() and not _queue(queue,target,bonus.get("Value")): return false
 			if type.get("Name")=="InvokeOption" and not _queue(queue,"Invoke",bonus.get("BonusApplicationTargetID",0)): return false
 			if type.get("Name")=="StatusEffectID":

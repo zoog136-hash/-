@@ -16,7 +16,13 @@ const HOLD_REPEAT_SECONDS := 1.0
 const ATTACK_ONCE_TIMEOUT := 10.0
 const ATTACK_ONCE_REPATH := 0.5
 const TRAIL_POINTS := 24
+## A selected target whose whole body has left the screen is let go (user
+## 2026-12-23 "시야에서 벗어났을때 선택 된거 해제"). TWILIGHT rule: the original
+## tables hold no number for it. Two checks 0.2 s apart keep a body that only
+## brushes the screen edge; a released target comes back by touching it again.
+const OUT_OF_VIEW_CHECKS := 2
 var world: Node
+var _out_of_view: Dictionary[String, int] = {}
 var selections: Array[Dictionary] = []
 var panel: PanelContainer
 var listing: ItemList
@@ -84,6 +90,7 @@ func _process(delta: float) -> void:
 	if prune_clock >= 0.2:
 		prune_clock = 0.0
 		prune()
+		_release_out_of_view()
 	if pointer != -2 and not dragging and first_target.is_empty():
 		hold_clock += delta
 		if hold_clock >= HOLD_REPEAT_SECONDS:
@@ -231,10 +238,61 @@ func prune() -> void:
 		_sync_primary()
 		_refresh()
 
+## Whether any part of a body `height` tall standing at `foot` is on screen.
+func _body_in_view(foot: Vector2, height: float) -> bool:
+	var half: float = clampf(height * 0.35, 20.0, 160.0)
+	var body: Rect2 = get_viewport().get_canvas_transform() * Rect2(foot - Vector2(half, height), Vector2(half * 2.0, height))
+	return get_viewport().get_visible_rect().intersects(body)
+
+## The nominal box first; a large original body reaches past it, so its drawn
+## bounds decide before the monster counts as off screen.
+func monster_in_view(monster: TwilightMonster) -> bool:
+	if _body_in_view(monster.global_position, maxf(56.0, monster.visual_height)): return true
+	var body: Object = monster.overhead_body()
+	if not is_instance_valid(body): return false
+	var drawn: Rect2 = body.displayed_body_bounds()
+	return drawn.has_area() and get_viewport().get_visible_rect().intersects(get_viewport().get_canvas_transform() * drawn)
+
+func in_view(entry: Dictionary) -> bool:
+	if entry.kind == "monster": return monster_in_view(entry.actor.get_ref())
+	return _body_in_view(COORD.array_vector(entry.record.position), 72.0)
+
+## AUTO's own pursuit follows its search range setting, not the screen; only
+## targets the player chose, or struck with AUTO off, are let go here. The target
+## button can choose one that is not on screen yet: it stays until it has been
+## seen, so the player still walks to it. A target
+## the equipment effect locks cannot be changed by walking away either.
+func _release_out_of_view() -> void:
+	var locked: Node = world._equipment523_locked_target()
+	var counts: Dictionary[String, int] = {}
+	var gone: Dictionary[String, bool] = {}
+	for entry: Dictionary in selections:
+		var shown: bool = in_view(entry)
+		if shown: entry["seen"] = true
+		if shown or not bool(entry.get("seen", false)) or (locked != null and entry.kind == "monster" and entry.actor.get_ref() == locked): continue
+		counts[entry.key] = int(_out_of_view.get(entry.key, 0)) + 1
+		if counts[entry.key] >= OUT_OF_VIEW_CHECKS: gone[entry.key] = true
+	var loose: TwilightMonster = null
+	if selections.is_empty() and not world.player.auto_enabled and is_instance_valid(world.selected_monster) and world.selected_monster != locked: loose = world.selected_monster
+	if loose != null and not monster_in_view(loose):
+		var key: String = str(monster_entry(loose).key)
+		counts[key] = int(_out_of_view.get(key, 0)) + 1
+		if counts[key] >= OUT_OF_VIEW_CHECKS:
+			world.selected_monster = null
+			if world.auto_target == loose: world.auto_target = null
+	_out_of_view = counts
+	if gone.is_empty(): return
+	var primary: String = str(selections[0].key)
+	selections = selections.filter(func(entry: Dictionary) -> bool: return not gone.has(entry.key))
+	for key: String in gone: _out_of_view.erase(key)
+	if gone.has(primary): _sync_primary()
+	_refresh()
+
 func append_target(entry: Dictionary) -> void:
 	if entry.is_empty() or not valid(entry): return
 	for old: Dictionary in selections:
 		if old.key == entry.key: return
+	entry["seen"] = in_view(entry)
 	selections.append(entry)
 	if selections.size() == 1: _sync_primary()
 	_refresh()

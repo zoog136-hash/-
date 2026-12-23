@@ -347,6 +347,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "original_boss_presence_main_test": {
+   "args": ["--original-bosses"],
+   "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
+  },
   "tower_village_first_main_test": {
    "args": ["--tower-village"],
    "reason": "Require that every way into 오만의 탑 / 신념의 탑 starts in their village, on the original tables and actual Main."
@@ -422,6 +426,9 @@
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
+  },
+  "quickslot_priority_switch_main_test": {
+   "reason": "원본 523 UI와 표가 필요합니다: 설정의 '퀵 슬롯 우선 순위 사용'을 터치해 자동 스킬의 순서대로/섞기를 바꾸고, 누르지 않은 값은 켜짐으로 보이는지 실제 Main에서 봅니다."
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
@@ -557,6 +564,10 @@
     "TWILIGHT_TAP_REVEAL_UI": "{pack}/ui"
    }
   },
+  "escaros_artifact_move_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original definitions and terrain on actual Main: from the artifacts' Land each won artifact moves the player into its original TeleportTerritoriesID box on ground that walks to it, with the original 5 s wait, the refusals, a touch on the button and AUTO going on. Without the pack only the refusal outside the Land runs and it reports partial."
+  },
   "escaros_teleporter_merge_main_test": {
     "reason": "Needs the original UI pack and definitions on actual Main: enters the Escaros village, where teleporters with the same destination, cost and conditions share one button on the 요정 숲·영지 활동 page; next to each teleporter NPC the button uses that NPC and charges its cost once, far from all of them it refuses with the nearest NPC's existing reason and charges nothing. Without the pack only the synthetic merge rules run and it reports partial."
   },
@@ -652,6 +663,9 @@
   },
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
+  },
+  "original_ui_refine_outcome_main_test": {
+   "reason": "Needs the original 523 pack: 질서의 연금 by touches plays its whole original roulette for a saved failure and success, and a refused save shows none and keeps everything."
   },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."

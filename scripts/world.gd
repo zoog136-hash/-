@@ -148,6 +148,7 @@ const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 var ai_users = AI_USERS.new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
+var escaros_artifact_move = preload("res://scripts/content523/escaros_artifact_move.gd").new()
 ## 보유 칭호 ItemPossessionAppellationID (TWILIGHT 근사, scripts/titles/item_appellation523.gd).
 const ITEM_APPELLATION523 = preload("res://scripts/titles/item_appellation523.gd")
 var item_appellation523 = ITEM_APPELLATION523.new()
@@ -1261,6 +1262,7 @@ func _process_second(delta: float) -> void:
 	dungeon_play.tick(delta)
 	var dungeon_split: int = FRAME_HITCH.detail_next("dungeon.play", hitch_5)
 	content523.tick(delta)
+	escaros_artifact_move.tick()
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
 	step = FRAME_HITCH.now()
@@ -1410,6 +1412,7 @@ func _load_data() -> void:
 	domination_stones.configure(self)
 	routines.configure(self)
 	content523.configure(self)
+	escaros_artifact_move.configure(self)
 	item_appellation523.configure(self)
 	card_swap523.configure(self)
 	item_life523.configure(self)
@@ -12800,6 +12803,7 @@ func _start_skill_cooldown(skill: Dictionary) -> void:
 
 ## M81 priority order: absolute quickslot index i is the original pair (page i/5, button i%5),
 ## sorted by page*5+button. Built once per slot count; equal to the plain index order.
+## 설정 "퀵 슬롯 우선 순위 사용" Off: the same slots shuffled for each pass (M81 non-priority order).
 func _auto_quickslot_order() -> Array[int]:
 	if auto_quickslot_order_cache.size() != quickslots.size():
 		var pairs: Array = []
@@ -12809,7 +12813,10 @@ func _auto_quickslot_order() -> Array[int]:
 		auto_quickslot_order_cache.clear()
 		for pair: Dictionary in order:
 			auto_quickslot_order_cache.append(ORIGINAL_AUTOSLOT.priority_key(pair))
-	return auto_quickslot_order_cache
+	if OPTION_PREFS.quickslot_in_order(): return auto_quickslot_order_cache
+	var mixed: Array[int] = auto_quickslot_order_cache.duplicate()
+	mixed.shuffle()
+	return mixed
 
 ## Manager passes. No queued single pair exists in this game (manual use is immediate) and
 ## items/buffs keep their own 0.2 s / 0.8 s polls, so queued and auxiliary passes are empty.
