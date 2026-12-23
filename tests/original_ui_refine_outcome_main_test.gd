@@ -73,7 +73,8 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 	check(window.refresh().get("ok",false) and window.open(old_scene.get_parent(), world).get("ok",false) and
 		window._scene == old_scene and current_outcome(window) == effect and
 		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng, "touch through the result and live refresh cannot replay or drop the outcome")
-	if check(effect.playback_status().playing, "the result is playing"):
+	check(effect.playback_status().playing, "the result is still playing")
+	if effect.playback_status().playing:
 		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 		await process_frame
 		await process_frame
