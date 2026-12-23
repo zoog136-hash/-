@@ -2303,6 +2303,11 @@ func received_reduction_percent(kind: String, from_player: bool) -> float:
 	for entry: Dictionary in stacks.values(): percent += float(entry.get("stats", {}).get("receivedReductionPct", 0)) * float(entry.get("count", 0))
 	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind])) + original_procs.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
 	if not from_player: percent += catalog.stat("receivedPveReductionPct")
+	# An active buff's own rows (이뮨 투 함(에이션트) 73191 keeps the base's 50 %).
+	for buff: Dictionary in world.active_skill_buffs.values():
+		var stats: Dictionary = buff.get("skill_stats", {})
+		percent += float(stats.get("receivedReductionPct", 0)) + float(stats.get(RECEIVED_TYPED_REDUCTION.get(kind, ""), 0))
+		if not from_player: percent += float(stats.get("receivedPveReductionPct", 0))
 	return clampf(percent, 0.0, 80.0)
 
 func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> int:

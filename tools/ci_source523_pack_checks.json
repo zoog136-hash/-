@@ -484,6 +484,9 @@
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
   },
+  "buff_received_reduction_main_test": {
+   "reason": "이뮨 투 함(에이션트)·우라칸의 받는 피해 % 감소를 원본 행과 실제 Main의 시전·피격으로 확인"
+  },
   "enchant_window_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
   },
