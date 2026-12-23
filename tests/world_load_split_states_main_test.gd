@@ -6,7 +6,10 @@ extends SceneTree
 ## SHA-256; a key that differs (and every VOLATILE key) is compared leaf by
 ## leaf, and only leaves that two synchronous loads of the same file also
 ## change (time stamps, elapsed game time, character_account.revision, the
-## account's write counter) may differ. One saved state per run, --state=:
+## account's write counter) may differ. A boss that first appears after a load
+## (the player stands in its zone; a try every 0.4 s at a random point) may be
+## in one save and not yet in the other: it must be new to that load and be
+## saved as the living boss it is. One saved state per run, --state=:
 ##   gludin    글루딘 (map teleport), a Land 4 town away from the Giran village
 ##   other     클라우디아 마을 (Land 7783)
 ##   dungeon   기란 감옥 1층 (Land 47742) through the Giran prison teleporter
@@ -37,6 +40,8 @@ var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
 var raw: Dictionary = {}
+## Per digest: the living bosses at that save, {boss key: [hp, max hp]}.
+var living: Dictionary = {}
 
 class Loading extends Node:
 	func _init() -> void:
@@ -118,9 +123,15 @@ func run() -> void:
 		paths(a, c, key, sync_paths)
 		var only_split: Array = split_paths.filter(func(entry: Array) -> bool: return not sync_paths.any(func(other: Array) -> bool: return other[0] == entry[0]))
 		print("WORLD_LOAD_SPLIT_STATES_SUBKEYS_RESULT ", JSON.stringify({"state":state, "key":key, "sync_vs_split":split_paths.slice(0, 40), "sync_vs_sync":sync_paths.slice(0, 40).map(func(entry: Array) -> String: return entry[0]), "only_in_split":only_split.slice(0, 40)}))
+		var appeared: Array = only_split.filter(func(entry: Array) -> bool: return appeared_after_split_load(str(entry[0])))
+		if not appeared.is_empty(): evidence["appeared_after_split_load"] = appeared
+		only_split = only_split.filter(func(entry: Array) -> bool: return not appeared.has(entry))
 		check(only_split.is_empty(), "%s: the split load saves %s the same as the synchronous load, except where two synchronous loads differ too (elapsed time, the account write counter): %s" % [state, key, JSON.stringify(only_split.slice(0, 10))])
 	print("WORLD_LOAD_SPLIT_STATES_FIELDS_RESULT ", JSON.stringify({"state":state, "destination":evidence.get("destination", {}), "hotspot":evidence.get("hotspot", null), "compared":sync_digest.size(), "differing":differing, "excluded":VOLATILE, "saved":evidence.get("saved"), "sync":evidence.get("sync"), "split":evidence.get("split"), "revisions":["sync","sync2","split"].map(func(label: String) -> Variant: return raw.get(label, {}).get("character_account", {}).get("revision") if raw.get(label) is Dictionary else null)}))
 	check(not sync_digest.is_empty(), "%s: the save is read back" % state)
+	# Every boss life in the file the split load read is still there.
+	for key: String in saved_bosses("sync2"):
+		check(str(saved_bosses("split").get(key, {}).get("phase", "")) == str(saved_bosses("sync2")[key].get("phase", "")), "%s: the split load keeps the boss life %s: %s" % [state, key, JSON.stringify([saved_bosses("sync2")[key], saved_bosses("split").get(key)])])
 	check(evidence.sync.land == evidence.split.land and Vector2(evidence.sync.source[0], evidence.sync.source[1]).distance_to(Vector2(evidence.split.source[0], evidence.split.source[1])) < 2.0,
 		"%s: both loads reopen in the same Land and place: %s / %s" % [state, JSON.stringify(evidence.sync), JSON.stringify(evidence.split)])
 	if state == "blocked":
@@ -197,13 +208,39 @@ func saved_spot() -> Variant:
 func digest(label: String = "") -> Dictionary:
 	world._save_game(true)
 	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-	if not label.is_empty(): raw[label] = value
+	if not label.is_empty():
+		raw[label] = value
+		living[label] = living_bosses()
 	var out: Dictionary = {}
 	if not value is Dictionary: return out
 	for key: String in value:
 		if key in VOLATILE: continue
 		out[key] = JSON.stringify(value[key], "", true).sha256_text().left(16)
 	return out
+
+func living_bosses() -> Dictionary:
+	var out: Dictionary = {}
+	var population: Node = world.field_population
+	for slot: Dictionary in population.slots:
+		var monster: Variant = slot.get("monster")
+		if str(slot.region.get("mode", "normal")) != "boss" or not is_instance_valid(monster) or monster.dead: continue
+		out[population.boss_director.key(str(population.field.data.map_id), slot.region)] = [int(monster.hp), int(monster.max_hp)]
+	return out
+
+func saved_bosses(label: String) -> Dictionary:
+	return raw.get(label, {}).get("original_monster_world", {}).get("bosses", {}) if raw.get(label) is Dictionary else {}
+
+## A boss only the split load's save has: absent from the file that load read
+## (what the second synchronous load saved) and saved exactly as the whole,
+## living boss in that world.
+func appeared_after_split_load(path: String) -> bool:
+	var prefix: String = "original_monster_world.bosses."
+	if not path.begins_with(prefix): return false
+	var key: String = path.trim_prefix(prefix)
+	var row: Dictionary = saved_bosses("split").get(key, {})
+	var hp: Array = living.get("split", {}).get(key, [])
+	return not row.is_empty() and not saved_bosses("sync").has(key) and not saved_bosses("sync2").has(key) \
+		and str(row.get("phase", "")) == "alive" and hp.size() == 2 and int(row.get("hp", -1)) == int(hp[0]) and hp[0] == hp[1]
 
 func destination(match_name: String, skip: Array = []) -> Dictionary:
 	for row: Dictionary in TELEPORT.destinations():

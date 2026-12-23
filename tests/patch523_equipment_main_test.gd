@@ -263,12 +263,17 @@ func continuation(world: TwilightWorld) -> void:
 	world.source_save_blocked = false
 	world._patch523_attempt_seal(target, "320802")
 	check(int(world.item_instances.get(target,{}).get("level",-1))==1 and int(world.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and world.gold==gold_before-int(quote.get("cost",0)),"existing enhancement UI signal upgrades crafted physical item with existing price/rate")
+	# The attempt itself is on disk: no later save (there is none) is needed.
+	var on_disk: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(int(on_disk.item_instances.get(target,{}).get("level",-1))==1 and int(on_disk.inventory.get(scroll,0))==scroll_before-int(quote.get("count",0)) and int(on_disk.gold)==gold_before-int(quote.get("cost",0)),"the enhancement's own save has the new level, the spent scroll and the fee")
 	# The protected branch's original target range is Blessed +4..+7
 	# (enhancement group 781): the crafted seal stands at Blessed +4 as
-	# fixture state, the way this test creates its +3/+7 seals.
+	# fixture state, the way this test creates its +3/+7 seals. The fixture
+	# is saved here: a roll writes the save once, not again a frame later.
 	var crafted: Dictionary = world.item_instances.get("7004", {})
 	if not crafted.is_empty(): crafted["level"] = 4
 	world._invalidate_equipment_static()
+	check(world._save_game(true)==OK,"the Blessed +4 fixture is saved")
 	var row4: Dictionary = seal_rows.get("4", {})
 	check(world._enhancement_stat_for_slots(["seal1"],"melee_accuracy")==int(row4.get("melee_accuracy", -1)),"enhancing crafted seal selects exact next supported source row")
 	# XP / Einasad saving of the original Blessed +4 row of #30671.
