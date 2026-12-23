@@ -112,6 +112,22 @@ func loading_screen_notice() -> void:
 	CARRY.awaiting_addon = true
 	screen._refresh_ui_pack()
 	check(screen._ui_pack.text.contains(CARRY.ADDON_NOTICE), "the loading screen asks for the missing add-on")
+	var names := {"name": "a8", "files": ["twilight523-addon-0123abcd-1of1.zip"]}
+	var receipt := {"schema": SEED.BUILD_PIN_SCHEMA, "source": SOURCE, "release_tag": "startup-523.1", "archives": [
+		{"archive_sha256": "e".repeat(64), "index_sha256": "f".repeat(64), "archive_bytes": 10}]}
+	var base := "user://startup_carry_notice_" + str(Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(base)
+	check(mount_receipt(base, receipt, "unnamed") and CARRY.addon_notice() == CARRY.ADDON_NOTICE, "an older receipt without a name keeps the plain notice")
+	SEED.select(base, "", SOURCE)
+	check(CARRY.carry(base) == 0 and CARRY.rejected_receipt == "startup-523.1" and not CARRY.awaiting_addon, "a receipt without its proof is reported as rejected")
+	check(mount_receipt(base, receipt.merged({"addon": names}), "named"), "named receipt mounted")
+	CARRY.awaiting_addon = true
+	screen._ui_pack.text = ""
+	screen._refresh_ui_pack()
+	check(screen._ui_pack.text.contains("추가 팩 a8이") and screen._ui_pack.text.contains(names.files[0]), "the loading screen names the add-on and its file")
+	names.files.append("twilight523-addon-0123abcd-2of2.zip")
+	check(mount_receipt(base, receipt.merged({"addon": names}), "parts") and CARRY.addon_notice().contains(names.files[0] + " 외 1개"), "a split add-on shows how many files")
+	check(mount_receipt(base, receipt.merged({"addon": {"name": "a8", "files": []}}), "broken") and CARRY.addon_notice() == CARRY.ADDON_NOTICE, "a malformed name keeps the plain notice")
 	CARRY.awaiting_addon = false
 	screen._ui_pack.text = ""
 	screen._refresh_ui_pack()
