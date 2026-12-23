@@ -1,5 +1,5 @@
 extends RefCounted
-## Startup data for an unsealed development OTA.
+## Startup data installed for an earlier build.
 ##
 ## A main build whose startup ticket is stale publishes the ordinary OTA
 ## (update.json "sealed": false, tools/android/replay_published_startup.py
@@ -7,9 +7,14 @@ extends RefCounted
 ## startup_bake_pack.gd authorizes none of the startup ZIPs this device
 ## installed for an earlier build, and every startup bake would be rebuilt.
 ##
-## Their entries stay usable where the current producer key is exactly the
-## installed key: the same key the device cache trusts for the bakes it builds
-## itself, so a changed producer simply misses and is rebuilt on the device.
+## A sealed OTA authorizes only the startup data named by its receipt. It can
+## start before the add-on with that data is installed (523.2064, 2026-12-23:
+## 495 of the 530 entries were installed under their current key, none was
+## read, and the lobby and loading screens fell back to the plain ones).
+##
+## In both cases the installed entries stay usable where the current producer
+## key is exactly the installed key: the same key the device cache trusts for
+## the bakes it builds itself, so a changed producer simply misses and is rebuilt on the device.
 ## The installer publishes an index only after the whole archive matched its
 ## pin, and every read verifies the entry bytes again. Nothing is installed,
 ## downloaded or removed here, and saves are never touched.
@@ -19,6 +24,11 @@ extends RefCounted
 ## change the very keys these entries are matched by.
 const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
 
+## Shown on the loading screen while a sealed build lacks its own add-on.
+const ADDON_NOTICE := "이 버전의 추가 팩이 설치되지 않아 시작이 느릴 수 있습니다. 최신 추가 팩을 설치하세요"
+## True when this sealed build started without all of its own startup data.
+static var awaiting_addon := false
+
 ## True when the running build carries no startup receipt at all.
 static func plain_receipt() -> bool:
 	var bytes: PackedByteArray = STARTUP_BAKES._bounded_bytes(STARTUP_BAKES.BUILD_PIN_PATH, 4096)
@@ -26,10 +36,24 @@ static func plain_receipt() -> bool:
 	var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
 	return parsed is Dictionary and parsed.is_empty()
 
+## True when this build's receipt was accepted and all its data is installed.
+static func sealed_complete() -> bool:
+	var indexes: Variant = STARTUP_BAKES._published.get("indexes")
+	if not indexes is Dictionary: return false
+	for index: String in indexes:
+		for name: String in indexes[index]:
+			if not STARTUP_BAKES._installed_reuse.has(name): return false
+	return true
+
 ## Call right after STARTUP_BAKES.select(). Returns the number of entries
-## offered for exact-key reads (0 for a build with a startup receipt).
+## offered for exact-key reads. A sealed build uses its own entries first and
+## is offered only the names it lacks; with all of its own data, none.
 static func carry(base: String) -> int:
-	if base.is_empty() or not plain_receipt(): return 0
+	awaiting_addon = false
+	if base.is_empty(): return 0
+	if not plain_receipt():
+		if STARTUP_BAKES._published.is_empty() or sealed_complete(): return 0
+		awaiting_addon = true
 	var folder := base.path_join(STARTUP_BAKES.FOLDER)
 	var dir := DirAccess.open(folder)
 	if dir == null: return 0
@@ -46,7 +70,7 @@ static func carry(base: String) -> int:
 		var directory := folder.path_join(row[1])
 		var installed: Dictionary = STARTUP_BAKES._read_index(directory, row[1])
 		for name: String in installed:
-			if prepared.has(name): continue
+			if prepared.has(name) or STARTUP_BAKES._installed_reuse.has(name): continue
 			prepared[name] = {"meta": installed[name], "path": directory.path_join(name + ".bin"), "carried": true}
 			count += 1
 	return count
