@@ -637,6 +637,7 @@ CHECKS = [
     ('original_character_lobby_test', []),
     ('lobby_class_boxes_over_body_test', []),
     ('original_lobby_scope_test', []),
+    ('lobby_character_pictures_main_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('release_screen_scrub_test', []),
     ('settings_memo_cache_test', []),
@@ -1517,6 +1518,8 @@ ISOLATED_CHECKS = frozenset({
     'original_ui_pass_window_main_test',
     # Writes the lobby scope into the bake cache.
     'original_lobby_scope_test',
+    # Creates two characters in the real account store and writes the lobby scope.
+    'lobby_character_pictures_main_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     # Writes and reloads a save with wallet balances.
@@ -3195,6 +3198,7 @@ def main():
                       'original_character_lobby_test':'ORIGINAL_CHARACTER_LOBBY_RESULT',
                       'lobby_class_boxes_over_body_test':'LOBBY_CLASS_BOXES_RESULT',
                       'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
+                      'lobby_character_pictures_main_test':'LOBBY_CHARACTER_PICTURES_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
                       'settings_memo_cache_test':'SETTINGS_MEMO_CACHE_RESULT',

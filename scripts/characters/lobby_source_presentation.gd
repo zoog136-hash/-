@@ -3,6 +3,7 @@ extends Control
 ## available bytes, mounted nodes and visual acceptance are distinct states.
 ## Optional verified mesh samples use the installed player; no substitute art.
 signal presentation_changed(state: Dictionary)
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const CATALOG = preload("res://scripts/characters/lobby_source_catalog.gd")
 const SELECTION = preload("res://scripts/characters/lobby_source_selection.gd")
 const PACK = preload("res://scripts/ui/original_ui/source_pack.gd")
@@ -22,6 +23,33 @@ var pack_provider: Callable
 ## source_sha256, supported_major_minor and autoplay_disabled=true. Its success
 ## proves mounting only. An adapter may expose play_source_animation(name,loop).
 var spine_factory: Callable
+## The roster shows the selected character without a tap asking for it: its
+## body is then read on a worker thread, and not at all when less memory than
+## BACKGROUND_BODY_MIN_BYTES is available (one log line says so). The creation
+## screen reads the body of the class the player tapped at once.
+var load_body_in_background: bool = false
+const BACKGROUND_BODY_MIN_BYTES: int = 300 * 1024 * 1024
+var _job: BodyJob
+class BodyJob extends RefCounted:
+	var cancel := preload("res://scripts/characters/lobby_spine_mesh_stream.gd").Cancel.new()
+	var factory: Script
+	var bundle: Dictionary
+	var root: String
+	var entry: Dictionary
+	var result: Dictionary
+	var ticket: int
+	var task: int
+	var prepared: Dictionary
+	var textures: Dictionary
+	var filled: Dictionary
+	var node: Node2D
+	func read() -> void: prepared = factory.prepare(bundle,root,entry,cancel)
+	func fill() -> void: filled = factory.fill_player(node,prepared,textures)
+
+func _notification(what: int) -> void:
+	# A borrowed presentation keeps its selection when it leaves the tree.
+	if what == NOTIFICATION_PREDELETE: _cancel_body()
+
 var _generation: int = 0
 var _closing: bool = false
 var _fit_epoch: int = 0
@@ -126,6 +154,7 @@ func _reset_content() -> void:
 	_nodes = {}
 	_pack = null
 	_fit_epoch += 1
+	_cancel_body()
 	# SourcePack guarantees already-issued textures remain valid. Release CPU
 	# leases before stop() can reenter and acquire new pages on this same pack.
 	if retired_pack != null: retired_pack.release_cache_leases()
@@ -218,6 +247,7 @@ func _publish(ticket: int) -> Dictionary:
 	for layer: Dictionary in _state.get("layers",{}).values():
 		if layer.get("mounted",false): count += 1
 	_state["has_layers"] = count > 0
+	_log_missing()
 	if _state.get("ok",false) and _state.get("status") not in ["cleared","definition_error"]:
 		_state["status"] = "mounted" if count > 0 else "unavailable"
 	var result: Dictionary = presentation_status()
@@ -225,6 +255,33 @@ func _publish(ticket: int) -> Dictionary:
 	if ticket != _generation: return _superseded()
 	if _state.get("has_layers",false): _schedule_fit(ticket)
 	return result
+
+## One log line names every original layer of the chosen class that is not
+## shown and why; without it an empty character slot left no trace.
+func _log_missing() -> void:
+	if _state.get("status") == "cleared": return
+	var missing: Dictionary = {}
+	for role: String in ROLES:
+		var layer: Dictionary = _state.get("layers",{}).get(role,{})
+		if layer.get("mounted",false) or layer.get("status") in ["loading","optional_zero"]: continue
+		missing[role] = str(layer.get("error",layer.get("status","")))
+		if not layer.get("missing",[]).is_empty(): missing[role] += ":" + str(layer.missing[0]).get_file()
+	if missing.is_empty() and _state.get("ok",false): return
+	BOOT_LOG.mark("lobby_character_missing",{"class":_state.get("class_id",0),"gender":_state.get("gender_id",0),
+		"status":str(_state.get("status","")),"problem":str(_state.get("problem","")),"layers":JSON.stringify(missing)})
+
+## Loops the idle clip of each mounted layer: the character's "idle", an
+## effect's "*Loop*" clip, else its first clip.
+func play_idle(roles: Array = ROLES) -> void:
+	for role: String in roles:
+		var layer: Dictionary = _state.get("layers",{}).get(role,{})
+		var clips: Array = layer.get("clips",[])
+		if not layer.get("mounted",false) or clips.is_empty(): continue
+		var pick: String = str(clips[0])
+		for clip: Variant in clips:
+			var name: String = str(clip)
+			if (role == "spine" and name == "idle") or (role != "spine" and name.to_lower().contains("loop")): pick = name; break
+		play_layer(role,pick,true)
 
 func _layer_error(layer: Dictionary, status: String, error: String, missing: Array = []) -> Dictionary:
 	var result: Dictionary = layer.duplicate(true)
@@ -324,12 +381,16 @@ func _prepare_spine(layer: Dictionary, ticket: int) -> Dictionary:
 		var entry: Dictionary = explicit.mesh_bake.duplicate(true)
 		var factory_script: Script = load(MESH_FACTORY_PATH) as Script if preload("res://scripts/resources/retired_assets.gd").usable(MESH_FACTORY_PATH) else null
 		if factory_script == null: return _layer_error(result,"missing_runtime","source_mesh_player_not_installed")
+		if load_body_in_background: return _start_body(factory_script,bundle,pack_root,entry,result,ticket)
 		created = factory_script.create(bundle,pack_root,entry)
 	else:
 		created = spine_factory.call(bundle)
 	if ticket != _generation:
 		if created is Dictionary: _discard_unparented(created.get("node"))
 		return _superseded()
+	return _mount_body(created,result,checked.sha256,major_minor,use_baked_mesh,ticket)
+
+func _mount_body(created: Variant, result: Dictionary, source_sha256: String, major_minor: String, use_baked_mesh: bool, ticket: int) -> Dictionary:
 	if not created is Dictionary or not _true(created.get("ok")):
 		if created is Dictionary: _discard_unparented(created.get("node"))
 		return _layer_error(result,"renderer_error",str(created.get("error","spine_factory_failed")) if use_baked_mesh and created is Dictionary else "spine_factory_failed")
@@ -337,7 +398,7 @@ func _prepare_spine(layer: Dictionary, ticket: int) -> Dictionary:
 	if not node is Node2D or not is_instance_valid(node) or node.get_parent() != null:
 		_discard_unparented(node)
 		return _layer_error(result,"renderer_error","unparented_spine_node_required")
-	if not created.get("supported_major_minor") is String or not created.get("source_sha256") is String or created.supported_major_minor != major_minor or created.source_sha256 != checked.sha256 or not _true(created.get("autoplay_disabled")):
+	if not created.get("supported_major_minor") is String or not created.get("source_sha256") is String or created.supported_major_minor != major_minor or created.source_sha256 != source_sha256 or not _true(created.get("autoplay_disabled")):
 		_discard_unparented(node)
 		return _layer_error(result,"renderer_error","spine_runtime_source_contract_mismatch")
 	_nodes["spine"] = node
@@ -347,6 +408,69 @@ func _prepare_spine(layer: Dictionary, ticket: int) -> Dictionary:
 		return _superseded()
 	result.merge({"status":"mounted", "mounted":true, "playing":false, "runtime_bound":true},true)
 	return result
+
+## Background body: read and decode (worker) -> textures and player (main) ->
+## fill the player (worker) -> mount (main).
+func _start_body(factory: Script, bundle: Dictionary, pack_root: String, entry: Dictionary, result: Dictionary, ticket: int) -> Dictionary:
+	var available: int = int(OS.get_memory_info().get("available",-1))
+	if available >= 0 and available < BACKGROUND_BODY_MIN_BYTES:
+		return _layer_error(result,"low_memory","body_not_loaded_available_mb_%d" % (available / 1048576))
+	var job := BodyJob.new()
+	job.factory = factory
+	job.bundle = bundle
+	job.root = pack_root
+	job.entry = entry
+	job.result = result
+	job.ticket = ticket
+	job.task = WorkerThreadPool.add_task(job.read,false,"lobby body read")
+	_job = job
+	set_process(true)
+	var loading: Dictionary = result.duplicate(true)
+	loading["status"] = "loading"
+	return loading
+
+func _process(_delta: float) -> void:
+	if _job == null:
+		set_process(false)
+		return
+	if not WorkerThreadPool.is_task_completed(_job.task): return
+	WorkerThreadPool.wait_for_task_completion(_job.task)
+	var job: BodyJob = _job
+	if job.node == null:
+		var opened: Dictionary = job.prepared
+		if opened.get("ok",false): opened = job.factory.open_player(job.prepared)
+		if not opened.get("ok",false):
+			_finish_body(job,opened)
+			return
+		job.node = opened.node
+		job.textures = opened.textures
+		job.task = WorkerThreadPool.add_task(job.fill,false,"lobby body fill")
+		return
+	var created: Dictionary = job.filled
+	if created.get("ok",false): created = job.node.commit()
+	if created.get("ok",false): created = job.factory.result_for(job.node,job.bundle)
+	else: job.node.free()
+	_finish_body(job,created)
+
+func _finish_body(job: BodyJob, created: Dictionary) -> void:
+	_job = null
+	set_process(false)
+	var ticket: int = job.ticket
+	var layer: Dictionary = _mount_body(created,job.result,job.bundle.source_sha256,job.bundle.major_minor,true,ticket)
+	if ticket != _generation: return
+	_state.layers["spine"] = layer
+	_publish(ticket)
+	if ticket == _generation: play_idle(["spine"])
+
+## Stops a running background body and waits for its worker, which checks the
+## request before each frame of the file.
+func _cancel_body() -> void:
+	if _job == null: return
+	var job: BodyJob = _job
+	_job = null
+	job.cancel.requested = true
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	if job.node != null: job.node.free()
 
 func _discard_unparented(value: Variant) -> void:
 	if value is Node and is_instance_valid(value) and value.get_parent() == null: _discard_node(value)
@@ -467,8 +591,13 @@ func _schedule_fit(ticket: int) -> void:
 
 func _queue_fit_step(ticket: int, epoch: int, remaining: int) -> void:
 	if ticket != _generation or epoch != _fit_epoch or _closing or not is_inside_tree(): return
+	# Signal connections compare bound callables without their arguments: a
+	# step still waiting for an older epoch looks "connected". Replace it, or
+	# only the outdated step runs and the preview is never fitted (two resizes
+	# in one frame, when the creation form's scroll bar appears).
 	var callback: Callable = _deferred_fit_step.bind(ticket,epoch,remaining)
-	if not get_tree().process_frame.is_connected(callback): get_tree().process_frame.connect(callback,CONNECT_ONE_SHOT)
+	if get_tree().process_frame.is_connected(callback): get_tree().process_frame.disconnect(callback)
+	get_tree().process_frame.connect(callback,CONNECT_ONE_SHOT)
 
 func _deferred_fit_step(ticket: int, epoch: int, remaining: int) -> void:
 	if ticket != _generation or epoch != _fit_epoch or _closing or not is_inside_tree(): return

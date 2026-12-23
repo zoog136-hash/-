@@ -2,6 +2,8 @@ extends Control
 ## Local account roster. No network account, deletion or class-change shortcut.
 const CATALOG = preload("res://scripts/characters/class_catalog.gd")
 const PORTRAIT_PATH := "res://scripts/ui/source523_class_images.gd"
+const CLASS_PORTRAIT = preload("res://scripts/characters/lobby_class_portrait.gd")
+const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const IMAGE_OWNER_PATH := "res://scripts/ui/source523_image_assets.gd"
 const STYLE = preload("res://scripts/boot/boot_style.gd")
 const PROFILE = preload("res://scripts/characters/save_profile.gd")
@@ -11,6 +13,7 @@ const BACK_KEY = preload("res://scripts/ui/back_key.gd")
 const PANEL_WIDTH := 860.0
 const PORTRAIT_HEIGHT := 120.0
 const PREVIEW_HEIGHT := 240.0
+const ROW_PORTRAIT_WIDTH := 64
 const ENTER_STYLE := &"RosterEnterButton"
 # Native buttons suppress taps after a drag. Forward that drag to the roster
 # scroll before the button marks it handled, so long lists work on touch too.
@@ -139,6 +142,18 @@ func original_screen_changed(shown: bool) -> void:
 	# A roster transition clears the controls and changes the revision first.
 	if not shown and is_instance_valid(portrait) and selected_gender > 0:
 		_restore_portrait.call_deferred(source_selection_revision)
+	if not shown: _show_row_portraits()
+
+## The lobby's own roster rows show each character's original HUD portrait
+## (ClassAssets of its class and gender). The original screen draws its own.
+func _show_row_portraits() -> void:
+	if not is_instance_valid(content): return
+	for entry: Dictionary in snapshot.get("characters", []):
+		var row := content.get_node_or_null("Character_" + str(entry.get("id", ""))) as Button
+		if row == null or row.icon != null or int(entry.get("gender_id", 0)) == 0: continue
+		row.icon = _class_portrait({"class_id":int(entry.get("class_id", 0)),"gender_id":int(entry.gender_id)}).get("texture") as Texture2D
+		row.expand_icon = true
+		row.add_theme_constant_override("icon_max_width", ROW_PORTRAIT_WIDTH)
 
 func _restore_portrait(revision: int) -> void:
 	if revision != source_selection_revision or not is_instance_valid(portrait) or not _panel_margin.visible: return
@@ -295,6 +310,7 @@ func _show_roster(preferred_id: String = "") -> void:
 			# The original 캐릭터 선택 always has a slot selected (the first
 			# one when the account saved no selection).
 			if selected_id.is_empty() and not characters.is_empty(): _select(str(characters[0].get("id", "")))
+	if not _original_ready() or not original_skin.active(): _show_row_portraits()
 
 func _roster_ready() -> bool:
 	return _profile_problem.is_empty() and snapshot.get("ok", false) == true and not snapshot.get("legacy", false) and not snapshot.get("upgrade", false)
@@ -462,7 +478,7 @@ func _choose_gender(gender: int) -> void:
 		details.text += "\n" + _source_note(presented)
 		details.tooltip_text = _source_note(presented)
 	# CharacterCreateLayout borrows the class presentation, not the
-	# fallback portrait. Resolving a hidden portrait opens the image index.
+	# fallback portrait: a hidden portrait is not read.
 	if _panel_margin.visible: _show_panel_portrait()
 	if source_presentation.visible or portrait.visible:
 		var preview: Control = source_presentation if source_presentation.visible else portrait
@@ -470,15 +486,20 @@ func _choose_gender(gender: int) -> void:
 	_refresh_create()
 
 func _source_portrait(context: Dictionary) -> Dictionary:
-	# An unselected optional image pack must not initialize its unrelated item,
-	# card and monster-book dependencies on the account lobby's first launch.
-	# Already loaded owners can retain an explicit programmatic selection.
-	var requested: bool = ResourceLoader.has_cached(IMAGE_OWNER_PATH) or not OS.get_environment("TWILIGHT_SOURCE523_IMAGES").is_empty() or not OS.get_environment("TWILIGHT_SOURCE523_IMAGES_SHA256").is_empty()
-	for argument: String in OS.get_cmdline_user_args():
-		if argument.begins_with("--source523-images=") or argument.begins_with("--source523-images-sha256="): requested = true
-	if not requested: return {"ok":false,"texture":null,"status":"original_icon_not_installed","reason":"source523_image_pack_not_selected"}
-	var resolver: Script = load(PORTRAIT_PATH)
-	return resolver.resolve(context)
+	return _class_portrait(context)
+
+func _class_portrait(context: Dictionary) -> Dictionary:
+	# The picture is one verified file; the general image owner would open the
+	# whole image index for it. That owner answers only when it is already
+	# loaded with an explicit programmatic selection.
+	var found: Dictionary
+	if CLASS_PORTRAIT.root().is_empty() and ResourceLoader.has_cached(IMAGE_OWNER_PATH):
+		found = (load(PORTRAIT_PATH) as Script).resolve(context)
+	else:
+		found = CLASS_PORTRAIT.resolve(catalog.profile(int(context.class_id),int(context.gender_id)).get("class_assets",{}))
+	if found.get("texture") == null:
+		BOOT_LOG.mark("lobby_portrait_missing",{"class":context.class_id,"gender":context.gender_id,"reason":str(found.get("reason",""))})
+	return found
 
 func _clear_source_controls() -> void:
 	if not is_instance_valid(source_animation_controls): return
@@ -498,7 +519,7 @@ func _source_controls(state: Dictionary) -> void:
 	# Release builds: no per-clip play buttons (a verification tool); the
 	# original presentation loops its idle clip on its own instead.
 	if not FLAGS.developer_ui():
-		_autoplay_source(state)
+		if is_instance_valid(source_presentation): source_presentation.play_idle()
 		return
 	for role: String in ["back_effect","spine","front_effect"]:
 		var layer: Dictionary = state.get("layers",{}).get(role,{})
@@ -514,20 +535,6 @@ func _source_controls(state: Dictionary) -> void:
 				var played: Dictionary = source_presentation.play_layer(source_role,clip,false)
 				if not played.get("ok",false): status.text = "원본 연출을 재생하지 못했습니다.")
 			source_animation_controls.add_child(button)
-
-## The idle loop of each mounted original layer (the character's "idle",
-## an effect's "*Loop*" clip, else its first clip), repeating.
-func _autoplay_source(state: Dictionary) -> void:
-	if not is_instance_valid(source_presentation): return
-	for role: String in ["back_effect","spine","front_effect"]:
-		var layer: Dictionary = state.get("layers",{}).get(role,{})
-		var clips: Array = layer.get("clips",[])
-		if not layer.get("mounted",false) or clips.is_empty(): continue
-		var pick: String = str(clips[0])
-		for clip: Variant in clips:
-			var name: String = str(clip)
-			if (role == "spine" and name == "idle") or (role != "spine" and name.to_lower().contains("loop")): pick = name; break
-		source_presentation.play_layer(role,pick,true)
 
 func _refresh_create() -> void:
 	if create_button == null: return
@@ -573,6 +580,7 @@ func use_loading_fx_scope(scope: RefCounted) -> void:
 func _enter_main() -> void:
 	# The world loads behind the progress overlay (no title a second time); the
 	# Main scene itself was already loaded by the first loading.
+	if _original_ready(): original_skin.drop_roster_character()
 	var loader: Script = load(LOADING_SCREEN) as Script if preload("res://scripts/resources/retired_assets.gd").usable(LOADING_SCREEN) else null
 	if loader != null and loader.call("open", get_tree(), MAIN, false, _loading_fx_scope) != null:
 		_loading_fx_scope = null

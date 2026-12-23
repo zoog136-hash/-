@@ -7,6 +7,9 @@ const RUNTIME_GIT := "654c20e5b0e523040b6366bbd1042510d2645134"
 const MAX_MESH_BYTES := 128 * 1024 * 1024
 const MAX_PAGE_BYTES := 32 * 1024 * 1024
 const MAX_PAGE_PIXELS := 16 * 1024 * 1024
+const STREAM := preload("res://scripts/characters/lobby_spine_mesh_stream.gd")
+## Larger files are read frame by frame (lobby_spine_mesh_stream.gd).
+const STREAM_BYTES := 4 * 1024 * 1024
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"error":code}
@@ -35,7 +38,7 @@ static func _safe_derived(value: Variant) -> bool:
 		if part in ["", ".", ".."] or part != part.strip_edges(): return false
 	return true
 
-static func _read_mesh(root_path: String, entry: Dictionary) -> Dictionary:
+static func _read_mesh(root_path: String, entry: Dictionary, cancel: STREAM.Cancel = null) -> Dictionary:
 	if not root_path.is_absolute_path() or not _safe_derived(entry.get("path")) or not _sha(entry.get("sha256")) or not _whole(entry.get("bytes"),MAX_MESH_BYTES) or int(entry.bytes) <= 0 or entry.get("compression") != "none": return _fail("mesh_bake_entry_invalid")
 	var directory := DirAccess.open(root_path)
 	if directory == null: return _fail("mesh_bake_root_missing")
@@ -50,6 +53,12 @@ static func _read_mesh(root_path: String, entry: Dictionary) -> Dictionary:
 	var file := FileAccess.open(current,FileAccess.READ)
 	if file == null: return _fail("mesh_bake_file_missing")
 	if file.get_length() != int(entry.bytes): return _fail("mesh_bake_size_mismatch")
+	if int(entry.bytes) > STREAM_BYTES:
+		var stream := STREAM.new(current,entry.sha256,cancel)
+		var scanned: Dictionary = stream.scan()
+		if not scanned.get("unsupported",false):
+			if scanned.get("ok",false): scanned["stream"] = stream
+			return scanned
 	var bytes: PackedByteArray = file.get_buffer(int(entry.bytes))
 	if bytes.size() != int(entry.bytes) or _digest(bytes) != entry.sha256: return _fail("mesh_bake_hash_mismatch")
 	# Derived JSON normally escapes non-ASCII names. Native round-trip avoids
@@ -94,30 +103,55 @@ static func _png_size(bytes: PackedByteArray) -> Vector2i:
 	if width <= 0 or height <= 0 or width > 16384 or height > 16384 or width * height > MAX_PAGE_PIXELS: return Vector2i.ZERO
 	return Vector2i(width,height)
 
-static func create(bundle: Dictionary, root_path: String, entry: Dictionary) -> Dictionary:
-	var loaded: Dictionary = _read_mesh(root_path,entry)
+## Reads, checks and decodes everything that needs no drawing or node work,
+## so a worker thread can run it until `cancel` is requested.
+static func prepare(bundle: Dictionary, root_path: String, entry: Dictionary, cancel: STREAM.Cancel = null) -> Dictionary:
+	var loaded: Dictionary = _read_mesh(root_path,entry,cancel)
 	if not loaded.get("ok",false): return loaded
-	var data: Dictionary = loaded.data
-	var error: String = _validate_source(data,bundle)
+	var error: String = _validate_source(loaded.data,bundle)
 	if not error.is_empty(): return _fail(error)
-	var textures: Dictionary = {}
+	var images: Dictionary = {}
 	for path: String in bundle.pages:
 		var bytes: PackedByteArray = bundle.pages[path].bytes
 		var size: Vector2i = _png_size(bytes)
 		if size == Vector2i.ZERO: return _fail("mesh_bake_page_png_header_invalid")
 		var image := Image.new()
 		if image.load_png_from_buffer(bytes) != OK or image.get_size() != size: return _fail("mesh_bake_page_decode_failed")
-		textures[path] = ImageTexture.create_from_image(image)
+		images[path] = image
+	loaded["images"] = images
+	return loaded
+
+## The page textures and an empty player for prepared data (main thread).
+static func open_player(prepared: Dictionary) -> Dictionary:
 	if not preload("res://scripts/resources/retired_assets.gd").usable(PLAYER_PATH): return _fail("mesh_player_not_installed")
 	var player_script: Script = load(PLAYER_PATH) as Script
 	if player_script == null: return _fail("mesh_player_not_installed")
-	var node: Node2D = player_script.new()
-	var configured: Variant = node.call("configure",data,textures)
-	if not configured is Dictionary or configured.get("ok") != true:
-		var detail: String = str(configured.get("error","mesh_player_configuration_failed")) if configured is Dictionary else "mesh_player_configuration_failed"
-		node.free()
-		return _fail(detail)
+	var textures: Dictionary = {}
+	for path: String in prepared.images: textures[path] = ImageTexture.create_from_image(prepared.images[path])
+	prepared.erase("images")
+	return {"ok":true,"node":player_script.new(),"textures":textures}
+
+## Fills the player from the prepared data (any thread, player not in the tree).
+static func fill_player(node: Node2D, prepared: Dictionary, textures: Dictionary) -> Dictionary:
+	var checked: Dictionary = node.call("normalize",prepared.data,textures)
+	if checked.get("ok",false) and prepared.has("stream") and not prepared.stream.finish(): return _fail("mesh_bake_hash_mismatch")
+	return checked
+
+static func result_for(node: Node2D, bundle: Dictionary) -> Dictionary:
 	return {"ok":true,"node":node,"source_sha256":bundle.source_sha256,"supported_major_minor":"3.6","autoplay_disabled":true,"sampling_scope":"source_evaluator_samples_host_alpha_policy","original_render_verified":false,"original_lobby_layout_verified":false}
+
+static func create(bundle: Dictionary, root_path: String, entry: Dictionary) -> Dictionary:
+	var prepared: Dictionary = prepare(bundle,root_path,entry)
+	if not prepared.get("ok",false): return prepared
+	var opened: Dictionary = open_player(prepared)
+	if not opened.get("ok",false): return opened
+	var node: Node2D = opened.node
+	var configured: Dictionary = fill_player(node,prepared,opened.textures)
+	if configured.get("ok",false): configured = node.call("commit")
+	if configured.get("ok") != true:
+		node.free()
+		return _fail(str(configured.get("error","mesh_player_configuration_failed")))
+	return result_for(node,bundle)
 
 static func _utf8_valid(bytes: PackedByteArray) -> bool:
 	# Validate before Godot's UTF-8 decoder, which prints engine errors on bad

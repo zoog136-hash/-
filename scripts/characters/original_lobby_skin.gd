@@ -12,6 +12,7 @@ extends Control
 ## pack without these scenes leaves the lobby's own screen.
 const SELECT = preload("res://scripts/characters/original_lobby_select_window.gd")
 const CREATE = preload("res://scripts/characters/original_lobby_create_window.gd")
+const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
 ## CharacterSelectScene design size (its layouts' Layer size).
 const DESIGN := Vector2(1200.0, 675.0)
 ## Where the lent controls sit (design space, y down): the name field in
@@ -33,6 +34,9 @@ var _overlay: Control
 var _select = SELECT.new()
 var _create = CREATE.new()
 var _lent: Dictionary = {}
+## The selected character on the 캐릭터 선택 (the same class presentation the
+## creation uses), in that layout's own Nd_Char_Appear slot.
+var roster_character: Control
 var last_result: Dictionary = {}
 
 ## True when `candidate` carries every scene this screen mounts.
@@ -93,17 +97,53 @@ func show_roster() -> Dictionary:
 	_select.selected_id = lobby.selected_id
 	_select.can_create = lobby.snapshot.get("characters", []).size() < 13 and str(lobby.catalog.problem).is_empty()
 	_select.job_name = lobby.catalog.job_name
+	_select.class_name_of = _class_name
 	_select.on_select = func(id: String) -> void: lobby._select(id)
 	_select.on_create = func() -> void: lobby._show_creation()
 	_select.on_enter = func() -> void: lobby._enter()
 	_return_lent()
 	_lend("status", lobby.status, STATUS_RECT)
 	last_result = _select.open_window(_coordinates) if not _select.is_open() else _select.refresh()
-	return _shown("roster", last_result)
+	var shown: Dictionary = _shown("roster", last_result)
+	if mode == "roster": _show_roster_character()
+	return shown
+
+func _class_name(id: int) -> String:
+	for row: Dictionary in lobby.catalog.classes:
+		if int(row.id) == id: return str(row.get("source", {}).get("Name", ""))
+	return ""
+
+func _show_roster_character() -> void:
+	var entry: Dictionary = _select._selected_entry()
+	var class_id: int = int(entry.get("class_id", 0))
+	var gender: int = int(entry.get("gender_id", 0))
+	if class_id <= 0 or gender <= 0:
+		drop_roster_character()
+		return
+	if not is_instance_valid(roster_character):
+		roster_character = PRESENTATION.new()
+		roster_character.name = "SelectedCharacter"
+		roster_character.load_body_in_background = true
+		add_child(roster_character)
+	_lend_presentation(roster_character, _select)
+	var shown: Dictionary = roster_character.presentation_status()
+	if shown.get("class_id") == class_id and shown.get("gender_id") == gender: return
+	roster_character.select_profile(class_id, gender)
+	roster_character.play_idle()
+
+## Frees the roster's character (creation, the lobby's own screen, entering).
+func drop_roster_character() -> void:
+	_return_key("character")
+	if not is_instance_valid(roster_character): return
+	roster_character.hide()
+	roster_character.clear_selection()
+	roster_character.queue_free()
+	roster_character = null
 
 ## Shows the original 캐릭터 생성 for the lobby's creation state.
 func show_creation() -> Dictionary:
 	_return_lent()
+	drop_roster_character()
 	_select.close()
 	_create.classes = lobby.catalog.classes
 	_sync_creation()
@@ -132,7 +172,9 @@ func refresh() -> void:
 	if mode == "roster":
 		if _select.selected_id == lobby.selected_id: return
 		_select.selected_id = lobby.selected_id
+		_return_key("character")
 		last_result = _select.refresh()
+		if last_result.get("ok", false): _show_roster_character()
 	elif mode == "creation":
 		var before: Array = [_create.selected_class, _create.selected_gender, _create.ready_to_create]
 		_sync_creation()
@@ -156,6 +198,7 @@ func _sync_creation() -> void:
 ## Hands everything back and leaves the lobby's own screen.
 func fall_back() -> void:
 	_return_lent()
+	drop_roster_character()
 	_select.close()
 	_create.close()
 	mode = ""
@@ -192,8 +235,11 @@ func _lend(key: String, control: Control, rect: Rect2, host: Node = null) -> voi
 ## Lends the lobby's class presentation to the original Nd_Char_Appear slot.
 func _lend_character() -> void:
 	var presentation: Variant = lobby.get("source_presentation")
-	if not presentation is Control or not is_instance_valid(presentation) or not _create.is_open(): return
-	var located: Dictionary = _create._locate(_create._scene, _create._out, "Nd_Char_Appear")
+	if presentation is Control and is_instance_valid(presentation): _lend_presentation(presentation, _create)
+
+func _lend_presentation(presentation: Control, window: RefCounted) -> void:
+	if not window.is_open(): return
+	var located: Dictionary = window._locate(window._scene, window._out, "Nd_Char_Appear")
 	if not located.get("ok", false): return
 	var slot: Variant = located.player.source_nodes.get(located.offset)
 	if slot is Node2D:
