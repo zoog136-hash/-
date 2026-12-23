@@ -9,6 +9,7 @@ func check(ok: bool,message: String) -> void:
 	checks+=1
 	if not ok:failures.append(message);push_error(message)
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"PATCH523_HP_INTERVAL_RESULT","original cards and collections"):return
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://data/cards/patch523_collections.json"))
 	var rows: Array=data.collections.filter(func(r: Dictionary) -> bool:return int(r.source_original.ID) in [14813,16521])
 	var owned: Dictionary={}
@@ -57,19 +58,21 @@ func run() -> void:
 	check(world._stun_resistance_stat()==stun+3,"actual World stun reader uses live HP")
 	check(world._fear_resistance_stat()==fear+5,"actual World fear reader uses live HP")
 	check(world.card_collections.rebuild_count==rebuilds,"HP query does not rebuild1793 ownership rows")
-	print("HP_INTERVAL_STAGE live readers passed; opening UI")
-	world.hud.open_normal_card_collections("마법인형")
-	for frame: int in range(6):await process_frame
-	var view=world.hud.normal_card_collection_view
-	var texts: Array=view.totals_body.find_children("*","Label",true,false).map(func(label: Label) -> String:return label.text)
-	check(texts.any(func(t: String) -> bool:return t.contains("+5% | +5%")),"actual effect panel shows active HP branch and maximum")
-	world.hp=maximum;view.refresh()
-	texts=view.totals_body.find_children("*","Label",true,false).map(func(label: Label) -> String:return label.text)
-	check(texts.any(func(t: String) -> bool:return t.contains("0% | +5%")),"open panel updates HP effect without ownership changes")
+	print("HP_INTERVAL_STAGE live readers passed; displayed effects")
+	# What the collection windows list: the branch of the current HP, and the best one.
+	var fear_row: Dictionary=core.definitions.filter(func(r: Dictionary) -> bool:return r.id=="base508:collection:16521")[0]
+	var shown: Callable=func(best: bool) -> Array:
+		return world.card_collections.displayed_effects(fear_row,best).filter(func(e: Dictionary) -> bool:return e.has("source_interval_id")).map(func(e: Dictionary) -> float:return float(e.value))
+	check(shown.call(false)==[5.0] and shown.call(true)==[5.0],"the active HP branch and the best branch are listed: "+str([shown.call(false),shown.call(true)]))
+	world.hp=maximum
+	check(shown.call(false).is_empty() and shown.call(true)==[5.0],"at full HP only the best branch is listed: "+str([shown.call(false),shown.call(true)]))
 	check(world.card_collections._completed.has("base508:collection:16521"),"HP outside active intervals does not undo acquisition completion")
 	world.hp=0
 	check(world.card_collections.interval_bonus("fear_resistance:percent",0,maximum)==0,"dead player has no conditional branch")
-	check(not world.card_collections.set_source_server_context({}),"clear native context")
+	# No context means the game's own default server (KR 1, collection_runtime); a
+	# server the original limit does not list is the ineligible case.
+	check(not world.card_collections.set_source_server_context({}) and world.card_collections.source_server_context().is_empty(),"clear native context")
+	check(world.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":profile.ServiceRegionCode,"WorldNo":999999}),"a server outside the original limit")
 	check(world.card_collections.interval_bonus("fear_resistance:percent",50,100)==0,"clearing eligibility removes dynamic bonus")
 	check(FileAccess.get_file_as_string(world.save_path())==save_before,"HP reads and UI never write saves")
 	# Real source ownership/context drives the live damage channels as a whole;

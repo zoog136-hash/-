@@ -3,8 +3,8 @@ extends RefCounted
 const DATA=preload("res://scripts/cards/patch523_slot_data.gd")
 const Unlock=preload("res://scripts/cards/native_relic_unlock_item.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
-const MAP=preload("res://scripts/cards/native_doll_subslot.gd").MAP
-const EXTRA_MAP={"PVEDamageReductionPercent":"pve_damage_reduction_pct","PVEMeleeHit":"pve_melee_hit","PVERangeHit":"pve_ranged_hit","PVEMagicHit":"pve_magic_hit","PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","PierceMeleeDamageReduction":"melee_reduction_ignore","PierceRangeDamageReduction":"ranged_reduction_ignore","PierceMagicDamageReduction":"magic_reduction_ignore","CriticalMeleeDamage":"melee_critical_damage","CriticalRangeDamage":"ranged_critical_damage","CriticalMagicDamage":"magic_critical_damage"}
+const Doll=preload("res://scripts/cards/native_doll_subslot.gd")
+const EXTRA_MAP={"PVEDamageReductionPercent":"pve_damage_reduction_pct","PVEMeleeHit":"pve_melee_hit","PVERangeHit":"pve_ranged_hit","PVEMagicHit":"pve_magic_hit","PierceMeleeDamageReduction":"melee_reduction_ignore","PierceRangeDamageReduction":"ranged_reduction_ignore","PierceMagicDamageReduction":"magic_reduction_ignore","CriticalMagicDamage":"magic_critical_damage","PVEPierceDamageReductionPercent":"pve_damage_amp_pct"}
 const FIELD: String="native_relic_subslot_identity"
 
 static func identity_key(identity: String) -> String:
@@ -106,14 +106,15 @@ static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 			out.invoke_options.append(effect.duplicate(true));continue
 		# Exact secondary rows already omit XP/cooldown/skill-level options.
 		# Unsupported targeted, spell and invoke declarations remain visible.
-		if int(effect.bonus.BonusApplicationTypeID)!=0 or int(effect.bonus.BonusApplicationTargetID)!=0 or (not MAP.has(name_value) and not EXTRA_MAP.has(name_value)):out.pending.append(effect);continue
+		var key: String=Doll.stat_key(effect,EXTRA_MAP)
+		if key.is_empty():out.pending.append(effect);continue
 		var amount: float=float(effect.bonus.Value)
 		if effect.unit.Name in ["Percentage","ValuePercent","Weight"]:
 			var denominator: float=float(effect.ui_unit.get("Denominator",0))
 			if denominator<=0:out.pending.append(effect);continue
 			amount/=denominator
 		elif effect.unit.Name!="Value":out.pending.append(effect);continue
-		var key: String=EXTRA_MAP.get(name_value,MAP.get(name_value,""));out.stats[key]=float(out.stats.get(key,0))+amount
+		out.stats[key]=float(out.stats.get(key,0))+amount
 	return out
 
 static func status_available(runtime: RefCounted,identity: String,status_id: int) -> bool:

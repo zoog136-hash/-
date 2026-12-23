@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "ai_user_critical_effect_main_test": {
+   "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -306,6 +309,9 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
+  "extra_summon_slot_options_main_test": {
+   "reason": "추가 소환 칸(11)의 인형·성물 원본 행(PVP·회복·스턴/공포 내성·적중 등)이 실제 Main에서 읽는 곳까지 한 번만 적용되는지 원본 팩으로 확인"
+  },
   "shop_draw_keypad_max_main_test": {
    "reason": "Needs the original pack: 뽑기 offers are opened, limited and bought at MAX by touch in the original shop window on actual Main at 2000x897. Without the pack it reports skipped."
   },
@@ -331,6 +337,9 @@
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
+  },
+  "routine_claim_all_partial_main_test": {
+    "reason": "Needs the original UI pack and definitions on actual Main: the 퀘스트 window's 미션 tab 모두 받기 with three receivable 일간 missions, one of whose claims cannot be saved (injected writer error). The two others pay once, the refused one stays open with its reason, a second 모두 받기 pays nothing, and it pays once when its save works. Without the pack it reports skipped."
   },
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
@@ -568,6 +577,23 @@
    "display": true
   },
   "item_scroll_arrival_waive523_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
+  "patch523_hp_interval_test": {
+   "reason": "Needs the original 523 tables: the HP-interval card collections on actual Main apply each original interval's bonus at its HP share only, once, and follow the character's HP."
+  },
+  "native_reusable_teleport_bag_test": {
+   "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
+  },
+  "patch523_effect_runtime_test": {
+   "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
+  },
+  "critical_effect_pixels_gl_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
+  "critical_screen_probe_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },

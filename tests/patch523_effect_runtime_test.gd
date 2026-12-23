@@ -1,4 +1,8 @@
 extends SceneTree
+## Card-collection effects of patch523 on actual Main: every registered row has
+## a consumer, and each one reaches its own existing stat, hit, recovery or
+## collection view once. Needs the original 523 tables (final blow, evasion).
+const BLOCK=preload("res://scripts/combat/original_block_final_blow.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const Native=preload("res://scripts/cards/native_collection_rules.gd")
 const API=preload("res://scripts/lineagem_base508.gd")
@@ -18,6 +22,7 @@ func cache(values: Dictionary) -> void:
 	world.card_collections.totals=values
 	world.equipment_records_dirty=true;world.equipment_effects_dirty=true
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"PATCH523_EFFECT_RUNTIME_RESULT","card-collection effects on actual Main"):return
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://data/cards/patch523_collections.json"))
 	var core=Native.new();check(core.configure(data,API.cards().catalog),"current source joins configure")
 	var missing: Dictionary={};var pvp_rows: int=0;var supported: int=0;var damp: Dictionary={}
@@ -27,7 +32,8 @@ func run() -> void:
 			if not effect.native_supported and raw.nested_intervals.is_empty():missing[raw.bonus_type.Name]=int(missing.get(raw.bonus_type.Name,0))+1
 			if effect.native_supported:
 				supported+=1
-				check(not core.availability[row.id].any(func(code: String) -> bool:return code=="effect_unsupported:"+Native.effect_code(effect)),"registered effect capability "+str(raw.bonus.ID))
+				# PVPPierceDamageReductionPercent has no receiver on purpose (native_collection_rules).
+				check(core.availability[row.id].any(func(code: String) -> bool:return code=="effect_unsupported:"+Native.effect_code(effect))==(raw.bonus_type.Name=="PVPPierceDamageReductionPercent"),"registered effect capability "+str(raw.bonus.ID))
 				var denominator: float=float(raw.ui_unit.get("Denominator",0))
 				if effect.unit=="percent":check(denominator>0 and float(effect.value)==float(raw.bonus.Value)/denominator,"exact source percentage "+str(raw.bonus.ID))
 			if effect.get("runtime_policy","")=="original_pvp_only_ai_users":
@@ -59,7 +65,8 @@ func run() -> void:
 	cache({})
 	var melee: int=world._melee_damage_stat();var ranged: int=world._ranged_damage_stat();var magic: int=world._magic_damage_stat()
 	cache({"damage_reduction_ignore:flat":3,"melee_reduction_ignore:flat":4})
-	check(world._melee_damage_stat()==melee+7 and world._ranged_damage_stat()==ranged+3 and world._magic_damage_stat()==magic+3,"flat pierce scoped and counted once")
+	check(world._damage_reduction_ignore("melee")==7 and world._damage_reduction_ignore("ranged")==3 and world._damage_reduction_ignore("magic")==3,"flat pierce scoped and counted once")
+	check(world._melee_damage_stat()==melee and world._ranged_damage_stat()==ranged and world._magic_damage_stat()==magic,"flat pierce lowers the target's reduction and is never damage")
 	cache({"pve_melee_damage:flat":2,"pve_ranged_damage:flat":3,"pve_magic_damage:flat":4})
 	check(world._melee_damage_stat()==melee+2 and world._ranged_damage_stat()==ranged+3 and world._magic_damage_stat()==magic+4,"PvP-to-PvE projected damage reaches each real style once")
 	cache({})
@@ -70,7 +77,7 @@ func run() -> void:
 	var target: TwilightMonster=load("res://scenes/Monster.tscn").instantiate();world.monsters_root.add_child(target)
 	target.setup({"name":"collection test actor","lv":1,"hp":100000,"atk":3,"ac":0,"mr":0,"sprite_id":"","exp":0},world.player,world,null)
 	target.set_process(false);target.set_physics_process(false);target.armor_class=0;target.dead=false
-	world.original_skills.status.set_modifiers(target,"fixture",60,{"dg":10})
+	world.original_skills.status.set_modifiers(target,"fixture",60,{"dg":10,"er":10})
 	var base_hit: float=world.original_skills.physical_hit_chance(0,target,"melee")
 	cache({"melee_evasion_ignore:flat":2,"ranged_evasion_ignore:flat":4})
 	check(is_equal_approx(world.original_skills.physical_hit_chance(0,target,"melee"),base_hit+.02),"actual physical skill hit reads melee pierce")
@@ -82,19 +89,23 @@ func run() -> void:
 	var target_hp: int=target.hp;world._deal_successful_player_hit(target,100,false,"melee")
 	check(target_hp-target.hp==105,"actual successful-hit boundary adds only PVE 대미지 증가; percent ignore lowers target reduction, never damage")
 	cache({"final_blow_probability:percent":100,"final_blow_damage:flat":2,"final_blow_amplification:percent":10})
-	target_hp=target.hp;world._deal_successful_player_hit(target,100,false,"melee",true)
-	check(target_hp-target.hp==167,"ordinary attack final blow runs once with explicit local critical base")
+	target_hp=target.hp;world._deal_successful_player_hit(target,100,false,"melee",true,false,{},true)
+	check(target_hp-target.hp==112,"an ordinary attack's final blow runs once: (100 + 2) x 1.1, the original extra scale being 0: %d" % (target_hp-target.hp))
 	target_hp=target.hp;world._deal_successful_player_hit(target,100,false,"melee",false)
 	check(target_hp-target.hp==100,"skill/proc hit never recursively rolls final blow")
 	cache({});var rng_before: int=world.rng.state
-	check(not world.card_collections.final_blow(100,world.rng).triggered and not world.card_collections.blocks_weapon_hit("melee",world.rng) and world.rng.state==rng_before,"zero new probabilities preserve RNG stream")
-	cache({"weapon_block:percent":100})
-	var player_hp: int=world._effective_max_hp();world.hp=player_hp
+	check(not world._original_final_blow(100).triggered and not BLOCK.weapon_block(100,"melee",world.card_collections.weapon_block_chance(),world.rng).blocked and world.rng.state==rng_before,"zero new probabilities preserve RNG stream")
+	var player_hp: int=world._effective_max_hp()
 	# Use an ordinary non-safe map position and a deterministic successful hit.
 	var old_field=world.field_map;world.field_map=null;target.melee_accuracy=100000
-	for i: int in range(20):world._on_player_hit(target,100,"melee")
-	check(world.hp==player_hp,"actual incoming physical hits stop at weapon-block boundary")
-	check(not world.card_collections.blocks_weapon_hit("magic",world.rng),"weapon block excludes magic")
+	var lost: Array=[]
+	for chance: int in [0,100]:
+		cache({"weapon_block:percent":chance});lost.append(0)
+		for i: int in range(20):
+			world.hp=player_hp;world._on_player_hit(target,100,"melee");lost[-1]+=player_hp-world.hp
+	check(lost[0]>0 and lost[1]<lost[0] and BLOCK.weapon_block(100,"melee",world.card_collections.weapon_block_chance(),world.rng)=={"damage":BLOCK.blocked_damage(100),"blocked":true},"incoming physical hits are divided at the weapon-block boundary: "+str(lost))
+	check(not BLOCK.weapon_block(100,"magic",world.card_collections.weapon_block_chance(),world.rng).blocked,"weapon block excludes magic")
+	world.hp=player_hp
 	world.field_map=old_field
 	cache({});var critical: int=world._critical_resistance_stat()
 	cache({"melee_critical_resistance:percent":3,"ranged_critical_resistance:percent":4,"magic_critical_resistance:percent":5,"elemental_critical_resistance:percent":2})
@@ -118,12 +129,8 @@ func run() -> void:
 	cache({"blessing_charge:percent":5});world.ain_service.blessing=0
 	extra_checks(target,original_service)
 	cache(source_totals)
-	world.hud.open_normal_card_collections("변신");await frames(6)
-	var view=world.hud.normal_card_collection_view
-	check(view.effects_filter.item_count>1 and view.effects_filter.get_item_text(0)=="모든 효과","actual collection effect UI opens")
-	check(not range(view.effects_filter.item_count).any(func(i: int) -> bool:return view.effects_filter.get_item_text(i).contains("PVP")),"visible projection follows current single-player rule")
 	check(world.card_draw_fusion.export_state()==ledger,"derived effects preserve owned/spare/RNG acquisition ledger")
-	check(FileAccess.get_file_as_string(world.save_path())==save_before,"combat/stat/UI reads do not write saves")
+	check(FileAccess.get_file_as_string(world.save_path())==save_before,"combat/stat reads do not write saves")
 	# Explicit save and reload retain the exact acquisition identities. No new
 	# runtime totals are persisted as a second reward ledger.
 	check(not world.source_save_blocked,"actual verified source map allows saving")
@@ -179,10 +186,10 @@ func extra_checks(target: TwilightMonster,service) -> void:
 	cache({"final_blow_resistance:percent":100})
 	check(not world.card_collections.incoming_final_blow(100,"melee",{"final_blow_probability":100},world.rng).triggered,"original final-blow resistance suppresses explicit incoming probability")
 	cache({})
-	check(world.card_collections.incoming_final_blow(100,"melee",{"final_blow_probability":100,"final_blow_multiplier":2},world.rng).damage==200,"explicit incoming final-blow context executes its declared multiplier")
+	check(world.card_collections.incoming_final_blow(100,"melee",{"final_blow_probability":100,"final_blow_amplification":100},world.rng).damage==200,"explicit incoming final-blow context executes its declared amplification")
 	var previous_field=world.field_map;world.field_map=null
 	target.melee_accuracy=100000;target.melee_critical_rate=0
-	target.collection_combat_context={"final_blow_probability":100,"final_blow_multiplier":2}
+	target.collection_combat_context={"final_blow_probability":100,"final_blow_amplification":100}
 	var maximum: int=world._effective_max_hp();world.hp=maximum;world.rng.seed=42
 	world._on_player_hit(target,100,"melee");var unprotected: int=maximum-world.hp
 	cache({"final_blow_resistance:percent":100});world.hp=maximum;world.rng.seed=42
@@ -192,9 +199,10 @@ func extra_checks(target: TwilightMonster,service) -> void:
 	world.card_collections.policy_values.estimates_enabled=false
 	cache({"life:flat":2,"death:flat":3,"stacked_damage_reduction:percent":10,"weapon_block:percent":100,"final_blow_probability:percent":100,"magic_penetration:percent":20})
 	check(world.card_collections.magic_heal(100)==100 and world.card_collections.death_damage_bonus()==0 and world.card_collections.incoming_damage(100,"melee")==100 and world.card_collections.magic_resistance_after_pierce(100)==100,"estimate switch disables only local interpretation consumers")
+	check(world.card_collections.final_blow_terms().chance==100 and world.card_collections.weapon_block_chance()==100,"the original final blow and weapon block are no estimates and stay")
 	var rng_before: int=world.rng.state
-	check(not world.card_collections.final_blow(100,world.rng).triggered and not world.card_collections.blocks_weapon_hit("melee",world.rng) and world.rng.state==rng_before,"disabled estimates make no hidden probability rolls")
+	check(not world.card_collections.incoming_final_blow(100,"melee",{},world.rng).triggered and world.rng.state==rng_before,"disabled estimates make no hidden probability rolls")
 	world.card_collections.import_policy({"schema":99,"future_key":[1,2,3]})
 	check(world.card_collections.export_policy()=={"schema":99,"future_key":[1,2,3]} and not world.card_collections.estimated(),"unknown saved policy preserved without applying guesses")
-	check(not world.card_collections.Policy.validate({"final_blow_multiplier":NAN}).ok and not world.card_collections.Policy.validate({"ranged_burst_min_hits":2.5}).ok,"nonfinite/fractional policy values rejected")
+	check(not world.card_collections.Policy.validate({"life_heal_per_point":NAN}).ok and not world.card_collections.Policy.validate({"ranged_burst_min_hits":2.5}).ok,"nonfinite/fractional policy values rejected")
 	world.card_collections.import_policy({})

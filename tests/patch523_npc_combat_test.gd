@@ -61,7 +61,7 @@ func put(catalog: RefCounted, table: String, row: Dictionary) -> void:
 	if not catalog.content.tables.has(table): catalog.content.tables[table] = {}
 	catalog.content.tables[table][str(row.ID)] = {"row":row,"source_row_1based":1}
 func fixture() -> RefCounted:
-	var c = CATALOG.new(); c.content = {"tables":{}}
+	var c = CATALOG.new(); c.content = {"tables":{},"input_kind":"twilight.current523.npc-input.v1"}; c.source_available = true
 	put(c,"NpcClass",{"ID":111,"Sprite":222,"TestNPC":false})
 	for unit: Dictionary in [{"ID":1,"Name":"Value"},{"ID":2,"Name":"Seconds"},{"ID":3,"Name":"BuffClassID"},{"ID":4,"Name":"TrueFalse"},{"ID":5,"Name":"SpellClassID"}]: put(c,"Unit",unit)
 	for type: Dictionary in [{"ID":1,"Name":"SpellDamageBase","UnitID":1},{"ID":2,"Name":"BuffClassID","UnitID":3},{"ID":3,"Name":"SpellBuffDuration","UnitID":2},{"ID":4,"Name":"CannotUseItem","UnitID":4},{"ID":5,"Name":"CannotCastSpell","UnitID":4},{"ID":6,"Name":"NextSpellClassID","UnitID":5}]: put(c,"BonusType",type)
@@ -110,7 +110,7 @@ func run() -> void:
 	check(service.effects.is_empty(),"missing source art produces no synthetic VFX")
 	test_followups(service,world,actor)
 	if failed: quit(1); return
-	print("PATCH523_NPC_COMBAT_OK checks=",checks," synthetic_fixture=true")
+	print("PATCH523_NPC_COMBAT_RESULT ",JSON.stringify({"checks":checks,"failures":[],"synthetic_fixture":true}))
 	service.clear(); world.free(); quit()
 
 func ready_action(actor: Node) -> void:

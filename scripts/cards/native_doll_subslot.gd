@@ -4,7 +4,16 @@ const INPUT=preload("res://scripts/cards/current523_option_combat_input.gd")
 const Slots=preload("res://scripts/cards/option_slot_definitions.gd")
 const Scroll=preload("res://scripts/cards/native_secondary_summon_scroll.gd")
 const FIELD: String="native_subslot_identity"
-const MAP={"HPPlus":"hpFlat","HPPlusPercent":"hpPct","Strength":"strFlat","Dexterity":"dexFlat","Intelligence":"intFlat","CarryPlus":"weightBonus","ArmorClass":"def","ArmorClassBonus":"def","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","PierceDamageReduction":"damage_reduction_ignore","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","SpellPower":"sp","Constitution":"conFlat","MPPlus":"mpFlat","DamageReduction":"damageReduction","MagicResist":"mr","MeleeEvasion":"dg","RangeEvasion":"er","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","HPPotionIncreaseStatic":"potionHealFlat","HPPotionIncreasePercent":"potionHealPct","PVEDamageReduction":"pve_damage_reduction","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage"}
+const MAP={"HPPlus":"hpFlat","HPPlusPercent":"hpPct","Strength":"strFlat","Dexterity":"dexFlat","Intelligence":"intFlat","CarryPlus":"weightBonus","ArmorClass":"def","ArmorClassBonus":"def","AttackSpeedBonus":"attackSpeed","MoveSpeedBonus":"moveSpeedPct","PierceDamageReduction":"damage_reduction_ignore","MeleeHit":"meleeHit","RangeHit":"rangedHit","MagicHit":"magicHit","SpellPower":"sp","Constitution":"conFlat","MPPlus":"mpFlat","DamageReduction":"damageReduction","MagicResist":"mr","MeleeEvasion":"dg","RangeEvasion":"er","MeleeDamage":"meleeDamage","RangeDamage":"rangedDamage","MagicDamage":"magicDamage","MeleeCritical":"meleeCrit","RangeCritical":"rangedCrit","HPPotionIncreaseStatic":"potionHealFlat","HPPotionIncreasePercent":"potionHealPct","PVEDamageReduction":"pve_damage_reduction","PVEMeleeAdditionDamage":"pve_melee_damage","PVERangeAdditionDamage":"pve_ranged_damage","PVEMagicAdditionDamage":"pve_magic_damage",
+	# Same fields as the main card (active_card_options523). pvp_* fields are
+	# read only against AI users (world._pvp_stat).
+	"PVPDamageReduction":"pvp_damage_reduction","PVPDamageReductionPercent":"pvp_damage_reduction_pct","PiercePVPDamageReduction":"pvp_reduction_ignore","PVPMeleeAdditionDamage":"pvp_melee_damage","PVPRangeAdditionDamage":"pvp_ranged_damage","PVPMagicAdditionDamage":"pvp_magic_damage",
+	"RegenHP":"equipment523_regen_hp","RegenMP":"equipment523_regen_mp","AbsoluteRegenHP":"equipment523_regen_hp","AbsoluteRegenMP":"equipment523_regen_mp",
+	"PierceMeleeEvasion":"melee_evasion_ignore","PierceRangeEvasion":"ranged_evasion_ignore","CriticalMeleeDamage":"melee_critical_damage","CriticalRangeDamage":"ranged_critical_damage","MagicCritical":"magicCrit","DamageReductionPercent":"pve_damage_reduction_pct",
+	"AttackDrainHP":"source_card_attack_drain_hp","FinalBlowProbability":"source_card_final_blow_pct","FinalBlowAdditionalDmg":"source_card_final_blow_damage","FinalBlowAdditionalScale":"source_card_final_blow_scale"}
+## BonusApplicationType 2: the target is a SpecialResistanceType row (6 Stun, 8 Fear).
+const STATUS={6:"stun",8:"fear"}
+const STATUS_OPTIONS={"SpecialResistance":"_resistance","HitSpecialResistance":"_accuracy"}
 static func validate(value: Dictionary) -> String:
 	var unlock_error: String=preload("res://scripts/cards/native_doll_unlock_item.gd").validate(value)
 	if not unlock_error.is_empty():return unlock_error
@@ -36,6 +45,13 @@ static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: D
 	if not catalog.has(main_id) or not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",main_id):return {"ok":false,"code":"main_ownership_condition","error":"주 인형 보유를 확인하세요"}
 	if int(main.get("source_card_id",0))==int(row.card.ID):return {"ok":false,"code":"same_card","error":"주 인형에 사용 중인 카드는 추가로 소환할 수 없습니다"}
 	return {"ok":true}
+## Record field of one secondary option; empty when nothing reads the row.
+static func stat_key(effect: Dictionary,extra: Dictionary={}) -> String:
+	var name_value: String=str(effect.type.Name);var target: int=int(effect.bonus.BonusApplicationTargetID)
+	match int(effect.bonus.BonusApplicationTypeID):
+		0:return str(extra.get(name_value,MAP.get(name_value,""))) if target==0 else ""
+		2:return STATUS[target]+STATUS_OPTIONS[name_value] if STATUS.has(target) and STATUS_OPTIONS.has(name_value) else ""
+	return ""
 static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 	var out: Dictionary={"stats":{},"pending":[],"status_effect_ids":[],"slot_index":11,"summon_binding":{},"invoke_options":[],"source_zero_effects":[]}
 	var row: Dictionary=subslot_row(identity)
@@ -59,7 +75,8 @@ static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 		if name_value=="InvokeOption" and int(effect.bonus.BonusApplicationTypeID)==10 and int(effect.bonus.BonusApplicationTargetID) in [10661,3323]:
 			out.invoke_options.append(effect.duplicate(true));continue
 		if name_value=="StatusEffectID":out.status_effect_ids.append(int(effect.bonus.Value));continue
-		if int(effect.bonus.BonusApplicationTypeID)!=0 or int(effect.bonus.BonusApplicationTargetID)!=0 or not MAP.has(name_value):out.pending.append(effect.duplicate(true));continue
+		var key: String=stat_key(effect)
+		if key.is_empty():out.pending.append(effect.duplicate(true));continue
 		if effect.link.has("CharacterLevel") and (int(effect.link.CharacterLevel)!=0 or int(effect.link.CharacterClass)!=0 or int(effect.link.MinSpellLevel)!=0):out.pending.append(effect.duplicate(true));continue
 		var amount: float=float(effect.bonus.Value)
 		if effect.unit.Name in ["Percentage","ValuePercent","Weight"]:
@@ -67,7 +84,7 @@ static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 			if denominator<=0:out.pending.append(effect.duplicate(true));continue
 			amount/=denominator
 		elif effect.unit.Name!="Value":out.pending.append(effect.duplicate(true));continue
-		var key: String=MAP[name_value];out.stats[key]=float(out.stats.get(key,0))+amount
+		out.stats[key]=float(out.stats.get(key,0))+amount
 	return out
 
 static func secondary_groups(identity: String) -> Array:

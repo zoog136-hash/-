@@ -12,6 +12,7 @@ const ORDINARY_SCROLL := 313
 var checks: int = 0
 var failures: Array[String] = []
 var fixture: PlayableField
+var saved_rng: Dictionary = {}
 
 class RestrictedField extends OriginalPlayableField:
 	var verified_landing := Vector2.INF
@@ -39,6 +40,7 @@ func check(ok: bool, label: String) -> bool:
 	return ok
 
 func _run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"NATIVE_REUSABLE_TELEPORT_BAG_RESULT","original scrolls and bag"): return
 	if check(SOURCE.identity().get("source_sha256")==SOURCE.SOURCE_SHA and not OS.get_environment("TWILIGHT_SOURCE_UI_SHA256").is_empty(),"installed original definitions and bag"):
 		await _exercise()
 	print("NATIVE_REUSABLE_TELEPORT_BAG_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"navigation_fixture":fixture!=null}))
@@ -60,7 +62,8 @@ func _exercise() -> void:
 func _use(world: TwilightWorld, reference: String) -> void:
 	var hud: Node = world.hud
 	hud._close_workspace()
-	hud.toggle_inventory()
+	# The bag stays open under other windows; its button would close it then.
+	if not hud.original_inventory_is_open():hud.toggle_inventory()
 	# The original bag publishes the visible rows on the next UI frame.
 	await process_frame
 	await process_frame
@@ -136,14 +139,15 @@ func _test_scrolls(world: TwilightWorld) -> void:
 	check(world.inventory.get(native,0)==2 and STACK.proof(world,uid)==before_receipt and world.consumable_service.export_state()==ledger,"physical reuse retains both units, receipt and consumption ledger")
 	var land: int = world._regional_return_land()
 	await _reload(world,preview.destination)
-	check(world._regional_return_land()==land and world.player.global_position.is_equal_approx(preview.destination) and world.rng.state==int(preview.patch523_transaction_rng.state),"same land, destination and committed RNG survive reload")
+	# The restarted world already rolls again, so the committed state is read from the save.
+	check(world._regional_return_land()==land and _same_spot(world.player.global_position,preview.destination) and str(saved_rng.get("state"))==str(preview.patch523_transaction_rng.state),"same land, destination and committed RNG survive reload")
 	var legacy_preview: Dictionary = EFFECTS.prepare(world,records[LEGACY_SCROLL],"teleport")
 	if not check(legacy_preview.get("ok",false),"the second scroll has a valid landing"):
 		return
 	await _use(world,legacy)
 	check(world.player.global_position==legacy_preview.destination and world.inventory.get(legacy,0)==2,"old name-keyed stock of the second scroll moves without debit")
 	await _reload(world,legacy_preview.destination)
-	check(world.inventory.get(legacy,0)==2 and world.inventory.get(native,0)==2 and STACK.proof(world,uid)==before_receipt and world.player.global_position.is_equal_approx(legacy_preview.destination),"both unspent stocks, physical receipt and second landing survive a normal reload")
+	check(world.inventory.get(legacy,0)==2 and world.inventory.get(native,0)==2 and STACK.proof(world,uid)==before_receipt and _same_spot(world.player.global_position,legacy_preview.destination),"both unspent stocks, physical receipt and second landing survive a normal reload")
 	if not check(SUPPLY.commit(world,[{"item_class_id":ORDINARY_SCROLL,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"teleport_control_test"}),"ordinary teleport scroll is granted"):
 		return
 	var ordinary: String = records[ORDINARY_SCROLL].name
@@ -164,10 +168,22 @@ func _attach_fixture(world: TwilightWorld, position: Vector2) -> void:
 	world.astar = fixture.astar
 	world.player.global_position = position
 
+## Within one map cell: the original map saves whole cells.
+func _same_spot(a: Vector2, b: Vector2) -> bool:
+	return a.is_equal_approx(b) if fixture!=null else a.distance_to(b)<=48.0
+
 func _reload(world: TwilightWorld, destination: Vector2) -> void:
+	# A transaction save is written by the worker.
+	world._finish_background_save(true)
 	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-	var saved: Array = disk.get("position",[]) if disk is Dictionary else []
-	check(saved.size()==2 and Vector2(float(saved[0]),float(saved[1])).is_equal_approx(destination),"save records the actual landing coordinates")
+	var cursor: Variant = disk.get("character_source_cursor",{}) if disk is Dictionary else {}
+	# On the original map the place is the character's source cell; `position`
+	# keeps the older map's spot (current523_aden_play_controller).
+	var saved: Array = (cursor.get("source_position",[]) if cursor is Dictionary else []) if fixture==null else (disk.get("position",[]) if disk is Dictionary else [])
+	var landed: Vector2 = Vector2(float(saved[0]),float(saved[1])) if saved.size()==2 else Vector2.INF
+	if fixture==null and landed.is_finite(): landed = world.field_map.coordinates.to_world(landed)
+	saved_rng = disk.get("patch523_transaction_rng",{}) if disk is Dictionary else {}
+	check(_same_spot(landed,destination),"save records the actual landing coordinates: %s %s" % [landed,destination])
 	world._load_game(true)
 	await process_frame
 	if fixture!=null:
