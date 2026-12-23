@@ -223,7 +223,7 @@ func _filtered(reason: String, sprite: int = -1) -> void:
 
 ## Every runtime request the cooked pack answers, in a fixed order. Only
 ## identities the game can reach are cooked: NPCs of spawn rows the existing
-## spawn admission accepts (IsSpawn 1, ServerLimitSetID 0), class bodies of
+## spawn admission accepts (IsSpawn 1, a server set of KR world 1), class bodies of
 ## the Class table, transform bodies reachable from non-test transform cards,
 ## and the effect sprites of the effect callers. A combination whose actions
 ## the bank does not contain (the runtime would reject it the same way) is
@@ -242,7 +242,7 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 	if "npc" in kinds:
 		var npc_ids: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcSpawnPackNpcClassView") if not DEF.table_metadata("NpcSpawnPackNpcClassView").is_empty() else []:
-			if int(row.get("IsSpawn", 0)) == 1 and int(row.get("ServerLimitSetID", 0)) == 0: npc_ids[int(row.get("NpcClassID", -1))] = true
+			if int(row.get("IsSpawn", 0)) == 1 and SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0)): npc_ids[int(row.get("NpcClassID", -1))] = true
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
