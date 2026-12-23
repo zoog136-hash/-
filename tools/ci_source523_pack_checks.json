@@ -523,6 +523,23 @@
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
   },
+  "patch523_hp_interval_test": {
+   "reason": "Needs the original 523 tables: the HP-interval card collections on actual Main apply each original interval's bonus at its HP share only, once, and follow the character's HP."
+  },
+  "native_reusable_teleport_bag_test": {
+   "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
+  },
+  "patch523_effect_runtime_test": {
+   "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
+  },
+  "critical_effect_pixels_gl_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
+  "critical_screen_probe_gl_test": {
+   "reason": "Compares drawn frames, which a headless run never has.",
+   "display": true
+  },
   "critical_screen_probe_covered_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true

@@ -63,6 +63,34 @@ func spawn_boss() -> TwilightMonster:
 			await process_frame
 	return null
 
+## A boss of a boss region when one spawns; else (aden_world may have no
+## active boss region) the nearest field monster after walking into the
+## busiest normal territory, as android_critical_effect_field_main_test does.
+## Only its spot on screen matters.
+func spawn_target() -> TwilightMonster:
+	var boss: TwilightMonster = await spawn_boss()
+	if is_instance_valid(boss): return boss
+	var by_rect: Dictionary = {}
+	for slot: Dictionary in world.field_population.slots:
+		var region: Dictionary = slot.region
+		if not region.get("source_rect") is Rect2i or str(region.get("mode","")) == "boss": continue
+		var rect: Rect2i = region.source_rect
+		if rect.get_area() > 6000: continue
+		by_rect[rect] = int(by_rect.get(rect,0)) + 1
+	var busiest := Rect2i()
+	for rect: Rect2i in by_rect:
+		if int(by_rect[rect]) > int(by_rect.get(busiest,0)): busiest = rect
+	if not busiest.has_area() or not _stand_near(busiest.get_center() - world.field_map.coordinates.origin): return null
+	for i: int in 900:
+		var best: TwilightMonster = null
+		for mob: Node in world.monsters_root.get_children():
+			# An AI user is a TwilightMonster too, but a hit on one draws no critical effect.
+			if mob is TwilightMonster and not (mob as TwilightMonster).dead and not bool(mob.get_meta("is_player_combatant",false)) and (best == null or (mob as Node2D).global_position.distance_to(world.player.global_position) < best.global_position.distance_to(world.player.global_position)):
+				best = mob
+		if best != null and best.global_position.distance_to(world.player.global_position) < 600.0: return best
+		await process_frame
+	return null
+
 func _run() -> void:
 	Engine.max_fps = 60
 	EFFECT.raw_effects_in_play = false
@@ -103,8 +131,8 @@ func _run() -> void:
 	report["weapon"] = family
 	world.equipped_items.weapon = {"name":"pixel critical "+family,"slot":"weapon","type":family,"atk":30}
 	world._invalidate_equipment_static()
-	var boss: TwilightMonster = await spawn_boss()
-	if not check(is_instance_valid(boss),"a boss spawned"):
+	var boss: TwilightMonster = await spawn_target()
+	if not check(is_instance_valid(boss),"a target monster spawned"):
 		finish_pixels()
 		return
 	report["boss"] = boss.monster_name
