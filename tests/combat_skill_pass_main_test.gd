@@ -144,12 +144,45 @@ func run() -> void:
 	check(range(40).all(func(_i: int) -> bool: return service._amplify_multiplier(attack, false) == 1.0), "a forgotten skill stops at the next walk")
 	catalog.by_id["pass_scale_weapon"]["weapons"] = [world._current_weapon_type()]
 	check(service._amplify_multiplier(attack, false) == 9.0, "a weapon that fits starts at the next walk")
+	_roles(attack)
+	_property()
 	_prepared(attack)
 	_final_blow()
 	print("COMBAT_SKILL_PASS_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	world.queue_free()
 	await process_frame
 	quit(1 if not failures.is_empty() else 0)
+
+## A walk remembers which records can never amplify or answer its event; what
+## it remembers belongs to one projection.
+func _roles(attack: Dictionary) -> void:
+	var record: Dictionary = catalog.by_id["pass_kill"]
+	service._amplify_multiplier(attack, false)
+	service.begin_pass()
+	check(service._hit_role(record, "amplify") and service._hit_role(record, "on_hit") and service._hit_role(record, "on_miss") and not service._hit_role(record, "on_kill"), "a kill proc is passed over by every other walk")
+	check(not service._hit_role(catalog.by_id["pass_scale_weapon"], "amplify"), "an amplify skill is not")
+	record.mode = "amplify"
+	record.proc_chance = 1.0
+	record.multiplier = 11.0
+	catalog.revision += 1
+	service.begin_pass()
+	check(not service._hit_role(record, "amplify") and service._amplify_multiplier(attack, false) == 11.0, "a record that becomes an amplify skill counts at the next walk")
+	record.mode = "stack_attack"
+	record.proc_chance = 0.5
+	record.erase("multiplier")
+	catalog.revision += 1
+	check(service._amplify_multiplier(attack, false) == 9.0, "and stops at the next walk")
+
+## The awakening proc reads two world fields by name on every hit.
+func _property() -> void:
+	const VFX = preload("res://scripts/cards/skill_awakening_source_vfx.gd")
+	for object: Object in [world, world.player, FakeBook.new()]:
+		for key: String in ["hp", "player", "value", "no_such_field", "position"]:
+			var listed: Variant = "fallback"
+			for entry: Dictionary in object.get_property_list():
+				if str(entry.name) == key: listed = object.get(key)
+			check(typeof(VFX.property(object, key, "fallback")) == typeof(listed) and VFX.property(object, key, "fallback") == listed, "%s of %s" % [key, object])
+	check(VFX.property(null, "hp", 3) == 3, "no object, the fallback")
 
 ## After a change the next hit's skill projections and final blow rows are
 ## prepared one per step: the hit then computes none itself, answers the same,
