@@ -30,7 +30,13 @@ const REPORTED_TABLES: Array[String] = [
 	"BuffCardExperienceMapping", "ClanPolicies", "UIClanBenefit", "BuffCardRuleFixedMergeView", "ClanDonateReward", "ClanExperience", "ClanReward", "BuffCardLevelUpProbability",
 	"ClanDonateWeeklyReward", "ClanMemberRankType", "ClanMemberRank", "ClanDonate", "BuffCardExperienceGrade", "BuffCardExperience", "ClanDonatePolicy", "ClanCreateGameClass",
 	# not from a report: 스태틱 필드 (static_field523.gd) reads them at its first cast
-	"BuffStack", "BuffStackBonus"]
+	"BuffStack", "BuffStackBonus",
+	# 523.2008: 오림의 흔적, map shortcuts, 오만의 탑 travel
+	"OrimsTrailSpellClass", "OrimsTrailExperience", "OrimsTrailSpellType", "OrimsTrailSpellMaxCount", "OrimsTrailSpellGroup", "OrimsTrailSynergySpellCombination",
+	"OrimsTrailNpcType", "OrimsTrailNpc", "OrimsTrailMessage", "UIMapShortcut", "UIOmanTower", "UIMapQuickTeleportOman",
+	# read by the same screens, not named in that report
+	"OrimsTrailCharacter", "OrimsTrailMultipleSpellCastGroupEntity", "OrimsTrailSynergySpellCombinationRequirement", "OrimsTrailSynergySpellCombinationReward",
+	"UIOrimsTrailCharacter", "UIOrimsTrailStage", "UIMapLevelType"]
 const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
 var checks: int = 0
 var failures: Array[String] = []
