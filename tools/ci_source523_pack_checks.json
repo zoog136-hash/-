@@ -650,6 +650,9 @@
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
   },
+  "enchant_single_after_multi_main_test": {
+   "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
+  },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
   },
