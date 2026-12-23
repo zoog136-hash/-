@@ -150,17 +150,19 @@ func wear(id: int, rank: int, bless: int = 1) -> bool:
 	return check(world.equipped_items.size() == 1, "worn %d" % id)
 
 ## 라: ItemEnchantBonus ElementalCriticalResistance (dragon crystals) and
-## Ignore*DamageReductionPercent. [item, rank, resistance, melee, ranged, magic]
+## Ignore*DamageReductionPercent. [item, rank, resistance, melee, ranged, magic, bless code (1 when left out)]
 func enchant_ranks() -> void:
 	for row: Array in [[213481,0,0,0,0,0], [213481,3,1,0,0,0], [213481,8,10,0,0,0], [213611,8,10,0,0,0], [213631,8,10,0,0,0], [213621,8,10,5,5,5],
-			[226348,0,0,0,0,0], [226348,8,0,8,8,8], [228533,6,0,2,0,0], [228533,10,0,6,0,0]]:
+			[226348,0,0,0,0,0], [226348,8,0,8,8,8], [228533,6,0,2,0,0], [228533,10,0,6,0,0],
+			[213481,8,12,0,0,0,2], [213621,8,12,6,6,6,2], [228533,10,0,6,0,0,2]]:
 		bare()
-		if not wear(row[0], row[1]): continue
+		var bless: int = row[6] if row.size() > 6 else 1
+		if not wear(row[0], row[1], bless): continue
 		var resistance: float = world.EQUIPMENT523_COMBAT.elemental_critical_resistance(world._all_equipped_records())
 		var ignore: Array = KINDS.map(func(kind: String) -> float: return world._damage_reduction_ignore_percent(kind))
-		evidence["enchant_%d_%d" % [row[0], row[1]]] = [resistance, ignore]
+		evidence["enchant_%d_%d_%d" % [row[0], row[1], bless]] = [resistance, ignore]
 		check(is_equal_approx(resistance, row[2]), "%d +%d elemental critical resistance %s, original %d" % [row[0], row[1], resistance, row[2]])
-		check(ignore == [float(row[3]), float(row[4]), float(row[5])], "%d +%d ignore %s, original %s" % [row[0], row[1], str(ignore), str(row.slice(3))])
+		check(ignore == [float(row[3]), float(row[4]), float(row[5])], "%d +%d ignore %s, original %s" % [row[0], row[1], str(ignore), str(row.slice(3, 6))])
 	# A fire hit is critical less often; the physical one is not touched.
 	bare()
 	npc.melee_critical_rate = 40
