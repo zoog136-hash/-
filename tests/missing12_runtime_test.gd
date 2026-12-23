@@ -148,8 +148,10 @@ func run() -> void:
 	check(is_equal_approx(enemies[0].hold_remaining,1.8) and service.status.modifier(enemies[0],"dg")==-12,"Spirit upgrades base once")
 	check(world.hp==hp_before+8 and enemies[0].hp==1000000-30,"Spirit shark damage/absorption once")
 	reset(["엘리멘탈 웨폰"],"요정","활")
-	var weapon:=row("엘리멘탈 웨폰");check(service.stat("rangedHit")==5 and service.stat("meleeHit")==5,"Elemental Weapon passive stats")
-	normal_hit(weapon);check(enemies[0].hp<1000000 and service.status.modifier(enemies[0],"dg")==-5,"Elemental Weapon elemental hit / defense ignore surrogate")
+	# Original rows since 2026-12-23: tests/elemental_weapon_original_main_test.gd.
+	check(service.stat("rangedHit")==0 and service.stat("meleeHit")==0,"Elemental Weapon has no made-up hit")
+	service.trigger("on_hit",enemies[0]);check(enemies[0].hp==1000000 and service.status.modifier(enemies[0],"dg")==0,"Elemental Weapon has no made-up strike")
+	check(world._normal_attack_element(null,true)==str(catalog.schools["요정"]) and world._damage_reduction_ignore_percent("ranged")==10,"Elemental Weapon element and reduction ignore")
 	reset(["엘븐 윙 슈즈"],"요정","활")
 	var wings:=row("엘븐 윙 슈즈");check(catalog.speed()>=1.12,"Wing shoes passive movement")
 	normal_hit(wings);check(world.player.global_position.distance_to(arena)>0,"Wing shoes collision-checked dash")

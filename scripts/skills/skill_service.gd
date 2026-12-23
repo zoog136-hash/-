@@ -282,6 +282,7 @@ func material_plan(skill: Dictionary) -> Dictionary:
 	if items.is_empty(): return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 	var original_owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	for item: String in items:
+		if item == "화살" and world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow(): continue
 		var remaining: int = int(items[item])
 		var ammo: Dictionary=original_owner.call("original_skill_ammo",world,item,remaining)
 		if ammo.get("handled",false):

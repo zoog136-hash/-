@@ -128,6 +128,35 @@ func stat(key: String) -> float:
 		result += float(row.get("passive_stats",{}).get(key,0))
 	return result
 
+## 엘리멘탈 웨폰 (original spells 120632 bow / 120642 melee): what it gives with
+## the worn weapon, {} when it gives nothing. Hits read it several times, so it
+## is worked out again only when one of its inputs or the frame changes.
+const ELEMENTAL_WEAPON := "lmref_46c10825f5f82a80"
+var _elemental_weapon: Dictionary = {}
+var _elemental_weapon_key: Array = []
+
+func elemental_weapon() -> Dictionary:
+	if world == null or world.job_class != "요정": return {}
+	var catalog: RefCounted = service.catalog
+	if int(catalog.learned.get(ELEMENTAL_WEAPON,0)) <= 0: return {}
+	var worn: Variant = world.equipped_items.get("weapon",{})
+	if not worn is Dictionary: return {}
+	var key: Array = [Engine.get_process_frames(),int(world.level),str(catalog.schools.get("요정","water")),worn.get("source_item_class_id"),worn.get("type"),worn.get("source_weapon_type_id"),worn.get("name"),catalog.revision]
+	if key == _elemental_weapon_key: return _elemental_weapon
+	_elemental_weapon_key = key
+	_elemental_weapon = {}
+	var row: Dictionary = catalog.record_for(ELEMENTAL_WEAPON)
+	if not active(row): return _elemental_weapon
+	var type_id: int = catalog.source_weapon_type_id()
+	for part: Dictionary in row.weapon_effects:
+		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
+		_elemental_weapon = part.duplicate()
+		_elemental_weapon.element = key[2]
+		# A bow that needs no arrow by itself keeps its own.
+		if part.has("arrow") and preload("res://scripts/loot/patch523_ammo.gd").weapon_category(world._equipped_weapon_record()) == 0: _elemental_weapon.erase("arrow")
+		break
+	return _elemental_weapon
+
 func auto_wants(row: Dictionary) -> bool:
 	match str(row.local_kind):
 		"aqua_heal": return float(world.hp)/maxf(1,world._effective_max_hp()) <= float(row.auto_hp_threshold)
@@ -216,7 +245,7 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	depth += 1
 	for base: Dictionary in job_rows():
 		var kind := str(base.local_kind)
-		if kind not in ["shooting","dignity","bloody","prison","elemental_weapon","wings"] or not active(base): continue
+		if kind not in ["shooting","dignity","bloody","prison","wings"] or not active(base): continue
 		if kind in ["shooting","bloody"] and not is_on(base): continue
 		if not attempt(base): continue
 		var row: Dictionary = service.catalog.resolve(base)
@@ -241,10 +270,6 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 					if row.has("shark_power"):
 						var dealt := damage(row,target,int(row.shark_power),world.player.global_position)
 						service.heal(row,mini(dealt,int(row.heal_on_hit)))
-			"elemental_weapon":
-				service.status.set_modifiers(target,"local_weapon:"+str(row.id),float(row.debuff_duration),row.debuff)
-				row.element = str(service.catalog.schools.get("요정","water"))
-				damage(row,target,int(row.power),world.player.global_position)
 			"wings":
 				var start: Vector2 = world.player.global_position
 				var end: Vector2 = start.move_toward(target.global_position,float(row.dash_distance))

@@ -135,6 +135,9 @@
    "args": ["--actual-source"],
    "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
   },
+  "elemental_weapon_original_main_test": {
+   "reason": "요정 패시브 엘리멘탈 웨폰의 원본 속성·치명타·대미지 감소 무시·무형 화살을 실제 Main에서 확인하려면 원본 523 표와 그림이 필요"
+  },
   "original_proc_dark_main_test": {
    "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },

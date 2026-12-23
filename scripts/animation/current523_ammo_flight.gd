@@ -23,6 +23,9 @@ static func _original(record: Dictionary) -> Dictionary:
 static func rows(world: Node) -> Dictionary:
 	var weapon: Dictionary = _original(world._equipped_weapon_record())
 	var ammo: Array = []
+	# 엘리멘탈 웨폰's 무형 화살 is drawn as itself, like a bow's own arrow.
+	if world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow():
+		return {"weapon":weapon,"ammo":[SELECT.SOURCE.table_row("ItemClass",int(world._elemental_weapon().arrow.item_class_id))]}
 	var quiver: Variant = world.equipped_items.get("offhand",{})
 	if quiver is Dictionary and "Quiver" in FIELDS.full(quiver).get("source_equip_slots",[]):
 		var row: Dictionary = _original(quiver)

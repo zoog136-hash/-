@@ -1944,7 +1944,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct"))
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -2460,7 +2460,7 @@ func _avoidance_after_evasion_ignore(avoidance: int, kind: String) -> int:
 ## DamageReductionPercent, the symbol's IgnoreDamageReductionPercent
 ## (symbol_source523 -> local_ignore / local_<kind>_ignore), equipment and
 ## equipped-card rows (지배의 룬 -> reduction_ignore_pct / <kind>_reduction_
-## ignore_pct), card collections and the monster book.
+## ignore_pct), card collections, the monster book and 엘리멘탈 웨폰.
 func _damage_reduction_ignore_percent(kind: String) -> float:
 	if kind not in ["melee", "ranged", "magic"]: return 0.0
 	var total: float = 0.0
@@ -2470,6 +2470,7 @@ func _damage_reduction_ignore_percent(kind: String) -> float:
 	if monsterbook523_runtime != null: total += float(monsterbook523_runtime.reduction_ignore_percent(kind))
 	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
 	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
+	total += float(_elemental_weapon().get(kind + "_reduction_ignore_pct", 0.0))
 	return maxf(0.0, total)
 
 ## More flat reduction than any target has: a hit that passes it all. A target
@@ -3906,7 +3907,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 		return
 	var actual_weapon: int = _mastery_actual_weapon_type()
 	if attack_weapon_type == -1 or attack_weapon_type == actual_weapon: weapon_mastery.normal_hit(actual_weapon)
-	var roll: Dictionary = _normal_hit_damage_roll(target, attack_kind, source_ammo, native_ammo_bonus)
+	var roll: Dictionary = _normal_hit_damage_roll(target, attack_kind, source_ammo, native_ammo_bonus, true)
 	var damage: int = roll.damage
 	# A repeat effect's cast buff counts and boosts the attacks after it (BuffRemoveAttackCount).
 	if original_skills != null: damage += original_skills.progression.consume_attack_buff(attack_kind)
@@ -3934,7 +3935,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 ## Immutable part of one successful normal attack roll. Enter after mastery
 ## updates and exit before the impact can kill, change gear, buff or reenter.
 ## Same order of RNG draws, proc notes, mitigations and source element.
-func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, source_ammo: Dictionary, native_ammo_bonus: int) -> Dictionary:
+func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, source_ammo: Dictionary, native_ammo_bonus: int, ordinary: bool = false) -> Dictionary:
 	_stat_memo_begin()
 	var weapon: Dictionary = _equipped_weapon_record()
 	var damage_stat: int = _ranged_normal_damage_stat() if attack_kind == "ranged" else _spell_power_stat() if attack_kind == "magic" else _melee_damage_stat()
@@ -3942,12 +3943,12 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	# Size-specific weapon base is rolled separately; no legacy -6..+9 spread.
 	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
-	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target))+SOURCE_AMMO.roll(source_ammo,target,rng))
+	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target, not source_ammo.is_empty()))+SOURCE_AMMO.roll(source_ammo,target,rng))
 	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
-	damage = _elemental_damage_to_monster(damage, _normal_attack_element(weapon), target)
+	damage = _elemental_damage_to_monster(damage, _normal_attack_element(weapon, ordinary), target)
 	damage += int(consumable_service.call("weapon_element_bonus", weapon, target))
 	_stat_memo_end()
 	return {"damage":damage,"critical":critical,"chance":critical_chance}
@@ -13183,9 +13184,18 @@ func _player_element_resistance(element_name: String) -> float:
 			total += float(record.get("element_resist_all",0.0))
 	return clampf(total, -80.0, 85.0)
 
-func _normal_attack_element(resolved_weapon: Variant = null) -> String:
+## What the learned 엘리멘탈 웨폰 gives with the worn weapon ({} = nothing).
+func _elemental_weapon() -> Dictionary:
+	return original_skills.local_runtime.elemental_weapon() if original_skills != null else {}
+
+## One element per hit. `ordinary`: a normal attack, which 엘리멘탈 웨폰 makes
+## one of the chosen school instead of the weapon's own element.
+func _normal_attack_element(resolved_weapon: Variant = null, ordinary: bool = false) -> String:
 	if _active_skill_buff_total("element_bonus_holy") > 0:
 		return "holy"
+	if ordinary:
+		var school: String = str(_elemental_weapon().get("element", ""))
+		if not school.is_empty(): return ELEMENT_RULES.channel(school)
 	var weapon: Dictionary = resolved_weapon if resolved_weapon is Dictionary else _equipped_weapon_record()
 	var enchanted: String = str(consumable_service.call("weapon_element", weapon))
 	if enchanted != "":
@@ -13241,7 +13251,8 @@ func _try_extra_weapon_hit(target: TwilightMonster, initial_damage: int, attack_
 	if chance <= 0.0 or multiplier <= 0.0 or rng.randf() >= chance:
 		return
 	var damage: int = maxi(1, int(round(float(initial_damage) * multiplier)))
-	damage = _elemental_damage_to_monster(damage, _normal_attack_element(), target)
+	# With 엘리멘탈 웨폰 the first hit already carries the element.
+	if _elemental_weapon().is_empty(): damage = _elemental_damage_to_monster(damage, _normal_attack_element(), target)
 	_deal_successful_player_hit(target, damage, false, attack_kind, true, false, {}, false, original_skills.attack_context(attack_kind,false,true) if original_skills != null else {})
 	_try_trigger_passives("on_hit", target,attack_kind,true,false)
 	hud.append_log("%s 추가타 +%d 피해" % [target.monster_name, damage])
@@ -15073,7 +15084,23 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 			best = monster
 	return best
 
+## 엘리멘탈 웨폰: no real arrow to shoot, so the bow shoots 무형 화살.
+## 추정: "화살이 없어도 사용 가능" = worn arrows are used first.
+func _shoots_invisible_arrow() -> bool:
+	return _elemental_weapon().has("arrow") and not _arrow_at_hand(_worn_ammo_family())
+
+func _arrow_at_hand(family: String) -> bool:
+	var ammo: String = _ammo_name_of(family)
+	if int(inventory.get(ammo, 0)) <= 0: return false
+	if equipped_ammo == ammo: return true
+	# "화살" is worn by itself at the first shot (_ammo_worn).
+	return ammo == "화살" and not ammo_unequipped and load("res://scripts/loot/current523_native_stack.gd").call("_ammo_selection",self).is_empty()
+
 func _weapon_ammo_family() -> String:
+	var family: String = _worn_ammo_family()
+	return "" if _elemental_weapon().has("arrow") and not _arrow_at_hand(family) else family
+
+func _worn_ammo_family() -> String:
 	if _current_weapon_type()=="건틀렛":
 		var chosen: Dictionary=SOURCE_AMMO.definition(load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,equipped_ammo))
 		if not chosen.is_empty() and chosen.family=="스팅":return "스팅"
@@ -15095,7 +15122,9 @@ func _skill_arrow_ammo_name() -> String:
 	return current if NATIVE_FIELDS.field(load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,current),"source_category_name") == "Arrow" else "화살"
 
 func _current_ammo_name() -> String:
-	var family: String=_weapon_ammo_family()
+	return _ammo_name_of(_weapon_ammo_family())
+
+func _ammo_name_of(family: String) -> String:
 	# No worn ammo: no item is named "", so the lookup below (a scan of every
 	# physical item record for that missing name) can only return the family.
 	if equipped_ammo.is_empty():return family
@@ -15180,10 +15209,11 @@ func _refresh_ammo_counters() -> void:
 func _is_ammo_record(record: Dictionary) -> bool:
 	return str(record.get("name", "")) in ["화살", "총알"] or not SOURCE_AMMO.definition(record).is_empty() or not preload("res://scripts/loot/patch523_ammo.gd").profile(record).is_empty()
 
-func _roll_source_ammo_damage(target: TwilightMonster) -> int:
+## `paid`: the shot already carries a shop arrow, maybe the last one.
+func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
-	var record: Dictionary = _find_catalog_item_record(_current_ammo_name())
-	var profile: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").profile(record)
+	var ammo: String = _current_ammo_name()
+	var profile: Dictionary = ({} if paid else _elemental_weapon().get("arrow", {})) if ammo.is_empty() else preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo))
 	if profile.is_empty(): return 0
 	var maximum: int = int(profile.get("large_damage" if str(target.get_meta("size_class","small")).to_lower() == "large" else "small_damage",0))
 	match str(ui_preferences.get("patch523_ammo_damage_rule","uniform")):
