@@ -8,9 +8,10 @@ extends "res://tests/enchant_direct_result_test.gd"
 ## consumable_service.bless_scroll_targets and stays open on them; it closes
 ## only when no target (or no scroll) is left.
 ## With the real 523 pack and original UI (--source523-pack): actual Main,
-## the bag's 축복 부여 scroll opens the window, a real 강화 시작 touch and the
-## confirmation commit a blessing, and the window is still open in its
-## blessing mode with the blessed copy out of the list.
+## the bag's 축복 부여 scroll opens the window; a real 강화 시작 touch blesses
+## at once without a confirmation, repeated touches use no second scroll, the
+## result is told in the middle of the screen, and the window is still open on
+## what is left (after the last target it closes, the result seen first).
 const BLESS_MARKER := "ENCHANT_BLESSING_STAYS_OPEN_RESULT"
 const INV2 = preload("res://scripts/loot/patch523_item_inventory.gd")
 
@@ -77,6 +78,7 @@ func _synthetic() -> void:
 	parent.queue_free()
 
 func _bless_main() -> void:
+	root.size = Vector2i(2000, 897)
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	await _frames(60)
@@ -102,7 +104,7 @@ func _bless_main() -> void:
 	for id: String in ["90001", "90002", "90003"]:
 		world.item_instances[id] = {"name": record.name, "record": record.duplicate(true), "level": 0, "element": "", "element_level": 0, "bless_state": "normal", "source_bless_code": 1}
 	world.next_item_instance_id = 90004
-	check(INV2.commit(world, [{"item_class_id": 65291, "amount": 3, "bless_raw": 1, "enchant": 0}], {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}), "issue original 축복 부여 주문서 #65291 x3")
+	check(INV2.commit(world, [{"item_class_id": 65291, "amount": 9, "bless_raw": 1, "enchant": 0}], {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}), "issue original 축복 부여 주문서 #65291 x9")
 	world._sync_item_instances()
 	world._update_hud()
 	var bless: String = ""
@@ -114,21 +116,80 @@ func _bless_main() -> void:
 	if not check(ctl.enchant_window_is_open() and window._blessing, "the 축복 부여 scroll opens the original window in blessing mode"):
 		world.queue_free()
 		return
-	var before: int = window._candidates.size()
-	var scrolls: int = int(world.inventory.get(bless, 0))
-	await _touch(_point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
-	await _frames(10)
-	var review: Node = null
-	for node: Node in hud.find_children("*", "", true, false):
-		if node.get_script() == preload("res://scripts/ui/original_ui/source_main_awakening_review.gd"): review = node
-	if check(review != null, "강화 시작 asks the 축복 부여 confirmation"): review._accept()
-	await _frames(30)
-	var after: int = window._candidates.size() if ctl.enchant_window_is_open() else -1
-	evidence["bless_main"] = {"before": before, "after": after, "scrolls": [scrolls, int(world.inventory.get(bless, 0))], "message": str(hud.message_label.text)}
-	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "the confirmation used one 축복 부여 scroll")
-	check(ctl.enchant_window_is_open(), "the original enchant window is still open after 축복 부여: %s" % JSON.stringify(evidence.bless_main))
-	if ctl.enchant_window_is_open():
-		check(window._blessing and after >= 1 and after <= before, "it stays in blessing mode on the unblessed targets: %s" % JSON.stringify(evidence.bless_main))
+	for want: bool in [true, false]:
+		await _bless_once(world, window, bless, want)
+	# The last unblessed target: its result is seen, then the window closes.
+	for id: String in ["90001", "90002", "90003"]:
+		if window._candidates.size() <= 1: break
+		if not window._candidates.any(func(row: Dictionary) -> bool: return str(row.instance_id) == id): continue
+		world.item_instances[id]["bless_state"] = "blessed"
+		world.item_instances[id]["blessed"] = true
+		world.item_instances[id]["source_bless_code"] = 2
+		window.update(bless, world.consumable_service.bless_scroll_targets(bless).views, true)
+	evidence["left"] = window._candidates.size()
+	if check(window._candidates.size() == 1, "one unblessed target is left (%d)" % window._candidates.size()):
+		await _bless_once(world, window, bless, true)
+		check(not ctl.enchant_window_is_open(), "with no target left the window closes after the result")
 	ctl.close_enchant_window()
 	world.queue_free()
 	await _frames(3)
+
+func _review_shown(hud: Node) -> bool:
+	return _confirmations(hud) > 0 or hud.find_children("*", "", true, false).any(func(node: Node) -> bool: return node.get_script() == preload("res://scripts/ui/original_ui/source_main_awakening_review.gd") and not node.is_queued_for_deletion())
+
+## One 축복 부여 by real touches: at once, one scroll however often it is
+## touched, the result in the middle of the screen, then the window again.
+func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> void:
+	var label: String = "성공" if want else "실패"
+	for i: int in range(120):
+		if Time.get_ticks_msec() >= window._bless_again_at: break
+		await process_frame
+	if window._entry().is_empty(): window.select_target(str(window._candidates[0].target_id))
+	var entry: Dictionary = window._entry()
+	var start: Vector2 = _point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant")
+	var scrolls: int = int(world.inventory.get(bless, 0))
+	var before: int = window._candidates.size()
+	for value: int in range(1, 100000):
+		world.rng.seed = value
+		if (world.rng.randf_range(0.0, 100.0) < float(entry.success_chance)) == want:
+			world.rng.seed = value
+			break
+	for i: int in 6: await _touch(start)
+	check(not _review_shown(world.hud), label + ": no confirmation is asked")
+	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "%s: six quick touches use one scroll (%d -> %d)" % [label, scrolls, int(world.inventory.get(bless, 0))])
+	check(window.is_presenting() and window._presentation.get("beam", false), label + ": the original streak plays first")
+	for i: int in range(900):
+		if window.result_screen().is_open(): break
+		await process_frame
+	var screen: RefCounted = window.result_screen()
+	if not check(screen.is_open() and screen.is_waiting(), label + ": then the 강화 결과 screen: 결과 확인"): return
+	check(str(screen.result.text) == "축복 부여 " + label, "%s: its words are the client's (%s)" % [label, str(screen.result.text)])
+	await _touch(root.get_visible_rect().size * 0.5)
+	check(screen.is_revealed(), label + ": a touch shows the result")
+	for i: int in range(600):
+		if screen.is_held(): break
+		await process_frame
+	var banner: Dictionary = screen._locate(screen._scene, screen._out, screen.P_POPUP + "/Set/EnChant_" + ("Success" if want else "Fail") + "/Text_Item")
+	var node: Node2D = banner.player.source_nodes.get(banner.offset) if banner.get("ok", false) else null
+	var at: Vector2 = node.get_global_transform_with_canvas().origin / root.get_visible_rect().size if node != null else Vector2.ZERO
+	evidence["at " + label] = [str(at), screen.result.shown_rows, screen.result.get("problems", [])]
+	check(node != null and node.is_visible_in_tree() and absf(at.x - 0.5) < 0.1 and at.y > 0.1 and at.y < 0.85, "%s: the words are in the middle, where the 강화 result has them: %s" % [label, str(at)])
+	check((screen.result.get("problems", []) as Array).is_empty(), label + ": every effect layer plays")
+	await _shot("bless_" + str(want))
+	# Touches on the start button's place leave the result and use no other scroll.
+	for i: int in 6:
+		if not window.is_presenting(): break
+		await _touch(start)
+	if window.is_open(): await _touch(start)
+	check(not window.is_presenting() and int(world.inventory.get(bless, 0)) == scrolls - 1, label + ": touches that leave the result roll nothing")
+	var blessed: Dictionary = world.item_instances.get(str(entry.instance_id), {})
+	check((str(blessed.get("bless_state", "")) == "blessed") == want, label + ": the item is " + ("blessed" if want else "kept as it was"))
+	if window.is_open():
+		check(window._blessing and window._candidates.size() == before - (1 if want else 0), "%s: the window stays on the unblessed targets (%d of %d)" % [label, window._candidates.size(), before])
+		if want: check(window.selected().is_empty(), "성공: no other item is picked by itself")
+
+func _shot(name: String) -> void:
+	var dir: String = OS.get_environment("TWILIGHT_ENCHANT_SHOT")
+	if dir.is_empty() or DisplayServer.get_name() == "headless": return
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(dir.path_join(name + ".png"))

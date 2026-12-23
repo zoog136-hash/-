@@ -138,6 +138,18 @@ Land는 `IdealNumberOfPlayer 30`, `LandChannelTypeID 1`: 30인 팀 콘텐츠다.
   버튼을 (도착 Land, 상자, 비용)으로 묶고 가장 가까운 스폰의 Range로 사용 가능 여부를 판정해야 한다(이번에는 바꾸지 않음).
 - 시험: `tests/escaros_landmark_popup_main_test.gd`(실제 Main, 원본 팩).
 
+### 요정 숲 방어전 원본 화면
+
+`scripts/ui/original_ui/source_main_elf_defense_window.gd`: 메뉴 "요정 숲·영지 활동" → "요정 숲 방어전 입장·보상" → 원본
+`Mission_Dungeon_ElfDefense`(던전 창 `Mission_Dungeon_All`의 쪽). 규칙·비용·보상·저장은 그대로다.
+
+- 원본: 배경·제목·뒤로·보상 단추, 승리 보상 행 자리와 행·카드·칸 장면.
+- 자체(원본 근거 없음): 카드 6장을 이 화면에 바로 놓음, 행에는 지금 받을 수 있는 첫 보상(없으면 받을 수 있는 첫 미수령 보상)을 보임,
+  보상 단추는 12행을 두 줄로 보임(배경 그림 숨김), 안내 글 자리에는 이 게임의 규칙과 마지막 결과를 씀, 입장하면 창을 닫음.
+- 숨김: 매칭·대표 캐릭터·승패율·등급 감소, 현재 몬스터 타입, 상점, 도움말(원본 `HelpBox_Mission_ElfDefense`가 팩에 없음), 등급 단추.
+- 원본 경로(미적용): `SeasonDungeon` 62행 "요정 숲 방어전"(`ALL_DUNGEON_ELF_FOREST_DEFENSE_ARENA_PAGE_ROOT`)과
+  `UIDungeonCategory` "시즌 던전" → 던전 창의 시즌 던전 쪽에서 연다.
+
 ## 7. 아티팩트 이동 (사용자 요청 2026-12-23 "에스카로스 아티펙트 순간이동 구현")
 
 원본 근거

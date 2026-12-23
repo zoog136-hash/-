@@ -6,30 +6,44 @@ const Dungeon=preload("res://scripts/ui/original_ui/source_main_dungeon_window.g
 const Tree523=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 
-static func build(controller: Node, grades: Array, wins: int, level: int, enter: Callable) -> HFlowContainer:
-	if not is_instance_valid(controller) or controller._pack==null or grades.is_empty():return null
-	var tree:=Tree523.new(controller._pack,{},true)
+## Cards stand this far apart (the button is 8 wider than its Panel).
+const GAP: float=8.0
+
+## One Control per grade in grade order (its child 0 is the original card);
+## empty when any one cannot be built.
+static func cells(pack: RefCounted, grades: Array, wins: int, level: int, enter: Callable) -> Array[Control]:
+	var made: Array[Control]=[]
+	if pack==null:return made
+	var tree:=Tree523.new(pack,{},true)
 	var reads: Dictionary={}
 	var panel:=tree.row_panel(Dungeon.SPECIAL_ROW,reads)
 	var size:=Vector2(panel.size[0],panel.size[1])
-	if size.x<=0 or size.y<=0:return null
+	if size.x<=0 or size.y<=0:return made
 	var origin:=Vector2(panel.position[0],panel.position[1])-size*Vector2(panel.anchor[0],panel.anchor[1])
-	var list:=HFlowContainer.new()
-	list.name="ElfForest523Cards"
-	list.alignment=FlowContainer.ALIGNMENT_CENTER
-	list.add_theme_constant_override("h_separation",8) # Button is 8px wider than Panel.
 	for grade: Dictionary in grades:
 		var row:=_card(tree,reads,grade,wins,level,enter)
 		if row==null:
-			list.free()
-			return null
+			for built: Control in made:built.free()
+			return []
 		var cell:=Control.new()
 		cell.name="ElfForest523Enter_%d"%int(grade.id)
 		cell.custom_minimum_size=size
+		cell.size=size
 		cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		row.position=Vector2(-origin.x,size.y+origin.y)
 		cell.add_child(row)
-		list.add_child(cell)
+		made.append(cell)
+	return made
+
+static func build(controller: Node, grades: Array, wins: int, level: int, enter: Callable) -> HFlowContainer:
+	if not is_instance_valid(controller) or controller._pack==null or grades.is_empty():return null
+	var made:=cells(controller._pack,grades,wins,level,enter)
+	if made.is_empty():return null
+	var list:=HFlowContainer.new()
+	list.name="ElfForest523Cards"
+	list.alignment=FlowContainer.ALIGNMENT_CENTER
+	list.add_theme_constant_override("h_separation",int(GAP))
+	for cell: Control in made:list.add_child(cell)
 	return list
 
 static func _card(tree: RefCounted, reads: Dictionary, grade: Dictionary, wins: int, level: int, enter: Callable) -> Node2D:

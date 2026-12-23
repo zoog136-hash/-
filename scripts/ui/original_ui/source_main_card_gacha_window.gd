@@ -350,8 +350,14 @@ func _show_back(root: Node2D, out: Dictionary, cell: String, card_category: Stri
 	_set_visible(root,out,cell+"/Panel",false)
 	var nested: Node2D=GradeFx.project(self,root,out,cell)
 	if nested==null:return false
-	var clip: String=back_clip(card_category)
-	var list: Array=nested.source_tree.get("animationList",[])
+	return alias_back(nested.source_tree,back_clip(card_category))
+
+## Adds the set's "Fx_Start" to `tree` as another name of its `clip`. Scenes of
+## one member share their list (SpriteScene._scoped_trees), so this scene gets
+## a list of its own: appended to the shared one, the back of the category drawn
+## first stayed on every later draw (마법인형 dealt with the 변신 back).
+static func alias_back(tree: Dictionary, clip: String) -> bool:
+	var list: Array=tree.get("animationList",[])
 	var found: Dictionary={}
 	for entry: Dictionary in list:
 		if entry.name==SET_CELL_CLIP:return true
@@ -360,7 +366,7 @@ func _show_back(root: Node2D, out: Dictionary, cell: String, card_category: Stri
 	var alias: Dictionary=found.duplicate(true)
 	alias["name"]=SET_CELL_CLIP
 	alias["twilight_alias_of"]=clip
-	list.append(alias)
+	tree["animationList"]=list+[alias]
 	return true
 
 ## Shows the face of the cell at `cell`: {lit}.
