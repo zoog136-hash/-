@@ -1,5 +1,5 @@
 extends SceneTree
-## User decision 2026-12-08 (relayed by the coordinator): the 91 cash box
+## User decision 2026-12-08 (relayed by the coordinator): the cash box
 ## entries no 523 supplier can issue under "<name> · 원본#<id>" (an Inven name
 ## row only, or no owner at all -> "cash523:<id>") are taken out of the boxes;
 ## the 8 system wallets / existing owners stay. Original 523 pack, actual Main:
@@ -25,7 +25,7 @@ const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const RETIRED = preload("res://scripts/loot/retired_enhancement_items523.gd")
 const RUNTIME_RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 ## System wallets and existing owners that stay in the boxes.
-const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754]
+const KEPT_WALLETS: Array[int] = [26, 3242, 3631, 246058, 3252, 7641, 7651, 754, 147672, 184652]
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -55,7 +55,9 @@ func _run() -> void:
 	# LuckyBag fixed rows are the accessory ×1 and #320802 ×8 (e.g. 수호의 인장
 	# 상자 #30701, 스냅퍼의 용사 반지 상자 #2471, 룸티스의 푸른빛 귀걸이 상자
 	# #2361), and its 523 stack has a supply route since 08985dffc.
-	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 76, "the decision lists 12 + 76 items (+2 kept by substitute)")
+	# 76 -> 74 (2026-12-23, boxes as the original): 수호석 #147672 is the wallet
+	# of the guardian growth and 숙련 옵션 변경 티켓 #184652 the mastery ticket.
+	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 74, "the decision lists 12 + 74 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
@@ -172,8 +174,8 @@ func _run() -> void:
 		ck(bound == (not display_purchases.is_empty() and not retired) and cash_market.all(func(id: int) -> bool: return id in display_purchases), "catalyst box %d is sold exactly when an original MarketDisplay row lists it (and no earlier rule retires it): %s" % [box, str(catalyst_sale.back())])
 	evidence["catalyst_sale"] = catalyst_sale
 	# A held emptied box: kept, refused with the original sentence, deletable.
-	var held_box: int = 197541 # 수호석 상자 (특수던전): only 수호석 (removed)
-	if ck(emptied.has(held_box), "수호석 상자 (특수던전) is emptied"):
+	var held_box: int = 168703 # 수련의 서 선택 상자(각인): only removed books
+	if ck(emptied.has(held_box), "수련의 서 선택 상자(각인) is emptied"):
 		var box_record: Dictionary = {}
 		for record: Variant in w.catalog_db.get("아이템", []):
 			if record is Dictionary and int(record.get("source_item_class_id", 0)) == held_box and str(record.get("source", "")) == CASH.TAG: box_record = record; break
@@ -284,6 +286,19 @@ func _run() -> void:
 		var quote: Dictionary = DELETE.quote(w, unit)
 		evidence["delete_quote"] = {"unit":unit, "quote":quote}
 		ck(not unit.is_empty() and quote.get("ok", false), "the migrated stack is deletable: %s" % str(evidence.delete_quote))
+	# 4b. The same for 숙련 옵션 변경 티켓 #184652 (back 2026-12-23): the load
+	# makes a held plain stack the tickets the mastery screen counts.
+	var plain: Dictionary = {}
+	for record: Variant in w.catalog_db.get("아이템", []):
+		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:184652": plain = record; break
+	if ck(not plain.is_empty(), "the old record cash523:184652 stays registered"):
+		var tickets: int = int(w.weapon_mastery.balance(1814))
+		w.inventory[str(plain.name)] = 3
+		ck(w._save_game(true) == OK, "an old save holding cash523:184652 ×3 commits")
+		w.inventory.erase(str(plain.name))
+		w._load_game(true)
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		ck(not w.inventory.has(str(plain.name)) and int(w.weapon_mastery.balance(1814)) == tickets + 3, "the mastery screen counts the 3 held tickets: %d -> %d" % [tickets, int(w.weapon_mastery.balance(1814))])
 	w.queue_free()
 	await process_frame
 	finish()

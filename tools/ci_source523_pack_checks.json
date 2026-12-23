@@ -661,6 +661,9 @@
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
   },
+  "market_box_contents_open_main_test": {
+   "reason": "Needs the original 523 pack: every offer whose box refused to open or lacked its 수호석 or ticket row is bought and opened to the end, every choice claimed once, and one box is opened by real touches."
+  },
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
   },
