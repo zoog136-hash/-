@@ -1,0 +1,28 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lmref_cb65a259671abeb2": {
+   "name": "다크 웨이브",
+   "rows": "116174 -> OFF BuffClass 90934, ON BuffClass 90944; recovery 116384, 116714",
+   "summary": "일반 공격이 적중하면 7% 확률로 큰 추가 피해를 주고 HP 250을 회복합니다. 켜면 흑마법 결정체 1개를 쓰고 앞쪽 몬스터들까지 공격합니다.",
+   "set": {"power": 350, "proc_chance": 0.07, "attack_type": "magic", "radius": 96, "range": 96, "targets": 8, "proc_items": {"흑마법 결정체": 1}},
+   "drop": ["reference_lifesteal"],
+   "options": [
+    {"toggle": false, "chance": 0.07, "against": "monster", "main_target": true, "heal": 250, "waves": [{"base": 350, "dice": 17, "sides": 5, "weapon": true, "attack_type": "magic", "element": "dark", "spell": 116878}], "link": 354238, "option": 20398},
+    {"toggle": false, "chance": 0.07, "against": "player", "main_target": true, "heal": 250, "waves": [{"base": 250, "dice": 17, "sides": 5, "weapon": true, "attack_type": "magic", "element": "dark", "spell": 116898}], "link": 354248, "option": 20408},
+    {"toggle": true, "chance": 0.07, "against": "monster", "main_target": true, "heal": 250, "items": {"흑마법 결정체": 1}, "waves": [{"base": 350, "dice": 17, "sides": 5, "weapon": true, "attack_type": "magic", "element": "dark", "spell": 116254, "shape": "cone", "cells": 2, "angle": 60, "always_target": true}], "link": 351624, "option": 20024},
+    {"toggle": true, "chance": 0.07, "against": "player", "main_target": true, "heal": 250, "waves": [{"base": 250, "dice": 17, "sides": 5, "weapon": true, "attack_type": "magic", "element": "dark", "spell": 116704}], "link": 353824, "option": 20374}
+   ]
+  },
+  "lm_82baa209008667a5": {
+   "name": "다크 소울",
+   "rows": "34922 -> 92871 -> BuffClass 54302: 66232 HP 5, 66242 MP 1 (monster), 66212 50%, 66222 10% (player); 어벤져 BuffClass 62704: 123204, 123214, 123184, 123194",
+   "summary": "몬스터를 처치하면 HP 5와 MP 1을, 다른 유저를 처치하면 최대 HP의 50%와 최대 MP의 10%를 회복합니다.",
+   "set": {"heal": 5, "mana": 1},
+   "upgrades_add": {"lmref_5ca5e8fc8ccf6f11": {"heal": 10, "mana": 2}},
+   "keeps_proc": true,
+   "kill_player": {"hp_percent": 50, "mp_percent": 10, "with": {"lmref_5ca5e8fc8ccf6f11": {"hp_percent": 60, "mp_percent": 15}}}
+  }
+ }
+}

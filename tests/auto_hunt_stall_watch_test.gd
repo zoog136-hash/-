@@ -169,6 +169,11 @@ func corner_monster(field: TestField) -> void:
 	world.set_process(false)
 	world.save_timer = -100000
 	check(QA.enter_game(world, "기사"), "Main entered")
+	# With the original pack Main opens its 523 field deferred after entry. Let
+	# that finish and close it before the synthetic field takes its place: the
+	# open found a field that is not the game's and has no map data.
+	await QA.wait_for_aden_source(self, world)
+	if world.current523_aden_play_active: world.close_current523_aden_play(false)
 	world.player.set_physics_process(false)
 	world.field_population.set_process(false)
 	world.original_population.set_process(false)

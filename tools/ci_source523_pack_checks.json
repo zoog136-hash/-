@@ -1,8 +1,8 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
-  "item_appellation_effects_main_test": {
-   "reason": "보유 칭호의 PvP 리덕션 무시·스턴 내성·HP·원거리 회피·축복 절약 행을 원본 팩의 실제 Main에서 확인"
+  "original_proc_warrior_main_test": {
+   "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
@@ -14,6 +14,9 @@
   "audited_held_item_uses_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "original_proc_elf_main_test": {
+   "reason": "요정 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "audited_remaining_items_main_test": {
    "args": ["--runtime"],
@@ -31,6 +34,9 @@
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
   },
+  "original_proc_berserker_main_test": {
+   "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "current523_card_item_test": {
    "args": ["--runtime-ids=166764,158323,147132,197771,244388,303342,352084,307901", "--runtime-sample=8", "--mercenary-card"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
@@ -46,6 +52,9 @@
   "current523_mastery_points_test": {
    "args": ["--mastery-ids=168713,168743,171593,171723,171893,189054,189264", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "original_proc_reaper_main_test": {
+   "reason": "사신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "grant_path_item_use_matrix_test": {
    "args": ["--runtime"],
@@ -63,6 +72,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_thunder_main_test": {
+   "reason": "뇌신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_card_scrolls_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -78,6 +90,9 @@
   "item_use523_scrolls_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "original_proc_rune_main_test": {
+   "reason": "마검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "item_use523_stored_experience_test": {
    "args": ["--runtime"],
@@ -95,6 +110,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_venom_main_test": {
+   "reason": "다크엘프 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "quest_reward_cards523_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -111,6 +129,9 @@
    "args": ["--actual-source"],
    "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
   },
+  "original_proc_dark_main_test": {
+   "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "weapon_enchant_scroll523_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -123,6 +144,9 @@
   },
   "speed_group_single_main_test": {
    "reason": "One speed buff of the original 2단 group on actual Main needs the original 523 tables."
+  },
+  "original_proc_saint_main_test": {
+   "reason": "신성검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "unread_item_names_main_test": {
    "reason": "Box rewards and held quest scrolls nothing has read yet need the original 523 tables."
@@ -174,6 +198,9 @@
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },
+  "item_appellation_effects_main_test": {
+   "reason": "보유 칭호의 PvP 리덕션 무시·스턴 내성·HP·원거리 회피·축복 절약 행을 원본 팩의 실제 Main에서 확인"
+  },
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
@@ -195,7 +222,7 @@
    "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
   },
   "schedule_ground_names_main_test": {
-   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 name ends left of the Sp_Icn_Pay coin. Without the pack it checks the tag stripping and reports skipped."
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 and 하딘 name ends left of its price icon (the authored coin for 아데나, Com_Icn_Gem at the same place and size for 다이아). Without the pack it checks the tag stripping and reports skipped."
   },
   "auto_hunt_obstacle_stall_main_test": {
    "timeout": 2700,
@@ -381,6 +408,9 @@
    "args": ["--main"],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
   },
+  "elf_reward_rows_main_test": {
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
+  },
   "menu_original_routes_main_test": {
    "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
   },
@@ -413,7 +443,7 @@
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
   "enchant_scroll_use_main_test": {
-   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk, and 중지 keeps the rest. Without the pack only the name order runs (partial)."
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk after the round. Without the pack only the name order runs (partial)."
   },
   "content_window_actions_main_test": {
    "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
@@ -422,7 +452,10 @@
    "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
   },
   "enchant_multi_original_screen_main_test": {
-   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
+  },
+  "enchant_multi_round_main_test": {
+   "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."

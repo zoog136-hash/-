@@ -286,6 +286,32 @@ static func lock_records(instances: Variant) -> void:
 		var entry: Variant = instances[uid]
 		if entry is Dictionary and entry.get("record") is Dictionary and not (entry.record as Dictionary).is_read_only(): _lock(entry.record)
 
+## Test switch: false handles every staged record as before.
+static var share_enabled: bool = true
+
+## A transaction stages a deep copy of the whole bag to change one item. Every
+## copied record is new and unlocked, so the save trimmed, copied, locked and
+## hashed all of them again. Where the copy is still exactly the live, locked
+## record (same keys, types and values, all levels), the staged entry takes
+## that record itself: only what the transaction changed is left to handle.
+## Entries, their other fields, and records that differ in anything stay as
+## they were staged. Returns the number of records taken.
+static func share_unchanged(staged: Variant, live: Variant) -> int:
+	if not share_enabled: return 0
+	if not staged is Dictionary or not live is Dictionary or is_same(staged, live): return 0
+	var shared: int = 0
+	for uid: Variant in staged:
+		var entry: Variant = staged[uid]
+		var current: Variant = live.get(uid)
+		if not entry is Dictionary or not current is Dictionary or is_same(entry, current) or entry.is_read_only(): continue
+		var record: Variant = entry.get("record")
+		var kept: Variant = current.get("record")
+		if not record is Dictionary or not kept is Dictionary or record.is_read_only() or not kept.is_read_only(): continue
+		if record != kept: continue
+		entry["record"] = kept
+		shared += 1
+	return shared
+
 static func _lock(value: Variant) -> void:
 	if value is Dictionary:
 		if value.is_read_only(): return
