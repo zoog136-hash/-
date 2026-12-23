@@ -13,11 +13,15 @@ extends SceneTree
 ## - 마법인형 탐험 storage: 113892 / 113902 loot shows and is withdrawn as the
 ##   kept item through the supplier in the same save as the storage debit; a
 ##   failed save or a refused stage loses nothing, a second withdrawal pays
-##   nothing, and the 모두 받기 of the storage pays each kept key once.
+##   nothing, and the 모두 받기 of the storage pays each kept key once. A full
+##   bag (no free slot, no 549 stack) refuses a single withdrawal and 모두
+##   받기 with storage, bag, gold and the save file unchanged; one free slot
+##   pays once; a full bag with a 549 stack pays into that stack.
 ## - Guard: the paths that still refuse these ids before the supplier (quest
 ##   provider, pass / attendance resolve) have nothing claimable that pays
 ##   them (fails once such a path opens while still unmapped).
-## Fixtures (not original values): 12 wins this week; storage entries.
+## Fixtures (not original values): 12 wins this week; storage entries; the
+## bag's slot capacity set to its current entry count (bag_box_quantity's way).
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const ITEMS=preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -116,15 +120,64 @@ func others() -> void:
 	check(routine.get("ok",false) and direct.get("ok",false) and routine.overrides.inventory==direct.overrides.inventory,"a routine-shaped grant of 113892 ×2 stages as 549 ×2")
 	evidence["routine_receivable"]={"2998":world.routines.receivable(2998),"3108":world.routines.receivable(3108)}
 
+func put(key: String, amount: int) -> void:
+	var ex: Variant=world.expedition_local
+	ex.state.storage[key]=amount
+	if not ex.state.has("storage_order"):ex.state.storage_order=[]
+	if not key in ex.state.storage_order:ex.state.storage_order.append(key)
+
+func save_sha() -> String:
+	return FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else "absent"
+
+## Bag entries (slots) as the bag counts them.
+func entries() -> int:
+	var bag: Control=world.hud.lineage_inventory_ui
+	return bag._project_entries(world.inventory,world.item_instances,world.ui_preferences.get("item_locks",{}),{},{}).size()
+
+## Runs before any 549 is paid: the full-bag cases.
+func full_bag() -> void:
+	var ex: Variant=world.expedition_local
+	if not check(world.get_expedition_catalog().ready(),"expedition catalog ready"):return
+	var limits:=preload("res://scripts/ui/lineage_inventory_ui.gd")
+	var initial: int=limits._slot_capacity_memo
+	check(not world.inventory.keys().any(func(name: Variant) -> bool:return str(name).contains("원본#549")),"no 549 stack before the full-bag cases")
+	put("113892:1:0",3)
+	world._save_game(true)
+	limits._slot_capacity_memo=entries()
+	var bag: Dictionary=world.inventory.duplicate(true)
+	var instances: int=world.item_instances.size()
+	var gold: int=int(world.gold)
+	var storage: Dictionary=ex.state.storage.duplicate(true)
+	var sha: String=save_sha()
+	var single: Dictionary=ex.withdraw("113892:1:0",3)
+	var same:=func() -> bool:return world.inventory==bag and world.item_instances.size()==instances and int(world.gold)==gold and ex.state.storage==storage and save_sha()==sha
+	check(not single.get("ok",true) and same.call(),"full bag, no 549 stack: a single withdrawal is refused and nothing changes: "+str(single))
+	var all: Dictionary=ex.withdraw_all(ex.state.storage.duplicate(),ex.state.storage_order.duplicate())
+	check(not all.get("ok",true) and same.call(),"full bag, no 549 stack: 모두 받기 is refused and nothing changes: "+str(all))
+	evidence["full_bag"]={"single":str(single.get("error","")),"all":str(all.get("error","")),"slots":limits._slot_capacity_memo}
+	# One free slot: paid once.
+	limits._slot_capacity_memo=entries()+1
+	var projected: Dictionary=staged_bag([{"item_class_id":549,"amount":3,"bless_raw":1,"enchant":0}])
+	var paid: Dictionary=ex.withdraw("113892:1:0",3)
+	check(paid.get("ok",false) and world.inventory==projected.get("overrides",{}).get("inventory",{}) and not ex.state.storage.has("113892:1:0"),"one free slot: the withdrawal pays 549 ×3 once: "+str(paid))
+	var after: Dictionary=world.inventory.duplicate(true)
+	check(not ex.withdraw("113892:1:0",3).get("ok",true) and world.inventory==after,"one free slot: a second withdrawal pays nothing")
+	# Full again, with the 549 stack: paid into that stack.
+	put("113892:1:0",2)
+	limits._slot_capacity_memo=entries()
+	var stacked: Dictionary=staged_bag([{"item_class_id":549,"amount":2,"bless_raw":1,"enchant":0}])
+	# The bag's own merge projection (box_reward_slots.fits) has room.
+	var fits: bool=stacked.get("ok",false) and preload("res://scripts/loot/box_reward_slots.gd").fits(world,stacked.overrides.duplicate(true))
+	var into: Dictionary=ex.withdraw("113892:1:0",2)
+	check(fits and into.get("ok",false) and world.inventory==stacked.get("overrides",{}).get("inventory",{}),"full bag with a 549 stack: pays 549 ×2 into it: %s fits=%s" % [str(into),str(fits)])
+	evidence["full_bag_stack"]={"fits":fits,"result":into,"entries":entries(),"slots":limits._slot_capacity_memo}
+	limits._slot_capacity_memo=initial
+
 func expedition() -> void:
 	var ex: Variant=world.expedition_local
 	if not check(world.get_expedition_catalog().ready(),"expedition catalog ready"):return
-	var put:=func(key: String, amount: int) -> void:
-		ex.state.storage[key]=amount
-		if not ex.state.has("storage_order"):ex.state.storage_order=[]
-		if not key in ex.state.storage_order:ex.state.storage_order.append(key)
-	put.call("113892:1:0",3)
-	put.call("113902:1:0",2)
+	put("113892:1:0",3)
+	put("113902:1:0",2)
 	var rows: Dictionary={}
 	for row: Dictionary in ex.storage_view(false):rows[str(row.key)]=row
 	check(int(rows.get("113892:1:0",{}).get("item_class_id",0))==549 and str(rows["113892:1:0"].item.get("ID",0)).to_int()==549,"storage shows 113892 loot as 549: "+str(rows.get("113892:1:0",{}).get("item",{}).get("Name","")))
@@ -137,7 +190,7 @@ func expedition() -> void:
 	world.pending_map_save_record={}
 	check(not failed.get("ok",true) and world.inventory==bag and ex.state.storage==storage,"a failed save withdraws nothing: "+str(failed))
 	# A stage the supplier refuses (non-equipment enchant) keeps the storage.
-	put.call("113892:1:1",1)
+	put("113892:1:1",1)
 	storage=ex.state.storage.duplicate(true)
 	var refused: Dictionary=ex.withdraw("113892:1:1",1)
 	check(not refused.get("ok",true) and world.inventory==bag and ex.state.storage==storage,"a refused stage withdraws nothing: "+str(refused))
@@ -151,7 +204,7 @@ func expedition() -> void:
 	check(not again.get("ok",true) and world.inventory==after,"a second withdrawal pays nothing")
 	evidence["expedition_single"]=bag_delta(bag)
 	# 모두 받기: the kept key and an ordinary key, once each.
-	put.call("887:1:0",1)
+	put("887:1:0",1)
 	var before_all: Dictionary=world.inventory.duplicate(true)
 	var kept_projection: Dictionary=staged_bag([{"item_class_id":124342,"amount":2,"bless_raw":1,"enchant":0}])
 	var all: Dictionary=ex.withdraw_all(ex.state.storage.duplicate(),ex.state.storage_order.duplicate())
@@ -217,6 +270,7 @@ func run() -> void:
 	if not world.content523.models().get("elf",{}).get("ok",false):
 		await finish(false)
 		return
+	full_bag()
 	elf()
 	others()
 	expedition()

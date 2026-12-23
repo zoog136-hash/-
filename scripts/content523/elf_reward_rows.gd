@@ -62,7 +62,8 @@ func _slot_spec(reward: Dictionary) -> Dictionary:
 	var spec: Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Text_Amount":{"role":"source_text","text":str(int(reward.get("amount",0))),"visible":int(reward.get("amount",0))>1},
 		# A tap opens the item's original information popup, as quest rewards do.
-		"Btn":{"activate":Callable(self,"_open_item_info").bind(ITEMS.kept_id(int(reward.get("class_id",0))))}}
+		"Btn":{"activate":Callable(self,"_open_item_info").bind(
+			ITEMS.kept_id(int(reward.get("class_id",0))))}}
 	for name: String in SLOT_EXCLUDED:spec[name]={"exclude":true}
 	return spec
 
@@ -88,8 +89,9 @@ func row_scene(source_row: Dictionary, week_wins: int, claim: Callable) -> Dicti
 		var shown: bool=icon.get("ok",false) and id>0 and NativeIcons.show_item(icon.player,icon.offset,SourceImages.describe_item_class(id,Content._item_name(id)),hud())
 		if not shown:unpictured.append("%s ×%d" % [Content._item_name(id),int(rewards[index].get("amount",0))])
 	# TWILIGHT text (2026-12-22): a reward whose picture the pack does not
-	# serve (a TestItem has its icon withheld) would leave an empty frame. Label_1 then names the item as the old
-	# button did, in place of the title (the goal line keeps the win count).
+	# serve (a TestItem has its icon withheld) would leave an empty frame.
+	# Label_1 then names the item as the old button did, in place of the
+	# title (the goal line keeps the win count).
 	if not unpictured.is_empty():
 		var title: Dictionary=_locate(scene,out,"Label_1")
 		if title.get("ok",false):title.player.set_bound_text(title.offset,", ".join(unpictured))

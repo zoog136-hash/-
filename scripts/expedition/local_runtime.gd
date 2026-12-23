@@ -10,6 +10,7 @@ const MODEL = preload("res://scripts/expedition/estimated_simulation.gd")
 ## through the shared supplier, in the same save as the storage debit.
 const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const STAGE_VIEW = preload("res://scripts/loot/patch523_stage_view.gd")
+const BOX_SLOTS = preload("res://scripts/loot/box_reward_slots.gd")
 var random = RandomNumberGenerator.new()
 var clock: Callable
 var migration_backup_pending: bool = false
@@ -17,6 +18,7 @@ var last_error: String = ""
 var reward_item_provider: Variant = null # Optional shared native-item adapter; defaults to the host loader.
 var reward_recipients:Dictionary={} # Optional actual consumer instances; never serialized.
 var _withdraw_acquired:Dictionary={} # Supplier acquisitions of the withdrawal being staged; never serialized.
+var _withdraw_kept:bool=false # The withdrawal being staged holds a kept substitute.
 
 func _init() -> void:
 	random.randomize()
@@ -715,6 +717,7 @@ func _stage_kept(next: Dictionary,overrides: Dictionary,key: String,amount: int)
 	overrides.gold=int(staged.overrides.gold)
 	for name: String in staged.get("acquired_classes",{}):
 		(_withdraw_acquired.get_or_add(name,{}) as Dictionary).merge(staged.acquired_classes[name],true)
+	_withdraw_kept=true
 	_consume_slot(next,key,amount)
 	return ""
 
@@ -747,7 +750,12 @@ func _publish_withdraw(next: Dictionary,overrides: Dictionary) -> Dictionary:
 	# selected-row and batch paths, before publishing any storage change.
 	var bag_ui:Variant=world.hud.get("lineage_inventory_ui")
 	if not is_instance_valid(bag_ui):return _fail("가방 공간을 확인할 수 없습니다.")
-	if not bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),world.ui_preferences.get("item_locks",{})):return _fail("가방 공간이 부족합니다.")
+	# A kept item is a receipted stack: its room is the bag's own merge
+	# projection, as the box rewards check it (box_reward_slots.fits).
+	var fits: bool=BOX_SLOTS.fits(world,overrides) if _withdraw_kept else bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),world.ui_preferences.get("item_locks",{}))
+	if not fits:
+		_withdraw_acquired={}
+		return _fail("가방 공간이 부족합니다.")
 	if not _commit(next,overrides):
 		_withdraw_acquired={}
 		return _fail(last_error)
@@ -769,6 +777,7 @@ func withdraw(key: String,amount: int=1) -> Dictionary:
 	next.revision=int(next.revision)+1
 	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
 	_withdraw_acquired={}
+	_withdraw_kept=false
 	var error:=_stage_withdraw(next,overrides,key,amount)
 	if not error.is_empty():
 		_withdraw_acquired={}
@@ -803,7 +812,7 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 			if not projected.get("ok",false):
 				if accepted==0:return _fail(str(projected.get("error","보상 지급 준비 실패"))+" · 보관함 보존")
 				break
-			if not bag_ui.purchase_fits_slots(projected.overrides.inventory,projected.overrides.item_instances,locks):
+			if not BOX_SLOTS.fits(world,projected.overrides):
 				if accepted<legacy_count and legacy_count>1:return _fail("이전 보관분을 모두 받을 공간이 필요합니다. 가방을 비우거나 개별 수령하세요.")
 				if accepted==0:return _fail("가방 공간이 부족합니다.")
 				break
@@ -832,6 +841,7 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 	next.revision=int(next.revision)+1
 	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
 	_withdraw_acquired={}
+	_withdraw_kept=false
 	for index in accepted:
 		var key:String=keys[index]
 		var error:=_stage_withdraw(next,overrides,key,int(displayed[key]))
