@@ -1,5 +1,6 @@
 extends "res://tests/bless_refine523_test.gd"
-## Run with the verified original UI pack and TWILIGHT_REFINE_TEST_DEFINITIONS.
+## Run with the original pack: 질서의 연금 by touches, a refused save, a failure
+## and a success with their whole original roulette, and a reload.
 ## The test supplies fixture inventory and deterministic rolls. Main owns all
 ## source button routing, transactions, animations and save writes.
 
@@ -14,7 +15,9 @@ const ROULETTE_LABEL: int = 10592
 const ROULETTE_CONFIRM: int = 9132
 
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"REFINE_OUTCOME_MAIN_RESULT","original 질서의 연금 tables and window"): return
 	var archive: String = OS.get_environment("TWILIGHT_REFINE_TEST_DEFINITIONS")
+	if archive.is_empty(): archive = OS.get_environment("TWILIGHT_PATCH523_CONTENT")
 	check(not archive.is_empty() and not FileAccess.file_exists("user://twilight_v20_save.json"), "owned archive and isolated profile")
 	if failures.is_empty():
 		root.size = Vector2i(1280,720)
@@ -56,43 +59,66 @@ func attempt(window: RefCounted) -> void:
 	if button != null: tap(button)
 	await process_frame
 
+func expect(ok: bool, label: String) -> bool:
+	check(ok,label)
+	return ok
+
 func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 	var effect: Node2D = current_outcome(window)
-	check(effect != null and effect.visible, "committed " + clip + " uses a visible authored result")
-	if effect == null: return
-	var status: Dictionary = effect.playback_status()
-	check(status.clip == clip and status.source == OUTCOME and not status.loop, "only the proven authored outcome clip plays")
+	if not expect(effect != null and window._roulette != null, "committed " + clip + " mounts the authored roulette"): return
+	var show: RefCounted = window._roulette
+	check(show.phase() == "lead" and not effect.visible, "the material beam (Fx_Start) plays first")
+	check(effect.playback_status().source == OUTCOME, "the roulette is the original scene")
 	check(effect.get_meta("original_parent_project").offset == 2676, "the result uses the actual placement from Refine_All")
 	var checkpoint: String = FileAccess.get_sha256(world.save_path())
 	var rng: int = world.rng.state
 	var old_scene: Node2D = window._scene
 	var underneath: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
-	check(underneath != null and not underneath.is_visible_in_tree(), "the previous alchemy button stays hidden below the result")
 	if underneath != null: tap(underneath)
 	await process_frame
 	check(window.refresh().get("ok",false) and window.open(old_scene.get_parent(), world).get("ok",false) and
 		window._scene == old_scene and current_outcome(window) == effect and
 		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng, "touch through the result and live refresh cannot replay or drop the outcome")
-	check(effect.playback_status().playing, "the result is still playing")
-	if effect.playback_status().playing:
-		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	var seen: Array = []
+	var see := func() -> void:
+		var now: String = str(effect.playback_status().clip)
+		if effect.visible and (seen.is_empty() or seen[-1] != now): seen.append(now)
+	for frame: int in range(4000):
+		see.call()
+		if show.phase() == "spin": break
 		await process_frame
+	check(show.phase() == "spin" and effect.playback_status().loop and seen == ["Roulette_Start","Roulette_Loop"], "flash, then the reel turns until a touch: " + str(seen))
+	check(underneath != null and not underneath.is_visible_in_tree(), "the previous alchemy button stays hidden below the roulette")
+	if clip == "Roulette_Success":
+		check(world.hud._notice_fifo.any(func(row: Dictionary) -> bool: return int(row.id) == int(window.last_result.refine.output_item_class_id)), "the acquired line waits for the reel")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	check(current_outcome(window) == effect and show.phase() == "spin", "the phone's back button leaves a playing result alone")
+	await create_timer(1.0).timeout
+	check(show.phase() == "spin", "it does not stop by itself")
+	var icons: int = 0
+	for index: int in 6:
+		var item: Dictionary = NAMED.locate(effect, show.names, REFINE.ROULETTE_ITEMS+"Item_%d/Common_Slot/Sp_IconSample" % index)
+		if item.get("ok",false) and item.player.source_nodes[item.offset].is_visible_in_tree(): icons += 1
+	evidence[clip+"_reel_icons"] = icons
+	var stopper: Control = control_at(effect, show.names, "Panel_Touch/Bt_Touch")
+	if expect(stopper != null and stopper.is_visible_in_tree(), "화면을 터치하세요 takes the touch"): tap(stopper)
+	await process_frame
+	check(show.phase() == "stop" and effect.playback_status().clip == "Roulette_Stop", "a touch slows the reel down")
+	for frame: int in range(8000):
+		see.call()
+		if show.settled(): break
 		await process_frame
-		check(current_outcome(window) == effect and effect.playback_status().playing, "the phone's back button leaves a playing result alone")
-	for frame: int in range(120):
-		if not effect.playback_status().playing: break
-		await create_timer(0.02).timeout
-	check(not effect.playback_status().playing, "authored clip settles without a looping update")
+	check(show.settled() and seen == ["Roulette_Start","Roulette_Loop","Roulette_Stop",clip,clip+"_Loop"], "the authored clips play in order: " + str(seen))
 	var settled_offset: int = 25312 if clip == "Roulette_Success" else 23128
-	check(effect.source_nodes.has(settled_offset) and effect.source_nodes[settled_offset].is_visible_in_tree() and
-		not effect.source_nodes.has(25384) and not effect.source_nodes.has(24852) and not effect.source_nodes.has(24568),
-		"original settled artwork is visible without perpetual emitters")
+	check(effect.source_nodes.has(settled_offset) and effect.source_nodes[settled_offset].is_visible_in_tree(), "the original result light is visible")
 	var slot: Dictionary = effect.project_player([17808])
 	var centered: bool = false
 	if slot.get("ok",false) and slot.player.source_nodes.has(15012) and effect.source_nodes.has(17640):
 		var icon: Node2D = slot.player.source_nodes[15012]
 		centered = icon.global_position.distance_to(effect.source_nodes[17640].global_position) < 2.5
-	check(centered and not effect.source_nodes.has(20688), "only original Item_5 sits in the settled result frame")
+	check(centered, "original Item_5 sits in the settled result frame")
 	if "--require-result-images" in OS.get_cmdline_user_args():
 		check(window.last_result.get("outcome_item_icon",false), "the exact result item art is visible when supplied")
 	var label: Node2D = effect.source_nodes[ROULETTE_LABEL].get_meta("source_text")

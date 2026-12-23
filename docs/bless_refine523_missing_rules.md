@@ -55,7 +55,7 @@
   ("N개의 아이템을 용해하시겠습니까?", 예상 결과물 축복의 가루 그림·수량)으로 확인합니다. 원본 가방의
   용해 모드(Inventory_All Btn_Dissolve)와 촉매 선택 팝업(Common_Dissolution_Popup)은 연결 규칙(어느 버튼이
   모드를 여는지, 촉매)이 없어 연결하지 않았습니다. 이미지는 만들지 않았습니다.
-- `Refine_All`의 `Refine_Roulette` 배치(#2676)에 저장된 결과를 표시한다. 성공은 원본 `Roulette_Success`(390–450), 실패는 `Roulette_Fail`(715–785)을 한 번 재생한다. 확인을 기다리는 동안에는 정지 그림을 사용해 무한 입자 연산을 피한다. 결과 장면이 없는 팩에서는 원본 `Refine_All.Notice_On`으로 결과를 표시한다. `확 인`은 이미 저장된 결과를 유지하며 이전 화면으로 돌아간다.
+- `Refine_All`의 `Refine_Roulette` 배치(#2676)에서 저장된 결과를 원본 순서대로 보여 준다(2026-12-23, `source_alchemy_roulette.gd`, 혼돈의 연금 `Alchemy_Roulette`도 같음): 재료 칸 빛줄기 `Fx_Start` → `Roulette_Start` → `Roulette_Loop`("화면 중앙을 터치해 주세요.", 터치할 때까지) → `Roulette_Stop`(다시 터치하면 바로 결과) → 질서는 `Roulette_Success`/`Roulette_Fail`과 각 `_Loop`, 혼돈은 `Roulette_Result_Loop`. 마지막 `Item_5` 칸이 실제 결과이고, 앞의 다섯 칸은 나올 수 있던 아이템이다(순서는 TWILIGHT 근사). 재료를 올리면 칸의 `Fx_Registration`과 `Fx_Loop`가 나온다. 축소 연출이면 결과에서 바로 시작한다. 결과 장면이 없는 팩에서는 원본 `Refine_All.Notice_On`으로 결과를 표시한다. `확 인`은 이미 저장된 결과를 유지하며 이전 화면으로 돌아간다.
 - 원본 `Nd_Item`의 프레임 385 위치에서 중앙에 놓이는 `Item_5` 칸에 실제 지급되거나 반환된 아이템의 원본 아이콘을 요청한다. 이미지가 설치되지 않은 경우 결과 문구가 계속 표시된다. 결과를 표시하는 동안 이전 안내 및 입력 창을 가린다.
 - 원본 확인 범위는 대조표 #771–774의 기존 입력·결과 경로와 UI46 성공·실패 장면이다. `RefineDivinationProb`(#770)의 수정구 색 예고, 후보 순서·사전 연출, 온라인 규칙은 보류한다. 클라이언트 표현과 로컬 지급 규칙은 서로 독립이다.
 - 원본 `Refine_Item/Nd_Slot/Btn_Material`의 '연금 결과물 목록'은 선택한 장비의 실제 `RefineItemGroupID`와 `RefineOutput`을 `Refine_Popup_Result`의 대상·결과 칸에 표시한다. 예를 들어 원본 `RefineItem #6762 → 그룹 #1502 → RefineOutput #42`는 악마왕의 한손검 +0을 대상으로 커츠의 검 +0 한 개를 표시한다. 해당 목록은 비용 검증, 난수 사용, 소비와 지급 없이 연금 전에 확인할 수 있다. 장비를 고르기 전에는 원본 안내가 표시된다. 결과물 팝업 장면이 없는 설치에서는 기존 안내 칸에 결과 이름과 수량을 표시한다.
