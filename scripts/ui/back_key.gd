@@ -67,6 +67,7 @@ static func step(hud: Node) -> bool:
 	var ui: Variant = hud.get("original_main_ui_controller")
 	if not is_instance_valid(ui): return false
 	if _popup(ui): return true
+	if _page_popup(hud): return true
 	var open: Array[Dictionary] = open_windows(ui)
 	if open.is_empty(): return false
 	var top: Dictionary = open[0]
@@ -125,6 +126,14 @@ static func _popup(ui: Node) -> bool:
 	if ui.dissolve_confirm_is_open(): return _run(ui,ui._dissolve_popup._close_requested)
 	if ui.acquisition_is_open(): return _run(ui,ui._acquisition_popup._close_requested)
 	return ui.close_probability_popup()
+
+## A popup a workspace page opened over itself (요정 숲·영지 활동's
+## landmark story), closed before the page.
+static func _page_popup(hud: Node) -> bool:
+	var workspace: Variant = hud.get("workspace")
+	if not is_instance_valid(workspace) or not (workspace as CanvasItem).visible: return false
+	var page: Node = (workspace as Node).find_child("Content523Panel", true, false)
+	return page != null and page.has_method("close_popup") and bool(page.call("close_popup"))
 
 ## The popup, keypad or sub-page of the top window, closed by its own handler.
 static func _inner(ui: Node, key: String, window: RefCounted) -> bool:

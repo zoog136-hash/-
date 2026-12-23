@@ -87,22 +87,72 @@ func _escaros(service: RefCounted, model: Dictionary) -> void:
 			var r: Dictionary = teleporter.route
 			_button("%s(%s) → %s (아데나 %d)" % [str(teleporter.name),str(teleporter.object_name),str(r.land_name),int(r.cost)],"Escaros523Teleport_%d" % int(teleporter.spawn_id),func() -> void: _act(service.use_teleporter(int(teleporter.spawn_id))))
 	_label("오늘의 랜드마크",15,UI.GOLD)
+	# With the UI pack a landmark opens the original LandMark_Popup_Story
+	# (its story and 보상 받기); the reward and the distance stay here.
+	var popup_ready: bool = _landmark_popup() != null
 	for landmark: Dictionary in service.landmarks_view():
 		var state_text: String = "조사 완료" if landmark.found else ("조사 가능" if landmark.near else ("%d칸" % int(landmark.distance) if int(landmark.distance) >= 0 else "다른 지역"))
 		var reward: Dictionary = landmark.reward
+		var view: Dictionary = landmark.duplicate(true)
+		view["story"] = str(model.get("landmarks",{}).get(int(landmark.id),{}).get("story",""))
 		_button("%s · %s %d · %s" % [str(landmark.name),"아인하사드" if str(reward.type) == "Einasad" else str(reward.type),int(reward.amount),state_text],
-			"Escaros523Landmark_%d" % int(landmark.id),func() -> void: _act(service.examine_landmark(int(landmark.id))),landmark.near and not landmark.found)
+			"Escaros523Landmark_%d" % int(landmark.id),func() -> void: _open_landmark(service,view),popup_ready or (landmark.near and not landmark.found))
 	var touch: Dictionary = service.touchdowns()
 	var parts: Array = []
 	for artifact: Dictionary in model.artifacts:
 		parts.append("%d라운드 %s %d회" % [int(artifact.round),str(artifact.name),int(touch.get(str(int(artifact.id)),0))])
 	_label("터치다운 · 현재 %d라운드\n%s" % [service.current_round()," · ".join(parts)])
+	# The original ranking (EscarosArtifactRankReward, ranks 1-500 with the
+	# same reward per artifact) needs other players: no rank is shown or said
+	# here (user decision 2026-12-23); the claim rule stays content523's.
 	for row: Dictionary in service.rank_rewards():
 		var rw: Dictionary = row.reward
-		_button("%d라운드 %s 순위 보상 · 이번 주 %d회%s · %s ×%d%s" % [int(row.round),str(row.name),int(row.touches),(" · 1위" if int(row.rank)==1 else ""),Content._item_name(int(rw.get("class_id",0))),int(rw.get("amount",0))," · 받음" if row.claimed else ""],
-			"Escaros523Rank_%d" % int(row.artifact),func() -> void: _act(service.claim_rank_reward(int(row.artifact))),int(row.touches)>0 and not bool(row.claimed))
+		_button("%d라운드 %s 터치다운 보상 · 이번 주 %d회 · %s ×%d%s" % [int(row.round),str(row.name),int(row.touches),Content._item_name(int(rw.get("class_id",0))),int(rw.get("amount",0))," · 받음" if row.claimed else ""],
+			"Escaros523Rank_%d" % int(row.artifact),func() -> void: _act(_touchdown_text(service.claim_rank_reward(int(row.artifact)))),int(row.touches)>0 and not bool(row.claimed))
 	for buff: Dictionary in service.artifact_buffs():
 		_label("버프 %s · 경험치 +%d%% · 남은 %d분 %d초" % [str(buff.name),service.buff_value("xp"),int(buff.left)/60,int(buff.left)%60])
+
+## The claim's own refusal without the word rank (순위): the reward is the
+## touchdown reward here.
+static func _touchdown_text(result: Dictionary) -> Dictionary:
+	var shown: Dictionary = result.duplicate()
+	if shown.has("reason"): shown["reason"] = str(shown.reason).replace("순위 보상","터치다운 보상")
+	return shown
+
+var _landmark_kit: RefCounted = null
+
+## The original landmark popup, or null without the UI pack.
+func _landmark_popup() -> RefCounted:
+	if _landmark_kit != null: return _landmark_kit
+	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
+	if not is_instance_valid(controller) or controller.get("_pack") == null or not is_instance_valid(controller.get("_coordinates")): return null
+	var kit: RefCounted = (load("res://scripts/content523/landmark_story_popup.gd") as Script).new()
+	if not kit.configure(controller._pack,hud).get("ok",false): return null
+	_landmark_kit = kit
+	return kit
+
+func _open_landmark(service: RefCounted, view: Dictionary) -> void:
+	var kit: RefCounted = _landmark_popup()
+	var examine := func(id: int) -> Dictionary:
+		_act(service.examine_landmark(id))
+		return last_result
+	if kit == null:
+		examine.call(int(view.id))
+		return
+	var opened: Dictionary = kit.open(hud.get_node("Root"),hud.original_main_ui_controller._coordinates,view,examine,hud.workspace)
+	if not opened.get("ok",false): examine.call(int(view.id))
+
+func landmark_popup_is_open() -> bool:
+	return _landmark_kit != null and _landmark_kit.is_open()
+
+## The back key's inner layer: true when it closed the landmark popup.
+func close_popup() -> bool:
+	if not landmark_popup_is_open(): return false
+	_landmark_kit.close()
+	return true
+
+func _exit_tree() -> void:
+	if _landmark_kit != null: _landmark_kit.close()
 
 func _enter_grade(revision: int, id: int) -> void:
 	if revision!=_entry_revision:return
