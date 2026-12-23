@@ -157,7 +157,7 @@ func _digit(value: int) -> Dictionary:
 	if _preset and _operation in ["deposit","withdraw","quantity"]:_typed=""
 	_preset=false
 	_typed=(_typed+str(value)).lstrip("0")
-	if _typed.length() > 12 or (not _typed.is_empty() and int(_typed) > _maximum):_typed=str(_maximum)
+	if _typed.length() > 18 or (not _typed.is_empty() and int(_typed) > _maximum):_typed=str(_maximum)
 	_count=clampi(int(_typed) if not _typed.is_empty() else 1,1,_maximum)
 	_refresh_volume()
 	return {"ok":true,"count":_count}

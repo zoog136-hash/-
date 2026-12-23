@@ -413,14 +413,13 @@ func move_all(side: String, listing: Array) -> Dictionary:
 		var id: String=str(row.get("instance_id",""))
 		var held_ids: Array=row.get("ids",[]) if row.get("quest_stack",false) else []
 		var held_index: int=0
-		var limit: int=clampi(int(row.get("cap",99)),1,99)
 		var left: int=int(row.get("count",1))
 		while left>0 and stopped.is_empty():
 			if not held_ids.is_empty():
 				while held_index<held_ids.size() and not world.item_instances.has(held_ids[held_index]):held_index+=1
 				if held_index>=held_ids.size():stopped=item;break
 				id=str(held_ids[held_index])
-			var amount: int=mini(limit,left)
+			var amount: int=mini(left,int(row.get("movable",left)))
 			var balance_id: String=id if held_ids.is_empty() else ""
 			var before: int=_held(world,side,item,balance_id)
 			hud.emit_signal("warehouse_transfer_requested",item,amount,direction,id)

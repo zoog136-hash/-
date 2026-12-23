@@ -437,7 +437,7 @@ func _stage_legacy_balances(counts: Dictionary, instances: Dictionary, keys: Dic
 		if warehouse and original.get("IsStorable") != true: continue
 		if int(amount) > int(original.get("MaxStackAmount", 0)): continue
 		var before: Variant = counts.get(name, 0)
-		var owner_limit: int = 1000000 if warehouse else LIMIT
+		var owner_limit: int = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED if warehouse else LIMIT
 		if not integer(before) or int(before) > owner_limit - int(amount) or instances.has(old): continue
 		if instances.values().any(func(entry: Variant) -> bool: return entry is Dictionary and entry.get("name") == old): continue
 		var locks: Dictionary = world.ui_preferences.get("item_locks", {})
@@ -1730,7 +1730,7 @@ func _owned_class(name: String, id: String) -> Dictionary:
 func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
-	if quantity < 1 or quantity > 1000: return fail("판매 수량 오류")
+	if quantity < 1: return fail("판매 수량 오류")
 	var held: Dictionary = {}
 	if name.begins_with(HELD_TRADE.PREFIX):
 		held = HELD_TRADE.quote(world, name, id, quantity, false)

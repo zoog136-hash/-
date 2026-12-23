@@ -8,7 +8,10 @@ const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const OWN = preload("res://scripts/quests/quest_reward_ownership.gd")
 const CONSUMPTION = preload("res://scripts/quests/quest_reward_consumption.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const WAREHOUSE = preload("res://scripts/warehouse/local_warehouse.gd")
 const PREFIX := "[원본 보상] "
+## Most reward lots one debit takes (quest_reward_consumption.stage).
+const LOTS_AT_ONCE := 128
 const NO_TRADE := "이 퀘스트 보상의 거래 조건을 확인할 수 없습니다."
 
 static func _receipt(entry: Variant, item: String) -> Dictionary:
@@ -48,13 +51,14 @@ static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
 			var original: Dictionary = SOURCE.row("ItemClass", key[0])
 			var category: Dictionary = SOURCE.row("ItemCategory", int(original.get("CategoryID", 0)))
 			var cap: int = OWN.positive(original.get("MaxStackAmount")) if original.get("TestItem") == false and category.get("IsStackable") == true and category.get("Name") not in ["Arrow", "Bullet", "Sting"] else 0
-			row = {"name": item, "count": 0, "instance_id": uid, "quest_stack": true,
+			row = {"name": item, "count": 0, "movable": 0, "instance_id": uid, "quest_stack": true,
 				"item_class_id": key[0], "bless": key[1], "locked": locked, "ids": [], "cap": cap,
 				"tab_hint": "consume" if category.get("Name") == "Potion" else "etc", "description": ""}
 			if cap > 1 and ordinary: groups[key] = row
 			result.append(row)
 		row.count += int(entry.source_reward_quantity)
 		row.ids.append(uid)
+		if row.ids.size() <= LOTS_AT_ONCE: row.movable += int(entry.source_reward_quantity)
 	return result
 
 static func quote(world: Node, item: String, uid: String, quantity: int, deposit: bool) -> Dictionary:
@@ -89,9 +93,9 @@ static func quote(world: Node, item: String, uid: String, quantity: int, deposit
 		return OWN.denied("이 퀘스트 보상은 기존 사용 조건에 따라 거래할 수 없습니다.")
 	if not DROPS.deadline_problem(record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540))).is_empty():
 		return OWN.denied("기간이 지난 퀘스트 보상은 거래할 수 없습니다.")
-	var maximum: int = mini(mini(99, int(selected.cap)), int(selected.count))
+	var maximum: int = int(selected.movable)
 	if quantity < 1 or quantity > maximum: return OWN.denied("선택한 보상의 수량이 부족합니다.")
-	return {"ok": true, "maximum": maximum, "record": record, "ids": selected.ids}
+	return {"ok": true, "maximum": maximum, "cap": int(selected.cap), "record": record, "ids": selected.ids}
 
 static func stage(world: Node, selection: Dictionary, quantity: int) -> Dictionary:
 	var requests: Array[Dictionary] = []
@@ -116,10 +120,15 @@ static func deposit(world: Node, item: String, uid: String, quantity: int) -> Di
 	var payload: Dictionary = consumed.overrides
 	var warehouse: Dictionary = world.warehouse.snapshot()
 	var key: String = str(selection.record.name)
-	if int(warehouse.stacks.get(key, 0)) > 1000000 - quantity: return OWN.denied("창고 보관 한도를 초과합니다.")
-	var issued: Dictionary = STACK.stage_grant(selection.record, quantity, warehouse.instances, {"kind": "quest_held_storage"})
-	if not issued.get("ok", false): return OWN.denied("창고에 보관할 원본 수량을 확인할 수 없습니다.")
-	warehouse.instances = issued.item_instances
+	if int(warehouse.stacks.get(key, 0)) > WAREHOUSE.MAX_STORED - quantity: return OWN.denied("창고 보관 한도를 초과합니다.")
+	# One listed row can hold more than one original stack (MaxStackAmount).
+	var left: int = quantity
+	while left > 0:
+		var amount: int = mini(left, int(selection.cap))
+		var issued: Dictionary = STACK.stage_grant(selection.record, amount, warehouse.instances, {"kind": "quest_held_storage"})
+		if not issued.get("ok", false): return OWN.denied("창고에 보관할 원본 수량을 확인할 수 없습니다.")
+		warehouse.instances = issued.item_instances
+		left -= amount
 	warehouse.stacks[key] = int(warehouse.stacks.get(key, 0)) + quantity
 	payload["warehouse"] = warehouse
 	if world.quest_item_provider.commit_held_save(world, payload) != OK:

@@ -53,7 +53,7 @@ func configure(controller: Node) -> void:
 	quantity = SpinBox.new()
 	quantity.name = "SellQuantity"
 	quantity.min_value = 1
-	quantity.max_value = 99
+	quantity.max_value = 1
 	quantity.step = 1
 	quantity.value = 1
 	quantity.value_changed.connect(func(_value: float) -> void: _quote())
@@ -144,7 +144,7 @@ func _select(index: int) -> void:
 		return
 	selected = index
 	var entry: Dictionary = entries[index]
-	quantity.max_value = 1 if str(entry.get("instance_id","")) != "" else mini(99,int(entry["count"]))
+	quantity.max_value = 1 if str(entry.get("instance_id","")) != "" else int(entry["count"])
 	quantity.value = 1
 	_quote()
 	if auto_controls != null: auto_controls.refresh()

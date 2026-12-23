@@ -141,7 +141,7 @@ func _original_stack_rows() -> void:
 	view.free()
 	world.free()
 
-## 모두 맡기기: every row of the tab, 99 per move, stopping at a refused row.
+## 모두 맡기기: every row of the tab, stopping at a refused row.
 func _batch() -> void:
 	var world:=FakeWorld.new()
 	var hud:=FakeHud.new()
@@ -158,7 +158,7 @@ func _batch() -> void:
 	check(asked.get("asked","")=="모두 맡기기" and hud.asked==["모두 맡기기"] and world.warehouse.stacks.is_empty(),"모두 맡기기 asks once before making a transfer")
 	hud.approve.call(1)
 	hud.approve=Callable()
-	check(int(world.inventory["물약"])==0 and int(world.warehouse.stacks["물약"])==150 and world.warehouse.instances.has("e1"),"every row moves, a stack of 150 in moves of up to 99")
+	check(int(world.inventory["물약"])==0 and int(world.warehouse.stacks["물약"])==150 and world.warehouse.instances.has("e1"),"every row moves, a stack of 150 in one move")
 	check(int(world.inventory["주문서"])==2,"the batch stops at the first move the world refuses")
 	check(window._batch_requested("store").get("empty",false),"모두 찾기 with an empty tab moves nothing")
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_storage_window.gd")

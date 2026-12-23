@@ -264,24 +264,19 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))
 		if id != "" and int(rule.get("keep",0)) > 0: count = 0
 		if count == 0: continue
-		if count > 1000000: return {"ok":false,"reason":"소지 수량 범위를 확인해주세요"}
+		if count > STORAGE.MAX_STORED: return {"ok":false,"reason":"소지 수량 범위를 확인해주세요"}
 		var before: int = wallet
 		var price_basis: String = ""
-		var left: int = count
-		while left > 0:
-			var amount: int = mini(left,99 if mode == "sell" else STORAGE.MAX_TRANSFER)
-			var result: Dictionary
-			if mode == "sell":
-				var quote: Dictionary = sale_quote(name,amount,id,inventory,physical,wallet,false)
-				if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
-				price_basis = str(quote.get("price_basis",""))
-				result = BUYBACK.apply(quote,inventory,physical,wallet)
-				if result.get("ok",false): wallet = int(result.wallet)
-			else:
-				result = storage.store(name,amount,id,inventory,physical,world.equipped_items,id != "")
-			if not result.get("ok",false): return {"ok":false,"reason":name+" · "+str(result.get("reason","처리 불가"))}
-			if mode == "deposit" and int(storage.stacks.get(name,0)) > 1000000: return {"ok":false,"reason":"창고 저장 수량 한도를 초과합니다"}
-			left -= amount
+		var result: Dictionary
+		if mode == "sell":
+			var quote: Dictionary = sale_quote(name,count,id,inventory,physical,wallet,false)
+			if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
+			price_basis = str(quote.get("price_basis",""))
+			result = BUYBACK.apply(quote,inventory,physical,wallet)
+			if result.get("ok",false): wallet = int(result.wallet)
+		else:
+			result = storage.store(name,count,id,inventory,physical,world.equipped_items,id != "")
+		if not result.get("ok",false): return {"ok":false,"reason":name+" · "+str(result.get("reason","처리 불가"))}
 		cart.append({"name":name,"id":id,"quantity":count,"payment":wallet-before,"price_basis":price_basis,"mode":mode})
 		if id != "": remaining.pop_back()
 	var next: Dictionary = base.get(KEY,working).duplicate(true)

@@ -935,7 +935,7 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return {"ok":true,"refused":str(quote.get("reason",""))}
 	# The keypad edits the selected row's quantity, including the older remainder.
-	var limit: int=clampi(int(row.get("count",1)),1,int(quote.get("held",{}).get("maximum",SELL_MAX)))
+	var limit: int=maxi(1,int(row.get("movable",row.get("count",1))))
 	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
@@ -969,9 +969,6 @@ func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) ->
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
 	if is_open():_refresh_grid(world)
-
-## The most one sale takes (the existing buyback's single-stack limit).
-const SELL_MAX: int=99
 
 ## Sells `amount` of `name` (equipment: its physical `id`) for adena.
 func sell(amount: int, name: String, id: String, original_sale: bool) -> Dictionary:

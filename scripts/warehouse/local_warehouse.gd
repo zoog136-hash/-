@@ -1,13 +1,24 @@
 extends RefCounted
 # Serverless local warehouse. Enhancement, element and custom record state
 # travel WITH the original physical instance ID, never with just its item name.
-const MAX_TRANSFER: int = 9999
-const MAX_STORED: int = 1000000
+## The largest count a save file keeps exactly. The 523 tables hold no lower
+## storage quantity; ItemClass.MaxStackAmount limits one stack, not the total.
+const MAX_STORED: int = 9007199254740991
 var stacks: Dictionary = {}
 var instances: Dictionary = {}
 
 static func fail(reason: String) -> Dictionary:
 	return {"ok":false, "reason":reason}
+
+## How many units of weight `each` still fit (all three in weight units).
+static func room(carried: int, capacity: int, each: int) -> int:
+	if carried > capacity: return 0
+	if each <= 0: return MAX_STORED
+	@warning_ignore("integer_division")
+	return (capacity - carried) / each
+
+static func overweight(fits: int) -> String:
+	return "소지 무게 한도를 초과합니다 · 지금은 %d개까지 찾을 수 있습니다" % fits if fits > 0 else "소지 무게 한도를 초과합니다"
 
 static func equipped_id(equipped: Dictionary, instance_id: String) -> bool:
 	for value: Variant in equipped.values():
@@ -46,7 +57,7 @@ func restore(raw: Variant) -> void:
 					instances[id] = item.duplicate(true)
 
 func store(item_name: String, quantity: int, specific_id: String, inventory: Dictionary, physical: Dictionary, equipped: Dictionary, is_equipment: bool) -> Dictionary:
-	if item_name.is_empty() or quantity < 1 or quantity > MAX_TRANSFER:
+	if item_name.is_empty() or quantity < 1:
 		return fail("보관 수량이 유효하지 않습니다")
 	if int(inventory.get(item_name,0)) < quantity:
 		return fail("인벤토리에 아이템이 부족합니다")
@@ -80,15 +91,14 @@ func store(item_name: String, quantity: int, specific_id: String, inventory: Dic
 	return {"ok":true, "quantity":quantity}
 
 func retrieve(item_name: String, quantity: int, specific_id: String, inventory: Dictionary, physical: Dictionary, is_equipment: bool, carried_weight: int, carrying_capacity: int, unit_weight: int) -> Dictionary:
-	if item_name.is_empty() or quantity < 1 or quantity > MAX_TRANSFER:
+	if item_name.is_empty() or quantity < 1:
 		return fail("찾는 수량이 유효하지 않습니다")
 	if int(stacks.get(item_name,0)) < quantity:
 		return fail("창고에 아이템이 부족합니다")
 	# The carried total saturates at INT64_MAX. Compare against remaining
 	# space so adding another stack cannot wrap an overweight bag.
-	@warning_ignore("integer_division")
-	if unit_weight < 0 or carried_weight < 0 or carried_weight > carrying_capacity or unit_weight > (carrying_capacity - carried_weight) / quantity:
-		return fail("소지 무게 한도를 초과합니다")
+	if unit_weight < 0 or carried_weight < 0 or carried_weight > carrying_capacity or quantity > room(carried_weight,carrying_capacity,unit_weight):
+		return fail(overweight(room(carried_weight,carrying_capacity,unit_weight)))
 	var move_ids: Array[String] = []
 	var name_only: int = 0
 	if is_equipment:
