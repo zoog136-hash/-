@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "original_proc_warrior_main_test": {
+   "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
