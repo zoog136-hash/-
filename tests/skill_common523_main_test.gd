@@ -135,12 +135,23 @@ func enter(job: String) -> bool:
 	world.skill_global_cooldown = 0.0
 	return ok
 
+func leave_village() -> bool:
+	if not world._skill_zone_blocked(): return true
+	for slot: Dictionary in world.field_population.slots:
+		var rect: Variant = slot.region.get("source_rect")
+		if not rect is Rect2i: continue
+		world.player.global_position = world.field_map.cell_to_world((rect as Rect2i).get_center() - world.field_map.coordinates.origin)
+		if not world._skill_zone_blocked(): return true
+	return false
+
 ## Pack: toggles switch ON while an attack is pending.
 func audit_toggles() -> void:
 	var service = world.original_skills
 	for pair: Array in [["요정", CYCLONE], ["다크엘프", BLOODY_CLAW]]:
 		if not check(enter(str(pair[0])), "enter %s" % pair[0]): continue
 		await process_frame
+		# The start is in a village, where no skill is admitted.
+		if not check(leave_village(), "a hunting field for %s" % pair[0]): continue
 		learn([pair[1]])
 		var record: Dictionary = service.catalog.record_for(str(pair[1]))
 		if not check(not record.is_empty(), "%s record exists" % pair[1]): continue
@@ -225,7 +236,7 @@ func run() -> void:
 	for mob: Node in world.monsters_root.get_children(): mob.queue_free()
 	await process_frame
 	world.level = 90
-	audit_logs()
+	await audit_logs()
 	var installed: bool = PRESENCE.definitions() and not world.original_skills.catalog.source523.profiles.is_empty()
 	metrics["installed"] = installed
 	if installed:

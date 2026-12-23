@@ -375,6 +375,9 @@
   "pass_attendance_progress_main_test": {
    "reason": "출석 7일차 이후 진행, 다이아 프리미엄 구매, 패스 보상 받기를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
+  "missed_effect_links_main_test": {
+   "reason": "강화 저항·대미지 감소 무시, 시전 속도, 하프 엘릭서·수호성·스킬 PvP 수치, 옵션 각성, 가호 중복은 원본 표 행과 실제 타격으로만 확인할 수 있습니다."
+  },
   "bless_refine523_test": {
    "args": ["--order-census"],
    "reason": "Report the live grade by equipment category partition before checking separate acquired physical inventory."
@@ -428,6 +431,9 @@
   "original_ui_trade_window_test": {
    "args": ["--main"],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
+  },
+  "field_activities_hidden_rows_main_test": {
+    "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch; the four 가호 choice buttons and their note are not shown, the four offline-only 영지 퀘스트 rows are not listed and the two playable travel buttons stay; a save holding a 가호 choice loads and saves back with the same content523 section. Without the pack it reports skipped."
   },
   "elf_reward_rows_main_test": {
    "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
@@ -483,6 +489,9 @@
   },
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
+  },
+  "buff_received_reduction_main_test": {
+   "reason": "이뮨 투 함(에이션트)·우라칸의 받는 피해 % 감소를 원본 행과 실제 Main의 시전·피격으로 확인"
   },
   "enchant_window_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
@@ -588,6 +597,21 @@
   },
   "native_reusable_teleport_bag_test": {
    "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
+  },
+  "monster_spawn_physics_sync_test": {
+   "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."
+  },
+  "native_elemental_smith_bag_test": {
+   "reason": "Needs the original 523 tables and UI: 속성 세공 from the original bag to the weapon on actual Main. The scroll lists only weapons it fits, a refused write changes nothing, one confirmation spends one scroll and gives both original options, and they reach combat and survive a reload."
+  },
+  "quest_scroll_enchant_original_main_test": {
+   "reason": "Needs the original 523 tables and UI: the enchant scroll an original quest gives raises its weapon once, a fire scroll changes only the elemental stage, and 속성 변환 / 제거 change only the element for the original fee, all from the original bag of actual Main."
+  },
+  "source523_restoration_stack_main_test": {
+   "reason": "Needs the original 523 tables and UI: an old potion balance moves to the original item with nothing lost, and the original merchant sells onto that one stack on actual Main."
+  },
+  "skill_common523_main_test": {
+   "reason": "Needs the original 523 tables: toggles switch on while an attack is pending, and 파이어 볼, 하울 and 블레이드 스턴 take their original row values on actual Main. Without the pack only the combat-log lines run (partial)."
   },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."

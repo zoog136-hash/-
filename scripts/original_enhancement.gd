@@ -74,7 +74,7 @@ static func _labels() -> Dictionary:
 		"stun_accuracy":"스턴 적중(%)","fear_accuracy":"공포 적중(%)","hold_accuracy":"홀드 적중(%)","poison_accuracy":"독 적중(%)","silence_accuracy":"침묵 적중(%)",
 		"hold_resistance":"홀드 내성(%)","fear_resistance":"공포 내성(%)","poison_resistance":"독 내성(%)","silence_resistance":"침묵 내성(%)",
 		"healing_magic_pct":"회복 마법량(%)","castSpeed":"시전 속도(%)","dot_damage_reduction_pct":"지속 대미지 감소(%)",
-		"melee_critical_resistance":"근거리 치명타 저항(%)","ranged_critical_resistance":"원거리 치명타 저항(%)",
+		"melee_critical_resistance":"근거리 치명타 저항(%)","ranged_critical_resistance":"원거리 치명타 저항(%)","equipment523_element_crit_resist_pct":"속성 치명타 저항(%)",
 		"melee_damage_reduction_pct":"근거리 대미지 감소(%)","ranged_damage_reduction_pct":"원거리 대미지 감소(%)","magic_damage_reduction_pct":"마법 대미지 감소(%)",
 		"damage_amp_pct":"대미지 증가(%)","adena_drop_pct":"아데나 드롭량(%)",
 		"reduction_ignore_pct":"대미지 감소 무시(%)","melee_reduction_ignore_pct":"근거리 대미지 감소 무시(%)","ranged_reduction_ignore_pct":"원거리 대미지 감소 무시(%)","magic_reduction_ignore_pct":"마법 대미지 감소 무시(%)","pve_damage_amp_pct":"PVE 대미지 증가(%)",

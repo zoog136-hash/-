@@ -35,7 +35,8 @@ func roll(percent: float) -> bool:
 	return world.rng.randi_range(0,999999)<int(percent*10000)
 ## Original PvP rows (PVPDamageReduction, PVP*AdditionDamage,
 ## PiercePVPDamageReduction) apply only against AI users (original meaning,
-## 2026-12-10): there is no PvE compatibility switch.
+## 2026-12-10): there is no PvE compatibility switch. The Pierce* rows are
+## reduction ignore, not damage: guardian_source.ignore_effects.
 const PVP_ONLY_LABELS := {"PiercePVPDamageReduction":"PvP 대미지 리덕션 무시","PVPMeleeAdditionDamage":"PvP 근거리 추가 대미지","PVPRangeAdditionDamage":"PvP 원거리 추가 대미지","PVPDamageReduction":"PvP 대미지 리덕션"}
 func pvp_numeric_value(name: String,context: Dictionary) -> float:
 	return value(name) if bool(context.get("pvp",false)) else 0.0
@@ -88,13 +89,10 @@ func outgoing(target: Node,amount: int,critical: bool,kind: String,context: Dict
 	var pvp: bool=bool(context.get("pvp",false))
 	result+=pvp_numeric_value("PVPMeleeAdditionDamage" if kind=="melee" else "PVPRangeAdditionDamage" if kind=="ranged" else "",context)
 	if pvp:
-		if world.original_skills!=null:result-=world.original_skills.status.modifier(target,"pvp_reduction")
-	# Original scoped pierce stays bounded by the actual reduction.
-	var budget: float=maxf(0,float(context.get("flat_reduction",0)))
-	var pierce: float=value("PierceDamageReduction")+value("PierceMeleeDamageReduction" if kind=="melee" else "PierceRangeDamageReduction" if kind=="ranged" else "")
-	var numeric_pierce: float=pvp_numeric_value("PiercePVPDamageReduction",context)
-	pierce+=numeric_pierce
-	result+=minf(budget,maxf(0,pierce))
+		# Guardian debuffs write pvp_reduction, item and skill debuffs
+		# (patch523_equipment_spells BUFF_FIELDS) pvp_damage_reduction.
+		if world.original_skills!=null:
+			for key: String in ["pvp_reduction","pvp_damage_reduction"]:result-=world.original_skills.status.modifier(target,key)
 	var percentage_budget: float=maxf(0,float(context.get("percent_reduction",0)))
 	var ignore: float=value("IgnoreDamageReductionPercent")+value("IgnoreMeleeDamageReductionPercent" if kind=="melee" else "IgnoreRangeDamageReductionPercent" if kind=="ranged" else "IgnoreMagicDamageReductionPercent")
 	if pvp:ignore+=value("IgnorePVPDamageReductionPercent")

@@ -1787,6 +1787,14 @@ func _refresh_equipment_effects() -> void:
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
 		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
 			flags[key]=float(flags[key])+float(record.get(key,0.0))
+	# A worn accessory's record already holds its rank rows; armor (발라카스
+	# #228533, enchant rows 134223-135103) gives these from its own rank.
+	for slot: String in ARMOR_EQUIPMENT_SLOTS:
+		var worn: Variant=equipped_items.get(slot,{})
+		if not worn is Dictionary or (worn as Dictionary).is_empty() or _equipment_record_for_stats(slot,worn).get("_patch523_effective_extras",false):continue
+		var rank_rows: Dictionary=_physical_enhancement_record(worn).get("enhancement_extra_options",{}).get(str(_equipment_enhancement_level(slot)),{})
+		for key: String in ["reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
+			flags[key]=float(flags[key])+float(rank_rows.get(key,0.0))
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -5696,7 +5704,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	_ph = FRAME_HITCH.detail_next("pchit.r_item_buffs", _ph)
 	reduced = card_collections.incoming_damage(reduced,normalized_type,critical,collection_context)
 	_ph = FRAME_HITCH.detail_next("pchit.r_cards", _ph)
-	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical")
+	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical", attacker_is_pc)
 	_ph = FRAME_HITCH.detail_next("pchit.r_elixir", _ph)
 	var totem_reduction: int = 0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamageReductionPercent","ranged":"RangeDamageReductionPercent","magic":"MagicDamageReductionPercent"}.get(normalized_type,""))
 	reduced = maxi(1,int(round(float(reduced)*(1.0-clampf(float(totem_reduction)/1000000.0,0,1)))))
@@ -15753,14 +15761,19 @@ const PVP_STAT_CODES := {
 	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
 	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
 	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
+const PVP_SKILL_STATS := {"pvp_damage_reduction":"pvpDamageReduction","pvp_damage_reduction_pct":"pvpDamageReductionPct","pvp_melee_damage":"pvpMeleeDamage"}
 
 func _pvp_stat(key: String) -> float:
 	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key) + _equipment_original_defense_sum(key)
 	for code: String in PVP_STAT_CODES.get(key, []):
 		total += card_collections.bonus(code) + equipment_collections.bonus(code) + growth.bonus(code)
 	match key:
-		"pvp_damage_reduction": total += titles.pvp_reduction() + (original_skills.stat("pvpDamageReduction") if original_skills != null else 0.0)
+		"pvp_damage_reduction":
+			var protection: Dictionary = _patch523_protection_effects()
+			total += titles.pvp_reduction() + float(protection.get("possession_flat",0)) + float(protection.get("active_flat",0))
+		"pvp_damage_reduction_pct": total += float(_patch523_protection_effects().get("possession_percent_raw",0))/10000.0
 		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
+	if original_skills != null and PVP_SKILL_STATS.has(key): total += original_skills.stat(PVP_SKILL_STATS[key])
 	return total
 
 ## Outgoing PvP addition: typed PvP damage. Reduction ignore is applied by the
@@ -15775,12 +15788,9 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 	return maxi(1,int(round(float(raw_damage)*(1.0-percent/100.0))))
 
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
-	var protection: Dictionary = _patch523_protection_effects() if attacker_is_pc else {}
 	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
-	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
-	var pvp_hit: bool=attacker_is_pc
-	var protection_flat: int=int(protection.get("possession_flat",0))+int(protection.get("active_flat",0)) if pvp_hit else 0
-	var reduced: int = maxi(1, raw_damage - protection_flat - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
+	# removed 2026-12-10): _pvp_stat, read only for an AI user's hit.
+	var reduced: int = maxi(1, raw_damage - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
 		reduced = maxi(1, int(round(float(reduced) * (1.0 - float(percent) / 100.0))))
@@ -17317,14 +17327,9 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
-	var protection: Dictionary = _patch523_protection_effects() if attacker_is_pc else {}
-	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
-	# removed 2026-12-10): they reduce only an AI user's (player combatant's) hit.
-	var pvp_hit: bool=attacker_is_pc
-	var protection_percent: float=float(protection.get("possession_percent_raw",0))/10000.0 if pvp_hit else 0.0
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_guard:int=oracle.oracle_damage_percent(active_item_buffs,attacker_is_pc,"source_manual_pve_guard_pct") if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var percent: float=clampf(protection_percent+oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)
+	var percent: float=clampf(oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)
 	if attack_type in ["melee","ranged","magic"]:
 		var growth:int=0
 		if attack_type!="melee":

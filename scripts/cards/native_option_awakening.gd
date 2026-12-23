@@ -4,6 +4,9 @@ const Slots=preload("res://scripts/cards/option_slot_definitions.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const Source=preload("res://scripts/resources/current523_definition_rows.gd")
 const AWAKENABLE_GRADES: Array[String]=["영웅","전설","신화","유일"]
+## Slot 1 flat rows option_slot_definitions.MAP has no name for: [stat, consumer].
+## DamageReduction is one row, 26913 (card 25293 아가씨, +2).
+const LOCAL_STATS: Dictionary={"ArmorClassBonus":["def","existing_def_to_negative_AC"],"DamageReduction":["damageReduction","existing_damage_reduction_stat"]}
 
 static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 	var result: Dictionary=legacy.duplicate(true)
@@ -70,11 +73,12 @@ static func adapt(legacy: Dictionary, catalog: Dictionary) -> Dictionary:
 				if effect.type.Name=="InvokeOption" and int(effect.bonus.BonusApplicationTargetID) in [14463,17601,20344,20354]:
 					effect.runtime_supported=true
 					effect.runtime_consumer="native_option_combat_contextual_invoke"
-				if effect.type.Name!="ArmorClassBonus" or int(effect.link.Level)!=1 or int(effect.bonus.BonusApplicationTypeID)!=0 or int(effect.bonus.BonusApplicationTargetID)!=0 or effect.unit.Name!="Value":continue
+				if not LOCAL_STATS.has(effect.type.Name) or int(effect.link.Level)!=1 or int(effect.bonus.BonusApplicationTypeID)!=0 or int(effect.bonus.BonusApplicationTargetID)!=0 or effect.unit.Name!="Value":continue
 				var value: int=int(effect.bonus.Value)
-				row.stats["def"]=int(row.stats.get("def",0))+value
+				var target: Array=LOCAL_STATS[effect.type.Name]
+				row.stats[target[0]]=int(row.stats.get(target[0],0))+value
 				effect.runtime_supported=true
-				effect.runtime_consumer="existing_def_to_negative_AC"
+				effect.runtime_consumer=target[1]
 			row.bonus_options=Slots.labels(row.native_source)
 			row.applied_options=[]
 			row.pending_options=[]

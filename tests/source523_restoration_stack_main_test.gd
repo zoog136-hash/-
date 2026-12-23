@@ -1,6 +1,8 @@
 extends "res://tests/source523_npc_local_main_test.gd"
-## Original 523 definitions and UI49, disposable character. Retain a legacy
-## shop balance created after the one-time migration, then buy the same ID.
+## An old shop potion balance (its plain name) beside the original item, on
+## actual Main with the original 523 definitions and UI: loading moves bag,
+## shelf and quickslot to the original key with nothing lost, also when no
+## save can be written, and the original merchant sells onto that one stack.
 const STACK_OWNER = preload("res://scripts/loot/current523_native_stack.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -14,6 +16,7 @@ func _expect(ok: bool, label: String) -> bool:
 	return ok
 
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"SOURCE523_RESTORATION_STACK_MAIN_RESULT","old potion stock at the original merchant"): return
 	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
 		quit(2)
 		return
@@ -28,7 +31,7 @@ func run() -> void:
 		await _exercise(world)
 	world.queue_free()
 	await frames()
-	print("SOURCE523_RESTORATION_STACK_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("SOURCE523_RESTORATION_STACK_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":[] if failures == 0 else [failures]}))
 	quit(0 if failures == 0 else 1)
 
 func _exercise(world: TwilightWorld) -> void:
@@ -61,9 +64,12 @@ func _exercise(world: TwilightWorld) -> void:
 	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
 	world._load_game(true)
 	world.equipment_collections.test_save_writer = Callable()
-	check(world.inventory.get(OLD_KEYS[237]) == 3 and world.warehouse.stacks.get(OLD_KEYS[236]) == 4
-		and world.quickslots[quick_index].get("id") == OLD_KEYS[237] and FileAccess.get_sha256(world.save_path()) == old_disk,
-		"a failed save preserves both old owners and the quickslot binding")
+	# legacy_item_migration523.gd moves them in memory; the file follows with
+	# the next save that can be written.
+	check(int(world.inventory.get(OLD_KEYS[237],0)) + int(world.inventory.get(bag_key,0)) == 3
+		and int(world.warehouse.stacks.get(OLD_KEYS[236],0)) + int(world.warehouse.stacks.get(depot_key,0)) == 4
+		and world.quickslots[quick_index].get("id") in [OLD_KEYS[237],bag_key] and FileAccess.get_sha256(world.save_path()) == old_disk,
+		"a load whose save is refused loses nothing and leaves the file as it was")
 	world._load_game(true)
 	await frames()
 	if not _expect(world.inventory.get(bag_key) == 3 and world.warehouse.stacks.get(depot_key) == 4
@@ -72,6 +78,7 @@ func _exercise(world: TwilightWorld) -> void:
 				world.inventory.get(bag_key,0),world.inventory.get(OLD_KEYS[237],0),
 				world.warehouse.stacks.get(depot_key,0),world.warehouse.stacks.get(OLD_KEYS[236],0)])]): return
 	check(world.quickslots[quick_index].get("id") == bag_key, "the retained quickslot follows the verified original ID")
+	check(world._save_game(true) == OK, "the moved balances are saved")
 	var on_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(on_disk is Dictionary and on_disk.get("quickslots",[]).size() > quick_index
 		and on_disk.quickslots[quick_index].get("id") == bag_key,
@@ -99,8 +106,9 @@ func _exercise(world: TwilightWorld) -> void:
 			check(not window.last_purchase.get("ok",true) and world.inventory.get(bag_key) == 3 and world.gold == start_gold
 				and world.source_shop.orders().is_empty() and FileAccess.get_sha256(world.save_path()) == before_failure,
 				"a failed purchase preserves the original stock, currency, pending orders and save")
-			check(not world.source_shop.quote_merchant(OFFERS[id],2).get("ok",true),
-				"an uncertain shop save requires reloading before another purchase")
+			# World.failed_save_left_file_unchanged: only an uncertain write blocks.
+			check(world.source_shop.quote_merchant(OFFERS[id],2).get("ok",false),
+				"a refused write that left the file unchanged does not block the next purchase")
 			window.close()
 			world.hud._close_workspace()
 			world._load_game(true)

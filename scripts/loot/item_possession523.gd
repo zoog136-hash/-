@@ -94,7 +94,8 @@ func buff_value(key: String) -> int:
 ## rows of carried items whose effect is a plain number the game already reads
 ## through _active_item_buff_total (or _pvp_stat for PvP rows, AI users only):
 ## 서클릿 6종, 발록의 가호, 사전예약 마도구 (PVE 대미지 리덕션), 현충일 훈장,
-## 이벨빈의 모루, 혈맹 기부 성배 3종, 정상/불멸/파멸의 가호 (PvP).
+## 이벨빈의 모루, 혈맹 기부 성배 3종, 정상/불멸/파멸의 가호 (PvP; 불멸/파멸 are
+## added by protection523 when it counts the carried one, never by both).
 ## [field, unit]; Percentage is divided by its UIUnit Denominator (10000) and a
 ## fraction of a point is not applied. SpecialResistance only for its Stun target.
 ## Rules not in the tables (approximations): an item counts while it is in the
@@ -148,7 +149,14 @@ func refresh_carried() -> void:
 		var effects: Dictionary = class_carry(id)
 		if effects.is_empty(): continue
 		carried_classes.append(id)
+		if _protection_counts(id): continue
 		for field: String in effects: _carry_totals[field] = int(_carry_totals.get(field, 0)) + int(effects[field])
+
+## True when protection523.effects() already gives this carried 가호's rows.
+func _protection_counts(id: int) -> bool:
+	var owner: Variant = world.get("protection523")
+	if owner == null or owner.save_blocked or not owner.source.get("definitions",{}).has(str(id)): return false
+	return not owner.owned_key(id, world.inventory).is_empty()
 
 ## The ItemClass ID of an original stack's plain bag key ("이름 · 원본#ID"), else 0.
 static func plain_key_id(key: String) -> int:
