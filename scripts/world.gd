@@ -1236,6 +1236,13 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	# The wear conditions, the blessing display, recovery and the AUTO potion
+	# line each compared the 27 worn items with their inputs again.
+	_worn_hold_begin()
+	_process_second(delta)
+	_worn_hold_end()
+
+func _process_second(delta: float) -> void:
 	var step: int = FRAME_HITCH.now()
 	_warm_critical_effects()
 	step = FRAME_HITCH.detail_next("tick.crit_warm", step)
@@ -1432,11 +1439,11 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 		if not migrated.is_empty():
 			for key: String in ["instance_id","enhance_level","is_engraved","bless_state","source_m_drop_proof","source_m_reward_proof"]:
 				if saved.has(key): migrated[key] = saved[key]
-			return _source_native_accessory_extra_record(migrated, saved)
+			return _source_native_extra_record(migrated, saved)
 	if BASE508.native(saved):
 		var canonical: Dictionary = BASE508.canonical(saved)
 		if category == "아이템" and canonical.get("source_m_native_item", false):
-			return _source_native_accessory_extra_record(canonical, saved)
+			return _source_native_extra_record(canonical, saved)
 		return canonical
 	if category == "아이템" and saved.get("source_m_native_item",false):
 		var current: Dictionary = _catalog_item_from_source_id(str(saved.get("sourceId","")))
@@ -1444,7 +1451,7 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 			var updated: Dictionary = current.duplicate(true)
 			for key: String in ["instance_id","enhance_level","is_engraved","bless_state","source_m_drop_proof","source_m_reward_proof","source_m_item_id"]:
 				if saved.has(key): updated[key] = saved[key]
-			return _source_native_accessory_extra_record(updated, saved)
+			return _source_native_extra_record(updated, saved)
 	if str(saved.get("name", "")).is_empty():
 		return saved
 	# Only original 523 records (above) resolve to a catalog record; the Inven
@@ -1452,9 +1459,10 @@ func _source_catalog_record(category: String, saved: Dictionary) -> Dictionary:
 	return _source_enhancement_extra_record(saved,saved) if category=="아이템" else saved
 
 # The native catalog replacement above is only the original +0 record.
-# Reattach the existing exact-rank extras for the owned accessory read.
-func _source_native_accessory_extra_record(base: Dictionary, worn: Dictionary) -> Dictionary:
-	if _enhancement_kind_for_record(base) != "accessory": return base
+# Reattach the exact-rank extras of the owned item (accessories first; weapons
+# and armor since 2026-12-23, "원본처럼"). Built once per worn row (_worn_stat_rows).
+func _source_native_extra_record(base: Dictionary, worn: Dictionary) -> Dictionary:
+	if _enhancement_kind_for_record(base).is_empty(): return base
 	var uid: String = str(worn.get("instance_id", ""))
 	var owned: Dictionary = item_instances.get(uid, {})
 	var physical: Dictionary = owned.get("record", {})
@@ -1792,14 +1800,6 @@ func _refresh_equipment_effects() -> void:
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
 		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
 			flags[key]=float(flags[key])+float(record.get(key,0.0))
-	# A worn accessory's record already holds its rank rows; armor (발라카스
-	# #228533, enchant rows 134223-135103) gives these from its own rank.
-	for slot: String in ARMOR_EQUIPMENT_SLOTS:
-		var worn: Variant=equipped_items.get(slot,{})
-		if not worn is Dictionary or (worn as Dictionary).is_empty() or _equipment_record_for_stats(slot,worn).get("_patch523_effective_extras",false):continue
-		var rank_rows: Dictionary=_physical_enhancement_record(worn).get("enhancement_extra_options",{}).get(str(_equipment_enhancement_level(slot)),{})
-		for key: String in ["reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
-			flags[key]=float(flags[key])+float(rank_rows.get(key,0.0))
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -2291,10 +2291,10 @@ func _equipment_attribute_bonus_uncached(stat: String) -> int:
 	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
 
 ## A worn original item's ItemEnchantBonus attribute row (Strength, Dexterity,
-## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: an
-## accessory whose rank extras already carry the same row as `<stat>Flat`
+## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: a
+## worn item whose rank extras already carry the same row as `<stat>Flat`
 ## (patch523_enchantment_projection EXTRA, merged into the worn record by
-## _source_native_accessory_extra_record and read by ITEM_OPTIONS.attribute)
+## _source_native_extra_record and read by ITEM_OPTIONS.attribute)
 ## is not added again from native_enchant_stats.
 func _native_attribute_enchant(stat: String) -> int:
 	var total: int = 0
@@ -14874,7 +14874,11 @@ func _current_weapon_supports_shield() -> bool:
 func _enforce_patch523_equipment_requirements() -> bool:
 	var changed: bool = false
 	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var record: Dictionary = _source_catalog_record("아이템",equipped_items.get(slot,{}))
+		var worn: Dictionary = equipped_items.get(slot,{})
+		if worn.is_empty(): continue
+		# The same record, checked against the worn item instead of being
+		# built again for all 27 items every second.
+		var record: Dictionary = _worn_stat_row(slot,worn)
 		if not record.get("source_m_native_item",false): continue
 		var problem: String = LOOT_DROP.PATCH523_DROPS.equipment_error(record,job_class,level,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 		if not problem.is_empty():
@@ -16922,6 +16926,10 @@ func _on_secondary_relic_requested(identity: String) -> void:
 	_invalidate_equipment_static()
 	_update_companion(0);_update_hud()
 	if is_instance_valid(hud.relic_reference_view):hud.relic_reference_view.refresh_state()
+	if not identity.is_empty() and option_awakening.summoned_card(true).is_empty():
+		# No scroll in the bag (or it is locked): registered, not summoned.
+		hud.show_message("추가 성물을 등록했지만 소환되지 않았습니다. 특별한 성물 소환 주문서가 필요합니다.")
+		return
 	hud.show_message("추가 성물 소환 해제" if identity.is_empty() else "추가 성물 선택 완료"+(" · 성물 원본 리소스 설치 필요" if not is_instance_valid(secondary_relic_visual) or secondary_relic_visual.status!="source_native" else ""))
 
 ## 보고서2 R2: class/gender cards (BuffCardByClass) follow the playing character.

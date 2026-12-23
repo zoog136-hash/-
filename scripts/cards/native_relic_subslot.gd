@@ -57,10 +57,12 @@ static func exact_record(record: Dictionary,identity: String) -> bool:
 	var expected: String="lineagem_base508" if identity.begins_with("source:m508:") else "lineagem_patch523"
 	return record.get("source","")==expected and int(record.get("source_deck_id",0))==98 and int(record.get("source_card_id",0))==int(raw.ID) and int(record.get("source_grade_id",-1))==int(raw.GradeID)
 
+## UITextData_Korean 60998.
+const LOCKED="\"에바의 계시\" 아이템 사용 시 이용 가능합니다."
 static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: Dictionary) -> Dictionary:
 	if identity.is_empty():return {"ok":true}
 	if not DATA.installed():return {"ok":false,"code":"slot_pack_missing","error":DATA.problem}
-	if not unlocked(level,buffs,runtime.progress):return {"ok":false,"code":"relic_subslot_locked","error":"에바의 계시 습득이 필요합니다"}
+	if not unlocked(level,buffs,runtime.progress):return {"ok":false,"code":"relic_subslot_locked","error":LOCKED}
 	var row: Dictionary=definition(identity)
 	if not row.has("subslot_buff"):return {"ok":false,"code":"source_identity","error":"원본 추가 성물 ID 연결 없음"}
 	for effect: Dictionary in row.effects:
@@ -78,8 +80,13 @@ static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: D
 	if not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"성물",main_id) or not source_available(main_row.card,runtime.core.source_server_context):return {"ok":false,"code":"main_ownership_condition","error":"주 성물 보유·원본 서버 조건 확인 필요"}
 	# UIStaticTextData_Korean row2114 explicitly prohibits the same card OR
 	# grade as the existing slot. Identity strings alone miss cross-snapshot use.
-	if int(main_row.card.ID)==int(row.card.ID) or int(main_row.card.GradeID)==int(row.card.GradeID):return {"ok":false,"code":"same_card_grade","error":"주 성물과 다른 카드·등급 필요"}
+	# UITextData_Korean 60908 / 60918 with 59141.
+	if int(main_row.card.ID)==int(row.card.ID) or int(main_row.card.GradeID)==int(row.card.GradeID):return {"ok":false,"code":"same_card_grade","error":("해당 성물이" if int(main_row.card.ID)==int(row.card.ID) else "같은 등급의 성물이")+" 이미 메인 슬롯에 등록 또는 소환되어 있습니다."}
 	return {"ok":true}
+
+## The relic already in the slot: the same conditions as a new pick.
+static func held(runtime: RefCounted,identity: String,level: int,buffs: Dictionary) -> Dictionary:
+	return eligibility(runtime,identity,level,buffs)
 
 static func secondary_groups(identity: String) -> Array:
 	var key: String=identity_key(identity)

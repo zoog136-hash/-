@@ -419,6 +419,9 @@
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
   },
+  "character_card_page_main_test": {
+   "reason": "원본523 UI 전체 매니페스트의 CharacterInfo_EquipSlotSet_D와 카드·아이템 원본 팩으로 실제 Main의 변신/마법인형/성물 장비 화면을 검사합니다"
+  },
   "ui_navigation_preservation_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 설정, 호칭, 전투 기록 and the menu over the open bag, and each X or Escape closes only the topmost window while the bag keeps its selected item; a second Escape closes the bag. The navigation memory and safe area run without the pack."
   },
@@ -440,6 +443,12 @@
   },
   "elf_reward_rows_main_test": {
    "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
+  },
+  "kept_diamond_conversion_main_test": {
+    "reason": "Needs the original definitions and expedition catalog on actual Main: the conversion of expedition diamonds already owned (the six exact \"(탐험 113892/113902:b:0)\" names in bag and warehouse → 549 / 124342) in the load-time legacy migration; pinned names equal inventory_name, a load with no hit writes nothing, totals per owner, quick slot follows, locked untouched until unlocked and moved, failed save / quit / twice / older backup / dropped marker, bounded backups (first + latest). Without the pack it runs the pure name checks and reports skipped."
+  },
+  "kept_diamond_conversion_accounts_main_test": {
+    "reason": "Needs the original definitions and expedition catalog on actual Main with no account file yet: two characters of one account each convert their own bag stack on load, the account-shared warehouse stack converts exactly once, a stack one character keeps locked converts at the other's next load, and later loads convert nothing. Without the pack or with an existing account file it reports skipped."
   },
   "kept_diamond_rewards_main_test": {
     "reason": "Needs the original definitions on actual Main: the kept 113892→549 / 113902→124342 substitutes (user decision 2026-12-08) at the shared supplier's grant call. 요정 숲 win rows pay 549 ×100 once and name it, a pre-fix claimed row and a second claim pay nothing, the (이벤트) row and other TestItems stay refused; expedition storage loot is shown and withdrawn as the kept item in the storage debit's save (failed save, refused stage and a second withdrawal pay nothing; 모두 받기 once); guard: no claimable quest or active pass tier pays these ids while those paths still refuse them. Without the pack it checks the pair mapping and reports skipped."
@@ -519,6 +528,9 @@
   },
   "player_notice_names_test": {
    "reason": "원본 아이템·스킬·버프·카드 이름 전체와 UITextData 문장 전체를 알림 정리에 통과시켜 바뀌는 것이 없는지 확인하므로 원본 정의가 필요하다."
+  },
+  "enchant_rank_options_main_test": {
+   "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
@@ -609,6 +621,15 @@
   },
   "skill_common523_main_test": {
    "reason": "Needs the original 523 tables: toggles switch on while an attack is pending, and 파이어 볼, 하울 and 블레이드 스턴 take their original row values on actual Main. Without the pack only the combat-log lines run (partial)."
+  },
+  "skill_use_rules_original_main_test": {
+   "reason": "Needs the original 523 tables: AUTO healing keeps its HP limit, an attack ends invisibility, 턴 언데드 is refused on the living and kills or is resisted by an undead, and a dash reaches its target on actual Main."
+  },
+  "patch523_card_collections_test": {
+   "reason": "Needs the original 523 tables: every card, card-collection set, member and reward of the current catalog joins, and earlier saved cards keep their identity."
+  },
+  "patch523_extra_target_contract_test": {
+   "reason": "Needs the original 523 tables: a monster of an excluded original category is selectable by hand but never by AUTO, and a reused actor drops that state."
   },
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."

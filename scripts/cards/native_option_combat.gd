@@ -334,10 +334,9 @@ func emit_spell(spell: Dictionary,target: Node2D) -> void:
 	var seen: Dictionary={}
 	var player: Node=runtime.world.player
 	var preview: Node=null;var manifest: String="";var facing: int=5
-	for property: Dictionary in player.get_property_list():
-		if property.name=="original_source_preview":preview=player.get(property.name)
-		if property.name=="original_source_manifest":manifest=str(player.get(property.name))
-		if property.name=="motion" and player.get(property.name)!=null:facing=int(player.get(property.name).facing8)
+	if "original_source_preview" in player:preview=player.get("original_source_preview")
+	if "original_source_manifest" in player:manifest=str(player.get("original_source_manifest"))
+	if "motion" in player and player.get("motion")!=null:facing=int(player.get("motion").facing8)
 	for stage: String in {"effect":"EffectSpriteID","success":"SuccessEffectSpriteID"}:
 		var field: String="EffectSpriteID" if stage=="effect" else "SuccessEffectSpriteID"
 		var sprite: int=int(spell.get(field,0))
@@ -369,8 +368,7 @@ func emit_option_effect(option: Dictionary,field: String,target: Node2D) -> void
 	emit_sprite(sprite,target)
 	if visual_results.get(str(sprite),"")=="played_original":return
 	var preview: Variant=null
-	for property: Dictionary in runtime.world.player.get_property_list():
-		if property.name=="original_source_preview":preview=runtime.world.player.get(property.name);break
+	if "original_source_preview" in runtime.world.player:preview=runtime.world.player.get("original_source_preview")
 	if preview!=null and preview.has_method("notify_current_source_invoke_effect") and preview.notify_current_source_invoke_effect(option,field,target.global_position,5):
 		visual_results[str(sprite)]="played_current_invoke_source"
 
@@ -397,8 +395,7 @@ func emit_sprite(sprite: int,target: Node2D,current_item: Dictionary={}) -> void
 	visual_results[str(sprite)]="original_binding_unavailable"
 	var player: Node=runtime.world.player
 	var preview: Variant=null
-	for property: Dictionary in player.get_property_list():
-		if property.name=="original_source_preview":preview=player.get(property.name);break
+	if "original_source_preview" in player:preview=player.get("original_source_preview")
 	if preview!=null and (preview.has_method("spawn_source_overlay") or (not current_item.is_empty() and preview.has_method("notify_current_source_item_consume"))):
 		# Shared compositor cleanup must accept freed handles before its typed filter.
 		var live: Array[Node2D]=[]
