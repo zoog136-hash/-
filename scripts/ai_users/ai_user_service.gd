@@ -541,6 +541,7 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
 		if killer_id == PLAYER:
+			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:
 				text += " · PK! 성향 -%d → %s" % [int(result.penalty), STATE.alignment_label(state.alignment(PLAYER))]

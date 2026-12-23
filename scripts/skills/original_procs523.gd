@@ -1,7 +1,7 @@
 extends RefCounted
 ## Attack procs of learned passives and ON/OFF skills in their original terms
-## (user decision 2026-12-22 "다 추천대로"). data/skills/original_procs523.json
-## holds, per skill, the InvokeOption rows and the SpellClass chain they run:
+## (user decision 2026-12-22 "다 추천대로"). data/skills/original_procs523*.json
+## hold, per skill, the InvokeOption rows and the SpellClass chain they run:
 ## chance, weapon types, range, material, waves (delay, area, base + dice) and
 ## effects, with the row IDs. A skill listed there no longer runs its former
 ## public estimate in skill_service.trigger (unless "keeps_proc").
@@ -14,8 +14,11 @@ extends RefCounted
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before.
-const PATH := "res://data/skills/original_procs523.json"
+## The first file holds the 투사 skills; each other class has its own.
+const PATH := "res://data/skills/original_procs523%s.json"
+const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight"]
 const CELL := 48.0
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
 
 static var _data: Dictionary = {}
@@ -37,8 +40,11 @@ func clear() -> void: _queue.clear()
 
 static func data() -> Dictionary:
 	if _data.is_empty():
-		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-		_data = value.get("skills", {}) if value is Dictionary and value.get("schema") == 1 else {"":{}}
+		for part: String in PARTS:
+			if not FileAccess.file_exists(PATH % part): continue
+			var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH % part))
+			if value is Dictionary and value.get("schema") == 1: _data.merge(value.get("skills", {}))
+		if _data.is_empty(): _data = {"":{}}
 	return _data
 
 ## True when the skill's former proc in skill_service.trigger is replaced.
@@ -153,7 +159,7 @@ func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictio
 		if option.has("weaken") and _weakened(option, target): continue
 		if world.rng.randf() >= _chance(option, attack): continue
 		var items: Dictionary = option.get("items", {})
-		if not items.is_empty() and not service.spend({"id":str(option.record.id), "mp":0, "hp":0, "items":items}):
+		if not items.is_empty() and not _pay(str(option.record.id), items):
 			_tell_missing(option, items)
 			continue
 		if float(option.get("reuse", 0)) > 0: world.skill_cooldowns[option.key] = float(option.reuse)
@@ -181,6 +187,32 @@ func _stack(option: Dictionary) -> void:
 	service.stack(id, option.stack.stats, limit, float(option.stack.seconds))
 	service.stacks[id]["decay"] = float(option.stack.seconds)
 
+## 플래시 (69391, 69791) leaves 썬더 마크's certain mark (70431) on its target
+## when that passive is learned.
+func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
+	var catalog = service.catalog
+	for id: String in data():
+		if not data()[id].get("mark_casts", []).has(str(skill.id)) or int(catalog.learned.get(id, 0)) <= 0: continue
+		var record: Dictionary = catalog.by_id.get(id, {})
+		if not record.is_empty() and catalog.enabled(record): service.apply_thunder_mark(catalog.resolve(record), target)
+
+## A lightning mark was left: 오버 차지 starts at the fifth one, and none counts
+## during its reuse time.
+func on_mark() -> void:
+	var catalog = service.catalog
+	var world: Node = service.world
+	for id: String in data():
+		if not data()[id].has("mark_count") or int(catalog.learned.get(id, 0)) <= 0 or float(world.skill_cooldowns.get(id, 0)) > 0 or not catalog.enabled(catalog.by_id[id]): continue
+		var count: int = int(service.reference_hit_counts.get(id, 0)) + 1
+		service.reference_hit_counts[id] = count % int(data()[id].mark_count)
+		if count < int(data()[id].mark_count): continue
+		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
+		service.PUBLIC_COMBAT.temporary_buff(service, skill)
+		world.skill_cooldowns[id] = float(skill.proc_cooldown)
+		if skill.has("reset_cast_group"):
+			for peer: Dictionary in service.cast_group_peers(int(skill.reset_cast_group)): world.skill_cooldowns.erase(str(peer.name))
+		service.event_counts["proc523:" + id + ":mark"] = int(service.event_counts.get("proc523:" + id + ":mark", 0)) + 1
+
 ## Every tenth cast of a spell (SpellStackCount) runs the option at the target
 ## of that cast.
 func on_cast(skill: Dictionary, target: TwilightMonster) -> void:
@@ -207,6 +239,71 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
 	if option.has("heal"): service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
+
+## The player killed a monster: KillNPCFixedDrainHP, a fixed amount that no
+## healing bonus changes.
+func on_kill() -> void:
+	var catalog = service.catalog
+	for id: String in data():
+		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
+		var world: Node = service.world
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
+		service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
+		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
+
+## The player killed an AI user: the "PC" kill rows of learned passives.
+func on_player_kill(victim: TwilightMonster) -> void:
+	var catalog = service.catalog
+	var world: Node = service.world
+	catalog._refresh_resolved_cache()
+	for id: String in data():
+		if not data()[id].has("kill_player") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
+		var rule: Dictionary = data()[id].kill_player.duplicate()
+		for upgrade: String in rule.get("with", {}):
+			if int(catalog.learned.get(upgrade, 0)) > 0: rule.merge(rule["with"][upgrade], true)
+		if rule.has("level_range") and absi(int(world.level) - victim.monster_level) > int(rule.level_range): continue
+		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
+		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
+		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
+			service.PUBLIC_COMBAT.temporary_buff(service, skill)
+			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
+		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
+		service.event_counts["proc523:" + id + ":player"] = int(service.event_counts.get("proc523:" + id + ":player", 0)) + 1
+
+## A proc's materials. Receipted stacks are checked as their save would check
+## them and committed in memory like a shot arrow (native_stack.consume_ammo);
+## the coalesced background save writes them. A cast skill's payment saves at
+## once, which every few attacks would stall the phone. Quest stacks keep that
+## way: their ledger is part of the same save.
+func _pay(id: String, items: Dictionary) -> bool:
+	var world: Node = service.world
+	var cost: Dictionary = {"id":id, "mp":0, "hp":0, "items":items}
+	var plan: Dictionary = service.material_plan(cost)
+	if not str(plan.reason).is_empty(): return false
+	if plan.physical_materials.is_empty() or not plan.physical_ammo.is_empty() or plan.physical_materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt")): return service.spend(cost)
+	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty() or world.hp <= 0 or not world._patch523_item_allowed(): return false
+	var paid: Dictionary = STACK.stage_owned_debits(world, plan.physical_materials)
+	if not paid.get("ok", false): return false
+	var payload: Dictionary = paid.overrides
+	for key: String in plan.spent:
+		var left: int = int(payload.inventory.get(key, 0)) - int(plan.spent[key])
+		if left < 0 or world._item_locked(key): return false
+		if left == 0: payload.inventory.erase(key)
+		else: payload.inventory[key] = left
+	STACK.busy = true
+	STACK._candidate_kind = "skill_material_use"
+	STACK._candidate = payload
+	var problem: String = STACK.override_error(world, payload)
+	STACK._candidate = {}
+	STACK._candidate_kind = ""
+	STACK.busy = false
+	if not problem.is_empty(): return false
+	world.inventory = payload.inventory
+	world.item_instances = payload.item_instances
+	world.consumable_service.import_state(payload.consumable_state)
+	world._request_play_save()
+	return true
 
 ## The material ran out: said when a proc fails for it, at most every 30 s.
 func _tell_missing(option: Dictionary, items: Dictionary) -> void:
