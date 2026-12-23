@@ -928,6 +928,7 @@
   "stack_catalog_source_merge_test": 35.8,
   "stackable_spell523_test": 34.5,
   "startup_bake_carry_test": 0.7,
+  "startup_seed_cleanup_test": 30.0,
   "startup_bake_pack_test": 2.8,
   "startup_optional_ui_test": 22.3,
   "startup_seed_adoption_test": 1.2,
