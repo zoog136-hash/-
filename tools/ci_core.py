@@ -122,11 +122,8 @@ CHECKS = [
     ('portal_cells523_census_test', []),
     ('competition_dungeon523_test', []),
     ('tower_village_first_main_test', []),
-<<<<<<< HEAD
     ('tower_schedule_scroll_main_test', []),
-=======
     ('original_boss_presence_main_test', []),
->>>>>>> origin/main
     ('current523_source_portal_walk_main_test', []),
     ('world_load_game_frames_test', []),
     ('login_saved_spot_main_test', []),
@@ -2660,11 +2657,8 @@ def main():
                       'portal_cells523_census_test':'PORTAL_CELLS523_RESULT',
                       'competition_dungeon523_test':'COMPETITION_DUNGEON523_RESULT',
                       'tower_village_first_main_test':'TOWER_VILLAGE_FIRST_RESULT',
-<<<<<<< HEAD
                       'tower_schedule_scroll_main_test':'TOWER_SCHEDULE_SCROLL_RESULT',
-=======
                       'original_boss_presence_main_test':'ORIGINAL_BOSS_PRESENCE_RESULT',
->>>>>>> origin/main
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
                       'town_npc_special_dungeon_main_test':'TOWN_NPC_SPECIAL_DUNGEON_RESULT',
                       'world_load_game_frames_test':'WORLD_LOAD_GAME_FRAMES_RESULT',

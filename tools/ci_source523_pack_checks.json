@@ -350,6 +350,7 @@
   "tower_schedule_scroll_main_test": {
    "args": ["--tower-schedule"],
    "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
+  },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
    "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
