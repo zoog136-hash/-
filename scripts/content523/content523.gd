@@ -686,7 +686,9 @@ func _stage_items(rewards: Array, partial: bool = false) -> Dictionary:
 			var staged: Dictionary = preload("res://scripts/dungeons/dungeon_play_service.gd").stage_original_item(world,overrides,int(reward.class_id),int(reward.amount),maxi(1,int(reward.bless)),{"kind":"content523_reward","reward_id":int(reward.id)})
 			if staged.get("ok",false):
 				overrides = staged.overrides
-				granted.append("%s ×%d" % [_item_name(int(reward.class_id)),int(reward.amount)]); continue
+				# The bag holds the item the supplier gave (a kept substitute, user
+				# decision 2026-12-08): name that one.
+				granted.append("%s ×%d" % [_item_name(preload("res://scripts/loot/patch523_item_inventory.gd").kept_id(int(reward.class_id))),int(reward.amount)]); continue
 			refusal = "%s ×%d (%s)" % [_item_name(int(reward.class_id)),int(reward.amount),str(staged.get("error",""))]
 		if not partial: return {"ok":false,"reason":refusal+" · 보상 보존","granted":[],"withheld":[refusal]}
 		withheld.append(refusal)
