@@ -4,6 +4,7 @@ extends VBoxContainer
 ## debugger coordinates or synthetic original-looking art.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Content = preload("res://scripts/content523/content523.gd")
+const ESCAROS = preload("res://scripts/content523/escaros523.gd")
 var hud: Node
 var scroll_host: ScrollContainer
 var status: Label
@@ -79,13 +80,57 @@ func refresh() -> void:
 	_elf(service,m.elf)
 	_quests(service,m.tq)
 
+## One button per destination. The village has several EarthObjectSpawn
+## teleporters that go to the same place for the same cost (뷔오 ×5 and the
+## 영광의 협곡 포털 to the 영광의 협곡 field, 루아 ×2 to 오렌 마을): their
+## buttons are merged (TWILIGHT choice, 2026-12-23: no original screen
+## lists the teleporters; each is an NPC in the world). The button shows
+## the member it would use, so the name found next to the player stays on
+## it (the 포털 when it is the nearest). Merged only when the
+## route is the same in everything but its id: the destination Land and
+## box, the cost and currency, and the level and other conditions. Groups in
+## model order (spawn id), members by spawn id.
+static func teleporter_groups(teleporters: Array, land_id: int) -> Array:
+	var groups: Array = []
+	var keys: Dictionary = {}
+	for teleporter: Dictionary in teleporters:
+		if int(teleporter.land_id) != land_id: continue
+		var r: Dictionary = teleporter.route
+		var key: String = JSON.stringify([int(r.land_id),r.box,int(r.cost),int(r.currency),int(r.min_level),int(r.max_level),r.other_prerequisites])
+		if not keys.has(key):
+			keys[key] = groups.size()
+			groups.append([])
+		(groups[int(keys[key])] as Array).append(teleporter)
+	return groups
+
+## The member a merged button uses from `cell`: the nearest one within its
+## own Range, else the nearest one (whose refusal is today's "더 가까이"),
+## ties by spawn id. use_teleporter is then called with its spawn id, so its
+## own conditions, cost and Range decide.
+static func pick_teleporter(group: Array, cell: Variant) -> Dictionary:
+	var best: Dictionary = {}
+	var best_in: bool = false
+	var best_distance: int = 0
+	for teleporter: Dictionary in group:
+		var distance: int = ESCAROS.cell_distance(cell,teleporter.cell) if cell is Array and (cell as Array).size() >= 2 else 1 << 30
+		var reach: int = int(teleporter.get("range",0))
+		var within: bool = reach > 0 and distance <= reach
+		if best.is_empty() or (within and not best_in) or (within == best_in and distance < best_distance):
+			best = teleporter
+			best_in = within
+			best_distance = distance
+	return best
+
 func _escaros(service: RefCounted, model: Dictionary) -> void:
 	_label("에스카로스",17,UI.GOLD)
 	var at: Dictionary = service.here()
-	for teleporter: Dictionary in model.teleporters:
-		if not at.is_empty() and int(at.land_id) == int(teleporter.land_id):
-			var r: Dictionary = teleporter.route
-			_button("%s(%s) → %s (아데나 %d)" % [str(teleporter.name),str(teleporter.object_name),str(r.land_name),int(r.cost)],"Escaros523Teleport_%d" % int(teleporter.spawn_id),func() -> void: _act(service.use_teleporter(int(teleporter.spawn_id))))
+	if not at.is_empty():
+		for group: Array in teleporter_groups(model.teleporters,int(at.land_id)):
+			var shown: Dictionary = pick_teleporter(group,at.cell)
+			var r: Dictionary = shown.route
+			_button("%s(%s) → %s (아데나 %d)" % [str(shown.name),str(shown.object_name),str(r.land_name),int(r.cost)],"Escaros523Teleport_%d" % int(group[0].spawn_id),func() -> void:
+				var now: Dictionary = service.here()
+				_act(service.use_teleporter(int(pick_teleporter(group,now.get("cell",at.cell)).spawn_id))))
 	_label("오늘의 랜드마크",15,UI.GOLD)
 	# With the UI pack a landmark opens the original LandMark_Popup_Story
 	# (its story and 보상 받기); the reward and the distance stay here.
