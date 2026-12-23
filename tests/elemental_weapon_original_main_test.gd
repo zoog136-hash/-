@@ -47,6 +47,7 @@ func cases() -> void:
 	nothing_without()
 	arrows()
 	arrow_skills()
+	window_rows()
 	own_arrow_bow()
 	no_old_effect()
 	save_and_reload()
@@ -256,13 +257,61 @@ func arrow_skills() -> void:
 	var cost: Dictionary = {"id":"검증", "items":{"화살":3}}
 	check(str(skills.material_plan(cost).reason).is_empty() and skills.material_plan(cost).spent.is_empty(), "arrow skills need no arrow either")
 	world.inventory["화살"] = 2
-	check(not str(skills.material_plan(cost).reason).is_empty(), "too few worn arrows are still too few")
+	check(str(skills.material_plan(cost).reason).is_empty() and skills.material_plan(cost).spent.is_empty(), "too few arrows: the cast is 무형 화살 and they are kept")
+	world.inventory["화살"] = 3
+	check(skills.material_plan(cost).spent == {"화살":3} and not skills.material_plan(cost).has("invisible_arrow"), "enough arrows are used")
+	few_arrows()
 	arrange("활", false)
 	check(not str(skills.material_plan(cost).reason).is_empty(), "not learned: arrows needed")
 	arrange("활", true, "wind")
 	check(world._normal_attack_element() == "physical" and world._normal_attack_element(null, true) == "wind", "skills made of weapon hits keep the weapon's element")
 
-## 사이하의 활 shoots its own arrow; the passive leaves that alone.
+## One or two arrows left: 트리플 애로우 shoots 무형 화살 only, with its damage,
+## and leaves them; normal attacks still use them.
+func few_arrows() -> void:
+	var name: String = str(AMMO._items()["337"].name)
+	for item: String in [name, "화살"]:
+		var target: TwilightMonster = arrange("활")
+		world.inventory[item] = 2
+		world.equipped_ammo = item
+		var skill: Dictionary = {"id":"검증", "name":"검증", "items":{item:3}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+		check(world._shoots_invisible_arrow(3) and not world._shoots_invisible_arrow(2), item + ": two are too few for three")
+		check(skills.spend(skill) and bool(skill.get("invisible_arrow", false)) and int(world.inventory[item]) == 2, item + ": cast, both kept")
+		world.rng.seed = 11
+		var shot: Array = range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(skill, target).amount))
+		var bare: Dictionary = skill.duplicate(true)
+		bare.erase("invisible_arrow")
+		world.inventory.erase(item)
+		world.equipped_ammo = ""
+		world.rng.seed = 11
+		check(range(40).map(func(_index: int) -> int: return int(skills._roll_skill_damage(bare, target).amount)) == shot, item + ": the same damage as without any arrow")
+		world.inventory[item] = 2
+		world.equipped_ammo = item
+		check(shoot(target) > 0 and int(world.inventory[item]) < 2, item + ": a normal attack uses them")
+	catalog.learned.erase(ID)
+	world.inventory["화살"] = 2
+	world.equipped_ammo = "화살"
+	check(not str(skills.material_plan({"id":"검증", "items":{"화살":3}}).reason).is_empty(), "not learned: two are too few")
+
+## The skill window says whether it works now, and what it lacks.
+func window_rows() -> void:
+	var rows: Callable = func() -> String: return " ".join(skills.local_runtime.elemental_weapon_rows().map(func(row: Array) -> String: return "%s %s" % row))
+	arrange("활")
+	check(rows.call() == "상태 적용 중 화살 무형 화살", "bow: " + rows.call())
+	world.inventory["화살"] = 5
+	check(rows.call() == "상태 적용 중 화살 착용한 화살 먼저 사용", "with arrows: " + rows.call())
+	arrange("한손검")
+	check(rows.call() == "상태 적용 중", "sword: " + rows.call())
+	arrange("양손검")
+	check(rows.call().contains("적용 안 됨") and rows.call().contains("활, 한손검, 단검, 도끼, 창"), "another weapon: " + rows.call())
+	arrange("활", true, "water", 79)
+	check(rows.call() == "상태 적용 안 됨 조건 Lv.80 필요", "level 79: " + rows.call())
+	check(catalog.learn(ID) != true and not world._shoots_invisible_arrow(), "and it is not learned below 80")
+	arrange("활", false)
+	check(rows.call() == "", "not learned: nothing")
+
+## 사이하의 활 needs no arrow by itself (item 2712); the skill's arrow 240901
+## replaces that one.
 func own_arrow_bow() -> void:
 	var target: TwilightMonster = arrange("활")
 	var record: Dictionary = native_bow(true)
@@ -270,7 +319,12 @@ func own_arrow_bow() -> void:
 	if record.is_empty(): return
 	world.equipped_items.weapon = record
 	world._invalidate_equipment_static()
-	check(not world._shoots_invisible_arrow() and world._current_ammo_name() == "" and world._roll_source_ammo_damage(target) == 0 and world._elemental_weapon().element == "water", "a bow with its own arrow keeps it")
+	target.set_meta("size_class", "small")
+	var most: int = range(400).map(func(_index: int) -> int: return world._roll_source_ammo_damage(target)).max()
+	check(most == int(arrow.WeaponSmallDamage) and world._shoots_invisible_arrow() and world._current_ammo_name() == "" and world._elemental_weapon().element == "water", "a bow with its own arrow shoots 무형 화살: %d" % most)
+	world.inventory["화살"] = 5
+	world.equipped_ammo = "화살"
+	check(shoot(target) > 0 and int(world.inventory["화살"]) == 5, "and never a worn arrow")
 
 func no_old_effect() -> void:
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:

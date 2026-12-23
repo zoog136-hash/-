@@ -152,10 +152,19 @@ func elemental_weapon() -> Dictionary:
 		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
 		_elemental_weapon = part.duplicate()
 		_elemental_weapon.element = key[2]
-		# A bow that needs no arrow by itself keeps its own.
-		if part.has("arrow") and preload("res://scripts/loot/patch523_ammo.gd").weapon_category(world._equipped_weapon_record()) == 0: _elemental_weapon.erase("arrow")
 		break
 	return _elemental_weapon
+
+## What 엘리멘탈 웨폰 does right now, for its skill window: [title, text] rows.
+func elemental_weapon_rows() -> Array:
+	var row: Dictionary = service.catalog.record_for(ELEMENTAL_WEAPON)
+	if row.is_empty() or not service.catalog.owned(row): return []
+	if service.catalog.level_locked(row): return [["상태","적용 안 됨"],["조건","Lv.%d 필요" % service.catalog.minimum_level_for(row)]]
+	var now: Dictionary = elemental_weapon()
+	if now.is_empty(): return [["상태","적용 안 됨"],["조건","활, 한손검, 단검, 도끼, 창"],["","착용 필요"]]
+	var rows: Array = [["상태","적용 중"]]
+	if now.has("arrow"): rows.append(["화살","무형 화살" if world._shoots_invisible_arrow() else "착용한 화살 먼저 사용"])
+	return rows
 
 func auto_wants(row: Dictionary) -> bool:
 	match str(row.local_kind):

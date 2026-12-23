@@ -15085,20 +15085,21 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 	return best
 
 ## 엘리멘탈 웨폰: no real arrow to shoot, so the bow shoots 무형 화살.
-## 추정: "화살이 없어도 사용 가능" = worn arrows are used first.
-func _shoots_invisible_arrow() -> bool:
-	return _elemental_weapon().has("arrow") and not _arrow_at_hand(_worn_ammo_family())
+## 추정: "화살이 없어도 사용 가능" = worn arrows are used first. `needed`: a skill
+## that shoots more arrows than are left shoots only 무형 화살 and keeps those.
+func _shoots_invisible_arrow(needed: int = 1) -> bool:
+	return _elemental_weapon().has("arrow") and _arrows_at_hand(_worn_ammo_family()) < needed
 
-func _arrow_at_hand(family: String) -> bool:
+func _arrows_at_hand(family: String) -> int:
 	var ammo: String = _ammo_name_of(family)
-	if int(inventory.get(ammo, 0)) <= 0: return false
-	if equipped_ammo == ammo: return true
+	var count: int = maxi(0, int(inventory.get(ammo, 0)))
+	if count == 0 or equipped_ammo == ammo: return count
 	# "화살" is worn by itself at the first shot (_ammo_worn).
-	return ammo == "화살" and not ammo_unequipped and load("res://scripts/loot/current523_native_stack.gd").call("_ammo_selection",self).is_empty()
+	return count if ammo == "화살" and not ammo_unequipped and load("res://scripts/loot/current523_native_stack.gd").call("_ammo_selection",self).is_empty() else 0
 
 func _weapon_ammo_family() -> String:
 	var family: String = _worn_ammo_family()
-	return "" if _elemental_weapon().has("arrow") and not _arrow_at_hand(family) else family
+	return "" if _elemental_weapon().has("arrow") and _arrows_at_hand(family) == 0 else family
 
 func _worn_ammo_family() -> String:
 	if _current_weapon_type()=="건틀렛":
@@ -15213,7 +15214,10 @@ func _is_ammo_record(record: Dictionary) -> bool:
 func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
 	var ammo: String = _current_ammo_name()
-	var profile: Dictionary = ({} if paid else _elemental_weapon().get("arrow", {})) if ammo.is_empty() else preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo))
+	if ammo.is_empty(): return 0 if paid else _roll_ammo_profile(_elemental_weapon().get("arrow", {}), target)
+	return _roll_ammo_profile(preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo)), target)
+
+func _roll_ammo_profile(profile: Dictionary, target: TwilightMonster) -> int:
 	if profile.is_empty(): return 0
 	var maximum: int = int(profile.get("large_damage" if str(target.get_meta("size_class","small")).to_lower() == "large" else "small_damage",0))
 	match str(ui_preferences.get("patch523_ammo_damage_rule","uniform")):
