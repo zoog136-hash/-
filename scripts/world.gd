@@ -1236,6 +1236,13 @@ func _tutorial523_start_grant() -> void:
 	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
+	# The wear conditions, the blessing display, recovery and the AUTO potion
+	# line each compared the 27 worn items with their inputs again.
+	_worn_hold_begin()
+	_process_second(delta)
+	_worn_hold_end()
+
+func _process_second(delta: float) -> void:
 	var step: int = FRAME_HITCH.now()
 	_warm_critical_effects()
 	step = FRAME_HITCH.detail_next("tick.crit_warm", step)
@@ -14867,7 +14874,11 @@ func _current_weapon_supports_shield() -> bool:
 func _enforce_patch523_equipment_requirements() -> bool:
 	var changed: bool = false
 	for slot: String in EQUIPMENT_SLOT_ORDER:
-		var record: Dictionary = _source_catalog_record("아이템",equipped_items.get(slot,{}))
+		var worn: Dictionary = equipped_items.get(slot,{})
+		if worn.is_empty(): continue
+		# The same record, checked against the worn item instead of being
+		# built again for all 27 items every second.
+		var record: Dictionary = _worn_stat_row(slot,worn)
 		if not record.get("source_m_native_item",false): continue
 		var problem: String = LOOT_DROP.PATCH523_DROPS.equipment_error(record,job_class,level,int(ui_preferences.get("patch523_source_clock_offset_minutes",540)))
 		if not problem.is_empty():

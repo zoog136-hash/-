@@ -114,6 +114,9 @@ var _carry_class: Dictionary = {}
 var _carry_class_generation: int = -1
 var _carry_totals: Dictionary = {}
 var _carry_ms: int = -100000
+## uid -> [locked record, its ItemClass ID or 0]; bag key -> plain_key_id().
+var _held_ids: Dictionary = {}
+var _name_ids: Dictionary = {}
 ## ItemClass IDs whose carry rows are counted now (diagnostics/tests).
 var carried_classes: Array = []
 
@@ -134,14 +137,26 @@ func refresh_carried() -> void:
 		_carry_class.clear()
 		_carry_class_generation = generation
 	var ids: Dictionary = {}
-	for value: Variant in world.item_instances.values():
-		if not value is Dictionary or not (value as Dictionary).get("record") is Dictionary: continue
-		var record: Dictionary = value.record
-		if record.get("source_m_native_item") == true and int(record.get("source_item_class_id", 0)) > 0: ids[int(record.source_item_class_id)] = true
+	var held: Dictionary = {}
+	for uid: Variant in world.item_instances:
+		var value: Variant = world.item_instances[uid]
+		if not value is Dictionary: continue
+		var record: Variant = value.get("record")
+		if not record is Dictionary: continue
+		# A locked record (save_provenance_trim) cannot change: the same object
+		# is the same item, without reading it once a second.
+		var kept: Variant = _held_ids.get(uid)
+		if not (kept is Array and is_same(kept[0], record)):
+			kept = [record, int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0]
+		if (record as Dictionary).is_read_only(): held[uid] = kept
+		if kept[1] > 0: ids[kept[1]] = true
+	_held_ids = held
+	if _name_ids.size() > world.inventory.size() + 256: _name_ids.clear()
 	for key: Variant in world.inventory:
 		var amount: Variant = world.inventory[key]
 		if not (amount is int or amount is float) or int(amount) < 1: continue
-		var id: int = plain_key_id(str(key))
+		if not _name_ids.has(key): _name_ids[key] = plain_key_id(str(key))
+		var id: int = _name_ids[key]
 		if id > 0: ids[id] = true
 	var sorted: Array = ids.keys()
 	sorted.sort()
