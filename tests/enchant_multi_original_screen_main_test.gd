@@ -2,17 +2,18 @@ extends SceneTree
 ## 다중 강화 on the original Enchant_All / Enchant_Inventory (user report
 ## 2026-12-22: the 일괄 선택 window over the bag list, a black centre slot,
 ## overlapping bottom texts).
-## Always: the one-roll-at-a-time series over a fake world (going on past a
-## failed or destroyed item, 중지, scroll and Adena running out).
+## Always: the rounds of the series over a fake world (one roll per item and
+## round, one save per round and for the whole 안전 구간, a refused save, going
+## on past a failed or destroyed item, 중지, scroll and Adena running out).
 ## With the pack (--source523-pack), actual Main at 2000x897 with 20 +2 rings
 ## and 883 original 장신구 마법 주문서 (각인) #226992:
 ##  - no two window texts overlap: single, multi, 일괄 선택, running;
 ##  - 다중 has its one slot (the 주문서, drawn) and lists the picked items;
 ##  - 일괄 선택 takes the list's place; 등급 row stays off as authored;
 ##  - ConstantData 53162 items at most; too few scrolls / Adena are refused;
-##  - rolls are made one by one; after every roll the file on disk already
-##    holds that roll's scroll, fee and item level; 강화 중지 and closing the
-##    window keep the rolls made and roll nothing more;
+##  - a round rolls every picked item once; after it the file on disk already
+##    holds all its scrolls, fees and item levels; 강화 중지 and closing the
+##    window keep the rounds made and roll nothing more;
 ##  - a 유지 and a 소실 in the middle do not stop the rest, and a new Main on
 ##    the same save after closing mid-series holds the same items, scrolls
 ##    and Adena.
@@ -62,6 +63,21 @@ class FakeWorld extends Node:
 	var enhancement_series_quiet: bool=false
 	var enhancement_series_last: Dictionary={}
 	var results: Array[String]=[]
+	## Item levels below this are the 안전 구간.
+	var safe: int=0
+	var saves: int=0
+	var save_fails: bool=false
+	var held: Array=[]
+	func enhancement_batch_begin() -> bool:
+		held=[item_instances.duplicate(true),inventory.duplicate(true),gold]
+		return true
+	func enhancement_batch_drop() -> void:held=[]
+	func enhancement_batch_commit() -> bool:
+		if save_fails:
+			item_instances=held[0];inventory=held[1];gold=held[2]
+			return false
+		saves+=1
+		return true
 	func _enhancement_stock(_n: String, _c: int) -> Dictionary:return {}
 	func _scroll_kind(_n: String, _r: Dictionary={}) -> String:return "armor"
 	func _scroll_mode(_n: String) -> String:return "normal"
@@ -72,7 +88,7 @@ class FakeWorld extends Node:
 	func _request_general_save() -> void:pass
 	func _item_locked(_n: String, id: String="") -> bool:return item_instances.get(id,{}).get("locked",false)
 	func enhancement_series_quote(_n: String, raws: Array, _goal: int) -> Dictionary:
-		return {"scrolls":1,"cost":10,"blocked":raws if item_instances[raws[0]].get("blocked",false) else []}
+		return {"scrolls":1,"cost":10,"unsafe":int(item_instances[raws[0]].level)>=safe,"blocked":raws if item_instances[raws[0]].get("blocked",false) else []}
 	func _attempt_enhancement(_n: String, id: String) -> void:
 		var result: String=results.pop_front() if not results.is_empty() else "success"
 		if result=="refused":return
@@ -96,7 +112,7 @@ func frames(count: int=4) -> void:
 	for i: int in count:await process_frame
 
 func run() -> void:
-	if check(ResourceLoader.exists(SERIES),"the one-roll-at-a-time series is there"):series()
+	if check(ResourceLoader.exists(SERIES),"the series is there"):series()
 	if PRESENCE.definitions() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():await original()
 	print("ENCHANT_MULTI_SCREEN_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack_ran,"original 다중 강화 screen on actual Main")))
 	quit(0 if failures.is_empty() else 1)
@@ -110,56 +126,83 @@ func _fake(results: Array[String], goal: int) -> Array:
 	root.add_child(fake)
 	return [fake,load(SERIES).new(fake,"s",["a","b","c"],goal)]
 
+func levels(fake: FakeWorld) -> Array:
+	return fake.item_instances.values().map(func(row: Dictionary) -> int: return int(row.level))
+
 func series() -> void:
 	var pair: Array=_fake([],2)
 	var fake: FakeWorld=pair[0]
 	var run_: RefCounted=pair[1]
-	check(run_.step() and fake.inventory.s==19 and int(fake.item_instances.a.level)==1 and not fake.enhancement_series_quiet,"a step is one roll; the single roll presents again between steps")
-	run_.step();run_.step()
+	check(run_.next_level()==1 and not run_.next_is_safe() and run_.round_once()==3 and fake.inventory.s==17 and levels(fake)==[1,1,1] and fake.saves==1 and not fake.enhancement_series_quiet,"a round is one roll of every item and one save; the single roll presents again between rounds")
+	check(run_.next_level()==2 and run_.pending(),"the next round is for +2")
 	var stopped: Dictionary=run_.finish(run_.CANCELLED)
-	check(fake.inventory.s==17 and int(stopped.rolls)==3 and stopped.stop=="cancel" and int(fake.item_instances.a.level)==2 and int(fake.item_instances.b.level)==1,"중지 keeps the three rolls made: "+str(stopped))
-	check(not run_.step() and fake.inventory.s==17,"no roll after 중지")
+	check(fake.inventory.s==17 and int(stopped.rolls)==3 and stopped.stop=="cancel" and levels(fake)==[1,1,1],"중지 keeps the round made: "+str(stopped))
+	check(run_.round_once()==0 and fake.inventory.s==17,"no roll after 중지")
 	check(fake.hud.opened.size()==1,"the target list is refreshed once at the end")
 	fake.free()
+	# Different levels: every item below the goal rises by its own +1.
+	pair=_fake([],4)
+	pair[0].item_instances.b.level=3
+	check(pair[1].round_once()==3 and levels(pair[0])==[1,4,1] and pair[1].results=={"b":"goal"} and pair[1].round_once()==2 and levels(pair[0])==[2,4,2],"items at different levels rise together, the one at the goal is done")
+	pair[0].free()
+	# 안전 구간 up to +3 (a and c) and +0 for nothing else: straight through, one save.
+	pair=_fake([],5)
+	pair[0].safe=3
+	check(pair[1].next_is_safe() and pair[1].round_once()==9 and levels(pair[0])==[3,3,3] and pair[0].saves==1 and not pair[1].next_is_safe(),"the 안전 구간 runs through at once and is one save: "+str(levels(pair[0])))
+	check(pair[1].round_once()==3 and levels(pair[0])==[4,4,4] and pair[0].saves==2,"then +1 per round")
+	pair[0].free()
+	pair=_fake([],5)
+	pair[0].safe=3
+	pair[0].item_instances.b.level=2
+	check(pair[1].round_once()==3 and levels(pair[0])==[1,3,1] and not pair[1].next_is_safe() and pair[1].round_once()==3 and levels(pair[0])==[2,4,2],"the first item at the end of its 안전 구간 ends the straight run")
+	pair[0].free()
+	# The save of a round is refused: the round did not happen.
+	pair=_fake(["success","success","success","maintain","destroy"],5)
+	pair[1].round_once()
+	pair[0].save_fails=true
+	check(pair[1].round_once()==0 and levels(pair[0])==[1,1,1] and pair[0].inventory.s==17 and pair[1].rolls==3 and pair[1].steps.size()==3 and pair[1].results.is_empty() and pair[1].failed==0,"a refused save takes the whole round back")
+	var refused: Dictionary=pair[1].finish(pair[1].CANCELLED)
+	check(refused.stop=="save" and "저장 실패" in pair[0].hud.messages[-1] and not pair[1].pending(),"and ends the series with the reason: "+str(pair[0].hud.messages))
+	pair[0].free()
 	pair=_fake(["maintain","destroy","success"],1)
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	var went_on: Dictionary=pair[1].finish()
 	check(went_on.stop=="" and int(went_on.rolls)==3 and int(went_on.reached)==1 and int(went_on.failed)==2 and went_on.results=={"a":"maintain","b":"destroy","c":"goal"},"a failed and a destroyed item do not stop the rest, and are not rolled again: "+str(went_on))
 	pair[0].free()
 	pair=_fake([],9)
 	pair[0].inventory.s=2
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	var dry: Dictionary=pair[1].finish()
 	check(dry.stop=="scroll" and pair[0].inventory.s==0 and dry.results.is_empty(),"the scroll running out ends it; no item is reported lost")
 	check(pair[0].hud.opened[0][1].is_empty(),"a used-up scroll lists no target")
 	pair[0].free()
 	pair=_fake([],9)
 	pair[0].gold=25
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	check(pair[1].finish().stop=="adena" and pair[0].gold==5 and pair[0].inventory.s==18 and "아데나" in pair[0].hud.messages[-1],"too little Adena ends it before the roll and says so: "+str(pair[0].hud.messages))
 	pair[0].free()
 	pair=_fake([],1)
 	pair[0].item_instances.b.blocked=true
 	pair[0].item_instances.erase("a")
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	var skipped: Dictionary=pair[1].finish()
 	check(skipped.results=={"a":"missing","b":"blocked","c":"goal"} and int(skipped.rolls)==1,"an item without a rule or gone is passed over: "+str(skipped))
 	pair[0].free()
 	pair=_fake(["refused","success"],1)
 	pair[0].item_instances.c.locked=true
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	var one: Dictionary=pair[1].finish()
 	check(one.stop=="" and one.results=={"a":"refused","b":"goal","c":"locked"} and pair[0].inventory.s==19,"one refused and one locked item are passed over: "+str(one))
 	pair[0].free()
 	pair=_fake(["refused","refused","success"],1)
-	while pair[1].step():pass
+	while pair[1].round_once()>0:pass
 	check(pair[1].finish().stop=="refused" and pair[0].inventory.s==20,"refusals in a row end it")
 	pair[0].free()
 	pair=_fake([],3)
-	pair[1].step()
+	pair[1].round_once()
 	pair[0].hp=0
-	while pair[1].step():pass
-	check(pair[1].finish().stop=="death" and pair[0].inventory.s==19,"nothing is rolled for a dead character")
+	while pair[1].round_once()>0:pass
+	check(pair[1].finish().stop=="death" and pair[0].inventory.s==17,"nothing is rolled for a dead character")
 	pair[0].free()
 
 ## --- Original screen ----------------------------------------------------------
@@ -190,7 +233,7 @@ func original() -> void:
 	if window.has_method("running"):
 		await refusals()
 		await rolling()
-	else:check(false,"다중 강화 rolls one by one in the window")
+	else:check(false,"다중 강화 runs in the window")
 	world.queue_free()
 	await frames()
 
@@ -248,48 +291,50 @@ func refusals() -> void:
 
 func rolling() -> void:
 	lucky=_seed(0.0)
-	# +2 -> +3 of two rings.
+	# Three rings from +2, stopped after their first round.
 	window._reset_multi()
 	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
-	window._set_goal(3)
+	window._set_goal(4)
+	var picks: Array=window.picked().duplicate()
 	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
-	check(str(window._multi_requested().get("started",""))=="multi" and window.running() and int(world.inventory[scroll])==SCROLLS,"강화 시작: the first roll waits for its gauge")
+	check(str(window._multi_requested().get("started",""))=="multi" and window.running() and int(world.inventory[scroll])==SCROLLS,"강화 시작: the first round waits for its gauge")
 	hold()
 	await frames(10)
 	check(shown("Nd_Progress/Nd_Btn_03/Nd_Gauge") and texts().has("강화 중지"),"the +3 gauge runs and the button is 강화 중지")
 	await no_overlap("8 진행")
 	window._toggle_pick(str(rings()[5].target_id))
 	window._set_goal(9)
-	check(window.picked().size()==3 and window.goal()==3,"the running series keeps its items and goal")
-	for want: int in [1,2]:
-		if not await rolled(want):return
-		var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
-		var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-		var disk: Dictionary=ledger(saved.get("inventory",{}),saved.get("item_instances",{}),int(saved.get("gold",-1)))
-		check(live==disk,"roll %d is on disk before the next one: %s / %s" % [want,str(live),str(disk)])
-		check(int(live.scrolls)==SCROLLS-want and int(live.gold)<int(before.gold),"roll %d took one scroll and its fee" % want)
-	check(texts().has(str(SCROLLS-2)) and window._level_texts[str(window.picked()[0])].size()==2,"the page follows each roll")
-	check(window._level_texts[str(window.picked()[0])].all(func(cell: Array) -> bool: return cell[0].source_nodes[cell[1]].get_meta("source_text").source_lines[0]=="+3"),"the rolled ring reads +3 in both lists")
-	await no_overlap("10 두 번째 뒤")
-	var made: int=window._series.rolls
+	check(window.picked().size()==3 and window.goal()==4,"the running series keeps its items and goal")
+	if not await round_of(picks,["success","success","success"]):return
+	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
+	var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	var disk: Dictionary=ledger(saved.get("inventory",{}),saved.get("item_instances",{}),int(saved.get("gold",-1)))
+	check(live==disk,"the round is on disk before the next one: %s / %s" % [str(live),str(disk)])
+	check(picks.all(func(id: String) -> bool: return ring_level(id)==3) and int(live.scrolls)==SCROLLS-3 and int(live.gold)<int(before.gold),"the round raised the three rings by one, for one scroll and fee each")
+	check(texts().has(str(SCROLLS-3)) and picks.all(func(id: String) -> bool: return window._level_texts[id].size()==2 and window._level_texts[id].all(func(cell: Array) -> bool: return cell[0].source_nodes[cell[1]].get_meta("source_text").source_lines[0]=="+3")),"the page follows the round: all three read +3 in both lists")
+	check(shown("Nd_Progress/Nd_Btn_04/Nd_Gauge") and not shown("Nd_Progress/Nd_Btn_03/Nd_Gauge"),"the gauge is on +4 now")
+	await no_overlap("10 첫 차례 뒤")
 	window._stop_series()
 	await frames(10)
 	var after: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
-	check(not window.running() and str(window.last_series.stop)=="cancel" and int(after.scrolls)==SCROLLS-made,"강화 중지 keeps the %d rolls: %s" % [made,str(window.last_series)])
+	check(not window.running() and str(window.last_series.stop)=="cancel" and int(window.last_series.rolls)==3 and after==live,"강화 중지 keeps the round: "+str(window.last_series))
 	await create_timer(1.2).timeout
 	check(ledger(world.inventory,world.item_instances,world.gold)==after,"nothing is rolled after 강화 중지")
 	await shot("9 결과")
 	window.end_presentation()
 	await frames()
-	# Closing the window mid-series, here on its own timer (any result).
+	# Closing the window mid-series, here on its own timer.
 	window._reset_multi()
-	for index: int in 3:window._toggle_pick(str(rings()[index].target_id))
-	window._set_goal(3)
+	picks=rings().slice(0,3).map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in picks:window._toggle_pick(id)
+	window._set_goal(9)
+	var value: int=seed_for(picks,["success","success","success"])
 	window._multi_requested()
+	world.rng.seed=value
 	for i: int in 3000:
 		if not window.running() or window._series.rolls>0:break
 		await process_frame
-	check(window.running() and window._series.rolls==1,"the series rolls by itself")
+	check(window.running() and window._series.rolls==3,"the round comes by itself, all three at once")
 	after=ledger(world.inventory,world.item_instances,world.gold)
 	window._close_requested()
 	await create_timer(1.2).timeout
@@ -312,8 +357,27 @@ func _seed(percent: float) -> int:
 		if absf(rng.randf_range(0.0,100.0)-percent)<0.4:return value
 	return 1
 
-## Four +2 rings: 유지 or 하락, 소실, success, then the window closes; a new Main reads
-## the same save.
+## A seed with which one round over `ids` gives `wanted` ("held": 유지 or 하락):
+## the single roll's own draws, 0..100 and after a success its leap.
+func seed_for(ids: Array, wanted: Array) -> int:
+	var rng:=RandomNumberGenerator.new()
+	var rows: Array=ids.map(func(id: String) -> Dictionary: return window._listed(id))
+	for value: int in range(1,2000000):
+		rng.seed=value
+		var fits: bool=true
+		for index: int in rows.size():
+			var at: float=rng.randf_range(0.0,100.0)
+			var win: float=float(rows[index].success_chance)
+			var held: float=win+float(rows[index].no_change_chance)+float(rows[index].decrease_chance)
+			if ("success" if at<win else ("held" if at<held else "destroy"))!=wanted[index]:
+				fits=false
+				break
+			if at<win:rng.randi_range(0,999999)
+		if fits:return value
+	return 1
+
+## +2 rings: 유지 or 하락, 소실 and three successes, another round, then the
+## process ends; a new Main reads the same save.
 func failures_go_on() -> void:
 	open()
 	await frames(10)
@@ -322,28 +386,27 @@ func failures_go_on() -> void:
 	window._reset_multi()
 	var picks: Array=rings().slice(0,5).map(func(row: Dictionary) -> String: return str(row.target_id))
 	for id: String in picks:window._toggle_pick(id)
-	window._set_goal(3)
+	window._set_goal(6)
 	var row: Dictionary=window._listed(picks[0])
-	var held: float=float(row.no_change_chance)+float(row.decrease_chance)
+	var held: bool=float(row.no_change_chance)+float(row.decrease_chance)>0.0
 	evidence["chances"]=[row.success_chance,row.no_change_chance,row.decrease_chance,row.destroy_chance]
-	var lost: int=_seed(99.6)
-	var kept: int=_seed(float(row.success_chance)+held*0.5) if held>0.0 else lost
 	var before: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
-	window._multi_requested()
-	if not await rolled(3,[kept,lost,lucky]):return
-	var results: Array=window._series.steps.map(func(step: Dictionary) -> String: return step.result)
-	check(results[1]=="destroy" and results[0]!="success" and results[2]=="success" and window._series.steps.map(func(step: Dictionary) -> String: return step.target)==picks.slice(0,3),"a failure and a 소실 go on with the next item: "+str(results))
-	check(ring_level(picks[1])==-1 and ring_level(picks[2])==3 and ring_level(picks[3])==2,"only the rolled items changed")
-	await no_overlap("11 소실 뒤")
 	var untouched: Array=rings().map(func(entry: Dictionary) -> String: return str(entry.target_id)).filter(func(id: String) -> bool: return not id in picks)
-	if not await rolled(4,[kept,lost,lucky,lucky]):return
+	window._multi_requested()
+	if not await round_of(picks,["held" if held else "destroy","destroy","success","success","success"]):return
+	var results: Array=window._series.steps.map(func(step: Dictionary) -> String: return step.result)
+	check(results[1]=="destroy" and results[0]!="success" and results.slice(2)==["success","success","success"] and window._series.steps.map(func(step: Dictionary) -> String: return step.target)==picks,"a failure and a 소실 go on with the next item, in the picked order: "+str(results))
+	check(ring_level(picks[1])==-1 and picks.slice(2).all(func(id: String) -> bool: return ring_level(id)==3),"the others rose by one")
+	await no_overlap("11 소실 뒤")
+	if not await round_of(picks.slice(2),["success","success","success"]):return
+	check(window._series.steps.slice(5).map(func(step: Dictionary) -> String: return step.target)==picks.slice(2),"the next round rolls only what is left")
 	var detail: Dictionary=window._multi_detail(world.hud,window._run.before,window._series.outcome(""))
 	var lines: Array=detail.rows.map(func(line: Dictionary) -> String: return line.next)
 	evidence["rows"]=lines
-	check(lines[1]=="소실" and lines[2]=="+3 달성" and lines[3]=="+3 달성" and lines[4]=="+2 미진행" and detail.outcome=="success","the result tells 소실, success and 미진행 apart: "+str(lines))
+	check(lines[1]=="소실" and lines.slice(2)==["+4 중지","+4 중지","+4 중지"] and detail.outcome=="success","the result tells 소실 and the stopped ones apart: "+str(lines))
 	check(untouched.size()>5 and untouched.all(func(id: String) -> bool: return ring_level(id)==2),"items not picked are untouched")
 	var live: Dictionary=ledger(world.inventory,world.item_instances,world.gold)
-	check(int(live.scrolls)==int(before.scrolls)-4 and int(before.gold)-int(live.gold)==4*int(row.cost),"four rolls: four scrolls and four fees")
+	check(int(live.scrolls)==int(before.scrolls)-8 and int(before.gold)-int(live.gold)==8*int(row.cost),"eight rolls: eight scrolls and fees")
 	still_unhurt("before the restart")
 	# The process ends here: no closing save.
 	var path: String=world.save_path()
@@ -370,13 +433,16 @@ func ring_level(target_id: String) -> int:
 func world_changes() -> void:
 	window._set_multi(true)
 	window._reset_multi()
-	var picks: Array=rings().slice(0,6).map(func(row: Dictionary) -> String: return str(row.target_id))
+	var picks: Array=rings().slice(0,5).map(func(row: Dictionary) -> String: return str(row.target_id))
+	picks.push_front(str(window._candidates.filter(func(row: Dictionary) -> bool: return int(row.level)==3)[0].target_id))
 	for id: String in picks:window._toggle_pick(id)
-	window._set_goal(3)
+	window._set_goal(5)
 	var scrolls: int=int(world.inventory[scroll])
 	window._multi_requested()
 	var before: Array=window._run.before
-	if not await rolled(1):return
+	var win: Array=["success","success","success","success","success","success"]
+	if not await round_of(picks,win):return
+	check(picks.map(ring_level)==[4,3,3,3,3,3],"a +3 and five +2 rings rose by one each")
 	var name: String=picks[1].get_slice("@@@",0)
 	world.item_instances.erase(picks[1].get_slice("@@@",1))
 	world.inventory[name]=int(world.inventory[name])-1
@@ -384,16 +450,18 @@ func world_changes() -> void:
 	world.ui_preferences.item_locks[picks[2]]=true
 	world._equip_or_acquire_item(world.item_instances[picks[3].get_slice("@@@",1)].record,false,picks[3].get_slice("@@@",1))
 	check(world.equipped_items.values().any(func(worn: Variant) -> bool: return worn is Dictionary and str(worn.get("instance_id",""))==picks[3].get_slice("@@@",1)),"a picked ring is put on while the series runs")
-	if not await rolled(2):return
-	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked",picks[3]:"goal"} and str(window._series.steps[1].target)==picks[3] and ring_level(picks[3])==3,"the gone and the locked ring are passed over, the worn one is rolled: "+str(window._series.results))
+	if not await round_of([picks[0],picks[3],picks[4],picks[5]],win):return
+	check(window._series.results=={picks[0]:"goal",picks[1]:"missing",picks[2]:"locked"} and picks.map(ring_level)==[5,-1,3,4,4,4],"the gone and the locked ring are passed over, the worn one is rolled: "+str([window._series.results,picks.map(ring_level)]))
 	still_unhurt("다중 강화")
 	world.hp=0
 	roll(lucky)
-	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-2,"death ends the series: "+str(window.last_series))
-	check(window.banner_text()=="다중 강화 중단 · 목표 달성 2/6","the result banner counts the reached goals: "+window.banner_text())
+	check(window.last_series.stop=="death" and int(world.inventory[scroll])==scrolls-10,"death ends the series: "+str(window.last_series))
+	check(window.result_screen().is_open() and str(window.result_screen().result.get("text",""))=="다중 강화 중단 · 목표 달성 1/6","the one result at the end counts the reached goals: "+str(window.result_screen().result.get("text","")))
+	window.end_presentation()
+	await frames()
 	# The same outcome on the full screen (rolls from the group's
 	# ShowEnchnatEffectLevel on, enchant_screen_rule_main_test).
-	window.present("success","다중 강화 중단 · 목표 달성 2/6",window._multi_detail(world.hud,before,window.last_series))
+	window.present("success","다중 강화 중단 · 목표 달성 1/6",window._multi_detail(world.hud,before,window.last_series))
 	await frames(30)
 	for touch: int in 2:
 		window.result_screen().advance_or_dismiss()
@@ -442,17 +510,19 @@ func hold() -> void:
 	window._token+=1
 	window._run["token"]=window._token
 
-## One roll of the held series with this seed set right before it.
+## One round of the held series with this seed set right before it.
 func roll(value: int) -> void:
 	world.rng.seed=value
-	window._roll_series(int(window._run.token))
+	window._roll_round(int(window._run.token))
 	hold()
 
-func rolled(count: int, seeds: Array=[lucky]) -> bool:
+## One round over `ids` (what is still in the series, in order) with these results.
+func round_of(ids: Array, wanted: Array) -> bool:
 	hold()
-	while window.running() and window._series.rolls<count:roll(seeds[mini(window._series.rolls,seeds.size()-1)])
+	var made: int=window._series.rolls
+	roll(seed_for(ids,wanted))
 	await frames()
-	return check(window.running() and window._series.rolls==count,"roll %d was made and the series still runs" % count)
+	return check(window.running() and window._series.rolls==made+ids.size(),"a round rolled its %d items and the series still runs" % ids.size())
 
 func ledger(inventory: Dictionary, items: Dictionary, gold: int) -> Dictionary:
 	var levels: Array=[]

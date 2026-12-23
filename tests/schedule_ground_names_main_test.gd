@@ -10,8 +10,10 @@ extends SceneTree
 ## With --source523-pack on actual Main: 전체 메뉴 → 스케줄 by touch; all 80
 ## ground names are distinct, none keeps a [tag], every mounted row draws its
 ## name in one line, and every ground's name (measured with the row's font)
-## ends left of the coin (or the price where the coin is hidden). Names that
-## still reach it are listed in evidence.
+## ends left of the coin (or the 다이아 icon of a 하딘 row, or the price where a
+## row has neither). Names that still reach it are listed in evidence.
+## Icons: 아데나 rows keep the authored coin, 다이아 rows (Currency 4) show
+## Com_Icn_Gem at its place and size, any other currency none.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_schedule_window.gd")
@@ -22,8 +24,7 @@ const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
 ## ListView_Title/Label_Title and Panel/Sp_Icn_Pay (the same geometry in all three).
 const TITLES: Dictionary={1:10284,11:10280,21:10304}
 const COINS: Dictionary={1:7124,11:7120,21:7136}
-## Panel/Label_Pay, the price (the measure when the coin is hidden: the
-## window shows Sp_Icn_Pay for 아데나 only, so 다이아 하딘 rows have none).
+## Panel/Label_Pay, the price (the measure when a row has no icon).
 const PAYS: Dictionary={1:7472,11:7468,21:7484}
 var checks: int=0
 var failures: Array[String]=[]
@@ -85,6 +86,25 @@ func sprite_rect(node: Node) -> Rect2:
 			return (sprite as Sprite2D).get_global_transform_with_canvas()*(sprite as Sprite2D).get_rect()
 	return Rect2()
 
+func gem_of(row: Node2D, category: int) -> Sprite2D:
+	var coin: Node=row.source_nodes.get(COINS[category])
+	return coin.get_parent().get_node_or_null("SchedulePayGem") as Sprite2D if coin!=null else null
+
+## The row's icon for its currency; returns the icon's rectangle.
+func icon_checks(row: Node2D, category: int, text: String, currency: int, coins: Dictionary) -> Rect2:
+	var coin: Rect2=sprite_rect(row.source_nodes.get(COINS[category]))
+	var gem: Sprite2D=gem_of(row,category)
+	check((coin.size!=Vector2.ZERO)==(currency==1),"the coin stands on 아데나 rows only: %s (currency %d)" % [text,currency])
+	check((gem!=null)==(currency==4),"the 다이아 icon stands on Currency 4 rows only: %s (currency %d)" % [text,currency])
+	coins[currency]=int(coins.get(currency,0))+1
+	if gem==null:return coin
+	var place: Transform2D=(row.source_nodes[COINS[category]] as Node2D).get_global_transform_with_canvas()
+	var rect: Rect2=sprite_rect(gem)
+	var drawn: float=WINDOW.PAY_ICON_PX*gem.get_parent().get_global_transform_with_canvas().get_scale().x
+	check(gem.is_visible_in_tree() and gem.texture!=null and rect.get_center().distance_to(place.origin)<1.0,"it stands at Sp_Icn_Pay: %s %s" % [rect,place.origin])
+	check(absf(maxf(rect.size.x,rect.size.y)-drawn)<0.6,"it is drawn at the coin's size: %s of %.1f" % [rect.size,drawn])
+	return rect
+
 func main(world: Node) -> bool:
 	var hud: Node=world.hud
 	var controller: Object=hud.get("original_main_ui_controller")
@@ -98,9 +118,12 @@ func main(world: Node) -> bool:
 	if not check(controller.feature_window_is_open("schedule"),"스케줄 opens the original Schedule_All"):return true
 	var names: Dictionary={}
 	var by_category: Dictionary={}
+	var currency_of: Dictionary={}
+	var icons: Dictionary={}
 	for entry: Dictionary in world.auto_hunting_destinations().get("entries",[]):
 		var name: String=WINDOW.entry_name(entry)
 		names[name]=int(names.get(name,0))+1
+		currency_of[name]=int(entry.currency.ID)
 		var category: int=int(entry.category.ID)
 		if not by_category.has(category):by_category[category]=[]
 		by_category[category].append(name)
@@ -126,7 +149,7 @@ func main(world: Node) -> bool:
 			var block: Rect2=label.source_block()
 			var transform: Transform2D=label.get_global_transform_with_canvas()
 			var left: float=(transform*Vector2(float(placements[0].x) if not placements.is_empty() else 0.0,block.position.y)).x
-			var coin: Rect2=sprite_rect(row.source_nodes.get(COINS[category]))
+			var coin: Rect2=icon_checks(row,category,text,int(currency_of.get(text,0)),icons)
 			var pay: Node2D=label_of(row,PAYS[category])
 			var pay_left: float=INF
 			if pay!=null and pay.is_visible_in_tree() and not pay.line_placements().is_empty():
@@ -135,14 +158,17 @@ func main(world: Node) -> bool:
 			check(names.has(text),"the row shows a ground's name: "+text)
 			check(placements.size()==1,"one line: "+text)
 			if is_finite(limit) and geometry.is_empty():
-				geometry={"font":label.original_font,"size":int(label.original_options.fontSize),"scale":transform.get_scale().x,"room":limit-left,"limit":"coin" if coin.size!=Vector2.ZERO else "price"}
+				geometry={"font":label.original_font,"size":int(label.original_options.fontSize),"scale":transform.get_scale().x,"room":limit-left,"limit":"icon" if coin.size!=Vector2.ZERO else "price"}
 			measured.append({"category":category,"text":text,"lines":placements.size()})
 		if not check(not geometry.is_empty(),"category %d: a row with its coin or price for the measure" % category):continue
 		for name: String in by_category[category]:
 			var width: float=METRICS.width(geometry.font,name,geometry.size)*float(geometry.scale)
 			if width>float(geometry.room):reaching.append({"category":category,"name":name,"width_px":snappedf(width,0.1),"room_px":snappedf(float(geometry.room),0.1),"limit":geometry.limit})
 	evidence["reaching_coin"]=reaching
+	evidence["icons_by_currency"]=icons
+	check(int(icons.get(1,0))>0 and int(icons.get(4,0))>0,"아데나 and 다이아 rows were both seen: "+str(icons))
 	check(reaching.filter(func(item: Dictionary) -> bool:return int(item.category)==11).is_empty(),"every 아덴 필드 name ends left of the coin: "+str(reaching))
+	check(reaching.filter(func(item: Dictionary) -> bool:return int(item.category)==21).is_empty(),"every 하딘 name ends left of its icon: "+str(reaching))
 	evidence["rows"]=measured
 	return true
 

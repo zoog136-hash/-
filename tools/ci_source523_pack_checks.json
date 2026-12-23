@@ -195,7 +195,7 @@
    "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
   },
   "schedule_ground_names_main_test": {
-   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 name ends left of the Sp_Icn_Pay coin. Without the pack it checks the tag stripping and reports skipped."
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 and 하딘 name ends left of its price icon (the authored coin for 아데나, Com_Icn_Gem at the same place and size for 다이아). Without the pack it checks the tag stripping and reports skipped."
   },
   "auto_hunt_obstacle_stall_main_test": {
    "timeout": 2700,
@@ -419,7 +419,7 @@
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
   "enchant_scroll_use_main_test": {
-   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk, and 중지 keeps the rest. Without the pack only the name order runs (partial)."
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk after the round. Without the pack only the name order runs (partial)."
   },
   "content_window_actions_main_test": {
    "reason": "하프 엘릭서 복용과 초기화, 문양 강화 초기화, 수호성 찾기 결과를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
@@ -428,7 +428,10 @@
    "reason": "Needs the original 523 tables and UI pack: the full 강화 결과 screen opens from ItemEnchantProbabilityGroup.ShowEnchnatEffectLevel on (all 91 groups, every level and result) and the enchant window's banner plays below it, by rolls on actual Main (accessory success, 소실, +4, 저주, 오림, 축소 연출, 다중); 다중 takes only IsMultiEnchantUse scrolls. Without the pack only the fallback rule runs (partial)."
   },
   "enchant_multi_original_screen_main_test": {
-   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each roll the save on disk already holds that roll's scroll, fee and level; 강화 중지 and closing keep the rolls made. Without the pack only the series rules run (partial)."
+   "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
+  },
+  "enchant_multi_round_main_test": {
+   "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
