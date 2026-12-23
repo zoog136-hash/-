@@ -37,6 +37,8 @@ var evidence: Dictionary = {}
 var world: Node
 var hud: Node
 var ui: Node
+## Whether the original windows were on Main, read before the world is freed.
+var ui_mounted: bool = false
 var baseline: String = ""
 var held: String = ""
 
@@ -70,7 +72,7 @@ func run() -> void:
 	auto_accept_quit = false
 	await _lobby()
 	await _main()
-	var mounted: bool = PRESENCE.definitions() and is_instance_valid(ui)
+	var mounted: bool = PRESENCE.definitions() and ui_mounted
 	print("BACK_KEY_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},mounted,"the original windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -181,6 +183,7 @@ func _main() -> void:
 	await _one_press()
 	await _sections()
 	await _dialogs()
+	ui_mounted = is_instance_valid(ui)
 	if is_instance_valid(ui): await _inner_layers()
 	await _refused()
 	check(save_bytes() == baseline and holdings() == held, "no press changed the save file, items, quick slots or money")

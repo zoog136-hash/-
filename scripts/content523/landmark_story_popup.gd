@@ -11,7 +11,6 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## first (back_key.gd).
 const ROOT="UI/FloatingUi/LandMark_Popup_Story.csb"
 const TEXT_WRAP=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
-const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const SOURCE_TEXT=preload("res://scripts/ui/original_ui/source_text.gd")
 var landmark: Dictionary={}
 var _examine: Callable=Callable()
@@ -89,7 +88,8 @@ func close() -> void:
 ## The story wrapped the way Cocos wraps Label_Story, in blocks of the
 ## authored text node's own height stacked in the ListView, which scrolls
 ## (the client's text grows inside its ListView; a source text node has a
-## fixed size, so each block is one more copy of that node).
+## fixed size, so each further block is a copy of that text right under the
+## previous block's last line).
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var located: Dictionary=_locate(root,out,"Label_Story")
 	if not located.get("ok",false):return located
@@ -101,35 +101,56 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var size: Vector2=label.original_size
 	var wrapped: Dictionary=TEXT_WRAP.lines(label.original_font,str(landmark.get("story","")).replace("\r\n","\n"),font_size,size.x)
 	if not wrapped.get("ok",false):return wrapped
-	var height: float=METRICS.line_height(label.original_font,font_size)
-	var per_block: int=maxi(1,floori(size.y/height))
+	# The authored text's own line pitch (its outline and line spacing).
+	var spacing: float=float(options.get("_line_spacing",0.0))
+	var pitch: float=float(label.source_line_height())+spacing
+	var per_block: int=maxi(1,floori((size.y+spacing)/pitch))
 	var lines: PackedStringArray=wrapped.lines
 	var blocks: Array[String]=[]
 	for first: int in range(0,lines.size(),per_block):blocks.append("\n".join(lines.slice(first,first+per_block)))
 	if blocks.is_empty():blocks.append("")
 	var plain: Dictionary=options.duplicate(true)
 	plain["_cocos_wrap"]=false
-	for index: int in blocks.size():
+	var original: Node2D=label as Node2D
+	var first_block: Dictionary=plain.duplicate(true)
+	first_block.text=blocks[0]
+	var done: Dictionary=label.configure(label.original_font,first_block,size)
+	if not done.get("ok",false):return done
+	var shown: Array=label.line_placements()
+	if shown.size()!=blocks[0].split("\n").size():return _fail("landmark_story_block_lines_dropped")
+	# Baselines in the authored text's space (a source text draws its box
+	# above its origin, Cocos-style). Each further block is a copy of the
+	# authored text whose first line sits one pitch under the previous
+	# block's last line, so the blocks read as one text.
+	var last_baseline: float=float(shown[-1].y) if not shown.is_empty() else -size.y
+	var bottom: float=0.0
+	for index: int in range(1,blocks.size()):
 		var block: Dictionary=plain.duplicate(true)
 		block.text=blocks[index]
-		var target: Variant=label
-		if index>0:
-			var holder:=Node2D.new()
-			holder.position=node.position+Vector2(0.0,size.y*index)
-			holder.rotation=node.rotation
-			holder.scale=node.scale
-			node.get_parent().add_child(holder)
-			target=SOURCE_TEXT.new()
-			target.name="OriginalText"
-			target.position=(label as Node2D).position
-			holder.add_child(target)
-		var done: Dictionary=target.configure(label.original_font,block,size)
+		block["vAlignment"]=0
+		var count: int=blocks[index].split("\n").size()
+		var target: Node2D=SOURCE_TEXT.new()
+		target.name="OriginalTextContinued%d"%index
+		# A child of the authored text: it takes the text's colour and the
+		# popup's opening fade exactly as the authored lines do.
+		target.self_modulate=original.self_modulate
+		target.material=original.material
+		target.use_parent_material=original.use_parent_material
+		target.texture_filter=original.texture_filter
+		original.add_child(target)
+		done=target.configure(label.original_font,block,Vector2(size.x,pitch*count-spacing))
 		if not done.get("ok",false):return done
+		var own: Array=target.call("line_placements")
+		if own.size()!=count:return _fail("landmark_story_block_lines_dropped")
+		target.position=Vector2(0.0,last_baseline+pitch-float(own[0].y))
+		last_baseline+=pitch*float(count)
+		# The last line's bottom: its box's bottom edge is the origin.
+		bottom=last_baseline-float(own[-1].y)
 	story_blocks=blocks.size()
 	var list: Dictionary=_list(root,out,"ListView")
 	if list.get("ok",false):
-		# Full blocks plus the last block's own lines.
-		var used: float=size.y*float(blocks.size()-1)+height*float(lines.size()-per_block*(blocks.size()-1))
+		# From the authored box's top to the last line's bottom.
+		var used: float=size.y+(bottom if blocks.size()>1 else 0.0)
 		story_height=used
 		_scrolls[str(list.key)]={"content":list.content,"min":minf(0.0,(list.size as Vector2).y-used),"value":0.0}
 	return {"ok":true,"blocks":blocks.size()}

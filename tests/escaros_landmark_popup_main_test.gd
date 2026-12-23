@@ -35,6 +35,60 @@ func check(ok: bool, label: String) -> bool:
 		printerr("ESCAROS_LANDMARK_FAIL: ",label)
 	return ok
 
+## The story's text blocks read as one text inside the ListView: every
+## block is in the authored text's own space at its x, and the drawn lines of
+## all blocks follow one another at the authored line pitch (no block lies
+## over another, none leaves a gap). Scrolled to the top the first line is
+## inside the list's clip and the last is clipped; scrolled to the end the
+## last line is inside.
+func story_layout() -> void:
+	var blocks: Array[Node2D]=[]
+	for text: Node in kit()._scene.find_children("OriginalText","",true,false):
+		if text.get_parent().get_parent().name=="Label_Story":blocks.append(text)
+	if not check(blocks.size()==1,"the authored story text"):return
+	var first: Node2D=blocks[0]
+	for text: Node in first.get_children():
+		if str(text.name).begins_with("OriginalTextContinued"):blocks.append(text)
+	if not check(blocks.size()==kit().story_blocks and blocks.size()>=2,"the long story is in %d blocks" % blocks.size()):return
+	var options: Dictionary=first.get("original_options")
+	var pitch: float=float(first.call("source_line_height"))+float(options.get("_line_spacing",0.0))
+	# Every drawn line in the authored text's own space (copies are its
+	# children, so they also take its colour and the opening fade).
+	var lines: Array=[]
+	for block: Node2D in blocks:
+		var offset: float=0.0 if block==first else block.position.y
+		for placement: Dictionary in block.call("line_placements"):
+			lines.append({"block":block,"x":float(placement.x),"y":float(placement.y),"at":offset+float(placement.y),"text":str(placement.text)})
+	var stacked: bool=lines.size()>=2
+	for index: int in range(1,blocks.size()):
+		var block: Node2D=blocks[index]
+		stacked=stacked and is_zero_approx(block.position.x) and block.rotation==0.0 and block.scale==Vector2.ONE and block.modulate==Color.WHITE and block.self_modulate==first.self_modulate and block.material==first.material and block.visible
+	for index: int in range(1,lines.size()):
+		stacked=stacked and absf(float(lines[index].at)-float(lines[index-1].at)-pitch)<0.01
+	evidence["story_layout"]={"blocks":blocks.map(func(b: Node2D) -> String:return "%s %s %s" % [b.name,b.position,b.get("original_size")]),"lines":lines.size(),"pitch":pitch,"first":lines[0].at if not lines.is_empty() else 0.0,"last":lines[-1].at if not lines.is_empty() else 0.0}
+	check(stacked,"every line follows the previous one at the authored pitch, at the story's x, drawn like the authored text: "+str(evidence.story_layout))
+	var clip: Control=null
+	var up: Node=first.get_parent()
+	while up!=null and clip==null:
+		if up is Control and (up as Control).clip_contents:clip=up
+		up=up.get_parent()
+	if not check(clip!=null,"the story is inside the ListView's clip"):return
+	var key: String=str(kit()._scrolls.keys()[0]) if kit()._scrolls.size()==1 else ""
+	if not check(not key.is_empty(),"the story list scrolls"):return
+	# A line's baseline and a point most of a line above it, on screen.
+	var inside:=func(line: Dictionary) -> bool:
+		var area: Rect2=clip.get_global_rect()
+		var t: Transform2D=(line.block as Node2D).get_global_transform()
+		return area.has_point(t*Vector2(float(line.x)+1.0,float(line.y))) and area.has_point(t*Vector2(float(line.x)+1.0,float(line.y)-pitch*0.6))
+	kit()._scroll_to(key,0.0)
+	await frames(2)
+	check(inside.call(lines[0]) and not inside.call(lines[-1]),"at the top the first line shows and the last is clipped")
+	kit()._scroll_to(key,float(kit()._scrolls[key].min))
+	await frames(2)
+	check(inside.call(lines[-1]) and not inside.call(lines[0]),"scrolled to the end the last line shows: "+str(lines[-1].text))
+	kit()._scroll_to(key,0.0)
+	await frames(2)
+
 func _initialize() -> void: call_deferred("run")
 
 func frames(count: int=6) -> void:
@@ -162,13 +216,14 @@ func main() -> void:
 	evidence["popup"]=shown
 	check(shown.get("Label_Title","")==str(near.name),"its title is the landmark: "+str(shown.get("Label_Title","")))
 	var story: String=""
-	for text: Node in kit()._scene.find_children("OriginalText","",true,false):
+	for text: Node in kit()._scene.find_children("OriginalText*","",true,false):
 		var value: String=str(text.get("original_options").get("text",""))
 		if value!=str(near.name) and value!="보상 받기":story+=value
 	var squeeze:=func(value: String) -> String:return value.replace("\r","").replace("\n","").replace(" ","")
 	evidence["story_blocks"]=kit().story_blocks
 	check(not str(near.story).is_empty() and squeeze.call(story)==squeeze.call(str(near.story)),"its story is the whole original story (%d blocks)" % kit().story_blocks)
 	check(source_button(kit()._scene,"_claim")!=null and kit()._spec()["Nd_LandMark/Btn_Ok_Normal"].visible,"보상 받기 is ready next to the landmark")
+	await story_layout()
 	# The back key closes the popup first, then the page stays.
 	BACK.press_escape(root)
 	await frames(6)
