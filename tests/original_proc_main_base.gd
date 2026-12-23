@@ -52,7 +52,7 @@ func run() -> void:
 			pack_ran = true
 			world._clear_monsters()
 			for id: String in skill_ids(): original_rows(id)
-			cases()
+			await cases()
 		world.queue_free()
 		for i: int in 4: await process_frame
 	print(marker() + "_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "evidence":evidence}, pack_ran, "original procs on actual Main")))
@@ -70,7 +70,8 @@ func original_rows(id: String) -> void:
 	for option: Dictionary in rows:
 		check_waves(entry, option)
 		if option.has("casts"):
-			for cast: Variant in option.casts: check(read_value(int(cast), "SpellStackCount") == int(option.every) and read_value(int(cast), "SpellStackSpellClassID") == int(option.waves[0].spell), "%s: every %d casts of %d" % [entry.name, option.every, cast])
+			for part: Dictionary in [option] + option.get("with", {}).values():
+				for cast: Variant in part.get("cast_rows", part.get("casts", [])): check(read_value(int(cast), "SpellStackCount") == int(part.get("every", option.every)) and read_value(int(cast), "SpellStackSpellClassID") == int(part.waves[0].spell), "%s: every %d casts of %d" % [entry.name, part.get("every", option.every), cast])
 			continue
 		var label: String = "%s InvokeOption %d" % [entry.name, option.option]
 		var bonus: Dictionary = bonus_of(int(option.link))
@@ -78,8 +79,13 @@ func original_rows(id: String) -> void:
 		check(int(SOURCE.row("BuffBonus", int(option.link)).get("MinSpellLevel", 0)) == 0 and int(bonus.get("BonusApplicationTargetID", 0)) == int(option.option), label + " is linked by its row")
 		check(is_equal_approx(float(bonus.get("Value", 0)) / 1000000.0, float(option.chance)), label + " chance %s" % option.chance)
 		check(row.get("BySpellAttack") == false and (bool(row.get("Param4")) if option.has("attacked") else bool(row.get("Param5")) == bool(option.get("on_miss", false)) and bool(row.get("Param4")) == bool(option.get("main_target", false))), label + " normal attack, miss, main target")
-		check(int(row.get("MaterialAmount", 0)) == int(option.get("items", {}).values()[0] if option.has("items") else 0), label + " material")
-		if option.has("items"): check(catalog.source523.bindings.material_inventory_keys[str(int(row.MaterialTypeID))].inventory_key == option["items"].keys()[0], label + " material name")
+		# The option's own material, or the one of the spell it runs.
+		var price: Array = [int(row.get("MaterialAmount", 0)), int(row.get("MaterialTypeID", 0))]
+		if price[0] == 0 and option.has("waves"):
+			var spell: Dictionary = SOURCE.row("SpellClass", int(option.waves[0].get("spell", 0)))
+			price = [int(spell.get("SpellMaterialItemAmount", 0)), int(spell.get("SpellMaterialTypeID", 0))]
+		check(price[0] == int(option.get("items", {}).values()[0] if option.has("items") else 0), label + " material")
+		if option.has("items"): check(catalog.source523.bindings.material_inventory_keys[str(price[1])].inventory_key == option["items"].keys()[0], label + " material name")
 		if option.has("multiplier"): check(is_equal_approx(float(row.Param1) / 1000000.0, float(option.multiplier)), label + " multiplier")
 
 func read_value(spell: int, name: String) -> int:
