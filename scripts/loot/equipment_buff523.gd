@@ -17,8 +17,9 @@ const RECEIVERS := {
 	"MeleeDamage":["melee_damage",1], "RangeDamage":["ranged_damage",1], "DamageReduction":["damage_reduction",1],
 	"PVEDamageReduction":["pve_damage_reduction",1], "PVPDamageReduction":["pvp_damage_reduction",1], "MagicResist":["mr",1],
 	"MeleeHit":["melee_accuracy",1], "RangeHit":["ranged_accuracy",1], "MagicHit":["magic_accuracy",1], "SpellPower":["sp",1],
-	"AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000]}
-const FORM_ONLY_KEYS := ["attack_speed","move_speed","hp_flat"]
+	"AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000],
+	"CastSpeedBonus":["cast_speed",10000]}
+const FORM_ONLY_KEYS := ["attack_speed","move_speed","cast_speed","hp_flat"]
 const EXCLUDED_SLOTS := ["fishing_rod"]
 
 var world: Node = null
