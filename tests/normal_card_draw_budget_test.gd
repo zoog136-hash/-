@@ -191,7 +191,10 @@ func run() -> void:
 			shop.state = ticket_state_before
 		hud.events.clear()
 		hud.track = true
-		var full_before: int = int(world.hud_publish_counts.full)
+		# A draw of owned cards only publishes the bag (world.publish_drawn_cards_hud):
+		# still exactly one world publication, of one kind or the other.
+		var publications := func() -> int: return int(world.hud_publish_counts.full) + int(world.hud_publish_counts.bag_changes)
+		var published_before: int = publications.call()
 		var bag_before: int = int(bag.inventory_list_rebuilds)
 		hud.on_reveal = func(category: String, outcome: Dictionary, fusion: bool) -> void:
 			reveals[0] += 1
@@ -206,7 +209,7 @@ func run() -> void:
 				and tickets.random.state == reference.state,"durable and live cards match the original draw and RNG")
 			check(category == deck and outcome.results == expected.results and not fusion,"same reveal order, IDs, grades and new/duplicate flags")
 			check(bag.inventory == world.inventory and int(bag.inventory_list_rebuilds) == bag_before + 1
-				and int(world.hud_publish_counts.full) == full_before + 1,"one live bag rebuild and world publication before reveal")
+				and publications.call() == published_before + 1,"one live bag rebuild and world publication before reveal")
 			# The owned-ticket path sets the result line, then reveals; the use
 			# message follows the reveal (try_use_inventory_ticket).
 			check(hud.events == ["result","reveal"],"result precedes reveal in the existing owned-ticket order")
