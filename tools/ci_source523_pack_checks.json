@@ -91,6 +91,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_rune_main_test": {
+   "reason": "마검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_stored_experience_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
