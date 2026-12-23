@@ -362,6 +362,9 @@
    "args": ["--require-box-ui"],
    "reason": "Require the installed name-balance choice and weighted-bag touches on the same UI52 installation."
   },
+  "hud_buff_strip_original_main_test": {
+   "reason": "Needs the original UI pack: on actual Main, quick slot potions give three effects, and the strip is checked against MainScene's Set_T_Cen_BuffLayout and Set_T_Cen_Buff_Slot; real touches on a slot and on Btn_BuffOpen open 버프 정보."
+  },
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
