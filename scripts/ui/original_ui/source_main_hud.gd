@@ -1648,6 +1648,7 @@ const FEATURE_WINDOW_PATHS={
 	"card_gacha_result":"res://scripts/ui/original_ui/source_main_card_gacha_window.gd",
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
+	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted
@@ -1849,7 +1850,7 @@ func modal_owns_pointer() -> bool:
 	if clan_window_is_open() or store_window_is_open() or enchant_window_is_open() or production_window_is_open() or domination_window_is_open(): return true
 	if _refine_window!=null and (_refine_window.chaos!=null or _refine_window.modal_input_scene()!=null):return true
 	# A tap under these full-screen windows reached the quick slots.
-	for key: String in ["guardian_find", "card_change", "card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft"]:
+	for key: String in ["guardian_find", "card_change", "card_fusion", "skill_cards", "card_awakening", "option_awakening", "awakening_result", "gacha_craft", "elf_defense"]:
 		if feature_window_is_open(key): return true
 	return false
 

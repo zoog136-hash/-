@@ -347,6 +347,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "tower_village_first_main_test": {
+   "args": ["--tower-village"],
+   "reason": "Require that every way into 오만의 탑 / 신념의 탑 starts in their village, on the original tables and actual Main."
+  },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
    "reason": "Require the real 에스카로스 and 마스터 던전 entries from the menu on the original terrain, with fee, save and return."
@@ -449,6 +453,12 @@
   },
   "elf_reward_rows_main_test": {
    "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
+  },
+  "elf_entry_cards_main_test": {
+   "reason": "Needs the original UI pack, definitions and maps on actual Main: opens 요정 숲·영지 활동 and the original 요정 숲 방어전 page by touch; the six original entry cards (picture, grade title, lock, 10,000 adena) on that page and in the page's own list, a drag enters nothing, a locked grade is refused before payment, and grade 0 is entered and paid once and reloads. Without the pack it builds no card and reports skipped."
+  },
+  "elf_defense_page_main_test": {
+   "reason": "Needs the original UI pack, definitions and maps on actual Main: opens the original Mission_Dungeon_ElfDefense page from 요정 숲·영지 활동 by touch; the parts without a function are not mounted, cards refuse and enter and rewards claim with the same saved content523 state, bag and adena as the direct calls, the quest row moves on after a claim, back closes the item popup, the rewards, the page, 요정 숲·영지 활동 and the menu in order, and closing frees the page. Without the pack it checks which reward the quest row shows and reports skipped."
   },
   "kept_diamond_conversion_main_test": {
     "reason": "Needs the original definitions and expedition catalog on actual Main: the conversion of expedition diamonds already owned (the six exact \"(탐험 113892/113902:b:0)\" names in bag and warehouse → 549 / 124342) in the load-time legacy migration; pinned names equal inventory_name, a load with no hit writes nothing, totals per owner, quick slot follows, locked untouched until unlocked and moved, failed save / quit / twice / older backup / dropped marker, bounded backups (first + latest). Without the pack it runs the pure name checks and reports skipped."
@@ -642,6 +652,9 @@
   },
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
+  },
+  "enchant_single_after_multi_main_test": {
+   "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
   },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."

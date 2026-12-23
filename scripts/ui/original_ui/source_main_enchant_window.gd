@@ -316,6 +316,13 @@ func open(parent: Node, scroll: String, candidates: Array, blessing: bool=false,
 	_text.y=null
 	_selected=""
 	use_all=false
+	# Each opening starts on 단일 강화. The page, picks and goal of an earlier
+	# 다중 강화 stayed: the one item picked next was not rolled, or ran on to
+	# that goal (phone 523.2064 "다중강화후 개별 강화가 안돼").
+	multi=false
+	select_mode=false
+	_picked.clear()
+	_goal=0
 	_bag_target=bag_target
 	return update(scroll,candidates,blessing)
 
