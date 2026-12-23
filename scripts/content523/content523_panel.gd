@@ -158,10 +158,9 @@ func _elf(service: RefCounted, model: Dictionary) -> void:
 			var names: Array = (row.rewards as Array).map(func(rw: Dictionary) -> String: return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
 			_button("%d승 보상 · %s%s" % [int(row.win_no),", ".join(names)," · 받음" if row.claimed else ""],"ElfForest523Reward_%d" % int(row.win_no),
 				func() -> void: _act(service.claim_elf_reward(int(row.win_no))),bool(row.reached) and not bool(row.claimed))
-	var chosen: int = int(service.state.elf.blessing)
-	for blessing: Dictionary in model.blessings:
-		_button("가호 %s%s (우위: %s)" % [str(blessing.title),(" · 선택됨" if int(blessing.id) == chosen else ""),str(blessing.advantage_title)],"ElfForest523Blessing_%d" % int(blessing.id),func() -> void: _act(service.choose_blessing(int(blessing.id))))
-	_label("가호 선택을 기록합니다.")
+	# The 가호 choice buttons and their note are not shown (user decision
+	# 2026-12-23, UI audit C): a saved choice (state.elf.blessing) is kept as
+	# it is; content523.choose_blessing is unchanged.
 
 func _quests(service: RefCounted, model: Dictionary) -> void:
 	_label("영지 퀘스트",17,UI.GOLD)
@@ -179,5 +178,5 @@ func _quests(service: RefCounted, model: Dictionary) -> void:
 			var done: bool = int(service.state.tq.done.get(key,-1)) == service.period()
 			_button("%s · %s · %d초%s" % [str(quest.land_name),goal,int(quest.timeout)," · 오늘 완료" if done else ""],"TerritoryQuest523Go_%d" % id,
 				func() -> void: _act(service.travel({"land_id":int(quest.land_id),"box":quest.box,"targets":1,"other_prerequisites":[],"min_level":0,"max_level":0,"currency":1,"cost":0})),not done)
-		else:
-			_label("%s · %s · 오프라인 불가: %s" % [str(quest.land_name),goal,"; ".join(quest.reasons)])
+		# A quest that cannot be played offline (other players, rank) is not
+		# listed (user decision 2026-12-23, UI audit D); its rules are unchanged.
