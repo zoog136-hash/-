@@ -427,6 +427,9 @@
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
   },
+  "enchant_window_redraw_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
+  },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
