@@ -435,6 +435,9 @@
    "args": ["--main"],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
   },
+  "escaros_landmark_popup_main_test": {
+    "reason": "Needs the original UI pack and definitions on actual Main: enters Escaros, opens 요정 숲·영지 활동 by touch; a landmark opens the original LandMark_Popup_Story (name, original story, 보상 받기 only when it can be examined), the back key closes it first; the touchdown reward buttons and refusals name no rank; the claims pay the same items as many times as the service called directly and save the same content523 state. Without the pack it checks the refusal wording and reports skipped."
+  },
   "field_activities_hidden_rows_main_test": {
     "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch; the four 가호 choice buttons and their note are not shown, the four offline-only 영지 퀘스트 rows are not listed and the two playable travel buttons stay; a save holding a 가호 choice loads and saves back with the same content523 section. Without the pack it reports skipped."
   },
