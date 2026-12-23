@@ -203,11 +203,12 @@ func _build_row(row: Dictionary, key: String) -> Dictionary:
 
 ## The rows author the adena coin only (Sp_Icn_Pay, Com_Icn_Adena 32 px at
 ## 0.7). A 다이아 ground shows the original Com_Icn_Gem (the picture of the map
-## teleport's 하딘 prices) at that place. Its size is a TWILIGHT choice: scaled
-## to the coin's drawn 22.4 px (user approved, 2026-12-23). Without the picture
-## the row keeps its price alone.
+## teleport's 하딘 prices) at that place. Its size is a TWILIGHT choice (user
+## approved, 2026-12-23): the gem looks as wide as the coin. The coin fills its
+## 22.4 px; the gem fills about 1/1.6 of its picture, the rest is its soft glow.
+## Without the picture the row keeps its price alone.
 const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
-const PAY_ICON_PX: float=32.0*0.7
+const PAY_ICON_PX: float=32.0*0.7*1.6
 const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 
 func _show_gem(scene: Node2D, out: Dictionary) -> void:
