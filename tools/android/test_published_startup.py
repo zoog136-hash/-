@@ -49,6 +49,17 @@ class PublishedStartupTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, "important startup model differs"):
             published.selection_proof(indexes, alternate)
 
+    def test_the_receipt_names_the_addon_that_carries_the_archive(self):
+        report = {"startup": [self.index["index_sha256"]], "parts": [{"file": "twilight523-addon-0123abcd-1of1.zip"}]}
+        addon = published.named_addon("a8", report, self.raw)
+        pin, _ = published.published_archives(self.raw, self.root, "startup-523.1187", addon)
+        self.assertEqual(json.loads(pin)["addon"], {"name": "a8", "files": ["twilight523-addon-0123abcd-1of1.zip"]})
+        with self.assertRaisesRegex(ValueError, "does not carry"):
+            published.named_addon("a8", {**report, "startup": ["0" * 64]}, self.raw)
+        for name, parts in (("A 8", report["parts"]), ("a8", []), ("a8", [{"file": "../other.zip"}]), ("a8", report["parts"] * 2)):
+            with self.assertRaisesRegex(ValueError, "invalid startup add-on name"):
+                published.named_addon(name, {**report, "parts": parts}, self.raw)
+
     def test_untrusted_location_and_equal_size_archive(self):
         with self.assertRaisesRegex(ValueError, "existing Twm"):
             published.published_archives(self.raw, self.root, "startup-523.1187/other.zip")
@@ -235,6 +246,16 @@ class PublicationGuardTests(PublishedArchiveFixture):
             self.ticket["proof"][published.BINDINGS] = bindings
         self.ticket_path.write_bytes(ota.encode(self.ticket))
         self.write_release({**self.members, ota.PROOF: ota.encode(self.ticket["proof"])})
+
+    def test_ticket_with_an_addon_name(self):
+        def renamed(addon):
+            pin = {**self.ticket["pin"], "addon": addon}
+            return {**self.ticket, "pin": pin, "proof": {**self.ticket["proof"], "pin_sha256": ota.digest(ota.encode(pin))}}
+        replay.validate_ticket(self.ticket)
+        replay.validate_ticket(renamed({"name": "a8", "files": ["twilight523-addon-0123abcd-1of1.zip"]}))
+        for addon in ({"name": "a8"}, {"name": "a8", "files": ["x.exe"]}, None):
+            with self.assertRaisesRegex(ValueError, "invalid startup add-on name"):
+                replay.validate_ticket(renamed(addon))
 
     def test_one_selection_publishes_when_pack_and_addon_keys_are_equal(self):
         self.single_selection({"pack": self.source, "pack_with_addons": self.source})

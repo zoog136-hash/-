@@ -21,7 +21,11 @@
 #
 #   tools/android/reseal.sh --godot <godot> --seed-dir <dir> --release-tag startup-523.N \
 #       --selection <source key>=<dir> --selection <source key>=<dir> --out <dir> \
-#       --apk-code <N> --candidate-code <N>
+#       --apk-code <N> --candidate-code <N> [--addon-name aN --addon-report <addon_pack_report.json>]
+#
+# --addon-name and --addon-report name the add-on that carries the archive, so
+# the loading screen can say which file to install while it is missing. Without
+# them the notice names no file.
 #
 # The two codes are the version codes of the pinned APK and of the sealed
 # candidate (the ticket's reference). Pick them just above the current main
@@ -36,7 +40,7 @@ set -euo pipefail
 
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 2; }
 GODOT="" SEED="" TAG="" OUT="" APK_CODE="" CANDIDATE_CODE=""
-SELECTIONS=()
+SELECTIONS=() ADDON=() ADDON_NAME="" ADDON_REPORT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --godot) GODOT=$2; shift 2 ;;
@@ -46,11 +50,17 @@ while [[ $# -gt 0 ]]; do
     --out) OUT=$2; shift 2 ;;
     --apk-code) APK_CODE=$2; shift 2 ;;
     --candidate-code) CANDIDATE_CODE=$2; shift 2 ;;
+    --addon-name) ADDON_NAME=$2; shift 2 ;;
+    --addon-report) ADDON_REPORT=$2; shift 2 ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
 done
 [[ -n "$GODOT" && -n "$SEED" && -n "$TAG" && -n "$OUT" && "$APK_CODE" =~ ^[0-9]+$ && "$CANDIDATE_CODE" =~ ^[0-9]+$ ]] || usage
+if [[ -n "$ADDON_NAME$ADDON_REPORT" ]]; then
+  [[ -n "$ADDON_NAME" && -f "$ADDON_REPORT" ]] || { echo "give --addon-name and an existing --addon-report together" >&2; exit 2; }
+  ADDON=(--addon-name "$ADDON_NAME" --addon-report "$(readlink -f "$ADDON_REPORT")")
+fi
 (( APK_CODE < CANDIDATE_CODE )) || { echo "--apk-code must be below --candidate-code" >&2; exit 2; }
 # A public OTA replays two selections, or one when the game pack's startup key
 # is the same with and without its add-ons (published_startup.py checks it).
@@ -148,7 +158,7 @@ mkdir -p "$OUT/res"
 python3 tools/android/published_startup.py --godot "$GODOT" --timeout 3600 \
   --prepared-apk "$APK" --prepared-apk-sha256 "$(sha256sum "$APK" | cut -c1-64)" \
   --android-shell "$OUT/shell.pck" --previous-feed "$OUT/feed.json" --previous-pack "$OUT/shell.pck" \
-  --archive-dir "$SEED/zips" --release-tag "$TAG" "${SELECTIONS[@]}" \
+  --archive-dir "$SEED/zips" --release-tag "$TAG" "${SELECTIONS[@]}" "${ADDON[@]}" \
   --output "$OUT/res/verified.pck" --status "$OUT/res/status.json" > "$OUT/run.log" 2>&1 \
   || { tail -30 "$OUT/run.log"; exit 1; }
 log "published_startup done"

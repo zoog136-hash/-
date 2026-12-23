@@ -147,9 +147,13 @@ def validate_ticket(ticket):
     if reference["version_name"] != f"523.{reference['version_code']}":
         raise ValueError("invalid verified release label")
     pin, proof = ticket["pin"], ticket["proof"]
-    if (not isinstance(pin, dict) or set(pin) != {"schema", "source", "archives", "release_tag"}
+    if (not isinstance(pin, dict) or set(pin) - {"addon"} != {"schema", "source", "archives", "release_tag"}
             or not isinstance(pin["release_tag"], str) or not published_startup.TAG.fullmatch(pin["release_tag"])):
         raise ValueError("invalid published archive receipt")
+    if "addon" in pin:
+        published_startup.check_addon(pin["addon"])
+    if len(ota.encode(pin)) > published_startup.MAX_PIN:
+        raise ValueError("startup receipt exceeds game bounds")
     indexes = approved_indexes(ota.encode(pin), pin["source"])
     proof_fields = {"schema", "pin_sha256", "engine", "build_sha256", "sources"}
     if (not isinstance(proof, dict) or set(proof) - {published_startup.BINDINGS} != proof_fields

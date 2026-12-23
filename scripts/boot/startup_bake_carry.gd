@@ -14,7 +14,8 @@ extends RefCounted
 ##
 ## In both cases the installed entries stay usable where the current producer
 ## key is exactly the installed key: the same key the device cache trusts for
-## the bakes it builds itself, so a changed producer simply misses and is rebuilt on the device.
+## the bakes it builds itself, so a changed producer simply misses and is
+## rebuilt on the device.
 ## The installer publishes an index only after the whole archive matched its
 ## pin, and every read verifies the entry bytes again. Nothing is installed,
 ## downloaded or removed here, and saves are never touched.
@@ -28,6 +29,22 @@ const STARTUP_BAKES := preload("res://scripts/boot/startup_bake_pack.gd")
 const ADDON_NOTICE := "이 버전의 추가 팩이 설치되지 않아 시작이 느릴 수 있습니다. 최신 추가 팩을 설치하세요"
 ## True when this sealed build started without all of its own startup data.
 static var awaiting_addon := false
+## Release tag of a receipt this build carries but select() did not accept.
+static var rejected_receipt := ""
+
+static func _receipt() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(STARTUP_BAKES._bounded_bytes(STARTUP_BAKES.BUILD_PIN_PATH, 4096).get_string_from_utf8())
+	return parsed if parsed is Dictionary else {}
+
+## The notice with the add-on's name and file. A receipt sealed before the
+## name was recorded (or a malformed one) gives the plain notice.
+static func addon_notice() -> String:
+	var addon: Variant = _receipt().get("addon")
+	if not addon is Dictionary or not addon.get("name") is String or not addon.get("files") is Array: return ADDON_NOTICE
+	var files: Array = addon.files
+	if str(addon.name).is_empty() or files.is_empty() or not files.all(func(file: Variant) -> bool: return file is String and file.is_valid_filename()): return ADDON_NOTICE
+	var shown: String = files[0] if files.size() == 1 else "%s 외 %d개" % [files[0], files.size() - 1]
+	return "추가 팩 %s이 설치되지 않아 시작이 느릴 수 있습니다. %s 파일을 설치하세요" % [addon.name, shown]
 
 ## True when the running build carries no startup receipt at all.
 static func plain_receipt() -> bool:
@@ -50,9 +67,13 @@ static func sealed_complete() -> bool:
 ## is offered only the names it lacks; with all of its own data, none.
 static func carry(base: String) -> int:
 	awaiting_addon = false
+	rejected_receipt = ""
 	if base.is_empty(): return 0
 	if not plain_receipt():
-		if STARTUP_BAKES._published.is_empty() or sealed_complete(): return 0
+		if STARTUP_BAKES._published.is_empty():
+			rejected_receipt = str(_receipt().get("release_tag", ""))
+			return 0
+		if sealed_complete(): return 0
 		awaiting_addon = true
 	var folder := base.path_join(STARTUP_BAKES.FOLDER)
 	var dir := DirAccess.open(folder)

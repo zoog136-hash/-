@@ -252,7 +252,7 @@ func _refresh_ui_pack() -> void:
 	var icons_missing: bool = not bool(icons.ok) and not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty()
 	if icons_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + ICON_STATUS.label(icons)
 	var addon_missing: bool = STARTUP_CARRY.awaiting_addon
-	if addon_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + STARTUP_CARRY.ADDON_NOTICE
+	if addon_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + STARTUP_CARRY.addon_notice()
 	_ui_pack.add_theme_color_override("font_color", Color(1.0, 0.72, 0.35) if bool(info.outdated) or icons_missing or addon_missing else Color(STYLE.MUTED, 0.75))
 
 func _version_text() -> String:
