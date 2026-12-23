@@ -91,6 +91,10 @@ func active() -> Dictionary:
 		var reused: bool = false
 		if kept is Array and kept[1] == generation:
 			var previous: Dictionary = kept[0]
+			# The usual second: nothing about this item changed.
+			if is_same(previous, record) and record.is_read_only() and kept[2] <= 0:
+				next_memo[key] = kept
+				continue
 			# A locked record (save_provenance_trim.lock_records) cannot change in
 			# place, so the same or an equal locked record needs no hash.
 			if previous.is_read_only() and (is_same(previous, record) or previous == record):

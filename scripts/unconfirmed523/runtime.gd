@@ -147,7 +147,7 @@ func advance_time() -> void:
 		var limit_context: Dictionary = {"now":clock,"nowUnix":clock,"level":int(world.level),"class_id":int(world.BASE508.source_class_id(str(world.job_class))),"service_region":"KR","world_no":1,"time_policy":_time_policy(),"enforce_item_use_limits":true}
 		for uid: String in world.item_instances:
 			var physical: Dictionary = world.item_instances[uid]
-			var id: int = native_id(physical.get("record",{}))
+			var id: int = _carried_id(uid,physical.get("record",{}))
 			if not domains.jade_grail.is_grail_item(id): continue
 			if not eligibility.has(id): eligibility[id] = source.item_eligibility(id,limit_context)
 			signature += ":" + uid + ":" + str(_physical_expired(physical,clock)) + ":" + str(eligibility[id]) + ":" + str(_quantity(physical))
@@ -282,6 +282,19 @@ static func native_id(record: Dictionary) -> int:
 			if suffix != main_id and suffix not in [main_id+":bless:1",main_id+":bless:2",main_id+":bless:3"]: return 0
 			return int(main_id)
 	return 0
+
+## native_id() of a bag item. A locked record (save_provenance_trim) cannot
+## change, so the same record object keeps its answer; advance_time() asks for
+## every bag item once a second.
+var _carried_ids: Dictionary = {}
+func _carried_id(uid: String, record: Dictionary) -> int:
+	var kept: Variant = _carried_ids.get(uid)
+	if kept is Array and is_same(kept[0],record): return kept[1]
+	var id: int = native_id(record)
+	if record.is_read_only():
+		if _carried_ids.size() > world.item_instances.size() + 64: _carried_ids.clear()
+		_carried_ids[uid] = [record,id]
+	return id
 
 static func _quantity(physical: Dictionary) -> int:
 	# An ordinary original stack: its owner's own count, not one item.
