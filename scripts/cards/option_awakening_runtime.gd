@@ -322,7 +322,7 @@ func active_subslot_identity(relic: bool=false) -> String:
 	if identity.is_empty():return ""
 	_sync_native_context()
 	var rules: GDScript=RelicSubslot if relic else Subslot
-	var state: Dictionary=rules.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
+	var state: Dictionary=rules.held(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	return identity if _subslot_active(identity,state,relic) else ""
 
 func _subslot_active(identity: String,state: Dictionary,relic: bool) -> bool:
@@ -333,7 +333,7 @@ func subslot_view(include_effects: bool=true) -> Dictionary:
 	if world==null or not core.native_mode:return {"active":false,"identity":""}
 	_sync_native_context()
 	var identity: String=str(progress.get(Subslot.FIELD,""))
-	var state: Dictionary=Subslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
+	var state: Dictionary=Subslot.held(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	var active: bool=_subslot_active(identity,state,false)
 	return {"identity":identity,"active":active,"eligibility":state,"effects":Subslot.effects(self,identity) if active and include_effects else {},"unlocked":Subslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress)}
 func select_subslot(identity: String) -> Dictionary:
@@ -404,7 +404,7 @@ func relic_subslot_view(include_effects: bool=true) -> Dictionary:
 	if world==null or not core.native_mode:return {"active":false,"identity":"","unlocked":false}
 	_sync_native_context()
 	var identity: String=str(progress.get(RelicSubslot.FIELD,""))
-	var state: Dictionary=RelicSubslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
+	var state: Dictionary=RelicSubslot.held(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	var active: bool=_subslot_active(identity,state,true)
 	return {"identity":identity,"active":active,"eligibility":state,"effects":RelicSubslot.effects(self,identity) if active and include_effects else {},"unlocked":RelicSubslot.unlocked(int(_world_property("level",0)),_world_property("active_skill_buffs",{}),progress)}
 
@@ -577,7 +577,7 @@ func source_subslot_visual_awakened(record: Dictionary) -> bool:
 	if not source_visual_awakened("마법인형",record):return false
 	var identity: String=Cards.card_id(record)
 	if str(progress.get(Subslot.FIELD,""))!=identity:return false
-	var condition: Dictionary=Subslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
+	var condition: Dictionary=Subslot.held(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	if not condition.ok:return false
 	var reference: Dictionary=preload("res://scripts/cards/native_awakening_status.gd").binding(core.definition("마법인형",identity))
 	return reference.ok and Subslot.status_available(self,identity,int(reference.status_effect_id))
@@ -586,7 +586,7 @@ func source_relic_subslot_visual_awakened(record: Dictionary) -> bool:
 	if not source_visual_awakened("성물",record):return false
 	var identity: String=Cards.card_id(record)
 	if str(progress.get(RelicSubslot.FIELD,""))!=identity:return false
-	if not RelicSubslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{})).ok:return false
+	if not RelicSubslot.held(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{})).ok:return false
 	var reference: Dictionary=preload("res://scripts/cards/native_awakening_status.gd").binding(core.definition("성물",identity))
 	return reference.ok and RelicSubslot.status_available(self,identity,int(reference.status_effect_id))
 
@@ -734,7 +734,7 @@ func _use_source_summon_scroll(item_id: int,physical_id: String) -> Dictionary:
 	var rules: GDScript=Subslot if item_id==SummonScroll.DOLL else RelicSubslot
 	var allowed: Dictionary=rules.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	if identity.is_empty() or rule.is_empty() or not allowed.get("ok",false):
-		return {"handled":true,"ok":false,"error":"%s 선택과 원본 소환 조건을 확인하세요" % label}
+		return {"handled":true,"ok":false,"error":allowed.error if allowed.get("code","") in ["same_card","same_grade","same_card_grade"] else "%s 선택과 원본 소환 조건을 확인하세요" % label}
 	var next: Dictionary=export_state()
 	next.revision=int(next.revision)+1
 	next[SummonScroll.TIMERS[item_id]]=SummonScroll.timer(item_id,identity,rule)

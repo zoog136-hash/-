@@ -9,6 +9,8 @@ const LOCKED_DOLL = "\"에바의 부름\" 아이템 사용 시 이용 가능합�
 const LOCKED_RELIC = "\"에바의 계시\" 아이템 사용 시 이용 가능합니다."
 const SAME_DOLL = "해당 마법 인형이 이미 메인 슬롯에 등록 또는 소환되어 있습니다."
 const SAME_GRADE_RELIC = "같은 등급의 성물이 이미 메인 슬롯에 등록 또는 소환되어 있습니다."
+const SAME_GRADE_DOLL = "같은 등급의 마법인형이 이미 메인 슬롯에 등록 또는 소환되어 있습니다."
+const NO_SCROLL_RELIC = "추가 성물을 등록했지만 소환되지 않았습니다. 특별한 성물 소환 주문서가 필요합니다."
 const NOTICE = "카드를 등록해 주세요."
 const WORN_DOLL := 1
 const WORN_RELIC := 2
@@ -118,10 +120,68 @@ func _dolls() -> void:
 	var sha: String = FileAccess.get_sha256(world.save_path())
 	await _summon(main)
 	check(hud.message_label.text == SAME_DOLL and FileAccess.get_sha256(world.save_path()) == sha and _slot_id(false).is_empty(), "the worn doll is refused: " + hud.message_label.text)
+	var peer: String = _same_grade_doll(main, "")
+	if not check(not peer.is_empty(), "another doll of the worn doll's grade"): return
+	await _summon(peer)
+	check(hud.message_label.text == SAME_GRADE_DOLL and FileAccess.get_sha256(world.save_path()) == sha and _slot_id(false).is_empty(), "a doll of the worn grade is refused: " + hud.message_label.text)
 	await _summon(extra)
 	check(_slot_id(false) == extra and _active(false) and _has_summon_bonus("subslot11:" + extra) and _worn("마법인형") == main, "extra doll summoned with its effects: " + hud.message_label.text)
 	await _close_window()
 	check(_label(EXTRA_DOLL, "name") == str(_catalog("마법인형", extra).name), "back on the page with the extra doll")
+	await _doll_grades(main, extra)
+
+
+## A worn doll changed to the extra doll's grade: the extra one stays registered
+## with its time and rests, as a relic does. One summoned before the rule keeps
+## its time and only a new summon is refused.
+func _doll_grades(main: String, extra: String) -> void:
+	var key: String = SCROLL.TIMERS[SCROLL.DOLL]
+	var ends: int = int(world.option_awakening.progress[key].expires_utc)
+	var twin: String = _same_grade_doll(extra, main)
+	if not check(not twin.is_empty(), "a doll of the extra doll's grade to wear"): return
+	world._equip_catalog("마법인형", _catalog("마법인형", twin))
+	check(_worn("마법인형") == twin and not _active(false) and not _has_summon_bonus("subslot11:" + extra) and _slot_id(false) == extra \
+		and int(world.option_awakening.progress[key].expires_utc) == ends, "worn doll of the same grade: the extra doll rests")
+	world._equip_catalog("마법인형", _catalog("마법인형", main))
+	check(_active(false) and _has_summon_bonus("subslot11:" + extra), "another grade again: the extra doll is back")
+	# The save of a version without the rule.
+	world._equip_catalog("마법인형", _catalog("마법인형", twin))
+	world.option_awakening.progress[key].erase("grade_rule")
+	world._invalidate_equipment_static()
+	check(world._save_game(true) == OK, "save of the version without the rule")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	world.player.set_physics_process(false)
+	world._update_hud()
+	await frames(6)
+	check(_worn("마법인형") == twin and _slot_id(false) == extra and _active(false) and _has_summon_bonus("subslot11:" + extra) \
+		and int(world.option_awakening.progress[key].expires_utc) == ends, "a pair summoned before the rule keeps its time after reconnect")
+	hud.show_message("")
+	await world._activate_inventory_input(_held(SCROLL.DOLL))
+	check(hud.message_label.text == SAME_GRADE_DOLL and _active(false) and int(world.option_awakening.progress[key].expires_utc) == ends, "its scroll starts no new summon: " + hud.message_label.text)
+	world.option_awakening.progress[key].expires_utc = int(Time.get_unix_time_from_system()) - 1
+	world._update_hud()
+	world.hud._close_workspace()
+	await frames(4)
+	await _tap(center(_hud_level()))
+	await frames(4)
+	await _tap(_card_at(EXTRA_DOLL))
+	if check(_window_open("마법인형", extra), "the registered doll's window after its time"):
+		await _tap(center(window._detail.source_nodes[window.APPLY].get_meta("source_button")._input_area))
+		check(hud.message_label.text == SAME_GRADE_DOLL and not _active(false) and _slot_id(false) == extra, "summoning it again follows the rule: " + hud.message_label.text)
+		world._equip_catalog("마법인형", _catalog("마법인형", main))
+		await _tap(center(window._detail.source_nodes[window.APPLY].get_meta("source_button")._input_area))
+		check(_active(false) and world.option_awakening.progress[key].get("grade_rule") == true, "beside another grade it is summoned again: " + hud.message_label.text)
+		await _close_window()
+
+
+func _same_grade_doll(identity: String, other: String) -> String:
+	for candidate: String in world.option_awakening.core.catalog["마법인형"]:
+		if candidate in [identity, other] or str(_catalog("마법인형", candidate).grade) != str(_catalog("마법인형", identity).grade) or DOLL_SLOT.subslot_row(candidate).is_empty(): continue
+		if int(_catalog("마법인형", candidate).get("source_card_id", 0)) == int(_catalog("마법인형", identity).get("source_card_id", 0)): continue
+		world.card_draw_fusion.owned["마법인형"][candidate] = true
+		return candidate
+	return ""
 
 
 func _relics() -> void:
@@ -149,7 +209,17 @@ func _relics() -> void:
 	check(_worn("성물").is_empty() and _label(WORN_RELIC, "notice") == NOTICE, "해제 takes the worn relic off")
 	await _swap(true)
 	await _tap(_card_at(EXTRA_RELIC))
+	var scroll: PackedStringArray = _held(SCROLL.RELIC).split("@@@")
+	var bag: Dictionary = {"inventory": world.inventory, "item_instances": world.item_instances}
+	world.inventory = world.inventory.duplicate()
+	world.item_instances = world.item_instances.duplicate()
+	world.inventory.erase(scroll[0])
+	world.item_instances.erase(scroll[1])
 	await _summon(extra)
+	check(_slot_id(true) == extra and not _active(true) and hud.message_label.text == NO_SCROLL_RELIC, "without its scroll the relic is only registered, and the text says so: " + hud.message_label.text)
+	world.inventory = bag.inventory
+	world.item_instances = bag.item_instances
+	await _tap(center(window._detail.source_nodes[window.APPLY].get_meta("source_button")._input_area))
 	check(_slot_id(true) == extra and _active(true) and _has_summon_bonus("relic_subslot11:" + extra), "extra relic summoned with its held scroll: " + hud.message_label.text)
 	await _close_window()
 	await _shot("add")

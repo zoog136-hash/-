@@ -35,7 +35,7 @@ static func unlocked(level: int,buffs: Dictionary,progress: Dictionary={}) -> bo
 ## UITextData_Korean 59101; the unlock item was used and the level fell: ours.
 static func locked_text(progress: Dictionary) -> String:
 	return "95레벨 및 에바의 부름 습득이 필요합니다" if preload("res://scripts/cards/native_doll_unlock_item.gd").unlocked(progress) else "\"에바의 부름\" 아이템 사용 시 이용 가능합니다."
-## same_card: UITextData_Korean 59081 with 59141.
+## same_card / same_grade: UITextData_Korean 59081 / 59131 with 59141.
 static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: Dictionary) -> Dictionary:
 	if identity.is_empty():return {"ok":true}
 	if not unlocked(level,buffs,runtime.progress):return {"ok":false,"code":"subslot_locked","error":locked_text(runtime.progress)}
@@ -48,7 +48,16 @@ static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: D
 	var main_id: String=preload("res://scripts/card_draw_fusion.gd").card_id(main)
 	if not catalog.has(main_id) or not runtime.core.owned({"owned":runtime.world.card_draw_fusion.owned},"마법인형",main_id):return {"ok":false,"code":"main_ownership_condition","error":"주 인형 보유를 확인하세요"}
 	if int(main.get("source_card_id",0))==int(row.card.ID):return {"ok":false,"code":"same_card","error":"해당 마법 인형이 이미 메인 슬롯에 등록 또는 소환되어 있습니다."}
+	# UIStaticTextData_Korean CHARACTERINFO_EQUIPSLOTSET_D help, as for relics.
+	if int(main.get("source_grade_id",-1))==int(row.card.GradeID):return {"ok":false,"code":"same_grade","error":"같은 등급의 마법인형이 이미 메인 슬롯에 등록 또는 소환되어 있습니다."}
 	return {"ok":true}
+## The doll already in the slot. One summoned before the grade rule existed
+## (its timer has no GRADE_RULE, or it has none) keeps its remaining time.
+static func held(runtime: RefCounted,identity: String,level: int,buffs: Dictionary) -> Dictionary:
+	var state: Dictionary=eligibility(runtime,identity,level,buffs)
+	if state.get("code","")!="same_grade":return state
+	var timer: Variant=runtime.progress.get(Scroll.TIMERS[Scroll.DOLL])
+	return state if timer is Dictionary and timer.get(Scroll.GRADE_RULE)==true else {"ok":true}
 ## Record field of one secondary option; empty when nothing reads the row.
 static func stat_key(effect: Dictionary,extra: Dictionary={}) -> String:
 	var name_value: String=str(effect.type.Name);var target: int=int(effect.bonus.BonusApplicationTargetID)
