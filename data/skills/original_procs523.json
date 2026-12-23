@@ -2,6 +2,26 @@
  "schema": 1,
  "note": "Original 523 rows, checked against the pack by tests/original_proc_*_main_test.gd. link = BuffBonus/SpellBonus row of the InvokeOption, chance = its Bonus Value / 1,000,000; option = InvokeOption (material, miss, main target); spell = SpellClass of a wave (base + dice, radius in cells of 48 px, target limit); reuse = CastDelay of the invoked spell (추정); weapons = WeaponType IDs. set / drop / summary / upgrades replace the public estimate of data/skills/reference_profiles523.json. Read by scripts/skills/original_procs523.gd.",
  "skills": {
+  "lmref_ec268d4ee2d85006": {
+   "name": "체인 플레임",
+   "rows": "30562",
+   "summary": "체인소드 일반 공격이 적중하면 3% 확률로 추가 피해를 줍니다. 켜면 혈정석 1개를 쓰고 주변 몬스터에게 두 번의 범위 피해로 바뀝니다.",
+   "set": {"power": 140, "proc_chance": 0.03, "element": "physical", "radius": 144, "targets": 8, "proc_items": {"혈정석": 1}},
+   "upgrades": {"lmref_3f4824ec6a090ede": {"power": 170}},
+   "options": [
+    {"toggle": false, "chance": 0.03, "weapons": [11], "waves": [{"base": 140, "dice": 5, "sides": 1, "weapon": true, "spell": 43254}], "with": {"lmref_3f4824ec6a090ede": {"waves": [{"base": 170, "dice": 15, "sides": 5, "weapon": true, "spell": 123302}]}}, "link": 102794, "option": 25432},
+    {"toggle": true, "chance": 0.03, "weapons": [11], "against": "monster", "cells": 3, "reuse": 0.5, "items": {"혈정석": 1}, "waves": [{"shape": "self_circle", "cells": 2, "base": 50, "dice": 5, "sides": 5, "weapon": true, "spell": 87488}, {"shape": "self_circle", "cells": 3, "base": 140, "dice": 5, "sides": 5, "weapon": true, "spell": 87498}], "with": {"lmref_3f4824ec6a090ede": {"waves": [{"shape": "self_circle", "cells": 2, "base": 100, "dice": 10, "sides": 10, "weapon": true, "spell": 122922}, {"shape": "self_circle", "cells": 3, "base": 170, "dice": 10, "sides": 10, "weapon": true, "spell": 122932}]}}, "link": 208241, "option": 25442}
+   ]
+  },
+  "lmref_bdc88fea2b571fee": {
+   "name": "팬텀 체인",
+   "rows": "87458",
+   "summary": "켜면 체인소드 일반 공격이 적중할 때 7% 확률로 혈정석 3개를 쓰고 주변 몬스터 최대 17마리를 세 번 공격합니다. 할파스를 익히면 네 번으로 늘어납니다.",
+   "set": {"power": 125, "proc_chance": 0.07, "hits": 3, "radius": 144, "proc_items": {"혈정석": 3}},
+   "options": [
+    {"toggle": true, "chance": 0.07, "weapons": [11], "against": "monster", "cells": 6, "reuse": 1.0, "items": {"혈정석": 3}, "random_targets": true, "waves": [{"shape": "self_circle", "cells": 3, "targets": 17, "keeps_target": true, "base": 125, "dice": 1, "sides": 1, "weapon": true, "spell": 122622}, {"at": 0.15, "shape": "self_circle", "cells": 3, "targets": 17, "base": 125, "dice": 1, "sides": 1, "weapon": true, "spell": 122642}, {"at": 0.4, "shape": "self_circle", "cells": 3, "targets": 17, "base": 125, "dice": 1, "sides": 1, "weapon": true, "spell": 122652}], "with": {"lmref_42430b8b7121347d": {"waves": [{"shape": "self_circle", "cells": 3, "targets": 17, "keeps_target": true, "base": 125, "dice": 10, "sides": 10, "weapon": true, "spell": 123342}, {"at": 0.1, "shape": "self_circle", "cells": 3, "targets": 17, "base": 125, "dice": 10, "sides": 10, "weapon": true, "spell": 123362}, {"at": 0.3, "shape": "self_circle", "cells": 3, "targets": 17, "base": 125, "dice": 10, "sides": 10, "weapon": true, "spell": 123372}, {"at": 0.6, "shape": "self_circle", "cells": 3, "targets": 17, "base": 50, "dice": 10, "sides": 10, "weapon": true, "spell": 123382}]}}, "link": 406572, "option": 25772}
+   ]
+  },
   "lmref_a4cf4d1fce276db3": {
    "name": "각성(파푸리온)",
    "rows": "30642; BuffGroup 3008 priority 1 BuffClass 61831 (BuffBonus 117871 -> 64951), 2 BuffClass 69061 (207631 -> 67121), 3 BuffClass 67581 (192211 -> 65041)",
@@ -23,6 +43,16 @@
    "upgrades": {"lmref_ba6496bc8ad742dc": {"stats": {"meleeHit": 9, "referenceReach": 60}}},
    "options": [
     {"chance": 0.1, "weapons": [11], "multiplier": 3.0, "after_reduction": true, "link": 163663, "option": 6543}
+   ]
+  },
+  "lmref_42430b8b7121347d": {
+   "name": "할파스",
+   "rows": "122952; BuffBonus 405642 -> InvokeOption 25802 -> 124012, BuffClass 97392 (ArmorClassDecreasePercent 405672, 12 s)",
+   "summary": "일반 공격이 적중하면 5% 확률로 12초 동안 대상의 AC를 10% 낮춥니다. 팬텀 체인과 아우라키아를 강화합니다.",
+   "set": {"proc_chance": 0.05, "duration": 12},
+   "drop": ["power", "stats"],
+   "options": [
+    {"chance": 0.05, "weaken": {"ac_percent": 10, "seconds": 12}, "link": 405642, "option": 25802}
    ]
   },
   "lmref_816e9fd2e2e8a4e8": {
