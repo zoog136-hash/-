@@ -13,6 +13,9 @@ const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scene
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Content=preload("res://scripts/content523/content523.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+## The item the claim actually gives (kept substitute, user decision
+## 2026-12-08): its picture, name and information popup.
+const ITEMS=preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Common_Slot keeps its button, frame, picture and amount.
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 
@@ -59,7 +62,8 @@ func _slot_spec(reward: Dictionary) -> Dictionary:
 	var spec: Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Text_Amount":{"role":"source_text","text":str(int(reward.get("amount",0))),"visible":int(reward.get("amount",0))>1},
 		# A tap opens the item's original information popup, as quest rewards do.
-		"Btn":{"activate":Callable(self,"_open_item_info").bind(int(reward.get("class_id",0)))}}
+		"Btn":{"activate":Callable(self,"_open_item_info").bind(
+			ITEMS.kept_id(int(reward.get("class_id",0))))}}
 	for name: String in SLOT_EXCLUDED:spec[name]={"exclude":true}
 	return spec
 
@@ -81,13 +85,13 @@ func row_scene(source_row: Dictionary, week_wins: int, claim: Callable) -> Dicti
 	var unpictured: Array=[]
 	for index: int in range(rewards.size()):
 		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_IconSample")
-		var id: int=int(rewards[index].get("class_id",0))
+		var id: int=ITEMS.kept_id(int(rewards[index].get("class_id",0)))
 		var shown: bool=icon.get("ok",false) and id>0 and NativeIcons.show_item(icon.player,icon.offset,SourceImages.describe_item_class(id,Content._item_name(id)),hud())
 		if not shown:unpictured.append("%s ×%d" % [Content._item_name(id),int(rewards[index].get("amount",0))])
 	# TWILIGHT text (2026-12-22): a reward whose picture the pack does not
-	# serve (113892 드래곤의 다이아몬드 (각인) is a TestItem, its icon withheld)
-	# would leave an empty frame. Label_1 then names the item as the old
-	# button did, in place of the title (the goal line keeps the win count).
+	# serve (a TestItem has its icon withheld) would leave an empty frame.
+	# Label_1 then names the item as the old button did, in place of the
+	# title (the goal line keeps the win count).
 	if not unpictured.is_empty():
 		var title: Dictionary=_locate(scene,out,"Label_1")
 		if title.get("ok",false):title.player.set_bound_text(title.offset,", ".join(unpictured))

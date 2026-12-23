@@ -1,7 +1,6 @@
 extends "res://tests/source_inventory_controls_main_test.gd"
 ## Real Main, pinned 523 definitions, original UI46 and disposable save.
 const ACQUISITION = preload("res://scripts/acquisition523/item_acquisition523.gd")
-const CATALOG = preload("res://scripts/loot/current523_catalog_stack.gd")
 const LONGSWORD := 702
 const MAGIC_STONE := 254
 const STORAGE_STONE := 19443
@@ -10,8 +9,13 @@ const HELMET := 4891
 
 func result_marker() -> String: return "ORIGINAL_BAG_LINKED_ACTIONS_RESULT"
 
+func pack_part_ran(source: String) -> bool: return not source.is_empty()
+func pack_part() -> String: return "original bag links with definitions and UI"
+func pack_part_other() -> String: return "TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS"
+
+## Nothing here exists without the pack: the marker says it was skipped.
 func fallback() -> void:
-	ck(false,"set TWILIGHT_INVENTORY_CONTROLS_DEFINITIONS and the pinned UI pack")
+	ck(ACQUISITION.connected_crafts(MAGIC_STONE,{}).is_empty(),"no recipe links without the original recipes")
 
 func exact(archive: String) -> void:
 	controller=h.original_main_ui_controller
@@ -31,7 +35,7 @@ func exact(archive: String) -> void:
 	var material: String=physical_reference(MAGIC_STONE)
 	var iron: String=physical_reference(IRON)
 	if not ck(not weapon.is_empty() and not material.is_empty() and not iron.is_empty(),"exact physical references in the bag"):return
-	legacy_delete_quote(weapon)
+	delete_quote(weapon)
 	await equipment_routes(weapon)
 	await skill_inspector_route()
 	w._release_idle_original_models()
@@ -56,26 +60,18 @@ func physical_reference(item_id: int, level: int = -1) -> String:
 		if int(entry.get("record",{}).get("source_item_class_id",0))==item_id and (level<0 or int(entry.get("level",0))==level):return "%s@@@%s" % [entry.name,uid]
 	return ""
 
-func legacy_delete_quote(reference: String) -> void:
-	var legacy: Dictionary=w._catalog_item_from_source_id(str(LONGSWORD))
-	var mapped: Dictionary=CATALOG.native_record(w,legacy)
-	if not ck(int(mapped.get("source_item_class_id",0))==LONGSWORD,"older sword carries its exact registered ItemClass"):
-		return
+## The native #702 (the Inven catalog row this started from left the game with
+## catalog_v19, 2026-12-09).
+func delete_quote(reference: String) -> void:
 	var uid: String=reference.get_slice("@@@",1)
 	var saved: Dictionary=w.item_instances[uid]
-	var inventory: Dictionary=w.inventory
-	w.inventory=inventory.duplicate()
-	w.inventory[str(saved.name)]=int(w.inventory.get(saved.name,0))-1
-	w.inventory[str(legacy.name)]=int(w.inventory.get(legacy.name,0))+1
-	var instance: Dictionary={"name":legacy.name,"level":saved.level,"record":legacy,"sourceId":legacy.sourceId}
-	w.item_instances[uid]=instance
-	var old_reference: String="%s@@@%s" % [legacy.name,uid]
-	var quote: Dictionary=Delete.quote(w,old_reference)
-	ck(quote.get("ok",false) and quote.get("item_class_id")==LONGSWORD and quote.get("uid")==uid,"verified legacy gear can request the same exact deletion confirmation")
-	instance.sourceId="387"
-	ck(not Delete.quote(w,old_reference).get("ok",false),"an inconsistent legacy physical ID is refused")
-	w.item_instances[uid]=saved
-	w.inventory=inventory
+	ck(int(saved.record.get("source_item_class_id",0))==LONGSWORD,"the sword carries its exact registered ItemClass")
+	var quote: Dictionary=Delete.quote(w,reference)
+	ck(quote.get("ok",false) and quote.get("item_class_id")==LONGSWORD and quote.get("uid")==uid,"the exact weapon can request its deletion confirmation")
+	ck(not Delete.quote(w,"%s@@@%s" % [saved.name,"0"+uid.substr(1) if not uid.begins_with("0") else "1"+uid.substr(1)]).get("ok",false),"an unknown physical ID is refused")
+	var material: String=physical_reference(MAGIC_STONE)
+	ck(not Delete.quote(w,"%s@@@%s" % [saved.name,material.get_slice("@@@",1)]).get("ok",false),"another item's physical ID under this name is refused")
+	ck(is_same(w.item_instances[uid],saved),"asking changes nothing")
 
 func open_details(reference: String) -> bool:
 	if not h.original_inventory_is_open():h.toggle_inventory()

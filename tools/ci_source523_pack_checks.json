@@ -15,6 +15,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_elf_main_test": {
+   "reason": "요정 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "audited_remaining_items_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -30,6 +33,9 @@
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "original_proc_berserker_main_test": {
+   "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "current523_card_item_test": {
    "args": ["--runtime-ids=166764,158323,147132,197771,244388,303342,352084,307901", "--runtime-sample=8", "--mercenary-card"],
@@ -47,6 +53,9 @@
    "args": ["--mastery-ids=168713,168743,171593,171723,171893,189054,189264", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
   },
+  "original_proc_reaper_main_test": {
+   "reason": "사신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "grant_path_item_use_matrix_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -62,6 +71,9 @@
   "item_use523_buffs_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "original_proc_thunder_main_test": {
+   "reason": "뇌신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "item_use523_card_scrolls_test": {
    "args": ["--runtime"],
@@ -79,6 +91,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_rune_main_test": {
+   "reason": "마검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_stored_experience_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -94,6 +109,9 @@
   "native_secondary_summon_scroll_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "original_proc_venom_main_test": {
+   "reason": "다크엘프 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "quest_reward_cards523_test": {
    "args": ["--runtime"],
@@ -111,6 +129,9 @@
    "args": ["--actual-source"],
    "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
   },
+  "original_proc_dark_main_test": {
+   "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "weapon_enchant_scroll523_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -123,6 +144,9 @@
   },
   "speed_group_single_main_test": {
    "reason": "One speed buff of the original 2단 group on actual Main needs the original 523 tables."
+  },
+  "original_proc_saint_main_test": {
+   "reason": "신성검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "unread_item_names_main_test": {
    "reason": "Box rewards and held quest scrolls nothing has read yet need the original 523 tables."
@@ -374,8 +398,17 @@
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
+  "ui_pointer_transfer_test": {
+   "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
+  },
+  "original_bag_linked_actions_main_test": {
+   "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
   "ui_navigation_preservation_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 설정, 호칭, 전투 기록 and the menu over the open bag, and each X or Escape closes only the topmost window while the bag keeps its selected item; a second Escape closes the bag. The navigation memory and safe area run without the pack."
+  },
+  "back_key_main_test": {
+   "reason": "Needs the original UI pack: on actual Main the phone's back notification and Escape close every menu and NPC window layer by layer down to the field, then open and cancel the quit prompt; popups, a drag, a payment box, a text field, map travel and the death window are checked, the save file and holdings stay the same, and 확인 saves once before quitting. The character list and the plain windows run without the pack."
   },
   "skill_costs_summon_certificate_main_test": {
    "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
@@ -386,6 +419,9 @@
   },
   "elf_reward_rows_main_test": {
    "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
+  },
+  "kept_diamond_rewards_main_test": {
+    "reason": "Needs the original definitions on actual Main: the kept 113892→549 / 113902→124342 substitutes (user decision 2026-12-08) at the shared supplier's grant call. 요정 숲 win rows pay 549 ×100 once and name it, a pre-fix claimed row and a second claim pay nothing, the (이벤트) row and other TestItems stay refused; expedition storage loot is shown and withdrawn as the kept item in the storage debit's save (failed save, refused stage and a second withdrawal pay nothing; 모두 받기 once); guard: no claimable quest or active pass tier pays these ids while those paths still refuse them. Without the pack it checks the pair mapping and reports skipped."
   },
   "menu_original_routes_main_test": {
    "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
@@ -429,6 +465,9 @@
   },
   "enchant_multi_original_screen_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 on the original Enchant window of actual Main with 20 rings and 883 original scrolls. No window text overlaps another (single, multi, AUTO, 일괄 선택, running), the scroll slot and the picked-item list are drawn, the 35-item limit is ConstantData 53162, and after each round the save on disk already holds all its scrolls, fees and levels; 강화 중지 and closing keep the rounds made. Without the pack only the series rules run (partial)."
+  },
+  "enchant_window_redraw_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
   },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."

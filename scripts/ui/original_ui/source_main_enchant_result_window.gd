@@ -70,6 +70,9 @@ func required_members() -> Array[String]:
 func _root_member() -> String:
 	return ROOT
 
+func _share_stage_records() -> bool:
+	return true
+
 ## Opens on the committed `outcome` (see `result`); `settings` is the world's
 ## presentation_settings (reduced motion enters each settled frame at once).
 func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Dictionary:
@@ -268,16 +271,20 @@ func _fill_rows() -> void:
 	if not anchor.get("ok",false):return
 	var row: Node2D=anchor.player.source_nodes.get(anchor.offset)
 	if not is_instance_valid(row) or row.get_parent()==null:return
+	# The lines are one authored scene: read once.
+	var trees: Variant=_stage_trees
+	_stage_trees=_window_trees()
 	for index: int in range(1,rows.size()):
 		var line: Dictionary=rows[index]
 		var spec: Dictionary={"Text_List_1":{"role":"source_text","text":_text_of(line,"label")},
 			"Text_List_1_0":{"role":"source_text","text":_text_of(line,"now")},
 			"Text_List_1_Value":{"role":"source_text","text":_text_of(line,"next")}}
 		var built: Dictionary=_scene_of(TEXT_SET,spec,{})
-		if not built.get("ok",false):return
+		if not built.get("ok",false):break
 		var scene: Node2D=built.scene
 		scene.position=row.position+Vector2(0.0,TEXT_PITCH*float(index))
 		row.get_parent().add_child(scene)
+	_stage_trees=trees
 	_bind_lines(row,rows.size())
 
 ## The ScrollView content the lines are in, and how far it can be dragged:

@@ -1,354 +1,268 @@
-extends SceneTree
-
-const QA = preload("res://tests/qa_class_selection.gd")
-var world: TwilightWorld
+extends "res://tests/quickslot_register523_main_test.gd"
+## Finger transfers between the bag and the quick slots on actual Main, for the
+## original bag (pack) and the pack-free bag. Rewritten 2026-12-23 from the test
+## of the previous bag; the assertions that left it are held by:
+##  - registering, long hold, page swipe, AUTO pulls: quickslot_register523_main_test, quickslot_slight_pull_test
+##  - canceled touch, exact skill drop: quickslot_slight_pull_test, skill_drag_register_hitch_main_test
+##  - buying and selling: store_sell523_test, shop_purchase523_test
+##  - card selection before 적용: native_primary_card_scroll_main_test
+##  - two same-name weapons: equipment_sets_test; bag order: source_bag_detail_entry_main_test
+##  - warehouse drags and counts: warehouse_item_forms_main_test, original_ui_storage_window_test
+##  - bag width and columns: bag_detail_buttons_phone_test; reused cells: source_inventory_touch_scroll_test
+## "A material cannot replace a binding" is no longer a rule (any owned item may
+## take a slot, world._quickslot_registration_error): an item not in the bag is
+## refused instead. "A lock does not stop ordinary use" was reversed on purpose
+## (2026-11-27, 4fe980164): a quick slot refuses a locked item.
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const SWORD := 702
+const EARRING := 632
+const WEAPON_SCROLL := 6401
+var world: Node
 var hud: Node
-var failures: Array[String] = []
-var assertions: int = 0
+var item: String = ""
+var used: Array = []
 
-func _initialize() -> void: call_deferred("_run")
-func check(value: bool, message: String) -> void:
-	assertions += 1
-	if not value: failures.append(message); print("UI_POINTER FAIL: "+message)
-func frames(count: int = 3) -> void:
-	for i: int in range(count): await process_frame
-func point(control: Control) -> Vector2:
-	return control.get_global_transform_with_canvas()*(control.size*.5)
-func mouse(p: Vector2, down: bool) -> void:
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = p
-	event.pressed = down
-	root.push_input(event,true)
-func motion(p: Vector2, relative: Vector2) -> void:
-	var event := InputEventMouseMotion.new()
-	event.position = p
-	event.relative = relative
-	event.button_mask = MOUSE_BUTTON_MASK_LEFT
-	root.push_input(event,true)
-func touch(p: Vector2, down: bool, canceled: bool = false) -> void:
-	var event := InputEventScreenTouch.new()
-	event.index = 12
-	event.position = p
-	event.pressed = down
-	event.canceled = canceled
-	root.push_input(event,true)
-func touch_motion(p: Vector2, relative: Vector2) -> void:
-	var event := InputEventScreenDrag.new()
-	event.index = 12
-	event.position = p
-	event.relative = relative
-	root.push_input(event,true)
-func drag(a: Vector2,b: Vector2) -> void:
-	mouse(a,true)
-	motion(b,b-a)
-	mouse(b,false)
-	await frames()
-func dialog() -> Control:
-	for child: Node in hud.get_node("Root").get_children():
-		if child.name == "TwilightConfirmation" and not child.is_queued_for_deletion(): return child
-	return null
-
-func _run() -> void:
+func run() -> void:
+	snapshot_user("user://")
 	root.size = Vector2i(1280,720)
 	world = load("res://Main.tscn").instantiate()
-	root.add_child(world)
-	await frames(8)
-	check(QA.enter_game(world),"class confirmation")
-	world.set_process(false)
-	world.field_population.set_process(false)
+	root.add_child(world); world.set_process(false); world.save_timer = -100000
+	if not check(QA.enter_game(world), "actual Main map entry"):
+		finish(world)
+		return
+	world._clear_monsters()
+	await frames(30)
 	world.player.set_physics_process(false)
-	world.player.clear_click_path()
-	for monster: Node in world.monsters_root.get_children(): monster.set_physics_process(false)
 	hud = world.hud
-	world.quickslots.clear()
+	item = registrable_item(world)
+	if check(not item.is_empty(), "a registrable consumable"):
+		clear_slots()
+		hud.inventory_item_activated.connect(func(reference: String) -> void: used.append(reference))
+		await bag_drags()
+		await slot_drags()
+		await layouts()
+		skill_cooldown()
+		locks()
+		worn_slots()
+	finish(world)
+
+func clear_slots() -> void:
 	world._normalize_quickslots()
+	for index: int in world.quickslots.size(): world.quickslots[index] = {}
 	world.ui_preferences.edited_quickslots[world.job_class] = true
-	world.inventory["HP 물약"] = 30
+	world.ui_preferences.quickslot_pages[world.job_class] = [0,0]
 	world._update_hud()
-	hud.refresh_inventory(world.inventory)
+
+func held() -> int: return int(world.inventory.get(item,0))
+
+func idle() -> bool:
+	var pointer: Node = hud.pointer_transfer
+	return pointer.pointer == -2 and not pointer.preview.visible and not pointer.remove_target.visible
+
+func bag_open() -> bool:
+	return hud.original_inventory_is_open() or hud.lineage_inventory_ui.is_visible_in_tree() and hud.lineage_inventory_ui.inventory_panel.visible
+
+## Holds the finger at `at` past the pickup time and moves it: the drag is live.
+func lift(at: Vector2, by: Vector2) -> void:
+	touch(at,true)
+	hud.pointer_transfer.pressed_at -= int(L.TOUCH_HOLD_SECONDS*1000.0)+100
+	await frames(2)
+	drag(at+by,by)
+	await frames(2)
+
+func slot_point(visible: int) -> Vector2: return center(slot_control(hud,visible))
+
+func bag_drags() -> void:
 	hud.toggle_inventory()
-	await frames() # Wait for deferred navigation restoration before setting the fixture query.
-	var bag: Control = hud.lineage_inventory_ui
-	bag.search_line.text = "HP 물약"
-	bag._refresh_inventory_grid()
-	await frames(5)
-	check(bag.item_grid.columns == 4,"four column default bag")
-	check(bag.inventory_panel.size.x < 380,"bag minimum does not overflow shelf")
-	var source: Vector2 = point(bag.slot_buttons["HP 물약"])
-	var slot0: Vector2 = point(hud.v20_quickslot_buttons[0])
-	var slot9: Vector2 = point(hud.v20_quickslot_buttons[9])
-	var old_position: Vector2 = world.player.global_position
-	# A fast inventory scroll can leave the short header on a mobile screen.
-	# It must never become a world drop or consume the touched item on release.
-	var above_bag: Vector2=Vector2(source.x,bag.get_global_transform_with_canvas().origin.y-32)
-	touch(source,true)
-	touch_motion(source-Vector2(0,35),Vector2(0,-35))
-	touch_motion(above_bag,above_bag-(source-Vector2(0,35)))
-	touch(above_bag,false)
+	await frames(30)
+	evidence["bag"] = "original" if hud.original_inventory_is_open() else "twilight"
+	var start: Vector2 = await visible_bag_point(world,hud,item)
+	if not check(start.is_finite(), "the item has a slot in the open bag"): return
+	var count: int = held()
+	var empty: Array = world.quickslots.duplicate(true)
+	var at: Vector2 = world.player.global_position
+
+	# A fast flick that leaves the bag at its top is neither a floor drop nor a use.
+	var frame: Control = hud.original_inventory_gesture_bounds() if hud.original_inventory_is_open() else hud.lineage_inventory_ui.inventory_panel
+	var above := Vector2(start.x,maxf(2.0,(frame.get_global_transform_with_canvas()*Vector2.ZERO).y-24.0))
+	touch(start,true)
+	drag(start-Vector2(0,35),Vector2(0,-35))
+	drag(above,above-start+Vector2(0,35))
+	touch(above,false)
 	await frames()
-	check(world.inventory["HP 물약"]==30 and world.player.click_path.is_empty(),"inventory flick past window edge neither drops nor uses an item")
-	bag.grid_scroll.get_v_scroll_bar().value=0
-	await frames()
-	source=point(bag.slot_buttons["HP 물약"])
-	await drag(source,slot0)
-	check(world.quickslots[0].get("id","") == "HP 물약","mouse bag to real quickslot")
-	check(int(world.inventory["HP 물약"]) == 30,"registration never consumes an item")
-	check(world.player.global_position == old_position and world.player.click_path.is_empty(),"UI drag never issues world movement")
-	touch(source,true)
-	OS.delay_msec(340) # A busy render frame must not shorten a real long press.
-	touch_motion(slot9,slot9-source)
-	touch(slot9,false)
-	await frames()
-	check(world.quickslots[9].get("id","") == "HP 물약","native touch long hold registers item")
-	var before_swipe: Array = world.quickslots.duplicate(true)
-	touch(slot9,true)
-	touch_motion(slot9-Vector2(80,0),Vector2(-80,0))
-	touch(slot9-Vector2(80,0),false)
-	await frames()
-	check(world._quickslot_pages() == [0,1] and world.quickslots == before_swipe,"quick touch swipe changes only its page without moving a binding")
-	world._on_quickslot_edit_requested("page",1,0)
-	await frames()
-	touch(slot9,true)
-	await create_timer(.34).timeout
-	var slot8: Vector2 = point(hud.v20_quickslot_buttons[8])
-	touch_motion(slot8,slot8-slot9)
-	touch(slot8,false)
-	await frames()
-	check(world._quickslot_pages() == [0,0] and world.quickslots[8].get("id","") == "HP 물약" and world.quickslots[9].is_empty(),"long hold moves a quickslot instead of changing page")
-	await drag(slot8,slot9)
-	await drag(slot0,slot0+Vector2(0,29))
-	check(bool(world.quickslots[0].get("auto",false)),"downward gesture enables auto within same slot")
-	await drag(slot0,slot0-Vector2(0,29))
-	check(not bool(world.quickslots[0].get("auto",true)),"upward gesture disables auto")
-	world.quickslots[0]["auto"] = true
-	world._update_hud()
-	await drag(slot0,point(hud.v20_quickslot_buttons[1]))
-	check(world.quickslots[0].is_empty() and bool(world.quickslots[1].get("auto",false)),"move to empty keeps binding and auto together")
-	await drag(point(hud.v20_quickslot_buttons[1]),Vector2(700,400))
-	check(not world.quickslots[1].is_empty(),"world drop cancels rather than clearing")
-	mouse(point(hud.v20_quickslot_buttons[1]),true)
-	motion(Vector2(650,520),Vector2(100,-100))
-	mouse(point(hud.pointer_transfer.remove_target),false)
-	await frames()
-	check(world.quickslots[1].is_empty() and world.inventory["HP 물약"] == 30,"explicit clear removes only binding")
+	check(held() == count and used.is_empty() and not hud.original_drop_confirm_is_open() and world.player.click_path.is_empty(), "a flick past the bag's edge neither drops nor uses an item nor walks")
+	start = await visible_bag_point(world,hud,item)
+
+	for cause: String in ["focus loss","resize","Escape","closing the bag"]:
+		start = await visible_bag_point(world,hud,item)
+		await lift(start,Vector2(-60,-10))
+		check(str(hud.pointer_transfer.mode) == "drag" and hud.pointer_transfer.preview.visible, cause+": the item is lifted first")
+		match cause:
+			"focus loss": root.focus_exited.emit()
+			"resize": root.size_changed.emit()
+			"Escape":
+				var escape := InputEventKey.new()
+				escape.keycode = KEY_ESCAPE; escape.pressed = true
+				root.push_input(escape,true)
+			"closing the bag": hud.toggle_inventory()
+		await frames(2)
+		if cause != "closing the bag": check(idle() and bag_open(), cause+" ends the drag and keeps the bag open")
+		touch(slot_point(0),false)
+		await frames(4)
+		check(idle() and world.quickslots == empty and held() == count, cause+": the release after it registers and drops nothing")
+	if not bag_open():
+		hud.toggle_inventory()
+		await frames(30)
+		start = await visible_bag_point(world,hud,item)
+
+	# The right group turned to page five takes the item in slot 50 only.
 	world._on_quickslot_edit_requested("page",1,4)
 	await frames()
-	await drag(source,slot9)
-	check(world.quickslots[49].get("id","") == "HP 물약" and hud.quickslot_index(0) == 0,"right page five is independent from left")
-	var previous: Dictionary = world.quickslots[49].duplicate(true)
-	world._on_quickslot_assignment_requested(49,"item","화살")
-	check(world.quickslots[49] == previous,"material cannot replace valid binding")
+	await lift(start,Vector2(-60,-10))
+	drag(slot_point(9),slot_point(9)-start)
+	await process_frame
+	touch(slot_point(9),false)
+	await frames()
+	check(hud.quickslot_index(9) == 49 and hud.quickslot_index(0) == 0 and str(world.quickslots[49].get("id","")).get_slice("@@@",0) == item, "the right page five takes the item, the left page stays: "+JSON.stringify(world.quickslots[49]))
+	check(world.quickslots.slice(0,49) == empty.slice(0,49) and held() == count, "no other slot changed and nothing was used")
+	var valid: Dictionary = world.quickslots[49].duplicate(true)
+	world._on_quickslot_assignment_requested(49,"item","가방에 없는 물건")
+	check(world.quickslots[49] == valid, "an item that is not in the bag cannot replace a binding")
 	world._on_quickslot_assignment_requested(49,"skill","removed-test-skill")
-	check(world.quickslots[49] == previous,"deleted skill cannot replace valid binding")
-	touch(source,true)
-	await create_timer(.34).timeout
-	touch(source,false,true)
-	check(hud.pointer_transfer.pointer == -2 and not hud.pointer_transfer.preview.visible,"OS canceled touch clears preview")
-	mouse(source,true)
-	motion(slot0,slot0-source)
-	root.focus_exited.emit()
-	mouse(slot0,false)
-	check(hud.pointer_transfer.pointer == -2 and world.quickslots[0].is_empty(),"focus loss cancels pending drop")
-	mouse(source,true)
-	motion(slot0,slot0-source)
-	hud._close_workspace()
-	mouse(slot0,false)
-	check(world.quickslots[0].is_empty(),"closing source window cancels drop")
-	hud.open_skills()
-	var skills: Control = hud.skills_view
-	skills.search.text = "라이트"
-	skills.refresh()
-	await frames(5)
-	var item_rect: Rect2 = skills.cards.get_item_rect(0)
-	var skill_point: Vector2 = skills.cards.get_global_transform_with_canvas()*item_rect.get_center()
-	await drag(skill_point,slot0)
-	check(world.quickslots[0].get("id","") == "라이트" and not str(world.quickslots[0].get("skill_id","")).is_empty(),"skill drag binds canonical stable ID")
-	world._on_quickslot_assignment_requested(1,"skill","라이트")
-	world.skill_cooldowns["라이트"] = 8.0
-	hud.refresh_clock = 0
-	hud._process(.2)
-	check(hud.quickslot_cooldown_labels[0].text == hud.quickslot_cooldown_labels[1].text and not hud.quickslot_cooldown_labels[0].text.is_empty(),"duplicate skill bindings share real cooldown")
+	check(world.quickslots[49] == valid, "a removed skill cannot replace a binding")
+	check(world.player.global_position == at and world.player.click_path.is_empty(), "no drag moved the character")
+	hud.toggle_inventory()
+	await frames(10)
+
+func slot_drags() -> void:
+	clear_slots()
+	var count: int = held()
+	world._on_quickslot_assignment_requested(0,"item",item)
+	world._on_quickslot_edit_requested("auto_on",0,-1)
+	await frames()
+	var bound: Dictionary = world.quickslots[0].duplicate(true)
+	if not check(bool(bound.get("auto",false)), "the slot starts on AUTO"): return
+	await gesture(slot_point(0),slot_point(1),L.TOUCH_HOLD_SECONDS+0.2)
+	check(world.quickslots[0].is_empty() and world.quickslots[1] == bound, "moving to an empty slot keeps the binding and its AUTO together")
+	var field: Vector2 = root.get_visible_rect().size*Vector2(0.5,0.45)
+	await gesture(slot_point(1),field,L.TOUCH_HOLD_SECONDS+0.2)
+	check(world.quickslots[1] == bound and held() == count and world.player.click_path.is_empty(), "letting a slot go over the field keeps it, drops nothing and does not walk")
+	await lift(slot_point(1),Vector2(-20,-60))
+	var bin: Control = hud.pointer_transfer.remove_target
+	if check(bin.visible, "lifting a slot shows the remove target"):
+		var to: Vector2 = center(bin)
+		drag(to,to-slot_point(1))
+		await process_frame
+		touch(to,false)
+		await frames()
+		check(world.quickslots[1].is_empty() and held() == count, "the remove target clears the binding only, not the item")
+	else: touch(slot_point(1),false)
+
+	# Android sends an emulated mouse click after a touch: it must not use the item.
+	world._on_quickslot_assignment_requested(0,"item",item)
+	await frames()
+	world.hp = maxi(1,world._effective_max_hp()/4)
+	world.item_use_cooldowns.clear()
+	var pressed: Array = []
+	var listen := func(index: int) -> void: pressed.append(index)
+	hud.quickslot_pressed.connect(listen)
+	touch(slot_point(0),true)
+	await process_frame
+	touch(slot_point(0),false)
+	for down: bool in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.device = InputEvent.DEVICE_ID_EMULATION
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = slot_point(0)
+		click.pressed = down
+		root.push_input(click,true)
+	await frames()
+	hud.quickslot_pressed.disconnect(listen)
+	check(pressed == [0] and held() == count-1, "one touch with its emulated click uses one item: %s, %d of %d left" % [pressed,held(),count])
+
+func layouts() -> void:
+	clear_slots()
+	for index: int in [0,7,23,49]: world._on_quickslot_assignment_requested(index,"item",item)
+	world._on_quickslot_edit_requested("page",0,2)
+	world._on_quickslot_edit_requested("page",1,4)
 	var bindings: Array = world.quickslots.duplicate(true)
-	world._save_game(true)
-	world.quickslots.clear()
+	check(world._save_game(true) == OK, "the layout saves")
+	for index: int in world.quickslots.size(): world.quickslots[index] = {}
 	world.ui_preferences.quickslot_pages.clear()
 	world._load_game(true)
-	check(world.quickslots == bindings and world._quickslot_pages() == [0,4],"binding and independent pages survive save/reload")
+	check(JSON.stringify(world.quickslots) == JSON.stringify(bindings) and world._quickslot_pages() == [2,4], "all fifty slots and both pages survive save and load: "+str(world._quickslot_pages()))
+	var job: String = world.job_class
+	bindings = world.quickslots.duplicate(true)
 	world._on_job_class_selected("요정")
-	world._on_quickslot_edit_requested("page",0,3)
-	world._on_job_class_selected("기사")
-	check(world.quickslots == bindings and world._quickslot_pages() == [0,4],"class changes restore own layout")
-	for index: int in range(50): world.quickslots[index] = {}
-	world.ui_preferences.edited_quickslots[world.job_class] = true
-	world._save_game(true)
+	var changed: bool = world.job_class == "요정"
+	evidence["class_change"] = changed
+	if changed:
+		world._on_quickslot_edit_requested("page",0,3)
+		world._on_job_class_selected(job)
+	check(world.job_class == job and world.quickslots == bindings and world._quickslot_pages() == [2,4], "another class (or its refusal) leaves this class's layout")
+	clear_slots()
+	check(world._save_game(true) == OK, "the empty layout saves")
 	world._load_game(true)
 	world._ensure_quickslots_seeded()
-	check(world.quickslots.all(func(entry: Dictionary) -> bool: return entry.is_empty()),"deliberately empty layout is not reseeded")
-	hud.open_npc_shop()
-	await frames()
-	var shop: Control = hud.workspace.content.get_child(0)
-	shop.search_field.text = "HP 물약"
-	shop._refresh()
-	shop.purchase_quantity.value = 2
-	var count_before: int = int(world.inventory["HP 물약"])
-	var wallet_before: int = world.gold
-	shop._buy()
-	check(dialog() != null and world.gold == wallet_before,"buy opens confirmation before debit")
-	if dialog() != null: dialog().dismiss()
-	await frames()
-	check(world.gold == wallet_before and world.inventory["HP 물약"] == count_before,"cancel purchase preserves wallet and inventory")
-	shop._buy()
-	var confirmation: Control = dialog()
-	if confirmation != null:
-		confirmation._accept()
-		confirmation._accept()
-	await frames()
-	check(world.inventory["HP 물약"] == count_before+2,"confirm commits once despite duplicate input")
-	check(world.gold == wallet_before-2*world.SHOP_CATALOG.price_for("HP 물약"),"purchase uses authoritative exact total")
-	hud.open_catalog("마법인형")
-	await frames()
-	var equipped_before: Dictionary = world.equipped_catalog["마법인형"].duplicate(true)
-	hud._on_catalog_item_selected(0)
-	check(world.equipped_catalog["마법인형"] == equipped_before,"card selection is separate from application")
-	hud._equip_selected_catalog()
-	check(dialog() != null and world.equipped_catalog["마법인형"] == equipped_before,"summon confirmation precedes application")
-	if dialog() != null: dialog().dismiss()
-	await frames()
-	await equipment_and_services()
-	hud._close_workspace()
-	world.queue_free()
-	await frames()
-	print("UI_POINTER_RESULT ",JSON.stringify({"assertions":assertions,"failures":failures}))
-	quit(0 if failures.is_empty() else 1)
+	check(world.quickslots.size() == 50 and world.quickslots.all(func(entry: Dictionary) -> bool: return entry.is_empty()), "a layout the player emptied is not filled again")
 
-func equipment_and_services() -> void:
-	check(hud.lineage_side_ui.equipment_buttons.size() == world.EQUIPMENT_SLOT_ORDER.size(),"every live equipment slot has a UI target")
-	world._grant_playtest_catalog_item("낡은 장검",2)
-	var ids: Array[String] = []
-	for id: String in world.item_instances:
-		if world.item_instances[id].name == "낡은 장검": ids.append(id)
-	ids.sort()
-	check(ids.size() >= 2,"fixture creates distinct equipment instances")
-	if ids.size() < 2: return
-	var first: String = "낡은 장검@@@"+ids[0]
-	var second: String = "낡은 장검@@@"+ids[1]
-	world.item_instances[ids[0]]["level"] = 3
-	world.item_instances[ids[1]]["level"] = 1
-	world._update_hud()
-	hud.toggle_inventory()
-	await frames() # Opening restores the previous search on the next frame.
-	var bag: Control = hud.lineage_inventory_ui
-	bag.search_line.text = "낡은 장검"
-	bag._refresh_inventory_grid()
-	hud.show_companion_equipment()
-	await frames(5)
-	var pooled_valid: bool = true
-	for button: Button in bag.reusable_slots:
-		pooled_valid = pooled_valid and is_instance_valid(button)
-	check(pooled_valid,"reused inventory cells remain valid after panel navigation")
-	var source: Vector2 = point(bag.slot_buttons[first])
-	var old_equipment: Dictionary = world.equipped_items.duplicate(true)
-	await drag(source,point(hud.lineage_side_ui.equipment_buttons.helmet))
-	check(world.equipped_items == old_equipment,"incompatible equipment target rejects without mutation")
-	await drag(source,point(hud.lineage_side_ui.equipment_buttons.weapon))
-	check(world.equipped_items.get("weapon",{}).get("instance_id","") == ids[0],"equipment drop equips exact physical ID")
-	world._set_item_locked(first,true)
-	var scrolls_before: int = int(world.inventory.get("무기 마법 주문서 (각인)",0))
-	world._attempt_enhancement("무기 마법 주문서 (각인)",first)
-	check(int(world.item_instances[ids[0]].level) == 3 and int(world.inventory.get("무기 마법 주문서 (각인)",0)) == scrolls_before,"locked gear cannot consume enhancement scroll")
-	world._unequip_item_reference(first)
-	check(not world._is_instance_equipped(ids[0]),"unequip retains the physical instance")
-	world._set_item_locked(first,false)
-	await frames()
-	await drag(point(bag.slot_buttons[first]),point(bag.slot_buttons[second]))
-	check(world.item_instances[ids[0]].level == 3 and world.item_instances[ids[1]].level == 1,"inventory reorder preserves individual enhancement values")
-	check(world.ui_preferences.get("inventory_order",[]).has(first),"manual inventory order stores stable references")
-	for record: Dictionary in world.catalog_db.get("아이템",[]):
-		if world._equipment_slot_base(record) != "earring": continue
-		var name: String = str(record.name)
-		world._grant_playtest_catalog_item(name,1)
-		var reference: String = ""
-		for id: String in world.item_instances:
-			if world.item_instances[id].name == name: reference = name+"@@@"+id; break
-		if reference.is_empty(): continue
-		bag.search_line.text = name
-		bag._refresh_inventory_grid()
-		hud.lineage_side_ui.equipment_page_index = 1
-		hud.lineage_side_ui._layout_equipment()
-		await frames(5)
-		await drag(point(bag.slot_buttons[reference]),point(hud.lineage_side_ui.equipment_buttons.earring2))
-		check(world.equipped_items.get("earring2",{}).get("instance_id","") == reference.get_slice("@@@",1),"second equipment page drops into chosen paired accessory slot")
-		break
-	hud.open_warehouse()
-	bag.search_line.text = "HP 물약"
-	bag._refresh_inventory_grid()
-	await frames(5)
-	var count_before: int = int(world.inventory["HP 물약"])
-	await drag(point(bag.slot_buttons["HP 물약"]),point(hud.transaction_view.listing))
-	check(dialog() != null and world.inventory["HP 물약"] == count_before,"warehouse drop requests quantity without moving immediately")
-	if dialog() != null:
-		dialog().quantity.value = 2
-		dialog()._accept()
-	await frames()
-	check(world.inventory["HP 물약"] == count_before-2 and int(world.warehouse.stacks.get("HP 물약",0)) >= 2,"warehouse confirmed quantity uses existing storage service")
-	hud.transaction_view.mode.select(1)
-	hud.transaction_view._refresh()
-	await frames()
-	var warehouse_list: ItemList = hud.transaction_view.listing
-	var warehouse_point: Vector2 = warehouse_list.get_global_transform_with_canvas()*warehouse_list.get_item_rect(0).get_center()
-	await drag(warehouse_point,point(bag.grid_scroll))
-	check(dialog() != null and world.inventory["HP 물약"] == count_before-2,"warehouse to bag drag requests confirmation before withdrawal")
-	if dialog() != null:
-		dialog().quantity.value = 2
-		dialog()._accept()
-	await frames()
-	check(world.inventory["HP 물약"] == count_before,"warehouse withdrawal restores the exact selected quantity")
-	world._set_item_locked("HP 물약",true)
-	count_before = int(world.inventory["HP 물약"])
-	world.hp = maxi(1,world._effective_max_hp()-500)
-	world._use_quickslot_item("HP 물약")
-	check(world.inventory["HP 물약"] == count_before-1,"lock does not prevent ordinary consumable use")
-	var wallet_before: int = world.gold
-	world._sell_shop_item("HP 물약",1,"")
-	check(world.gold == wallet_before,"locked stack cannot be sold")
-	world._set_item_locked("HP 물약",false)
-	hud.toggle_inventory()
-	await frames() # Apply this fixture query after the saved inventory view is restored.
-	bag.search_line.text = "HP 물약"
-	bag._refresh_inventory_grid()
-	await frames(5)
-	source = point(bag.slot_buttons["HP 물약"])
-	mouse(source,true)
-	motion(Vector2(600,400),Vector2(-300,200))
-	var key := InputEventKey.new()
-	key.keycode = KEY_ESCAPE
-	key.pressed = true
-	root.push_input(key,true)
-	mouse(Vector2(600,400),false)
-	check(hud.pointer_transfer.pointer == -2 and not hud.pointer_transfer.preview.visible,"Esc cancels gesture before window action")
-	mouse(source,true)
-	motion(Vector2(600,400),Vector2(-300,200))
-	root.size = Vector2i(1920,1080)
-	await frames()
-	check(hud.pointer_transfer.pointer == -2,"viewport resize cancels gesture")
-	mouse(Vector2(600,400),false)
-	root.size = Vector2i(1280,720)
+func skill_cooldown() -> void:
+	var skill: Dictionary = {}
+	for record: Dictionary in world._job_skills():
+		if world._quickslot_registration_error("skill",str(record.get("id",record.name))).is_empty():
+			skill = record
+			break
+	if skill.is_empty():
+		evidence["skill_cooldown"] = "no registrable skill"
+		return
+	clear_slots()
+	for index: int in [0,1]: world._on_quickslot_assignment_requested(index,"skill",str(skill.get("id",skill.name)))
+	world.skill_cooldowns[str(skill.name)] = 8.0
+	hud.refresh_clock = 0
+	hud._process(.2)
+	var labels: Array = hud.quickslot_cooldown_labels
+	check(not str(labels[0].text).is_empty() and labels[0].text == labels[1].text and str(labels[2].text).is_empty(), "the same skill in two slots shows one cooldown: %s / %s" % [labels[0].text,labels[1].text])
+	world.skill_cooldowns.erase(str(skill.name))
 
-	await frames()
-	hud._open_quickslot_picker("item","HP 물약","HP 물약")
-	world._on_quickslot_edit_requested("page",1,4)
-	await frames()
-	count_before = int(world.inventory["HP 물약"])
-	world.hp = 1
+func locks() -> void:
+	world._set_item_locked(item,true)
+	var count: int = held()
+	world.hp = maxi(1,world._effective_max_hp()/4)
 	world.item_use_cooldowns.clear()
-	touch(point(hud.v20_quickslot_buttons[9]),true)
-	touch(point(hud.v20_quickslot_buttons[9]),false)
-	for down: bool in [true,false]:
-		var synthetic := InputEventMouseButton.new()
-		synthetic.device = InputEvent.DEVICE_ID_EMULATION
-		synthetic.button_index = MOUSE_BUTTON_LEFT
-		synthetic.position = point(hud.v20_quickslot_buttons[9])
-		synthetic.pressed = down
-		root.push_input(synthetic,true)
-	check(world.quickslots[49].get("id","") == "HP 물약" and world.inventory["HP 물약"] == count_before,"button registration addresses current page without consuming its binding")
+	world._use_quickslot_item(item)
+	check(held() == count and str(hud.message_label.text) == "잠긴 아이템입니다", "a locked item is kept and the slot says why (%d -> %d, %s)" % [count,held(),hud.message_label.text])
+	world._set_item_locked(item,false)
+	world._use_quickslot_item(item)
+	check(held() == count-1, "unlocked, the same slot uses one (%d -> %d)" % [count,held()])
+
+## Needs the original definitions: original gear 702 and 632, scroll 6401.
+func worn_slots() -> void:
+	if not PRESENCE.definitions(): return
+	var request: Array = []
+	for id: int in [SWORD,EARRING,WEAPON_SCROLL]:
+		world.catalog_db["아이템"].append(world.source_item_definition(id).get("native_record",{}))
+		request.append({"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0})
+	world._index_catalog_item_sources()
+	world.level = 80
+	if not check(SUPPLY.commit(world,request,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}), "original gear"): return
+	var refs: Dictionary = {}
+	for uid: String in world.item_instances:
+		refs[int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))] = str(world.item_instances[uid].name)+"@@@"+uid
+	var worn: Dictionary = world.equipped_items.duplicate(true)
+	world._equip_reference_in_slot(refs[SWORD],"helmet")
+	check(world.equipped_items == worn, "a weapon is refused on the helmet slot without any change")
+	world._equip_reference_in_slot(refs[EARRING],"earring2")
+	check(str(world.equipped_items.get("earring2",{}).get("instance_id","")) == str(refs[EARRING]).get_slice("@@@",1), "an earring goes to the second earring slot the player chose (%s)" % hud.message_label.text)
+	world._set_item_locked(refs[SWORD],true)
+	var scroll: String = str(refs[WEAPON_SCROLL]).get_slice("@@@",0)
+	var before: Array = [world.item_instances[str(refs[SWORD]).get_slice("@@@",1)].get("level"),world.inventory.get(scroll)]
+	world._attempt_enhancement(scroll,refs[SWORD])
+	check([world.item_instances[str(refs[SWORD]).get_slice("@@@",1)].get("level"),world.inventory.get(scroll)] == before and str(hud.message_label.text).contains("잠금"), "a locked weapon is refused by the scroll, which is kept")
+
+func finish(target: Node) -> void:
+	target.queue_free()
+	await process_frame
+	await process_frame
+	restore_user("user://")
+	print("UI_POINTER_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, evidence.get("bag") == "original", "the original bag and original gear")))
+	quit(0 if failures.is_empty() else 1)

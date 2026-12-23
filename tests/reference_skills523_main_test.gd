@@ -292,13 +292,12 @@ func reaper(origin: Vector2) -> void:
 	check(evaded and target.bleed_remaining > 0 and target.bleed_tick_damage > 0, "Ghost Counter evades and applies the wraith's damage over time")
 	var cyclic := learn("데스 블로우")
 	var attacks: Dictionary = service.attack_context("melee",false,true)
-	var counted: int = int(service.event_counts.get(cyclic.id,0))
-	for i: int in 9: service.trigger("on_hit",target,{},attacks)
-	check(int(service.event_counts.get(cyclic.id,0)) == counted, "Death Blow waits for ten landed normal attacks")
-	service.trigger("on_hit",target,{"id":stun.id},service.attack_context("magic",true,true))
-	check(int(service.event_counts.get(cyclic.id,0)) == counted, "Spell hits do not advance Death Blow")
-	service.trigger("on_hit",target,{},attacks)
-	check(int(service.event_counts.get(cyclic.id,0)) == counted + 1, "Tenth landed normal attack resolves Death Blow")
+	# Original InvokeOption 8984: the tenth attack itself deals three times its
+	# damage (decision 2026-12-22), before the target's reduction.
+	service.begin_pass()
+	check(range(9).all(func(_i: int) -> bool: return service.original_procs.multiplier(attacks,false) == 1.0), "Death Blow waits for ten landed normal attacks")
+	check(service.original_procs.multiplier(service.attack_context("magic",true,true),false) == 1.0, "Spell hits do not advance Death Blow")
+	check(service.original_procs.multiplier(attacks,false) == 3.0 and not str(cyclic.id).is_empty(), "Tenth landed normal attack resolves Death Blow")
 	var genocide := learn("제노사이드")
 	clear_cooldowns()
 	world.selected_monster = target

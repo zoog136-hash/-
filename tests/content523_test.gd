@@ -84,7 +84,10 @@ func synthetic() -> Rows:
 		"Reward":[{"ID":152974.0,"RewardTypeID":5.0,"RewardClassID":1859.0,"Amount":100.0,"ItemBlessCodeID":1.0,"Ranking":0.0},
 			{"ID":79291.0,"RewardTypeID":2.0,"RewardClassID":126642.0,"Amount":1.0,"ItemBlessCodeID":1.0,"Ranking":0.0},
 			{"ID":79311.0,"RewardTypeID":2.0,"RewardClassID":152493.0,"Amount":1.0,"ItemBlessCodeID":1.0,"Ranking":1.0},
-			{"ID":419818.0,"RewardTypeID":2.0,"RewardClassID":113892.0,"Amount":100.0,"ItemBlessCodeID":1.0,"Ranking":0.0}],
+			# A TestItem the supplier refuses (113882 드래곤의 사파이어 (각인)).
+			# 113892 is given as its kept 549 since the 2026-12-08 decision
+			# (kept_diamond_rewards_main_test checks that on actual Main).
+			{"ID":419818.0,"RewardTypeID":2.0,"RewardClassID":113882.0,"Amount":100.0,"ItemBlessCodeID":1.0,"Ranking":0.0}],
 		"EscarosLandmark":[{"ID":4.0,"Name":"진실의 석판","EscarosLandmarkGroupID":4.0,"Prob":100.0,"TerritoriesID":201234.0,"RewardID":152974.0,"EarthObjectClassID":5134.0,"StoryDescID":0.0},
 			{"ID":14.0,"Name":"엘카덴","EscarosLandmarkGroupID":14.0,"Prob":50.0,"TerritoriesID":201244.0,"RewardID":152974.0,"EarthObjectClassID":5144.0,"StoryDescID":0.0},
 			{"ID":24.0,"Name":"엔리쉬","EscarosLandmarkGroupID":14.0,"Prob":50.0,"TerritoriesID":201254.0,"RewardID":152974.0,"EarthObjectClassID":5184.0,"StoryDescID":0.0}],

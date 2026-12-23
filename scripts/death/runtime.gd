@@ -577,6 +577,7 @@ func open_ui() -> void:
 	view.configure(self)
 
 func show_death() -> void:
+	preload("res://scripts/ui/back_key.gd").close_quit_prompt(world.hud)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
 	# A saved death shows the original 사망 패널티 popup when the UI pack has
