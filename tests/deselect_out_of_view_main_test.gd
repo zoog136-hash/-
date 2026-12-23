@@ -127,10 +127,64 @@ func play() -> void:
 		check(picks.primary_monster() == actor, kind + ": one short look away keeps it")
 		picks.clear_selection()
 		actor.free()
+	await drawn_body(view)
+	await not_seen_yet(view)
 	await order(view)
 	await npc(view)
 	await automatic(view)
 	await loose(view)
+
+## A stand-in for the drawn original body: 200 x 300 px above the foot.
+class DrawnBody extends Node2D:
+	func displayed_body_bounds() -> Rect2: return Rect2(global_position - Vector2(100, 300), Vector2(200, 300))
+
+class LargeMonster extends TwilightMonster:
+	var drawn: DrawnBody
+	func overhead_body() -> Object: return drawn
+
+## An original body larger than the nominal height: it stays while any of the
+## drawn body shows (261 of 1842 original NPC bodies are taller than 92 px).
+func drawn_body(view: Vector2) -> void:
+	var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	actor.set_script(LargeMonster)
+	world.monsters_root.add_child(actor)
+	actor.setup({"name":"large", "hp":90000, "lv":1, "mr":0, "ac":0, "boss":true, "ai":{"aggressive":false}}, world.player, world, null)
+	actor.is_boss = true
+	actor.set_physics_process(false)
+	actor.drawn = DrawnBody.new()
+	actor.add_child(actor.drawn)
+	actor.global_position = home + Vector2(100, 0)
+	picks.select_monster(actor)
+	await settle(0.3)
+	var camera: Vector2 = world.player.camera.get_screen_center_position() - world.player.global_position
+	for away: Vector2 in [Vector2(0, -view.y - camera.y - actor.visual_height - 60.0), Vector2(view.x + 70.0, 0)]:
+		await stand(actor.global_position + away)
+		check(not picks._body_in_view(actor.global_position, actor.visual_height), "large: the nominal box is off screen at %s" % str(away))
+		await settle(0.6)
+		check(picks.primary_monster() == actor and bool(TARGET.selected_name(world).visible), "large: the drawn body still shows at %s" % str(away))
+	await stand(actor.global_position + Vector2(view.x + 200.0, 0))
+	await settle(0.6)
+	check(cleared(), "large: gone with the whole drawn body")
+	actor.free()
+	await stand(home)
+
+## The 대상 선택 button takes the nearest monster within 600 px, on screen or
+## not. It stays until it has been seen once, then follows the same rule.
+func not_seen_yet(view: Vector2) -> void:
+	var actor: TwilightMonster = spawn("aside", home + Vector2(-view.x - 120.0, 0))
+	# What the button does with the monster it found (the open test floor has
+	# no route search of its own).
+	world._select_monster(actor)
+	await settle(0.8)
+	check(picks.primary_monster() == actor and world.selected_monster == actor, "a target not seen yet stays")
+	await stand(home + Vector2(-120, 0))
+	await settle(0.3)
+	check(picks.primary_monster() == actor, "it comes into view")
+	await stand(home + Vector2(120, 0))
+	await settle(0.6)
+	check(cleared(), "once seen, it is let go off screen")
+	actor.free()
+	await stand(home)
 
 ## The first target leaves: the next in the order takes its place.
 func order(view: Vector2) -> void:
