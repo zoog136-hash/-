@@ -7,6 +7,8 @@ const RELIC := 365758
 const SLOT := 11
 const IDENTITIES := {DOLL: "native_subslot_identity", RELIC: "native_relic_subslot_identity"}
 const TIMERS := {DOLL: "native_doll_summon_time", RELIC: "native_relic_summon_time"}
+## In a doll timer started under the 같은 등급 rule (native_doll_subslot.held).
+const GRADE_RULE := "grade_rule"
 const DECKS := {DOLL: 2, RELIC: 98}
 const UNITS := {
 	"BuffDuration": "Seconds", "BuffDeckID": "BuffDeckID", "AutoBuffOverlapDuration": "MilliSeconds",
@@ -55,6 +57,7 @@ static func timer(item_id: int, identity: String, rule: Dictionary = {}) -> Dict
 		value["source_duration_seconds"] = int(rule.seconds)
 		value["source_auto_overlap_ms"] = int(rule.overlap_ms)
 		value["source_infinite_amount"] = true
+		if item_id == DOLL: value[GRADE_RULE] = true
 	return value
 
 

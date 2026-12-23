@@ -84,6 +84,10 @@ static func eligibility(runtime: RefCounted,identity: String,level: int,buffs: D
 	if int(main_row.card.ID)==int(row.card.ID) or int(main_row.card.GradeID)==int(row.card.GradeID):return {"ok":false,"code":"same_card_grade","error":("해당 성물이" if int(main_row.card.ID)==int(row.card.ID) else "같은 등급의 성물이")+" 이미 메인 슬롯에 등록 또는 소환되어 있습니다."}
 	return {"ok":true}
 
+## The relic already in the slot: the same conditions as a new pick.
+static func held(runtime: RefCounted,identity: String,level: int,buffs: Dictionary) -> Dictionary:
+	return eligibility(runtime,identity,level,buffs)
+
 static func secondary_groups(identity: String) -> Array:
 	var key: String=identity_key(identity)
 	var group: Dictionary=DATA.relic_option_group(key+":11")

@@ -16915,6 +16915,10 @@ func _on_secondary_relic_requested(identity: String) -> void:
 	_invalidate_equipment_static()
 	_update_companion(0);_update_hud()
 	if is_instance_valid(hud.relic_reference_view):hud.relic_reference_view.refresh_state()
+	if not identity.is_empty() and option_awakening.summoned_card(true).is_empty():
+		# No scroll in the bag (or it is locked): registered, not summoned.
+		hud.show_message("추가 성물을 등록했지만 소환되지 않았습니다. 특별한 성물 소환 주문서가 필요합니다.")
+		return
 	hud.show_message("추가 성물 소환 해제" if identity.is_empty() else "추가 성물 선택 완료"+(" · 성물 원본 리소스 설치 필요" if not is_instance_valid(secondary_relic_visual) or secondary_relic_visual.status!="source_native" else ""))
 
 ## 보고서2 R2: class/gender cards (BuffCardByClass) follow the playing character.
