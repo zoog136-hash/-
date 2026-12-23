@@ -4,7 +4,8 @@ extends SceneTree
 ## expedition record (issued) belong to each character; the warehouse is the
 ## account's (account_store SHARED). Each character converts its own bag
 ## stacks when it loads; the shared warehouse stack converts exactly once,
-## by the first character that loads with a record proving it (issued);
+## by the first character that loads while it is not locked for it; a stack
+## one character keeps locked converts at another character's next load;
 ## nothing is converted twice.
 ## Fixtures (not original values): what an older build left after
 ## withdrawals: "(탐험 113892:1:0)" stacks with the issued record.
@@ -95,7 +96,7 @@ func main() -> void:
 	if world==null:return
 	check(not world.inventory.has(name) and total(world.inventory,549)==2,"B: its own bag stack converts: %d" % total(world.inventory,549))
 	check(total(world.warehouse.stacks,549)==4 and not world.warehouse.stacks.has(name),"B: the warehouse keeps 549 ×4, converted once")
-	check(world.legacy_item_marker.get(KEPT.KEY,{}).get("pending",[]).is_empty(),"B has nothing pending")
+	check(KEPT.candidates().all(func(pair: Array) -> bool:return not world.inventory.has(pair[0]) and not world.warehouse.stacks.has(pair[0])),"B holds none of the old names")
 	check(world._save_game(true)==OK,"B saved")
 	evidence["b_marker"]=world.legacy_item_marker.get(KEPT.KEY,{})
 	await close(world)
@@ -103,6 +104,27 @@ func main() -> void:
 	world=await open_main(store,str(a.id))
 	if world==null:return
 	check(total(world.inventory,549)==a_bag_549+3 and total(world.warehouse.stacks,549)==4,"A again: nothing more")
+	await close(world)
+	# B puts another old stack in the shared warehouse and keeps it locked.
+	world=await open_main(store,str(b.id))
+	if world==null:return
+	world.warehouse.stacks[name]=6
+	(world.ui_preferences.get_or_add("item_locks",{}) as Dictionary)[name]=true
+	check(world._save_game(true)==OK,"B saved its locked warehouse stack")
+	await close(world)
+	world=await open_main(store,str(b.id))
+	if world==null:return
+	check(world.warehouse.stacks.get(name,0)==6 and total(world.warehouse.stacks,549)==4,"B: its locked stack is untouched")
+	await close(world)
+	# A, already converted, loads: the stack B left in the shared warehouse converts.
+	world=await open_main(store,str(a.id))
+	if world==null:return
+	check(not world.warehouse.stacks.has(name) and total(world.warehouse.stacks,549)==10,"A: B's stack in the shared warehouse converts at A's next load: %d" % total(world.warehouse.stacks,549))
+	check(world._save_game(true)==OK,"A saved")
+	await close(world)
+	world=await open_main(store,str(b.id))
+	if world==null:return
+	check(total(world.warehouse.stacks,549)==10 and not world.warehouse.stacks.has(name),"B: converted once; its lock entry under the old name names nothing now")
 	await close(world)
 
 func finish(ran: bool) -> void:
@@ -112,7 +134,7 @@ func finish(ran: bool) -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func run() -> void:
-	check(KEPT.expedition_key("x (탐험 113892:1:0)")==KEY_A and KEPT.expedition_key("x (탐험 887:1:0)")=="","the expedition key names the kept ids only")
+	check(KEPT.candidates().any(func(pair: Array) -> bool:return pair[1]==KEY_A) and KEPT.candidates().size()==6,"the six exact names include the key")
 	var definitions: bool=not preload("res://scripts/resources/current523_definition_rows.gd").not_installed()
 	if FileAccess.file_exists(ACCOUNT.DEFAULT_PATH) or not definitions:
 		await finish(false)
