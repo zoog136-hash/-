@@ -206,6 +206,12 @@ var _card_hold_indices: Array[int]=[]
 var _selected: String=""
 var _apply_scroll: Callable
 var _scroll_mode: bool=false
+## Opened from a card slot of the equipment window (source_character_card_page):
+## 0 = not, 1 = the worn card, 11 = the extra summon slot. Closing returns there.
+var _slot: int=0
+const EXTRA_SLOT=11
+## What a touch does on a card drawn for another window (card_face).
+var _face_tap: Callable
 var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
@@ -239,7 +245,7 @@ func is_open() -> bool:
 func category() -> String:
 	return _category
 
-func open(parent: Node, category_name: String, apply_scroll: Callable = Callable()) -> Dictionary:
+func open(parent: Node, category_name: String, apply_scroll: Callable = Callable(), slot: int=0) -> Dictionary:
 	if not is_instance_valid(parent):return _fail("source_change_window_host_unavailable")
 	if category_name not in ["변신","마법인형","성물"]:return _fail("source_change_window_category_unsupported")
 	_parent=weakref(parent)
@@ -253,6 +259,13 @@ func open(parent: Node, category_name: String, apply_scroll: Callable = Callable
 	_category=category_name
 	_apply_scroll=apply_scroll
 	_scroll_mode=apply_scroll.is_valid()
+	_slot=slot
+	if slot>0:
+		_selected=_equipped_id()
+		_scroll=0.0
+		_grade="전체"
+		_type=0
+		_query=""
 	var result: Dictionary=_stage()
 	if not result.get("ok",false):_apply_scroll=Callable()
 	return result
@@ -391,6 +404,9 @@ func _available(member: String) -> bool:
 func _equipped_id() -> String:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return ""
+	if _slot==EXTRA_SLOT:
+		var runtime: Object=_world_node().get("option_awakening")
+		return str((runtime.relic_subslot_view(false) if _category=="성물" else runtime.subslot_view(false)).identity)
 	var equipped: Variant=hud.get("character_state").get("equipped",{}).get(_category,{})
 	return Cards.card_id(equipped) if equipped is Dictionary and not equipped.is_empty() else ""
 
@@ -585,6 +601,8 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 		APPLY:{"role":"button","displaystate":not selected.is_empty() and (not applied or _apply_scroll.is_valid()),"activate":Callable(self,"_apply_selected")},
 		COLLECTION_BUTTON:{"role":"button","activate":Callable(self,"_collection_requested")}}
 	var scope: Array[int]=[CARD_PANEL_BG,CARD_PANEL_DECO,DETAIL_BG,DETAIL_FX_BG,SAMPLE_PANEL,SAMPLE,APPLY,TAB_BG,LIST,NOTICE,NOTICE_TEXT]
+	# UITextData_Korean 59111.
+	if _slot==EXTRA_SLOT:bindings[APPLY]["title"]="추가 소환"
 	scope.append_array(GROUP_LINES)
 	scope.append_array(_subtree(DETAIL,[COLLECTION_BUTTON],reads))
 	# 각 성: the existing option awakening of the selected card.
@@ -661,6 +679,12 @@ func _detail_bindings(equipped: String, host: Node=null, reads: Dictionary={}) -
 	scope.append(INFO_PROJECT)
 	return {"scope":scope,"bindings":bindings}
 
+## One card of `category` as the list draws it, for another original window.
+func card_face(category_name: String, record: Dictionary, activate: Callable) -> Dictionary:
+	_category=category_name
+	_face_tap=activate
+	return _card(record)
+
 func _card(record: Dictionary) -> Dictionary:
 	var member: String=GRADE_MEMBERS[str(record.grade)]
 	var nodes: Dictionary=CARD_NODES[member]
@@ -668,7 +692,7 @@ func _card(record: Dictionary) -> Dictionary:
 	var scope: Array[int]=[int(nodes.root),int(nodes.bg),int(nodes.character),int(nodes.frame),int(nodes.sample),int(nodes.check)]
 	var bindings: Dictionary={int(nodes.root):{"input":Callable(self,"_list_input")},
 		int(nodes.sample):{"role":"source_asset_slot","visible":false},
-		int(nodes.check):{"role":"checkbox","selected":id==_selected,"activate":Callable(self,"_card_pressed").bind(id)}}
+		int(nodes.check):{"role":"checkbox","selected":id==_selected,"activate":_face_tap if _face_tap.is_valid() else Callable(self,"_card_pressed").bind(id)}}
 	# 각성 카드: the prefab's own Panel_Fx border light and the Amount
 	# Sp_Awaken mark (source_main_card_awaken_mark).
 	var awakened: bool=AwakenMark.shows(str(record.grade)) and _awakened(id)
@@ -846,7 +870,8 @@ func _apply_selected() -> Dictionary:
 		if applied:_close_requested()
 		return {"ok":applied,"id":_selected,"scroll_applied":applied}
 	if _selected==_equipped_id():return {"ok":true,"already_applied":true,"id":_selected}
-	hud.emit_signal("catalog_equip_requested",_category,record.duplicate(true))
+	if _slot==EXTRA_SLOT:hud.emit_signal("secondary_relic_requested" if _category=="성물" else "secondary_doll_requested",_selected)
+	else:hud.emit_signal("catalog_equip_requested",_category,record.duplicate(true))
 	var shown: Dictionary=_show_selected()
 	return {"ok":true,"existing_equip_requested":true,"id":_selected,"applied":shown.get("applied",false)}
 
@@ -1236,6 +1261,9 @@ func _ignore() -> Dictionary:
 
 func _close_requested() -> Dictionary:
 	close()
+	if _slot>0:
+		_hud.get_ref().call("open_character")
+		return {"ok":true,"closed":true,"returned":"character"}
 	closed.emit()
 	return {"ok":true,"closed":true}
 

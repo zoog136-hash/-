@@ -3035,10 +3035,18 @@ func open_primary_card_scroll(category: String, confirm: Callable) -> bool:
 	return false
 
 
-func _open_original_change_window(category: String, apply_scroll: Callable = Callable()) -> bool:
+## A card slot of the original equipment window (변신/마법인형/성물 page):
+## the category's card window for the worn card or the extra summon slot.
+func open_card_slot(category: String, extra: bool) -> void:
+	_open_window(category, category, "")
+	catalog_category = category
+	if not _open_original_change_window(category, Callable(), 11 if extra else 1): _open_catalog_browser(category)
+
+
+func _open_original_change_window(category: String, apply_scroll: Callable = Callable(), slot: int = 0) -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("try_open_change_window"):return false
 	var native: Dictionary
-	if apply_scroll.is_valid():native=original_main_ui_controller.try_open_change_window(category,apply_scroll)
+	if apply_scroll.is_valid() or slot>0:native=original_main_ui_controller.try_open_change_window(category,apply_scroll,slot)
 	else:native=original_main_ui_controller.try_open_change_window(category)
 	original_main_ui_status["change_window"]=native
 	if not native.get("handled",false):return false
