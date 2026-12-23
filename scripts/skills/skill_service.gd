@@ -582,6 +582,15 @@ static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 
 
 func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
+	# One cast reads the worn items in several places (limits, healing bonus,
+	# cooldown, the HUD): like a hit, it compares them with their inputs once.
+	var hold: bool = world.has_method("_worn_hold_begin")
+	if hold: world._worn_hold_begin()
+	var cast: bool = _commit_held_cast(skill, mode, target, dash_only, dash_end, teleport_landing, area_quote)
+	if hold: world._worn_hold_end()
+	return cast
+
+func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
 	# Validation ends here. Order: register the attack motion (cancellable)
 	# -> pay the cost (MP/HP/materials/ammo; atomic and saved by its owner)
 	# -> cooldown and presentation. A refused registration pays nothing; a
@@ -620,7 +629,13 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 		registered = int(world.pending_attack.get("id", -1))
 	var timing: int = FRAME_HITCH.now() if area or mode in ["buff","counter"] else 0
 	var area_has_materials: bool = area and not skill.get("items", {}).is_empty()
-	var spending: Variant = {} if area_has_materials else null
+	# A plain self heal or MP conversion (AUTO casts one whenever HP falls)
+	# pays vitals and materials and changes nothing a stat reads, unless it
+	# also starts a buff, a stack or a follow-up.
+	var self_vitals: bool = mode in ["heal","convert","cleanse"] and not area and not local_effect and not dash_end.is_finite() \
+		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
+	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
+	var spending: Variant = {} if area_has_materials or self_has_materials else null
 	var paid: bool = spend(skill, spending, area_quote)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_cost_commit" if area else "skill.buff_cost_commit",timing)
@@ -638,7 +653,9 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 		and str(skill.get("shape","single")) == "single" and not dash_end.is_finite() \
 		and skill.get("items",{}).is_empty() and skill.get("source_next523",{}).is_empty() \
 		and kept_buffs.is_empty() and world.has_method("_try_publish_skill_material_hud")
-	var concealed_before: bool = (area or direct) and world.is_player_concealed()
+	var concealed_before: bool = (area or direct or self_vitals) and world.is_player_concealed()
+	self_vitals = self_vitals and not concealed_before and (not self_has_materials or spending.get("native_material_only", false))
+	var self_before: Array = _shown_effects() if self_vitals else []
 	direct = direct and not concealed_before
 	var paid_revision: int = world.ownership_revision if direct else -1
 	world._break_invisibility()
@@ -740,6 +757,8 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 			world._refresh_combat_hud()
 		elif npc_buffs_before != world.player_npc_buff_signature() or not world._try_publish_skill_material_hud():
 			world._update_hud()
+	elif self_vitals and self_before == _shown_effects() and world._try_publish_skill_material_hud():
+		pass
 	elif mode in ["buff","counter"] and not skill.has("approx_self_child") and world.has_method("_publish_timed_buff_hud"):
 		world._publish_timed_buff_hud()
 	else:
@@ -747,6 +766,22 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	if timing != 0:
 		FRAME_HITCH.detail("skill.area_hud" if area else "skill.buff_hud",timing)
+	return true
+
+## The timed effects the shown stats are built from.
+func _shown_effects() -> Array:
+	var buffs: Dictionary = {}
+	for name: String in world.active_skill_buffs:
+		if not _icon_only_buff(world.active_skill_buffs[name]): buffs[name] = world.active_skill_buffs[name]
+	return [hash(stacks), hash(buffs), hash(world.active_item_buffs), hash(toggles), world.player_npc_buff_signature(), world.ownership_revision]
+
+## A heal's recovery icon: every field a stat could read is neutral, and a
+## field not known here counts as one.
+const NEUTRAL_BUFF: Dictionary = {"skill_stats":{}, "stealth":false, "break_on_damage":false, "break_on_attack":false, "drain_mp_percent":0.0, "speed":1.0}
+static func _icon_only_buff(buff: Dictionary) -> bool:
+	for key: Variant in buff:
+		if key in ["remaining", "skill_id"]: continue
+		if not NEUTRAL_BUFF.has(key) or buff[key] != NEUTRAL_BUFF[key]: return false
 	return true
 
 ## Why an attack/status skill found no target. TWILIGHT 근사: the 523 tables

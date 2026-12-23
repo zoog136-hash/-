@@ -117,6 +117,10 @@ var _live_slots: Dictionary={}
 var _live_set: int=-1
 var _nick_inputs: Array=[]
 var _equipment: RefCounted
+## CharacterInfo_EquipSlotSet_D (변신/마법인형/성물), read and built on the
+## first turn past the equipment pages.
+const CARD_PAGE_SCRIPT="res://scripts/ui/original_ui/source_character_card_page.gd"
+var _cards: RefCounted
 var _page_view: Node2D
 var _page_index: int=0
 var _page_drag: float=0.0
@@ -246,6 +250,7 @@ func open_equipment(parent: Node) -> Dictionary:
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
 				if icon is Node2D:BLESS_FX.apply(icon,row.record)
+	if _page_index==members.size() and _mount_card_page(pages):members.append(_cards.MEMBER)
 	_page_index=clampi(_page_index,0,members.size()-1)
 	pages.set_page_index(_page_index)
 	var all: Dictionary=next.project_player([PROJECT])
@@ -325,14 +330,15 @@ func route_equipment_page(event: InputEvent, inside: bool) -> bool:
 		if inside and Rect2(Vector2.ZERO,area.size).has_point(area.get_global_transform_with_canvas().affine_inverse()*event.position):
 			_page_start=event.position
 			_page_finger=event.index
-			_page_moved=false
-		return false
+			_page_moved=_cards!=null and _cards.help_is_open()
+		return _page_moved and _page_finger==event.index
 	if _page_finger<0 or event.index!=_page_finger:return false
 	var offset: Vector2=event.position-_page_start
 	if offset.length()>NickRouter.DRAG_SLOP:_page_moved=true
 	if event is InputEventScreenTouch:
 		_page_finger=-1
-		if not event.canceled and absf(offset.x)>absf(offset.y):
+		if _cards!=null and _cards.help_is_open():_cards.close_help()
+		elif not event.canceled and absf(offset.x)>absf(offset.y):
 			_turn_page(offset.x)
 	return _page_moved
 
@@ -349,7 +355,15 @@ func _turn_page(distance: float) -> void:
 	if absf(distance)<60.0:return
 	var next_index: int=_page_index+(1 if distance<0.0 else -1)
 	_page_drag=0.0
+	if next_index==_page_view._pages.size():_mount_card_page(_page_view)
 	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
+
+## The card page follows the equipment pages; without its original record in
+## the installed pack the window ends at the equipment pages.
+func _mount_card_page(pages: Node2D) -> bool:
+	if _cards!=null and is_instance_valid(_cards.page) and _cards.page.get_parent()==pages:return false
+	if _cards==null:_cards=load(CARD_PAGE_SCRIPT).new()
+	return _cards.mount(_pack,_hud.get_ref(),pages,pages._pages.size())
 
 func _equipment_tab_requested() -> Dictionary:
 	return {"ok":true,"handled":true}
@@ -610,6 +624,7 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 				info.player.set_bound_visible(EQUIP_SETS[i][1],i!=active)
 				info.player.set_bound_visible(EQUIP_SETS[i][3],i==active)
 			_live_set=active
+	if _cards!=null:_cards.refresh()
 	return {"ok":true,"handled":true,"tab":"equipment","changed_slots":changed,"game_state_written":false}
 
 func refresh() -> Dictionary:
@@ -904,6 +919,7 @@ func is_open() -> bool:
 
 func close() -> void:
 	if personal_page!=null:personal_page.close()
+	if _cards!=null:_cards.close()
 	_live_slots.clear()
 	_live_set=-1
 	_nick_inputs.clear()
