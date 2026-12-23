@@ -145,7 +145,7 @@ func exercise() -> void:
 	check(world.hud.log_history.slice(logs).all(func(line: String) -> bool:return not line.contains("강화 성공") and not line.contains("소실")),"no result line for rolls that were not kept")
 	refused.finish("",false)
 	# The same rolls as one round.
-	var publishes: int=world.hud_publish_counts.full
+	var publishes: int=hud_updates()
 	var writes: int=world.equipment_collections.save_writes
 	var series: RefCounted=world.enhancement_series_begin(scroll,picks,6)
 	started=Time.get_ticks_usec()
@@ -153,7 +153,11 @@ func exercise() -> void:
 	evidence["round_ms"]=(Time.get_ticks_usec()-started)/1000
 	check(made==RINGS and series.steps.map(func(step: Dictionary) -> String:return str(step.result))==singles,"one round rolls the 35 rings once, with the single rolls' results")
 	check(world.equipment_collections.save_writes==writes+1,"one save (%d)" % (world.equipment_collections.save_writes-writes))
-	check(world.hud_publish_counts.full==publishes+1,"one HUD update (%d)" % (world.hud_publish_counts.full-publishes))
+	check(hud_updates()==publishes+1,"one HUD update (%d)" % (hud_updates()-publishes))
+	var full: int=world.hud_publish_counts.full
+	var shown: String=JSON.stringify(world.hud.character_state,"",true,true)
+	world._update_hud()
+	check(full==world.hud_publish_counts.full-1 and shown==JSON.stringify(world.hud.character_state,"",true,true),"what that update shows is what a full publish shows")
 	var got: Dictionary=ledger()
 	for key: String in want:check(got[key]==want[key],"the round leaves the single rolls' "+key+("" if got[key]==want[key] else ": %s / %s" % [str(got[key]).left(200),str(want[key]).left(200)]))
 	check(on_disk()==live(),"the whole round is on disk: "+str([on_disk(),live()]).left(600))
@@ -183,6 +187,11 @@ func exercise() -> void:
 	world.queue_free()
 	await process_frame
 
+## The HUD is published once per round: in full, or, when no worn item was
+## rolled, only what the bag shows (world.publish_bag_change_hud).
+func hud_updates() -> int:
+	return int(world.hud_publish_counts.full)+int(world.hud_publish_counts.bag_changes)
+
 ## 안전 구간 (2026-03-04 패치 노트): from +0 to the item's safe level in one
 ## go and one save, then +1 per round.
 func safe_section() -> void:
@@ -199,10 +208,10 @@ func safe_section() -> void:
 	if not check(rows.size()==3 and int(rows[0].safe_level)>1,"the gloves have a 안전 구간: "+str(rows.map(func(row: Dictionary) -> int: return int(row.safe_level)))):return
 	var safe: int=int(rows[0].safe_level)
 	var writes: int=world.equipment_collections.save_writes
-	var publishes: int=world.hud_publish_counts.full
+	var publishes: int=hud_updates()
 	var series: RefCounted=world.enhancement_series_begin(armor,gloves,safe+1)
 	check(series.next_is_safe() and series.round_once()==3*safe and gloves.all(func(raw: String) -> bool: return world._item_instance_level(raw.get_slice("@@@",1),"")==safe),"+0 to +%d at once" % safe)
-	check(world.equipment_collections.save_writes==writes+1 and world.hud_publish_counts.full==publishes+1,"one save and one HUD update for the 안전 구간")
+	check(world.equipment_collections.save_writes==writes+1 and hud_updates()==publishes+1,"one save and one HUD update for the 안전 구간")
 	check(not series.next_is_safe() and series.next_level()==safe+1 and series.round_once()==3 and not series.pending(),"then one +1 round")
 	series.finish("",false)
 
