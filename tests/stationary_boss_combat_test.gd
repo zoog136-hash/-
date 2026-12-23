@@ -25,6 +25,11 @@ extends SceneTree
 ## drop roll); be released to its slot's respawn timer and spawn again.
 ## Without the pack the installed part reports skipped.
 ##
+## An AI user that hit a fixed boss (first boss only): in the boss's reach it is
+## the boss's foe as for any monster; out of reach the boss cannot walk to it
+## and fights the player beside it instead of standing idle until that user
+## dies or goes 900 px away. The player still gets the kill's reward.
+##
 ## Bosses (2026-12-07 user decision "보스는 보스 드랍으로 처리",
 ## current523_source_spawns.STATIONARY_BOSSES): each is placed as a field boss
 ## (mode "boss", one life per class, wall-clock timer of boss_respawn_seconds
@@ -233,6 +238,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	row["attacked"] = hits[0] > 0
 	check(hits[0] > 0, label + ": attacks the player in reach (%d frames)" % attack_frames)
 	check(actor.global_position.distance_to(spot) < 1.0, label + ": stays on its spot while fighting")
+	if boss == FIXED_BOSSES[0]: await _ai_user_foe(actor, label, row)
 	# Takes damage from the player's normal attack.
 	var hp_before: int = actor.hp
 	# High-AC bosses (AC -187..-350) are often missed by a starter knight:
@@ -304,6 +310,9 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	check(kill_sources.all(func(v: int) -> bool: return v == drop_npc), label + ": the kill's floor drops come from its boss drop table: " + str(kill_sources))
 	row["gold"] = int(world.gold) - gold_before
 	row["experience"] = int(world.experience) - exp_before
+	if boss == FIXED_BOSSES[0]:
+		check(actor.has_meta("rewarded_life_id") or int(row.experience) > 0, label + ": hit by an AI user before, its kill still rewards the player (%d)" % int(row.experience))
+		check(int(world.ai_users.state.member(str(row.ai_user)).get("exp", 0)) == int(row.ai_user_exp), label + ": the AI user gets no part of that kill")
 	check(not is_instance_valid(slot.monster) or slot.monster != actor or actor.dead, label + ": slot released")
 	# Boss respawn timer: the boss director's wall-clock deadline is the boss
 	# time of its Land (a boss slot's own countdown is not used).
@@ -356,6 +365,68 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	slot.remaining = INF
 	world.player.global_position = fight_spot
 	return row
+
+## The player stands in reach the whole time and the boss is always provoked;
+## only the AI user's distance changes. Counts over six seconds of game time.
+func _ai_user_foe(actor: TwilightMonster, label: String, row: Dictionary) -> void:
+	var service: Variant = world.ai_users
+	service.clear_actors()
+	service._populated = true # no other AI user joins this fight
+	var user: Variant = service.spawn_one()
+	if not check(user != null, label + ": an AI user on the field"): return
+	user.set_physics_process(false)
+	row["ai_user"] = str(user.user_id)
+	row["ai_user_exp"] = int(service.state.member(str(user.user_id)).get("exp", 0))
+	var spot: Vector2 = actor.global_position
+	for i: int in 100: # its own strike path; one landed hit makes it the foe
+		if actor.ai_user_foe == user: break
+		service._strike_monster(user, actor)
+	if not check(actor.ai_user_foe == user, label + ": the AI user's hit makes it the boss's foe"): return
+	var near: Vector2 = Vector2(0, 40)
+	var far: Vector2 = Vector2(0, 300)
+	var alone: Dictionary = await _foe_window(actor, null, [far])
+	var close: Dictionary = await _foe_window(actor, user, [near])
+	var away: Dictionary = await _foe_window(actor, user, [far])
+	# The boss decides every second frame: a period of three meets both.
+	var edge: Dictionary = await _foe_window(actor, user, [near, far, far])
+	row["ai_user_foe"] = {"alone":alone, "near":close, "far":away, "edge":edge}
+	check(int(alone.player) >= 3, label + ": attacks the player with no AI user: " + str(alone))
+	check(int(close.strikes) >= int(alone.strikes) - 1 and int(close.player) == 0, label + ": an AI user in reach is fought as before: " + str(close))
+	check(int(away.player) >= int(alone.player) - 1, label + ": an AI user out of reach does not stop it from attacking the player beside it: " + str(away))
+	check(int(edge.strikes) >= int(alone.strikes) - 1 and int(edge.strikes) <= int(alone.strikes) + 1 and int(edge.cancelled) == 0, label + ": a foe at the edge of its reach neither breaks nor speeds up its attacks: " + str(edge))
+	check(actor.ai_user_foe == user and actor.global_position.distance_to(spot) < 1.0, label + ": it keeps that foe and its spot")
+	service.clear_actors()
+	service._populated = true
+	service.respawn_clock = -100000.0
+
+func _foe_window(actor: TwilightMonster, foe: Variant, offsets: Array) -> Dictionary:
+	var count: Dictionary = {"strikes":0, "player":0, "cancelled":0}
+	var on_strike: Callable = func(_id: int) -> void: count.strikes += 1
+	var on_cancel: Callable = func(_id: int) -> void: count.cancelled += 1
+	var on_player: Callable = func(_a: Variant, _d: Variant, _k: Variant) -> void: count.player += 1
+	# An attack begun in the previous window ends before this one counts.
+	actor.ai_user_foe = foe
+	for i: int in 600:
+		if not actor.motion.active: break
+		actor.aggro_remaining = 10.0
+		world.hp = world.max_hp
+		await physics_frame
+	actor.attack_cooldown = 0.0
+	actor.motion.strike.connect(on_strike)
+	actor.motion.cancelled.connect(on_cancel)
+	actor.player_hit.connect(on_player)
+	for i: int in 360:
+		actor.aggro_remaining = 10.0
+		world.hp = world.max_hp
+		world.ai_users.respawn_clock = 0.0
+		if foe != null:
+			foe.hp = foe.max_hp
+			foe.global_position = actor.global_position + (offsets[i % offsets.size()] as Vector2)
+		await physics_frame
+	actor.motion.strike.disconnect(on_strike)
+	actor.motion.cancelled.disconnect(on_cancel)
+	actor.player_hit.disconnect(on_player)
+	return count
 
 func real_main(base: String) -> void:
 	if root.get_node_or_null("Source523Pack") == null or not bool(root.get_node("Source523Pack").get("configured")):

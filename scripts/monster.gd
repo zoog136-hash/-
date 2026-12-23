@@ -997,6 +997,9 @@ func _tick_ai_user_foe(delta: float) -> bool:
 			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
 			_ai_user_strike_sequence = motion.begin_attack(minf(.68,attack_interval*.75),goal-global_position,style,motion.profile.marker_for(style))
 		return true
+	# A fixed (고정형) body cannot walk to a foe out of its reach: it goes on
+	# with the player instead of standing idle beside them.
+	if source_host_stationary: return false
 	if is_held():
 		velocity = Vector2.ZERO
 		return true
