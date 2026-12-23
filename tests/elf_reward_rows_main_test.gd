@@ -1,6 +1,8 @@
 extends SceneTree
 ## 요정 숲 방어전 win rewards on the original Mission_List_ElfDefense_Quest
-## rows (요정 숲·영지 활동, opened from ≡ by touch on actual Main with the pack):
+## rows (요정 숲·영지 활동 -> 요정 숲 방어전 입장·보상 -> Btn_Reward of the
+## original page, opened from ≡ by touch on actual Main with the pack; the
+## page's own list of the same rows stays for a pack without that page):
 ## all twelve rows with the QuestView title, the goal text with this week's
 ## progress "(n/N)", one Common_Slot per QuestReward item and the authored
 ## states (진행 중 / 보상 받기 / 완료). Real taps: a locked row grants nothing,
@@ -22,6 +24,7 @@ const ROWS=preload("res://scripts/content523/elf_reward_rows.gd")
 const Content=preload("res://scripts/content523/content523.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
+const BACK=preload("res://scripts/ui/back_key.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const ITEMS=preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Expected per row: the existing claim's own staging, uncommitted (the same
@@ -98,9 +101,37 @@ func pack_free() -> void:
 func page() -> Control:
 	return hud.workspace.find_child("Content523Panel",true,false)
 
-func list() -> Control:
-	var panel: Control=page()
-	return panel.find_child("ElfForest523Rewards",true,false) if panel!=null else null
+func window() -> RefCounted:
+	return hud.original_main_ui_controller.feature_window("elf_defense")
+
+func list() -> Node:
+	return window()._scene.find_child("ElfForest523Rewards",true,false) if window()!=null and window().is_open() else null
+
+## One tap further: the page's entry button, then the original Btn_Reward.
+func open_rows() -> bool:
+	var inline: bool=page().find_child("ElfForest523Rewards",true,false)==null
+	page()._elf_native_failed=true
+	page().refresh()
+	await frames(6)
+	var own: Node=page().find_child("ElfForest523Rewards",true,false)
+	check(inline and own!=null and own.get_child_count()==12,"the page's own twelve rows stay for a pack without the original page")
+	page()._elf_native_failed=false
+	page().refresh()
+	await frames(6)
+	var entry: Control=page().find_child("ElfForest523Open",true,false)
+	if not check(entry!=null,"요정 숲 방어전 입장·보상"):return false
+	await reveal(entry)
+	if headless():(entry as Button).pressed.emit()
+	else:await tap_at(center(entry))
+	await frames(10)
+	if not check(window()!=null and window().is_open(),"the original 요정 숲 방어전 page opens"):return false
+	await open_layer()
+	return check(window().rewards_open and list()!=null,"Btn_Reward shows the rows")
+
+func open_layer() -> void:
+	var found: Dictionary=window()._locate(window()._scene,window()._out,window().REWARD_BUTTON+"/Btn_Reward")
+	await tap_at(center(Shell.area(found.player,found.offset)))
+	await frames(6)
 
 func open_page() -> bool:
 	var controller: Object=hud.original_main_ui_controller
@@ -140,7 +171,7 @@ func slots(cell: Node) -> int:
 ## Scrolls the page so `cell` shows, then the claim button's centre.
 func reveal(cell: Control) -> void:
 	var scroll: ScrollContainer=hud.workspace.find_child("Content523Scroll",true,false)
-	if scroll!=null:scroll.ensure_control_visible(cell)
+	if scroll!=null and scroll.is_ancestor_of(cell):scroll.ensure_control_visible(cell)
 	await frames(6)
 
 ## The HUD quick-slot bar's top edge on the canvas (its slot buttons).
@@ -157,11 +188,11 @@ func quickbar_top() -> float:
 	return top
 
 func main() -> void:
-	if not await open_page():return
+	if not await open_page() or not await open_rows():return
 	var service: RefCounted=world.content523
 	var rows: Array=service.elf_rewards()
 	if not check(rows.size()==12,"twelve original win rewards: %d" % rows.size()):return
-	var rewards: Control=list()
+	var rewards: Node=list()
 	if not check(rewards!=null and rewards.get_child_count()==12,"twelve Mission_List_ElfDefense_Quest rows"):return
 	# Before any win: titles, goals (0/N), slots, 진행 중; a tap grants nothing.
 	var shown: Array=[]
@@ -212,6 +243,7 @@ func main() -> void:
 	next.elf.wins=maxi(12,int(next.elf.get("wins",0)))
 	service.state=next
 	page().refresh()
+	window().refresh()
 	await frames(10)
 	var claims: Array=[]
 	for index: int in 12:
@@ -247,16 +279,23 @@ func main() -> void:
 		var done: Dictionary=texts(list().get_child(index))
 		check(done.has("Label_Complete") and not done.has("Label_Progress"),"row %d shows 완료 %s" % [int(row.win_no),str(done)])
 	evidence["claims"]=claims
-	# Bottom of the page: every claim button the scroll shows stays above the bar.
+	# Every reward row of the layer stays above the bar; then, back on
+	# 요정 숲·영지 활동, the bottom of its scroll does too.
 	var scroll: ScrollContainer=hud.workspace.find_child("Content523Scroll",true,false)
 	if scroll!=null and not headless():
-		scroll.scroll_vertical=int(scroll.get_v_scroll_bar().max_value)
-		await frames(6)
 		var bar: float=quickbar_top()
 		var low: Array=[]
+		check(list()!=null and list().get_child_count()==12,"the layer still shows the twelve rows")
 		for cell: Control in (list().get_children() if list()!=null else []):
 			var rect: Rect2=cell.get_global_rect()
 			if root.get_visible_rect().intersects(rect) and rect.end.y>bar:low.append({"cell":str(cell.name),"bottom":snappedf(rect.end.y,0.1)})
+		BACK.press_escape(root)
+		await frames(6)
+		BACK.press_escape(root)
+		await frames(10)
+		check(hud.workspace.visible and not window().is_open(),"back to the page")
+		scroll.scroll_vertical=int(scroll.get_v_scroll_bar().max_value)
+		await frames(6)
 		# The page's own travel buttons at the end of the scroll (no tap).
 		var own: Array=[]
 		for button: Node in page().find_children("*","Button",true,false):

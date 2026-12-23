@@ -17,12 +17,8 @@ func fallback() -> void:
 	var calls: Array=[]
 	h.blessing_target_requested.connect(func(scroll: String, target: String) -> void:calls.append([scroll,target]))
 	var target: Dictionary={"name":"장비","target_id":"장비@@@target","scroll_reference":"주문서@@@chosen","success_chance":60.0}
-	ck(Forge.request_blessing(h,"주문서",target),"existing confirmation opens without a private pack")
-	target.scroll_reference="주문서@@@other"
-	var confirm: Control=h.get_node("Root/TwilightConfirmation")
-	await frames()
-	await tap(confirm.confirm_button,"blessing confirmation")
-	ck(calls==[["주문서@@@chosen","장비@@@target"]],"confirmation retains both selected references")
+	ck(Forge.request_blessing(h,"주문서",target),"축복 부여 is requested without a private pack")
+	ck(calls==[["주문서@@@chosen","장비@@@target"]] and h.get_node_or_null("Root/TwilightConfirmation")==null,"at once, with both selected references and no confirmation")
 
 func references(id: int) -> Array[String]:
 	var result: Array[String]=[]
@@ -269,12 +265,9 @@ func bless_routes(weapon: String) -> void:
 	var chance: float=window._entry().get("success_chance",-1)
 	ck(chance>0 and chance<=100 and window._entry().success_basis==preload("res://scripts/equipment_blessing.gd").SOURCE_BASIS,"target's original BlessSuccessRate")
 	await tap(enchant_button(window,window.P_ENCHANT+"Btn_Probability_Bless"),"original blessing chance")
-	await tap(enchant_button(window,window.P_SMELT_START),"original start blessing")
-	var dialog: Control=h.get_node_or_null("Root/TwilightConfirmation")
-	if not ck(is_instance_valid(dialog) and remaining(refs[1])==chosen,"original start waits for confirmation"):return
 	w._set_item_locked(refs[1],true)
-	await tap(dialog.confirm_button,"confirm after selected stock locks")
-	ck(remaining(refs[0])==sibling and remaining(refs[1])==chosen,"stale confirmation preserves both stacks")
+	await tap(enchant_button(window,window.P_SMELT_START),"original start blessing after the selected stock locks")
+	ck(remaining(refs[0])==sibling and remaining(refs[1])==chosen and not window.is_presenting(),"a locked scroll preserves both stacks and shows no result")
 	w._set_item_locked(refs[1],false)
 	var disk: String=hash_file()
 	var state: int=w.rng.state
@@ -284,11 +277,9 @@ func bless_routes(weapon: String) -> void:
 	ck(not applied and disk==hash_file() and w.rng.state==state and remaining(refs[1])==chosen and remaining(refs[0])==sibling,"failed save restores both stocks, RNG and original file")
 	h.inventory_item_activated.emit(refs[1]);await frames()
 	window.select_target(weapon)
+	while Time.get_ticks_msec()<window._bless_again_at:await process_frame
 	await tap(enchant_button(window,window.P_SMELT_START),"retry original blessing")
-	dialog=h.get_node_or_null("Root/TwilightConfirmation")
-	if not ck(is_instance_valid(dialog),"confirmation for fresh selected receipt"):return
-	await tap(dialog.confirm_button,"confirm original blessing")
-	ck(remaining(refs[0])==sibling and remaining(refs[1])==chosen-1,"exactly the confirmed sibling was debited")
+	ck(remaining(refs[0])==sibling and remaining(refs[1])==chosen-1,"exactly the selected sibling was debited")
 	ck(not w.consumable_service.apply_bless_scroll(name_value+"@@@removed",weapon,0.0),"missing UID cannot fall back to name balance")
 	w._load_game(true);await frames()
 	ck(remaining(refs[0])==sibling and remaining(refs[1])==chosen-1,"reload retains exact physical debit")
