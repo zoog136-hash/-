@@ -399,7 +399,7 @@ func _input(event: InputEvent) -> void:
 			_cancel_native_buttons()
 		else:
 			var active: Array=[]
-			_collect_native_buttons(chooser.popup if is_instance_valid(chooser.popup) else chooser.scene,active)
+			_collect_native_buttons(chooser.input_scene(),active)
 			_native_buttons.route(event,event.position,active)
 		get_viewport().set_input_as_handled()
 		return

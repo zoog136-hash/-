@@ -656,6 +656,9 @@
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
   },
+  "original_ui_refine_outcome_main_test": {
+   "reason": "Needs the original 523 pack: 질서의 연금 by touches plays its whole original roulette for a saved failure and success, and a refused save shows none and keeps everything."
+  },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
   },
