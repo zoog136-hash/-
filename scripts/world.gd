@@ -4984,6 +4984,8 @@ func _collect_ground_drop(drop: Button) -> bool:
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
 
+## The one pickup distance: every pickup path (AUTO, by hand, original drops,
+## stacks put down by the player) reads it here.
 func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
