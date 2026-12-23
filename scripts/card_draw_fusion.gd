@@ -59,13 +59,44 @@ static func card_id(record: Dictionary) -> String:
 	# Older records lacking sourceId use a deterministic, namespaced fallback.
 	return "fallback:" + str(record.get("grade", "")) + ":" + name_value + ":" + str(record.get("type", ""))
 
+## [list, length] of each card list the engine was configured from.
+var _configured_lists: Array = []
+
+static func same_lists(before: Array, now: Array) -> bool:
+	if before.size() != now.size() or before.is_empty(): return false
+	for at: int in before.size():
+		if not is_same(before[at][0], now[at][0]) or before[at][1] != now[at][1]: return false
+	return true
+
+static func _card_lists(catalog: Dictionary) -> Array:
+	var lists: Array = []
+	for category: String in CATEGORIES:
+		var list: Variant = catalog.get(category, [])
+		lists.append([list, list.size() if list is Array else 0])
+	return lists
+
+## Configures a scratch engine for the same catalog as `live` without walking
+## thousands of cards again: the grade pools and known ids are only read after
+## configure(). Anything else is configured in full.
+func configure_like(live: Variant, catalog: Dictionary) -> void:
+	if not live is Object or live.get_script() != get_script() or not same_lists(live._configured_lists, _card_lists(catalog)):
+		configure(catalog)
+		return
+	configure({})
+	pools = live.pools
+	known_ids = live.known_ids
+	source_merge_blocked = live.source_merge_blocked
+	_configured_lists = live._configured_lists
+
 func configure(catalog: Dictionary) -> void:
+	_configured_lists = _card_lists(catalog)
 	source_card_receipts.clear()
 	pending_acquisition_confirmation.clear()
 	preserved_unmapped_collection.clear()
-	source_merge_blocked.clear()
-	pools.clear()
-	known_ids.clear()
+	# New tables: a scratch engine may still share the former ones.
+	source_merge_blocked = {}
+	pools = {}
+	known_ids = {}
 	owned.clear()
 	spare.clear()
 	pity.clear()

@@ -89,6 +89,7 @@ const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
 var _fusion_available:=false
 var _retry_key: String=""
 var _retry_item_id: int=0
+var _opened_frame: int=-1
 var _pending_faces: Dictionary={}
 var _guard_id: int=0
 
@@ -101,6 +102,16 @@ func required_members() -> Array[String]:
 # synchronously. Never keep these records across packs or retry callbacks.
 func _share_stage_records() -> bool:
 	return true
+
+## The few scene records of the last draws, for the pack they were read from:
+## each draw used to read the same ones from the file again.
+var _draw_trees: Dictionary={}
+var _draw_trees_pack: int=0
+func _first_stage_trees() -> Dictionary:
+	var id: int=_pack.get_instance_id() if _pack!=null else 0
+	if id!=_draw_trees_pack or _draw_trees.size()>=StageReads.MAX_MEMBERS:_draw_trees={}
+	_draw_trees_pack=id
+	return _draw_trees
 
 func _root_member() -> String:
 	return ROOT
@@ -135,7 +146,14 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	opened.clear()
 	opened.resize(results.size())
 	opened.fill(false)
+	_opened_frame=Engine.get_process_frames()
 	return open_window(parent)
+
+## Taps queued while a draw was being worked out arrive in the same frame as
+## its result. Nobody has seen that result yet: three of them turned the cards,
+## closed the window and used the next pack from the quick slot below it.
+func taps_wait_for_picture() -> bool:
+	return is_open() and _opened_frame==Engine.get_process_frames()
 
 # Use the issuing owner's identity, never the reveal title. In particular a
 # physical ticket must not switch to another stack or an aggregate balance.
@@ -350,8 +368,14 @@ func _show_back(root: Node2D, out: Dictionary, cell: String, card_category: Stri
 	_set_visible(root,out,cell+"/Panel",false)
 	var nested: Node2D=GradeFx.project(self,root,out,cell)
 	if nested==null:return false
-	var clip: String=back_clip(card_category)
-	var list: Array=nested.source_tree.get("animationList",[])
+	return alias_back(nested.source_tree,back_clip(card_category))
+
+## Adds the set's "Fx_Start" to `tree` as another name of its `clip`. Scenes of
+## one member share their list (SpriteScene._scoped_trees), so this scene gets
+## a list of its own: appended to the shared one, the back of the category drawn
+## first stayed on every later draw (마법인형 dealt with the 변신 back).
+static func alias_back(tree: Dictionary, clip: String) -> bool:
+	var list: Array=tree.get("animationList",[])
 	var found: Dictionary={}
 	for entry: Dictionary in list:
 		if entry.name==SET_CELL_CLIP:return true
@@ -360,7 +384,7 @@ func _show_back(root: Node2D, out: Dictionary, cell: String, card_category: Stri
 	var alias: Dictionary=found.duplicate(true)
 	alias["name"]=SET_CELL_CLIP
 	alias["twilight_alias_of"]=clip
-	list.append(alias)
+	tree["animationList"]=list+[alias]
 	return true
 
 ## Shows the face of the cell at `cell`: {lit}.

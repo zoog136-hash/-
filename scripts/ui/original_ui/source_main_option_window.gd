@@ -282,7 +282,7 @@ func row_value(key: String, fallback: Variant="") -> String:
 		UI_SCALE_KEY:return "100%"
 		# Nothing chosen yet: show what the game does, not the authored mark.
 		Prefs.FPS_KEY:fallback="Normal"
-		Prefs.PAD_KEY:fallback="on"
+		Prefs.PAD_KEY,Prefs.SLOT_ORDER_KEY:fallback="on"
 		_:
 			# One setting on two pages reads the same on both.
 			if canonical!=key:fallback=_control(canonical).get("default",fallback)

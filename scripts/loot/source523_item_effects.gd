@@ -277,6 +277,21 @@ static func _summit_location(definition: Dictionary) -> Dictionary:
 		"consume_delay_ms":0,"consume_sprite_id":0,"min_level":68,"source":{"table":"Territories","id":SUMMIT_ENTRANCE_TERRITORY},
 		"approximation":"TWILIGHT_summit_scroll_description_and_existing_tower_regions"}
 
+## 오만의 탑 / 신념의 탑 items work where the original says: "오만과 신념의 탑
+## 입구에서 / 탑 내부에서만 사용 가능" (their 사용 지역 rows). User decision
+## 2026-12-23: the first way in is always the 오만과 신념의 탑 village, its
+## portals lead to the two 1층, every other floor takes its scroll. Only these
+## four classes; other fixed-destination items keep working anywhere.
+const TOWER_USE_CLASSES: Array[int] = [42,10442,10571,10581]
+const TOWER_USE_TEXT_ID: int = 29264
+static func _tower_origin_problem(world: Node, contract: Dictionary) -> String:
+	var classes: Array = (contract.usable_classes as Array).filter(func(id: int) -> bool: return id in TOWER_USE_CLASSES)
+	if classes.is_empty(): return ""
+	var areas: Variant = consume_areas(classes)
+	if areas is Array and _inside(world,areas,world.player.global_position): return ""
+	var text: String = str(SOURCE.row("UIErrorTextData_Korean",TOWER_USE_TEXT_ID).get("Description","")).strip_edges()
+	return "%s 오만과 신념의 탑 입구나 탑 안에서 사용하세요" % (text if not text.is_empty() else "사용할 수 없는 지역입니다.")
+
 ## 보고서2 NEW04 (원본 소비 규칙): a ConsumeTerritories point is inside when
 ## StartX <= x < EndX and StartY <= y < EndY (end exclusive; Rect2i.has_point is
 ## the same half-open test). A row with End <= Start contains no cell.
@@ -585,6 +600,8 @@ static func prepare(world: Node, record: Dictionary, kind: String) -> Dictionary
 		if not world.has_method("current523_aden_source_active") or not world.current523_aden_source_active(): return {"ok":false,"reason":"원본 523 지도에서만 사용할 수 있습니다 · 주문서 보존"}
 		var minimum: int = int(contract.get("min_level",0))
 		if minimum>0 and world.level<minimum:return {"ok":false,"reason":"%d레벨 이상부터 사용할 수 있습니다 · 주문서 보존" % minimum}
+		var outside: String = _tower_origin_problem(world,contract)
+		if not outside.is_empty(): return {"ok":false,"reason":outside+" · 주문서 보존"}
 		if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or int(world.hp)<=0 or not world.charge_skill.is_empty() or float(world.portal_cooldown)>0: return {"ok":false,"reason":"현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"}
 		var land_rows: Array[Dictionary] = SOURCE.rows_matching("Land","ID",{int(contract.land_id):true})
 		var moving: Dictionary = {"ok":true,"travel":{"land_id":int(contract.land_id),"bounds":contract.bounds},"consume_delay_ms":int(contract.consume_delay_ms),"consume_sprite_id":int(contract.consume_sprite_id),"message":"%s · %s(으)로 이동" % [display, _land_label(str(land_rows[0].get("Name",""))) if land_rows.size()==1 else str(contract.land_id)]}

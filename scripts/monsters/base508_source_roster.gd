@@ -8,6 +8,7 @@ const BINDINGS = preload("res://scripts/monsters/base508_monster_bindings.gd")
 const PACK = preload("res://scripts/monsters/base508_monster_pack_cache.gd")
 const BOSS_COMBAT = preload("res://scripts/monsters/base508_boss_combat.gd")
 const HOST_ACTIONS = preload("res://scripts/monsters/base508_boss_host_adoptions.gd")
+const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 static var _data: Dictionary = {}
 static var _by_npc: Dictionary = {}
 static func data() -> Dictionary:
@@ -17,6 +18,21 @@ static func data() -> Dictionary:
 			_data = value
 			for row: Dictionary in value.get("source_id_records", []): _by_npc[int(row.npc_id)] = row
 	return _data
+## The ServerLimitSetIDs this spawn view may carry: 0 (every server) and its
+## own set when that names the offline Korean world 1 profile. The field's
+## regions (current523_source_spawns.local_server_set) and the admission
+## (patch523_spawn_policy) already read a set this way. This lookup accepted
+## only 0, so every region of such a view was built and then dropped without a
+## slot: the ten 오만의 탑 floor bosses, the 에스카로스 bosses, 데스나이트 and
+## 베리스 of 아덴 and 화염의 데스나이트 never appeared (2026-12-23 user report
+## "오만 층별 보스는 없나?").
+static func _allowed_sets(view_id: int) -> Array:
+	var set_id: Variant=SOURCE.row("NpcSpawnPackNpcClassView",view_id).get("ServerLimitSetID",0)
+	if not SERVER_PROFILE._integer(set_id) or int(set_id)==0:return [0]
+	var local: Dictionary=SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
+	var rows: Array=SOURCE.related("ServerLimit","ServerLimitSetID",int(set_id))
+	return [0,int(set_id)] if SERVER_PROFILE.rows_allow(rows,str(local.ServiceRegionCode),int(local.WorldNo)) else [0]
+
 static func _current_record(source_key: String,host: Dictionary) -> Dictionary:
 	return _current_lookup(source_key,host).record
 
@@ -41,11 +57,12 @@ static func _current_lookup(source_key: String,host: Dictionary) -> Dictionary:
 	var category: Dictionary=SOURCE.row("NpcCategory",int(raw.get("Category",-1)))
 	if category.is_empty():return _empty("npc_category_missing",false)
 	if category.get("IsAttackable")!=true or category.get("Name")=="Citizen":return _empty("not_attackable",true)
-	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),host)
+	var sets: Array=_allowed_sets(int(ids.view_id))
+	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),host,sets)
 	if result.is_empty():
 		# The context's own reason for the empty record (read only on this
 		# path; base508_monster_context stays unchanged, a sealed producer input).
-		var reason: String=str(CONTEXT.context(int(ids.npc_id),int(ids.view_id),int(ids.link_id)).get("reason","context_record_empty"))
+		var reason: String=str(CONTEXT.context(int(ids.npc_id),int(ids.view_id),int(ids.link_id),sets).get("reason","context_record_empty"))
 		return _empty(reason,CONFIRMED_CONTEXT_EMPTY.has(reason))
 	result["sourceId"]=source_key;result["source_m_catalog_key"]=source_key
 	# Empty old visual path is deliberate: it cannot select the old actor pack.
@@ -147,7 +164,7 @@ static func visual_record(source_key: String,_manifest_path: String,allow_contex
 	if ids.is_empty() or SOURCE.identity().is_empty():return {}
 	var raw: Dictionary=SOURCE.row("NpcClass",int(ids.npc_id))
 	if raw.get("TestNPC")!=false or not SOURCE.declared_exclusion("NpcClass",raw).is_empty():return {}
-	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),{"atk":0,"speed":0.0,"source_m_visual_only":true,"source_m_host_combat_ready":false,"source_m_allow_contextual":allow_contextual})
+	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),{"atk":0,"speed":0.0,"source_m_visual_only":true,"source_m_host_combat_ready":false,"source_m_allow_contextual":allow_contextual},_allowed_sets(int(ids.view_id)))
 	if result.is_empty():return {}
 	result["source_m_asset_manifest_path"]=""
 	result["source_m_current523_final"]=true
