@@ -7,7 +7,8 @@ extends SceneTree
 ## a reached row grants its items once (the same items the old buttons
 ## named), a second tap grants nothing, every claim button sits above the
 ## HUD quick-slot bar where it is tapped, and at the end of the scroll the
-## page's 가호 / 영지 퀘스트 buttons do too. A reward without a pack picture
+## page's 영지 퀘스트 travel buttons do too (the 가호 buttons are not shown,
+## user decision 2026-12-23). A reward without a pack picture
 ## is named in Label_1 (TWILIGHT text) and ends left of its slot.
 ## Fixture (not an original value): this week's and the total wins set to 12.
 ## Headless (pack CI): the renewal window has no real layout without a
@@ -256,16 +257,16 @@ func main() -> void:
 		for cell: Control in (list().get_children() if list()!=null else []):
 			var rect: Rect2=cell.get_global_rect()
 			if root.get_visible_rect().intersects(rect) and rect.end.y>bar:low.append({"cell":str(cell.name),"bottom":snappedf(rect.end.y,0.1)})
-		# The page's own buttons at the end of the scroll (no tap: 가호 is saved).
+		# The page's own travel buttons at the end of the scroll (no tap).
 		var own: Array=[]
 		for button: Node in page().find_children("*","Button",true,false):
 			var name: String=str(button.name)
-			if not (name.begins_with("ElfForest523Blessing_") or name.begins_with("TerritoryQuest523Go_")):continue
+			if not name.begins_with("TerritoryQuest523Go_"):continue
 			var rect: Rect2=(button as Control).get_global_rect()
 			var visible_part: bool=scroll.get_global_rect().intersects(rect)
 			own.append({"button":name,"y":snappedf(rect.get_center().y,0.1),"shown":visible_part})
 			if visible_part:check(rect.get_center().y<bar and scroll.get_global_rect().has_point(rect.get_center()),"%s is tappable above the quick-slot bar at the end of the scroll (%s)" % [name,str(rect)])
-		check(own.any(func(item: Dictionary) -> bool:return bool(item.shown)),"the 가호 / 영지 퀘스트 buttons show at the end of the scroll")
+		check(own.any(func(item: Dictionary) -> bool:return bool(item.shown)),"the 영지 퀘스트 travel buttons show at the end of the scroll")
 		var page_buttons: Array=[]
 		for button: Node in (page().find_children("*","Button",true,false) if page()!=null else []):page_buttons.append(str(button.name))
 		evidence["bottom_state"]={"bar_top":snappedf(bar,0.1),"rows_below_bar":low,"own_buttons":own,"page":str(page().get_path()) if page()!=null else "",'page_buttons':page_buttons.slice(0,40),"scroll":str(scroll.get_global_rect()),"window":str(hud.workspace.get_global_rect())}
