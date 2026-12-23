@@ -18,6 +18,7 @@ const TABLES_MEMO := preload("res://scripts/boot/loading_tables_memo.gd")
 const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
+const STARTUP_CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
 const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
 ## The original Fx_Loading indicator on this loading screen (see
 ## _attach_original_loading_fx). Off until the 523.1447 crash is explained.
@@ -250,7 +251,9 @@ func _refresh_ui_pack() -> void:
 	var icons: Dictionary = ICON_STATUS.check(false)
 	var icons_missing: bool = not bool(icons.ok) and not OS.get_environment("TWILIGHT_PATCH523_CONTENT").is_empty()
 	if icons_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + ICON_STATUS.label(icons)
-	_ui_pack.add_theme_color_override("font_color", Color(1.0, 0.72, 0.35) if bool(info.outdated) or icons_missing else Color(STYLE.MUTED, 0.75))
+	var addon_missing: bool = STARTUP_CARRY.awaiting_addon
+	if addon_missing: _ui_pack.text += ("\n" if not _ui_pack.text.is_empty() else "") + STARTUP_CARRY.addon_notice()
+	_ui_pack.add_theme_color_override("font_color", Color(1.0, 0.72, 0.35) if bool(info.outdated) or icons_missing or addon_missing else Color(STYLE.MUTED, 0.75))
 
 func _version_text() -> String:
 	var updater: Node = get_node_or_null("/root/Updater")

@@ -382,6 +382,8 @@ func _ready() -> void:
 		# installed startup data whose producer key is unchanged.
 		var carried: int = STARTUP_CARRY.carry(_base)
 		if carried > 0: BOOT_LOG.mark("startup_carry", {"entries": carried})
+		if STARTUP_CARRY.awaiting_addon: BOOT_LOG.mark("startup_addon_missing", {"carried": carried})
+		if not STARTUP_CARRY.rejected_receipt.is_empty(): BOOT_LOG.mark("startup_receipt_rejected", {"tag": STARTUP_CARRY.rejected_receipt})
 		if exported_install():
 			var keep := PackedStringArray()
 			for row: Dictionary in STARTUP_BAKES.build_pins(startup_source_key): keep.append(str(row.get("index_sha256", "")))

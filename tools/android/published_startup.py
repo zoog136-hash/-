@@ -17,6 +17,10 @@ from build_startup_bakes import REQUIRED
 
 SCHEMA = "twilight.current523.published-seed-reuse.v1"
 TAG = re.compile(r"startup-523\.[1-9][0-9]{0,7}")
+ADDON_NAME = re.compile(r"[a-z][0-9]{1,4}")
+ADDON_FILE = re.compile(r"twilight523-addon-[a-z0-9-]{1,64}\.zip")
+MAX_ADDON_FILES = 12
+MAX_PIN = 4096  # startup_bake_pack.gd reads no larger receipt
 
 
 def read_apk_receipt(apk_path, apk_sha, shell):
@@ -47,7 +51,27 @@ def read_apk_receipt(apk_path, apk_sha, shell):
     return receipt[ota.SEED]
 
 
-def published_archives(raw, directory, tag):
+def check_addon(addon):
+    """The add-on the loading screen asks for: its short name and ZIP names."""
+    if (not isinstance(addon, dict) or set(addon) != {"name", "files"} or not isinstance(addon["name"], str)
+            or not ADDON_NAME.fullmatch(addon["name"]) or not isinstance(addon["files"], list)
+            or not 0 < len(addon["files"]) <= MAX_ADDON_FILES or len(set(map(str, addon["files"]))) != len(addon["files"])
+            or not all(isinstance(name, str) and ADDON_FILE.fullmatch(name) for name in addon["files"])):
+        raise ValueError("invalid startup add-on name")
+    return addon
+
+
+def named_addon(name, report, raw):
+    """`report` is addon_pack_report.json of the add-on that carries exactly
+    the startup archives of the receipt `raw`."""
+    if not isinstance(report, dict) or not isinstance(report.get("parts"), list) or not isinstance(report.get("startup"), list):
+        raise ValueError("invalid add-on report")
+    if sorted(map(str, report["startup"])) != sorted(row["index_sha256"] for row in json.loads(raw)["archives"]):
+        raise ValueError("the add-on does not carry this startup archive")
+    return check_addon({"name": name, "files": [part.get("file") if isinstance(part, dict) else None for part in report["parts"]]})
+
+
+def published_archives(raw, directory, tag, addon=None):
     if not TAG.fullmatch(tag):
         raise ValueError("expected the existing Twm startup-523.N release tag")
     pin = json.loads(raw)
@@ -67,7 +91,11 @@ def published_archives(raw, directory, tag):
         indexes[index] = files
     if len(names) > ota.MAX_FILES or total > ota.MAX_PAYLOAD or not REQUIRED <= names:
         raise ValueError("incomplete or oversized published startup data")
-    return ota.encode({**pin, "release_tag": tag}), indexes
+    named = {"addon": check_addon(addon)} if addon is not None else {}
+    encoded = ota.encode({**pin, "release_tag": tag, **named})
+    if len(encoded) > MAX_PIN:
+        raise ValueError("startup receipt exceeds game bounds")
+    return encoded, indexes
 
 
 def selection_proof(indexes, candidate):
@@ -204,7 +232,10 @@ def export_published(args):
             if (any(base[name] != previous[name] for name in ota.BUILD_FIELDS)
                     or current["version_code"] <= base["version_code"] or current["compat_key"] != base["compat_key"]):
                 raise ValueError("candidate must be a compatible OTA newer than the prepared APK")
-            pin, indexes = published_archives(prepared_raw, args.archive_dir, args.release_tag)
+            addon = None
+            if args.addon_name:
+                addon = named_addon(args.addon_name, json.loads(args.addon_report.read_text(encoding="utf-8")), prepared_raw)
+            pin, indexes = published_archives(prepared_raw, args.archive_dir, args.release_tag, addon)
             if json.loads(pin)["source"] not in selections:
                 raise ValueError("the prepared APK's original selection must be compiled")
             names = set().union(*(files.keys() for files in indexes.values()))
@@ -271,7 +302,11 @@ def main():
     parser.add_argument("--prepared-apk-sha256", required=True)
     parser.add_argument("--release-tag", required=True)
     parser.add_argument("--selection", action="append", required=True)
+    parser.add_argument("--addon-name", help="short name of the add-on that carries the archive, e.g. a8")
+    parser.add_argument("--addon-report", type=Path, help="that add-on's addon_pack_report.json")
     args = parser.parse_args()
+    if bool(args.addon_name) != bool(args.addon_report):
+        parser.error("give --addon-name and --addon-report together")
     if not 0 < args.timeout <= 3600 or (args.status and args.output.resolve() == args.status.resolve()):
         parser.error("use a bounded timeout and distinct output paths")
     try:
