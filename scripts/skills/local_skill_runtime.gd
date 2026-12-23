@@ -62,7 +62,9 @@ func tick(delta: float) -> void:
 	for id: String in windows.keys():
 		windows[id] = float(windows[id])-delta
 		var row: Dictionary = service.catalog.record_for(id)
-		if row.is_empty() or not active(row) or world.hp <= 0 or float(windows[id]) <= 0: turn_off(row)
+		if row.is_empty() or not active(row) or world.hp <= 0 or float(windows[id]) <= 0:
+			if not row.is_empty() and world.hp > 0 and float(windows[id]) > 0: service.original_procs.weapon_ended(row)
+			turn_off(row)
 
 func suspend() -> void:
 	depth = 0
@@ -110,6 +112,8 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			service.toggles[str(row.id)] = true
 			windows[str(row.id)] = float(row.duration)
 			service.apply_buff(row)
+			var notice: String = service.original_procs.on_notice(row)
+			if not notice.is_empty(): world.hud.show_message(str(row.name) + " ON" + notice)
 	world.player.pulse_attack()
 	world._update_hud();world._request_deferred_save()
 	return true

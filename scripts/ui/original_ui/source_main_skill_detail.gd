@@ -83,6 +83,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 			learning=learning_rows(record,service.catalog)
 	var rows: Array=readout(record,skill,learning)
 	var body: String=description(record,skill)
+	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
 		"Title/Label":GradeFx.name_spec(record,str(record.name)),
@@ -286,6 +287,23 @@ static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 	var unmet: String=player_text(str(catalog.reason(record,true)))
 	for part: String in _wrapped(unmet):
 		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
+	return rows
+
+## Rows of a learned ON/OFF skill or attack proc: its state now, the material
+## of one proc unless the text below names it, and the weapon it lacks.
+static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body: String) -> Array:
+	var id: String=str(record.get("id",""))
+	if not service is Object or not service.catalog.owned(record):return []
+	var toggle: bool=str(skill.get("mode","")) in ["toggle_proc","local_toggle"] or service.progression.is_toggle(skill)
+	if not toggle and not service.original_procs.data().has(id):return []
+	var rows: Array=[]
+	if toggle:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
+	for item: String in skill.get("proc_items",{}):
+		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
+	var title: String="조건"
+	for part: String in _wrapped(service.original_procs.weapon_need(id,true if toggle else null)):
+		rows.append([title,part])
+		title=""
 	return rows
 
 ## The original's own description of this skill (SpellClass.EffectDescID ->

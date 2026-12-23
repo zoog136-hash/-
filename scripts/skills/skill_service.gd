@@ -384,7 +384,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	# it can modify with temporary effects and its own attack context.
 	skill = catalog._resolved_reference(skill)
 	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
-		return catalog.enabled(skill) and world.hp > 0
+		return (catalog.enabled(skill) or original_procs.switches_anyway(skill)) and world.hp > 0
 	# The three disable paths above only turn an existing toggle off.
 	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
@@ -396,7 +396,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif not catalog.owned(skill): reason = "미습득 또는 직업 제한"
 	elif str(skill.activation) == "passive" and not stackable.handles(skill): reason = "패시브 기술"
 	elif catalog.level_locked(skill): reason = "Lv.%d 필요" % catalog.minimum_level_for(skill)
-	elif not catalog.enabled(skill): reason = "속성 계열 제한" if catalog.school_locked(skill) else "속성 계열 또는 사용 무기 제한"
+	elif not catalog.enabled(skill) and not original_procs.switches_anyway(skill): reason = "속성 계열 제한" if catalog.school_locked(skill) else "속성 계열 또는 사용 무기 제한"
 	elif skill.mode in ["attack","status"] and skill.get("attack_type") == "melee" and not skill.get("reference_dash_only",false) and world._melee_blocked_by_weapon("melee"):
 		reason = "원거리 무기 착용 중에는 근접 공격 기술을 사용할 수 없습니다"
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
@@ -723,7 +723,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			if bool(skill.get("reference_approx523", false)) and not skill.get("stats", {}).is_empty():
 				if bool(toggles[id]): apply_buff(skill)
 				else: world.active_skill_buffs.erase(str(skill.name))
-			world.hud.show_message(str(skill.name) + (" ON" if toggles[id] else " OFF"))
+			original_procs.tell(str(skill.name) + (" ON" + original_procs.on_notice(skill) if toggles[id] else " OFF"))
 		"summon": summons.spawn(skill, teleport_landing)
 	if local_effect:
 		PUBLIC_COMBAT.apply_cast_effects(self, skill)
@@ -2445,6 +2445,7 @@ func export_state() -> Dictionary:
 
 func import_state(data: Dictionary) -> void:
 	clear()
+	original_procs.forget_weapon()
 	toggles = data.get("toggles", {}).duplicate(true)
 	progression.restore(data.get("source523_toggles",{}))
 	var saved_shields: Variant = data.get("shields", {})
