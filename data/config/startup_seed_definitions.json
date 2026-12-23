@@ -130,6 +130,13 @@
     "ClanDonatePolicy",
     "ClanCreateGameClass"
    ]
+  },
+  {
+   "report": "static_field523.gd: 스태틱 필드 reads its debuff stacks (BuffStack, BuffStackBonus) at the first cast, in combat",
+   "tables": [
+    "BuffStack",
+    "BuffStackBonus"
+   ]
   }
  ],
  "relations": [

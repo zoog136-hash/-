@@ -28,7 +28,9 @@ const REPORTED_TABLES: Array[String] = [
 	"AlchemyConstants", "AlchemyConstantByRecipeGroup", "AlchemyElementalEnchantPriceGroup", "AlchemyBlessPriceGroup", "AlchemyEnchantPriceGroup", "AlchemyResult",
 	# later reports: clan windows, card experience / level-up / fixed merge
 	"BuffCardExperienceMapping", "ClanPolicies", "UIClanBenefit", "BuffCardRuleFixedMergeView", "ClanDonateReward", "ClanExperience", "ClanReward", "BuffCardLevelUpProbability",
-	"ClanDonateWeeklyReward", "ClanMemberRankType", "ClanMemberRank", "ClanDonate", "BuffCardExperienceGrade", "BuffCardExperience", "ClanDonatePolicy", "ClanCreateGameClass"]
+	"ClanDonateWeeklyReward", "ClanMemberRankType", "ClanMemberRank", "ClanDonate", "BuffCardExperienceGrade", "BuffCardExperience", "ClanDonatePolicy", "ClanCreateGameClass",
+	# not from a report: 스태틱 필드 (static_field523.gd) reads them at its first cast
+	"BuffStack", "BuffStackBonus"]
 const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
 var checks: int = 0
 var failures: Array[String] = []
