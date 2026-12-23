@@ -381,6 +381,9 @@
    "args": ["--main"],
    "reason": "The real 거래소 window and the actual Main market part runs only with --main beside --pack=<ui> (skip_reason otherwise: 'needs -- --pack=<UI dir> --main'). --pack comes from ci_core with_ui_pack_arg."
   },
+  "elf_reward_rows_main_test": {
+   "reason": "Needs the original UI pack and definitions on actual Main: opens 요정 숲·영지 활동 from the full menu by touch and checks the twelve win rewards on Mission_List_ElfDefense_Quest rows (QuestView title, goal progress, Common_Slot items, 진행 중 / 보상 받기 / 완료); a locked row grants nothing, each reached row grants its items once by tap above the HUD quick-slot bar, and a second tap grants nothing. Without the pack it checks the goal text and state rules and reports skipped."
+  },
   "menu_original_routes_main_test": {
    "reason": "Needs the original UI pack on actual Main: checks the full menu's kept extra tiles and drives the six original routes that replace removed tiles (HUD 카드 교체, chat + 전체 filter, 마법인형 > 탐험, 연금술 > 질서, 설정 > 정보, 가방 > 상세 > 강화) by touch. Without the pack it checks the pack-free menu keeps those tiles and reports skipped."
   },
