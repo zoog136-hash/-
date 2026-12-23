@@ -32,6 +32,12 @@ const EXCLUDED_TERRITORY_TAGS: Array[String] = ["[QUEST]", "[퀘스트]", "[메�
 ## siege, party-escort, gatekeeper and companion actors.
 const NON_HUNT_CATEGORIES: Array[String] = ["Citizen", "Guard", "Slime", "SiegeNpc", "PartyNpc", "PartyImportantNpc", "LastavardGateKeeper", "Companion"]
 
+## Lands whose monsters are the stages of one encounter: [알비노] 암흑룡의
+## 실험실 and 상급 실험실. The tables put the control devices, three 암흑룡,
+## three "최종보스" on one cell and three bonus bosses there, but not the order
+## or which one comes. Spawning them all at once is not that encounter, so
+## they stay out with this reason until it is built.
+const STAGED_ENCOUNTER_LANDS: Array[int] = [48942, 48952]
 
 ## Existing boss timer rule: "aden_world" for Aden, "other_maps" elsewhere.
 static func boss_respawn_seconds(land_id: int) -> float:
@@ -79,12 +85,14 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
 
-## Field bosses from the current original only: the NpcClass or Territory name
-## carries the original "[필드보스" label. No old base508 catalog is consulted.
-static func _boss(npc: Dictionary, territory: Dictionary) -> bool:
-	for title: String in [str(npc.get("Name", "")), str(territory.get("Name", ""))]:
-		if title.contains("[필드보스") or title.contains("[필드 보스"): return true
-	return false
+## Field bosses from the current original only: the NpcClass name carries the
+## original "[필드보스" label. A territory's label does not make every kind in it
+## a boss: "[필드보스][상아탑] 감시자데몬 7층" also holds the ordinary 파사즈
+## (18603, 행운 몬스터), 8층 the 레서 데몬 (18613); its boss has a
+## UIBossNpcClass row of its own. No old base508 catalog is consulted.
+static func _boss(npc: Dictionary) -> bool:
+	var title: String = str(npc.get("Name", ""))
+	return title.contains("[필드보스") or title.contains("[필드 보스")
 
 static var _ui_bosses: Dictionary = {}
 static var _ui_bosses_generation: int = -1
@@ -127,8 +135,8 @@ const STATIONARY_BOSSES: Dictionary = {
 }
 
 ## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
-static func spawn_boss(npc: Dictionary, territory: Dictionary) -> bool:
-	return _boss(npc, territory) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+static func spawn_boss(npc: Dictionary, _territory: Dictionary) -> bool:
+	return _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
 
 ## The NpcClass whose drop rows a spawned boss rolls (its own id when no
 ## substitute is declared).
@@ -270,7 +278,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 	for relation: Dictionary in catalog.shard.spawn_relations:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
-		var reason: String = _excluded_territory(territory)
+		var reason: String = "staged_encounter" if STAGED_ENCOUNTER_LANDS.has(int(catalog.land.get("ID", -1))) else _excluded_territory(territory)
 		var schedule: Dictionary = {}
 		if reason.is_empty() and catalog.has_spawn_hold(pack_id):
 			schedule = weekly_schedule(catalog, pack_id)
