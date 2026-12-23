@@ -55,8 +55,8 @@ func exercise(controller: Node) -> void:
 		controller.close_item_tooltip()
 		await frames(4)
 	await swipe(at,Vector2(-144,0))
-	check(view._page_index==2,"no fourth equipment page from the card subslot panel")
-	for index: int in [1,0]:
+	check(view._page_index==3 and view._page_view._pages[3].renderer.source_member=="UI/FloatingUi/CharacterInfo_EquipSlotSet_D.csb","the original card page follows C")
+	for index: int in [2,1,0]:
 		await swipe(at,Vector2(144,0))
 		check(view._page_index==index,"reverse swipe "+str(index))
 	hud._close_workspace()
