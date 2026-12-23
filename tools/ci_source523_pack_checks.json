@@ -302,6 +302,9 @@
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
   },
+  "routine_claim_all_partial_main_test": {
+    "reason": "Needs the original UI pack and definitions on actual Main: the 퀘스트 window's 미션 tab 모두 받기 with three receivable 일간 missions, one of whose claims cannot be saved (injected writer error). The two others pay once, the refused one stays open with its reason, a second 모두 받기 pays nothing, and it pays once when its save works. Without the pack it reports skipped."
+  },
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },

@@ -30,6 +30,8 @@ var _scroll: float=0.0
 var _scroll_min: float=0.0
 var _drag: bool=false
 var last_result: Dictionary={}
+## The last 모두 받기 result ({ok, claimed, kept, detail} or the claim's refusal).
+var last_claim: Dictionary={}
 
 func configure(pack: RefCounted, hud: Node, refresh: Callable) -> Dictionary:
 	for member: String in REQUIRED:
@@ -176,13 +178,36 @@ func _claim(id: int) -> Dictionary:
 	if _refresh.is_valid():_refresh.call()
 	return result
 
+## 모두 받기: every receivable mission of the type in one claim. When that
+## batch is refused (one mission's reward cannot be given), each mission is
+## received on its own: the others pay once, a refused one stays open with
+## its reason (user decision 2026-12-23). The claim itself, its rules and
+## its one-save transaction stay world.routines.claim / claim_all.
 func _claim_all() -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return {"ok":false}
+	var ids: Array=[]
+	for id: int in runtime.contract().get("by_type",{}).get(_type,[]):
+		if runtime.receivable(id):ids.append(id)
 	var result: Dictionary=runtime.claim_all(_type)
+	if not result.get("ok",false) and ids.size()>1:result=_claim_each(runtime,ids,str(result.get("error","")))
+	last_claim=result
 	_report(result)
 	if _refresh.is_valid():_refresh.call()
 	return result
+
+func _claim_each(runtime: Object, ids: Array, batch_error: String) -> Dictionary:
+	var claimed: Array=[]
+	var kept: Array=[]
+	for id: int in ids:
+		if not runtime.receivable(id):continue
+		var one: Dictionary=runtime.claim(id)
+		if one.get("ok",false):claimed.append(id)
+		else:kept.append({"id":id,"error":str(one.get("error",""))})
+	if claimed.is_empty():return {"ok":false,"error":batch_error if kept.is_empty() else str(kept[0].error),"kept":kept}
+	var detail: String="미션 보상 %d건 수령" % claimed.size()
+	if not kept.is_empty():detail+=" · %d건 보존: %s" % [kept.size(),str(kept[0].error)]
+	return {"ok":true,"claimed":claimed,"kept":kept,"detail":detail}
 
 func _report(result: Dictionary) -> void:
 	var hud: Object=_tree.hud.get_ref() if _tree!=null and _tree.hud!=null else null
