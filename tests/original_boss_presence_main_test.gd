@@ -28,6 +28,10 @@ class FlatField extends OriginalPlayableField:
 	var open: Array=[]
 	func walkable(p: Vector2) -> bool:return Vector2i(p) in open
 	func is_safe(_p: Vector2) -> bool:return false
+class StagedField extends RefCounted:
+	var data: Dictionary={}
+	var source_bounds: Rect2i=Rect2i()
+	var source_asset: String=""
 class Flat extends OriginalMapCoordinates:
 	func to_source(p: Vector2) -> Vector2:return p
 	func to_world(p: Vector2,_center: bool=true) -> Vector2:return p
@@ -89,6 +93,14 @@ func tables() -> void:
 				if looked.record.is_empty():lost.append([npc,link.ID,looked.reason])
 			elif not looked.record.is_empty() or looked.reason!="server_limit_set_context_required":lost.append(["foreign",npc,looked.reason])
 			else:foreign+=1
+	# The staged laboratories of 알비노 분지 stay empty, with their reason.
+	for land: int in SPAWNS.STAGED_ENCOUNTER_LANDS:
+		var ground:=StagedField.new()
+		ground.data={"source_land_id":land}
+		var catalog: RefCounted=SPAWNS.LINKS.shared_land(str(SPAWNS.POLICY.settings().root),land,str(DEF.row("Land",land).AssetPath),str(SPAWNS.POLICY.settings().sha))
+		if not check(catalog!=null,"Land %d: its spawn tables open"%land):continue
+		var summary: Dictionary=SPAWNS.apply(ground,catalog)
+		check(ground.data.monster_spawn.is_empty() and int(summary.skipped.get("staged_encounter",0))>0,"Land %d: the staged encounter is not spawned at once: %s"%[land,summary.skipped])
 	evidence.table={"here":found,"foreign":foreign}
 	check(found>=30 and foreign>0 and lost.is_empty(),"every boss of this server has its roster, no other server's has: %s %s"%[evidence.table,lost])
 
@@ -126,6 +138,8 @@ func appears(slot: Dictionary) -> String:
 	if not is_instance_valid(slot.monster):return "hold=%s port=%s search_failed=%s"%[slot.get("patch523_spawn_hold",""),population.SOURCE_M_PORT.problem,slot.get("search_failed",false)]
 	var boss: TwilightMonster=slot.monster
 	if not boss.shows_boss_marker() or boss.max_hp<1 or not field.walkable(boss.global_position):return "no mark, HP or ground"
+	if not is_instance_valid(boss.source_m_view):return "no original body"
+	if boss.loot_source_identity.get("current_source_admitted")!=true:return "no original drops"
 	evidence["%s"%boss.source_m_npc_id]=[boss.monster_name,boss.monster_level,boss.max_hp,Vector2i(field.coordinates.to_source(boss.global_position))]
 	return ""
 
@@ -139,10 +153,10 @@ func play() -> void:
 	world.level=99
 	world.set_process(false)
 	var aden: Dictionary=boss_rows()
-	for npc: int in ADEN:check(aden.has(npc),"아덴: boss %d has a slot"%npc)
-	if aden.has(714):
-		var problem: String=await appears(aden[714])
-		check(problem.is_empty(),"아덴: 데스나이트 appears: "+problem)
+	for npc: int in ADEN:
+		if not check(aden.has(npc),"아덴: boss %d has a slot"%npc):continue
+		var problem: String=await appears(aden[npc])
+		check(problem.is_empty(),"아덴: boss %d appears: %s"%[npc,problem])
 	for land: int in EXPECTED:
 		var entered: Dictionary={"ok":false,"reason":"no place"}
 		for territory: Dictionary in DEF.related("Territories","LandID",land):

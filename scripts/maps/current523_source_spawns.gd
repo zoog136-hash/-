@@ -90,7 +90,7 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 ## a boss: "[필드보스][상아탑] 감시자데몬 7층" also holds the ordinary 파사즈
 ## (18603, 행운 몬스터), 8층 the 레서 데몬 (18613); its boss has a
 ## UIBossNpcClass row of its own. No old base508 catalog is consulted.
-static func _boss(npc: Dictionary) -> bool:
+static func _boss(npc: Dictionary, _territory: Dictionary = {}) -> bool:
 	var title: String = str(npc.get("Name", ""))
 	return title.contains("[필드보스") or title.contains("[필드 보스")
 
