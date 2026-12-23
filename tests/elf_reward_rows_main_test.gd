@@ -264,7 +264,9 @@ func main() -> void:
 			own.append({"button":name,"y":snappedf(rect.get_center().y,0.1),"shown":visible_part})
 			if visible_part:check(rect.get_center().y<bar and scroll.get_global_rect().has_point(rect.get_center()),"%s is tappable above the quick-slot bar at the end of the scroll (%s)" % [name,str(rect)])
 		check(own.any(func(item: Dictionary) -> bool:return bool(item.shown)),"the 가호 / 영지 퀘스트 buttons show at the end of the scroll")
-		evidence["bottom_state"]={"bar_top":snappedf(bar,0.1),"rows_below_bar":low,"own_buttons":own,"scroll":str(scroll.get_global_rect()),"window":str(hud.workspace.get_global_rect())}
+		var page_buttons: Array=[]
+		for button: Node in (page().find_children("*","Button",true,false) if page()!=null else []):page_buttons.append(str(button.name))
+		evidence["bottom_state"]={"bar_top":snappedf(bar,0.1),"rows_below_bar":low,"own_buttons":own,"page":str(page().get_path()) if page()!=null else "",'page_buttons':page_buttons.slice(0,40),"scroll":str(scroll.get_global_rect()),"window":str(hud.workspace.get_global_rect())}
 		check(low.is_empty(),"at the bottom scroll state no reward row lies under the quick-slot bar: "+str(evidence.bottom_state))
 
 func finish(ran: bool) -> void:

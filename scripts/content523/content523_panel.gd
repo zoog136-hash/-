@@ -60,12 +60,12 @@ func _act(result: Dictionary) -> void:
 
 func refresh() -> void:
 	_entry_revision+=1
-	for kept: String in ["ElfForest523Cards","ElfForest523Rewards"]:
-		var previous:=body.get_node_or_null(kept)
-		if previous!=null:
-			previous.hide()
-			previous.name="Retiring"+kept
-	for child: Node in body.get_children(): child.queue_free()
+	# The outgoing nodes stay siblings until the frame ends: rename them so
+	# the rebuilt cards, reward rows and buttons keep their own names.
+	for child: Node in body.get_children():
+		if child is CanvasItem: (child as CanvasItem).hide()
+		child.name="Retiring_%d" % child.get_instance_id()
+		child.queue_free()
 	var w: Node = world()
 	if w == null or w.get("content523") == null: _label("게임 연결 없음"); return
 	var service: RefCounted = w.content523
