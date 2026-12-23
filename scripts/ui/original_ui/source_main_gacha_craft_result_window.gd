@@ -24,6 +24,7 @@ const ROULETTE="UI/Compose/Compose_Roulette.csb"
 const GLASS="UI/Compose/Fx_Compose_Fullscreen.csb"
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 const P_ROULETTE="Compose_Roulette_Layout"
 const P_GLASS="Fx_Compose_Fullscreen_Layout"
 const P_ITEM="Compose_Roulette_Layout/Node_2/Panel_Clipping/Nd_Item/"
@@ -106,7 +107,10 @@ func _spec() -> Dictionary:
 		spec[p+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[p+"Text_Amount"]={"role":"source_text","text":str(int(row.get("amount",1))) if int(row.get("amount",1))>1 else " "}
 		spec[p+"Text_Inven_Enchant"]={"role":"source_text","text":"+%d" % int(row.get("enchant",0)) if int(row.get("enchant",0))>0 else " "}
-		spec[p+"Fx_Item_Bless"]={"visible":int(row.get("bless_raw",1))==2}
+		var glint: String=_glint_of(row)
+		spec[p+"Fx_Item_Bless"]={"visible":not glint.is_empty()}
+		if not glint.is_empty():
+			for panel: String in BLESS_FX.PANELS:spec[p+"Fx_Item_Bless/"+panel]={"visible":true} if panel==glint else {"exclude":true}
 		spec[p+"Fx_Item_Curse"]={"visible":int(row.get("bless_raw",1))==3}
 	return spec
 
@@ -121,6 +125,11 @@ static func _item_text(output: Dictionary) -> String:
 	if int(output.get("amount",1))>1:name+=" (%d)" % int(output.amount)
 	return name if not name.is_empty() else " "
 
+## The Fx_Item_Bless panel of a blessed cell ("" otherwise).
+static func _glint_of(row: Dictionary) -> String:
+	if int(row.get("bless_raw",1))!=BLESS_FX.BLESSED_CODE:return ""
+	return BLESS_FX.wanted(BLESS_FX.item_class_record(int(row.get("item_class_id",0)),BLESS_FX.BLESSED_CODE))
+
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	pictures=0
 	for index: int in 6:
@@ -129,6 +138,11 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if id<=0:continue
 		var located: Dictionary=_locate(root,out,P_ITEM+"Item_%d/Sp_IconSample" % index)
 		if located.get("ok",false) and _show_item_icon(located.player,located.offset,SourceImages.describe_item_class(id,str(row.get("name","")))):pictures+=1
+		# An embedded project starts paused at frame 0: play its own loop.
+		if not _glint_of(row).is_empty():
+			var bless: Dictionary=_locate(root,out,P_ITEM+"Item_%d/Fx_Item_Bless" % index)
+			var loop: Dictionary=bless.player.project_player([bless.offset]) if bless.get("ok",false) else {}
+			if loop.get("ok",false):loop.player.play(BLESS_FX.CLIP,true)
 	return {"ok":true,"pictures":pictures}
 
 ## --- Flow ---------------------------------------------------------------------
