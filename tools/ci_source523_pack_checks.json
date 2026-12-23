@@ -350,6 +350,9 @@
   "tower_schedule_scroll_main_test": {
    "args": ["--tower-schedule"],
    "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
+  "original_boss_presence_main_test": {
+   "args": ["--original-bosses"],
+   "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
   },
   "tower_village_first_main_test": {
    "args": ["--tower-village"],
@@ -426,6 +429,9 @@
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
+  },
+  "quickslot_priority_switch_main_test": {
+   "reason": "원본 523 UI와 표가 필요합니다: 설정의 '퀵 슬롯 우선 순위 사용'을 터치해 자동 스킬의 순서대로/섞기를 바꾸고, 누르지 않은 값은 켜짐으로 보이는지 실제 Main에서 봅니다."
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."

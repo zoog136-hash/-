@@ -122,7 +122,11 @@ CHECKS = [
     ('portal_cells523_census_test', []),
     ('competition_dungeon523_test', []),
     ('tower_village_first_main_test', []),
+<<<<<<< HEAD
     ('tower_schedule_scroll_main_test', []),
+=======
+    ('original_boss_presence_main_test', []),
+>>>>>>> origin/main
     ('current523_source_portal_walk_main_test', []),
     ('world_load_game_frames_test', []),
     ('login_saved_spot_main_test', []),
@@ -805,6 +809,7 @@ CHECKS = [
     ('monsterbook523_effect_scan_test', []),
     ('native_bonus_stat_eye_main_test', []),
     ('native_bonus_stat_cap_main_test', []),
+    ('quickslot_priority_switch_main_test', []),
     ('native_rune_slot_main_test', []),
     ('character_card_page_main_test', []),
     ('native_exact_experience_main_test', []),
@@ -1622,6 +1627,7 @@ ISOLATED_CHECKS = frozenset({
     'native_bag_ticket_target_main_test',
     'native_bonus_stat_eye_main_test',
     'native_bonus_stat_cap_main_test',
+    'quickslot_priority_switch_main_test',
     'native_rune_slot_main_test',
     'character_card_page_main_test',
     'native_event_box_rewards_main_test',
@@ -2654,7 +2660,11 @@ def main():
                       'portal_cells523_census_test':'PORTAL_CELLS523_RESULT',
                       'competition_dungeon523_test':'COMPETITION_DUNGEON523_RESULT',
                       'tower_village_first_main_test':'TOWER_VILLAGE_FIRST_RESULT',
+<<<<<<< HEAD
                       'tower_schedule_scroll_main_test':'TOWER_SCHEDULE_SCROLL_RESULT',
+=======
+                      'original_boss_presence_main_test':'ORIGINAL_BOSS_PRESENCE_RESULT',
+>>>>>>> origin/main
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
                       'town_npc_special_dungeon_main_test':'TOWN_NPC_SPECIAL_DUNGEON_RESULT',
                       'world_load_game_frames_test':'WORLD_LOAD_GAME_FRAMES_RESULT',
@@ -3343,6 +3353,7 @@ def main():
                       'monsterbook523_effect_scan_test':'MONSTERBOOK_EFFECT_SCAN_RESULT',
                       'native_bonus_stat_eye_main_test':'NATIVE_BONUS_EYE_RESULT',
                       'native_bonus_stat_cap_main_test':'NATIVE_BONUS_CAP_RESULT',
+                      'quickslot_priority_switch_main_test':'QUICKSLOT_PRIORITY_RESULT',
                       'native_rune_slot_main_test':'NATIVE_RUNE_SLOT_RESULT',
                       'character_card_page_main_test':'CHARACTER_CARD_PAGE_RESULT',
                       'native_exact_experience_main_test':'NATIVE_EXACT_EXPERIENCE_RESULT',
