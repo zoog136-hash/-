@@ -115,7 +115,9 @@ func run() -> void:
 	await only_up_to_a7()
 	await reinstalled_older()
 	await cut_short()
+	ahead_of_its_update()
 	await refusals()
+	await real_start_and_installer()
 	shipped_shape()
 	SEEDS.select("", "")
 	print("STARTUP_SEED_CLEANUP_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
@@ -156,13 +158,29 @@ func only_up_to_a7() -> void:
 	boot(made, "a8")
 	check(CLEANUP.plan(made.base, CLEANUP.sealed_pins()).remove.is_empty(), "one add-on only: nothing to remove")
 
+func stamp(made: Dictionary, times: Dictionary) -> void:
+	for name: String in times:
+		for index: String in made[name]:
+			OS.execute("touch", ["-d", "2026-12-20 10:%s:00" % times[name], str(made.base).path_join(SEEDS.FOLDER).path_join(index).path_join(SEEDS.INDEX)])
+
+func has_all(list: PackedStringArray, wanted: Array) -> bool:
+	return wanted.all(func(index: String) -> bool: return list.has(index))
+
+func ahead_of_its_update() -> void:
+	# a9 installed while a8 runs; then a7 picked again, so a7 has the newest index.
+	var made: Dictionary = phone(["a6", "a7", "a8", "a9"])
+	stamp(made, {"a6": "10", "a8": "20", "a9": "30", "a7": "40"})
+	boot(made, "a8")
+	var plan: Dictionary = CLEANUP.plan(made.base, CLEANUP.sealed_pins())
+	check(has_all(plan.ahead, made.a9) and has_all(plan.previous, made.a7) and Array(plan.remove).size() == 2 and has_all(plan.remove, made.a6), "an add-on installed ahead of its update stays, and does not stand in for the earlier one")
+	boot(made, "a9")
+	plan = CLEANUP.plan(made.base, CLEANUP.sealed_pins())
+	check(plan.ahead.is_empty() and has_all(plan.previous, made.a7), "once its update runs, the usual rule applies")
+
 func reinstalled_older() -> void:
 	# a5 picked again later: it is the newest earlier install, as the reader sees it.
 	var made: Dictionary = phone(["a5", "a6", "a7", "a8"])
-	for name: String in ["a5", "a6", "a7", "a8"]:
-		for index: String in made[name]:
-			var minute: String = {"a6": "10", "a7": "20", "a8": "30", "a5": "40"}[name]
-			OS.execute("touch", ["-d", "2026-12-20 10:%s:00" % minute, str(made.base).path_join(SEEDS.FOLDER).path_join(index).path_join(SEEDS.INDEX)])
+	stamp(made, {"a6": "10", "a7": "20", "a8": "30", "a5": "40"})
 	boot(made, "a8")
 	var plan: Dictionary = CLEANUP.plan(made.base, CLEANUP.sealed_pins())
 	check(Array(plan.previous).size() == 2 and made.a5.all(func(index: String) -> bool: return plan.previous.has(index)), "the most recently installed earlier add-on is the one kept")
@@ -234,6 +252,64 @@ func refusals() -> void:
 	var foreign: String = shard(made.base, BIG, "foreign")
 	boot(made, "a8")
 	check(not CLEANUP.plan(made.base, CLEANUP.sealed_pins()).remove.has(foreign), "an unlisted folder is not in the plan")
+
+## The app's own pack node, saying it runs from an exported build.
+func exported_pack(made: Dictionary) -> Node:
+	var old: Node = root.get_node_or_null("Source523Pack")
+	if old != null:
+		root.remove_child(old)
+		old.free()
+	var script := GDScript.new()
+	script.source_code = "extends \"res://scripts/boot/source523_pack.gd\"\nfunc exported_install() -> bool: return true\nfunc _ready() -> void: set_process(false)\n"
+	script.reload()
+	var pack: Node = script.new()
+	pack.name = "Source523Pack"
+	pack.root = ProjectSettings.localize_path(str(made.base))
+	pack.configured = true
+	root.add_child(pack)
+	return pack
+
+func steps(node: Node, frames: int) -> void:
+	for frame: int in frames:
+		if is_instance_valid(node): node._wait = minf(node._wait, 0.0)
+		await process_frame
+
+## on_game_ready through the real pack node, and its real installer screen.
+func real_start_and_installer() -> void:
+	const GUARD := preload("res://scripts/boot/boot_guard.gd")
+	var made: Dictionary = phone(["a5", "a6", "a7", "a8"])
+	var pack: Node = exported_pack(made)
+	boot(made, "a8")
+	GUARD.started = {"recovered": true}
+	CLEANUP.on_game_ready(self)
+	check(not root.has_node(CLEANUP.NODE_NAME), "a start that recovered from failed starts removes nothing")
+	GUARD.started = {}
+	CLEANUP.on_game_ready(self)
+	CLEANUP.on_game_ready(self)
+	var node: Node = root.get_node_or_null(CLEANUP.NODE_NAME)
+	if not check(node != null and node.base == made.base and root.find_children(CLEANUP.NODE_NAME + "*", "", false, false).size() == 1, "a finished start begins one cleanup in the installed folder"): return
+	# Paused time (the title over the ready game) does not count.
+	paused = true
+	node._wait = 0.01
+	for frame: int in 20: await process_frame
+	check(node.plan_result.is_empty() and node._wait > 0.0, "nothing starts while the game is paused")
+	paused = false
+	node.pause_seconds = 0.0
+	while is_instance_valid(node) and not node._opened: await steps(node, 1)
+	await steps(node, 3)
+	var before: int = recorded(made).size()
+	# The player opens the installer in the middle of a folder and puts a5 back.
+	pack.open_addon_installer()
+	check(pack.installer_open() and paused, "the real installer screen is open")
+	for frame: int in 30: await process_frame
+	check(not is_instance_valid(node), "opening the installer ends the cleanup")
+	for name_and_salt: Array in [[BIG, "a5"], [SMALL, "a5"]]: shard(made.base, name_and_salt[0], name_and_salt[1])
+	pack._close_installer()
+	for frame: int in 30: await process_frame
+	check(alive(made, "a5") == 2 and recorded(made).size() == before and not paused, "what was just installed stays after the installer closes")
+	for index: String in made.a5: check(CLEANUP._complete(str(made.base).path_join(SEEDS.FOLDER).path_join(index), SEEDS._read_index(str(made.base).path_join(SEEDS.FOLDER).path_join(index), index)), "and is whole")
+	root.remove_child(pack)
+	pack.free()
 
 ## The hook and the rules other files rely on.
 func shipped_shape() -> void:

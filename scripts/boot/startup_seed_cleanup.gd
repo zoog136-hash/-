@@ -9,15 +9,18 @@ extends Node
 ## Kept, always:
 ##   - the seeds this build's receipt names, and the game pack's own;
 ##   - the newest complete earlier add-on seed: a sealed update that starts
-##     before its own add-on is installed reads it (startup_bake_carry.gd).
+##     before its own add-on is installed reads it (startup_bake_carry.gd);
+##   - seeds recorded after this build's own: an add-on installed ahead of the
+##     update it belongs to.
 ## Removed: other seed folders the add-on record lists. A folder it does not
 ## list, saves, the game pack and everything else an add-on installed are not
 ## looked at.
 ##
 ## When: only on a sealed build whose own seeds are installed in full (every
 ## file present with its size) and that has just finished loading the game with
-## them, and never on a start that recovered from failed starts. Opening the
-## add-on installer stops it until the next start.
+## them, and never on a start that recovered from failed starts. Only time in
+## play counts. Opening the add-on installer ends it until the next start: the
+## player may be installing a folder the plan names.
 ##
 ## How: the plan is logged before anything is removed. Then one file at a time
 ## on a worker thread, with a pause between files. A folder loses its index
@@ -51,6 +54,7 @@ var _files: PackedStringArray = []
 var _opened: bool = false
 var _freed: int = 0
 var _skipped: int = 0
+var _stopped: bool = false
 
 ## The loading screen finished the game scene (loading_screen.gd).
 static func on_game_ready(tree: SceneTree) -> void:
@@ -70,6 +74,8 @@ static func begin(tree: SceneTree, installed: String) -> Node:
 	node.name = NODE_NAME
 	node.base = installed
 	node.pins = own
+	# The installer pauses the tree while it is open; this must still see it.
+	node.process_mode = Node.PROCESS_MODE_ALWAYS
 	tree.root.add_child(node)
 	return node
 
@@ -102,7 +108,7 @@ static func _complete(directory: String, entries: Dictionary) -> bool:
 		if not FileAccess.file_exists(path) or FileAccess.get_size(path) != SEEDS.storage_size(entries[name]): return false
 	return true
 
-## {ok, reason, keep: [own, pack, previous], remove: [oldest first]}.
+## {ok, reason, own, pack, previous, ahead: kept; remove: oldest first}.
 ## Reads only; runs on a worker thread.
 static func plan(installed: String, own: PackedStringArray) -> Dictionary:
 	var folder: String = installed.path_join(SEEDS.FOLDER)
@@ -114,11 +120,18 @@ static func plan(installed: String, own: PackedStringArray) -> Dictionary:
 	if not descriptor.get("game_pack") is Dictionary: return {"ok": false, "reason": "no_game_pack"}
 	var pack: PackedStringArray = _seed_list(descriptor.game_pack.get("startup"))
 	var listed: PackedStringArray = _seed_list(_json(installed.path_join(ADDONS)).get("startup"))
+	# The record keeps the order of first installation.
+	var own_at: int = -1
+	for index: String in own: own_at = maxi(own_at, listed.find(index))
 	var earlier: Array[Dictionary] = []
+	var ahead: PackedStringArray = []
 	var remove: PackedStringArray = []
 	for at: int in listed.size():
 		var index: String = listed[at]
 		if own.has(index) or pack.has(index): continue
+		if at > own_at:
+			ahead.append(index)
+			continue
 		var directory: String = folder.path_join(index)
 		var marker: String = directory.path_join(SEEDS.INDEX)
 		var entries: Dictionary = SEEDS._read_index(directory, index) if FileAccess.file_exists(marker) else {}
@@ -150,7 +163,7 @@ static func plan(installed: String, own: PackedStringArray) -> Dictionary:
 		for row: Dictionary in generations[at]:
 			if at == kept: previous.append(row.index)
 			else: remove.append(row.index)
-	return {"ok": true, "reason": "", "own": own, "pack": pack, "previous": previous, "remove": remove}
+	return {"ok": true, "reason": "", "own": own, "pack": pack, "previous": previous, "ahead": ahead, "remove": remove}
 
 static func _short(list: PackedStringArray) -> String:
 	var out: PackedStringArray = []
@@ -159,6 +172,7 @@ static func _short(list: PackedStringArray) -> String:
 
 func _process(delta: float) -> void:
 	if done: return
+	if _installer_busy(): _stopped = true
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task): return
 		EXIT_TASKS.untrack(_task)
@@ -166,12 +180,13 @@ func _process(delta: float) -> void:
 		_task = -1
 		_advance(_take())
 		return
-	_wait -= delta
-	if _wait > 0.0: return
-	if _installer_busy():
+	if _stopped:
 		_finish("installer_opened")
 		return
-	_next()
+	# The title and any other pause: play has not gone on.
+	if get_tree().paused: return
+	_wait -= delta
+	if _wait <= 0.0: _next()
 
 func _installer_busy() -> bool:
 	var pack: Node = get_node_or_null("/root/Source523Pack")
@@ -218,6 +233,7 @@ func _advance(result: Dictionary) -> void:
 		plan_result = result.plan
 		LOG.mark("startup_seed_cleanup_plan", {"ok": plan_result.ok, "reason": plan_result.reason, "own": _short(plan_result.get("own", PackedStringArray())),
 			"pack": _short(plan_result.get("pack", PackedStringArray())), "previous": _short(plan_result.get("previous", PackedStringArray())),
+			"ahead": _short(plan_result.get("ahead", PackedStringArray())),
 			"remove": _short(plan_result.get("remove", PackedStringArray()))})
 		if not plan_result.ok or plan_result.remove.is_empty(): _finish("nothing_to_do" if plan_result.ok else str(plan_result.reason))
 		else: _folders = plan_result.remove.duplicate()
