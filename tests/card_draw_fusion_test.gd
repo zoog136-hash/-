@@ -271,7 +271,41 @@ func _run() -> void:
 	_check(playtest_reload.export_state() == seeded_state, "playtest cards use normal save schema")
 	_check(bool(playtest.fuse("변신", "고급").get("ok", false)), "playtest fusion can consume duplicates")
 	_check(int(playtest.category_totals("변신").get("unique", -1)) == (playtest.known_ids["변신"] as Dictionary).size(), "fusion does not lose unlocked cards")
+	_check_like_engine()
 	_finish()
+
+## A scratch engine configured like the live one draws and saves exactly as one
+## configured from the catalog, and leaves the live engine alone.
+func _check_like_engine() -> void:
+	var catalog: Dictionary = _fixture()
+	var live = RULES.new()
+	live.configure(catalog)
+	live.rng.seed = 11
+	live.draw_cards("변신", 1)
+	var state: Dictionary = live.export_state()
+	var full = RULES.new()
+	full.configure(catalog)
+	var like = RULES.new()
+	like.configure_like(live, catalog)
+	_check(like.pools == full.pools and like.known_ids == full.known_ids and like.source_merge_blocked == full.source_merge_blocked, "the same tables as a full configure")
+	_check(like.export_state() == full.export_state(), "the same empty state as a full configure")
+	full.import_state(state)
+	like.import_state(state)
+	full.rng.seed = 23
+	like.rng.seed = 23
+	_check(JSON.stringify(full.draw_pack("변신")) == JSON.stringify(like.draw_pack("변신")) and full.export_state() == like.export_state(), "the same cards and state after a draw")
+	_check(live.export_state() == state, "the live engine is untouched")
+	var pools: Dictionary = live.pools.duplicate(true)
+	like.configure({})
+	_check(live.pools == pools and not (live.known_ids["변신"] as Dictionary).is_empty(), "configuring the scratch engine again leaves the live tables")
+	var extra: Dictionary = {"sourceId":"added", "name":"추가 카드", "grade":RULES.GRADES[0], "type":"test"}
+	catalog["변신"].append(extra)
+	like.configure_like(live, catalog)
+	_check((like.known_ids["변신"] as Dictionary).has(RULES.card_id(extra)), "a card added to the catalog is seen")
+	var other: Dictionary = _fixture()
+	other["변신"].resize(3)
+	like.configure_like(live, other)
+	_check((like.known_ids["변신"] as Dictionary).size() == 3, "another catalog is configured in full")
 
 func _finish() -> void:
 	print("CARD_DRAW_FUSION_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))

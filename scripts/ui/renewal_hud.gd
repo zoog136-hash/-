@@ -1967,7 +1967,7 @@ func _update_system_lines() -> void:
 func _tick_system_loot(delta: float) -> void:
 	# Chat can receive a committed grant during BM_Gacha. Hold its visual
 	# until the reel (including a chain of physical retries) releases input.
-	if original_gacha_reveal_open(): return
+	if original_gacha_reveal_open() or _alchemy_revealing(): return
 	_notice_left -= delta
 	if _notice_left > 0.0: return
 	if not is_instance_valid(original_main_ui_controller): return
@@ -1977,6 +1977,12 @@ func _tick_system_loot(delta: float) -> void:
 	var row: Dictionary = _notice_fifo.pop_front()
 	original_main_ui_controller.show_loot_notice(row.text, row.color)
 	_notice_left = 1.8 if _notice_fifo.is_empty() else 0.65
+
+## A 연금 result is on its way to the player: nothing else may tell it first.
+func _alchemy_revealing() -> bool:
+	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("refine_window"): return false
+	var window: Variant = original_main_ui_controller.refine_window()
+	return window != null and window.revealing()
 
 func reset_inventory_notice() -> void:
 	system_loot.clear()

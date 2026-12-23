@@ -568,6 +568,10 @@
     "TWILIGHT_TAP_REVEAL_UI": "{pack}/ui"
    }
   },
+  "escaros_artifact_move_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original definitions and terrain on actual Main: from the artifacts' Land each won artifact moves the player into its original TeleportTerritoriesID box on ground that walks to it, with the original 5 s wait, the refusals, a touch on the button and AUTO going on. Without the pack only the refusal outside the Land runs and it reports partial."
+  },
   "escaros_teleporter_merge_main_test": {
     "reason": "Needs the original UI pack and definitions on actual Main: enters the Escaros village, where teleporters with the same destination, cost and conditions share one button on the 요정 숲·영지 활동 page; next to each teleporter NPC the button uses that NPC and charges its cost once, far from all of them it refuses with the nearest NPC's existing reason and charges nothing. Without the pack only the synthetic merge rules run and it reports partial."
   },
@@ -663,6 +667,9 @@
   },
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
+  },
+  "original_ui_refine_outcome_main_test": {
+   "reason": "Needs the original 523 pack: 질서의 연금 by touches plays its whole original roulette for a saved failure and success, and a refused save shows none and keeps everything."
   },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
