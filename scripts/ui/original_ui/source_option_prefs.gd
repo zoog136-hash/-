@@ -18,6 +18,8 @@ const SEARCH_KEY="control/ListView_Search/Panel_1"
 const QUEST_FIRST_KEY="control/ListView_Search/Panel_2"
 const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
 const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
+## 퀵 슬롯 우선 순위 사용: AUTO skills in slot order, or in a new random order per pass.
+const SLOT_ORDER_KEY="game/ListView/Panel_Priority"
 const PAD_KEY="game/ListView/Panel_Pad"
 const DAMAGE_KEY="output/ListView_2/Panel_Damage"
 const MISS_KEY="output/ListView_2/Panel_Miss"
@@ -133,6 +135,11 @@ static func drop_item_names() -> bool:
 
 static func character_names() -> bool:
 	return enabled(CHARACTER_NAMES_KEY,true)
+
+## 추정: the original pages show it On (사냥) and Off (게임); On is how the
+## game always played.
+static func quickslot_in_order() -> bool:
+	return enabled(SLOT_ORDER_KEY,true)
 
 static func virtual_pad() -> bool:
 	return enabled(PAD_KEY,true)
