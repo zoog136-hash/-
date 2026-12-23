@@ -55,7 +55,31 @@ static func window(owner: Object, replacing: bool) -> String:
 static func finish(prefix: String) -> void:
 	if prefix.is_empty() or not Hitch._counters.has(prefix + "at_us"): return
 	var begin: int = Hitch._counters[prefix + "at_us"]
-	Hitch.count_untrailed(prefix + "duration_us", maxi(0, Hitch.now() - Hitch._last_frame - begin))
+	var spent: int = maxi(0, Hitch.now() - Hitch._last_frame - begin)
+	Hitch.count_untrailed(prefix + "duration_us", spent)
+	_add_total(prefix, spent)
+
+## "window.shop.open" / "button.shop.buy" -> [times, usec, longest usec] of the
+## run. The slow-frame rows keep only the worst frames, so the 523.2064 report
+## said how long windows took to build but not which windows.
+const REPORT_ROWS: int = 24
+static var _totals: Dictionary = {}
+
+static func _add_total(prefix: String, spent: int) -> void:
+	# ui.trace.<kind>.<position>.<screen>.<action>.
+	var parts: PackedStringArray = prefix.split(".", false)
+	if parts.size() != 6: return
+	var row: Array = _totals.get_or_add("%s.%s.%s" % [parts[2], parts[4], parts[5]], [0, 0, 0])
+	row[0] += 1
+	row[1] += spent
+	row[2] = maxi(row[2], spent)
+
+## [[name, times, total ms, longest ms]] with the largest totals first.
+static func summary() -> Array:
+	var rows: Array = []
+	for name: String in _totals: rows.append([name, _totals[name][0], _totals[name][1] / 1000, _totals[name][2] / 1000])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[2] > b[2] or (a[2] == b[2] and a[0] < b[0]))
+	return rows.slice(0, REPORT_ROWS)
 
 ## The window just built: its node count, distinct textures and their
 ## RGBA8-equivalent size (ui.trace.window.<n>.<screen>.<action>.nodes /
