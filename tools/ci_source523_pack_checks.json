@@ -309,6 +309,9 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
+  "extra_summon_slot_options_main_test": {
+   "reason": "추가 소환 칸(11)의 인형·성물 원본 행(PVP·회복·스턴/공포 내성·적중 등)이 실제 Main에서 읽는 곳까지 한 번만 적용되는지 원본 팩으로 확인"
+  },
   "shop_draw_keypad_max_main_test": {
    "reason": "Needs the original pack: 뽑기 offers are opened, limited and bought at MAX by touch in the original shop window on actual Main at 2000x897. Without the pack it reports skipped."
   },
