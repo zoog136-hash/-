@@ -1,12 +1,14 @@
 extends SceneTree
 ## Shared part of the tests/original_proc_*_main_test.gd suites: actual Main
-## with the original pack, and data/skills/original_procs523.json against the
+## with the original pack, and data/skills/original_procs523*.json against the
 ## original rows it names.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROCS = preload("res://scripts/skills/original_procs523.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const ROWS = preload("res://scripts/skills/stackable_spell523.gd")
+const CASH = preload("res://scripts/shop/source523_cash_packages.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 var world: Node
 var skills
 var catalog
@@ -152,3 +154,38 @@ func rate(key: String, target: TwilightMonster, chance: float, count: int = 4000
 	var seen: int = fired(key) - before
 	evidence["rate " + key] = [seen, count]
 	check(absf(seen - count * chance) < 5.0 * sqrt(count * chance), "%s fires at %.1f%%: %d of %d" % [key, chance * 100.0, seen, count])
+
+func in_stacks(name: String) -> int:
+	var total: int = 0
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name") == name: total += int(STACK.proof(world, uid).get("remaining", 0))
+	return total
+
+## The material as the original shops give it, a receipted stack: each proc
+## pays it once and never below zero, in memory like a shot arrow (the
+## coalesced save writes it, no save per proc), and a refused payment changes
+## nothing and starts nothing. `key` is ON and `cost` its price.
+func pays_from_a_stack(key: String, target: TwilightMonster, item: String, cost: int, kind: String = "melee") -> void:
+	var amount: int = cost * 3 + cost - 1
+	var ids: Array = catalog.source523.bindings.material_inventory_keys.values().filter(func(row: Variant) -> bool: return row is Dictionary and row.get("inventory_key") == item).map(func(row: Dictionary) -> int: return int(row.native_item_id))
+	var record: Dictionary = CASH.native_record(world, ids[0]) if not ids.is_empty() else {}
+	var granted: Dictionary = STACK.stage_grant(record, amount, world.item_instances, {"kind":"source523_existing_shop_material", "item_class_id":ids[0] if not ids.is_empty() else 0, "inventory_key":item}) if not record.is_empty() else {}
+	if not check(bool(granted.get("ok", false)), "%s as its original stack %s: %s" % [item, ids, granted.get("reason", granted.keys())]): return
+	var name: String = str(record.name)
+	world.inventory.erase(item)
+	world.inventory[name] = amount
+	world.item_instances = granted.item_instances
+	world.mark_ownership_changed()
+	world.deferred_save_enabled = true
+	world.deferred_save.cancel()
+	var written: String = FileAccess.get_md5(world.save_path())
+	world.quest_service.save_blocked = true
+	check(not until(key, target, 400, kind) and in_stacks(name) == amount and int(world.inventory[name]) == amount, "a refused payment: no proc, nothing taken")
+	world.quest_service.save_blocked = false
+	check(not world.deferred_save.pending(), "and nothing to write")
+	for left: int in [cost * 3 - 1, cost * 2 - 1, cost - 1]:
+		check(until(key, target, 2000, kind) and in_stacks(name) == left and int(world.inventory.get(name, 0)) == left, "%d left: %d, %d" % [left, in_stacks(name), int(world.inventory.get(name, 0))])
+	check(not until(key, target, 400, kind) and in_stacks(name) == cost - 1 and int(world.inventory.get(name, 0)) == cost - 1, "too little left: no proc, nothing taken")
+	check(world.deferred_save.pending() and FileAccess.get_md5(world.save_path()) == written, "one save later, none per proc")
+	world.deferred_save.cancel()
+	world.deferred_save_enabled = false

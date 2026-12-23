@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lmref_cbe6dc16cbba5463": {
+   "name": "세인트 스톰",
+   "rows": "41471 -> ON BuffClass 93234; 5 s block 119174 -> BuffClass 93774, UniversalGroup 134",
+   "summary": "켜면 일반 공격이 빗나가도 6% 확률로 신성석 4개를 쓰고 주변 3칸의 적을 공격합니다. 그 뒤 5초 동안 에너지 볼트 등 일부 마법을 쓸 수 없습니다.",
+   "set": {"power": 42, "proc_chance": 0.06, "attack_type": "magic", "element": "physical", "radius": 144, "targets": 8, "proc_items": {"신성석": 4}},
+   "options": [
+    {"toggle": true, "chance": 0.06, "on_miss": true, "items": {"신성석": 4}, "block": {"spells": [1133, 1, 1113, 81, 51, 348, 371, 59, 58, 61], "seconds": 5}, "waves": [{"shape": "self_circle", "cells": 3, "base": 42, "dice": 17, "sides": 6, "attack_type": "magic", "spell": 118004}], "link": 365774, "option": 20514}
+   ]
+  }
+ }
+}
