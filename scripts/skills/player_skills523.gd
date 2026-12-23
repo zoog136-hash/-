@@ -176,12 +176,14 @@ const SOURCE_DIRECT_PASSIVE_STATS := {
 	"DamageReduction":["damageReduction","Value"], "ArmorClassBonus":["def","Value"], "ArmorClass":["def","Value"],
 	"MeleeHit":["meleeHit","Value"], "RangeHit":["rangedHit","Value"], "MeleeDamage":["meleeDamage","Value"],
 	"RangeDamage":["rangedDamage","Value"], "MagicResist":["mr","Value"], "HPPlus":["hp","Value"], "MPPlus":["mp","Value"],
-	"Strength":["str","Value"], "Dexterity":["dex","Value"], "Intelligence":["int","Value"]}
+	"Strength":["str","Value"], "Dexterity":["dex","Value"], "Intelligence":["int","Value"],
+	"PVPDamageReduction":["pvpDamageReduction","Value"]}
 
 ## A reference passive opens only when the original tables state every part:
 ## one unconditional BuffClass, freely overlapping buff group, no erase rule,
-## and only flat stat rows with a known unit and an existing consumer. PvP-only
-## rows have no PvE recipient and are kept as data. Returns {"reason":...} otherwise.
+## and only flat stat rows with a known unit and an existing consumer. A PvP-only
+## row is read against AI users (world._pvp_stat) or, without a reader, kept as
+## data; alone it does not open a skill. Returns {"reason":...} otherwise.
 func source_direct_passive(id: String, job: String) -> Dictionary:
 	var profile: Dictionary = profiles.get(id, {})
 	if profile.is_empty(): return {"reason":"원본 프로필 없음"}
@@ -215,13 +217,13 @@ func source_direct_passive(id: String, job: String) -> Dictionary:
 		if int(entry.link.get("CharacterLevel", 0)) != 0 or int(entry.link.get("CharacterClass", 0)) != 0: return {"reason":"%s의 캐릭터 레벨/직업 조건 해석이 표에 없음" % name}
 		if int(entry.bonus.BonusApplicationTypeID) != 0 or int(entry.bonus.BonusApplicationTargetID) != 0: return {"reason":"%s의 적용 대상 조건 미지원" % name}
 		if not _source_integer(entry.bonus.Value): return {"reason":"%s 값이 정수가 아님" % name}
-		if name.begins_with("PVP"):
+		if name.begins_with("PVP") and not SOURCE_DIRECT_PASSIVE_STATS.has(name):
 			ignored.append(name); continue
 		var mapped: Array = SOURCE_DIRECT_PASSIVE_STATS.get(name, [])
 		if mapped.is_empty() or str(entry.unit.Name) != str(mapped[1]): return {"reason":"%s(%s) 수신부 없음" % [name, str(entry.unit.Name)]}
 		stats[str(mapped[0])] = int(stats.get(str(mapped[0]), 0)) + int(entry.bonus.Value)
 		rows.append({"type":name,"value":int(entry.bonus.Value),"unit":str(entry.unit.Name),"stat":str(mapped[0])})
-	if stats.is_empty(): return {"reason":"PvE에서 적용할 수치가 없음"}
+	if stats.keys().all(func(key: String) -> bool: return key.begins_with("pvp")): return {"reason":"PvE에서 적용할 수치가 없음"}
 	var native_class := int(bindings.class_ids.get(job, -1))
 	var minimum := -1
 	for limit: Dictionary in profile.learn_limits:
@@ -558,7 +560,7 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 		if APPROX_EXTRA_EFFECTS and name in ["CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount"] and _source_integer(b.get("Value")):
 			control[name] = int(b.Value); continue
 		var flat: bool = int(entry.get("link",{}).get("CharacterLevel",0)) == 0 and int(b.get("BonusApplicationTypeID",0)) == 0 and int(b.get("BonusApplicationTargetID",0)) == 0
-		if field.is_empty() or not flat or int(t.get("UnitID",-1)) != int(field[1]) or not _source_integer(b.get("Value")) or name.begins_with("PVP"):
+		if field.is_empty() or not flat or int(t.get("UnitID",-1)) != int(field[1]) or not _source_integer(b.get("Value")):
 			if name not in ignored: ignored.append(name)
 			continue
 		modifiers[str(field[0])] = float(modifiers.get(str(field[0]),0.0)) + float(b.Value) * float(field[2])

@@ -25,6 +25,8 @@
     "DamageReduction": {"stat": "damageReduction", "unit": "Value", "scale": 1},
     "PVEDamageReduction": {"stat": "pveDamageReduction", "unit": "Value", "scale": 1},
     "PVPDamageReduction": {"stat": "pvpDamageReduction", "unit": "Value", "scale": 1, "note": "원본 의미(2026-12-10): PvP 대미지 감소는 AI 유저(플레이어 전투원)의 공격에만 적용한다. world._pvp_stat(pvp_damage_reduction)이 읽는다. 몬스터 공격에는 적용하지 않는다."},
+    "PVPDamageReductionPercent": {"stat": "pvpDamageReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "AI 유저의 공격에만 적용. world._pvp_stat(pvp_damage_reduction_pct)이 읽는다."},
+    "PVPMeleeAdditionDamage": {"stat": "pvpMeleeDamage", "unit": "Value", "scale": 1, "note": "AI 유저 상대 근거리 추가 대미지. world._pvp_stat(pvp_melee_damage)이 읽는다."},
     "ArmorClassBonus": {"stat": "def", "unit": "Value", "scale": 1},
     "ArmorClass": {"stat": "def", "unit": "Value", "scale": 1},
     "MeleeHit": {"stat": "meleeHit", "unit": "Value", "scale": 1},

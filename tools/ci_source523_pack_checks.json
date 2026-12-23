@@ -375,6 +375,9 @@
   "pass_attendance_progress_main_test": {
    "reason": "출석 7일차 이후 진행, 다이아 프리미엄 구매, 패스 보상 받기를 원본 창에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
+  "missed_effect_links_main_test": {
+   "reason": "강화 저항·대미지 감소 무시, 시전 속도, 하프 엘릭서·수호성·스킬 PvP 수치, 옵션 각성, 가호 중복은 원본 표 행과 실제 타격으로만 확인할 수 있습니다."
+  },
   "bless_refine523_test": {
    "args": ["--order-census"],
    "reason": "Report the live grade by equipment category partition before checking separate acquired physical inventory."

@@ -257,6 +257,7 @@ func _rebuild() -> void:
 		for id: String in state.nodes:
 			if guardian_source.has_node(id) and guardian_source.availability(node(id)).is_empty():
 				_record_effects(guardian_source.effects(id,guardian_level(id)))
+				_record_effects(guardian_source.ignore_effects(id,guardian_level(id)))
 		_effect_inputs = _effect_state().duplicate(true)
 		return
 	# Preserve the isolated development profile's existing behavior.

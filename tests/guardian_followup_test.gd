@@ -156,8 +156,10 @@ func run() -> void:
  var plain: int=combat.outgoing(target,100,false,"melee")
  var pvp: int=combat.outgoing(target,100,false,"melee",{"pvp":true})
  expect(plain==100 and pvp==100+int(combat.value("PVPMeleeAdditionDamage")),"PvP addition not flattened into PvE")
- expect(combat.outgoing(target,100,false,"melee",{"flat_reduction":2})==102,"pierce capped at actual reduction budget")
- expect(combat.outgoing(target,100,false,"melee",{"flat_reduction":100})==100+int(combat.value("PierceDamageReduction")+combat.value("PierceMeleeDamageReduction")),"pierce uses source amount")
+ expect(combat.outgoing(target,100,false,"melee",{"flat_reduction":100})==100,"reduction ignore is never damage")
+ for kind: String in ["melee","ranged","magic"]:
+  expect(rt.bonus(kind+"_reduction_ignore:flat")==combat.value("PierceDamageReduction")+(combat.value("Pierce"+{"melee":"Melee","ranged":"Range"}[kind]+"DamageReduction") if kind!="magic" else 0.0),"the target's own reduction reads the source amount "+kind)
+ expect(rt.bonus("pvp_reduction_ignore:flat")==combat.value("PiercePVPDamageReduction") and combat.value("PiercePVPDamageReduction")==2,"PvP ignore keeps its own key")
  var percent: float=combat.value("IgnoreDamageReductionPercent")+combat.value("IgnoreMeleeDamageReductionPercent")
  expect(combat.outgoing(target,100,false,"melee",{"percent_reduction":50})==int(round(100*(1-maxf(0,50-percent)/100))),"ignore reduces actual percentage budget")
  expect(combat.outgoing(target,100,false,"melee",{"final_blow":true})==int(round(100*(1+combat.value("FinalBlowAdditionalScale")/100)+combat.value("FinalBlowAdditionalDmg"))),"decisive modifiers require actual decisive event")
