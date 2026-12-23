@@ -12,6 +12,8 @@ extends RefCounted
 ##   startup     startup_bakes/<index>/ no pin of this build and no installed
 ##               game pack or add-on names (only with a game pack installed),
 ##               and unfinished *.part files inside kept ones
+##               (seeds older add-ons left are taken out of that record by
+##               startup_seed_cleanup.gd after a finished start)
 ##   replaced    a pack section folder (ui/, world_map/) a v2 add-on bound to this
 ##               pack (source523_addons.json entry with its pack_id) replaces from
 ##               its own folder; only with a finished install, the add-on's
