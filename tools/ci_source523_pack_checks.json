@@ -592,6 +592,15 @@
   "monster_spawn_physics_sync_test": {
    "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."
   },
+  "native_elemental_smith_bag_test": {
+   "reason": "Needs the original 523 tables and UI: 속성 세공 from the original bag to the weapon on actual Main. The scroll lists only weapons it fits, a refused write changes nothing, one confirmation spends one scroll and gives both original options, and they reach combat and survive a reload."
+  },
+  "quest_scroll_enchant_original_main_test": {
+   "reason": "Needs the original 523 tables and UI: the enchant scroll an original quest gives raises its weapon once, a fire scroll changes only the elemental stage, and 속성 변환 / 제거 change only the element for the original fee, all from the original bag of actual Main."
+  },
+  "source523_restoration_stack_main_test": {
+   "reason": "Needs the original 523 tables and UI: an old potion balance moves to the original item with nothing lost, and the original merchant sells onto that one stack on actual Main."
+  },
   "skill_common523_main_test": {
    "reason": "Needs the original 523 tables: toggles switch on while an attack is pending, and 파이어 볼, 하울 and 블레이드 스턴 take their original row values on actual Main. Without the pack only the combat-log lines run (partial)."
   },
