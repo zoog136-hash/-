@@ -424,6 +424,6 @@ static func execute(world: Node, item_class_id: int, roll: int = -1, bound_roll:
 	SUPPLY.note_committed_acquisitions(world,staged.acquired_classes)
 	if world.get("hud") != null and world.hud != null:
 		world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
+	world.publish_bag_change_hud()
 	var detail: String = "비법서 제작 · %s%s ×%d%s" % ["+%d " % int(picked.enchant) if int(picked.enchant) > 0 else "",str(picked.name),int(picked.amount)," (귀속)" if picked.bound else ""]
 	return {"ok":true,"output":picked,"roll":roll,"bound_roll":bound_roll,"gold_cost":int(approval.gold_cost),"material":{"item_class_id":int(approval.item.material_id),"amount":int(approval.item.material_amount)},"detail":detail,"origin":ORIGIN}

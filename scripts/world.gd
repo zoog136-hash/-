@@ -243,7 +243,7 @@ const HUD_ITEMS: int = 2
 const HUD_FULL: int = 1 << 30
 ## Publish counters: full HUD rebuilds (each recalculates every derived stat),
 ## light vitals/items publishes, and derived-stat snapshots.
-var hud_publish_counts: Dictionary = {"full":0,"vitals":0,"items":0,"stat_snapshots":0,"speed_refreshes":0}
+var hud_publish_counts: Dictionary = {"full":0,"vitals":0,"items":0,"stat_snapshots":0,"speed_refreshes":0,"bag_changes":0}
 const PRESENTATION = preload("res://scripts/animation/presentation_preferences.gd")
 const SOURCE_OPTIMIZATION = preload("res://scripts/animation/source_optimization.gd")
 const LOCAL_PRESENTATION = preload("res://scripts/animation/local_presentation_region.gd")
@@ -602,8 +602,13 @@ var equipment_records_dirty: bool = true:
 	set(value):
 		equipment_records_dirty = value
 		if value:
+			_equipment_changes += 1
 			_worn_stat_rows.clear()
 			_worn_held.clear()
+## Counts every such mark. Reading the records clears the mark, so only this
+## tells whether equipment changed since the HUD last derived its stats.
+var _equipment_changes: int = 0
+var _published_equipment_changes: int = -1
 var equipment_records_cache: Array[Dictionary] = []
 var equipment523_records_cache: Array[Dictionary] = []
 var equipment_record_rebuilds: int = 0
@@ -7785,11 +7790,13 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	# copy gave every item a new record, and each save, proof and stat row
 	# after the roll had to lock, trim and compare the whole bag again.
 	# In a 다중 강화 batch the whole bag is copied once, at its start: here only
-	# the lists and the rolled item's own entry are detached.
+	# the lists and the rolled item's own entry are detached. A single roll
+	# detaches them too, so the HUD can tell what changed since its last publish.
 	var batched: bool=not _enhancement_batch.is_empty()
-	var worn: bool=not batched or _equipped_instance(item_id)
+	var worn: bool=_equipped_instance(item_id)
+	if batched and worn:_enhancement_batch.worn=true
 	var held_instances: Dictionary=item_instances if batched else SAVE_SNAPSHOT.copy_sharing_locked(item_instances)
-	if batched and staged.is_empty():
+	if staged.is_empty():
 		item_instances=item_instances.duplicate(false)
 		item_instances[item_id]=SAVE_SNAPSHOT.copy_sharing_locked(item_instances[item_id])
 	var before: Dictionary = {"inventory":inventory.duplicate(true), "instances":held_instances,
@@ -7868,9 +7875,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 					powder_acquisitions=payout.acquired_classes
 				else:powder_problem=str(payout.get("error","축복의 가루 지급 준비 실패"))
 
-	if worn:
-		_invalidate_equipment_static()
-		hp = mini(hp, _effective_max_hp())
+	if worn: _invalidate_equipment_static()
+	if worn or not batched: hp = mini(hp, _effective_max_hp())
 	var before_content: Dictionary = unconfirmed523.state if batched else unconfirmed523.state.duplicate(true)
 	if result_type == "success" and not elemental:
 		var event: Dictionary={"amount":1,"source_id":UNCONFIRMED523.native_id(item_instances[item_id].get("record",{})),"event_id":"enchant:%s:%d"%[item_id,Time.get_ticks_usec()]}
@@ -7928,7 +7934,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if not batched:
 		if not hud.inventory_panel.visible:
 			hud.refresh_inventory(inventory)
-		_update_hud()
+		if worn: _update_hud()
+		else: publish_bag_change_hud()
 	_perf_log("강화 HUD 갱신", phase_usec)
 	_note_enhancement_failure(result_type,target_name,target_record,current_level,result_level,elemental)
 	# Persist first. Presentation/skip/close must never commit or reroll a result.
@@ -7997,7 +8004,7 @@ func _after_enhancement(note: Callable) -> void:
 func enhancement_batch_begin() -> bool:
 	if _enhancement_batch_open() or _save_game(true,{},{},true)!=OK:return false
 	_sync_item_instances()
-	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
+	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"worn":false,"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
 		"equipped":equipped_items.duplicate(true),"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id,"gold":gold,
 		"content":unconfirmed523.state.duplicate(true),"consumable":consumable_service.export_state().duplicate(true),
 		"quest":quest_service.export_state().duplicate(true),"failures":enhancement_failures}
@@ -8014,7 +8021,8 @@ func enhancement_batch_commit() -> bool:
 	_enhancement_batch={}
 	if batch.is_empty():return true
 	mark_ownership_changed()
-	_invalidate_equipment_static()
+	# Rolling bag items leaves every worn record as the HUD last published it.
+	if batch.worn:_invalidate_equipment_static()
 	hp=mini(hp,_effective_max_hp())
 	for event: Dictionary in batch.events:unconfirmed523.record_event("enchant_success",event)
 	var saved: bool=not quest_service.save_blocked and _save_game_durable(true)==OK
@@ -8038,7 +8046,8 @@ func enhancement_batch_commit() -> bool:
 		for note: Callable in batch.after:note.call()
 	var phase_usec: int=Time.get_ticks_usec()
 	if not hud.inventory_panel.visible:hud.refresh_inventory(inventory)
-	_update_hud()
+	if batch.worn or not saved:_update_hud()
+	else:publish_bag_change_hud()
 	_perf_log("강화 HUD 갱신",phase_usec)
 	return saved
 
@@ -8228,7 +8237,7 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	inventory = staged_inventory
 	item_instances = staged_instances
 	gold = int(transaction["wallet"])
-	_update_hud()
+	publish_bag_change_hud()
 	hud.refresh_inventory(inventory)
 	hud.append_log("아이템 매입 · %s ×%d (+%d 아데나)" % [item_name,quantity,int(transaction["payment"])])
 	hud.show_message("매입 완료 · %d 아데나" % int(transaction["payment"]))
@@ -8685,7 +8694,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	mark=FRAME_HITCH.detail_next("craft.do_commit",mark)
 	hud.refresh_inventory(inventory)
 	mark=FRAME_HITCH.detail_next("craft.do_inventory",mark)
-	_update_hud()
+	publish_bag_change_hud()
 	mark=FRAME_HITCH.detail_next("craft.do_hud",mark)
 	hud.show_message(("원본 제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("원본 제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)]))
 	hud.append_log("원본523 제작 · " + recipe_id)
@@ -8710,7 +8719,7 @@ func _patch523_open_box(source_id: String) -> void:
 	inventory=staged.inventory
 	item_instances=staged.item_instances
 	next_item_instance_id=int(staged.next_item_instance_id)
-	_update_hud()
+	publish_bag_change_hud()
 	hud.show_message("상자 개봉 완료 · 일반 +0 인장과 강화 주문서 8개")
 
 func _seal_scroll_id(record: Dictionary) -> String:
@@ -8814,6 +8823,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		staged.inventory[quote.scroll_name]=int(staged.inventory[quote.scroll_name])-int(quote.count)
 		if int(staged.inventory[quote.scroll_name])==0:staged.inventory.erase(quote.scroll_name)
 	var held_instances: Dictionary=item_instances if not _enhancement_batch.is_empty() else item_instances.duplicate(true)
+	if not _enhancement_batch.is_empty():_enhancement_batch.worn=true
 	if not _enhancement_batch.is_empty() and staged.is_empty():
 		item_instances=item_instances.duplicate(false)
 		item_instances[item_id]=item_instances[item_id].duplicate(true)
@@ -9065,7 +9075,7 @@ func _craft_requested(recipe_id: String, batches: int) -> void:
 	hud.refresh_inventory(inventory)
 	hud.append_log("제작 완료 · %s ×%d" % [output_name,output_quantity])
 	hud.show_message("제작 완료 · %s ×%d" % [output_name,output_quantity])
-	_update_hud()
+	publish_bag_change_hud()
 	hud.finish_crafting_transaction()
 
 func _npc_teleport_requested(map_id: String) -> void:
@@ -9163,7 +9173,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		if native_stack.get("ok",false):
 			if direction=="deposit": native_owner.fold_warehouse(self,item_name)
 			else: hud.note_bag_return(item_name,quantity,str(native_stack.get("physical_id","")))
-			_update_hud()
+			publish_bag_change_hud()
 			hud.refresh_service()
 			hud.show_message("창고 %s 완료 · %s ×%d" % ["맡기기" if direction=="deposit" else "찾기",item_name,quantity])
 		else:
@@ -9218,7 +9228,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances
 	if direction=="withdraw": hud.note_bag_return(item_name,quantity,instance_id)
-	_update_hud()
+	publish_bag_change_hud()
 	hud.append_log("창고 %s · %s ×%d" % ["보관" if direction == "deposit" else "찾기",item_name,quantity])
 	hud.show_message("창고 이용 완료")
 	if hud.has_method("refresh_service"):
@@ -9621,7 +9631,7 @@ func _update_hud() -> void:
 ## A saved material debit already owns the exact updated bag. Reuse the
 ## published stats when there is no related gear, passive or speed change.
 func _try_publish_skill_material_hud() -> bool:
-	if stat_hud_refresh_pending or equipment_records_dirty or equipment_effects_dirty: return false
+	if stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
 	# A selected combination can depend on the bag. Its existing full publish
 	# reconciles that dependency before displaying the new stats.
 	if int(combinations.progress.get("selected_id", 0)) > 0: return false
@@ -9719,6 +9729,92 @@ func _publish_timed_buff_hud() -> void:
 		FRAME_HITCH.detail("item.buff_bag_publish",finish)
 	FRAME_HITCH.detail("item.buff_hud",since)
 
+## The worn title and the 가호 catalog binding: both also follow the bag.
+func _publish_bag_titles() -> void:
+	if is_instance_valid(title_badge):
+		var badge_started: int=FRAME_HITCH.now()
+		title_badge.text=titles.display_name()
+		title_badge.add_theme_color_override("font_color",titles.personal.display_color())
+		# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
+		if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
+		title_badge.visible=not title_badge.text.is_empty()
+		refresh_player_name_card()
+		FRAME_HITCH.detail("hud.titles_badge",badge_started)
+	if protection523!=null and not protection523.get("source").is_empty():
+		var bindings_started: int=FRAME_HITCH.now()
+		preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
+		FRAME_HITCH.detail("hud.titles_protection",bindings_started)
+
+## What the shown stats read from the bag besides the worn items and the
+## carried weight: possession effects, the held title and the 가호 in the bag.
+## Each owner answers as it does to a full publish (once a second at most).
+func _bag_stat_inputs() -> Array:
+	return [unconfirmed523.totals.duplicate(), unconfirmed523.conditional_totals.duplicate(true), item_possession523.carried_totals().duplicate(),
+		item_possession523.active(), item_appellation523.active().get("id", 0), _patch523_protection_effects()]
+
+## Those inputs and the worn entries of the last full publish.
+var _published_stat_inputs: Array = []
+var _published_equipped: Dictionary = {}
+## Test switch: false publishes everything, as before.
+var bag_change_publish_enabled: bool = true
+
+## After a finished transaction that replaced `item_instances` and touched
+## only bag items (a sale, enhancing an item that is not worn): the stats of
+## the last full publish still hold, so the bag, weight, wallet and counts are
+## published without deriving about 60 stats from 27 worn items again. Anything
+## that could move a stat takes the full publish.
+func publish_bag_change_hud() -> void:
+	if _enhancement_batch_open(): return # once, in enhancement_batch_commit
+	if not _try_publish_bag_change_hud(): _update_hud()
+
+func _try_publish_bag_change_hud() -> bool:
+	if not bag_change_publish_enabled or stat_hud_refresh_pending or _equipment_changes != _published_equipment_changes: return false
+	# A selected combination counts bag items.
+	if int(combinations.progress.get("selected_id", 0)) > 0 or _published_stat_inputs.is_empty(): return false
+	var previous: Dictionary = hud.character_state
+	for key: String in ["carrying_capacity", "max_hp", "max_mp", "item_instances"]:
+		if not previous.has(key): return false
+	# The class, level and base stats are those of the shown state.
+	if previous.get("job_class") != job_class or previous.get("level") != level or previous.get("stat_points") != stat_points: return false
+	var before: Dictionary = previous.item_instances
+	if is_same(before, item_instances) or not _worn_items_as_published(before): return false
+	_counted_bag_debit = {}
+	var phase: int = FRAME_HITCH.now()
+	_merge_native_stacks()
+	_sync_item_instances()
+	phase = FRAME_HITCH.detail_next("hud.bag_change_fold", phase)
+	# Folding or numbering can also replace entries.
+	if not _worn_items_as_published(before): return false
+	unconfirmed523.rebuild()
+	_publish_bag_titles()
+	if _bag_stat_inputs() != _published_stat_inputs: return false
+	var exact: int = _inventory_weight_units()
+	var weight: int = carried_weight.points(exact)
+	var capacity: int = int(previous.carrying_capacity)
+	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
+	var state: Dictionary = previous.duplicate()
+	state.merge({"hp":hp, "mp":mp, "gold":gold, "inventory_weight":weight, "current_weight":weight, "carried_points":float(exact)/carried_weight.scale,
+		"item_instances":item_instances, "enhancement_levels":enhancement_levels, "item_locks":ui_preferences.get("item_locks",{})}, true)
+	var ammo: String = str(previous.get("weapon_ammo", ""))
+	if not ammo.is_empty(): state["weapon_ammo_count"] = int(inventory.get(ammo, 0))
+	hud_publish_counts.bag_changes += 1
+	phase = FRAME_HITCH.detail_next("hud.bag_change_inputs", phase)
+	_publish_skill_material_hud(state)
+	FRAME_HITCH.detail("hud.bag_change_views", phase)
+	return true
+
+## Every worn slot holds the entry of the last full publish, and its physical
+## item (record, level, options, blessing) is unchanged since the shown state.
+func _worn_items_as_published(before: Dictionary) -> bool:
+	if equipped_items.size() != _published_equipped.size(): return false
+	for slot: Variant in equipped_items:
+		var worn: Variant = equipped_items[slot]
+		if not is_same(worn, _published_equipped.get(slot)): return false
+		if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
+		var uid: String = str(worn.get("instance_id", ""))
+		if before.has(uid) != item_instances.has(uid) or before.get(uid) != item_instances.get(uid): return false
+	return true
+
 func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh_bag: bool=false, growth_only: bool=false) -> void:
 	# A full publish supersedes a counted debit, such as healing that also removes an NPC buff.
 	_counted_bag_debit = {}
@@ -9731,19 +9827,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	unconfirmed523.rebuild()
 	FRAME_HITCH.detail("stats.content_bonuses",content_started)
 	if not timed_buff and not growth_only:
-		if is_instance_valid(title_badge):
-			var badge_started: int=FRAME_HITCH.now()
-			title_badge.text=titles.display_name()
-			title_badge.add_theme_color_override("font_color",titles.personal.display_color())
-			# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
-			if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
-			title_badge.visible=not title_badge.text.is_empty()
-			refresh_player_name_card()
-			FRAME_HITCH.detail("hud.titles_badge",badge_started)
-		if protection523!=null and not protection523.get("source").is_empty():
-			var bindings_started: int=FRAME_HITCH.now()
-			preload("res://scripts/crafting/patch523_protection_bindings.gd").prepare(self)
-			FRAME_HITCH.detail("hud.titles_protection",bindings_started)
+		_publish_bag_titles()
 		# Equipment and ownership transactions publish through this entry point.
 		var invalidate_started: int=FRAME_HITCH.now()
 		_invalidate_equipment_static()
@@ -9792,6 +9876,9 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	character_state["equipment_collection_bonuses"] = equipment_collections.totals.duplicate(true)
 	character_state["card_collection_bonuses"] = card_collections.totals.duplicate(true)
 	character_state["item_locks"] = ui_preferences.get("item_locks",{})
+	_published_stat_inputs = _bag_stat_inputs()
+	_published_equipped = equipped_items.duplicate()
+	_published_equipment_changes = _equipment_changes
 	_stat_memo_end()
 	phase=FRAME_HITCH.detail_next("item.buff_hud_stats" if timed_buff else "hud.publish_stats",phase)
 	hud.set_character_state(character_state)
