@@ -517,6 +517,9 @@
   "player_notice_names_test": {
    "reason": "원본 아이템·스킬·버프·카드 이름 전체와 UITextData 문장 전체를 알림 정리에 통과시켜 바뀌는 것이 없는지 확인하므로 원본 정의가 필요하다."
   },
+  "enchant_rank_options_main_test": {
+   "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
+  },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
   },
