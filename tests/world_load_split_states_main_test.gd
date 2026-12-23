@@ -9,7 +9,9 @@ extends SceneTree
 ## account's write counter) may differ. One saved state per run, --state=:
 ##   gludin    글루딘 (map teleport), a Land 4 town away from the Giran village
 ##   other     클라우디아 마을 (Land 7783)
-##   dungeon   기란 감옥 1층 (Land 47742) through the Giran prison teleporter
+##   dungeon   기란 감옥 1층 (Land 47742) through the Giran prison teleporter,
+##             saved before its boss appears. The boss comes with a 0.4 s sweep
+##             of the population, so every load waits for it before it saves
 ##   special   the 특수 던전 (Land 22701, dungeon523_enter_land_loading)
 ##   hotspot   an Aden 폭젠 site (current523 spawn summary hotspots)
 ##   dead      dead on a Land 4 spot away from the village, revival still open
@@ -29,6 +31,9 @@ const VOLATILE: Array[String] = ["saved_at", "saved_unix", "save_time", "last_sa
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const PRISON_TELEPORTER: int = 4892
 const PRISON_LAND: int = 47742
+## The boss of 기란 감옥 1층, as its life is saved (boss_director.gd key()).
+const PRISON_BOSS: String = "m523_land_47742:m523:boss:70072"
+const BOSS_WAIT_MSEC: int = 20000
 const STATES: Array[String] = ["gludin", "other", "dungeon", "special", "hotspot", "dead", "blocked"]
 var world: Node
 var store: RefCounted
@@ -37,6 +42,7 @@ var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
 var raw: Dictionary = {}
+var started_at: float = Time.get_unix_time_from_system()
 
 class Loading extends Node:
 	func _init() -> void:
@@ -87,21 +93,27 @@ func run() -> void:
 	evidence["saved"] = here()
 	check(world._save_game(true) == OK, "the state is saved")
 	evidence["saved_file"] = saved_spot()
+	if state == "dungeon": check(boss_record(JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))).is_empty(), "dungeon: the state is saved before its boss appeared")
 	await leave()
 	# The synchronous load, then the split load of what it saved.
 	if not await boot(false): finish(state, true); return
+	if state == "dungeon" and not await boss_appears("sync"): finish(state, true); return
 	evidence["sync"] = here()
 	var sync_digest: Dictionary = digest("sync")
 	await leave()
 	# A second synchronous load of what the first one saved: what differs
 	# between two synchronous loads is elapsed-time state, not the split.
 	if not await boot(false): finish(state, true); return
+	if state == "dungeon" and not await boss_appears("sync2"): finish(state, true); return
 	digest("sync2")
 	await leave()
 	if not await boot(true): finish(state, true); return
+	if state == "dungeon" and not await boss_appears("split"): finish(state, true); return
 	evidence["split"] = here()
 	var split_digest: Dictionary = digest("split")
 	await leave()
+	if state == "dungeon":
+		for label: String in ["sync", "sync2", "split"]: check_boss(label)
 	var differing: Array = []
 	for key: String in sync_digest:
 		if split_digest.get(key) != sync_digest[key]: differing.append(key)
@@ -116,6 +128,9 @@ func run() -> void:
 		paths(a, b, key, split_paths)
 		var sync_paths: Array = []
 		paths(a, c, key, sync_paths)
+		# Every load, by either one, draws the boss's home again, and two draws may
+		# agree by chance: check_boss() checks each home instead of comparing them.
+		if state == "dungeon": split_paths = split_paths.filter(func(entry: Array) -> bool: return not str(entry[0]).begins_with("original_monster_world.bosses.%s.home[" % PRISON_BOSS))
 		var only_split: Array = split_paths.filter(func(entry: Array) -> bool: return not sync_paths.any(func(other: Array) -> bool: return other[0] == entry[0]))
 		print("WORLD_LOAD_SPLIT_STATES_SUBKEYS_RESULT ", JSON.stringify({"state":state, "key":key, "sync_vs_split":split_paths.slice(0, 40), "sync_vs_sync":sync_paths.slice(0, 40).map(func(entry: Array) -> String: return entry[0]), "only_in_split":only_split.slice(0, 40)}))
 		check(only_split.is_empty(), "%s: the split load saves %s the same as the synchronous load, except where two synchronous loads differ too (elapsed time, the account write counter): %s" % [state, key, JSON.stringify(only_split.slice(0, 10))])
@@ -166,6 +181,43 @@ func leave() -> void:
 	world._finish_background_save(true)
 	world.queue_free()
 	await frames(6)
+
+func boss_record(save: Variant) -> Dictionary:
+	if not save is Dictionary: return {}
+	var bosses: Variant = (save as Dictionary).get("original_monster_world", {}).get("bosses", {})
+	return bosses.get(PRISON_BOSS, {}) if bosses is Dictionary else {}
+
+## Waits until the dungeon's boss stands on the map, then holds the population
+## and the boss still so that it is saved as it appeared. False after
+## BOSS_WAIT_MSEC without it.
+func boss_appears(label: String) -> bool:
+	var population: Node = world.field_population
+	var started: int = Time.get_ticks_msec()
+	var waited: int = 0
+	var boss: Node = null
+	while boss == null and Time.get_ticks_msec() - started < BOSS_WAIT_MSEC:
+		for slot: Dictionary in population.slots:
+			if str(slot.region.get("mode", "")) == "boss" and is_instance_valid(slot.monster) and population.boss_director.key(str(population.field.data.map_id), slot.region) == PRISON_BOSS: boss = slot.monster
+		if boss == null:
+			await process_frame
+			waited += 1
+	if not check(boss != null, "dungeon %s: the boss appears within %d s of the load" % [label, BOSS_WAIT_MSEC / 1000]): return false
+	population.set_process(false)
+	boss.set_physics_process(false)
+	var home: Vector2 = boss.home_position
+	evidence["boss_" + label] = {"frames":waited, "msec":Time.get_ticks_msec() - started, "hp":boss.hp, "max_hp":boss.max_hp, "dead":boss.dead, "home":[home.x, home.y], "home_walkable":population.field.walkable(home)}
+	return true
+
+## A boss that had not appeared when the game was saved comes alive at full HP,
+## without a cooldown, and is saved so by every load.
+func check_boss(label: String) -> void:
+	var live: Dictionary = evidence["boss_" + label]
+	var saved: Dictionary = boss_record(raw.get(label))
+	check(not live.dead and int(live.hp) == int(live.max_hp) and int(live.max_hp) > 0, "dungeon %s: the boss is alive at full HP: %s" % [label, JSON.stringify(live)])
+	check(str(saved.get("phase", "")) == "alive" and int(saved.get("hp", -1)) == int(live.max_hp), "dungeon %s: the boss is saved alive at that HP: %s" % [label, JSON.stringify(saved)])
+	var ready_at: float = float(saved.get("ready_at", 0.0))
+	check(ready_at >= started_at and ready_at <= Time.get_unix_time_from_system(), "dungeon %s: the boss has no cooldown left: %s" % [label, JSON.stringify(saved)])
+	check(live.home_walkable and JSON.stringify(saved.get("home", [])) == JSON.stringify(live.home), "dungeon %s: the boss's home is a walkable spot and is saved: %s / %s" % [label, JSON.stringify(live), JSON.stringify(saved)])
 
 ## Leaf paths whose values differ between `a` and `b`, as [path, a, b]
 ## (values shortened).
@@ -254,6 +306,9 @@ func prepare(state: String) -> bool:
 			for frame: int in 900:
 				if land() == PRISON_LAND: break
 				await process_frame
+			# Its boss is not here yet: hold the population, so that the state is
+			# always saved without it.
+			if land() == PRISON_LAND: world.field_population.set_process(false)
 			await frames()
 			evidence["destination"] = {"name":str(npc_row.get("name", "")), "land":land(), "land_name":str(DEF.row("Land", land()).get("Name", ""))}
 			return check(land() == PRISON_LAND and str(evidence.destination.land_name).contains("기란감옥 1층"), "the prison teleporter takes the character into the dungeon Land 47742: %s" % JSON.stringify(evidence.destination))
