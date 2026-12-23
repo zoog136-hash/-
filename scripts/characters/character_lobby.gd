@@ -7,6 +7,7 @@ const STYLE = preload("res://scripts/boot/boot_style.gd")
 const PROFILE = preload("res://scripts/characters/save_profile.gd")
 const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
+const BACK_KEY = preload("res://scripts/ui/back_key.gd")
 const PANEL_WIDTH := 860.0
 const PORTRAIT_HEIGHT := 120.0
 const PREVIEW_HEIGHT := 240.0
@@ -590,6 +591,18 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag and event.index == _touch_index:
 		scroll.scroll_vertical -= int(event.position.y - _touch_last.y)
 		_touch_last = event.position
+
+## Back and Escape: the open box answers by itself, the creation page returns
+## to the list, the list asks whether to quit.
+func _notification(what: int) -> void:
+	BACK_KEY.notified(self,what)
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not BACK_KEY.is_press(event) or BACK_KEY.booting(self): return
+	get_viewport().set_input_as_handled()
+	if busy or is_instance_valid(_pack_dialog): return
+	if is_instance_valid(name_input): _show_roster(selected_id)
+	else: BACK_KEY.plain_quit_prompt(self)
 
 func _open_pack_installer() -> void:
 	if busy: return

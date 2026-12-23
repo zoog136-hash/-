@@ -54,7 +54,9 @@ func misses_with_proc_seed() -> int:
 	var random := RandomNumberGenerator.new()
 	for value: int in range(100000):
 		random.seed = value
-		if random.randf() >= .99 and random.randf() < .01: return value
+		if random.randf() >= .99:
+			var proc: float = random.randf()
+			if proc >= .08 and proc < .09: return value
 	return -1
 func event_count(id: String) -> int: return int(service.event_counts.get(id, 0))
 func tap(control: Control) -> void:
@@ -109,21 +111,19 @@ func run() -> void:
 	var crash: Dictionary = catalog.record_for("크래쉬"); catalog.learned[str(crash.id)] = 1
 	var seed_value: int = boundary_seed(.1,.105)
 	check(seed_value >= 0, "Crash probability boundary fixture")
-	relic(0); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 0, "Crash base chance retains failure")
-	relic(21428); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 1, "Crash native half-point consumed by world successful-hit API")
-	weapon("한손검"); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 0, "Crash native weapon241 rejects swords")
-	weapon("창"); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 1, "Crash native membership permits spear")
-	service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,true)
-	check(event_count(str(crash.id)) == 0, "Crash increment excludes spell attacks")
+	# Original InvokeOption 5811 is Attack_ConditionDamageScaleAfterReduction:
+	# the attack itself deals three times its damage (decision 2026-12-22).
+	var struck: Dictionary = service.attack_context("melee",false,true)
+	relic(0); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 1.0), "Crash base chance retains failure")
+	relic(21428); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 3.0), "Crash native half-point reaches the after-reduction scale")
+	weapon("한손검"); struck = service.attack_context("melee",false,true); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 1.0), "Crash native weapon241 rejects swords")
+	weapon("창"); struck = service.attack_context("melee",false,true); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 3.0), "Crash native membership permits spear")
+	world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(service.attack_context("melee",true,true)), 1.0), "Crash increment excludes spell attacks")
 	await show_skill(crash, "crash-scope", "도끼·창")
 	change_job("마검사"); weapon("마검")
 	var rune: Dictionary = catalog.record_for("룬 블로우"); catalog.learned[str(rune.id)] = 1
@@ -156,19 +156,20 @@ func run() -> void:
 	var lightning: Dictionary = catalog.record_for("라이트닝 스트라이크")
 	var mystic: Dictionary = catalog.record_for("라이트닝 스트라이크(미스틱)")
 	catalog.learned[str(lightning.id)] = 1; catalog.learned[str(mystic.id)] = 1
-	relic(21488); seed_value = boundary_seed(.15,.16)
+	# Original 214171: 8 % with 미스틱, and the relic adds 1 % (decision 2026-12-22).
+	relic(21488); seed_value = boundary_seed(.08,.09)
 	service.event_counts.clear(); world.rng.seed = seed_value
 	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(lightning.id)) == 1, "Mystic ancestry applies native chance to existing base consumer")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 1, "Mystic ancestry applies native chance to existing base consumer")
 	check(catalog.resolve(lightning).get("relic_invoke_probability",{}).get("consumer","") == lightning.id, "upgrade card never becomes a separate proc")
 	var miss_seed: int = misses_with_proc_seed(); check(miss_seed >= 0, "normal-miss probability fixture")
 	relic(0); service.event_counts.clear(); world.rng.seed = miss_seed
 	world._resolve_normal_attack(dummy,"melee")
-	check(event_count(str(lightning.id)) == 0, "no relic preserves previously absent miss proc")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 0, "the added chance needs the relic on a miss too")
 	relic(21488); service.event_counts.clear(); world.rng.seed = miss_seed
 	var inventory: Dictionary = world.inventory.duplicate(true); var mp_before: int = world.mp
 	world._resolve_normal_attack(dummy,"melee")
-	check(event_count(str(lightning.id)) == 1, "native Param5 allows only added chance on an actual missed normal attack")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 1, "a missed normal attack starts it at the added chance (InvokeOption Param5)")
 	check(world.inventory == inventory and world.mp == mp_before, "native miss invoke preserves existing no-cost passive behavior")
 	await show_skill(lightning, "lightning-miss", "명중·빗나감")
 	print("RELIC_MAIN_PHASE native_healing")

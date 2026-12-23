@@ -283,6 +283,7 @@
   "enchant_direct_result_test": 63.1,
   "enchant_multi_original_screen_main_test": 61.3,
   "enchant_multi_round_main_test": 45.0,
+  "enchant_window_redraw_main_test": 60.0,
   "enchant_multi_test": 47.2,
   "enchant_screen_rule_main_test": 66.0,
   "enchant_scroll_use_main_test": 53.0,

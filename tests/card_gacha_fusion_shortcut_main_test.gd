@@ -120,6 +120,11 @@ func exercise(world: Node, key: String, category: String) -> void:
 	var open_point:=window_point(window,"Nd_ButtonSet/Btn_Open")
 	if not check(open_point.is_finite(),"open all"):return
 	await tap(open_point)
+	if check(not window._pending_faces.is_empty(),"the cards are turning"):
+		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await process_frame
+		await process_frame
+		check(window.is_open() and window.page_open(),"the phone's back button waits while the cards turn")
 	if "--quick" in OS.get_cmdline_user_args() and not window._pending_faces.is_empty():
 		print("PRE_CLOSE ",window._pending_faces.size()," ",window.page_open())
 		await tap(open_point)

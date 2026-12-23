@@ -7,17 +7,22 @@ extends RefCounted
 ## Its BuffBonus rows that have an existing receiver go through
 ## world._active_item_buff_total; the rest are listed in `unmapped`.
 ## PvP rows stay PvP-only (user decision 2026-12-07/2026-12-10): world._pvp_stat
-## reads pvp_damage_reduction against AI users only, never against monsters.
+## reads pvp_damage_reduction and pvp_reduction_ignore against AI users only,
+## never against monsters.
 ## docs/items523_remaining_missing_rules.md 18.2.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const ENABLED := true
-## BonusType -> [buff key, divisor] (Percentage is 1/10000 of a percent).
+## BonusType -> [buff key, divisor] (Percentage is 1/10000 of a percent). A row
+## with a target is "Name:ApplicationTypeID:TargetID" (2:6 = Stun; the title of
+## #218264 also has 2:7 Hold, which has no receiver here).
 const RECEIVERS := {
 	"ExperienceAdditionPercent":["xp",10000], "PVEDamageReduction":["pve_damage_reduction",1], "PVPDamageReduction":["pvp_damage_reduction",1],
 	"PVEDamageReductionPercent":["pve_damage_reduction_pct",10000], "DamageReductionPercent":["pve_damage_reduction_pct",10000],
 	"DamageReduction":["damage_reduction",1], "MeleeHit":["melee_accuracy",1], "RangeHit":["ranged_accuracy",1], "MagicHit":["magic_accuracy",1],
-	"ArmorClass":["def",1], "MagicResist":["mr",1], "AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000]}
+	"ArmorClass":["def",1], "MagicResist":["mr",1], "AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000],
+	"HPPlus":["hp_flat",1], "RangeEvasion":["ranged_evasion",1], "EinasadSavingPercent":["ain_saving_pct",10000],
+	"PiercePVPDamageReduction":["pvp_reduction_ignore",1], "SpecialResistance:2:6":["stun_resistance",10000]}
 
 var world: Node = null
 var _checked_ms: int = -100000
@@ -51,7 +56,8 @@ func title(id: int) -> Dictionary:
 		for link: Dictionary in SOURCE.related("BuffBonus","BuffClassID",int(row.get("RewardID",0))):
 			var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID",0)))
 			var kind: String = str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID",0))).get("Name",""))
-			if not RECEIVERS.has(kind) or int(bonus.get("BonusApplicationTypeID",0)) != 0: out.unmapped.append(kind); continue
+			if int(bonus.get("BonusApplicationTypeID",0)) != 0: kind += ":%d:%d" % [int(bonus.BonusApplicationTypeID), int(bonus.get("BonusApplicationTargetID",0))]
+			if not RECEIVERS.has(kind): out.unmapped.append(kind); continue
 			var key: String = str(RECEIVERS[kind][0])
 			out.values[key] = int(out.values.get(key,0)) + int(float(bonus.get("Value",0)) / float(RECEIVERS[kind][1]))
 	_cache[id] = out

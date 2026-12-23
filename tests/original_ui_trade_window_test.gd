@@ -707,6 +707,12 @@ func _targeted_main(require_animated_icons: bool) -> void:
 	check(not market.buy("snapshot:"+old_key).get("ok",false) and not market.buy("approx:366:0").get("ok",false) and FileAccess.get_sha256(w.save_path())==disk_before,"neither stale imported lot nor old approximate key spends locally")
 	window._reset_search();window._item_pressed(366)
 	check(window._listing_pressed(leather.key).get("handled",false),"actual original buy popup opens")
+	var purse: int=int(w.inventory["다이아"])
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	check(window.is_open() and window.popup.is_empty() and int(w.inventory["다이아"])==purse and FileAccess.get_sha256(w.save_path())==disk_before,"the phone's back button is the buy popup's 취소")
+	check(window._listing_pressed(leather.key).get("handled",false),"the buy popup opens again")
 	var bought: Dictionary=window._buy_confirmed()
 	check(bought.get("ok",false) and bought.get("item_class_id")==366 and w.inventory["다이아"]==200000-int(leather.bundle_price),"original buy commits exact local leather + its referenced charge: "+str(bought))
 	check(market.listings(366).is_empty() and shop.state[FROZEN.STATE_KEY]==frozen_state,"same-day local stock used; legacy frozen spend unmodified")
