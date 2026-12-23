@@ -34,6 +34,9 @@
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
   },
+  "original_proc_berserker_main_test": {
+   "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "current523_card_item_test": {
    "args": ["--runtime-ids=166764,158323,147132,197771,244388,303342,352084,307901", "--runtime-sample=8", "--mercenary-card"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."

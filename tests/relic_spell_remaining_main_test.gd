@@ -109,21 +109,19 @@ func run() -> void:
 	var crash: Dictionary = catalog.record_for("크래쉬"); catalog.learned[str(crash.id)] = 1
 	var seed_value: int = boundary_seed(.1,.105)
 	check(seed_value >= 0, "Crash probability boundary fixture")
-	relic(0); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 0, "Crash base chance retains failure")
-	relic(21428); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 1, "Crash native half-point consumed by world successful-hit API")
-	weapon("한손검"); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 0, "Crash native weapon241 rejects swords")
-	weapon("창"); service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(crash.id)) == 1, "Crash native membership permits spear")
-	service.event_counts.clear(); world.rng.seed = seed_value
-	world._try_trigger_passives("on_hit",dummy,"melee",true,true)
-	check(event_count(str(crash.id)) == 0, "Crash increment excludes spell attacks")
+	# Original InvokeOption 5811 is Attack_ConditionDamageScaleAfterReduction:
+	# the attack itself deals three times its damage (decision 2026-12-22).
+	var struck: Dictionary = service.attack_context("melee",false,true)
+	relic(0); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 1.0), "Crash base chance retains failure")
+	relic(21428); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 3.0), "Crash native half-point reaches the after-reduction scale")
+	weapon("한손검"); struck = service.attack_context("melee",false,true); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 1.0), "Crash native weapon241 rejects swords")
+	weapon("창"); struck = service.attack_context("melee",false,true); world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(struck), 3.0), "Crash native membership permits spear")
+	world.rng.seed = seed_value
+	check(is_equal_approx(service.after_reduction_multiplier(service.attack_context("melee",true,true)), 1.0), "Crash increment excludes spell attacks")
 	await show_skill(crash, "crash-scope", "도끼·창")
 	change_job("마검사"); weapon("마검")
 	var rune: Dictionary = catalog.record_for("룬 블로우"); catalog.learned[str(rune.id)] = 1
