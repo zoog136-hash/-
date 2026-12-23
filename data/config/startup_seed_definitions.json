@@ -130,6 +130,42 @@
     "ClanDonatePolicy",
     "ClanCreateGameClass"
    ]
+  },
+  {
+   "report": "static_field523.gd: 스태틱 필드 reads its debuff stacks (BuffStack, BuffStackBonus) at the first cast, in combat",
+   "tables": [
+    "BuffStack",
+    "BuffStackBonus"
+   ]
+  },
+  {
+   "report": "523.2008 device report: 오림의 흔적 (orim523.gd), map shortcuts and 오만의 탑 travel converted on the phone",
+   "tables": [
+    "OrimsTrailSpellClass",
+    "OrimsTrailExperience",
+    "OrimsTrailSpellType",
+    "OrimsTrailSpellMaxCount",
+    "OrimsTrailSpellGroup",
+    "OrimsTrailSynergySpellCombination",
+    "OrimsTrailNpcType",
+    "OrimsTrailNpc",
+    "OrimsTrailMessage",
+    "UIMapShortcut",
+    "UIOmanTower",
+    "UIMapQuickTeleportOman"
+   ]
+  },
+  {
+   "report": "not named in that report, read by the same screens (orim523.gd, current523_map_areas.gd)",
+   "tables": [
+    "OrimsTrailCharacter",
+    "OrimsTrailMultipleSpellCastGroupEntity",
+    "OrimsTrailSynergySpellCombinationRequirement",
+    "OrimsTrailSynergySpellCombinationReward",
+    "UIOrimsTrailCharacter",
+    "UIOrimsTrailStage",
+    "UIMapLevelType"
+   ]
   }
  ],
  "relations": [
