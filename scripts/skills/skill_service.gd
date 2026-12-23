@@ -727,6 +727,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
 	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
+	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials
@@ -1789,6 +1790,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	stackable.on_event(event, attack)
 	if event == "on_damaged": original_procs.on_attacked()
 	if event == "on_kill":
+		original_procs.on_kill()
 		for buff: Dictionary in world.active_skill_buffs.values():
 			var config: Dictionary = buff.get("reference_kill_stacks", {})
 			if not config.is_empty(): stack(str(buff.skill_id), config.stats, int(config.limit), float(config.duration))
@@ -2551,7 +2553,9 @@ func _finish_spell_move_effect() -> void:
 	var target: Variant = (_spell_move_effect.target as WeakRef).get_ref()
 	_spell_move_effect.clear()
 	if str(spell_move.last_event.get("state", "arrived")) not in ["arrived", ""]: return
-	if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+	if is_instance_valid(target) and not target.dead:
+		_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+		original_procs.on_dash(skill, target)
 
 func _cast_spell_move(skill: Dictionary) -> bool:
 	var move: Dictionary = skill.spell_move523
