@@ -240,6 +240,8 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		jobs.append(job)
 	_bank_manifest(options)
 	if "npc" in kinds:
+		var requested: Dictionary = {}
+		for id: String in argument("--actors=", "").split(",", false): requested[int(id)] = true
 		var npc_ids: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcSpawnPackNpcClassView") if not DEF.table_metadata("NpcSpawnPackNpcClassView").is_empty() else []:
 			if int(row.get("IsSpawn", 0)) == 1 and SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0)): npc_ids[int(row.get("NpcClassID", -1))] = true
@@ -247,7 +249,9 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
 			if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
-			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)):
+			# An add-on cook names its sprites itself (--actors): a body with no
+			# spawn row of its own, such as the form a boss changes into, too.
+			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)) and not requested.has(int(row.Sprite)):
 				_filtered("npc_class_not_in_admitted_spawn_rows", int(row.Sprite))
 				continue
 			sprites[int(row.Sprite)] = true
