@@ -473,9 +473,12 @@ func _refresh_secondary(record: Dictionary) -> void:
 		status.text+=" · 추가: "+str(selected.get("name","미확인"))+("" if state.active else " (조건 확인 필요)")
 		var labels: Array[String]=[]
 		if state.active:
-			var names: Dictionary={"hpPct":"최대 HP","hpFlat":"최대 HP","mpFlat":"최대 MP","meleeHit":"근거리 명중","rangedHit":"원거리 명중","magicHit":"마법 명중","def":"AC","mr":"마법 방어","damageReduction":"피해 감소","pve_damage_reduction":"PVE 피해 감소","meleeDamage":"근거리 피해","rangedDamage":"원거리 피해","magicDamage":"마법 피해","strFlat":"STR","dexFlat":"DEX","intFlat":"INT","conFlat":"CON","sp":"SP","weightBonus":"소지 무게","potionHealFlat":"물약 회복량","potionHealPct":"물약 회복률","meleeCrit":"근거리 치명타","rangedCrit":"원거리 치명타","er":"원거리 회피","dg":"근거리 회피","damage_reduction_ignore":"피해 감소 무시"}
+			var names: Dictionary={"hpPct":"최대 HP","hpFlat":"최대 HP","mpFlat":"최대 MP","meleeHit":"근거리 명중","rangedHit":"원거리 명중","magicHit":"마법 명중","def":"AC","mr":"마법 방어","damageReduction":"피해 감소","pve_damage_reduction":"PVE 피해 감소","meleeDamage":"근거리 피해","rangedDamage":"원거리 피해","magicDamage":"마법 피해","strFlat":"STR","dexFlat":"DEX","intFlat":"INT","conFlat":"CON","sp":"SP","weightBonus":"소지 무게","potionHealFlat":"물약 회복량","potionHealPct":"물약 회복률","meleeCrit":"근거리 치명타","rangedCrit":"원거리 치명타","er":"원거리 회피","dg":"근거리 회피","damage_reduction_ignore":"피해 감소 무시",
+				"pvp_damage_reduction":"PVP 피해 감소","pvp_reduction_ignore":"PVP 피해 감소 무시","pvp_melee_damage":"PVP 근거리 피해","pvp_ranged_damage":"PVP 원거리 피해","equipment523_regen_hp":"HP 회복","equipment523_regen_mp":"MP 회복","source_card_attack_drain_hp":"공격 시 HP 흡수","pve_damage_amp_pct":"PVE 피해 증가",
+				"stun_resistance":"스턴 내성","stun_accuracy":"스턴 적중","fear_resistance":"공포 내성","fear_accuracy":"공포 적중",
+				"melee_evasion_ignore":"근거리 회피 무시","ranged_evasion_ignore":"원거리 회피 무시","melee_critical_damage":"근거리 치명타 피해","ranged_critical_damage":"원거리 치명타 피해","pve_damage_reduction_pct":"PVE 피해 감소"}
 			for key: String in state.effects.stats:
-				labels.append(str(names.get(key,key))+" "+("-" if key=="def" else "+")+str(state.effects.stats[key]).trim_suffix(".0")+("%" if key.ends_with("Pct") else ""))
+				labels.append(str(names.get(key,key))+" "+("-" if key=="def" else "+")+str(state.effects.stats[key]).trim_suffix(".0")+("%" if key.ends_with("Pct") or key.ends_with("_pct") or key.ends_with("_resistance") or key.ends_with("_accuracy") else ""))
 			secondary_effects.text="추가 슬롯 적용: "+(" · ".join(labels) if not labels.is_empty() else "적용 수치 없음")
 			if not state.effects.pending.is_empty():secondary_effects.text+="\n조건·특수 효과 %d개는 원본 해석 대기" % state.effects.pending.size()
 		else:secondary_effects.text=str(state.eligibility.get("error","추가 슬롯 조건 확인 필요"))

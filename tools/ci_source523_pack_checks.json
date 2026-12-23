@@ -4,6 +4,9 @@
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
+  "extra_summon_slot_options_main_test": {
+   "reason": "추가 소환 칸(11)의 인형·성물 원본 행(PVP·회복·스턴/공포 내성·적중 등)이 실제 Main에서 읽는 곳까지 한 번만 적용되는지 원본 팩으로 확인"
+  },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
