@@ -505,6 +505,12 @@ func bag_use(world: Node, name: String, category: String) -> void:
 	for index: int in range(shown):
 		if not back_shown(window,"%s/Card_%02d" % [set_name,index]): backs_ok = false
 	check(backs_ok, "%s: each card shows its card back, the face hidden" % label)
+	var dealt: Array = []
+	for index: int in range(shown):
+		var cell_player: Node2D = GRADE_FX.project(window,window._scene,window._out,"%s/Card_%02d" % [set_name,index])
+		for clip: Dictionary in cell_player.source_tree.get("animationList",[]) if cell_player != null else []:
+			if clip.has("twilight_alias_of") and not dealt.has(clip.twilight_alias_of): dealt.append(clip.twilight_alias_of)
+	check(dealt == [WINDOW.back_clip(category)], "%s: the backs are this category's own (%s)" % [label,str(dealt)])
 	var back_texture: String = ""
 	var back: CanvasItem = node_of(window,"%s/Card_00/Fx_Glow/Card_Back" % set_name)
 	if back != null and back.has_meta("source_sprite"):

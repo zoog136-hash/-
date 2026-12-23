@@ -33,6 +33,16 @@ func _initialize() -> void:
 	# The page loop walks page_cells() since the 11-card bonus page (2026-12-07).
 	var loop_at: int = source.find("for pair: Array in page_cells():", fill_at)
 	check(settle_at > fill_at and settle_at < loop_at, "_fill settles an open page's deal before mounting faces")
+	# Two cells of the same member share their clip list (the scene's scoped
+	# projection); each category still deals its own card back.
+	var clips: Array = [{"name":"Fx_Start_Change","startIndex":0,"endIndex":40},{"name":"Fx_Start_Doll","startIndex":50,"endIndex":90}]
+	var change: Dictionary = {"animationList":clips}
+	var doll: Dictionary = {"animationList":clips}
+	check(GACHA.alias_back(change, "Fx_Start_Change") and GACHA.alias_back(doll, "Fx_Start_Doll"), "both backs are found")
+	check(clips.size() == 2, "the shared clip list is left as it was")
+	check(change.animationList[-1].get("twilight_alias_of") == "Fx_Start_Change" and doll.animationList[-1].get("twilight_alias_of") == "Fx_Start_Doll" and int(doll.animationList[-1].startIndex) == 50, "each cell deals its own category's back")
+	check(GACHA.alias_back(doll, "Fx_Start_Doll") and doll.animationList.size() == 3, "a cell is prepared once")
+	check(not GACHA.alias_back({"animationList":clips}, "Missing"), "an unlisted back is refused")
 	root.free()
 	other.free()
 	print("GACHA_RESTAGE_DEALT_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
