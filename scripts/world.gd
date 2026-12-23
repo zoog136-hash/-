@@ -5704,7 +5704,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	_ph = FRAME_HITCH.detail_next("pchit.r_item_buffs", _ph)
 	reduced = card_collections.incoming_damage(reduced,normalized_type,critical,collection_context)
 	_ph = FRAME_HITCH.detail_next("pchit.r_cards", _ph)
-	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical")
+	reduced = half_elixir.incoming(reduced, normalized_type, attack_element != "physical", attacker_is_pc)
 	_ph = FRAME_HITCH.detail_next("pchit.r_elixir", _ph)
 	var totem_reduction: int = 0 if TOTEMS_REMOVED523 else _totem_bonus({"melee":"MeleeDamageReductionPercent","ranged":"RangeDamageReductionPercent","magic":"MagicDamageReductionPercent"}.get(normalized_type,""))
 	reduced = maxi(1,int(round(float(reduced)*(1.0-clampf(float(totem_reduction)/1000000.0,0,1)))))

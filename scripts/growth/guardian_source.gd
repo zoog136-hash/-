@@ -100,6 +100,21 @@ func effects(id: String, level: int) -> Dictionary:
 		out[key] = float(out.get(key,0))+float(reward.effect_value)
 	return out
 
+## Original Pierce*DamageReduction / PiercePVPDamageReduction rows (nodes 2192,
+## 2282, 2752, 2862): the growth reduction ignore the hit target's own reduction
+## reads. PierceDamageReduction counts for every attack kind.
+const IGNORE_KEYS := {"PierceDamageReduction":["melee_reduction_ignore:flat","ranged_reduction_ignore:flat","magic_reduction_ignore:flat"],
+	"PierceMeleeDamageReduction":["melee_reduction_ignore:flat"],"PierceRangeDamageReduction":["ranged_reduction_ignore:flat"],
+	"PiercePVPDamageReduction":["pvp_reduction_ignore:flat"]}
+
+func ignore_effects(id: String, level: int) -> Dictionary:
+	var out: Dictionary = {}
+	for reward: Dictionary in nodes.get(id,{}).get("rewards",[]):
+		if int(reward.row.Level) != level or not reward.has("bonus_type"): continue
+		for key: String in IGNORE_KEYS.get(str(reward.bonus_type.Name),[]):
+			out[key] = float(out.get(key,0))+float(reward.get("value",reward.bonus.Value))
+	return out
+
 func rewards(id: String, level: int) -> Array:
 	var out: Array = []
 	for reward: Dictionary in nodes.get(id,{}).get("rewards",[]):
