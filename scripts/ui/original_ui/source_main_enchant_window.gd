@@ -191,8 +191,14 @@ var last_series: Dictionary={}
 var _series: RefCounted
 var _run: Dictionary={}
 var _gauge: Tween
-## target_id -> [[player, Text_Amount offset], ...] of the drawn cells.
-var _level_texts: Dictionary={}
+## What the drawn plain 단일 / 다중 page shows ({} on another page), so that
+## _redraw changes only what differs: {scene, state, spec, slots: the
+## references of the two slot pictures, picks: _pick_cells(), duplicates}.
+## _lines, _text_lines and _pick_scenes hold its added rows.
+var _drawn: Dictionary={}
+## The authored scene records the open window's parts are built from, each
+## read once until it closes (StageReads; read-only).
+var _reads: Dictionary={}
 var _bag: Scroller=Scroller.new()
 var _picks: Scroller=Scroller.new()
 var _text: Scroller=Scroller.new()
@@ -292,7 +298,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	var screen: RefCounted=ResultScreen.new()
 	_screen=screen if screen.configure(pack,hud).get("ok",false) else null
 	if _screen!=null:_screen.finished.connect(_screen_finished)
-	_tree=NamedTree.new(pack,MEMBER_SCOPES)
+	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
 	return {"ok":true,"configured":true}
 
@@ -418,6 +424,8 @@ func close() -> void:
 	_blocker=null
 	var previous: Node2D=_scene
 	_scene=null
+	_drawn={}
+	_reads={}
 	_bag.content=null
 	_text.content=null
 	_picks.content=null
@@ -502,7 +510,140 @@ func _restage() -> Dictionary:
 	_bag.keep()
 	_text.keep()
 	_picks.keep()
-	return _stage()
+	return last_result if _redraw() else _stage()
+
+## The page state that decides which nodes a page has. {} for a page that is
+## always rebuilt (축복 부여, 은총, 제련, 속성, a confirmation).
+func _page_state() -> Dictionary:
+	if _blessing or not _grace.is_empty() or not _smelt.is_empty() or not _property.is_empty() or not _confirm.is_empty():return {}
+	return {"multi":multi,"select":select_mode,"bag_target":_bag_target}
+
+## Brings the drawn page to the current state by changing only the texts,
+## marks, buttons and pictures that differ: a tap on one item or one roll does
+## not build the window and every listed picture again (measured on PC with 35
+## items: 390 ms per tap). False when the page needs other nodes; _stage then
+## builds it.
+func _redraw() -> bool:
+	if _drawn.is_empty() or not is_open() or _drawn.scene!=_scene or is_presenting():return false
+	var state: Dictionary=_page_state()
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if state.is_empty() or hud==null or state!=_drawn.state:return false
+	_pool=_scroll_pool(hud)
+	var entry: Dictionary=_entry()
+	var listing: Array=_listing(hud)
+	_end_banner()
+	var rows: Array[Dictionary]=_stat_rows(entry)
+	var spec: Dictionary=_spec(hud,entry,listing,rows)
+	if not _apply(_scene,_last_out,_drawn.spec,spec,_drawn.duplicates):return false
+	_drawn.spec=spec
+	if not _redraw_bag(hud,listing) or not _redraw_texts(rows) or not _redraw_slots(hud,entry):return false
+	if multi and _pick_cells()!=_drawn.picks and not _fill_picks(hud,_scene,_last_out).get("ok",false):return false
+	if _series!=null:_start_gauge()
+	last_result.merge({"scroll":_scroll,"tab":_tab,"candidates":_candidates.size(),"listed":listing.size(),"selected":_selected,"stat_rows":rows.size(),"can_enchant":not entry.is_empty()},true)
+	_count_pictures()
+	return true
+
+## The list lines: the first one is part of the page and already has its texts.
+func _redraw_bag(hud: Node, listing: Array) -> bool:
+	var lines: int=maxi(1,ceili(float(listing.size())/float(SET_SLOTS.size())))
+	var resized: bool=lines!=_lines.size()
+	while _lines.size()>lines:
+		var gone: Dictionary=_lines.pop_back()
+		if gone.has("scene"):
+			gone.scene.hide()
+			gone.scene.queue_free()
+	for line: Dictionary in _lines:
+		if not line.has("scene"):continue
+		if int(line.line)>0:
+			var spec: Dictionary=_line_spec(listing,int(line.line))
+			if not _apply(line.scene,line.out,line.spec,spec):return false
+			line.spec=spec
+		for index: int in range(SET_SLOTS.size()):
+			if not _line_picture(hud,line,listing,index):return false
+	while _lines.size()<lines:_lines.append({"line":_lines.size()})
+	if resized or _bag.y==null:
+		if is_instance_valid(_bag.content):_bag.content.position.y=_bag.top
+		_bag.bind(_row(_scene,_last_out,P_INV+"ScrollView_Item/Inventory_Slot_Set"),lines,ROW_PITCH,ROW_TAIL)
+	return _build_near_lines(hud,_scene,_last_out,listing)
+
+## The 주문서 and 대상 slot pictures.
+func _redraw_slots(hud: Node, entry: Dictionary) -> bool:
+	var wanted: Array=_slot_references(entry)
+	for index: int in 2:
+		if wanted[index]==_drawn.slots[index]:continue
+		var slot: String=P_MULTI+"Nd_Slot_Multi/Inventory_Slot/Sp_IconSample" if multi else P_COMMON+"Nd_Slot/Inventory_Slot%d/Sp_IconSample" % index
+		if multi and index==1:continue
+		var record: Dictionary={} if str(wanted[index]).is_empty() else Forge.image_record_of(hud,entry if index==1 else _scroll_row)
+		if not _picture(_scene,_last_out,slot,record,str(entry.get("name","")) if index==1 else _scroll) and not _no_picture(_scene,_last_out,slot):return false
+	_drawn.slots=wanted
+	return true
+
+func _slot_references(entry: Dictionary) -> Array:
+	return ["" if _scroll.is_empty() else _scroll+"|"+str(_scroll_row.get("reference","")),str(entry.get("target_id",""))]
+
+static func _no_picture(root: Node2D, out: Dictionary, suffix: String) -> bool:
+	var located: Dictionary=NamedTree.locate(root,out,suffix)
+	return located.get("ok",false) and located.player.set_bound_visible(located.offset,false).get("ok",false)
+
+## Applies the differences of two specs over the same nodes. False when a
+## difference is not a text, a visibility, a button's state or its action, or
+## names more than one node.
+static func _apply(root: Node2D, out: Dictionary, before: Dictionary, after: Dictionary, duplicates: Dictionary={}) -> bool:
+	if before.size()!=after.size():return false
+	var shown: Array=[]
+	var hidden: Array=[]
+	for suffix: String in after:
+		if not before.has(suffix):return false
+		var was: Dictionary=before[suffix]
+		var now: Dictionary=after[suffix]
+		if was.size()!=now.size():return false
+		var same: bool=true
+		for key: String in now:
+			if not was.has(key):return false
+			if _same_value(was[key],now[key]):continue
+			if key not in ["text","visible","displaystate","activate"]:return false
+			same=false
+		if same:continue
+		(shown if bool(now.get("visible",true)) else hidden).append(suffix)
+	for suffix: String in shown+hidden:
+		var paths: Array[String]=NamedTree.matches(out,suffix)
+		if paths.is_empty():continue # in an excluded part of the page
+		if paths.size()>1 or duplicates.has(paths[0]):return false
+		var located: Dictionary=NamedTree.locate(root,out,suffix)
+		if not located.get("ok",false):return false
+		var was: Dictionary=before[suffix]
+		var now: Dictionary=after[suffix]
+		if now.has("activate") and not _same_value(was.activate,now.activate):
+			var node: Variant=located.player.source_nodes.get(located.offset)
+			var button: Variant=node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
+			if not is_instance_valid(button) or not located.player._bindings.has(located.offset):return false
+			button.rebind_activation(now.activate)
+			located.player._bindings[located.offset]["activate"]=now.activate
+		if now.has("visible") and was.visible!=now.visible and not located.player.set_bound_visible(located.offset,bool(now.visible)).get("ok",false):return false
+		if now.has("text") and was.text!=now.text and not located.player.set_bound_text(located.offset,str(now.text)).get("ok",false):return false
+		if now.has("displaystate") and was.displaystate!=now.displaystate and not located.player.set_bound_displaystate(located.offset,bool(now.displaystate)).get("ok",false):return false
+	return true
+
+## == of two Callables does not look at what is bound to them.
+static func _same_value(a: Variant, b: Variant) -> bool:
+	return a==b and (not a is Callable or (a as Callable).get_bound_arguments()==(b as Callable).get_bound_arguments())
+
+## The stat lines after the first (which is part of the page).
+func _redraw_texts(rows: Array[Dictionary]) -> bool:
+	if maxi(0,rows.size()-1)!=_text_lines.size():
+		for line: Dictionary in _text_lines:
+			line.scene.hide()
+			line.scene.queue_free()
+		if not _fill_text(_scene,_last_out,rows).get("ok",false):return false
+		if is_instance_valid(_text.content):_text.content.position.y=_text.top
+		_text.bind(_row(_scene,_last_out,P_ENCHANT+"Nd_TextSet/ScrollView/TextSet"),maxi(1,rows.size()),TEXT_PITCH,TEXT_TAIL)
+		return true
+	for index: int in range(1,rows.size()):
+		var line: Dictionary=_text_lines[index-1]
+		var spec: Dictionary=_text_spec(rows,index,"")
+		if not _apply(line.scene,line.out,line.spec,spec):return false
+		line.spec=spec
+	return true
 
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
@@ -515,7 +656,7 @@ func _stage() -> Dictionary:
 	var rows: Array[Dictionary]=_smith_rows() if smith else _stat_rows(entry)
 	var spec: Dictionary=_spec(hud,entry,listing,rows)
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out,_reads)
 	if not built.get("ok",false):
 		last_result=built
 		return built
@@ -528,8 +669,10 @@ func _stage() -> Dictionary:
 	if not _property.is_empty() and (not NamedTree.locate(next,out,P_PROPERTY.trim_suffix("/")).get("ok",false) or not NamedTree.locate(next,out,P_SMELT_START).get("ok",false)):
 		next.free()
 		return _fail("source_enchant_element_controls_unavailable")
+	var duplicates: Dictionary=_tree.duplicate_paths.duplicate()
+	if _start_text.is_empty() and _series==null and not _page_state().is_empty():_read_start_text(next,out)
 	var pictures: int=0
-	_level_texts.clear()
+	_drawn={}
 	var paged: bool=multi and _smelt.is_empty() and _property.is_empty() and _grace.is_empty()
 	var material:Dictionary=Forge.image_record_of(hud,_scroll_row) if not _scroll.is_empty() and _smelt.is_empty() else _smelt.get("record",{})
 	if not _property.is_empty():material=_property.record
@@ -565,6 +708,8 @@ func _stage() -> Dictionary:
 		previous.queue_free()
 	last_result={"ok":true,"handled":true,"member":ROOT,"scroll":_scroll,"tab":_tab,"candidates":_candidates.size(),"listed":listing.size(),"selected":_selected,
 		"stat_rows":rows.size(),"pictures":pictures,"bag_pictures":int(filled.get("bag_pictures",0)),"can_enchant":not entry.is_empty()}
+	var state: Dictionary=_page_state()
+	if not state.is_empty():_drawn={"scene":next,"state":state,"spec":spec,"slots":_slot_references(entry),"picks":_pick_cells() if paged else [],"duplicates":duplicates}
 	if not _smelt.is_empty():
 		last_result["mode"]=_smelt.kind
 		last_result["material_uid"]=_smelt.uid
@@ -1046,56 +1191,155 @@ func _row_spec(listing: Array, line: int, prefix: String) -> Dictionary:
 		spec[key+"Btn"]={"activate":Callable(self,"_slot_pressed").bind(at,reference)}
 	return spec
 
+## _row_spec of a line built on its own (every line after the first).
+func _line_spec(listing: Array, line: int) -> Dictionary:
+	var spec: Dictionary=_row_spec(listing,line,"Nd_Slot/")
+	spec["Nd_Slot/Fx_Slot_UnLock"]={"exclude":true}
+	spec["Nd_Slot_Extension"]={"exclude":true}
+	spec["Nd_Slot_Extension_Lock"]={"exclude":true}
+	return spec
+
+var _lines: Array=[]
+var _text_lines: Array=[]
+var _pick_scenes: Array=[]
+
+## Every line in and next to the view is built at once, the others in the
+## next frames.
 func _fill_bag(hud: Node, root: Node2D, out: Dictionary, listing: Array) -> Dictionary:
-	var pictures: int=0
-	var lines: int=maxi(1,ceili(float(listing.size())/float(SET_SLOTS.size())))
 	var prefix: String=P_INV+"ScrollView_Item/Inventory_Slot_Set/Nd_Slot/"
+	_lines=[{"line":0,"scene":root,"out":out,"prefix":prefix,"pictures":[null,null,null,null]}]
 	for index: int in range(SET_SLOTS.size()):
 		_tint_basis(root,out,prefix+SET_SLOTS[index]+"/Img_Enchant")
-		if index<listing.size():_keep_level_text(root,out,prefix+SET_SLOTS[index],listing[index])
 		_forward(root,out,prefix+SET_SLOTS[index]+"/Btn",_bag)
-		if index<listing.size() and _picture(root,out,prefix+SET_SLOTS[index]+"/Sp_IconSample",Forge.image_record_of(hud,listing[index]),str(listing[index].get("name",""))):pictures+=1
-	if lines>1:
-		var row: Variant=_row(root,out,P_INV+"ScrollView_Item/Inventory_Slot_Set")
-		if not row is Node2D or row.get_parent()==null:return _fail("source_enchant_window_slot_row_missing")
-		for line: int in range(1,lines):
-			var row_out: Dictionary={}
-			var spec: Dictionary=_row_spec(listing,line,"Nd_Slot/")
-			spec["Nd_Slot/Fx_Slot_UnLock"]={"exclude":true}
-			spec["Nd_Slot_Extension"]={"exclude":true}
-			spec["Nd_Slot_Extension_Lock"]={"exclude":true}
-			var built: Dictionary=_tree.scene_of(SET,spec,row_out)
-			if not built.get("ok",false):return built
-			var scene: Node2D=built.scene
-			scene.position=row.position+Vector2(0.0,ROW_PITCH*float(line))
-			row.get_parent().add_child(scene)
-			for index: int in range(SET_SLOTS.size()):
-				_tint_basis(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Img_Enchant")
-				_forward(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",_bag)
-				var at: int=line*SET_SLOTS.size()+index
-				if at<listing.size():_keep_level_text(scene,row_out,"Nd_Slot/"+SET_SLOTS[index],listing[at])
-				if at<listing.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",Forge.image_record_of(hud,listing[at]),str(listing[at].get("name",""))):pictures+=1
+		_line_picture(hud,_lines[0],listing,index)
+	for line: int in range(1,ceili(float(listing.size())/float(SET_SLOTS.size()))):_lines.append({"line":line})
+	if not _build_near_lines(hud,root,out,listing):return _fail("source_enchant_window_slot_row_missing")
+	var pictures: int=_drawn_pictures()
 	return {"ok":true,"bag_pictures":pictures,"pictures":pictures}
 
-## ListView_Item of the 다중 강화 page: the picked items in pick order.
+## Lines built at once: the view holds five.
+const NEAR_LINES: int=7
+const LATER_USEC: int=6000
+
+func _build_near_lines(hud: Node, root: Node2D, out: Dictionary, listing: Array) -> bool:
+	var first: int=maxi(0,floori((_bag.top-float(_bag.y))/ROW_PITCH)-1) if _bag.y!=null and is_instance_valid(_bag.content) else 0
+	var later: bool=false
+	for line: Dictionary in _lines:
+		if line.has("scene"):continue
+		# A hud outside the tree has no next frame.
+		if hud.is_inside_tree() and (int(line.line)<first or int(line.line)>=first+NEAR_LINES):later=true
+		elif not _build_line(hud,root,out,listing,line):return false
+	if later and not hud.get_tree().process_frame.is_connected(_build_later):hud.get_tree().process_frame.connect(_build_later,CONNECT_ONE_SHOT)
+	return true
+
+func _build_later() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.is_inside_tree() or not is_open():return
+	var waiting: Array=_lines.filter(func(line: Dictionary) -> bool: return not line.has("scene"))
+	if waiting.is_empty():return
+	var listing: Array=_listing(hud)
+	var view: float=(_bag.top-_bag.content.position.y)/ROW_PITCH+2.0 if is_instance_valid(_bag.content) else 0.0
+	waiting.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return absf(float(a.line)-view)<absf(float(b.line)-view))
+	var started: int=Time.get_ticks_usec()
+	for line: Dictionary in waiting:
+		if not _build_line(hud,_scene,_last_out,listing,line):return
+		if Time.get_ticks_usec()-started>=LATER_USEC:break
+	_count_pictures()
+	if _lines.any(func(line: Dictionary) -> bool: return not line.has("scene")):hud.get_tree().process_frame.connect(_build_later,CONNECT_ONE_SHOT)
+
+func _build_line(hud: Node, root: Node2D, out: Dictionary, listing: Array, line: Dictionary) -> bool:
+	var row: Variant=_row(root,out,P_INV+"ScrollView_Item/Inventory_Slot_Set")
+	if not row is Node2D or row.get_parent()==null:return false
+	var row_out: Dictionary={}
+	var spec: Dictionary=_line_spec(listing,int(line.line))
+	var built: Dictionary=_tree.scene_of(SET,spec,row_out,_reads)
+	if not built.get("ok",false):return false
+	var scene: Node2D=built.scene
+	scene.position=row.position+Vector2(0.0,ROW_PITCH*float(line.line))
+	row.get_parent().add_child(scene)
+	line.merge({"scene":scene,"out":row_out,"spec":spec,"prefix":"Nd_Slot/","pictures":[null,null,null,null]})
+	for index: int in range(SET_SLOTS.size()):
+		_tint_basis(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Img_Enchant")
+		_forward(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",_bag)
+		_line_picture(hud,line,listing,index)
+	return true
+
+## Draws one slot's picture when it shows another item than before.
+## `pictures` keeps [reference, drawn] per slot.
+func _line_picture(hud: Node, line: Dictionary, listing: Array, index: int) -> bool:
+	var at: int=int(line.line)*SET_SLOTS.size()+index
+	var entry: Dictionary=listing[at] if at<listing.size() else {}
+	var reference: String=str(entry.get("target_id",entry.get("reference","")))
+	var before: Variant=line.pictures[index]
+	if before!=null and before[0]==reference:return true
+	var suffix: String=str(line.prefix)+SET_SLOTS[index]+"/Sp_IconSample"
+	var drawn: bool=not entry.is_empty() and _picture(line.scene,line.out,suffix,Forge.image_record_of(hud,entry),str(entry.get("name","")))
+	line.pictures[index]=[reference,drawn]
+	return drawn or before==null or _no_picture(line.scene,line.out,suffix)
+
+func _drawn_pictures() -> int:
+	var count: int=0
+	for line: Dictionary in _lines:
+		for picture: Variant in line.get("pictures",[]):
+			if picture!=null and picture[1]:count+=1
+	return count
+
+func _count_pictures() -> void:
+	if not last_result.has("bag_pictures"):return
+	var bag: int=_drawn_pictures()
+	last_result.pictures=int(last_result.pictures)-int(last_result.bag_pictures)+bag
+	last_result.bag_pictures=bag
+
+## What the pick list shows: [target_id, level] in pick order.
+func _pick_cells() -> Array:
+	var cells: Array=[]
+	for id: String in _picked:
+		var entry: Dictionary=_listed(id)
+		if not entry.is_empty():cells.append([id,int(entry.get("level",0))])
+	return cells
+
+static func _pick_spec(level: int) -> Dictionary:
+	return {"Btn":{"exclude":true},"Sp_IconSample":{"role":"source_asset_slot","visible":false},"Sp_Select":{"visible":false},
+		"Text_Amount":{"role":"source_text","text":"+%d" % level,"visible":level>0}}
+
+## ListView_Item of the 다중 강화 page: the picked items in pick order. On the
+## drawn page cells that stay as they are are kept.
 func _fill_picks(hud: Node, root: Node2D, out: Dictionary) -> Dictionary:
 	var node: Variant=_row(root,out,P_MULTI+"ListView_Item")
 	var content: Variant=node.get_meta("source_list_content") if is_instance_valid(node) and node.has_meta("source_list_content") else null
 	if not content is Node2D:return _fail("source_enchant_window_pick_list_missing")
+	var wanted: Array=_pick_cells()
+	var kept: Array=[]
+	if not _drawn.is_empty() and root==_drawn.scene:
+		for at: int in _pick_scenes.size():
+			var cell: Dictionary=_pick_scenes[at]
+			if kept.size()==at and at<wanted.size() and wanted[at][0]==_drawn.picks[at][0]:
+				var level_spec: Dictionary=_pick_spec(int(wanted[at][1]))
+				if not _apply(cell.scene,cell.out,cell.spec,level_spec):return {"ok":false}
+				cell.spec=level_spec
+				kept.append(cell)
+			else:
+				cell.scene.hide()
+				cell.scene.queue_free()
+		_drawn.picks=wanted
+		if is_instance_valid(_picks.content):_picks.content.position.y=_picks.top
+	_pick_scenes=kept
 	var size: Vector2=NamedTree.list_size(out,_pack,ALL,P_MULTI+"ListView_Item")
 	var index: int=0
 	for id: String in _picked:
 		var entry: Dictionary=_listed(id)
 		if entry.is_empty():continue
-		var level: int=int(entry.get("level",0))
+		if index<kept.size():
+			index+=1
+			continue
 		var row_out: Dictionary={}
-		var built: Dictionary=_tree.scene_of(SLOT,{"Btn":{"exclude":true},"Sp_IconSample":{"role":"source_asset_slot","visible":false},"Sp_Select":{"visible":false},
-			"Text_Amount":{"role":"source_text","text":"+%d" % level,"visible":level>0}},row_out)
+		var spec: Dictionary=_pick_spec(int(entry.get("level",0)))
+		var built: Dictionary=_tree.scene_of(SLOT,spec,row_out,_reads)
 		if not built.get("ok",false):return built
 		var cell:=Vector2(float(index%PICK_COLUMNS)+0.5,float(index/PICK_COLUMNS)+0.5)*PICK_CELL
 		built.scene.position=Vector2(cell.x,cell.y-size.y)
 		(content as Node2D).add_child(built.scene)
-		_keep_level_text(built.scene,row_out,"",entry)
+		_pick_scenes.append({"scene":built.scene,"out":row_out,"spec":spec})
 		_picture(built.scene,row_out,"Sp_IconSample",Forge.image_record_of(hud,entry),str(entry.get("name","")))
 		index+=1
 	_picks.bind_list(content,float(ceili(float(index)/float(PICK_COLUMNS))-PICK_ROWS)*PICK_CELL,PICK_CELL)
@@ -1105,29 +1349,25 @@ func _tint_basis(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=_row(root,out,suffix) if multi else null
 	if node is CanvasItem:(node as CanvasItem).modulate=BASIS_TINT
 
-func _keep_level_text(root: Node2D, out: Dictionary, slot: String, entry: Dictionary) -> void:
-	if not multi or _tab!="equip":return
-	var located: Dictionary=NamedTree.locate(root,out,(slot+"/Text_Amount").trim_prefix("/"))
-	if not located.get("ok",false):return
-	var id: String=str(entry.get("target_id",""))
-	if not _level_texts.has(id):_level_texts[id]=[]
-	_level_texts[id].append([located.player,located.offset])
-
 func _listed(target_id: String) -> Dictionary:
 	for entry: Variant in _candidates:
 		if entry is Dictionary and str(entry.get("target_id",""))==target_id:return entry
 	return {}
 
 func _fill_text(root: Node2D, out: Dictionary, rows: Array[Dictionary]) -> Dictionary:
+	_text_lines=[]
 	if rows.size()<=1:return {"ok":true}
 	var row: Variant=_row(root,out,P_ENCHANT+"Nd_TextSet/ScrollView/TextSet")
 	if not row is Node2D or row.get_parent()==null:return _fail("source_enchant_window_text_row_missing")
 	for index: int in range(1,rows.size()):
-		var built: Dictionary=_tree.scene_of(TEXT_SET,_text_spec(rows,index,""),{})
+		var row_out: Dictionary={}
+		var spec: Dictionary=_text_spec(rows,index,"")
+		var built: Dictionary=_tree.scene_of(TEXT_SET,spec,row_out,_reads)
 		if not built.get("ok",false):return built
 		var scene: Node2D=built.scene
 		scene.position=row.position+Vector2(0.0,TEXT_PITCH*float(index))
 		row.get_parent().add_child(scene)
+		_text_lines.append({"scene":scene,"out":row_out,"spec":spec})
 	return {"ok":true}
 
 func _row(root: Node2D, out: Dictionary, suffix: String) -> Variant:
@@ -1233,10 +1473,9 @@ func _multi_spec(hud: Node, spec: Dictionary) -> void:
 	var quote: Dictionary=series_quote()
 	var priced: bool=not quote.is_empty() and not _picked.is_empty() and _goal>0
 	spec[P_MULTI+"Nd_Money"]={"visible":priced}
-	if priced:
-		spec[P_MULTI+"Nd_Money/Sp_Icon_Bless"]={"visible":false}
-		spec[P_MULTI+"Nd_Money/Text_Price"]={"role":"source_text","text":_number(int(quote.get("cost",0)))}
-		spec[P_MULTI+"Nd_Money/Text_0"]={"visible":bool(quote.get("unsafe",false))}
+	spec[P_MULTI+"Nd_Money/Sp_Icon_Bless"]={"visible":false}
+	spec[P_MULTI+"Nd_Money/Text_Price"]={"role":"source_text","text":_number(int(quote.get("cost",0)))}
+	spec[P_MULTI+"Nd_Money/Text_0"]={"visible":priced and bool(quote.get("unsafe",false))}
 	spec[P_MULTI+"Label_Num"]={"role":"source_text","text":"주문서 필요 수량 %s" % _number(scrolls_needed())}
 	spec[P_MULTI+"Btn_Reset"]={"activate":Callable(self,"_reset_multi"),"displaystate":not _picked.is_empty()}
 	spec[P_MULTI+"Btn_Reset/Normal"]={"visible":not _picked.is_empty()}
@@ -1411,13 +1650,23 @@ func _pick_same() -> Dictionary:
 	_picked=chosen
 	return _restage()
 
+## The authored text of the start button, read from the first drawn page.
+var _start_text: String=""
+
+func _read_start_text(root: Node2D, out: Dictionary) -> void:
+	var node: Variant=_row(root,out,P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant/Normal/Label")
+	if is_instance_valid(node) and node.has_meta("source_text"):_start_text="\n".join(node.get_meta("source_text").source_lines)
+
 ## 강화 시작 / 강화 중지 while a 다중 강화 runs; the 자동 강화 controls stay off.
 func _button_spec(spec: Dictionary) -> void:
 	spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}
 	spec[P_ALL+"Nd_Enchant_Btn/Nd_Enchant"]={"visible":true}
-	if _series==null:return
 	var running: String=P_ALL+"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"
+	if _series==null:
+		# Its own text, so that 강화 중지 can take its place on the drawn page.
+		if multi and not _start_text.is_empty():spec[running+"/Normal/Label"]={"role":"source_text","text":_start_text}
+		return
 	spec[running]={"activate":Callable(self,"_stop_series"),"displaystate":true}
 	spec[running+"/Normal"]={"visible":true}
 	spec[running+"/Normal/Label"]={"role":"source_text","text":multi_text(MULTI_STOP)}
@@ -1433,7 +1682,7 @@ func _mount_confirm(root: Node2D) -> void:
 		"Btn_Cancel":{"activate":Callable(self,"_confirm_cancel")},
 		"Btn_Yes":{"activate":Callable(self,"_confirm_yes")}}
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(MESSAGE,spec,out)
+	var built: Dictionary=_tree.scene_of(MESSAGE,spec,out,_reads)
 	if not built.get("ok",false):
 		_confirm={}
 		return
@@ -1522,7 +1771,6 @@ func _multi_requested() -> Dictionary:
 		_run=run
 		select_mode=false
 		_series=world.call("enhancement_series_begin",_scroll,targets,_goal,use_all)
-		_restage()
 		_schedule_round()
 		return started.merged({"running":true})
 	var outcome: Variant=world.call("attempt_enhancement_series",_scroll,targets,_goal)
@@ -1542,7 +1790,7 @@ func _schedule_round() -> void:
 	_run["token"]=_token
 	_run["safe"]=_series.next_is_safe()
 	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else ROLL_SECONDS,false).timeout.connect(_roll_round.bind(_token))
-	_show_goal_row()
+	_restage()
 
 ## The next round's own Nd_Gauge fills until its rolls.
 func _start_gauge() -> void:
@@ -1557,50 +1805,16 @@ func _roll_round(token: int) -> void:
 	if not is_open():
 		_end_series(true)
 		return
-	var shown: int=_series.steps.size()
 	_series.round_once()
 	if not _series.pending():
 		_end_series()
 		return
-	var listed: int=_candidates.size()
 	_candidates=_series.candidates().filter(func(row: Dictionary) -> bool: return _bag_target.is_empty() or row.get("target_id","")==_bag_target)
 	# 일괄 사용 may be on another stack by now.
 	_scroll=str(_series.scroll)
 	_scroll_row=Forge.selected_scroll(_hud.get_ref(),_scroll,"")
 	_pool=_scroll_pool(_hud.get_ref())
-	if _candidates.size()!=listed:_restage()
-	else:_show_round(_series.steps.slice(shown))
 	_schedule_round()
-
-## One round's changes on the drawn page. The items keep their places in the
-## list; rebuilding the whole scene for every round dropped frames.
-func _show_round(rolled: Array) -> void:
-	var levels: Dictionary={}
-	for row: Variant in _candidates:
-		if row is Dictionary:levels[str(row.get("target_id",""))]=int(row.get("level",0))
-	for step: Dictionary in rolled:
-		var level: int=int(levels.get(str(step.target),0))
-		for cell: Array in _level_texts.get(str(step.target),[]):
-			cell[0].set_bound_text(cell[1],"+%d" % level if level>0 else "")
-			cell[0].set_bound_visible(cell[1],level>0)
-	var hud: Node=_hud.get_ref()
-	var quote: Dictionary=series_quote()
-	for pair: Array in [[P_MULTI+"Nd_Slot_Multi/Inventory_Slot/Text_Amount",str(_scrolls_held())],
-			[P_MULTI+"Label_Num","주문서 필요 수량 %s" % _number(scrolls_needed())],[P_MULTI+"Nd_Money/Text_Price",_number(int(quote.get("cost",0)))],
-			[P_COMMON+"Label_Title",_multi_title()],[P_INV+"Nd_Adena/Text_Volume",_number(int(hud.character_state.get("gold",0)))]]:
-		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
-		if located.get("ok",false):located.player.set_bound_text(located.offset,str(pair[1]))
-
-## The goal buttons: the gauge on the next round's level, then its filling.
-func _show_goal_row() -> void:
-	if not is_instance_valid(_scene):return
-	var rolling: int=_rolling_level()
-	for n: int in range(1,11):
-		var key: String=P_MULTI+"Nd_Progress/Nd_Btn_%02d/" % n
-		for state: Array in [["Nd_Gauge",n==rolling],["Btn_On",n==_goal and n!=rolling],["Btn_Off",n!=_goal and n!=rolling]]:
-			var button: Dictionary=NamedTree.locate(_scene,_last_out,key+str(state[0]))
-			if button.get("ok",false):button.player.set_bound_visible(button.offset,bool(state[1]))
-	_start_gauge()
 
 ## 강화 중지: the rounds made so far stay, no other one follows.
 func _stop_series() -> Dictionary:

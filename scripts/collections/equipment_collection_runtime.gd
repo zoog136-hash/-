@@ -160,8 +160,12 @@ func stat_record() -> Dictionary:
 	return bonus_record # Read-only by World; never insert into real equipment/catalog.
 
 func _rebuild() -> void:
+	# Read first: its first use after a load links legacy records and recounts
+	# (_rebuild again), so totals must start from zero after it.
+	var book: Variant = world.get("item_book523") if world != null else null
+	var original: Dictionary = book.effect_totals() if book != null and book.has_method("effect_totals") else {}
 	totals = core.bonuses(progress)
-	_merge_item_book()
+	_merge_item_book(original)
 	bonus_record = Stats.record(totals)
 
 ## Legacy collections whose linked original collection is complete (world.item_book523).
@@ -171,11 +175,8 @@ var suppressed_by_item_book: Dictionary = {}
 ## a complete legacy collection whose linked original collection is complete
 ## stops counting here, and the original collections' effects are added, so
 ## one collection never counts twice.
-func _merge_item_book() -> void:
+func _merge_item_book(result: Dictionary) -> void:
 	suppressed_by_item_book = {}
-	var book: Variant = world.get("item_book523") if world != null else null
-	if book == null or not book.has_method("effect_totals"): return
-	var result: Dictionary = book.effect_totals()
 	# core.bonuses() counts nothing for an invalid state: nothing to take out.
 	var counted: bool = core.validate_state(progress).is_empty()
 	for raw: Variant in result.get("suppressed_legacy", {}) if counted else {}:

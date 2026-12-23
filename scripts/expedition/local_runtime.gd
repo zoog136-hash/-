@@ -5,12 +5,20 @@ const REWARD_BRIDGE=preload("res://scripts/expedition/reward_bridge.gd")
 const REWARD_CARDS=preload("res://scripts/expedition/reward_cards.gd")
 const DISPATCH=preload("res://scripts/expedition/dispatch_rules.gd")
 const MODEL = preload("res://scripts/expedition/estimated_simulation.gd")
+## Kept substitute (user decision 2026-12-08 "다이아는 유지"): storage loot of a
+## TestItem 드래곤의 (고급) 다이아몬드 (각인) is withdrawn as the kept 523 item
+## through the shared supplier, in the same save as the storage debit.
+const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
+const STAGE_VIEW = preload("res://scripts/loot/patch523_stage_view.gd")
+const BOX_SLOTS = preload("res://scripts/loot/box_reward_slots.gd")
 var random = RandomNumberGenerator.new()
 var clock: Callable
 var migration_backup_pending: bool = false
 var last_error: String = ""
 var reward_item_provider: Variant = null # Optional shared native-item adapter; defaults to the host loader.
 var reward_recipients:Dictionary={} # Optional actual consumer instances; never serialized.
+var _withdraw_acquired:Dictionary={} # Supplier acquisitions of the withdrawal being staged; never serialized.
+var _withdraw_kept:bool=false # The withdrawal being staged holds a kept substitute.
 
 func _init() -> void:
 	random.randomize()
@@ -415,7 +423,10 @@ func storage_view(include_box_actions:bool=true) -> Array:
 	keys.append_array(ordered)
 	for k in keys:
 		var parts: PackedStringArray = k.split(":")
-		result.append({"key": k, "amount": int(state.storage[k]), "item": catalog.record("ItemClass", int(parts[0])), "box": include_box_actions and not catalog.completion_box_candidates(int(parts[0])).is_empty()})
+		var kept: int = kept_id(k)
+		# A kept substitute shows the item the withdrawal gives.
+		var item: Dictionary = catalog.record("ItemClass", int(parts[0])) if kept == int(parts[0]) else preload("res://scripts/resources/current523_definition_rows.gd").row("ItemClass", kept)
+		result.append({"key": k, "amount": int(state.storage[k]), "item": item, "item_class_id": kept, "box": include_box_actions and not catalog.completion_box_candidates(int(parts[0])).is_empty()})
 	return result
 
 func open_box(key: String, expected_revision: int = -1, from_inventory: String = "") -> Dictionary:
@@ -687,8 +698,32 @@ static func _consume_slot(next: Dictionary,key: String,amount: int) -> void:
 		next.storage.erase(key)
 		if next.has("storage_order"):next.storage_order.erase(key)
 
+## The ItemClass a storage key is withdrawn as (its own id unless kept).
+static func kept_id(key: String) -> int:
+	return ITEMS.kept_id(int(key.get_slice(":",0)))
+
+## Stages a kept-substitute withdrawal through the shared supplier on the
+## staged bag (overrides), with the key's bless and enchant. "" or an error.
+func _stage_kept(next: Dictionary,overrides: Dictionary,key: String,amount: int) -> String:
+	var parts: PackedStringArray=key.split(":")
+	if not overrides.has("item_instances"):overrides.item_instances=world.item_instances.duplicate(true)
+	if not overrides.has("gold"):overrides.gold=int(world.gold)
+	var view: Node=STAGE_VIEW.make(world,overrides.inventory,overrides.item_instances,int(overrides.gold))
+	var staged: Dictionary=ITEMS.stage(view,[{"item_class_id":kept_id(key),"amount":amount,"bless_raw":int(parts[1]),"enchant":int(parts[2])}],{"kind":"expedition_storage","key":key})
+	view.free()
+	if not staged.get("ok",false):return str(staged.get("error","보상 지급 준비 실패"))+" · 보관함 보존"
+	overrides.inventory=staged.overrides.inventory
+	overrides.item_instances=staged.overrides.item_instances
+	overrides.gold=int(staged.overrides.gold)
+	for name: String in staged.get("acquired_classes",{}):
+		(_withdraw_acquired.get_or_add(name,{}) as Dictionary).merge(staged.acquired_classes[name],true)
+	_withdraw_kept=true
+	_consume_slot(next,key,amount)
+	return ""
+
 func _stage_withdraw(next: Dictionary,overrides: Dictionary,key: String,amount: int) -> String:
 	if amount<1 or int(next.storage.get(key,0))<amount:return "보관함 수량 부족"
+	if kept_id(key)!=int(key.get_slice(":",0)):return _stage_kept(next,overrides,key,amount)
 	if world.get_expedition_catalog().record("ItemClass",int(key.split(":")[0])).is_empty():return "원본 아이템 정의가 없습니다."
 	var name:=inventory_name(key)
 	var bag: Dictionary=overrides.inventory
@@ -715,10 +750,20 @@ func _publish_withdraw(next: Dictionary,overrides: Dictionary) -> Dictionary:
 	# selected-row and batch paths, before publishing any storage change.
 	var bag_ui:Variant=world.hud.get("lineage_inventory_ui")
 	if not is_instance_valid(bag_ui):return _fail("가방 공간을 확인할 수 없습니다.")
-	if not bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),world.ui_preferences.get("item_locks",{})):return _fail("가방 공간이 부족합니다.")
-	if not _commit(next,overrides):return _fail(last_error)
+	# A kept item is a receipted stack: its room is the bag's own merge
+	# projection, as the box rewards check it (box_reward_slots.fits).
+	var fits: bool=BOX_SLOTS.fits(world,overrides) if _withdraw_kept else bag_ui.purchase_fits_slots(overrides.inventory,overrides.get("item_instances",world.item_instances),world.ui_preferences.get("item_locks",{}))
+	if not fits:
+		_withdraw_acquired={}
+		return _fail("가방 공간이 부족합니다.")
+	if not _commit(next,overrides):
+		_withdraw_acquired={}
+		return _fail(last_error)
 	world.inventory=overrides.inventory
 	if overrides.has("item_instances"):world.item_instances=overrides.item_instances
+	if overrides.has("gold"):world.gold=int(overrides.gold)
+	ITEMS.note_committed_acquisitions(world,_withdraw_acquired)
+	_withdraw_acquired={}
 	install_inventory_definitions()
 	world.call_deferred("_update_hud")
 	return {"ok":true,"message":"인벤토리 수령 완료"}
@@ -731,8 +776,12 @@ func withdraw(key: String,amount: int=1) -> Dictionary:
 	var next:=state.duplicate(true)
 	next.revision=int(next.revision)+1
 	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
+	_withdraw_acquired={}
+	_withdraw_kept=false
 	var error:=_stage_withdraw(next,overrides,key,amount)
-	if not error.is_empty():return _fail(error)
+	if not error.is_empty():
+		_withdraw_acquired={}
+		return _fail(error)
 	return _publish_withdraw(next,overrides)
 
 ## One transaction for the longest complete prefix of occupied slots.
@@ -753,8 +802,25 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 	var locks:Dictionary=world.ui_preferences.get("item_locks",{})
 	var accepted:=0
 	for key:String in keys:
-		var name:=inventory_name(key)
 		var amount:int=int(displayed[key])
+		if kept_id(key)!=int(key.get_slice(":",0)):
+			# Project the supplier's own stack for the kept item.
+			var parts:PackedStringArray=key.split(":")
+			var view:Node=STAGE_VIEW.make(world,counts,physicals,int(world.gold))
+			var projected:Dictionary=ITEMS.stage(view,[{"item_class_id":kept_id(key),"amount":amount,"bless_raw":int(parts[1]),"enchant":int(parts[2])}],{"kind":"expedition_storage","key":key})
+			view.free()
+			if not projected.get("ok",false):
+				if accepted==0:return _fail(str(projected.get("error","보상 지급 준비 실패"))+" · 보관함 보존")
+				break
+			if not BOX_SLOTS.fits(world,projected.overrides):
+				if accepted<legacy_count and legacy_count>1:return _fail("이전 보관분을 모두 받을 공간이 필요합니다. 가방을 비우거나 개별 수령하세요.")
+				if accepted==0:return _fail("가방 공간이 부족합니다.")
+				break
+			counts=projected.overrides.inventory
+			physicals=projected.overrides.item_instances
+			accepted+=1
+			continue
+		var name:=inventory_name(key)
 		counts[name]=int(counts.get(name,0))+amount
 		# A book represents one physical record per unit. Project its name
 		# and record for the same bag grouping policy as the committed grant.
@@ -774,10 +840,14 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 	var next:=state.duplicate(true)
 	next.revision=int(next.revision)+1
 	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
+	_withdraw_acquired={}
+	_withdraw_kept=false
 	for index in accepted:
 		var key:String=keys[index]
 		var error:=_stage_withdraw(next,overrides,key,int(displayed[key]))
-		if not error.is_empty():return _fail(error)
+		if not error.is_empty():
+			_withdraw_acquired={}
+			return _fail(error)
 	var result:=_publish_withdraw(next,overrides)
 	if result.ok:
 		result.transferred=accepted

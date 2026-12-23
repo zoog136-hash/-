@@ -26,8 +26,11 @@ extends RefCounted
 ## A complete legacy collection keeps its guide effect until one original
 ## collection linked to it is complete; from then the original one counts and
 ## the legacy one does not (effect_totals().suppressed_legacy), so one
-## collection is never applied twice. Bonus types without a TWILIGHT stat
-## (PvP, 내성 증폭, 물약 ...) are listed as 미적용.
+## collection is never applied twice, also when the player's own items filled
+## the original one before a link was possible (_own_twins).
+## PvP rows act only between the player and AI users (world._pvp_stat,
+## 2026-12-07). Bonus types not connected here (PvP 리덕션 무시 %, PvP 회피,
+## 내성 증폭, 물약 ...) are listed as 미적용.
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
@@ -48,7 +51,9 @@ const STAT_KEYS: Dictionary = {"HPPlus":"max_hp:flat","MPPlus":"max_mp:flat","Me
 	"CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat",
 	"PVEMeleeHit":"pve_melee_hit:flat","PVERangeHit":"pve_ranged_hit:flat","PVEMagicHit":"pve_magic_hit:flat",
 	"PVEMeleeAdditionDamage":"pve_melee_damage:flat","PVERangeAdditionDamage":"pve_ranged_damage:flat","PVEMagicAdditionDamage":"pve_magic_damage:flat",
-	"PVEDamageReduction":"pve_damage_reduction:flat"}
+	"PVEDamageReduction":"pve_damage_reduction:flat",
+	"PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat",
+	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat"}
 ## Bonuses aimed at one SpecialResistanceType (2) / ElementalType (3) target.
 const TARGETED_KEYS: Dictionary = {"HitSpecialResistance:2:6":"stun_hit:percent","SpecialResistance:2:6":"stun_resistance:percent","SpecialResistance:2:7":"hold_resistance:percent",
 	"ElementalResistance:3:1":"fire_resistance:percent","ElementalResistance:3:2":"water_resistance:percent","ElementalResistance:3:3":"wind_resistance:percent","ElementalResistance:3:4":"earth_resistance:percent"}
@@ -68,6 +73,10 @@ var save_problem: String = ""
 var busy: bool = false
 var _source_tried: bool = false
 var _linked: bool = false
+## Original collection id -> {legacy collection id: true}: the player's own
+## item holds the card a legacy receipt would fill, so there is no link to
+## save. Rebuilt with the links once per load, never saved.
+var _own_twins: Dictionary = {}
 var _bag: Dictionary = {}
 var _bag_valid: bool = false
 ## Test hook: a fixture reader instead of the original archive.
@@ -377,6 +386,7 @@ func effect_totals() -> Dictionary:
 			var value: float = -float(effect.value) if key in NEGATED_KEYS else float(effect.value)
 			totals[key] = float(totals.get(key, 0.0)) + value
 		for link: Dictionary in state.legacy_links.get(cid, {}).values(): suppressed[str(link.get("legacy_collection_id", ""))] = true
+		for lcid: String in _own_twins.get(cid, {}): suppressed[lcid] = true
 	return {"totals":totals,"suppressed_legacy":suppressed}
 
 ## Use the committed net change. Replacing a linked guide reward can
@@ -764,7 +774,10 @@ static func match_key(text: String) -> String:
 	if at >= 0: value = value.substr(0, at)
 	for roman: String in ROMAN: value = value.replace(roman, str(ROMAN[roman]))
 	for marker: String in ["(각인)","[각인]","（각인）"]: value = value.replace(marker, "")
-	return value.replace(" ", "").strip_edges()
+	value = value.replace(" ", "").strip_edges()
+	# Some original names write the numeral with small L ("생사의 균형 l", 37262).
+	var base: String = value.rstrip("Il")
+	return base + "I".repeat(value.length() - base.length())
 
 static func engraved(text: String) -> bool:
 	return text.contains("각인")
@@ -774,6 +787,7 @@ static func engraved(text: String) -> bool:
 ## records; an item that matches nothing stays only in the legacy save.
 ## Returns how many receipts were linked by this call.
 func link_legacy() -> int:
+	_own_twins = {}
 	var legacy: Variant = world.get("equipment_collections") if world != null else null
 	if legacy == null or not legacy.get("progress") is Dictionary or not source.ready or preserved_raw != null: return 0
 	var progress: Dictionary = legacy.progress
@@ -813,7 +827,10 @@ func link_legacy() -> int:
 				var receipt: Dictionary = progress.receipts.get(str(receipt_id), {})
 				if receipt.is_empty(): continue
 				var target: Array = _legacy_target(candidates, requirement, receipt)
-				if target.is_empty(): continue
+				if target.is_empty():
+					var own: Array = _legacy_target(candidates, requirement, receipt, true)
+					if not own.is_empty(): _own_twins.get_or_add(own[0], {})[str(lcid)] = true
+					continue
 				if not state.legacy_links.has(target[0]): state.legacy_links[target[0]] = {}
 				state.legacy_links[target[0]][target[1]] = {"legacy_collection_id":str(lcid),"legacy_slot_id":str(slot_id),"legacy_receipt_ids":[str(receipt_id)],
 					"legacy_item":str(receipt.get("original_name", "")),"enchant":receipt.get("enchant", 0)}
@@ -822,9 +839,10 @@ func link_legacy() -> int:
 	if added > 0: state.revision = int(state.revision) + 1
 	return added
 
-## [collection id, card id] of the free card a legacy receipt fills, or [].
+## [collection id, card id] of the free card a legacy receipt fills, or [];
+## with `own` the card the player's own item already holds instead.
 ## The 각인 copy of a same-named collection is preferred for an engraved item.
-func _legacy_target(candidates: Array, requirement: Dictionary, receipt: Dictionary) -> Array:
+func _legacy_target(candidates: Array, requirement: Dictionary, receipt: Dictionary, own: bool = false) -> Array:
 	var item_key: String = match_key(str(requirement.get("name", "")))
 	var enchant: Variant = receipt.get("enchant", requirement.get("enchant"))
 	if not _int(enchant): return []
@@ -835,7 +853,7 @@ func _legacy_target(candidates: Array, requirement: Dictionary, receipt: Diction
 			if engraved(str(source.collections[cid].name)) == pass_engraved and not ordered.has(cid): ordered.append(cid)
 	for cid: String in ordered:
 		for card: Dictionary in source.collections[cid].cards:
-			if card_registered(cid, str(card.id)): continue
+			if (not state.registered.get(cid, {}).has(str(card.id))) if own else card_registered(cid, str(card.id)): continue
 			for option: Dictionary in card.items:
 				if int(option.enchant) == int(enchant) and match_key(source.item_name(int(option.item_class_id))) == item_key: return [cid, str(card.id)]
 	return []

@@ -94,6 +94,9 @@ func run() -> void:
 	# 1. One craft.
 	w._craft_confirmed(1,recipe,1)
 	check(int(w.progress_runs)==runs+1 and w.progress_active(),"a committed craft starts 제작 중")
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await frames(2)
+	check(w.is_open() and w.progress_active(),"the phone's back button does not end 제작 중")
 	check((world.crafting_log as Array).size()==log_before+1,"the craft is committed before the presentation (log entry written)")
 	check(not result_open(),"the result window waits for the presentation")
 	var bar: Node2D=node("ProgressBar/ProgressBar")
