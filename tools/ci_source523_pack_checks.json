@@ -63,6 +63,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "original_proc_thunder_main_test": {
+   "reason": "뇌신 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_card_scrolls_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."

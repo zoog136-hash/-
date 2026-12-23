@@ -727,6 +727,7 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	var buffs_before: int = hash(world.active_skill_buffs) if light_area_hud or direct else 0
 	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
+	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials
@@ -1681,26 +1682,29 @@ func stack(id: String, stats: Dictionary, limit: int, duration: float) -> void:
 
 ## 70371 and Urakan's 107843 share one mark counter per monster life.
 ## Both use the existing TWILIGHT passive's payoff, not another area hit.
-func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: bool = false) -> void:
-	if not is_instance_valid(target) or target.dead: return
+##
+## Original rows (decision 2026-12-22): 16 s; AC -5 / -10 / -10 % and DG -3 / -6
+## / -9 at 1 / 2 / 3 marks (each row replaces the one before). The third runs the
+## shock: a stun of stun_seconds with the third row's penalty and 10 % less stun
+## resistance, and no new mark while it lasts (BuffClass 70681). The text also
+## names damage at three marks and no row holds an amount: the power is 추정.
+## Returns whether a mark was left. 우라칸 counts one per pulse (urakan523).
+func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: bool = false) -> bool:
+	if not is_instance_valid(target) or target.dead: return false
 	var id := str(skill.id)
 	var key := target.get_instance_id()
+	var held: Dictionary = status.debuffs.get(key, {})
+	if Status.same_life(held,target) and held.sources.has("status:" + id): return false
 	var previous: Dictionary = marks.get(key, {})
-	var same := Status.same_life(previous,target)
-	var count := (int(previous.get("count",0)) if same else 0) + 1
-	var mixed := from_plate or (same and bool(previous.get("plate",false)))
-	var remaining := maxf(16.0 if from_plate else 10.0, float(previous.remaining) if same else 0.0)
-	var current := {"target":weakref(target),"life_id":target.life_id,"count":count,"remaining":remaining,"plate":mixed}
+	var count := (int(previous.get("count",0)) if Status.same_life(previous,target) else 0) + 1
+	var current := {"target":weakref(target),"life_id":target.life_id,"count":count,"remaining":16.0}
 	marks[key] = current
-	# BuffStackBonus for 70211 is a replacement, not a sum. Preserve the
-	# existing standalone passive path for casts unrelated to Urakan.
-	var ac := int(abs(target.armor_class) * .05) * count
-	if mixed: ac = int(abs(target.armor_class) * (.05 if count == 1 else .10))
-	var penalty := {"ac":ac,"dg":-3 * count}
-	status.set_modifiers(target,"mark:" + id,remaining,penalty)
+	var penalty := {"ac":int(abs(target.armor_class) * (.05 if count == 1 else .10)),"dg":-3 * count}
+	status.set_modifiers(target,"mark:" + id,16.0,penalty)
 	vfx.emit_skill(id, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
-	if count < int(skill.get("stacks", 3)): return
+	if not from_plate: original_procs.on_mark()
+	if count < int(skill.get("stacks", 3)): return true
 	# A pulse may reach here outside trigger(). Protect the existing payoff
 	# against recursion without changing its damage or control calculation.
 	proc_depth += 1
@@ -1708,11 +1712,13 @@ func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: 
 	proc_depth -= 1
 	if Status.same_life(current,target):
 		var control := skill.duplicate(true)
-		control.merge({"status":"stun","status_chance":1.0,"duration":.5},true)
-		if mixed: control["debuff"] = penalty
+		control.merge({"status":"stun","status_chance":1.0,"duration_bounds":skill.get("stun_seconds",[2,2])},true)
+		penalty["status_resistance_6"] = -10
+		control["debuff"] = penalty
 		status.apply(control,target,world)
 		status.remove_modifiers(target,"mark:" + id)
 	if is_same(marks.get(key),current): marks.erase(key)
+	return true
 
 ## One walk over many skill records with no state change in between:
 ## begin_pass() reads the shared inputs (projection signature, worn and map
@@ -1789,6 +1795,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	stackable.on_event(event, attack)
 	if event == "on_damaged": original_procs.on_attacked()
 	if event == "on_kill":
+		original_procs.on_kill()
 		for buff: Dictionary in world.active_skill_buffs.values():
 			var config: Dictionary = buff.get("reference_kill_stacks", {})
 			if not config.is_empty(): stack(str(buff.skill_id), config.stats, int(config.limit), float(config.duration))
@@ -2551,7 +2558,9 @@ func _finish_spell_move_effect() -> void:
 	var target: Variant = (_spell_move_effect.target as WeakRef).get_ref()
 	_spell_move_effect.clear()
 	if str(spell_move.last_event.get("state", "arrived")) not in ["arrived", ""]: return
-	if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+	if is_instance_valid(target) and not target.dead:
+		_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+		original_procs.on_dash(skill, target)
 
 func _cast_spell_move(skill: Dictionary) -> bool:
 	var move: Dictionary = skill.spell_move523
