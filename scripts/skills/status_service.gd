@@ -66,8 +66,10 @@ func set_reference_modifiers(target: Node, source: String, duration: float, valu
 	var previous: Dictionary = entry.get("sources", {}).get(source, {}) if same_life(entry, target) else {}
 	var count: int = mini(maxi(1, limit), int(previous.get("stacks", 0)) + 1)
 	var scaled: Dictionary = values.duplicate(false)
-	if count > 1:
-		for key: String in scaled: scaled[key] *= count
+	for key: String in scaled:
+		# A list holds the value of each stack (BuffStackBonus rows).
+		if scaled[key] is Array: scaled[key] = scaled[key][mini(count, scaled[key].size()) - 1]
+		elif count > 1: scaled[key] *= count
 	set_modifiers(target, source, duration, scaled)
 	if debuffs.get(id, {}).get("sources", {}).has(source):
 		debuffs[id].sources[source]["stacks"] = count
