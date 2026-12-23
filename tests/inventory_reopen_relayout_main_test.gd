@@ -107,8 +107,10 @@ func run() -> void:
 	for i: int in range(5):await process_frame
 	reopened=await shown()
 	compare(reopened,await cold(),"count changed")
-	# 3. An item of the first line used up: the authored line changes (full stage).
+	# 3. An item of the first line used up: the first line is built
+	# again like any other (#2113), not the whole window; the picture is compared.
 	stages=int(view.stats.stages)
+	before=int(view.stats.relayouts)
 	var first: String=str(view._authored_assignments.values()[0]) if not view._authored_assignments.is_empty() else ""
 	var first_name: String=first.get_slice("@@@",0)
 	if world.inventory.has(first_name) and not "@@@" in first:
@@ -116,7 +118,7 @@ func run() -> void:
 		world._update_hud()
 		for i: int in range(5):await process_frame
 		reopened=await shown()
-		check(int(view.stats.stages)>stages,"a changed first line rebuilds the whole bag")
+		check(int(view.stats.relayouts)==before+1 and int(view.stats.stages)==stages,"a changed first line reopens by relayout too")
 		compare(reopened,await cold(),"first line changed")
 	print("INVENTORY_RELAYOUT_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"mounted":true,"stats":view.stats}))
 	world.queue_free();await process_frame

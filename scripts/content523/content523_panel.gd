@@ -60,11 +60,12 @@ func _act(result: Dictionary) -> void:
 
 func refresh() -> void:
 	_entry_revision+=1
-	var previous:=body.get_node_or_null("ElfForest523Cards")
-	if previous!=null:
-		previous.hide()
-		previous.name="RetiringCards"
-	for child: Node in body.get_children(): child.queue_free()
+	# The outgoing nodes stay siblings until the frame ends: rename them so
+	# the rebuilt cards, reward rows and buttons keep their own names.
+	for child: Node in body.get_children():
+		if child is CanvasItem: (child as CanvasItem).hide()
+		child.name="Retiring_%d" % child.get_instance_id()
+		child.queue_free()
 	var w: Node = world()
 	if w == null or w.get("content523") == null: _label("게임 연결 없음"); return
 	var service: RefCounted = w.content523
@@ -137,10 +138,26 @@ func _elf(service: RefCounted, model: Dictionary) -> void:
 			var open: bool = int(grade.grade_no) <= wins
 			_button("%d단계 %s · %s · %d레벨 · 아데나 %d%s" % [int(grade.grade_no),str(grade.name),str(r.land_name),int(r.min_level),int(r.cost),"" if open else " · %d승 필요" % int(grade.grade_no)],
 				"ElfForest523Enter_%d" % int(grade.id),func() -> void: _act(service.enter_elf(int(grade.id))),open)
-	for row: Dictionary in service.elf_rewards():
-		var names: Array = (row.rewards as Array).map(func(rw: Dictionary) -> String: return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
-		_button("%d승 보상 · %s%s" % [int(row.win_no),", ".join(names)," · 받음" if row.claimed else ""],"ElfForest523Reward_%d" % int(row.win_no),
-			func() -> void: _act(service.claim_elf_reward(int(row.win_no))),bool(row.reached) and not bool(row.claimed))
+	# Win rewards on the original Mission_List_ElfDefense_Quest rows; the
+	# own buttons stay for a game without the UI pack.
+	var reward_rows: Array = service.elf_rewards()
+	var week_wins: int = int(service._weekly(service.state.duplicate(true)).elf.week_wins)
+	var claim:=func(win_no: int) -> Dictionary:
+		if revision!=_entry_revision or (scroll_host!=null and hud.workspace.was_scroll_dragged(scroll_host)):return {"ok":true,"ignored":true}
+		_act(service.claim_elf_reward(win_no))
+		return last_result
+	var rewards:=preload("res://scripts/content523/elf_reward_rows.gd").build(hud.original_main_ui_controller,hud,reward_rows,week_wins,claim)
+	if rewards!=null:
+		body.add_child(rewards)
+		if scroll_host!=null:
+			for cell: Control in rewards.get_children():
+				if cell.has_meta("claim"):hud.workspace.register_scroll_drag(scroll_host,cell.get_meta("claim"))
+				for slot: Control in cell.get_meta("slots",[]):hud.workspace.register_scroll_drag(scroll_host,slot)
+	else:
+		for row: Dictionary in reward_rows:
+			var names: Array = (row.rewards as Array).map(func(rw: Dictionary) -> String: return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
+			_button("%d승 보상 · %s%s" % [int(row.win_no),", ".join(names)," · 받음" if row.claimed else ""],"ElfForest523Reward_%d" % int(row.win_no),
+				func() -> void: _act(service.claim_elf_reward(int(row.win_no))),bool(row.reached) and not bool(row.claimed))
 	var chosen: int = int(service.state.elf.blessing)
 	for blessing: Dictionary in model.blessings:
 		_button("가호 %s%s (우위: %s)" % [str(blessing.title),(" · 선택됨" if int(blessing.id) == chosen else ""),str(blessing.advantage_title)],"ElfForest523Blessing_%d" % int(blessing.id),func() -> void: _act(service.choose_blessing(int(blessing.id))))

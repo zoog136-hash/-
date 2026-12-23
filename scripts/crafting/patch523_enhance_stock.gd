@@ -160,6 +160,37 @@ static func stage(world: Node, owned: Dictionary, quantity: int) -> Dictionary:
 		return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances,"consumable_state":world.consumable_service.export_state()}}
 	var request: Dictionary={"physical_id":owned.uid,"quantity":quantity,"expected_quantity":proof.remaining,
 		"expected_remaining":int(proof.remaining)-quantity,"source_native_stack_receipt":proof.receipt}
+	var batch: Variant=world.get("_enhancement_batch")
+	if batch is Dictionary and not batch.is_empty():return _stage_in_round(world,owned,quantity)
 	# Entries other than the scroll's are the live ones; the caller copies the
 	# one it enhances.
 	return STACK.stage_debit(world,[request],true)
+
+## STACK.stage_debit for one roll of a 다중 강화 round, without its check of
+## every owned item: the round's one save makes that check over the whole
+## result (_save_game, override_error) and takes the round back if it fails.
+static func _stage_in_round(world: Node, owned: Dictionary, quantity: int) -> Dictionary:
+	var uid: String=str(owned.uid)
+	var proof: Dictionary=STACK.proof(world,uid)
+	if proof.is_empty() or proof.receipt!=owned.proof.receipt or proof.remaining!=owned.proof.remaining:return {"ok":false,"reason":"선택한 원본 강화 주문서가 변경되었습니다"}
+	var name: String=str(proof.record.name)
+	if world._item_locked(name,uid) or world._item_locked(name) or int(world.inventory.get(name,0))<quantity:return {"ok":false,"reason":"원본 재료 잠금·소지 수량 불일치"}
+	var deadline: String=STACK.D.deadline_problem(proof.record,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
+	if not deadline.is_empty():return {"ok":false,"reason":deadline}
+	var bag: Dictionary=world.inventory.duplicate(true)
+	var instances: Dictionary=world.item_instances.duplicate(false)
+	var state: Dictionary=world.consumable_service.export_state()
+	var ledger: Variant=state.get(STACK.USES,{})
+	if not ledger is Dictionary:return {"ok":false,"reason":"원본 물리 사용 장부 형식 보존"}
+	var used: int=int(proof.used)+quantity
+	var remaining: int=int(proof.remaining)-quantity
+	bag[name]=int(bag[name])-quantity
+	if bag[name]==0:bag.erase(name)
+	if remaining==0:instances.erase(uid)
+	else:
+		instances[uid]=(instances[uid] as Dictionary).duplicate(true)
+		instances[uid][STACK.QUANTITY]=remaining
+		instances[uid].source_native_stack_used_quantity=used
+	ledger[uid]=STACK.ledger_row(proof,used,remaining)
+	state[STACK.USES]=ledger
+	return {"ok":true,"overrides":{"inventory":bag,"item_instances":instances,"consumable_state":state}}

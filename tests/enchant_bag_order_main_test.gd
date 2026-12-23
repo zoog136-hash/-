@@ -5,7 +5,9 @@ extends "res://tests/enchant_direct_result_test.gd"
 ## and appended it as the LAST child of the HUD canvas: the new bag drew over
 ## the open enchant window (same z 150) until the enchant window rebuilt its
 ## own scene ~90 frames later and came back on top. The rebuilt bag now takes
-## its old scene's place among the siblings.
+## its old scene's place among the siblings. Since #2113 a roll rebuilds only
+## the changed line and keeps the bag's scene; a full rebuild still happens
+## (another layout or picture set), so one is made here under the open window.
 ## Actual Main with the 523 pack at the phone's 2000x897: bag open, the scroll
 ## used from the bag opens the original enchant window, real 강화 시작 touches
 ## roll (and a 축복 부여 is committed); on every frame the enchant window must
@@ -97,6 +99,11 @@ func _main() -> void:
 			await _touch(_point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
 			await _watch(30)
 	evidence["rolls"] = rolls
+	evidence["rebuilds_by_rolls"] = _bag_rebuilds
+	check(_bag_rebuilds == 0, "a roll keeps the bag's scene: %d rebuilds" % _bag_rebuilds)
+	if check(ctl.enchant_window_is_open() and ctl.inventory_is_open(), "the enchant window and the bag are open after the rolls"):
+		check(ctl._inventory_view.refresh().get("handled", false), "the bag is rebuilt under the open window")
+		await _watch(120)
 	evidence["scrolls_used"] = used - int(world.inventory.get(scroll, 0))
 	check(rolls >= 1 and int(evidence.scrolls_used) >= 1, "강화 시작 rolled with the bag open: %s" % str([rolls, evidence.scrolls_used]))
 	if ctl.enchant_window_is_open(): ctl.close_enchant_window()
@@ -125,7 +132,7 @@ func _main() -> void:
 	evidence["bag_rebuilds"] = _bag_rebuilds
 	evidence["covered_frames"] = _bad.size()
 	evidence["first_covered"] = _bad.slice(0, 3)
-	check(_frames_seen > 100 and _bag_rebuilds >= 1, "the bag scene was rebuilt by the rolls while the enchant window was open: %s" % str([_frames_seen, _bag_rebuilds]))
+	check(_frames_seen > 100 and _bag_rebuilds >= 1, "the bag scene was rebuilt while the enchant window was open: %s" % str([_frames_seen, _bag_rebuilds]))
 	check(_bad.is_empty(), "the bag never draws over the open enchant window (no 가방 전환): %d frames, first %s" % [_bad.size(), str(_bad.slice(0, 3))])
 	check(ctl.inventory_is_open(), "the bag stays open through 강화 and 축복 부여")
 	world.queue_free()
