@@ -12800,6 +12800,7 @@ func _start_skill_cooldown(skill: Dictionary) -> void:
 
 ## M81 priority order: absolute quickslot index i is the original pair (page i/5, button i%5),
 ## sorted by page*5+button. Built once per slot count; equal to the plain index order.
+## 설정 "퀵 슬롯 우선 순위 사용" Off: the same slots shuffled for each pass (M81 non-priority order).
 func _auto_quickslot_order() -> Array[int]:
 	if auto_quickslot_order_cache.size() != quickslots.size():
 		var pairs: Array = []
@@ -12809,7 +12810,10 @@ func _auto_quickslot_order() -> Array[int]:
 		auto_quickslot_order_cache.clear()
 		for pair: Dictionary in order:
 			auto_quickslot_order_cache.append(ORIGINAL_AUTOSLOT.priority_key(pair))
-	return auto_quickslot_order_cache
+	if OPTION_PREFS.quickslot_in_order(): return auto_quickslot_order_cache
+	var mixed: Array[int] = auto_quickslot_order_cache.duplicate()
+	mixed.shuffle()
+	return mixed
 
 ## Manager passes. No queued single pair exists in this game (manual use is immediate) and
 ## items/buffs keep their own 0.2 s / 0.8 s polls, so queued and auxiliary passes are empty.
