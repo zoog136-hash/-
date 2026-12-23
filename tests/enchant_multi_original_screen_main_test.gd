@@ -311,7 +311,7 @@ func rolling() -> void:
 	var disk: Dictionary=ledger(saved.get("inventory",{}),saved.get("item_instances",{}),int(saved.get("gold",-1)))
 	check(live==disk,"the round is on disk before the next one: %s / %s" % [str(live),str(disk)])
 	check(picks.all(func(id: String) -> bool: return ring_level(id)==3) and int(live.scrolls)==SCROLLS-3 and int(live.gold)<int(before.gold),"the round raised the three rings by one, for one scroll and fee each")
-	check(texts().has(str(SCROLLS-3)) and picks.all(func(id: String) -> bool: return window._level_texts[id].size()==2 and window._level_texts[id].all(func(cell: Array) -> bool: return cell[0].source_nodes[cell[1]].get_meta("source_text").source_lines[0]=="+3")),"the page follows the round: all three read +3 in both lists")
+	check(texts().has(str(SCROLLS-3)) and picks.all(func(id: String) -> bool: return level_texts(id)==["+3","+3"]),"the page follows the round: all three read +3 in both lists")
 	check(shown("Nd_Progress/Nd_Btn_04/Nd_Gauge") and not shown("Nd_Progress/Nd_Btn_03/Nd_Gauge"),"the gauge is on +4 now")
 	await no_overlap("10 첫 차례 뒤")
 	window._stop_series()
@@ -537,6 +537,18 @@ func ledger(inventory: Dictionary, items: Dictionary, gold: int) -> Dictionary:
 func node_of(suffix: String) -> Node:
 	var located: Dictionary=NamedTree.locate(window._scene,window._last_out,suffix)
 	return located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+
+## The level an item reads in the bag list and in the pick list.
+func level_texts(id: String) -> Array:
+	var read: Array=[]
+	for at: int in window._candidates.size():
+		if str(window._candidates[at].target_id)==id:read.append(cell_text(window._lines[at/4],str(window._lines[at/4].prefix)+WINDOW.SET_SLOTS[at%4]+"/Text_Amount"))
+	read.append(cell_text(window._pick_scenes[window.picked().find(id)],"Text_Amount"))
+	return read
+
+func cell_text(cell: Dictionary, suffix: String) -> String:
+	var located: Dictionary=NamedTree.locate(cell.scene,cell.out,suffix)
+	return located.player.source_nodes[located.offset].get_meta("source_text").source_lines[0]
 
 func shown(suffix: String) -> bool:
 	var node: Node=node_of(suffix)
