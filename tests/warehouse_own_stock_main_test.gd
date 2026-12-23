@@ -6,6 +6,7 @@ const SWORD := 27
 const NO_STORAGE := 289062
 
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"WAREHOUSE_OWN_STOCK_MAIN_RESULT","original items and warehouse window"):return
 	root.size = Vector2i(1280, 574)
 	if check(not FileAccess.file_exists("user://twilight_v20_save.json"), "disposable single-character profile"):
 		world = load("res://Main.tscn").instantiate()

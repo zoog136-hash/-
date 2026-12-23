@@ -21,6 +21,11 @@ var estimated_nodes = preload("res://scripts/skills/estimated_nodes523.gd").new(
 var progression = preload("res://scripts/skills/progression_runtime523.gd").new()
 var spell_move = preload("res://scripts/skills/spell_move523.gd").new()
 var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
+const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
+const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
+var original_procs := ORIGINAL_PROCS.new()
+## Points of the target's percent reduction the running original proc ignores.
+var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
 const Status = preload("res://scripts/skills/status_service.gd")
 const VFX = preload("res://scripts/skills/skill_vfx.gd")
@@ -53,6 +58,7 @@ func configure(owner: Node) -> void:
 	world = owner
 	catalog = Catalog.new()
 	catalog.configure(owner)
+	ORIGINAL_PROCS.install(catalog)
 	var balances := Catalog.read_json("balance.json")
 	equipment_balance = balances.get("equipment", {})
 	runtime_defaults = balances.get("runtime_defaults", {})
@@ -68,6 +74,7 @@ func configure(owner: Node) -> void:
 	spell_move.configure(owner)
 	progression.configure(self)
 	stackable.configure(self)
+	original_procs.configure(self)
 
 func clear() -> void:
 	_urakan.clear()
@@ -77,6 +84,7 @@ func clear() -> void:
 	spell_move.clear()
 	_spell_move_effect.clear()
 	stackable.clear()
+	original_procs.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
@@ -105,6 +113,7 @@ func tick(delta: float) -> void:
 	_finish_spell_move_effect()
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
 	stackable.tick(delta)
+	original_procs.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
@@ -130,7 +139,12 @@ func tick(delta: float) -> void:
 			remove_guardian_shield_buff(id)
 	for id: String in stacks.keys():
 		stacks[id].remaining -= delta
-		if float(stacks[id].remaining) <= 0: stacks.erase(id)
+		if float(stacks[id].remaining) > 0: continue
+		# Original stacks run out one at a time (original_procs523).
+		if stacks[id].has("decay") and int(stacks[id].count) > 1:
+			stacks[id].count -= 1
+			stacks[id].remaining += float(stacks[id].decay)
+		else: stacks.erase(id)
 	for key: int in marks.keys():
 		marks[key].remaining -= delta
 		var target: Node = marks[key].target.get_ref()
@@ -235,7 +249,7 @@ func refresh_relic_buffs() -> void:
 
 func stat(key: String) -> float:
 	refresh_relic_buffs()
-	var result: float = catalog.stat(key) + local_runtime.stat(key)
+	var result: float = catalog.stat(key) + original_procs.stat(key) + local_runtime.stat(key)
 	if key=="lfe" and world.get("growth")!=null: result += world.growth.bonus("life:flat")
 	if key=="lfe": result += EQUIPMENT523_COMBAT.lfe(world._all_equipped_records())
 	for buff: Dictionary in world.active_skill_buffs.values():
@@ -1109,6 +1123,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	var holds: bool = world.has_method("_worn_hold_begin")
 	if holds: world._worn_hold_begin()
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
+	if skill.has("execution_spell_id") and is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
 	if holds: world._worn_hold_end()
 
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
@@ -1442,7 +1457,7 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	var avoidance: float=status.modifier(target,"er" if attack_kind=="ranged" else "dg")
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
-	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.growth.guardian_combat.value("PVPPierceRangeEvasion" if attack_kind=="ranged" else "PVPPierceMeleeEvasion")
+	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
 	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
 	# avoidance step, never below 0, and is never accuracy (decision a-2,
 	# 2026-12-10): a target with no evasion is hit exactly as before.
@@ -1458,12 +1473,18 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
 		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
-		amount = int(roll.damage) + progression.consume_attack_buff(weapon_kind); critical = bool(roll.critical)
+		amount = int(roll.damage) + (0 if skill.has("proc523") else progression.consume_attack_buff(weapon_kind)); critical = bool(roll.critical)
 		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
 		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the
 		# row's base + dice. TWILIGHT 근사: the tables give the weapon flag and
 		# the dice, not how the two combine; the sum is the reading used.
 		if bool(skill.get("source523_weapon_based", false)): amount += Catalog.SOURCE523.roll_power(skill, world.rng)
+	elif bool(skill.get("weapon_large_max", false)):
+		# FixedWeaponMaxLargeDamage + IgnoreAttackTypeStatBonus: the weapon's
+		# large damage whatever the target's size, no stat bonus, plus the row.
+		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + ITEM_OPTIONS.weapon_size_damage(world._equipped_weapon_record(), true)
+		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate("melee"), target.critical_resistance)
+		if critical: amount = world._player_critical_damage(amount, "melee")
 	else:
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
@@ -1766,6 +1787,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	proc_depth += 1
 	combat_elapsed = 0 if event != "on_skill" else combat_elapsed
 	stackable.on_event(event, attack)
+	if event == "on_damaged": original_procs.on_attacked()
 	if event == "on_kill":
 		for buff: Dictionary in world.active_skill_buffs.values():
 			var config: Dictionary = buff.get("reference_kill_stacks", {})
@@ -1781,6 +1803,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		if not pass_current:
 			begin_pass()
 			pass_current = true
+		if ORIGINAL_PROCS.replaces(str(base.id)): continue
 		if not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
 		var expected := str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))
@@ -1792,8 +1815,8 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		var id := str(skill.id)
 		if float(world.skill_cooldowns.get(id, 0)) > 0: continue
 		var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
+		if not PUBLIC_COMBAT.proc_allowed(skill, target, source_skill, attack, world): continue
 		if local_effect:
-			if not PUBLIC_COMBAT.proc_allowed(skill, target, source_skill, attack, world): continue
 			if str(skill.mode) == "toggle_proc" and not bool(toggles.get(id, false)): continue
 			var every: int = int(skill.get("reference_every", 0))
 			if every > 1:
@@ -1849,7 +1872,9 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 				elif is_instance_valid(target) and not target.dead:
 					if skill.has("power") and event in ["on_hit", "on_miss"]: deal_damage(skill, target)
 		world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
-	if event == "on_hit": approx_attack_spells(target, attack)
+	if event == "on_hit":
+		approx_attack_spells(target, attack)
+		original_procs.on_attack(target, attack, source_skill, true)
 	if event == "on_hit" and is_instance_valid(target) and not target.dead:
 		if source_skill.is_empty() and world.job_class in ["암흑기사","신성검사"]:
 			for buff: Dictionary in world.active_skill_buffs.values():
@@ -1942,9 +1967,17 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 		# reduction, never below 0 (2026-12-10); a negative one is left alone.
 		if percentage > 0.0 and pass_percent: percentage = 0.0
 		elif percentage > 0.0 and world.has_method("_damage_reduction_ignore_percent"):
-			percentage = maxf(0.0, percentage - float(world._damage_reduction_ignore_percent(kind)))
+			percentage = maxf(0.0, percentage - float(world._damage_reduction_ignore_percent(kind)) - hit_percent_ignore)
 		result=maxi(1,int(round(result*(1-percentage/100.0))))
 	return result
+
+## Original AttackedMeleeDamageScale of a debuff (스태틱 필드 70671): the target
+## takes that much more from melee attacks and melee spells. It is no
+## reduction, so a hit that ignores reductions gets it too.
+func received_damage(amount: int, target: TwilightMonster, kind: String) -> int:
+	if kind != "melee": return amount
+	var percent: float = status.modifier(target, "source_melee_taken_pct")
+	return maxi(1, int(round(amount * (1.0 + percent / 100.0)))) if percent != 0.0 else amount
 
 func reference_npc_healing(target: TwilightMonster, amount: int) -> int:
 	var fraction: float = status.modifier(target, "healing_taken")
@@ -1959,10 +1992,16 @@ func attack_context(kind: String, by_spell: bool, hit: bool, main_target: bool =
 func trigger_relic_miss(target: TwilightMonster, kind: String) -> void:
 	if proc_depth > 0 or not is_instance_valid(target) or target.dead: return
 	var attack: Dictionary = attack_context(kind, false, false)
-	# No new event/RNG side effects when no active native miss increment exists.
 	begin_pass()
+	if not original_procs.options().is_empty():
+		proc_depth += 1
+		original_procs.on_attack(target, attack, {}, false)
+		proc_depth -= 1
+		if target.dead: return
+		begin_pass()
+	# No new event/RNG side effects when no active native miss increment exists.
 	for base: Dictionary in catalog.possible_owned_records():
-		if base.mode != "proc" or not may_run_in_pass(base): continue
+		if base.mode != "proc" or ORIGINAL_PROCS.replaces(str(base.id)) or not may_run_in_pass(base): continue
 		if Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(reference_in_pass(base), attack) > 0 and catalog.enabled(base):
 			trigger("on_miss", target, {}, attack)
 			return
@@ -2002,6 +2041,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
+	multiplier = maxf(multiplier, original_procs.multiplier(attack, after_reduction))
 	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
 	for invoke: Dictionary in catalog.approx_invoke_list():
 		if str(invoke.get("kind","")) != "amplify" or invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue
@@ -2132,6 +2172,8 @@ static func approx_invoke_matches(invoke: Dictionary, attack: Dictionary) -> boo
 	return invoke.get("attack_kinds",[]).has(str(attack.get("attack_type","")))
 
 func on_evaded(attacker: TwilightMonster) -> void:
+	catalog._refresh_resolved_cache()
+	original_procs.on_attacked()
 	# TWILIGHT 근사: Evade_IncreaseHPByStrOrInt of learned passives (one heal per
 	# evade, own reuse delay from the original Param3 seconds).
 	for invoke: Dictionary in catalog.approx_invoke_list():
@@ -2157,18 +2199,23 @@ func on_evaded(attacker: TwilightMonster) -> void:
 func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if counter_depth > 0 or proc_depth > 0 or not is_instance_valid(attacker) or attacker.dead: return false
 	var best: Dictionary = {}
+	var best_chance: float = 0.0
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
 		if base.is_empty() or base.mode != "counter" or not catalog.enabled(base): continue
 		var skill := catalog.resolve(base)
 		if not skill.get("counter_kinds", ["melee"]).has(kind): continue
-		if float(skill.counter_chance) > float(best.get("counter_chance", 0)): best = skill
+		if counter_chance(skill, kind) > best_chance:
+			best = skill
+			best_chance = counter_chance(skill, kind)
 	for base: Dictionary in catalog.combat_proc_records():
 		if not bool(base.get("reference_passive_counter", false)) or not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
 		if float(world.hp) > world._effective_max_hp() * float(base.get("reference_health_below", 1)): continue
 		var skill := catalog._resolved_reference(base)
-		if float(skill.counter_chance) > float(best.get("counter_chance", 0)): best = skill
-	var chance: float = float(best.get("counter_chance",0))
+		if counter_chance(skill, kind) > best_chance:
+			best = skill
+			best_chance = counter_chance(skill, kind)
+	var chance: float = best_chance
 	if chance > 0 and world.job_class == "광전사": chance += stat("referenceCounterBonus") / 100.0
 	if best.is_empty() or not roll_counter(world.rng, chance): return false
 	counter_depth += 1
@@ -2192,6 +2239,14 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	else: counter_counts[id] = count
 	counter_depth -= 1
 	return true
+
+## One chance, or the original rows' chance per worn weapon and attack kind.
+func counter_chance(skill: Dictionary, kind: String) -> float:
+	if not skill.has("counter_chances"): return float(skill.counter_chance)
+	var weapon: int = catalog.source_weapon_type_id()
+	for row: Dictionary in skill.counter_chances:
+		if row.weapons.has(float(weapon)): return float(row.get(kind, 0))
+	return 0.0
 
 static func roll_counter(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
@@ -2238,7 +2293,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 const RECEIVED_TYPED_REDUCTION: Dictionary = {"melee":"receivedMeleeReductionPct","ranged":"receivedRangedReductionPct","magic":"receivedMagicReductionPct"}
 func received_reduction_percent(kind: String, from_player: bool) -> float:
 	var percent: float = catalog.stat("receivedReductionPct")
-	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
+	for entry: Dictionary in stacks.values(): percent += float(entry.get("stats", {}).get("receivedReductionPct", 0)) * float(entry.get("count", 0))
+	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind])) + original_procs.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
 	if not from_player: percent += catalog.stat("receivedPveReductionPct")
 	return clampf(percent, 0.0, 80.0)
 
@@ -2431,6 +2487,9 @@ func _row_has_original_effect(row: Dictionary) -> bool:
 ## listed linked row of the same skill that selects an original effect
 ## (linked_effect_rows523.gd: 데몰리션, 트리플 애로우, 스태틱 필드 ...).
 func _current_source_effect_row(skill: Dictionary) -> Dictionary:
+	# The effect an owned passive puts in this skill's place (기가 드라이브).
+	var replaced: Dictionary = skill.get("source523_effect_row", {})
+	if _row_has_original_effect(replaced): return replaced
 	var row: Dictionary = _own_source_effect_row(skill)
 	var id: String = str(skill.get("id", ""))
 	if row.is_empty() or not LINKED_ROWS.has(id): return row

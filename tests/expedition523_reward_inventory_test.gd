@@ -9,6 +9,7 @@ func check(value:bool,label:String)->void:
 	if not value:failures.append(label)
 func _initialize()->void:call_deferred("run")
 func run()->void:
+	if preload("res://tests/pack_presence.gd").absent(self,"EXPEDITION523_REWARD_INVENTORY_RESULT","original expedition rewards"):return
 	var world:TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate() as TwilightWorld
 	root.add_child(world);world.process_mode=Node.PROCESS_MODE_DISABLED;world.save_timer=-100000.0
 	check(QA.enter_game(world),"actual Main entry")

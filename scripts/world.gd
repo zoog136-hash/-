@@ -1903,6 +1903,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
 	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
+	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, attack_kind)
 	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
@@ -4983,6 +4984,8 @@ func _collect_ground_drop(drop: Button) -> bool:
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
 
+## The one pickup distance: every pickup path (AUTO, by hand, original drops,
+## stacks put down by the player) reads it here.
 func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
@@ -5459,10 +5462,23 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 		normalized_type = "melee"
 	return _monster_chance_for_accuracy(attacker, normalized_type, _monster_accuracy_for_attack_type(attacker, normalized_type))
 
-## 어쌔신: extra DG / ER against another player only.
+## Original PVP{Melee,Range}Evasion (어쌔신, card collections): extra DG / ER
+## against another player only.
 func _pvp_evasion(attacker: TwilightMonster, attack_type: String) -> int:
-	if original_skills == null or attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
-	return int(original_skills.stat("pvpEr" if attack_type == "ranged" else "pvpDg"))
+	if attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
+	return pvp_evasion_stat(attack_type)
+
+func pvp_evasion_stat(kind: String) -> int:
+	var ranged: bool = kind == "ranged"
+	return (int(original_skills.stat("pvpEr" if ranged else "pvpDg")) if original_skills != null else 0) \
+		+ (int(card_collections.bonus("pvp_ranged_evasion:flat" if ranged else "pvp_melee_evasion:flat")) if card_collections != null else 0)
+
+## Original PVPPierce{Melee,Range}Evasion (guardian, card collections): taken
+## off another player's DG / ER only.
+func pvp_evasion_ignore_stat(kind: String) -> int:
+	var ranged: bool = kind == "ranged"
+	return int(growth.guardian_combat.value("PVPPierceRangeEvasion" if ranged else "PVPPierceMeleeEvasion")) \
+		+ (int(card_collections.bonus("pvp_ranged_evasion_ignore:flat" if ranged else "pvp_melee_evasion_ignore:flat")) if card_collections != null else 0)
 
 func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: String, accuracy: int) -> float:
 	var chance: float
@@ -6032,7 +6048,9 @@ func _scroll_mode(scroll_name: String) -> String:
 # Only catalog-backed names and the three known enhancement scrolls are accepted.
 func source_item_record(item_class_id: int, bless_raw: int = 1) -> Dictionary:
 	if RETIRED_ITEMS.item(item_class_id):return {}
-	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.cached_definition(str(item_class_id)).get("native_record",{})
+	# Read an item nothing has read yet: a start from prepared tables knows only
+	# the few items it needed, and {} here means "no such item" to the callers.
+	var record: Dictionary = LOOT_DROP.PATCH523_DROPS.definition_id(str(item_class_id)).get("native_record",{})
 	if record.is_empty() or record.get("source_test_item",true) or bless_raw not in [1,2,3]: return {}
 	return LOOT_DROP.PATCH523_DROPS.variant_item(record,bless_raw)
 

@@ -15,6 +15,10 @@ extends SceneTree
 ## Without the pinned 523 tables only the rules run. With them every original
 ## consumable timed buff is projected; with --runtime each newly usable one is
 ## drunk from the bag in actual Main (--per limits each rule, default all).
+## Items the user later removed from the game are refused before they reach the
+## bag, for the reason their original label names: "(이벤트)"
+## (item_label_exclusions523) or a deletion marker such as "-12/30 삭제"
+## (removed_items523, user decision 2026-12-08, docs/ITEMS523_REMOVAL.md).
 const PROJECTION = preload("res://scripts/loot/current523_native_item_projection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -23,6 +27,9 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
+const USE = preload("res://scripts/loot/patch523_item_use.gd")
+const ORIGIN = {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const NEW_KEYS = ["erase_at_level","absolute_time","ignore_use_during_buff","cannot_use_buff_groups"]
 const NEW_EFFECTS = ["carry","regen_hp","regen_mp","potion_heal_pct","ain_saving_pct","cast_speed","xp"]
 var checks: int = 0
@@ -100,12 +107,31 @@ func buff_ids() -> Dictionary:
 		if uses_new: usable.append(int(row.ID))
 	return {"counts":counts,"new":usable}
 
+## Why the game no longer has this item, read from its original label ("" when
+## the label names no removal).
+func removal_reason(id: int) -> String:
+	var row: Dictionary = SOURCE.row("ItemClass", id)
+	var texts: Array = [str(row.get("Name", ""))]
+	for field: String in ["IdentifiedDescID","DescID"]:
+		texts.append(str(SOURCE.row("DescData_Korean", int(row.get(field, 0))).get("Description", "")).strip_edges())
+	if RETIRED.DISPLAY_IDS.item(id) and (texts[1].ends_with("(이벤트)") or texts[2].ends_with("(이벤트)")): return "event_label"
+	if RETIRED.removed(id) and " ".join(texts).contains("삭제"): return "deleted_event"
+	return ""
+
+## A removed item: no grant, no catalog row, no use of a held copy.
+func refused_as_removed(world: Node, id: int) -> bool:
+	world.inventory = {}; world.item_instances = {}
+	var staged: Dictionary = INV.stage(world, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], ORIGIN)
+	var record: Dictionary = D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1)
+	return not staged.get("ok", true) and staged.get("error") == RETIRED.REASON and world.inventory.is_empty() \
+		and not record.is_empty() and USE.eligibility(world, record) == RETIRED.REASON
+
 var baseline: Dictionary = {}
 func use(world: Node, id: int) -> Dictionary:
 	world.inventory = {}; world.item_instances = {}; world.item_use_cooldowns = {}; world.active_item_buffs = {}
 	world.consumable_service.import_state(baseline.duplicate(true))
 	world.hp = maxi(1, world._effective_max_hp() / 2); world.mp = maxi(1, world._effective_max_mp() / 2)
-	var staged: Dictionary = INV.stage(world, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+	var staged: Dictionary = INV.stage(world, [{"item_class_id":id,"amount":2,"bless_raw":1,"enchant":0}], ORIGIN)
 	if not staged.get("ok", false) or world._save_game(true, staged.overrides) != OK: return {"ok":false,"reason":"stage:" + str(staged.get("error",""))}
 	world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 	var name: String = ""
@@ -147,9 +173,16 @@ func runtime(ids: Array) -> void:
 	baseline = world.consumable_service.export_state()
 	var used: int = 0; var kept: int = 0; var refused: Dictionary = {}
 	var checked: Dictionary = {"carry":0,"regen":0,"level_end":0}
+	var removed: Dictionary = {"event_label":0,"deleted_event":0}; var removed_wrong: Array = []
+	var kept_by: Dictionary = {}
 	for id: Variant in ids:
+		if RETIRED.item(id):
+			var why: String = removal_reason(int(id))
+			if not why.is_empty() and refused_as_removed(world, int(id)): removed[why] += 1
+			else: removed_wrong.append(int(id))
+			continue
 		var outcome: Dictionary = use(world, int(id))
-		if outcome.get("rule_refusal", false): kept += 1; continue
+		if outcome.get("rule_refusal", false): kept += 1; kept_by[str(id)] = outcome.message; continue
 		var good: bool = outcome.get("ok", false) and str(outcome.get("problem","")).is_empty()
 		for key: String in checked:
 			if outcome.has(key):
@@ -158,7 +191,12 @@ func runtime(ids: Array) -> void:
 		if good: used += 1
 		else: refused[str(id)] = outcome
 	check(refused.is_empty(), "every newly usable buff item is drunk from the bag: " + JSON.stringify(refused).left(1500))
-	evidence["runtime"] = {"used":used,"original_rule_refused":kept,"refused":refused.size(),"checked":checked}
+	check(removed_wrong.is_empty(), "every removed buff item is refused for its original label: " + str(removed_wrong).left(800))
+	check(removed.event_label > 0 and removed.deleted_event > 0, "both removal rules were met: %s" % removed)
+	check(used >= 30, "enough still available buff items were drunk: %d" % used)
+	for key: String in checked: check(checked[key] > 0, "%s was checked on a used item" % key)
+	evidence["kept_by"] = kept_by
+	evidence["runtime"] = {"removed":removed,"used":used,"original_rule_refused":kept,"refused":refused.size(),"checked":checked}
 	world.queue_free()
 	await process_frame
 	if had_save:

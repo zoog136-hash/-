@@ -658,6 +658,62 @@ class CoreShardTest(unittest.TestCase):
             CORE.fill_profile('warm_test', Path(directory) / 'none')
             self.assertFalse((Path(directory) / 'none').exists())
 
+    def test_checks_of_both_profiles_run_twice_in_the_pack_run_only(self):
+        both = CORE.load_both_checks()
+        self.assertTrue(both)
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        added = checks[len(CORE.CHECKS):]
+        self.assertEqual(checks[:len(CORE.CHECKS)], CORE.CHECKS)
+        self.assertEqual({name for name, _ in added}, both)
+        self.assertTrue(all(args[-1] == CORE.EMPTY_PROFILE for _, args in added))
+        self.assertFalse(any(CORE.EMPTY_PROFILE in args for _, args in CORE.CHECKS))
+        for only in ((), sorted(both)[:2]):
+            chosen, plan, coverage = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, only, fresh=True)
+            entries = [entry for shard in plan for lane in shard for entry in lane['checks']]
+            self.assertEqual((len(entries), coverage['missing'], coverage['duplicated']), (len(chosen), 0, 0))
+            for name in only or both:
+                states = [CORE.EMPTY_PROFILE in args for _, found, args in entries if found == name]
+                self.assertEqual((states.count(True), states.count(False) >= 1), (1, True), name)
+        # Each entry writes its own log, and only the marked one starts empty.
+        name = sorted(both)[0]
+        self.assertNotEqual(CORE.check_log_name(name, [CORE.EMPTY_PROFILE]), CORE.check_log_name(name, []))
+        cold = CORE.load_cold_checks()
+        self.assertTrue(CORE.starts_empty(name, [CORE.EMPTY_PROFILE], cold))
+        self.assertFalse(CORE.starts_empty(name, [], cold))
+        # The required gate runs each once: its workflow never asks for fresh profiles.
+        self.assertIs(CORE.core_plan(CORE.CHECKS, 5, 3)[0], CORE.CHECKS)
+
+    def test_an_empty_profile_entry_gets_no_prepared_tables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'prepared'
+            (source / 'current523_bake').mkdir(parents=True)
+            seen = {}
+            def record(command, target, log, env, timeout, marker=''):
+                seen[log.stem] = (Path(env['XDG_DATA_HOME']) / 'godot/app_userdata/Game/current523_bake').is_dir()
+                return {}
+            with mock.patch.dict(CORE.PREPARED_PROFILE, {'source': source, 'home': Path('godot/app_userdata/Game'), 'cold': set(), 'copies': []}, clear=True), \
+                 mock.patch.object(CORE, 'run', record):
+                for log, args in (('prepared', []), ('empty', [CORE.EMPTY_PROFILE])):
+                    CORE.run_check('both_test', [], Path(directory), Path(directory) / (log + '.txt'), {}, '', isolate_profile=True, profile_args=args)
+            self.assertEqual(seen, {'prepared': True, 'empty': False})
+
+    def test_both_profiles_reject_a_check_that_always_starts_empty(self):
+        data = json.loads(CORE.COLD_CHECKS.read_text())
+        for wrong in (sorted(CORE.load_cold_checks())[0], 'no_such_test'):
+            with self.subTest(wrong), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'cold.json'
+                path.write_text(json.dumps({**data, 'both': {'reason': 'x', 'checks': [wrong]}}))
+                with self.assertRaises(ValueError):
+                    CORE.load_both_checks(path)
+
+    def test_the_timing_shard_needs_no_prepared_tables(self):
+        # Every check of the solo shard starts empty, so main() skips its preparing boot.
+        checks = CORE.with_empty_profile_entries(CORE.CHECKS)
+        plan = CORE.core_plan(checks, 8, 2, self.PACK_WEIGHTS, fresh=True)[1]
+        cold = CORE.load_cold_checks()
+        empty = [all(CORE.starts_empty(name, args, cold) for lane in shard for _, name, args in lane['checks']) for shard in plan]
+        self.assertEqual(empty, [False] * 8 + [True])
+
     def test_an_unfinished_preparing_boot_is_not_used(self):
         script = "import pathlib,os,sys;p=pathlib.Path(os.environ['XDG_DATA_HOME'],'godot/app_userdata/Game/current523_bake');p.mkdir(parents=True);print('SCRIPT ERROR: x' if sys.argv[1]=='error' else 'BOOT', flush=True)"
         for mode in ('error', 'exit'):
@@ -966,6 +1022,48 @@ class CorePackCheckConfigTest(unittest.TestCase):
                 path.write_text(json.dumps({'checks': checks}))
                 with self.subTest(checks=checks), self.assertRaises(ValueError):
                     CORE.load_pack_check_config(path)
+
+
+class CorePackCheckInputsTest(unittest.TestCase):
+    CONFIG = Path(__file__).parents[1] / 'tools/ci_source523_pack_checks.json'
+
+    def config(self, directory, entry):
+        path = Path(directory) / 'c.json'
+        path.write_text(json.dumps({'checks': {'loading_screen_test': {'reason': 'x', **entry}}}))
+        return path
+
+    def test_paths_name_the_extracted_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'source523'
+            (root / 'ui').mkdir(parents=True)
+            env, display = CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}, 'display': True}), root)
+            self.assertEqual((env, display), ({'loading_screen_test': {'TWILIGHT_X': str(root / 'ui')}}, {'loading_screen_test'}))
+            # A path the pack lacks would only skip the check: it fails instead.
+            for wrong in ({'TWILIGHT_X': '{pack}/missing'}, {'PATH': '{pack}/ui'}):
+                with self.subTest(wrong), self.assertRaises(ValueError):
+                    CORE.load_pack_check_inputs(self.config(directory, {'env': wrong}), root)
+            # Without a pack (the verify job) nothing is resolved.
+            self.assertEqual(CORE.load_pack_check_inputs(self.config(directory, {'env': {'TWILIGHT_X': '{pack}/ui'}}), None), ({}, set()))
+
+    def test_every_variable_is_read_by_its_check(self):
+        root = Path(__file__).parents[1]
+        for name, entry in json.loads(self.CONFIG.read_text())['checks'].items():
+            source = (root / 'tests' / (name + '.gd')).read_text(encoding='utf-8')
+            for key in entry.get('env', {}):
+                self.assertIn(key, source, name)
+
+    def test_only_display_checks_leave_headless(self):
+        self.assertEqual(CORE.check_command('godot', Path('/p'), 'a_test', False)[:2], ['godot', '--headless'])
+        command = CORE.check_command('godot', Path('/p'), 'a_test', True)
+        self.assertNotIn('--headless', command)
+        self.assertIn('gl_compatibility', command)
+        # A check that now gets a display may not stay on the list of accepted skips.
+        display = CORE.load_pack_check_inputs(self.CONFIG, None)[1]
+        allowed = json.loads((Path(__file__).parents[1] / 'tools/ci_source523_allowed_skips.json').read_text())['allowed']
+        self.assertTrue(display)
+        self.assertFalse(display & set(allowed))
+        workflow = (Path(__file__).parents[1] / '.github/workflows/core-source523-pack.yml').read_text()
+        self.assertIn('DISPLAY=:99', workflow)
 
 
 class CoreLogNameTest(unittest.TestCase):

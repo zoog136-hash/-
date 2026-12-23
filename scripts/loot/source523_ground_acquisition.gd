@@ -69,7 +69,7 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 	var point: Variant=pending.get("position")
 	if not point is Array or point.size()<2 or typeof(point[0]) not in [TYPE_INT,TYPE_FLOAT] or typeof(point[1]) not in [TYPE_INT,TYPE_FLOAT]:return _fail("바닥 좌표 구조 오류 · 원본 보존")
 	var target:=Vector2(float(point[0]),float(point[1]))
-	if not target.is_finite() or world.player.global_position.distance_to(target)>world.GROUND_PICKUP_RADIUS or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,target):return _fail("기존 습득 거리·표시 시간·시야 조건 미충족")
+	if not target.is_finite() or world.player.global_position.distance_to(target)>world._ground_pickup_radius() or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,target):return _fail("기존 습득 거리·표시 시간·시야 조건 미충족")
 	var quantity: int=_integer(pending.get("quantity"),1)
 	acquire_mark=FRAME_HITCH.detail_next("loot.acq_checks",acquire_mark)
 	var problem: String=_proof_problem(source.item,source.proof,quantity)
@@ -175,7 +175,7 @@ func collect(world: Node,view: Button,pending: Dictionary) -> Dictionary:
 		_busy=false
 		return _fail("원본 습득 검증 실패 · 바닥·소유 보존")
 	acquire_mark=FRAME_HITCH.now()
-	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world.GROUND_PICKUP_RADIUS)
+	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world._ground_pickup_radius())
 	acquire_mark=FRAME_HITCH.detail_next("loot.acq_take",acquire_mark)
 	if taken.is_empty():
 		world.patch523_owner_state_problem="원본 습득은 저장됐지만 바닥 상태 채택 미확정 · 다시 불러오기 필요"

@@ -21,6 +21,11 @@ const PARTIAL_CARD: String="103801"
 const ALTERNATE_COLLECTION: String="12193"
 const ALTERNATE_CARD: String="14993"
 const ALTERNATE_ITEM: int=129274
+## Of the original six inputs of one 만능 충전석 slot: one "(이벤트)" item, a
+## siege item and a dated one ("26/08/26 삭제") are retired (user decisions
+## 2026-12-08/-10, docs/ITEMS523_REMOVAL.md); the other three stay live.
+const RETIRED_CHARGES: Array[int]=[203712,216462,363598]
+const LIVE_CHARGES: Array[int]=[161752,243651,351882]
 const CRAFTS_WITH_ALTERNATIVES: Array[int]=[56551,57682,57702,57712,57722,57732,68173,174081,202093]
 const CRAFTS_WITH_RETIRED_REQUIREMENT: Array[int]=[258064,258074,258084,258094,258104,258114,258124,258134]
 
@@ -115,17 +120,21 @@ func collection() -> void:
 	var book: RefCounted=world.item_book523
 	var window: RefCounted=world.hud.original_main_ui_controller.feature_window("item_book")
 	var active: Array=window._rows_of("Btn_All").filter(func(row: Dictionary) -> bool: return row.owner=="item_book523")
-	check(active.size()==992 and book.source.order.size()==1099 and not active.any(func(row: Dictionary) -> bool: return row.id==LOCKED_COLLECTION),"original collection list hides all 107 unavailable definitions")
+	hidden_collections(book,active)
 	check(book.export_state()==history and FileAccess.get_sha256(world.save_path())==before,"view construction leaves history and the save unchanged")
-	var blocked: Dictionary=window._card_pressed(LOCKED_COLLECTION,LOCKED_CARD,false)
-	check(blocked.get("reason")=="retired_material" and review()==null,"the same original registration owner cannot confirm a hidden card")
+	window._card_pressed(LOCKED_COLLECTION,LOCKED_CARD,false,LOCKED_ITEM)
+	var blocked: Dictionary=window._register_card(LOCKED_COLLECTION,LOCKED_CARD,LOCKED_ITEM)
+	check(window._detail.is_empty() and not window._register_item_detail().get("ok",false)
+		and blocked.get("reason")=="retired_material" and review()==null,"the same original registration owner cannot confirm a hidden card")
 	if legacy:
 		check(book.complete(LOCKED_COLLECTION) and book.effect_totals().totals.get("experience_bonus:percent")==3.0
 			and count_stock(LOCKED_ITEM)==1,"pre-retirement history still grants 3% XP and one archived unit stays owned")
 		check(book.source.collection(PARTIAL_COLLECTION).cards.size()==2 and book.registered_count(PARTIAL_COLLECTION)==1
 			and not book.complete(PARTIAL_COLLECTION) and book.effect_totals().totals=={"experience_bonus:percent":3.0},
 			"the pre-retirement partial record keeps both required card IDs, stays incomplete and adds no effect")
-		check(window._card_pressed(PARTIAL_COLLECTION,PARTIAL_CARD,false).get("reason")=="retired_material" and review()==null
+		var missing: int=int(book.source.collection(PARTIAL_COLLECTION).cards.filter(func(card: Dictionary) -> bool: return card.id==PARTIAL_CARD)[0].items[0].item_class_id)
+		window._card_pressed(PARTIAL_COLLECTION,PARTIAL_CARD,false,missing)
+		check(window._detail.is_empty() and window._register_card(PARTIAL_COLLECTION,PARTIAL_CARD,missing).get("reason")=="retired_material" and review()==null
 			and not window._rows_of("Btn_All").any(func(row: Dictionary) -> bool: return row.id==PARTIAL_COLLECTION),
 			"the original UI neither renders an empty option nor confirms the missing card")
 	var options: Array=book.source.registration(ALTERNATE_COLLECTION).cards[0].items
@@ -137,11 +146,11 @@ func collection() -> void:
 	window=world.hud.original_main_ui_controller.feature_window("item_book")
 	before=FileAccess.get_sha256(world.save_path())
 	world.equipment_collections.test_save_writer=func(_path: String, _data: Dictionary) -> Error: return ERR_CANT_CREATE
-	if check(window._card_pressed(ALTERNATE_COLLECTION,ALTERNATE_CARD,false).get("ok",false),"the original card opens normal confirmation"):
+	if check(open_registration(window),"the original card opens normal confirmation"):
 		await confirm()
 	check(count_stock(ALTERNATE_ITEM)==2 and book.export_state()==history and FileAccess.get_sha256(world.save_path())==before,"failed registration keeps both material units and earned progress")
 	world.equipment_collections.test_save_writer=Callable()
-	if check(window._card_pressed(ALTERNATE_COLLECTION,ALTERNATE_CARD,false).get("ok",false),"registration can retry"):
+	if check(open_registration(window),"registration can retry"):
 		await confirm()
 	check(count_stock(ALTERNATE_ITEM)==0 and book.complete(ALTERNATE_COLLECTION),"the original confirmation spends exactly two units")
 	world.hud._close_workspace()
@@ -158,15 +167,55 @@ func collection() -> void:
 			and not reloaded.complete(PARTIAL_COLLECTION) and reloaded.effect_totals().totals.get("experience_bonus:percent")==3.0,
 			"reloading keeps the earned bonus and does not complete or reward the partial collection")
 
+## A slot tap shows the original item detail; its 등록 button asks to confirm.
+func open_registration(window: RefCounted) -> bool:
+	if not check(window._card_pressed(ALTERNATE_COLLECTION,ALTERNATE_CARD,false,ALTERNATE_ITEM).get("ok",false) and review()==null
+			and window._detail.get("collection")==ALTERNATE_COLLECTION and window._detail.get("card")==ALTERNATE_CARD
+			and window._detail.option.item_class_id==ALTERNATE_ITEM and window._detail.offer.get("ok",false),"the slot opens its registrable item detail"):return false
+	return window._register_item_detail().get("existing_confirmation",false)
+
+## A collection is hidden exactly when one of its cards has no live option
+## left. 107 were hidden before the user removals of 2026-12-08/-10
+## (docs/ITEMS523_REMOVAL.md); every further one needs such a removed item.
+func hidden_collections(book: RefCounted, active: Array) -> void:
+	var before: int=0
+	var expected: Array[String]=[]
+	for cid: String in book.source.order:
+		var earlier: bool=false
+		var now: bool=false
+		for card: Dictionary in book.source.collection(cid).cards:
+			earlier=earlier or card.items.all(func(row: Dictionary) -> bool: return first_retired(row.item_class_id))
+			now=now or card.items.all(func(row: Dictionary) -> bool: return first_retired(row.item_class_id) or removed(row.item_class_id))
+		before+=int(earlier)
+		if not now:expected.append(cid)
+	var shown: Array=active.map(func(row: Dictionary) -> String: return row.id)
+	check(before==107 and book.source.order.size()==1099 and LOCKED_COLLECTION not in shown and PARTIAL_COLLECTION not in shown
+		and ALTERNATE_COLLECTION in shown,"the original 107 unavailable definitions stay hidden")
+	check(shown==expected and shown.size()==989,"every other hidden collection needs a removed item, and no available one is missing")
+
+static func first_retired(id: int) -> bool:
+	return RETIRED.previously_excluded(id) or RETIRED.DISPLAY_IDS.item(id) or RETIRED.previously_excluded(RETIRED.PERIOD.canonical(id)) or RETIRED.DISPLAY_IDS.item(RETIRED.PERIOD.canonical(id))
+
+static func removed(id: int) -> bool:
+	return RETIRED.folded_removal(id) or RETIRED.folded_removal(RETIRED.PERIOD.canonical(id))
+
 func production() -> void:
 	var recipes: Dictionary=world.patch523_equipment.recipes
 	for id: int in CRAFTS_WITH_RETIRED_REQUIREMENT:
 		check(not recipes.has("patch523:%d" % id),"mandatory retired slot keeps recipe #%d out of production" % id)
+	check(RETIRED.DISPLAY_IDS.item(216462) and RETIRED.folded_removal(203712) and RETIRED.folded_removal(363598)
+		and not LIVE_CHARGES.any(func(id: int) -> bool: return RETIRED.item(id)),"the three retired charges fall under the removal decisions")
 	for id: int in CRAFTS_WITH_ALTERNATIVES:
 		var recipe: Dictionary=recipes.get("patch523:%d" % id,{})
 		var slots: Array=recipe.get("material_slots",[])
-		check(slots.size()==1 and slots[0].candidates.size()==5 and int(recipe.adena)==100000 and int(recipe.result.quantity)==1,
-			"recipe #%d has one original slot, five live alternatives, full cost and original result amount" % id)
+		var original: Array=DEFINITIONS.related("ItemCraftInput","ItemCraftID",id).filter(func(row: Dictionary) -> bool: return row.SlotIndex==1).map(func(row: Dictionary) -> int: return row.ItemClassID)
+		original.sort()
+		var live: Array=slots[0].candidates.map(func(row: Dictionary) -> int: return int(row.source_id)) if slots.size()==1 else []
+		live.sort()
+		var all_charges: Array=RETIRED_CHARGES+LIVE_CHARGES
+		all_charges.sort()
+		check(original==all_charges and live==Array(LIVE_CHARGES) and int(recipe.adena)==100000 and int(recipe.result.quantity)==1,
+			"recipe #%d has one original slot, exactly its three live alternatives, full cost and original result amount" % id)
 	var recipe_id: String="patch523:56551"
 	var material: int=161752
 	var output: int=134041

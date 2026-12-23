@@ -1,9 +1,13 @@
 extends "res://tests/chaos_menu_main_test.gd"
-## Mounted 523/UI52 in the inherited fresh-profile runner only.
+## Mounted 523/UI52, through the inherited runner; needs a profile without a save.
 const Trade=preload("res://scripts/refine523/chaos_trade523.gd")
 var ids: Array=[]
 var catalog: RefCounted
 var writer_calls:=0
+
+func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"CHAOS_MENU_RESULT","original alchemy tables and window"):return
+	await super.run()
 
 func _select() -> bool:
 	for uid: String in ids:

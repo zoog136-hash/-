@@ -1,10 +1,11 @@
 name: TWILIGHT Android ARM64 APK Playtest
 
-# Playtest build: on main pushes (publishes the update), when dispatched, or
+# Playtest build: on main pushes (a sealed build publishes the update), when dispatched, or
 # on a PR that changes the build itself.
 on:
-  # Every main build publishes the over-the-air update pack (and the APK when
-  # it fits a release asset) to the public "playtest-latest" release.
+  # Every main build keeps its update pack and APKs as workflow artifacts. Only
+  # a sealed build with a new startup ticket goes on to the public
+  # "playtest-latest" release, whose update.json the installed game follows.
   push:
     branches:
       - main
@@ -35,10 +36,10 @@ permissions:
 
 # Single switch for the startup seal (tools/android/published_startup_ticket.json).
 # Unset/false (development): a main build whose ticket was sealed for another
-# tree still publishes the ordinary OTA, marked "sealed": false in update.json
-# ("unsealed dev OTA"); phones rebuild only the startup data whose producer
-# changed. Set the repository variable REQUIRE_STARTUP_SEAL=true for releases:
-# then a stale ticket fails the build and nothing is published, as before.
+# tree still builds the ordinary OTA, marked "sealed": false in update.json, but
+# only as a workflow artifact: players' phones never get it (they would rebuild
+# startup data on the next start). With the repository variable
+# REQUIRE_STARTUP_SEAL=true a stale ticket fails the build instead.
 env:
   REQUIRE_STARTUP_SEAL: ${{ vars.REQUIRE_STARTUP_SEAL == 'true' && 'true' || 'false' }}
 
@@ -89,9 +90,8 @@ jobs:
               {
                 echo "## Unsealed dev OTA"
                 echo
-                echo "This main build publishes the ordinary OTA without the reviewed startup approval"
-                echo "(\"sealed\": false in update.json). Phones keep installed startup data whose producer"
-                echo "is unchanged and rebuild the rest on the first start."
+                echo "This main build has no reviewed startup approval (\"sealed\": false in update.json)."
+                echo "Its pack and APKs stay workflow artifacts; playtest-latest and the in-game update do not change."
                 echo
                 echo "- ${state}"
                 echo "- Re-require the seal with the repository variable \`REQUIRE_STARTUP_SEAL=true\`."
@@ -297,12 +297,12 @@ jobs:
             line=$(python3 tools/android/replay_published_startup.py apk-line --update build/twilight-update.pck)
             if [[ "$line" == new ]]; then
               seal_flag+=(--new-apk-line)
-              echo "::warning::New APK line: the compatibility key changed, so installed APKs get no OTA and are asked to install this APK"
+              echo "::warning::New APK line: the compatibility key changed. Once a sealed build of this line is published, installed APKs are asked to install its APK"
               {
                 echo "## New APK line"
                 echo
-                echo "The compatibility key differs from the prepared APK line, so this build publishes a new APK line"
-                echo "(\"new_apk_line\": true in update.json). Installed APKs of the old line get no OTA."
+                echo "The compatibility key differs from the prepared APK line (\"new_apk_line\": true in update.json)."
+                echo "Installed APKs of the old line are asked to install the new APK when its first sealed build is published."
               } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
@@ -445,12 +445,6 @@ jobs:
             python3 tools/android/replay_published_startup.py verify-unsealed \
               --update build/twilight-update.pck --feed build/update.json --commit "$GITHUB_SHA" \
               --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/playtest-latest" "${apks[@]}"
-            echo "::warning::Publishing an unsealed dev OTA (no reviewed startup approval)"
-            echo "## Unsealed dev OTA published ($(python3 -c 'import json;print(json.load(open("build/update.json"))["version_name"])'))" >> "$GITHUB_STEP_SUMMARY"
-            if [[ "$(python3 -c 'import json;print(json.load(open("build/update.json")).get("new_apk_line") is True)')" == True ]]; then
-              echo "::warning::Publishing a new APK line: installed APKs of the previous line get no OTA"
-              echo "## New APK line published (install the new APK)" >> "$GITHUB_STEP_SUMMARY"
-            fi
           fi
       - name: Check Playtest release order
         id: release_order
@@ -462,6 +456,10 @@ jobs:
           action=$(python3 tools/android/playtest_version_order.py --repository "$GITHUB_REPOSITORY" --candidate build/update.json)
           echo "action=$action" >> "$GITHUB_OUTPUT"
           echo "Playtest publication decision: $action"
+          # held_unsealed / held_same_ticket: the publish step below does not run.
+          if [[ "$action" == held_* ]]; then
+            echo "## Not published to players ($action): files are in this run's artifacts" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Publish to playtest-latest
         if: |
           steps.release_order.outputs.action == 'create' || steps.release_order.outputs.action == 'advance' ||
@@ -496,7 +494,7 @@ jobs:
               return 1
             fi
             if [[ "$target" != "$GITHUB_SHA" ]]; then
-              gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Automatic main build $(python3 -c 'import json;f=json.load(open("build/update.json"));print(f["version_name"] + ("" if f.get("sealed") else " (unsealed dev OTA)") + (" (new APK line: install the APK; no OTA for older APKs)" if f.get("new_apk_line") else ""))') ($GITHUB_SHA). The 523 resource pack is not included."
+              gh release edit playtest-latest --target "$GITHUB_SHA" --notes "Sealed main build $(python3 -c 'import json;f=json.load(open("build/update.json"));print(f["version_name"])') ($GITHUB_SHA). The 523 resource pack is not included."
             fi
           }
           if [[ "$PLAYTEST_RELEASE_ACTION" == already_current ]]; then
@@ -508,7 +506,7 @@ jobs:
           file=$(python3 -c 'import json;print(json.load(open("build/update.json"))["file"])')
           mv build/twilight-update.pck "build/$file"
           if [[ "$PLAYTEST_RELEASE_ACTION" == create ]]; then
-            gh release create playtest-latest --prerelease --title "TWILIGHT playtest (latest main)" --notes "Automatic main build. The game downloads update packs from here; the 523 resource pack is not included." --target "$GITHUB_SHA"
+            gh release create playtest-latest --prerelease --title "TWILIGHT playtest (latest sealed main)" --notes "Sealed main build. The game downloads update packs from here; the 523 resource pack is not included." --target "$GITHUB_SHA"
           fi
           assets=()
           if [[ "$PLAYTEST_RELEASE_ACTION" == resume ]]; then

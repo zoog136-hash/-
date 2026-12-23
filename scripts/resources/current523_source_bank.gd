@@ -1,4 +1,5 @@
 extends RefCounted
+const ZIP_SHA_CHECK := preload("res://scripts/io/definitions_zip_sha.gd")
 ## Production card selector for a private current523 source-action bank.
 ## The source ZIP supplies typed identities; display sprites and names never join actors.
 const BASE = preload("res://scripts/lineagem_base508.gd")
@@ -103,7 +104,7 @@ static func _load_tables(path: String, additional_tables: Array[String] = []) ->
 	# cost tens of milliseconds per call on a phone.
 	var stamp: String = ""
 	if FileAccess.file_exists(path): stamp = "%d:%d" % [FileAccess.get_modified_time(path), FileAccess.get_size(path)]
-	var current_sha: String = _table_sha if path == _table_path and not stamp.is_empty() and stamp == _table_stamp else (FileAccess.get_sha256(path) if not stamp.is_empty() else "")
+	var current_sha: String = _table_sha if path == _table_path and not stamp.is_empty() and stamp == _table_stamp else (ZIP_SHA_CHECK.sha256(path) if not stamp.is_empty() else "")
 	if path != _table_path or current_sha != _table_sha or stamp != _table_stamp:
 		_rows.clear()
 		_by_id.clear()
