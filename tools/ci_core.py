@@ -85,6 +85,7 @@ CHECKS = [
     ('field_hotspot_landing_main_test', []),
     ('field_hotspots523_instant_test', []),
     ('field_hotspots523_main_test', []),
+    ('original_proc_thunder_main_test', []),
     ('field_hotspots523_beside_main_test', []),
     ('kent_siege_main_test', []),
     ('target_body_main_test', []),
@@ -1425,6 +1426,7 @@ ISOLATED_CHECKS = frozenset({
     'save_refusal_recovers_main_test',
     'field_hotspot_landing_main_test',
     'field_hotspots523_main_test',
+    'original_proc_thunder_main_test',
     'field_hotspots523_beside_main_test',
     # Saves and reloads the game to place a drop in the reload gap.
     'reload_drop_map_id_main_test',
@@ -2547,6 +2549,7 @@ def main():
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
                       'field_hotspots523_instant_test':'FIELD_HOTSPOT_INSTANT_RESULT',
                       'field_hotspots523_main_test':'FIELD_HOTSPOT_MAIN_RESULT',
+                      'original_proc_thunder_main_test':'ORIGINAL_PROC_THUNDER_RESULT',
                       'field_hotspots523_beside_main_test':'FIELD_HOTSPOT_BESIDE_RESULT',
                       'kent_siege_main_test':'KENT_SIEGE_RESULT',
                       'target_body_main_test':'BODY_TARGET_RESULT',

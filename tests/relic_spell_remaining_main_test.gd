@@ -54,7 +54,9 @@ func misses_with_proc_seed() -> int:
 	var random := RandomNumberGenerator.new()
 	for value: int in range(100000):
 		random.seed = value
-		if random.randf() >= .99 and random.randf() < .01: return value
+		if random.randf() >= .99:
+			var proc: float = random.randf()
+			if proc >= .08 and proc < .09: return value
 	return -1
 func event_count(id: String) -> int: return int(service.event_counts.get(id, 0))
 func tap(control: Control) -> void:
@@ -154,19 +156,20 @@ func run() -> void:
 	var lightning: Dictionary = catalog.record_for("라이트닝 스트라이크")
 	var mystic: Dictionary = catalog.record_for("라이트닝 스트라이크(미스틱)")
 	catalog.learned[str(lightning.id)] = 1; catalog.learned[str(mystic.id)] = 1
-	relic(21488); seed_value = boundary_seed(.15,.16)
+	# Original 214171: 8 % with 미스틱, and the relic adds 1 % (decision 2026-12-22).
+	relic(21488); seed_value = boundary_seed(.08,.09)
 	service.event_counts.clear(); world.rng.seed = seed_value
 	world._try_trigger_passives("on_hit",dummy,"melee",true,false)
-	check(event_count(str(lightning.id)) == 1, "Mystic ancestry applies native chance to existing base consumer")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 1, "Mystic ancestry applies native chance to existing base consumer")
 	check(catalog.resolve(lightning).get("relic_invoke_probability",{}).get("consumer","") == lightning.id, "upgrade card never becomes a separate proc")
 	var miss_seed: int = misses_with_proc_seed(); check(miss_seed >= 0, "normal-miss probability fixture")
 	relic(0); service.event_counts.clear(); world.rng.seed = miss_seed
 	world._resolve_normal_attack(dummy,"melee")
-	check(event_count(str(lightning.id)) == 0, "no relic preserves previously absent miss proc")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 0, "the added chance needs the relic on a miss too")
 	relic(21488); service.event_counts.clear(); world.rng.seed = miss_seed
 	var inventory: Dictionary = world.inventory.duplicate(true); var mp_before: int = world.mp
 	world._resolve_normal_attack(dummy,"melee")
-	check(event_count(str(lightning.id)) == 1, "native Param5 allows only added chance on an actual missed normal attack")
+	check(event_count("proc523:" + str(lightning.id) + ":1") == 1, "a missed normal attack starts it at the added chance (InvokeOption Param5)")
 	check(world.inventory == inventory and world.mp == mp_before, "native miss invoke preserves existing no-cost passive behavior")
 	await show_skill(lightning, "lightning-miss", "명중·빗나감")
 	print("RELIC_MAIN_PHASE native_healing")
