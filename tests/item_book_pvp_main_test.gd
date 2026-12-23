@@ -187,6 +187,20 @@ func legacy_values() -> void:
 		check(pvp() == linked and book.link_legacy() == 0, "a recount adds nothing: " + str(row.name))
 		var card: String = str(book.state.legacy_links[originals[0]].keys()[0])
 		check(book.quote(originals[0], card).get("code") in ["registered", "retired_material"], "a linked card cannot be registered again: " + str(row.name))
+		# The player's own items completed the original one before any link.
+		var owned: Dictionary = Runtime.fresh()
+		for cid: String in originals:
+			owned.registered[cid] = {}
+			for own_card: Dictionary in book.source.collection(cid).cards: owned.registered[cid][str(own_card.id)] = {}
+		book.import_state(owned)
+		legacy.refresh_item_book_totals()
+		var both: Dictionary = pvp()
+		var counted: Dictionary = base.duplicate()
+		for cid: String in book.source.order:
+			if not book.complete(cid): continue
+			for line: Dictionary in book.source.effects_of(cid):
+				if CONNECTED.has(line.type): counted[CONNECTED[line.type][0]] += float(line.value)
+		check(both == counted and legacy.suppressed_by_item_book.has(str(row.id)), "both completed, counted once: %s %s -> %s" % [row.name, counted, both])
 	evidence["legacy_kept"] = kept
 	evidence["legacy_other_bonus"] = replaced
 	evidence["legacy_not_complete"] = unlinked
