@@ -22,10 +22,12 @@ const Content=preload("res://scripts/content523/content523.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+const ITEMS=preload("res://scripts/loot/patch523_item_inventory.gd")
 ## Expected per row: the existing claim's own staging, uncommitted (the same
-## claim the old buttons used). It refuses 113892 드래곤의 다이아몬드 (각인)
-## ("정상 원본 아이템 ID 확인 실패") and 잔당 토벌 시간 충전석 (이벤트) ("사용할
-## 수 없는 물품입니다."); such rows keep 보상 받기 and their reward (reported).
+## claim the old buttons used). 113892 드래곤의 다이아몬드 (각인) is given as
+## the kept 549 드래곤의 다이아몬드 (user decision 2026-12-08); it refuses
+## 잔당 토벌 시간 충전석 (이벤트) ("사용할 수 없는 물품입니다."), and such a row
+## keeps 보상 받기 and its reward (reported).
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Dictionary={}
@@ -172,7 +174,7 @@ func main() -> void:
 			check(str(found.get("Label_1","")).begins_with("요정 숲 방어전") and found.get("Label_2","")==ROWS.goal_text(viewed(row),0),"row %d: title and goal %s" % [int(row.win_no),str(found)])
 		else:
 			# A reward without a pack picture is named in Label_1 (TWILIGHT text).
-			var names: Array=(row.rewards as Array).map(func(rw: Dictionary) -> String:return "%s ×%d" % [Content._item_name(int(rw.class_id)),int(rw.amount)])
+			var names: Array=(row.rewards as Array).map(func(rw: Dictionary) -> String:return "%s ×%d" % [Content._item_name(ITEMS.kept_id(int(rw.class_id))),int(rw.amount)])
 			check(found.get("Label_1","")==", ".join(unpictured) and unpictured.all(func(text: String) -> bool:return names.has(text)) and found.get("Label_2","")==ROWS.goal_text(viewed(row),0),"row %d: the unpictured reward is named %s" % [int(row.win_no),str(found)])
 			var clear: Dictionary=label_clear_of_slot(cell)
 			check(bool(clear.get("ok",false)),"row %d: the name ends left of the slot %s" % [int(row.win_no),str(clear)])

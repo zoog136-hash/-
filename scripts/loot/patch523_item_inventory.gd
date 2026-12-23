@@ -5,6 +5,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Shared exact-ID supplier contract. Prices/recipes/skills remain with owners.
 const SUPPLY=preload("res://scripts/cards/native_awakening_supply.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const KEPT = preload("res://scripts/shop/cash_box_removed523.gd")
 const MAX_EXACT_JSON_INTEGER: int = 9007199254740991
 ## Original craft materials once supplied under a name-only Inven shop key.
 ## These also have a registered 523 material stack and original cash rewards.
@@ -31,12 +32,35 @@ static func coin_wallet(id: int) -> String:
 ## dictionary sharing the existing entries with `world` instead of a deep copy
 ## of the whole bag; this supplier itself only adds entries.
 static func stage(world: Node, grants: Array, origin: Dictionary, shared_entries: bool = false) -> Dictionary:
-	return _prepare(world, grants, origin, true, shared_entries)
+	return _prepare(world, kept_grants(grants), origin, true, shared_entries)
 
 ## Check one possible box outcome against live balances. Each outcome is
 ## checked independently and only the drawn rewards create physical items.
 static func quote_grant(world: Node, grant: Dictionary) -> Dictionary:
-	return _prepare(world, [grant], {}, false)
+	return _prepare(world, kept_grants([grant]), {}, false)
+
+## User decision 2026-12-08 ("다이아는 유지"): a new grant of a TestItem
+## 드래곤의 (고급) 다이아몬드 (각인) gives the kept 523 item in the grant's own
+## amount, bless and enchant (cash_box_removed523.KEPT_SUBSTITUTES, the pairs the
+## cash boxes already give). Applied here, at the grant call only: definitions,
+## records and the bakes built from them keep the original ids.
+static func kept_id(item_class_id: int) -> int:
+	return int(KEPT.KEPT_SUBSTITUTES.get(item_class_id, item_class_id))
+
+static func kept_grants(grants: Array) -> Array:
+	var result: Array = grants
+	for index: int in grants.size():
+		var grant: Variant = grants[index]
+		if not grant is Dictionary: continue
+		var raw: Variant = grant.get("item_class_id")
+		if typeof(raw) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(raw)) or float(raw) != floorf(float(raw)): continue
+		var substitute: int = int(KEPT.KEPT_SUBSTITUTES.get(int(raw), 0))
+		if substitute <= 0: continue
+		if is_same(result, grants): result = grants.duplicate()
+		var mapped: Dictionary = (grant as Dictionary).duplicate()
+		mapped["item_class_id"] = float(substitute) if typeof(raw) == TYPE_FLOAT else substitute
+		result[index] = mapped
+	return result
 
 ## The existing owner used by both mapped delivery and a shop's offer preview.
 static func period_record(world: Object, id: int, bless: int = 1) -> Dictionary:

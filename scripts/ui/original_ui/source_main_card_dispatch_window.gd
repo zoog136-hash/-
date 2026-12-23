@@ -526,6 +526,9 @@ func loot_rows(job: Dictionary) -> Array:
 		var parts: PackedStringArray=str(key).split(":")
 		var id: int=int(parts[0]) if parts.size()>0 else 0
 		if id<=0 or int(loot[key])<=0:continue
+		# A kept substitute (expedition local_runtime.kept_id) is withdrawn as
+		# the kept item: show that one.
+		id=preload("res://scripts/loot/patch523_item_inventory.gd").kept_id(id)
 		rows.append({"class_id":id,"amount":int(loot[key]),"title":ItemIdentity.original_name(id)})
 	return rows
 
@@ -861,7 +864,8 @@ func _open_storage(root:Node2D)->Dictionary:
 		var first:int=index*columns
 		for pos in range(first,mini(first+columns,rows.size())):
 			var entry:Dictionary=rows[pos]
-			var id:=int(str(entry.key).get_slice(":",0))
+			# The item the withdrawal gives (a kept substitute shows its own id).
+			var id:=int(entry.get("item_class_id",int(str(entry.key).get_slice(":",0))))
 			var cell:Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 				"Text_Amount":{"role":"source_text","text":_number(int(entry.amount)),"visible":int(entry.amount)>1},
 				"Btn":{"activate":Callable(self,"_dispatch_item").bind(str(entry.key)) if deck==DECK else Callable(self,"_loot_pressed").bind(id),"route_feature_slot":true}}
@@ -872,7 +876,7 @@ func _open_storage(root:Node2D)->Dictionary:
 		for pos in cells.size():
 			var entry:Dictionary=rows[first+pos]
 			var icon:=_locate(filled.scenes[pos],filled.outs[pos],"Sp_IconSample")
-			if icon.ok and _show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(str(entry.key).get_slice(":",0)),str(entry.item.get("Name","")))):pictures+=1
+			if icon.ok and _show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(entry.get("item_class_id",int(str(entry.key).get_slice(":",0)))),str(entry.item.get("Name","")))):pictures+=1
 	return {"ok":true,"popup":"storage","items":rows.size(),"pictures":pictures}
 
 func _help() -> Dictionary:
