@@ -94,20 +94,42 @@ func slow_frames() -> void:
 	check(MAP._before.is_empty() and MAP.take_slow().is_empty(), "smooth play reads nothing")
 	MAP.frame(80000, thread(100, 100))
 	check(MAP.take_slow() == {"slow_unread_n": 1, "slow_unread_ms": 80}, "the first slow frame has no reading before it")
-	MAP.frame(90000, "user://memory_map_test/none")
-	check(MAP.take_slow() == {"slow_unread_n": 1, "slow_unread_ms": 90}, "without the thread's file nothing is judged")
 	MAP.reset_for_tests()
-	MAP.frame(80000, thread(100, 100))
+	MAP.frame(80000, "user://memory_map_test/none")
+	MAP.frame(90000, "user://memory_map_test/none")
+	check(MAP.take_slow() == {"slow_unread_n": 2, "slow_unread_ms": 170}, "without the thread's file nothing is judged")
+	MAP.reset_for_tests()
+	MAP.frame(80000, thread(100, 100), 5000)
 	MAP.take_slow()
-	MAP.frame(16000, thread(100, 110))
-	MAP.frame(100000, thread(101, 200))
-	MAP.frame(100000, thread(102, 210))
-	MAP.frame(100000, thread(400, 290))
+	MAP.frame(16000, thread(100, 110), 5016)
+	MAP.frame(100000, thread(101, 200), 5116)
+	MAP.frame(100000, thread(102, 210), 5216)
+	MAP.frame(100000, thread(400, 290), 5316)
 	check(MAP.take_slow() == {"slow_busy_n": 1, "slow_busy_ms": 100, "slow_waited_n": 1, "slow_waited_ms": 100, "slow_paged_n": 1, "slow_paged_ms": 100}, "computing, waiting and reading memory back are told apart")
 	check(MAP.take_slow().is_empty(), "each heartbeat counts its own frames")
-	for turn: int in MAP.WATCH_FRAMES: MAP.frame(16000, thread(400, 300))
-	check(MAP._watch == 0 and MAP._before.is_empty(), "the reading stops after %d smooth frames" % MAP.WATCH_FRAMES)
-	check(MAP.summary().slow == {"unread": [1, 80], "busy": [1, 100], "waited": [1, 100], "paged": [1, 100]}, "the run keeps its totals")
+	# A fight: slow frames go on. The batch still ends, and the next starts a minute later.
+	for turn: int in 200: MAP.frame(100000, thread(400, 300), 5400 + turn * 100)
+	var reads: int = MAP._cost[0]
+	check(reads == MAP.WATCH_FRAMES + 1 and MAP._watch == 0 and MAP._before.is_empty(), "one batch however long the slow frames last: %d" % reads)
+	check(MAP.take_slow().get("slow_skipped_n") == 200 - (reads - 5), "the slow frames after it are counted apart")
+	MAP.frame(100000, thread(400, 300), 64999)
+	check(MAP._cost[0] == reads, "not again within the minute")
+	MAP.frame(100000, thread(400, 300), 65000)
+	check(MAP._cost[0] == reads + 1 and MAP._watch == MAP.WATCH_FRAMES, "then one more batch")
+	for turn: int in MAP.WATCH_FRAMES: MAP.frame(16000, thread(400, 300), 65016)
+	check(MAP._watch == 0, "smooth frames end it as well")
+	var totals: Dictionary = MAP.summary()
+	check(totals.slow.busy == [1, 100] and totals.slow.waited[0] > 1 and totals.read_cost[0] == MAP._cost[0] and totals.read_cost[2] <= totals.read_cost[1], "the run keeps its totals and what the readings cost")
+	# Readings that cost too much end for this run.
+	MAP.reset_for_tests()
+	for turn: int in MAP.COST_CHECK_READS - 1: MAP._add_cost(1000)
+	check(not MAP._stopped, "a few slow readings are not judged yet")
+	MAP._add_cost(1000)
+	MAP.frame(100000, thread(400, 300), 200000)
+	check(MAP._stopped and MAP._cost[0] == MAP.COST_CHECK_READS and MAP.take_slow() == {"slow_skipped_n": 1, "slow_skipped_ms": 100} and MAP.summary().thread_status == "too_slow", "an expensive reading stops for the run")
+	MAP.reset_for_tests()
+	MAP.frame(80000, thread(100, 100))
+	MAP.frame(100000, thread(400, 190))
 
 func report() -> void:
 	MAP._maps.append({"at_s": 66, "heap_rss_mb": 300, "heap_swap_mb": 900})
@@ -134,8 +156,10 @@ class FakeDebug extends RefCounted:
 class FakeFile extends RefCounted:
 	var line: String = ""
 	var opened: int = 0
+	var asked: int = 0
 	func RandomAccessFile(_path: String, _mode: String) -> Object:
 		opened += 1
+		asked += 1
 		return self
 	func readLine() -> String: return line
 	func close() -> void: opened -= 1
@@ -165,8 +189,10 @@ func android() -> void:
 	file.line = ""
 	check(MAP.thread_counters() == PackedInt64Array([-1, 340000000]) and MAP.summary().get("thread_status") == "no_faults", "without the stat line the CPU time still counts")
 	check(MAP.judge(100000, PackedInt64Array([-1, 0]), PackedInt64Array([-1, 90000000])) == "busy" and MAP.judge(100000, PackedInt64Array([-1, 0]), PackedInt64Array([400, 9000000])) == "waited", "unknown faults never count as paging")
+	MAP.thread_counters()
+	check(file.asked == 2, "a refused file is not asked again")
 	debug.cpu = 0
-	check(MAP.thread_counters().is_empty() and MAP.summary().get("thread_status") == "no_thread_time", "no CPU time, no judgement, with the reason")
+	check(MAP.thread_counters().is_empty() and MAP.summary().get("thread_status") == "no_thread_time" and MAP._stopped, "no CPU time, no judgement, with the reason")
 	var cleaned: Dictionary = REPORT.clean_snapshot(JSON.parse_string(JSON.stringify({"session": "s", "memory": MAP.summary()})))
 	check(cleaned.get("memory", {}).get("thread_status") == "no_thread_time" and int(cleaned.memory.maps[0].native_alloc_mb) == 900, "the exported report keeps numbers and reasons")
 	check(not REPORT.clean_snapshot({"memory": {"status": "/data/user/0"}}).has("memory"), "only known reasons are exported")

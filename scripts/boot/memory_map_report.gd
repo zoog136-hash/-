@@ -108,15 +108,20 @@ static func measure_android(bridge: Dictionary) -> Dictionary:
 ## [major faults (-1 unknown), CPU nanoseconds] of the calling thread.
 static func _android_counters(bridge: Dictionary) -> PackedInt64Array:
 	if not bridge.has("debug"):
-		_thread_status = "no_debug"
+		if _thread_status.is_empty(): _thread_status = "no_debug"
+		_stopped = true
 		return PackedInt64Array()
 	var cpu: int = int(bridge.debug.threadCpuTimeNanos())
 	if cpu <= 0:
 		_thread_status = "no_thread_time"
+		_stopped = true
 		return PackedInt64Array()
 	var stat: String = ""
-	if bridge.has("file"):
-		var file: Variant = bridge.file.RandomAccessFile(OWN_THREAD + "/stat", "r")
+	# One refusal ends it for the run: each one also logs a Java exception.
+	var opener: Variant = bridge.get("file")
+	bridge.erase("file")
+	if opener != null:
+		var file: Variant = opener.RandomAccessFile(OWN_THREAD + "/stat", "r")
 		if file != null:
 			var line: Variant = file.readLine()
 			if line is String: stat = line
@@ -125,6 +130,7 @@ static func _android_counters(bridge: Dictionary) -> PackedInt64Array:
 	if stat.is_empty() or after.size() < 13:
 		_thread_status = "no_faults"
 		return PackedInt64Array([-1, cpu])
+	bridge["file"] = opener
 	_thread_status = ""
 	_loop_is_first = int(int(stat.get_slice(" ", 0)) == OS.get_process_id())
 	return PackedInt64Array([int(after[9]), cpu])
@@ -175,14 +181,24 @@ static func finish() -> void:
 	_sampled -= 1
 
 # --- Slow frames ---------------------------------------------------------------
-## Frames over this are judged. Reading the thread's counters costs a file read,
-## so it only happens for WATCH_FRAMES frames after a slow one (they come in
-## groups); a slow frame without a reading right before it is counted "unread".
+## Frames over this are judged. Reading the thread's counters costs a file read
+## (on a phone several Java calls), so it is a sample: the first slow frame
+## starts one batch of WATCH_FRAMES frames, at most one batch in BATCH_MSEC. That
+## frame has no reading before it and counts as "unread"; slow frames outside a
+## batch count as "skipped". A phone has slow frames every few seconds of a fight.
 const SLOW_USEC: int = 50000
 const WATCH_FRAMES: int = 60
+const BATCH_MSEC: int = 60000
+## Readings that cost more than this on average stop for the rest of the run.
+const COST_LIMIT_USEC: int = 300
+const COST_CHECK_READS: int = 20
 const PAGED_FAULTS: int = 16
 const BUSY_SHARE: float = 0.6
 static var _watch: int = 0
+static var _batch_at: int = -BATCH_MSEC
+static var _stopped: bool = false
+## [readings, total µs, longest µs] of this run.
+static var _cost: Array[int] = [0, 0, 0]
 static var _before: PackedInt64Array = PackedInt64Array()
 ## kind -> [frames, milliseconds] since the last heartbeat.
 static var _slow: Dictionary = {}
@@ -220,19 +236,36 @@ static func judge(elapsed_usec: int, before: PackedInt64Array, after: PackedInt6
 	if before[0] >= 0 and after[0] - before[0] >= PAGED_FAULTS: return "paged"
 	return "busy" if float(after[1] - before[1]) / 1000.0 >= float(elapsed_usec) * BUSY_SHARE else "waited"
 
-static func frame(elapsed_usec: int, folder: String = OWN_THREAD) -> void:
+static func frame(elapsed_usec: int, folder: String = OWN_THREAD, now_msec: int = -1) -> void:
 	var slow: bool = elapsed_usec >= SLOW_USEC
 	if not slow and _watch <= 0: return
+	if _watch <= 0:
+		var at: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+		if _stopped or at - _batch_at < BATCH_MSEC:
+			_count(elapsed_usec, "skipped")
+			return
+		_batch_at = at
+		_watch = WATCH_FRAMES + 1
+	var started: int = Time.get_ticks_usec()
 	var now: PackedInt64Array = thread_counters(folder)
-	if slow:
-		var kind: String = judge(elapsed_usec, _before, now)
-		for counts: Dictionary in [_slow, _slow_total]:
-			var row: Array = counts.get_or_add(kind, [0, 0])
-			row[0] += 1
-			row[1] += elapsed_usec / 1000
-		_watch = WATCH_FRAMES
-	else: _watch -= 1
+	_add_cost(Time.get_ticks_usec() - started)
+	if slow: _count(elapsed_usec, judge(elapsed_usec, _before, now))
+	_watch = 0 if _stopped else _watch - 1
 	_before = now if _watch > 0 else PackedInt64Array()
+
+static func _count(elapsed_usec: int, kind: String) -> void:
+	for counts: Dictionary in [_slow, _slow_total]:
+		var row: Array = counts.get_or_add(kind, [0, 0])
+		row[0] += 1
+		row[1] += elapsed_usec / 1000
+
+static func _add_cost(usec: int) -> void:
+	_cost[0] += 1
+	_cost[1] += usec
+	_cost[2] = maxi(_cost[2], usec)
+	if _cost[0] >= COST_CHECK_READS and _cost[1] > _cost[0] * COST_LIMIT_USEC:
+		_stopped = true
+		_thread_status = "too_slow"
 
 static func take_slow() -> Dictionary:
 	var fields: Dictionary = {}
@@ -243,8 +276,8 @@ static func take_slow() -> Dictionary:
 	return fields
 
 # --- Performance report --------------------------------------------------------
-const REASONS: Array[String] = ["no_bridge", "no_activity_manager", "no_memory_info", "no_memory_stats", "no_file", "no_debug", "no_thread_time", "no_faults"]
-const KINDS: Array[String] = ["paged", "busy", "waited", "unread"]
+const REASONS: Array[String] = ["no_bridge", "no_activity_manager", "no_memory_info", "no_memory_stats", "no_file", "no_debug", "no_thread_time", "no_faults", "too_slow"]
+const KINDS: Array[String] = ["paged", "busy", "waited", "unread", "skipped"]
 
 ## {"maps": [one row per sample], "slow": {kind: [frames, milliseconds]}} of
 ## this run with the reason for a missing part ("status", "thread_status"), or
@@ -254,6 +287,7 @@ static func summary() -> Dictionary:
 	var result: Dictionary = {"maps": _maps.duplicate(true), "slow": _slow_total.duplicate(true), "loop_is_first": _loop_is_first}
 	if not _status.is_empty(): result["status"] = _status
 	if not _thread_status.is_empty(): result["thread_status"] = _thread_status
+	if _cost[0] > 0: result["read_cost"] = _cost.duplicate()
 	return result
 
 ## The same from a saved report: known names and numbers only.
@@ -274,8 +308,11 @@ static func clean(value: Variant) -> Dictionary:
 			if row is Array and row.size() == 2 and row.all(func(part: Variant) -> bool: return part is int or part is float): slow[kind] = [int(row[0]), int(row[1])]
 	var reasons: Dictionary = {}
 	for name: String in ["status", "thread_status"]:
-		if value.get(name) in REASONS: reasons[name] = value[name]
+		if value.get(name) is String and value[name] in REASONS: reasons[name] = value[name]
 	if maps.is_empty() and slow.is_empty() and reasons.is_empty(): return {}
+	# [readings, total µs, longest µs]
+	var cost: Variant = value.get("read_cost")
+	if cost is Array and cost.size() == 3 and cost.all(func(part: Variant) -> bool: return part is int or part is float): reasons["read_cost"] = cost.map(func(part: Variant) -> int: return int(part))
 	var first: Variant = value.get("loop_is_first")
 	return {"maps": maps, "slow": slow, "loop_is_first": clampi(int(first), -1, 1) if first is int or first is float else -1}.merged(reasons)
 
@@ -301,3 +338,6 @@ static func reset_for_tests() -> void:
 	_bridge = null
 	_status = ""
 	_thread_status = ""
+	_stopped = false
+	_batch_at = -BATCH_MSEC
+	_cost = [0, 0, 0]
