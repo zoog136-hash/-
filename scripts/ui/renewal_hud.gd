@@ -2834,6 +2834,18 @@ func open_content523() -> void:
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
+## The original 요정 숲 방어전 page over 요정 숲·영지 활동 (`page`), which waits
+## hidden and comes back with the page's Btn_Back and the back key.
+func open_elf_defense523(page: Control) -> bool:
+	return _open_original_feature("elf_defense",[page])
+
+func return_to_content523() -> void:
+	if active_section!="field_activities523" or not is_instance_valid(workspace):return
+	workspace.show()
+	_sync_screen_focus()
+	var page: Node=workspace.find_child("Content523Panel",true,false)
+	if page!=null:page.refresh()
+
 ## The original 523 혈맹 문장 선택 popup (Clan_Popup_Symbol, world.emblem523).
 func open_clan_emblem523() -> void:
 	_open_window("clan_emblem523","혈맹 문장","")
