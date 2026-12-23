@@ -1,0 +1,159 @@
+extends SceneTree
+## 에스카로스 artifact move on actual Main with the pack: from anywhere in the
+## artifacts' Land a won artifact takes the player into its original
+## TeleportTerritoriesID box (user 2026-12-23 "에스카로스 아티펙트 순간이동 구현").
+## Every arrival is free ground that walks to the artifact; the original
+## 5 s wait, the refusals and AUTO after the move. Fixtures (not original
+## values): level 90, the touchdown records and the starting places.
+const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const Content = preload("res://scripts/content523/content523.gd")
+const TIMES := 6
+var world: TwilightWorld
+var moves: RefCounted
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func _initialize() -> void: run.call_deferred()
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("ESCAROS_ARTIFACT_MOVE_FAIL ", label)
+	return ok
+
+func run() -> void:
+	root.size = Vector2i(2000, 897)
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.save_timer = -100000.0
+	for i: int in 6: await process_frame
+	var ran: bool = false
+	if check(QA.enter_game(world, "기사"), "Main entered"):
+		await QA.wait_for_aden_source(self, world)
+		world.save_timer = -100000.0
+		moves = world.escaros_artifact_move
+		var refused: Dictionary = await moves.move(4)
+		check(refused.get("ok") == false and refused.get("reason") == moves.NOT_HERE and not is_instance_valid(moves.strip), "outside 에스카로스 nothing is shown and nothing moves")
+		if not PRESENCE.SOURCE.not_installed():
+			ran = true
+			await escaros()
+	print("ESCAROS_ARTIFACT_MOVE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, ran, "the original artifacts and their Land")))
+	world.queue_free()
+	await process_frame
+	quit(0 if failures.is_empty() else 1)
+
+func cell() -> Array: return world.content523.here().get("cell", [0, 0])
+
+func place(at: Array) -> void:
+	world.player.global_position = world.field_map.nearest_clear_point(world.content523_cell_point(Vector2i(int(at[0]), int(at[1]))), 24).position
+	world.player.camera.reset_smoothing()
+	await process_frame
+
+func win(artifact: Dictionary) -> void:
+	world.content523.state = world.content523._weekly(world.content523.state)
+	world.content523.state.escaros.week_touch[str(int(artifact.id))] = 1
+
+func escaros() -> void:
+	var model: Dictionary = Content.models().escaros
+	if not check(model.get("ok", false) and model.artifacts.size() == 5, "five original artifacts"): return
+	world.level = 90
+	world.original_population.set_process(false)
+	var first: Dictionary = model.artifacts[0]
+	var last: Dictionary = model.artifacts[-1]
+	var entered: Dictionary = await world.content523_enter_land_loading(int(first.land_id), [int(last.cell[0]) - 6, int(last.cell[1]) - 6, int(last.cell[0]) + 6, int(last.cell[1]) + 6], Content.ENTRY_WAIVE, {})
+	if not check(entered.get("ok", false), "the artifacts' Land opened: %s" % str(entered)): return
+	world.content523.state.escaros.week_touch = {}
+	moves._refresh()
+	check(is_instance_valid(moves.strip) and moves.strip.get_child_count() == 5, "the five artifacts show in their Land")
+	var refused: Dictionary = await moves.move(int(first.id))
+	check(refused.get("reason") == moves.NOT_WON, "an artifact not won refuses with the original text")
+	for artifact: Dictionary in model.artifacts: win(artifact)
+	var box_of: Dictionary = {}
+	var arrivals: Dictionary = {}
+	for turn: int in TIMES:
+		for artifact: Dictionary in model.artifacts:
+			var box: Array = artifact.teleport_box
+			moves._ready_ms = 0
+			var gold: int = world.gold
+			var result: Dictionary = await moves.move(int(artifact.id))
+			if not check(result.get("ok", false), "%s: moved (%s)" % [artifact.name, str(result.get("reason", ""))]): continue
+			var at: Array = cell()
+			arrivals.get_or_add(str(artifact.name), []).append(at)
+			check(at[0] >= box[0] and at[0] <= box[2] and at[1] >= box[1] and at[1] <= box[3], "%s: inside its original box %s %s" % [artifact.name, str(at), str(box)])
+			var here: Vector2 = world.player.global_position
+			var middle: Vector2 = world.field_map.nearest_clear_point(world.content523_cell_point(Vector2i(int(artifact.cell[0]), int(artifact.cell[1]))), 4).position
+			check(world.field_map.walkable(here) and (world.field_map.line_clear(here, middle) or not world.find_world_path(here, middle).is_empty()), "%s: free ground that walks to the artifact" % artifact.name)
+			check(world.gold == gold and world.player.click_path.is_empty(), "%s: free, and no walk left behind" % artifact.name)
+			box_of[int(artifact.id)] = box
+	evidence["arrivals"] = arrivals
+	# The original wait, then the states that refuse.
+	refused = await moves.move(int(first.id))
+	check(not refused.get("ok", false) and str(refused.reason).contains("초 후"), "5 s between uses: " + str(refused.get("reason", "")))
+	check(moves.cooldown_left_ms() > 0 and moves.cooldown_left_ms() <= 5000, "the wait is the original 5000 ms")
+	moves._ready_ms = 0
+	var still: Vector2 = world.player.global_position
+	world.player.movement_locked = true
+	refused = await moves.move(int(first.id))
+	check(refused.get("reason") == moves.UNUSABLE and world.player.global_position == still, "a locked player stays, with the original text")
+	world.player.movement_locked = false
+	var kept: int = world.hp
+	world.hp = 0
+	refused = await moves.move(int(first.id))
+	check(refused.get("reason") == moves.UNUSABLE, "a dead player stays")
+	world.hp = kept
+	await by_touch(first, box_of)
+	await with_auto(last, box_of)
+
+func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
+	moves._ready_ms = 0
+	moves._refresh()
+	await process_frame
+	var button: Control = moves.strip.get_node("Artifact_%d" % int(artifact.id))
+	var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	check(root.get_visible_rect().has_point(at) and world.hud.blocks_world_input(at), "the button is on screen and does not tap the ground")
+	for down: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 3
+		event.position = at
+		event.pressed = down
+		root.push_input(event, true)
+		await process_frame
+	var box: Array = box_of[int(artifact.id)]
+	for i: int in 600:
+		if moves.cooldown_left_ms() > 0: break
+		await process_frame
+	var now: Array = cell()
+	check(now[0] >= box[0] and now[0] <= box[2] and now[1] >= box[1] and now[1] <= box[3], "a touch on the button moves there")
+	moves._refresh()
+	check(not (button.get_node("Seconds") as Label).text.is_empty(), "the button counts the seconds")
+
+## AUTO stays on over the move and does not stand still or walk back.
+func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
+	world.player.set_auto_enabled(true)
+	for i: int in 60:
+		world.hp = world.max_hp
+		await process_frame
+	moves._ready_ms = 0
+	var result: Dictionary = await moves.move(int(artifact.id))
+	if not check(result.get("ok", false), "moved with AUTO on"): return
+	check(world.player.auto_enabled, "AUTO stays on")
+	var landed: Vector2 = world.player.global_position
+	var anchor: Vector2 = landed
+	var hits: int = world.player_attacks_landed
+	var began: int = Time.get_ticks_msec()
+	var since: int = began
+	var longest: int = 0
+	while Time.get_ticks_msec() - began < 15000:
+		world.hp = world.max_hp
+		await process_frame
+		if world.player.global_position.distance_to(anchor) > 8.0 or world.player_attacks_landed != hits:
+			anchor = world.player.global_position
+			hits = world.player_attacks_landed
+			since = Time.get_ticks_msec()
+		longest = maxi(longest, Time.get_ticks_msec() - since)
+	evidence["auto"] = {"longest_still_ms":longest, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
+	check(longest < 5000, "AUTO goes on from there (still %d ms)" % longest)
+	world.player.set_auto_enabled(false)
