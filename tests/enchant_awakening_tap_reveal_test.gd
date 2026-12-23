@@ -502,7 +502,7 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	await _tap(_center(button.get("_input_area")))
 	await _frames(6)
 	check(_confirmations(hud)==0 and window.running(),"다중 강화 시작 starts the rolls at once")
-	# One roll at a time, each after its gauge; the streak is the single roll's.
+	# One round at a time, each after its gauge; the streak is the single roll's.
 	for i: int in range(3600):
 		if not window.running():break
 		await process_frame

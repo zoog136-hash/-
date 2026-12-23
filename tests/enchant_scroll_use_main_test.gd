@@ -60,18 +60,24 @@ func original() -> void:
 	check(window._pool.map(func(row: Dictionary) -> String: return str(row.instance_id))==[stacks["6411:1"][1],stacks["138:1"][1]],"각인, 비각인 in this order; 축복 and 장신구 are not taken")
 	var gold: int=world.gold
 	var fee: int=int(window.series_quote().cost)
-	window._multi_requested()
+	# One item, then three: 각인 goes first, then 비각인.
+	var picks: Array=window.picked().duplicate()
 	var left: Array=[]
-	for count: int in [1,2,3,4]:
-		if not await rolled(count):return
+	for ids: Array in [picks.slice(0,1),picks.slice(1,4)]:
+		window._reset_multi()
+		for id: String in ids:window._toggle_pick(id)
+		window._set_goal(1)
+		window._multi_requested()
+		if not check(window.running(),"일괄 사용 starts"):return
+		hold()
+		roll(lucky)
+		await frames(10)
+		check(not window.running() and int(window.last_series.rolls)==ids.size() and str(window.last_series.stop)=="" and ids.all(func(id: String) -> bool: return world._item_instance_level(id.get_slice("@@@",1),"")==1),"one round takes the %d picked to the goal: %s" % [ids.size(),str(window.last_series)])
 		var saved: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-		check(counts(saved.item_instances)==counts(world.item_instances),"roll %d: every stack is on disk" % count)
+		check(counts(saved.item_instances)==counts(world.item_instances),"every stack is on disk after the round")
 		left.append(counts(world.item_instances))
-	check(left==[[1,3],[0,3],[0,2],[0,1]],"one per roll, 각인 then 비각인: "+str(left))
-	check(world._item_instance_level(str(window.picked()[0]).get_slice("@@@",1),"")==1,"the picked items are the ones rolled")
-	window._stop_series()
-	await frames(10)
-	check(counts(world.item_instances)==[0,1] and str(window.last_series.stop)=="cancel","중지 leaves the rest: "+str(counts(world.item_instances)))
+		window.end_presentation()
+	check(left==[[1,3],[0,1]],"one scroll per roll, 각인 then 비각인 within a round: "+str(left))
 	check(gold-world.gold==4*fee/5,"the fee is the single roll's: %d" % (gold-world.gold))
 	check(count_of("138:2")==2 and count_of("226992:1")==4,"축복 and 장신구 scrolls are untouched")
 	check(window.is_open() and window.multi and window.scroll_name()==stacks["138:1"][0],"the window goes on with the stack that is left: "+window.scroll_name())
@@ -132,8 +138,8 @@ func locked_stacks() -> void:
 		check(int(world.inventory.get(engraved,0))==before and before==2,"%s: the locked stack is whole: %d" % [label,int(world.inventory.get(engraved,0))])
 		check(count_of("138:1")==held-2,"%s: two 비각인 scrolls were used: %d of %d" % [label,held-count_of("138:1"),held])
 
-## A first roll the world refuses (here: the scroll is locked after 강화 시작):
-## the next one is still scheduled and the series ends by itself.
+## Rolls the world refuses (here: the scroll is locked after 강화 시작): the
+## round ends the series by itself.
 func refused_first(engraved: String) -> void:
 	world._on_inventory_item_activated(engraved)
 	await frames(12)
@@ -146,10 +152,7 @@ func refused_first(engraved: String) -> void:
 	if not check(window.running(),"개별 사용 runs on the name-only stack"):return
 	world.ui_preferences.item_locks[engraved]=true
 	hold()
-	var token: int=int(window._run.token)
-	window._roll_series(token)
-	check(window.running() and int(window._run.token)>token,"a refused first roll schedules the next")
-	if window.running():window._roll_series(int(window._run.token))
+	roll(lucky)
 	check(not window.running() and str(window.last_series.stop)=="refused" and int(world.inventory.get(engraved,0))==2,"two refusals end the series and take no scroll")
 	if window.running():window._stop_series()
 	window._close_requested()
