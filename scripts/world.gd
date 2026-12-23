@@ -1787,6 +1787,14 @@ func _refresh_equipment_effects() -> void:
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
 		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
 			flags[key]=float(flags[key])+float(record.get(key,0.0))
+	# A worn accessory's record already holds its rank rows; armor (발라카스
+	# #228533, enchant rows 134223-135103) gives these from its own rank.
+	for slot: String in ARMOR_EQUIPMENT_SLOTS:
+		var worn: Variant=equipped_items.get(slot,{})
+		if not worn is Dictionary or (worn as Dictionary).is_empty() or _equipment_record_for_stats(slot,worn).get("_patch523_effective_extras",false):continue
+		var rank_rows: Dictionary=_physical_enhancement_record(worn).get("enhancement_extra_options",{}).get(str(_equipment_enhancement_level(slot)),{})
+		for key: String in ["reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
+			flags[key]=float(flags[key])+float(rank_rows.get(key,0.0))
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
