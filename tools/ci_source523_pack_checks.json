@@ -586,6 +586,12 @@
   "native_reusable_teleport_bag_test": {
    "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
   },
+  "monster_spawn_physics_sync_test": {
+   "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."
+  },
+  "skill_common523_main_test": {
+   "reason": "Needs the original 523 tables: toggles switch on while an attack is pending, and 파이어 볼, 하울 and 블레이드 스턴 take their original row values on actual Main. Without the pack only the combat-log lines run (partial)."
+  },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
   },
