@@ -1118,6 +1118,12 @@ func _type_label(id: int) -> String:
 		if int(button[3])==id:return str(Scene._node_at_offset(tree,int(button[2])).get("options",{}).get("text",""))
 	return ""
 
+func popup_is_open() -> bool:
+	if not is_instance_valid(_detail):return false
+	return [TYPE_PROJECT,KEYPAD_PROJECT].any(func(offset: int) -> bool:
+		var node: Variant=_detail.source_nodes.get(offset)
+		return is_instance_valid(node) and node.visible)
+
 func _toggle_type_popup() -> Dictionary:
 	if not is_instance_valid(_detail):return _fail("source_change_window_not_open")
 	var node: Node2D=_detail.source_nodes.get(TYPE_PROJECT)
