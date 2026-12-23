@@ -90,10 +90,12 @@ func _run() -> void:
 	origin.name = "SyntheticLobbyOrigin"
 	root.add_child(origin)
 	current_scene = origin
+	check(quit_on_go_back, "the project keeps the engine's setting (a change would stop over-the-air updates)")
 	var loader: Control = LOADER.open(self, "res://tests/fixtures/loading/absent_destination.tscn")
 	check(not ResourceLoader.has_cached("res://scripts/ui/source523_image_assets.gd"),
 		"opening the loading screen and checking icon availability does not load the game image owner")
 	_watch(loader)
+	check(not quit_on_go_back, "the first screen turns the engine's own quit on a back press off")
 	var hitch_labels: Array[Node] = loader.find_children("*", "Label", true, false).filter(func(node: Node) -> bool: return (node as Label).text == expected_hitch)
 	check(hitch_labels.size() == 1 and (hitch_labels[0] as Label).visible, "previous measured hitch diagnostic remains visible")
 	check(hitch_labels.size() == 1 and (hitch_labels[0] as Label).autowrap_mode == TextServer.AUTOWRAP_WORD_SMART, "previous hitch diagnostic retains original word wrapping")
@@ -189,6 +191,9 @@ func _run() -> void:
 	_reset_observations()
 	var entering: Control = LOADER.open(self, DESTINATION, false)
 	_watch(entering)
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	check(is_instance_valid(entering) and entering.get_node_or_null("TwilightConfirmation") == null, "loading ignores the phone's back button")
 	check(not entering.title_after_loading, "the character screen's world loading skips the title")
 	await _wait_outcome(entering, 1)
 	await process_frame
@@ -221,6 +226,15 @@ func _run() -> void:
 			on_button.position = addon_button.get_global_rect().get_center()
 			titled._input(on_button)
 			check(is_instance_valid(titled) and titled.is_awaiting_title() and paused, "a press on the installer button keeps the title")
+	# The phone's back button and Escape ask whether to quit there; neither
+	# starts the game and a second press is 취소.
+	for way: String in ["back", "escape"]:
+		for shown: bool in [true, false]:
+			if way == "back": root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+			else: preload("res://scripts/ui/back_key.gd").press_escape(root)
+			for _frame: int in 4: await process_frame
+			check(is_instance_valid(titled) and titled.is_awaiting_title() and paused, "%s keeps the title" % way)
+			check((titled.get_node_or_null("TwilightConfirmation") != null) == shown, "%s: the quit prompt %s" % [way, "opens" if shown else "closes"])
 	var touch := InputEventMouseButton.new()
 	touch.button_index = MOUSE_BUTTON_LEFT
 	touch.pressed = true

@@ -139,6 +139,10 @@ static func _prepare_main_consumables() -> void:
 
 func _ready() -> void:
 	add_to_group("twilight_loading")
+	# The first screen of the game turns the engine's quit-on-back off for every
+	# screen after it (scripts/ui/back_key.gd). Not a project setting: a changed
+	# project.godot stops over-the-air updates until a new APK is installed.
+	get_tree().quit_on_go_back = false
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ERROR_RECORD.install()
@@ -290,6 +294,7 @@ var _frames_drawn: int = 0
 # Not in _exit_tree: _start() reparents this screen into its overlay, which
 # exits the tree once without freeing it.
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST: _ask_quit.call_deferred()
 	if what == NOTIFICATION_PREDELETE and RenderingServer.frame_post_draw.is_connected(_on_frame_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_frame_drawn)
 
@@ -503,8 +508,22 @@ func _process(_delta: float) -> void:
 		# paused behind the title until it is touched.
 		if _owns_pause and not get_tree().paused and not _title_installer_open(): get_tree().paused = true
 
+## Back or Escape on the title (or on a failed loading) asks whether to quit
+## and never starts the game; on the open box it is 취소. Loading ignores it.
+var _quit_box: Control
+
+func _ask_quit() -> void:
+	if not is_inside_tree() or _title_installer_open(): return
+	if is_instance_valid(_quit_box) and not _quit_box.is_queued_for_deletion(): _quit_box.dismiss()
+	elif _awaiting_title or _retry.visible: _quit_box = preload("res://scripts/ui/back_key.gd").plain_quit_prompt(self)
+
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(_quit_box) and not _quit_box.is_queued_for_deletion(): return
 	if not _awaiting_title: return
+	if event is InputEventKey and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo: _ask_quit()
+		return
 	var pressed: bool = (event is InputEventScreenTouch and event.pressed) or (event is InputEventMouseButton and event.pressed) or (event is InputEventKey and event.pressed and not event.echo)
 	if not pressed: return
 	if _title_installer_open(): return

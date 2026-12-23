@@ -73,6 +73,11 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 	check(window.refresh().get("ok",false) and window.open(old_scene.get_parent(), world).get("ok",false) and
 		window._scene == old_scene and current_outcome(window) == effect and
 		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng, "touch through the result and live refresh cannot replay or drop the outcome")
+	if check(effect.playback_status().playing, "the result is playing"):
+		root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await process_frame
+		await process_frame
+		check(current_outcome(window) == effect and effect.playback_status().playing, "the phone's back button leaves a playing result alone")
 	for frame: int in range(120):
 		if not effect.playback_status().playing: break
 		await create_timer(0.02).timeout

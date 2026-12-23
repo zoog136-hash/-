@@ -374,6 +374,9 @@
   "ui_navigation_preservation_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 설정, 호칭, 전투 기록 and the menu over the open bag, and each X or Escape closes only the topmost window while the bag keeps its selected item; a second Escape closes the bag. The navigation memory and safe area run without the pack."
   },
+  "back_key_main_test": {
+   "reason": "Needs the original UI pack: on actual Main the phone's back notification and Escape close every menu and NPC window layer by layer down to the field, then open and cancel the quit prompt; popups, a drag, a payment box, a text field, map travel and the death window are checked, the save file and holdings stay the same, and 확인 saves once before quitting. The character list and the plain windows run without the pack."
+  },
   "skill_costs_summon_certificate_main_test": {
    "reason": "총사 스킬 탄약, 소환 재접속, 구호 증서 복구를 원본 정의와 원본 지도에서 확인한다."
   },
