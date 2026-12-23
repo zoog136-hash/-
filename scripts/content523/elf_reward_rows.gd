@@ -107,6 +107,29 @@ func row_scene(source_row: Dictionary, week_wins: int, claim: Callable) -> Dicti
 	var geometry: Dictionary=_row_geometry(ROW)
 	return {"ok":true,"scene":scene,"button":button.get("_input_area") if is_instance_valid(button) else null,"inputs":inputs,"unpictured":unpictured,"origin":geometry.origin,"size":geometry.size}
 
+## `row` as a Control (its child 0 is the original row), null when it cannot
+## be built. Its slot buttons call this kit: the caller keeps it alive.
+func cell(row: Dictionary, week_wins: int, claim: Callable) -> Control:
+	var built: Dictionary=row_scene(row,week_wins,claim)
+	if not built.get("ok",false):
+		push_warning("elf_reward_rows: row %d not built: %s" % [int(row.get("win_no",0)),str(built).left(300)])
+		return null
+	var size: Vector2=built.size
+	var made:=Control.new()
+	made.name="ElfForest523Reward_%d" % int(row.win_no)
+	made.custom_minimum_size=size
+	made.size=size
+	made.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	made.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var scene: Node2D=built.scene
+	scene.position=Vector2(-(built.origin as Vector2).x,size.y+(built.origin as Vector2).y)
+	made.add_child(scene)
+	if built.button is Control:made.set_meta("claim",built.button)
+	made.set_meta("slots",built.inputs)
+	made.set_meta("unpictured",built.unpictured)
+	made.set_meta("state",state_of(row))
+	return made
+
 ## The twelve rows as Controls for the page's VBox; null when the pack has
 ## no row (the page keeps its own buttons then).
 static func build(controller: Object, hud: Node, rows: Array, week_wins: int, claim: Callable) -> VBoxContainer:
@@ -121,23 +144,9 @@ static func build(controller: Object, hud: Node, rows: Array, week_wins: int, cl
 	# The client's list between these rows is not in the data (TWILIGHT gap).
 	list.add_theme_constant_override("separation",4)
 	for row: Dictionary in rows:
-		var built: Dictionary=kit.row_scene(row,week_wins,claim)
-		if not built.get("ok",false):
-			push_warning("elf_reward_rows: row %d not built: %s" % [int(row.get("win_no",0)),str(built).left(300)])
+		var made: Control=kit.cell(row,week_wins,claim)
+		if made==null:
 			list.free()
 			return null
-		var size: Vector2=built.size
-		var cell:=Control.new()
-		cell.name="ElfForest523Reward_%d" % int(row.win_no)
-		cell.custom_minimum_size=size
-		cell.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-		cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		var scene: Node2D=built.scene
-		scene.position=Vector2(-(built.origin as Vector2).x,size.y+(built.origin as Vector2).y)
-		cell.add_child(scene)
-		if built.button is Control:cell.set_meta("claim",built.button)
-		cell.set_meta("slots",built.inputs)
-		cell.set_meta("unpictured",built.unpictured)
-		cell.set_meta("state",state_of(row))
-		list.add_child(cell)
+		list.add_child(made)
 	return list

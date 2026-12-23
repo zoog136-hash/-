@@ -1592,9 +1592,6 @@ func confirm_crafting_action(title: String, body: String, action: String, callba
 func confirm_item_collection_registration(title: String, body: String, callback: Callable) -> Control:
 	return confirm_source_action(title,body,"등록",callback,true)
 
-func confirm_equipment_blessing(body: String, callback: Callable) -> Control:
-	return confirm_source_action("축복 부여 확인",body,"축복 부여",callback)
-
 func confirm_source_action(title: String, body: String, action: String, callback: Callable, original_only: bool=false) -> Control:
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return null
 	var dialog: Control = original_review(title,body,callback)
@@ -2833,6 +2830,18 @@ func open_content523() -> void:
 	var view := preload("res://scripts/content523/content523_panel.gd").new()
 	scroll.add_child(view)
 	view.configure(self, scroll)
+
+## The original 요정 숲 방어전 page over 요정 숲·영지 활동 (`page`), which waits
+## hidden and comes back with the page's Btn_Back and the back key.
+func open_elf_defense523(page: Control) -> bool:
+	return _open_original_feature("elf_defense",[page])
+
+func return_to_content523() -> void:
+	if active_section!="field_activities523" or not is_instance_valid(workspace):return
+	workspace.show()
+	_sync_screen_focus()
+	var page: Node=workspace.find_child("Content523Panel",true,false)
+	if page!=null:page.refresh()
 
 ## The original 523 혈맹 문장 선택 popup (Clan_Popup_Symbol, world.emblem523).
 func open_clan_emblem523() -> void:
@@ -4649,6 +4658,13 @@ func show_enhancement_banner(result_type: String, from_level: int, to_level: int
 	if is_enhancement_presenting(): return false
 	var window: Variant = _original_enchant_window()
 	return window != null and window.has_method("present_banner") and bool(window.call("present_banner",result_type,from_level,to_level,message,banner))
+
+## A committed 축복 부여 on the original window (streak, 강화 결과 screen).
+## False without that window: the caller tells it in words.
+func show_blessing_result(success: bool, effect: String) -> bool:
+	if is_enhancement_presenting(): return false
+	var window: Variant = _original_enchant_window()
+	return window != null and window.has_method("present_blessing") and bool(window.call("present_blessing",success,effect))
 
 func show_enhancement_result(result_type: String, item_name: String, from_level: int, to_level: int, powder: int = 0) -> void:
 	# The authoritative transaction has already rolled. This screen only presents it.
