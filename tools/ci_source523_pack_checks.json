@@ -1,6 +1,9 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "missed_effect_links_main_test": {
+   "reason": "강화 저항·대미지 감소 무시, 시전 속도, 하프 엘릭서·수호성·스킬 PvP 수치, 옵션 각성, 가호 중복은 원본 표 행과 실제 타격으로만 확인할 수 있습니다."
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
