@@ -184,6 +184,9 @@
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
+  "source523_combat_feedback_main_test": {
+   "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
+  },
   "combat_first_hit_after_change_main_test": {
    "timeout": 900,
    "reason": "Original gear, cards, a weapon scroll and save/load: the first hit after each change must equal one with nothing kept. The save itself is written many times (local pack run: about 2 min); without the pack only the class and skill parts run."

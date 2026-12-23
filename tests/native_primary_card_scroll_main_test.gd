@@ -129,6 +129,7 @@ func _owned_conditions() -> void:
 func _owned_secondary() -> void:
 	var dated: Dictionary={}
 	var primary: Dictionary={}
+	var other: Dictionary={}
 	for record: Dictionary in world.catalog_db["마법인형"]:
 		var row: Dictionary=DOLL_SLOT.subslot_row(CARDS.card_id(record))
 		if row.is_empty() or not row.effects.any(func(effect: Dictionary)->bool:return effect.type.Name=="DeleteTime"):continue
@@ -137,6 +138,9 @@ func _owned_secondary() -> void:
 			primary=peer;dated=record;break
 		if not dated.is_empty():break
 	if not check(not dated.is_empty(),"a dated original secondary doll has a distinct same-grade primary"):return
+	for peer: Dictionary in world.catalog_db["마법인형"]:
+		if int(peer.get("source_grade_id",-1))>0 and peer.get("source_grade_id")!=dated.get("source_grade_id"):other=peer;break
+	if not check(not other.is_empty(),"a primary doll of another grade"):return
 	var extra: String=CARDS.card_id(dated)
 	var main: String=CARDS.card_id(primary)
 	world.card_draw_fusion.owned["마법인형"][main]=true
@@ -145,9 +149,18 @@ func _owned_secondary() -> void:
 	world.active_skill_buffs["qa_original_eva"]={"source_snapshot":"base508","source_buff_class_id":91531}
 	check(not world.option_awakening.select_subslot(extra).get("ok",false),"unowned secondary remains unavailable after unlock")
 	world.card_draw_fusion.owned["마법인형"][extra]=true
+	# The original help of the extra summon slot refuses the worn doll's grade
+	# (native_doll_subslot.gd eligibility()); another grade is summoned.
+	var refused: Dictionary=world.option_awakening.select_subslot(extra)
+	check(not refused.get("ok",false) and refused.get("error","")=="같은 등급의 마법인형이 이미 메인 슬롯에 등록 또는 소환되어 있습니다.","an extra doll of the worn doll's grade is refused with the original text: "+JSON.stringify(refused))
+	world._on_secondary_doll_requested(extra)
+	check(not world.option_awakening.subslot_view().active and str(world.option_awakening.subslot_view().identity).is_empty(),"the Main summon owner leaves the extra slot empty beside a same-grade doll")
+	main=CARDS.card_id(other)
+	world.card_draw_fusion.owned["마법인형"][main]=true
+	check(world._select_catalog_card("마법인형",other) and CARDS.card_id(world.equipped_catalog["마법인형"])==main,"the primary changes to a doll of another grade")
 	world._on_secondary_doll_requested(extra)
 	check(world.option_awakening.subslot_view().active and world.option_awakening.subslot_view().identity==extra,
-		"the Main summon owner activates the owned formerly dated doll beside its same-grade peer")
+		"the Main summon owner activates the owned formerly dated doll beside a doll of another grade")
 	check(not world.option_awakening.select_subslot(main).get("ok",false),"one physical card identity cannot occupy both doll slots")
 	world.level=94
 	check(not world.option_awakening.subslot_view().active,"the extra-slot unlock remains a separate character progression rule")
