@@ -830,7 +830,7 @@ UsableCallClan·LandCondition)과 **CompetitionDungeonLand**는 통과시킨다.
 | `UsageInterval`·`ClassUsageInterval`(직접 또는 적용 유형 314 Account) | 24·49+32 | 재사용 대기(초)로 적용(`consume_delay_ms`, 저장됨, 게임 시간 기준). 오프라인 계정은 하나라 계정당 = 직업당(§17.1과 같은 방식) |
 | `InfiniteAmount` 1 | 12 | **열어도 소모되지 않음**(+재사용 대기). 퀘스트·빠른 슬롯 소유자(`quest_reusable523`)가 같은 열을 이미 '소지 유지 사용'으로 읽는다. 성장 항아리 12종은 원본 설명 "사용 시 '아덴 영웅의 성장 물약' N개를 획득합니다. (재사용 시간 24시간)" + `UsageInterval 86400`으로 확인(인벤 아이템 DB에는 항목 없음, 2026-11-16 검색) |
 | `LuckyBagLimitedItemPossession`(적용 유형 5 = ItemClass) | 33 | 대상 아이템을 값만큼 이미 가지고 있으면 열기 거부·상자 보존(예: 봉인된 지룡의 마안 → 지룡의 마안 #75304 1개) |
-| `ItemPossessionAppellationID` | 1 (전체 아이템 296: 엠블럼 205 등) | 열기에는 무시. **보유 칭호**로 연결(`scripts/titles/item_appellation523.gd`): 원본 Appellation → AppellationTitle 이름, RewardID(BuffClass) 행 중 받는 곳이 있는 것(경험치·PVE 리덕션·명중·AC·MR·공속·이속 등)을 `_active_item_buff_total`에 더한다. 칭호 여럿의 합산 규칙이 표에 없어 **하나만**(Appellation.Priority가 가장 높은 것) 적용(근거 약함). 작위·개인 호칭이 표시되지 않을 때 그 이름을 칭호 자리에 보여 준다. PvP 행은 사용자 결정(PvP 수치 = 몬스터 상대)대로 |
+| `ItemPossessionAppellationID` | 1 (전체 아이템 296: 엠블럼 205 등) | 열기에는 무시. **보유 칭호**로 연결(`scripts/titles/item_appellation523.gd`): 원본 Appellation → AppellationTitle 이름, RewardID(BuffClass) 행 중 받는 곳이 있는 것(경험치·PVE 리덕션·명중·AC·MR·공속·이속·HP·원거리 회피·축복 절약·스턴 내성·PvP 리덕션 무시(AI 유저 전용) 등)을 `_active_item_buff_total`에 더한다. 칭호 여럿의 합산 규칙이 표에 없어 **하나만**(Appellation.Priority가 가장 높은 것) 적용(근거 약함). 작위·개인 호칭이 표시되지 않을 때 그 이름을 칭호 자리에 보여 준다. PvP 행은 사용자 결정(PvP 수치 = 몬스터 상대)대로 |
 | 보상이 전부 테스트 아이템 | 218 | 테스트 보상을 **같은 기능 행**(LuckyBagClassID·SelectRewardID·ComplexRewardID·BuffCardID 값이 같은 비테스트 아이템)으로 바꾸고, 대체가 없는 테스트 카드 아이템(BuffCardDrawer, 변신·마법인형·성물 덱)은 **그 카드 자체**를 카드 소유자에게 지급 |
 | 직업 확률 합 0 | 8 | 그 직업에 행이 하나도 없으면 직업 제한 없이 전체 행에서 그 합으로 추첨(`approx_class_pool`) |
 
