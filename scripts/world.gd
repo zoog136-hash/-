@@ -1944,7 +1944,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -12770,7 +12770,7 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 			if announce:
 				hud.show_message("%s · 현재 무기로 사용할 수 없는 스킬입니다" % skill_name)
 			return false
-	var required_ammo: int = maxi(0, int(skill.get("ammo_per_hit", 0))) * maxi(1, int(skill.get("hits", 1)))
+	var required_ammo: int = _skill_required_ammo(skill)
 	var skill_ammo: String = _skill_ammo_name()
 	var ammo_record: Dictionary = _find_catalog_item_record(skill_ammo)
 	var invalid_source: bool = ammo_record.get("source")=="twilight-shop523-ammo" and SOURCE_AMMO.definition(ammo_record).is_empty()
@@ -13107,7 +13107,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	if mp < mp_cost:
 		hud.show_message("MP가 부족합니다")
 		return false
-	var required_ammo: int = maxi(0, int(skill.get("ammo_per_hit", 0))) * maxi(1, int(skill.get("hits", 1)))
+	var required_ammo: int = _skill_required_ammo(skill)
 	var ammo_key: String = _skill_ammo_name()
 	var source_record: Dictionary = _find_catalog_item_record(ammo_key)
 	var source_ammo: bool = source_record.get("source")=="twilight-shop523-ammo"
@@ -13139,7 +13139,7 @@ func _quickslot_ammo_source(entry: Dictionary) -> Dictionary:
 	var charges: int = original_skills.stackable.count_for(skill) if original_skills != null and not skill.is_empty() else -1
 	if charges >= 0: return {"ammo_count": charges, "stack_count": charges, "can_use_without_ammo": true}
 	if skill.is_empty() or int(skill.get("ammo_per_hit", 0)) <= 0: return {}
-	return {"ammo_count": int(inventory.get(_skill_ammo_name(), 0)), "can_use_without_ammo": false}
+	return {"ammo_count": int(inventory.get(_skill_ammo_name(), 0)), "can_use_without_ammo": _skill_required_ammo(skill) == 0}
 
 func _skill_ammo_name() -> String:
 	return _current_ammo_name() if _weapon_ammo_family()=="화살" else _skill_arrow_ammo_name()
@@ -15084,6 +15084,11 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 			best = monster
 	return best
 
+## The arrows of an old-style skill (ammo_per_hit); none while they are 무형 화살.
+func _skill_required_ammo(skill: Dictionary) -> int:
+	var needed: int = maxi(0, int(skill.get("ammo_per_hit", 0))) * maxi(1, int(skill.get("hits", 1)))
+	return 0 if needed > 0 and _shoots_invisible_arrow(needed) else needed
+
 ## 엘리멘탈 웨폰: no real arrow to shoot, so the bow shoots 무형 화살.
 ## 추정: "화살이 없어도 사용 가능" = worn arrows are used first. `needed`: a skill
 ## that shoots more arrows than are left shoots only 무형 화살 and keeps those.
@@ -15092,10 +15097,7 @@ func _shoots_invisible_arrow(needed: int = 1) -> bool:
 
 func _arrows_at_hand(family: String) -> int:
 	var ammo: String = _ammo_name_of(family)
-	var count: int = maxi(0, int(inventory.get(ammo, 0)))
-	if count == 0 or equipped_ammo == ammo: return count
-	# "화살" is worn by itself at the first shot (_ammo_worn).
-	return count if ammo == "화살" and not ammo_unequipped and load("res://scripts/loot/current523_native_stack.gd").call("_ammo_selection",self).is_empty() else 0
+	return maxi(0, int(inventory.get(ammo, 0))) if equipped_ammo == ammo else 0
 
 func _weapon_ammo_family() -> String:
 	var family: String = _worn_ammo_family()
@@ -15234,6 +15236,8 @@ func _ammo_worn(ammo_name: String, allow_auto: bool = false) -> bool:
 	if not owner.call("_ammo_selection",self).is_empty():return false
 	if equipped_ammo == ammo_name:
 		return true
+	# 무형 화살 needs none: only arrows the player wears are shot before it.
+	if ammo_name == "화살" and _elemental_weapon().has("arrow"): return false
 	if allow_auto and not ammo_unequipped and int(inventory.get(ammo_name, 0)) > 0:
 		equipped_ammo = ammo_name
 		hud.append_log("%s 자동 착용" % ammo_name)

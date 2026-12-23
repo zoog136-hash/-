@@ -41,9 +41,13 @@ func cases() -> void:
 	var place: Vector2 = POSITIONS.combat(world, [Vector2(40, 0)], 25)
 	if check(place.is_finite(), "a place outside the towns"): world.player.global_position = place
 	original_values()
+	element_damage()
+	# The rest is measured without the added element damage.
+	element_flat(0)
 	elements()
 	elemental_critical()
 	reduction_ignore()
+	element_flat(15)
 	nothing_without()
 	arrows()
 	arrow_skills()
@@ -96,6 +100,42 @@ func hits(target: TwilightMonster, kind: String, resistance: Dictionary = {}, co
 		world._resolve_normal_attack(target, kind, -2, {}, 0)
 		result.append(before - target.hp)
 	return result
+
+func element_flat(value: int) -> void:
+	catalog.by_id[ID]["element_flat"] = value
+	skills.local_runtime._elemental_weapon_key = []
+
+## "선택한 속성 대미지 증가": 15 (추정, a player's measurement), through the
+## equipment's own element path: resisted by that element, at least 1, and the
+## elemental critical doubles it. Arrows and the weapon do not change it.
+func element_damage() -> void:
+	check(int(catalog.record_for(ID).get("element_flat", 0)) == 15, "the record holds 15")
+	for setup: Array in [["활", "ranged", false], ["활", "ranged", true], ["한손검", "melee", false]]:
+		for school: String in SCHOOLS:
+			var target: TwilightMonster = arrange(setup[0], true, school)
+			if setup[2]:
+				world.inventory["화살"] = 100
+				world.equipped_ammo = "화살"
+			var worst: Dictionary = {}
+			for other: String in SCHOOLS: worst[other] = 0 if other == school else 85
+			for given: Array in [[0, 15], [50, 8], [85, 2], [100, 2], [500, 2], [-50, 23], [-500, 27]]:
+				worst[school] = given[0]
+				target.element_resistance = worst
+				var seen: Dictionary = {}
+				for index: int in 60:
+					target.hp = target.max_hp
+					world.skill_cooldowns.clear()
+					world._deal_successful_player_hit(target, 1, false, setup[1], true, false, {}, true)
+					seen[target.max_hp - target.hp - 1] = true
+				var values: Array = seen.keys()
+				values.sort()
+				check(values == [given[1], given[1] * 2], "%s %s, resistance %d: %s" % [setup, school, given[0], values])
+	# A new character is 물 until another school is chosen; no state is without one.
+	arrange("활")
+	catalog.schools.erase("요정")
+	skills.local_runtime._elemental_weapon_key = []
+	check(world._elemental_weapon().element == "water", "nothing stored counts as 물")
+	catalog.schools["요정"] = "water"
 
 func elements() -> void:
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
@@ -230,7 +270,12 @@ func arrows() -> void:
 	check(world._current_ammo_name() == "" and AMMO.selected(world, world._weapon_ammo_family()).is_empty() and shoot(target) > 0 and int(world.inventory[name]) == 0, "then 무형 화살")
 	world.inventory["화살"] = 5
 	world.equipped_ammo = ""
-	check(world._current_ammo_name() == "화살" and shoot(target) > 0 and world.equipped_ammo == "화살" and int(world.inventory["화살"]) < 5, "carried 화살 is worn and used first")
+	check(world._current_ammo_name() == "" and shoot(target) > 0 and world.equipped_ammo.is_empty() and int(world.inventory["화살"]) == 5, "carried 화살 is not put on by itself")
+	catalog.learned.erase(ID)
+	check(world._current_ammo_name() == "화살" and shoot(target) > 0 and world.equipped_ammo == "화살" and int(world.inventory["화살"]) < 5, "not learned: it still is")
+	catalog.learned[ID] = 1
+	world.inventory["화살"] = 5
+	check(world._current_ammo_name() == "화살" and shoot(target) > 0 and int(world.inventory["화살"]) < 5, "and worn arrows go first")
 	# Its own picture.
 	target = arrange("활")
 	var record: Dictionary = native_bow(false)
@@ -257,6 +302,7 @@ func arrow_skills() -> void:
 	var cost: Dictionary = {"id":"검증", "items":{"화살":3}}
 	check(str(skills.material_plan(cost).reason).is_empty() and skills.material_plan(cost).spent.is_empty(), "arrow skills need no arrow either")
 	world.inventory["화살"] = 2
+	world.equipped_ammo = "화살"
 	check(str(skills.material_plan(cost).reason).is_empty() and skills.material_plan(cost).spent.is_empty(), "too few arrows: the cast is 무형 화살 and they are kept")
 	world.inventory["화살"] = 3
 	check(skills.material_plan(cost).spent == {"화살":3} and not skills.material_plan(cost).has("invisible_arrow"), "enough arrows are used")
@@ -299,7 +345,9 @@ func window_rows() -> void:
 	arrange("활")
 	check(rows.call() == "상태 적용 중 화살 무형 화살", "bow: " + rows.call())
 	world.inventory["화살"] = 5
-	check(rows.call() == "상태 적용 중 화살 착용한 화살 먼저 사용", "with arrows: " + rows.call())
+	check(rows.call() == "상태 적용 중 화살 무형 화살", "carried arrows: " + rows.call())
+	world.equipped_ammo = "화살"
+	check(rows.call().begins_with("상태 적용 중 화살 착용한 화살 먼저 사용") and rows.call().contains("해제하면"), "with arrows: " + rows.call())
 	arrange("한손검")
 	check(rows.call() == "상태 적용 중", "sword: " + rows.call())
 	arrange("양손검")

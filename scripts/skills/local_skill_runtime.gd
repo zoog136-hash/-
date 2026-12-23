@@ -152,6 +152,8 @@ func elemental_weapon() -> Dictionary:
 		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
 		_elemental_weapon = part.duplicate()
 		_elemental_weapon.element = key[2]
+		# 추정 (이용자 실측): no original table holds the number, the record is its one owner.
+		_elemental_weapon["equipment523_element_flat_" + str(key[2])] = int(row.get("element_flat",0))
 		break
 	return _elemental_weapon
 
@@ -164,6 +166,7 @@ func elemental_weapon_rows() -> Array:
 	if now.is_empty(): return [["상태","적용 안 됨"],["조건","활, 한손검, 단검, 도끼, 창"],["","착용 필요"]]
 	var rows: Array = [["상태","적용 중"]]
 	if now.has("arrow"): rows.append(["화살","무형 화살" if world._shoots_invisible_arrow() else "착용한 화살 먼저 사용"])
+	if now.has("arrow") and not world._shoots_invisible_arrow(): rows.append_array([["","가방에서 화살 착용을"],["","해제하면 무형 화살"]])
 	return rows
 
 func auto_wants(row: Dictionary) -> bool:

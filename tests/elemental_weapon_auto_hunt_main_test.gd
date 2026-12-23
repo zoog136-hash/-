@@ -64,7 +64,7 @@ func hunt(setup: Array) -> void:
 	w.inventory.erase("화살")
 	w.equipped_ammo = ""; w.ammo_unequipped = false
 	if int(setup[2]) > 0: w.inventory[setup[1]] = int(setup[2])
-	if label == "shop arrows run out" : w.equipped_ammo = setup[1]
+	if label.contains("run out"): w.equipped_ammo = setup[1]
 	w._invalidate_equipment_static()
 	w.player.set_auto_enabled(true)
 	var start: Vector2 = w.player.global_position
