@@ -10277,6 +10277,15 @@ func set_field_camera_zoom(value: float, persist: bool = true) -> Error:
 		if field_map != null: _apply_field_camera_zoom()
 	return result
 
+## The boss lives of the original maps. The played source field has its own
+## population (current523_aden_play_controller.gd), which shares its boss
+## record with original_population: only it knows its living bosses' HP now.
+## Without this a boss hurt before leaving the game came back at full HP.
+func _original_monsters_state() -> Dictionary:
+	if field_population != original_population and is_instance_valid(field_population) and field_population.boss_director == original_population.boss_director:
+		field_population.capture_bosses()
+	return original_population.export_state()
+
 ## validate_only: every ownership/namespace check of this payload, then OK
 ## without building or writing the file (a staged owner may adopt it and
 ## request the batched save; the next save writes it with everything else).
@@ -10535,7 +10544,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"crafting_log": crafting_log,
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
-		"original_monster_world": original_population.export_state(),
+		"original_monster_world": _original_monsters_state(),
 		"original_position": SOURCE_TRAVEL.snapshot(self),
 		"character_source_cursor":character_source_cursor.duplicate(true),
 		OLD_MAP_RELOCATION523.KEY:old_map_relocation523.duplicate(true),
