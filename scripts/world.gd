@@ -5838,7 +5838,9 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 			hud.append_log("%s 공포 저항 성공 · 내성 %d · %.1f%%" % [
 				attacker.monster_name, _fear_resistance_stat(), fear_chance * 100.0
 			])
-	if hp > 0 and attacker.poison_duration > 0.0 and attacker.poison_accuracy > 0 and attacker.poison_tick_damage > 0:
+	# 베놈 마스터리: full poison immunity while one of its weapons is worn.
+	if hp > 0 and attacker.poison_duration > 0.0 and attacker.poison_accuracy > 0 and attacker.poison_tick_damage > 0 \
+			and (original_skills == null or original_skills.stat("poisonImmune") <= 0.0):
 		var poison_chance: float = _status_effect_chance(
 			attacker.poison_accuracy,
 			attacker.monster_level,
