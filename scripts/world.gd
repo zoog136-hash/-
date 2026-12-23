@@ -4984,6 +4984,8 @@ func _collect_ground_drop(drop: Button) -> bool:
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
 
+## The one pickup distance: every pickup path (AUTO, by hand, original drops,
+## stacks put down by the player) reads it here.
 func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
@@ -5460,10 +5462,23 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 		normalized_type = "melee"
 	return _monster_chance_for_accuracy(attacker, normalized_type, _monster_accuracy_for_attack_type(attacker, normalized_type))
 
-## 어쌔신: extra DG / ER against another player only.
+## Original PVP{Melee,Range}Evasion (어쌔신, card collections): extra DG / ER
+## against another player only.
 func _pvp_evasion(attacker: TwilightMonster, attack_type: String) -> int:
-	if original_skills == null or attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
-	return int(original_skills.stat("pvpEr" if attack_type == "ranged" else "pvpDg"))
+	if attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
+	return pvp_evasion_stat(attack_type)
+
+func pvp_evasion_stat(kind: String) -> int:
+	var ranged: bool = kind == "ranged"
+	return (int(original_skills.stat("pvpEr" if ranged else "pvpDg")) if original_skills != null else 0) \
+		+ (int(card_collections.bonus("pvp_ranged_evasion:flat" if ranged else "pvp_melee_evasion:flat")) if card_collections != null else 0)
+
+## Original PVPPierce{Melee,Range}Evasion (guardian, card collections): taken
+## off another player's DG / ER only.
+func pvp_evasion_ignore_stat(kind: String) -> int:
+	var ranged: bool = kind == "ranged"
+	return int(growth.guardian_combat.value("PVPPierceRangeEvasion" if ranged else "PVPPierceMeleeEvasion")) \
+		+ (int(card_collections.bonus("pvp_ranged_evasion_ignore:flat" if ranged else "pvp_melee_evasion_ignore:flat")) if card_collections != null else 0)
 
 func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: String, accuracy: int) -> float:
 	var chance: float

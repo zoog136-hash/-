@@ -43,6 +43,8 @@ CHECKS = [
     ('cash_install_lookup_scope_test', []),
     ('source523_shop_startup_scope_test', []),
     ('auto_original_action_art_main_test', []),
+    ('original_proc_warrior_main_test', []),
+    ('pvp_card_collection_main_test', []),
     ('static_field_original_main_test', []),
     ('box_substitute_retired_main_test', []),
     ('unread_item_names_main_test', []),
@@ -374,6 +376,7 @@ CHECKS = [
     ('user_save_same_item_keys_main_test', []),
     ('craft_awakening_fragment_autofill_main_test', []),
     ('original_ui_buff_info_window_test', []),
+    ('hud_buff_strip_original_main_test', []),
     ('enchant_multi_test', []),
     ('enchant_multi_original_screen_main_test', []),
     ('enhancement_roll_reuse_main_test', []),
@@ -689,6 +692,7 @@ CHECKS = [
     ('inventory_drag_drop523_test', []),
     ('hud_pickup_nearby_test', []),
     ('auto_pickup_overweight_main_test', []),
+    ('pickup_range_original_items_main_test', []),
     ('ground_pickup_shortlist_test', []),
     ('ground_loot_spatial_index_test', []),
     ('inventory_floor_drop_kinds523_test', []),
@@ -963,6 +967,7 @@ CHECKS = [
     ('class_scan_memos_test', []),
     ('verified_file_memo_test', []),
     ('memory_pressure_budgets_test', []),
+    ('memory_map_report_test', []),
     ('population_park_far_slots_test', []),
     ('map_area_visible_rows_test', []),
     ('gacha_restage_dealt_test', []),
@@ -1029,6 +1034,19 @@ CHECKS = [
     ('item_buff_tick_publish_test', []),
     ('source523_shop_catalog_test', []),
     ('source523_cash_market_test', []),
+    # Whole check needs the original pack: skipped (counted, never passed) without it.
+    ('card_draw_world_atomicity_test', []),
+    ('warehouse_native_stack_fold_main_test', []),
+    ('warehouse_own_stock_main_test', []),
+    ('source523_seal_scroll_bag_test', []),
+    ('chaos_trade_main_test', []),
+    ('mastery523_native_payment_main_test', []),
+    ('patch523_final_blow_main_test', []),
+    ('patch523_local_typed_hits_main_test', []),
+    ('system_loot_box_main_test', []),
+    ('expedition523_reward_inventory_test', []),
+    ('ui_consume_transfer_main_test', []),
+    ('clear_drops_ground_map_main_test', []),
 ]
 # transformation_movement_scope.gd consumes only flags, grades and actor IDs
 # from these versioned policy records. Their citations/staging ledgers are
@@ -1487,6 +1505,8 @@ ISOLATED_CHECKS = frozenset({
     'hud_card_state_publish_test',
     'frame_hitch_heartbeat_cost_test',
     'auto_original_action_art_main_test',
+    'original_proc_warrior_main_test',
+    'pvp_card_collection_main_test',
     'static_field_original_main_test',
     'box_substitute_retired_main_test',
     'unread_item_names_main_test',
@@ -1639,6 +1659,10 @@ CHECK_TIMEOUT = 180
 # Per-check overrides, set only from --pack-check-config (optional pack run).
 CHECK_TIMEOUTS: dict = {}
 CHECK_EXTRA_ARGS: dict = {}
+CHECK_ENV: dict = {}
+CHECK_DISPLAY: set = set()
+# The Compatibility renderer the game ships with, on the runner's X display.
+DISPLAY_ARGS = ['--audio-driver', 'Dummy', '--rendering-method', 'gl_compatibility', '--rendering-driver', 'opengl3']
 
 
 def load_pack_check_config(path: Path) -> tuple[dict, dict]:
@@ -1655,6 +1679,31 @@ def load_pack_check_config(path: Path) -> tuple[dict, dict]:
         if 'args' in entry:
             extra[name] = [str(a) for a in entry['args']]
     return timeouts, extra
+
+
+def load_pack_check_inputs(path: Path, root: Path | None) -> tuple[dict, set]:
+    """Pack-run-only inputs of a check: `env` (the name it reads its pack folder from;
+    `{pack}` is the extracted pack) and `display` (it needs drawn frames, so it does not run
+    headless). A path the pack does not hold fails here, never as a skipped check."""
+    env, display = {}, set()
+    for name, entry in json.loads(path.read_text()).get('checks', {}).items():
+        if entry.get('display'):
+            display.add(name)
+        for key, value in entry.get('env', {}).items():
+            if not key.startswith('TWILIGHT_'):
+                raise ValueError(f'pack check config: not a TWILIGHT_ variable: {name} {key}')
+            if root is None:
+                continue
+            if '{pack}' in value:
+                value = value.replace('{pack}', str(root))
+                if not Path(value).exists():
+                    raise ValueError(f'pack check config: {name} {key}: the pack has no {value}')
+            env.setdefault(name, {})[key] = value
+    return env, display
+
+
+def check_command(godot: str, project: Path, name: str, display: bool) -> list:
+    return [godot, *(DISPLAY_ARGS if display else ['--headless']), '--path', str(project), '--script', 'res://tests/' + name + '.gd']
 
 
 def unexpected_skips(skipped, allowed: dict) -> list:
@@ -1679,9 +1728,15 @@ PREPARED_FILES = ('current523_bake', 'original_ui_pages', 'verified_stamps.json'
 PREPARED_LOG = 'prepared-profile.txt'
 COLD_CHECKS = Path(__file__).with_name('ci_source523_cold_checks.json')
 PREPARED_PROFILE: dict = {}
+# Marks the second, empty-profile entry of a check that runs in both states.
+# Read by this runner only, never passed to the game.
+EMPTY_PROFILE = '--empty-profile'
+# What building the tables adds to one check (129 s to 38 s with them, 27 checks, 2026-12-22).
+EMPTY_PROFILE_SECONDS = 91.0
 
 
 def load_cold_checks(path: Path = COLD_CHECKS) -> set:
+    """Checks that only ever start from an empty profile."""
     names = set()
     known = {name for name, _ in CHECKS}
     for group, entry in json.loads(path.read_text())['groups'].items():
@@ -1689,6 +1744,27 @@ def load_cold_checks(path: Path = COLD_CHECKS) -> set:
             raise ValueError(f'cold checks: missing reason or unknown check in {group}: {sorted(set(entry["checks"]) - known)}')
         names |= set(entry['checks'])
     return names
+
+
+def load_both_checks(path: Path = COLD_CHECKS) -> set:
+    """Checks that run twice: with the prepared profile and from an empty one."""
+    entry = json.loads(path.read_text())['both']
+    names = set(entry['checks'])
+    wrong = (names - {name for name, _ in CHECKS}) | (names & load_cold_checks(path))
+    if not str(entry.get('reason', '')).strip() or wrong:
+        raise ValueError(f'both profiles: missing reason, unknown or already empty-only check: {sorted(wrong)}')
+    return names
+
+
+def with_empty_profile_entries(checks) -> list:
+    """The pack run's check list: CHECKS plus one empty-profile entry for each check of
+    the `both` group. The plan, the shards and the result job all use this list."""
+    both = load_both_checks()
+    return [*checks, *[(name, [*args, EMPTY_PROFILE]) for name, args in checks if name in both]]
+
+
+def starts_empty(name: str, user_args, cold) -> bool:
+    return name in cold or EMPTY_PROFILE in user_args
 
 
 def prepare_profile(command, target, workspace: Path, log: Path, env, guard=None, failures=None,
@@ -1748,8 +1824,8 @@ def prepare_profile(command, target, workspace: Path, log: Path, env, guard=None
     return True
 
 
-def fill_profile(name: str, data: Path) -> None:
-    if not PREPARED_PROFILE or name in PREPARED_PROFILE['cold']:
+def fill_profile(name: str, data: Path, user_args=()) -> None:
+    if not PREPARED_PROFILE or starts_empty(name, user_args, PREPARED_PROFILE['cold']):
         return
     started = time.monotonic()
     shutil.copytree(PREPARED_PROFILE['source'], data / PREPARED_PROFILE['home'])
@@ -1872,7 +1948,7 @@ def pack_root(user_args) -> Path | None:
     return roots[0] if roots else None
 
 
-def run_check(name, command, target, log, env, marker, *, isolate_profile=False):
+def run_check(name, command, target, log, env, marker, *, isolate_profile=False, profile_args=()):
     # These checks require a missing prior save or map preference. Unrelated
     # earlier checks may legitimately create either. Isolate only these
     # fixtures; never delete previous data or weaken a gameplay assertion.
@@ -1880,7 +1956,7 @@ def run_check(name, command, target, log, env, marker, *, isolate_profile=False)
         with tempfile.TemporaryDirectory(prefix='twilight-core-' + name + '-') as profile:
             fixture = dict(env, XDG_DATA_HOME=profile + '/data',
                            XDG_CONFIG_HOME=profile + '/config', XDG_CACHE_HOME=profile + '/cache')
-            fill_profile(name, Path(profile) / 'data')
+            fill_profile(name, Path(profile) / 'data', profile_args)
             return run(command, target, log, fixture, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
     return run(command, target, log, env, CHECK_TIMEOUTS.get(name, CHECK_TIMEOUT), marker)
 
@@ -1989,6 +2065,11 @@ def unmeasured_seconds(weights: dict) -> float:
     return getattr(weights, 'default', 0.0) or (known[len(known) // 2] if known else 1.0)
 
 
+def check_seconds(weights: dict, check, default: float) -> float:
+    """Planned seconds of one entry; its empty-profile entry also builds the tables."""
+    return float(weights.get(check[0], default)) + (EMPTY_PROFILE_SECONDS if EMPTY_PROFILE in check[1] else 0.0)
+
+
 def select_checks(checks, names) -> list:
     """Partial pack run: every variant of the named checks, in CHECKS order.
     An unknown or repeated name fails, so a typo never becomes a green run."""
@@ -2011,7 +2092,7 @@ def partial_shards(checks, shards: int, lanes: int, weights: dict, lane_seconds:
     the shared profile and never takes them, so it is counted on top
     (`reserved` 0 when every check has a fresh profile)."""
     default = unmeasured_seconds(weights)
-    total = sum(weights.get(name, default) for name, _ in checks)
+    total = sum(check_seconds(weights, check, default) for check in checks)
     return min(int(shards), max(1, math.ceil((math.ceil(total / lane_seconds) + reserved) / int(lanes))))
 
 
@@ -2023,7 +2104,7 @@ def shared_prefix(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMI
     default = unmeasured_seconds(weights)
 
     def weight(check):
-        return max(0.1, float(weights.get(check[0], default)))
+        return max(0.1, check_seconds(weights, check, default))
 
     parallel = ISOLATED_CHECKS | PARALLEL_FIXTURE_CHECKS
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
@@ -2051,7 +2132,7 @@ def plan_shards(checks, shards: int, lanes: int, weights: dict, solo=SOLO_TIMING
     default = unmeasured_seconds(weights)
 
     def weight(check):
-        return max(0.1, float(weights.get(check[0], default)))
+        return max(0.1, check_seconds(weights, check, default))
 
     solo_indexes = [i for i, check in enumerate(checks) if check[0] in solo]
     indexed = [(i, check) for i, check in enumerate(checks) if check[0] not in solo]
@@ -2307,20 +2388,23 @@ def main():
         timeouts, extra = load_pack_check_config(args.pack_check_config)
         CHECK_TIMEOUTS.update(timeouts)
         CHECK_EXTRA_ARGS.update(extra)
+        inputs, display = load_pack_check_inputs(args.pack_check_config, pack_root(args.user_arg))
+        CHECK_ENV.update(inputs)
+        CHECK_DISPLAY.update(display)
     if args.prepared_profile and not (args.shards and args.fresh_profiles):
         raise ValueError('--prepared-profile needs --shards and --fresh-profiles')
     if args.shards:
         only = parse_check_names(args.only)
         if args.only and not only:
             raise ValueError('--only names no check')
-        checks, plan, coverage = core_plan(CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
+        checks, plan, coverage = core_plan(with_empty_profile_entries(CHECKS) if args.fresh_profiles else CHECKS, args.shards, args.shard_lanes, args.weights, only, args.fresh_profiles)
         if only:
-            print(f'::notice title=Partial run::{len(checks)} of {len(CHECKS)} checks selected; this is not a full pack run', flush=True)
+            print(f'::notice title=Partial run::{len({name for name, _ in checks})} of {len({name for name, _ in CHECKS})} checks selected; this is not a full pack run', flush=True)
         if args.plan_only:
             weights = load_shard_weights(args.weights)
             default = unmeasured_seconds(weights)
             for s, shard in enumerate(plan):
-                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(weights.get(n, default) for _, n, _ in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
+                print('CORE_SHARD_PLAN', s, [(len(lane['checks']), round(sum(check_seconds(weights, check[1:], default) for check in lane['checks']) / 60, 1), lane['shared_profile']) for lane in shard], flush=True)
             unmeasured = sorted({name for name, _ in checks} - set(weights))
             print('CORE_SHARD_UNMEASURED', json.dumps({'seconds_each': default, 'checks': unmeasured}), flush=True)
             print('CORE_SHARD_COVERAGE', json.dumps(coverage, sort_keys=True), flush=True)
@@ -2386,7 +2470,11 @@ def main():
             # A check listed twice with different arguments needs its own log:
             # sharded lanes can run both variants at once in one directory.
             log_name = check_log_name(name, user_args)
-            command = [args.godot, '--headless', '--path', str(project), '--script', 'res://tests/'+name+'.gd']
+            profile_args = user_args
+            user_args = [arg for arg in user_args if arg != EMPTY_PROFILE]
+            if name in CHECK_DISPLAY and not env.get('DISPLAY'):
+                raise RuntimeError(f'{log_name}.txt: needs an X display (DISPLAY is not set)')
+            command = check_command(args.godot, project, name, name in CHECK_DISPLAY)
             user_args = [*user_args, *args.user_arg, *CHECK_EXTRA_ARGS.get(name, [])]
             if user_args:
                 command += ['--', *user_args]
@@ -2407,6 +2495,8 @@ def main():
                       'cash_install_lookup_scope_test':'CASH_INSTALL_LOOKUP_SCOPE_RESULT',
                       'source523_shop_startup_scope_test':'SHOP_STARTUP_SCOPE_RESULT',
                       'auto_original_action_art_main_test':'AUTO_ORIGINAL_ACTION_ART_RESULT',
+                      'original_proc_warrior_main_test':'ORIGINAL_PROC_WARRIOR_RESULT',
+                      'pvp_card_collection_main_test':'PVP_CARD_COLLECTION_RESULT',
                       'static_field_original_main_test':'STATIC_FIELD_RESULT',
                       'box_substitute_retired_main_test':'BOX_SUBSTITUTE_RETIRED_RESULT',
                       'unread_item_names_main_test':'UNREAD_ITEM_NAMES_RESULT',
@@ -2549,7 +2639,7 @@ def main():
                       'class_scan_memos_test':'CLASS_SCAN_MEMOS_RESULT',
                       'settings_quickpage_main_test':'SETTINGS_QUICKPAGE_RESULT',
                       'verified_file_memo_test':'VERIFIED_FILE_MEMO_RESULT',
-                      'memory_pressure_budgets_test':'MEMORY_PRESSURE_BUDGETS_RESULT',
+                      'memory_pressure_budgets_test':'MEMORY_PRESSURE_BUDGETS_RESULT', 'memory_map_report_test':'MEMORY_MAP_REPORT_RESULT',
                       'population_park_far_slots_test':'POPULATION_PARK_FAR_SLOTS_RESULT',
                       'map_area_visible_rows_test':'MAP_AREA_VISIBLE_ROWS_RESULT',
                       'gacha_restage_dealt_test':'GACHA_RESTAGE_DEALT_RESULT',
@@ -2742,6 +2832,7 @@ def main():
                       'user_save_same_item_keys_main_test':'USER_SAVE_SAME_ITEM_RESULT',
                       'craft_awakening_fragment_autofill_main_test':'CRAFT_FRAGMENT_AUTOFILL_RESULT',
                       'original_ui_buff_info_window_test':'ORIGINAL_UI_BUFF_INFO_WINDOW_RESULT',
+                      'hud_buff_strip_original_main_test':'HUD_BUFF_STRIP_RESULT',
                       'enchant_multi_test':'ENCHANT_MULTI_RESULT',
                       'enchant_multi_original_screen_main_test':'ENCHANT_MULTI_SCREEN_RESULT',
                       'enhancement_roll_reuse_main_test':'ENHANCEMENT_ROLL_REUSE_RESULT',
@@ -3052,6 +3143,7 @@ def main():
                       'inventory_drag_drop523_test':'INVENTORY_DRAG_DROP_RESULT',
                       'hud_pickup_nearby_test':'HUD_PICKUP_NEARBY_RESULT',
                       'auto_pickup_overweight_main_test':'AUTO_PICKUP_OVERWEIGHT_RESULT',
+                      'pickup_range_original_items_main_test':'PICKUP_RANGE_ORIGINAL_RESULT',
                       'ground_pickup_shortlist_test':'GROUND_PICKUP_SHORTLIST_RESULT',
                       'ground_loot_spatial_index_test':'GROUND_LOOT_SPATIAL_INDEX_RESULT',
                       'inventory_floor_drop_kinds523_test':'INVENTORY_FLOOR_DROP_KINDS_RESULT',
@@ -3352,12 +3444,24 @@ def main():
                       'equipment_collection_stats_test':'COLLECTION_STATS_RESULT',
                       'item_buff_tick_publish_test':'ITEM_BUFF_TICK_PUBLISH_RESULT',
                       'source523_shop_catalog_test':'SOURCE523_SHOP_CATALOG_RESULT',
+                      'card_draw_world_atomicity_test':'CARD_DRAW_WORLD_ATOMICITY_RESULT',
+                      'warehouse_native_stack_fold_main_test':'WAREHOUSE_OWN_STOCK_MAIN_RESULT',
+                      'warehouse_own_stock_main_test':'WAREHOUSE_OWN_STOCK_MAIN_RESULT',
+                      'source523_seal_scroll_bag_test':'SOURCE523_SEAL_SCROLL_BAG_RESULT',
+                      'chaos_trade_main_test':'CHAOS_MENU_RESULT',
+                      'mastery523_native_payment_main_test':'MASTERY_NATIVE_PAYMENT_RESULT',
+                      'patch523_final_blow_main_test':'PATCH523_FINAL_BLOW_MAIN_RESULT',
+                      'patch523_local_typed_hits_main_test':'PATCH523_LOCAL_TYPED_HITS_RESULT',
+                      'system_loot_box_main_test':'BAG_BOX_QUANTITY_RESULT',
+                      'expedition523_reward_inventory_test':'EXPEDITION523_REWARD_INVENTORY_RESULT',
+                      'ui_consume_transfer_main_test':'UI_CONSUME_RESULT',
+                      'clear_drops_ground_map_main_test':'CLEAR_DROPS_MAP_RESULT',
                       'source523_cash_market_test':'SOURCE523_CASH_MARKET_RESULT'}[name]
             if guard is not None:
                 guard.begin(name)
             try:
-                outcome = run_check(name, command, project, logs/(log_name+'.txt'), env, marker,
-                          isolate_profile=project != target if isolate is None else isolate)
+                outcome = run_check(name, command, project, logs/(log_name+'.txt'), {**env, **CHECK_ENV.get(name, {})}, marker,
+                          isolate_profile=project != target if isolate is None else isolate, profile_args=profile_args)
             finally:
                 if guard is not None:
                     guard.end(name)
@@ -3367,7 +3471,7 @@ def main():
                 print('CORE_CHECK_SKIPPED', name, outcome['reason'], flush=True)
                 print('::warning title=Core skipped::' + (name + ': ' + outcome['reason']).replace('%','%25').replace('\r','%0D').replace('\n','%0A'), flush=True)
             else:
-                print('CORE_CHECK_OK', name, flush=True)
+                print('CORE_CHECK_OK', name, *[EMPTY_PROFILE] * (EMPTY_PROFILE in profile_args), flush=True)
 
         if not args.shards:
             try:
@@ -3387,8 +3491,9 @@ def main():
                     execute(name, user_args, project, isolate)
                 except Exception as error:
                     with done_lock:
-                        failures.append(str(error))
-                    print('CORE_CHECK_FAILED', name, flush=True)
+                        # A timeout names the command only, which both entries share.
+                        failures.append(str(error) + (f' (log {check_log_name(name, user_args)}.txt)' if isinstance(error, subprocess.TimeoutExpired) else ''))
+                    print('CORE_CHECK_FAILED', name, *[EMPTY_PROFILE] * (EMPTY_PROFILE in user_args), flush=True)
                     return
             else:
                 execute(name, user_args, project, isolate)
@@ -3396,7 +3501,10 @@ def main():
                 done.append([index, name, list(user_args)])
 
         try:
-            if args.prepared_profile:
+            cold = load_cold_checks()
+            if args.prepared_profile and all(starts_empty(name, user_args, cold) for lane in plan[args.shard] for _, name, user_args in lane['checks']):
+                print('CORE_PREPARED_PROFILE not needed: every check of this shard starts empty', flush=True)
+            elif args.prepared_profile:
                 prepare_profile([args.godot, '--headless', '--path', str(target), '--', *args.user_arg], target,
                                 Path(profile), logs / PREPARED_LOG, env, guard, failures)
             try:

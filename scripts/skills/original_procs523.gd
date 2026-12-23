@@ -1,0 +1,301 @@
+extends RefCounted
+## Attack procs of learned passives and ON/OFF skills in their original terms
+## (user decision 2026-12-22 "다 추천대로"). data/skills/original_procs523.json
+## holds, per skill, the InvokeOption rows and the SpellClass chain they run:
+## chance, weapon types, range, material, waves (delay, area, base + dice) and
+## effects, with the row IDs. A skill listed there no longer runs its former
+## public estimate in skill_service.trigger (unless "keeps_proc").
+##
+## Readings the tables do not settle (추정):
+##  - a wave marked SpellWeaponBasedDamage adds its base + dice to the weapon
+##    attack, as every other such skill here does;
+##  - CastDelay of the invoked check spell is the proc's reuse time;
+##  - TargetLimitCount 0 is the usual 8 targets;
+##  - a delayed wave starts where the caster (or its target) then is, and the
+##    waves left stop on death, a map change or when the skill is turned off;
+##  - procs land without a hit roll and start no other proc, as before.
+const PATH := "res://data/skills/original_procs523.json"
+const CELL := 48.0
+const DEFAULT_TARGETS := 8
+
+static var _data: Dictionary = {}
+
+var owner_ref: WeakRef
+var service: RefCounted:
+	get: return owner_ref.get_ref() if owner_ref != null else null
+## Options of the learned skills, rebuilt only when learning, cards, level or
+## the weapon change (skill_catalog.resolved_signature).
+var _options: Array = []
+var _tier_stats: Dictionary = {}
+var _signature: String = ""
+var _queue: Array = []
+var rebuilds: int = 0
+
+func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
+
+func clear() -> void: _queue.clear()
+
+static func data() -> Dictionary:
+	if _data.is_empty():
+		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
+		_data = value.get("skills", {}) if value is Dictionary and value.get("schema") == 1 else {"":{}}
+	return _data
+
+## True when the skill's former proc in skill_service.trigger is replaced.
+static func replaces(id: String) -> bool:
+	return data().has(id) and not bool(data()[id].get("keeps_proc", false))
+
+## The records' shown values and stats, over their public estimate. Runs after
+## the catalog is built, so no baked table depends on it.
+static func install(catalog) -> void:
+	for id: String in data():
+		var record: Dictionary = catalog.by_id.get(id, {})
+		if record.is_empty() or (id.begins_with("lmref_") and not bool(record.get("reference_approx523", false))): continue
+		var entry: Dictionary = data()[id]
+		for field: String in entry.get("drop", []): record.erase(field)
+		record.merge(entry.get("set", {}).duplicate(true), true)
+		if entry.has("summary"):
+			record["desc"] = str(entry.summary) + " · 원본 523 수치, 일부 추정"
+			record["runtime_desc"] = record.desc
+		if entry.has("requires"):
+			if not catalog.relations.has(id): catalog.relations[id] = {}
+			catalog.relations[id]["requires_skill"] = entry.requires.duplicate()
+		for upgrade: String in entry.get("upgrades_add", {}):
+			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade].patch.merge(entry.upgrades_add[upgrade], true)
+		for upgrade: String in entry.get("upgrades", {}):
+			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
+
+## Stats of a passive whose original BuffGroup keeps one tier only: the highest
+## one whose other skill is learned. The caller has just read catalog.stat.
+func stat(key: String) -> float:
+	if owner_ref == null: return 0.0
+	options()
+	return float(_tier_stats.get(key, 0.0))
+
+static func _tier(entry: Dictionary, learned: Dictionary) -> Dictionary:
+	var chosen: Dictionary = {}
+	for tier: Dictionary in entry.get("tiers", []):
+		if not tier.has("requires") or int(learned.get(tier.requires, 0)) > 0: chosen = tier
+	return chosen
+
+func options() -> Array:
+	# Every caller has just made the catalog check its signature.
+	var catalog = service.catalog
+	if _signature == catalog.resolved_signature: return _options
+	_signature = catalog.resolved_signature
+	rebuilds += 1
+	_options = []
+	_tier_stats = {}
+	var weapon: int = catalog.source_weapon_type_id()
+	for id: String in data():
+		var record: Dictionary = catalog.by_id.get(id, {})
+		if record.is_empty() or int(catalog.learned.get(id, 0)) <= 0: continue
+		var entry: Dictionary = data()[id]
+		var tier: Dictionary = _tier(entry, catalog.learned)
+		if tier.has("stats") and catalog.enabled(record): _tier_stats.merge(tier.stats)
+		var rows: Array = entry.get("options", []) + tier.get("options", [])
+		for index: int in rows.size():
+			var option: Dictionary = rows[index].duplicate()
+			for upgrade: String in option.get("with", {}):
+				if int(catalog.learned.get(upgrade, 0)) > 0: option.merge(option["with"][upgrade], true)
+			if option.has("requires") and int(catalog.learned.get(option.requires, 0)) <= 0: continue
+			if option.has("without") and int(catalog.learned.get(option.without, 0)) > 0: continue
+			if not option.get("weapons", []).is_empty() and not option.weapons.has(float(weapon)): continue
+			option["record"] = record
+			option["skill"] = catalog.resolve(record)
+			option["key"] = "proc523:" + id + ":" + str(option.get("reuse_key", index))
+			_options.append(option)
+	return _options
+
+func _usable(option: Dictionary, attack: Dictionary, hit: bool) -> bool:
+	if not service.catalog.enabled(option.record): return false
+	if option.has("toggle") and bool(option.toggle) != bool(service.toggles.get(str(option.record.id), false)): return false
+	if bool(option.get("main_target", false)) and not bool(attack.get("main_target", true)): return false
+	if option.has("attack_type") and str(attack.get("attack_type", "")) != option.attack_type: return false
+	return hit or bool(option.get("on_miss", false))
+
+## A normal attack of the player: BySpellAttack is false in every listed row.
+static func _normal(attack: Dictionary, source_skill: Dictionary) -> bool:
+	return source_skill.is_empty() and not attack.is_empty() and not bool(attack.get("by_spell", false))
+
+func _chance(option: Dictionary, attack: Dictionary) -> float:
+	return clampf(float(option.chance) + service.Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(option.skill, attack), 0.0, 1.0)
+
+## The damage scale of this normal attack (1.0 when none fires); the highest
+## one counts, as for the other amplifiers.
+func multiplier(attack: Dictionary, after_reduction: bool) -> float:
+	var result: float = 1.0
+	if not _normal(attack, {}): return result
+	for option: Dictionary in options():
+		if not option.has("multiplier") or bool(option.get("after_reduction", false)) != after_reduction or not _usable(option, attack, true): continue
+		# DeathBlowCount: every such landed attack.
+		if option.has("every"):
+			var count: int = (int(service.reference_hit_counts.get(option.key, 0)) + 1) % int(option.every)
+			service.reference_hit_counts[option.key] = count
+			if count != 0: continue
+		if service.world.rng.randf() < _chance(option, attack):
+			result = maxf(result, float(option.multiplier))
+			_count(option)
+	return result
+
+func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictionary, hit: bool) -> void:
+	if not _normal(attack, source_skill): return
+	var world: Node = service.world
+	for option: Dictionary in options():
+		if option.has("multiplier") or option.has("casts") or option.has("attacked") or not _usable(option, attack, hit): continue
+		var alive: bool = is_instance_valid(target) and not target.dead
+		# A heal still comes when the hit killed the target.
+		if not alive and (option.has("waves") or option.has("weaken")): continue
+		if option.has("against") and bool(target.get_meta("is_player_combatant", false)) != (option.against == "player"): continue
+		if option.has("cells") and world._weapon_cell_distance(target) > int(option.cells): continue
+		if float(world.skill_cooldowns.get(option.key, 0)) > 0: continue
+		# The target's debuff is neither stacked nor renewed while it lasts.
+		if option.has("weaken") and _weakened(option, target): continue
+		if world.rng.randf() >= _chance(option, attack): continue
+		var items: Dictionary = option.get("items", {})
+		if not items.is_empty() and not service.spend({"id":str(option.record.id), "mp":0, "hp":0, "items":items}):
+			_tell_missing(option, items)
+			continue
+		if float(option.get("reuse", 0)) > 0: world.skill_cooldowns[option.key] = float(option.reuse)
+		_count(option)
+		if option.has("weaken"): _weaken(option, target)
+		if option.has("stack"): _stack(option)
+		_run(option, target)
+
+## An enemy attacked the player, landed or not (IsAttackedInvoke Param4).
+func on_attacked() -> void:
+	for option: Dictionary in options():
+		if not option.has("attacked") or float(service.world.skill_cooldowns.get(option.key, 0)) > 0 or not service.catalog.enabled(option.record): continue
+		if service.world.rng.randf() >= float(option.chance): continue
+		service.world.skill_cooldowns[option.key] = float(option.reuse)
+		_count(option)
+		_stack(option)
+
+## One more stack for its full time; each time it runs out one stack is lost
+## (추정: the rows give the time and the values of each stack only).
+func _stack(option: Dictionary) -> void:
+	var limit: int = 0
+	for level: String in option.stack.limits:
+		if int(level) <= int(service.world.level): limit = maxi(limit, int(option.stack.limits[level]))
+	var id: String = str(option.record.id)
+	service.stack(id, option.stack.stats, limit, float(option.stack.seconds))
+	service.stacks[id]["decay"] = float(option.stack.seconds)
+
+## Every tenth cast of a spell (SpellStackCount) runs the option at the target
+## of that cast.
+func on_cast(skill: Dictionary, target: TwilightMonster) -> void:
+	if not skill.has("execution_spell_id") or not is_instance_valid(target): return
+	for option: Dictionary in options():
+		if not option.has("casts") or not option.casts.has(float(skill.execution_spell_id)) or not service.catalog.enabled(option.record): continue
+		var count: int = int(service.reference_hit_counts.get(option.key, 0)) + 1
+		if count >= int(option.every) and not target.dead and service.world._weapon_cell_distance(target) <= int(option.cells):
+			count = 0
+			_count(option)
+			_run(option, target)
+		service.reference_hit_counts[option.key] = mini(count, int(option.every))
+
+func _run(option: Dictionary, target: TwilightMonster) -> void:
+	var world: Node = service.world
+	for wave: Dictionary in option.get("waves", []):
+		var entry: Dictionary = {"option":option, "wave":wave, "target":weakref(target), "life_id":target.life_id, "at":target.global_position,
+			"direction":world.player.global_position.direction_to(target.global_position), "map":world.field_map, "due":float(wave.get("at", 0))}
+		if float(entry.due) <= 0.0: _strike(entry)
+		else: _queue.append(entry)
+	# CannotCastSpells: the caster's own spells of that group wait.
+	for spell: Variant in option.get("block", {}).get("spells", []):
+		var blocked: String = str(service.catalog.by_id.get(service.catalog.source523.record_for_spell(int(spell)), {}).get("name", ""))
+		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
+	if option.has("heal"): service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
+
+## The material ran out: said when a proc fails for it, at most every 30 s.
+func _tell_missing(option: Dictionary, items: Dictionary) -> void:
+	var key: String = option.key + ":missing"
+	if float(service.world.skill_cooldowns.get(key, 0)) > 0: return
+	service.world.skill_cooldowns[key] = 30.0
+	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
+
+func _count(option: Dictionary) -> void:
+	service.event_counts[option.key] = int(service.event_counts.get(option.key, 0)) + 1
+
+func _weakened(option: Dictionary, target: TwilightMonster) -> bool:
+	var entry: Dictionary = service.status.debuffs.get(target.get_instance_id(), {})
+	return service.status.same_life(entry, target) and entry.sources.has(option.key)
+
+## ArmorClassDecreasePercent: that share of the target's own AC, as a plus on
+## its AC (easier to hit), like 썬더 마크.
+func _weaken(option: Dictionary, target: TwilightMonster) -> void:
+	service.status.set_modifiers(target, option.key, float(option.weaken.seconds), {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)})
+	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
+
+func tick(delta: float) -> void:
+	if _queue.is_empty(): return
+	var world: Node = service.world
+	for entry: Dictionary in _queue.duplicate():
+		var option: Dictionary = entry.option
+		if world.hp <= 0 or not is_same(entry.map, world.field_map) or (bool(option.get("toggle", false)) and not bool(service.toggles.get(str(option.record.id), false))):
+			_queue.erase(entry)
+			continue
+		entry.due = float(entry.due) - delta
+		if float(entry.due) > 0.0: continue
+		_queue.erase(entry)
+		_strike(entry)
+
+func _strike(entry: Dictionary) -> void:
+	var wave: Dictionary = entry.wave
+	if wave.has("needs") and (int(service.catalog.learned.get(wave.needs.learned, 0)) <= 0 or not service.world.active_skill_buffs.has(wave.needs.buff)): return
+	var target: TwilightMonster = entry.target.get_ref()
+	if target != null and (not is_instance_valid(target) or target.dead or target.life_id != int(entry.life_id)): target = null
+	if target != null: entry.at = target.global_position
+	var skill: Dictionary = entry.option.skill.duplicate()
+	for field: String in ["heal", "mana", "hits", "status", "source_spell_ignores"]: skill.erase(field)
+	skill.merge({"power":int(wave.base), "source_damage_dice":{"number":int(wave.get("dice", 0)), "sides":int(wave.get("sides", 1))},
+		"source523_weapon_based":bool(wave.get("weapon", false)), "proc523":true, "attack_type":str(wave.get("attack_type", "melee")), "element":str(wave.get("element", "physical")),
+		"shape":str(wave.get("shape", "single"))}, true)
+	if bool(wave.get("weapon_large_max", false)): skill["weapon_large_max"] = true
+	if bool(wave.get("no_percent_reduction", false)): skill["source_spell_ignores"] = {"reduction_percent":true}
+	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
+	service.proc_depth += 1
+	service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
+	for victim: TwilightMonster in _victims(entry, target):
+		if not is_instance_valid(victim) or victim.dead: continue
+		if skill.has("hits"): service._reference_hit_series(skill, victim)
+		else: service.deal_damage(skill, victim)
+	service.hit_percent_ignore = 0.0
+	service.proc_depth -= 1
+
+func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
+	var wave: Dictionary = entry.wave
+	var result: Array[TwilightMonster] = []
+	var shape: String = str(wave.get("shape", "single"))
+	if shape == "single":
+		if target != null: result.append(target)
+		return result
+	var world: Node = service.world
+	var from: Vector2 = world.player.global_position
+	var center: Vector2 = entry.at if shape == "target_circle" else from
+	var reach: float = float(wave.cells) * CELL
+	for child: Node in world.monsters_root.get_children():
+		if not child is TwilightMonster or child.dead or child.is_queued_for_deletion(): continue
+		if child.global_position.distance_squared_to(center) > reach * reach: continue
+		if shape == "cone" and absf(entry.direction.angle_to(from.direction_to(child.global_position))) > deg_to_rad(float(wave.angle) / 2.0) + 0.0001: continue
+		if not service.Catalog.SOURCE523.target_allowed(entry.option.skill, child): continue
+		if entry.option.has("against") and bool(child.get_meta("is_player_combatant", false)) != (entry.option.against == "player"): continue
+		if world._has_line_of_sight_world(from, child.global_position): result.append(child)
+	# SampleTargetMinCount / MaxCount: that many random targets (추정: evenly drawn).
+	var limit: int = world.rng.randi_range(int(wave.sample[0]), int(wave.sample[1])) if wave.has("sample") else int(wave.get("targets", DEFAULT_TARGETS))
+	# The struck target is hit even outside the sector (its spell reaches 8 cells).
+	if bool(wave.get("always_target", false)) and target != null and not result.has(target): result.append(target)
+	if result.size() <= limit: return result
+	if bool(entry.option.get("random_targets", false)):
+		for index: int in range(result.size() - 1, 0, -1):
+			var other: int = world.rng.randi_range(0, index)
+			var kept: TwilightMonster = result[index]
+			result[index] = result[other]
+			result[other] = kept
+	else: result.sort_custom(func(a: TwilightMonster, b: TwilightMonster) -> bool: return a.global_position.distance_squared_to(center) < b.global_position.distance_squared_to(center))
+	if (bool(wave.get("keeps_target", false)) or bool(wave.get("always_target", false))) and result.has(target):
+		result.erase(target)
+		result.push_front(target)
+	result.resize(limit)
+	return result

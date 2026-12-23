@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "note": "Original 523 rows, checked against the pack by tests/original_proc_*_main_test.gd. link = BuffBonus/SpellBonus row of the InvokeOption, chance = its Bonus Value / 1,000,000; option = InvokeOption (material, miss, main target); spell = SpellClass of a wave (base + dice, radius in cells of 48 px, target limit); reuse = CastDelay of the invoked spell (추정); weapons = WeaponType IDs. set / drop / summary / upgrades replace the public estimate of data/skills/reference_profiles523.json. Read by scripts/skills/original_procs523.gd.",
+ "skills": {
+  "lmref_a4cf4d1fce276db3": {
+   "name": "각성(파푸리온)",
+   "rows": "30642; BuffGroup 3008 priority 1 BuffClass 61831 (BuffBonus 117871 -> 64951), 2 BuffClass 69061 (207631 -> 67121), 3 BuffClass 67581 (192211 -> 65041)",
+   "summary": "MR과 최대 HP가 늘고, 일반 공격이 적중하면 확률에 따라 HP를 회복합니다. 드래곤 마스터리(임팩트)나 아우라키아를 익히면 더 강해집니다.",
+   "set": {"proc_chance": 0.03, "heal": 150, "proc_cooldown": 5},
+   "drop": ["duration", "attack_type", "element"],
+   "tiers": [
+    {"stats": {"mr": 10, "hp": 100}, "options": [{"chance": 0.03, "reuse": 5.0, "reuse_key": "heal", "heal": 150, "link": 117871, "option": 10101}]},
+    {"requires": "lmref_3fd6043a10509628", "stats": {"mr": 17, "hp": 150, "receivedMagicReductionPct": 5}, "options": [{"chance": 0.05, "reuse": 5.0, "reuse_key": "heal", "heal": 300, "link": 207631, "option": 10601}]},
+    {"requires": "lmref_816e9fd2e2e8a4e8", "stats": {"mr": 25, "hp": 250, "receivedMagicReductionPct": 7}, "options": [{"chance": 0.07, "reuse": 5.0, "reuse_key": "heal", "heal": 600, "link": 192211, "option": 10141}]}
+   ]
+  },
+  "lmref_46b80fa03690e18a": {
+   "name": "체인소드 마스터리",
+   "rows": "55693",
+   "summary": "체인소드 사거리가 3칸이 되고, 체인소드 일반 공격이 10% 확률로 3배 피해를 줍니다.",
+   "set": {"proc_chance": 0.1, "stats": {"meleeHit": 6, "referenceReach": 30}},
+   "drop": ["power"],
+   "upgrades": {"lmref_ba6496bc8ad742dc": {"stats": {"meleeHit": 9, "referenceReach": 60}}},
+   "options": [
+    {"chance": 0.1, "weapons": [11], "multiplier": 3.0, "after_reduction": true, "link": 163663, "option": 6543}
+   ]
+  },
+  "lmref_816e9fd2e2e8a4e8": {
+   "name": "아우라키아",
+   "rows": "64661 드래곤 스트라이크; BuffBonus 405882 -> InvokeOption 25712 -> 124102 -> 124092 (monster), 404622 -> 25422 -> 123922 -> 123932 (player)",
+   "summary": "피격 시 확률에 따라 HP를 회복합니다. 할파스를 익히면 체인소드 일반 공격에 5% 확률로 드래곤 스트라이크가 발동합니다.",
+   "set": {},
+   "keeps_proc": true,
+   "options": [
+    {"requires": "lmref_42430b8b7121347d", "against": "monster", "chance": 0.05, "weapons": [11], "main_target": true, "cells": 7, "reuse": 0.5, "reuse_key": "strike", "waves": [{"base": 300, "dice": 15, "sides": 5, "weapon": true, "spell": 124092}], "link": 405882, "option": 25712},
+    {"requires": "lmref_42430b8b7121347d", "against": "player", "chance": 0.05, "weapons": [11], "main_target": true, "cells": 7, "reuse": 0.5, "reuse_key": "strike", "waves": [{"base": 250, "dice": 15, "sides": 5, "weapon": true, "spell": 123932}], "link": 404622, "option": 25422}
+   ]
+  }
+ }
+}

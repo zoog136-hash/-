@@ -25,7 +25,7 @@ var remaining_buff_ids: Array[int] = []
 var remaining_buff_choice: OptionButton
 var remaining_status: Label
 var _open_button: Button
-const LEFT_COLUMN_SECOND_Y: float = 184.0
+const LEFT_COLUMN_SECOND_Y: float = 202.0
 
 ## The button sits on layer 120 above the HUD; hide it (and its status line)
 ## while an original 523 window or a HUD window (the workspace, e.g. the
@@ -54,8 +54,8 @@ func _ready() -> void:
 	var open := Button.new()
 	open.name = "BossSkillsButton"
 	open.text = "보스 기술"
-	# Left column under the HUD's ActiveEffects buff row (y 84-128) and the
-	# 150x42 기란 마을로 return button at y 136 (current523_aden_play_controller).
+	# Left column under the original buff strip and the 150x42 기란 마을로
+	# return button at y 154 (current523_aden_play_controller).
 	open.position = Vector2(12,LEFT_COLUMN_SECOND_Y)
 	open.pressed.connect(func() -> void:
 		panel.visible = not panel.visible

@@ -77,6 +77,10 @@ var _row_scenes: Array[Node2D]=[]
 ## (_line_scenes: line -> row scene).
 var _lines: Array[Dictionary]=[]
 var _line_scenes: Dictionary={}
+## The first line is part of the authored scene. Once one of its items changed
+## under an open (or parked) window it is built like the others, as line 0,
+## and the authored row stays hidden until the next full stage.
+var _first_line_built: bool=false
 var _line_slot_set: int=SLOT_SET
 var _line_offsets: Array[int]=[]
 var _line_variant: String="Nd_Slot"
@@ -183,6 +187,7 @@ func invalidate_cache() -> void:
 	_bound_inputs.clear()
 	_bound_asset_key.clear()
 	_authored_assignments.clear()
+	_first_line_built=false
 	_layout_rows={}
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
@@ -210,7 +215,9 @@ var _layout_rows: Dictionary={}
 ## kinds join the end of the acquisition order, so the authored first line
 ## is usually unchanged: keep it and every unchanged line, free the changed
 ## lines (rebuilt by _sync_lines as they come into view).
-func _relayout_lines(model: Dictionary, keys: Dictionary) -> bool:
+## An open window (`keep_scroll`) takes the same path when an item came, went
+## or changed its rank, instead of building every node of the bag again.
+func _relayout_lines(model: Dictionary, keys: Dictionary, keep_scroll: bool=false) -> bool:
 	if not is_instance_valid(_scroll_content) or not is_instance_valid(_inventory_scene):return false
 	if int(model.native_capacity)!=_native_capacity or str(model.authored_variant)!=_line_variant or int(model.slot_project_offset)!=_line_slot_set:return false
 	if keys.global!=_layout_rows.get("global"):return false
@@ -226,25 +233,40 @@ func _relayout_lines(model: Dictionary, keys: Dictionary) -> bool:
 			while extra_rows.size()<line:extra_rows.append({})
 			extra_rows[line-1][_line_offsets[index%columns]]=reference
 	var old_rows: Dictionary=_layout_rows.get("rows",{})
-	if assignments!=_authored_assignments or not _same_slots(assignments,old_rows,keys.rows):return false
+	if assignments!=_authored_assignments or not _same_slots(assignments,old_rows,keys.rows):
+		# An emptied (or first filled) bag has no line to replace.
+		var authored_row: Variant=_inventory_scene.get("source_nodes").get(_line_slot_set)
+		if assignments.is_empty() or _authored_assignments.is_empty() or not authored_row is Node2D:return false
+		for reference: Variant in _authored_assignments.values():_hits.erase(reference)
+		_drop_line(0)
+		authored_row.hide()
+		_first_line_built=true
+		_authored_assignments=assignments
 	# Free the built lines whose slots changed (or that no longer exist).
 	for line: Variant in _line_scenes.keys():
 		var index: int=int(line)-1
+		if index<0:continue
 		if index<extra_rows.size() and extra_rows[index]==_lines[index] and _same_slots(extra_rows[index],old_rows,keys.rows):continue
-		var old: Variant=_line_scenes[line]
-		_line_scenes.erase(line)
-		_row_scenes.erase(old)
 		for reference: Variant in (_lines[index] as Dictionary).values():_hits.erase(reference)
-		if is_instance_valid(old):
-			old.hide()
-			old.queue_free()
+		_drop_line(int(line))
 	_lines=extra_rows
 	_layout=int(keys.layout)
 	_layout_rows=keys
+	var scrolled: float=_scroll_content.position.y
 	_scroll_content.position.y=_scroll_top
 	_bind_scroll(_inventory_scene,_line_slot_set,extra_rows.size())
+	if keep_scroll and is_instance_valid(_scroll_content):_scroll_content.position.y=clampf(scrolled,_scroll_bottom,_scroll_top)
 	stats.relayouts+=1
 	return true
+
+func _drop_line(line: int) -> void:
+	var old: Variant=_line_scenes.get(line)
+	if old==null:return
+	_line_scenes.erase(line)
+	_row_scenes.erase(old)
+	if is_instance_valid(old):
+		old.hide()
+		old.queue_free()
 
 ## True when every reference of `slots` has the same slot key in both maps.
 static func _same_slots(slots: Dictionary, before: Dictionary, after: Dictionary) -> bool:
@@ -269,6 +291,7 @@ func _try_reopen(parent: Node) -> Dictionary:
 		if int(keys.layout)!=_layout and not _relayout_lines(model,keys):return {}
 	if not _scene.play("Inventory_All_On",false).get("ok",false):return {}
 	_inventory_scene.seek_frame(70.0 if _native_capacity==8 else 86.0)
+	if _first_line_built:_inventory_scene.get("source_nodes").get(_line_slot_set).hide()
 	if not _chrome.refresh_existing(_inventory_scene).get("ok",false):return {}
 	if not _chrome.bind_presented(_inventory_scene).get("ok",false):return {}
 	if not model.is_empty() and _patch_current_rows(model)<0:return {}
@@ -328,9 +351,17 @@ func refresh_rows() -> Dictionary:
 	var patched: int=_patch_counted_debit(inputs)
 	if patched<0:
 		var model: Dictionary=_eligible_model()
-		if not model.get("ok",false) or _layout_key(model)!=_layout:return refresh()
+		if not model.get("ok",false):return refresh()
+		var keys: Dictionary=_row_keys(model)
+		var shown_hits: Dictionary={}
+		var relaid: bool=int(keys.layout)!=_layout
+		if relaid:
+			_stop_opening_lines()
+			shown_hits=_hits.duplicate()
+			if not _relayout_lines(model,keys,true):return refresh()
 		patched=_patch_current_rows(model)
 		if patched<0:return refresh()
+		if relaid and not _sync_lines(model,shown_hits,COLD_OPEN_BUILD_LINES).get("ok",false):return refresh()
 	var result: Dictionary=_chrome.refresh_existing(_inventory_scene)
 	if not result.get("ok",false):return refresh()
 	_bound_inputs=_owner_inputs()
@@ -690,6 +721,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 	_native_capacity=int(model.native_capacity)
 	_row_scenes.clear()
 	_line_scenes.clear()
+	_first_line_built=false
 	_lines=extra_rows
 	_line_slot_set=slot_set
 	_line_offsets=slot_offsets
@@ -980,7 +1012,7 @@ func _sync_lines(model: Dictionary={}, reuse: Dictionary={}, build_margin: int=B
 	if not is_instance_valid(_inventory_scene):return {"ok":true}
 	var keep: Vector2i=line_range(KEEP_LINES)
 	for line: Variant in _line_scenes.keys():
-		if int(line)>=keep.x and int(line)<=keep.y:continue
+		if int(line)==0 or int(line)>=keep.x and int(line)<=keep.y:continue
 		var old: Variant=_line_scenes[line]
 		_line_scenes.erase(line)
 		_row_scenes.erase(old)
@@ -992,6 +1024,12 @@ func _sync_lines(model: Dictionary={}, reuse: Dictionary={}, build_margin: int=B
 	var wanted: Vector2i=line_range(build_margin)
 	var mounted: int=0
 	var pending: bool=false
+	if _first_line_built and not _line_scenes.has(0):
+		if model.is_empty():
+			model=_eligible_model()
+			if not model.get("ok",false):return model
+		var first: Dictionary=_build_line(0,model,reuse)
+		if not first.get("ok",false):return first
 	for line: int in range(wanted.x,wanted.y+1):
 		if _line_scenes.has(line):continue
 		if build_limit>=0 and mounted>=build_limit:
@@ -1007,7 +1045,7 @@ func _sync_lines(model: Dictionary={}, reuse: Dictionary={}, build_margin: int=B
 	return {"ok":true,"pending":pending}
 
 func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
-	var assignments: Dictionary=_lines[line-1]
+	var assignments: Dictionary=_authored_assignments if line==0 else _lines[line-1]
 	var authored_row: Variant=_inventory_scene.get("source_nodes").get(_line_slot_set)
 	if not authored_row is Node2D or authored_row.get_parent()==null:return {"ok":false,"code":"source_inventory_view_original_row_missing"}
 	var row_contract: Dictionary=_slots.build(_line_slot_set,assignments,{"role":"source_scroll","input":Callable(self,"_forward_scroll_input")},_line_variant,model)
@@ -1055,6 +1093,11 @@ func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 		hits[row_reference]={"from":"inventory","id":row_reference,"reference":row_reference,"entry":{"kind":"item","id":row_raw.get("name")},"owned_row":(row_raw as Dictionary).duplicate(true),"texture":row_accepted.get("texture"),"native_icon_scene":row_accepted.get("player"),"control":row_control,"button":row_control,"native_slot_scene":row_native,"slot_project_offset":offset,"slot_set_project_offset":_line_slot_set,"row":line,"source_asset_evidence":row_accepted.get("evidence",{}),"use_on_single_click":false,"shown_selected":bag!=null and bag.get("selected_item")==row_reference}
 	row_scene.position=authored_row.position+Vector2(0.0,ROW_PITCH*float(line))
 	authored_row.get_parent().add_child(row_scene)
+	# Lines are drawn in their order, also when one is replaced later.
+	var below: int=-1
+	for other: int in _line_scenes:
+		if other>line and is_instance_valid(_line_scenes[other]) and (below<0 or _line_scenes[other].get_index()<below):below=_line_scenes[other].get_index()
+	if below>=0:row_scene.get_parent().move_child(row_scene,below)
 	for reference: String in hits:
 		var old: Dictionary=reuse.get(reference,{})
 		if not old.is_empty() and is_instance_valid(old.get("native_slot_scene")):

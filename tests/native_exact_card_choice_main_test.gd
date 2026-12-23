@@ -1,5 +1,7 @@
 extends SceneTree
 ## Real Main, original 523 selectors and dated aliases, every exact collection outcome.
+## Boxes of the 2026-12-08 removals (docs/ITEMS523_REMOVAL.md) are only asserted
+## to be refused; every other box is opened once per original row.
 ## Set TWILIGHT_EXACT_CHOICE_DEFINITIONS and optional UI44/images selectors.
 const SRC=preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -8,11 +10,15 @@ const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const CARD_GAIN=preload("res://tests/helpers/card_gain.gd")
 const PROJ=preload("res://scripts/loot/current523_native_item_projection.gd")
+const REMOVED=preload("res://scripts/loot/retired_runtime_items523.gd")
+const QUANTITY=preload("res://scripts/ui/original_ui/source_main_drop_popup.gd")
 const IMG=preload("res://scripts/ui/source523_image_assets.gd")
 var sibling_uid:String=""
 var checks:int=0
 var failures:Array[String]=[]
 var grants:int=0
+var rows_expected:int=0
+var refused:int=0
 var denied:Dictionary={}
 
 func _initialize()->void:run.call_deferred()
@@ -28,8 +34,8 @@ func run()->void:
 	var source:String=OS.get_environment("TWILIGHT_EXACT_CHOICE_DEFINITIONS")
 	if not source.is_empty() and ck(not FileAccess.file_exists("user://twilight_v20_save.json"),"isolated profile"):
 		await live(source)
-		ck(grants==129,"all 129 original box/choice rows were consumed once")
-	print("EXACT_CHOICE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"grants":grants,"failures":failures}, not source.is_empty(), "all 129 original box/choice rows on actual Main", "TWILIGHT_EXACT_CHOICE_DEFINITIONS")))
+		ck(grants==rows_expected and grants>0 and rows_expected+refused==129,"each original row of a usable box granted once, the rest of the 129 refused: %d of %d granted, %d refused"%[grants,rows_expected,refused])
+	print("EXACT_CHOICE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"grants":grants,"refused":refused,"failures":failures}, not source.is_empty(), "all original box/choice rows on actual Main", "TWILIGHT_EXACT_CHOICE_DEFINITIONS")))
 	quit(0 if failures.is_empty() else 1)
 
 func point(control:Control)->Vector2:
@@ -79,6 +85,17 @@ func reveal_choice(window:RefCounted,index:int)->bool:
 	root.push_input(release,true)
 	return window.chosen<0 and window._row_buttons[index]._hit_viewport(point(target))
 
+func open_one(h:Node,native:bool)->bool:
+	for frame:int in 4:await process_frame
+	var popup:RefCounted=h.original_main_ui_controller.drop_confirm_popup() if native else null
+	if not ck(popup!=null and popup.is_open() and popup.count()==1,"original quantity window asks for one box"):return false
+	var bound:Dictionary=QUANTITY.NamedTree.locate(popup._scene,popup._out,"Btn_Select")
+	var base:Variant=bound.player.source_nodes.get(bound.offset) if bound.get("ok",false) else null
+	if not ck(is_instance_valid(base) and base.has_meta("source_button"),"original quantity confirm control"):return false
+	tap(point(base.get_meta("source_button")._input_area),true)
+	await process_frame
+	return ck(not popup.is_open(),"quantity window closes on confirm")
+
 func save_denied(_path:String,data:Dictionary)->Error:
 	denied=data
 	return ERR_CANT_CREATE
@@ -109,6 +126,13 @@ func live(source:String)->void:
 			ck(r.get("exact_choice_card",{}).get("source_choice_label","").length()>0 and SRC.row("ItemClass",int(r.item_class_id)).get("TestItem")==true and w.source_item_definition(int(r.item_class_id)).get("native_record",{}).is_empty(),"original label only; wrapper never supplied to bag")
 		w.catalog_db["아이템"].append(record)
 		w._index_catalog_item_sources()
+		if REMOVED.item(id):
+			var held_before:Dictionary=w.inventory.duplicate(true);var owned_before:Dictionary=w.item_instances.duplicate(true)
+			var file_before:String=FileAccess.get_sha256(w.save_path())
+			var offer:Dictionary=INV.stage(w,[{"item_class_id":id,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+			if ck(offer.get("error")==REMOVED.REASON and w.inventory==held_before and w.item_instances==owned_before and FileAccess.get_sha256(w.save_path())==file_before,"removed box is not handed out #"+str(id)+": "+str(offer.get("error"))):refused+=expected.size()
+			continue
+		rows_expected+=expected.size()
 		if not ck(INV.commit(w,[{"item_class_id":id,"amount":expected.size(),"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"exact physical grant #"+str(id)):continue
 		var uid:String=""
 		for key:String in w.item_instances:
@@ -130,7 +154,11 @@ func live(source:String)->void:
 		await process_frame
 		var native:bool=h.original_inventory_is_open()
 		if OS.has_environment("TWILIGHT_SOURCE_UI"):ck(native,"real UI44 inventory must be mounted")
-		for index:int in range(expected.size()):
+		# The first row of one box is confirmed twice: once with a refused save.
+		var order:Array=range(expected.size())
+		if id==230602:order.push_front(0)
+		for step:int in order.size():
+			var index:int=order[step];var deny:bool=id==230602 and step==0
 			w.item_use_cooldowns.clear()
 			h.lineage_inventory_ui.disarm_item_action();h.pointer_transfer.reset_tap_history()
 			var bag_slot:Control=h.original_main_ui_controller._inventory_view._hits.get(reference,{}).get("control") if native else h.lineage_inventory_ui.slot_buttons.get(reference)
@@ -153,7 +181,7 @@ func live(source:String)->void:
 				var box:Dictionary=dialog.box_info()
 				ck(box.item_class_id==id and dialog.choices.get_item_icon(index) is Texture2D,"bound original choice icon at actual row")
 				if native:ck(model.last_result.get("filled",{}).get("pictures",0)==expected.size()+1,"all pressed box and original row textures actually mounted")
-			if index==0:
+			if step==0:
 				var cancel:Control=native_btn(model,"Btn_Cancel") if native else dialog.find_child("CancelSourceReward",true,false)
 				if not ck(is_instance_valid(cancel),"actual cancel control"):break
 				tap(point(cancel),native);await process_frame
@@ -178,12 +206,15 @@ func live(source:String)->void:
 			var before_rng:int=w.rng.state
 			var previous_receipts:int=w.card_draw_fusion.source_card_receipts.size()
 			var cards_before:Dictionary=w.card_draw_fusion.export_state()
-			if id==230602 and index==0:
-				w.equipment_collections.test_save_writer=save_denied
-				tap(point(confirm),native)
-				ck(not denied.is_empty() and FileAccess.get_sha256(w.save_path())==saved_before and STACK.proof(w,uid).remaining==physical_count and w.card_draw_fusion.export_state()==cards_before and w.rng.state==before_rng,"actual confirm with denied disk leaves input/collection/RNG and file unchanged")
-				w.equipment_collections.test_save_writer=Callable();w.patch523_owner_state_problem=""
+			if deny:w.equipment_collections.test_save_writer=save_denied
 			tap(point(confirm),native)
+			# With more than one box left the original window asks how many to open.
+			if physical_count>1 and not await open_one(h,native):break
+			if deny:
+				w.equipment_collections.test_save_writer=Callable()
+				ck(not denied.is_empty() and FileAccess.get_sha256(w.save_path())==saved_before and STACK.proof(w,uid).remaining==physical_count and w.card_draw_fusion.export_state()==cards_before and w.rng.state==before_rng,"actual confirm with denied disk leaves input/collection/RNG and file unchanged")
+				w.patch523_owner_state_problem="";await process_frame
+				continue
 			# Ownership is the proof: exactly the chosen original card gains one
 			# copy and the selected physical box loses one. Non-quest grants keep
 			# no receipt row (user decision 2026-12-08, only quest rows are read).

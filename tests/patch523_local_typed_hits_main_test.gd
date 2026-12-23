@@ -3,6 +3,7 @@ extends "res://tests/patch523_equipment_invokes_main_test.gd"
 func result_tag() -> String:
  return "PATCH523_LOCAL_TYPED_HITS_RESULT"
 func run() -> void:
+ if preload("res://tests/pack_presence.gd").absent(self,"PATCH523_LOCAL_TYPED_HITS_RESULT","original equipment enchant rows"):return
  var world: TwilightWorld=(load("res://Main.tscn") as PackedScene).instantiate()
  root.add_child(world);world.set_process(false);world.save_timer=-100000
  check(QA.enter_game(world,"다크엘프"),"actual Main with previously installed exact source catalog")

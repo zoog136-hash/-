@@ -446,10 +446,10 @@ func _build_notice(world: Node) -> void:
 	_notice.layer = 18
 	world.add_child(_notice)
 	var row := HBoxContainer.new()
-	# Left column under the HUD's ActiveEffects buff row (renewal_hud
-	# 12,84-430,128): this return control, then the boss-skill button
-	# (patch523_npc_panel LEFT_COLUMN_SECOND_Y) below it, never under a buff.
-	row.position = Vector2(12, 136)
+	# Left column under the original buff strip (MainScene BuffLayout, down to
+	# y 144 of its 675 = 153 here): this return control, then the boss-skill
+	# button (patch523_npc_panel LEFT_COLUMN_SECOND_Y), never under a buff.
+	row.position = Vector2(12, 154)
 	row.add_theme_constant_override("separation", 12)
 	_notice.add_child(row)
 	# Development status text (map name, rule notes, spawn counts) is not shown

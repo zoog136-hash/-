@@ -2333,7 +2333,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	var point: Array=record.get("position",[])
 	if point.size()!=2:return _failure("바닥 좌표 구조 오류")
 	var destination:=Vector2(float(point[0]),float(point[1]))
-	if not destination.is_finite() or world.player.global_position.distance_to(destination)>world.GROUND_PICKUP_RADIUS or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,destination):return _failure("기존 바닥 습득 거리·시간·시야 조건 미충족")
+	if not destination.is_finite() or world.player.global_position.distance_to(destination)>world._ground_pickup_radius() or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,destination):return _failure("기존 바닥 습득 거리·시간·시야 조건 미충족")
 	var name_value: String=str(source.physical.name)
 	var units: int=int(source.owned.remaining)
 	if world._inventory_total_weight()+maxi(0,int(world.item_weight_index.get(name_value,3)))*units>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과")
@@ -2353,7 +2353,7 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	if saved!=OK:
 		var refusal: String=refused_save(world,"원본 재습득 저장 실패·결과 미확정 · 정상 저장 불러오기 전 재사용 중지");_clear_floor_candidate();return _failure(refusal)
 	_floor_commit_confirmed=true
-	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world.GROUND_PICKUP_RADIUS)
+	var taken: Dictionary=world.ground_loot.take(view,world.player.global_position,world._ground_pickup_radius())
 	if taken.is_empty():
 		world.patch523_owner_state_problem="원본 재습득 저장 후 바닥 채택 미확정 · 정상 저장 불러오기 필요";_clear_floor_candidate();return _failure(world.patch523_owner_state_problem)
 	world.inventory=inventory;world.item_instances=instances;world.deferred_save.cancel();_clear_floor_candidate()
