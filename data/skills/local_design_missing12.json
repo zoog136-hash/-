@@ -1629,7 +1629,7 @@
         "element_flat": {
           "value": 15,
           "status": "approximate",
-          "basis": "원본 표에 수치 없음. 이용자 실측 추정: inven.co.kr/board/lineagem/5056/26960 (2026-07-24). 원본 값을 찾으면 runtime.element_flat 한 곳만 바꾼다."
+          "basis": "원본 표에 수치 없음. 2026-12-23 결정으로 넣은 이용자 실측 추정: inven.co.kr/board/lineagem/5056/26960 (2026-07-24). 원본 값을 찾으면 runtime.element_flat 한 곳만 바꾼다."
         }
       },
       "comparison": {
