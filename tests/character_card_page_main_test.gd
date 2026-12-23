@@ -174,6 +174,16 @@ func _reopen_and_release() -> void:
 	check(_window_open("마법인형", ids[0]), "the extra doll's card detail")
 	await _close_window()
 	check(FileAccess.get_sha256(world.save_path()) == before, "opening a card never saves")
+	for relic: bool in [false, true]:
+		var timer: String = SCROLL.TIMERS[SCROLL.RELIC if relic else SCROLL.DOLL]
+		world.option_awakening.progress[timer].expires_utc = int(Time.get_unix_time_from_system()) - 1
+		world._update_hud()
+		check(not _active(relic) and _slot_id(relic) == ids[int(relic)], "the 30 minutes ended, the card stays registered")
+		await _tap(_card_at(EXTRA_RELIC if relic else EXTRA_DOLL))
+		check(_window_open("성물" if relic else "마법인형", ids[int(relic)]), "its card window")
+		await _tap(center(window._detail.source_nodes[window.APPLY].get_meta("source_button")._input_area))
+		check(_active(relic) and int(world.option_awakening.progress[timer].expires_utc) > Time.get_unix_time_from_system() + 1700, "추가 소환 summons the same card again: " + hud.message_label.text)
+		await _close_window()
 	for slot: int in [EXTRA_DOLL, EXTRA_RELIC]:
 		var relic: bool = slot == EXTRA_RELIC
 		await _tap(_at(slot_node(slot, "clear")))

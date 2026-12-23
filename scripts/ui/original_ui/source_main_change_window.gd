@@ -210,6 +210,7 @@ var _scroll_mode: bool=false
 ## 0 = not, 1 = the worn card, 11 = the extra summon slot. Closing returns there.
 var _slot: int=0
 const EXTRA_SLOT=11
+const EXTRA_FIELDS={"마법인형":"native_subslot_identity","성물":"native_relic_subslot_identity"}
 ## What a touch does on a card drawn for another window (card_face).
 var _face_tap: Callable
 var _scroll: float=0.0
@@ -261,7 +262,8 @@ func open(parent: Node, category_name: String, apply_scroll: Callable = Callable
 	_scroll_mode=apply_scroll.is_valid()
 	_slot=slot
 	if slot>0:
-		_selected=_equipped_id()
+		# An extra card whose summon time ended stays the one to summon again.
+		_selected=_world_node().get("option_awakening").progress.get(EXTRA_FIELDS[_category],"") if slot==EXTRA_SLOT else _equipped_id()
 		_scroll=0.0
 		_grade="전체"
 		_type=0
@@ -405,8 +407,7 @@ func _equipped_id() -> String:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return ""
 	if _slot==EXTRA_SLOT:
-		var runtime: Object=_world_node().get("option_awakening")
-		return str((runtime.relic_subslot_view(false) if _category=="성물" else runtime.subslot_view(false)).identity)
+		return _world_node().get("option_awakening").summoned_card(_category=="성물")
 	var equipped: Variant=hud.get("character_state").get("equipped",{}).get(_category,{})
 	return Cards.card_id(equipped) if equipped is Dictionary and not equipped.is_empty() else ""
 

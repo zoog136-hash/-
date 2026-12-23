@@ -342,7 +342,7 @@ func select_subslot(identity: String) -> Dictionary:
 	if save_blocked or not problem.is_empty() or not core.native_mode:return Core.fail("save_blocked","추가 인형 저장 보호 중")
 	var available: Dictionary=Subslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	if not available.ok:return available
-	if str(progress.get(Subslot.FIELD,""))==identity:return {"ok":true,"unchanged":true}
+	if str(progress.get(Subslot.FIELD,""))==identity and (identity.is_empty() or not summoned_card(false).is_empty()):return {"ok":true,"unchanged":true}
 	_busy=true
 	var next: Dictionary=export_state();next[Subslot.FIELD]=identity;next.revision=int(next.revision)+1
 	if not _stage_summon_selection(next,SummonScroll.DOLL):
@@ -414,7 +414,7 @@ func select_relic_subslot(identity: String) -> Dictionary:
 	if save_blocked or not problem.is_empty() or not core.native_mode:return Core.fail("save_blocked","추가 성물 저장 보호 중")
 	var available: Dictionary=RelicSubslot.eligibility(self,identity,int(_world_property("level",0)),_world_property("active_skill_buffs",{}))
 	if not available.ok:return available
-	if str(progress.get(RelicSubslot.FIELD,""))==identity:return {"ok":true,"unchanged":true}
+	if str(progress.get(RelicSubslot.FIELD,""))==identity and (identity.is_empty() or not summoned_card(true).is_empty()):return {"ok":true,"unchanged":true}
 	_busy=true
 	var next: Dictionary=export_state();next[RelicSubslot.FIELD]=identity;next.revision=int(next.revision)+1
 	if not _stage_summon_selection(next,SummonScroll.RELIC):
@@ -704,6 +704,12 @@ func _source_summon_time_active(item_id: int) -> bool:
 	return timer is Dictionary and timer.get("schema")==1 and timer.get("item_class_id")==item_id \
 		and timer.get("identity")==progress.get(SummonScroll.IDENTITIES[item_id],"") \
 		and Supply.integer(timer.get("expires_utc")) and int(timer.expires_utc)>int(Time.get_unix_time_from_system())
+
+## The registered extra card while its summon time lasts, else "": the same card
+## can then be summoned again.
+func summoned_card(relic: bool) -> String:
+	var item_id: int=SummonScroll.RELIC if relic else SummonScroll.DOLL
+	return str(progress.get(SummonScroll.IDENTITIES[item_id],"")) if _source_summon_time_active(item_id) else ""
 
 func _active_summon_timers() -> int:
 	return int(_source_summon_time_active(SummonScroll.DOLL)) | (int(_source_summon_time_active(SummonScroll.RELIC)) << 1)
