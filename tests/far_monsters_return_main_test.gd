@@ -112,10 +112,10 @@ func fixture() -> void:
 		stage.player.global_position=Vector2(20000,0)
 		step.call(3.0)
 		await process_frame
-		check(slots[0].monster==null and boss.get_parent()!=stage.monsters_root and deaths.is_empty(),"the boss is taken back without a death")
+		check(slots[0].monster==null and not is_instance_valid(boss) and deaths.is_empty(),"the boss is taken back without a death")
 		check(not is_instance_valid(servant) and population.summons.is_empty(),"what it called leaves with it")
 		check(stage.selected_monster==null and stage.auto_target==null,"neither stays a target")
-		check(common.collision_layer==0 and not common.visible and not common.is_physics_processing(),"a waiting body can be neither met nor touched")
+		check(not is_instance_valid(common) and population.available.is_empty(),"nobody can go on striking a body that waits for its next life")
 		check(str(population.boss_director.state_for("m",slots[0].region).phase)=="alive","its life goes on")
 		stage.player.global_position=Vector2.ZERO
 		step.call(3.0)
@@ -136,21 +136,17 @@ func fixture() -> void:
 	stage.queue_free()
 	await process_frame
 
-## Actors taken back so far, by watching the slots of the population.
+## Actors taken back so far: gone from their slot without having been beaten.
 var _held: Dictionary={}
 var _taken: int=0
 var _beaten: Dictionary={}
 func watch() -> void:
+	for id: int in _held:
+		if not is_instance_valid(_held[id][0]) and not _held[id][1]:_taken+=1
 	var now: Dictionary={}
-	var gone: int=0
 	for slot: Dictionary in world.field_population._wake_list():
-		if not is_instance_valid(slot.monster):continue
-		now[int(slot.slot_id)]=slot.monster.get_instance_id()
-	for monster: Variant in world.field_population.available:
-		if is_instance_valid(monster) and not monster.dead and _held.has(monster.get_instance_id()):gone+=1
-	_held.clear()
-	for id: int in now:_held[now[id]]=true
-	_taken+=gone
+		if is_instance_valid(slot.monster):now[slot.monster.get_instance_id()]=[slot.monster,slot.monster.dead]
+	_held=now
 
 func _on_beaten(monster: TwilightMonster) -> void:
 	_beaten[monster.life_id if monster.get("life_id")!=null else monster.get_instance_id()]=true

@@ -1,7 +1,7 @@
 extends "res://scripts/maps/field_population.gd"
 class_name OriginalSourcePopulation
 const MAX_ACTIVE: int=96
-## Live actors farther than this from the player return to the pool.
+## Live actors farther than this from the player are taken back.
 const PARK_DISTANCE: float=1800.0
 ## New actors land inside the parking radius with a margin. The 81x81-cell
 ## sampling window reaches ~1944 px on its diagonal, so a corner spawn was
@@ -74,15 +74,10 @@ func _release_far() -> void:
 		if world.auto_target==monster: world.auto_target=null
 		monster.set_physics_process(false)
 		monster.hide()
+		# Freed, not pooled (as put_away): it is not dead, so whoever still holds
+		# it (an AI user, a summon, a late hit) must see that it is gone.
+		monster.queue_free()
 		taken+=1
-		if available.size()<MAX_POOL:
-			monster.retire_for_pool()
-			monster.reparent(pool_root,false)
-			available.append(monster)
-			available_since[monster.get_instance_id()]=Time.get_ticks_msec()
-		else:
-			world.monsters_root.remove_child(monster)
-			monster.queue_free()
 	if taken==0: return
 	FRAME_HITCH.count("population.far_released",taken)
 	FRAME_HITCH.detail("population.far_release",started)
