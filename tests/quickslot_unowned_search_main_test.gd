@@ -51,7 +51,11 @@ func exercise_unowned_search() -> void:
 	var row_button: Control = picker.find_child("QuickslotSearchResult0", true, false)
 	if not check(is_instance_valid(row_button) and row_button.is_visible_in_tree(), "touching search shows a result"): return
 	check(row_button.icon == load("res://scripts/ui/source523_image_assets.gd").describe_item(record).get("texture"), "the result shows the item's own picture")
-	check(not hud.v20_layer.get_node("SystemShortcuts").visible, "no unseen 사냥 / 기록 / 설정 buttons under the original quick slots")
+	# Without the original quick slots (no pack) our own three buttons stay in use.
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var original_slots: bool = is_instance_valid(controller) and controller._chrome_owned("quickslots")
+	if PRESENCE.definitions(): check(original_slots, "the pack mounts the original quick slots")
+	check(hud.v20_layer.get_node("SystemShortcuts").visible == not original_slots, "사냥 / 기록 / 설정 buttons show only without the original quick slots")
 	await press_at(center(row_button))
 	var entry: Dictionary = world.quickslots[slot]
 	if not check(not hud.workspace.visible and entry.get("catalog_source") == key and world._quickslot_item_count(entry) == 0, "tapping the result binds its exact key at zero count"): return
